@@ -204,6 +204,23 @@ describe('sharing a config path', () => {
   });
 });
 
+describe('AD77: a share with an agent whose rules leave project.file.read out', () => {
+  test('in /Skills or /Config → 422 agent_cannot_read_files and nothing written, seeded or not; its own file in /Agents → 200; an agent that reads files → 200', async () => {
+    for (const state of ['seeded', 'unseeded'] as const) {
+      const { w, put, del } = await sharing(state);
+      for (const path of ['/Skills', '/Skills/triage', '/Config', '/Config/kortix.yaml']) {
+        const refused = await put(w, { path, principalType: 'agent', principalId: 'reader', level: 'read' });
+        expect([state, path, refused.status, refused.body.code]).toEqual([state, path, 422, 'agent_cannot_read_files']);
+      }
+      expect((await configRows(w)).filter((r) => r.who === 'agent:reader' && r.source === 'manual')).toEqual([]);
+      const own = await put(w, { path: '/Agents/reader.yaml', principalType: 'agent', principalId: 'reader', level: 'write' });
+      const reads = await put(w, { path: '/Config/kortix.yaml', principalType: 'agent', principalId: 'drafter', level: 'read' });
+      expect([state, own.status, reads.status]).toEqual([state, 200, 200]);
+      for (const r of [own, reads]) expect((await del(w, (r.body as { grantId: string }).grantId)).status).toBe(204);
+    }
+  });
+});
+
 describe('a grantee must reach the workspace (400 grantee_not_in_workspace)', () => {
   test("an account member of the account's one workspace reaches it (membership is access): 200, and the grant survives a re-seed; in an account of several workspaces, no role on this one → 400", async () => {
     const { w, put } = await sharing();
@@ -288,7 +305,7 @@ describe('removing a config grant', () => {
 
   test('not seeded: an agent grant goes (the live rule still reads every path)', async () => {
     const { w, put, del } = await sharing('unseeded');
-    const { grantId } = (await put(w, { path: '/Skills', principalType: 'agent', principalId: 'reader', level: 'read' })).body as { grantId: string };
+    const { grantId } = (await put(w, { path: '/Skills', principalType: 'agent', principalId: 'drafter', level: 'read' })).body as { grantId: string };
     expect((await del(w, grantId)).status).toBe(204);
   });
 });

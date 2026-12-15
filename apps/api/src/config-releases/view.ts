@@ -443,7 +443,7 @@ async function personGeneralAccess(actor: ReturnType<typeof actorForUser>, proje
  * agent the manifest does not grant, or a roster that does not read, reads
  * no file (fail closed).
  */
-async function agentMayReadFiles(projectId: string, agent: string, serviceAccountId: string | null): Promise<boolean> {
+export async function agentMayReadFiles(projectId: string, agent: string, serviceAccountId: string | null): Promise<boolean> {
   const row = await loadProjectRow(projectId);
   if (!row) return false;
   let grant: AgentGrant | undefined;

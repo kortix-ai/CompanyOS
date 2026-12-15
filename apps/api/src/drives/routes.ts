@@ -64,7 +64,7 @@ import {
   type ConfigTreeWriter,
   whileIndexPending,
 } from '../projects/surface';
-import { CONFIG_TREE_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, mayWriteConfigPath, pathLevel } from '../iam/path-access';
+import { CONFIG_TREE, CONFIG_TREE_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, mayWriteConfigPath, pathLevel } from '../iam/path-access';
 import {
   FILES_RESERVED_NAME_CODE,
   agentsDrivePath,
@@ -1892,12 +1892,34 @@ async function shareConfig(c: DriveContext, caller: Caller, path: string, body: 
   const id = (body.principalId ?? '').trim();
   let principal: { type: 'user' | 'group' | 'agent'; id: string };
   if (body.principalType === 'agent') {
-    principal = { type: 'agent', id: (await shareAgentIdentity(caller, id)) ?? fail(404, 'No agent by that name in this project') };
+    const serviceAccountId = (await shareAgentIdentity(caller, id)) ?? fail(404, 'No agent by that name in this project');
+    await refuseShareAgentCannotRead(projectId, path, id, serviceAccountId);
+    principal = { type: 'agent', id: serviceAccountId };
   } else {
     principal = await granteeInWorkspace(drive, { type: body.principalType, id });
   }
   const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: body.level, grantedBy: caller.userId });
   return { grantId };
+}
+
+/** The code of a config share outside `/Agents` with an agent whose own rules leave `project.file.read` out (decision AD77). */
+export const AGENT_CANNOT_READ_FILES = 'agent_cannot_read_files';
+
+/**
+ * Decision AD77: an agent whose own rules leave `project.file.read` out reads
+ * no config path outside `/Agents`, whatever is shared with it
+ * (iam/path-access.ts `grantWithinAgentRules`). A share there would save and
+ * give it nothing, so it is refused, with what to do instead.
+ */
+async function refuseShareAgentCannotRead(projectId: string, path: string, agent: string, serviceAccountId: string): Promise<void> {
+  if (pathWithinFolder(path, CONFIG_TREE.agents)) return;
+  const { agentMayReadFiles } = await import('../config-releases/view');
+  if (await agentMayReadFiles(projectId, agent, serviceAccountId)) return;
+  fail(
+    422,
+    `Agent ${agent} cannot read files: its rules leave out project.file.read, so this share would give it nothing. Add project.file.read to the agent's rules, then share.`,
+    AGENT_CANNOT_READ_FILES,
+  );
 }
 
 /**

@@ -7180,6 +7180,66 @@ describe('session-log actions (runtime.actions.v1)', () => {
     }
   })
 
+  test('ordinary child-free pages retain the tail fast path', async () => {
+    const r = await boot({ script: [{ text: 'one' }, { text: 'two' }, { text: 'three' }] })
+    for (const text of ['first', 'second', 'third']) await promptAndSettle(r, text)
+    const rt = r.service.runtime()!
+    const full = piSessionLog(rt.sessionLogSnapshot()!, { hashes: false }).log
+    const manager: import('@earendil-works/pi-coding-agent').SessionManager = Reflect.get(rt, 'pi').session.sessionManager
+    const old = manager.getEntries().find((e) => e.type === 'message' && e.message.role === 'user')!
+    if (old.type !== 'message' || old.message.role !== 'user') throw new Error('missing native user message')
+    const content = old.message.content
+    let reads = 0
+    Object.defineProperty(old.message, 'content', { configurable: true, get() { reads++; return content } })
+    const snapshots = spyOn(rt, 'sessionLogSnapshot')
+    try {
+      const page = await call(r, '/log?limit=1', undefined, 'GET').then((res) => res.json()) as LogPage
+      expect(page.messages).toEqual(full.threads[0]!.messages.slice(-1))
+      expect(page.has_more).toBe(true)
+      expect(reads).toBe(0)
+      expect(snapshots).toHaveBeenCalledTimes(1)
+    } finally {
+      Object.defineProperty(old.message, 'content', { configurable: true, value: content, writable: true })
+      snapshots.mockRestore()
+    }
+  })
+
+  test('each request sees a live child and fresh root entries without changing full exports', async () => {
+    const r = await boot({ script: [
+      { tool: 'task', args: { description: 'live helper', prompt: 'answer', subagent_type: 'general' } },
+      { tool: 'bash', args: { command: 'echo child step' } }, { hold: 'child still running' },
+    ] })
+    const rt = r.service.runtime()!
+    expect((await prompt(r, rt.rootId, { parts: [{ type: 'text', text: 'start helper' }] })).status).toBe(204)
+    await waitFor(() => rt.childSessions().some((c) => {
+      const child = rt.childSession(String(c.id))!
+      return child.transcript.all().some((m) => m.parts.some((p) => p.type === 'text' && p.text.includes('child still running')))
+    }))
+    const id = String(rt.childSessions()[0]!.id)
+    const child = rt.childSession(id)!
+    const check = async () => {
+      const before = piSessionLog(rt.sessionLogSnapshot()!)
+      const materialized = spyOn(child.transcript, 'all')
+      try {
+        const root = await call(r, '/log?limit=40', undefined, 'GET').then((res) => res.json()) as LogPage
+        expect(root.messages).toEqual(before.log.threads[0]!.messages.filter((m) => m.kind !== 'context'))
+        expect(materialized).not.toHaveBeenCalled()
+      } finally { materialized.mockRestore() }
+      const page = await call(r, `/log?thread=${id}&include=context`, undefined, 'GET').then((res) => res.json()) as LogPage
+      expect(page.messages).toEqual(before.log.threads[1]!.messages)
+      const after = piSessionLog(rt.sessionLogSnapshot()!)
+      expect(after).toEqual(before)
+      for (const m of page.messages.filter((m) => m.kind !== 'context')) expect(rt.sessionLogLive(id, m.message_id)?.seq).toBe(m.seq)
+      return before.log
+    }
+    const before = await check()
+    const manager: import('@earendil-works/pi-coding-agent').SessionManager = Reflect.get(rt, 'pi').session.sessionManager
+    manager.appendMessage({ role: 'user', content: 'fresh native root entry', timestamp: Date.now() })
+    const after = await check()
+    expect(after.threads[0]!.messages.length).toBe(before.threads[0]!.messages.length + 1)
+    expect(after.threads[1]!.messages).toEqual(before.threads[1]!.messages)
+  })
+
   test('scoped native pages equal full exports through compaction, branching, missing spawns and fresh edits', async () => {
     const log = JSON.parse(readFileSync(join(import.meta.dir, '../../../../packages/api-contract/src/__tests__/fixtures/session-log/pi.v2.json'), 'utf8')) as import('@kortix/api-contract/session-log').SessionLog
     const workspace = mkdtempSync(join(tmpdir(), 'pi-harness-'))

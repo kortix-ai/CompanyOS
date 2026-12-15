@@ -115,6 +115,8 @@ export async function listReviewItems(
 export interface ReviewSummary {
   needs_you_total: number;
   needs_you_by_session: Record<string, number>;
+  /** How many items the Waiting and Done segments hold. Absent from an older server. */
+  segment_totals?: { waiting: number; done: number };
 }
 
 /**

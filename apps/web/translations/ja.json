@@ -1459,6 +1459,10 @@
         "review_automation": {
           "description": "レビュー待ちの提案された変更を通知します。2 営業日目にセッションを開始した人へ、5 営業日目にはマージできる人にも通知します。最後の操作から約 1 週間、最後のリマインダーから 1 日経っても待機中の変更は却下されます。作業は保持され、再オープンで戻して待機をやり直せます。古さを理由にマージされることはありません。",
           "name": "レビューのリマインダー"
+        },
+        "review_home": {
+          "name": "レビューをホームに",
+          "description": "ワークスペースを開くとレビューが表示され、対応が必要な順に並びます。レビューはサイドバーの先頭に表示されます。新しいセッションは引き続き入力画面を開きます。"
         }
       },
       "channelsSwitch": {
@@ -22259,7 +22263,12 @@
         "openSession": "セッションを開く",
         "noSession": "この変更には返信できるセッションがありません。",
         "notOpen": "この変更はもうオープンではありません。",
-        "failed": "返信を送信できませんでした。もう一度お試しください。"
+        "failed": "返信を送信できませんでした。もう一度お試しください。",
+        "placeholderChanges": "必要な変更を説明してください…",
+        "modeLabel": "返信の種類",
+        "textOnly": "レビューの返信はテキストのみ送信します。ファイルは送信されませんでした。",
+        "askHint": "質問です。記録は残りません。",
+        "changesHint": "エージェントがこの変更を修正します。"
       },
       "choices": {
         "title": "選択",
@@ -22338,6 +22347,9 @@
       "openSession": "セッションを開く",
       "dismiss": "却下",
       "dismissHint": "マージせずに閉じます。あとで再オープンできます。",
+      "copyBranch": "ブランチ名をコピー",
+      "branchCopied": "ブランチ名をコピーしました",
+      "branchCopyFailed": "ブランチ名をコピーできませんでした",
       "status": {
         "open": "オープン",
         "merged": "マージ済み",
@@ -22349,7 +22361,122 @@
       "moreOutputs": "+{count} 件",
       "showChanges": "{name} の変更を表示",
       "previewFile": "{name} をプレビュー",
-      "position": "{index} / {total}"
+      "position": "{index} / {total}",
+      "copyLink": "リンクをコピー",
+      "linkCopied": "リンクをコピーしました",
+      "copyFailed": "コピーできませんでした"
+    },
+    "reviewPage": {
+      "review": "レビュー",
+      "breadcrumb": "パンくずリスト",
+      "previous": "前の項目",
+      "next": "次の項目",
+      "mergeIt": "マージする",
+      "fixConflicts": "競合を解決",
+      "closeIt": "閉じる",
+      "openSession": "セッションを開く",
+      "reply": "返信",
+      "collapseReply": "返信を閉じる",
+      "q": {
+        "ready": "準備ができました。マージしますか？",
+        "readFirst": "{count, plural, other {先に # 件のファイルを読んでからマージしますか？}}",
+        "conflicts": "{count, plural, other {# 件のファイルが {base} と競合しています。先に解決しますか？}}",
+        "nothingToMerge": "これはすでに {base} にあります。閉じますか？",
+        "revising": "{agent} が変更を加えています。",
+        "merged": "{base} にマージしました。",
+        "reverted": "このマージは取り消されました。",
+        "dismissed": "却下しました。作業内容は保持されます。"
+      },
+      "why": {
+        "conflicts": "より新しい変更が {base} の同じ行を編集しました。エージェントがセッション内で解決でき、その後この変更はここに戻ります。",
+        "nothingToMerge": "この変更のすべての行はすでにベースブランチにあります。閉じても何も変わりません。"
+      },
+      "youAsked": "変更を依頼しました",
+      "round": "ラウンド {count}",
+      "conflict": "競合",
+      "deletes": "{count, plural, other {# 件のファイルを削除 · 表示}}",
+      "webPage": "Web ページ",
+      "more": "{count, plural, other {他 # 件}}",
+      "readFirst": "先に読む",
+      "everythingElse": "その他すべて",
+      "rootFolder": "最上位",
+      "files": "{count, plural, other {# 件のファイル}}",
+      "openFullDiff": "差分全体を開く",
+      "hideFullDiff": "差分全体を隠す",
+      "kind": {
+        "document": "ドキュメント",
+        "page": "Web ページ",
+        "image": "画像",
+        "video": "動画と音声",
+        "code": "コードとテキスト"
+      },
+      "browseAll": "{count} 件すべてを表示",
+      "browseTitle": "{count} 件のファイル",
+      "search": "ファイルを検索",
+      "noMatch": "一致するファイルはありません。",
+      "showing": "{total} 件中 {shown} 件を表示しています。検索して絞り込んでください。",
+      "view": {
+        "needs_you": "あなたの対応が必要",
+        "questions": "質問",
+        "waiting": "待機中",
+        "done": "完了"
+      },
+      "recent": "最近",
+      "loadMore": "さらに読み込む",
+      "empty": {
+        "needs_you": {
+          "title": "対応が必要なものはありません",
+          "description": "エージェントの新しい作業はここに表示されます。"
+        },
+        "waiting": {
+          "title": "待機中のものはありません",
+          "description": "エージェントに差し戻した変更はここに表示されます。"
+        },
+        "done": {
+          "title": "完了したものはまだありません",
+          "description": "マージまたは却下した作業はここに表示されます。"
+        }
+      },
+      "filter": {
+        "title": "絞り込み",
+        "active": "{count, plural, other {#件のフィルター}}",
+        "clear": "フィルターをクリア",
+        "emptyTitle": "一致する項目はありません",
+        "emptyDescription": "このビューにはフィルターに一致する項目がありません。",
+        "risk": {
+          "title": "リスク",
+          "high": "高リスク",
+          "medium": "中リスク",
+          "low": "低リスク"
+        },
+        "state": {
+          "title": "状態",
+          "conflict": "競合あり",
+          "ready": "マージ可能",
+          "nothing": "マージ対象なし"
+        },
+        "output": {
+          "title": "成果物",
+          "pdf": "PDF",
+          "doc": "ドキュメント",
+          "sheet": "シート",
+          "slides": "スライド",
+          "web": "ウェブページ",
+          "image": "画像",
+          "video": "動画",
+          "code": "コード",
+          "config": "設定",
+          "other": "その他のファイル"
+        }
+      },
+      "peek": {
+        "show": "リストを表示",
+        "hide": "リストを隠す",
+        "title": "レビューリスト",
+        "search": "変更を検索",
+        "count": "{count, plural, other {#件}}",
+        "close": "で閉じる"
+      }
     }
   },
   "commandPalette": {

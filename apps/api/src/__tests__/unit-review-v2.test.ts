@@ -23,6 +23,7 @@ function risk(over: Partial<StoredChangeRisk> = {}): StoredChangeRisk {
     blocked: null,
     head_sha: HEAD,
     base_sha: 'b'.repeat(40),
+    file_kinds: ['doc'],
     rules_version: RISK_RULES_VERSION,
     computed_at: '2026-12-02T09:00:00.000Z',
     ...over,
@@ -185,6 +186,12 @@ describe('C9 risk override', () => {
     const moved = changeRequestToReviewItem(cr({ metadata: meta, headCommitSha: 'c'.repeat(40) }));
     expect(moved.risk).toBe('low');
     expect((moved.detail as Record<string, unknown>).risk_override).toBeUndefined();
+  });
+
+  test('the review item names the kinds of file the change leaves, and why it cannot merge', () => {
+    const meta = { risk: risk({ file_kinds: ['pdf', 'sheet'], ready: false, blocked: { code: 'conflict', count: 2 } }) };
+    const item = changeRequestToReviewItem(cr({ metadata: meta }));
+    expect(item.detail).toMatchObject({ file_kinds: ['pdf', 'sheet'], blocked: { code: 'conflict', count: 2 } });
   });
 });
 

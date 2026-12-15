@@ -372,6 +372,7 @@ export function changeRequestToReviewItem(cr: ChangeRequestRow): ReviewItemDTO {
             files_changed: risk.files_changed,
             lines_changed: risk.lines_changed,
             risk_head_sha: risk.head_sha,
+            file_kinds: risk.file_kinds ?? [],
           }
         : {}),
       ...crOutcomeDetail(meta),

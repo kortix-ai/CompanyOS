@@ -219,14 +219,14 @@ export function CommentModeButton({ active, onToggle }: { active: boolean; onTog
     <Button
       type="button"
       variant="secondary"
-      size="sm"
       aria-pressed={active}
       data-testid="comment-mode"
       onClick={onToggle}
+      // The toolbar's size (Download's): one height and icon size across the row.
       // On: the mode is a state, so it takes the state hue until it is turned off.
-      className={cn(active && 'bg-kortix-blue/15 text-kortix-blue hover:bg-kortix-blue/15')}
+      className={cn('gap-1.5 active:scale-[0.96]', active && 'bg-kortix-blue/15 text-kortix-blue hover:bg-kortix-blue/15')}
     >
-      <ChatCircle />
+      <ChatCircle className="size-3.5" />
       {t('mode')}
     </Button>
   );

@@ -25,6 +25,13 @@ test('getReviewSummary reads the needs-you counts, not the list', async () => {
   expect(summary).toEqual({ needs_you_total: 3, needs_you_by_session: { s1: 2 } });
 });
 
+test('getReviewSummary carries how many items Waiting and Done hold', async () => {
+  nextBody = { needs_you_total: 3, needs_you_by_session: {}, segment_totals: { waiting: 0, done: 12 } };
+  const summary = await getReviewSummary('P1');
+  const totals: { waiting: number; done: number } | undefined = summary.segment_totals;
+  expect(totals).toEqual({ waiting: 0, done: 12 });
+});
+
 test('listReviewItems sends the page query and returns next_cursor', async () => {
   nextBody = { review_items: [], next_cursor: 'c2' };
   const page = await listReviewItems('P1', {

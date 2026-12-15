@@ -52,6 +52,8 @@ export interface ReviewChangeDetail {
   ready?: boolean;
   /** Why it cannot merge now (`conflict`, `nothing_to_merge`); null when it can. */
   blocked?: { code: string; count: number } | null;
+  /** The kinds of file the change leaves, for Review's Output filter. Absent until rated. */
+  fileKinds?: ('pdf' | 'doc' | 'sheet' | 'slides' | 'web' | 'image' | 'video' | 'code' | 'config' | 'other')[];
   /** Files and changed lines the merge lands. Absent until rated. */
   filesChanged?: number;
   linesChanged?: number;
@@ -326,7 +328,13 @@ function riskFacts(detail: AnyRecord): Partial<ReviewChangeDetail> {
     blocked: blocked && asString(blocked.code) ? { code: asString(blocked.code)!, count: asNumber(blocked.count) } : null,
     filesChanged: asNumber(detail.files_changed),
     linesChanged: asNumber(detail.lines_changed),
+    fileKinds: (asArray<unknown>(detail.file_kinds) ?? []).filter(isFileKind),
   };
+}
+
+const FILE_KINDS: readonly string[] = ['pdf', 'doc', 'sheet', 'slides', 'web', 'image', 'video', 'code', 'config', 'other'];
+function isFileKind(value: unknown): value is NonNullable<ReviewChangeDetail['fileKinds']>[number] {
+  return typeof value === 'string' && FILE_KINDS.includes(value);
 }
 
 const RISKS: readonly string[] = ['low', 'medium', 'high'];

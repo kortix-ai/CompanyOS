@@ -1279,6 +1279,10 @@
         "review_automation": {
           "name": "Review reminders",
           "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
+        },
+        "review_home": {
+          "name": "Review home",
+          "description": "Opening the workspace lands on Review, ranked by what needs you, and Review sits first in the sidebar. New session still opens the composer."
         }
       },
       "channelsSwitch": {
@@ -22299,13 +22303,18 @@
       "composer": {
         "label": "Reply to the agent",
         "placeholder": "What should the agent do next?",
+        "placeholderChanges": "Describe the changes you want…",
+        "modeLabel": "Reply as",
         "ask": "Ask",
         "changes": "Ask for changes",
         "sent": "Sent to the session",
         "openSession": "Open session",
         "noSession": "This change has no session to reply to.",
         "notOpen": "This change is no longer open.",
-        "failed": "Could not send the reply. Try again."
+        "failed": "Could not send the reply. Try again.",
+        "textOnly": "A review reply sends text only. The files were not sent.",
+        "askHint": "A question. Nothing is recorded.",
+        "changesHint": "The agent revises this change."
       },
       "choices": {
         "title": "Choose",
@@ -22384,6 +22393,9 @@
       "openSession": "Open session",
       "dismiss": "Dismiss",
       "dismissHint": "Close without merging. You can reopen it.",
+      "copyBranch": "Copy branch name",
+      "branchCopied": "Copied branch name",
+      "branchCopyFailed": "Couldn't copy branch name",
       "status": {
         "open": "Open",
         "merged": "Merged",
@@ -22395,7 +22407,122 @@
       "moreOutputs": "+{count} more",
       "showChanges": "Show the changes to {name}",
       "previewFile": "Preview {name}",
-      "position": "{index} of {total}"
+      "position": "{index} of {total}",
+      "copyLink": "Copy link",
+      "linkCopied": "Copied link",
+      "copyFailed": "Could not copy"
+    },
+    "reviewPage": {
+      "review": "Review",
+      "breadcrumb": "Breadcrumb",
+      "previous": "Previous item",
+      "next": "Next item",
+      "mergeIt": "Merge it",
+      "fixConflicts": "Fix conflicts",
+      "closeIt": "Close it",
+      "openSession": "Open session",
+      "reply": "Reply",
+      "collapseReply": "Close reply",
+      "q": {
+        "ready": "Ready for you. Merge it?",
+        "readFirst": "{count, plural, one {Read # file first, then merge?} other {Read # files first, then merge?}}",
+        "conflicts": "{count, plural, one {# file conflicts with {base}. Fix it first?} other {# files conflict with {base}. Fix them first?}}",
+        "nothingToMerge": "This is already in {base}. Close it?",
+        "revising": "{agent} is making your changes.",
+        "merged": "Merged into {base}.",
+        "reverted": "This merge was undone.",
+        "dismissed": "Dismissed. The work is kept."
+      },
+      "why": {
+        "conflicts": "A newer change edited the same lines in {base}. The agent can solve it in its session, then this change comes back here.",
+        "nothingToMerge": "Every line of this change is in the base branch already. Closing it changes nothing."
+      },
+      "youAsked": "You asked for changes",
+      "round": "Round {count}",
+      "conflict": "Conflict",
+      "deletes": "{count, plural, one {Deletes # file · Show} other {Deletes # files · Show}}",
+      "webPage": "Web page",
+      "more": "{count, plural, one {# more} other {# more}}",
+      "readFirst": "Read first",
+      "everythingElse": "Everything else",
+      "rootFolder": "Top level",
+      "files": "{count, plural, one {# file} other {# files}}",
+      "openFullDiff": "Open full diff",
+      "hideFullDiff": "Hide full diff",
+      "kind": {
+        "document": "Documents",
+        "page": "Web pages",
+        "image": "Images",
+        "video": "Videos and sound",
+        "code": "Code and text"
+      },
+      "browseAll": "Browse all {count}",
+      "browseTitle": "{count} files",
+      "search": "Search files",
+      "noMatch": "No file matches.",
+      "showing": "Showing {shown} of {total}. Search to narrow it.",
+      "view": {
+        "needs_you": "Needs you",
+        "questions": "Questions",
+        "waiting": "Waiting",
+        "done": "Done"
+      },
+      "recent": "Recent",
+      "loadMore": "Load more",
+      "empty": {
+        "needs_you": {
+          "title": "Nothing needs you",
+          "description": "New work from your agents shows up here."
+        },
+        "waiting": {
+          "title": "Nothing is waiting",
+          "description": "Changes you send back to an agent show up here."
+        },
+        "done": {
+          "title": "Nothing done yet",
+          "description": "Merged and dismissed work shows up here."
+        }
+      },
+      "filter": {
+        "title": "Filter",
+        "active": "{count, plural, one {# filter on} other {# filters on}}",
+        "clear": "Clear filters",
+        "emptyTitle": "Nothing matches",
+        "emptyDescription": "No item in this view matches these filters.",
+        "risk": {
+          "title": "Risk",
+          "high": "High risk",
+          "medium": "Medium risk",
+          "low": "Low risk"
+        },
+        "state": {
+          "title": "State",
+          "conflict": "Has conflicts",
+          "ready": "Ready to merge",
+          "nothing": "Nothing to merge"
+        },
+        "output": {
+          "title": "Output",
+          "pdf": "PDF",
+          "doc": "Doc",
+          "sheet": "Sheet",
+          "slides": "Slides",
+          "web": "Web page",
+          "image": "Image",
+          "video": "Video",
+          "code": "Code",
+          "config": "Config",
+          "other": "Other files"
+        }
+      },
+      "peek": {
+        "show": "Show list",
+        "hide": "Hide list",
+        "title": "Review list",
+        "search": "Search changes",
+        "count": "{count, plural, one {# item} other {# items}}",
+        "close": "to close"
+      }
     }
   },
   "commandPalette": {

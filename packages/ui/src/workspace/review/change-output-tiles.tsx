@@ -25,6 +25,7 @@ import {
 import { FileTypeIcon } from "../../icons/file-type-icon";
 import { cn } from "../../internal/lib/utils";
 import { splitPath } from "../../changes";
+import { ArrowsOutSimpleIcon as ArrowsOutSimple } from "@phosphor-icons/react";
 
 /** At most this many tiles; past it the last cell is "+N more". */
 export const OUTPUT_TILES = 6;
@@ -168,21 +169,27 @@ export function OutputTiles({
   projectId,
   headRef,
   onOpen,
+  max = OUTPUT_TILES,
+  className,
 }: {
   files: OutputTileFile[];
   projectId: string;
   headRef: string;
   onOpen: (path: string) => void;
+  /** At most this many cells; past it the last cell is "+N more". */
+  max?: number;
+  /** The grid's columns, when the default (2, then 3 when wide) does not fit. */
+  className?: string;
 }) {
   const tOutcome = useTranslations("hardcodedUi.reviewOutcome");
-  const overflow = files.length > OUTPUT_TILES;
-  const shown = overflow ? files.slice(0, OUTPUT_TILES - 1) : files;
+  const overflow = files.length > max;
+  const shown = overflow ? files.slice(0, max - 1) : files;
   const rest = files.length - shown.length;
   return (
     <div className="@container">
       <ul
         data-output-tiles=""
-        className="grid grid-cols-2 gap-x-3 gap-y-4 @2xl:grid-cols-3"
+        className={cn("grid grid-cols-2 gap-x-3 gap-y-4 @2xl:grid-cols-3", className)}
       >
         {shown.map((file) => (
           <li key={file.path}>
@@ -303,7 +310,16 @@ function TilePlaceholder({ name }: { name: string }) {
   );
 }
 
-function TileThumbnail({ path, name }: { path: string; name: string }) {
+function TileThumbnail({
+  path,
+  name,
+  scale = SCALE,
+}: {
+  path: string;
+  name: string;
+  /** The content draws at 1 / scale of the frame, then scales down. */
+  scale?: number;
+}) {
   const projectSource = useProjectFileSource();
   // Read only, and no header: a thumbnail shows the file and nothing else.
   const source = useMemo<FileSource>(
@@ -331,9 +347,9 @@ function TileThumbnail({ path, name }: { path: string; name: string }) {
   );
   const shown = status === "ready" && !failed && fitted;
   const scaled = {
-    width: `${100 / SCALE}%`,
-    height: `${100 / SCALE}%`,
-    transform: `scale(${SCALE})`,
+    width: `${100 / scale}%`,
+    height: `${100 / scale}%`,
+    transform: `scale(${scale})`,
     transformOrigin: "top left",
   } as const;
   return (
@@ -415,5 +431,162 @@ function HtmlThumbnail({
       tabIndex={-1}
       className="bg-background block size-full border-0"
     />
+  );
+}
+
+/**
+ * One output shown large, as the change's page shows its main output: the
+ * real first page, slide, sheet, image or web page in a muted frame, and a
+ * caption row under it with the type icon, the name, a short fact and an
+ * Expand button that opens the full preview. A video plays in place.
+ */
+export function OutputHero({
+  file,
+  projectId,
+  headRef,
+  onOpen,
+  meta,
+  playable = false,
+  frameClassName,
+}: {
+  file: OutputTileFile;
+  projectId: string;
+  headRef: string;
+  onOpen: (path: string) => void;
+  /** A short fact after the name: "PDF", "Web page", "+212". */
+  meta?: React.ReactNode;
+  /** A video or sound: the player takes clicks; the frame does not open the preview. */
+  playable?: boolean;
+  /** The frame's height or ratio. Default: a page-height frame. */
+  frameClassName?: string;
+}) {
+  const tOutcome = useTranslations("hardcodedUi.reviewOutcome");
+  const { name } = splitPath(file.path);
+  return (
+    <figure
+      data-output-hero={file.path}
+      title={file.path}
+      className="bg-card overflow-hidden rounded-xl border"
+    >
+      <div
+        className={cn(
+          "group bg-muted relative w-full overflow-hidden",
+          playable ? "aspect-video" : "h-96",
+          frameClassName,
+        )}
+      >
+        {projectId && headRef ? (
+          <ProjectFilesProvider value={{ projectId, ref: headRef }}>
+            {playable ? (
+              <PlayableOutput path={file.target} />
+            ) : (
+              <TileThumbnail path={file.target} name={name} scale={0.8} />
+            )}
+          </ProjectFilesProvider>
+        ) : (
+          <TilePlaceholder name={name} />
+        )}
+        {playable ? null : (
+          <>
+            <span
+              aria-hidden
+              className="bg-hover duration-fast pointer-events-none absolute inset-0 opacity-0 transition-opacity group-hover:opacity-100"
+            />
+            <button
+              type="button"
+              data-output-preview=""
+              aria-label={tOutcome("previewFile", { name })}
+              onClick={() => onOpen(file.target)}
+              className="focus-visible:ring-ring absolute inset-0 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+            />
+          </>
+        )}
+      </div>
+      <figcaption className="flex h-10 items-center gap-2 border-t pr-1.5 pl-3 text-sm">
+        <FileTypeIcon name={name} className="size-4 shrink-0" />
+        <span className="text-foreground min-w-0 truncate font-medium">{name}</span>
+        {meta ? (
+          <span className="text-muted-foreground shrink-0 tabular-nums">{meta}</span>
+        ) : null}
+        <button
+          type="button"
+          data-output-expand=""
+          aria-label={tOutcome("previewFile", { name })}
+          title={tOutcome("previewFile", { name })}
+          onClick={() => onOpen(file.target)}
+          className="text-muted-foreground hover:text-foreground hover:bg-hover focus-visible:ring-ring duration-fast ml-auto flex size-7 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:outline-none"
+        >
+          <ArrowsOutSimple aria-hidden className="size-4" />
+        </button>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** A video or sound at the change's head, with its own controls. */
+function PlayableOutput({ path }: { path: string }) {
+  const projectSource = useProjectFileSource();
+  const source = useMemo<FileSource>(
+    () => ({ ...projectSource, id: "change-head-player", editablePreview: false, save: undefined }),
+    [projectSource],
+  );
+  return (
+    <div data-output-player={path} className="absolute inset-0 flex items-center justify-center">
+      <FileSourceProvider value={source}>
+        <FileContentRenderer filePath={path} showHeader={false} readOnly compact />
+      </FileSourceProvider>
+    </div>
+  );
+}
+
+/**
+ * A small square picture of one output, for a sample strip: the image itself,
+ * or the type icon while it loads. Opens the preview at that file.
+ */
+export function OutputThumb({
+  file,
+  projectId,
+  headRef,
+  onOpen,
+  overlay,
+}: {
+  file: OutputTileFile;
+  projectId: string;
+  headRef: string;
+  onOpen: (path: string) => void;
+  /** Drawn over the picture: "+2,410" on the last cell. */
+  overlay?: React.ReactNode;
+}) {
+  const tOutcome = useTranslations("hardcodedUi.reviewOutcome");
+  const { name } = splitPath(file.path);
+  return (
+    <button
+      type="button"
+      data-output-thumb={file.path}
+      title={file.path}
+      aria-label={tOutcome("previewFile", { name })}
+      onClick={() => onOpen(file.target)}
+      className="group bg-muted focus-visible:ring-ring relative block aspect-square w-full overflow-hidden rounded-lg border focus-visible:ring-2 focus-visible:outline-none"
+    >
+      <span inert className="absolute inset-0 block">
+        {projectId && headRef ? (
+          <ProjectFilesProvider value={{ projectId, ref: headRef }}>
+            <TileThumbnail path={file.target} name={name} scale={0.5} />
+          </ProjectFilesProvider>
+        ) : (
+          <TilePlaceholder name={name} />
+        )}
+      </span>
+      {overlay ? (
+        <span className="bg-foreground/55 text-background absolute inset-0 flex items-center justify-center text-sm font-medium tabular-nums">
+          {overlay}
+        </span>
+      ) : (
+        <span
+          aria-hidden
+          className="bg-hover duration-fast pointer-events-none absolute inset-0 opacity-0 transition-opacity group-hover:opacity-100"
+        />
+      )}
+    </button>
   );
 }

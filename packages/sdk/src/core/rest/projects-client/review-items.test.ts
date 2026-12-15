@@ -112,9 +112,12 @@ describe('mapApiReviewItem', () => {
           blocked: { code: 'conflict', count: 2 },
           files_changed: 4,
           lines_changed: 79,
+          file_kinds: ['pdf', 'code', 'bogus'],
         },
       }),
     );
+    // Known kinds only: a value the server may add later is dropped, not guessed.
+    expect(detail.fileKinds).toEqual(['pdf', 'code']);
     expect(detail.riskReasons).toEqual([{ code: 'runs_code', count: 3, paths: ['src/a.ts'] }]);
     expect(detail.ready).toBe(false);
     expect(detail.blocked).toEqual({ code: 'conflict', count: 2 });

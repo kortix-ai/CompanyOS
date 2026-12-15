@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { AgentGrant } from '@kortix/db';
-import { RISK_RULES_VERSION, rateChangeRisk, storedRiskOf, type RiskFileChange, type RiskInput } from '../projects/change-request-risk';
+import { RISK_RULES_VERSION, changeFileKinds, rateChangeRisk, storedRiskOf, type RiskFileChange, type RiskInput } from '../projects/change-request-risk';
 
 const file = (path: string, over: Partial<RiskFileChange> = {}): RiskFileChange => ({
   path,
@@ -110,5 +110,32 @@ describe('change request risk', () => {
     expect(storedRiskOf({ risk }, 'def')).toBeNull();
     expect(storedRiskOf({ risk: { ...risk, rules_version: 0 } }, 'abc')).toBeNull();
     expect(storedRiskOf({}, 'abc')).toBeNull();
+  });
+});
+
+describe('change file kinds', () => {
+  test('names each kind of file the change leaves, once, in a fixed order', () => {
+    const kinds = changeFileKinds([
+      file('reports/q4.pdf'),
+      file('docs/plan.docx'),
+      file('notes/readme.md'),
+      file('data/pipeline.csv'),
+      file('site/index.html'),
+      file('assets/hero.svg'),
+      file('server/routes.ts'),
+      file('kortix.yaml'),
+      file('demo/clip.mp4'),
+      file('deck/pitch.pptx'),
+      file('misc/blob.bin'),
+    ]);
+    expect(kinds).toEqual(['pdf', 'doc', 'sheet', 'slides', 'web', 'image', 'video', 'code', 'config', 'other']);
+  });
+
+  test('a deleted file names no kind', () => {
+    expect(changeFileKinds([file('old.pdf', { status: 'D' }), file('new.csv')])).toEqual(['sheet']);
+  });
+
+  test('a change with no files names no kinds', () => {
+    expect(changeFileKinds([])).toEqual([]);
   });
 });

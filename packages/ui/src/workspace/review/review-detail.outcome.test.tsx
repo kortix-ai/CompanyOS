@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { TestUiHost } from '../../test-utils/ui-host';
 import type { ReviewActions } from './review-detail';
+import { ProjectFilesProvider } from '../../files/project/context';
 import type { ReviewItem } from './types';
 
 const win = new Window();
@@ -75,7 +76,9 @@ async function mount(item: ReviewItem, acts: ReviewActions) {
       <QueryClientProvider client={qc}>
         <IntlTestProvider>
           <TestUiHost>
-            <ReviewDetail item={item} actions={acts} onBack={() => undefined} onResolved={() => undefined} />
+            <ProjectFilesProvider value={{ projectId: 'p1', ref: '', defaultBranch: 'main' }}>
+              <ReviewDetail item={item} actions={acts} onBack={() => undefined} onResolved={() => undefined} />
+            </ProjectFilesProvider>
           </TestUiHost>
         </IntlTestProvider>
       </QueryClientProvider>,
@@ -86,204 +89,15 @@ async function mount(item: ReviewItem, acts: ReviewActions) {
 
 const buttons = (host: HTMLElement) => [...host.querySelectorAll('button')].map((b) => b.textContent?.trim());
 
-test('the pane leads with the result, then refs, properties, risk, outputs, checks and the diff list, unfolded', async () => {
+test('a change with no session and no branch still has a ⋯ menu: Copy link', async () => {
   const { host, unmount } = await mount(
-    change('needs_you', 'medium', {
-      outcomeSummary: 'Pricing page offers yearly billing',
-      previewUrl: 'https://preview.example.test/pricing',
-      checked: ['Page builds'],
-      riskReasons: [{ code: 'runs_code', count: 2, paths: [] }],
-      advanced: {
-        headRef: 'h',
-        baseRef: 'main',
-        headSha: '',
-        baseSha: '',
-        additions: 3,
-        deletions: 1,
-        files: [{ path: 'src/pricing.ts', status: 'modified', additions: 3, deletions: 1 }],
-        mergeMode: 'merge',
-      },
+    change('needs_you', 'low', {
+      advanced: { headRef: '', baseRef: '', headSha: '', baseSha: '', additions: 0, deletions: 0, files: [], mergeMode: 'merge' },
     }),
-    actions(),
-  );
-  try {
-    expect(host.querySelector('h1')?.textContent).toBe('Pricing page offers yearly billing');
-    const order = [...host.querySelectorAll('[data-pane-part]')].map((el) => el.getAttribute('data-pane-part'));
-    expect(order).toEqual(['properties', 'risk', 'what-changed', 'checked', 'changes']);
-    expect(host.querySelector('[data-testid="change-refs"]')?.textContent).toContain('main');
-    expect(host.querySelector('[data-testid="change-counts"]')?.textContent).toContain('+3');
-    // One property row: status, risk, time, refs and counts; no author.
-    expect(host.querySelector('[data-testid="change-status"]')?.textContent).toBe('Open');
-    const badge = host.querySelector('[data-testid="risk-badge"]')!;
-    expect(badge.getAttribute('data-risk')).toBe('medium');
-    expect(badge.textContent).toContain('Medium risk');
-    expect(badge.querySelector('[data-risk-glyph="medium"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="change-author"]')).toBeNull();
-    const row = host.querySelector('[data-pane-part="properties"]')!;
-    expect([...row.children].map((el) => el.getAttribute('data-testid'))).toEqual([
-      'change-status',
-      'risk-badge',
-      'change-time',
-      'change-refs',
-      'change-counts',
-    ]);
-    expect(row.textContent).not.toContain('Growth agent');
-    const risk = host.querySelector('[data-testid="risk-summary"]')!;
-    expect(risk.textContent).toContain('Read what changed');
-    expect(risk.textContent).toContain('Changes code that runs');
-    expect(host.textContent).toContain('Reported by the agent');
-    // The preview is a link row in What changed, named by its host.
-    const link = host.querySelector('[data-output-link]')!;
-    expect(link.textContent).toContain('preview.example.test');
-    expect(link.querySelector('a')?.getAttribute('href')).toBe('https://preview.example.test/pricing');
-    // No fold: the diff list is in the page.
-    expect(host.textContent).not.toContain('How it was built');
-    expect(host.querySelector('[data-slot="collapsible-trigger"]')).toBeNull();
-    // One primary, one secondary in the toolbar; Dismiss is not a button there.
-    expect(buttons(host)).toEqual(expect.arrayContaining(['Ask for changes', 'Merge']));
-    expect(buttons(host)).not.toContain('Dismiss');
-  } finally {
-    unmount();
-  }
-});
-
-test('the header is a breadcrumb: the number, then the title, with no workspace name or state chip', async () => {
-  const { host, unmount } = await mount(change('needs_you', 'low'), actions());
-  try {
-    const header = host.querySelector('header')!;
-    const crumb = header.querySelector('[data-testid="pane-crumb"]')!;
-    expect(crumb.textContent).toBe('#7Add yearly billing');
-    expect(header.textContent).not.toContain('Synthetic');
-    expect(header.textContent).not.toContain('Open');
-    expect(header.querySelector('[data-testid="risk-badge"]')).toBeNull();
-    // Close stands apart from the actions.
-    expect(header.querySelector('[aria-label="Close"]')).not.toBeNull();
-  } finally {
-    unmount();
-  }
-});
-
-test('the ⋯ menu holds Open session and Dismiss, and Dismiss resolves the change', async () => {
-  const resolved: string[] = [];
-  const opened: string[] = [];
-  const item = { ...change('needs_you', 'low'), sessionId: 'ses-1' } as Change;
-  const { host, unmount } = await mount(
-    item,
-    actions({ resolve: (_id, status) => resolved.push(status), openSession: (id) => opened.push(id) }),
-  );
-  try {
-    expect(buttons(host)).not.toContain('Open session');
-    const trigger = host.querySelector<HTMLElement>('[data-testid="change-overflow"]')!;
-    expect(trigger.getAttribute('aria-label')).toBe('More actions');
-    await act(async () => {
-      trigger.click();
-    });
-    const dismiss = document.querySelector<HTMLElement>('[data-testid="change-dismiss"]')!;
-    expect(dismiss.textContent).toContain('Dismiss');
-    expect(dismiss.textContent).toContain('Close without merging. You can reopen it.');
-    expect(document.body.textContent).toContain('Open session');
-    await act(async () => dismiss.click());
-    expect(resolved).toEqual(['dismissed']);
-  } finally {
-    unmount();
-  }
-});
-
-test('a viewer who may not dismiss and has no session gets no ⋯ menu', async () => {
-  const { host, unmount } = await mount(
-    change('needs_you', 'low'),
     actions({ allows: (_item, verdict) => verdict !== 'dismiss' }),
   );
   try {
-    expect(host.querySelector('[data-testid="change-overflow"]')).toBeNull();
-  } finally {
-    unmount();
-  }
-});
-
-test('each "path: description" line is a file row with its type glyph; a line without a path stays text', async () => {
-  const { host, unmount } = await mount(
-    change('needs_you', 'low', {
-      whatChanged: [
-        'reports/q3/summary.pdf: Quarterly summary for the board',
-        'proposal.docx: Draft proposal',
-        'decks/kickoff.pptx: Kickoff slides',
-        'data/forecast.xlsx: Forecast model',
-        'data/leads.csv: Cleaned lead list',
-        'site/index.html: Landing page',
-        'notes/README.md: How to run it',
-        'img/hero.png: Hero image',
-        'img/team.jpg: Team photo',
-        'bin/tool.wasm: Build output',
-        'Rewrote the intro to be shorter',
-      ],
-    }),
-    actions(),
-  );
-  try {
-    const rows = [...host.querySelectorAll<HTMLElement>('[data-output-file]')];
-    const icon = (path: string) => rows.find((r) => r.dataset.outputFile === path)?.dataset.fileIcon;
-    expect(rows).toHaveLength(8);
-    expect(icon('reports/q3/summary.pdf')).toBe('pdf');
-    expect(icon('proposal.docx')).toBe('doc');
-    expect(icon('decks/kickoff.pptx')).toBe('slides');
-    expect(icon('data/forecast.xlsx')).toBe('sheet');
-    expect(icon('data/leads.csv')).toBe('sheet');
-    expect(icon('site/index.html')).toBe('web');
-    expect(icon('notes/README.md')).toBe('text');
-    expect(icon('img/hero.png')).toBe('image');
-    // Each family has its own colour.
-    const tone = (path: string) =>
-      rows.find((r) => r.dataset.outputFile === path)?.querySelector('svg[data-file-kind]')?.getAttribute('class');
-    expect(tone('reports/q3/summary.pdf')).toContain('text-kortix-red');
-    expect(tone('proposal.docx')).toContain('text-kortix-blue');
-    expect(tone('data/forecast.xlsx')).toContain('text-kortix-green');
-    expect(tone('decks/kickoff.pptx')).toContain('text-kortix-orange');
-    expect(tone('img/hero.png')).toContain('text-kortix-purple');
-    expect(tone('notes/README.md')).toContain('text-muted-foreground');
-    // Name in ink, its folder and the note muted.
-    const pdf = rows[0];
-    expect(pdf.querySelector('.font-medium')?.textContent).toBe('summary.pdf');
-    expect(pdf.textContent).toContain('reports/q3');
-    expect(pdf.textContent).toContain('Quarterly summary for the board');
-    // Past eight rows the rest fold into a count; the plain line stays text.
-    expect(host.textContent).toContain('2 more files');
-    const text = host.querySelector('[data-pane-part="what-changed"] ul.list-disc');
-    expect(text?.textContent).toBe('Rewrote the intro to be shorter');
-  } finally {
-    unmount();
-  }
-});
-
-test('a change whose agent reported nothing lists the files it adds as its outputs', async () => {
-  const { host, unmount } = await mount(
-    { ...change('needs_you', 'low', {
-      // The SDK's fallback when the agent reported nothing: the row's summary.
-      whatChanged: ['#7 · h → main'],
-      advanced: {
-        headRef: 'h',
-        baseRef: 'main',
-        headSha: '',
-        baseSha: '',
-        additions: 40,
-        deletions: 2,
-        mergeMode: 'merge',
-        files: [
-          { path: 'out/report.pdf', status: 'added', additions: 0, deletions: 0 },
-          { path: 'out/table.csv', status: 'added', additions: 30, deletions: 0 },
-          { path: 'src/app.ts', status: 'modified', additions: 10, deletions: 2 },
-        ],
-      },
-    }), summary: 'Proposed from a session' } as Change,
-    actions(),
-  );
-  try {
-    const rows = [...host.querySelectorAll<HTMLElement>('[data-output-file]')].map((r) => r.dataset.outputFile);
-    expect(rows).toEqual(['out/report.pdf', 'out/table.csv']);
-    expect(host.querySelector('[data-pane-part="what-changed"]')?.textContent).not.toContain('→ main');
-    // A row that names a file in the diff shows its changes.
-    const row = host.querySelector('[data-output-file="out/report.pdf"] button');
-    expect(row?.getAttribute('aria-label')).toBe('Show the changes to report.pdf');
+    expect(host.querySelector('[data-testid="change-overflow"]')).not.toBeNull();
   } finally {
     unmount();
   }
@@ -308,33 +122,6 @@ test('parseOutcomeLine reads a path and its note, and leaves a sentence alone', 
   expect(parseOutcomeLine('See https://example.test: docs')).toBeNull();
 });
 
-test('without an outcome summary the title is the result sentence', async () => {
-  const { host, unmount } = await mount(change('needs_you', 'low'), actions());
-  try {
-    expect(host.querySelector('h1')?.textContent).toBe('Add yearly billing');
-    const risk = host.querySelector('[data-testid="risk-summary"]')!;
-    expect(risk.textContent).toBe('Safe to merge without reading');
-    expect(host.querySelector('[data-risk-glyph="low"]')).not.toBeNull();
-  } finally {
-    unmount();
-  }
-});
-
-test('high risk tells the reader to ask someone who knows the area', async () => {
-  const { host, unmount } = await mount(
-    change('needs_you', 'high', { riskReasons: [{ code: 'grant_change', count: 1, paths: [] }] }),
-    actions(),
-  );
-  try {
-    const risk = host.querySelector('[data-testid="risk-summary"]')!;
-    expect(risk.textContent).toContain('Ask someone who knows this area, or open the session');
-    expect(risk.textContent).toContain('Changes what an agent is allowed to do');
-    expect(host.querySelector('[data-risk-glyph="high"]')).not.toBeNull();
-  } finally {
-    unmount();
-  }
-});
-
 test('a reverted merge reads "Reverted" in its status, with no note repeating it', async () => {
   const { host, unmount } = await mount(change('approved', 'low', { revertedAt: '2026-12-01T10:00:00Z' }), actions({}));
   try {
@@ -353,70 +140,6 @@ test('a change auto-merge merged reads "Merged automatically"', async () => {
     expect(host.querySelector('[data-testid="merge-note"]')?.textContent).toBe('Merged automatically');
   } finally {
     unmount();
-  }
-});
-
-test('an output row opens the full-screen preview at the head; the arrows step through outputs and Esc closes it', async () => {
-  const { ProjectFilesProvider } = await import('../../files/project/context');
-  const item = change('needs_you', 'low', {
-    whatChanged: ['reports/q3.pdf: Board summary', 'plans/tasks.xlsx: Task tracker'],
-    advanced: {
-      headRef: 'h',
-      baseRef: 'main',
-      headSha: 'a'.repeat(40),
-      baseSha: '',
-      additions: 0,
-      deletions: 0,
-      files: [
-        { path: 'reports/q3.pdf', status: 'added', additions: 0, deletions: 0 },
-        { path: 'plans/tasks.xlsx', status: 'added', additions: 0, deletions: 0 },
-        { path: 'old/draft.docx', status: 'deleted', additions: 0, deletions: 0 },
-      ],
-      mergeMode: 'merge',
-    },
-  });
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={qc}>
-        <IntlTestProvider>
-          <TestUiHost>
-            <ProjectFilesProvider value={{ projectId: 'project-1', ref: '' }}>
-              <ReviewDetail item={item} actions={actions()} onBack={() => undefined} onResolved={() => undefined} />
-            </ProjectFilesProvider>
-          </TestUiHost>
-        </IntlTestProvider>
-      </QueryClientProvider>,
-    ),
-  );
-  const dialog = () => document.body.querySelector<HTMLElement>('[data-file-preview-overlay][role="dialog"]');
-  const key = (k: string) =>
-    act(async () => {
-      window.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true }) as unknown as Event);
-    });
-  try {
-    expect(dialog()).toBeNull();
-    // Both outputs are previewable: each is a tile, and the tile opens the preview.
-    expect(host.querySelectorAll('[data-output-tiles] [data-output-file]')).toHaveLength(2);
-    const row = host.querySelector<HTMLButtonElement>('[data-output-file="reports/q3.pdf"] button');
-    expect(row?.getAttribute('aria-label')).toBe('Preview q3.pdf');
-    await act(async () => row!.click());
-    expect(dialog()).not.toBeNull();
-    // The deleted file is not an output to open: two, not three.
-    expect(dialog()!.querySelector('[data-file-position]')?.textContent).toBe('1 of 2');
-    expect(dialog()!.querySelector('[data-file-type]')?.textContent).toBe('PDF');
-    // A fixed set of files at one commit: no history control.
-    expect(dialog()!.textContent).not.toContain('History');
-    await key('ArrowRight');
-    expect(dialog()!.querySelector('[data-file-position]')?.textContent).toBe('2 of 2');
-    expect(dialog()!.querySelector('[data-file-type]')?.textContent).toBe('XLSX');
-    await key('Escape');
-    expect(dialog()).toBeNull();
-  } finally {
-    act(() => root.unmount());
   }
 });
 
@@ -463,7 +186,7 @@ test('the risk glyph reads like a priority: dashes, one or two of three bars, a 
   }
 });
 
-test('the property row is icon and word, with no pill: status per state, risk and time', async () => {
+test('the property row: status is a tinted badge per state; risk, time and counts are icon and word', async () => {
   const cases = [
     [change('needs_you', 'low'), 'open', 'Open'],
     [change('approved', 'low'), 'merged', 'Merged'],
@@ -478,8 +201,11 @@ test('the property row is icon and word, with no pill: status per state, risk an
       expect(status.getAttribute('data-status')).toBe(state);
       expect(status.textContent).toBe(label);
       expect(status.querySelector('svg')).not.toBeNull();
-      // No pill around a property: the only badges are the two refs.
-      const props = [...row.children].filter((el) => el.getAttribute('data-testid') !== 'change-refs');
+      // The status is a read-only badge: a tint and a 1px inset edge, no shadow.
+      expect(status.getAttribute('class')).toContain('shadow-[inset_0_0_0_1px_var(--border)]');
+      expect(status.getAttribute('class')).toMatch(/bg-(kortix-blue|kortix-green|muted)/);
+      // Every other property stays an icon and a word, with no pill.
+      const props = [...row.children].filter((el) => el !== status);
       for (const el of props) {
         expect(el.querySelector('[data-slot="badge"]')).toBeNull();
         expect(el.outerHTML).not.toContain('ring-1');
@@ -500,29 +226,19 @@ test('the property row is icon and word, with no pill: status per state, risk an
   }
 });
 
-test('the refs are two secondary mono badges joined by an arrow; a long head is cut', async () => {
+test('the branch is not on the page; the ⋯ menu offers Copy branch name with the full branch', async () => {
   const head = 'kortix/session-3f2b9c1e-8a77-4c1d-9e0f-2b6a1c9d7e55';
   const { host, unmount } = await mount(
     change('needs_you', 'low', {
       advanced: { headRef: head, baseRef: 'main', headSha: '', baseSha: '', additions: 3, deletions: 1, files: [], mergeMode: 'merge' },
     }),
-    actions(),
+    actions({ allows: (_item, verdict) => verdict !== 'dismiss' }),
   );
   try {
-    const refs = host.querySelector('[data-testid="change-refs"]')!;
-    const base = refs.querySelector('[data-ref="base"]')!;
-    const tip = refs.querySelector('[data-ref="head"]')!;
-    for (const badge of [base, tip]) {
-      expect(badge.getAttribute('data-slot')).toBe('badge');
-      expect(badge.className).toContain('bg-secondary');
-      expect(badge.className).toContain('font-mono');
-    }
-    expect(base.textContent).toBe('main');
-    expect(tip.textContent).toBe(head);
-    expect(tip.querySelector('.truncate')).not.toBeNull();
-    const arrow = refs.querySelector('svg[aria-label="into"]')!;
-    expect(arrow.getAttribute('class')).toContain('size-3.5');
-    expect(refs.textContent).not.toContain('←');
+    expect(host.textContent).not.toContain(head);
+    expect(host.querySelector('[data-ref]')).toBeNull();
+    // No session and no dismiss: the branch alone keeps the menu.
+    expect(host.querySelector('[data-testid="change-overflow"]')).not.toBeNull();
   } finally {
     unmount();
   }
@@ -548,205 +264,244 @@ test('the time property carries the full timestamp in the reader\'s zone', async
   }
 });
 
-test('previewable outputs are a grid of tiles, capped with "+N more"; a tile and "+N more" open the preview', async () => {
-  const { ProjectFilesProvider } = await import('../../files/project/context');
-  const paths = [
-    'out/a.pdf',
-    'out/b.docx',
-    'out/c.pptx',
-    'out/d.xlsx',
-    'out/e.png',
-    'out/f.md',
-    'out/g.csv',
-    'out/h.html',
-  ];
-  const item = change('needs_you', 'low', {
-    whatChanged: [...paths.map((p) => `${p}: Output ${p.slice(4, 5)}`), 'src/build.py: Build script'],
-    advanced: {
-      headRef: 'h',
-      baseRef: 'main',
-      headSha: 'b'.repeat(40),
-      baseSha: '',
-      additions: 0,
-      deletions: 0,
-      files: [...paths, 'src/build.py'].map((path) => ({ path, status: 'added', additions: 0, deletions: 0 })),
-      mergeMode: 'merge',
-    },
-  });
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={qc}>
-        <IntlTestProvider>
-          <TestUiHost>
-            <ProjectFilesProvider value={{ projectId: 'project-1', ref: '' }}>
-              <ReviewDetail item={item} actions={actions()} onBack={() => undefined} onResolved={() => undefined} />
-            </ProjectFilesProvider>
-          </TestUiHost>
-        </IntlTestProvider>
-      </QueryClientProvider>,
-    ),
-  );
-  const dialog = () => document.body.querySelector<HTMLElement>('[data-file-preview-overlay][role="dialog"]');
-  try {
-    const grid = host.querySelector('[data-output-tiles]')!;
-    const tiles = [...grid.querySelectorAll<HTMLElement>('[data-output-file]')];
-    // Six cells: five tiles and "+3 more".
-    expect(tiles.map((t) => t.dataset.outputFile)).toEqual(paths.slice(0, 5));
-    expect(grid.querySelector('[data-output-more]')?.textContent).toBe('+3 more');
-    // Under the frame: the coloured type icon and the file name, nothing else.
-    const first = tiles[0];
-    expect(first.querySelector('svg[data-file-kind="pdf"]')).not.toBeNull();
-    expect(first.textContent).toBe('a.pdf');
-    expect(first.getAttribute('title')).toBe('out/a.pdf');
-    // Code is not a tile: it stays a compact row.
-    expect(grid.querySelector('[data-output-file="src/build.py"]')).toBeNull();
-    expect(host.querySelector('li[data-output-file="src/build.py"]')).not.toBeNull();
-    // A tile opens the full-screen preview at its file.
-    await act(async () => tiles[2].querySelector('button')!.click());
-    expect(dialog()!.querySelector('[data-file-position]')?.textContent).toBe('3 of 9');
-    expect(dialog()!.querySelector('[data-file-type]')?.textContent).toBe('PPTX');
-    await act(async () => {
-      window.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }) as unknown as Event);
-    });
-    expect(dialog()).toBeNull();
-    // "+3 more" opens the preview at the first output the grid does not show.
-    await act(async () => grid.querySelector<HTMLButtonElement>('[data-output-more]')!.click());
-    expect(dialog()!.querySelector('[data-file-position]')?.textContent).toBe('6 of 9');
-    expect(dialog()!.querySelector('[data-file-type]')?.textContent).toBe('MD');
-  } finally {
-    act(() => root.unmount());
-  }
+
+const files = (...paths: string[]) =>
+  paths.map((path) => ({ path, status: 'added' as const, additions: 10, deletions: 0 }));
+const withFiles = (list: ReturnType<typeof files>, extra: Record<string, unknown> = {}) => ({
+  advanced: { headRef: 'h', baseRef: 'main', headSha: 'abc', baseSha: '', additions: 0, deletions: 0, files: list, mergeMode: 'merge' },
+  ...extra,
 });
+const pill = (host: HTMLElement) => host.querySelector('[data-testid="pill-primary"]')?.textContent ?? null;
+const shape = (host: HTMLElement) => host.querySelector('[data-output-shape]')?.getAttribute('data-output-shape') ?? null;
 
-async function mountWithDiff(item: Change, files: { path: string; status: string }[], patch: string) {
-  const { ProjectFilesProvider } = await import('../../files/project/context');
-  const { changeRequestKeys } = await import('../../files/project/hooks/use-change-requests');
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
-  // The diff read is cached with the revision it pairs (`ChangeRequestDiffWithRevision`).
-  qc.setQueryData(changeRequestKeys.diff('project-1', 'cr-7'), {
-    diff: {
-      files: files.map((f) => ({ ...f, additions: 2, deletions: 0 })),
-      patch,
-      files_changed: files.length,
-      additions: 2 * files.length,
-      deletions: 0,
-      head_sha: 'c'.repeat(40),
-    },
-  });
-  // No observer: the Changes list mounts at once.
-  const io = globalThis.IntersectionObserver;
-  // @ts-expect-error -- removed for this render only
-  delete globalThis.IntersectionObserver;
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={qc}>
-        <IntlTestProvider>
-          <TestUiHost>
-            <ProjectFilesProvider value={{ projectId: 'project-1', ref: '' }}>
-              <ReviewDetail item={item} actions={actions()} onBack={() => undefined} onResolved={() => undefined} />
-            </ProjectFilesProvider>
-          </TestUiHost>
-        </IntlTestProvider>
-      </QueryClientProvider>,
-    ),
-  );
-  if (io) globalThis.IntersectionObserver = io;
-  return { host, unmount: () => act(() => root.unmount()) };
-}
-
-test('Changes lists only text and code, in one bordered list with no chevron; a row folds its diff', async () => {
-  const files = [
-    { path: 'out/a.pdf', status: 'added' },
-    { path: 'out/b.docx', status: 'added' },
-    { path: 'out/c.png', status: 'added' },
-    { path: 'notes/plan.md', status: 'added' },
-    { path: 'src/build.py', status: 'added' },
-  ];
-  const { host, unmount } = await mountWithDiff(
-    change('needs_you', 'low', { whatChanged: files.map((f) => `${f.path}: Output`) }),
-    files,
-    // No patch text: the open rows say so instead of mounting the diff view.
-    '',
+test('the page reads title, properties, then one agent message with the decision as its bold line', async () => {
+  const { host, unmount } = await mount(
+    change('needs_you', 'low', {
+      outcomeSummary: 'The pricing page offers yearly billing',
+      checked: ['Page builds'],
+      verification: [
+        { label: 'Lint passed', tone: 'success' },
+        { label: 'The tests did not run', tone: 'warning' },
+      ],
+      ...withFiles(files('docs/pricing.pdf')),
+    }),
+    actions(),
   );
   try {
-    const section = host.querySelector('[data-pane-part="changes"]')!;
-    const rows = [...section.querySelectorAll<HTMLElement>('[data-change-file]')];
-    expect(rows.map((r) => r.dataset.changeFile)).toEqual(['notes/plan.md', 'src/build.py']);
-    // One rounded bordered container, rows divided inside it.
-    const list = rows[0].parentElement!;
-    for (const cls of ['rounded-lg', 'border', 'divide-y']) expect(list.className).toContain(cls);
-    expect(rows[0].className).not.toContain('border-b');
-    // No chevron: the row's only glyphs are none; the whole row folds the diff.
-    const toggle = rows[1].querySelector<HTMLElement>('[aria-expanded]')!;
-    expect(toggle.querySelector('svg')).toBeNull();
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    await act(async () => toggle.click());
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    // The full-screen preview still pages through every output.
-    await act(async () => host.querySelector<HTMLButtonElement>('[data-output-file="out/a.pdf"] button')!.click());
-    expect(document.body.querySelector('[data-file-position]')?.textContent).toBe('1 of 5');
+    expect(host.querySelector('h1')?.textContent).toBe('Add yearly billing');
+    const crumb = host.querySelector('[data-testid="pane-crumb"]')!.textContent;
+    expect(crumb).toBe('Review/#7Add yearly billing');
+    const order = [...host.querySelectorAll('[data-pane-part]')].map((el) => el.getAttribute('data-pane-part'));
+    // What the agent checked stays off the page; a warning still shows.
+    expect(order).toEqual(['properties', 'message', 'warnings', 'pill']);
+    expect(host.textContent).not.toContain('Page builds');
+    expect(host.textContent).not.toContain('Lint passed');
+    expect(host.querySelector('[data-pane-part="warnings"]')?.textContent).toBe('The tests did not run');
+    const message = host.querySelector('[data-pane-part="message"]')!;
+    expect(message.textContent).toContain('Growth agent');
+    // A plain ready change has no question line: the pill already says Merge it.
+    expect(host.querySelector('[data-testid="change-question"]')).toBeNull();
+    expect(message.textContent).toContain('The pricing page offers yearly billing');
+    // The one verb is in the pill; the header holds no verdict.
+    expect(pill(host)).toBe('Merge it');
+    expect([...host.querySelectorAll('header button')].some((b) => b.textContent === 'Merge')).toBe(false);
   } finally {
     unmount();
   }
 });
 
-test('a change whose files are all previewed in What changed has no Changes section', async () => {
-  const files = [
-    { path: 'out/a.pdf', status: 'added' },
-    { path: 'out/b.xlsx', status: 'added' },
+test('the question and the pill follow the state: conflicts, nothing to merge, revising, merged', async () => {
+  const cases: [Change, string, string | null][] = [
+    // No change request id: the item's own conflict list stands (no live merge check).
+    [change('needs_you', 'low', { crId: undefined, conflicts: ['src/a.ts', 'src/b.ts'] }), '2 files conflict with main. Fix them first?', 'Fix conflicts'],
+    [change('waiting', 'low'), 'Growth agent is making your changes.', null],
+    [change('approved', 'low'), 'Merged into main.', null],
+    [change('dismissed', 'low'), 'Dismissed. The work is kept.', null],
   ];
-  const { host, unmount } = await mountWithDiff(
-    change('needs_you', 'low', { whatChanged: files.map((f) => `${f.path}: Output`) }),
-    files,
-    '',
-  );
-  try {
-    expect(host.querySelector('[data-pane-part="changes"]')).toBeNull();
-    expect(host.querySelectorAll('[data-output-tiles] [data-output-file]')).toHaveLength(2);
-  } finally {
-    unmount();
-  }
-});
-
-test('the risk guidance is an Alert in the level\'s tone, led by the risk glyph', async () => {
-  const tone = { low: 'bg-kortix-blue/15', medium: 'bg-kortix-orange/15', high: 'bg-kortix-red/15' } as const;
-  for (const level of ['low', 'medium', 'high'] as const) {
-    const { host, unmount } = await mount(
-      change('needs_you', level, { riskReasons: level === 'low' ? [] : [{ code: 'runs_code', count: 1, paths: [] }] }),
-      actions(),
-    );
+  for (const [item, question, verb] of cases) {
+    const { host, unmount } = await mount(item, actions());
     try {
-      const alert = host.querySelector('[data-testid="risk-summary"]')!;
-      expect(alert.getAttribute('data-slot')).toBe('alert');
-      expect(alert.className).toContain(tone[level]);
-      expect(alert.querySelector('[data-slot="alert-media"] svg')).not.toBeNull();
-      expect(alert.querySelector('[data-slot="alert-glyph"]')).toBeNull();
+      expect(host.querySelector('[data-testid="change-question"]')?.textContent).toBe(question);
+      expect(pill(host)).toBe(verb);
+    } finally {
+      unmount();
+    }
+  }
+  // A change waiting on the agent opens its session from the pill.
+  const opened: string[] = [];
+  const { host, unmount } = await mount(
+    { ...change('waiting', 'low'), sessionId: 's-9' } as Change,
+    actions({ openSession: (id) => void opened.push(id) }),
+  );
+  try {
+    expect(pill(host)).toBe('Open session');
+    act(() => (host.querySelector('[data-testid="pill-primary"]') as HTMLButtonElement).click());
+    expect(opened).toEqual(['s-9']);
+  } finally {
+    unmount();
+  }
+});
+
+test('conflicting files are listed in the message, and Fix conflicts starts the recovery', async () => {
+  const recovered: string[][] = [];
+  const { host, unmount } = await mount(
+    change('needs_you', 'low', { crId: undefined, conflicts: ['src/billing/charge.ts'] }),
+    actions({ recoverChange: (_item, conflicts) => void recovered.push(conflicts) }),
+  );
+  try {
+    const list = host.querySelector('[data-pane-part="conflicts"]')!;
+    expect(list.textContent).toContain('src/billing/charge.ts');
+    expect(list.textContent).toContain('Conflict');
+    act(() => (host.querySelector('[data-testid="pill-primary"]') as HTMLButtonElement).click());
+    expect(recovered).toEqual([['src/billing/charge.ts']]);
+  } finally {
+    unmount();
+  }
+});
+
+test('Dismiss is an icon in the pill, not in the ⋯ menu, and resolves the change', async () => {
+  const resolved: unknown[][] = [];
+  const { host, unmount } = await mount(
+    { ...change('needs_you', 'low'), sessionId: 's-1' } as Change,
+    actions({ resolve: (...args) => void resolved.push(args), openSession: () => undefined }),
+  );
+  try {
+    const dismiss = host.querySelector('[data-testid="action-pill"] [data-testid="change-dismiss"]') as HTMLButtonElement;
+    expect(dismiss.getAttribute('aria-label')).toBe('Dismiss');
+    act(() => dismiss.click());
+    expect(resolved).toEqual([['cr:cr-7', 'dismissed']]);
+  } finally {
+    unmount();
+  }
+});
+
+test('the output block takes the shape of what the change made', async () => {
+  const many = Array.from({ length: 120 }, (_, i) => `photos/sku-${i}.webp`);
+  const cases: [ReturnType<typeof files>, string | null][] = [
+    [[], null],
+    [files('out/menu.pdf'), 'single'],
+    [files('docs/onboarding.md'), 'single'],
+    [files('site/dashboard.html'), 'single'],
+    [files('a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png'), 'images'],
+    [files('launch.mp4', 'captions.srt'), 'video'],
+    [files('src/auth/session.ts'), 'code-small'],
+    [files(...Array.from({ length: 12 }, (_, i) => `src/billing/f${i}.ts`)), 'code-large'],
+    [files(...many), 'many'],
+    [files('menu.pdf', 'menu.html', 'build_menu.py'), 'mixed'],
+  ];
+  for (const [list, expected] of cases) {
+    const { host, unmount } = await mount(change('needs_you', 'low', withFiles(list)), actions());
+    try {
+      expect(shape(host)).toBe(expected);
     } finally {
       unmount();
     }
   }
 });
 
-test('ref badges are a fill with no ring; tiles are one radius step up with a 20 px type icon', async () => {
-  const files = [{ path: 'out/a.pdf', status: 'added' }];
-  const { host, unmount } = await mountWithDiff(
-    change('needs_you', 'low', { whatChanged: ['out/a.pdf: Output'] }),
-    files,
-    '',
+test('one document is shown large, with its name and an Expand button', async () => {
+  const { host, unmount } = await mount(change('needs_you', 'low', withFiles(files('out/menu.pdf'))), actions());
+  try {
+    const hero = host.querySelector('[data-output-hero="out/menu.pdf"]')!;
+    expect(hero.querySelector('figcaption')?.textContent).toContain('menu.pdf');
+    expect(hero.querySelector('figcaption')?.textContent).toContain('PDF');
+    expect(hero.querySelector('[data-output-expand]')?.getAttribute('aria-label')).toBe('Preview menu.pdf');
+  } finally {
+    unmount();
+  }
+});
+
+test('six images show three tiles and "+3 more"', async () => {
+  const { host, unmount } = await mount(
+    change('needs_you', 'low', withFiles(files('a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png'))),
+    actions(),
   );
   try {
-    for (const badge of host.querySelectorAll('[data-ref]')) expect(badge.className).toContain('ring-0');
-    const tile = host.querySelector('[data-output-file="out/a.pdf"]')!;
-    expect(tile.querySelector('.aspect-4\\/3')?.className).toContain('rounded-lg');
-    const icon = [...tile.querySelectorAll('svg[data-file-kind]')].at(-1)!;
-    expect(icon.getAttribute('class')).toContain('size-5');
+    expect(host.querySelectorAll('[data-output-tiles] [data-output-file]')).toHaveLength(3);
+    expect(host.querySelector('[data-output-more]')?.textContent).toBe('+3 more');
+  } finally {
+    unmount();
+  }
+});
+
+test('a large code change is summed up: risky files first with why, the rest by folder, collapsed', async () => {
+  const list = [
+    ...files(...Array.from({ length: 6 }, (_, i) => `src/billing/f${i}.ts`)),
+    ...files(...Array.from({ length: 4 }, (_, i) => `tests/t${i}.test.ts`)),
+  ];
+  const { host, unmount } = await mount(
+    change('needs_you', 'high', {
+      ...withFiles(list),
+      riskReasons: [{ code: 'runs_code', count: 1, paths: ['src/billing/f0.ts'] }],
+    }),
+    actions(),
+  );
+  try {
+    expect(host.querySelector('[data-testid="change-question"]')?.textContent).toBe('Read 1 file first, then merge?');
+    const summary = host.querySelector('[data-output-shape="code-large"]')!;
+    expect(summary.textContent).toContain('10 files');
+    expect(summary.textContent).toContain('Read first');
+    expect(summary.textContent).toContain('Changes code that runs');
+    const folders = [...summary.querySelectorAll('[data-output-folder]')].map((el) => el.getAttribute('data-output-folder'));
+    expect(folders).toEqual(['src/', 'tests/']);
+    const toggle = summary.querySelector('[data-output-folder="src/"] button') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    act(() => toggle.click());
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  } finally {
+    unmount();
+  }
+});
+
+test('thousands of outputs are counted by kind with Browse all, never listed', async () => {
+  const many = Array.from({ length: 2418 }, (_, i) => `photos/sku-${i}.webp`);
+  const { host, unmount } = await mount(
+    change('needs_you', 'low', withFiles(files(...many, 'manifest.csv'))),
+    actions(),
+  );
+  try {
+    const block = host.querySelector('[data-output-shape="many"]')!;
+    expect(block.textContent).toContain('Images');
+    expect(block.textContent).toContain('2,418');
+    expect(buttons(host)).toContain('Browse all 2,419');
+    expect(host.querySelectorAll('[data-output-file]').length).toBe(0);
+  } finally {
+    unmount();
+  }
+});
+
+test('different outputs show the main one large and the rest as a short list', async () => {
+  const { host, unmount } = await mount(
+    change('needs_you', 'medium', {
+      ...withFiles(files('menu.html', 'build_menu.py', 'menu.pdf')),
+      riskReasons: [{ code: 'runs_code', count: 1, paths: ['build_menu.py'] }],
+    }),
+    actions(),
+  );
+  try {
+    expect(host.querySelector('[data-output-hero]')?.getAttribute('data-output-hero')).toBe('menu.pdf');
+    const block = host.querySelector('[data-output-shape="mixed"]')!;
+    expect(block.textContent).toContain('2 more');
+    const rows = [...block.querySelectorAll('[data-output-file]')].map((el) => el.getAttribute('data-output-file'));
+    expect(rows).toEqual(['menu.html', 'build_menu.py']);
+    expect(block.querySelector('[data-output-file="build_menu.py"]')?.textContent).toContain('Read first');
+  } finally {
+    unmount();
+  }
+});
+
+test('asked changes read as earlier rounds above the agent\'s answer', async () => {
+  const { host, unmount } = await mount(
+    change('needs_you', 'low', {
+      requestedChanges: [{ text: 'Use £ signs on every price', at: '2026-11-29T00:00:00Z' }],
+    }),
+    actions(),
+  );
+  try {
+    const rounds = host.querySelector('[data-pane-part="rounds"]')!;
+    expect(rounds.textContent).toContain('You asked for changes');
+    expect(rounds.textContent).toContain('“Use £ signs on every price”');
+    expect(host.querySelector('[data-pane-part="message"]')?.textContent).toContain('Round 2');
   } finally {
     unmount();
   }

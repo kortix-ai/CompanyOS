@@ -48,12 +48,56 @@ export interface StoredChangeRisk {
   blocked: { code: ChangeBlockedCode; count: number } | null;
   head_sha: string;
   base_sha: string;
+  /** The kinds of file the change leaves (`changeFileKinds`), for Review's Output filter. */
+  file_kinds: ChangeFileKind[];
   rules_version: number;
   computed_at: string;
 }
 
+/** A kind of file a change leaves, as Review's Output filter names it. */
+export type ChangeFileKind =
+  | 'pdf'
+  | 'doc'
+  | 'sheet'
+  | 'slides'
+  | 'web'
+  | 'image'
+  | 'video'
+  | 'code'
+  | 'config'
+  | 'other';
+
+const FILE_KIND_ORDER: ChangeFileKind[] = ['pdf', 'doc', 'sheet', 'slides', 'web', 'image', 'video', 'code', 'config', 'other'];
+
+const FILE_KIND_BY_EXT: Record<string, ChangeFileKind> = {
+  pdf: 'pdf',
+  doc: 'doc', docx: 'doc', md: 'doc', mdx: 'doc', txt: 'doc', rtf: 'doc', odt: 'doc',
+  csv: 'sheet', tsv: 'sheet', xls: 'sheet', xlsx: 'sheet', ods: 'sheet',
+  ppt: 'slides', pptx: 'slides', key: 'slides', odp: 'slides',
+  html: 'web', htm: 'web',
+  png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', svg: 'image', webp: 'image', avif: 'image',
+  mp4: 'video', mov: 'video', webm: 'video', m4v: 'video',
+  json: 'config', yaml: 'config', yml: 'config', toml: 'config', ini: 'config', env: 'config', lock: 'config',
+  ts: 'code', tsx: 'code', js: 'code', jsx: 'code', mjs: 'code', cjs: 'code', py: 'code', go: 'code', rs: 'code',
+  rb: 'code', java: 'code', kt: 'code', swift: 'code', c: 'code', h: 'code', cpp: 'code', cs: 'code', php: 'code',
+  sh: 'code', sql: 'code', css: 'code', scss: 'code', vue: 'code', svelte: 'code', wgsl: 'code',
+};
+
+/** The kinds of file a change leaves (deleted files excluded), each once, in a fixed order. */
+export function changeFileKinds(files: Pick<RiskFileChange, 'path' | 'status'>[]): ChangeFileKind[] {
+  const found = new Set<ChangeFileKind>();
+  for (const f of files) {
+    if (f.status === 'D') continue;
+    const name = f.path.split('/').pop() ?? '';
+    const dot = name.lastIndexOf('.');
+    const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+    found.add(FILE_KIND_BY_EXT[ext] ?? 'other');
+  }
+  return FILE_KIND_ORDER.filter((k) => found.has(k));
+}
+
 /** Bump when the rules change: every stored value is computed again. */
-export const RISK_RULES_VERSION = 2;
+export const RISK_RULES_VERSION = 3;
 
 /** A change above either bound is `large`. First values, not measured. */
 export const RISK_MAX_LINES = 300;

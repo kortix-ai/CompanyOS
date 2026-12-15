@@ -16,7 +16,9 @@ import { classifyMerge, type MergeClassification } from './change-request-govern
 import {
   RISK_RULES_VERSION,
   rateChangeRisk,
+  changeFileKinds,
   storedRiskOf,
+  type ChangeFileKind,
   type ChangeRiskLevel,
   type ChangeRiskReason,
   type RiskFileChange,
@@ -62,7 +64,7 @@ function pump() {
 export async function rateClassifiedChange(
   project: GitBackedProject,
   change: MergeClassification,
-): Promise<{ level: ChangeRiskLevel; reasons: ChangeRiskReason[]; files: number; lines: number }> {
+): Promise<{ level: ChangeRiskLevel; reasons: ChangeRiskReason[]; files: number; lines: number; kinds: ChangeFileKind[] }> {
   const repoPath = await refreshMirror(project, false);
   const range = `${change.baseSha}...${change.headSha}`;
   const [raw, numstat] = await Promise.all([
@@ -90,7 +92,7 @@ export async function rateClassifiedChange(
     files,
     linesChanged: lines,
   });
-  return { level, reasons, files: files.length, lines };
+  return { level, reasons, files: files.length, lines, kinds: changeFileKinds(files) };
 }
 
 /** Compute and store the risk of one change request now. */
@@ -126,6 +128,7 @@ export async function computeChangeRequestRisk(crId: string): Promise<StoredChan
     blocked,
     head_sha: change.headSha,
     base_sha: change.baseSha,
+    file_kinds: rated.kinds,
     rules_version: RISK_RULES_VERSION,
     computed_at: new Date().toISOString(),
   };

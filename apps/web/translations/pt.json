@@ -1459,6 +1459,10 @@
         "review_automation": {
           "description": "As pessoas são avisadas sobre alterações propostas que aguardam revisão: no 2.º dia útil quem iniciou a sessão, no 5.º também quem pode mesclar. Cerca de uma semana após a última atividade, e um dia após o último lembrete, uma alteração ainda pendente é descartada; o trabalho é mantido, e Reabrir a traz de volta e reinicia a espera. Nada é mesclado por causa da idade.",
           "name": "Lembretes de revisão"
+        },
+        "review_home": {
+          "name": "Revisão como início",
+          "description": "Ao abrir o workspace, você chega à Revisão, ordenada pelo que precisa de você, e a Revisão fica em primeiro na barra lateral. Nova sessão continua abrindo o editor."
         }
       },
       "channelsSwitch": {
@@ -22259,7 +22263,12 @@
         "openSession": "Abrir sessão",
         "noSession": "Esta alteração não tem uma sessão para responder.",
         "notOpen": "Esta alteração não está mais aberta.",
-        "failed": "Não foi possível enviar a resposta. Tente novamente."
+        "failed": "Não foi possível enviar a resposta. Tente novamente.",
+        "placeholderChanges": "Descreva as alterações que você quer…",
+        "modeLabel": "Responder como",
+        "textOnly": "Uma resposta na revisão envia apenas texto. Os arquivos não foram enviados.",
+        "askHint": "Uma pergunta. Nada é registrado.",
+        "changesHint": "O agente revisa esta alteração."
       },
       "choices": {
         "title": "Escolher",
@@ -22338,6 +22347,9 @@
       "openSession": "Abrir sessão",
       "dismiss": "Descartar",
       "dismissHint": "Fechar sem mesclar. Você pode reabrir.",
+      "copyBranch": "Copiar nome do branch",
+      "branchCopied": "Nome do branch copiado",
+      "branchCopyFailed": "Não foi possível copiar o nome do branch",
       "status": {
         "open": "Aberta",
         "merged": "Mesclada",
@@ -22349,7 +22361,122 @@
       "moreOutputs": "+{count} a mais",
       "showChanges": "Mostrar as alterações em {name}",
       "previewFile": "Prévia de {name}",
-      "position": "{index} de {total}"
+      "position": "{index} de {total}",
+      "copyLink": "Copiar link",
+      "linkCopied": "Link copiado",
+      "copyFailed": "Não foi possível copiar"
+    },
+    "reviewPage": {
+      "review": "Revisar",
+      "breadcrumb": "Trilha de navegação",
+      "previous": "Item anterior",
+      "next": "Próximo item",
+      "mergeIt": "Mesclar",
+      "fixConflicts": "Resolver conflitos",
+      "closeIt": "Fechar",
+      "openSession": "Abrir sessão",
+      "reply": "Responder",
+      "collapseReply": "Fechar resposta",
+      "q": {
+        "ready": "Pronta para você. Mesclar?",
+        "readFirst": "{count, plural, one {Ler # arquivo primeiro e depois mesclar?} other {Ler # arquivos primeiro e depois mesclar?}}",
+        "conflicts": "{count, plural, one {# arquivo está em conflito com {base}. Resolver primeiro?} other {# arquivos estão em conflito com {base}. Resolver primeiro?}}",
+        "nothingToMerge": "Isso já está em {base}. Fechar?",
+        "revising": "{agent} está fazendo suas alterações.",
+        "merged": "Mesclada em {base}.",
+        "reverted": "Esta mesclagem foi desfeita.",
+        "dismissed": "Descartada. O trabalho foi mantido."
+      },
+      "why": {
+        "conflicts": "Uma alteração mais recente editou as mesmas linhas em {base}. O agente pode resolver isso na sessão dele, e depois esta alteração volta para cá.",
+        "nothingToMerge": "Todas as linhas desta alteração já estão no branch base. Fechar não muda nada."
+      },
+      "youAsked": "Você pediu alterações",
+      "round": "Rodada {count}",
+      "conflict": "Conflito",
+      "deletes": "{count, plural, one {Exclui # arquivo · Mostrar} other {Exclui # arquivos · Mostrar}}",
+      "webPage": "Página web",
+      "more": "{count, plural, one {mais #} other {mais #}}",
+      "readFirst": "Ler primeiro",
+      "everythingElse": "Todo o resto",
+      "rootFolder": "Nível superior",
+      "files": "{count, plural, one {# arquivo} other {# arquivos}}",
+      "openFullDiff": "Abrir diff completo",
+      "hideFullDiff": "Ocultar diff completo",
+      "kind": {
+        "document": "Documentos",
+        "page": "Páginas web",
+        "image": "Imagens",
+        "video": "Vídeos e áudio",
+        "code": "Código e texto"
+      },
+      "browseAll": "Ver todos os {count}",
+      "browseTitle": "{count} arquivos",
+      "search": "Pesquisar arquivos",
+      "noMatch": "Nenhum arquivo corresponde.",
+      "showing": "Mostrando {shown} de {total}. Pesquise para filtrar.",
+      "view": {
+        "needs_you": "Precisa de você",
+        "questions": "Perguntas",
+        "waiting": "Aguardando",
+        "done": "Concluído"
+      },
+      "recent": "Recentes",
+      "loadMore": "Carregar mais",
+      "empty": {
+        "needs_you": {
+          "title": "Nada precisa de você",
+          "description": "O trabalho novo dos seus agentes aparece aqui."
+        },
+        "waiting": {
+          "title": "Nada aguardando",
+          "description": "As alterações que você devolve a um agente aparecem aqui."
+        },
+        "done": {
+          "title": "Nada concluído ainda",
+          "description": "O trabalho mesclado e descartado aparece aqui."
+        }
+      },
+      "filter": {
+        "title": "Filtrar",
+        "active": "{count, plural, one {# filtro ativo} other {# filtros ativos}}",
+        "clear": "Limpar filtros",
+        "emptyTitle": "Nada encontrado",
+        "emptyDescription": "Nenhum item desta visualização corresponde a estes filtros.",
+        "risk": {
+          "title": "Risco",
+          "high": "Risco alto",
+          "medium": "Risco médio",
+          "low": "Risco baixo"
+        },
+        "state": {
+          "title": "Estado",
+          "conflict": "Tem conflitos",
+          "ready": "Pronto para mesclar",
+          "nothing": "Nada para mesclar"
+        },
+        "output": {
+          "title": "Resultado",
+          "pdf": "PDF",
+          "doc": "Documento",
+          "sheet": "Planilha",
+          "slides": "Slides",
+          "web": "Página web",
+          "image": "Imagem",
+          "video": "Vídeo",
+          "code": "Código",
+          "config": "Configuração",
+          "other": "Outros arquivos"
+        }
+      },
+      "peek": {
+        "show": "Mostrar lista",
+        "hide": "Ocultar lista",
+        "title": "Lista de revisão",
+        "search": "Pesquisar alterações",
+        "count": "{count, plural, one {# item} other {# itens}}",
+        "close": "para fechar"
+      }
     }
   },
   "commandPalette": {

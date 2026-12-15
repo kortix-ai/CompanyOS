@@ -50,6 +50,56 @@ mock.module('../../files/project/hooks/use-change-requests', () => ({
   useChangeRequestMergePreview: () => ({ data: undefined, isLoading: true }),
 }));
 
+// The session composer needs a live runtime. This stand-in keeps its contract
+// (placeholder, prefill, onSend, the focus event) so the tests read the
+// review logic around it: the mode, the send, the text put back.
+const React = await import('react');
+mock.module('../../session/composer/session-chat-input', () => ({
+  SessionChatInput: (props: {
+    placeholder?: string;
+    prefill?: { text: string; id: number } | null;
+    toolbarSlot?: React.ReactNode;
+    onSend: (text: string) => void;
+  }) => {
+    const [value, setValue] = React.useState('');
+    const ref = React.useRef<HTMLTextAreaElement>(null);
+    React.useEffect(() => {
+      if (props.prefill) setValue(props.prefill.text);
+    }, [props.prefill]);
+    React.useEffect(() => {
+      const focus = () => ref.current?.focus();
+      window.addEventListener('focus-session-textarea', focus);
+      return () => window.removeEventListener('focus-session-textarea', focus);
+    }, []);
+    return React.createElement(
+      'div',
+      null,
+      React.createElement('textarea', {
+        ref,
+        'aria-label': 'Reply to the agent',
+        placeholder: props.placeholder,
+        value,
+        onChange: (e: { target: { value: string } }) => setValue(e.target.value),
+      }),
+      props.toolbarSlot,
+      React.createElement(
+        'button',
+        {
+          type: 'button',
+          'data-testid': 'composer-send',
+          disabled: !value.trim(),
+          onClick: () => {
+            const text = value;
+            setValue('');
+            props.onSend(text);
+          },
+        },
+        'Send',
+      ),
+    );
+  },
+}));
+
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { ProjectFilesProvider } = await import('../../files/project/context');
 const { MOCK_ITEMS } = await import('./mock-data');
@@ -150,21 +200,45 @@ async function typeInto(el: HTMLTextAreaElement | HTMLInputElement, value: strin
   await act(async () => props.onChange({ target: { value }, currentTarget: el }));
 }
 
+/** Reply in the pill: grows it into the composer. */
+const openReply = () =>
+  act(() => (document.querySelector('[data-testid="pill-reply"]') as HTMLButtonElement).click());
+const pillPrimary = () => document.querySelector('[data-testid="pill-primary"]') as HTMLButtonElement;
+const composerMode = () => document.querySelector('[data-pane-part="composer"]')!.getAttribute('data-mode');
+/** Opens the mode menu in the input row and picks a mode. Picking never sends. */
+const pickMode = (mode: 'ask' | 'changes') => {
+  const trigger = document.querySelector('[data-testid="composer-mode"]') as HTMLButtonElement;
+  act(() => {
+    trigger.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, button: 0 }) as unknown as Event);
+    trigger.click();
+  });
+  const item = document.querySelector(`[data-testid="composer-${mode}"]`) as HTMLElement;
+  act(() => item.click());
+};
+
 describe('the composer', () => {
-  test('shows its two modes with their keys, and Merge shows M', () => {
+  test('the pill holds the one verb; Reply grows it into the composer with two modes and no key caps', () => {
     mount();
-    const ask = document.querySelector('[data-testid="composer-ask"]')!;
-    const changes = document.querySelector('[data-testid="composer-changes"]')!;
-    expect(ask.textContent).toBe('Ask');
-    expect(ask.getAttribute('aria-keyshortcuts')).toBe('A');
-    expect(ask.querySelector('kbd')?.getAttribute('data-key')).toBe('A');
-    expect(changes.textContent).toBe('Ask for changes');
-    expect(changes.querySelector('kbd')?.getAttribute('data-key')).toBe('E');
-    const merge = [...document.querySelectorAll('header button')].find((b) => b.getAttribute('aria-keyshortcuts') === 'M');
-    expect(merge?.textContent).toBe('Merge');
-    expect(merge?.querySelector('kbd')?.getAttribute('data-key')).toBe('M');
+    expect(pillPrimary().textContent).toBe('Merge it');
+    expect(pillPrimary().getAttribute('aria-keyshortcuts')).toBe('M');
     // The conflict check is still loading: Merge does not wait for it.
-    expect((merge as HTMLButtonElement).disabled).toBe(false);
+    expect(pillPrimary().disabled).toBe(false);
+    expect(box()).toBeNull();
+    openReply();
+    // One quiet menu in the input row says the mode; no tabs, no key caps.
+    expect(document.querySelector('[data-testid="composer-mode"]')!.textContent).toBe('Ask');
+    expect(document.querySelector('[data-pane-part="composer"] kbd')).toBeNull();
+    expect(composerMode()).toBe('ask');
+    // The field's hint follows the mode the menu picked.
+    expect(box().getAttribute('placeholder')).toBe('What should the agent do next?');
+    pickMode('changes');
+    expect(composerMode()).toBe('changes');
+    expect(document.querySelector('[data-testid="composer-mode"]')!.textContent).toBe('Ask for changes');
+    expect(box().getAttribute('placeholder')).toBe('Describe the changes you want…');
+    // × folds the composer back into the pill.
+    act(() => (document.querySelector('[data-testid="composer-collapse"]') as HTMLButtonElement).click());
+    expect(box()).toBeNull();
+    expect(pillPrimary().textContent).toBe('Merge it');
   });
 
   test('a send empties the box and says "Sent to the session" before the server answers', async () => {
@@ -175,8 +249,13 @@ describe('the composer', () => {
         return pending.promise;
       },
     });
+    openReply();
     await typeInto(box(), 'Which sheet holds the milestones?');
-    act(() => (document.querySelector('[data-testid="composer-ask"]') as HTMLButtonElement).click());
+    // Picking a mode only picks it: nothing is sent yet.
+    pickMode('ask');
+    expect(calls.reply).toHaveLength(0);
+    expect(box().value).toBe('Which sheet holds the milestones?');
+    act(() => (document.querySelector('[data-testid="composer-send"]') as HTMLButtonElement).click());
     expect(box().value).toBe('');
     expect(sentLine().dataset.sent).toBe('true');
     expect(sentLine().textContent).toContain('Sent to the session');
@@ -198,8 +277,11 @@ describe('the composer', () => {
         return pending.promise;
       },
     });
+    openReply();
     await typeInto(box(), 'Please split the PDF');
-    act(() => (document.querySelector('[data-testid="composer-changes"]') as HTMLButtonElement).click());
+    pickMode('changes');
+    act(() => (document.querySelector('[data-testid="composer-send"]') as HTMLButtonElement).click());
+    expect((calls.reply[0] as { mode: string }).mode).toBe('changes');
     expect(box().value).toBe('');
     pending.reject(apiError('CR_NOT_OPEN'));
     await flush();
@@ -243,7 +325,7 @@ describe('choices and keys', () => {
     const pane = mount();
     act(() => pane.current!.compose('changes'));
     expect(document.activeElement).toBe(box());
-    expect(document.querySelector('[data-testid="composer-changes"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(composerMode()).toBe('changes');
   });
 });
 
@@ -281,7 +363,7 @@ describe('Merge on medium or high risk asks first', () => {
     expect(dialog()).toBeNull();
   });
 
-  test('the "Merge it" choice and the header Merge ask first too', async () => {
+  test('the "Merge it" choice and the pill\'s Merge ask first too', async () => {
     const pane = mount({}, change({ risk: 'high', riskReasons: runsCode }));
     act(() => pane.current!.choose(0));
     await flush();
@@ -289,10 +371,7 @@ describe('Merge on medium or high risk asks first', () => {
     expect(dialog()?.textContent).toContain('It is rated high risk: Changes code that runs.');
     act(() => dialogButton('Cancel').click());
     await flush();
-    const header = [...document.querySelectorAll('header button')].find(
-      (b) => b.getAttribute('aria-keyshortcuts') === 'M',
-    ) as HTMLButtonElement;
-    act(() => header.click());
+    act(() => pillPrimary().click());
     await flush();
     expect(calls.resolve).toHaveLength(0);
     expect(dialog()?.textContent).toContain('Merge #7?');

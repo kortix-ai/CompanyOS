@@ -1459,6 +1459,10 @@
         "review_automation": {
           "description": "提议的更改等待审查时会通知相关人员：第 2 个工作日通知发起会话的人，第 5 个工作日还会通知可以合并的人。在最后一次活动约一周后、最后一次提醒一天后，仍在等待的更改会被忽略；其工作会保留，重新打开即可恢复并重新开始等待。不会因为时间长而合并任何更改。",
           "name": "审查提醒"
+        },
+        "review_home": {
+          "name": "审阅作为首页",
+          "description": "打开工作区时进入审阅页，按需要你处理的事项排序，审阅位于侧边栏首位。新建会话仍会打开输入框。"
         }
       },
       "channelsSwitch": {
@@ -22259,7 +22263,12 @@
         "openSession": "打开会话",
         "noSession": "此变更没有可回复的会话。",
         "notOpen": "此变更已不再打开。",
-        "failed": "无法发送回复。请重试。"
+        "failed": "无法发送回复。请重试。",
+        "placeholderChanges": "描述你想要的修改…",
+        "modeLabel": "回复方式",
+        "textOnly": "审查中的回复只发送文本。文件未发送。",
+        "askHint": "提一个问题，不会记录。",
+        "changesHint": "智能体会修改这项变更。"
       },
       "choices": {
         "title": "选择",
@@ -22338,6 +22347,9 @@
       "openSession": "打开会话",
       "dismiss": "驳回",
       "dismissHint": "不合并直接关闭。你可以重新打开。",
+      "copyBranch": "复制分支名称",
+      "branchCopied": "已复制分支名称",
+      "branchCopyFailed": "无法复制分支名称",
       "status": {
         "open": "待处理",
         "merged": "已合并",
@@ -22349,7 +22361,122 @@
       "moreOutputs": "另外 {count} 项",
       "showChanges": "显示 {name} 的更改",
       "previewFile": "预览 {name}",
-      "position": "{index} / {total}"
+      "position": "{index} / {total}",
+      "copyLink": "复制链接",
+      "linkCopied": "已复制链接",
+      "copyFailed": "无法复制"
+    },
+    "reviewPage": {
+      "review": "审查",
+      "breadcrumb": "面包屑导航",
+      "previous": "上一项",
+      "next": "下一项",
+      "mergeIt": "合并",
+      "fixConflicts": "解决冲突",
+      "closeIt": "关闭",
+      "openSession": "打开会话",
+      "reply": "回复",
+      "collapseReply": "关闭回复",
+      "q": {
+        "ready": "已准备好。要合并吗？",
+        "readFirst": "{count, plural, other {先阅读 # 个文件，然后合并？}}",
+        "conflicts": "{count, plural, other {# 个文件与 {base} 冲突。先解决吗？}}",
+        "nothingToMerge": "这已在 {base} 中。要关闭吗？",
+        "revising": "{agent} 正在按你的要求修改。",
+        "merged": "已合并到 {base}。",
+        "reverted": "此次合并已撤销。",
+        "dismissed": "已驳回。工作内容已保留。"
+      },
+      "why": {
+        "conflicts": "一个较新的变更修改了 {base} 中相同的行。智能体可以在其会话中解决，之后此变更会回到这里。",
+        "nothingToMerge": "此变更的每一行都已在基础分支中。关闭不会改变任何内容。"
+      },
+      "youAsked": "你请求了修改",
+      "round": "第 {count} 轮",
+      "conflict": "冲突",
+      "deletes": "{count, plural, other {删除 # 个文件 · 显示}}",
+      "webPage": "网页",
+      "more": "{count, plural, other {另外 # 个}}",
+      "readFirst": "先阅读",
+      "everythingElse": "其他所有内容",
+      "rootFolder": "顶层",
+      "files": "{count, plural, other {# 个文件}}",
+      "openFullDiff": "打开完整差异",
+      "hideFullDiff": "隐藏完整差异",
+      "kind": {
+        "document": "文档",
+        "page": "网页",
+        "image": "图片",
+        "video": "视频和音频",
+        "code": "代码和文本"
+      },
+      "browseAll": "浏览全部 {count} 个",
+      "browseTitle": "{count} 个文件",
+      "search": "搜索文件",
+      "noMatch": "没有匹配的文件。",
+      "showing": "显示 {total} 个中的 {shown} 个。搜索以缩小范围。",
+      "view": {
+        "needs_you": "需要你处理",
+        "questions": "问题",
+        "waiting": "等待中",
+        "done": "完成"
+      },
+      "recent": "最近",
+      "loadMore": "加载更多",
+      "empty": {
+        "needs_you": {
+          "title": "没有需要你处理的内容",
+          "description": "智能体的新工作会显示在这里。"
+        },
+        "waiting": {
+          "title": "没有等待中的内容",
+          "description": "你退回给智能体的修改会显示在这里。"
+        },
+        "done": {
+          "title": "还没有已完成的内容",
+          "description": "已合并和已驳回的工作会显示在这里。"
+        }
+      },
+      "filter": {
+        "title": "筛选",
+        "active": "{count, plural, other {已启用 # 个筛选}}",
+        "clear": "清除筛选",
+        "emptyTitle": "没有匹配项",
+        "emptyDescription": "此视图中没有符合这些筛选条件的项目。",
+        "risk": {
+          "title": "风险",
+          "high": "高风险",
+          "medium": "中风险",
+          "low": "低风险"
+        },
+        "state": {
+          "title": "状态",
+          "conflict": "有冲突",
+          "ready": "可合并",
+          "nothing": "无需合并"
+        },
+        "output": {
+          "title": "产出",
+          "pdf": "PDF",
+          "doc": "文档",
+          "sheet": "表格",
+          "slides": "幻灯片",
+          "web": "网页",
+          "image": "图片",
+          "video": "视频",
+          "code": "代码",
+          "config": "配置",
+          "other": "其他文件"
+        }
+      },
+      "peek": {
+        "show": "显示列表",
+        "hide": "隐藏列表",
+        "title": "审阅列表",
+        "search": "搜索变更",
+        "count": "{count, plural, other {# 项}}",
+        "close": "关闭"
+      }
     }
   },
   "commandPalette": {

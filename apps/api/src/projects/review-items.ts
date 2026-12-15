@@ -660,8 +660,12 @@ export async function reviewSummary(
   projectId: string,
   resolveCaller: () => Promise<ApprovalCaller>,
   view: ReadView,
-): Promise<{ needs_you_total: number; needs_you_by_session: Record<string, number> }> {
-  const [nativeCounts, crCounts, calls] = await Promise.all([
+): Promise<{
+  needs_you_total: number;
+  needs_you_by_session: Record<string, number>;
+  segment_totals: { waiting: number; done: number };
+}> {
+  const [nativeCounts, crCounts, calls, waiting, done] = await Promise.all([
     safeSource('native', () =>
       db
         .select({ sessionId: reviewItems.originSessionId, count: sql<number>`count(*)::int` })
@@ -689,18 +693,59 @@ export async function reviewSummary(
         .groupBy(changeRequests.originSessionId),
     ),
     safeSource('connector_calls', () => pendingConnectorCalls(projectId, view)),
+    segmentTotal(projectId, 'waiting', view),
+    segmentTotal(projectId, 'done', view),
   ]);
   const verdict = await connectorCallVerdicts(calls, resolveCaller);
-  const callCounts = calls
-    .filter((call) => verdict(call)?.canResolve === true)
-    .map((call) => ({ sessionId: call.sessionId, count: 1 }));
+  const resolvable = calls.filter((call) => verdict(call)?.canResolve === true);
+  const callCounts = resolvable.map((call) => ({ sessionId: call.sessionId, count: 1 }));
   let total = 0;
   const bySession: Record<string, number> = {};
   for (const { sessionId, count } of [...nativeCounts, ...crCounts, ...callCounts]) {
     total += count;
     if (sessionId) bySession[sessionId] = (bySession[sessionId] ?? 0) + count;
   }
-  return { needs_you_total: total, needs_you_by_session: bySession };
+  return {
+    needs_you_total: total,
+    needs_you_by_session: bySession,
+    // A pending call the caller may not resolve waits on someone else: Waiting.
+    segment_totals: { waiting: waiting + calls.length - resolvable.length, done },
+  };
+}
+
+/**
+ * How many review items and change requests one segment holds, for the Review
+ * page's view menu (an empty view is not offered). Connector calls that were
+ * decided are not counted: they are not change requests or review items.
+ */
+async function segmentTotal(projectId: string, segment: 'waiting' | 'done', view: ReadView): Promise<number> {
+  const [native, crs] = await Promise.all([
+    safeSource('native', () =>
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(reviewItems)
+        .where(
+          and(
+            eq(reviewItems.projectId, projectId),
+            inArray(reviewItems.status, statusesForSegment(segment)),
+            view.where(reviewItems.originSessionId, reviewItems.createdBy),
+          ),
+        ),
+    ),
+    safeSource('change_requests', () =>
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(changeRequests)
+        .where(
+          and(
+            eq(changeRequests.projectId, projectId),
+            inArray(changeRequests.status, changeRequestStatusesForSegment(segment)),
+            changeRequestRowsVisible(view),
+          ),
+        ),
+    ),
+  ]);
+  return (native[0]?.count ?? 0) + (crs[0]?.count ?? 0);
 }
 
 export interface InsertReviewItemInput {

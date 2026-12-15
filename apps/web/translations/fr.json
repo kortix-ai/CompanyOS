@@ -1459,6 +1459,10 @@
         "review_automation": {
           "description": "Les personnes sont prévenues des changements proposés qui attendent une revue : le 2e jour ouvré la personne qui a lancé la session, le 5e aussi les personnes qui peuvent fusionner. Environ une semaine après la dernière activité, et un jour après le dernier rappel, un changement toujours en attente est ignoré ; son travail est conservé, et Rouvrir le ramène et relance l’attente. Rien n’est jamais fusionné en raison de son ancienneté.",
           "name": "Rappels de revue"
+        },
+        "review_home": {
+          "name": "Revue en page d'accueil",
+          "description": "À l'ouverture de l'espace de travail, la Revue s'affiche, triée par ce qui vous attend, et elle passe en tête de la barre latérale. Nouvelle session ouvre toujours l'éditeur."
         }
       },
       "channelsSwitch": {
@@ -22259,7 +22263,12 @@
         "openSession": "Ouvrir la session",
         "noSession": "Cette modification n’a pas de session à laquelle répondre.",
         "notOpen": "Cette modification n’est plus ouverte.",
-        "failed": "Impossible d’envoyer la réponse. Réessayez."
+        "failed": "Impossible d’envoyer la réponse. Réessayez.",
+        "placeholderChanges": "Décrivez les modifications souhaitées…",
+        "modeLabel": "Répondre en tant que",
+        "textOnly": "Une réponse dans la revue n'envoie que du texte. Les fichiers n'ont pas été envoyés.",
+        "askHint": "Une question. Rien n’est enregistré.",
+        "changesHint": "L’agent révise cette modification."
       },
       "choices": {
         "title": "Choisir",
@@ -22338,6 +22347,9 @@
       "openSession": "Ouvrir la session",
       "dismiss": "Rejeter",
       "dismissHint": "Fermer sans fusionner. Vous pourrez le rouvrir.",
+      "copyBranch": "Copier le nom de la branche",
+      "branchCopied": "Nom de la branche copié",
+      "branchCopyFailed": "Impossible de copier le nom de la branche",
       "status": {
         "open": "Ouvert",
         "merged": "Fusionné",
@@ -22349,7 +22361,122 @@
       "moreOutputs": "+{count} de plus",
       "showChanges": "Afficher les changements de {name}",
       "previewFile": "Aperçu de {name}",
-      "position": "{index} sur {total}"
+      "position": "{index} sur {total}",
+      "copyLink": "Copier le lien",
+      "linkCopied": "Lien copié",
+      "copyFailed": "Copie impossible"
+    },
+    "reviewPage": {
+      "review": "Examiner",
+      "breadcrumb": "Fil d’Ariane",
+      "previous": "Élément précédent",
+      "next": "Élément suivant",
+      "mergeIt": "Fusionner",
+      "fixConflicts": "Résoudre les conflits",
+      "closeIt": "Fermer",
+      "openSession": "Ouvrir la session",
+      "reply": "Répondre",
+      "collapseReply": "Fermer la réponse",
+      "q": {
+        "ready": "Prêt pour vous. Fusionner ?",
+        "readFirst": "{count, plural, one {Lire # fichier d’abord, puis fusionner ?} other {Lire # fichiers d’abord, puis fusionner ?}}",
+        "conflicts": "{count, plural, one {# fichier est en conflit avec {base}. Le résoudre d’abord ?} other {# fichiers sont en conflit avec {base}. Les résoudre d’abord ?}}",
+        "nothingToMerge": "Ceci est déjà dans {base}. Fermer ?",
+        "revising": "{agent} applique vos modifications.",
+        "merged": "Fusionné dans {base}.",
+        "reverted": "Cette fusion a été annulée.",
+        "dismissed": "Rejeté. Le travail est conservé."
+      },
+      "why": {
+        "conflicts": "Une modification plus récente a changé les mêmes lignes dans {base}. L’agent peut résoudre cela dans sa session, puis cette modification revient ici.",
+        "nothingToMerge": "Chaque ligne de cette modification est déjà dans la branche de base. La fermer ne change rien."
+      },
+      "youAsked": "Vous avez demandé des modifications",
+      "round": "Tour {count}",
+      "conflict": "Conflit",
+      "deletes": "{count, plural, one {Supprime # fichier · Afficher} other {Supprime # fichiers · Afficher}}",
+      "webPage": "Page web",
+      "more": "{count, plural, one {# de plus} other {# de plus}}",
+      "readFirst": "À lire d’abord",
+      "everythingElse": "Tout le reste",
+      "rootFolder": "Niveau supérieur",
+      "files": "{count, plural, one {# fichier} other {# fichiers}}",
+      "openFullDiff": "Ouvrir le diff complet",
+      "hideFullDiff": "Masquer le diff complet",
+      "kind": {
+        "document": "Documents",
+        "page": "Pages web",
+        "image": "Images",
+        "video": "Vidéos et audio",
+        "code": "Code et texte"
+      },
+      "browseAll": "Parcourir les {count}",
+      "browseTitle": "{count} fichiers",
+      "search": "Rechercher des fichiers",
+      "noMatch": "Aucun fichier ne correspond.",
+      "showing": "{shown} sur {total} affichés. Recherchez pour affiner.",
+      "view": {
+        "needs_you": "Nécessite votre intervention",
+        "questions": "Questions",
+        "waiting": "En attente",
+        "done": "Terminé"
+      },
+      "recent": "Récents",
+      "loadMore": "Charger plus",
+      "empty": {
+        "needs_you": {
+          "title": "Rien ne vous attend",
+          "description": "Le nouveau travail de vos agents apparaît ici."
+        },
+        "waiting": {
+          "title": "Rien en attente",
+          "description": "Les modifications renvoyées à un agent apparaissent ici."
+        },
+        "done": {
+          "title": "Rien de terminé",
+          "description": "Le travail fusionné ou rejeté apparaît ici."
+        }
+      },
+      "filter": {
+        "title": "Filtrer",
+        "active": "{count, plural, one {# filtre actif} other {# filtres actifs}}",
+        "clear": "Effacer les filtres",
+        "emptyTitle": "Aucun résultat",
+        "emptyDescription": "Aucun élément de cette vue ne correspond à ces filtres.",
+        "risk": {
+          "title": "Risque",
+          "high": "Risque élevé",
+          "medium": "Risque moyen",
+          "low": "Risque faible"
+        },
+        "state": {
+          "title": "État",
+          "conflict": "A des conflits",
+          "ready": "Prêt à fusionner",
+          "nothing": "Rien à fusionner"
+        },
+        "output": {
+          "title": "Résultat",
+          "pdf": "PDF",
+          "doc": "Document",
+          "sheet": "Tableur",
+          "slides": "Diapositives",
+          "web": "Page web",
+          "image": "Image",
+          "video": "Vidéo",
+          "code": "Code",
+          "config": "Configuration",
+          "other": "Autres fichiers"
+        }
+      },
+      "peek": {
+        "show": "Afficher la liste",
+        "hide": "Masquer la liste",
+        "title": "Liste de revue",
+        "search": "Rechercher des modifications",
+        "count": "{count, plural, one {# élément} other {# éléments}}",
+        "close": "pour fermer"
+      }
     }
   },
   "commandPalette": {

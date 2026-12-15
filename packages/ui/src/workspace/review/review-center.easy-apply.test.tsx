@@ -156,7 +156,7 @@ test('a change row is its title alone, with no output icons and no status circle
     // The time stays under it.
     expect(row(5).textContent).toMatch(/\d+[dhm]/);
     // The risk glyph sits close to the title: the row's gap is one step, not three.
-    const inner = [row(5), ...row(5).querySelectorAll('*')].find((el) => el.className.toString().includes('py-2.5'))!;
+    const inner = [row(5), ...row(5).querySelectorAll('*')].find((el) => el.className.toString().includes('py-1.5'))!;
     expect(inner.className).toContain('gap-1.5');
     expect(inner.className).not.toContain('gap-3');
   } finally {

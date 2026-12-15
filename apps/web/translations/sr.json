@@ -1459,6 +1459,10 @@
         "review_automation": {
           "description": "Особе добијају обавештење о предложеним променама које чекају преглед: другог радног дана особа која је покренула сесију, петог и особе које могу да спајају. Отприлике недељу дана после последње активности и дан после последњег подсетника, промена која још чека се одбацује; њен рад остаје, а Поново отвори је враћа и почиње чекање изнова. Ништа се никада не спаја због старости.",
           "name": "Подсетници за преглед"
+        },
+        "review_home": {
+          "name": "Преглед као почетна",
+          "description": "Отварање радног простора води на Преглед, поређан по ономе што чека на тебе, а Преглед је први у бочној траци. Нова сесија и даље отвара уређивач."
         }
       },
       "channelsSwitch": {
@@ -22259,7 +22263,12 @@
         "openSession": "Отвори сесију",
         "noSession": "Ова промена нема сесију којој се може одговорити.",
         "notOpen": "Ова промена више није отворена.",
-        "failed": "Одговор није послат. Покушај поново."
+        "failed": "Одговор није послат. Покушај поново.",
+        "placeholderChanges": "Опиши измене које желиш…",
+        "modeLabel": "Одговори као",
+        "textOnly": "Одговор у прегледу шаље само текст. Датотеке нису послате.",
+        "askHint": "Питање. Ништа се не бележи.",
+        "changesHint": "Агент преправља ову измену."
       },
       "choices": {
         "title": "Изабери",
@@ -22338,6 +22347,9 @@
       "openSession": "Отвори сесију",
       "dismiss": "Одбаци",
       "dismissHint": "Затвори без спајања. Можете поново да је отворите.",
+      "copyBranch": "Копирај назив гране",
+      "branchCopied": "Назив гране је копиран",
+      "branchCopyFailed": "Назив гране није копиран",
       "status": {
         "open": "Отворено",
         "merged": "Спојено",
@@ -22349,7 +22361,122 @@
       "moreOutputs": "+{count} још",
       "showChanges": "Прикажи промене у {name}",
       "previewFile": "Приказ {name}",
-      "position": "{index} од {total}"
+      "position": "{index} од {total}",
+      "copyLink": "Kopiraj link",
+      "linkCopied": "Link je kopiran",
+      "copyFailed": "Kopiranje nije uspelo"
+    },
+    "reviewPage": {
+      "review": "Прегледај",
+      "breadcrumb": "Путања навигације",
+      "previous": "Претходна ставка",
+      "next": "Следећа ставка",
+      "mergeIt": "Спој",
+      "fixConflicts": "Реши конфликте",
+      "closeIt": "Затвори",
+      "openSession": "Отвори сесију",
+      "reply": "Одговори",
+      "collapseReply": "Затвори одговор",
+      "q": {
+        "ready": "Спремно за тебе. Спојити?",
+        "readFirst": "{count, plural, one {Прво прочитај # датотеку, па спој?} few {Прво прочитај # датотеке, па спој?} other {Прво прочитај # датотека, па спој?}}",
+        "conflicts": "{count, plural, one {# датотека је у конфликту са {base}. Прво је решити?} few {# датотеке су у конфликту са {base}. Прво их решити?} other {# датотека је у конфликту са {base}. Прво их решити?}}",
+        "nothingToMerge": "Ово је већ у {base}. Затворити?",
+        "revising": "{agent} уноси твоје измене.",
+        "merged": "Спојено у {base}.",
+        "reverted": "Ово спајање је поништено.",
+        "dismissed": "Одбачено. Рад је сачуван."
+      },
+      "why": {
+        "conflicts": "Новија промена је изменила исте редове у {base}. Агент то може да реши у својој сесији, а затим се ова промена враћа овде.",
+        "nothingToMerge": "Сваки ред ове промене је већ у основној грани. Затварање ништа не мења."
+      },
+      "youAsked": "Затражио/ла си измене",
+      "round": "Круг {count}",
+      "conflict": "Конфликт",
+      "deletes": "{count, plural, one {Брише # датотеку · Прикажи} few {Брише # датотеке · Прикажи} other {Брише # датотека · Прикажи}}",
+      "webPage": "Веб страница",
+      "more": "{count, plural, one {још #} few {још #} other {још #}}",
+      "readFirst": "Прво прочитај",
+      "everythingElse": "Све остало",
+      "rootFolder": "Највиши ниво",
+      "files": "{count, plural, one {# датотека} few {# датотеке} other {# датотека}}",
+      "openFullDiff": "Отвори цео diff",
+      "hideFullDiff": "Сакриј цео diff",
+      "kind": {
+        "document": "Документи",
+        "page": "Веб странице",
+        "image": "Слике",
+        "video": "Видео и звук",
+        "code": "Код и текст"
+      },
+      "browseAll": "Прегледај свих {count}",
+      "browseTitle": "{count} датотека",
+      "search": "Претражи датотеке",
+      "noMatch": "Ниједна датотека се не поклапа.",
+      "showing": "Приказано {shown} од {total}. Претражи да сузиш избор.",
+      "view": {
+        "needs_you": "Захтева вашу пажњу",
+        "questions": "Питања",
+        "waiting": "На чекању",
+        "done": "Готово"
+      },
+      "recent": "Недавно",
+      "loadMore": "Учитај још",
+      "empty": {
+        "needs_you": {
+          "title": "Ништа не треба теби",
+          "description": "Нови рад твојих агената појављује се овде."
+        },
+        "waiting": {
+          "title": "Ништа не чека",
+          "description": "Измене које вратиш агенту појављују се овде."
+        },
+        "done": {
+          "title": "Још ништа није готово",
+          "description": "Спојен и одбачен рад појављује се овде."
+        }
+      },
+      "filter": {
+        "title": "Filtriraj",
+        "active": "{count, plural, one {# filter uključen} few {# filtera uključena} other {# filtera uključeno}}",
+        "clear": "Obriši filtere",
+        "emptyTitle": "Nema rezultata",
+        "emptyDescription": "Nijedna stavka u ovom prikazu ne odgovara ovim filterima.",
+        "risk": {
+          "title": "Rizik",
+          "high": "Visok rizik",
+          "medium": "Srednji rizik",
+          "low": "Nizak rizik"
+        },
+        "state": {
+          "title": "Stanje",
+          "conflict": "Ima konflikte",
+          "ready": "Spremno za spajanje",
+          "nothing": "Nema šta da se spoji"
+        },
+        "output": {
+          "title": "Rezultat",
+          "pdf": "PDF",
+          "doc": "Dokument",
+          "sheet": "Tabela",
+          "slides": "Slajdovi",
+          "web": "Veb stranica",
+          "image": "Slika",
+          "video": "Video",
+          "code": "Kod",
+          "config": "Konfiguracija",
+          "other": "Ostale datoteke"
+        }
+      },
+      "peek": {
+        "show": "Prikaži listu",
+        "hide": "Sakrij listu",
+        "title": "Lista za pregled",
+        "search": "Pretraži izmene",
+        "count": "{count, plural, one {# stavka} few {# stavke} other {# stavki}}",
+        "close": "za zatvaranje"
+      }
     }
   },
   "commandPalette": {

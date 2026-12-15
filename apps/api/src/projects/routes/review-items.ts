@@ -67,8 +67,9 @@ export function registerReviewItemsRoutes(): void {
           z.object({
             needs_you_total: z.number().int(),
             needs_you_by_session: z.record(z.string(), z.number().int()),
+            segment_totals: z.object({ waiting: z.number().int(), done: z.number().int() }),
           }),
-          'Needs-you counts',
+          'Needs-you counts, and how many items Waiting and Done hold',
         ),
         ...errors(403, 404),
       },

@@ -1459,6 +1459,10 @@
         "review_automation": {
           "description": "Personen erfahren von vorgeschlagenen Änderungen, die auf Prüfung warten: am 2. Arbeitstag die Person, die die Sitzung gestartet hat, am 5. auch die Personen, die zusammenführen können. Etwa eine Woche nach der letzten Aktivität und einen Tag nach der letzten Erinnerung wird eine noch wartende Änderung verworfen; ihre Arbeit bleibt erhalten, und Wieder öffnen holt sie zurück und startet die Wartezeit neu. Nichts wird wegen seines Alters zusammengeführt.",
           "name": "Prüf-Erinnerungen"
+        },
+        "review_home": {
+          "name": "Review als Startseite",
+          "description": "Beim Öffnen des Workspace erscheint Review, sortiert nach dem, was dich braucht, und Review steht oben in der Seitenleiste. Neue Sitzung öffnet weiterhin den Editor."
         }
       },
       "channelsSwitch": {
@@ -22259,7 +22263,12 @@
         "openSession": "Sitzung öffnen",
         "noSession": "Diese Änderung hat keine Sitzung, an die geantwortet werden kann.",
         "notOpen": "Diese Änderung ist nicht mehr offen.",
-        "failed": "Die Antwort konnte nicht gesendet werden. Versuche es erneut."
+        "failed": "Die Antwort konnte nicht gesendet werden. Versuche es erneut.",
+        "placeholderChanges": "Beschreibe die gewünschten Änderungen…",
+        "modeLabel": "Antworten als",
+        "textOnly": "Eine Antwort im Review sendet nur Text. Die Dateien wurden nicht gesendet.",
+        "askHint": "Eine Frage. Nichts wird festgehalten.",
+        "changesHint": "Der Agent überarbeitet diese Änderung."
       },
       "choices": {
         "title": "Auswählen",
@@ -22338,6 +22347,9 @@
       "openSession": "Sitzung öffnen",
       "dismiss": "Verwerfen",
       "dismissHint": "Ohne Zusammenführen schließen. Du kannst sie wieder öffnen.",
+      "copyBranch": "Branch-Namen kopieren",
+      "branchCopied": "Branch-Name kopiert",
+      "branchCopyFailed": "Branch-Name konnte nicht kopiert werden",
       "status": {
         "open": "Offen",
         "merged": "Zusammengeführt",
@@ -22349,7 +22361,122 @@
       "moreOutputs": "+{count} weitere",
       "showChanges": "Änderungen an {name} anzeigen",
       "previewFile": "Vorschau von {name}",
-      "position": "{index} von {total}"
+      "position": "{index} von {total}",
+      "copyLink": "Link kopieren",
+      "linkCopied": "Link kopiert",
+      "copyFailed": "Kopieren fehlgeschlagen"
+    },
+    "reviewPage": {
+      "review": "Prüfen",
+      "breadcrumb": "Brotkrumen",
+      "previous": "Vorheriges Element",
+      "next": "Nächstes Element",
+      "mergeIt": "Zusammenführen",
+      "fixConflicts": "Konflikte lösen",
+      "closeIt": "Schließen",
+      "openSession": "Sitzung öffnen",
+      "reply": "Antworten",
+      "collapseReply": "Antwort schließen",
+      "q": {
+        "ready": "Bereit für dich. Zusammenführen?",
+        "readFirst": "{count, plural, one {Erst # Datei lesen, dann zusammenführen?} other {Erst # Dateien lesen, dann zusammenführen?}}",
+        "conflicts": "{count, plural, one {# Datei steht in Konflikt mit {base}. Zuerst lösen?} other {# Dateien stehen in Konflikt mit {base}. Zuerst lösen?}}",
+        "nothingToMerge": "Das ist bereits in {base}. Schließen?",
+        "revising": "{agent} setzt deine Änderungen um.",
+        "merged": "In {base} zusammengeführt.",
+        "reverted": "Diese Zusammenführung wurde rückgängig gemacht.",
+        "dismissed": "Verworfen. Die Arbeit bleibt erhalten."
+      },
+      "why": {
+        "conflicts": "Eine neuere Änderung hat dieselben Zeilen in {base} bearbeitet. Der Agent kann das in seiner Sitzung lösen, danach kommt diese Änderung hierher zurück.",
+        "nothingToMerge": "Jede Zeile dieser Änderung ist bereits im Basis-Branch. Schließen ändert nichts."
+      },
+      "youAsked": "Du hast Änderungen angefordert",
+      "round": "Runde {count}",
+      "conflict": "Konflikt",
+      "deletes": "{count, plural, one {Löscht # Datei · Anzeigen} other {Löscht # Dateien · Anzeigen}}",
+      "webPage": "Webseite",
+      "more": "{count, plural, one {# weitere} other {# weitere}}",
+      "readFirst": "Zuerst lesen",
+      "everythingElse": "Alles andere",
+      "rootFolder": "Oberste Ebene",
+      "files": "{count, plural, one {# Datei} other {# Dateien}}",
+      "openFullDiff": "Vollständigen Diff öffnen",
+      "hideFullDiff": "Vollständigen Diff ausblenden",
+      "kind": {
+        "document": "Dokumente",
+        "page": "Webseiten",
+        "image": "Bilder",
+        "video": "Videos und Audio",
+        "code": "Code und Text"
+      },
+      "browseAll": "Alle {count} durchsuchen",
+      "browseTitle": "{count} Dateien",
+      "search": "Dateien durchsuchen",
+      "noMatch": "Keine Datei passt.",
+      "showing": "{shown} von {total} angezeigt. Suche, um einzugrenzen.",
+      "view": {
+        "needs_you": "Deine Eingabe erforderlich",
+        "questions": "Fragen",
+        "waiting": "Wartet",
+        "done": "Fertig"
+      },
+      "recent": "Zuletzt",
+      "loadMore": "Mehr laden",
+      "empty": {
+        "needs_you": {
+          "title": "Nichts braucht dich",
+          "description": "Neue Arbeit deiner Agenten erscheint hier."
+        },
+        "waiting": {
+          "title": "Nichts wartet",
+          "description": "Änderungen, die du an einen Agenten zurückgibst, erscheinen hier."
+        },
+        "done": {
+          "title": "Noch nichts erledigt",
+          "description": "Zusammengeführte und verworfene Arbeit erscheint hier."
+        }
+      },
+      "filter": {
+        "title": "Filtern",
+        "active": "{count, plural, one {# Filter aktiv} other {# Filter aktiv}}",
+        "clear": "Filter löschen",
+        "emptyTitle": "Keine Treffer",
+        "emptyDescription": "Kein Eintrag in dieser Ansicht passt zu diesen Filtern.",
+        "risk": {
+          "title": "Risiko",
+          "high": "Hohes Risiko",
+          "medium": "Mittleres Risiko",
+          "low": "Niedriges Risiko"
+        },
+        "state": {
+          "title": "Status",
+          "conflict": "Hat Konflikte",
+          "ready": "Bereit zum Mergen",
+          "nothing": "Nichts zu mergen"
+        },
+        "output": {
+          "title": "Ergebnis",
+          "pdf": "PDF",
+          "doc": "Dokument",
+          "sheet": "Tabelle",
+          "slides": "Folien",
+          "web": "Webseite",
+          "image": "Bild",
+          "video": "Video",
+          "code": "Code",
+          "config": "Konfiguration",
+          "other": "Andere Dateien"
+        }
+      },
+      "peek": {
+        "show": "Liste anzeigen",
+        "hide": "Liste ausblenden",
+        "title": "Review-Liste",
+        "search": "Änderungen suchen",
+        "count": "{count, plural, one {# Eintrag} other {# Einträge}}",
+        "close": "zum Schließen"
+      }
     }
   },
   "commandPalette": {

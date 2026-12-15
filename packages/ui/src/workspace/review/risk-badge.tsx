@@ -87,10 +87,13 @@ export function RiskSignal({
   risk,
   pending,
   small = false,
+  className,
 }: {
   risk: ReviewRisk;
   pending: boolean;
   small?: boolean;
+  /** Overrides the 32 px slot (a one-line review row uses a 24 px tall one). */
+  className?: string;
 }) {
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const level: ReviewRisk =
@@ -106,7 +109,7 @@ export function RiskSignal({
       role="img"
       data-risk-glyph={level}
       aria-label={level === 'none' ? tRisk('notRated') : tRisk(`level.${level}`)}
-      className={cn('flex shrink-0 items-center justify-center', small ? 'size-3.5' : 'size-8')}
+      className={cn('flex shrink-0 items-center justify-center', small ? 'size-3.5' : 'size-8', className)}
     >
       <RiskGlyph level={level} className={cn(small ? 'size-3.5' : 'size-4', tone)} />
     </span>

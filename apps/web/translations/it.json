@@ -1459,6 +1459,10 @@
         "review_automation": {
           "description": "Le persone vengono avvisate delle modifiche proposte in attesa di revisione: il 2° giorno lavorativo chi ha avviato la sessione, il 5° anche chi può unire. Circa una settimana dopo l’ultima attività, e un giorno dopo l’ultimo promemoria, una modifica ancora in attesa viene ignorata; il suo lavoro resta e Riapri la riporta indietro e fa ripartire l’attesa. Nulla viene mai unito per la sua età.",
           "name": "Promemoria di revisione"
+        },
+        "review_home": {
+          "name": "Revisione come home",
+          "description": "Aprendo il workspace si arriva su Revisione, ordinata per ciò che ti aspetta, e Revisione è prima nella barra laterale. Nuova sessione apre ancora l'editor."
         }
       },
       "channelsSwitch": {
@@ -22259,7 +22263,12 @@
         "openSession": "Apri sessione",
         "noSession": "Questa modifica non ha una sessione a cui rispondere.",
         "notOpen": "Questa modifica non è più aperta.",
-        "failed": "Impossibile inviare la risposta. Riprova."
+        "failed": "Impossibile inviare la risposta. Riprova.",
+        "placeholderChanges": "Descrivi le modifiche che vuoi…",
+        "modeLabel": "Rispondi come",
+        "textOnly": "Una risposta in Revisione invia solo testo. I file non sono stati inviati.",
+        "askHint": "Una domanda. Non viene registrato nulla.",
+        "changesHint": "L’agente rivede questa modifica."
       },
       "choices": {
         "title": "Scegli",
@@ -22338,6 +22347,9 @@
       "openSession": "Apri sessione",
       "dismiss": "Scarta",
       "dismissHint": "Chiudi senza unire. Puoi riaprirla.",
+      "copyBranch": "Copia nome del branch",
+      "branchCopied": "Nome del branch copiato",
+      "branchCopyFailed": "Impossibile copiare il nome del branch",
       "status": {
         "open": "Aperta",
         "merged": "Unita",
@@ -22349,7 +22361,122 @@
       "moreOutputs": "+{count} altri",
       "showChanges": "Mostra le modifiche a {name}",
       "previewFile": "Anteprima di {name}",
-      "position": "{index} di {total}"
+      "position": "{index} di {total}",
+      "copyLink": "Copia link",
+      "linkCopied": "Link copiato",
+      "copyFailed": "Impossibile copiare"
+    },
+    "reviewPage": {
+      "review": "Rivedi",
+      "breadcrumb": "Percorso di navigazione",
+      "previous": "Elemento precedente",
+      "next": "Elemento successivo",
+      "mergeIt": "Unisci",
+      "fixConflicts": "Risolvi i conflitti",
+      "closeIt": "Chiudi",
+      "openSession": "Apri sessione",
+      "reply": "Rispondi",
+      "collapseReply": "Chiudi risposta",
+      "q": {
+        "ready": "Pronta per te. Unirla?",
+        "readFirst": "{count, plural, one {Leggere prima # file, poi unire?} other {Leggere prima # file, poi unire?}}",
+        "conflicts": "{count, plural, one {# file è in conflitto con {base}. Risolverlo prima?} other {# file sono in conflitto con {base}. Risolverli prima?}}",
+        "nothingToMerge": "È già in {base}. Chiuderla?",
+        "revising": "{agent} sta applicando le tue modifiche.",
+        "merged": "Unita in {base}.",
+        "reverted": "Questa unione è stata annullata.",
+        "dismissed": "Scartata. Il lavoro viene conservato."
+      },
+      "why": {
+        "conflicts": "Una modifica più recente ha cambiato le stesse righe in {base}. L’agente può risolverlo nella sua sessione, poi questa modifica torna qui.",
+        "nothingToMerge": "Ogni riga di questa modifica è già nel branch di base. Chiuderla non cambia nulla."
+      },
+      "youAsked": "Hai chiesto modifiche",
+      "round": "Round {count}",
+      "conflict": "Conflitto",
+      "deletes": "{count, plural, one {Elimina # file · Mostra} other {Elimina # file · Mostra}}",
+      "webPage": "Pagina web",
+      "more": "{count, plural, one {altro #} other {altri #}}",
+      "readFirst": "Da leggere prima",
+      "everythingElse": "Tutto il resto",
+      "rootFolder": "Livello principale",
+      "files": "{count, plural, one {# file} other {# file}}",
+      "openFullDiff": "Apri diff completo",
+      "hideFullDiff": "Nascondi diff completo",
+      "kind": {
+        "document": "Documenti",
+        "page": "Pagine web",
+        "image": "Immagini",
+        "video": "Video e audio",
+        "code": "Codice e testo"
+      },
+      "browseAll": "Sfoglia tutti i {count}",
+      "browseTitle": "{count} file",
+      "search": "Cerca file",
+      "noMatch": "Nessun file corrisponde.",
+      "showing": "{shown} di {total} mostrati. Cerca per restringere.",
+      "view": {
+        "needs_you": "Richiede il tuo intervento",
+        "questions": "Domande",
+        "waiting": "In attesa",
+        "done": "Fine"
+      },
+      "recent": "Recenti",
+      "loadMore": "Carica altro",
+      "empty": {
+        "needs_you": {
+          "title": "Niente richiede te",
+          "description": "Il nuovo lavoro dei tuoi agenti appare qui."
+        },
+        "waiting": {
+          "title": "Niente in attesa",
+          "description": "Le modifiche che rimandi a un agente appaiono qui."
+        },
+        "done": {
+          "title": "Ancora niente di fatto",
+          "description": "Il lavoro unito e scartato appare qui."
+        }
+      },
+      "filter": {
+        "title": "Filtra",
+        "active": "{count, plural, one {# filtro attivo} other {# filtri attivi}}",
+        "clear": "Cancella filtri",
+        "emptyTitle": "Nessun risultato",
+        "emptyDescription": "Nessun elemento di questa vista corrisponde a questi filtri.",
+        "risk": {
+          "title": "Rischio",
+          "high": "Rischio alto",
+          "medium": "Rischio medio",
+          "low": "Rischio basso"
+        },
+        "state": {
+          "title": "Stato",
+          "conflict": "Ha conflitti",
+          "ready": "Pronto per il merge",
+          "nothing": "Niente da unire"
+        },
+        "output": {
+          "title": "Risultato",
+          "pdf": "PDF",
+          "doc": "Documento",
+          "sheet": "Foglio",
+          "slides": "Slide",
+          "web": "Pagina web",
+          "image": "Immagine",
+          "video": "Video",
+          "code": "Codice",
+          "config": "Configurazione",
+          "other": "Altri file"
+        }
+      },
+      "peek": {
+        "show": "Mostra elenco",
+        "hide": "Nascondi elenco",
+        "title": "Elenco review",
+        "search": "Cerca modifiche",
+        "count": "{count, plural, one {# elemento} other {# elementi}}",
+        "close": "per chiudere"
+      }
     }
   },
   "commandPalette": {

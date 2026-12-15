@@ -1,5 +1,6 @@
 'use client';
 
+import { useReviewSessionSummary } from '../../../internal/hooks/use-review-session-summary';
 import { GrantRequestsSection } from '../../../access/grant-requests/grant-requests-section';
 import { useTranslations } from '../../../i18n';
 /**
@@ -106,6 +107,8 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   // for every viewer: an unresolved probe offers no verdict.
   const cans = useProjectCans(projectId, REVIEW_CONTROL_ACTIONS);
   const deckEnabled = useFeatureFlag(projectId, 'review_swipe').enabled;
+  // Behind `review_home`: the Review page shows one item at a time, the first one open.
+  const focusLayout = useFeatureFlag(projectId, 'review_home').enabled === true;
   // The deck claims the inbox's empty pane only while an agent asks something
   // (or the asks still load). With none, its own "Nothing waits on you" would
   // sit beside rows that do wait, so the pane shows "Select an item" instead.
@@ -245,12 +248,16 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
         title: item.title,
         headRef: detail.advanced.headRef,
         baseRef: detail.advanced.baseRef,
+        // The change's own session fixes it when it still runs; else a new one does.
+        ...(item.sessionId ? { originSessionId: item.sessionId } : {}),
       },
       {
         kind: 'merge_conflict',
         conflicts,
       },
       closeCustomize,
+      // The Review page stays put: the prompt goes to the session, a toast links to it.
+      focusLayout,
     );
   }
 
@@ -467,6 +474,10 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
     router.push(href);
   }
 
+  // The Needs you tab's count: review items waiting on the viewer (the server's total, every page).
+  const { totalNeedsYou: needsYouTotal, segmentTotals } = useReviewSessionSummary(projectId, {
+    enabled: !!projectId,
+  });
   return (
     <>
     {undo.confirm}
@@ -499,6 +510,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       initialItems={items}
       // Behind `review_swipe`: the Review page opens on the swipe deck.
       deckEnabled={deckEnabled}
+      layout={focusLayout ? 'focus' : 'panes'}
       defaultView={deckEnabled ? 'cards' : 'list'}
       segment={segment}
       onSegmentChange={setSegment}
@@ -549,6 +561,8 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       onRecoverChange={recoverChange}
       onOpenSession={openSession}
       lowRiskReadyTotal={lowRiskReadyTotal}
+      needsYouTotal={needsYouTotal}
+      segmentTotals={segmentTotals}
       listLowRiskReady={listLowRiskReady}
       autoMergedToday={autoMergedToday}
       onPrefetch={(item) => {

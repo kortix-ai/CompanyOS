@@ -30204,7 +30204,6 @@
     },
     "columnKind": "種類",
     "filterBy": "フィルター: {scope}",
-    "library": "ライブラリ",
     "createMore": "その他の作成オプション",
     "folderMore": "他 {count} 件",
     "typeSection": "種類",

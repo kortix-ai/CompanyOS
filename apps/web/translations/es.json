@@ -30204,7 +30204,6 @@
     },
     "columnKind": "Tipo",
     "filterBy": "Filtro: {scope}",
-    "library": "Biblioteca",
     "createMore": "Más opciones de creación",
     "folderMore": "+{count} más",
     "typeSection": "Tipo",

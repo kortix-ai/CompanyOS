@@ -3,7 +3,7 @@
 import { uiRoutes } from '../../lib/routes';
 import { capabilityTabHref, reviewHref } from '../../internal/lib/capability-tab-routes';
 import { useWorkspaceMemory } from '../../internal/lib/workspace-memory';
-import { useAppsRowVisible } from './footer/project-apps-nav';
+import { useAppsRowVisible, useArtifactsRowVisible } from './footer/project-apps-nav';
 import { useGoalsRowVisible } from './footer/project-goals-nav';
 import { filesRow } from '../../internal/layout/files-nav-label';
 import {
@@ -14,9 +14,10 @@ import {
 import { useTranslations } from '../../i18n';
 import type { SidebarNavItemId } from '../../internal/stores/sidebar-nav-store';
 import {
-  BooksIcon,
+  CardsThreeIcon,
   FoldersIcon,
   GitPullRequestIcon,
+  GlobeSimpleIcon,
   HardDrivesIcon,
   SunDimIcon,
   TargetIcon,
@@ -38,10 +39,12 @@ export interface NavRowMeta {
 export function useNavRowMeta(projectId: string): Partial<Record<SidebarNavItemId, NavRowMeta>> {
   const t = useTranslations('sidebar');
   const tMemory = useTranslations('spaces.memory.company');
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const access = useCapabilityAccess(projectId);
   const { customize: customizeTab, files: filesTarget } = useProjectNavRows(projectId);
   const appsVisible = useAppsRowVisible(projectId);
-  const tLibrary = useTranslations('appsList');
+  const artifactsVisible = useArtifactsRowVisible(projectId);
+  const tArtifacts = useTranslations('artifacts');
   const goalsVisible = useGoalsRowVisible(projectId);
   const memoryVisible = useWorkspaceMemory(projectId).row;
   const reviewVisible = access.settled && access.tabs.includes('review');
@@ -66,10 +69,14 @@ export function useNavRowMeta(projectId: string): Partial<Record<SidebarNavItemI
       };
     }
     if (appsVisible && appsHref) {
-      out.apps = { label: tLibrary('library'), icon: <BooksIcon weight="regular" />, href: appsHref };
+      out.apps = { label: tI18nComplete.raw('text89dd748442c1'), icon: <GlobeSimpleIcon />, href: appsHref };
+    }
+    const artifactsHref = uiRoutes().artifacts(projectId);
+    if (artifactsVisible && artifactsHref) {
+      out.artifacts = { label: tArtifacts('title'), icon: <CardsThreeIcon />, href: artifactsHref };
     }
     if (goalsVisible && goalsHref) out.goals = { label: t('goals'), icon: <TargetIcon />, href: goalsHref };
     if (memoryVisible && memoryHref) out.memory = { label: tMemory('title'), icon: <SunDimIcon />, href: memoryHref };
     return out;
-  }, [t, tMemory, tLibrary, projectId, reviewVisible, customizeTab, filesTarget, appsVisible, goalsVisible, memoryVisible]);
+  }, [t, tMemory, tI18nComplete, projectId, reviewVisible, customizeTab, filesTarget, appsVisible, artifactsVisible, tArtifacts, goalsVisible, memoryVisible]);
 }

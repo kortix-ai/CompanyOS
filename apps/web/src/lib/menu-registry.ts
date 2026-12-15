@@ -45,7 +45,7 @@ import {
   FolderOpenIcon as FolderOpen,
   GitDiffIcon as GitCompareArrows,
   GlobeIcon as Globe,
-  BooksIcon as Books,
+  CardsThreeIcon as GalleryVerticalEnd,
   HardDrivesIcon as HardDrives,
   KeyIcon as KeyRound,
   StackIcon as Layers,
@@ -610,7 +610,7 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'navigate',
     href: '/workspaces/{projectId}/admin/connectors',
     requiresProject: true,
-    // 'apps' removed: it names the Library (`proj-library`, deployments), so the
+    // 'apps' removed: it is the label of `proj-apps` (deployments), so the
     // one-word query for that page returned Connectors as well. 'connector' /
     // 'connectors' / 'connections' still cover everything this row is called.
     keywords: 'connectors connections mcp openapi postman collections connector',
@@ -825,18 +825,30 @@ export const menuRegistry: MenuItemDef[] = [
     keywords: 'repo repository git files browser explorer code',
   },
   {
-    // The Library: the Apps agents deploy and the docs, slides, sheets and
-    // pages they publish, at `/apps`.
-    id: 'proj-library',
-    label: 'Library',
-    icon: Books,
+    // The Apps page lists the project's Apps.
+    id: 'proj-apps',
+    label: 'Apps',
+    icon: Globe,
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
     href: '/workspaces/{projectId}/apps',
     requiresProject: true,
-    keywords:
-      'apps deploy deployments serverless docker static hosting urls artifacts artefacts artefact docs doc slides deck presentation sheet board design dashboard page pdf published share folders library',
+    keywords: 'apps deploy deployments serverless docker static hosting urls',
+  },
+  {
+    // The project's artifacts (flag `artifacts`), docs, slides and pages
+    // published as pages, on their own page.
+    id: 'proj-artifacts',
+    label: 'Artifacts',
+    icon: GalleryVerticalEnd,
+    group: 'navigation',
+    showIn: ['commandPalette'],
+    kind: 'navigate',
+    href: '/workspaces/{projectId}/artifacts',
+    requiresProject: true,
+    requiresFlag: 'artifacts',
+    keywords: 'artifacts artefacts artefact docs doc slides deck presentation board design dashboard page published share folders',
   },
   // `proj-config-general`, `proj-config-sandbox`, `proj-config-feature-flags`
   // are gone with `/workspaces/<id>/config` (retired 2026-09-02). General,

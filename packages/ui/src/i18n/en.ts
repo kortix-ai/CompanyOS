@@ -13199,7 +13199,6 @@ const catalog = {
     },
     "columnKind": "Kind",
     "filterBy": "Filter: {scope}",
-    "library": "Library",
     "createMore": "More ways to create",
     "folderMore": "+{count} more",
     "typeSection": "Type",

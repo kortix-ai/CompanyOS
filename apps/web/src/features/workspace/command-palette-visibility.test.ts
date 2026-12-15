@@ -38,7 +38,7 @@ describe('paletteRowPermitted', () => {
   const byId = (id: string) => menuRegistry.find((entry) => entry.id === id)!;
   const member = {
     accountSections: { members: true, transactions: true, 'access-projects': true, help: true },
-    rows: { 'proj-customize': false, 'proj-files': false, 'proj-library': false, 'proj-members': false },
+    rows: { 'proj-customize': false, 'proj-files': false, 'proj-apps': false, 'proj-members': false },
   };
 
   test('a plain member sees no account section they cannot open', () => {
@@ -49,7 +49,7 @@ describe('paletteRowPermitted', () => {
   });
 
   test('project rows follow the sidebar verdicts, and ungated rows stay', () => {
-    for (const id of ['proj-customize', 'proj-files', 'proj-library', 'proj-members']) {
+    for (const id of ['proj-customize', 'proj-files', 'proj-apps', 'proj-members']) {
       expect(paletteRowPermitted(byId(id), member)).toBe(false);
       expect(paletteRowPermitted(byId(id), { ...member, rows: { [id]: true } })).toBe(true);
     }

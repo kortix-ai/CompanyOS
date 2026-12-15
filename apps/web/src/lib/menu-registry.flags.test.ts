@@ -78,6 +78,7 @@ describe('menu registry feature-flag gating', () => {
       ['proj-tasks', 'kortix_bot'],
       ['proj-goals', 'goals'],
       ['proj-evals', 'evals'],
+      ['proj-artifacts', 'artifacts'],
     ]);
     expect(paletteSource).toContain(
       'if (item.requiresFlag && !projectFlags[item.requiresFlag]) continue;',

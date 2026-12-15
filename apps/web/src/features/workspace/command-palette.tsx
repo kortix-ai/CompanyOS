@@ -1448,7 +1448,7 @@ export function CommandPalette({
       rows: {
         'proj-customize': customizeRow,
         'proj-files': repoRow,
-        'proj-library': appsRow,
+        'proj-apps': appsRow,
         // The one Members row: shown to a caller who can manage members or
         // who can open the Members section (the two rows it replaced).
         'proj-members': canInvite || accountSections.split(' ').includes('members'),

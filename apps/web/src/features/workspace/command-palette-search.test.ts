@@ -337,15 +337,15 @@ describe('queries return the rows they name', () => {
     }
   });
 
-  test('"apps" reaches the Library, not Connectors', () => {
-    // `nav:proj-library` (the Library at `/apps`) is the page the word names. #9974 codified the
+  test('"apps" reaches the Apps page, not Connectors', () => {
+    // `nav:proj-apps` is the page the word names. #9974 codified the
     // Computer row answering "apps" through its description ("…the files,
     // terminal, and apps on your computer"), but the query names the Apps
     // page and an unrelated settings row answering it is the ambiguity
     // KRTX-2475 flags. The description now reads "applications" — same
     // sentence, the plural stops matching, and the singular "app" still
     // reaches the row (kept by the next test).
-    expect(hits('apps')).toEqual(['nav:proj-library']);
+    expect(hits('apps')).toEqual(['nav:proj-apps']);
   });
 
   test('"goals" and "goal" reach the Goals page', () => {
@@ -452,7 +452,7 @@ describe('genuine synonyms still answer', () => {
     ['conflict', 'nav:sync-session-branch'],
     ['reconcile', 'nav:sync-session-branch'],
     ['restart', 'nav:restart-config'],
-    ['deployments', 'nav:proj-library'],
+    ['deployments', 'nav:proj-apps'],
     ['signout', 'nav:logout'],
     // Was `settings:secrets`, then `nav:proj-customize` while Secrets' words
     // sat in that row's thirteen-page keyword bag. Secrets is its own

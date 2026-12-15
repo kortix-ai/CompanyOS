@@ -147,16 +147,6 @@ const doc: Artifact = {
   public_url: null, public_content_url: null, created_at: '2026-10-07T00:00:00.000Z', updated_at: '2026-10-07T00:00:00.000Z',
 };
 
-// App read and artifact read are separate leaves (KRTX-5370): the one Apps
-// row leads every reader of either kind to this page, so a caller denied one
-// inventory still gets the other, and a real failure still says so.
-test('a reader denied App read still sees the artifacts they may read', async () => {
-  failing.apps = 403;
-  const host = await mountAppsPage(projectCache({ artifacts: [doc] }));
-  expect(host.textContent).toContain('Launch plan');
-  expect(host.textContent).not.toContain('Could not load');
-});
-
 // A project without artifacts (the API answers 403) is a library of Apps: the
 // Apps tab only, and the Apps copy when it is empty, never "start a new doc".
 test('a reader denied artifact read still sees the Apps page', async () => {
@@ -177,26 +167,21 @@ test('a reader denied artifact read sees the Apps page with the artifacts flag o
   expect(host.querySelector('[data-testid="apps-tab-doc"]')).toBeNull();
 });
 
-// Read revoked after a load: the refetch answers 403, and the cached cards go with the kind tabs.
-test('artifacts a refetch denies leave the library', async () => {
-  const queryClient = projectCache({ apps: [], artifacts: [doc] }, { artifacts: true });
-  const host = await mountAppsPage(queryClient);
-  expect(host.textContent).toContain('Launch plan');
-  failing.artifacts = 403;
-  await act(async () => {
-    await queryClient.invalidateQueries({ queryKey: qk.project.artifacts(projectId) });
-    await new Promise((settle) => setTimeout(settle, 0));
-  });
+// Apps and Artifacts are two pages. `/apps` lists Apps only, with no kind tabs and no artifacts.
+test('the Apps page lists Apps, not artifacts, and has no kind tabs', async () => {
+  const host = await mountAppsPage(projectCache({ apps: [], artifacts: [doc] }, { artifacts: true }));
+  expect(host.querySelector('h1')?.textContent).toBe('Apps');
   expect(host.textContent).not.toContain('Launch plan');
+  expect(host.textContent).toContain('No Apps yet');
   expect(host.querySelector('[data-testid="apps-tab-doc"]')).toBeNull();
+  expect(host.querySelector('[data-testid="apps-tab-all"]')).toBeNull();
 });
 
-// A failed App list says so, and the artifacts that did load stay listed.
+// A failed App list says so.
 test('an App inventory that fails for another reason still shows the error', async () => {
   failing.apps = 500;
   const host = await mountAppsPage(projectCache({ artifacts: [doc] }));
   expect(host.textContent).toContain('Could not load Apps');
-  expect(host.textContent).toContain('Launch plan');
 });
 
 for (const [name, experimental] of [
@@ -209,16 +194,13 @@ for (const [name, experimental] of [
     // Flags come from the bare project row (`useFeatureFlag`).
     queryClient.setQueryData(qk.project.summary(projectId), { project_id: projectId, experimental });
     queryClient.setQueryData(qk.project.apps(projectId), []);
-    // The page also lists artifacts: none here.
-    queryClient.setQueryData(qk.project.artifactList(projectId, JSON.stringify({ scope: 'all', limit: 200 })), []);
-    queryClient.setQueryData([...qk.project.artifacts(projectId), 'folders'], []);
     const host = await mountAppsPage(queryClient);
-    // One library, one name: the sidebar row and the page both say Library.
+    // The sidebar row and the page both say Apps.
     const link = host.querySelector('[data-testid="sidebar"] a');
     expect(link?.getAttribute('href')).toBe(`/workspaces/${projectId}/apps`);
-    expect(link?.textContent).toBe('Library');
-    expect(host.querySelector('h1')?.textContent).toBe('Library');
-    expect(host.textContent).toContain('No artifacts yet');
+    expect(link?.textContent).toBe('Apps');
+    expect(host.querySelector('h1')?.textContent).toBe('Apps');
+    expect(host.textContent).toContain('No Apps yet');
     expect(host.querySelector('[role="switch"], input[type="checkbox"]')).toBeNull();
     expect(host.textContent).not.toMatch(/Enable Apps|Feature flags|Experimental/);
     expect(host.querySelector('a[href*="settings"]')).toBeNull();

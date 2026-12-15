@@ -14,17 +14,18 @@ import { useSearchParams } from 'next/navigation';
 import { AppCreate } from './app-create';
 import { APP_CREATE_KINDS, type AppCreateKind } from './app-templates';
 
-/** Where the platform stores no Files (`artifacts` off), an artifact cannot be published: Apps only. */
 const APP_ONLY_KINDS: readonly AppCreateKind[] = ['app'];
+/** `artifacts` on: the agent-made artifacts join the App (a doc is made empty, on `/artifacts`). */
+const APP_AND_ARTIFACT_KINDS: readonly AppCreateKind[] = ['app', 'slides', 'sheet'];
 
 /**
  * `/workspaces/<id>/apps/new`: the composer and the templates on a page of
- * their own, under "Library › New app". A send opens the new session; the App it
+ * their own, under "Apps › New app". A send opens the new session; the App it
  * deploys shows up on `/apps`.
  */
 export function AppCreatePage({ projectId }: { projectId: string }) {
   const t = useTranslations('appCreate');
-  const tApps = useTranslations('appsList');
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const artifacts = useFeatureFlag(projectId, 'artifacts');
   const can = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SESSION_START);
   const appsHref = `${uiRoutes().project(projectId)}/apps`;
@@ -43,7 +44,7 @@ export function AppCreatePage({ projectId }: { projectId: string }) {
               href={appsHref}
               className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-md text-sm outline-none focus-visible:ring-2"
             >
-              {tApps('library')}
+              {tI18nComplete.raw('text89dd748442c1')}
             </Link>
             <CaretRightIcon className="text-muted-foreground size-3 shrink-0" aria-hidden />
           </>
@@ -55,7 +56,7 @@ export function AppCreatePage({ projectId }: { projectId: string }) {
             <AppCreate
               projectId={projectId}
               initialKind={initialKind}
-              kinds={artifacts.enabled === true ? APP_CREATE_KINDS : APP_ONLY_KINDS}
+              kinds={artifacts.enabled === true ? APP_AND_ARTIFACT_KINDS : APP_ONLY_KINDS}
               autoFocus
             />
           ) : can.allowed === false ? (

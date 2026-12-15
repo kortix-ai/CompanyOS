@@ -3,7 +3,7 @@
 import {
   FoldersIcon,
   GitPullRequestIcon,
-  BooksIcon,
+  GlobeSimpleIcon,
   HardDrivesIcon,
   PushPinIcon,
   TargetIcon,
@@ -155,11 +155,11 @@ function usePinnedFiles(projectId: string): PinnedPage {
 }
 
 function usePinnedApps(projectId: string): PinnedPage {
-  const tLibrary = useTranslations('appsList');
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const visible = useAppsRowVisible(projectId);
   const href = uiRoutes().apps(projectId);
   if (!visible || !href) return null;
-  return { href, label: tLibrary('library'), icon: <BooksIcon weight="regular" /> };
+  return { href, label: tI18nComplete.raw('text89dd748442c1'), icon: <GlobeSimpleIcon /> };
 }
 
 function usePinnedGoals(projectId: string): PinnedPage {

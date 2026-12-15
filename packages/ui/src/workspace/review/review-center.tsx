@@ -2145,6 +2145,7 @@ export function ReviewCenter({
         {focus ? (
           toBar(
             <header className={REVIEW_BAR}>
+              <SidebarToggle />
               <ReviewCrumb viewMenu={viewMenu} title={selected.title} />
               {filterMenu}
             </header>,
@@ -2636,6 +2637,7 @@ export function ReviewCenter({
               {focus && !selected
                 ? toBar(
                     <header className={REVIEW_BAR}>
+                      <SidebarToggle />
                       <ReviewCrumb viewMenu={viewMenu} />
                       {filterMenu}
                     </header>,

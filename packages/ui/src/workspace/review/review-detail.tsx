@@ -1,6 +1,7 @@
 'use client';
 
 import { createPortal } from 'react-dom';
+import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { useTranslations } from '../../i18n';
 /**
  * Review Center — one item, in the inbox's detail pane (`ReviewDetail`): a
@@ -1971,7 +1972,9 @@ export function ReviewDetail({
 
   const bar = (
         <header className={REVIEW_BAR}>
-          {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
+          {/* The Review page has no other header: the sidebar opener lives here.
+              It draws nothing while the sidebar is open. */}
+          {closable ? <ClosePaneButton onClick={onBack} part="back" /> : <SidebarToggle />}
           {lead}
           <ReviewCrumb viewMenu={viewMenu} number={number} title={item.title} />
           <div className="flex shrink-0 items-center gap-0.5">

@@ -22473,9 +22473,7 @@
         "show": "Prikaži listu",
         "hide": "Sakrij listu",
         "title": "Lista za pregled",
-        "search": "Pretraži izmene",
-        "count": "{count, plural, one {# stavka} few {# stavke} other {# stavki}}",
-        "close": "za zatvaranje"
+        "search": "Pretraži izmene"
       }
     }
   },

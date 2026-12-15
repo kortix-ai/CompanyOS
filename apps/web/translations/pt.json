@@ -22473,9 +22473,7 @@
         "show": "Mostrar lista",
         "hide": "Ocultar lista",
         "title": "Lista de revisão",
-        "search": "Pesquisar alterações",
-        "count": "{count, plural, one {# item} other {# itens}}",
-        "close": "para fechar"
+        "search": "Pesquisar alterações"
       }
     }
   },

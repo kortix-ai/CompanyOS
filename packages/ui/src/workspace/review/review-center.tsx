@@ -117,7 +117,8 @@ import {
   reviewApprovalDetails,
 } from './approval-modal';
 import { ClosePaneButton, type PaneHandle, REVIEW_BAR, type ReviewActions, ReviewCrumb, ReviewDetail } from './review-detail';
-import { REVIEW_PEEK_SEARCH_ID, ReviewListPeek } from './review-list-peek';
+import { REVIEW_PEEK_SEARCH_ID, ReviewListPane, ReviewListToggle } from './review-list-peek';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { facetCount, matchesFacets, NO_FACETS, type ReviewFacets, ReviewFilterMenu } from './review-filter-menu';
 import { type RecentReviewItem, type ReviewPageView, ReviewViewMenu } from './review-view-menu';
 import type { SettableRisk } from './risk-menu';
@@ -208,6 +209,8 @@ const SHORTCUTS: { keys: string[]; label: string }[] = [
 
 /** Flat rows, no chrome: the row itself lifts on hover, focus and selection. */
 const LIST_CLASS = 'space-y-px';
+/** Whether the Review page's list pane was left open, per browser. */
+const REVIEW_LIST_OPEN_KEY = 'kortix:review-list-open';
 
 function Dot() {
   return (
@@ -852,8 +855,25 @@ export function ReviewCenter({
   const tFail = useTranslations('hardcodedUi.mergeFailure');
   const tChange = useTranslations('sessionUi.changeRequest');
   const [query, setQuery] = useState('');
-  // The Review page's list panel: hidden until asked for (hover button or `/`).
-  const [peekOpen, setPeekOpen] = useState(false);
+  // The Review page's list pane, left of the open change. Closed by default;
+  // the bar's toggle (or `/`) opens it, and the choice is kept per browser.
+  const [peekOpen, setPeekOpenState] = useState(() => {
+    try {
+      return globalThis.localStorage?.getItem(REVIEW_LIST_OPEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setPeekOpen = useCallback((next: boolean) => {
+    setPeekOpenState(next);
+    // A search lives with the pane: closed, ← → walk the whole view again.
+    if (!next) setQuery('');
+    try {
+      globalThis.localStorage?.setItem(REVIEW_LIST_OPEN_KEY, next ? '1' : '0');
+    } catch {
+      // Private mode: the pane still opens, it is just not remembered.
+    }
+  }, []);
   const deferredQuery = useDeferredValue(query);
   const [searchOpen, setSearchOpen] = useState(false);
   const tPane = useTranslations('hardcodedUi.reviewPane');
@@ -1520,6 +1540,7 @@ export function ReviewCenter({
     if (hasOpenFloatingLayer()) return; // a menu or dialog owns its keys
 
     if (e.key === '/' && focus && !showQuestions) {
+      // `/` opens the list pane (if closed) and puts the cursor in its search.
       e.preventDefault();
       setPeekOpen(true);
       requestAnimationFrame(() => document.getElementById(REVIEW_PEEK_SEARCH_ID)?.focus());
@@ -1649,11 +1670,6 @@ export function ReviewCenter({
   const handleRowOpen = useCallback(
     (id: string) => {
       setSelectedId(id);
-      // A row picked from the Review page's list panel opens and the panel goes.
-      setPeekOpen((was) => {
-        if (was) setQuery('');
-        return false;
-      });
     },
     [setSelectedId],
   );
@@ -1705,6 +1721,10 @@ export function ReviewCenter({
     if (selectedId && !visible.some((i) => i.id === selectedId)) setSelectedId(visible[0]?.id ?? null, 'replace');
   };
   // The Review page's filter sits at the bar's right end, before ↑ ↓.
+  // The Review page's list: the toggle always shows at the bar's start.
+  const listPaneShown = focus && !showQuestions && peekOpen;
+  const listToggle =
+    focus && !showQuestions ? <ReviewListToggle open={peekOpen} onToggle={() => setPeekOpen(!peekOpen)} /> : null;
   const filterMenu =
     focus && !showQuestions ? (
       <ReviewFilterMenu items={viewItems} facets={facets} onChange={changeFacets} onClose={settleFacets} />
@@ -2118,6 +2138,7 @@ export function ReviewCenter({
       <div className="flex min-h-full flex-col">
         {focus ? (
           <header className={REVIEW_BAR}>
+            {listToggle}
             <ReviewCrumb viewMenu={viewMenu} title={selected.title} />
             {filterMenu}
           </header>
@@ -2170,6 +2191,7 @@ export function ReviewCenter({
         onNext={neighbour(selected.id, 1)}
         viewMenu={viewMenu}
         tools={filterMenu}
+        lead={listToggle}
         closable={!focus}
       />
     )
@@ -2593,57 +2615,66 @@ export function ReviewCenter({
         </div>
       )}
 
-      <div
-        className={cn(
-          'min-h-0 min-w-0 flex-1 flex-col',
-          !cards && '@3xl/inbox:flex',
-          selected || focus ? 'flex' : 'hidden',
-        )}
-      >
-        {/* The Review page keeps its bar with nothing open: the view switcher. */}
-        {focus && !selected ? (
-          <header className={REVIEW_BAR}>
-            <ReviewCrumb viewMenu={viewMenu} />
-            {filterMenu}
-          </header>
-        ) : null}
-        {deckInPane && needsYouDeck ? (
-          // Not keyed by the open item and kept mounted while one is open
-          // (`paused`, hidden): a staged answer keeps its Undo window.
-          <div className={cn('min-h-0 flex-1 flex-col overflow-y-auto', selected ? 'hidden' : 'flex')}>
-            <div className="peer mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center px-6 py-8 empty:hidden">
-              {needsYouDeck({ paused: !!selected })}
-            </div>
-            {/* The deck draws nothing in its Undo window after the last card. */}
-            <div className="hidden min-h-full flex-1 peer-empty:flex">{paneEmpty}</div>
+      {(() => {
+        const column = (
+          <div
+            className={cn(
+              'min-h-0 min-w-0 flex-1 flex-col',
+              !cards && '@3xl/inbox:flex',
+              selected || focus ? 'flex' : 'hidden',
+            )}
+          >
+            {/* The Review page keeps its bar with nothing open: the view switcher. */}
+            {focus && !selected ? (
+              <header className={REVIEW_BAR}>
+                {listToggle}
+                <ReviewCrumb viewMenu={viewMenu} />
+                {filterMenu}
+              </header>
+            ) : null}
+            {deckInPane && needsYouDeck ? (
+              // Not keyed by the open item and kept mounted while one is open
+              // (`paused`, hidden): a staged answer keeps its Undo window.
+              <div className={cn('min-h-0 flex-1 flex-col overflow-y-auto', selected ? 'hidden' : 'flex')}>
+                <div className="peer mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center px-6 py-8 empty:hidden">
+                  {needsYouDeck({ paused: !!selected })}
+                </div>
+                {/* The deck draws nothing in its Undo window after the last card. */}
+                <div className="hidden min-h-full flex-1 peer-empty:flex">{paneEmpty}</div>
+              </div>
+            ) : null}
+            {selected || !deckInPane ? (
+              // Keyed by the open item: each one opens scrolled to its top.
+              <div key={selected?.id ?? 'none'} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                {detail}
+              </div>
+            ) : null}
           </div>
-        ) : null}
-        {selected || !deckInPane ? (
-          // Keyed by the open item: each one opens scrolled to its top.
-          <div key={selected?.id ?? 'none'} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            {detail}
-          </div>
-        ) : null}
-      </div>
+        );
+        if (!listPaneShown) return column;
+        // The Review page with its list open: a resizable split, the list on
+        // the left and the open change on the right.
+        return (
+          <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:review-list-split" className="min-h-0 flex-1">
+            <ResizablePanel id="review-list" order={1} minSize={18} maxSize={45} defaultSize={28} className="flex min-w-0 flex-col">
+              <ReviewListPane
+                query={query}
+                onQueryChange={(next) => {
+                  setQuery(next);
+                  setFocusedIdx(0);
+                }}
+              >
+                {listBody}
+              </ReviewListPane>
+            </ResizablePanel>
+            <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />
+            <ResizablePanel id="review-main" order={2} minSize={40} className="flex min-w-0 flex-col">
+              {column}
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        );
+      })()}
 
-      {focus && !showQuestions ? (
-        <ReviewListPeek
-          open={peekOpen}
-          onOpenChange={(next) => {
-            setPeekOpen(next);
-            // A search lives with the panel: closed, ← → walk the whole view again.
-            if (!next) setQuery('');
-          }}
-          query={query}
-          onQueryChange={(next) => {
-            setQuery(next);
-            setFocusedIdx(0);
-          }}
-          count={visible.length}
-        >
-          {listBody}
-        </ReviewListPeek>
-      ) : null}
 
       <ConfirmDialog
         open={confirm.open}

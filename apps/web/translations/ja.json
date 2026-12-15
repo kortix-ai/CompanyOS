@@ -22473,9 +22473,7 @@
         "show": "リストを表示",
         "hide": "リストを隠す",
         "title": "レビューリスト",
-        "search": "変更を検索",
-        "count": "{count, plural, other {#件}}",
-        "close": "で閉じる"
+        "search": "変更を検索"
       }
     }
   },

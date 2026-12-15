@@ -1707,6 +1707,7 @@ export function ReviewDetail({
   onNext,
   viewMenu,
   tools,
+  lead,
   closable = true,
 }: {
   item: ReviewItem;
@@ -1719,6 +1720,8 @@ export function ReviewDetail({
   closable?: boolean;
   /** Page tools at the bar's right end, before ↑ ↓ and set off by a divider (the Review filter). */
   tools?: React.ReactNode;
+  /** A control at the bar's start, before the breadcrumb (the Review page's list toggle). */
+  lead?: React.ReactNode;
   /** The inbox's keys (`a`, `e`, `d`, `1`–`3`) act on the open pane through this. */
   paneRef?: React.Ref<PaneHandle>;
   /** Open the item above or below in the list. Absent: the arrow is disabled. */
@@ -1967,6 +1970,7 @@ export function ReviewDetail({
           actions. Verdicts live in the pill at the bottom. */}
       <header className={REVIEW_BAR}>
         {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
+        {lead}
         <ReviewCrumb viewMenu={viewMenu} number={number} title={item.title} />
         <div className="flex shrink-0 items-center gap-0.5">
           {tools ? (

@@ -22473,9 +22473,7 @@
         "show": "Mostra elenco",
         "hide": "Nascondi elenco",
         "title": "Elenco review",
-        "search": "Cerca modifiche",
-        "count": "{count, plural, one {# elemento} other {# elementi}}",
-        "close": "per chiudere"
+        "search": "Cerca modifiche"
       }
     }
   },

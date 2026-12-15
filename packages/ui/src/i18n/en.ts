@@ -7189,9 +7189,7 @@ const catalog = {
         "show": "Show list",
         "hide": "Hide list",
         "title": "Review list",
-        "search": "Search changes",
-        "count": "{count, plural, one {# item} other {# items}}",
-        "close": "to close"
+        "search": "Search changes"
       }
     }
   },

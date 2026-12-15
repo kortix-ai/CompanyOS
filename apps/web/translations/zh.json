@@ -22473,9 +22473,7 @@
         "show": "显示列表",
         "hide": "隐藏列表",
         "title": "审阅列表",
-        "search": "搜索变更",
-        "count": "{count, plural, other {# 项}}",
-        "close": "关闭"
+        "search": "搜索变更"
       }
     }
   },

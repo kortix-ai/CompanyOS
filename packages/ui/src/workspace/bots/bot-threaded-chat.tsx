@@ -668,7 +668,7 @@ function BotThreadPanel({
       <div className="relative flex min-h-0 flex-1 flex-col">
         {body}
         <div className="absolute inset-x-0 bottom-0">
-          <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t from-40% to-transparent" />
+          <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t to-transparent" />
           <div className="relative px-4 pb-4">
             <ScrollButton unseen={unseen} far={far} onClick={jump} />
             {canChat && root ? (

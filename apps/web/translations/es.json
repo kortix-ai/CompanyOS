@@ -1450,10 +1450,6 @@
           "name": "Agentes",
           "description": "Una página de Agentes bajo Inicio en la barra lateral. Cada persona chatea en privado con un agente. El agente trabaja en segundo plano, pregunta cuando te necesita y trae el resultado."
         },
-        "library": {
-          "name": "Library",
-          "description": "Una sola página Library para todo lo que crean los agentes: las Apps que despliegan y los documentos, presentaciones, hojas y páginas que publican comparten una cuadrícula, una búsqueda y un conjunto de carpetas, con una pestaña por tipo y Crear para presentaciones y hojas. Desactivada, Apps y Artifacts son dos páginas con sus propias filas en la barra lateral. En desarrollo."
-        },
         "review_automation": {
           "description": "Las personas reciben aviso de los cambios propuestos que esperan revisión: el 2.º día laborable quien inició la sesión, el 5.º también quienes pueden fusionar. Aproximadamente una semana después de la última actividad, y un día después del último recordatorio, un cambio que sigue esperando se descarta; su trabajo se conserva y Reabrir lo recupera y reinicia la espera. Nada se fusiona nunca por su antigüedad.",
           "name": "Recordatorios de revisión"
@@ -30211,7 +30207,6 @@
     },
     "columnKind": "Tipo",
     "filterBy": "Filtro: {scope}",
-    "library": "Biblioteca",
     "createMore": "Más opciones de creación",
     "folderMore": "+{count} más",
     "typeSection": "Tipo",

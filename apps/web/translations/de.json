@@ -1450,10 +1450,6 @@
           "name": "Agenten",
           "description": "Eine Agenten-Seite unter Home in der Seitenleiste. Jede Person chattet privat mit einem Agenten. Der Agent arbeitet im Hintergrund, fragt, wenn er dich braucht, und bringt das Ergebnis zurück."
         },
-        "library": {
-          "name": "Library",
-          "description": "Eine Library-Seite für alles, was Agenten erstellen: Die Apps, die sie bereitstellen, und die Dokumente, Folien, Tabellen und Seiten, die sie veröffentlichen, teilen sich ein Raster, eine Suche und eine Ordnerstruktur, mit einem Tab pro Art und Erstellen für Folien und Tabellen. Ausgeschaltet sind Apps und Artifacts zwei Seiten mit eigenen Zeilen in der Seitenleiste. In Arbeit."
-        },
         "review_automation": {
           "description": "Personen erfahren von vorgeschlagenen Änderungen, die auf Prüfung warten: am 2. Arbeitstag die Person, die die Sitzung gestartet hat, am 5. auch die Personen, die zusammenführen können. Etwa eine Woche nach der letzten Aktivität und einen Tag nach der letzten Erinnerung wird eine noch wartende Änderung verworfen; ihre Arbeit bleibt erhalten, und Wieder öffnen holt sie zurück und startet die Wartezeit neu. Nichts wird wegen seines Alters zusammengeführt.",
           "name": "Prüf-Erinnerungen"
@@ -30211,7 +30207,6 @@
     },
     "columnKind": "Art",
     "filterBy": "Filter: {scope}",
-    "library": "Bibliothek",
     "createMore": "Weitere Optionen zum Erstellen",
     "folderMore": "+{count} weitere",
     "typeSection": "Typ",

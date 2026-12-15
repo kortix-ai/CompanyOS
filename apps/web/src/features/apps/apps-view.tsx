@@ -81,8 +81,8 @@ function AppsControls({
 }
 
 /**
- * `/workspaces/<id>/artifacts` with the `library` flag off: the project's artifacts on a page of
- * their own, with their folders and a tab per kind. Apps stay on `/apps`.
+ * `/workspaces/<id>/artifacts`: the project's artifacts on a page of their own, with their folders
+ * and a tab per kind. Apps stay on `/apps`.
  */
 export function ArtifactsView({ projectId }: { projectId: string }) {
   const apps = useProjectApps(projectId);

@@ -1080,7 +1080,6 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'agent_vault',
     'agent_payments',
     'platinum_browser',
-    'library',
     'untrusted_sessions',
     'artifact_feature_flag',
     'canvas',

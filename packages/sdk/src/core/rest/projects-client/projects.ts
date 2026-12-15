@@ -176,8 +176,6 @@ export type FeatureFlagKey =
   | 'agent_payments'
   /** Platinum browser: agents browse in a Platinum browser a person can watch and take over, through the Browser connector. Work in progress, off by default. */
   | 'platinum_browser'
-  /** Library: Apps and artifacts in one page at /apps, with a tab per kind and shared folders. Client-only, off by default. */
-  | 'library'
   /** @deprecated Graduated 2026-12-07 — the desktop app's title bar holds the sidebar toggle with Back and Forward for every project. The API sends `true` for every project, so `useFeatureFlag(id, 'desktop_toolbar')` reports `enabled: true`. Removed in the next major. */
   | 'desktop_toolbar'
   /** Untrusted sessions: a session that read a message from someone outside the workspace (an email, a Telegram or Discord message) asks a person before every write and cannot reach secrets, keys, members or billing. Off by default. */
@@ -270,7 +268,6 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'agent_vault',
   'agent_payments',
   'platinum_browser',
-  'library',
   'untrusted_sessions',
   'artifact_feature_flag',
   'canvas',

@@ -55,8 +55,7 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
  * requests, agent questions, approvals), as Review is first in the Spaces
  * list and a top row of the mobile drawer.
  *
- * `apps` is the Apps row. With the `library` flag on it is the one Library of
- * Apps and artifacts; off, `artifacts` is its own row.
+ * `apps` is the Apps row and `artifacts` the Artifacts row.
  *
  * `memory` (`config_volume`) is not pinnable. It is the only entry to
  * workspace memory when `chat` is off.

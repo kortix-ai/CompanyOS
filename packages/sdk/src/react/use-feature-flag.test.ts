@@ -368,7 +368,6 @@ describe('useFeatureFlags', () => {
     'agent_vault',
     'agent_payments',
     'platinum_browser',
-    'library',
     'volumes',
     'drives',
     'artifacts',

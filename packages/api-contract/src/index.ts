@@ -94,8 +94,6 @@ export const FeatureFlagMapSchema = z.object({
   agent_payments: z.boolean(),
   /** Platinum browser: agents browse in a Platinum browser a person can watch and take over, through the Browser connector (a fresh browser, or a saved website account). Work in progress, off by default. */
   platinum_browser: z.boolean(),
-  /** Library: Apps and artifacts in one page at /apps. Client-only, off by default. */
-  library: z.boolean(),
   /** Untrusted sessions: a session that read a message from outside the workspace asks a person before every write. Off by default. */
   untrusted_sessions: z.boolean(),
   /** Artifact editors: docs, sheets and slides open as editors, and Create makes them. Off: they open read-only. Off by default. */

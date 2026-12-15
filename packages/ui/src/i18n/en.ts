@@ -7584,7 +7584,8 @@ const catalog = {
     "enabledToast": "Admins can now open private sessions, channels and folders",
     "disabledToast": "Private work is owner-only again",
     "failedToast": "Could not update this setting",
-    "shareDisclosure": "Workspace owners and admins can read the chat of every session in this workspace, whatever you choose here."
+    "shareDisclosure": "Workspace owners and admins can read the chat of every session in this workspace, whatever you choose here.",
+    "shareSaveUnconfirmed": "Could not confirm the access change. Reload the page and check who has access before saving again."
   },
   "dataBoundary": {
     "label": "EU data boundary",

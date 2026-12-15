@@ -258,7 +258,7 @@ export interface TurnEndFrame {
     /** Set by an adapter that knows better than `turnErrorCode` (pi's context overflow). */
     code?: TurnErrorCode
   }
-  /** The turn's last assistant text. apps/api posts it into a chat thread the agent did not answer. */
+  /** The turn's last assistant text, for API consumers that relay turn answers by text. Not a Slack send. */
   finalText?: string
   /** The turn's time to first output on this box (apps/api `projects/speed`). */
   timing?: TurnTiming

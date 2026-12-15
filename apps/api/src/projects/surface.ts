@@ -432,7 +432,7 @@ export { savedProjectConfig, scheduleConfigSummary } from './config-summary/serv
 // sandbox-proxy/forward/abort-authority.ts).
 export { readRunningTurn, sessionLifecycleStandingFor, turnPrompterOf } from './session-lifecycle/turn-stop-authority';
 // A chat's /stop and /new: the source of the running turn's prompt (consumed by channels/core/commands.ts).
-export { turnPromptSource } from './lib/notification-recipients';
+export { turnPromptSource, turnMatchesFollowUp } from './lib/notification-recipients';
 // Who may rewind a session (consumed by sandbox-proxy/forward/forward-to-sandbox.ts).
 export { mayRewindSession } from './session-lifecycle/rewind-authority';
 // Wakes the first prompts waiting on a box that went active on any replica (consumed by bootstrap.ts).

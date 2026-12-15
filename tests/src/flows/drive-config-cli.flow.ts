@@ -98,9 +98,11 @@ flow(
       await team.grantProjectRole(project.id, member.userId!, 'member');
       const email = member.email!;
 
-      await ctx.step('the split config is committed, imported, config_volume on; path_access stays off', async () => {
+      await ctx.step('the split config is committed, imported, path_access held off, config_volume on', async () => {
         await world.commitToMain(SPLIT, 'ke2e: a split config for the CLI');
         (await operator.post(IMPORT, undefined, { params: { id: project.id } })).status(200).body().has('$.status', 'imported');
+        // Drive-style access held back (an operator's rollback): config_volume on alone would switch it too (the fold, A8.5).
+        await setFeatureAsOperator(ctx, project.id, 'path_access', false);
         await setFeatureAsOperator(ctx, project.id, 'config_volume', true);
       });
 

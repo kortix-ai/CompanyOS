@@ -1637,10 +1637,15 @@ export function mayAcceptSuggestion(caller: { person: boolean; session: boolean 
  * without it, every agent held today would save a root section directly);
  * a borrowed session's is its cap (AD26). Another answer: the path's
  * {@link writeLevel} here.
+ *
+ * A seeded agent (`path_access` on, A3.3): its level at the file, from its
+ * config grants (`seededLevel`), not the automerge flag. Write on `/Config`
+ * saves a section directly; read holds the change for a person (write =
+ * direct, read = change request). The seed gave write where automerge did.
  */
-export function sectionFileLevel(kind: ConfigPrincipalKind, automerge: boolean): PathLevel {
+export function sectionFileLevel(kind: ConfigPrincipalKind, automerge: boolean, seededLevel: PathLevel | null = null): PathLevel {
   if (kind === 'borrowed') return BORROWED_CONFIG_LEVEL_CAP;
-  if (kind === 'agent') return automerge ? 'write' : 'read';
+  if (kind === 'agent') return seededLevel ?? (automerge ? 'write' : 'read');
   return 'write';
 }
 

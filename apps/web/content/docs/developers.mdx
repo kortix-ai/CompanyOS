@@ -827,7 +827,7 @@ A workspace that keeps its config in Git answers `409 config_volume_off`. One ch
 ### Who can see and change what
 
 <Callout type="info">
-Drive-style access (`path_access`) is off by default. It needs a workspace served from its [config versions](#config-versions). While it is off, workspace roles decide (see [Teams](/docs/guide#teams)).
+Drive-style access (`path_access`) comes with [config versions](#config-versions): a workspace served from its config versions has it, and a new one starts closed to everyone but its owners, admins and creator. A workspace whose config is in git has none: workspace roles decide (see [Teams](/docs/guide#teams)).
 </Callout>
 
 With Drive-style access on, every config file and every Files folder has its own access, as in Google Drive. Agents and people follow the same rule: what nobody shared with you, you do not see.

@@ -873,12 +873,11 @@ const FLAGS: readonly FeatureFlagDef[] = [
     // KORTIX_PATH_ACCESS=off is the kill switch: unavailable, so it resolves
     // off for every project whatever it stored.
     available: () => pathAccessSwitch() !== 'off',
-    // Off unless the operator sets KORTIX_PATH_ACCESS=on. A project's own
-    // choice still wins: `false` keeps that one project off.
-    // The switch `on` runs no split (agents into `agents/<name>.yaml`, projects/agent-split.ts):
-    // split a workspace first (the operator PUT) before the switch makes it the default, and the
-    // fold (A8.5) must run the split for every workspace first.
-    platformDefault: () => pathAccessSwitch() === 'on',
+    // Folded into `config_volume` (A8.5): only the switch stores it, when the config volume turns
+    // on, when a workspace is created on it, or by the operator script for one that was on already
+    // (feature-flags/write.ts, projects/provision-core.ts, scripts/path-access-seed.ts --switch).
+    // Never a default: a default would resolve on for a workspace the switch never split (T12).
+    platformDefault: () => false,
     // The access rules apply to the config volume: on only while `config_volume` is on.
     requires: 'config_volume',
     // Internal-only, never a Settings toggle. A Kortix operator sets one
@@ -894,12 +893,12 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'into its own file `agents/<name>.yaml`, prompt inline, in one config volume version (projects/agent-split.ts; ' +
       'a refusal answers `agent_split_*` and nothing is written). While on, an agent the API creates gets its own ' +
       'file, a prompt edit writes the prompt inline, and a removed agent takes its file with it ' +
-      '(projects/agent-files.ts). Off moves nothing back. The switch KORTIX_PATH_ACCESS=on runs no split: a workspace ' +
-      'must be split (the operator PUT) before the switch makes the flag its default, and the fold (A8.5) must run the ' +
-      'split for every workspace first. ' + GENERIC_SURFACES_NOTE +
-      ' KORTIX_PATH_ACCESS=on makes it the default for every project without its own choice, KORTIX_PATH_ACCESS=off ' +
-      'is the kill switch (the flag resolves off for every project, whatever is stored), unset leaves it to each ' +
-      'project (default off).',
+      '(projects/agent-files.ts). Off moves nothing back. Folded into `config_volume` (A8.5): a write that turns ' +
+      '`config_volume` on stores it on with the same switch, a workspace created on the config volume starts with it ' +
+      '(AD55), and `scripts/path-access-seed.ts --switch` switches a workspace that was on the config volume before. ' +
+      'A stored `false` (an operator rollback) keeps one workspace off. ' + GENERIC_SURFACES_NOTE +
+      ' KORTIX_PATH_ACCESS=off is the kill switch (the flag resolves off for every project, whatever is stored, and ' +
+      'nothing switches); there is no `on`.',
   },
   {
     key: 'agent_vault',
@@ -1193,17 +1192,24 @@ export function configVolumesSwitch(): 'on' | 'off' | null {
 }
 
 /**
- * KORTIX_PATH_ACCESS: `on` (or 1/true/yes) makes `path_access` the default for
- * a project without its own choice; `off` (or 0/false/no) is the kill switch:
- * the flag resolves off for every project; unset or anything else leaves it to
- * each project (default off). In every case it resolves on only while
- * `config_volume` does.
+ * KORTIX_PATH_ACCESS: `off` (or 0/false/no) is the kill switch: `path_access`
+ * resolves off for every project, and nothing switches a workspace on.
+ * Anything else, `on` included, changes nothing since the fold (A8.5): the
+ * flag is the switched state of `config_volume` ({@link pathAccessFoldsIn}).
  */
-export function pathAccessSwitch(): 'on' | 'off' | null {
+export function pathAccessSwitch(): 'off' | null {
   const value = (config.KORTIX_PATH_ACCESS ?? '').trim().toLowerCase();
-  if (/^(1|on|true|yes)$/.test(value)) return 'on';
-  if (/^(0|off|false|no)$/.test(value)) return 'off';
-  return null;
+  return /^(0|off|false|no)$/.test(value) ? 'off' : null;
+}
+
+/**
+ * The fold (Drive-style Access Plan A8.5, decision AD5): `path_access` is the
+ * switched state of `config_volume`. A workspace whose config volume turns on,
+ * or that is created on it, is switched with it, unless an operator stored
+ * `path_access: false` for it (a rollback) or the kill switch is off.
+ */
+export function pathAccessFoldsIn(metadata: unknown): boolean {
+  return pathAccessSwitch() !== 'off' && explicitOverride(metadata, 'path_access') !== false;
 }
 
 /** The flag `key` builds on ({@link FeatureFlagDef.requires}), or null. */

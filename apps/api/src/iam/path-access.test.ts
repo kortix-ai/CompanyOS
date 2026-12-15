@@ -1026,6 +1026,10 @@ describe('PR4 sectionFileLevel (AD29): the root manifest takes section rights on
     expect(sectionFileLevel('agent', true)).toBe('write');
     expect(sectionFileLevel('agent', false)).toBe('read');
     expect(sectionFileLevel('borrowed', true)).toBe('read');
+    // A3.3: a seeded agent's level at the file decides, whatever automerge says.
+    expect(sectionFileLevel('agent', true, 'read')).toBe('read');
+    expect(sectionFileLevel('agent', false, 'write')).toBe('write');
+    expect(sectionFileLevel('person', false, 'read')).toBe('write');
   });
 });
 

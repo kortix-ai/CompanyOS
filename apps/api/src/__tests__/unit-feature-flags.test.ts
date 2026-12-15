@@ -9,6 +9,7 @@ import {
   configVolumesSwitch,
   isFeatureFlagKey,
   isOperatorOnlyFeatureFlag,
+  pathAccessFoldsIn,
   pathAccessSwitch,
   requiredFeatureFlag,
   resolveFeatureFlag,
@@ -540,15 +541,17 @@ describe('path_access and KORTIX_PATH_ACCESS', () => {
     }
   });
 
-  test('on (or 1/true/yes): the default is on where config_volume is on, and an explicit false keeps one project off', () => {
-    for (const value of ['on', 'ON', ' on ', '1', 'true', 'yes']) {
+  test('the fold (A8.5): no `on` any more, never a default; a workspace switches with config_volume unless it stores false or the kill switch is off', () => {
+    for (const value of ['on', 'ON', ' on ', '1', 'true', 'yes', undefined]) {
       withSwitch(value, () => {
-        expect(pathAccessSwitch()).toBe('on');
-        expect(resolveFeatureFlag(stored(undefined, true), 'path_access')).toBe(true);
-        expect(resolveFeatureFlag(stored(undefined, undefined), 'path_access')).toBe(false);
-        expect(resolveFeatureFlag(stored(false, true), 'path_access')).toBe(false);
+        expect(pathAccessSwitch()).toBeNull();
+        expect(resolveFeatureFlag(stored(undefined, true), 'path_access')).toBe(false);
+        expect(pathAccessFoldsIn(stored(undefined, true))).toBe(true);
+        expect(pathAccessFoldsIn(stored(true, true))).toBe(true);
+        expect(pathAccessFoldsIn(stored(false, true))).toBe(false);
       });
     }
+    withSwitch('off', () => expect(pathAccessFoldsIn(stored(undefined, true))).toBe(false));
   });
 
   test('off (or 0/false/no): the kill switch, off for every project whatever is stored', () => {

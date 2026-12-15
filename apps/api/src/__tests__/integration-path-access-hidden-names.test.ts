@@ -489,7 +489,10 @@ describe('a route that repeats a line of a config file', () => {
     await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'reader', principalType: 'member', principalId: manager.userId, grantedBy: w.owner });
     clearAuthorizeCaches();
     expect(await listed(as)).toEqual(['reader']);
-    expect((await share('reader'))[0]).toBe(200);
+    // Seen now: no longer the answer of a missing one. Its rules leave out project.file.read, so a /Skills share gives
+    // it nothing and is refused by name (AD77).
+    const seen = await call(as, 'PUT', `/v1/drives/${driveId}/access`, { path: '/Skills/triage', principalType: 'agent', principalId: 'reader', level: 'read' });
+    expect([seen.status, seen.body.code]).toEqual([422, 'agent_cannot_read_files']);
   });
 
   test("an agent's mount plan names no folder the person does not see, mounted or past the limit", async () => {

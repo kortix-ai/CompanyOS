@@ -1726,7 +1726,9 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   };
   const unseen = await unseenDeclaration(input, root, moved, allowed);
   if (unseen) return { refused: unseen, access: true, holdable: false };
-  const levelOf = (path: string) => (sections.has(path) ? sectionFileLevel(principal.kind, automerge) : writeLevel(path, facts));
+  // A seeded agent's root sections follow its level at the file, not the automerge flag (A3.3).
+  const sectionLevel = (path: string) => sectionFileLevel(principal.kind, automerge, principal.kind === 'agent' && facts.seeded ? writeLevel(path, facts) : null);
+  const levelOf = (path: string) => (sections.has(path) ? sectionLevel(path) : writeLevel(path, facts));
   const short = decideWrite(needs, levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
   if (short) {
     const unseen = !input.named(short.path) && !(await readsPath(input, root)(short.path));
@@ -2244,7 +2246,7 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
       ? ' This session acts as the person who started it, and its config changes wait for a person.'
       : facts.ungoverned && target !== null && target !== facts.agent
         ? ` This session has no agent grant, so it holds no grant of ${agent}.`
-        : facts.kind === 'agent' && !facts.automerge
+        : facts.kind === 'agent' && !facts.seeded && !facts.automerge
         ? ' The agent may not apply config changes on its own.'
         : facts.kind === 'agent' && target !== null && target !== facts.agent && pathLevelAtLeast(treeLevel(at, facts), 'write')
           ? ` Agent "${facts.agent}" does not hold every grant of ${agent}.`

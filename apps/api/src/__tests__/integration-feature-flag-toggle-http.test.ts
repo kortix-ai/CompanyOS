@@ -366,10 +366,12 @@ describe('operator-only flags: config_volume, change_request_automerge and chang
       expect(before.experimental[feature]).toBe(false);
       expect(before.experimental_features.map((f: { key: string }) => f.key)).not.toContain(feature);
 
+      // The fold (A8.5): config_volume on stores path_access on with it, and its switch runs (stubbed here).
+      const folded = feature === 'config_volume' ? { path_access: true } : {};
       const on = await put({ feature, enabled: true });
       expect(on.status).toBe(200);
       expect(await on.json()).toMatchObject({ project_id: PROJECT, feature, override: true, enabled: true });
-      expect(await storedOverrides(PROJECT)).toEqual({ [feature]: true });
+      expect(await storedOverrides(PROJECT)).toEqual({ [feature]: true, ...folded });
       const afterOn = await readProject();
       expect(afterOn.experimental[feature]).toBe(true);
       expect(afterOn.experimental_features.find((f: { key: string }) => f.key === feature)).toMatchObject({
@@ -381,6 +383,11 @@ describe('operator-only flags: config_volume, change_request_automerge and chang
       const off = await put({ feature, enabled: null });
       expect(off.status).toBe(200);
       expect(await off.json()).toMatchObject({ override: null, enabled: false });
+      // A clear of config_volume keeps the switched state: path_access stays stored, and resolves off with it.
+      if (feature === 'config_volume') {
+        expect(await storedOverrides(PROJECT)).toEqual(folded);
+        expect((await put({ feature: 'path_access', enabled: null })).status).toBe(200);
+      }
       expect(await storedOverrides(PROJECT)).toBeUndefined();
       const afterOff = await readProject();
       expect(afterOff.experimental[feature]).toBe(false);
@@ -405,7 +412,9 @@ describe('operator-only flags: config_volume, change_request_automerge and chang
     expect((await put({ feature: 'path_access', enabled: null })).status).toBe(200);
     expect(await storedOverrides(PROJECT)).toBeUndefined();
 
+    // The fold (A8.5): config_volume on stores path_access on with it; the operator's path_access on changes nothing.
     expect((await put({ feature: 'config_volume', enabled: true })).status).toBe(200);
+    expect(await storedOverrides(PROJECT)).toEqual({ config_volume: true, path_access: true });
     const on = await put({ feature: 'path_access', enabled: true });
     expect(on.status).toBe(200);
     expect(await on.json()).toMatchObject({ project_id: PROJECT, feature: 'path_access', override: true, enabled: true });

@@ -539,6 +539,30 @@ Drive holds files that outlive a session. Every person has their own folder, **M
 
 Every workspace has a Drive. Its files are stored on [Platinum](https://www.platinum.dev), where sessions run.
 
+### Share agents, skills and setup
+
+With Drive-style access on, the workspace setup is in Drive too, and you share it like files. Drive-style access comes with [config versions](/docs/developers#config-versions): a workspace whose config is served from its versions has it.
+
+| Folder | What it holds |
+| --- | --- |
+| `/Agents` | One file for each agent, such as `/Agents/support.yaml`. |
+| `/Skills` | One folder for each skill. |
+| `/Config` | Everything else in the setup, such as the rest of `kortix.yaml`. |
+
+Open a file or folder, then choose **Share**. Add people, teams or agents, and pick a level. Access to a folder covers everything in it.
+
+| Level | What it allows |
+| --- | --- |
+| **Can view** | Open it. A change you save becomes a suggestion, and someone who can edit accepts it. |
+| **Can edit** | Save changes directly, and accept suggestions. |
+| **Can share** | Edit, and change who has access. On an agent's file, also change what the agent may use: its connectors, secrets, Apps, tools and Kortix permissions. |
+
+- **General access** sets one level for everyone in the workspace, or for everyone with a role. On `/Agents`, **Everyone in the workspace** applies only to the agents each person may use.
+- **Owners and admins** see, edit and share everything. Only they clone, fetch and push the workspace repository. Everyone else works in Drive, or with `kortix config pull` and `kortix config push`.
+- **Agents follow the same rules as people.** A session's computer holds only the setup files its agent may read. An agent whose **Kortix permissions** leave out reading files reads only `/Agents`, whatever is shared with it.
+- **Edit on an agent's file is powerful.** Whoever can edit `/Agents/<name>.yaml` can change what that agent does with its own access. Give edit only to people who may use all of that access.
+- **A new workspace starts closed.** Until someone shares the setup, only owners, admins and the workspace's creator see it. A new agent can view `/Agents`, and also `/Skills` and `/Config` when its Kortix permissions include reading files.
+
 ### Memory
 
 Memory is Markdown files in Drive: facts about you, your work, your conventions and your decisions. A Memory folder has the same access as the folder it is in.

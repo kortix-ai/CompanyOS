@@ -572,7 +572,7 @@ export interface ConfigAccessFacts {
   /**
    * The workspace was seeded (A2.3, {@link pathAccessSeedOf}): an agent's
    * level is its grants only, never its live rule. Absent or false: the live
-   * agent rule still decides (T12: `KORTIX_PATH_ACCESS=on` seeds nothing).
+   * agent rule still decides (T12: a flag that resolves on without the switch seeds nothing).
    */
   seeded?: boolean;
   /**

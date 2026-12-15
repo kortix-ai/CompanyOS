@@ -19,8 +19,8 @@ A flag-gated skill exists only while its flag is on.
   repository (Kortix hosts it, or GitHub), or as versions on its config volume.
 - A **session** is one unit of agent work: one sandbox and one Git branch,
   `$KORTIX_BRANCH_NAME`. Sessions run in parallel and share no sandbox.
-- An **agent** is one block under `agents:` in `kortix.yaml`: prompt, model,
-  permission rules, and the things it may use.
+- An **agent** is one block under `agents:` in `kortix.yaml` or
+  `agents/<name>.yaml`: prompt, model, permission rules, and the things it may use.
 - Every session starts from the current config. A change reaches other sessions only when it is saved: a new config version, or a merged CR.
 - `/workspace` starts empty: Kortix checks out the repository there only when
   your agent's environment declares a clone in `repos` (your prompt then names

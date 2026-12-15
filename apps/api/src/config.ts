@@ -780,8 +780,9 @@ const envSchema = z.object({
   // whatever it stored. Unset or anything else: each project's own choice,
   // default off (feature-flags/registry.ts configVolumesSwitch).
   KORTIX_CONFIG_VOLUMES: optStr,
-  // The `path_access` flag (Drive-style access on config and Files; it needs
-  // `config_volume`). Same values as KORTIX_CONFIG_VOLUMES
+  // The kill switch of the `path_access` flag (Drive-style access on config
+  // and Files, which comes with `config_volume`): `off` (or 0/false/no) keeps
+  // every workspace on today's rules. Any other value does nothing
   // (feature-flags/registry.ts pathAccessSwitch).
   KORTIX_PATH_ACCESS: optStr,
   // The `us_region` default for a project that has made no choice: true puts

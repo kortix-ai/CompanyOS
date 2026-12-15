@@ -120,6 +120,7 @@ const change = (
     riskReasons?: Change['detail']['riskReasons'];
     unrated?: boolean;
     requestedChanges?: Change['detail']['requestedChanges'];
+    filesChanged?: number;
   } = {},
 ): Change =>
   ({
@@ -135,6 +136,7 @@ const change = (
       options: OPTIONS,
       riskReasons: over.unrated ? undefined : (over.riskReasons ?? []),
       requestedChanges: over.requestedChanges ?? [],
+      ...(over.filesChanged !== undefined ? { filesChanged: over.filesChanged } : {}),
     },
   }) as Change;
 
@@ -342,13 +344,13 @@ describe('choices and keys', () => {
   });
 });
 
-describe('Merge on medium or high risk asks first', () => {
+describe('Merge on high risk asks first', () => {
   const dialog = () => document.querySelector('[role="alertdialog"]') as HTMLElement | null;
   const dialogButton = (label: string) =>
     [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === label) as HTMLButtonElement;
   const runsCode = [{ code: 'runs_code', count: 1, paths: ['scripts/build.ts'] }];
 
-  test('M on medium risk opens the confirm with the first reason; Merge then merges', async () => {
+  test('M on medium risk merges at once, with no confirm', async () => {
     const pane = mount({}, change({ risk: 'medium', riskReasons: runsCode }));
     let handled = false;
     act(() => {
@@ -356,9 +358,18 @@ describe('Merge on medium or high risk asks first', () => {
     });
     await flush();
     expect(handled).toBe(true);
+    expect(dialog()).toBeNull();
+    expect(calls.resolve).toHaveLength(1);
+    expect((calls.resolve[0] as unknown[]).slice(0, 2)).toEqual(['cr:cr-1', 'approved']);
+  });
+
+  test('M on high risk opens the confirm with the first reason; Merge then merges', async () => {
+    const pane = mount({}, change({ risk: 'high', riskReasons: runsCode }));
+    act(() => void pane.current!.merge());
+    await flush();
     expect(calls.resolve).toHaveLength(0);
     expect(dialog()?.textContent).toContain('Merge #7?');
-    expect(dialog()?.textContent).toContain('It is rated medium risk: Changes code that runs.');
+    expect(dialog()?.textContent).toContain('It is rated high risk: Changes code that runs.');
     act(() => dialogButton('Merge').click());
     await flush();
     expect(calls.resolve).toHaveLength(1);
@@ -443,6 +454,47 @@ describe('the risk menu', () => {
     const row = document.querySelector(`[data-level="${level}"]`) as HTMLElement;
     act(() => row.click());
   }
+
+  test('a medium change names why: the first reason on the chip, every reason in the menu', async () => {
+    mount(
+      {},
+      change({
+        risk: 'medium',
+        riskReasons: [
+          { code: 'steers_agent', count: 1, paths: ['.kortix/skills/a/SKILL.md'] },
+          { code: 'large', count: 0, paths: [] },
+        ],
+        filesChanged: 1,
+      }),
+    );
+    expect(chip().textContent).toContain("Medium risk·Changes an agent's instructions");
+    act(() => {
+      chip().dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, button: 0 }) as unknown as Event);
+      chip().click();
+    });
+    await flush();
+    const reasons = [...document.querySelectorAll('[data-testid="risk-reasons"] li')].map((li) => li.textContent);
+    expect(reasons).toEqual(["Changes an agent's instructions", 'Large change: 1 file']);
+  });
+
+  test('a lower level the server has not accepted yet does not skip the high-risk confirm', async () => {
+    const pending = deferred();
+    const pane = mount(
+      {
+        setRisk: (_item, level) => {
+          calls.risk.push(level);
+          return pending.promise;
+        },
+      },
+      change({ risk: 'high' }),
+    );
+    await pick('medium');
+    expect(chip().textContent).toContain('Medium');
+    act(() => void pane.current!.merge());
+    await flush();
+    expect(calls.resolve).toHaveLength(0);
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('It is rated high risk.');
+  });
 
   test('a raise shows at once and is sent', async () => {
     mount();

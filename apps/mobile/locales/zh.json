@@ -1577,8 +1577,6 @@
       "mergeConfirm": {
         "title": "合并 #{{number}}？",
         "titleNoNumber": "合并此更改？",
-        "medium": "它被评为中风险：{{reason}}。",
-        "mediumNoReason": "它被评为中风险。",
         "high": "它被评为高风险：{{reason}}。",
         "highNoReason": "它被评为高风险。",
         "merge": "合并",

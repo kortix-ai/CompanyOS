@@ -1453,10 +1453,6 @@
         "review_automation": {
           "description": "Le persone vengono avvisate delle modifiche proposte in attesa di revisione: il 2° giorno lavorativo chi ha avviato la sessione, il 5° anche chi può unire. Circa una settimana dopo l’ultima attività, e un giorno dopo l’ultimo promemoria, una modifica ancora in attesa viene ignorata; il suo lavoro resta e Riapri la riporta indietro e fa ripartire l’attesa. Nulla viene mai unito per la sua età.",
           "name": "Promemoria di revisione"
-        },
-        "review_home": {
-          "name": "Revisione come home",
-          "description": "Aprendo il workspace si arriva su Revisione, ordinata per ciò che ti aspetta, e Revisione è prima nella barra laterale. Nuova sessione apre ancora l'editor."
         }
       },
       "channelsSwitch": {
@@ -22318,8 +22314,6 @@
       "mergeConfirm": {
         "title": "Unire #{number}?",
         "titleNoNumber": "Unire questa modifica?",
-        "medium": "È classificata a rischio medio: {reason}.",
-        "mediumNoReason": "È classificata a rischio medio.",
         "high": "È classificata a rischio alto: {reason}.",
         "highNoReason": "È classificata a rischio alto.",
         "merge": "Unisci",
@@ -22871,7 +22865,8 @@
     "enabledToast": "Ora gli admin possono aprire sessioni, canali e cartelle privati",
     "disabledToast": "Il lavoro privato è di nuovo solo del proprietario",
     "failedToast": "Impossibile aggiornare questa impostazione",
-    "shareDisclosure": "Proprietari e admin del workspace possono aprire ogni sessione di questo workspace, qualunque sia la tua scelta qui."
+    "shareDisclosure": "Proprietari e admin del workspace possono aprire ogni sessione di questo workspace, qualunque sia la tua scelta qui.",
+    "shareSaveUnconfirmed": "Impossibile confermare la modifica dell’accesso. Ricarica la pagina e controlla chi ha accesso prima di salvare di nuovo."
   },
   "dataBoundary": {
     "label": "Confine dati UE",

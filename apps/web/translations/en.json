@@ -1271,10 +1271,6 @@
         "review_automation": {
           "name": "Review reminders",
           "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
-        },
-        "review_home": {
-          "name": "Review home",
-          "description": "Opening the workspace lands on Review, ranked by what needs you, and Review sits first in the sidebar. New session still opens the composer."
         }
       },
       "channelsSwitch": {
@@ -22364,8 +22360,6 @@
       "mergeConfirm": {
         "title": "Merge #{number}?",
         "titleNoNumber": "Merge this change?",
-        "medium": "It is rated medium risk: {reason}.",
-        "mediumNoReason": "It is rated medium risk.",
         "high": "It is rated high risk: {reason}.",
         "highNoReason": "It is rated high risk.",
         "merge": "Merge",

@@ -1453,10 +1453,6 @@
         "review_automation": {
           "description": "Las personas reciben aviso de los cambios propuestos que esperan revisión: el 2.º día laborable quien inició la sesión, el 5.º también quienes pueden fusionar. Aproximadamente una semana después de la última actividad, y un día después del último recordatorio, un cambio que sigue esperando se descarta; su trabajo se conserva y Reabrir lo recupera y reinicia la espera. Nada se fusiona nunca por su antigüedad.",
           "name": "Recordatorios de revisión"
-        },
-        "review_home": {
-          "name": "Revisión como inicio",
-          "description": "Al abrir el espacio de trabajo aparece Revisión, ordenada por lo que te necesita, y Revisión va primero en la barra lateral. Nueva sesión sigue abriendo el editor."
         }
       },
       "channelsSwitch": {
@@ -22318,8 +22314,6 @@
       "mergeConfirm": {
         "title": "¿Fusionar #{number}?",
         "titleNoNumber": "¿Fusionar este cambio?",
-        "medium": "Tiene riesgo medio: {reason}.",
-        "mediumNoReason": "Tiene riesgo medio.",
         "high": "Tiene riesgo alto: {reason}.",
         "highNoReason": "Tiene riesgo alto.",
         "merge": "Fusionar",
@@ -22871,7 +22865,8 @@
     "enabledToast": "Los admins ya pueden abrir sesiones, canales y carpetas privados",
     "disabledToast": "El trabajo privado vuelve a ser solo del propietario",
     "failedToast": "No se pudo actualizar este ajuste",
-    "shareDisclosure": "Los propietarios y administradores del espacio de trabajo pueden abrir cualquier sesión de este espacio de trabajo, elijas lo que elijas aquí."
+    "shareDisclosure": "Los propietarios y administradores del espacio de trabajo pueden abrir cualquier sesión de este espacio de trabajo, elijas lo que elijas aquí.",
+    "shareSaveUnconfirmed": "No se pudo confirmar el cambio de acceso. Recarga la página y comprueba quién tiene acceso antes de volver a guardar."
   },
   "dataBoundary": {
     "label": "Límite de datos de la UE",

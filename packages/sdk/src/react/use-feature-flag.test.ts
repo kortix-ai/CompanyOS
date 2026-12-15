@@ -261,6 +261,17 @@ describe('useFeatureFlag', () => {
     expect(useFeatureFlag(null, 'desktop_toolbar').enabled).toBe(true);
   });
 
+  test('review_home graduated: Review is the workspace home for every project', () => {
+    // 2026-12-15. A stored `review_home: false` from the flag era is inert.
+    withDetail({ review_home: false });
+    expect(useFeatureFlag('p', 'review_home').enabled).toBe(true);
+
+    withDetail(undefined);
+    expect(useFeatureFlag('p', 'review_home').enabled).toBe(true);
+
+    expect(useFeatureFlag(null, 'review_home').enabled).toBe(true);
+  });
+
   test('pooled_provider_secrets graduated: provider keys and key selection are on for every project', () => {
     // 2026-11-12. A stored `pooled_provider_secrets: false` from the flag era is inert.
     withDetail({ pooled_provider_secrets: false });
@@ -378,7 +389,6 @@ describe('useFeatureFlags', () => {
     'artifact_feature_flag',
     'canvas',
     'review_automation',
-    'review_home',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {

@@ -557,7 +557,8 @@ function StandardProjectSidebar({
                       asChild
                       className="group/menu-button text-sidebar-foreground relative"
                     >
-                      <Link href={uiRoutes().project(projectId)} prefetch onClick={handleNewSessionClick}>
+                      {/* The bare workspace URL opens Review: New session names the composer. */}
+                      <Link href={newSessionHref(projectId)} prefetch onClick={handleNewSessionClick}>
                         {newSessionRowBody}
                       </Link>
                     </SidebarMenuButton>
@@ -942,7 +943,7 @@ function RailedProjectSidebar({
                             asChild
                             className="group/menu-button text-sidebar-foreground relative"
                           >
-                            <Link href={uiRoutes().project(projectId)} prefetch>
+                            <Link href={newSessionHref(projectId)} prefetch>
                               {newSessionRowBody}
                             </Link>
                           </SidebarMenuButton>

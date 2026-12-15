@@ -53,8 +53,8 @@ test('a reply needs an origin session and a change still in review', () => {
   expect(canReplyOn(change({ status: 'dismissed' }))).toBe(false);
 });
 
-test('only medium or high risk asks before a merge', () => {
-  expect(mergeNeedsConfirm('medium')).toBe(true);
+test('only high risk asks before a merge', () => {
+  expect(mergeNeedsConfirm('medium')).toBe(false);
   expect(mergeNeedsConfirm('high')).toBe(true);
   expect(mergeNeedsConfirm('low')).toBe(false);
   expect(mergeNeedsConfirm('none')).toBe(false);

@@ -1588,8 +1588,6 @@
       "mergeConfirm": {
         "title": "Fusionner #{{number}} ?",
         "titleNoNumber": "Fusionner ce changement ?",
-        "medium": "Il est classé en risque moyen : {{reason}}.",
-        "mediumNoReason": "Il est classé en risque moyen.",
         "high": "Il est classé en risque élevé : {{reason}}.",
         "highNoReason": "Il est classé en risque élevé.",
         "merge": "Fusionner",

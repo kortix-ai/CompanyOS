@@ -30,11 +30,11 @@ export function canReplyOn(item: ReviewItem | null | undefined): boolean {
 }
 
 /**
- * A change rated medium or high asks before it merges (Merge, a "Merge it"
- * choice). Low risk merges at once; its toast offers Undo merge.
+ * A merge that asks first (web parity): a change rated high, or one not rated
+ * yet (`unrated`: the server shows it as medium, but it may turn out high).
  */
-export function mergeNeedsConfirm(risk: ReviewItemRisk | string | undefined): boolean {
-  return risk === 'medium' || risk === 'high';
+export function mergeNeedsConfirm(risk: ReviewItemRisk | string | undefined, unrated = false): boolean {
+  return risk === 'high' || unrated;
 }
 
 /** The levels a person may set from the risk chip, lowest first. */

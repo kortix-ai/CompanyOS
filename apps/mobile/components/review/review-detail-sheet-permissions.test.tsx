@@ -54,6 +54,7 @@ let choicesProps: any;
 let riskSheetProps: any;
 let dismissSheetProps: any;
 let sheetOpens: string[] = [];
+let presents = 0;
 let replyCalls: any[] = [];
 let replyResult: () => Promise<unknown> = () => Promise.resolve({ sent: true });
 let riskCalls: any[] = [];
@@ -83,7 +84,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/kortix/sheet': {
     KortixBottomSheetModal: React.forwardRef((props: any, ref: any) => {
       React.useImperativeHandle(ref, () => ({
-        present() {},
+        present: () => void (presents += 1),
         // The queued verdict's dialog opens from `onDismiss` after the close.
         dismiss: () => props.onDismiss?.(),
       }));
@@ -276,6 +277,7 @@ function renderAs(item: unknown, next: Record<string, Can>, requireLiveApproval 
   riskSheetProps = undefined;
   dismissSheetProps = undefined;
   sheetOpens = [];
+  presents = 0;
   replyCalls = [];
   replyResult = () => Promise.resolve({ sent: true });
   riskCalls = [];
@@ -531,6 +533,35 @@ describe('review sheet verdicts', () => {
       b.findAllByType('Text').some((t: any) => String(t.props.children) === 'review.v2.mergeConfirm.merge'));
     act(() => confirm.props.onPress());
     expect(sendCalls.length).toBe(1);
+    expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve', kind: 'change', number: 7 });
+  });
+
+  test('Merge on a change not rated yet says so in the confirm', () => {
+    renderAs({ ...CHANGE, risk: 'medium' }, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    expect(alertOpen).toBe(true);
+    const dialog = tree.root.findByType('alert-dialog');
+    expect(String(dialog.findByType('alert-description').props.children)).toBe('review.v2.mergeConfirm.notRated');
+  });
+
+  test("the deck's right swipe opens the same Merge confirm without the sheet; Cancel leaves the sheet closed", () => {
+    renderAs(MEDIUM, MANAGER);
+    act(() => sheetRef.current.confirmMerge(MEDIUM));
+    expect(sendCalls).toEqual([]);
+    expect(alertOpen).toBe(true);
+    const dialog = tree.root.findByType('alert-dialog');
+    expect(String(dialog.findByType('alert-title').props.children)).toBe('review.v2.mergeConfirm.title {"number":7}');
+    const cancel = tree.root.findByType('alert-cancel').findAllByType('Button')[0];
+    act(() => cancel.props.onPress());
+    expect(sendCalls).toEqual([]);
+    expect(alertOpen).toBe(false);
+    expect(presents).toBe(0);
+    act(() => sheetRef.current.confirmMerge(MEDIUM));
+    const confirm = tree.root.findByType('alert-dialog').findAllByType('Button').find((b: any) =>
+      b.findAllByType('Text').some((t: any) => String(t.props.children) === 'review.v2.mergeConfirm.merge'));
+    act(() => confirm.props.onPress());
+    expect(sendCalls).toHaveLength(1);
     expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve', kind: 'change', number: 7 });
   });
 

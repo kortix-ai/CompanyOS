@@ -24,6 +24,7 @@ import type { ChangeRequestDiff } from '@/lib/projects/projects-client';
 import { changeRequestWebUrl, splitFilePath } from '@/lib/review/review-detail';
 import { changeOutputs, type ChangeOutputRow } from '@/lib/review/change-outputs';
 import { formatApprovalExpiresIn } from '@/lib/review/review-meta';
+import { askedAnchorLine } from '@/lib/review/review-v2';
 import { openExternalLink, openLink } from '@/lib/utils/open-link';
 import { isSafeExternalLink } from '@/lib/markdown/safe-link';
 
@@ -288,7 +289,19 @@ function ChangeBody({
       ) : null}
       {detail.requestedChanges && detail.requestedChanges.length > 0 ? (
         <Section title="Requested changes">
-          <Lines lines={detail.requestedChanges.map((change) => change.text)} />
+          <View className="gap-2">
+            {detail.requestedChanges.map((change, index) => (
+              <View key={`${index}-${change.at ?? change.text}`} className="gap-1">
+                <Text>{change.text}</Text>
+                {(change.anchors ?? []).map((anchor, at) => (
+                  <View key={at} className="pl-3">
+                    <Text className="text-sm">{askedAnchorLine(anchor, t)}</Text>
+                    <Text variant="muted" className="text-sm">{anchor.note}</Text>
+                  </View>
+                ))}
+              </View>
+            ))}
+          </View>
         </Section>
       ) : null}
       {detail.crId ? (

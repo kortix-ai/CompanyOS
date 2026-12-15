@@ -391,6 +391,7 @@ export function serializeProject(
       pooled_provider_secrets: true,
       secrets_egress: true,
       desktop_toolbar: true,
+      desktop_tabs: true,
       warm_sessions: false,
       volumes: isPlatinumConfigured(),
       drives: isPlatinumConfigured(),

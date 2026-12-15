@@ -53,7 +53,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/lib/utils/open-link': { openExternalLink: () => {} },
   '@/components/diff/PatchDiffView': { fileStatusMeta: () => ({ icon: Empty, color: 'x' }) },
 };
-const real = new Set(['react', '@kortix/sdk', '@/lib/review/change-outputs']);
+const real = new Set(['react', '@kortix/sdk', '@/lib/review/change-outputs', '@/lib/review/review-v2']);
 const stubs: Record<string, Record<string, unknown>> = {};
 for (const [, names, name] of source.matchAll(/import\s+(?:type\s+)?(?:\w+\s*,\s*)?\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/gs)) {
   if (real.has(name)) continue;
@@ -145,5 +145,34 @@ describe('What changed', () => {
     expect(Object.keys(rows)).toContain('pitch.pptx');
     expect(Object.keys(rows)).not.toContain('app.ts');
     expect(texts).not.toContain('#4 · h → main');
+  });
+});
+
+describe('Requested changes', () => {
+  test('lists the notes pinned on a request under its text; an old request has none', () => {
+    render(
+      change({
+        requestedChanges: [
+          { text: 'Older ask' },
+          {
+            text: 'Fix the dates',
+            anchors: [
+              { path: 'onboarding-tasks.xlsx', sheet: 'Onboarding Tasks', cell: 'E5', note: 'Wrong start date' },
+              { path: 'docs/onboarding-plan.docx', page: 2, note: 'Shorter intro' },
+            ],
+          },
+        ],
+      }),
+      [],
+    );
+    const at = (text: string) => texts.indexOf(text);
+    expect(at('Older ask')).toBeGreaterThan(-1);
+    expect(texts[at('Older ask') + 1]).toBe('Fix the dates');
+    expect(texts.slice(at('Fix the dates') + 1, at('Fix the dates') + 5)).toEqual([
+      'onboarding-tasks.xlsx · Onboarding Tasks!E5',
+      'Wrong start date',
+      'onboarding-plan.docx · review.v2.askedAnchor.page {"n":2}',
+      'Shorter intro',
+    ]);
   });
 });

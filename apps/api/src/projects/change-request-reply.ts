@@ -11,9 +11,9 @@
  * retry with the same id answers the same prompt and records nothing twice.
  *
  * `changes` also records the request exactly like the existing Ask for
- * changes (`metadata.requested_changes`). Every reply appends
- * `metadata.replies[] = { at, by, mode, chars }` (the newest 50) for the
- * activity line.
+ * changes (`metadata.requested_changes`), with its pinned notes. Every reply
+ * appends `metadata.replies[] = { at, by, mode, chars, anchors, head_sha }`
+ * (the newest 50) for the activity line.
  */
 import { randomUUID } from 'node:crypto';
 import { changeRequests, projectSessions } from '@kortix/db';
@@ -21,7 +21,7 @@ import { eq, sql } from 'drizzle-orm';
 import { checkBillingAdmission } from '../billing/services/billing-gate';
 import { db } from '../shared/db';
 import { claudeSubscriptionRequiredBody, missingClaudeSubscription, promptModelRef } from './claude-subscription/gate';
-import { recordRequestedChange } from './change-requests';
+import { recordRequestedChange, type RequestedChange } from './change-requests';
 import { promptModelOverride } from './lib/prompt-model';
 import { sessionIsTombstoned } from './lib/session-visibility';
 import {
@@ -180,7 +180,12 @@ async function replyTarget(cr: ChangeRequestRow) {
 
 /** One `metadata.replies` entry. `head_sha` is the head the person replied on. Pure. */
 export function replyRecord(cr: Pick<ChangeRequestRow, 'headCommitSha'>, userId: string, input: Pick<ReplyInput, 'mode' | 'text' | 'anchors'>, at: string) {
-  return { at, by: userId, mode: input.mode, chars: input.text.length, anchors: input.anchors.length, head_sha: cr.headCommitSha };
+  return { at, by: userId, mode: input.mode, chars: input.text.length, anchors: input.anchors, head_sha: cr.headCommitSha };
+}
+
+/** The `requested_changes` entry a `changes` reply records: its pinned notes ride along when it has any. Pure. */
+export function requestedChangeEntry(userId: string, input: Pick<ReplyInput, 'text' | 'anchors'>, at: string): RequestedChange {
+  return { text: input.text, by: userId, at, ...(input.anchors.length > 0 ? { anchors: input.anchors } : {}) };
 }
 
 /** Append one {@link replyRecord} to `metadata.replies`, keeping the newest {@link REPLIES_KEPT}. */
@@ -258,7 +263,7 @@ export async function sendChangeRequestReply(args: {
   if (!enqueued.deduped) {
     const at = new Date().toISOString();
     if (input.mode === 'changes') {
-      await recordRequestedChange(cr.crId, cr.projectId, { text: input.text, by: userId, at });
+      await recordRequestedChange(cr.crId, cr.projectId, requestedChangeEntry(userId, input, at));
     }
     await recordReply(cr.crId, replyRecord(cr, userId, input, at));
     void drainSessionLifecycleQueue({ idempotencyKey, burst: false }).catch(() => undefined);

@@ -115,14 +115,27 @@ const OPTIONS = [
   { label: 'Merge it', recommended: true },
   { label: 'Add a Gantt sheet', recommended: false },
 ];
-const change = (over: Partial<Pick<Change, 'risk'>> & { riskReasons?: Change['detail']['riskReasons'] } = {}): Change =>
+const change = (
+  over: Partial<Pick<Change, 'risk'>> & {
+    riskReasons?: Change['detail']['riskReasons'];
+    unrated?: boolean;
+    requestedChanges?: Change['detail']['requestedChanges'];
+  } = {},
+): Change =>
   ({
     ...base,
     id: 'cr:cr-1',
     status: 'needs_you',
     risk: over.risk ?? 'medium',
     sessionId: 's-1',
-    detail: { ...base.detail, crId: 'cr-1', number: 7, options: OPTIONS, riskReasons: over.riskReasons ?? [] },
+    detail: {
+      ...base.detail,
+      crId: 'cr-1',
+      number: 7,
+      options: OPTIONS,
+      riskReasons: over.unrated ? undefined : (over.riskReasons ?? []),
+      requestedChanges: over.requestedChanges ?? [],
+    },
   }) as Change;
 
 /** A promise the test settles by hand, so it can look between the click and the answer. */
@@ -375,6 +388,47 @@ describe('Merge on medium or high risk asks first', () => {
     await flush();
     expect(calls.resolve).toHaveLength(0);
     expect(dialog()?.textContent).toContain('Merge #7?');
+  });
+});
+
+describe('an unrated change and the notes of a request', () => {
+  const dialog = () => document.querySelector('[role="alertdialog"]') as HTMLElement | null;
+
+  test('M on a change not rated yet says so instead of a risk line', async () => {
+    const pane = mount({}, change({ unrated: true }));
+    act(() => void pane.current!.merge());
+    await flush();
+    expect(dialog()?.textContent).toContain('Not rated yet');
+    expect(dialog()?.textContent).not.toContain('It is rated');
+    expect(calls.resolve).toHaveLength(0);
+  });
+
+  test('"You asked for changes" lists the pinned notes under the request; an old request has none', () => {
+    mount(
+      {},
+      change({
+        requestedChanges: [
+          { text: 'Older ask', by: 'u', at: '2026-12-01T10:00:00Z' },
+          {
+            text: 'Fix the dates',
+            by: 'u',
+            at: '2026-12-02T10:00:00Z',
+            anchors: [
+              { path: 'onboarding-tasks.xlsx', sheet: 'Onboarding Tasks', cell: 'E5', note: 'Wrong start date' },
+              { path: 'docs/onboarding-plan.docx', page: 2, note: 'Shorter intro' },
+            ],
+          },
+        ],
+      }),
+    );
+    const items = [...document.querySelectorAll('[data-testid="asked-change"]')];
+    expect(items.map((li) => li.querySelector('[data-testid="asked-text"]')?.textContent)).toEqual(['Older ask', 'Fix the dates']);
+    expect(items[0].querySelectorAll('[data-testid="asked-anchor"]')).toHaveLength(0);
+    const anchors = [...items[1].querySelectorAll('[data-testid="asked-anchor"]')].map((a) => a.textContent);
+    expect(anchors).toEqual([
+      'onboarding-tasks.xlsx · Onboarding Tasks!E5Wrong start date',
+      'onboarding-plan.docx · page 2Shorter intro',
+    ]);
   });
 });
 

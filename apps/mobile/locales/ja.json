@@ -1582,7 +1582,8 @@
         "high": "高リスクと評価されています：{{reason}}。",
         "highNoReason": "高リスクと評価されています。",
         "merge": "マージ",
-        "cancel": "キャンセル"
+        "cancel": "キャンセル",
+        "notRated": "まだ評価されていないため、リスクは不明です。"
       },
       "undoMerge": {
         "action": "マージを元に戻す",
@@ -1593,6 +1594,11 @@
         "undoneNoNumber": "マージを元に戻しました",
         "alsoReverted": "次も取り消しました: {{numbers}}",
         "failed": "マージは取り消されませんでした。"
+      },
+      "askedAnchor": {
+        "page": "{{n}} ページ",
+        "slide": "スライド {{n}}",
+        "line": "{{n}} 行目"
       }
     }
   },

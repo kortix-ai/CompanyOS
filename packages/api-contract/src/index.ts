@@ -77,7 +77,6 @@ export const FeatureFlagMapSchema = z.object({
   spaces_proactive: z.boolean(),
   program_agents: z.boolean(),
   evals: z.boolean(),
-  desktop_tabs: z.boolean(),
   review_swipe: z.boolean(),
   platinum_cache: z.boolean(),
   managed_pi: z.boolean(),
@@ -260,6 +259,8 @@ export const ProjectSchema = z.object({
     secrets_egress: z.literal(true).optional(),
     /** Not a flag since 2026-12-07 (the desktop title-bar toolbar is on for every project); always `true` for older SDK and web clients. */
     desktop_toolbar: z.literal(true).optional(),
+    /** Not a flag since 2026-12-15 (the desktop tab strip is on for every project; each person turns it off in Preferences); always `true` for older SDK and web clients. */
+    desktop_tabs: z.literal(true).optional(),
     /** Not a flag since 2026-11-03 (warm sessions were removed); always `false` for older SDK, web and mobile clients, which pre-create a session only while it is true. */
     warm_sessions: z.literal(false).optional(),
     /** Not a flag since 2026-11-02 (every project has a Drive); `true` wherever the platform stores a Drive (Platinum), for older SDK, CLI and hosts. */

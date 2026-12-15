@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { planReviewVerdict } from './review-verdict';
-import { reviewSwipeVerdicts } from './review-swipe';
+import { reviewSwipeVerdicts, swipeRightConfirms } from './review-swipe';
 
 describe('reviewSwipeVerdicts', () => {
   test('a change merges right and goes back to its agent with the note left', () => {
@@ -33,5 +33,18 @@ describe('reviewSwipeVerdicts', () => {
 
   test('a decision takes no swipe', () => {
     expect(reviewSwipeVerdicts('decision')).toEqual({ right: null, left: null });
+  });
+});
+
+describe('swipeRightConfirms', () => {
+  const item = (kind: string, risk: string) => ({ kind, risk }) as never;
+  test('a medium, high or unrated change asks first; a low one merges with Undo', () => {
+    expect(swipeRightConfirms(item('change', 'medium'))).toBe(true);
+    expect(swipeRightConfirms(item('change', 'high'))).toBe(true);
+    expect(swipeRightConfirms(item('change', 'low'))).toBe(false);
+  });
+  test('other kinds keep their swipe', () => {
+    expect(swipeRightConfirms(item('approval', 'high'))).toBe(false);
+    expect(swipeRightConfirms(item('output', 'medium'))).toBe(false);
   });
 });

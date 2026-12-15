@@ -1067,7 +1067,6 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'spaces_proactive',
     'program_agents',
     'evals',
-    'desktop_tabs',
     'review_swipe',
     'platinum_cache',
     'managed_pi',
@@ -1140,6 +1139,17 @@ test('secrets_egress graduated: enforced exposure needs no flag, the key still t
   expect(FEATURE_FLAG_KEYS).not.toContain(graduated);
   const project = { experimental: {} } as Pick<KortixProject, 'experimental'>;
   const sent: boolean | undefined = project.experimental?.secrets_egress;
+  expect(sent).toBeUndefined();
+});
+
+test('desktop_tabs graduated: the desktop tab strip needs no flag, the key still typechecks', () => {
+  // The desktop tab strip is on for every project since 2026-12-15; each person
+  // turns it off in Preferences. The API sends `experimental.desktop_tabs: true`
+  // for older clients, but it no longer lists, resolves, or accepts the key.
+  const graduated: FeatureFlagKey = 'desktop_tabs';
+  expect(FEATURE_FLAG_KEYS).not.toContain(graduated);
+  const project = { experimental: {} } as Pick<KortixProject, 'experimental'>;
+  const sent: boolean | undefined = project.experimental?.desktop_tabs;
   expect(sent).toBeUndefined();
 });
 

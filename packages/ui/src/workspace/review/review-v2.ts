@@ -4,6 +4,7 @@
  * Pure, so web tests and mobile can share them.
  */
 
+import type { ChangeRequestReplyAnchor } from '@kortix/sdk';
 import type { ReviewItem } from './types';
 
 type Change = Extract<ReviewItem, { kind: 'change' }>;
@@ -48,3 +49,24 @@ export function riskRefusalKey(reason: unknown): 'riskRefused.notRated' | 'riskR
 /** The four dismissal reasons, in the order the popover shows them. */
 export const DISMISS_REASONS = ['agent_could_merge', 'not_my_area', 'duplicate', 'not_wanted'] as const;
 export type DismissReason = (typeof DISMISS_REASONS)[number];
+
+/**
+ * One note pinned on a request for changes, as the "You asked for changes"
+ * card lists it: `onboarding-tasks.xlsx · Onboarding Tasks!E5`,
+ * `onboarding-plan.docx · page 2`, or the file name alone. `t` reads
+ * `asked.page`, `asked.slide` and `asked.line` with `{ n }`.
+ */
+export function askedAnchorLine(
+  anchor: ChangeRequestReplyAnchor,
+  t: (key: 'asked.page' | 'asked.slide' | 'asked.line', values: { n: number }) => string,
+): string {
+  const file = anchor.path.slice(anchor.path.lastIndexOf('/') + 1);
+  const place = anchor.page
+    ? t('asked.page', { n: anchor.page })
+    : anchor.slide
+      ? t('asked.slide', { n: anchor.slide })
+      : anchor.sheet && anchor.cell
+        ? `${anchor.sheet}!${anchor.cell}`
+        : (anchor.cell ?? anchor.sheet ?? (anchor.line ? t('asked.line', { n: anchor.line }) : null));
+  return place ? `${file} · ${place}` : file;
+}

@@ -197,6 +197,12 @@ const GENERIC_SURFACES_NOTE =
  * `computer` connector. The platform-wide `TUNNEL_ENABLED` env is the only gate.
  */
 const FLAGS: readonly FeatureFlagDef[] = [
+  // `desktop_tabs` graduated (2026-12-15): the desktop app shows browser-style
+  // tabs in the title bar for every project. Each person turns them off on
+  // their device in Settings > Preferences (`desktopTabs` in the user
+  // preferences store). The web app never read it. A stored
+  // `experimental.desktop_tabs` override is inert; the API still sends `true`
+  // to older clients.
   // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
   // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
   // workspace, Search and Help in one row, and Settings shows the same toolbar.
@@ -643,20 +649,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'wait, and its running trials finish. BOX: off, a session box has no kortix-evals skill and its CLI hides `kortix evals` ' +
       '(KORTIX_FEATURE_FLAGS → kortixd). The `evals:` section of kortix.yaml stays valid either way. The eval_jobs and eval_trials ' +
       'rows and the Evals folder in Files stay.',
-  },
-  {
-    key: 'desktop_tabs',
-    name: 'Desktop tabs',
-    description:
-      'The desktop app shows browser-style tabs in the title bar: each session, artifact and page opens in its own tab, and ⌘T, ⌘W and ⌘1–9 work like a browser. The web app is unchanged.',
-    stability: 'beta',
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'ui-only',
-    enforcementNote:
-      'UI-ONLY: tabs are window chrome in the desktop app (apps/web/src/features/desktop-tabs). They own no data and no route, so the server has nothing to refuse. ' +
-      'Off, the desktop title bar is the one it was before, and the tabs saved in the window\'s local storage stay until the flag is on again.',
   },
   {
     key: 'review_swipe',

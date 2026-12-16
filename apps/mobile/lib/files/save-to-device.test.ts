@@ -313,9 +313,10 @@ test('iOS saves through the system export panel, never the folder picker', async
 
   expect(result).toEqual({ status: 'saved', name: 'clip.mp4', folder: 'Downloads' });
   expect(pickerCalls).toEqual(0); // the Open-only folder picker never shows
-  expect(panel.exported).toEqual(['file:///cache/export/clip.mp4']);
-  expect(copies).toEqual([{ from: 'file:///cache/clip.mp4', to: 'file:///cache/export/clip.mp4' }]);
-  expect(concatChunks(sources.get('file:///cache/export/clip.mp4') ?? [])).toEqual(concatChunks(chunks));
+  const [staged] = panel.exported;
+  expect(staged).toMatch(/^file:\/\/\/cache\/export-\d+-\d+\/clip\.mp4$/);
+  expect(copies).toEqual([{ from: 'file:///cache/clip.mp4', to: staged }]);
+  expect(concatChunks(sources.get(staged ?? '') ?? [])).toEqual(concatChunks(chunks));
   expect(wholeFileReads).toEqual([]);
   expect(createdFiles).toEqual([]);
   expect(await AsyncStorage.getItem(FOLDER_KEY)).toBeNull(); // iOS remembers no folder
@@ -329,9 +330,36 @@ test('iOS exports the file under its own name, whatever the cache file is called
   const result = await saveFileToDevice('file:///cache/review-outputs/head/out/Q3_report.pdf', 'Q3 report.pdf');
 
   expect(result).toEqual({ status: 'saved', name: 'Q3 report.pdf', folder: 'Documents' });
-  expect(panel.exported).toEqual(['file:///cache/export/Q3 report.pdf']);
-  // The staging folder is emptied before each export, so a second save never meets the first copy.
-  expect(folderOps).toEqual(['delete file:///cache/export', 'create file:///cache/export']);
+  expect(panel.exported).toHaveLength(1);
+  expect(panel.exported[0]).toEndWith('/Q3 report.pdf');
+});
+
+test('each iOS export stages in a folder of its own, removed once the panel closes', async () => {
+  platform.OS = 'ios';
+  addSource('file:///cache/a.txt', [chunkOf(512, 1)]);
+  // The first panel stays open; the module refuses a second one, as the native module does.
+  let closeFirst: (answer: { name: string; folder: string } | null) => void = () => {};
+  const answers: Array<() => Promise<{ name: string; folder: string } | null>> = [
+    () =>
+      new Promise((resolve) => {
+        closeFirst = resolve;
+      }),
+    async () => {
+      throw new Error('An export is already open.');
+    },
+  ];
+  const panel = exportPanel(() => (answers.shift() ?? (async () => null))());
+
+  const first = saveFileToDevice('file:///cache/a.txt', 'a.txt');
+  await expect(saveFileToDevice('file:///cache/a.txt', 'a.txt')).rejects.toThrow('An export is already open.');
+  const [firstStaged, secondStaged] = panel.exported;
+  const folderOf = (uri: string | undefined) => uri?.slice(0, uri.lastIndexOf('/'));
+  expect(folderOf(firstStaged)).not.toEqual(folderOf(secondStaged));
+  // The refused export removed only its own folder: the open panel's copy is still there.
+  expect(folderOps).toEqual([`create ${folderOf(firstStaged)}`, `create ${folderOf(secondStaged)}`, `delete ${folderOf(secondStaged)}`]);
+  closeFirst({ name: 'a.txt', folder: 'Downloads' });
+  expect(await first).toEqual({ status: 'saved', name: 'a.txt', folder: 'Downloads' });
+  expect(folderOps.at(-1)).toEqual(`delete ${folderOf(firstStaged)}`);
 });
 
 test('iOS export cancel returns cancelled, and a second Download opens the panel again', async () => {
@@ -359,6 +387,8 @@ test('an iOS export failure rejects, so the caller shows the error and allows a 
 
   await expect(saveFileToDevice('file:///cache/archive.zip', 'archive.zip')).rejects.toThrow('ERR_EXPORT_FAILED');
   expect(pickerCalls).toEqual(0);
+  // The staged copy goes on failure too.
+  expect(folderOps.map((op) => op.split(' ')[0])).toEqual(['create', 'delete']);
 });
 
 test('an iOS binary without the export module keeps the folder picker', async () => {

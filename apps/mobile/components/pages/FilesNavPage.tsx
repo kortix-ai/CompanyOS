@@ -237,7 +237,7 @@ function VersionSheet({
 
 type FileSheetView = { kind: 'preview' } | { kind: 'history' } | { kind: 'commit'; commit: ProjectCommit };
 
-function FileSheetBody({
+export function FileSheetBody({
   projectId,
   ref_,
   file,

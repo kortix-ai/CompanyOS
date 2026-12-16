@@ -42,19 +42,25 @@ interface FileExporter {
   exportFile(uri: string): Promise<{ name: string; folder: string } | null>;
 }
 
+let exportSeq = 0;
+
 /**
  * iOS: the export panel saves the file under its own name, so the cached
- * copy is staged as `name` first (a cache file can carry another name).
+ * copy is staged as `name` first (a cache file can carry another name), in a
+ * folder of its own that goes once the panel closes: a second Download that
+ * starts while a panel is open never touches the first one's copy.
  */
 async function exportOnIos(exporter: FileExporter, sourceUri: string, name: string): Promise<SaveToDeviceResult> {
-  // One staging folder, emptied per export: the last staged copy goes with the next one.
-  const staging = new Directory(Paths.cache, 'export');
-  if (staging.exists) staging.delete();
+  const staging = new Directory(Paths.cache, `export-${Date.now()}-${++exportSeq}`);
   staging.create();
-  const staged = new File(staging, name);
-  await new File(sourceUri).copy(staged);
-  const saved = await exporter.exportFile(staged.uri);
-  return saved ? { status: 'saved', ...saved } : { status: 'cancelled' };
+  try {
+    const staged = new File(staging, name);
+    await new File(sourceUri).copy(staged);
+    const saved = await exporter.exportFile(staged.uri);
+    return saved ? { status: 'saved', ...saved } : { status: 'cancelled' };
+  } finally {
+    staging.delete();
+  }
 }
 
 function isPickerCancel(error: unknown): boolean {

@@ -1204,7 +1204,7 @@ drivesApp.openapi(
         (volume) =>
           listVolumeFiles(volume, path, false).catch((err) => {
             // A person's own folder, or a shared one, before its first write.
-            if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found' && folderKnownToTree(path, counting)) {
+            if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found' && (folderKnownToTree(path, counting) || folderListed(path, caller.listRows, subject))) {
               return [];
             }
             throw err;
@@ -1222,7 +1222,9 @@ drivesApp.openapi(
     // Agent Drive before its first write): shown, so the tree can be walked to them.
     const seen = new Set(entries.map((e) => e.path));
     const virtual = new Set<string>();
-    for (const g of counting) {
+    // AD82: a folder at "Can list" shows like a shared one, before its first write too.
+    const listedRoots = subject.pathAccess ? caller.listRows.filter((r) => generalListFolder(r.path)).map((r) => ({ path: r.path })) : [];
+    for (const g of [...counting, ...listedRoots]) {
       if (!pathWithinFolder(g.path, path) || g.path === path) continue;
       const child = `${path === '/' ? '' : path}/${g.path.slice(path === '/' ? 1 : path.length + 1).split('/')[0]}`;
       if (!seen.has(child)) virtual.add(child);

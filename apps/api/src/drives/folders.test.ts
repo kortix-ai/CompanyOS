@@ -555,7 +555,7 @@ describe('a person-run session mounts only the folders its person picked (A5.3, 
 // Decision AD82: "Can list" shows a name and opens nothing. Decision AD83: a
 // folder granted to an agent reaches the people who may use it at read only.
 describe('"Can list" (AD82) and read through an agent (AD83)', () => {
-  const on = { userId: 'u-member', groupIds: new Set<string>(), pathAccess: true } as const;
+  const on = { userId: 'u-member', groupIds: new Set<string>(), pathAccess: true, projectFolderMade: false };
   const rows = [{ path: '/Sales' }];
 
   test('a "Can list" row shows the folder and what is below it by name, at list', () => {
@@ -592,10 +592,10 @@ describe('"Can list" (AD82) and read through an agent (AD83)', () => {
 
   test('AD83: an agent’s write grant reaches a person who may use the agent at read only', () => {
     const grants: FolderGrant[] = [{ path: '/Ops', level: 'write', principalType: 'agent', principalId: 'sa-ops', source: 'manual', createdAt: new Date() } as FolderGrant];
-    const person = { userId: 'u-member', groupIds: new Set<string>(), agentIds: new Set(['sa-ops']), pathAccess: true };
+    const person = { userId: 'u-member', groupIds: new Set<string>(), agentIds: new Set(['sa-ops']), pathAccess: true, projectFolderMade: false };
     expect(folderAccess('/Ops/run.md', grants, { ...person, agentsReadOnly: true })).toBe('read');
     // Without the cap (flag off, or a session's own agent): the agent's level, as before.
     expect(folderAccess('/Ops/run.md', grants, person)).toBe('write');
-    expect(folderAccess('/Ops/run.md', grants, { agentId: 'sa-ops', pathAccess: true, agentsReadOnly: true })).toBe('write');
+    expect(folderAccess('/Ops/run.md', grants, { agentId: 'sa-ops', pathAccess: true, agentsReadOnly: true, projectFolderMade: false })).toBe('write');
   });
 });

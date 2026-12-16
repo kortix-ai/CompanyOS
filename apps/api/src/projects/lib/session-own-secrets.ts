@@ -23,7 +23,7 @@
  * Every write that lets another person reach a session holding one, or a
  * session it started that does, is refused while it does
  * (`PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`: session sharing, filing into a
- * Space, sharing a Space, a Slack thread member joining). It is decided per
+ * Space, sharing a Space, a Slack or Teams thread member joining). It is decided per
  * session, at every delivery site, from the stored allowlist; nothing is
  * copied anywhere. Flag off: the grant is the ceiling, exactly as before.
  */

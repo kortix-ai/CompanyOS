@@ -130,36 +130,16 @@ export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
 }
 
 /**
- * The Artifacts row's "+": the Create menu of the Artifacts page, from the sidebar. A doc, a
- * sheet and slides (a blank deck) open at once, empty. It shows where the Artifacts page's
- * Create makes them: the editors on and artifact write allowed. With neither, there is no "+".
- * The last row opens the Artifacts page.
+ * Making a blank doc or sheet, as the Artifacts page's Create does: it is made, then `go`
+ * opens it. `allowed` is false where that Create shows nothing (the editors off, or no
+ * artifact write). Slides are the Artifacts page's own (`?create=deck`).
  */
-export function ArtifactCreateMenu({
-  projectId,
-  href,
-  header = false,
-}: {
-  projectId: string;
-  href: string;
-  /** In the rail panel's title row: an always-visible ghost `icon` button, like the row's other actions. */
-  header?: boolean;
-}) {
-  const tApps = useTranslations('appsList');
+export function useArtifactCreate(projectId: string, go: (to: string) => void) {
   const tArtifacts = useTranslations('artifacts');
-  const router = useUiRouter();
-  const isMobile = useIsMobile();
-  const { setOpenMobile } = useSidebar();
   const { create } = useArtifactMutations(projectId);
-  // A blank doc or sheet opens in its editor: the menu makes them only while the editors are on.
+  // A blank doc or sheet opens in its editor: they are made only while the editors are on.
   const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
   const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE).allowed === true;
-  const canDoc = editorsOn && canWrite;
-  if (!canDoc) return null;
-  const go = (to: string) => {
-    if (isMobile) setOpenMobile(false);
-    router.push(to);
-  };
   const newDoc = async () => {
     try {
       // An empty doc, as the page's Create makes it: its page shows "Title" and "Start typing".
@@ -181,6 +161,36 @@ export function ArtifactCreateMenu({
       errorToast(tArtifacts('sheetCreateFailed'));
     }
   };
+  return { allowed: editorsOn && canWrite, pending: create.isPending, newDoc, newSheet };
+}
+
+/**
+ * The Artifacts row's "+": the Create menu of the Artifacts page, from the sidebar. A doc, a
+ * sheet and slides (a blank deck) open at once, empty. It shows where the Artifacts page's
+ * Create makes them: the editors on and artifact write allowed. With neither, there is no "+".
+ * The last row opens the Artifacts page.
+ */
+export function ArtifactCreateMenu({
+  projectId,
+  href,
+  header = false,
+}: {
+  projectId: string;
+  href: string;
+  /** In the rail panel's title row: an always-visible ghost `icon` button, like the row's other actions. */
+  header?: boolean;
+}) {
+  const tApps = useTranslations('appsList');
+  const tArtifacts = useTranslations('artifacts');
+  const router = useUiRouter();
+  const isMobile = useIsMobile();
+  const { setOpenMobile } = useSidebar();
+  const go = (to: string) => {
+    if (isMobile) setOpenMobile(false);
+    router.push(to);
+  };
+  const { allowed, pending, newDoc, newSheet } = useArtifactCreate(projectId, go);
+  if (!allowed) return null;
   const DocGlyph = KIND_GLYPH.doc;
   const SheetGlyph = KIND_GLYPH.sheet;
   const DeckGlyph = KIND_GLYPH.slides;
@@ -193,7 +203,7 @@ export function ArtifactCreateMenu({
             variant={header ? 'ghost' : 'secondary'}
             size={header ? 'icon' : 'icon-xs'}
             aria-label={label}
-            aria-busy={create.isPending || undefined}
+            aria-busy={pending || undefined}
             data-testid="sidebar-artifact-create"
             className={header ? 'text-muted-foreground hover:text-foreground' : NAV_ROW_ACTION_CLASS}
           >
@@ -202,14 +212,14 @@ export function ArtifactCreateMenu({
         </DropdownMenuTrigger>
       </Hint>
       <DropdownMenuContent align="start" side="right">
-        <DropdownMenuItem onSelect={() => void newDoc()} disabled={create.isPending}>
+        <DropdownMenuItem onSelect={() => void newDoc()} disabled={pending}>
           <DocGlyph /> {tApps('kind.doc')}
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void newSheet()} disabled={create.isPending}>
+        <DropdownMenuItem onSelect={() => void newSheet()} disabled={pending}>
           <SheetGlyph /> {tApps('kind.sheet')}
         </DropdownMenuItem>
         {/* The deck's blank file is the web app's: its Artifacts page makes it (`?create=deck`) and opens it. */}
-        <DropdownMenuItem onSelect={() => go(`${href}?create=deck`)} disabled={create.isPending}>
+        <DropdownMenuItem onSelect={() => go(`${href}?create=deck`)} disabled={pending}>
           <DeckGlyph /> {tApps('kind.slides')}
         </DropdownMenuItem>
         <DropdownMenuSeparator />

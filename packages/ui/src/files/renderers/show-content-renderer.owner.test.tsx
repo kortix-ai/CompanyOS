@@ -110,21 +110,20 @@ async function mount(sessionId: string, node: ReactNode, run: (container: HTMLEl
 const inDom = (sessionId: string, props: ShowContentProps, run: (container: HTMLElement) => Promise<void>) =>
   mount(sessionId, <ShowContentRenderer {...props} />, run);
 
-/** The first `selector` match's `src`, once the card's (async) read is in. */
-async function drawnSrc(container: HTMLElement, selector: string): Promise<string> {
-  for (let i = 0; i < 40; i++) {
-    const src = container.querySelector(selector)?.getAttribute('src');
-    if (src) return src;
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+/** Waits until `done` holds, at most 5 s: the card's reads are async, and the file viewer is a lazy import that a busy machine loads slowly. */
+async function until(done: () => boolean): Promise<void> {
+  for (const deadline = Date.now() + 5_000; !done() && Date.now() < deadline;) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
   }
-  throw new Error(`${selector} never drew.`);
 }
 
-/** Waits until `done` holds: the card's reads are async. */
-async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 40 && !done(); i++) {
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  }
+/** The first `selector` match's `src`, once the card's (async) read is in. */
+async function drawnSrc(container: HTMLElement, selector: string): Promise<string> {
+  const src = () => container.querySelector(selector)?.getAttribute('src');
+  await until(() => !!src());
+  const drawn = src();
+  if (!drawn) throw new Error(`${selector} never drew.`);
+  return drawn;
 }
 
 const bytesAt = async (src: string) => (await fetch(src)).text();

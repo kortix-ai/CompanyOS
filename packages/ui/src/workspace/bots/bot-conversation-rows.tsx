@@ -45,18 +45,18 @@ import { ArtifactChatCard } from '../../artifacts/artifact-session';
  */
 
 /** A reply's markdown: body type, and headings at the body rung, never a page heading inside chat. */
-export const REPLY_CLASS = cn(
+const REPLY_CLASS = cn(
   MESSAGE_TEXT_CLASS,
   'min-w-0 [&_.kortix-markdown]:text-sm',
   '[&_h1]:text-sm [&_h2]:text-sm [&_h3]:text-sm [&_h4]:text-sm [&_h5]:text-sm [&_h6]:text-sm',
   '[&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium [&_h4]:font-medium [&_h5]:font-medium [&_h6]:font-medium',
 );
 /** A message that arrived while the chat was on screen fades in; history and reduced motion do not. */
-export const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration-normal) ease-out';
+const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration-normal) ease-out';
 /** A bubble's width: four fifths of the column, so the hover actions always fit beside it. */
 const BUBBLE_WIDTH = 'max-w-[80%] min-w-0';
 /** Where a message stops when scrolled into view (an opened thread's root): clear of the header's fade and the composer. */
-export const ITEM_SCROLL_MARGIN = 'scroll-mt-28 scroll-mb-40';
+const ITEM_SCROLL_MARGIN = 'scroll-mt-28 scroll-mb-40';
 /** A chip of the chat: an outline control as wide as its text, never wider than the bubble column. */
 const CHIP = 'max-w-full min-w-0 shrink justify-start gap-2 font-normal';
 /** The same chip with nothing to open. */
@@ -89,12 +89,6 @@ export interface GroupProps {
   onReply?: (item: ConversationItem) => void;
   /** The sender's name over a person run from someone else (`showSender`); null draws no name. */
   senderName?: (item: ConversationItem) => string | null;
-  /**
-   * A channel: who wrote a run (a person's face and name, an agent's mark and
-   * name), drawn over it in place of `senderName`. Null draws nothing (the
-   * viewer's own run). Absent: a 1:1, which names nobody but other people.
-   */
-  author?: (item: ConversationItem) => ReactNode;
   /** What the busy turn does now, beside the working indicator ("Reading files..."). Absent: the rotating working labels. */
   statusText?: string;
   /** A threaded 1:1: open a thread in the right panel (the line over a message that names what it answers). Absent: that line is plain text. */
@@ -126,7 +120,7 @@ function shallowSame(a: unknown, b: unknown): boolean {
 }
 
 /** Two items that draw the same: every field equal, nested arrays and objects one level deep. */
-export function sameItem(a: ConversationItem, b: ConversationItem): boolean {
+function sameItem(a: ConversationItem, b: ConversationItem): boolean {
   if (a === b) return true;
   const keys = Object.keys(a);
   if (keys.length !== Object.keys(b).length) return false;
@@ -157,7 +151,6 @@ export const RowView = memo(function RowView({ row, unsent: _unsent, resend, ...
         resend={resend}
         onReply={props.onReply}
         sender={first ? (props.senderName?.(first) ?? null) : null}
-        author={first && props.author ? props.author(first) : null}
         onOpenThread={props.onOpenThread}
       />
     );
@@ -198,14 +191,11 @@ export function BotGroup({
   onReply,
   statusText,
   onOpenThread,
-  author,
 }: GroupProps & { items: ConversationItem[] }) {
   const last = items[items.length - 1];
   const shapes = runPartCorners(items, 'start');
-  const head = author && items[0] ? author(items[0]) : null;
   return (
     <div className="flex flex-col items-start gap-1">
-      {head}
       {items.map((item, index) => {
         const node = (
           <BotItem
@@ -374,7 +364,7 @@ function BotItem({
 }
 
 /** A post and the session that wrote it: a `/workspace` file it names or hands over is read from that session's computer. */
-export function PostedBy({ sessionId, children }: { sessionId?: string; children: ReactNode }) {
+function PostedBy({ sessionId, children }: { sessionId?: string; children: ReactNode }) {
   const { projectId } = useSessionIds();
   const owner = useMemo(() => (projectId && sessionId ? { projectId, sessionId } : undefined), [projectId, sessionId]);
   return <PostedFileOwnerContext.Provider value={owner}>{children}</PostedFileOwnerContext.Provider>;
@@ -384,7 +374,7 @@ export function PostedBy({ sessionId, children }: { sessionId?: string; children
  * The Kortix artifacts a message hands over or links to, under its text: one
  * live card each (`ArtifactChatCard`), as wide as a file card at most.
  */
-export function MessageArtifacts({ urls, shapes, entering = false }: { urls: readonly string[]; shapes?: readonly string[]; entering?: boolean }) {
+function MessageArtifacts({ urls, shapes, entering = false }: { urls: readonly string[]; shapes?: readonly string[]; entering?: boolean }) {
   return (
     <div className={cn('flex w-full min-w-0 flex-col gap-1', entering && ENTER)}>
       {urls.map((url, index) => (
@@ -453,7 +443,7 @@ export function WorkingLine({ text, about, className }: { text?: string; about?:
 }
 
 /** A post's files as result cards: the file's name, its kind, Preview. */
-export function postFiles(files: readonly { path: string; kind: string }[], at: string): BotMediaItem[] {
+function postFiles(files: readonly { path: string; kind: string }[], at: string): BotMediaItem[] {
   const seen = new Set<string>();
   return files.flatMap((file): BotMediaItem[] => {
     if (seen.has(file.path)) return [];
@@ -480,7 +470,6 @@ function PersonGroup({
   resend,
   onReply,
   sender,
-  author = null,
   onOpenThread,
 }: {
   /** `end`: the viewer's own run, on the right. `start`: someone else's, on the left. */
@@ -493,15 +482,13 @@ function PersonGroup({
   onReply?: (item: ConversationItem) => void;
   /** The name over the run; null draws none. */
   sender: string | null;
-  /** A channel's author line over the run (`GroupProps.author`); it takes the place of `sender`. */
-  author?: ReactNode;
   onOpenThread?: (rootId: string) => void;
 }) {
   const people = items.filter((item) => item.kind === 'person');
   const shapes = runPartCorners(people, align).map((parts) => parts[0] ?? '');
   return (
     <div className={cn('flex flex-col gap-1', align === 'end' ? 'items-end' : 'items-start')}>
-      {author ?? (sender ? <p className="text-muted-foreground max-w-[80%] truncate text-xs">{sender}</p> : null)}
+      {sender ? <p className="text-muted-foreground max-w-[80%] truncate text-xs">{sender}</p> : null}
       {items.map((item, index) =>
         item.kind === 'person'
           ? withUnread(
@@ -531,7 +518,7 @@ function PersonGroup({
  * attachment blocks and the `<file>` tags in its text, in block order. A block
  * with only a path (a stored chat message) draws and opens from that path.
  */
-export function usePersonFiles(blocks: Extract<ConversationItem, { kind: 'person' }>['blocks']) {
+function usePersonFiles(blocks: Extract<ConversationItem, { kind: 'person' }>['blocks']) {
   return useMemo(() => {
     if (!blocks?.length) return [];
     const uploads = blocks.flatMap((block, sourcePartIndex) =>
@@ -632,7 +619,7 @@ function PersonBubble({
  * What the Bot made, as small cards one under the other (`ChatOutcomeCard`). A
  * file (`BotFileCard`) opens in the panel on the right, a link in a new tab.
  */
-export function ResultItems({
+function ResultItems({
   items,
   shapes,
   entering,
@@ -867,32 +854,28 @@ function TaskAppRow({ sessionId, port, title }: { sessionId: string; port: numbe
  * no error row). Retry shows when a second try can work:
  * a prompt the server gave up on (no typed error) or a transient failure.
  */
-export function NotSent({
+function NotSent({
   error,
   note,
   retry,
-  align = 'end',
 }: {
   error: KortixSendError | null;
   note?: string;
   retry?: () => void;
-  /** `end`: under the viewer's own bubble, on the right. `start`: under a channel row's text. */
-  align?: 'start' | 'end';
 }) {
   const t = useTranslations('botPage');
   const again = retry && (!error || sendFailureIsTransient(error)) ? retry : undefined;
-  const edge = align === 'end' ? 'items-end' : 'items-start';
   // A refusal said in words (the Agent's thread limit): "Not sent" and the reason, nothing else.
   if (note)
     return (
-      <div className={cn('flex w-full flex-col gap-0.5', edge, BUBBLE_WIDTH)}>
+      <div className={cn('flex w-full flex-col items-end gap-0.5', BUBBLE_WIDTH)}>
         <FailedLine label={t('chat.notSent')} retry={again} />
-        <p className={cn('text-muted-foreground text-xs text-pretty', align === 'end' && 'text-right')}>{note}</p>
+        <p className="text-muted-foreground text-right text-xs text-pretty">{note}</p>
       </div>
     );
   if (!error) return <FailedLine label={t('chat.notSent')} retry={again} />;
   return (
-    <div className={cn('flex w-full flex-col gap-1', edge, BUBBLE_WIDTH)}>
+    <div className={cn('flex w-full flex-col items-end gap-1', BUBBLE_WIDTH)}>
       <FailedLine label={t('chat.notSent')} retry={again} />
       <TurnErrorDisplay error={error} className="w-full" />
     </div>
@@ -963,7 +946,7 @@ function getShortDateFormat(locale: string, includeYear: boolean): Intl.DateTime
   return formatter;
 }
 
-export function FullTime({ at }: { at: string }) {
+function FullTime({ at }: { at: string }) {
   const locale = useLocale();
   return <>{getFullDateTimeFormat(locale).format(new Date(messageTime(at)))}</>;
 }

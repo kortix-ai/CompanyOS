@@ -2,7 +2,7 @@ import type { BotChatWorker, BotMessage } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import { conversationRows, runPartCorners, type ConversationItem } from './bot-conversation-items';
-import { anyThreadWaits, channelTimeline, chatTimeline, PENDING_WORK_MS, threadItems, threadMessages, threadWorker } from './bot-conversation-threads';
+import { anyThreadWaits, chatTimeline, PENDING_WORK_MS, threadItems, threadMessages, threadWorker } from './bot-conversation-threads';
 
 const T0 = Date.parse('2026-12-14T10:00:00Z');
 const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
@@ -229,90 +229,5 @@ describe('threadWorker', () => {
     expect(threadWorker(workers, 'a')?.session_id).toBe('s-new');
     expect(threadWorker(workers, 'c')).toBeNull();
     expect(threadWorker(undefined, 'a')).toBeNull();
-  });
-});
-
-describe('a channel (addressedOnly)', () => {
-  const now = T0 + 30_000;
-  const kinds = (items: ConversationItem[]) => items.map((item) => `${item.kind}:${item.key}`);
-
-  test('a message that addresses no agent waits on nobody: no summary', () => {
-    const messages = [msg('r1', 1, 'person')];
-    expect(kinds(channelTimeline({ messages, now, addressedOnly: true }))).toEqual(['person:dm:r1']);
-    expect(anyThreadWaits(messages, now, true)).toBe(false);
-    // The 1:1 rule is unchanged: every message wakes its Agent.
-    expect(anyThreadWaits(messages, now)).toBe(true);
-  });
-
-  test('a message that addresses an agent waits on it until it answers', () => {
-    const messages = [msg('r1', 1, 'person', { agent_name: 'writer' })];
-    expect(channelTimeline({ messages, now, addressedOnly: true })[1]).toMatchObject({ kind: 'thread', thread: { working: true } });
-    expect(anyThreadWaits(messages, now, true)).toBe(true);
-  });
-
-  test('a reply in a thread an agent answered reaches it: the thread works', () => {
-    const messages = [
-      msg('r1', 1, 'person', { agent_name: 'writer' }),
-      msg('a1', 2, 'agent', { thread_root_id: 'r1', agent_name: 'writer' }),
-      msg('p2', 3, 'person', { thread_root_id: 'r1' }),
-    ];
-    expect(anyThreadWaits(messages, now, true)).toBe(true);
-  });
-
-  test("each agent's posts are a run of their own, so each run is named", () => {
-    const items: ConversationItem[] = [
-      { kind: 'bot', key: 'dm:a1', text: 'a', at: at(1), streaming: false, post: 'stored', agentName: 'writer' },
-      { kind: 'bot', key: 'dm:a2', text: 'b', at: at(2), streaming: false, post: 'stored', agentName: 'analyst' },
-      { kind: 'thread', key: 'thread:x', at: at(2), thread: { rootId: 'x', replies: 1, lastAt: null, working: false, failed: null, unsent: false, repliers: '' } },
-    ];
-    const groups = conversationRows(items).filter((row) => row.type === 'group');
-    expect(groups.map((row) => (row.type === 'group' ? row.items.map((item) => item.key) : []))).toEqual([['dm:a1'], ['dm:a2', 'thread:x']]);
-  });
-});
-
-describe('channelTimeline', () => {
-  const now = T0 + 30_000;
-  const kinds = (items: ConversationItem[]) => items.map((item) => `${item.kind}:${item.key}`);
-  const channelWorker = (root: string, status: BotChatWorker['status'], agent: string) => ({ ...worker(root, status), agent_name: agent });
-
-  test('the timeline holds the top-level messages only; each thread is one summary row', () => {
-    const messages = [
-      msg('r1', 1, 'person', { agent_name: 'writer' }),
-      msg('a1', 2, 'agent', { thread_root_id: 'r1', agent_name: 'writer' }),
-      msg('p2', 3, 'person', { thread_root_id: 'r1', user_id: 'user-2' }),
-      msg('a2', 4, 'agent', { thread_root_id: 'r1', agent_name: 'writer' }),
-      msg('r2', 5, 'person'),
-    ];
-    const items = channelTimeline({ messages, now: T0 + PENDING_WORK_MS + 60_000, addressedOnly: true });
-    expect(kinds(items)).toEqual(['person:dm:r1', 'thread:thread:r1', 'person:dm:r2']);
-    expect(items[1]).toEqual({
-      kind: 'thread',
-      key: 'thread:r1',
-      at: at(1),
-      thread: { rootId: 'r1', replies: 3, lastAt: at(4), working: false, failed: null, unsent: false, repliers: 'a:writer,p:user-2', agent: 'writer' },
-    });
-  });
-
-  test('a plain post to the lead agent works at once: the summary names the agent, no working row', () => {
-    const messages = [msg('r1', 1, 'person', { agent_name: 'writer' })];
-    const items = channelTimeline({ messages, now, addressedOnly: true });
-    expect(kinds(items)).toEqual(['person:dm:r1', 'thread:thread:r1']);
-    expect(items[1]).toMatchObject({ thread: { replies: 0, working: true, agent: 'writer', repliers: '' } });
-  });
-
-  test("the running worker's agent names the work, a follow-up included", () => {
-    const messages = [msg('r1', 1, 'person', { agent_name: 'writer' }), msg('a1', 2, 'agent', { thread_root_id: 'r1', agent_name: 'writer' })];
-    const items = channelTimeline({ messages, workers: [channelWorker('r1', 'running', 'analyst')], now, addressedOnly: true });
-    expect(items[1]).toMatchObject({ thread: { replies: 1, working: true, agent: 'analyst' } });
-  });
-
-  test('a thread that ended on a notice says so in its summary; the notice is no reply', () => {
-    const messages = [msg('r1', 1, 'person', { agent_name: 'writer' }), msg('n', 2, 'agent', { thread_root_id: 'r1', source: 'notice', text: 'Could not start' })];
-    const items = channelTimeline({ messages, now: T0 + PENDING_WORK_MS + 60_000, addressedOnly: true });
-    expect(items[1]).toMatchObject({ thread: { replies: 0, working: false, failed: 'Could not start' } });
-  });
-
-  test('a message that woke nobody and has no reply has no summary', () => {
-    expect(kinds(channelTimeline({ messages: [msg('r1', 1, 'person')], now, addressedOnly: true }))).toEqual(['person:dm:r1']);
   });
 });

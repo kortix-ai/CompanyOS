@@ -9,7 +9,7 @@
  */
 import { jobQueue } from '@kortix/db';
 import { agentChatRuns } from '@kortix/db/schema';
-import { and, eq, gt, inArray, like, sql } from 'drizzle-orm';
+import { and, eq, gt, like, sql } from 'drizzle-orm';
 import { db } from '../../../shared/db';
 import { runQueueNow } from '../../../shared/job-queue';
 
@@ -17,13 +17,6 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
 
 export const AGENT_CHAT_QUEUE = 'agent-chat.messages';
-/**
- * The routing jobs of channel messages: a queue of their own, so a replica that
- * predates channels (its router reads only 1:1 chats) never claims one.
- */
-export const AGENT_CHAT_CHANNEL_QUEUE = 'agent-chat.channel-messages';
-const QUEUES = [AGENT_CHAT_QUEUE, AGENT_CHAT_CHANNEL_QUEUE];
-
 /** Workers of one chat that may run at once; a new thread past it waits for a place. */
 export const AGENT_CHAT_RUNNING_THREADS_MAX = 5;
 /** Threads of one chat that work or wait; a new thread past it answers `429 bot_thread_limit`. */
@@ -41,7 +34,7 @@ async function waitingThreads(tx: Executor, chatId: string): Promise<{ root: str
   const rows = await tx.execute<{ root: string; seq: string | number }>(sql`
     select split_part(j.order_key, ':', 3) as root, min(j.order_seq) as seq
       from ${jobQueue} j
-     where j.queue in (${AGENT_CHAT_QUEUE}, ${AGENT_CHAT_CHANNEL_QUEUE}) and j.status = 'queued' and j.order_key like ${`agent-chat:${chatId}:%`}
+     where j.queue = ${AGENT_CHAT_QUEUE} and j.status = 'queued' and j.order_key like ${`agent-chat:${chatId}:%`}
        and not exists (select 1 from ${agentChatRuns} r
          where r.chat_id = ${chatId}::uuid and r.trigger = 'thread' and r.thread_root_id::text = split_part(j.order_key, ':', 3))
      group by 1 order by 2`);
@@ -89,7 +82,7 @@ export async function wakeWaitingThreads(chatId: string): Promise<void> {
     .set({ runAt: sql`now()` })
     .where(
       and(
-        inArray(jobQueue.queue, QUEUES),
+        eq(jobQueue.queue, AGENT_CHAT_QUEUE),
         eq(jobQueue.status, 'queued'),
         eq(jobQueue.attempts, 0),
         like(jobQueue.orderKey, `agent-chat:${chatId}:%`),
@@ -97,5 +90,5 @@ export async function wakeWaitingThreads(chatId: string): Promise<void> {
       ),
     )
     .returning({ queue: jobQueue.queue });
-  for (const queue of new Set(woken.map((job) => job.queue))) await runQueueNow(queue);
+  if (woken.length > 0) await runQueueNow(AGENT_CHAT_QUEUE);
 }

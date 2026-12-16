@@ -153,14 +153,6 @@ describe('agentChatNote', () => {
     const notes = [
       agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true }),
       agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true, threadRootId: root }),
-      agentChatNote({
-        projectId: PROJECT_ID, webUrl: WEB_URL,
-        name: 'Ledger',
-        driveEnabled: true,
-        driveAvailable: true,
-        threadRootId: root,
-        channel: { name: 'launch', topic: 't'.repeat(250), askedBy: 'A person' },
-      }),
     ];
     for (const note of notes) {
       expect(note).toContain('Your reply is the result; its first line says what you made.');
@@ -172,9 +164,8 @@ describe('agentChatNote', () => {
       // Room left under the cap kortixd cuts at, so a longer agent name keeps the last line.
       expect(note.length).toBeLessThan(AGENT_CHAT_NOTE_MAX - 80);
     }
-    // Neither the thread nor the channel note is cut off: each keeps its last line.
+    // The thread note is not cut off: it keeps its last line.
     expect(notes[1]!.endsWith('`kortix sessions log <session_id> -n 50 --json`.')).toBe(true);
-    expect(notes[2]!.endsWith(`add \`--thread ${root}\` for your thread only. Never guess what was said.`)).toBe(true);
   });
 
   test('a very long name keeps the note within the limit', () => {
@@ -204,19 +195,6 @@ describe('agentChatNote', () => {
       expect(note).toContain('Asked something while work runs: answer at once; `kortix board history` says what is going on.');
       expect(note).not.toContain('Never mention sessions');
     }
-  });
-
-  test('a channel note keeps the ban on session links', () => {
-    const note = agentChatNote({
-      projectId: PROJECT_ID, webUrl: WEB_URL,
-      name: 'Ledger',
-      driveEnabled: true,
-      driveAvailable: true,
-      threadRootId: '00000000-0000-4000-8000-000000000001',
-      channel: { name: 'launch', topic: 'Launch plan', askedBy: 'Alex' },
-    });
-    expect(note).toContain('Never mention sessions or paste a session link or id.');
-    expect(note).not.toContain('/sessions/');
   });
 });
 

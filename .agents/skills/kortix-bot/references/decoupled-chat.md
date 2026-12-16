@@ -57,8 +57,7 @@ thread's worker), a reminder the worker set, and a report from background work i
    `thread_root_id` names a top-level, non-notice message of this chat; for a post that starts a thread's
    first worker (a new thread, or a reply that wakes an agent in a thread with no run and no queued job),
    check the cap (25 threads that work or wait: `429 bot_thread_limit`); insert the person row; enqueue one job on the durable job queue
-   (`agent-chat.messages`; a channel's on `agent-chat.channel-messages`, which a replica from before
-   channels never claims), ordered by (chat, thread root).
+   (`agent-chat.messages`), ordered by (chat, thread root).
 3. `201` with the stored message. A retry with the same `message_id` returns it (`200`) and enqueues nothing;
    the same id with other content is `409 message_id_conflict`. The job is claimed at once (`runQueueNow`).
    Up to 8 routing jobs run at once on a replica, so one thread's worker start never holds another thread's
@@ -122,8 +121,7 @@ A reply hands over the deliverable itself, never a report about it. `BotMessage.
 
 - The 1:1 note (revision 10) tells the worker to post "Starting it.", start one titled background session per
   deliverable, post each result at once, and link a
-  finished session it started as `[<title>](<web address>/workspaces/<project_id>/sessions/<session_id>)`. The channel
-  note keeps the ban on session links.
+  finished session it started as `[<title>](<web address>/workspaces/<project_id>/sessions/<session_id>)`.
 
 ### 3.4 The person reads
 
@@ -171,6 +169,7 @@ OpenAPI summaries say agent. A workspace API key's "bot" (a service account) is 
 ## 8. Channels on the Board (removed 2026-12-16)
 
 The topic channels of `kortix_v2_ux` (sidebar section, `/workspaces/:id/channels/:channelId`, `/board/channels*`)
-are removed. The tables `agent_chat_channels` and `agent_chat_members` and the stored messages stay, and the
-published `@kortix/sdk` names stay `@deprecated`; their calls answer `404`. The router still reads
-`agent-chat.channel-messages`, so a message queued before the deploy is answered.
+are removed. Do not build them again under this flag. The tables `agent_chat_channels` and `agent_chat_members`
+and the stored messages stay, and the published `@kortix/sdk` names stay `@deprecated`; their calls answer `404`.
+A chat row with `kind = 'channel'` has no agent and no person, so every reader skips it: what it had queued or
+running at the deploy posts no answer.

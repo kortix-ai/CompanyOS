@@ -85,8 +85,8 @@ const { agentChatMessages, agentChatRuns, agentChats } = await import('@kortix/d
 const { and, asc, eq, inArray, sql } = await import('drizzle-orm');
 const { app } = await import('../index');
 const { grantBotToPerson } = await import('../projects/lib/agent-bots/grants');
-const { recordAgentChatChildRun, recordAgentChatSessionRun } = await import('../projects/lib/agent-bots/runs');
-const { autoPostMessageId, autoPostTurnReply } = await import('../projects/lib/agent-bots/messages');
+const { agentChatOwnerOfSession, recordAgentChatChildRun, recordAgentChatSessionRun } = await import('../projects/lib/agent-bots/runs');
+const { agentChatOfSession, autoPostMessageId, autoPostTurnReply } = await import('../projects/lib/agent-bots/messages');
 const { AGENT_CHAT_BUSY_THREADS_MAX, AGENT_CHAT_QUEUE, AGENT_CHAT_RUNNING_THREADS_MAX, routeAgentChatMessage, settleThreadWorkerTurn } = await import('../projects/lib/agent-bots/threads');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { claimJobs, JobDeferred } = await import('../shared/job-queue');
@@ -861,6 +861,23 @@ describe('one worker per thread', () => {
     expect(calls.length).toBeGreaterThan(0);
     expect(new Set(calls.map((call) => call.idempotencyKey))).toEqual(new Set([`${base}:retry-1`]));
     expect((await threadRuns()).filter((run) => run.threadRootId === root)).toHaveLength(1);
+  });
+});
+
+describe('a removed channel', () => {
+  test('its leftover message starts nothing, and its worker belongs to no chat', async () => {
+    const [channel] = await db.insert(agentChats).values({ projectId: PROJECT, kind: 'channel', agentName: null, userId: null }).returning();
+    const messageId = crypto.randomUUID();
+    await db.insert(agentChatMessages).values({ messageId, chatId: channel!.chatId, seq: 1, author: 'person', source: 'person', userId: A, agentName: 'ledger', text: 'Draft the plan' });
+    await routeAgentChatMessage({ payload: { message_id: messageId, agent_name: 'Ledger' }, attempts: 1, maxAttempts: 1 });
+    expect(await db.select().from(agentChatRuns).where(eq(agentChatRuns.chatId, channel!.chatId))).toEqual([]);
+    expect(await db.select().from(agentChatMessages).where(eq(agentChatMessages.chatId, channel!.chatId))).toHaveLength(1);
+
+    const sessionId = crypto.randomUUID();
+    await insertSession(sessionId, A);
+    await db.insert(agentChatRuns).values({ chatId: channel!.chatId, sessionId, trigger: 'thread', threadRootId: messageId, requestedByUserId: A, agentName: 'ledger', title: 'Draft the plan' });
+    expect(await agentChatOfSession(sessionId)).toBeNull();
+    expect(await agentChatOwnerOfSession(sessionId)).toBeNull();
   });
 });
 

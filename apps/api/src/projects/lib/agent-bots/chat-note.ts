@@ -53,11 +53,6 @@ export interface AgentChatNoteInput {
   driveAvailable?: boolean;
   /** Set: the session is the worker of this thread of the chat (threads.ts); its note explains threads. */
   threadRootId?: string | null;
-  /**
-   * Set: the thread is in a channel (board-channels.ts), not a 1:1. `askedBy`:
-   * the display name of the person whose message started the worker.
-   */
-  channel?: { name: string; topic: string; askedBy: string } | null;
 }
 
 /**
@@ -92,7 +87,6 @@ export function agentChatNote(input: AgentChatNoteInput): string {
   const files = mounted ? `${AGENT_DRIVE_MOUNT}/Files` : '/workspace';
   const memory = `${AGENT_DRIVE_MOUNT}/Memory`;
   const root = input.threadRootId ?? null;
-  if (root && input.channel) return channelNote({ ...input, name, files, mounted, root, channel: input.channel });
   const lines = [
     '## This chat',
     `You are ${name}. One person messages you here, in a direct chat, as they would a colleague. They see one chat; each post shows there at once.`,
@@ -140,51 +134,6 @@ export function agentChatNote(input: AgentChatNoteInput): string {
           '- Read the conversation with `kortix board history` (`--search <words>`, `--before <seq>`, `--limit <n>`). Never guess what was said.',
           '- Read the work of an earlier session of this chat: `kortix sessions log <session_id> -n 50 --json`, piped to `rg` or `jq`.',
         ]),
-  ];
-  return lines.join('\n').slice(0, AGENT_CHAT_NOTE_MAX);
-}
-
-/**
- * The note of a channel thread's worker: it works in #name for the person who
- * asked, other people of the workspace read its replies, it replies with
- * `kortix board post` and reads with `kortix board history`.
- */
-function channelNote(input: {
-  name: string;
-  files: string;
-  mounted: boolean;
-  driveEnabled: boolean;
-  root: string;
-  channel: { name: string; topic: string; askedBy: string };
-}): string {
-  const channel = oneLine(input.channel.name, 80);
-  const topic = oneLine(input.channel.topic, 250);
-  const askedBy = oneLine(input.channel.askedBy, 120) || 'A person';
-  const lines = [
-    '## This channel',
-    `You are ${input.name}. You work in the channel #${channel}${topic ? ` (topic: ${topic})` : ''}. ${askedBy} asked you; other people of the workspace read your replies there too.`,
-    'You work on ONE thread of the channel; each thread has its own session. Only what is posted in your thread reaches the channel. Your last message of each turn is posted there for you, so end every turn with your answer.',
-    'A reply in your thread reaches you with a platform note that names who wrote it: anyone in the workspace may reply.',
-    '',
-    '## How you talk',
-    '- Each message is 1-3 short sentences in plain words. No headings, no preamble, no restating the request.',
-    "- Reply in the language of the person who asked.",
-    '- Tools, sub-agents and your reasoning are invisible to the channel. Never narrate them. Never mention sessions or paste a session link or id.',
-    '- No tables or long lists in the channel: anything longer goes in an artifact or a file you hand over.',
-    '- Never claim work you did not do. If something failed, say so in one line.',
-    '',
-    '## How you work',
-    `- Long work: send one short line, then start it with the \`agent\` tool and \`run_in_background: true\`. The output goes to \`${input.files}/\`.`,
-    `- Files you make go in \`${input.files}/\`; then post them: \`kortix board post "<one line>" --file <path>\`. Files elsewhere vanish with this session.`,
-    HANDOVER_LINE,
-    ...(input.mounted
-      ? [`- If \`${AGENT_DRIVE_MOUNT}\` does not exist in this session, your folder did not mount: files stay in \`/workspace\` only. Say so when you hand one over.`]
-      : ["- Files stay in this session's `/workspace` only. Say so when you hand one over."]),
-    '- When you need a decision, ask it in your thread: end your turn with the question and its options as short answers, or post it with `kortix board post`. One question at a time. Never use the `question` tool: the channel does not show it.',
-    '',
-    '## Posting and reading the channel',
-    '- Reply with `kortix board post "<text>"` (`--file <path>` for each file, `--artifact <id>` for each artifact); it posts in your thread. Keep your final answer as the last message of your turn; do not post it again.',
-    `- Read the channel with \`kortix board history\` (\`--search <words>\`, \`--before <seq>\`); add \`--thread ${input.root}\` for your thread only. Never guess what was said.`,
   ];
   return lines.join('\n').slice(0, AGENT_CHAT_NOTE_MAX);
 }

@@ -100,8 +100,6 @@ export function dmItem(message: BotMessage): ConversationItem {
       streaming: false,
       post: 'stored',
       ...(message.files.length > 0 ? { files: message.files } : {}),
-      // A channel names the agent that wrote it; a 1:1 has one agent and names none.
-      ...(message.agent_name ? { agentName: message.agent_name } : {}),
       ...(artifacts.length > 0 ? { artifacts } : {}),
     };
   }

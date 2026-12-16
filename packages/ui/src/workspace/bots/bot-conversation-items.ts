@@ -65,8 +65,6 @@ export type ConversationItem =
       files?: readonly { path: string; kind: string }[];
       /** The session that wrote the post: "View work" opens it. Absent: no such session. */
       workSessionId?: string;
-      /** A channel: the agent that wrote the post (`BotMessage.agent_name`). Absent in a 1:1. */
-      agentName?: string;
       /** The Kortix artifacts the post shows under its text, as the URLs their cards open (`messageArtifactUrls`). */
       artifacts?: readonly string[];
       /** A threaded 1:1: the message it answers, when that one is not right above (`chatTimeline`). */
@@ -92,8 +90,6 @@ export type ConversationItem =
    * Agent's side, behind the failure glyph.
    */
   | { kind: 'notice'; key: string; at: string; text: string; failure?: true }
-  /** A channel: the summary of a message's thread, under the message (`channelTimeline`). */
-  | { kind: 'thread'; key: string; at: string; thread: ThreadSummary }
   /**
    * A threaded 1:1: the Agent works on a thread now. It shows the worker's
    * text as it streams in, and what the worker does. `rootId`: the thread; null
@@ -118,30 +114,6 @@ export type ConversationItem =
 export interface AnswersMessage {
   rootId: string;
   text: string;
-}
-
-/**
- * A channel message's thread, as the one line under it says it: how many
- * replies, when the newest landed, who wrote them, and whether its worker runs
- * now. Every field is a primitive: rows compare items one level deep.
- */
-export interface ThreadSummary {
-  /** The thread: its root's `message_id`. */
-  rootId: string;
-  /** Replies in the thread (a notice is not counted). */
-  replies: number;
-  /** The newest of those replies' time; null while there is none. */
-  lastAt: string | null;
-  /** The worker answers now, or a message waits for it (`threadWaits`). */
-  working: boolean;
-  /** The newest reply is a notice (the Agent could not start, or stopped) and nothing works: its text. Null otherwise. */
-  failed: string | null;
-  /** A reply of this view in the thread did not send. */
-  unsent: boolean;
-  /** Who replied, first first, `a:<agent>` / `p:<user_id>` joined with commas. */
-  repliers: string;
-  /** The agent that answers the thread, named while it works. */
-  agent?: string;
 }
 
 /**
@@ -513,17 +485,6 @@ export function sideOf(item: ConversationItem, viewerId?: string | null, shared 
 
 const senderId = (item: ConversationItem | undefined) => (item?.kind === 'person' ? (item.sender?.id ?? null) : null);
 
-/** The agent that wrote a post in a channel; undefined for every other item, which joins any run of its side. */
-const agentOf = (item: ConversationItem | undefined) => (item?.kind === 'bot' ? item.agentName : undefined);
-
-/** `item` may join `items`: in a channel, one run holds one agent's posts. */
-function sameAgent(items: readonly ConversationItem[], item: ConversationItem): boolean {
-  const agent = agentOf(item);
-  if (agent === undefined) return true;
-  const run = items.map(agentOf).find((name) => name !== undefined);
-  return run === undefined || run === agent;
-}
-
 const dayOf = (iso: string) => new Date(messageTime(iso)).toDateString();
 
 /**
@@ -547,7 +508,7 @@ export function conversationRows(items: readonly ConversationItem[], viewerId?: 
     // A reminder that fired starts a run: the Bot's answer to it joins it, so the caption sits tight above that line.
     // A notice stands alone: nothing joins it, and it joins nothing.
     const joins = last?.type === 'group' && last.side === side && item.kind !== 'reminder' && item.kind !== 'notice' && lastItem?.kind !== 'notice';
-    if (joins && senderId(lastItem) === senderId(item) && sameAgent(last.items, item)) last.items.push(item);
+    if (joins && senderId(lastItem) === senderId(item)) last.items.push(item);
     else rows.push({ type: 'group', key: item.key, side, items: [item] });
     prev = item;
   }
@@ -778,7 +739,7 @@ export function bubbleCorners(index: number, count: number, edge: 'start' | 'end
 }
 
 /** The kinds a Bot run draws as chips and captions, not bubbles or cards: they end a run of joined corners. */
-const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', 'reminder', 'remind', 'notice', 'thread', 'working']);
+const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', 'reminder', 'remind', 'notice', 'working']);
 
 /** How many parts an item stacks in a run: a post's text bubble and each card under it (artifacts, then files). */
 function partCount(item: ConversationItem): number {

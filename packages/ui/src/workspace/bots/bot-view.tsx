@@ -569,7 +569,7 @@ function BotLayout({
       </ResizablePanel>
       {mode ? (
         <>
-          {/* A 1px hairline with a 12px hit strip, as between a channel and its details. */}
+          {/* A 1px hairline with a 12px hit strip. */}
           <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
           <ResizablePanel
             // A file reads wider than the details or a thread: its own panel, with its own kept width.

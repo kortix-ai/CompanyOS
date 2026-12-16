@@ -18,6 +18,7 @@
 import { memo, useMemo } from 'react';
 import { View } from 'react-native';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Badge } from '@/components/ui/badge';
 import { Text } from '@/components/ui/text';
 import { ProhibitIcon, WarningCircleIcon } from '@/lib/icons';
@@ -131,20 +132,21 @@ function ToolErrorImpl({
   return (
     // Same seam as `ValidationErrorCard` above: kept on the detail surfaces.
     <ToolResultCard style={{ marginTop: TURN_SPACE.gap1_5 }}>
-      <Text variant="muted"
+      {/* Margin, not padding: iOS's native text view draws over its padding. */}
+      <MarkdownText
         selectable
         style={[
           TURN_TYPE.xsRelaxed,
           {
             fontFamily: monoFont,
             color: palette.muted80,
-            paddingHorizontal: TURN_SPACE.errorPadX,
-            paddingVertical: TURN_SPACE.errorPadY,
+            marginHorizontal: TURN_SPACE.errorPadX,
+            marginVertical: TURN_SPACE.errorPadY,
           },
         ]}
       >
         {summary}
-      </Text>
+      </MarkdownText>
       {traceback ? (
         <>
           <PressableSurface
@@ -167,20 +169,20 @@ function ToolErrorImpl({
             </Text>
           </PressableSurface>
           {showTrace ? (
-            <Text variant="muted"
+            <MarkdownText
               selectable
               style={[
                 TURN_TYPE.xsRelaxed,
                 {
                   fontFamily: monoFont,
                   color: palette.muted50,
-                  paddingHorizontal: TURN_SPACE.errorPadX,
-                  paddingBottom: TURN_SPACE.errorPadY,
+                  marginHorizontal: TURN_SPACE.errorPadX,
+                  marginBottom: TURN_SPACE.errorPadY,
                 },
               ]}
             >
               {traceback}
-            </Text>
+            </MarkdownText>
           ) : null}
         </>
       ) : null}

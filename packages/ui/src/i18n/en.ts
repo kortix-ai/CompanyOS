@@ -1266,6 +1266,15 @@ const catalog = {
       "pinTab": "Show tab",
       "unpinTab": "Hide tab",
       "appsEmpty": "No artifacts yet",
+      "searchApps": "Search apps",
+      "noApps": "No apps yet",
+      "sortFilter": "Sort and filter",
+      "sortHeading": "Sort",
+      "sortUpdated": "Last updated",
+      "sortCreated": "Newest",
+      "sortName": "Name",
+      "kindHeading": "Type",
+      "kindAll": "All",
       "goalsEmpty": "No goals yet",
       "loadError": "Could not load this list",
       "searchGoals": "Search goals",
@@ -9192,6 +9201,7 @@ const catalog = {
       "working": "In progress. Next check {time}.",
       "workingNoWake": "In progress."
     },
+    "updated": "updated {time}",
     "blocked": {
       "credits": "It ran out of credits, so no wake can start.",
       "wake_cap": "It used all {max} wakes for today.",

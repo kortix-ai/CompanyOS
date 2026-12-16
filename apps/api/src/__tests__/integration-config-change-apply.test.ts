@@ -1246,12 +1246,16 @@ describe('the message of a change', () => {
 });
 
 describe('a change that removes kortix.yaml', () => {
-  test('asks the section actions, not the path right: an agent writer without file write removes it; a filer without agent write: 403 naming project.agent.write', async () => {
+  test('asks the section actions, not the path right: a filer without agent write: 403 naming project.agent.write; an agent writer without file write passes them, and the grant ceiling refuses it (its agents would run with no restriction); the owner removes it', async () => {
     const w = await workspace();
     const mark = fake.writes.length;
     expect(await apply(w, w.filer, change({}, { removes: ['kortix.yaml'] }))).toMatchObject({ status: 'refused', http_status: 403, action: 'project.agent.write' });
     expect(writesSince(mark)).toEqual([]);
-    expect(await apply(w, w.agentWriter, change({}, { removes: ['kortix.yaml'] }))).toMatchObject({ status: 'applied' });
+    const ungoverned = await apply(w, w.agentWriter, change({}, { removes: ['kortix.yaml'] }));
+    expect(ungoverned).toMatchObject({ status: 'refused', http_status: 403, code: 'grant_exceeds_own_access' });
+    expect(JSON.stringify(ungoverned)).toContain('no agent in its agents map');
+    expect(writesSince(mark)).toEqual([]);
+    expect(await apply(w, w.owner, change({}, { removes: ['kortix.yaml'] }))).toMatchObject({ status: 'applied' });
   });
 });
 

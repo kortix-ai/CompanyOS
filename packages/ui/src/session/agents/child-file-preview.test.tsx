@@ -28,10 +28,13 @@ const previousComputerState = useKortixComputerStore.getState();
 const requests: string[] = [];
 let childAvailable = true;
 let childAsleep = false;
+/** Holds the first text read, which then answers "asleep". */
+let slowFirst: Promise<void> | null = null;
 configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input) => {
   const url = String(input);
   requests.push(url);
   if (url.includes('/ses_child/start')) { childAsleep = false; return Response.json({ stage: 'ready', agent_name: 'a', retriable: false, sandbox: null }); }
+  if (slowFirst && url.includes('/file/content')) { const wait = slowFirst; slowFirst = null; await wait; return Response.json({ error: 'sandbox not ready (status: stopped)', code: 'sandbox_not_ready' }, { status: 503 }); }
   if (childAsleep && url.includes('/p/child-box/')) return Response.json({ error: 'sandbox not ready (status: stopped)', code: 'sandbox_not_ready' }, { status: 503 });
   if (url.includes('/sessions/')) return Response.json({ session_id: 'ses_child', sandbox_url: childAvailable ? 'https://stale-origin.example.test/v1/p/child-box/8000' : null });
   if (url.includes('/p/child-box/8000/file/content')) return Response.json({ type: 'text', content: 'CHILD CONTENT' });
@@ -136,4 +139,18 @@ test('a sleeping computer: a preview leaves it asleep, and opening the file wake
   for (let i = 0; i < 40 && !texts().every(Boolean); i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   expect(texts()).toEqual([true, true]);
   expect(requests.some((url) => url.includes('/sessions/ses_child/start'))).toBe(true);
+});
+
+test('a card whose first read answers "asleep" only after the wake still draws', async () => {
+  const owner = { projectId: 'proj_test', sessionId: 'ses_child' };
+  let release = () => {};
+  slowFirst = new Promise((resolve) => { release = resolve; });
+  childAsleep = true;
+  const host = await mount(<><OwnedContent owner={owner} asleep="skip" /><OwnedContent owner={owner} asleep="wake" /></>);
+  const texts = () => [...host.querySelectorAll('[data-content]')].map((node) => node.textContent?.includes('CHILD CONTENT'));
+  const tick = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  for (let i = 0; i < 40 && !texts()[1]; i++) await tick();
+  release();
+  for (let i = 0; i < 40; i++) await tick();
+  expect(texts()).toEqual([true, true]);
 });

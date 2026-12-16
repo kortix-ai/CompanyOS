@@ -66,10 +66,10 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
         if (policy === 'report' || !isSandboxNotReadyError(error)) throw error;
         if (policy === 'skip') throw new Error('This session has no available computer.');
         await wakeSession({ projectId, sessionId });
-        const result = await read(await runtimeUrl());
-        // The cards that gave up while it slept draw now.
-        void client.invalidateQueries({ queryKey: filesKey, predicate: ({ queryKey }) => queryKey.at(-1) !== 'wake' });
-        return result;
+        // The cards draw now. A first read still in flight may yet answer "asleep", and an invalidation would join it: drop it.
+        const cards = { queryKey: filesKey, predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => queryKey.at(-1) !== 'wake' };
+        void client.cancelQueries(cards).then(() => client.invalidateQueries(cards));
+        return read(await runtimeUrl());
       }
     }
     const scope = fileOwnerScope({ projectId, sessionId });

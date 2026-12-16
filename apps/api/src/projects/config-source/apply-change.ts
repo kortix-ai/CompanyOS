@@ -205,7 +205,7 @@ import {
   type ConfigVersionId,
 } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
-import { RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS, RESOURCE_NOUNS, type ResourceCollection, isOwnResourceFile, manifestRootDir, isResourceFileStem, newManifestErrors, parseManifestText, resourceFilePath, validateManifest, type ManifestIssue } from '@kortix/manifest-schema';
+import { RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS, RESOURCE_NOUNS, type ResourceCollection, isOwnResourceFile, manifestRootDir, isResourceFileStem, newManifestErrors, normalizeImportPath, parseManifestText, resourceFilePath, validateManifest, type ManifestIssue } from '@kortix/manifest-schema';
 import { withoutListedNames } from '../lib/manifest-health';
 import { structuredPatch } from 'diff';
 import { createHash } from 'node:crypto';
@@ -1794,10 +1794,12 @@ interface Redeclared {
  * So each asks, at its file, what creating or removing it asks: manage for an
  * agent (AD13, AD44), write for a skill. AD91: each file of a resource
  * folder (`triggers/`, `connectors/`, …; manifest-schema
- * `RESOURCE_FILE_FOLDERS`) one side imports and the other does not: an
- * `imports:` edit in `kortix.yaml` alone activates or drops it, which asks
- * write at the file, as writing or removing it does; a dropped file asks
- * manage where another principal holds a grant (AD37, {@link sharedRemovalNeeds}).
+ * `RESOURCE_FILE_FOLDERS`), and each other file that declares a connector,
+ * trigger or other resource at that side (`team.yaml` before the re-split),
+ * one side imports and the other does not: an `imports:` edit in
+ * `kortix.yaml` alone activates or drops it, which asks write at the file,
+ * as writing or removing it does; a dropped file asks manage where another
+ * principal holds a grant (AD37, {@link sharedRemovalNeeds}).
  */
 async function redeclared(before: CompiledVersion, after: CompiledVersion, root: string): Promise<Redeclared[]> {
   const own = ownFileOf(before, after, root);
@@ -1817,17 +1819,21 @@ async function redeclared(before: CompiledVersion, after: CompiledVersion, root:
     });
   const imported = (side: CompiledVersion) => new Set((side.manifest?.imports?.files ?? []).slice(1).map((file) => file.path));
   const folders = RESOURCE_COLLECTIONS.map((key) => `${manifestRootDir(root)}${RESOURCE_FILE_FOLDERS[key]}/`);
-  const resources = (from: ReadonlySet<string>, to: ReadonlySet<string>, starts: boolean): Redeclared[] =>
-    [...from]
-      .filter((path) => !to.has(path) && folders.some((folder) => path.startsWith(folder)) && agentOfTree(treePath(path, root)) === null)
+  // A file `side` declares a resource entry in counts as a resource folder's file: `team.yaml` with triggers, before the re-split.
+  const declaring = (side: CompiledVersion) => new Set(RESOURCE_COLLECTIONS.flatMap((key) => Object.values(side.manifest?.imports?.origins[key] ?? {})));
+  const resources = (from: ReadonlySet<string>, to: ReadonlySet<string>, side: CompiledVersion, starts: boolean): Redeclared[] => {
+    const declares = declaring(side);
+    return [...from]
+      .filter((path) => !to.has(path) && (folders.some((folder) => path.startsWith(folder)) || declares.has(path)) && agentOfTree(treePath(path, root)) === null)
       .map((path) => ({ what: 'resource', starts, path, need: 'write', trees: [levelTreePath(path, root)] }));
+  };
   const [importedBefore, importedAfter] = [imported(before), imported(after)];
   return [
     ...agents(own.before, own.after, before, false),
     ...agents(own.after, own.before, after, true),
     ...skills,
-    ...resources(importedBefore, importedAfter, false),
-    ...resources(importedAfter, importedBefore, true),
+    ...resources(importedBefore, importedAfter, before, false),
+    ...resources(importedAfter, importedBefore, after, true),
     ...uncompiledBaseDrops(before, after, root),
   ];
 }
@@ -1837,10 +1843,13 @@ async function redeclared(before: CompiledVersion, after: CompiledVersion, root:
  * file (`compileFromReader` answers its root alone), so {@link redeclared}
  * cannot tell what an `imports:` edit drops. When the change edits the
  * root's `imports:` (or the base root does not read), it stops declaring,
- * as far as anyone can tell, every agent and every file of each resource
- * folder: manage at the agents folder, write at each resource folder, and
- * AD37 manage where another principal holds a grant below one. The change
- * itself must compile to save, so its side is always known.
+ * as far as anyone can tell, every agent, every file of each resource
+ * folder and each path the base root imports and the change's root does not
+ * (`team.yaml`): manage at the agents folder, write at each resource folder
+ * and each such path, and AD37 manage where another principal holds a grant
+ * at or below one. The files such a path imports in turn are not known
+ * until the base compiles. The change itself must compile to save, so its
+ * side is always known.
  */
 function uncompiledBaseDrops(before: CompiledVersion, after: CompiledVersion, root: string): Redeclared[] {
   if (before.valid) return [];
@@ -1855,12 +1864,22 @@ function uncompiledBaseDrops(before: CompiledVersion, after: CompiledVersion, ro
   const was = importsOf(before);
   if (was !== null && was === importsOf(after)) return [];
   const agentsFolder = configTreeSource(CONFIG_TREE.agents, root);
+  const folders = RESOURCE_COLLECTIONS.map((key) => `${manifestRootDir(root)}${RESOURCE_FILE_FOLDERS[key]}`);
+  // Each path the base root imports and the change's root does not (`team.yaml`), outside the folders above.
+  const entriesOf = (side: CompiledVersion): string[] => {
+    try {
+      const value = side.manifest ? parseManifestText(side.manifest.rootContent)?.imports : undefined;
+      return Array.isArray(value) ? value.map(normalizeImportPath).filter((path): path is string => path !== null) : [];
+    } catch {
+      return [];
+    }
+  };
+  const kept = new Set(entriesOf(after));
+  const covered = (path: string) => [agentsFolder, ...folders].some((folder) => folder !== null && (path === folder || path.startsWith(`${folder}/`)));
+  const named = [...new Set(entriesOf(before))].filter((path) => !kept.has(path) && !covered(path));
   return [
     ...(agentsFolder === null ? [] : [{ what: 'agent' as const, starts: false, path: agentsFolder, need: 'manage' as const, trees: [CONFIG_TREE.agents] }]),
-    ...RESOURCE_COLLECTIONS.map((key): Redeclared => {
-      const path = `${manifestRootDir(root)}${RESOURCE_FILE_FOLDERS[key]}`;
-      return { what: 'resource', starts: false, path, need: 'write', trees: [levelTreePath(path, root)] };
-    }),
+    ...[...folders, ...named].map((path): Redeclared => ({ what: 'resource', starts: false, path, need: 'write', trees: [levelTreePath(path, root)] })),
   ];
 }
 

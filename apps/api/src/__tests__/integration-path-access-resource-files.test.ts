@@ -463,6 +463,80 @@ describe('the re-split of a workspace switched before AD91', () => {
     expect(headOf(w)).toBe(head);
   });
 
+  describe('before the re-split, an imports edit that drops team.yaml (which declares a trigger) takes the rights of team.yaml, as a resource file does', () => {
+    const TEAM = {
+      ...AGENTS_SPLIT,
+      'kortix.yaml': AGENTS_SPLIT['kortix.yaml']!.replace('  - agents/\n', '  - agents/\n  - team.yaml\n'),
+      'team.yaml': 'triggers:\n  - slug: side-team\n    type: cron\n    cron: "0 6 * * *"\n    prompt: synthetic team\n',
+    };
+    const dropTeam = (w: Workspace, token: string) =>
+      call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+        base: headOf(w),
+        message: 'synthetic: drop team.yaml',
+        files: [{ path: 'kortix.yaml', content: filesAt(w).get('kortix.yaml')!.replace('  - team.yaml\n', '') }],
+        removes: [],
+      });
+    const dropper = async (w: Workspace) => {
+      const member = await personWithId(w, { actions: ['project.read', 'project.gitops.read', 'project.settings.write', 'project.trigger.delete'] }, 'teamdrop');
+      await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: member.userId }, 'read');
+      return member;
+    };
+
+    test('a member with the section actions but no write on team.yaml: 403 when team.yaml is not shared with them, held when they read it; the owner drops it and team.yaml stays', async () => {
+      const { w } = await switchedBefore(TEAM);
+      const member = await dropper(w);
+      clearAuthorizeCaches();
+      const head = headOf(w);
+      const blind = await dropTeam(w, member.bearer);
+      expect([blind.status, blind.body.code]).toEqual([403, 'config_level_insufficient']);
+      await storeGrant(w, 'config', '/Config/team.yaml', { type: 'user', id: member.userId }, 'read');
+      clearAuthorizeCaches();
+      const held = await dropTeam(w, member.bearer);
+      expect([held.status, held.body.status]).toEqual([202, 'held']);
+      expect(headOf(w)).toBe(head);
+      const owner = await dropTeam(w, w.token);
+      expect(owner.status).toBe(200);
+      expect(filesAt(w).has('team.yaml')).toBe(true);
+    });
+
+    test('a base that does not compile (an import names a missing file): a manager who drops team.yaml with it is held where another person holds a grant on team.yaml; the owner drops both', async () => {
+      const { w } = await switchedBefore(TEAM);
+      const other = await personWithId(w, { actions: ['project.read'] }, 'teamshare');
+      await storeGrant(w, 'config', '/Config/team.yaml', { type: 'user', id: other.userId }, 'read');
+      const root = filesAt(w).get('kortix.yaml')!;
+      fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, { 'kortix.yaml': root.replace('  - team.yaml\n', '  - team.yaml\n  - missing/extra.yaml\n') });
+      const manager = await personWithId(w, { projectRole: 'manager' }, 'teambroken');
+      clearAuthorizeCaches();
+      const head = headOf(w);
+      const repair = (token: string) =>
+        call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: headOf(w), message: 'synthetic: repair imports', files: [{ path: 'kortix.yaml', content: root.replace('  - team.yaml\n', '') }], removes: [] });
+      const held = await repair(manager.bearer);
+      expect([held.status, held.body.status]).toEqual([202, 'held']);
+      expect(headOf(w)).toBe(head);
+      expect((await repair(w.token)).status).toBe(200);
+      expect(filesAt(w).has('team.yaml')).toBe(true);
+    });
+
+    test('write on team.yaml while another person holds a grant there: held, the drop asks manage (AD37)', async () => {
+      const { w } = await switchedBefore(TEAM);
+      const member = await dropper(w);
+      await storeGrant(w, 'config', '/Config/team.yaml', { type: 'user', id: member.userId }, 'write');
+      clearAuthorizeCaches();
+      const alone = await dropTeam(w, member.bearer);
+      expect(alone.status).toBe(200);
+      const { w: shared } = await switchedBefore(TEAM);
+      const again = await dropper(shared);
+      await storeGrant(shared, 'config', '/Config/team.yaml', { type: 'user', id: again.userId }, 'write');
+      const other = await personWithId(shared, { actions: ['project.read'] }, 'teamshare');
+      await storeGrant(shared, 'config', '/Config/team.yaml', { type: 'user', id: other.userId }, 'read');
+      clearAuthorizeCaches();
+      const head = headOf(shared);
+      const held = await dropTeam(shared, again.bearer);
+      expect([held.status, held.body.status]).toEqual([202, 'held']);
+      expect(headOf(shared)).toBe(head);
+    });
+  });
+
   test('a trigger from an imported file (team.yaml) beside one from kortix.yaml, and a spec beside a connector: a person who read only kortix.yaml reads what came from it, not the other trigger or the spec', async () => {
     const { w, row } = await switchedBefore({
       ...AGENTS_SPLIT,

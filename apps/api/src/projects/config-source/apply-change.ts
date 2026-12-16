@@ -2243,7 +2243,7 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
   const agent = targetWords(target, at, facts);
   const why =
     facts.kind === 'borrowed'
-      ? ' This session acts as the person who started it, and its config changes wait for a person.'
+      ? ' This session acts as the person who started it, at their level here (AD85).'
       : facts.ungoverned && target !== null && target !== facts.agent
         ? ` This session has no agent grant, so it holds no grant of ${agent}.`
         : facts.kind === 'agent' && !facts.seeded && !facts.automerge

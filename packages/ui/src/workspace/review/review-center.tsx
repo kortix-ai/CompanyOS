@@ -1049,16 +1049,16 @@ export function ReviewCenter({
   };
   // Reviews first; questions when no review waits, until the viewer picks.
   // An ask link (open or gone: the asks deck says when it is gone) opens the
-  // questions, on load and on every new link, over an earlier pick of a view
-  // or a stack: the Questions view, or in the swipe view the questions stack.
-  // The viewer can still switch after. With no questions and no ask link the
-  // deck is the reviews.
+  // questions, on load and on every new link, over an earlier pick: in the
+  // swipe view its questions stack, else the Questions view (the swipe view's
+  // stack switch exists only there). The viewer can still switch after. With
+  // no questions and no ask link the deck is the reviews.
   const [tabLink, setTabLink] = useState<string | null>(null);
   if (idParam !== tabLink) {
     setTabLink(idParam);
     if (isAskLink(idParam)) {
-      setDeckTab('questions');
-      if (!cards) setQuestionsTab(true);
+      if (cards) setDeckTab('questions');
+      else setQuestionsTab(true);
     }
   }
   const deckTab =

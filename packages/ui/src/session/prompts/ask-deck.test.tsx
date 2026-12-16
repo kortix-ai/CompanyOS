@@ -196,6 +196,24 @@ test('selecting an inbox ask opens its card instead of the oldest card', async (
   }
 });
 
+test('an ask card copies the Review link of the ask on show', async () => {
+  asks = [accessAsk, questionAsk];
+  const copied: string[] = [];
+  Object.defineProperty(win.navigator, 'clipboard', {
+    value: { writeText: async (link: string) => void copied.push(link) },
+    configurable: true,
+  });
+  const renderer = await mountDeck({ selectedAskId: questionAsk.id });
+  try {
+    const copy = renderer.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'Copy link');
+    // The button sits in a tooltip trigger, which reads the click's native event.
+    await act(async () => copy.props.onClick({ nativeEvent: new win.MouseEvent('click') }));
+    expect(copied).toEqual([`${win.location.origin}/workspaces/project-1/review?${new URLSearchParams({ id: questionAsk.id })}`]);
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+});
+
 describe('a Review link names one exact ask', () => {
   const decisionButtons = (renderer: ReactTestRenderer) =>
     renderer.root.findAllByType('button').map(text).filter((label) => label === 'Allow' || label === 'Deny');

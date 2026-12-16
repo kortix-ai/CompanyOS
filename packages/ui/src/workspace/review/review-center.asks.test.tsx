@@ -14,6 +14,7 @@ Object.assign(globalThis, {
   MutationObserver: win.MutationObserver,
   KeyboardEvent: win.KeyboardEvent,
   MouseEvent: win.MouseEvent,
+  PointerEvent: win.PointerEvent,
   getComputedStyle: win.getComputedStyle.bind(win),
   requestAnimationFrame: win.requestAnimationFrame.bind(win),
   cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
@@ -370,6 +371,91 @@ test('on the Review page, an ask link opens the questions deck, not the first re
     }
   }
   host.remove();
+});
+
+test('on the Review page, after an ask link the review cards still answer their keys', async () => {
+  window.localStorage.removeItem('kortix.review.view');
+  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
+  const pushed: string[] = [];
+  const router = { push: (href: string) => void pushed.push(href), replace() {}, prefetch() {}, back() {} };
+  const page = (searchParams: string) => (
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlTestProvider>
+        <TestUiHost router={router} searchParams={searchParams}>
+          <ReviewCenter
+            layout="focus"
+            deckEnabled
+            defaultView="cards"
+            initialItems={[approval]}
+            sessionAsks={[ask]}
+            needsYouDeck={() => <div data-testid="asks-deck">shown</div>}
+          />
+        </TestUiHost>
+      </IntlTestProvider>
+    </QueryClientProvider>
+  );
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(page(new URLSearchParams({ id: ask.id }).toString())));
+    expect(host.querySelector('[data-testid="asks-deck"]')?.textContent).toBe('shown');
+    // Back to Needs you through the breadcrumb's view menu: the link clears.
+    const trigger = [...document.querySelectorAll('button')].find((node) => node.textContent?.startsWith('Questions'));
+    if (!trigger) throw new Error('Missing view menu');
+    await act(async () => {
+      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      trigger.click();
+    });
+    const needsYou = document.querySelector<HTMLElement>('[data-view="needs_you"]');
+    if (!needsYou) throw new Error('Missing Needs you in the view menu');
+    await act(async () => needsYou.click());
+    await act(async () => root.render(page('')));
+    expect(host.querySelector('[data-testid="asks-deck"]')).toBeNull();
+    // Enter opens the top review card: the deck is not left paused.
+    const deck = host.querySelector('[role="region"][tabindex="-1"]');
+    if (!deck) throw new Error('Missing review cards');
+    await act(async () => deck.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(pushed).toEqual([`/?${new URLSearchParams({ id: approval.id })}`]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    window.localStorage.removeItem('kortix.review.view');
+  }
+});
+
+test('a connector approval opened in Review copies its own Review link', async () => {
+  // A connector call (`call:<execution id>`) opens the approval pane.
+  const mock = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
+  const approval = { ...mock, id: 'call:synthetic-execution' };
+  const copied: string[] = [];
+  Object.defineProperty(window.navigator, 'clipboard', {
+    value: { writeText: async (text: string) => void copied.push(text) },
+    configurable: true,
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <IntlTestProvider>
+            <TestUiHost pathname="/workspaces/w/review" searchParams={new URLSearchParams({ id: approval.id }).toString()}>
+              <ReviewCenter layout="focus" initialItems={[approval]} sessionAsks={[]} />
+            </TestUiHost>
+          </IntlTestProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    const copy = document.querySelector<HTMLButtonElement>('button[aria-label="Copy approval link"]');
+    if (!copy) throw new Error('Missing copy link');
+    await act(async () => copy.click());
+    expect(copied).toEqual([`${window.location.origin}/workspaces/w/review?${new URLSearchParams({ id: approval.id })}`]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
 });
 
 function renderRequests(viewerId: string) {

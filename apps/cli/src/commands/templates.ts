@@ -5,7 +5,7 @@
  * line under `imports:` in `kortix.yaml`. The one-prompt setup guide
  * drives `add --json` and acts on the `next` steps it prints.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { manifestCandidatePaths } from '@kortix/manifest-schema';
 import { SETUP_GUIDE } from '@kortix/shared/setup-guide';
@@ -13,7 +13,7 @@ import { composeTemplateOnboarding, composeTemplateSteps, getTemplate, getTempla
 import { takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { githubRepoFromRemote } from '../github-remote.ts';
 import { runGit } from '../git-run.ts';
-import { addManifestImport } from '../manifest-edit.ts';
+import { addManifestImport, splitIntoOwnFiles } from '../manifest-edit.ts';
 import { runTemplatesDoctor } from './templates-doctor.ts';
 import { C, help, status } from '../style.ts';
 import { currentCredential, reportTemplateAdded } from '../setup-telemetry.ts';
@@ -167,7 +167,16 @@ async function runAdd(argv: string[], json: boolean): Promise<number> {
       ].join('\n'),
     );
   }
-  const imported = addManifestImport(manifest, template.import_path);
+  // AD91: in the one-file layout each agent, trigger, environment, … of the template goes into its own file, imported
+  // from the root; the template file keeps the rest (its skills), and goes when nothing is left.
+  const split = existing ? splitIntoOwnFiles(manifest, join(root, template.import_path), { overwrite: force }) : null;
+  if (split) written.push(...split.written);
+  if (split && !split.rest) {
+    rmSync(join(root, template.import_path));
+    const at = written.indexOf(template.import_path);
+    if (at >= 0) written.splice(at, 1);
+  }
+  const imported = split && !split.rest ? 'present' : addManifestImport(manifest, template.import_path);
 
   const result = {
     template: template.id,

@@ -205,7 +205,7 @@ import {
   type ConfigVersionId,
 } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
-import { newManifestErrors, parseManifestText, validateManifest, type ManifestIssue } from '@kortix/manifest-schema';
+import { RESOURCE_COLLECTIONS, RESOURCE_NOUNS, type ResourceCollection, isOwnResourceFile, isResourceFileStem, newManifestErrors, parseManifestText, resourceFilePath, validateManifest, type ManifestIssue } from '@kortix/manifest-schema';
 import { withoutListedNames } from '../lib/manifest-health';
 import { structuredPatch } from 'diff';
 import { createHash } from 'node:crypto';
@@ -269,7 +269,7 @@ import { boundedIssues } from '../../openapi';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { grantNewlyHolds } from '../agents/automerge-grant';
 import { grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
-import { agentFilePath } from '../agent-files';
+import { agentFilePath, entryIds } from '../agent-files';
 import { bytesOutsideSectionsChanged, ownFileAgents, requiredManifestActions } from '../change-request-policy';
 import {
   CONFIG_FILE_MAX_BYTES,
@@ -696,7 +696,7 @@ async function checkAt(
   const pathRefusal =
     configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
     (await folderRefusal(planned, on)) ??
-    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on)) ?? misplacedAgentRefusal(before, compiled, root)) : null);
+    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on)) ?? misplacedAgentRefusal(before, compiled, root) ?? misplacedResourceRefusal(before, compiled, root)) : null);
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const other = (refused: ConfigChangeRefused | null): PersonRefusal | null => (refused ? { refused, access: false, holdable: false } : null);
   const otherRefusal = async (): Promise<PersonRefusal | null> =>
@@ -1990,6 +1990,55 @@ function misplacedAgentRefusal(before: CompiledVersion, after: CompiledVersion, 
   return null;
 }
 
+/** The code of a change that declares a connector, trigger, app, environment, tool, command or extension outside its own file (AD91). */
+export const CONFIG_RESOURCE_FILE_INVALID_CODE = 'config_resource_file_invalid';
+
+/**
+ * The entries a side declares outside their own file (AD91), each keyed
+ * `<collection> <id>`, with the file it is in and the file it belongs in. An
+ * entry whose name cannot be a file name is not listed: the manifest
+ * validator names it.
+ */
+function misplacedResources(side: CompiledVersion, root: string): Map<string, { key: ResourceCollection; id: string; file: string; own: string }> {
+  const out = new Map<string, { key: ResourceCollection; id: string; file: string; own: string }>();
+  const raw = parsedManifest(side);
+  if (!raw) return out;
+  const origins = side.manifest?.imports?.origins;
+  for (const key of RESOURCE_COLLECTIONS) {
+    for (const id of entryIds(raw, key)) {
+      if (!isResourceFileStem(id)) continue;
+      const file = origins && Object.hasOwn(origins[key], id) ? origins[key][id]! : root;
+      if (isOwnResourceFile(root, key, id, file)) continue;
+      out.set(`${key} ${id}`, { key, id, file, own: resourceFilePath(root, key, id) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Flag on (AD91, the generalization of AD67): 422
+ * `config_resource_file_invalid` when the change declares a connector,
+ * trigger, app, environment, tool, command or extension anywhere but in its
+ * own file (`connectors/<slug>/connector.yaml`, `triggers/<slug>.yaml`, …:
+ * manifest-schema `resourceFilePath`), with `paths` (the file that declares
+ * it) and `belongs_in` (its own file). A config that still holds one where it
+ * held it at the base (a workspace switched before AD91, until its re-split)
+ * is not refused for it. An agent keeps its own code
+ * (`config_agent_file_invalid`, {@link misplacedAgentRefusal}).
+ */
+function misplacedResourceRefusal(before: CompiledVersion, after: CompiledVersion, root: string): ConfigChangeRefused | null {
+  const was = misplacedResources(before, root);
+  for (const [entry, { key, id, file, own }] of misplacedResources(after, root)) {
+    if (was.get(entry)?.file === file) continue;
+    const noun = RESOURCE_NOUNS[key];
+    return refused(422, CONFIG_RESOURCE_FILE_INVALID_CODE, `${noun} "${id}" is declared in ${file}. Each ${noun.toLowerCase()} has its own file: declare it in ${own}. Nothing was saved.`, {
+      paths: [file],
+      belongs_in: own,
+    });
+  }
+  return null;
+}
+
 /**
  * Flag on: what accepting the change asks (AD17), whoever wrote it, for a
  * person's suggestion to store: each changed path that takes its level and
@@ -2024,13 +2073,35 @@ async function suggestionRequirements(
 
 /**
  * Flag on (AD29): the files that take section rights only: the manifest root
- * at either side and a file imported at both sides that is no agent file
- * (`/Config/agents/<n>.yaml`). An agent file takes its level (T4).
+ * at either side, a file imported at both sides that is no agent file
+ * (`/Config/agents/<n>.yaml`), and a resource's own file at either side
+ * (AD91, {@link ownResourceFiles}). An agent file takes its level (T4).
  */
 function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: string): Set<string> {
   const files = manifestFiles(before, after);
+  for (const side of [before, after]) for (const path of ownResourceFiles(side, root)) files.add(path);
   for (const path of [...files]) if (agentOfTree(treePath(path, root)) !== null) files.delete(path);
   return files;
+}
+
+/**
+ * Decision AD91: the own files of resources a side imports
+ * (`connectors/<slug>/connector.yaml`, `triggers/<slug>.yaml`, …: manifest-schema
+ * `resourceFilePath`), each declaring its one entry and no other key. A change
+ * that creates or removes one takes section rights there (AD29), as the same
+ * entry in `kortix.yaml` did: creating a trigger asks `project.trigger.create`,
+ * not write on `/Config/triggers`. Nobody gains or loses a write.
+ */
+function ownResourceFiles(side: CompiledVersion, root: string): string[] {
+  const out: string[] = [];
+  for (const file of side.manifest?.imports?.files.slice(1) ?? []) {
+    const keys = Object.keys(file.raw);
+    const key = keys.length === 1 ? (RESOURCE_COLLECTIONS as readonly string[]).find((k) => k === keys[0]) : undefined;
+    if (!key) continue;
+    const ids = entryIds(file.raw, key as ResourceCollection);
+    if (ids.length === 1 && isOwnResourceFile(root, key as ResourceCollection, ids[0]!, file.path)) out.push(file.path);
+  }
+  return out;
 }
 
 /**

@@ -1,0 +1,295 @@
+/**
+ * Integration test (real Postgres, the real app, Platinum faked at `fetch`):
+ * one file per resource (decision AD91), with `path_access`.
+ *
+ * - The operator's switch of `path_access` to on moves each connector into
+ *   `connectors/<slug>/connector.yaml` and each trigger into
+ *   `triggers/<slug>.yaml`, in the one version that moves the agents. The
+ *   root keeps its root keys and `imports:`. The compiled config is the same.
+ * - While on, a save that declares a connector in `kortix.yaml` answers 422
+ *   `config_resource_file_invalid` with `belongs_in`; in its own file it
+ *   saves. A connector, trigger or App the API creates lands in its own file.
+ *   With the flag off, the same requests write `kortix.yaml`, as before.
+ * - The re-split of a workspace switched before AD91 (`resplitResourceFiles`,
+ *   the operator's `path-access-seed.ts --resplit`): a dry run saves nothing;
+ *   apply moves the entries in one version and copies a person's read on
+ *   `kortix.yaml` to the new files' folders, so they still read them; a
+ *   second run changes nothing.
+ *
+ * Every fixture is synthetic.
+ */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { Workspace } from './helpers/config-volume-write-refusal';
+
+const { call, writeRefusalFixtures } = await import('./helpers/config-volume-write-refusal');
+const { fakePlatinum } = await import('./helpers/fake-config-volume');
+const { browserSession } = await import('./helpers/browser-session');
+const { allowConfigGrants, personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
+const { and, eq } = await import('drizzle-orm');
+const { parseManifestText } = await import('@kortix/manifest-schema');
+const { configVersionPaths, platformUserRoles, projects } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+const { config } = await import('../config');
+const { app } = await import('../index');
+const { agentConfigEtag, resolveCompiledAgentConfigForSession } = await import('../projects/lib/compile-agent-config');
+const { resplitResourceFiles } = await import('../projects/agent-split');
+const { listConfigRows } = await import('../iam/path-access');
+const { ensureProjectDrive } = await import('../drives/service');
+const { upsertResourceGrant } = await import('../iam');
+const { clearAuthorizeCaches } = await import('../iam/authorize');
+
+const fake = fakePlatinum();
+const { workspace, remove } = writeRefusalFixtures(fake, { prefix: 'kortix-path-access-resources-' });
+const OPERATOR = crypto.randomUUID();
+const saved = { configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
+let operator: Awaited<ReturnType<typeof browserSession>>;
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-path-access-resource-files');
+  fake.install();
+  config.KORTIX_CONFIG_VOLUMES = '';
+  config.KORTIX_PATH_ACCESS = '';
+  await allowConfigGrants();
+  await db.insert(platformUserRoles).values({ accountId: OPERATOR, role: 'admin' });
+  operator = await browserSession(OPERATOR);
+});
+afterAll(async () => {
+  config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
+  config.KORTIX_PATH_ACCESS = saved.pathAccess;
+  await operator?.dispose();
+  fake.uninstall();
+  remove();
+});
+
+/** A config already split for agents (as a switch before AD91 left it), with a connector and two triggers in the root. */
+const AGENTS_SPLIT: Record<string, string> = {
+  'kortix.yaml': `# Synthetic resource fixture.
+default_agent: worker
+imports:
+  - agents/
+connectors:
+  - slug: side-conn
+    provider: mcp
+    url: http://127.0.0.1:9/mcp
+triggers:
+  - slug: side-cron
+    type: cron
+    cron: "0 9 * * *"
+    prompt: synthetic
+  - slug: side-later
+    type: cron
+    cron: "0 18 * * *"
+    prompt: synthetic later
+`,
+  'agents/worker.yaml': 'agents:\n  worker:\n    description: The sessions agent.\n    connectors: [side-conn]\n    tools: "*"\n',
+};
+
+const ROOT_AFTER = `# Synthetic resource fixture.
+default_agent: worker
+imports:
+  - agents/
+  - connectors/side-conn/connector.yaml
+  - triggers/
+`;
+
+const volumeOf = (w: Workspace) => fake.volumes.get(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`)!;
+const headOf = (w: Workspace) => [...volumeOf(w).keys()].at(-1)!;
+const text = (content: string | Uint8Array | undefined) => (content === undefined || typeof content === 'string' ? content : new TextDecoder().decode(content));
+const filesAt = (w: Workspace, version = headOf(w)) => new Map([...volumeOf(w).get(version)!].map(([path, content]) => [path, text(content)!]));
+
+async function messageOf(w: Workspace, versionId: string) {
+  const [row] = await db
+    .select({ kind: configVersionPaths.authorKind, message: configVersionPaths.message })
+    .from(configVersionPaths)
+    .where(and(eq(configVersionPaths.projectId, w.projectId), eq(configVersionPaths.versionId, versionId)));
+  return row ?? null;
+}
+
+async function operatorPut(projectId: string, feature: string, enabled: boolean | null) {
+  const res = await app.request(`/v1/admin/api/projects/${projectId}/features`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${operator.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ feature, enabled }),
+  });
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+async function compiledAt(w: Workspace, version: string) {
+  const [row] = await db.select().from(projects).where(eq(projects.projectId, w.projectId));
+  return resolveCompiledAgentConfigForSession({ projectId: w.projectId, repoUrl: row!.repoUrl!, defaultBranch: row!.defaultBranch, manifestPath: 'kortix.yaml', gitAuthToken: null }, version);
+}
+
+/** `w` with `path_access` on: switched by the operator (the split runs). */
+async function switched(volume: Record<string, string> = AGENTS_SPLIT) {
+  const w = await workspace('on', { volume });
+  expect((await operatorPut(w.projectId, 'path_access', true)).status).toBe(200);
+  return w;
+}
+
+const change = (w: Workspace, files: Array<{ path: string; content: string }>, removes: string[] = []) =>
+  call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: headOf(w), message: 'synthetic: change', files, removes });
+
+describe('turning path_access on moves each connector and trigger into its own file (AD91)', () => {
+  test('one version by Kortix: connectors/<slug>/connector.yaml, triggers/<slug>.yaml, the root keeps root keys and imports; the compiled config is unchanged', async () => {
+    const w = await workspace('on', { volume: AGENTS_SPLIT });
+    const base = headOf(w);
+    const before = await compiledAt(w, base);
+
+    expect((await operatorPut(w.projectId, 'path_access', true)).status).toBe(200);
+    const head = headOf(w);
+    expect(head).not.toBe(base);
+    expect(await messageOf(w, head)).toEqual({ kind: 'system', message: 'Move each agent, connector, trigger and other resource into its own file' });
+
+    const files = filesAt(w);
+    expect(files.get('kortix.yaml')).toBe(ROOT_AFTER);
+    expect(files.get('connectors/side-conn/connector.yaml')).toBe('connectors:\n  - slug: side-conn\n    provider: mcp\n    url: http://127.0.0.1:9/mcp\n');
+    expect(parseManifestText(files.get('triggers/side-cron.yaml')!)).toEqual({ triggers: [{ slug: 'side-cron', type: 'cron', cron: '0 9 * * *', prompt: 'synthetic' }] });
+    expect(files.get('triggers/side-later.yaml')).toContain('  - slug: side-later\n');
+
+    const after = await compiledAt(w, head);
+    expect(JSON.parse(after!).agent).toEqual(JSON.parse(before!).agent);
+    expect(agentConfigEtag(after)).toBe(agentConfigEtag(before));
+
+    // Off and on again: no version.
+    expect((await operatorPut(w.projectId, 'path_access', false)).status).toBe(200);
+    expect((await operatorPut(w.projectId, 'path_access', true)).status).toBe(200);
+    expect(headOf(w)).toBe(head);
+  });
+});
+
+describe('with path_access on, each resource is declared in its own file', () => {
+  test('a connector declared in kortix.yaml: 422 config_resource_file_invalid with belongs_in, nothing saved; in its own file and imported: 200', async () => {
+    const w = await switched();
+    const head = headOf(w);
+    const inline = `${ROOT_AFTER}connectors:\n  - slug: side-new\n    provider: mcp\n    url: http://127.0.0.1:9/new\n`;
+    const refused = await change(w, [{ path: 'kortix.yaml', content: inline }]);
+    expect([refused.status, refused.body.code, refused.body.belongs_in, refused.body.paths]).toEqual([422, 'config_resource_file_invalid', 'connectors/side-new/connector.yaml', ['kortix.yaml']]);
+    expect(refused.body.error).toBe('Connector "side-new" is declared in kortix.yaml. Each connector has its own file: declare it in connectors/side-new/connector.yaml. Nothing was saved.');
+    expect(headOf(w)).toBe(head);
+
+    // In another connector's file: also refused, naming that file.
+    const twice = await change(w, [{ path: 'connectors/side-conn/connector.yaml', content: `${filesAt(w).get('connectors/side-conn/connector.yaml')}  - slug: side-new\n    provider: mcp\n    url: http://127.0.0.1:9/new\n` }]);
+    expect([twice.status, twice.body.code, twice.body.paths]).toEqual([422, 'config_resource_file_invalid', ['connectors/side-conn/connector.yaml']]);
+
+    const own = await change(w, [
+      { path: 'kortix.yaml', content: `${ROOT_AFTER}  - connectors/side-new/connector.yaml\n` },
+      { path: 'connectors/side-new/connector.yaml', content: 'connectors:\n  - slug: side-new\n    provider: mcp\n    url: http://127.0.0.1:9/new\n' },
+    ]);
+    expect(own.status).toBe(200);
+  });
+
+  test('a trigger, a connector and an App made through the API each land in their own file; the root gains only the connector import', async () => {
+    const w = await switched();
+    const trigger = await call(w, 'POST', `/v1/projects/${w.projectId}/triggers`, { name: 'side-new', type: 'change_request', prompt_template: 'synthetic new' });
+    expect(trigger.status).toBeLessThan(300);
+    let files = filesAt(w);
+    expect(files.get('kortix.yaml')).toBe(ROOT_AFTER);
+    expect(files.get('triggers/side-new.yaml')).toContain('  - slug: side-new\n');
+
+    const connector = await call(w, 'POST', `/v1/connectors/projects/${w.projectId}/connectors`, { slug: 'side-two', provider: 'mcp', url: 'http://127.0.0.1:9/two', auth: { type: 'none' } });
+    expect(connector.status).toBe(200);
+    files = filesAt(w);
+    expect(files.get('kortix.yaml')).toBe(`${ROOT_AFTER}  - connectors/side-two/connector.yaml\n`);
+    expect(files.get('connectors/side-two/connector.yaml')).toContain('  - slug: side-two\n');
+
+    const created = await call(w, 'POST', `/v1/projects/${w.projectId}/apps`, { slug: 'web', name: 'Web', cpu: 2 });
+    expect(created.status).toBe(201);
+    files = filesAt(w);
+    expect(files.get('kortix.yaml')).toBe(`${ROOT_AFTER}  - connectors/side-two/connector.yaml\n  - app-configs/\n`);
+    expect(files.get('app-configs/web.yaml')).toMatch(/^apps:\n {2}web:\n/);
+
+    // The last trigger the API deletes takes its file; the folder entry stays while another trigger file is there.
+    expect((await call(w, 'DELETE', `/v1/projects/${w.projectId}/triggers/side-new`)).status).toBeLessThan(300);
+    files = filesAt(w);
+    expect(files.has('triggers/side-new.yaml')).toBe(false);
+    expect(files.get('kortix.yaml')).toContain('  - triggers/\n');
+  });
+
+  test('a member who may create triggers but holds no write on /Config saves a new trigger file: section rights (AD29), as in kortix.yaml before', async () => {
+    const w = await switched();
+    const member = await personWithId(w, { actions: ['project.read', 'project.file.read', 'project.trigger.read', 'project.trigger.create'] }, 'triggermaker');
+    // The trigger runs the default agent: the member may use it.
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'worker', principalType: 'member', principalId: member.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const head = headOf(w);
+    const made = await call({ ...w, token: member.bearer }, 'POST', `/v1/projects/${w.projectId}/triggers`, { name: 'side-member', type: 'change_request', prompt_template: 'synthetic member' });
+    expect(made.status).toBeLessThan(300);
+    expect(headOf(w)).not.toBe(head);
+    expect(filesAt(w).get('triggers/side-member.yaml')).toContain('  - slug: side-member\n');
+    // The same kind of file through the config route, by a member who reads /Config/triggers without project.trigger.create:
+    // their suggestion, nothing saved.
+    const reader = await personWithId(w, { actions: ['project.read', 'project.file.read', 'project.gitops.read'] }, 'triggerreader');
+    await storeGrant(w, 'config', '/Config/triggers', { type: 'user', id: reader.userId }, 'read');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'worker', principalType: 'member', principalId: reader.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const before = headOf(w);
+    const held = await call({ ...w, token: reader.bearer }, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+      base: before,
+      message: 'synthetic: a trigger file',
+      files: [{ path: 'triggers/side-reader.yaml', content: 'triggers:\n  - slug: side-reader\n    type: cron\n    cron: "0 7 * * *"\n    prompt: synthetic\n' }],
+      removes: [],
+    });
+    expect([held.status, held.body.status]).toEqual([202, 'held']);
+    expect(headOf(w)).toBe(before);
+  });
+
+  test('flag off: the same trigger create writes kortix.yaml, as before', async () => {
+    const w = await workspace('on', { volume: AGENTS_SPLIT });
+    const trigger = await call(w, 'POST', `/v1/projects/${w.projectId}/triggers`, { name: 'side-new', type: 'change_request', prompt_template: 'synthetic new' });
+    expect(trigger.status).toBeLessThan(300);
+    const files = filesAt(w);
+    expect(files.get('kortix.yaml')).toContain('  - slug: side-new\n');
+    expect(files.has('triggers/side-new.yaml')).toBe(false);
+  });
+});
+
+describe('the re-split of a workspace switched before AD91', () => {
+  /** A workspace whose flag was turned on before AD91: agents split, resources still in the root. */
+  async function switchedBefore() {
+    const w = await workspace('on', { volume: AGENTS_SPLIT });
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, path_access: true } } }).where(eq(projects.projectId, w.projectId));
+    const [row] = await db.select().from(projects).where(eq(projects.projectId, w.projectId));
+    return { w, row: row! };
+  }
+
+  test('dry run saves nothing; apply moves each entry in one version and keeps a read on kortix.yaml on the new files; a second run changes nothing', async () => {
+    const { w, row } = await switchedBefore();
+    const reader = await personWithId(w, { actions: ['project.read', 'project.file.read'] }, 'resplit');
+    await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: reader.userId }, 'read');
+    const base = headOf(w);
+
+    const dry = await resplitResourceFiles(row, { apply: false });
+    expect(dry).toMatchObject({ status: 'split', moved: { connectors: 1, triggers: 2 }, files: 4, removes: 0 });
+    expect(dry.grantCopies).toBeGreaterThan(0);
+    expect(headOf(w)).toBe(base);
+
+    const applied = await resplitResourceFiles(row, { apply: true });
+    expect(applied.status).toBe('split');
+    expect(headOf(w)).not.toBe(base);
+    expect(filesAt(w).get('kortix.yaml')).toBe(ROOT_AFTER);
+    expect(await messageOf(w, headOf(w))).toEqual({ kind: 'system', message: 'Move each agent, connector, trigger and other resource into its own file' });
+    const rows = await listConfigRows(w.projectId);
+    const readerRows = rows.grants.filter((g) => g.principalId === reader.userId).map((g) => `${g.path} ${g.level}`).sort();
+    expect(readerRows).toEqual(expect.arrayContaining(['/Config/connectors read', '/Config/kortix.yaml read', '/Config/triggers read']));
+
+    // The person reads each new file at read through Files' access route.
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    for (const path of ['/Config/triggers/side-cron.yaml', '/Config/connectors/side-conn/connector.yaml']) {
+      const res = await app.request(`/v1/drives/${driveId}/access?path=${encodeURIComponent(path)}`, { headers: { Authorization: `Bearer ${reader.bearer}` } });
+      expect([path, res.status, ((await res.json()) as { access?: string }).access]).toEqual([path, 200, 'read']);
+    }
+
+    const head = headOf(w);
+    const again = await resplitResourceFiles(row, { apply: true });
+    expect(again).toMatchObject({ status: 'unchanged', grantCopies: 0 });
+    expect(headOf(w)).toBe(head);
+  });
+
+  test('flag off: 409 path_access_off, nothing saved', async () => {
+    const w = await workspace('on', { volume: AGENTS_SPLIT });
+    const [row] = await db.select().from(projects).where(eq(projects.projectId, w.projectId));
+    const base = headOf(w);
+    await expect(resplitResourceFiles(row!, { apply: true })).rejects.toMatchObject({ code: 'path_access_off', status: 409 });
+    expect(headOf(w)).toBe(base);
+  });
+});

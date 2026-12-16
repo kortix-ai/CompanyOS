@@ -696,7 +696,7 @@ async function checkAt(
   const pathRefusal =
     configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
     (await folderRefusal(planned, on)) ??
-    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on)) ?? misplacedAgentRefusal(before, compiled, root) ?? misplacedResourceRefusal(before, compiled, root)) : null);
+    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on)) ?? (await misplacedRefusalSeen(before, compiled, root, facts ? shownTo(named, readsPath({ actor, project, principal: facts }, root)) : null))) : null);
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const other = (refused: ConfigChangeRefused | null): PersonRefusal | null => (refused ? { refused, access: false, holdable: false } : null);
   const otherRefusal = async (): Promise<PersonRefusal | null> =>
@@ -1981,13 +1981,42 @@ function misplacedAgents(side: CompiledVersion, root: string): Map<string, strin
  * (`splitAgentsForPathAccess`), so none is there before such a change; a
  * config that holds one already is not refused for it.
  */
-function misplacedAgentRefusal(before: CompiledVersion, after: CompiledVersion, root: string): ConfigChangeRefused | null {
+function misplacedAgentRefusal(before: CompiledVersion, after: CompiledVersion, root: string): MisplacedRefusal | null {
   const was = misplacedAgents(before, root);
   for (const [name, file] of misplacedAgents(after, root)) {
     if (was.get(name) === file) continue;
-    return refused(422, 'config_agent_file_invalid', `Agent "${name}" is declared in ${file}. Each agent has its own file: declare it in ${agentFilePath(root, name)}. Nothing was saved.`, { paths: [file] });
+    return {
+      file,
+      refusal: refused(422, 'config_agent_file_invalid', `Agent "${name}" is declared in ${file}. Each agent has its own file: declare it in ${agentFilePath(root, name)}. Nothing was saved.`, { paths: [file] }),
+      unseen: refused(422, 'config_agent_file_invalid', 'This change declares an agent outside its own file, in a file that is not shared with you. Each agent has its own file. Nothing was saved.'),
+    };
   }
   return null;
+}
+
+/** A misplaced-entry refusal ({@link misplacedAgentRefusal}, {@link misplacedResourceRefusal}): the file that declares the entry, the refusal that names it, and the one that names nothing. */
+interface MisplacedRefusal {
+  file: string;
+  refusal: ConfigChangeRefused;
+  unseen: ConfigChangeRefused;
+}
+
+/** Whether the writer may see config path `path` named: a path its change names, or one it reads ({@link readsPath}). */
+function shownTo(named: PathTest, reads: (path: string) => Promise<boolean>): (path: string) => Promise<boolean> {
+  return async (path) => named(path) || (await reads(path));
+}
+
+/**
+ * Flag on: the first misplaced agent or resource of the change (AD67, AD91),
+ * as `shown` lets the writer see it (AD61, as {@link issuesSeen} does for an
+ * issue): the declaring file, the entry and its own file are named only when
+ * the writer named or reads that file; otherwise a 422 of the same code that
+ * names nothing. `shown` null (no person decides): named.
+ */
+async function misplacedRefusalSeen(before: CompiledVersion, after: CompiledVersion, root: string, shown: ((path: string) => Promise<boolean>) | null): Promise<ConfigChangeRefused | null> {
+  const found = misplacedAgentRefusal(before, after, root) ?? misplacedResourceRefusal(before, after, root);
+  if (!found) return null;
+  return !shown || (await shown(found.file)) ? found.refusal : found.unseen;
 }
 
 /** The code of a change that declares a connector, trigger, app, environment, tool, command or extension outside its own file (AD91). */
@@ -2026,15 +2055,19 @@ function misplacedResources(side: CompiledVersion, root: string): Map<string, { 
  * is not refused for it. An agent keeps its own code
  * (`config_agent_file_invalid`, {@link misplacedAgentRefusal}).
  */
-function misplacedResourceRefusal(before: CompiledVersion, after: CompiledVersion, root: string): ConfigChangeRefused | null {
+function misplacedResourceRefusal(before: CompiledVersion, after: CompiledVersion, root: string): MisplacedRefusal | null {
   const was = misplacedResources(before, root);
   for (const [entry, { key, id, file, own }] of misplacedResources(after, root)) {
     if (was.get(entry)?.file === file) continue;
     const noun = RESOURCE_NOUNS[key];
-    return refused(422, CONFIG_RESOURCE_FILE_INVALID_CODE, `${noun} "${id}" is declared in ${file}. Each ${noun.toLowerCase()} has its own file: declare it in ${own}. Nothing was saved.`, {
-      paths: [file],
-      belongs_in: own,
-    });
+    return {
+      file,
+      refusal: refused(422, CONFIG_RESOURCE_FILE_INVALID_CODE, `${noun} "${id}" is declared in ${file}. Each ${noun.toLowerCase()} has its own file: declare it in ${own}. Nothing was saved.`, {
+        paths: [file],
+        belongs_in: own,
+      }),
+      unseen: refused(422, CONFIG_RESOURCE_FILE_INVALID_CODE, 'This change declares a connector, trigger or other resource outside its own file, in a file that is not shared with you. Each has its own file. Nothing was saved.'),
+    };
   }
   return null;
 }

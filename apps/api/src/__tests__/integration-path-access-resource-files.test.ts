@@ -301,6 +301,32 @@ describe('with path_access on, each resource is declared in its own file', () =>
     expect(filesAt(w).has('triggers/side-cron.yml')).toBe(false);
   });
 
+  test('the misplaced-resource refusal names a file and an entry only to a caller who reads that file (AD61)', async () => {
+    const w = await switched();
+    // An unimported file, not shared with the member, that declares a trigger outside its own file.
+    const kept = await change(w, [{ path: 'connectors/side-private/extra.yaml', content: 'triggers:\n  - slug: side-secret\n    type: cron\n    cron: "0 5 * * *"\n    prompt: synthetic\n' }]);
+    expect(kept.status).toBe(200);
+    const member = await personWithId(w, { actions: ['project.read', 'project.gitops.read', 'project.settings.write'] }, 'importer');
+    await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: member.userId }, 'write');
+    clearAuthorizeCaches();
+    const head = headOf(w);
+    const importIt = (as: Workspace) =>
+      call(as, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+        base: head,
+        message: 'synthetic: import a file',
+        files: [{ path: 'kortix.yaml', content: `${filesAt(w).get('kortix.yaml')}  - connectors/side-private/extra.yaml\n` }],
+        removes: [],
+      });
+    const blind = await importIt({ ...w, token: member.bearer });
+    expect([blind.status, blind.body.code, blind.body.paths, blind.body.belongs_in]).toEqual([422, 'config_resource_file_invalid', undefined, undefined]);
+    expect(blind.body.error).not.toContain('connectors/side-private/extra.yaml');
+    expect(blind.body.error).not.toContain('side-secret');
+    expect(headOf(w)).toBe(head);
+    // The owner reads it: the refusal names the file, the entry and its own file.
+    const owner = await importIt(w);
+    expect([owner.status, owner.body.paths, owner.body.belongs_in]).toEqual([422, ['connectors/side-private/extra.yaml'], 'triggers/side-secret.yaml']);
+  });
+
   test('flag off: the same trigger create writes kortix.yaml, as before', async () => {
     const w = await workspace('on', { volume: AGENTS_SPLIT });
     const trigger = await call(w, 'POST', `/v1/projects/${w.projectId}/triggers`, { name: 'side-new', type: 'change_request', prompt_template: 'synthetic new' });

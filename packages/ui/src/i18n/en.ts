@@ -1735,9 +1735,10 @@ const catalog = {
     "secrets": {
       "unavailableTitle": "Secret access is unavailable",
       "unavailableDescription": "The current secret selection stays unchanged.",
-      "useProjectDefault": "Use the workspace default",
+      "useProjectDefault": "Use the agent default",
       "empty": "No secrets are available for this agent.",
-      "loading": "Loading secrets…"
+      "loading": "Loading secrets…",
+      "yours": "Yours"
     },
     "connectors": {
       "unavailableTitle": "Connector access is unavailable",
@@ -14310,9 +14311,6 @@ const catalog = {
     "none": "None of your files",
     "choose": "Choose files…",
     "picked": "{count} picked",
-    "chipAll": "Your files: all",
-    "chipNone": "Your files: none",
-    "chipPicked": "Your files: {count} picked",
     "pickerTitle": "Choose your files",
     "pickerSessionDescription": "This session sees only what you pick. Memory always stays.",
     "pickerAgentDescription": "Sessions you start with {agent} see only what you pick. Memory always stays.",
@@ -14331,7 +14329,12 @@ const catalog = {
     "retry": "Try again",
     "sectionTitle": "Your sessions",
     "rowHelp": "Your own default for sessions you start. Memory always stays.",
-    "savedToast": "Default saved"
+    "savedToast": "Default saved",
+    "rowDescription": "Which of your own files this session sees. Fixed once the session starts. Memory always stays.",
+    "noneHint": "Only the agent's own view",
+    "allHint": "Everything in your folder",
+    "chooseHint": "Only the files and folders you pick",
+    "resetDefault": "Reset to agent default"
   },
   "grantRequests": {
     "title": "{count, plural, one {# access request} other {# access requests}}",

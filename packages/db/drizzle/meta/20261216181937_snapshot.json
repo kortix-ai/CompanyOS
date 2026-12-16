@@ -1,5 +1,5 @@
 {
-  "id": "8bdeb09d-4e00-4dd7-ab6a-4eb0466d5400",
+  "id": "1f205c2c-511e-47f1-972b-5111888cc68e",
   "prevId": "09857ce8-71d5-4829-a024-46694fc30e2d",
   "version": "7",
   "dialect": "postgresql",
@@ -4198,7 +4198,7 @@
           "name": "paths",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "updated_at": {
           "name": "updated_at",
@@ -4240,7 +4240,7 @@
       "checkConstraints": {
         "agent_file_defaults_paths_array": {
           "name": "agent_file_defaults_paths_array",
-          "value": "jsonb_typeof(\"kortix\".\"agent_file_defaults\".\"paths\") = 'array'"
+          "value": "\"kortix\".\"agent_file_defaults\".\"paths\" is null or jsonb_typeof(\"kortix\".\"agent_file_defaults\".\"paths\") = 'array'"
         }
       },
       "isRLSEnabled": true
@@ -4452,96 +4452,6 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
-    },
-    "kortix.app_agent_access_grants": {
-      "name": "app_agent_access_grants",
-      "schema": "kortix",
-      "columns": {
-        "grant_id": {
-          "name": "grant_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "app_id": {
-          "name": "app_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "service_account_id": {
-          "name": "service_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "app_agent_access_grants_unique": {
-          "name": "app_agent_access_grants_unique",
-          "columns": [
-            {
-              "expression": "app_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "service_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "app_agent_access_grants_app_id_apps_app_id_fk": {
-          "name": "app_agent_access_grants_app_id_apps_app_id_fk",
-          "tableFrom": "app_agent_access_grants",
-          "tableTo": "apps",
-          "schemaTo": "kortix",
-          "columnsFrom": [
-            "app_id"
-          ],
-          "columnsTo": [
-            "app_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "app_agent_access_grants_agent_fk": {
-          "name": "app_agent_access_grants_agent_fk",
-          "tableFrom": "app_agent_access_grants",
-          "tableTo": "service_accounts",
-          "schemaTo": "kortix",
-          "columnsFrom": [
-            "service_account_id"
-          ],
-          "columnsTo": [
-            "service_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
     },
     "kortix.app_artifacts": {
       "name": "app_artifacts",
@@ -43796,8 +43706,7 @@
       "values": [
         "owner",
         "admin",
-        "member",
-        "guest"
+        "member"
       ]
     },
     "kortix.api_key_status": {

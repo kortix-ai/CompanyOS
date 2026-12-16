@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "无法访问密钥",
       "unavailableDescription": "当前密钥选择保持不变。",
-      "useProjectDefault": "使用工作区默认设置",
+      "useProjectDefault": "使用智能体默认设置",
       "empty": "此智能体没有可用的密钥。",
-      "loading": "正在加载密钥…"
+      "loading": "正在加载密钥…",
+      "yours": "你的"
     },
     "connectors": {
       "unavailableTitle": "无法访问连接器",
@@ -31523,9 +31524,6 @@
     "none": "不使用你的文件",
     "choose": "选择文件…",
     "picked": "已选 {count} 项",
-    "chipAll": "你的文件：全部",
-    "chipNone": "你的文件：无",
-    "chipPicked": "你的文件：已选 {count} 项",
     "pickerTitle": "选择你的文件",
     "pickerSessionDescription": "此会话只能看到你选择的内容。Memory 始终保留。",
     "pickerAgentDescription": "你用 {agent} 启动的会话只能看到你选择的内容。Memory 始终保留。",
@@ -31544,7 +31542,12 @@
     "retry": "重试",
     "sectionTitle": "你的会话",
     "rowHelp": "你自己启动的会话的默认值。Memory 始终保留。",
-    "savedToast": "默认值已保存"
+    "savedToast": "默认值已保存",
+    "rowDescription": "此会话可以看到你的哪些文件。会话开始后固定。Memory 始终保留。",
+    "noneHint": "仅智能体自己的视图",
+    "allHint": "你文件夹中的全部内容",
+    "chooseHint": "仅你选择的文件和文件夹",
+    "resetDefault": "恢复为智能体默认设置"
   },
   "grantRequests": {
     "title": "{count, plural, other {# 个访问请求}}",

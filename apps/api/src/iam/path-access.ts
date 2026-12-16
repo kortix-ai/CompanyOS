@@ -66,8 +66,8 @@
  * - an agent file declares exactly its own agent
  *   ({@link agentFileDeclarationIssue}): its level is keyed on its name;
  * - an agent's live rule writes only when it may automerge (T3), and a
- *   borrowed session is capped at read ({@link BORROWED_CONFIG_LEVEL_CAP},
- *   AD26);
+ *   borrowed session (My Kortix) saves at its person's own level (AD85,
+ *   which superseded AD26's cap at read);
  * - a change to an agent's permission lines (any key but
  *   {@link AGENT_CONTENT_KEYS} and {@link AGENT_WRITE_KEYS}) needs manage on
  *   that agent file (AD13, {@link agentPermissionLinesChanged}); write
@@ -101,8 +101,8 @@
  * role's: it is {@link personRule}, the general access stored on the config
  * paths ({@link GeneralAccessRow}: a config grant to the whole workspace, or
  * to the holders of a role). A workspace owner or admin manages every config
- * path. A borrowed session takes its person's general access, capped as
- * before (AD26). An agent and a service account keep their live rule
+ * path. A borrowed session takes its person's general access (AD85: no cap).
+ * An agent and a service account keep their live rule
  * ({@link GENERAL_ACCESS_KINDS}). The general rows stand in the rule's slot:
  * the read scope's `hidden` narrows them, and a config grant still opens a
  * hidden path. Without the marker every answer is the live rule's, as above.
@@ -136,6 +136,7 @@ import { resolveFeatureFlag } from '../feature-flags/registry';
 import { findGrantEscalation } from './grant-escalation';
 import { type KeyScopes, keyScopeAllows } from './key-scope';
 import { objectGrantScoped } from './workspace-scope';
+import { sessionIsPersonsAlone } from '../drives/session-reach';
 
 export type PathLevel = 'none' | 'read' | 'write' | 'manage';
 
@@ -342,13 +343,16 @@ export async function loadConfigWriteFacts(
  *   session (its service account has a role, so IAM authorizes it as the
  *   service account): it acts as its agent (`authorize` step 5a). Its level
  *   is its service account's config grants and the agent rule (T3: the live
- *   rule writes only while it may automerge), with no AD26 cap, and the
+ *   rule writes only while it may automerge), and the
  *   session's hold rule decides whether a change below its level is held;
  * - `borrowed`: a session that acts as the person who starts it (My Kortix,
  *   a session-bound PAT, an ungoverned agent session that is not
- *   activated). It takes that person's rule, capped at
- *   {@link BORROWED_CONFIG_LEVEL_CAP} for a write (AD26), and no config
- *   grant to them or their teams (AD12, {@link loadConfigPrincipal}).
+ *   activated: a session of a workspace with no agents). It takes that
+ *   person's rule at the person's own level (decision AD85, which
+ *   superseded AD26's cap at read: write saves, read suggests), and no
+ *   config grant to them or their teams (AD12, {@link loadConfigPrincipal}).
+ *   While another person reaches the session, it keeps AD26's cap
+ *   ({@link REACHED_BORROWED_LEVEL_CAP}).
  */
 export type ConfigPrincipalKind = 'person' | 'service_account' | 'agent' | 'borrowed';
 
@@ -615,6 +619,15 @@ export interface ConfigAccessFacts {
    * ({@link rootLevel}). Absent: false.
    */
   ownerOrAdmin?: boolean;
+  /**
+   * A borrowed session that is not its person's alone: another person
+   * reaches it (shared, in a Space they see, the reach mark, a Bot's chat:
+   * drives/session-reach.ts `sessionIsPersonsAlone`). It acts for no one
+   * person, so its level is capped at {@link REACHED_BORROWED_LEVEL_CAP} and
+   * it reads nothing at its person's level ({@link configLevelReads}).
+   * Absent: false.
+   */
+  othersReach?: boolean;
 }
 
 /**
@@ -717,8 +730,8 @@ export interface GeneralAccess {
 
 /**
  * The principal kinds stored general access decides for (AD38): a person,
- * and a borrowed session, which takes its person's rule (AD26 caps its
- * write). An agent (decision AD43: its IAM role and Bot capabilities stay)
+ * and a borrowed session, which takes its person's rule (AD85: at the
+ * person's level). An agent (decision AD43: its IAM role and Bot capabilities stay)
  * and a service account (a `kortix_sa_` bearer, a bot key: no person stands
  * behind it) keep their live rule. Fail closed: no general row widens a
  * principal that is not a person.
@@ -730,7 +743,7 @@ export const GENERAL_ACCESS_KINDS: ReadonlySet<ConfigPrincipalKind> = new Set(['
  * AD38): manage for a workspace owner or admin (AD43: no stored setting
  * lowers it), else the best general row that reaches them there. It stands
  * where {@link roleRule} stood; the caller caps it by the key scope
- * ({@link grantWithinScope}) and the borrowed cap (AD26), as before. As a
+ * ({@link grantWithinScope}), as before. As a
  * rule, the agent read scope still narrows it (decision AD45: an agent IAM
  * closes stays hidden until shared), and a grant still opens such a path.
  */
@@ -945,9 +958,11 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
       : null;
   // A workspace key's scope caps every level its grants give (`grantWithinScope`).
   const scoped = binding?.scopes ? { keyScopes: binding.scopes } : {};
-  if (opts.general && GENERAL_ACCESS_KINDS.has(kind)) return withGeneralAccess(actor, projectId, kind, agentId, scoped);
+  // A borrowed session another person reaches acts for no one person (AD85 holds only in the person's own).
+  const reach = kind === 'borrowed' && (await borrowedSessionReached(actor, binding)) ? { othersReach: true } : {};
+  if (opts.general && GENERAL_ACCESS_KINDS.has(kind)) return { ...(await withGeneralAccess(actor, projectId, kind, agentId, scoped)), ...reach };
   // A session that acts for its person (`borrowed`) and is no activated agent: the live rule only.
-  if (kind === 'borrowed' && agentId === null) return { kind, grants: [] };
+  if (kind === 'borrowed' && agentId === null) return { kind, grants: [], ...reach };
   const rows = await listConfigRows(projectId);
   const grants = rows.grants;
   // An agent or a service account keeps its live rule (AD43), but its removal of a path a general row names still needs manage.
@@ -961,6 +976,19 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
     subject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };
   }
   return { kind, grants: grants.filter((g) => grantReaches(g, subject)), projectGrants: grants, ...projectGeneral, ...scoped };
+}
+
+/**
+ * Whether the session a borrowed principal acts in is not its person's alone
+ * (drives/session-reach.ts `sessionIsPersonsAlone`): its token may still name
+ * its creator while another member drives it (a question answer, a reaction),
+ * so it acts for no one person. A borrowed key bound to no session: no.
+ */
+async function borrowedSessionReached(actor: Actor, binding: Pick<TokenBinding, 'sessionId'> | null): Promise<boolean> {
+  const credential = actor.credential;
+  const sessionId = credential.kind === 'agent_session' ? credential.sessionId : (binding?.sessionId ?? null);
+  if (!sessionId) return false;
+  return !(await sessionIsPersonsAlone(db, sessionId, actor.userId));
 }
 
 /**
@@ -1046,18 +1074,21 @@ export interface ConfigReadRequest {
  * Whether `actor` is a person whose level reads `request` ({@link gateReadLevel},
  * {@link gateReadsUnder}), for a root manifest at `root`. The
  * `project.file.read` gate of the config content routes asks it after IAM
- * refused the read (Drive-style Access Plan S4, A2.11). Only a person: a
- * session never reaches its person's grants, and an agent's or a service
- * account's read right stays its own (its list, its role), so the seed,
- * which freezes every agent's rule into grants, moves no gate (T3). Only
- * with no key scope: a workspace key whose scope leaves the read out stays
- * without it. Reads the project's config grants once.
+ * refused the read (Drive-style Access Plan S4, A2.11). A person, or a
+ * session that acts as its person (`borrowed`, My Kortix: AD85), which takes
+ * the person's rule and general access and never the grants to them
+ * ({@link loadConfigPrincipal}, AD12). An agent's or a service account's
+ * read right stays its own (its list, its role), so the seed, which freezes
+ * every agent's rule into grants, moves no gate (T3). Only with no key
+ * scope: a workspace key whose scope leaves the read out stays without it.
+ * Reads the project's config grants once.
  */
 export async function configLevelReads(actor: Actor, projectId: string, root: string, request: ConfigReadRequest & { general?: boolean }): Promise<boolean> {
   const access = await loadConfigPrincipal(actor, projectId, request.general ? { general: true } : {});
-  const { kind, grants, keyScopes } = access;
+  const { kind, grants, keyScopes, othersReach } = access;
   // A workspace key with a scope acts inside that scope only: neither the rule nor a grant to its person stands for a right it left out.
-  if (kind !== 'person' || keyScopes || request.paths.length === 0) return false;
+  // A borrowed session another person reaches reads nothing at its person's level.
+  if (!GENERAL_ACCESS_KINDS.has(kind) || othersReach || keyScopes || request.paths.length === 0) return false;
   const general = generalOf(access) ?? undefined;
   if (request.under) return request.paths.every((folder) => gateReadsUnder(folder, root, grants, general));
   return request.paths.every((path) => pathLevelAtLeast(gateReadLevel(path, root, grants, general), 'read'));
@@ -1658,14 +1689,13 @@ export function configTreeSource(tree: string, root: string): string | null {
 // ─── The write decision with path_access on (Drive-style Access Plan PR4) ─────
 
 /**
- * Decision AD26 (decided 2026-12-11: the recommended answer). A borrowed session
- * (My Kortix, a session of a workspace with no agents, an ungoverned agent
- * session that is not activated) acts as the person who starts it, capped
- * at this level. An activated agent session is no borrowed session: it is
- * kind `agent` ({@link configPrincipalKind}). At `read` its config saves always
- * become suggestions. Another answer is this one constant.
+ * Decision AD85 holds in a borrowed session (My Kortix) that is its person's
+ * alone. One another person reaches ({@link ConfigAccessFacts.othersReach})
+ * acts for no one person: its token may still name its creator while another
+ * member drives it. It keeps AD26's cap: at `read`, its config saves always
+ * become suggestions.
  */
-export const BORROWED_CONFIG_LEVEL_CAP: Exclude<PathLevel, 'none'> = 'read';
+export const REACHED_BORROWED_LEVEL_CAP: Exclude<PathLevel, 'none'> = 'read';
 
 /**
  * Decision AD28 (decided 2026-12-11: the recommended answer). AD20 also compares
@@ -1729,7 +1759,9 @@ export function mayAcceptSuggestion(caller: { person: boolean; session: boolean 
  * checked: a person's and a service account's is write (the sections
  * decide); an agent's live rule writes only when it may automerge (T3:
  * without it, every agent held today would save a root section directly);
- * a borrowed session's is its cap (AD26). Another answer: the path's
+ * a borrowed session's is its person's, write (AD85: My Kortix acts as its
+ * person), and read while another person reaches it
+ * ({@link REACHED_BORROWED_LEVEL_CAP}). Another answer: the path's
  * {@link writeLevel} here.
  *
  * A seeded agent (`path_access` on, A3.3): its level at the file, from its
@@ -1737,8 +1769,8 @@ export function mayAcceptSuggestion(caller: { person: boolean; session: boolean 
  * saves a section directly; read holds the change for a person (write =
  * direct, read = change request). The seed gave write where automerge did.
  */
-export function sectionFileLevel(kind: ConfigPrincipalKind, automerge: boolean, seededLevel: PathLevel | null = null): PathLevel {
-  if (kind === 'borrowed') return BORROWED_CONFIG_LEVEL_CAP;
+export function sectionFileLevel(kind: ConfigPrincipalKind, automerge: boolean, seededLevel: PathLevel | null = null, othersReach = false): PathLevel {
+  if (kind === 'borrowed' && othersReach) return REACHED_BORROWED_LEVEL_CAP;
   if (kind === 'agent') return seededLevel ?? (automerge ? 'write' : 'read');
   return 'write';
 }
@@ -2139,6 +2171,8 @@ export interface WriteLevelFacts {
   ungoverned?: boolean;
   /** Stored general access ({@link ConfigAccessFacts.general}): a person's or a borrowed session's rule. */
   general?: GeneralAccess;
+  /** A borrowed session another person reaches ({@link ConfigAccessFacts.othersReach}): capped at read. */
+  othersReach?: boolean;
 }
 
 /**
@@ -2199,13 +2233,15 @@ export function opensNothing(path: string, f: Pick<WriteLevelFacts, 'kind' | 'gr
  * The level of `f`'s principal at config path `path` with `path_access` on
  * (PR4): {@link treeLevel} at its level tree path ({@link levelTreePath}: an
  * agent's prompt takes its agent file's level, a `/Config` grant never opens
- * it), capped for a borrowed session (AD26), and read for an agent's write
- * of another agent's file or prompt it does not hold (AD20).
+ * it), and read for an agent's write of another agent's file or prompt it
+ * does not hold (AD20). A borrowed session (My Kortix) has its person's
+ * level (AD85), capped at read while another person reaches it
+ * ({@link REACHED_BORROWED_LEVEL_CAP}).
  */
 export function writeLevel(path: string, f: WriteLevelFacts): PathLevel {
   const tree = levelTreePath(path, f.root);
   let level = treeLevel(tree, f);
-  if (f.kind === 'borrowed') level = minLevel(level, BORROWED_CONFIG_LEVEL_CAP);
+  if (f.kind === 'borrowed' && f.othersReach) level = minLevel(level, REACHED_BORROWED_LEVEL_CAP);
   if (f.kind === 'agent' && pathLevelAtLeast(level, 'write') && fileAgents(path, tree, f).some((target) => target !== f.agent && !f.holds(target))) return 'read';
   return level;
 }

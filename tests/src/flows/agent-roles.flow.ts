@@ -455,6 +455,14 @@ flow(
         )).status(200);
       });
 
+      await ctx.step('"*" gives the agent every action an agent may hold, people-only ones included: an account admin (who lacks some, e.g. workspace.account.delete) PUTs auditor with "*" → 403 grant_exceeds_own_access; main is unchanged', async () => {
+        const admin = await team.addMember('admin');
+        const before = await manifestOnMain(world);
+        const refused = await ctx.client.as(admin).put(AGENT_CONFIG, { kortix_permissions: '*' }, { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 });
+        refused.status(403).body().has('$.code', 'grant_exceeds_own_access');
+        if ((await manifestOnMain(world)) !== before) fail('main is unchanged', 'it moved');
+      });
+
       await ctx.step('POST /agents/auditor/grants {kind: kortix_permissions, item: workspace.agent.read} → 200; the key on main gains it', async () => {
         (await world.owner.post(AGENT_GRANTS, { kind: 'kortix_permissions', item: 'workspace.agent.read' }, { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 })).status(200);
         const block = auditorBlock(await manifestOnMain(world));

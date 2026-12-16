@@ -30,13 +30,13 @@ export function MarkdownText(props: TextProps) {
  * sheet and the tool code card. On iOS a long press selects a range and the
  * handles extend it across lines; React Native's iOS `Text` copies only the
  * whole block (KRTX-5816). The children stay flat: a `UITextView` takes its
- * text only from its direct strings and spans, so each line break is a span.
+ * text only from its direct strings and spans, never from a fragment's strings.
  */
 export function CodeText({ lines, style }: { lines: CodeLine[]; style: StyleProp<TextStyle> }) {
   return (
     <MarkdownText selectable style={style}>
       {lines.flatMap((line, lineIndex) => [
-        lineIndex > 0 ? <MarkdownText key={lineIndex}>{'\n'}</MarkdownText> : null,
+        lineIndex > 0 ? '\n' : null,
         ...line.map((token, tokenIndex) => (
           <MarkdownText key={`${lineIndex}:${tokenIndex}`} style={{ color: token.color }}>
             {token.content}

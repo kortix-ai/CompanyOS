@@ -132,6 +132,59 @@ export async function findGrantEscalation(input: {
   return null;
 }
 
+/** A Kortix permission a write gives that its writer may not give ({@link findPermissionBeyond}). */
+export interface PermissionBeyond {
+  /** The agent, `default` (the `default` session), or, for `governance`, the first agent the manifest governed. */
+  target: string;
+  action: string;
+  /** The write leaves a governed manifest ungoverned: every agent then runs with no grant. */
+  governance: boolean;
+}
+
+/**
+ * The first Kortix permission a write gives an agent, or the `default`
+ * session, that `mayGive` refuses, or null. The rule for every writer that a
+ * governed agent's ceiling ({@link findGrantEscalation}) does not bound: a
+ * person, a session that acts for one. Kortix permissions only, read through
+ * the same three widenings: each agent's grant, a governed manifest left
+ * ungoverned (every agent then runs with no grant, so the writer must hold
+ * `allPermissions`), and the grant a `default` session runs with (its
+ * `default_agent` removed, disabled or pointed at a wider agent). `skip`
+ * names an agent whose grant the file does not set (My Kortix).
+ */
+export async function findPermissionBeyond(input: {
+  mayGive: (action: string) => Promise<boolean>;
+  /** What a permissions grant of `all` confers. */
+  allPermissions: Iterable<string>;
+  before: Map<string, AgentGrant>;
+  after: Map<string, AgentGrant>;
+  skip?: (target: string) => boolean;
+}): Promise<PermissionBeyond | null> {
+  const beyond = async (was: AgentGrant | undefined, now: AgentGrant): Promise<string | null> => {
+    const added = grantAdditions(was, now).permissions;
+    for (const action of added === 'all' ? [...input.allPermissions] : added) {
+      if (!(await input.mayGive(action))) return action;
+    }
+    return null;
+  };
+  const governance = input.before instanceof AgentGrantMap && input.after instanceof AgentGrantMap ? { before: input.before.governance, after: input.after.governance } : null;
+  if (governance?.before.governed && !governance.after.governed) {
+    const action = await beyond(undefined, UNRESTRICTED);
+    const first = [...input.before.keys()].filter((agent) => !input.skip?.(agent)).sort()[0] ?? DEFAULT_TARGET;
+    if (action !== null) return { target: first, action, governance: true };
+  }
+  for (const [target, grant] of input.after) {
+    if (input.skip?.(target)) continue;
+    const action = await beyond(input.before.get(target), grant);
+    if (action !== null) return { target, action, governance: false };
+  }
+  if (governance) {
+    const action = await beyond(governance.before.defaultGrant ?? UNRESTRICTED, governance.after.defaultGrant ?? UNRESTRICTED);
+    if (action !== null) return { target: DEFAULT_TARGET, action, governance: false };
+  }
+  return null;
+}
+
 /**
  * The first connector slug whose policy set differs between two grants, or
  * null: its name, or the content of an inline set or `accounts` list

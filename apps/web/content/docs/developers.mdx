@@ -10184,6 +10184,11 @@ entry that grants nothing) stays, and `POST /v1/workspaces/<workspace_id>/manife
 
 In either form you give an agent only the Kortix permissions you hold yourself, an action only a person takes
 included. Every save of an agent file through Kortix checks it: `PUT
-/v1/workspaces/<workspace_id>/agents/<name>/config`, `POST .../config/changes` (the CLI), `PUT .../files/content` (the
-file editor) and a change request's merge. A save that adds a permission you do not hold answers `403 grant_exceeds_own_access` naming it, as
-`POST .../agents/<name>/grants` does.
+/v1/workspaces/<workspace_id>/agents/<name>/config`, `PUT .../default-agent`, `POST .../config/changes` (the CLI), `PUT
+.../files/content` (the file editor) and a change request's merge. A save that adds a permission you do not hold
+answers `403 grant_exceeds_own_access` naming it, as `POST .../agents/<name>/grants` does. Two saves widen more than
+one agent. A save that removes every agent from the `agents` map runs every agent with no restriction, so it needs a
+writer who holds every action an agent may hold. A save that removes `default_agent`, or points it at an agent with a
+wider grant, gives a `default` session that agent's grant. `workspace.session.list` is an agent's action: no role a
+person holds carries it. A person who lists every session of the workspace (`workspace.members.manage`) may give
+it.

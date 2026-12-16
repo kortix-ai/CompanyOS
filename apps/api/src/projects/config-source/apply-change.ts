@@ -217,7 +217,7 @@ import { featureFlagDef, resolveFeatureFlag } from '../../feature-flags/registry
 import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { actingPrincipal, type Actor } from '../../iam/actor';
-import { assertNoGrantEscalationBy, kortixPermissionsBeyondCaller } from '../../iam/agent-grant-ceiling';
+import { assertNoGrantEscalationBy, callerBeyondMessage, kortixPermissionsBeyondCaller } from '../../iam/agent-grant-ceiling';
 import { authorize, workspaceRoleFor, type Verdict } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import {
@@ -1539,8 +1539,7 @@ async function checkChange(
   if (!governed && owner !== 'system') {
     const beyond = await kortixPermissionsBeyondCaller(actor, projectId, grantsBefore, grantsAfter);
     if (beyond) {
-      const message = `You do not hold ${beyond.action} yourself, so you cannot give it to agent "${beyond.agent}".`;
-      return { refused: refused(403, 'grant_exceeds_own_access', message, { action: beyond.action }), access: false, holdable: false };
+      return { refused: refused(403, 'grant_exceeds_own_access', callerBeyondMessage(beyond), { action: beyond.action }), access: false, holdable: false };
     }
   }
   return null;

@@ -22,7 +22,7 @@ import { PROJECT_ACTIONS } from '../iam/actions';
 import type { Actor } from '../iam/actor';
 import { authorize } from '../iam/authorize';
 import { buildDenialError } from '../iam/denial-message';
-import { assertNoGrantEscalationBy, kortixPermissionsBeyondCaller } from '../iam/agent-grant-ceiling';
+import { assertNoGrantEscalationBy, callerBeyondMessage, kortixPermissionsBeyondCaller } from '../iam/agent-grant-ceiling';
 import { decideAgentBoundaryFor } from '../connectors/project-policies';
 import { actsAsFullIdentity } from '../iam/person-credential';
 import { logger } from '../lib/logger';
@@ -544,11 +544,7 @@ export async function checkChange(
   if (!governed) {
     const beyond = await kortixPermissionsBeyondCaller(caller.actor, projectId, change.grantsBefore, change.grantsAfter);
     if (beyond) {
-      const error = buildDenialError(
-        beyond.action,
-        'grant_exceeds_own_access',
-        `You do not hold ${beyond.action} yourself, so you cannot merge a change that gives it to agent "${beyond.agent}".`,
-      );
+      const error = buildDenialError(beyond.action, 'grant_exceeds_own_access', callerBeyondMessage(beyond));
       return denialRefusal(error, 'grant_exceeds_own_access', beyond.action);
     }
   }

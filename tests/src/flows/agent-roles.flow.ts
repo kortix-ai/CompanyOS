@@ -40,6 +40,7 @@ const CONTENT = '/v1/workspaces/:projectId/files/content';
 const VERSIONS = '/v1/workspaces/:projectId/config/versions';
 const CHANGES = '/v1/workspaces/:projectId/config/changes';
 const FILE_CONTENT = '/v1/workspaces/:projectId/files/content';
+const DEFAULT_AGENT = '/v1/workspaces/:projectId/default-agent';
 
 type RoleRow = { assignment_id: string; role_key: string; scope_type: string; source: string; object_type: string | null };
 type Issue = { path: string; message: string; severity: 'error' | 'warning'; fix?: string };
@@ -357,6 +358,7 @@ flow(
       `POST ${AGENT_GRANTS}`,
       `GET ${FILE_CONTENT}`,
       `PUT ${FILE_CONTENT}`,
+      `PUT ${DEFAULT_AGENT}`,
       'GET /v1/accounts/:accountId/iam/agent-identities',
       'GET /v1/connectors/workspaces/:projectId/catalog',
       'GET /v1/workspaces/:projectId/sessions',
@@ -432,16 +434,16 @@ flow(
         if (block.includes('policy_sets')) fail('no policy_sets', block);
       });
 
-      await ctx.step('a project manager (no workspace.session.list, no workspace.token.create) PUTs auditor with either added, or saves kortix.yaml with workspace.session.list added through the file editor (PUT /files/content) → 403 grant_exceeds_own_access naming it; main is unchanged; without them → 200', async () => {
+      await ctx.step('a project manager (no workspace.audit.read, no workspace.token.create) PUTs auditor with either added, or saves kortix.yaml with workspace.audit.read added through the file editor (PUT /files/content) → 403 grant_exceeds_own_access naming it; main is unchanged. workspace.session.list, an agent-only action, is given by a person who lists every session (workspace.members.manage): the manager PUTs it → 200, then without it → 200', async () => {
         const manager = await team.addMember('member');
         await team.grantProjectRole(p, manager.userId!, 'manager');
         const before = await manifestOnMain(world);
         const refused = await ctx.client.as(manager).put(
           AGENT_CONFIG,
-          { kortix_permissions: ['workspace.session.read', 'workspace.trigger.read', 'workspace.session.list'] },
+          { kortix_permissions: ['workspace.session.read', 'workspace.trigger.read', 'workspace.audit.read'] },
           { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 },
         );
-        refused.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.session.list');
+        refused.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.audit.read');
         // A people-only action is compared like any other: a person-approved run of the agent would use it.
         const peopleOnly = await ctx.client.as(manager).put(
           AGENT_CONFIG,
@@ -454,15 +456,22 @@ flow(
         const read = (await ctx.client.as(manager).get(FILE_CONTENT, { params: { projectId: p }, query: { path: 'kortix.yaml' } }))
           .status(200)
           .json<{ ref: string; content: string; revision: string }>();
-        const widened = read.content.replace(/(\n\s*kortix_permissions:\n(\s*)- workspace\.session\.read\n)/, '$1$2- workspace.session.list\n');
-        if (widened === read.content) fail('the editor text gains workspace.session.list', read.content);
+        const widened = read.content.replace(/(\n\s*kortix_permissions:\n(\s*)- workspace\.session\.read\n)/, '$1$2- workspace.audit.read\n');
+        if (widened === read.content) fail('the editor text gains workspace.audit.read', read.content);
         const edited = await ctx.client.as(manager).put(
           FILE_CONTENT,
           { path: 'kortix.yaml', ref: read.ref, content: widened, expected_revision: read.revision },
           { params: { projectId: p }, timeoutMs: 60_000 },
         );
-        edited.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.session.list');
+        edited.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.audit.read');
         if ((await manifestOnMain(world)) !== before) fail('main is unchanged', 'it moved');
+        // An agent-only action: no role a person holds carries it, and a person who lists every session may give it.
+        (await ctx.client.as(manager).put(
+          AGENT_CONFIG,
+          { kortix_permissions: ['workspace.session.read', 'workspace.trigger.read', 'workspace.session.list'] },
+          { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 },
+        )).status(200);
+        if (!auditorBlock(await manifestOnMain(world)).includes('workspace.session.list')) fail('main gives auditor workspace.session.list', 'it does not');
         // What the agent already holds, or what the manager holds, saves.
         (await ctx.client.as(manager).put(
           AGENT_CONFIG,
@@ -477,6 +486,38 @@ flow(
         const refused = await ctx.client.as(admin).put(AGENT_CONFIG, { kortix_permissions: '*' }, { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 });
         refused.status(403).body().has('$.code', 'grant_exceeds_own_access');
         if ((await manifestOnMain(world)) !== before) fail('main is unchanged', 'it moved');
+      });
+
+      await ctx.step('a project manager cannot leave a default session or every agent with no restriction: the file editor saves kortix.yaml without default_agent, or without the agents map → 403 grant_exceeds_own_access; main is unchanged. The owner PUTs auditor "*" → 200; the manager then points default_agent at auditor (PUT /default-agent) → 403; the owner removes the agents map → 200', async () => {
+        const manager = await team.addMember('member');
+        await team.grantProjectRole(p, manager.userId!, 'manager');
+        const before = await manifestOnMain(world);
+        const read = (await ctx.client.as(manager).get(FILE_CONTENT, { params: { projectId: p }, query: { path: 'kortix.yaml' } }))
+          .status(200)
+          .json<{ ref: string; content: string; revision: string }>();
+        const noDefault = read.content.replace(/^default_agent: kortix\n/m, '');
+        const noAgents = noDefault.replace(/^agents:\n(?:[ \t]+.*\n|\n)*/m, '');
+        if (noDefault === read.content || noAgents === noDefault || /^agents:/m.test(noAgents)) fail('the editor text loses default_agent, then the agents map', read.content);
+        const save = (by: Principal, content: string) =>
+          ctx.client.as(by).put(FILE_CONTENT, { path: 'kortix.yaml', ref: read.ref, content, expected_revision: read.revision }, { params: { projectId: p }, timeoutMs: 60_000 });
+        for (const content of [noDefault, noAgents]) {
+          (await save(manager, content)).status(403).body().has('$.code', 'grant_exceeds_own_access');
+        }
+        if ((await manifestOnMain(world)) !== before) fail('main is unchanged', 'it moved');
+        // The owner holds every action an agent may hold. `workspace.session.list` is an agent's action: a
+        // person who lists every session (`workspace.members.manage`) may give it.
+        (await world.owner.put(AGENT_CONFIG, { kortix_permissions: '*' }, { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 })).status(200);
+        const widened = await manifestOnMain(world);
+        // The agent route's own commit on git: a default session would gain every action of auditor.
+        (await ctx.client.as(manager).put(DEFAULT_AGENT, { agent: 'auditor' }, { params: { projectId: p }, timeoutMs: 60_000 }))
+          .status(403).body().has('$.code', 'grant_exceeds_own_access');
+        if ((await manifestOnMain(world)) !== widened) fail('main is unchanged', 'it moved');
+        const now = (await world.owner.get(FILE_CONTENT, { params: { projectId: p }, query: { path: 'kortix.yaml' } })).status(200).json<{ ref: string; content: string; revision: string }>();
+        const ownerNoAgents = now.content.replace(/^default_agent: kortix\n/m, '').replace(/^agents:\n(?:[ \t]+.*\n|\n)*/m, '');
+        (await world.owner.put(FILE_CONTENT, { path: 'kortix.yaml', ref: now.ref, content: ownerNoAgents, expected_revision: now.revision }, { params: { projectId: p }, timeoutMs: 60_000 }))
+          .status(200);
+        if (/^agents:/m.test(await manifestOnMain(world))) fail('main holds no agents map', 'it still does');
+        await world.writeManifest(before, 'iam73: restore the agents');
       });
 
       await ctx.step('POST /agents/auditor/grants {kind: kortix_permissions, item: workspace.agent.read} → 200; the key on main gains it', async () => {
@@ -585,19 +626,19 @@ flow(
         if (!rules.includes('workspace.agent.read always_run') || rules.at(-1) !== 'workspace.* block' || auditor.includes('kortix_permissions')) fail('the new Allow rule before the Block rule', auditor);
       });
 
-      await ctx.step("a project manager saves auditor's file through POST /config/changes with an Allow rule for workspace.session.list, which a manager does not hold → 403 grant_exceeds_own_access naming it; the head does not move", async () => {
+      await ctx.step("a project manager saves auditor's file through POST /config/changes with an Allow rule for workspace.audit.read, which a manager does not hold → 403 grant_exceeds_own_access naming it; the head does not move", async () => {
         const manager = await team.addMember('member');
         await team.grantProjectRole(p, manager.userId!, 'manager');
         const head = (await world.owner.get(VERSIONS, { params: { projectId: p }, query: { limit: 1 } })).status(200).json<{ head: string }>().head;
         const before = await fileAtHead('agents/auditor.yaml');
-        const widened = before.replace(/(\n(\s*)- match: "?workspace\.\*"?)/, '\n$2- match: workspace.session.list\n$2  action: always_run$1');
+        const widened = before.replace(/(\n(\s*)- match: "?workspace\.\*"?)/, '\n$2- match: workspace.audit.read\n$2  action: always_run$1');
         if (widened === before) fail('the file gains an Allow rule', before);
         const refused = await ctx.client.as(manager).post(
           CHANGES,
           { files: [{ path: 'agents/auditor.yaml', content: widened }], removes: [], base: head, message: 'ke2e: widen auditor' },
           { params: { projectId: p }, timeoutMs: 60_000 },
         );
-        refused.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.session.list');
+        refused.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.audit.read');
         if ((await fileAtHead('agents/auditor.yaml')) !== before) fail('the file is unchanged', 'it moved');
       });
 

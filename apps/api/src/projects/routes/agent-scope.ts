@@ -40,9 +40,9 @@ import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { agentConfigNotShared, agentConfigUnread } from '../lib/agent-config-access';
 import { hiddenResourcesForWrite } from '../lib/project-resources';
-import { PROJECT_ACTIONS, authorize } from '../../iam';
+import { PROJECT_ACTIONS } from '../../iam';
 import { actorOf } from '../../iam/actor';
-import { changedPolicySet } from '../../iam/agent-grant-ceiling';
+import { callerMayGive, changedPolicySet } from '../../iam/agent-grant-ceiling';
 import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
 import { isBorrowedSessionPrincipal } from '../../iam/agent-scope';
 import { db } from '../../shared/db';
@@ -278,7 +278,7 @@ export function registerAgentScopeRoutes(): void {
         );
       }
       // An agent grants only what it holds (iam/agent-grant-ceiling.ts).
-      if (!checkedByStore) await assertNoGrantEscalation(c, projectId, grantsBefore, grantsAfter);
+      if (!checkedByStore) await assertNoGrantEscalation(c, loaded.actor, projectId, grantsBefore, grantsAfter);
 
       const committed = await commitManifest(
         loaded.row,
@@ -356,8 +356,8 @@ export function registerAgentScopeRoutes(): void {
         return c.json({ error: `${item} is for people only: no agent holds it. Do it yourself, or hand the person the link.`, code: 'agent_human_only_action', action: item }, 409);
       }
       if (kind === 'kortix_permissions') {
-        const own = await authorize(await actorOf(c, loaded.row.accountId), item, { type: 'project', id: projectId });
-        if (!own.allowed) {
+        // An agent-only action counts as held by a person who holds the action that gives a person its reach.
+        if (!(await callerMayGive(await actorOf(c, loaded.row.accountId), projectId, item))) {
           return c.json({ error: `You do not hold ${item} yourself, so you cannot give it to an agent.`, code: 'grant_exceeds_own_access', action: item }, 403);
         }
       }
@@ -388,7 +388,7 @@ export function registerAgentScopeRoutes(): void {
       const check = extractAgents(manifest);
       const problem = check.errors.find((e) => e.name === agentName);
       if (problem) return c.json({ error: problem.error, code: 'invalid_scope' }, 400);
-      if (!isVolumeVersion(manifest.commit)) await assertNoGrantEscalation(c, projectId, grantsBefore, grantsByAgent(check));
+      if (!isVolumeVersion(manifest.commit)) await assertNoGrantEscalation(c, loaded.actor, projectId, grantsBefore, grantsByAgent(check));
       const committed = await commitManifest(loaded.row, manifest, `chore: give agent ${agentName} ${kind} ${item}`, writer);
       // A change held for a person answers 202 with its body here.
       if ('error' in committed) {
@@ -554,6 +554,7 @@ export function registerAgentScopeRoutes(): void {
       if (!isVolumeVersion(manifest.commit)) {
         await assertNoGrantEscalation(
           c,
+          loaded.actor,
           projectId,
           grantsByAgent(extractAgents(manifest)),
           grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })),

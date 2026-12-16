@@ -1933,7 +1933,7 @@ function sectionOnlyFiles(
   atBase: Map<string, FileState | null>,
   sender: Parameters<typeof opensNothing>[1] | null = null,
 ): Set<string> {
-  const sections = sectionFiles(before, after, root);
+  const sections = sectionFiles(before, after, root, planned, atBase);
   if (sender) for (const path of sections) if (opensNothing(path, sender)) sections.delete(path);
   const outside = (path: string, next: string | null) => {
     const state = atBase.get(path) ?? null;
@@ -2074,12 +2074,18 @@ async function suggestionRequirements(
 /**
  * Flag on (AD29): the files that take section rights only: the manifest root
  * at either side, a file imported at both sides that is no agent file
- * (`/Config/agents/<n>.yaml`), and a resource's own file at either side
- * (AD91, {@link ownResourceFiles}). An agent file takes its level (T4).
+ * (`/Config/agents/<n>.yaml`), and a resource's own file (AD91, {@link
+ * ownResourceFiles}) the change creates or removes with its entry: one the
+ * base imports and the change removes, or one the change imports where the
+ * base holds no file. A file the base holds at that path and does not import
+ * takes its path right, as any other file does: section rights never
+ * overwrite it. An agent file takes its level (T4).
  */
-function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: string): Set<string> {
+function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: string, planned: PlannedChange, atBase: Map<string, FileState | null>): Set<string> {
   const files = manifestFiles(before, after);
-  for (const side of [before, after]) for (const path of ownResourceFiles(side, root)) files.add(path);
+  const removed = new Set(planned.removes);
+  for (const path of ownResourceFiles(before, root)) if (removed.has(path)) files.add(path);
+  for (const path of ownResourceFiles(after, root)) if ((atBase.get(path) ?? null) === null) files.add(path);
   for (const path of [...files]) if (agentOfTree(treePath(path, root)) !== null) files.delete(path);
   return files;
 }

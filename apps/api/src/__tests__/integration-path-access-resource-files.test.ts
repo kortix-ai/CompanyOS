@@ -233,6 +233,53 @@ describe('with path_access on, each resource is declared in its own file', () =>
     expect(headOf(w)).toBe(before);
   });
 
+  test('a file the base holds, unimported, at a resource\'s own path takes its path right: a member with only section rights cannot overwrite it; a fresh path saves', async () => {
+    // No trigger in the config: the root imports no `triggers/`, so a file there is not imported.
+    const w = await switched({ ...AGENTS_SPLIT, 'kortix.yaml': AGENTS_SPLIT['kortix.yaml']!.replace(/triggers:\n[\s\S]*$/, '') });
+    const KEPT = '# Synthetic notes another member keeps here.\nnotes: synthetic\n';
+    const kept = await change(w, [
+      { path: 'triggers/side-member.yaml', content: KEPT },
+      { path: 'connectors/side-dormant/connector.yaml', content: KEPT },
+    ]);
+    expect(kept.status).toBe(200);
+    const member = await personWithId(w, { actions: ['project.read', 'project.file.read', 'project.gitops.read', 'project.trigger.read', 'project.trigger.create', 'project.connector.write'] }, 'overwriter');
+    await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: member.userId }, 'read');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'worker', principalType: 'member', principalId: member.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const as = { ...w, token: member.bearer };
+    const head = headOf(w);
+
+    // Through the triggers route: the trigger's own file exists, not imported.
+    const made = await call(as, 'POST', `/v1/projects/${w.projectId}/triggers`, { name: 'side-member', type: 'change_request', prompt_template: 'synthetic member' });
+    expect([made.status, made.body.code]).toEqual([403, 'config_level_insufficient']);
+    expect(headOf(w)).toBe(head);
+
+    // Through the config route, by a member who reads `kortix.yaml` and `/Config/connectors` and writes neither.
+    await storeGrant(w, 'config', '/Config/connectors', { type: 'user', id: member.userId }, 'read');
+    clearAuthorizeCaches();
+    const connector = (base: string, slug: string) =>
+      call(as, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+        base,
+        message: `synthetic: connector ${slug}`,
+        files: [
+          { path: 'kortix.yaml', content: `${filesAt(w, base).get('kortix.yaml')}  - connectors/${slug}/connector.yaml\n` },
+          { path: `connectors/${slug}/connector.yaml`, content: `connectors:\n  - slug: ${slug}\n    provider: mcp\n    url: http://127.0.0.1:9/${slug}\n` },
+        ],
+        removes: [],
+      });
+    // A path the base holds no file at: section rights save it (AD29).
+    const fresh = await connector(head, 'side-fresh');
+    expect([fresh.status, fresh.body.code]).toEqual([200, undefined]);
+    const next = headOf(w);
+    expect(next).not.toBe(head);
+    // The kept file at the connector's own path: their suggestion, held; the file is unchanged.
+    const held = await connector(next, 'side-dormant');
+    expect([held.status, held.body.status]).toEqual([202, 'held']);
+    expect(headOf(w)).toBe(next);
+    expect(filesAt(w).get('triggers/side-member.yaml')).toBe(KEPT);
+    expect(filesAt(w).get('connectors/side-dormant/connector.yaml')).toBe(KEPT);
+  });
+
   test('flag off: the same trigger create writes kortix.yaml, as before', async () => {
     const w = await workspace('on', { volume: AGENTS_SPLIT });
     const trigger = await call(w, 'POST', `/v1/projects/${w.projectId}/triggers`, { name: 'side-new', type: 'change_request', prompt_template: 'synthetic new' });

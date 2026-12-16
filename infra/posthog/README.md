@@ -90,10 +90,11 @@ managed dashboard loses its position on the next apply. Add it here instead.
   inactive (`active = false`): everyone gets control. Launch = `active = true`
   on the flag and `running` on the experiment, in one apply, only after the
   code that reads the flag is live on kortix.com.
-- PostHog runs only on kortix.com, so local, dev and staging always show
-  control. To see an arm there, sign in, then force it in the browser (a
-  sign-in clears `kortix:` keys):
-  `localStorage.setItem('kortix:experiment:<flag>', '<arm>')`, then reload.
+- Only the production project holds the flags: dev and staging send to the
+  dev project, so they show control, and so does local. To see an arm on any
+  host, sign in, then force it in the browser (a sign-in clears `kortix:`
+  keys): `localStorage.setItem('kortix:experiment:<flag>', '<arm>')`, then
+  reload. A forced arm reads no flag: no exposure, the tester never counts.
 
 ## Query notes
 

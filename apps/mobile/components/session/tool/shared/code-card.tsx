@@ -16,10 +16,11 @@ import { useTone } from '@/lib/utils/tone';
  *   `<div className={'text-sm'}><UnifiedMarkdown/>`).
  */
 
-import React, { memo, type ReactNode } from 'react';
-import { Text as RNText, ScrollView, View } from 'react-native';
+import { memo, type ReactNode } from 'react';
+import { ScrollView, View } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { SelectableMarkdownText } from '@/components/kortix/selectable-markdown';
+import { CodeText } from '@/components/markdown/markdown-text';
 import { Badge } from '@/components/ui/badge';
 import { Text } from '@/components/ui/text';
 import { useCodeTokens } from '@/lib/highlight/use-code-tokens';
@@ -30,9 +31,9 @@ import { TURN_SPACE, TURN_TYPE, monoFont, useTurnPalette } from './styles';
 import { ToolCopyButton, useToolCardFrame, useToolCardPad, useToolIndent, ToolScroll } from './surface';
 
 /**
- * Shiki-highlighted source as nested text. Raw React Native `Text` for the
- * token spans, as `components/markdown/code-block.tsx` does: a code block can
- * hold thousands of spans, and `ui/text` runs `cn()` per instance.
+ * Shiki-highlighted source as one selectable text (`CodeText`), as
+ * `components/markdown/code-block.tsx` renders it: a code block can hold
+ * thousands of spans, and `ui/text` runs `cn()` per instance.
  */
 export const HighlightedCode = memo(function HighlightedCode({
   code,
@@ -50,20 +51,7 @@ export const HighlightedCode = memo(function HighlightedCode({
   const scheme = useTone();
   const { lines } = useCodeTokens(code, normalizeLanguage(language || 'text'), scheme);
 
-  return (
-    <RNText selectable style={[typeStyle, { fontFamily: monoFont, color: color ?? palette.foreground90 }]}>
-      {lines.map((line, lineIndex) => (
-        <React.Fragment key={lineIndex}>
-          {lineIndex > 0 ? '\n' : null}
-          {line.map((token, tokenIndex) => (
-            <RNText key={tokenIndex} style={{ color: token.color }}>
-              {token.content}
-            </RNText>
-          ))}
-        </React.Fragment>
-      ))}
-    </RNText>
-  );
+  return <CodeText lines={lines} style={[typeStyle, { fontFamily: monoFont, color: color ?? palette.foreground90 }]} />;
 });
 
 /** The frame + seam + copy button + capped scroll body every payload card shares. */

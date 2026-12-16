@@ -29,6 +29,7 @@ import { CODE_BLOCK, MARKDOWN_BORDER_WIDTH } from '@/lib/markdown/markdown-layou
 
 import { CopyButton } from './copy-button';
 import { markdownPalette, MONO_FONT } from './markdown-theme';
+import { CodeText } from './markdown-text';
 
 interface CodeBlockProps {
   code: string;
@@ -191,26 +192,16 @@ function CodeLines({
   wrap?: boolean;
 }) {
   const text = (
-    <RNText
-      selectable
+    <CodeText
+      lines={lines}
       style={{
         fontFamily: MONO_FONT,
         fontSize: CODE_BLOCK.fontSize,
         lineHeight: CODE_BLOCK.lineHeight,
         letterSpacing: CODE_BLOCK.letterSpacing,
         color,
-      }}>
-      {lines.map((line, lineIndex) => (
-        <React.Fragment key={lineIndex}>
-          {lineIndex > 0 ? '\n' : null}
-          {line.map((token, tokenIndex) => (
-            <RNText key={tokenIndex} style={{ color: token.color }}>
-              {token.content}
-            </RNText>
-          ))}
-        </React.Fragment>
-      ))}
-    </RNText>
+      }}
+    />
   );
   if (wrap) return <View style={SHEET_CODE_PADDING}>{text}</View>;
   return (

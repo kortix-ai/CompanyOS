@@ -28,7 +28,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { agentDisplayName } from '@kortix/shared';
 import { useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
-import { useReviewSessionSummary } from '../../internal/hooks/use-review-session-summary';
 import { reviewItemLink, uiRoutes } from '../../lib/routes';
 import { CopyButton } from '../../markdown/copy-button';
 import { cn } from '../../internal/lib/utils';
@@ -118,10 +117,6 @@ export function AskDeck({
   // its place.
   const linkGone = Boolean(selectedAskId && selectedAskId !== leaving && !deck.some((ask) => ask.id === selectedAskId));
   const current = linkGone ? null : (deck.find((ask) => ask.id === selectedAskId) ?? deck[0] ?? null);
-  // The count names everything that waits in Review, not only these cards:
-  // the review items (connector approvals, change requests) that need the
-  // viewer sit in the inbox list beside the deck.
-  const reviewNeedsYou = useReviewSessionSummary(projectId).totalNeedsYou;
   // A host that serves no Review page offers no link.
   const reviewPath = uiRoutes().review?.(projectId) ?? null;
   useEffect(() => {
@@ -251,7 +246,7 @@ export function AskDeck({
   return (
     <section aria-label={t('label')} className="flex w-full flex-col gap-3">
       <div className="text-muted-foreground flex items-center justify-between text-xs">
-        <span>{t('remaining', { count: deck.length + reviewNeedsYou })}</span>
+        <span>{t('remaining', { count: deck.length })}</span>
         {current.kind === 'question' ? null : (
           <span className="hidden items-center gap-2 sm:flex">
             <Kbd>←</Kbd> {t('no')} <Kbd>→</Kbd> {t('yes')} <Kbd>S</Kbd> {t('skip')}

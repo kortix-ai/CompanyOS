@@ -18,14 +18,11 @@ const sent: { askId: string; answer: SessionAskAnswer }[] = [];
 const undoMessages: string[] = [];
 const undoAction: { current?: () => void } = {};
 let asks: SessionAsk[] = [];
-/** Review items that need the viewer (`GET /review/summary`). */
-let reviewNeedsYou = 0;
 
 const realSdk = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdk,
   useSessionAsks: () => ({ data: { asks, total: asks.length }, isLoading: false, isError: false, refetch: async () => undefined }),
-  useReviewSummary: () => ({ data: { needs_you_total: reviewNeedsYou, needs_you_by_session: {} } }),
   useAnswerSessionAsk: () => ({
     mutateAsync: async (variables: { askId: string; answer: SessionAskAnswer }) => {
       sent.push(variables);
@@ -91,18 +88,6 @@ afterEach(() => {
   undoMessages.length = 0;
   undoAction.current = undefined;
   asks = [];
-  reviewNeedsYou = 0;
-});
-
-test('the count says everything that waits in Review: the asks and the review items', async () => {
-  asks = [questionAsk, accessAsk];
-  reviewNeedsYou = 1;
-  const renderer = await mountDeck();
-  try {
-    expect(text(renderer.root)).toContain('3 wait on you');
-  } finally {
-    await act(async () => renderer.unmount());
-  }
 });
 
 describe('AskDeck access asks', () => {

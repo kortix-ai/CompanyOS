@@ -574,14 +574,22 @@ describe('resolveCandidates — BYOK billing', () => {
   test('BYOK Google AI Ultra login that Google revoked asks for a new Google sign-in', async () => {
     catalogUpstream = googleUpstream;
     resolvedSecrets = [{ identifier: 'secret-ultra', secretId: 'secret-ultra', value: googleLogin(Date.now() - 1000) } as { identifier: string; value: string }];
+    // The deployment's Google client: without it the refresh never reaches Google.
+    Object.assign(config, { GOOGLE_AI_ULTRA_CLIENT_ID: 'synthetic-client', GOOGLE_AI_ULTRA_CLIENT_SECRET: 'synthetic-secret' });
     const realFetch = globalThis.fetch;
-    globalThis.fetch = (async () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 })) as unknown as typeof fetch;
+    const tokenCalls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      tokenCalls.push(String(input));
+      return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+    }) as unknown as typeof fetch;
     const p = principal({ sessionId: 'ses_1' });
     tierByAccount[p.accountId] = 'pro';
     try {
       await expect(resolveCandidates(p, 'google/gemini-4-hydrogen')).rejects.toMatchObject({
         code: 'provider_reauth_required', message: 'Your Google AI Ultra login has expired or was revoked.',
       });
+      // Google itself refused the refresh, once: a revoked grant is final.
+      expect(tokenCalls).toEqual(['https://oauth2.googleapis.com/token']);
     } finally {
       globalThis.fetch = realFetch;
       resolvedSecrets = [];

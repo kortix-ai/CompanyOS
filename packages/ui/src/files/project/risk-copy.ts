@@ -5,7 +5,7 @@
  * each to one plain sentence. Null for a low-risk change that can merge.
  */
 
-import type { ReviewItem } from './types';
+import type { ReviewItem } from '@kortix/sdk';
 
 /** The `hardcodedUi.reviewRisk` translator, typed loosely: keys are built from codes. */
 type RiskTranslator = (key: string, values?: Record<string, string | number>) => string;

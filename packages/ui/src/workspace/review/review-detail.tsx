@@ -76,7 +76,7 @@ import { isPreviewableOutput } from './change-output-tiles';
 import { ChangeOutputs, type ChangeOutputFile } from './change-outputs';
 import { DismissReasonPopover } from './dismiss-reason-popover';
 import { isSuggestionItem, isSuggestionRef } from './map';
-import { readMergeError } from './merge-failure';
+import { readMergeError } from '../../files/project/merge-failure';
 import { commentAnchors, useOutputComments } from './output-comments';
 import { outputKind, outputShape } from './output-shape';
 import { ReviewActionPill, type PillPrimary } from './review-action-pill';
@@ -94,8 +94,8 @@ import {
   mergeNeedsConfirm,
   riskRefusalKey,
 } from './review-v2';
-import { PROPERTY } from './risk-badge';
-import { riskReasonLines } from './risk-copy';
+import { PROPERTY } from '../../files/project/components/risk-badge';
+import { riskReasonLines } from '../../files/project/risk-copy';
 import { RiskMenu, type SettableRisk } from './risk-menu';
 import {
   isSafeRisk,
@@ -104,7 +104,7 @@ import {
   type ReviewItem,
   type ReviewStatus,
 } from './types';
-import { mergeNote } from './undo-copy';
+import { mergeNote } from '../../files/project/undo-copy';
 
 export interface ReviewActions {
   /** `reviewed`: a change's Merge, the revision captured when the person decided. */

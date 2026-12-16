@@ -135,7 +135,7 @@ test('a reverted merge reads "Reverted" in its status, with no note repeating it
 });
 
 test('the risk glyph reads like a priority: dashes, one or two of three bars, a red square for high', async () => {
-  const { RiskSignal } = await import('./risk-badge');
+  const { RiskSignal } = await import('../../files/project/components/risk-badge');
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);

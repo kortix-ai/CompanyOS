@@ -19,10 +19,10 @@ import { Badge } from '../../primitives/badge';
 import { Checkbox } from '../../primitives/checkbox';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { CountBadge } from '../../primitives/count-badge';
-import { isEasyApply, riskReasonLine } from './risk-copy';
-import { RiskGlyph, RiskSignal } from './risk-badge';
-import { mergeFailure } from './merge-failure';
-import { mergeNote } from './undo-copy';
+import { isEasyApply, riskReasonLine } from '../../files/project/risk-copy';
+import { RiskGlyph, RiskSignal } from '../../files/project/components/risk-badge';
+import { mergeFailure } from '../../files/project/merge-failure';
+import { mergeNote } from '../../files/project/undo-copy';
 import { Button } from '../../primitives/button';
 import {
   DropdownMenu,

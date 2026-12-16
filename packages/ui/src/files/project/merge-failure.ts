@@ -163,6 +163,14 @@ export function mergeFailure(error: unknown, op: MergeOp, t: MergeFailureTransla
       return make('failed', t('undoGeneric'), t('nothingUndone'), 'try_again');
     case 'agent_human_only_action':
       return make('failed', t('personOnly'));
+    // A config path the person may not write (Drive-style access). The server's
+    // sentence names the path in plain words; a manager is not the fix here.
+    case 'config_level_insufficient':
+      return make(
+        'failed',
+        t(op === 'merge' ? 'forbidden' : 'undoForbidden'),
+        typeof data.error === 'string' && data.error ? data.error : nothing,
+      );
   }
 
   if (status === 403) {

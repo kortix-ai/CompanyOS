@@ -17,8 +17,8 @@ import {
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import { cn } from '../../internal/lib/utils';
-import { RiskBadge, RiskPendingBadge, RiskSignal } from './risk-badge';
-import { riskReasonLines } from './risk-copy';
+import { RiskBadge, RiskPendingBadge, RiskSignal } from '../../files/project/components/risk-badge';
+import { riskReasonLines } from '../../files/project/risk-copy';
 import type { ReviewItem, ReviewRisk } from './types';
 
 type Change = Extract<ReviewItem, { kind: 'change' }>;

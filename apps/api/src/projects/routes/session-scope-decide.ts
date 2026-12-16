@@ -257,7 +257,8 @@ export async function decideSecretsRescope({
     const decided = rescopeSessionSecrets({
       current: visible.row.secretsAllowlist ?? null,
       requested,
-      agentGrantEnv: own.length > 0 && Array.isArray(grant?.env) ? [...grant.env, ...own] : grant?.env,
+      agentGrantEnv: grant?.env,
+      ownSecrets: own,
     });
     if (!decided.ok) {
       return { ok: false, status: 403, body: { error: decided.message, code: decided.code } };

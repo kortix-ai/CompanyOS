@@ -21,6 +21,7 @@ import Loading from '../../primitives/loading';
 import { Modal, ModalBody, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '../../primitives/modal';
 import { RadioGroup, RadioGroupItem } from '../../primitives/radio-group';
 import { Skeleton } from '../../primitives/skeleton';
+import { DialogDepthProvider, useDialogDepth } from '../../lib/z-stack';
 import { getFileIcon } from '../project/components/file-icon';
 import {
   FILE_SCOPE_MAX_PATHS,
@@ -151,6 +152,9 @@ export function FileScopeChoices({
   const t = useTranslations('fileScope');
   const [choosing, setChoosing] = useState(false);
   const kind = value === undefined ? undefined : fileScopeKind(value);
+  // These choices sit in the settings popover, one layer above `depth`: the
+  // picker opens a layer above that popover, or it would draw under it.
+  const depth = useDialogDepth();
   return (
     <>
       <RadioGroup
@@ -173,18 +177,20 @@ export function FileScopeChoices({
           onClick={() => setChoosing(true)}
         />
       </RadioGroup>
-      <OwnFilesPicker
-        open={choosing}
-        onOpenChange={setChoosing}
-        projectId={projectId}
-        initial={kind === 'pick' ? value! : []}
-        description={t('pickerSessionDescription')}
-        confirmLabel={t('useFiles')}
-        onConfirm={(paths) => {
-          onChange(paths);
-          setChoosing(false);
-        }}
-      />
+      <DialogDepthProvider depth={depth + 1}>
+        <OwnFilesPicker
+          open={choosing}
+          onOpenChange={setChoosing}
+          projectId={projectId}
+          initial={kind === 'pick' ? value! : []}
+          description={t('pickerSessionDescription')}
+          confirmLabel={t('useFiles')}
+          onConfirm={(paths) => {
+            onChange(paths);
+            setChoosing(false);
+          }}
+        />
+      </DialogDepthProvider>
     </>
   );
 }

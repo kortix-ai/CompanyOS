@@ -26578,7 +26578,7 @@
     "visibilityHint": {
       "private": "Somente você e as pessoas que você adicionar.",
       "project": "Todos neste espaço de trabalho.",
-      "public": "Qualquer pessoa com o link, sem fazer login."
+      "public": "Qualquer pessoa com o link, sem fazer login. Os outros só o veem em Artefatos dentro de uma pasta."
     },
     "actions": "Ações",
     "actionsFor": "Ações para {name}",

@@ -319,6 +319,7 @@ export function registerArtifactRoutes(): void {
     summary: "List the project's artifacts you may view",
     description:
       '`scope`: all (default), mine (you shared), shared (others shared), pinned (you pinned). Newest change first. ' +
+      "Another person's public artifact lists only when it is in a folder or you pinned it: a public link alone opens it but does not list it. " +
       '`space`: only artifacts bound to that space; with `agent` (repeatable, the agents of that space) also those with no space owned by one of them. ' +
       '`agent` alone: owned by one of them. `unbound=1`: no space and no agent (project-wide). `session_id`: only what that session published.',
     ...auth,

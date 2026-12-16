@@ -20,6 +20,8 @@ const PIN = '/v1/workspaces/:projectId/artifacts/:artifactId/pin';
 const VERSIONS = '/v1/workspaces/:projectId/artifacts/:artifactId/versions';
 const RESTORE = '/v1/workspaces/:projectId/artifacts/:artifactId/restore';
 const CONTENT = '/v1/workspaces/:projectId/artifacts/:artifactId/content';
+const FOLDERS = '/v1/workspaces/:projectId/artifacts/folders';
+const FOLDER = `${FOLDERS}/:folderId`;
 
 type Detail = {
   artifact_id: string; title: string; type: string; path: string; entry: string; visibility: string;
@@ -70,7 +72,7 @@ flow(
       'POST /v1/workspaces/:projectId/resource-grants',
       'GET /v1/workspaces/:projectId/link-preview',
       `GET ${TYPES}`, `GET ${LIST}`, `POST ${LIST}`, `POST ${SHARE}`, `GET ${ONE}`, `PUT ${ONE}`, `PATCH ${ONE}`, `DELETE ${ONE}`,
-      `PUT ${PIN}`, `DELETE ${PIN}`, `GET ${VERSIONS}`, `POST ${RESTORE}`, `GET ${CONTENT}`,
+      `PUT ${PIN}`, `DELETE ${PIN}`, `GET ${VERSIONS}`, `POST ${RESTORE}`, `GET ${CONTENT}`, `POST ${FOLDERS}`, `DELETE ${FOLDER}`,
       'GET /v1/artifacts/s/:token', 'GET /v1/artifacts/s/:token/*', 'GET /v1/artifacts/p/:artifactId', 'GET /v1/artifacts/p/:artifactId/*', 'GET /v1/artifacts/meta/:artifactId',
     ],
   },
@@ -410,6 +412,38 @@ flow(
       (await owner.patch(ONE, { visibility: 'private' }, one())).status(200);
       if ((await get(a.public_content_url)).status !== 404) throw new Error('revoked public link still serves');
       if ((await get(`${ctx.env.apiUrl}/artifacts/meta/${doc}`)).status !== 404) throw new Error('revoked meta still answers');
+    });
+
+    await ctx.step("a public link alone opens it but lists it for no one else: the member's GET → 200, list (all, shared, search) leaves it out; shared with them or filed in a folder → listed; a private one in a folder stays unlisted and 404; out of the folder → unlisted, the link still serves; the member's own pin lists it under pinned", async () => {
+      const a = (await owner.patch(ONE, { visibility: 'public' }, one())).status(200).json<Detail>();
+      const listed = async (query: Record<string, string> = {}) =>
+        (await asMember.get(LIST, { params: p, query })).status(200).json<{ artifacts: Detail[] }>().artifacts.some((x) => x.artifact_id === doc);
+      (await asMember.get(ONE, one())).status(200);
+      if ((await get(a.public_content_url!)).status !== 200) throw new Error('the public link does not serve');
+      for (const query of [{}, { scope: 'shared' }, { q: 'Churn' }]) {
+        if (await listed(query)) throw new Error(`a public link alone lists it for the member: ${JSON.stringify(query)}`);
+      }
+      const mine = (await owner.get(LIST, { params: p, query: { scope: 'mine' } })).status(200).json<{ artifacts: Detail[] }>().artifacts;
+      if (!mine.some((x) => x.artifact_id === doc)) throw new Error('its creator does not list a public artifact');
+      (await owner.patch(ONE, { shared_with_user_ids: [member.userId] }, one())).status(200);
+      if (!(await listed({ scope: 'shared' }))) throw new Error('a direct share is not listed under shared');
+      (await owner.patch(ONE, { shared_with_user_ids: [] }, one())).status(200);
+      const folder = (await owner.post(FOLDERS, { name: 'Shared reports' }, { params: p })).status(201).json<{ folder_id: string }>().folder_id;
+      (await owner.patch(ONE, { folder_id: folder }, one())).status(200);
+      for (const query of [{}, { scope: 'shared' }, { folder_id: folder }]) {
+        if (!(await listed(query))) throw new Error(`a public artifact in a folder is not listed: ${JSON.stringify(query)}`);
+      }
+      (await owner.patch(ONE, { visibility: 'private' }, one())).status(200);
+      if (await listed({ folder_id: folder })) throw new Error('a folder lists a private artifact');
+      (await asMember.get(ONE, one())).status(404);
+      (await owner.patch(ONE, { visibility: 'public', folder_id: null }, one())).status(200);
+      if (await listed()) throw new Error('out of the folder it is still listed');
+      if ((await get(a.public_content_url!)).status !== 200) throw new Error('leaving the folder changed the public link');
+      (await asMember.put(PIN, undefined, one())).status(200);
+      if (!(await listed({ scope: 'pinned' }))) throw new Error("the member's own pin does not list it");
+      (await asMember.del(PIN, one())).status(200);
+      (await owner.del(FOLDER, { params: { projectId: project.id, folderId: folder } })).status(200);
+      (await owner.patch(ONE, { visibility: 'private' }, one())).status(200);
     });
 
     await ctx.step('the member cannot unshare; OWNER unshares → GET 404, the signed URL 404; the file stays in Files, so sharing its path again → 201; the same path twice → 409', async () => {

@@ -26578,7 +26578,7 @@
     "visibilityHint": {
       "private": "Solo tú y las personas que añadas.",
       "project": "Todos los miembros de este espacio de trabajo.",
-      "public": "Cualquiera con el enlace, sin iniciar sesión."
+      "public": "Cualquiera con el enlace, sin iniciar sesión. Los demás solo lo ven en Artefactos dentro de una carpeta."
     },
     "actions": "Acciones",
     "actionsFor": "Acciones para {name}",

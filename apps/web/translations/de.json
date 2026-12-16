@@ -26578,7 +26578,7 @@
     "visibilityHint": {
       "private": "Nur du und die Personen, die du hinzufügst.",
       "project": "Alle in diesem Workspace.",
-      "public": "Alle mit dem Link, ohne Anmeldung."
+      "public": "Alle mit dem Link, ohne Anmeldung. Andere sehen es unter Artefakte nur in einem Ordner."
     },
     "actions": "Aktionen",
     "actionsFor": "Aktionen für {name}",

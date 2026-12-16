@@ -19,6 +19,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { HUMAN_ONLY_ACTIONS } from '../../iam/agent-principal';
+import { toLegacyAction } from '@kortix/shared/workspace-actions';
 import type { AppEnv } from '../../types';
 import { projectSecrets } from '@kortix/db';
 import { GrantSecretToAgentInputSchema, GrantSecretToAgentResultSchema } from '@kortix/api-contract';
@@ -350,7 +351,8 @@ export function registerAgentScopeRoutes(): void {
       if (!parsed.success) return c.json({ error: 'Invalid body', code: 'invalid_body' }, 400);
       const { kind } = parsed.data;
       const item = kind === 'connectors' ? canonicalConnectorAlias(parsed.data.item) : parsed.data.item;
-      if (kind === 'kortix_permissions' && HUMAN_ONLY_ACTIONS.has(item)) {
+      // The workspace name (`workspace.token.create`) is the same people-only action as its stored name.
+      if (kind === 'kortix_permissions' && HUMAN_ONLY_ACTIONS.has(toLegacyAction(item))) {
         return c.json({ error: `${item} is for people only: no agent holds it. Do it yourself, or hand the person the link.`, code: 'agent_human_only_action', action: item }, 409);
       }
       if (kind === 'kortix_permissions') {

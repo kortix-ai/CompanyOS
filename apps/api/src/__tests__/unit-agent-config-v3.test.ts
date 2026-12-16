@@ -239,6 +239,32 @@ describe('applyAgentConfigV3', () => {
     expect(applied.error).toContain('agents/support.md');
   });
 
+  test('the deprecated kortix_cli beside a different kortix_permissions is refused; the same value saves the rules (AD95)', () => {
+    const refused = applyAgentConfigV3(manifest(), 'support', {
+      governance: { kortix_cli: ['project.file.read'], kortix_permissions: ['project.secret.read'] },
+    });
+    expect(refused).toMatchObject({ ok: false });
+    if (refused.ok) return;
+    expect(refused.error).toContain('kortix_cli must match kortix_permissions');
+
+    const same = applyAgentConfigV3(manifest(), 'support', {
+      governance: { kortix_cli: ['project.file.read'], kortix_permissions: ['project.file.read'] },
+    });
+    expect(same.ok).toBe(true);
+    if (!same.ok) return;
+    const support = block(same.raw, 'support');
+    expect(support.kortix_cli).toBeUndefined();
+    expect(support.kortix_permissions).toBeUndefined();
+    expect(support.policy_sets).toEqual({
+      kortix: {
+        policies: [
+          { match: 'workspace.file.read', action: 'always_run' },
+          { match: 'workspace.*', action: 'block' },
+        ],
+      },
+    });
+  });
+
   test('a grant naming an unregistered thing is a validation error', () => {
     const applied = applyAgentConfigV3(manifest(), 'support', { governance: { extensions: ['nope'] } });
 

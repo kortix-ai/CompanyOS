@@ -791,7 +791,10 @@ export function applyAgentConfigV3(
   // The editor owns the Kortix permissions: what it sends (none when it sends
   // nothing, as before) becomes the permission rules of the agent's own set on
   // `kortix` (AD95). The view serves them as `kortix_permissions`, so a GET →
-  // PUT round trip writes the same rules.
+  // PUT round trip writes the same rules. The deprecated alias `kortix_cli` sent
+  // beside a different `kortix_permissions` is still refused.
+  const aliases = normalizeKortixPermissionAliases({ kortix_permissions: governance.kortix_permissions, kortix_cli: governance.kortix_cli });
+  if (!aliases.ok) return aliases;
   const sentPermissions = next.kortix_permissions ?? next.kortix_cli ?? 'none';
   if (sameKortixPermissions(kortixPermissionsFromGrant(sentPermissions), agentBlockKortixPermissions(current))) keepKortixPermissions(next, current);
   else writeKortixPermissionRules(next, sentPermissions);

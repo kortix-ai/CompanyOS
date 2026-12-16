@@ -10,6 +10,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { useTranslations } from '../../i18n';
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
+import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { uiRoutes } from '../../lib/routes';
 import { closeChatSidePanel } from '../../internal/stores/chat-side-panel-store';
 import { cn } from '../../lib/utils';
@@ -159,14 +160,13 @@ function BotChat({
           // A latch: the chat polls while a thread works, and a refetch must not disable the composers. No session to replace here.
           confirmed={chat.isFetchedAfterMount}
           refetchChat={chat.refetch}
-          openThreadId={layout.threadId}
-          onOpenThread={layout.openThread}
-          layout={(main, thread) => (
+          linkedThreadId={layout.linkedThreadId}
+          onThreadShown={layout.dropThreadLink}
+          layout={(main) => (
             <BotLayout
               projectId={projectId}
               bot={bot}
               layout={layout}
-              thread={thread}
               threadsWorking={(chat.data?.workers ?? []).filter((worker) => worker.status === 'running').length}
             >
               {main}
@@ -289,7 +289,7 @@ function PanelSessionSync(props: { sessionId: string; projectSessionId: string; 
   return null;
 }
 
-type PanelMode = 'details' | 'file' | 'thread';
+type PanelMode = 'details' | 'file';
 
 function readPanelTab(): BotPanelTab | null {
   try {
@@ -322,10 +322,10 @@ interface BotLayoutState {
   setTabState: Dispatch<SetStateAction<BotPanelTab>>;
   settingsPane: AgentEditorRow | null;
   setSettingsPane: (pane: AgentEditorRow | null) => void;
-  /** The thread the right panel shows (a threaded chat); null: none. */
-  threadId: string | null;
-  /** Open a thread in the right panel (it takes the panel from the details), or close it (null). */
-  openThread: (rootId: string | null) => void;
+  /** The thread a link or a notification names (`?thread=<root>`); null: none. The chat scrolls to it. */
+  linkedThreadId: string | null;
+  /** Drop `?thread=` from the URL: the chat showed it. */
+  dropThreadLink: () => void;
 }
 
 function useBotLayoutState(botId: string): BotLayoutState {
@@ -334,31 +334,18 @@ function useBotLayoutState(botId: string): BotLayoutState {
   // The settings dialog belongs to one Bot: a switch to another closes it.
   const [settings, setSettings] = useState<{ botId: string; pane: AgentEditorRow | null }>({ botId, pane: null });
   const setSettingsPane = useCallback((pane: AgentEditorRow | null) => setSettings({ botId, pane }), [botId]);
-  // The open thread lives in the URL (`?thread=<root>`): a reload keeps it, and a link or a notification opens it.
-  // Another Agent's page has its own URL, so a switch closes it.
+  // A link or a notification names a thread (`?thread=<root>`): the chat scrolls to it, then the URL is the chat's own again.
   const params = useUiSearchParams();
   const pathname = useUiPathname();
   const navigate = useUiShallowNavigate();
-  const threadId = params?.get('thread') || null;
-  const openThread = useCallback(
-    (rootId: string | null) => {
-      if (rootId) {
-        setDetailsOpen(false);
-        closeChatSidePanel();
-      }
-      if ((params?.get('thread') || null) === rootId) return;
-      const next = new URLSearchParams(params?.toString() ?? '');
-      if (rootId) {
-        next.set('thread', rootId);
-        // The thread takes the panel from the details: their Tasks link goes with them.
-        next.delete('pane');
-        next.delete('task');
-      } else next.delete('thread');
-      const query = next.toString();
-      navigate(query ? `${pathname}?${query}` : pathname, { replace: true });
-    },
-    [params, pathname, navigate],
-  );
+  const linkedThreadId = params?.get('thread') || null;
+  const dropThreadLink = useCallback(() => {
+    const next = new URLSearchParams(params?.toString() ?? '');
+    if (!next.has('thread')) return;
+    next.delete('thread');
+    const query = next.toString();
+    navigate(query ? `${pathname}?${query}` : pathname, { replace: true });
+  }, [params, pathname, navigate]);
   return {
     detailsOpen,
     setDetailsOpen,
@@ -366,8 +353,8 @@ function useBotLayoutState(botId: string): BotLayoutState {
     setTabState,
     settingsPane: settings.botId === botId ? settings.pane : null,
     setSettingsPane,
-    threadId,
-    openThread,
+    linkedThreadId,
+    dropThreadLink,
   };
 }
 
@@ -382,15 +369,12 @@ function BotLayout({
   projectId,
   bot,
   layout,
-  thread = null,
   threadsWorking,
   children,
 }: {
   projectId: string;
   bot: Bot;
   layout: BotLayoutState;
-  /** The open thread's panel (a threaded chat); null: no thread is open. */
-  thread?: ReactNode;
   /** Set on a threaded chat: how many of its threads' workers run (`BotHeader`). Absent: a session chat. */
   threadsWorking?: number;
   children: ReactNode;
@@ -407,9 +391,7 @@ function BotLayout({
     closeDetail?.();
     closeTerminal?.();
   }, [closeDetail, closeTerminal]);
-  const { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane, setSettingsPane, openThread } = layout;
-  const threadOpen = thread !== null;
-  const closeThread = useCallback(() => openThread(null), [openThread]);
+  const { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane, setSettingsPane } = layout;
   // Matches `canOpenAgentEditorDialog(bot)` without eagerly pulling the editor module graph.
   const canConfigure = bot.access.configure;
   // The gear opens the agent editor on General; a viewer who may not configure the agent has no gear.
@@ -422,7 +404,7 @@ function BotLayout({
     },
     [setTabState],
   );
-  const mode: PanelMode | null = fileOpen ? 'file' : threadOpen ? 'thread' : detailsOpen ? 'details' : null;
+  const mode: PanelMode | null = fileOpen ? 'file' : detailsOpen ? 'details' : null;
   // Full screen: the same panel, restyled, so a live shell keeps its connection.
   const expanded = usePanelFullScreen(mode === 'file');
 
@@ -439,7 +421,6 @@ function BotLayout({
   useEffect(() => {
     openTasksPane.current = () => {
       closeFile();
-      closeThread();
       setTabState('tasks');
       setDetailsOpen(true);
     };
@@ -481,24 +462,20 @@ function BotLayout({
   const toggleTasks = useCallback(() => {
     if (tasksShown) return closeDetails();
     if (fileOpen) closeFile();
-    if (threadOpen) closeThread();
     setTab('tasks');
     setDetailsOpen(true);
-  }, [tasksShown, closeDetails, fileOpen, closeFile, threadOpen, closeThread, setTab, setDetailsOpen]);
+  }, [tasksShown, closeDetails, fileOpen, closeFile, setTab, setDetailsOpen]);
 
   const toggleDetails = useCallback(() => {
     if (fileOpen) {
       closeFile();
-      setDetailsOpen(true);
-    } else if (threadOpen) {
-      closeThread();
       setDetailsOpen(true);
     } else if (detailsOpen) {
       closeDetails();
     } else {
       setDetailsOpen(true);
     }
-  }, [fileOpen, closeFile, threadOpen, closeThread, setDetailsOpen, detailsOpen, closeDetails]);
+  }, [fileOpen, closeFile, setDetailsOpen, detailsOpen, closeDetails]);
 
   // ⌘I / Ctrl+I: the same rule as the panel button. The desktop shell sends it as a command from inside a preview frame.
   useEffect(() => {
@@ -572,7 +549,7 @@ function BotLayout({
           {/* A 1px hairline with a 12px hit strip. */}
           <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
           <ResizablePanel
-            // A file reads wider than the details or a thread: its own panel, with its own kept width.
+            // A file reads wider than the details: its own panel, with its own kept width.
             key={mode === 'file' ? 'file' : 'details'}
             id={mode === 'file' ? 'bot-file' : 'bot-details'}
             order={2}
@@ -586,8 +563,6 @@ function BotLayout({
               <Suspense fallback={<ChatLoading />}>
                 {opened ? <ChatSidePanel target={opened} /> : <SessionDetailPanel />}
               </Suspense>
-            ) : mode === 'thread' ? (
-              thread
             ) : (
               <Suspense fallback={<ChatLoading />}>
                 <BotPanel projectId={projectId} bot={bot} tab={tab} onTabChange={changeTab} onClose={closeDetails} onConnectApps={connectApps} />
@@ -674,6 +649,8 @@ function BotHeader({
             </Link>
           </Button>
         ) : null}
+        {/* The way back to a collapsed sidebar: the chat has no other bar to hold it. */}
+        <SidebarToggle />
         {/* What it works on now, at the bar's leading edge: the centre holds who it is. */}
         {liveStatus ? (
           <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums">

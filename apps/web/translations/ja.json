@@ -29229,6 +29229,10 @@
     "cardGithubUser": "GitHub アカウント",
     "cardGithubRepo": "リポジトリ"
   },
+  "markdownSessionLinks": {
+    "working": "作業中",
+    "untitled": "新しいセッション"
+  },
   "subscriptionUsage": {
     "fiveHour": "5時間",
     "weekly": "週間",
@@ -30575,15 +30579,19 @@
       "reminderSet": "{time} にリマインダーを設定しました",
       "reminderFailed": "リマインダーを設定できませんでした",
       "threadReplies": "{count, plural, other {# 件の返信}}",
-      "threadMoreReplies": "{count, plural, other {他 # 件の返信}}",
+      "answers": "返信先：{text}",
       "threadWorking": "作業中",
+      "waitingToStart": "開始待ち",
+      "workingCount": "進行中 {count} 件",
+      "waitingCount": "待機中 {count} 件",
+      "showMore": "さらに {count} 件を表示",
+      "showFewer": "表示を減らす",
       "openThread": "スレッドを開く",
       "threadTitle": "スレッド",
       "closeThread": "スレッドを閉じる",
       "threadPlaceholder": "スレッドで返信",
       "viewWork": "作業を見る",
-      "threadLimit": "{name} はすでに 5 件のスレッドで作業中です。いずれかのスレッドで返信するか、どれかが終わってから再試行してください。",
-      "threadsHint": "メッセージごとにスレッドが始まります。",
+      "threadLimit": "{name} はすでに 25 件のスレッドで作業中です。いずれかのスレッドで返信するか、どれかが終わってから再試行してください。",
       "driveFilesOnly": "このファイルはここでは送信できません。デバイス、自分のフォルダ、またはエージェントのフォルダのファイルを送信してください。",
       "uploadFailed": "ファイルをアップロードできませんでした。もう一度お試しください。",
       "threadLoadFailed": "このスレッドを読み込めませんでした"
@@ -30756,6 +30764,13 @@
       "nameLabel": "名前",
       "descriptionLabel": "説明",
       "nameRequired": "名前は必須です"
+    },
+    "files": {
+      "open": "開く",
+      "openFile": "{name} を開く",
+      "copyLink": "リンクをコピー",
+      "copied": "コピーしました",
+      "download": "ダウンロード"
     },
     "media": {
       "empty": "{name} はまだ何も共有していません",
@@ -31554,37 +31569,6 @@
       "reason": "理由（任意）",
       "sent": "リクエスト済み — 付与できる人が決定します",
       "failed": "リクエストを送信できませんでした。"
-    }
-  },
-  "board": {
-    "title": "チャンネル",
-    "description": "人とエージェントが一緒に働くトピック別のチャンネル。",
-    "loadFailed": "このチャンネルを読み込めませんでした。",
-    "listFailed": "チャンネルを読み込めませんでした。",
-    "tryAgain": "再試行",
-    "threadLimit": "このチャンネルで動いているスレッドが多すぎます。どれかが終わってから再試行してください。",
-    "someone": "誰か",
-    "people": "メンバー",
-    "agents": "エージェント",
-    "placeholder": "{name} にメッセージ",
-    "intro": {
-      "title": "{name} の始まりです。",
-      "lead": "このチャンネルのメッセージにはすべて {name} が答えます。別のエージェントに聞くときは @メンションしてください。",
-      "noAgents": "このチャンネルにエージェントを追加して、仕事を任せましょう。"
-    },
-    "create": {
-      "title": "新しいチャンネル",
-      "name": "名前",
-      "namePlaceholder": "launch-plan",
-      "nameTaken": "この名前のチャンネルはすでにあります。",
-      "topic": "トピック",
-      "topicPlaceholder": "このチャンネルの目的",
-      "agents": "エージェント",
-      "agentsLoading": "エージェントを読み込み中…",
-      "noAgents": "使えるエージェントはまだありません。",
-      "cancel": "キャンセル",
-      "submit": "作成",
-      "failed": "チャンネルを作成できませんでした。"
     }
   }
 }

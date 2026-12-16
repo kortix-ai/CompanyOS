@@ -572,7 +572,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
  */
 export function useMarkReadWhenSeen(
   projectId: string,
-  /** Null: nothing to mark (a channel has no read state). */
+  /** Null: nothing to mark. */
   bot: Pick<Bot, 'bot_id' | 'unread'> | null,
   lastReplyKey: string | null,
   loaded: boolean,

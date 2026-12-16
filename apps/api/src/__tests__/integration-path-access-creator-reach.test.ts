@@ -30,7 +30,7 @@ const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
 const { eq } = await import('drizzle-orm');
-const { changeRequests, projects } = await import('@kortix/db');
+const { changeRequests, connectors, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
@@ -193,6 +193,29 @@ describe('a new connector binds only a secret its creator may read (finding 7)',
     expect(held.reason).toContain('Connector "example_channel" uses the provider channel, which only a connector administrator adds.');
     expect(fx.fileAtHead(w, 'connectors/channel.yaml')).toBeNull();
     expect(await save(creator, 'connectors/plain.yaml', connectorFile('example-plain', null))).toMatchObject(APPLIED);
+  });
+
+  test('Strix review 5: a creator through POST /connectors takes no reserved slug padded with spaces (400) and no built-in connector slug (409)', async () => {
+    const { kortixAgentMcpUrl } = await import('../connectors/kortix-agent/host');
+    const add = (slug: string, url = 'https://tools.example.test/mcp') =>
+      call({ ...w, token: routeCreator }, 'POST', `/v1/connectors/projects/${w.projectId}/connectors`, { slug, name: 'Synthetic', provider: 'mcp', url, auth: { type: 'none' } });
+    expect((await add(' slack ')).status).toBe(400);
+    expect((await add('kortix_toolbox', kortixAgentMcpUrl('toolbox'))).status).toBe(409);
+    const root = fx.fileAtHead(w, 'kortix.yaml')!;
+    expect(root).not.toMatch(/slug: *'? *slack *'?\s*$/m);
+    expect(root).not.toContain('kortix_toolbox');
+  });
+
+  test('Strix review 5: CREATOR declares a built-in connector slug, or the slug of a connector row with no kortix.yaml entry, through a config save → held each', async () => {
+    const { kortixAgentMcpUrl } = await import('../connectors/kortix-agent/host');
+    const toolbox = ['connectors:', '  - slug: kortix_toolbox', '    provider: mcp', `    url: ${kortixAgentMcpUrl('toolbox')}`, '    auth:', '      type: none', ''].join('\n');
+    const held = await save(creator, 'connectors/toolbox.yaml', toolbox);
+    expect(held).toMatchObject(HELD);
+    expect(held.reason).toContain('Connector "kortix_toolbox" takes the name of a built-in, reserved or existing connector');
+    await db.insert(connectors).values({ projectId: w.projectId, accountId: w.accountId, slug: 'example-desk', name: 'Desk', providerType: 'computer', config: {} });
+    expect(await save(creator, 'connectors/desk.yaml', connectorFile('example-desk', null))).toMatchObject(HELD);
+    expect(fx.fileAtHead(w, 'connectors/toolbox.yaml')).toBeNull();
+    expect(fx.fileAtHead(w, 'connectors/desk.yaml')).toBeNull();
   });
 
   test('READER (project.secret.read, the value open to them): the same binding saves', async () => {

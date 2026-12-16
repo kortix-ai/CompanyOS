@@ -27,13 +27,15 @@
  * is compared.
  */
 import { apps, connectors, projectSecrets } from '@kortix/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { CREATOR_PROVIDERS } from '../../connectors/creator-providers';
+import { isPlatformConnectorSlug } from '../../connectors/kortix-agent/ensure';
+import { reservedKortixAgentSlugRefusal } from '../../connectors/kortix-agent/host';
 import type { AgentGrant } from '@kortix/db';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { db } from '../../shared/db';
 import { parseManifestString } from '../manifest-io';
-import { extractConnectors } from '../connectors';
+import { extractConnectors, RESERVED_CONNECTOR_SLUGS } from '../connectors';
 import { filterSecretRowsByAudience } from '../lib/secret-audience';
 
 /** What the reach reads: the person, the workspace, their IAM verdicts. */
@@ -123,19 +125,53 @@ export function boundSecretsOf(manifestText: string | null): Map<string, string>
   return out;
 }
 
+/** A connector the change adds that no connector creator may add, and why ({@link connectorBeyondCreatorReach}). */
+export interface ConnectorBeyondReach {
+  connector: string;
+  provider: string;
+  /** `provider`: only an administrator adds it. `taken`: the slug names a built-in, reserved or existing connector. */
+  why: 'provider' | 'taken';
+}
+
+/** A slug Kortix keeps for its own connectors: the platform connectors, the channel names, Git hosting, the Kortix services. */
+function reservedForKortix(slug: string): boolean {
+  return (
+    isPlatformConnectorSlug(slug) ||
+    RESERVED_CONNECTOR_SLUGS.has(slug) ||
+    slug.startsWith('git-hosting-') ||
+    reservedKortixAgentSlugRefusal(slug, 'none', null) !== null
+  );
+}
+
 /**
- * The first connector the change adds, or moves to another provider, whose
- * provider a connector creator may not add ({@link CREATOR_PROVIDERS}: not
- * `channel`, `app` or `computer`). Null: every new provider is a creator's.
- * Strix review 4: the connector route refuses these; a config save must too.
+ * The first connector the change adds, or moves to another provider, that a
+ * connector creator (AD89, no `project.connector.write`) may not add, as the
+ * connector route decides it:
+ * - its provider is outside {@link CREATOR_PROVIDERS} (`channel`, `app`,
+ *   `computer`; Strix review 4);
+ * - its slug is new to kortix.yaml but Kortix keeps it, or a connector row of
+ *   the workspace holds it already (a built-in such as Kortix Toolbox, a
+ *   computer connector): the entry would replace that connector's rules or
+ *   endpoint (Strix review 5).
+ * Null: every new connector is a creator's.
  */
-export function providerBeyondReach(beforeText: string | null, afterText: string | null): { connector: string; provider: string } | null {
+export async function connectorBeyondCreatorReach(projectId: string, beforeText: string | null, afterText: string | null): Promise<ConnectorBeyondReach | null> {
   const before = new Map(connectorSpecsOf(beforeText).map((spec) => [spec.slug, spec.provider]));
+  const added: ConnectorBeyondReach[] = [];
   for (const spec of connectorSpecsOf(afterText)) {
     if (before.get(spec.slug) === spec.provider) continue;
-    if (!CREATOR_PROVIDERS.has(spec.provider)) return { connector: spec.slug, provider: spec.provider };
+    if (!CREATOR_PROVIDERS.has(spec.provider)) return { connector: spec.slug, provider: spec.provider, why: 'provider' };
+    if (before.has(spec.slug)) continue;
+    if (reservedForKortix(spec.slug)) return { connector: spec.slug, provider: spec.provider, why: 'taken' };
+    added.push({ connector: spec.slug, provider: spec.provider, why: 'taken' });
   }
-  return null;
+  if (added.length === 0) return null;
+  const rows = await db
+    .select({ slug: connectors.slug })
+    .from(connectors)
+    .where(and(eq(connectors.projectId, projectId), inArray(connectors.slug, added.map((a) => a.connector))));
+  const taken = new Set(rows.map((row) => row.slug));
+  return added.find((a) => taken.has(a.connector)) ?? null;
 }
 
 /**

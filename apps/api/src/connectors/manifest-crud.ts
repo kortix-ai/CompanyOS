@@ -1,5 +1,6 @@
 import { assertGitHostingConnectionsUnreferenced } from '../shared/git-hosting-dependency';
 import { kortixAgentServiceForUrl, reservedKortixAgentSlugRefusal } from './kortix-agent/host';
+import { isPlatformConnectorSlug } from './kortix-agent/ensure';
 import type { UpdateConnectionCredentialInput } from '@kortix/api-contract';
 import { connectorConnections, connectors, projectSessionConnectorBindings } from '@kortix/db';
 /**
@@ -179,9 +180,20 @@ export interface ConnectorWriteOptions {
 export async function upsertConnectorInManifest(
   projectId: string,
   accountId: string,
-  draft: ConnectorDraft,
+  rawDraft: ConnectorDraft,
   options: ConnectorWriteOptions = {},
 ): Promise<CrudResult> {
+  // Strix review 5: the manifest parser trims the slug. Every check below, the
+  // existing-entry match and the saved entry read the same trimmed value, so a
+  // slug padded with spaces cannot pass the reserved-name checks as another.
+  const draft: ConnectorDraft = { ...rawDraft, slug: typeof rawDraft.slug === 'string' ? rawDraft.slug.trim() : rawDraft.slug };
+  // Strix review 5: create-only adds a NEW connector. A slug that a connector
+  // row already holds (a built-in platform connector such as Kortix Toolbox has
+  // a row and no kortix.yaml entry) or that names a platform connector exists
+  // already: a create never replaces its rules.
+  if (draft.create_only === true && (isPlatformConnectorSlug(draft.slug) || (await connectorIdFor(projectId, draft.slug)) !== null)) {
+    return { ok: false, error: `Connector slug "${draft.slug}" already exists`, status: 409 };
+  }
   // Slack is a first-class channel connector — reserve its namespace so a new
   // Composio/OpenAPI app can't take the `slack` name (and shadow the built-in
   // Slack CLI). Connect Slack in the Channels tab; it appears as a connector

@@ -54,7 +54,7 @@ import {
   type ScopeType,
 } from './catalog';
 import { registerPrincipalScopedMemo, registerProjectScopedMemo } from './cache-invalidation';
-import { clearWorkspaceFacts, tokenWorkspaceSharesAccount, workspaceFactsOf } from './workspace-facts';
+import { activeProjectIdsOf, clearWorkspaceFacts, tokenWorkspaceSharesAccount, workspaceFactsOf } from './workspace-facts';
 import { buildDenialError } from './denial-message';
 import { grantScopeOf, objectGrantScoped, storedAction } from './workspace-scope';
 import { WORKSPACE_ROLES, workspaceRoleRank, type WorkspaceRole } from './roles';
@@ -596,16 +596,23 @@ async function listAccessibleProjectsUntimed(actor: Actor, action: string): Prom
   // Custom roles union in: an account-scoped one covers every project, a
   // project-scoped one adds just its project — so a department member sees the
   // company project with no system project role at all.
-  // AD88 (Strix review 3): a custom role lists for an account guest only an
-  // action the guest role holds, as `authorize` decides it for them.
-  // An account-wide grant lists nothing for them (Strix review 4): only one that names a project.
-  const accountGuest = rec.accountRoleKey === 'guest';
-  const customCounts = !accountGuest || (roles.byKey.get('project:guest')?.actions.has(action) ?? false);
-  for (const ca of customCounts ? (accountGuest ? projectScopedOnly(rec.customActions) : rec.customActions) : []) {
+  // AD88 (Strix reviews 3, 4 and 5): on a project where the person is on the
+  // guest tier (an account guest, or a project guest role), a custom role
+  // lists only an action the guest role holds, and only through a grant that
+  // names that project, as `authorize` decides it (`guestCustomRoleAllows`).
+  const guestHolds = roles.byKey.get('project:guest')?.actions.has(action) ?? false;
+  const onGuestTier = (projectId: string) =>
+    rec.kind === 'member' && guestTier(effectiveProjectRole(roles, rec, projectId, facts.soleProjectId), rec.accountRoleKey);
+  let everyProject = false;
+  for (const ca of rec.customActions) {
     if (ca.action !== action) continue;
-    if (ca.scopeType === 'account') return { mode: 'all' };
-    if (ca.scopeType === 'project' && ca.scopeId) allowed.add(ca.scopeId);
+    if (ca.scopeType === 'account') everyProject = true;
+    else if (ca.scopeType === 'project' && ca.scopeId && (guestHolds || !onGuestTier(ca.scopeId))) allowed.add(ca.scopeId);
   }
+  if (!everyProject) return { mode: 'allow_only', allowed };
+  // An account-wide grant covers every project but those on the guest tier.
+  if (rec.kind !== 'member' || (rec.accountRoleKey !== 'guest' && ![...rec.projectSystemRoleIds.keys()].some(onGuestTier))) return { mode: 'all' };
+  for (const projectId of await activeProjectIdsOf(actor.accountId)) if (!onGuestTier(projectId)) allowed.add(projectId);
   return { mode: 'allow_only', allowed };
 }
 

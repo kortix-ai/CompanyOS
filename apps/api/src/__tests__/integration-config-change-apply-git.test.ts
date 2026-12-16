@@ -99,6 +99,42 @@ const apply = (w: W, actor: Actor, c: ReturnType<typeof change>) => applyConfigC
 /** Nothing was pushed: the upstream tip is still `base`. */
 const pushedNothing = async (w: W) => expect(await upstreamTip(w.f)).toBe(w.base);
 
+describe('an App allow-list follows the agents a git save declares (AD90, Strix review 5)', () => {
+  const helper = ['  helper:', '    tools: "*"', '    kortix_permissions: []', '    connectors: []', '    secrets: []', ''].join('\n');
+
+  /** A restricted App of `w` whose allow-list names the service account kept for `helper`. */
+  async function listedHelper(w: W) {
+    const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+    const { db } = await import('../shared/db');
+    const { appAgentAccessGrants, apps } = await import('@kortix/db');
+    const { eq } = await import('drizzle-orm');
+    const id = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'helper' });
+    const appId = crypto.randomUUID();
+    await db.insert(apps).values({
+      appId, accountId: w.accountId, projectId: w.projectId, slug: `synthetic-${appId.slice(0, 8)}`, name: 'Synthetic app',
+      routeKey: appId.replaceAll('-', '').slice(0, 16), accessMode: 'restricted', createdBy: w.ownerId,
+    });
+    await db.insert(appAgentAccessGrants).values({ appId, serviceAccountId: id });
+    return async () => (await db.select({ id: appAgentAccessGrants.serviceAccountId }).from(appAgentAccessGrants).where(eq(appAgentAccessGrants.appId, appId))).map((r) => r.id);
+  }
+
+  test('an inline agent the save removes leaves the allow-list', async () => {
+    const w = await workspace({ ...SEED, 'kortix.yaml': `${MANIFEST}${helper}` });
+    const listed = await listedHelper(w);
+    expect((await listed()).length).toBe(1);
+    expect((await apply(w, w.owner, change(w, { 'kortix.yaml': MANIFEST }))).status).toBe('applied');
+    expect(await listed()).toEqual([]);
+  });
+
+  test('an agent the save declares under a kept name (an entry a failed cleanup left) starts on none', async () => {
+    const w = await workspace();
+    const listed = await listedHelper(w);
+    expect((await listed()).length).toBe(1);
+    expect((await apply(w, w.owner, change(w, { 'kortix.yaml': `${MANIFEST}${helper}` }))).status).toBe('applied');
+    expect(await listed()).toEqual([]);
+  });
+});
+
 describe('the checks run on a git-served workspace', () => {
   test('a missing path right: 403 naming project.agent.write, nothing pushed', async () => {
     const w = await workspace();

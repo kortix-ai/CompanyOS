@@ -72,9 +72,10 @@ const GROUPED = crypto.randomUUID(); // member whose team holds project:member o
 const LEGACY_GROUPED = crypto.randomUUID(); // member of the split_pending account, project:manager through a team
 const CUSTOMED = crypto.randomUUID(); // member with a custom project role that manages members and creates
 const LEGACY_WIDE = crypto.randomUUID(); // member of the split_pending account, project:member on project A, holds ACCOUNT_WIDE_ROLE
-const USERS = [OWNER, CREATOR, MEMBER, GUEST, DEMOTED, LEGACY_OWNER, LEGACY_DEMOTED, GROUPED, LEGACY_GROUPED, CUSTOMED, LEGACY_WIDE];
+const LEGACY_PROJECT_GUEST = crypto.randomUUID(); // member of the split_pending account, project:guest on project B, holds ACCOUNT_WIDE_ROLE
+const USERS = [OWNER, CREATOR, MEMBER, GUEST, DEMOTED, LEGACY_OWNER, LEGACY_DEMOTED, GROUPED, LEGACY_GROUPED, CUSTOMED, LEGACY_WIDE, LEGACY_PROJECT_GUEST];
 const CUSTOM_ROLE = crypto.randomUUID();
-const ACCOUNT_WIDE_ROLE = crypto.randomUUID(); // an account-scoped custom role with project.read, on the split_pending account
+const ACCOUNT_WIDE_ROLE = crypto.randomUUID(); // an account-scoped custom role with project.read and project.trigger.update, on the split_pending account
 const CUSTOM_ACTIONS = ['project.members.manage', 'project.agent.create', 'project.connector.create', 'project.read'];
 const TEAM = crypto.randomUUID();
 const LEGACY_TEAM = crypto.randomUUID();
@@ -158,15 +159,18 @@ beforeAll(async () => {
     { userId: LEGACY_GROUPED, accountId: legacyA.account_id, accountRole: 'member' as const },
     { userId: CUSTOMED, accountId: sole.account_id, accountRole: 'member' as const },
     { userId: LEGACY_WIDE, accountId: legacyA.account_id, accountRole: 'member' as const },
+    { userId: LEGACY_PROJECT_GUEST, accountId: legacyA.account_id, accountRole: 'member' as const },
   ]);
   await grantProjectRole(legacyA.account_id, legacyA.project_id, LEGACY_WIDE, 'member');
   await db.execute(sql`
     insert into kortix.roles (role_id, account_id, key, name, scope_type, is_system)
     values (${ACCOUNT_WIDE_ROLE}::uuid, ${legacyA.account_id}::uuid, ${`reader-${ACCOUNT_WIDE_ROLE.slice(0, 8)}`}, 'Synthetic account reader', 'account', false)`);
-  await db.execute(sql`insert into kortix.role_permissions (role_id, action) values (${ACCOUNT_WIDE_ROLE}::uuid, 'project.read')`);
+  await db.execute(sql`insert into kortix.role_permissions (role_id, action) values (${ACCOUNT_WIDE_ROLE}::uuid, 'project.read'), (${ACCOUNT_WIDE_ROLE}::uuid, 'project.trigger.update')`);
   await db.execute(sql`
     insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
-    values (${legacyA.account_id}::uuid, 'user', ${LEGACY_WIDE}::uuid, ${ACCOUNT_WIDE_ROLE}::uuid, 'account', null)`);
+    values (${legacyA.account_id}::uuid, 'user', ${LEGACY_WIDE}::uuid, ${ACCOUNT_WIDE_ROLE}::uuid, 'account', null),
+           (${legacyA.account_id}::uuid, 'user', ${LEGACY_PROJECT_GUEST}::uuid, ${ACCOUNT_WIDE_ROLE}::uuid, 'account', null)`);
+  await grantProjectRole(legacyA.account_id, legacyB.project_id, LEGACY_PROJECT_GUEST, 'guest');
   await db.execute(sql`
     insert into kortix.roles (role_id, account_id, key, name, scope_type, is_system)
     values (${CUSTOM_ROLE}::uuid, ${sole.account_id}::uuid, ${`people-${CUSTOM_ROLE.slice(0, 8)}`}, 'Synthetic people role', 'project', false)`);
@@ -462,6 +466,20 @@ describe('a role change leaves no row above the new rung (finding 4)', () => {
     expect(await listAccessible(actor(), 'project.read', 'project')).toEqual({ mode: 'allow_only', allowed: new Set([legacyA.project_id]) });
     expect(await workspaceRoleFor(actor(), legacyB.project_id)).toBeNull();
     expect(await workspaceRoleFor(actor(), legacyA.project_id)).toBe('guest');
+  });
+
+  test('Strix review 5: a member who is a guest of one project lists an account-scoped custom action everywhere but there, as authorize decides it', async () => {
+    const actor = () => actorForUser(LEGACY_PROJECT_GUEST, legacyA.account_id);
+    const updates = async (projectId: string) => (await authorize(actor(), 'project.trigger.update', { type: 'project', id: projectId })).allowed;
+    expect(await updates(legacyB.project_id)).toBe(false);
+    expect(await updates(legacyA.project_id)).toBe(true);
+    const listed = await listAccessible(actor(), 'project.trigger.update', 'project');
+    expect(listed.mode).toBe('allow_only');
+    const allowed = listed.mode === 'allow_only' ? listed.allowed : new Set<string>();
+    expect([allowed.has(legacyA.project_id), allowed.has(legacyB.project_id)]).toEqual([true, false]);
+    // An action the guest role holds stays listed on the guest project.
+    const reads = await listAccessible(actor(), 'project.read', 'project');
+    expect(reads.mode === 'all' || (reads.mode === 'allow_only' && reads.allowed.has(legacyB.project_id))).toBe(true);
   });
 
   test('on a split_pending account, demotion to guest replaces each project:member row with project:guest; promotion reverses it', async () => {

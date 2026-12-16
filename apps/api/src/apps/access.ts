@@ -262,24 +262,24 @@ export async function removeAgentsFromAppAllowLists(projectId: string, serviceAc
 }
 
 /**
- * AD90 (Strix review 4): the allow-lists follow the agents the config
+ * AD90 (Strix reviews 4 and 5): the allow-lists follow the agents the config
  * declares, on every save path (a git push, a config-volume save, a
- * `kortix.yaml` edit): the connector sync calls this with the declared names.
- * An entry whose agent the config no longer declares goes, so a later agent
- * of that name starts on no allow-list. The runtime's own agents and the My
- * Kortix agents are never declared, and keep theirs. A config that declares
- * no agent at all governs nothing (`session-agent.ts`): the caller does not
- * call.
+ * `kortix.yaml` edit): the connector sync calls this with the declared names
+ * whenever the config reads, also when it declares none. An entry whose agent
+ * the config does not declare goes, so a later agent of that name starts on
+ * no allow-list. A runtime agent (`build`, `plan`, …) counts only while
+ * declared: an App lists it by its declaration. Only My Kortix, which no
+ * config declares (the platform adds it), keeps its entry.
  */
 export async function pruneUndeclaredAgentsFromAppAllowLists(projectId: string, declared: ReadonlySet<string>): Promise<void> {
-  const [{ RUNTIME_BUILTIN_AGENT_NAMES }, { isMyKortixAgentName }] = await Promise.all([import('../projects/surface'), import('@kortix/shared')]);
+  const { isMyKortixAgentName } = await import('@kortix/shared');
   const listed = await db
     .selectDistinct({ id: serviceAccounts.serviceAccountId, agentName: serviceAccounts.agentName })
     .from(appAgentAccessGrants)
     .innerJoin(apps, eq(apps.appId, appAgentAccessGrants.appId))
     .innerJoin(serviceAccounts, eq(serviceAccounts.serviceAccountId, appAgentAccessGrants.serviceAccountId))
     .where(and(eq(apps.projectId, projectId), sql`${serviceAccounts.agentName} is not null`));
-  const gone = listed.filter(({ agentName }) => !declared.has(agentName!) && !RUNTIME_BUILTIN_AGENT_NAMES.has(agentName!) && !isMyKortixAgentName(agentName!));
+  const gone = listed.filter(({ agentName }) => !declared.has(agentName!) && !isMyKortixAgentName(agentName!));
   await removeAgentsFromAppAllowLists(projectId, gone.map(({ id }) => id));
 }
 

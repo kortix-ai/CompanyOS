@@ -68,7 +68,7 @@ import {
   treePath,
   withConfigGrantLock,
 } from '../../iam/path-access';
-import { activeAgentServiceAccountId, ensureAgentServiceAccount } from '../../repositories/service-accounts';
+import { activeAgentServiceAccountId, activeAgentServiceAccountIdsByName, ensureAgentServiceAccount } from '../../repositories/service-accounts';
 import { type FolderPrincipalType, pathWithinFolder } from '../../drives/folders';
 import { agentFilesFolder } from '../agent-files';
 import type { ProjectRow } from '../lib/serializers';
@@ -123,6 +123,17 @@ const sourceOf = (g: { source: string }): 'manual' | 'system' | 'seed' => (g.sou
 const generalPrincipal = (r: GeneralAccessRow, projectId: string): { type: ConfigGeneralPrincipalType; id: string } =>
   r.audience === 'workspace' ? { type: 'project', id: projectId } : { type: 'role', id: r.roleId! };
 
+/**
+ * AD90 (Strix reviews 4 and 5): the service accounts of the agents a saved
+ * change declares at one side only (removed, or new, file and inline agents
+ * alike). Their App allow-list entries go: an agent made under a kept name
+ * starts on none. Makes no service account. Both sides must have compiled.
+ */
+export async function declarationChangedAccounts(projectId: string, before: ReadonlyMap<string, unknown>, after: ReadonlyMap<string, unknown>): Promise<string[]> {
+  const names = [...new Set([...before.keys(), ...after.keys()])].filter((name) => before.has(name) !== after.has(name));
+  return activeAgentServiceAccountIdsByName(projectId, names);
+}
+
 /** Keep the config grants in line with a saved change (module doc). */
 export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Promise<void> {
   const { project, root } = input;
@@ -163,16 +174,7 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
   // AD90 (Strix review 4): an agent declared outside its own file (flag off, in kortix.yaml) leaves or joins the
   // config with no agent file in the change. The declared names at both sides say which: an App allow-list drops it.
   // Only when both sides read (an unread side declares nothing): the connector sync prunes by the declared names too.
-  const declarationChanged =
-    input.agentsRead === false
-      ? []
-      : (
-          await Promise.all(
-            [...input.grantsBefore.keys(), ...input.grantsAfter.keys()]
-              .filter((name) => input.grantsBefore.has(name) !== input.grantsAfter.has(name))
-              .map((name) => activeAgentServiceAccountId(ids(name))),
-          )
-        ).filter((id): id is string => id !== null);
+  const declarationChanged = input.agentsRead === false ? [] : await declarationChangedAccounts(project.projectId, input.grantsBefore, input.grantsAfter);
   const renamed = rename
     ? { from: await activeAgentServiceAccountId(ids(stemOf(rename.from)!)), to: await ensureAgentServiceAccount(ids(stemOf(rename.to)!)) }
     : null;

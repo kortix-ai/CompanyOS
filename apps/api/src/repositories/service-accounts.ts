@@ -296,6 +296,16 @@ export async function activeAgentServiceAccountId(args: {
   return serviceAccountIdOf(agentIdentityWhere(args, { activeOnly: true }));
 }
 
+/** The active agent service accounts of one project kept for `agentNames` (AD90: an App allow-list names them). */
+export async function activeAgentServiceAccountIdsByName(projectId: string, agentNames: readonly string[]): Promise<string[]> {
+  if (agentNames.length === 0) return [];
+  const rows = await db
+    .select({ id: serviceAccounts.serviceAccountId })
+    .from(serviceAccounts)
+    .where(and(eq(serviceAccounts.projectId, projectId), inArray(serviceAccounts.agentName, [...agentNames]), eq(serviceAccounts.status, 'active')));
+  return rows.map((row) => row.id);
+}
+
 export async function disableServiceAccount(args: {
   accountId: string;
   serviceAccountId: string;

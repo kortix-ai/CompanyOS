@@ -42,8 +42,6 @@ export {
 
 // A config volume at one version (consumed by config-releases: the release of a volume version).
 export { VOLUME_VERSION_ID } from './config-source/volume';
-// The runtime's own agents: no config declares them (apps/access.ts keeps their App allow-list entries).
-export { RUNTIME_BUILTIN_AGENT_NAMES } from './agents/grants';
 // `whileIndexPending`: a read right after a commit, again while storage builds its file index.
 export { findConfigVolume, isVersionNotInVolume, readConfigFileBytes, readConfigHead, readConfigTree, whileIndexPending } from './config-volume';
 

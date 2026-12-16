@@ -742,7 +742,7 @@ async function checkAt(
     return { denied: person.refused, needsPerson: null, accessOnly: false, record: after.record, before, compiled };
   }
   // `path_access` on: what accepting the held change asks (AD17), whoever wrote it.
-  const requires = principal && !pathRefusal ? await suggestionRequirements(before, compiled, planned, atBase, manifestPath) : undefined;
+  const requires = principal && !pathRefusal ? await suggestionRequirements(project.projectId, before, compiled, planned, atBase, manifestPath) : undefined;
   return {
     denied: pathRefusal ?? (await invalid()),
     needsPerson: person?.refused ?? null,
@@ -831,15 +831,49 @@ async function applyToGit(
   if (!base) return refused(400, 'config_base_unknown', `The config has no version "${change.base}".`, { base: change.base });
   const atBase = await statesAt(base, changedPaths(planned));
   // A git-served workspace holds nothing (P4.4): every check refuses as before.
-  const denied = missingRemoves(planned, atBase, change.base) ?? (await checkAt(actor, project, change, planned, atBase, base, { ...opts, hold: undefined }, true, null)).denied;
-  if (denied) return denied;
-  return configWriterFor(git).applyChange({
+  const missing = missingRemoves(planned, atBase, change.base);
+  if (missing) return missing;
+  const checked = await checkAt(actor, project, change, planned, atBase, base, { ...opts, hold: undefined }, true, null);
+  if (checked.denied) return checked.denied;
+  // Read before the commit, so a save that changes no listed agent does no work after it.
+  const unlisted = await changedAgentAccounts(project, checked.before, checked.compiled);
+  const result = await configWriterFor(git).applyChange({
     files: planned.files.map(({ path, content }) => ({ path, content })),
     removes: planned.removes,
     base: change.base,
     author: { ...gitAuthorKind(actor, opts), label: 'Kortix' },
     message: change.message,
   });
+  if (result.status === 'applied' && unlisted.length > 0) {
+    try {
+      await (await import('../../apps/access')).removeAgentsFromAppAllowLists(project.projectId, unlisted);
+    } catch (err) {
+      logger.warn(`[config-change] removing changed agents from the App allow-lists of project ${project.projectId} failed`, {
+        error: err instanceof Error ? err.name : typeof err,
+      });
+    }
+  }
+  return result;
+}
+
+/**
+ * AD90 (Strix review 5): on a git-served workspace, the agents the change
+ * removes or declares new leave every App allow-list once it is saved, as
+ * `keepConfigGrantsInLine` does on the config volume: their kept service
+ * accounts. Both sides must have compiled (an unread side declares nothing).
+ * A failed read lists none: the connector sync prunes by the declared names.
+ */
+async function changedAgentAccounts(project: ConfigStoreProject, before: CompiledVersion, after: CompiledVersion): Promise<string[]> {
+  if (!before.valid || !after.valid) return [];
+  const grantsBefore = grantsOf(before);
+  const grantsAfter = grantsOf(after);
+  if ([...grantsBefore.keys(), ...grantsAfter.keys()].every((name) => grantsBefore.has(name) === grantsAfter.has(name))) return [];
+  try {
+    return await (await import('./config-grant-upkeep')).declarationChangedAccounts(project.projectId, grantsBefore, grantsAfter);
+  } catch (err) {
+    logger.warn(`[config-change] reading the changed agents of project ${project.projectId} failed`, { error: err instanceof Error ? err.name : typeof err });
+    return [];
+  }
 }
 
 /**
@@ -1801,7 +1835,7 @@ async function beyondCreatorReach(
   const agentWriter = await allowed(CREATOR_WRITE_ACTION.agent);
   const connectorWriter = await allowed(CREATOR_WRITE_ACTION.connector);
   if (agentWriter && connectorWriter) return null;
-  const [{ findGrantEscalation }, { AGENT_DEFAULT_CEILING }, { loadCreatorReach, boundSecretsOf, bindingBeyondReach, providerBeyondReach }] = await Promise.all([
+  const [{ findGrantEscalation }, { AGENT_DEFAULT_CEILING }, { loadCreatorReach, boundSecretsOf, bindingBeyondReach, connectorBeyondCreatorReach }] = await Promise.all([
     import('../../iam/grant-escalation'),
     import('../../iam/agent-principal'),
     import('./creator-reach'),
@@ -1814,8 +1848,11 @@ async function beyondCreatorReach(
   const nothing: AgentGrant = { agent: 'creator', permissions: 'all', connectors: [], env: [], apps: [] };
   const mayEscalate = !agentWriter && (await escalationWith(nothing)) !== null;
   const mayBind = !connectorWriter && bindingBeyondReach(boundBefore, boundAfter, new Set()) !== null;
-  // Strix review 4: a provider only an administrator adds is beyond every creator's reach, as on the connector route.
-  const provider = connectorWriter ? null : providerBeyondReach(input.before.manifest?.content ?? null, input.after.manifest?.content ?? null);
+  // Strix reviews 4 and 5: a provider only an administrator adds, or the slug of a built-in, reserved or existing
+  // connector, is beyond every creator's reach, as on the connector route.
+  const provider = connectorWriter
+    ? null
+    : await connectorBeyondCreatorReach(input.project.projectId, input.before.manifest?.content ?? null, input.after.manifest?.content ?? null);
   if (!mayEscalate && !mayBind) return provider ? { agent: null, binding: null, provider } : null;
   const reach = await loadCreatorReach({
     projectId: input.project.projectId,
@@ -1833,7 +1870,7 @@ async function beyondCreatorReach(
 interface CreatorReachExcess {
   agent: GrantEscalation | null;
   binding: { connector: string; secret: string } | null;
-  provider: { connector: string; provider: string } | null;
+  provider: import('./creator-reach').ConnectorBeyondReach | null;
 }
 
 /**
@@ -1857,7 +1894,9 @@ function reachWords(beyond: CreatorReachExcess): string {
     ? `It gives agent "${beyond.agent.target}" ${gives(beyond.agent)}, which its author may not use.`
     : beyond.binding
       ? `Connector "${beyond.binding.connector}" uses the secret ${beyond.binding.secret}, which its author may not read.`
-      : `Connector "${beyond.provider!.connector}" uses the provider ${beyond.provider!.provider}, which only a connector administrator adds.`;
+      : beyond.provider!.why === 'provider'
+        ? `Connector "${beyond.provider!.connector}" uses the provider ${beyond.provider!.provider}, which only a connector administrator adds.`
+        : `Connector "${beyond.provider!.connector}" takes the name of a built-in, reserved or existing connector, which only a connector administrator changes.`;
   return ` ${what} The manage its author holds from creating a file does not cover that (AD89).`;
 }
 
@@ -2165,6 +2204,7 @@ function misplacedAgentRefusal(before: CompiledVersion, after: CompiledVersion, 
  * the skill folders and files it gives an agent (`reads`, {@link readsGiven}).
  */
 async function suggestionRequirements(
+  projectId: string,
   before: CompiledVersion,
   after: CompiledVersion,
   planned: PlannedChange,
@@ -2179,11 +2219,11 @@ async function suggestionRequirements(
     .map((n) => ({ tree: treePath(n.path, root), need: n.need }));
   const sectionActions = sectionActionsOf(before, after, grantsOf(before), grantsOf(after), ownFileOf(before, after, root));
   // AD89: a change that binds a secret to a connector is no create; accepting it asks the connector write.
-  // Strix review 4: so does a connector whose provider only an administrator adds.
-  const { boundSecretsOf, bindingBeyondReach, providerBeyondReach } = await import('./creator-reach');
+  // Strix reviews 4 and 5: so does a connector no creator may add (its provider, or a built-in or taken slug).
+  const { boundSecretsOf, bindingBeyondReach, connectorBeyondCreatorReach } = await import('./creator-reach');
   const binds =
     bindingBeyondReach(boundSecretsOf(before.manifest?.content ?? null), boundSecretsOf(after.manifest?.content ?? null), new Set()) !== null ||
-    providerBeyondReach(before.manifest?.content ?? null, after.manifest?.content ?? null) !== null;
+    (await connectorBeyondCreatorReach(projectId, before.manifest?.content ?? null, after.manifest?.content ?? null)) !== null;
   const actions = binds ? [...new Set(sectionActions.map((action) => (CREATE_SATISFIED_BY.get(action) ?? action)))] : sectionActions;
   const [{ resourcesWritten }, declared] = await Promise.all([import('../lib/project-resources'), declaredBySides(before, after)]);
   const resources = declared ? resourcesWritten(declared, [...changedPaths(planned), ...moved.map(({ path }) => path)], root) : { agents: ['*'], skills: ['*'] };

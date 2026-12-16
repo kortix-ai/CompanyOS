@@ -491,15 +491,16 @@ describe('an App allow-list names an agent by the service account kept for its n
     expect(await listed()).toEqual([]);
   });
 
-  test('Strix review 4: every save path (the connector sync after a git push or a save) drops an allow-list entry of an agent the config no longer declares; a declared agent and a runtime agent keep theirs', async () => {
+  test('Strix reviews 4 and 5: every save path (the connector sync after a git push or a save) drops an allow-list entry of an agent the config does not declare, a runtime agent name included; a declared agent and My Kortix keep theirs', async () => {
     const { w, id: gone, appId, listed } = await appWorld('long-gone');
     const declared = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'writer' });
     const runtime = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'plan' });
-    await db.insert(appAgentAccessGrants).values([{ appId, serviceAccountId: declared }, { appId, serviceAccountId: runtime }]);
-    expect((await listed()).sort()).toEqual([gone, declared, runtime].sort());
+    const myKortix = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'mykortix' });
+    await db.insert(appAgentAccessGrants).values([{ appId, serviceAccountId: declared }, { appId, serviceAccountId: runtime }, { appId, serviceAccountId: myKortix }]);
+    expect((await listed()).sort()).toEqual([gone, declared, runtime, myKortix].sort());
     const { syncProjectConnectors } = await import('../connectors/sync');
     await syncProjectConnectors(w.projectId, w.accountId);
-    expect((await listed()).sort()).toEqual([declared, runtime].sort());
+    expect((await listed()).sort()).toEqual([declared, myKortix].sort());
   });
 });
 

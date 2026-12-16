@@ -92,12 +92,6 @@ export interface UiRoutes {
    * links it only when it maps `tasks` too.
    */
   tasks?: (projectId: string, taskId?: string) => string | null;
-  /**
-   * One topic channel on the Board (flag `kortix_v2_ux`), by its id. An
-   * apps/web page: a host that maps any route links it only when it maps
-   * `boardChannel` too.
-   */
-  boardChannel?: (projectId: string, channelId: string) => string | null;
 }
 
 const DEFAULT_ROUTES = {
@@ -125,7 +119,6 @@ const DEFAULT_ROUTES = {
   bots: (p: string, botId?: string) => `/workspaces/${p}/bot${botId ? `/${encodeURIComponent(botId)}` : ''}`,
   botTemplates: (p: string) => `/workspaces/${p}/bot-templates`,
   tasks: (p: string, taskId?: string) => `/workspaces/${p}/tasks${taskId ? `?task=${encodeURIComponent(taskId)}` : ''}`,
-  boardChannel: (p: string, channelId: string) => `/workspaces/${p}/channels/${encodeURIComponent(channelId)}`,
 };
 
 export const defaultUiRoutes: UiRoutes = DEFAULT_ROUTES;
@@ -150,7 +143,6 @@ export function setUiRoutes(overrides: Partial<UiRoutes>): void {
   const bots = overrides.bots ?? (ownsAll ? DEFAULT_ROUTES.bots : undefined);
   const botTemplates = overrides.botTemplates ?? (ownsAll ? DEFAULT_ROUTES.botTemplates : undefined);
   const tasks = overrides.tasks ?? (ownsAll ? DEFAULT_ROUTES.tasks : undefined);
-  const boardChannel = overrides.boardChannel ?? (ownsAll ? DEFAULT_ROUTES.boardChannel : undefined);
   routes = {
     ...DEFAULT_ROUTES,
     ...overrides,
@@ -162,7 +154,6 @@ export function setUiRoutes(overrides: Partial<UiRoutes>): void {
     bots,
     botTemplates,
     tasks,
-    boardChannel,
   };
 }
 

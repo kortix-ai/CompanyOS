@@ -190,6 +190,8 @@ export interface BotChat {
   chat_id?: string;
   /** The sessions working on the chat's threads: every running one, then the newest finished ones. Absent from an older server. */
   workers?: BotChatWorker[];
+  /** The threads (their root messages) that wait for a worker to start, the first in line first. Absent from an older server. */
+  waiting_thread_root_ids?: string[];
   /** People in the chat. v1: always 1 (a one-to-one chat). */
   member_count: number;
 }
@@ -527,7 +529,7 @@ export interface BotMessageSendInput {
  * with its own worker session (`BotChat.workers`), a reply reaches the worker
  * of its thread. The Bot answers in the chat. A retry with the same
  * `message_id` resolves the same message. Rejects with an `ApiError`: 429
- * `bot_thread_limit` (the Bot already works on its most threads at once), 409
+ * `bot_thread_limit` (25 threads already work or wait; past 5 running, a new thread waits its turn), 409
  * `message_id_conflict` (the id names another message), 404 `bot_not_found`,
  * 403 `bot_forbidden` (a session token), 403 `feature_disabled` (flag off).
  */

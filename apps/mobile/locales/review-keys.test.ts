@@ -75,7 +75,7 @@ const KEYS = [
     'emptyCsv',
     'csvTruncated',
   ].map((key) => `review.outputs.${key}`),
-  // Review v2: composer, choices, risk sheet, dismiss reasons, receipt, merge confirm, Undo merge.
+  // Review v2: composer, choices, risk sheet, dismiss reasons, merge confirm, Undo merge. Mobile draws no receipt line.
     'review.v2.composer.label',
     'review.v2.composer.placeholder',
     'review.v2.composer.ask',
@@ -104,9 +104,6 @@ const KEYS = [
     'review.v2.dismiss.reason.not_wanted',
     'review.v2.dismiss.note',
     'review.v2.dismiss.confirm',
-    'review.v2.receipt.line',
-    'review.v2.receipt.filter',
-    'review.v2.receipt.showAll',
     'review.v2.mergeConfirm.title',
     'review.v2.mergeConfirm.titleNoNumber',
     'review.v2.mergeConfirm.high',
@@ -162,8 +159,6 @@ describe('review strings', () => {
     expect(en.t('review.v2.mergeConfirm.high', { reason: 'Contains a password or key' })).toBe(
       'It is rated high risk: Contains a password or key.',
     );
-    expect(en.t('review.v2.receipt.line', { count: 2 })).toBe('2 changes merged automatically today');
-    expect(en.t('review.v2.receipt.line', { count: 1 })).toBe('1 change merged automatically today');
     expect(en.t('review.v2.undoMerge.alsoReverted', { numbers: '#4' })).toBe('Also undid #4');
   });
 

@@ -33,7 +33,7 @@ const { config } = await import('../config');
 const { app } = await import('../index');
 const { agentConfigEtag, resolveCompiledAgentConfigForSession } = await import('../projects/lib/compile-agent-config');
 const { resplitResourceFiles } = await import('../projects/agent-split');
-const { listConfigRows } = await import('../iam/path-access');
+const { listConfigRows, setConfigGrant, withConfigGrantLock } = await import('../iam/path-access');
 const { ensureProjectDrive } = await import('../drives/service');
 const { upsertResourceGrant } = await import('../iam');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
@@ -154,6 +154,27 @@ describe('turning path_access on moves each connector and trigger into its own f
     expect((await operatorPut(w.projectId, 'path_access', false)).status).toBe(200);
     expect((await operatorPut(w.projectId, 'path_access', true)).status).toBe(200);
     expect(headOf(w)).toBe(head);
+  });
+});
+
+describe('the default "Can list" (AD82) names each resource file', () => {
+  test('a member who reads no file sees each new file and folder by name in Files and opens none: 403 list_only, in Files and on the raw route', async () => {
+    const w = await switched();
+    const member = await personWithId(w, { actions: ['project.read'] }, 'lister');
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    const as = (path: string, init: RequestInit = {}) => app.request(path, { ...init, headers: { Authorization: `Bearer ${member.bearer}` } });
+    const names = async (folder: string) => {
+      const res = await as(`/v1/drives/${driveId}/files?path=${encodeURIComponent(folder)}`);
+      return ((await res.json()) as { entries?: Array<{ path: string; access?: string }> }).entries?.map((e) => `${e.path}:${e.access}`).sort() ?? [];
+    };
+    expect(await names('/Config')).toEqual(expect.arrayContaining(['/Config/connectors:list', '/Config/triggers:list']));
+    expect(await names('/Config/triggers')).toEqual(['/Config/triggers/side-cron.yaml:list', '/Config/triggers/side-later.yaml:list']);
+    expect(await names('/Config/connectors')).toEqual(['/Config/connectors/side-conn:list']);
+    for (const path of ['triggers/side-cron.yaml', 'connectors/side-conn/connector.yaml']) {
+      const files = await as(`/v1/drives/${driveId}/files/content?path=${encodeURIComponent(`/Config/${path}`)}`);
+      const raw = await as(`/v1/projects/${w.projectId}/files/content?path=${encodeURIComponent(path)}`);
+      expect([path, files.status, ((await files.json()) as { code?: string }).code, raw.status, ((await raw.json()) as { code?: string }).code]).toEqual([path, 403, 'list_only', 403, 'list_only']);
+    }
   });
 });
 
@@ -491,6 +512,21 @@ describe('the re-split of a workspace switched before AD91', () => {
     expect(await access('/Config/triggers/side-team.yaml')).toEqual(['/Config/triggers/side-team.yaml', 404, undefined]);
     expect(await access('/Config/connectors/side-conn/connector.yaml')).toEqual(['/Config/connectors/side-conn/connector.yaml', 200, 'read']);
     expect(await access('/Config/connectors/side-conn/openapi.json')).toEqual(['/Config/connectors/side-conn/openapi.json', 404, undefined]);
+  });
+
+  test('a "Can list" row on kortix.yaml (AD82) lands on each new file at list, never wider', async () => {
+    const { w, row } = await switchedBefore();
+    await withConfigGrantLock(w.projectId, () =>
+      setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path: '/Config/kortix.yaml', principal: { type: 'project', id: w.projectId }, level: 'list', source: 'manual', grantedBy: w.owner }),
+    );
+    const applied = await resplitResourceFiles(row, { apply: true });
+    expect(applied).toMatchObject({ status: 'split', moved: { connectors: 1, triggers: 2 } });
+    const rows = await listConfigRows(w.projectId);
+    const workspaceRows = (list: ReadonlyArray<{ path: string; audience: string; level: string }>) =>
+      list.filter((r) => r.audience === 'workspace' && r.path !== '/Config').map((r) => `${r.path} ${r.level}`).sort();
+    expect(workspaceRows(rows.listed)).toEqual(expect.arrayContaining(['/Config/connectors list', '/Config/kortix.yaml list', '/Config/triggers list']));
+    // Never wider: the workspace gets no content level from it.
+    expect(workspaceRows(rows.general)).toEqual([]);
   });
 
   test('flag off: 409 path_access_off, nothing saved', async () => {

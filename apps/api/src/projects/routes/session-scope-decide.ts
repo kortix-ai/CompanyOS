@@ -25,6 +25,8 @@ import {
 } from '../lib/access';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { resolveSessionPersonalOwner } from '../lib/personal-resources';
+import { ownSecretsCallerMayAdd } from '../lib/session-own-secrets';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { secretAudienceSubject } from '../lib/secret-audience';
 import { resolveSessionAgentGrant } from '../lib/secret-grant';
 import {
@@ -238,10 +240,24 @@ export async function decideSecretsRescope({
   let narrowedSecrets = false;
   let canReadSecretNames = false;
   if (wantsSecrets) {
+    const requested = (body.secrets ?? null) as string[] | null;
+    // AD97: the session's own person (never a session acting for them) may add
+    // their own secrets on top of the agent's grant; the ceiling widens by those only.
+    const own = callerKortixSessionId(c)
+      ? []
+      : await ownSecretsCallerMayAdd({
+          projectId,
+          sessionId: visible.row.sessionId,
+          accountId: loaded.row.accountId,
+          callerUserId: loaded.userId,
+          pathAccess: resolveFeatureFlag(loaded.row.metadata, 'path_access'),
+          grantEnv: grant?.env,
+          requested,
+        });
     const decided = rescopeSessionSecrets({
       current: visible.row.secretsAllowlist ?? null,
-      requested: (body.secrets ?? null) as string[] | null,
-      agentGrantEnv: grant?.env,
+      requested,
+      agentGrantEnv: own.length > 0 && Array.isArray(grant?.env) ? [...grant.env, ...own] : grant?.env,
     });
     if (!decided.ok) {
       return { ok: false, status: 403, body: { error: decided.message, code: decided.code } };

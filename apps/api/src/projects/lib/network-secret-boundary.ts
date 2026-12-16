@@ -6,6 +6,7 @@ import { DEFAULT_AGENT_SENTINEL } from '../agents';
 import { intersectSecretGrants, listResolvedProjectSecrets } from '../secrets';
 import { secretAudienceSubject, type SecretAudienceSubject } from './secret-audience';
 import { loadSessionSecretContext, type SessionSecretContext } from './session-secret-context';
+import { outsideGrant, sessionGrantWithOwnSecrets } from './session-own-secrets';
 
 /**
  * What a session's sandbox may hold, before delivery: every value its subject
@@ -37,7 +38,9 @@ async function loadSessionSecretRows(
   });
   const personalUserId = await ownerRead;
   const rows = await listResolvedProjectSecrets(projectId, personalUserId, subject);
-  return { rows, session, agentGrantEnv };
+  // AD97: the person's own secrets they named on top of the agent's (session-own-secrets.ts).
+  const withOwn = await sessionGrantWithOwnSecrets({ projectId, sessionId, grantEnv: agentGrantEnv, allowlist: session.secretsAllowlist });
+  return { rows, session, agentGrantEnv: withOwn, ownAdded: new Set(outsideGrant(agentGrantEnv, session.secretsAllowlist).map((id) => id.toUpperCase())) };
 }
 
 export async function resolveSessionNetworkBoundary(
@@ -78,5 +81,8 @@ export async function listSessionDeliveredSecretRows(
   const admitted = intersectSecretGrants(loaded.agentGrantEnv, loaded.session.secretsAllowlist ?? null);
   if (admitted === undefined || admitted === 'all') return loaded.rows;
   const allowed = new Set(admitted.map((identifier) => identifier.toUpperCase()));
-  return loaded.rows.filter((row) => allowed.has(row.identifier.toUpperCase()));
+  // A person's own secret added on top of the agent's grant (AD97) reaches the session only through its person.
+  return loaded.rows
+    .filter((row) => allowed.has(row.identifier.toUpperCase()))
+    .map((row) => (loaded.ownAdded.has(row.identifier.toUpperCase()) ? { ...row, audience: 'person' as const } : row));
 }

@@ -48,11 +48,11 @@ describe('the stored scope', () => {
   });
 
   test("AD84: My Kortix drops only the rule's agent-view scope; a chosen scope stays", () => {
-    const rule = { file_scope: fileScopeMetadata([], 'agent_view'), other: 1 };
+    const rule: Record<string, unknown> = { file_scope: fileScopeMetadata([], 'agent_view'), other: 1 };
     expect(sessionFileScope(rule)).toEqual([]);
     expect(withoutAgentViewScope(rule)).toEqual({ other: 1 });
     for (const from of ['session', 'default', 'parent'] as const) {
-      const chosen = { file_scope: fileScopeMetadata([], from) };
+      const chosen: Record<string, unknown> = { file_scope: fileScopeMetadata([], from) };
       expect(withoutAgentViewScope(chosen)).toBe(chosen);
     }
     expect(withoutAgentViewScope(undefined)).toBeUndefined();

@@ -184,7 +184,7 @@ describe('path_access on: the level decides between a save and a suggestion (A3.
     const saved = await change(w, owners.bearer.token, [edit('alpha', 'By My Kortix.')]);
     expect([saved.status, saved.body.status]).toEqual([200, 'applied']);
     expect(fx.fileAtHead(w, 'agents/alpha.yaml')).toContain('By My Kortix.');
-    const reader = await personWithId(w, { actions: [...READS, 'project.session.create'] }, 'mkreader');
+    const reader = await personWithId(w, { actions: READS }, 'mkreader');
     const readers = await fx.myKortixSession(w, reader.userId);
     const held = await change(w, readers.bearer.token, [edit('alpha', 'Suggested by My Kortix.')]);
     expect(held.status).toBe(202);

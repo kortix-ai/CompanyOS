@@ -101,7 +101,7 @@ export async function writeSharedProjectSecret(input: {
 
 /** Rows that are not website logins. A login's value is JSON with a password
  *  in it: only the browser consumer reads it, never a generic secret map. */
-function notBrowserLogin() {
+export function notBrowserLogin() {
   return or(isNull(projectSecrets.consumer), ne(projectSecrets.consumer, 'browser'));
 }
 

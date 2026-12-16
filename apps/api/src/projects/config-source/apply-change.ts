@@ -223,6 +223,7 @@ import {
   agentFileDeclarationIssue,
   agentHoldsAgent,
   agentOfTree,
+  createdKindOf,
   agentTreePath,
   fileAgents,
   agentPermissionLinesChanged,
@@ -270,7 +271,7 @@ import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { grantNewlyHolds } from '../agents/automerge-grant';
 import { grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
 import { agentFilePath } from '../agent-files';
-import { bytesOutsideSectionsChanged, ownFileAgents, requiredManifestActions } from '../change-request-policy';
+import { bytesOutsideSectionsChanged, CREATE_SATISFIED_BY, ownFileAgents, requiredManifestActions } from '../change-request-policy';
 import {
   CONFIG_FILE_MAX_BYTES,
   CONFIG_LIST_MAX_PAGES,
@@ -1616,7 +1617,13 @@ async function sectionRefusal(
   ownFile: { before: ReadonlySet<string>; after: ReadonlySet<string> } | undefined,
 ): Promise<PersonRefusal | null> {
   for (const action of sectionActionsOf(before, after, grantsBefore, grantsAfter, ownFile)) {
-    const verdict = verdicts.get(action) ?? (await ask(action));
+    let verdict = verdicts.get(action) ?? (await ask(action));
+    // AD89: a create a writer also makes (`CREATE_SATISFIED_BY`).
+    const writer = CREATE_SATISFIED_BY.get(action);
+    if (!verdict.allowed && writer) {
+      const write = verdicts.get(writer) ?? (await ask(writer));
+      if (write.allowed) verdict = write;
+    }
     if (!verdict.allowed) return ownFile && TOKEN_SCOPE_REASONS.has(verdict.reason) ? scopeDenied(deny(action, verdict)) : accessDenied(deny(action, verdict));
   }
   return null;
@@ -1729,7 +1736,8 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   // A seeded agent's root sections follow its level at the file, not the automerge flag (A3.3).
   const sectionLevel = (path: string) => sectionFileLevel(principal.kind, automerge, principal.kind === 'agent' && facts.seeded ? writeLevel(path, facts) : null);
   const levelOf = (path: string) => (sections.has(path) ? sectionLevel(path) : writeLevel(path, facts));
-  const short = decideWrite(needs, levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
+  const created = input.accept ? new Set<string>() : await createdByPermission(input, root, needs, allowed);
+  const short = decideWrite(needs.filter((n) => !created.has(n.path)), levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
   if (short) {
     const unseen = !input.named(short.path) && !(await readsPath(input, root)(short.path));
     const refusal = unseen ? unsharedFileRefusal() : levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after));
@@ -1739,6 +1747,62 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   const unread = await readRefusal(input, root, allowed);
   if (unread) return { refused: unread, access: true, holdable: true };
   return sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFileOf(before, after, root));
+}
+
+/** The create permission of each kind {@link createdKindOf} names (AD89). */
+const CREATE_ACTION = {
+  agent: PROJECT_ACTIONS.PROJECT_AGENT_CREATE,
+  connector: PROJECT_ACTIONS.PROJECT_CONNECTOR_CREATE,
+} as const;
+
+/**
+ * Drive-style Access Plan AD89 (refines AD44): the paths of a change that a
+ * person creates through a create permission, so their level asks nothing.
+ * A path counts when the base holds no file there (`statesAt` reads null), it is
+ * a new agent's file or prompt or a new file in the `connectors` folder
+ * ({@link createdKindOf}), and the writer holds `project.agent.create` or
+ * `project.connector.create`. A new agent's lines stay within the writer's
+ * own rights (`findGrantEscalation`, as the bot create asks): one that would
+ * hold more keeps its manage need. Only a person and a session that acts as
+ * its person create this way; an agent writer keeps its own rule (B5). The
+ * creator then manages the new file only (AD19, `keepConfigGrantsInLine`).
+ */
+async function createdByPermission(
+  input: AccessInput,
+  root: string,
+  needs: readonly WriteNeed[],
+  allowed: (action: string) => Promise<boolean>,
+): Promise<Set<string>> {
+  const created = new Set<string>();
+  if (input.principal.kind !== 'person' && input.principal.kind !== 'borrowed') return created;
+  // `statesAt`: a path the base does not hold reads null; a file too large to read is `[null, null, mode]` and exists.
+  const isNew = (path: string) => input.atBase.has(path) && input.atBase.get(path) === null;
+  // A new agent: its agent file is new. Its prompt file is new with it; a prompt added to an existing agent is no create.
+  const newAgents = new Set(
+    input.planned.files.filter((f) => agentOfTree(treePath(f.path, root)) !== null && isNew(f.path)).map((f) => levelTreePath(f.path, root)),
+  );
+  const candidates = needs.filter((n) => !n.shared && !n.declares && isNew(n.path)).flatMap((n) => {
+    const kind = createdKindOf(n.path, root);
+    if (kind === 'agent' && !newAgents.has(levelTreePath(n.path, root))) return [];
+    return kind ? [{ path: n.path, kind }] : [];
+  });
+  if (candidates.length === 0) return created;
+  const may = new Map<'agent' | 'connector', boolean>();
+  for (const kind of new Set(candidates.map((c) => c.kind))) may.set(kind, await allowed(CREATE_ACTION[kind]));
+  if (may.get('agent')) {
+    const { findGrantEscalation } = await import('../../iam/grant-escalation');
+    const { AGENT_DEFAULT_CEILING } = await import('../../iam/agent-principal');
+    const escalation = await findGrantEscalation({
+      writer: { agent: 'creator', permissions: 'all', connectors: 'all', env: 'all', apps: 'all' },
+      writerMayPerform: allowed,
+      allPermissions: AGENT_DEFAULT_CEILING,
+      before: grantsOf(input.before),
+      after: grantsOf(input.after),
+    });
+    if (escalation) may.set('agent', false);
+  }
+  for (const c of candidates) if (may.get(c.kind)) created.add(c.path);
+  return created;
 }
 
 /** The agents and skills each side of a change declares, with their files, as the read scope hides them; null when a side cannot decide them. */
@@ -2459,7 +2523,7 @@ async function keepGrantsAfterSave(
       topEntries: () => listConfigTopEntries(cv, version),
       grantsBefore: grantsOf(before),
       grantsAfter,
-      creator: await creatorOf(actor, opts, principal),
+      creator: await creatorOf(actor, opts, principal, access.on),
       seeded: access.seeded,
       on: access.on,
       // A renamed agent's grants move only where the writer may share (AD18); Kortix itself moves every grant.
@@ -2492,12 +2556,19 @@ async function keepGrantsAfterSave(
 }
 
 /** Who a new agent file's manage grant goes to (AD19): a person, an agent or a service account; none for Kortix or My Kortix. */
-async function creatorOf(actor: Actor, opts: ApplyConfigChangeOptions, principal: NonNullable<ConfigPrincipalLoader>): Promise<ConfigCreator | null> {
+async function creatorOf(
+  actor: Actor,
+  opts: ApplyConfigChangeOptions,
+  principal: NonNullable<ConfigPrincipalLoader>,
+  on = false,
+): Promise<ConfigCreator | null> {
   const c = actor.credential;
   if (opts.system || c.kind === 'sandbox') return null;
   const { kind } = await principal();
   if (kind === 'person') return { type: 'user', id: actor.userId };
-  if (kind === 'borrowed') return null;
+  // AD89 with `path_access` on: a My Kortix session creates a new agent or connector file for the person who started
+  // it (`createdByPermission`), so that person manages the new file. Flag off: no creator, as before.
+  if (kind === 'borrowed') return on ? { type: 'user', id: actor.userId } : null;
   const serviceAccountId = c.kind === 'agent_session' || c.kind === 'service_account' ? c.serviceAccountId : null;
   return serviceAccountId ? { type: 'agent', id: serviceAccountId } : null;
 }

@@ -3790,8 +3790,8 @@ person's role denies.
 | Mode | Who can open the App |
 |---|---|
 | `private` (default) | The creator |
-| `project` | Everyone who can read the workspace |
-| `restricted` | The members and groups you list (at most 100 of each, at least one) |
+| `project` | Everyone who can read the workspace, except guests |
+| `restricted` | The members, groups and agents you list (at most 100 of each, at least one) |
 | `public` | Anyone. No sign-in. |
 | `password` | Anyone with the password (8–256 characters) |
 
@@ -4595,7 +4595,7 @@ for (;;) {
 | Releases | `deployments.create` (`artifact_id`, `source`, `provider?`, `environment?`, `secrets?`, `config?`), `deployments.list`, `deployments.get` (with events and build log), `deployments.logs`, `deployments.remove` |
 | Machines | `machines.list`, `machines.start`, `machines.stop`, `machines.restart`, `machines.destroy`, `scale(appId, { worker: 3 })`, `exec(appId, { command: ['ls', '/data'] })` |
 | Volumes | `volumes.list`, `volumes.create`, `volumes.update`, `volumes.destroy(appId, volumeId, name)`, `volumes.snapshots`, `volumes.snapshot`, `volumes.restore`, `volumes.fork` |
-| Access | `access.get`, `access.update` (`mode`, `member_ids`, `group_ids`, `password`, `viewer_token_scope`), `access.session` (a 5-minute link), `access.agents` |
+| Access | `access.get`, `access.update` (`mode`, `member_ids`, `group_ids`, `agent_ids`, `password`, `viewer_token_scope`), `access.session` (a 5-minute link), `access.agents` |
 | Sign-in | `token(appId)`, `authEnv(appId)` |
 | Domains | `domains.list`, `domains.add(appId, hostname)`, `domains.get`, `domains.verify`, `domains.remove` |
 
@@ -6863,7 +6863,7 @@ const p = kortix.project(process.env.KORTIX_PROJECT_ID!);
 
 ### List and read workspaces
 
-`kortix.workspaces.list()` (`listWorkspaces()`) returns every workspace the caller can open, across every account, as `WorkspaceSummary[]` in one request (`GET /v1/workspaces`), most recently opened first. Each row carries every `KortixWorkspace` field, `workspace_id` (equal to `project_id`), `role` (`owner`, `admin`, `manager` or `member`) and `state`. A workspace that is `setup_required` (it pays but has no repository yet) or `deleting` (owners only, until `deletion_scheduled_for`) is left out unless you pass `{ includeInactive: true }`. A workspace key lists its one workspace. On an older API the call reads the accounts and then each account's list.
+`kortix.workspaces.list()` (`listWorkspaces()`) returns every workspace the caller can open, across every account, as `WorkspaceSummary[]` in one request (`GET /v1/workspaces`), most recently opened first. Each row carries every `KortixWorkspace` field, `workspace_id` (equal to `project_id`), `role` (`owner`, `admin`, `manager`, `member` or `guest`) and `state`. A workspace that is `setup_required` (it pays but has no repository yet) or `deleting` (owners only, until `deletion_scheduled_for`) is left out unless you pass `{ includeInactive: true }`. A workspace key lists its one workspace. On an older API the call reads the accounts and then each account's list.
 
 `kortix.workspace(id).get()` (`getWorkspace(id)`) returns one `Workspace`: the summary plus `state` and the settings the caller may read (`mfa_required`, `branding`, `member_count`, the session and personal-access-key policy, `secret_default_strategy`). `update(input)` changes the name, icon, branch, manifest path or `secret_default_strategy`; a workspace setting answers `400 workspace_setting_read_only` and names the route that writes it.
 
@@ -6874,7 +6874,7 @@ const ws = kortix.workspace(first.workspace_id);
 const workspace = await ws.get();
 await ws.update({ name: 'Northwind' });
 const members = await ws.members.list();
-await ws.members.invite({ email: 'person@example.com', role: 'member' }); // admin, manager or member
+await ws.members.invite({ email: 'person@example.com', role: 'member' }); // admin, manager, member or guest
 await ws.delete(); // owners can ws.restore() until it is erased
 const state = await ws.billing.state();
 const { secret_key } = await ws.tokens.create({ name: 'ci' }); // returned once
@@ -9269,7 +9269,7 @@ An assignment is the one grant record: one principal (`user`, `group`, `service_
 | Method | What it does |
 | --- | --- |
 | `assignments.list(accountId, filter?)` | Live assignments. Filters: `principalType` with `principalId`, `scopeType`, `scopeId`, `objectType`, `objectId`, `roleId`, `includeExpired`. |
-| `assignments.create(accountId, { principal, scope, object?, expiresAt?, roleId \| roleKey })` · `assignments.revoke(accountId, assignmentId)` | Grant · revoke. `roleKey` names a built-in role: `owner`, `admin`, `member`, `manager`, `agent-user`. |
+| `assignments.create(accountId, { principal, scope, object?, expiresAt?, roleId \| roleKey })` · `assignments.revoke(accountId, assignmentId)` | Grant · revoke. `roleKey` names a built-in role: `owner`, `admin`, `member`, `guest`, `manager`, `agent-user`. A share of an agent with a person below the agent's role answers `201` with `warning` (`code: agent_role_above_person`, `agent_role`, `person_role`): they can act through the agent. An agent with no role counts as `owner`. `createWorkspaceResourceGrant` answers the same `warning`. |
 | `permissions.list(accountId)` · `permissions.forRole(…)` | The permission catalog (`action`, `scope_type`, `resource_type`, `delegable`, `description`, `area`, `level`, `implies`) · one role's permissions. |
 | `roles.list` · `.create` · `.update` · `.setPermissions` · `.remove` · `.usage` | Custom roles. Without the account's `rbac` entitlement the API returns `402 entitlement_required`. |
 | `groups.list` · `.get` · `.create` · `.update` · `.remove` · `groups.members.list` · `.add` · `.remove` | Groups and their members. |

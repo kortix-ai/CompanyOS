@@ -12,6 +12,7 @@
 import { auditEventsAll, projectSessions } from '@kortix/db';
 import { type SQL, and, eq, inArray, or, sql } from 'drizzle-orm';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
+import { userIsGuestIn } from '../../iam/authorize';
 import { db } from '../../shared/db';
 import { hiddenSpaceIds } from '../../shared/space-access';
 import { projectsView } from '../../workspaces/rows';
@@ -54,6 +55,8 @@ export async function sessionsClosedTo(input: {
     canManageProject: bound === null && input.canManageProject,
     accountSessionOversight: false,
     hiddenSpaceIds: await hiddenSpaceIds(input.projectId, userId, bound),
+    // AD88: a session shared with the whole workspace is private work to a guest.
+    guest: await userIsGuestIn(userId, input.accountId, input.projectId),
   });
   // Far below the 65,535 bind-parameter limit per statement.
   for (let i = 0; i < ids.length; i += 5_000) {

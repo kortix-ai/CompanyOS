@@ -31,7 +31,9 @@ import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
 import { agentFolderNamesOnDrive, onAgentDriveSwitch } from '../../../drives/agent-folder';
-import { filterAccessibleObjects } from '../../../iam/authorize';
+import { resolveFeatureFlag } from '../../../feature-flags/registry';
+import { actsAsGuest, authorize, filterAccessibleObjects } from '../../../iam/authorize';
+import { PROJECT_ACTIONS } from '../../../iam/actions';
 import { db } from '../../../shared/db';
 import { personalFolderOf } from '../bots/context';
 import type { ProjectRow } from '../serializers';
@@ -365,10 +367,22 @@ function driveUnread(): never {
  * member; the agent is granted to the creator only. Team (`workspace`): needs
  * `project.agent.write`; the agent is granted to the whole workspace.
  */
+/**
+ * Who creates a Personal agent. `path_access` on (Drive-style Access Plan
+ * AD89): `project.agent.create`, which a member holds and a guest does not.
+ * Off: any person of the workspace but a guest (AD88: a guest creates nothing).
+ */
+async function mayCreatePersonalAgent(project: ProjectRow, actor: BotActor): Promise<boolean> {
+  if (!resolveFeatureFlag(project.metadata, 'path_access')) return !(await actsAsGuest(actor.iam, project.projectId));
+  const verdict = await authorize(actor.iam, PROJECT_ACTIONS.PROJECT_AGENT_CREATE, { type: 'project', id: project.projectId });
+  return verdict.allowed;
+}
+
 export async function createAgentBot(project: ProjectRow, actor: BotActor, input: BotCreateInput): Promise<Bot> {
   if (actor.sessionBound) throw botForbidden('A session credential cannot create an agent.');
   const visibility = input.visibility ?? 'private';
   if (visibility === 'workspace' && !actor.mayWriteAgents) throw botForbidden('Only a person who may edit agents creates a Team agent.');
+  if (visibility === 'private' && !(await mayCreatePersonalAgent(project, actor))) throw botForbidden('Your role does not let you create agents.');
   const roster = await loadBotRoster(project);
   // An unknown roster could hide the agent this slug names: never pick a slug, or touch a profile, blind.
   if (roster.readFailed) throw new AgentBotPassthroughError(503, { error: 'The workspace config could not be read. Try again.', code: 'manifest_read' });

@@ -20,8 +20,8 @@ describe('parseInviteEmails — the chips an invite sends', () => {
 });
 
 describe('the roles an invite and a role change offer', () => {
-  test('an invite carries Member, Manager or Admin, never Owner', () => {
-    expect([...INVITE_ROLES]).toEqual(['member', 'manager', 'admin']);
+  test('an invite carries Guest, Member, Manager or Admin, never Owner (Drive-style Access Plan AD88)', () => {
+    expect([...INVITE_ROLES]).toEqual(['guest', 'member', 'manager', 'admin']);
   });
 
   test('only an owner can make an owner; Admin needs member.update', () => {
@@ -30,8 +30,9 @@ describe('the roles an invite and a role change offer', () => {
       'admin',
       'manager',
       'member',
+      'guest',
     ]);
-    expect(assignableWorkspaceRoles({ viewerIsOwner: false, canGrantAdmin: true })).toEqual(['admin', 'manager', 'member']);
-    expect(assignableWorkspaceRoles({ viewerIsOwner: false, canGrantAdmin: false })).toEqual(['manager', 'member']);
+    expect(assignableWorkspaceRoles({ viewerIsOwner: false, canGrantAdmin: true })).toEqual(['admin', 'manager', 'member', 'guest']);
+    expect(assignableWorkspaceRoles({ viewerIsOwner: false, canGrantAdmin: false })).toEqual(['manager', 'member', 'guest']);
   });
 });

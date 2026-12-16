@@ -480,8 +480,8 @@ You create and deploy Apps from a session, the command line or code. Most people
 | Access | Who can open the App |
 | --- | --- |
 | Private (the default) | Only the person who created it |
-| Workspace | Everyone who can read the workspace |
-| Restricted | The members and groups you list |
+| Workspace | Everyone who can read the workspace, except guests |
+| Restricted | The members, groups and agents you list |
 | Password | Anyone with the password |
 | Public | Anyone, without signing in |
 
@@ -1494,7 +1494,7 @@ A workspace holds your company's people, agents, sessions and files. You decide 
 ### How it works
 
 - **Workspace.** Your company's place in Kortix: its members, agents, skills, connectors, files, settings and billing. A git repository backs it. One login can belong to several workspaces.
-- **Workspace role.** Each person has one: owner, admin or member.
+- **Workspace role.** Each person has one: owner, admin, member or guest.
 - **Access role.** What a person may do with the workspace's sessions, agents and settings: manager or member.
 - **Group.** A named set of people. Give a group access, and every person in it gets it.
 
@@ -1505,6 +1505,7 @@ A workspace holds your company's people, agents, sessions and files. You decide 
 | Owner | Everything an admin can do. They can also delete the workspace and make other people owners. |
 | Admin | Invite and remove members, change roles, manage groups and change the plan. They act as manager. |
 | Member | Work in the workspaces they are given. They see the plan, but they cannot create workspaces or change billing. |
+| Guest | Use only the agents, folders and Apps shared with them by name. See [Guests](#guests). |
 
 #### Access roles
 
@@ -1512,6 +1513,8 @@ A workspace holds your company's people, agents, sessions and files. You decide 
 | --- | --- |
 | Manager | Everything in the workspace: edit agents, skills, connectors, secrets and triggers, merge work, and manage access. |
 | Member | Open the workspace, start and follow sessions, and send work for review. They cannot change settings or merge changes. |
+
+With Drive-style access on, a member also creates agents and connectors. The creator manages the new agent or connector file. The folder that holds it keeps its access.
 
 Members are unlimited and cost nothing extra. See [Billing](/docs/guide#billing).
 
@@ -1534,6 +1537,19 @@ Members are unlimited and cost nothing extra. See [Billing](/docs/guide#billing)
 
 Owners and admins reach every workspace without a grant.
 
+When you share an agent with a person whose role is below the agent's, the share dialog warns you: that person can act through the agent, with the agent's rights. The share still goes through. Until agents hold a role of their own, every agent counts as an owner, so a share with anyone below owner shows the warning.
+
+### Guests
+
+A guest is a person from outside your team who works with one or a few of your agents: a contractor, a client or an advisor. Invite them with the role **Guest**, then share each agent, folder or App with them by name. Share one agent for a single conversation, or several agents for wider work. A guest:
+
+- starts sessions only with the agents shared with them;
+- does not get what you share with the whole workspace: sessions, agents, folders and Apps;
+- sees only themselves in the member list;
+- creates no agent, connector or App.
+
+To change a member to a guest, or a guest to a member, open **Workspace settings** → **Members**, open the person's menu and select **Edit access**.
+
 ### Groups
 
 A group saves you from granting access one person at a time. Create an "Engineering" group, give it a workspace, and everyone in it gets that workspace. A group only adds access; it never takes away access that a person already has.
@@ -1554,7 +1570,7 @@ A session is private to the person who started it. The owner chooses who else ca
 | --- | --- |
 | **Only you** | The owner. This is the default. |
 | **Specific people** | The owner, plus the members and groups they pick. |
-| **Whole workspace** | Every member of the workspace. |
+| **Whole workspace** | Every member of the workspace. Guests are left out. |
 
 Everyone with access can read the session and continue it. Only the owner can change who has access.
 

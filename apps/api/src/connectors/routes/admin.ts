@@ -247,7 +247,7 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
       tags: ['connector'],
       summary: 'Create or update a connector in kortix.yaml',
       description:
-        'Add or update a connector. It is committed to kortix.yaml. Fields depend on provider.',
+        'Add or update a connector. It is committed to kortix.yaml. Fields depend on provider. With the `path_access` flag on, a caller who holds `project.connector.create` but not `project.connector.write` (a member) adds a new connector only: the call behaves as `create_only: true`.',
       ...auth,
       request: {
         params: ProjectParam,
@@ -277,7 +277,17 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
     // downstream; original returns `invalid_json` / `not supported` envelopes.
     async (c: any) => {
       const projectId = workspaceIdParam(c);
-      const admin = await deps.resolveAdmin(c, projectId);
+      // AD89: with `path_access` on, a member who may create adds a NEW connector; administration keeps the update.
+      let creatorOnly = false;
+      let admin: { accountId: string; userId: string } | null;
+      try {
+        admin = await deps.resolveAdmin(c, projectId);
+      } catch (error) {
+        const creator = deps.resolveConnectorCreator ? await deps.resolveConnectorCreator(c, projectId).catch(() => null) : null;
+        if (!creator) throw error;
+        admin = creator;
+        creatorOnly = true;
+      }
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.createConnector) return featureNotSupportedResponse(c, 'connector_create');
       let body: any;
@@ -289,6 +299,7 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
       if (body?.create_only !== undefined && typeof body.create_only !== 'boolean') {
         return c.json({ error: 'create_only must be a boolean' }, 400);
       }
+      if (creatorOnly && body && typeof body === 'object') body.create_only = true;
       const refused = await customSourceRefusal(c, deps, projectId, body);
       if (refused) return c.json(refused, 403);
       let authDiscovery: ConnectorAuthDiscovery | undefined;

@@ -56,9 +56,11 @@ import { appendQuery } from '../../http/url';
 /**
  * The caller's role in a workspace. `owner` and `admin` administer it
  * (members, billing, SSO, keys). `manager` manages its agents, skills and
- * sessions. `member` reads and runs.
+ * sessions. `member` reads and runs. `guest` uses only what is shared with
+ * them (agents, folders, config paths, Apps): no general access, no members
+ * list, and they create nothing.
  */
-export type WorkspaceRole = 'owner' | 'admin' | 'manager' | 'member';
+export type WorkspaceRole = 'owner' | 'admin' | 'manager' | 'member' | 'guest';
 
 /**
  * The served state of a workspace. `active`: in use. `setup_required`: it pays

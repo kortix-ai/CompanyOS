@@ -74,6 +74,7 @@ import {
   type ConnectionShare,
   type ProjectAgentResourceItem,
   type ProjectRole,
+  type WorkspaceRole,
 } from '@kortix/sdk';
 import { contract, invalidatePermissionProbes, qk } from '@kortix/sdk/react';
 import {
@@ -86,6 +87,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type ComponentType, type ReactNode } from 'react';
 
 import { ShareAccessBody, type ShareableObject } from './access-dialog-share';
+import { agentShareWarns } from './agent-share-warning';
 import { endOfLocalDayIso, isoToDateInputValue, removeAccessCopy } from './access-shared';
 import {
   EMPTY_PRINCIPAL_SELECTION,
@@ -208,6 +210,17 @@ export interface AccessDialogProps {
    * only, so the agent picker hides and only what the agent passes on shows.
    */
   agentsFixed?: boolean;
+  /**
+   * Grant mode from one agent's own page (Drive-style Access Plan AD87, AD88):
+   * the agent's rung (null: it has none, the top of the ladder) and each
+   * person's. A share with someone below the agent warns and does not block.
+   * A guest keeps their role: the share writes only the agent grant.
+   */
+  agentShare?: {
+    agentName: string;
+    agentRole: WorkspaceRole | null;
+    roleOf: (userId: string) => WorkspaceRole | null;
+  };
   onDone?: (result: AccessDialogResult) => void;
 }
 
@@ -527,6 +540,7 @@ function PrincipalAccessDialog({
   inheritedFrom,
   initialAgentIds,
   agentsFixed = false,
+  agentShare,
   onDone,
 }: AccessDialogProps & { mode: PrincipalAccessMode }) {
   // Inside the account hub's sheet body the sheet draws the title and owns open
@@ -607,6 +621,16 @@ function PrincipalAccessDialog({
     selectedAgentPrincipals.length > 0 &&
     principals.memberIds.length + principals.groupIds.length + principals.inviteEmails.length === 0;
   const showAgentCeilingNote = editingAgent || selectedAgentPrincipals.length > 0;
+  // AD87: a group and everyone in the workspace count at member; an invitee arrives as a member.
+  const agentShareWarning =
+    mode.kind === 'grant' &&
+    agentShare !== undefined &&
+    agentShareWarns(agentShare.agentRole, [
+      ...principals.memberIds.map((id) => agentShare.roleOf(id)),
+      ...principals.groupIds.map(() => 'member' as const),
+      ...principals.inviteEmails.map(() => 'member' as const),
+      ...(principals.everyone ? (['member'] as const) : []),
+    ]);
   // Everyone in the project holds agent grants only, never a role: its row
   // needs the agent picker whatever role the people beside it get, and on its
   // own it needs no Role field at all.
@@ -860,12 +884,14 @@ function PrincipalAccessDialog({
     const agentIdsToGrant = effectiveAgentIds(projectBuiltin, roleId, agents, projectAgents);
 
     for (const userId of principals.memberIds) {
+      // AD88: sharing an agent with a guest keeps them a guest.
+      const keepsRole = agentShare?.roleOf(userId) === 'guest';
       tasks.push({
         principalId: userId,
         kind: 'other',
         run: async () => {
-          await updateProjectAccess(pid, userId, projectBuiltin);
-          if (roleId) await assignCustomRole('member', userId, roleId, pid, expiresIso);
+          if (!keepsRole) await updateProjectAccess(pid, userId, projectBuiltin);
+          if (roleId && !keepsRole) await assignCustomRole('member', userId, roleId, pid, expiresIso);
           for (const resourceId of agentIdsToGrant) {
             await assignAgent('member', userId, pid, resourceId, expiresIso);
           }
@@ -1355,6 +1381,12 @@ function PrincipalAccessDialog({
             {scope.kind === 'project' && everyoneSelected ? (
               <BannerAlert variant="default" ><BannerAlertMedia><UsersThreeIcon /></BannerAlertMedia><BannerAlertDescription>
                 {tSharing('everyoneRoleNote', { project: scope.projectName })}
+              </BannerAlertDescription></BannerAlert>
+            ) : null}
+
+            {scope.kind === 'project' && agentShareWarning ? (
+              <BannerAlert variant="warning"><BannerAlertDescription>
+                <span data-testid="agent-share-warning">{tSharing('agentRoleAbove', { agent: agentShare?.agentName ?? '' })}</span>
               </BannerAlertDescription></BannerAlert>
             ) : null}
 

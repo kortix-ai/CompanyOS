@@ -26,7 +26,7 @@ import { DotsThreeIcon as DotsThree } from '@phosphor-icons/react';
 export type RoleTone = NonNullable<ComponentProps<typeof Badge>['variant']>;
 
 /** Where a role sits in the hierarchy, from the most power to none. */
-export type RoleRank = 'owner' | 'admin' | 'manager' | 'member' | 'custom' | 'none';
+export type RoleRank = 'owner' | 'admin' | 'manager' | 'member' | 'guest' | 'custom' | 'none';
 
 /**
  * One colour per rank, so the role column reads top-down at a glance
@@ -40,6 +40,8 @@ export const ROLE_TONE: Record<RoleRank, RoleTone> = {
   manager: 'success',
   custom: 'secondary',
   member: 'default',
+  // Drive-style Access Plan AD88: a guest has access to what is shared with them, so never the muted "none" tone.
+  guest: 'outline',
   none: 'muted',
 };
 

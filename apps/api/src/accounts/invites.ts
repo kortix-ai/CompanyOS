@@ -10,7 +10,7 @@ import { getSupabase } from '../shared/supabase';
 import { createInviteAcceptRateLimitMiddleware } from '../middleware/rate-limit';
 import { getMembership } from './core/app';
 import { makeOpenApiApp, json, errors, auth, ErrorSchema } from '../openapi';
-import { normalizeProjectRole } from '../iam/roles';
+import { inviteAcceptRole, normalizeProjectRole } from '../iam/roles';
 import { assignRole, convertPendingAssignments, SYSTEM_ACTOR } from '../iam/assignments';
 import { addWorkspaceMember } from '../iam/workspace-members';
 import { trustedEmailForUser } from '../iam/email-trust';
@@ -560,7 +560,7 @@ accountInvitesRouter.openapi(
     // workspace with no second grant. Members are unlimited and free: there
     // is no seat check. `SYSTEM_ACTOR`: the writer is the INVITEE, who holds
     // no permission here yet — the invitation is the authorization.
-    await addWorkspaceMember(invite.accountId, userId, invite.initialRole === 'admin' ? 'admin' : 'member', [], {
+    await addWorkspaceMember(invite.accountId, userId, inviteAcceptRole(invite.initialRole), [], {
       writer: SYSTEM_ACTOR,
       source: 'invite',
       grantedBy: invite.invitedBy,

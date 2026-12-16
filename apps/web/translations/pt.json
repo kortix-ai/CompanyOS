@@ -16147,7 +16147,7 @@
       "text999f23fcd7be": "Identidade",
       "text99a52df3ff3d": "Chave",
       "text99a7026172d4": "claro",
-      "text99ad9cd03506": "Membros e grupos selecionados",
+      "text541a702a733c": "Membros, grupos e agentes selecionados",
       "text99b7920a96a2": "max(calc(var(--spacing) * 2), env(safe-area-inset-top, 0px))",
       "text99b8d444065d": "96,200",
       "text99c40ab40592": "Data",
@@ -21764,6 +21764,9 @@
       "text77148a20ce2e": "Tudo o que um proprietário pode fazer, exceto excluir o espaço de trabalho ou transferir a propriedade.",
       "text378393bbfa9f": "Trabalha em sessões com os agentes concedidos a ele.",
       "texte82608318c7f": "A função base. Trabalha em sessões com os agentes concedidos, diretamente ou por um grupo. Sem Personalizar.",
+      "text5ed8944a85a9": "Convidado",
+      "texta0ee6de44c13": "Usa apenas os agentes, pastas e Apps compartilhados com ele. Não cria nada.",
+      "textdb53cc18f53c": "Usa apenas os agentes, pastas, caminhos de configuração e Apps compartilhados com ele. Não tem acesso geral e não cria nada.",
       "text7788f20533ea": "Personalizar e tudo nele: cada agente, habilidade, conector, segredo e gatilho.",
       "text1a836dc94f41": "Defina suas próprias funções: escolha exatamente o que um membro pode ver e alterar e atribua-as em Membros como as integradas.",
       "textb2c26ac6527b": "Atribua uma função personalizada a uma pessoa ou a um grupo",
@@ -23005,7 +23008,7 @@
     "removeCeilingTitle": "Remover a função de {agent}?",
     "removeCeilingDescription": "O agente volta ao teto padrão de agentes em {project}. As permissões Kortix dele em kortix.yaml não mudam.",
     "appAgentsTitle": "Agentes com acesso",
-    "appAgentsEmpty": "Nenhum agente lista este App. Adicione o slug dele a agents.<name>.apps em kortix.yaml.",
+    "appAgentsEmpty": "Nenhum agente lista este App. Adicione o slug dele a agents.{agent}.apps em kortix.yaml.",
     "appAgentsDeclared": "Declarado em {file} (agents.{agent}.apps)",
     "appAgentsGrantAll": "Todos os Apps"
   },
@@ -23111,6 +23114,7 @@
     "specificPeople": "Pessoas, grupos ou agentes específicos",
     "specificPeopleDescription": "Somente as pessoas, grupos e agentes escolhidos. Pessoas o usam em suas sessões privadas; um agente, em todas as suas sessões.",
     "agentShareHint": "Um agente o usa em todas as suas sessões, incluindo gatilhos. Quem pode executar esse agente pode usá-lo por meio do agente.",
+    "agentRoleAbove": "Você compartilha {agent} com pessoas abaixo da função dele. Elas podem agir pelo agente com as permissões dele.",
     "shareRequiresManage": "Para compartilhar uma conta é preciso permissão para gerenciar as conexões do espaço de trabalho.",
     "nameTaken": "Já existe uma conta chamada {label}.",
     "noAccountsTitle": "Nenhuma conta ainda",
@@ -29516,6 +29520,10 @@
       "member": {
         "label": "Membro",
         "blurb": "Trabalha em sessões com os agentes concedidos a ele."
+      },
+      "guest": {
+        "label": "Convidado",
+        "blurb": "Usa apenas os agentes, pastas e Apps compartilhados com ele. Não cria nada."
       }
     },
     "invite": {

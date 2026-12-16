@@ -130,7 +130,7 @@ async function readSandboxSessionAccess(
 ): Promise<boolean> {
   // Started with the row read below, not after it: neither depends on it, and
   // this runs on the prompt path where each round trip is a full one.
-  const subjectRead = resolveShareSubject(input.userId);
+  const subjectRead = resolveShareSubject(input.userId, { accountId: input.accountId, projectId: input.projectId });
   const grantsRead = loadSessionGrants([input.sessionId]);
   const hiddenRead = hiddenSpaceIds(input.projectId, input.userId, input.boundCredentialSessionId);
   subjectRead.catch(() => undefined);

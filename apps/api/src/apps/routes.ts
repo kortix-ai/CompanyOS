@@ -54,6 +54,7 @@ import { logger } from '../lib/logger';
 import { readAgentsGrantingApp } from './agent-grants';
 import {
   appAccessSessionUrl,
+  loadAppAgentGrants,
   persistAppAccessPolicy,
   serializeAppAccessPolicy,
   validateAppAccessPrincipals,
@@ -280,6 +281,9 @@ const AppAccessSchema = z.object({
   revision: z.number().int().positive(),
   member_ids: z.array(z.string().uuid()).max(100).default([]),
   group_ids: z.array(z.string().uuid()).max(100).default([]),
+  agent_ids: z.array(z.string().uuid()).max(100).default([]).openapi({
+    description: 'The agents (their service account ids) on the restricted allow-list: a session of one opens the App, next to the agent\'s `apps:` line in its YAML.',
+  }),
   password_configured: z.boolean(),
   viewer_token_scope: z.enum(['off', 'identity', 'api']),
 });
@@ -373,6 +377,9 @@ export function registerAppsRoutes(): void {
           mode: z.enum(['private', 'project', 'restricted', 'public', 'password']),
           member_ids: z.array(z.string().uuid()).max(100).optional(),
           group_ids: z.array(z.string().uuid()).max(100).optional(),
+          agent_ids: z.array(z.string().uuid()).max(100).optional().openapi({
+            description: 'Restricted mode: the agents (service account ids, `GET /v1/workspaces/{workspaceId}/iam/principals`) whose sessions open the App. Absent: the agents already on the list stay. Each must be an active agent identity of this workspace: 404 otherwise.',
+          }),
           password: z.string().min(8).max(256).optional(),
           viewer_token_scope: z.enum(['off', 'identity', 'api']).optional(),
         }) } } },
@@ -391,13 +398,18 @@ export function registerAppsRoutes(): void {
       }
       const memberIds: string[] = [...new Set<string>((body.member_ids ?? []) as string[])];
       const groupIds: string[] = [...new Set<string>((body.group_ids ?? []) as string[])];
-      if (body.mode === 'restricted' && memberIds.length + groupIds.length === 0) {
-        return c.json({ error: 'restricted access requires at least one member or group' }, 400);
+      // AD90: agents join the allow-list. Absent, an older client's save keeps the agents already on it.
+      const agentIds: string[] | undefined = body.agent_ids ? [...new Set<string>(body.agent_ids as string[])] : undefined;
+      const keptAgents = agentIds ?? (current.accessMode === 'restricted' ? await loadAppAgentGrants(current.appId) : []);
+      if (body.mode === 'restricted' && memberIds.length + groupIds.length + keptAgents.length === 0) {
+        return c.json({ error: 'restricted access requires at least one member, group or agent' }, 400);
       }
       if (body.mode === 'restricted') {
         const validation = await validateAppAccessPrincipals(loaded.row.accountId, {
           memberIds,
           groupIds,
+          agentIds,
+          projectId: current.projectId,
         });
         if (!validation.ok) {
           return c.json({
@@ -410,6 +422,7 @@ export function registerAppsRoutes(): void {
         mode: body.mode,
         memberIds,
         groupIds,
+        agentIds,
         password: body.password,
         viewerTokenScope: body.viewer_token_scope,
       });

@@ -252,3 +252,18 @@ describe('Kortix App access', () => {
     expect(cookie).toContain('; SameSite=None; Partitioned');
   });
 });
+
+describe('a guest and the App audience (Drive-style Access Plan AD88)', () => {
+  const guest = { userId: MEMBER_ID, groupIds: [] as string[], guest: true };
+  test('an App shared with the whole workspace neither lists nor opens for a guest', () => {
+    expect(appAccessDecision({ mode: 'project', ownerId: OWNER_ID, grants: [], subject: guest })).toBe(false);
+    expect(appVisibleToSubject({ mode: 'project', ownerId: OWNER_ID, grants: [], subject: guest, isProjectManager: false })).toBe(false);
+    expect(appVisibleToSubject({ mode: 'public', ownerId: OWNER_ID, grants: [], subject: guest, isProjectManager: false })).toBe(false);
+  });
+  test('an App restricted to the guest lists and opens for them', () => {
+    const grants = [{ principalType: 'member' as const, principalId: MEMBER_ID }];
+    expect(appAccessDecision({ mode: 'restricted', ownerId: OWNER_ID, grants, subject: guest })).toBe(true);
+    expect(appVisibleToSubject({ mode: 'restricted', ownerId: OWNER_ID, grants, subject: guest, isProjectManager: false })).toBe(true);
+    expect(appOpenableToSubject({ mode: 'restricted', ownerId: OWNER_ID, grants, subject: guest, isProjectManager: false })).toBe(true);
+  });
+});

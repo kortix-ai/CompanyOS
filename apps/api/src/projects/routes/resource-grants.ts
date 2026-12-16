@@ -30,6 +30,7 @@ import { readJsonObject } from '../../shared/http-body';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
 import { onAgentGrantChange } from '../../drives/agent-folder';
+import { agentShareWarning } from '../../iam/agent-share-warning';
 
 /**
  * At most one forced mirror refresh per project per window. A miss is the only
@@ -228,6 +229,9 @@ export function registerResourceGrantsRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['access'],
       summary: 'Grant a member or group access to a project resource',
+      description:
+        'Shares an agent with a member or a group. When the member\'s workspace role is below the agent\'s (an agent with no role of its own counts as `owner`), ' +
+        'the grant is made and the answer carries `warning` (`code: agent_role_above_person`): they can act through the agent.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -331,6 +335,13 @@ export function registerResourceGrantsRoutes(): void {
         grantedBy: loaded.userId,
         expiresAt: expires.value ?? null,
       });
+      // AD87: a person below the agent's role can act through it. The share stands; the answer says so.
+      const warning = await agentShareWarning({
+        accountId: loaded.row.accountId,
+        projectId,
+        agentName: resourceId,
+        principal: { type: principalType, id: principalId },
+      });
       return c.json(
         {
           grant_id: grantId,
@@ -338,6 +349,7 @@ export function registerResourceGrantsRoutes(): void {
           resource_id: resourceId,
           principal_type: principalType,
           principal_id: principalId,
+          ...(warning ? { warning } : {}),
         },
         201,
       );

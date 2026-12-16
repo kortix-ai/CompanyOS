@@ -16147,7 +16147,7 @@
       "text999f23fcd7be": "身份",
       "text99a52df3ff3d": "键",
       "text99a7026172d4": "浅色",
-      "text99ad9cd03506": "选中的成员和群组",
+      "text541a702a733c": "选中的成员、群组和智能体",
       "text99b7920a96a2": "max(calc(var(--spacing) * 2), env(safe-area-inset-top, 0px))",
       "text99b8d444065d": "96,200",
       "text99c40ab40592": "日期",
@@ -21764,6 +21764,9 @@
       "text77148a20ce2e": "所有者能做的一切,除了删除工作区或转让所有权。",
       "text378393bbfa9f": "在会话中使用授予他们的智能体工作。",
       "texte82608318c7f": "基础角色。在会话中使用直接或通过群组授予的智能体工作。无法自定义。",
+      "text5ed8944a85a9": "访客",
+      "texta0ee6de44c13": "只能使用与其共享的智能体、文件夹和应用。不能创建任何内容。",
+      "textdb53cc18f53c": "只能使用与其共享的智能体、文件夹、配置路径和应用。没有常规访问权限，不能创建任何内容。",
       "text7788f20533ea": "自定义及其中的一切:每个智能体、技能、连接器、密钥和触发器。",
       "text1a836dc94f41": "定义你自己的角色:精确选择成员可以查看和更改的内容,然后像内置角色一样在成员中分配。",
       "textb2c26ac6527b": "将自定义角色分配给个人或群组",
@@ -23005,7 +23008,7 @@
     "removeCeilingTitle": "移除 {agent} 的角色？",
     "removeCeilingDescription": "智能体在 {project} 上回退到默认智能体上限。其在 kortix.yaml 中的 Kortix 权限不变。",
     "appAgentsTitle": "有访问权限的智能体",
-    "appAgentsEmpty": "没有智能体列出此应用。请在 kortix.yaml 的 agents.<name>.apps 中添加它的 slug。",
+    "appAgentsEmpty": "没有智能体列出此应用。请在 kortix.yaml 的 agents.{agent}.apps 中添加它的 slug。",
     "appAgentsDeclared": "在 {file} 中声明（agents.{agent}.apps）",
     "appAgentsGrantAll": "全部应用"
   },
@@ -23111,6 +23114,7 @@
     "specificPeople": "指定的人员、群组或智能体",
     "specificPeopleDescription": "仅限你选择的人员、群组和智能体。人员在其私人会话中使用；智能体在其所有会话中使用。",
     "agentShareHint": "智能体会在其所有会话（包括触发器）中使用它。任何可以运行该智能体的人都可以通过该智能体使用它。",
+    "agentRoleAbove": "你正在与角色低于 {agent} 的人共享它。他们可以通过该智能体以其权限执行操作。",
     "shareRequiresManage": "共享账户需要管理工作区连接的权限。",
     "nameTaken": "名为 {label} 的账户已存在。",
     "noAccountsTitle": "还没有账户",
@@ -29516,6 +29520,10 @@
       "member": {
         "label": "成员",
         "blurb": "在会话中使用授予他们的智能体工作。"
+      },
+      "guest": {
+        "label": "访客",
+        "blurb": "只能使用与其共享的智能体、文件夹和应用。不能创建任何内容。"
       }
     },
     "invite": {

@@ -206,7 +206,7 @@ async function tokenTargetVerdict(input: {
   const row = (await loadSessionAccessRows([input.sessionId])).get(input.sessionId) as TokenTargetRow | undefined;
   if (!row || row.projectId !== input.projectId || row.accountId !== input.accountId || sessionIsTombstoned(row)) return null;
   const [subject, grants, hidden] = await Promise.all([
-    resolveShareSubject(input.userId),
+    resolveShareSubject(input.userId, { accountId: input.accountId, projectId: input.projectId }),
     loadSessionGrants([input.sessionId]),
     hiddenSpaceIds(input.projectId, input.userId, input.boundCredentialSessionId),
   ]);
@@ -461,7 +461,7 @@ async function sessionReadPrefetch(
   // id, not on anything the row returns, so all four reads go out together.
   // Every session-scoped route pays this path, and one behind the other is
   // four round trips.
-  const subjectRead = resolveShareSubject(loaded.userId);
+  const subjectRead = resolveShareSubject(loaded.userId, { accountId: loaded.row.accountId, projectId: loaded.row.projectId });
   const grantsRead = loadSessionGrants([sessionId]);
   const hiddenRead = hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId);
   subjectRead.catch(() => undefined);
@@ -865,7 +865,7 @@ export async function loadVisibleSessionsForList(
   // One batched read for the rows, and the two per-caller reads — subject and
   // grants — issued together with it, exactly like the single-session prefetch
   // but once for the whole list instead of once per row.
-  const subjectRead = resolveShareSubject(loaded.userId);
+  const subjectRead = resolveShareSubject(loaded.userId, { accountId: loaded.row.accountId, projectId: loaded.row.projectId });
   const grantsRead = loadSessionGrants(ids);
   const hiddenRead = hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId);
   subjectRead.catch(() => undefined);

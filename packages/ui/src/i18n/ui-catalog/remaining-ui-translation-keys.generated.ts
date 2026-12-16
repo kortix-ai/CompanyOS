@@ -1024,6 +1024,9 @@ export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   "Everything an owner can do except deleting the workspace or transferring ownership.": 'text77148a20ce2e',
   "Works in sessions with the agents they are granted.": 'text378393bbfa9f',
   "The floor role. Works in sessions with the agents they are granted, directly or through a group. No Customize.": 'texte82608318c7f',
+  "Guest": 'text5ed8944a85a9',
+  "Uses only the agents, folders and Apps shared with them. Creates nothing.": 'texta0ee6de44c13',
+  "Uses only the agents, folders, config paths and Apps shared with them. Gets no general access and creates nothing.": 'textdb53cc18f53c',
   "Customize and everything in it: every agent, skill, connector, secret and trigger.": 'text7788f20533ea',
   "Sign up": 'text5e2b8e96503d',
 };

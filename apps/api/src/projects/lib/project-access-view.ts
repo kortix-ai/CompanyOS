@@ -408,7 +408,7 @@ async function buildMemberRows(input: {
   // UUID in the access list.
   const realAccountRows = identityRows.filter((r) => identities.get(r.userId)?.exists !== false);
   const grantsByUser = new Map(grantRows.map((r) => [r.userId, r]));
-  const rank: Record<AccountRole, number> = { owner: 0, admin: 1, member: 2 };
+  const rank: Record<AccountRole, number> = { owner: 0, admin: 1, member: 2, guest: 3 };
 
   return realAccountRows
     .map((member) => {

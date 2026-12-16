@@ -13,10 +13,10 @@ const legacy = Object.keys(WORKSPACE_ACTION_BY_LEGACY);
 const workspace = Object.values(WORKSPACE_ACTION_BY_LEGACY);
 
 describe('workspace action alias map', () => {
-  test('is a bijection: 86 legacy names, 86 distinct workspace names', () => {
-    expect(legacy).toHaveLength(86);
-    expect(new Set(workspace).size).toBe(86);
-    expect(Object.keys(LEGACY_ACTION_BY_WORKSPACE)).toHaveLength(86);
+  test('is a bijection: 88 legacy names, 88 distinct workspace names', () => {
+    expect(legacy).toHaveLength(88);
+    expect(new Set(workspace).size).toBe(88);
+    expect(Object.keys(LEGACY_ACTION_BY_WORKSPACE)).toHaveLength(88);
   });
 
   test('every workspace name starts with workspace. and no legacy name does', () => {
@@ -82,4 +82,12 @@ test('config.automerge has one workspace name and is not HUMAN_ONLY', () => {
   expect(toLegacyAction('workspace.config.automerge')).toBe('project.config.automerge');
   expect(isHumanOnlyAction('project.config.automerge')).toBe(false);
   expect(isHumanOnlyAction('workspace.config.automerge')).toBe(false);
+});
+
+describe('create actions (Drive-style Access Plan AD89)', () => {
+  test('project.agent.create and project.connector.create have workspace names', () => {
+    expect(toWorkspaceAction('project.agent.create')).toBe('workspace.agent.create');
+    expect(toWorkspaceAction('project.connector.create')).toBe('workspace.connector.create');
+    expect(toLegacyAction('workspace.agent.create')).toBe('project.agent.create');
+  });
 });

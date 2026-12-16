@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { appAccessGrants, apps, type AgentGrant } from '@kortix/db';
+import { appAccessGrants, appAgentAccessGrants, apps, serviceAccounts, type AgentGrant } from '@kortix/db';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { resolveShareSubject, type SecretGrant, type ShareSubject } from '../connectors/share';
 import { config } from '../config';
@@ -8,6 +8,7 @@ import { authorize, PROJECT_ACTIONS } from '../iam';
 import { actingPrincipal, actorForToken } from '../iam/actor';
 import { agentMayOpenApp } from '../iam/agent-scope';
 import { db } from '../shared/db';
+import { isUuid } from '../shared/validate';
 import { accountMembersAmong } from '../iam/membership-read';
 import { groupRows } from '../iam/group-read';
 
@@ -19,6 +20,12 @@ export interface AppAccessPolicy {
   revision: number;
   member_ids: string[];
   group_ids: string[];
+  /**
+   * The agents (their service account ids) on the restricted allow-list
+   * (Drive-style Access Plan AD90): a session of one of them opens the App,
+   * next to the agent's `apps:` YAML line.
+   */
+  agent_ids: string[];
   password_configured: boolean;
   /** What the gate tells this App about its viewer — see apps/viewer.ts. */
   viewer_token_scope: 'off' | 'identity' | 'api';
@@ -28,7 +35,7 @@ export type AppAccessPrincipalValidation =
   | { ok: true }
   | {
       ok: false;
-      principalType: 'member' | 'group';
+      principalType: 'member' | 'group' | 'agent';
       principalId: string;
     };
 
@@ -127,7 +134,10 @@ export function verifyAppAccessToken(
  * | mode                   | allowed when                                  |
  * | public                 | always                                        |
  * | project                | project.app.read effective for the agent      |
- * | restricted / private   | (slug ∈ grant.apps OR the agent made it)      |
+ * | restricted             | (slug ∈ grant.apps OR the agent made it OR    |
+ * |                        | the allow-list names the agent, AD90)         |
+ * |                        | AND project.app.read                          |
+ * | private                | (slug ∈ grant.apps OR the agent made it)      |
  * |                        | AND project.app.read                          |
  * | password               | never                                         |
  */
@@ -139,6 +149,8 @@ export function agentAppAccessDecision(input: {
   appReadAllowed: boolean;
   /** The agent made the App: it opens it, as a person opens their own private App. */
   madeByAgent?: boolean;
+  /** The restricted allow-list names the agent (AD90). The YAML `apps:` line still grants on its own. */
+  sharedWithAgent?: boolean;
 }): boolean {
   switch (input.mode) {
     case 'public':
@@ -146,6 +158,7 @@ export function agentAppAccessDecision(input: {
     case 'project':
       return input.appReadAllowed;
     case 'restricted':
+      return input.appReadAllowed && (input.madeByAgent === true || input.sharedWithAgent === true || agentMayOpenApp(input.grant, input.slug));
     case 'private':
       return input.appReadAllowed && (input.madeByAgent === true || agentMayOpenApp(input.grant, input.slug));
     default:
@@ -187,13 +200,41 @@ export async function appAccessibleToAgentSession(
   // Only the agent's own service account made it. A session that acts as its
   // person does not open every App that person made.
   const acting = actingPrincipal(actor);
+  // AD90: the allow-list names an agent by its service account, the identity a session of it acts as.
+  const agentId = await sessionAgentServiceAccount(app, principal.agentGrant.agent, acting);
   return agentAppAccessDecision({
     madeByAgent: acting.type === 'service_account' && acting.id === app.createdBy,
+    sharedWithAgent: mode === 'restricted' && agentId !== null && (await loadAppAgentGrants(app.appId)).includes(agentId),
     mode,
     slug: app.slug,
     grant: principal.agentGrant,
     appReadAllowed: verdict.allowed,
   });
+}
+
+/**
+ * The service account of the agent a session runs (AD90): the acting
+ * service account when the session authorizes as its agent, else the
+ * project's active identity of the agent its grant names. Null for My
+ * Kortix and an agent with no identity: no allow-list row can name them.
+ */
+async function sessionAgentServiceAccount(
+  app: { accountId: string; projectId: string },
+  agentName: string,
+  acting: { type: string; id: string },
+): Promise<string | null> {
+  if (acting.type === 'service_account') return acting.id;
+  const { activeAgentServiceAccountId } = await import('../repositories/service-accounts');
+  return activeAgentServiceAccountId({ accountId: app.accountId, projectId: app.projectId, agentName });
+}
+
+/** The agents (service account ids) on an App's restricted allow-list (AD90). */
+export async function loadAppAgentGrants(appId: string): Promise<string[]> {
+  const rows = await db
+    .select({ serviceAccountId: appAgentAccessGrants.serviceAccountId })
+    .from(appAgentAccessGrants)
+    .where(eq(appAgentAccessGrants.appId, appId));
+  return rows.map((row) => row.serviceAccountId);
 }
 
 /* ─── Connector → App assertion ───────────────────────────────────────────────
@@ -278,7 +319,8 @@ export function appAccessDecision(input: {
   if (input.mode === 'public') return true;
   if (!input.subject || input.mode === 'password') return false;
   if (input.ownerId && input.ownerId === input.subject.userId) return true;
-  if (input.mode === 'project') return true;
+  // AD88: an App shared with the whole workspace does not reach its guests.
+  if (input.mode === 'project') return input.subject.guest !== true;
   if (input.mode === 'restricted') {
     return input.grants.some((grant) =>
       grant.principalType === 'member'
@@ -303,7 +345,9 @@ export async function loadAppAccessGrants(appId: string): Promise<SecretGrant[]>
 export async function serializeAppAccessPolicy(
   row: typeof apps.$inferSelect,
 ): Promise<AppAccessPolicy> {
-  const grants = row.accessMode === 'restricted' ? await loadAppAccessGrants(row.appId) : [];
+  const [grants, agentIds] = row.accessMode === 'restricted'
+    ? await Promise.all([loadAppAccessGrants(row.appId), loadAppAgentGrants(row.appId)])
+    : [[], []];
   return {
     mode: row.accessMode as AppAccessMode,
     revision: row.accessRevision,
@@ -313,22 +357,44 @@ export async function serializeAppAccessPolicy(
     group_ids: grants
       .filter((grant) => grant.principalType === 'group')
       .map((grant) => grant.principalId),
+    agent_ids: agentIds,
     password_configured: Boolean(row.accessPasswordHash),
     viewer_token_scope: (row.viewerTokenScope ?? 'identity') as 'off' | 'identity' | 'api',
   };
 }
 
-/** Reject restricted grants that point outside the App account. */
+/**
+ * Reject restricted grants that point outside the App account, and an agent
+ * (AD90) that is no active agent identity of the App's own project.
+ */
 export async function validateAppAccessPrincipals(
   accountId: string,
-  input: { memberIds: string[]; groupIds: string[] },
+  input: { memberIds: string[]; groupIds: string[]; agentIds?: string[]; projectId?: string },
 ): Promise<AppAccessPrincipalValidation> {
   const memberIds = [...new Set(input.memberIds)];
   const groupIds = [...new Set(input.groupIds)];
-  const [memberRows, groupRowList] = await Promise.all([
+  const agentIds = [...new Set(input.agentIds ?? [])];
+  const [memberRows, groupRowList, agentRows] = await Promise.all([
     memberIds.length > 0 ? accountMembersAmong(accountId, memberIds) : [],
     groupIds.length > 0 ? groupRows({ accountId, groupIds }) : [],
+    agentIds.length > 0 && input.projectId
+      ? db
+        .select({ id: serviceAccounts.serviceAccountId })
+        .from(serviceAccounts)
+        .where(and(
+          eq(serviceAccounts.accountId, accountId),
+          eq(serviceAccounts.projectId, input.projectId),
+          eq(serviceAccounts.status, 'active'),
+          sql`${serviceAccounts.agentName} is not null`,
+          inArray(serviceAccounts.serviceAccountId, agentIds.filter((id) => isUuid(id))),
+        ))
+      : [],
   ]);
+  const existingAgentIds = new Set(agentRows.map((row) => row.id));
+  const missingAgentId = agentIds.find((id) => !existingAgentIds.has(id));
+  if (missingAgentId) {
+    return { ok: false, principalType: 'agent', principalId: missingAgentId };
+  }
   const existingMemberIds = new Set(memberRows.map((row) => row.userId));
   const missingMemberId = memberIds.find((id) => !existingMemberIds.has(id));
   if (missingMemberId) {
@@ -348,6 +414,8 @@ export async function persistAppAccessPolicy(
     mode: AppAccessMode;
     memberIds?: string[];
     groupIds?: string[];
+    /** AD90: agents (service account ids). Absent: the stored agent rows stay as they are. */
+    agentIds?: string[];
     password?: string;
     viewerTokenScope?: 'off' | 'identity' | 'api';
   },
@@ -361,10 +429,17 @@ export async function persistAppAccessPolicy(
   return db.transaction(async (tx) => {
     // The revision signs every viewer out: bump it only when who may view changes.
     // A redeploy repeats an unchanged policy, and that must keep viewers signed in.
-    const grants = current.accessMode === 'restricted' && input.mode === 'restricted'
+    const stillRestricted = current.accessMode === 'restricted' && input.mode === 'restricted';
+    const grants = stillRestricted
       ? await tx.select({ principalType: appAccessGrants.principalType, principalId: appAccessGrants.principalId })
         .from(appAccessGrants).where(eq(appAccessGrants.appId, current.appId))
       : [];
+    const storedAgentIds = stillRestricted
+      ? (await tx.select({ id: appAgentAccessGrants.serviceAccountId }).from(appAgentAccessGrants)
+        .where(eq(appAgentAccessGrants.appId, current.appId))).map((row) => row.id)
+      : [];
+    // An older client sends no `agent_ids`: a restricted policy it saves keeps the agents already on it.
+    const agentIds = [...new Set(input.agentIds ?? storedAgentIds)];
     const grantKey = (list: Array<{ principalType: string; principalId: string }>) =>
       list.map((grant) => `${grant.principalType}:${grant.principalId}`).sort().join(',');
     const changed = current.accessMode !== input.mode
@@ -373,7 +448,8 @@ export async function persistAppAccessPolicy(
       || (input.mode === 'restricted' && grantKey(grants) !== grantKey([
         ...memberIds.map((principalId) => ({ principalType: 'member', principalId })),
         ...groupIds.map((principalId) => ({ principalType: 'group', principalId })),
-      ]));
+      ]))
+      || (input.mode === 'restricted' && [...storedAgentIds].sort().join(',') !== [...agentIds].sort().join(','));
     const [updated] = await tx.update(apps).set({
       accessMode: input.mode,
       accessPasswordHash: passwordHash,
@@ -388,7 +464,12 @@ export async function persistAppAccessPolicy(
     if (!updated) throw new Error('App access update lost its target row');
 
     await tx.delete(appAccessGrants).where(eq(appAccessGrants.appId, current.appId));
-    if (input.mode === 'restricted') {
+    await tx.delete(appAgentAccessGrants).where(eq(appAgentAccessGrants.appId, current.appId));
+    if (input.mode === 'restricted' && agentIds.length > 0) {
+      await tx.insert(appAgentAccessGrants).values(agentIds.map((serviceAccountId) => ({ appId: current.appId, serviceAccountId })));
+    }
+    // AD90: a restricted App may name only agents, so the person and group rows can be none.
+    if (input.mode === 'restricted' && memberIds.length + groupIds.length > 0) {
       await tx.insert(appAccessGrants).values([
         ...memberIds.map((principalId) => ({
           appId: current.appId,
@@ -447,7 +528,7 @@ export async function appAccessibleToUser(
     { type: 'project', id: app.projectId },
   );
   if (!projectAccess.allowed) return false;
-  const subject = await resolveShareSubject(userId);
+  const subject = await resolveShareSubject(userId, { accountId: app.accountId, projectId: app.projectId });
   if (appAccessDecision({
     mode: app.accessMode as AppAccessMode,
     ownerId: app.createdBy,
@@ -517,7 +598,8 @@ export function appVisibleToSubject(input: {
   if (input.ownerId && input.ownerId === input.subject.userId) return true;
   switch (appTeamScope(input.mode)) {
     case 'team':
-      return true;
+      // AD88: an App the whole team sees is not shared with a guest.
+      return input.subject.guest !== true;
     case 'shared':
       return input.grants.some((grant) =>
         grant.principalType === 'member'
@@ -612,7 +694,7 @@ export async function filterAppsVisibleToUser<T extends TeamScopedApp>(
   if (rows.length === 0) return [];
   const first = rows[0]!;
   const [subject, isProjectManager, grants] = await Promise.all([
-    resolveShareSubject(userId),
+    resolveShareSubject(userId, { accountId: first.accountId, projectId: first.projectId }),
     projectManager(first.accountId, first.projectId, userId),
     loadAppAccessGrantsFor(
       rows.filter((row) => row.accessMode === 'restricted').map((row) => row.appId),
@@ -683,7 +765,7 @@ export async function appsOpenableByUser<T extends TeamScopedApp>(
   const [first] = rows;
   if (!first) return new Set();
   const [subject, isProjectManager, grants] = await Promise.all([
-    resolveShareSubject(userId),
+    resolveShareSubject(userId, { accountId: first.accountId, projectId: first.projectId }),
     projectManager(first.accountId, first.projectId, userId),
     loadAppAccessGrantsFor(
       rows.filter((row) => row.accessMode === 'restricted').map((row) => row.appId),

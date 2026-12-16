@@ -53,6 +53,7 @@ import {
   type AccessDialogPrincipal,
 } from '../../access/access/access-dialog';
 import { builtinRole, customRole, ROLE_NONE } from '../../access/access/role-select';
+import { personWorkspaceRole } from '../../access/access/agent-share-warning';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
 import {
@@ -295,6 +296,12 @@ export function AgentShareDialog({
           mode={{ kind: 'grant' }}
           initialAgentIds={[agentName]}
           agentsFixed
+          agentShare={{
+            agentName,
+            // AD86 gives every agent a role (B5); until the API returns it, an agent has none: the top of the ladder.
+            agentRole: null,
+            roleOf: (userId) => personWorkspaceRole(accessQuery.data?.members.find((m) => m.user_id === userId)),
+          }}
         />
       ) : null}
 

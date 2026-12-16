@@ -27,8 +27,8 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { errorToast, successToast } from '../../primitives/toast';
 
-/** The ladder, highest first. */
-export const WORKSPACE_ROLE_LADDER: readonly WorkspaceRole[] = ['owner', 'admin', 'manager', 'member'];
+/** The ladder, highest first. Guest (Drive-style Access Plan AD88) sits below Member. */
+export const WORKSPACE_ROLE_LADDER: readonly WorkspaceRole[] = ['owner', 'admin', 'manager', 'member', 'guest'];
 
 /** The roles a caller may give: Owner only by an owner; Admin only with `member.update`. */
 export function assignableWorkspaceRoles(input: { viewerIsOwner: boolean; canGrantAdmin: boolean }): WorkspaceRole[] {

@@ -402,7 +402,7 @@ export function registerMemberRoutes(): void {
         200: json(
           z.object({
             user_id: z.string(),
-            /** The workspace ladder role: owner | admin | manager | member. */
+            /** The workspace ladder role: owner | admin | manager | member | guest. */
             role: z.string(),
             /** Deprecated: the stored account-scope role. */
             account_role: z.string(),
@@ -426,7 +426,7 @@ export function registerMemberRoutes(): void {
       // The one ladder (design.md §3.2 C3). `manager` = account member +
       // project manager on the workspace's one project.
       const newRole = parseWorkspaceRole(body.role);
-      if (!newRole) return c.json({ error: 'role must be one of owner|admin|manager|member' }, 400);
+      if (!newRole) return c.json({ error: 'role must be one of owner|admin|manager|member|guest' }, 400);
       const newAccountRole = accountRoleForWorkspaceRole(newRole);
 
       const targetMembership = await getMembership(targetUserId, accountId);
@@ -499,16 +499,17 @@ export function registerMemberRoutes(): void {
           exclusive: true,
           grantedBy: callerUserId,
         });
-      } else if (newRole === 'member' && managerRow) {
-        // Membership is access: a member needs no project row, so the manager
-        // row goes and nothing replaces it.
+      } else if ((newRole === 'member' || newRole === 'guest') && managerRow) {
+        // Membership is access: a member (or a guest, AD88) needs no project
+        // row, so the manager row goes and nothing replaces it.
         await auditAssignmentRevoked(writer, accountId, managerRow);
         await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, managerRow.assignmentId));
       }
       invalidateIamCacheForUser(targetUserId);
-      if (newAccountRole === 'member') {
-        // An owner or admin reached every company drive; as a member they reach
-        // only what is granted, and drives they attached by role leave now.
+      if (newAccountRole === 'member' || newAccountRole === 'guest') {
+        // An owner or admin reached every company drive; as a member (or a
+        // guest) they reach only what is granted, and drives they attached by
+        // role leave now.
         await import('../../drives/service').then(({ enforceDriveMounts }) => enforceDriveMounts({ accountId }));
       }
 

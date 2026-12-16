@@ -36,8 +36,9 @@ type BootstrapEntry = NonNullable<(typeof accountInvitations.$inferInsert)['boot
 export function inviteLadderRole(invite: {
   initialRole: string;
   bootstrapGrants?: unknown;
-}): 'admin' | 'manager' | 'member' {
+}): 'admin' | 'manager' | 'member' | 'guest' {
   if (invite.initialRole === 'admin' || invite.initialRole === 'owner') return 'admin';
+  if (invite.initialRole === 'guest') return 'guest';
   const grants = Array.isArray(invite.bootstrapGrants) ? invite.bootstrapGrants : [];
   const manages = grants.some(
     (grant) => grant !== null && typeof grant === 'object' && (grant as { role?: unknown }).role === 'manager',
@@ -115,7 +116,7 @@ export function registerMemberInviteRoute(): void {
       if (parsedRole && parsedRole !== 'owner') {
         role = parsedRole;
       } else if (c.req.path.startsWith('/v1/workspaces/')) {
-        return c.json({ error: 'role must be one of admin|manager|member (owner is a transfer)' }, 400);
+        return c.json({ error: 'role must be one of admin|manager|member|guest (owner is a transfer)' }, 400);
       } else {
         // The legacy spelling always coerced an unknown role to `member`;
         // published CLIs and SDKs rely on it.

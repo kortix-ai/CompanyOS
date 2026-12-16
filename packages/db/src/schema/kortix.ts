@@ -195,7 +195,9 @@ export const apiKeyTypeEnum = kortixSchema.enum('api_key_type', ['user', 'sandbo
 // ─── Accounts & Members ─────────────────────────────────────────────────────
 // Replaces basejump.account_user. Fully kortix-native.
 
-export const accountRoleEnum = kortixSchema.enum('account_role', ['owner', 'admin', 'member']);
+// `guest` (Drive-style Access Plan AD88): the workspace role below member. A
+// guest reaches only what is shared with them (iam/authorize.ts `guestTier`).
+export const accountRoleEnum = kortixSchema.enum('account_role', ['owner', 'admin', 'member', 'guest']);
 
 export const accounts = kortixSchema.table(
   'accounts',
@@ -6655,6 +6657,29 @@ export const appAccessGrants = kortixSchema.table(
     ),
   ],
 );
+
+/**
+ * The agents on an App's restricted allow-list (Drive-style Access Plan AD90):
+ * a session of that agent opens the App, next to the agent's `apps:` YAML
+ * line. Its own table, not a third `secret_grant_principal` value: the secret
+ * allow-lists that share that enum stay member and group (AD92). An agent is
+ * its project's service account, as on folder and config grants.
+ */
+export const appAgentAccessGrants = kortixSchema.table(
+  'app_agent_access_grants',
+  {
+    grantId: uuid('grant_id').defaultRandom().primaryKey(),
+    appId: uuid('app_id')
+      .notNull()
+      .references(() => apps.appId, { onDelete: 'cascade' }),
+    serviceAccountId: uuid('service_account_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('app_agent_access_grants_unique').on(table.appId, table.serviceAccountId),
+    foreignKey({ columns: [table.serviceAccountId], foreignColumns: [serviceAccounts.serviceAccountId], name: 'app_agent_access_grants_agent_fk' }).onDelete('cascade'),
+  ],
+).enableRLS();
 
 /**
  * An App that uses another App of its project (`kortix.yaml` `apps.<name>.uses`).

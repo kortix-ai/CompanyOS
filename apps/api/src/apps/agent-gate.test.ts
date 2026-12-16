@@ -215,3 +215,20 @@ describe('header carriage', () => {
     expect(appUpstreamHeaders(request, {}, host).get('x-kortix-app-authorization')).toBeNull();
   });
 });
+
+describe('an App restricted to an agent (Drive-style Access Plan AD90)', () => {
+  const decide = (mode: string, sharedWithAgent: boolean, appReadAllowed = true) =>
+    agentAppAccessDecision({ mode: mode as never, slug: 'dashboards', grant: grant(undefined), appReadAllowed, sharedWithAgent });
+
+  test('restricted → the allow-list naming the agent opens it with no apps line', () => {
+    expect(decide('restricted', true)).toBe(true);
+    expect(decide('restricted', false)).toBe(false);
+  });
+  test('the allow-list still needs project.app.read', () => {
+    expect(decide('restricted', true, false)).toBe(false);
+  });
+  test('private and password ignore the allow-list', () => {
+    expect(decide('private', true)).toBe(false);
+    expect(decide('password', true)).toBe(false);
+  });
+});

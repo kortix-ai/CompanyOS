@@ -29,7 +29,7 @@ import {
   type ProjectConfigSummary,
   updateProjectDefaultAgent,
 } from '@kortix/sdk';
-import { contract, qk, useProjectAccountId } from '@kortix/sdk/react';
+import { contract, qk, useFeatureFlag, useProjectAccountId } from '@kortix/sdk/react';
 import { isPrimaryAgent } from '@kortix/sdk';
 import { MagnifyingGlassIcon, PlusIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -80,6 +80,11 @@ export function AgentsPage({ projectId }: { projectId: string }) {
   const tPrimary = useI18nTranslations('agentPrimary');
   const accountId = useProjectAccountId(projectId);
   const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, { accountId }).allowed === true;
+  // AD89 (`path_access` on): `project.agent.create` (members and up, never a guest) also creates an agent. The creator
+  // manages the new file only. Flag off: creating stays a manager action.
+  const pathAccess = useFeatureFlag(projectId, 'path_access').enabled === true;
+  const mayCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_CREATE, { accountId }).allowed === true;
+  const canCreate = canWrite || (pathAccess && mayCreate);
   const canReadTriggers =
     useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_READ, { accountId }).allowed === true;
   const canManageMembers =
@@ -92,7 +97,7 @@ export function AgentsPage({ projectId }: { projectId: string }) {
 
   // `?new=1` opens the create modal; closing it drops the param.
   const askedNew = params.get('new') === '1';
-  const createOpen = canWrite && (creating || askedNew);
+  const createOpen = canCreate && (creating || askedNew);
   const setCreateOpen = (open: boolean) => {
     setCreating(open);
     if (!open && askedNew) router.replace(pathname);
@@ -190,7 +195,7 @@ export function AgentsPage({ projectId }: { projectId: string }) {
     />
   );
 
-  const newButton = canWrite ? (
+  const newButton = canCreate ? (
     // The header row holds the 33px search and select: the button takes no size, so it is 33px too.
     // `secondary`, the create action of every admin page header (Skills' New, Triggers' New trigger).
     <Button variant="secondary" onClick={() => setCreating(true)} className="gap-1.5">
@@ -274,7 +279,7 @@ export function AgentsPage({ projectId }: { projectId: string }) {
       >
         {body}
       </CapabilityPageShell>
-      {canWrite ? (
+      {canCreate ? (
         <CreateAgentModal open={createOpen} onOpenChange={setCreateOpen} projectId={projectId} config={config} />
       ) : null}
     </>

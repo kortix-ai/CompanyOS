@@ -242,6 +242,7 @@ export function requiredManifestActions(
   const after = read(headText);
   if (before === null || after === null) return [...MANIFEST_WRITE_ACTIONS];
   const required = new Set<string>();
+  let connectorsAdded = false;
   const agentFolderEntry = `${agentFilesFolder(manifestPath || 'kortix.yaml')}/`;
   for (const section of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (section === 'triggers') continue;
@@ -250,6 +251,11 @@ export function requiredManifestActions(
       continue;
     }
     if (canonicalJson(before[section]) === canonicalJson(after[section])) continue;
+    // AD89 (`ownFile`: `path_access` on): a `connectors` section that only gains connectors asks the create permission.
+    if (section === 'connectors' && ownFile && onlyKeysAdded(before.connectors, after.connectors)) {
+      connectorsAdded = true;
+      continue;
+    }
     if (section === 'imports' && onlyAgentFolderImport(before.imports, after.imports, agentFolderEntry)) {
       required.add(SECTION_ACTION.get('agents')!);
       continue;
@@ -276,7 +282,38 @@ export function requiredManifestActions(
     for (const action of source ? capabilitiesSourceNeeds(source) : Object.values(CAPABILITY_EVENTS)) required.add(action);
   }
   for (const key of was.keys()) if (!now.has(key)) required.add('project.trigger.delete');
-  return MANIFEST_WRITE_ACTIONS.filter((action) => required.has(action));
+  const actions: string[] = MANIFEST_WRITE_ACTIONS.filter((action) => required.has(action));
+  // Satisfied by `project.connector.write` too (`CREATE_SATISFIED_BY`): a writer creates.
+  if (connectorsAdded && !required.has('project.connector.write')) actions.push('project.connector.create');
+  return actions;
+}
+
+/**
+ * AD89: the section actions a held write action also satisfies. Every system
+ * role that writes connectors creates them too (the seed migration), but a
+ * custom role may hold write alone: it keeps what it could do before.
+ */
+export const CREATE_SATISFIED_BY: ReadonlyMap<string, string> = new Map([['project.connector.create', 'project.connector.write']]);
+
+/** Whether `after` holds every entry of `before` (a map, or a list keyed by `slug`), each unchanged, and at least one more. Anything else: false. */
+function onlyKeysAdded(before: unknown, after: unknown): boolean {
+  // `connectors` is a map, or a list of entries keyed by `slug` (what the connector route writes): a list with an
+  // entry that has no slug, or two entries of one slug, counts as no map.
+  const bySlug = (list: unknown[]): Record<string, unknown> | null => {
+    const out: Record<string, unknown> = {};
+    for (const entry of list) {
+      const slug = entry && typeof entry === 'object' ? (entry as Record<string, unknown>).slug : undefined;
+      if (typeof slug !== 'string' || Object.hasOwn(out, slug)) return null;
+      out[slug] = entry;
+    }
+    return out;
+  };
+  const map = (value: unknown): Record<string, unknown> | null =>
+    value === undefined || value === null ? {} : Array.isArray(value) ? bySlug(value) : typeof value === 'object' ? (value as Record<string, unknown>) : null;
+  const [was, now] = [map(before), map(after)];
+  if (!was || !now) return false;
+  const kept = Object.keys(was).every((key) => Object.hasOwn(now, key) && canonicalJson(was[key]) === canonicalJson(now[key]));
+  return kept && Object.keys(now).length > Object.keys(was).length;
 }
 
 /**

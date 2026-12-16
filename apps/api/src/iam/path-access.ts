@@ -741,12 +741,14 @@ export function personRule(tree: string, general: GeneralAccess): PathLevel {
 /**
  * The general access of a person (`audience`, IAM's `configAudienceOf`) from
  * the general rows of the workspace `rows`: the workspace's row and the rows
- * of each role they hold; none when they do not reach the workspace.
+ * of each role they hold; none when they do not reach the workspace or reach
+ * it as a guest (AD88).
  */
 export function generalAccessFor(audience: ConfigAudience, rows: readonly Pick<GeneralAccessRow, 'audience' | 'roleId' | 'path' | 'level'>[]): GeneralAccess {
   return {
     ownerOrAdmin: audience.ownerOrAdmin,
-    rows: audience.reaches ? rows.filter((r) => r.audience === 'workspace' || (r.roleId !== null && audience.roleIds.has(r.roleId))) : [],
+    // AD88: a guest never gets general access; only the grants that name them reach them.
+    rows: audience.reaches && !audience.guest ? rows.filter((r) => r.audience === 'workspace' || (r.roleId !== null && audience.roleIds.has(r.roleId))) : [],
   };
 }
 
@@ -2183,6 +2185,19 @@ export function writeLevel(path: string, f: WriteLevelFacts): PathLevel {
 export function fileAgents(path: string, tree: string, f: Pick<WriteLevelFacts, 'promptOwners'>): string[] {
   const own = agentOfTree(tree);
   return [...new Set([...(own === null ? [] : [own]), ...(f.promptOwners?.(path) ?? [])])];
+}
+
+/**
+ * Drive-style Access Plan AD89: what creating config path `path` makes, for
+ * the create permissions. `agent`: an agent file, or a file whose level is an
+ * agent file's (its prompt, {@link levelTreePath}). `connector`: a file in the
+ * `connectors` folder, from the repository root or beside root manifest
+ * `root` (AD91 puts each connector in `connectors/<name>/connector.yaml`).
+ * Null: no create permission covers it.
+ */
+export function createdKindOf(path: string, root: string): 'agent' | 'connector' | null {
+  if (agentOfTree(levelTreePath(path, root)) !== null) return 'agent';
+  return configFolderOf(path) === 'connectors' || configFolderOf(configRootRelative(path, root)) === 'connectors' ? 'connector' : null;
 }
 
 /** One path of a change and the level its change needs: write, or manage (AD13: an agent file whose permission lines change). */

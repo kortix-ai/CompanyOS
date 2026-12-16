@@ -534,9 +534,25 @@ describe('requiredManifestActions, origin-aware (path_access on: Drive-style Acc
     expect(requiredManifestActions(base, base, 'kortix.yaml', { before: new Set(['alpha']), after: new Set() })).toEqual(['project.agent.write']);
   });
 
-  test('T5: a collection smuggled into an agent file still asks its section action (connectors: project.connector.write)', () => {
+  test('T5: a collection smuggled into an agent file still asks its section action (connectors: project.connector.create to add, write to change)', () => {
+    // AD89 (refines T5): a `connectors` section that only gains connectors asks the create permission, wherever it is written.
     const smuggled = `${base}connectors:\n  gmail:\n    type: composio\n`;
-    expect(requiredManifestActions(base, smuggled, 'kortix.yaml', own)).toEqual(['project.connector.write']);
+    expect(requiredManifestActions(base, smuggled, 'kortix.yaml', own)).toEqual(['project.connector.create']);
+    expect(requiredManifestActions(smuggled, smuggled.replace('composio', 'mcp'), 'kortix.yaml', own)).toEqual(['project.connector.write']);
+  });
+
+  test('AD89: the list form of `connectors` (entries keyed by slug) that only gains entries asks project.connector.create', () => {
+    const list = (...entries: string[]) => `${base}connectors:\n${entries.map((e) => `  - ${e}\n`).join('')}`;
+    const crm = '{ slug: crm, provider: mcp, url: "https://crm.example.test/mcp" }';
+    const mail = '{ slug: mail, provider: mcp, url: "https://mail.example.test/mcp" }';
+    expect(requiredManifestActions(base, list(crm), 'kortix.yaml', own)).toEqual(['project.connector.create']);
+    expect(requiredManifestActions(list(crm), list(crm, mail), 'kortix.yaml', own)).toEqual(['project.connector.create']);
+    // A changed, removed or reordered-and-changed entry, or an entry with no slug: project.connector.write.
+    expect(requiredManifestActions(list(crm), list(crm.replace('crm.example', 'crm2.example'), mail), 'kortix.yaml', own)).toEqual(['project.connector.write']);
+    expect(requiredManifestActions(list(crm, mail), list(mail), 'kortix.yaml', own)).toEqual(['project.connector.write']);
+    expect(requiredManifestActions(list(crm), list(crm, '{ provider: mcp }'), 'kortix.yaml', own)).toEqual(['project.connector.write']);
+    // Flag off (no origins): the write action, as before.
+    expect(requiredManifestActions(list(crm), list(crm, mail), 'kortix.yaml')).toEqual(['project.connector.write']);
   });
 
   test('the field actions see every agent: policy_sets asks project.connector.write, environment project.sandbox.write', () => {

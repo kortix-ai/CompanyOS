@@ -322,6 +322,12 @@ export interface SessionListViewer {
    * whatever its own sharing. Absent: none (a group then widens nothing).
    */
   sharedGroupIds?: ReadonlySet<string>;
+  /**
+   * The viewer reaches the project as a guest (Drive-style Access Plan AD88,
+   * `ShareSubject.guest`): a session shared with the whole workspace
+   * (`visibility = 'project'`) does not list for them. Absent: false.
+   */
+  guest?: boolean;
 }
 
 /**
@@ -389,7 +395,9 @@ export function sessionListViewerSql(viewer: SessionListViewer): SQL {
     : sql`(${t.groupId} in (${sharedList})
       or ${t.parentSessionId} in (select p.session_id from ${projectSessions} as p where p.group_id in (${sharedList}))
       or ${t.metadata} ->> 'spawned_by_session' in (select p.session_id from ${projectSessions} as p where p.group_id in (${sharedList})))`;
-  const byRules = sql`(${t.createdBy} = ${viewer.viewerId} or ${t.visibility} = 'project'
+  // AD88: `visibility = 'project'` names everyone in the workspace but its guests.
+  const everyone = viewer.guest === true ? sql`` : sql` or ${t.visibility} = 'project'`;
+  const byRules = sql`(${t.createdBy} = ${viewer.viewerId}${everyone}
     or (${t.visibility} = 'restricted' and ${granted})${throughGroup ? sql` or ${throughGroup}` : sql``})`;
   // Oversight and the trigger-run manager override are a human's powers only.
   const canAccess =
@@ -844,6 +852,10 @@ export async function loadProjectSessionInventory(input: {
   const sharedRead = input.agentPrincipal === true ? Promise.resolve(new Set<string>()) : sharedGroupIdsWhileOn(input.projectId, input.userId);
   sharedRead.catch(() => undefined);
   const sharedGroupIds = await sharedRead;
+  // AD88: a guest's page WHERE drops the sessions shared with everyone in the workspace, as the fold does.
+  const subjectRead = resolveShareSubject(input.userId, { accountId: input.accountId, projectId: input.projectId });
+  subjectRead.catch(() => undefined);
+  const guest = (await subjectRead).guest === true;
   const viewerSql = (canManageProject: boolean, accountSessionOversight: boolean, hidden: ReadonlySet<string>, myKortixTriggerRuns: boolean) =>
     sessionListViewerSql({
       scope: input.scope,
@@ -858,6 +870,7 @@ export async function loadProjectSessionInventory(input: {
       deleted: filter.deleted === true,
       hiddenSpaceIds: hidden,
       sharedGroupIds,
+      guest,
     });
   // The page WHERE needs the manager standing and the oversight verdict, so
   // the first chunk starts once both are in. It does not wait for the share
@@ -871,7 +884,7 @@ export async function loadProjectSessionInventory(input: {
   firstChunkRead.catch(() => undefined);
   oversightRead.catch(() => undefined);
   const [subject, canManageProject] = await Promise.all([
-    resolveShareSubject(input.userId),
+    subjectRead,
     standingRead,
   ]);
 

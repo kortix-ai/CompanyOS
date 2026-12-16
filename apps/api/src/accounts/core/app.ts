@@ -12,6 +12,7 @@ import { accountMemberRow, accountOwnersByJoinDate } from '../../iam/membership-
 import { accountRoleFor, countAccountOwners } from '../../iam/read-models';
 import { SYSTEM_ACTOR } from '../../iam/assignments';
 import { addWorkspaceMember } from '../../iam/workspace-members';
+import { inviteAcceptRole } from '../../iam/roles';
 import { trustedEmailForUser } from '../../iam/email-trust';
 import { accountKeyForWorkspaceId, resolveAccountId } from '../../shared/resolve-account';
 import { isUuid } from '../../shared/validate';
@@ -94,8 +95,8 @@ export const AccountMemberSchema = z
     email: z.string().nullable(),
     /** The member's profile photo URL, or null when they have none. */
     avatar_url: z.string().nullable(),
-    /** The one workspace role ladder: owner > admin > manager > member. */
-    role: z.enum(['owner', 'admin', 'manager', 'member']),
+    /** The one workspace role ladder: owner > admin > manager > member > guest. */
+    role: z.enum(['owner', 'admin', 'manager', 'member', 'guest']),
     /** Deprecated: the stored account-scope role. Read `role`. */
     account_role: z.string(),
     is_super_admin: z.boolean(),
@@ -190,7 +191,7 @@ export const AccountIdParam = z.object({ workspaceId: z.string().uuid() });
 
 // ─── Shared helpers ─────────────────────────────────────────────────────────
 
-export type AccountRole = 'owner' | 'admin' | 'member';
+export type AccountRole = 'owner' | 'admin' | 'member' | 'guest';
 
 export async function resolveAccountForUser(
   userId: string,
@@ -367,7 +368,7 @@ export async function autoClaimPendingInvites(userId: string, email: string): Pr
       try {
         // THE membership write: identity row + account role. Membership is
         // access, so no project grant follows.
-        await addWorkspaceMember(invite.accountId, userId, invite.initialRole === 'admin' ? 'admin' : 'member', [], {
+        await addWorkspaceMember(invite.accountId, userId, inviteAcceptRole(invite.initialRole), [], {
           writer: SYSTEM_ACTOR,
           source: 'invite',
           grantedBy: invite.invitedBy,

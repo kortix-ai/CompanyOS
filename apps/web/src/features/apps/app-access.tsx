@@ -15,7 +15,9 @@ import { successToast } from '@kortix/ui/toast';
 
 import { ErrorState } from '@kortix/ui/error-state';
 
-import { ShareOption, SubjectPicker } from '@kortix/ui/access/sharing-picker';
+import { ShareOption } from '@kortix/ui/access/sharing-picker';
+import { PrincipalPicker } from '@kortix/ui/access';
+import type { PrincipalSelection } from '@kortix/ui/access/access/principal-picker';
 
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -106,11 +108,21 @@ function AppAccessForm({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const appCopy = localizedAppCopy(tI18nComplete);
   const [mode, setMode] = useState<AppAccessMode>(policy.mode);
-  const [memberIds, setMemberIds] = useState<string[]>(policy.member_ids);
-  const [groupIds, setGroupIds] = useState<string[]>(policy.group_ids);
+  // People, groups and agents on the allow-list. An agent is its service
+  // account (Drive-style Access Plan AD90): a separate list beside the YAML
+  // `apps` line, which stays the agent's own grant.
+  const [principals, setPrincipals] = useState<PrincipalSelection>(() => ({
+    memberIds: policy.member_ids,
+    groupIds: policy.group_ids,
+    agentIds: policy.agent_ids ?? [],
+    inviteEmails: [],
+  }));
+  const memberIds = principals.memberIds;
+  const groupIds = principals.groupIds;
+  const agentIds = principals.agentIds ?? [];
   const [password, setPassword] = useState('');
   const [viewerScope, setViewerScope] = useState<AppViewerTokenScope>(policy.viewer_token_scope);
-  const incomplete = mode === 'restricted' && memberIds.length + groupIds.length === 0;
+  const incomplete = mode === 'restricted' && memberIds.length + groupIds.length + agentIds.length === 0;
   const passwordMissing = mode === 'password' && !password && !policy.password_configured;
   // Public and password Apps are opened without signing in to Kortix, so there
   // is no viewer identity to share — the control goes away and the field stays
@@ -121,7 +133,7 @@ function AppAccessForm({
     try {
       await update.mutateAsync({
         mode,
-        ...(mode === 'restricted' ? { member_ids: memberIds, group_ids: groupIds } : {}),
+        ...(mode === 'restricted' ? { member_ids: memberIds, group_ids: groupIds, agent_ids: agentIds } : {}),
         ...(mode === 'password' && password ? { password } : {}),
         ...(hasSignedInViewer ? { viewer_token_scope: viewerScope } : {}),
       });
@@ -155,14 +167,12 @@ function AppAccessForm({
           ))}
         </RadioGroup>
         {mode === 'restricted' ? (
-          <SubjectPicker
-            projectId={projectId}
-            memberIds={memberIds}
-            groupIds={groupIds}
-            onChange={(members, groups) => {
-              setMemberIds(members);
-              setGroupIds(groups);
-            }}
+          <PrincipalPicker
+            scope={{ kind: 'project', projectId }}
+            selection="multi"
+            kinds={['member', 'group', 'agent']}
+            value={principals}
+            onChange={setPrincipals}
           />
         ) : null}
         {mode === 'restricted' || mode === 'private' ? (
@@ -261,7 +271,7 @@ function AppAgentsWithAccess({ projectId, appId }: { projectId: string; appId: s
       ) : agentsQuery.isError ? (
         <p className="text-muted-foreground text-xs">{(agentsQuery.error as Error).message}</p>
       ) : (agentsQuery.data ?? []).length === 0 ? (
-        <p className="text-muted-foreground text-xs text-pretty">{t('appAgentsEmpty')}</p>
+        <p className="text-muted-foreground text-xs text-pretty">{t('appAgentsEmpty', { agent: '<name>' })}</p>
       ) : (
         <ul className="space-y-2">
           {(agentsQuery.data ?? []).map((agent) => (

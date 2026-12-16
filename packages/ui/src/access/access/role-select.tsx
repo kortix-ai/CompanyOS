@@ -95,6 +95,12 @@ export const ACCOUNT_ROLE_DESCRIPTORS: Record<AccountRole, RoleDescriptor> = {
     summary:
       'The floor role. Works in sessions with the agents they are granted, directly or through a group. No Customize.',
   },
+  // Drive-style Access Plan AD88: below Member. Not offered by the account grant picker; the role dialogs offer it.
+  guest: {
+    label: 'Guest',
+    blurb: 'Uses only the agents, folders and Apps shared with them. Creates nothing.',
+    summary: 'Uses only the agents, folders, config paths and Apps shared with them. Gets no general access and creates nothing.',
+  },
 };
 
 /**

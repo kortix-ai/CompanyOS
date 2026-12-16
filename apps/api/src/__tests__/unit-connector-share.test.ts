@@ -648,3 +648,17 @@ describe('private channel threads (spaceVisible)', () => {
     )).toBe(true);
   });
 });
+
+describe('a guest is not in "everyone in the workspace" (Drive-style Access Plan AD88)', () => {
+  const guest = { userId: BOB, groupIds: [SALES], guest: true };
+  test('a session shared with the whole workspace does not reach a guest', () => {
+    expect(isSessionVisibleTo('project', ALICE, [], guest, INTERACTIVE)).toBe(false);
+    expect(isSessionVisibleTo('project', ALICE, [], { userId: BOB, groupIds: [] }, INTERACTIVE)).toBe(true);
+  });
+  test('their own session, a member grant and a group grant still reach a guest', () => {
+    expect(isSessionVisibleTo('project', BOB, [], guest, INTERACTIVE)).toBe(true);
+    expect(isSessionVisibleTo('restricted', ALICE, [{ principalType: 'member', principalId: BOB }], guest, INTERACTIVE)).toBe(true);
+    expect(isSessionVisibleTo('restricted', ALICE, [{ principalType: 'group', principalId: SALES }], guest, INTERACTIVE)).toBe(true);
+    expect(isSessionVisibleTo('private', ALICE, [], guest, INTERACTIVE)).toBe(false);
+  });
+});

@@ -57,7 +57,7 @@ import { registerPrincipalScopedMemo, registerProjectScopedMemo } from './cache-
 import { clearWorkspaceFacts, tokenWorkspaceSharesAccount, workspaceFactsOf } from './workspace-facts';
 import { buildDenialError } from './denial-message';
 import { grantScopeOf, objectGrantScoped, storedAction } from './workspace-scope';
-import type { WorkspaceRole } from './roles';
+import { WORKSPACE_ROLES, workspaceRoleRank, type WorkspaceRole } from './roles';
 import {
   actingPrincipal,
   actingTokenBinding,
@@ -407,6 +407,7 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
       rec.groupIds,
       managerTier,
       obj.resource.id,
+      guestTier(systemRole),
     );
     if (!usable) return deny('resource_scope_insufficient');
   }
@@ -579,7 +580,8 @@ async function listAccessibleProjectsUntimed(actor: Actor, action: string): Prom
   const allowed = new Set<string>();
   // Membership is access (C3): an account member reaches the account's one
   // workspace at the member tier while it is not split_pending.
-  if (rec.accountRoleKey === 'member' && facts.soleProjectId && roles.byKey.get('project:member')?.actions.has(action)) {
+  const implicitTier = implicitProjectTierKey(rec.accountRoleKey);
+  if (implicitTier && facts.soleProjectId && roles.byKey.get(`project:${implicitTier}`)?.actions.has(action)) {
     allowed.add(facts.soleProjectId);
   }
   for (const [projectId, roleIds] of rec.projectSystemRoleIds) {
@@ -670,14 +672,16 @@ export async function objectRuleFor(actor: Actor, projectId: string, objectType:
     customRoleAllows(rec, 'project', 'project.read', { type: 'project', id: projectId });
   if (!inProject) return NO_OBJECT;
   const managerTier = systemRole !== null && systemRole.actions.has('project.write');
+  const guest = guestTier(systemRole);
   const [grants, unscoped] = await Promise.all([loadObjectGrants(projectId, objectType), unscopedDefaultFor(objectType)]);
-  const ungrantedOpen = managerTier || unscoped === 'open';
+  // AD88: a guest gets no type's open default; only a grant that names them opens an object.
+  const ungrantedOpen = managerTier || (unscoped === 'open' && !guest);
 
   const groups = new Set(rec.groupIds);
   return {
-    usable: (id) => grantRuleAllows(objectType, grants.get(id), principal.id, groups, ungrantedOpen, id),
+    usable: (id) => grantRuleAllows(objectType, grants.get(id), principal.id, groups, ungrantedOpen, id, guest),
     // An object no grant row names passes, and so does every object a grant row names.
-    everyUsable: ungrantedOpen && [...grants.values()].every((principals) => grantRuleAllows(objectType, principals, principal.id, groups, ungrantedOpen)),
+    everyUsable: ungrantedOpen && [...grants.values()].every((principals) => grantRuleAllows(objectType, principals, principal.id, groups, ungrantedOpen, undefined, guest)),
   };
 }
 
@@ -714,11 +718,11 @@ async function objectAccessGate(actor: Actor): Promise<ObjectAccessGate> {
  *
  *   user     -> that user
  *   group    -> any member of that group
- *   project  -> everyone with access to the project. The grant map is loaded
- *               per project, so a `project` row here is always the caller's
- *               own project, and the caller has already passed the
- *               project-role check. The DB shape check keeps `principal_id =
- *               scope_id` for every writer.
+ *   project  -> everyone with access to the project but its guests (AD88).
+ *               The grant map is loaded per project, so a `project` row here
+ *               is always the caller's own project, and the caller has
+ *               already passed the project-role check. The DB shape check
+ *               keeps `principal_id = scope_id` for every writer.
  *
  * Any other kind grants nothing.
  */
@@ -726,8 +730,10 @@ export function objectGrantReaches(
   grant: { principalType: string; principalId: string },
   principalId: string,
   groupIds: ReadonlySet<string>,
+  /** The caller is a guest (AD88): a `project` row ("everyone in the workspace") does not name them. */
+  guest = false,
 ): boolean {
-  if (grant.principalType === 'project') return true;
+  if (grant.principalType === 'project') return !guest;
   if (grant.principalType === 'user') return grant.principalId === principalId;
   if (grant.principalType === 'group') return groupIds.has(grant.principalId);
   return false;
@@ -804,11 +810,13 @@ export async function objectUsable(
   managerTier: boolean,
   /** The object's id, for the objects open to every member ({@link openToEveryMember}). */
   objectId?: string,
+  /** The caller is a guest (AD88, {@link guestTier}): no open default, no `project` row, no My Kortix. */
+  guest = false,
 ): Promise<boolean> {
   // The type's default is read only when no grant row and no tier decides.
   const ungranted = !grantsForObject || grantsForObject.length === 0;
-  const ungrantedOpen = managerTier || (ungranted && (await unscopedDefaultFor(objectType)) === 'open');
-  return grantRuleAllows(objectType, grantsForObject, principalId, new Set(groupIds), ungrantedOpen, objectId);
+  const ungrantedOpen = managerTier || (!guest && ungranted && (await unscopedDefaultFor(objectType)) === 'open');
+  return grantRuleAllows(objectType, grantsForObject, principalId, new Set(groupIds), ungrantedOpen, objectId, guest);
 }
 
 /**
@@ -823,11 +831,13 @@ function grantRuleAllows(
   groups: ReadonlySet<string>,
   ungrantedOpen: boolean,
   objectId?: string,
+  guest = false,
 ): boolean {
   if (!grantsForObject || grantsForObject.length === 0) {
-    return ungrantedOpen || (objectId !== undefined && openToEveryMember(objectType, objectId));
+    // AD88: My Kortix is no agent shared with a guest; a guest starts sessions only with agents shared with them.
+    return ungrantedOpen || (!guest && objectId !== undefined && openToEveryMember(objectType, objectId));
   }
-  return grantsForObject.some((g) => objectGrantReaches(g, principalId, groups));
+  return grantsForObject.some((g) => objectGrantReaches(g, principalId, groups, guest));
 }
 
 // ─── Principal resolution ───────────────────────────────────────────────────
@@ -1100,10 +1110,33 @@ export function resolvePrincipal(principal: PrincipalRef, accountId: string): Pr
 }
 
 function accountRoleRank(key: string | null): number {
-  if (key === 'owner') return 3;
-  if (key === 'admin') return 2;
-  if (key === 'member') return 1;
+  if (key === 'owner') return 4;
+  if (key === 'admin') return 3;
+  if (key === 'member') return 2;
+  if (key === 'guest') return 1;
   return 0;
+}
+
+/**
+ * The system project role an account role reaches the account's one
+ * workspace at without a project row (design.md §3.2 C3, "membership is
+ * access"): `member` for an account member, `guest` for an account guest
+ * (Drive-style Access Plan AD88). Owners and admins hold `manager`
+ * implicitly ({@link isImplicitManager}); anything else, none.
+ */
+function implicitProjectTierKey(accountRoleKey: string | null): 'member' | 'guest' | null {
+  return accountRoleKey === 'member' || accountRoleKey === 'guest' ? accountRoleKey : null;
+}
+
+/**
+ * Whether the caller's effective system role on a project is the guest tier
+ * (Drive-style Access Plan AD88). A guest sees only what is shared with them:
+ * no object type's open default, no `project` grant ("everyone in the
+ * workspace"), no My Kortix, and no general access. A guest who also holds a
+ * stronger project role there (a split_pending account's grant) is that role.
+ */
+export function guestTier(systemRole: { key: string } | null): boolean {
+  return systemRole?.key === 'guest';
 }
 
 /**
@@ -1124,12 +1157,13 @@ function effectiveProjectRole(
   if (isImplicitManager(rec.accountRoleKey)) {
     const manager = roles.byKey.get('project:manager');
     if (manager) best = manager;
-  } else if (rec.accountRoleKey === 'member' && soleProjectId !== null && projectId === soleProjectId) {
+  } else if (implicitProjectTierKey(rec.accountRoleKey) && soleProjectId !== null && projectId === soleProjectId) {
     // MEMBERSHIP IS ACCESS (design.md §3.2 C3): an account member reaches the
-    // account's one workspace at the member tier. A split_pending account has
-    // no sole workspace, so its members keep per-project grants.
-    const member = roles.byKey.get('project:member');
-    if (member) best = member;
+    // account's one workspace at the member tier, an account guest at the
+    // guest tier (AD88). A split_pending account has no sole workspace, so its
+    // members keep per-project grants.
+    const tier = roles.byKey.get(`project:${implicitProjectTierKey(rec.accountRoleKey)}`);
+    if (tier) best = tier;
   }
   for (const roleId of rec.projectSystemRoleIds.get(projectId) ?? []) {
     const role = roles.byId.get(roleId);
@@ -1142,7 +1176,7 @@ function effectiveProjectRole(
 type SystemRoleIndex = Awaited<ReturnType<typeof loadSystemRoles>>;
 
 function projectRoleRank(key: string): number {
-  return key === 'manager' ? 2 : key === 'member' ? 1 : 0;
+  return key === 'manager' ? 3 : key === 'member' ? 2 : key === 'guest' ? 1 : 0;
 }
 
 
@@ -1326,8 +1360,10 @@ export const CLOSING_OWNER_ACTIONS: ReadonlySet<string> = new Set([
  *   owner / admin  the account-scope system role;
  *   manager        project `manager` on W, directly or through a group;
  *   member         an account member of a 1:1 (or project-less) workspace, or
- *                  any project grant on W (a split_pending account), or a
- *                  custom role that reads W;
+ *                  a project `member` grant on W (a split_pending account), or
+ *                  a custom role that reads W;
+ *   guest          an account guest of a 1:1 (or project-less) workspace, or
+ *                  a project `guest` grant on W (AD88);
  *   null           no access, and on a closing workspace everyone but owners.
  * The list, the record and the Members table all call this one function.
  */
@@ -1349,9 +1385,57 @@ export async function workspaceRoleFor(actor: Actor, workspaceId: string): Promi
   const projectRoleKeys = (rec.projectSystemRoleIds.get(id) ?? []).map((roleId) => roles.byId.get(roleId)?.key);
   if (projectRoleKeys.includes('manager')) return 'manager';
   if (rec.accountRoleKey === 'member' && (facts.soleProjectId === id || id === accountId)) return 'member';
-  if (projectRoleKeys.length > 0) return 'member';
+  if (projectRoleKeys.includes('member')) return 'member';
   if (customRoleAllows(rec, 'project', 'project.read', { type: 'project', id })) return 'member';
+  if (rec.accountRoleKey === 'guest' && (facts.soleProjectId === id || id === accountId)) return 'guest';
+  if (projectRoleKeys.includes('guest')) return 'guest';
   return null;
+}
+
+/**
+ * Whether `actor` reaches project `projectId` as a guest (Drive-style Access
+ * Plan AD88, {@link guestTier}): its effective system role there is `guest`.
+ * The question every "everyone in the workspace" audience asks before it
+ * counts the caller in: a session or App shared with the project, a general
+ * access row. A connector account or secret open to the project still reaches
+ * a guest's session through its agent (AD87: they act through the agent); a
+ * guest holds no secret or connector action of their own. False for an
+ * operator acting as the account, a service account and a principal that does
+ * not reach the project. Reads IAM's memos only.
+ */
+export async function actsAsGuest(actor: Actor, projectId: string): Promise<boolean> {
+  if (isImpersonatingAccount(actor.userId, actor.accountId)) return false;
+  return guestIn(actingPrincipal(actor), actor.accountId, projectId);
+}
+
+/**
+ * The rung of the workspace ladder (`WORKSPACE_ROLES`) that a service
+ * account holds in project `projectId` from its own system roles, the best
+ * one: its account role (owner, admin, guest) and its project roles (manager,
+ * member, guest). Null: it holds none, or a custom role only. Drive-style
+ * Access Plan AD86 binds one to every agent (B5); AD87 reads it.
+ */
+export async function serviceAccountLadderRole(serviceAccountId: string, accountId: string, projectId: string): Promise<WorkspaceRole | null> {
+  const [rec, roles] = await Promise.all([resolvePrincipal({ type: 'service_account', id: serviceAccountId }, accountId), loadSystemRoles()]);
+  if (!rec) return null;
+  const keys = [rec.accountRoleKey, ...(rec.projectSystemRoleIds.get(projectId) ?? []).map((roleId) => roles.byId.get(roleId)?.key)];
+  let best: WorkspaceRole | null = null;
+  for (const key of keys) {
+    if (!key || !(WORKSPACE_ROLES as readonly string[]).includes(key)) continue;
+    if (best === null || workspaceRoleRank(key as WorkspaceRole) > workspaceRoleRank(best)) best = key as WorkspaceRole;
+  }
+  return best;
+}
+
+/** {@link actsAsGuest} for a person by id: a share audience that knows the user and the account, not a request. */
+export function userIsGuestIn(userId: string, accountId: string, projectId: string): Promise<boolean> {
+  return guestIn({ type: 'user', id: userId }, accountId, projectId);
+}
+
+async function guestIn(principal: PrincipalRef, accountId: string, projectId: string): Promise<boolean> {
+  const [rec, facts] = await Promise.all([resolvePrincipal(principal, accountId), workspaceFactsOf(accountId)]);
+  if (!rec || rec.kind !== 'member' || rec.isSuperAdmin) return false;
+  return guestTier(effectiveProjectRole(await loadSystemRoles(), rec, projectId, facts.soleProjectId));
 }
 
 /**
@@ -1373,16 +1457,19 @@ export async function workspaceRoleFor(actor: Actor, workspaceId: string): Promi
 export async function configAudienceOf(actor: Actor, projectId: string): Promise<ConfigAudience> {
   const reach = await authorize(actor, 'project.read', { type: 'project', id: projectId });
   if (!reach.allowed) return NO_CONFIG_AUDIENCE;
-  if (reach.reason === 'super_admin' || reach.reason === 'impersonation') return { reaches: true, ownerOrAdmin: true, roleIds: new Set() };
+  if (reach.reason === 'super_admin' || reach.reason === 'impersonation') return { reaches: true, ownerOrAdmin: true, roleIds: new Set(), guest: false };
   const rec = await resolvePrincipal(actingPrincipal(actor), actor.accountId);
   if (!rec) return NO_CONFIG_AUDIENCE;
   const roleIds = new Set(rec.projectSystemRoleIds.get(projectId) ?? []);
+  const roles = await loadSystemRoles();
   if (isImplicitManager(rec.accountRoleKey)) {
-    const manager = (await loadSystemRoles()).byKey.get('project:manager');
+    const manager = roles.byKey.get('project:manager');
     if (manager) roleIds.add(manager.roleId);
   }
   for (const held of rec.customRoles) if (held.scopeType === 'account' || held.scopeId === projectId) roleIds.add(held.roleId);
-  return { reaches: true, ownerOrAdmin: isImplicitManager(rec.accountRoleKey), roleIds };
+  // AD88: a guest gets no general access, the workspace's row or a role's: only grants that name them.
+  const guest = guestTier(effectiveProjectRole(roles, rec, projectId, (await workspaceFactsOf(actor.accountId)).soleProjectId));
+  return { reaches: true, ownerOrAdmin: isImplicitManager(rec.accountRoleKey), roleIds, guest };
 }
 
 /** {@link configAudienceOf}'s answer. */
@@ -1390,6 +1477,12 @@ export interface ConfigAudience {
   reaches: boolean;
   ownerOrAdmin: boolean;
   roleIds: ReadonlySet<string>;
+  /**
+   * The principal reaches the project as a guest (Drive-style Access Plan
+   * AD88, {@link guestTier}): no general access row reaches it, the
+   * workspace's or a role's, on config paths or Files folders. Absent: false.
+   */
+  guest?: boolean;
 }
 
 const NO_CONFIG_AUDIENCE: ConfigAudience = { reaches: false, ownerOrAdmin: false, roleIds: new Set() };

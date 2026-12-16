@@ -57,6 +57,7 @@ import {
   type ConfigGrantRow,
   configGrantsOf,
   type GeneralAccessRow,
+  createdKindOf,
   levelTreeSources,
   listConfigGrants,
   listConfigRows,
@@ -259,6 +260,13 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
         if (row.path === f.tree) continue;
         if (held.some((g) => g.principalType === 'agent' && g.principalId === f.serviceAccountId && g.path === row.path)) continue;
         await set(row.path, { type: 'agent', id: f.serviceAccountId }, row.level, 'seed');
+      }
+    }
+    // AD89 with AD19: whoever adds a connector file manages that file, never its folder. Flag off: no grant, as before.
+    if (input.on && input.creator) {
+      for (const path of input.added) {
+        if (createdKindOf(path, root) !== 'connector' || holds(input.creator, treePath(path, root), 'manage')) continue;
+        await set(treePath(path, root), input.creator, 'manage', 'system', input.creator.type === 'user' ? input.creator.id : null);
       }
     }
   });

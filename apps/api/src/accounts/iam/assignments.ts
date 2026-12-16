@@ -40,6 +40,7 @@ import { requireEntitlement } from './http-helpers';
 import { readJsonObject } from '../../shared/http-body';
 import { isUuid } from '../../shared/validate';
 import { accountIdParam } from '../../shared/route-params';
+import { agentShareWarning } from '../../iam/agent-share-warning';
 
 const PRINCIPAL_TYPES = ['user', 'group', 'service_account', 'pending', 'project'] as const;
 const SCOPE_TYPES = ['account', 'project'] as const;
@@ -237,7 +238,17 @@ export function registerIamAssignmentsRoutes(): void {
         body: { content: { 'application/json': { schema: z.record(z.string(), z.any()) } } },
       },
       responses: {
-        201: json(AssignmentSchema, 'Created assignment'),
+        201: json(AssignmentSchema.extend({
+          warning: z.object({
+            code: z.literal('agent_role_above_person'),
+            message: z.string(),
+            agent: z.string(),
+            agent_role: z.string(),
+            person_role: z.string().nullable(),
+          }).optional().openapi({
+            description: 'An agent (`object_type: agent`) shared with a person or everyone in the workspace whose role is below the agent\'s (an agent with no role of its own counts as `owner`): they can act through the agent. The grant is made.',
+          }),
+        }), 'Created assignment'),
         ...errors(400, 401, 402, 403, 404, 409),
       },
     }),
@@ -330,7 +341,12 @@ export function registerIamAssignmentsRoutes(): void {
       });
       resyncSecretAudience(row);
       resyncAgentFolderMounts(row);
-      return c.json(serialize(row, (await workspaceFactsOf(accountId)).soleProjectId), 201);
+      // AD87: an agent shared with a person below its role warns; the grant stands.
+      const warning =
+        objectType === 'agent' && typeof objectId === 'string' && scopeType === 'project' && scopeId
+          ? await agentShareWarning({ accountId, projectId: scopeId, agentName: objectId, principal: { type: principalType, id: principalId } })
+          : null;
+      return c.json({ ...serialize(row, (await workspaceFactsOf(accountId)).soleProjectId), ...(warning ? { warning } : {}) }, 201);
     },
   );
 

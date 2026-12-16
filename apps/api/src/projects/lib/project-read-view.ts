@@ -25,6 +25,7 @@ import { projectSessions } from '@kortix/db';
 import { type AnyColumn, type SQL, and, eq, exists, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { isAgentPrincipalActor } from '../../iam/actor';
+import { userIsGuestIn } from '../../iam/authorize';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../../shared/db';
@@ -134,7 +135,11 @@ export async function spawnAncestorIds(projectId: string, sessionId: string, hid
 
 export async function projectReadView(c: Context, loaded: LoadedProject): Promise<ProjectReadView> {
   const bound = callerKortixSessionId(c);
-  const hidden = [...(await hiddenSpaceIds(loaded.row.projectId, loaded.userId, bound))];
+  const [hidden, guest] = await Promise.all([
+    hiddenSpaceIds(loaded.row.projectId, loaded.userId, bound).then((ids) => [...ids]),
+    // AD88: a guest opens no session shared with the whole workspace.
+    userIsGuestIn(loaded.userId, loaded.row.accountId, loaded.row.projectId),
+  ]);
   // The sessions this caller may open, by the session list's SQL rules
   // (`sessionListViewerSql`, the twin of `isProjectSessionVisibleTo`).
   // Deleted sessions stay in: their work is still the caller's.
@@ -150,6 +155,7 @@ export async function projectReadView(c: Context, loaded: LoadedProject): Promis
       canManageProject: false,
       accountSessionOversight: false,
       hiddenSpaceIds: new Set(hidden),
+      guest,
     }),
   );
   const visibleSessionIdsSql = db

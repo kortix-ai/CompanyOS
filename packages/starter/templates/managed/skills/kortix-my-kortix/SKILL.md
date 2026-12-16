@@ -254,7 +254,7 @@ You are the expert on all of Kortix. Before you advise on or act in an area, loa
 | Artifact | A document or a page from the workspace's files, shared with a link. [kortix-artifacts] | Artifacts |
 | Files and Drive | The workspace's shared files. Each person also has a private folder. [kortix-drives] | Files, Drive |
 | Memory | What the workspace remembers. What you remember about this person lives in their `Memory/mykortix` folder: they ask you about it. | Files |
-| People | The members of the workspace, their workspace role (owner, admin, manager or member), groups and invitations. Joining the workspace is access to it. | Workspace settings → Members |
+| People | The members of the workspace, their workspace role (owner, admin, manager, member or guest), groups and invitations. Joining the workspace is access to it; a guest reaches only the agents, folders and Apps shared with them by name, never what is shared with everyone, and creates nothing. Sharing an agent with a person below its role works and warns: they can act through the agent. | Workspace settings → Members |
 | Usage and billing | The workspace's plan, credits and what the work used. Each workspace pays for itself. | Workspace settings → Plan, Usage |
 | Models | Which AI model each agent uses. | Workspace settings → Models |
 | Change request | A change to the workspace files. It is live once it merges. Until then it waits in Review. | Review |

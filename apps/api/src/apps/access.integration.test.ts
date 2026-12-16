@@ -4,9 +4,11 @@ import {
   accountMembers,
   accounts,
   appAccessGrants,
+  appAgentAccessGrants,
   apps,
   createDb,
   projects,
+  serviceAccounts,
   type Database,
 } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -38,6 +40,8 @@ const GROUP_ID = '00000000-0000-4000-a000-00000000b106';
 const FOREIGN_ACCOUNT_ID = '00000000-0000-4000-a000-00000000b107';
 const FOREIGN_MEMBER_ID = '00000000-0000-4000-a000-00000000b108';
 const FOREIGN_GROUP_ID = '00000000-0000-4000-a000-00000000b109';
+const AGENT_ID = '00000000-0000-4000-a000-00000000b10a';
+const OTHER_PROJECT_AGENT_ID = '00000000-0000-4000-a000-00000000b10b';
 
 let integrationDb: Database | null = null;
 function testDb(): Database {
@@ -50,6 +54,7 @@ function testDb(): Database {
 async function cleanup(): Promise<void> {
   const database = testDb();
   await database.delete(apps).where(eq(apps.projectId, PROJECT_ID));
+  await database.delete(serviceAccounts).where(eq(serviceAccounts.accountId, ACCOUNT_ID));
   await database.delete(projects).where(eq(projects.projectId, PROJECT_ID));
   await database.delete(accounts).where(eq(accounts.accountId, ACCOUNT_ID));
   await database.delete(accounts).where(eq(accounts.accountId, FOREIGN_ACCOUNT_ID));
@@ -90,6 +95,7 @@ describeWithDb('App access persistence — real PostgreSQL', () => {
       revision: 1,
       member_ids: [],
       group_ids: [],
+      agent_ids: [],
       password_configured: false,
       viewer_token_scope: 'identity',
     });
@@ -117,6 +123,7 @@ describeWithDb('App access persistence — real PostgreSQL', () => {
       revision: 2,
       member_ids: [],
       group_ids: [],
+      agent_ids: [],
       password_configured: true,
       viewer_token_scope: 'identity',
     });
@@ -149,6 +156,7 @@ describeWithDb('App access persistence — real PostgreSQL', () => {
       revision: 2,
       member_ids: [MEMBER_ID],
       group_ids: [GROUP_ID],
+      agent_ids: [],
       password_configured: false,
       viewer_token_scope: 'identity',
     });
@@ -185,6 +193,39 @@ describeWithDb('App access persistence — real PostgreSQL', () => {
     const scope = await persistAppAccessPolicy(kept, { mode: 'password', viewerTokenScope: 'api' });
     expect(scope.accessRevision).toBe(5);
     expect((await persistAppAccessPolicy(scope, { mode: 'password', viewerTokenScope: 'api' })).accessRevision).toBe(5);
+  });
+
+  test('an agent joins the restricted allow-list; a save that names no agents keeps them (AD90)', async () => {
+    const app = await seedApp();
+    await testDb().insert(serviceAccounts).values([
+      { serviceAccountId: AGENT_ID, accountId: ACCOUNT_ID, projectId: PROJECT_ID, agentName: 'research', name: 'agent:research', secretHash: 'hash-b10a', publicPrefix: 'kortix_sa_b10a' },
+      { serviceAccountId: OTHER_PROJECT_AGENT_ID, accountId: ACCOUNT_ID, projectId: null, agentName: null, name: 'ci bot', secretHash: 'hash-b10b', publicPrefix: 'kortix_sa_b10b' },
+    ]);
+
+    expect(await validateAppAccessPrincipals(ACCOUNT_ID, { memberIds: [], groupIds: [], agentIds: [AGENT_ID], projectId: PROJECT_ID })).toEqual({ ok: true });
+    // A service account that is no agent identity of this project is refused.
+    expect(await validateAppAccessPrincipals(ACCOUNT_ID, { memberIds: [], groupIds: [], agentIds: [OTHER_PROJECT_AGENT_ID], projectId: PROJECT_ID })).toEqual({
+      ok: false,
+      principalType: 'agent',
+      principalId: OTHER_PROJECT_AGENT_ID,
+    });
+
+    const shared = await persistAppAccessPolicy(app, { mode: 'restricted', memberIds: [MEMBER_ID], agentIds: [AGENT_ID, AGENT_ID] });
+    expect(shared.accessRevision).toBe(2);
+    expect((await serializeAppAccessPolicy(shared)).agent_ids).toEqual([AGENT_ID]);
+    // An older client's save names members only: the agent stays and the revision does not move.
+    const older = await persistAppAccessPolicy(shared, { mode: 'restricted', memberIds: [MEMBER_ID] });
+    expect(older.accessRevision).toBe(2);
+    expect((await serializeAppAccessPolicy(older)).agent_ids).toEqual([AGENT_ID]);
+    // An explicit empty list removes it.
+    const removed = await persistAppAccessPolicy(older, { mode: 'restricted', memberIds: [MEMBER_ID], agentIds: [] });
+    expect(removed.accessRevision).toBe(3);
+    expect(await testDb().select().from(appAgentAccessGrants).where(eq(appAgentAccessGrants.appId, APP_ID))).toHaveLength(0);
+    // Leaving restricted mode drops the agent rows with the member rows.
+    await persistAppAccessPolicy(removed, { mode: 'restricted', memberIds: [MEMBER_ID], agentIds: [AGENT_ID] });
+    const project = await persistAppAccessPolicy({ ...removed, accessMode: 'restricted' }, { mode: 'project' });
+    expect((await serializeAppAccessPolicy(project)).agent_ids).toEqual([]);
+    expect(await testDb().select().from(appAgentAccessGrants).where(eq(appAgentAccessGrants.appId, APP_ID))).toHaveLength(0);
   });
 
   test('restricted principals must belong to the App account', async () => {

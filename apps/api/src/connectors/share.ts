@@ -37,6 +37,13 @@ export interface SecretGrant {
 export interface ShareSubject {
   userId: string;
   groupIds: string[];
+  /**
+   * The subject reaches the project as a guest (Drive-style Access Plan AD88):
+   * what is shared with everyone in the workspace (a `project` session, a
+   * `project` App) does not reach them; only an owner, a member grant or a
+   * group grant does. Absent: not a guest (the caller named no project).
+   */
+  guest?: boolean;
 }
 
 /** The dashboard's three sharing options, before persistence. */
@@ -86,11 +93,16 @@ export function parseSharingIntent(body: any, fallbackOwner: string): SharingInt
  *  memberships and does not re-resolve). If one appears, it must call
  *  `invalidateRequestMemo('share-subject:' + userId)` after its write, like
  *  `git.ts` and `session-connector-bindings.ts` do for their memos. */
-export async function resolveShareSubject(userId: string): Promise<ShareSubject> {
-  return requestMemo(`share-subject:${userId}`, async () => {
-    const rows = await groupIdsOfUser(userId);
-    return { userId, groupIds: rows.map((r) => r.groupId) };
-  });
+export async function resolveShareSubject(userId: string, scope?: { accountId: string; projectId: string }): Promise<ShareSubject> {
+  const [base, guest] = await Promise.all([
+    requestMemo(`share-subject:${userId}`, async () => {
+      const rows = await groupIdsOfUser(userId);
+      return { userId, groupIds: rows.map((r) => r.groupId) };
+    }),
+    // AD88: read from IAM's principal memo, so it adds no query to a request that authorized already.
+    scope ? import('../iam/authorize').then(({ userIsGuestIn }) => userIsGuestIn(userId, scope.accountId, scope.projectId)) : false,
+  ]);
+  return guest ? { ...base, guest: true } : base;
 }
 
 /* ─── Session sharing — default private; team-wide or select-members ───────────
@@ -220,7 +232,8 @@ export function isSessionVisibleTo(
   if (!isSessionTargetVisibleToCaller(ownership)) return false;
 
   if (ownerId && ownerId === subject.userId) return true;
-  if (visibility === 'project') return true;
+  // AD88: a session shared with the whole workspace does not reach its guests.
+  if (visibility === 'project') return subject.guest !== true;
   if (visibility === 'restricted') {
     for (const g of grants) {
       if (g.principalType === 'member' && g.principalId === subject.userId) return true;

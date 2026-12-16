@@ -105,6 +105,7 @@ import { makeDbGatewayDeps } from './db-deps-gateway';
 import {
   resolveAccountHolder,
   resolveAdmin,
+  resolveConnectorCreator,
   resolveConnectionsManager,
   resolvePrincipal,
   resolveProjectPrincipal,
@@ -142,6 +143,7 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
   featureFlagEnabled: projectFeatureFlagEnabled,
   discordAvailable: discordConfigured,
   resolveAdmin,
+  resolveConnectorCreator,
   resolveConnectionsManager,
   resolveAccountHolder,
   sessionVisibleTo,

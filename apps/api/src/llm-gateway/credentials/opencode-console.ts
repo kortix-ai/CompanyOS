@@ -104,7 +104,8 @@ export function parseOpencodeLogin(value: string): OpencodeLogin | null {
   if (!value.startsWith('{')) return null;
   try {
     const parsed = JSON.parse(value) as Partial<OpencodeLogin>;
-    return parsed.type === 'oauth' && typeof parsed.access === 'string' && typeof parsed.refresh === 'string'
+    // A Google AI Ultra plan login has this shape plus `plan`: its refresh token is Google's, never sent to OpenCode.
+    return parsed.type === 'oauth' && !('plan' in parsed) && typeof parsed.access === 'string' && typeof parsed.refresh === 'string'
       ? parsed as OpencodeLogin : null;
   } catch {
     return null;

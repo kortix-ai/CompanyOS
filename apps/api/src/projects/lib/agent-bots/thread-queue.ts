@@ -59,9 +59,14 @@ export async function waitingThreadRoots(chatId: string): Promise<string[]> {
 
 /** Threads of a chat that hold a worker or wait for one. Read in the caller's transaction. */
 export async function busyThreadCount(tx: Tx, chatId: string): Promise<number> {
-  // The line first: a thread that starts between the two reads counts twice, never not at all.
-  const waiting = (await waitingThreads(tx, chatId)).length;
-  return waiting + (await runningThreads(tx, chatId));
+  // The line first, and each thread once: one that starts between the two reads is in both.
+  const busy = new Set((await waitingThreads(tx, chatId)).map((thread) => thread.root));
+  const running = await tx
+    .select({ root: agentChatRuns.threadRootId, run: agentChatRuns.runId })
+    .from(agentChatRuns)
+    .where(and(eq(agentChatRuns.chatId, chatId), eq(agentChatRuns.trigger, 'thread'), eq(agentChatRuns.status, 'running')));
+  for (const { root, run } of running) busy.add(root ?? run);
+  return busy.size;
 }
 
 /**

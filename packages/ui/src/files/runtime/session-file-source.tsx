@@ -47,7 +47,11 @@ export type AsleepPolicy = 'report' | 'skip' | 'wake';
 /** Read-only live bytes from an explicit session. Never adopts its runtime, and starts it only as `asleep` says. */
 export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'report'): FileSource {
   const { projectId, sessionId } = owner;
+  const client = useQueryClient();
   return useMemo(() => {
+    const filesKey = sessionFilesKey({ projectId, sessionId });
+    // An opened file reads under its own key: joined to a card's read in flight, it would wake nothing.
+    const policyKey = asleep === 'wake' ? ['wake'] : [];
     async function runtimeUrl() {
       const row = await getProjectSession(projectId, sessionId, { showErrors: false });
       if (!row.sandbox_url) throw new Error('This session has no available computer.');
@@ -62,7 +66,10 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
         if (policy === 'report' || !isSandboxNotReadyError(error)) throw error;
         if (policy === 'skip') throw new Error('This session has no available computer.');
         await wakeSession({ projectId, sessionId });
-        return read(await runtimeUrl());
+        const result = await read(await runtimeUrl());
+        // The cards that gave up while it slept draw now.
+        void client.invalidateQueries({ queryKey: filesKey, predicate: ({ queryKey }) => queryKey.at(-1) !== 'wake' });
+        return result;
       }
     }
     const scope = fileOwnerScope({ projectId, sessionId });
@@ -72,7 +79,7 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
       bytesOnly: true,
       editablePreview: false,
       useFileContent: (path) => useQuery({
-        queryKey: [...sessionFilesKey({ projectId, sessionId }), 'text', path],
+        queryKey: [...filesKey, 'text', path, ...policyKey],
         queryFn: async () => {
           if (!path) throw new Error('No file selected.');
           return readFrom((url) => readFile(path, url), asleep);
@@ -82,7 +89,7 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
       }),
       useBinaryBlob: (path) => {
         const queryClient = useQueryClient();
-        const queryKey = sessionBlobKey({ projectId, sessionId }, path);
+        const queryKey = [...sessionBlobKey({ projectId, sessionId }, path), ...policyKey];
         const query = useQuery({
           queryKey,
           queryFn: async () => {
@@ -114,5 +121,5 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
       upload: async () => { throw new Error('Embedded session previews are read-only.'); },
     };
     return source;
-  }, [projectId, sessionId, asleep]);
+  }, [projectId, sessionId, asleep, client]);
 }

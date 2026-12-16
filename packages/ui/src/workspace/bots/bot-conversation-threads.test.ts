@@ -43,6 +43,8 @@ describe('threadItems', () => {
   test('a closing reply that links to the document just posted draws no second card', () => {
     const link = { thread_root_id: 'a', text: `Done: [the plan](${url})` };
     expect(shown(threadItems([msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a', ...post }), msg('a2', 3, 'agent', link)]))).toEqual([0, 1, 0]);
+    const share = { thread_root_id: 'a', text: `Share it: https://kortix.com/share/artifact/${ID}` };
+    expect(shown(threadItems([msg('a1', 2, 'agent', { thread_root_id: 'a', ...post }), msg('a2', 3, 'agent', share)]))).toEqual([1, 0]);
     // A new ask, another thread, or a document handed over again shows it again.
     expect(
       shown(

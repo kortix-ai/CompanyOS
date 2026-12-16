@@ -1,4 +1,4 @@
-import type { BotChatWorker, BotMessage, BotRun } from '@kortix/sdk';
+import { parseArtifactUrl, type BotChatWorker, type BotMessage, type BotRun } from '@kortix/sdk';
 
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { messageArtifactUrls } from './bot-artifacts';
@@ -61,9 +61,10 @@ export function threadedItems(messages: readonly BotMessage[]): ConversationItem
     if (item.kind !== 'bot' || !item.artifacts?.length) return item;
     const shown = shownIn.get(thread) ?? new Set<string>();
     shownIn.set(thread, shown);
-    const handedOver = new Set(messageArtifactUrls({ text: '', artifacts: message.artifacts }));
-    const artifacts = item.artifacts.filter((url) => handedOver.has(url) || !shown.has(url));
-    for (const url of artifacts) shown.add(url);
+    const idOf = (url: string) => parseArtifactUrl(url)?.artifactId.toLowerCase() ?? url;
+    const handedOver = new Set(messageArtifactUrls({ text: '', artifacts: message.artifacts }).map(idOf));
+    const artifacts = item.artifacts.filter((url) => handedOver.has(idOf(url)) || !shown.has(idOf(url)));
+    for (const url of artifacts) shown.add(idOf(url));
     return artifacts.length === item.artifacts.length ? item : { ...item, artifacts: artifacts.length > 0 ? artifacts : undefined };
   });
 }

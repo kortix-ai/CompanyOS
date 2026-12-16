@@ -130,6 +130,10 @@ test('a sleeping computer: a preview leaves it asleep, and opening the file wake
   childAsleep = true;
   expect(await settled(await mount(<OwnedContent owner={owner} asleep="skip" />), 'no available computer')).toContain('no available computer');
   expect(requests.some((url) => url.includes('/start'))).toBe(false);
-  expect(await settled(await mount(<OwnedContent owner={owner} asleep="wake" />), 'CHILD CONTENT')).toContain('CHILD CONTENT');
+  // Both at once: the opened file never joins the card's read, and the card draws once the computer is up.
+  const both = await mount(<><OwnedContent owner={owner} asleep="skip" /><OwnedContent owner={owner} asleep="wake" /></>);
+  const texts = () => [...both.querySelectorAll('[data-content]')].map((node) => node.textContent?.includes('CHILD CONTENT'));
+  for (let i = 0; i < 40 && !texts().every(Boolean); i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(texts()).toEqual([true, true]);
   expect(requests.some((url) => url.includes('/sessions/ses_child/start'))).toBe(true);
 });

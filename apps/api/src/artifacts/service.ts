@@ -11,8 +11,8 @@
 //          when visibility is `project` or `public`, anyone with the link
 //          when `public` (the content server)
 //   list   who may view it, except another person's `public` artifact: a
-//          public link lists only once filed in a Library folder
-//          (`listArtifacts`)
+//          public link lists only once filed in a Library folder, or for
+//          a viewer who pinned it (`listArtifacts`)
 //   edit   who may write the path in Files (the folder rules of the drive),
 //          and a person in edit_user_ids who may view it (never a session),
 //          while the person who granted it (`edit_granted_by`) is still in the

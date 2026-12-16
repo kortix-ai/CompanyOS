@@ -114,7 +114,10 @@ jobs:
     name: Frontend build
     needs: changes
     if: needs.changes.outputs.frontend == 'true' || github.event_name != 'pull_request'
-    runs-on: ${{ vars.CI_RUNNER_L || 'ubuntu-24.04' }}
+    # 16 GB was not enough: the kernel killed the build twice in 100 runs
+    # (2026-12-07 the Turbopack compile, 2026-12-16 a static-page worker; each
+    # Next.js process inherits the 6 GB heap below). XL is a 32 GB runner.
+    runs-on: ${{ vars.CI_RUNNER_XL || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - name: Checkout

@@ -92,6 +92,7 @@ export default function ProjectIndexPage() {
     channelsOn: channels.enabled,
     newSessionRequested: isNewSessionRequested(searchParams),
     promptPending: cameWithPrompt,
+    setupPending: projectRow ? !onboarded : null,
   });
   const landingHref =
     landing.kind === 'space'

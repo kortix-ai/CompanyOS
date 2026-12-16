@@ -79,6 +79,8 @@ export interface BotActor {
   isAdmin: boolean;
   /** The caller's IAM groups, matched against the Bot's group grants. */
   groupIds: readonly string[];
+  /** AD88: the caller is a guest of the workspace (`BotAccessActor.guest`). */
+  guest: boolean;
   sessionId: string | null;
   /** Any session-bound credential: such a caller never configures or shares a Bot (`botAccess`). */
   sessionBound?: boolean;

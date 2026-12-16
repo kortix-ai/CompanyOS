@@ -186,6 +186,15 @@ describe('a new connector binds only a secret its creator may read (finding 7)',
     expect(root).not.toContain('EXAMPLE_TOKEN');
   });
 
+  test('Strix review 4: CREATOR adds a channel connector through a config save → held, as the connector route refuses it; an MCP one saves', async () => {
+    const channel = ['connectors:', '  - slug: example_channel', '    provider: channel', '    platform: slack', ''].join('\n');
+    const held = await save(creator, 'connectors/channel.yaml', channel);
+    expect(held).toMatchObject(HELD);
+    expect(held.reason).toContain('Connector "example_channel" uses the provider channel, which only a connector administrator adds.');
+    expect(fx.fileAtHead(w, 'connectors/channel.yaml')).toBeNull();
+    expect(await save(creator, 'connectors/plain.yaml', connectorFile('example-plain', null))).toMatchObject(APPLIED);
+  });
+
   test('READER (project.secret.read, the value open to them): the same binding saves', async () => {
     expect(await save(reader, 'connectors/read.yaml', connectorFile('example-read', 'EXAMPLE_TOKEN'))).toMatchObject(APPLIED);
   });

@@ -906,6 +906,13 @@ async function syncProjectConnectorsFenced(
     );
   }
 
+  // AD90 (Strix review 4): the App allow-lists follow the declared agents on every save path, a git push included.
+  const declaredAgents = manifest?.raw.agents;
+  if (declaredAgents && typeof declaredAgents === 'object' && !Array.isArray(declaredAgents) && Object.keys(declaredAgents).length > 0) {
+    const { pruneUndeclaredAgentsFromAppAllowLists } = await import('../apps/access');
+    await pruneUndeclaredAgentsFromAppAllowLists(projectId, new Set(Object.keys(declaredAgents)));
+  }
+
   // kortix.yaml owns project.name: a push that changes it renames the project.
   if (manifest) {
     const [current] = await db.select({ name: projectsView.name, metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);

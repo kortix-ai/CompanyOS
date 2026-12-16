@@ -37,7 +37,8 @@ const OWNER = crypto.randomUUID();
 const MANAGER = crypto.randomUUID();
 const MEMBER = crypto.randomUUID();
 const BOB = crypto.randomUUID();
-const USERS = [OWNER, MANAGER, MEMBER, BOB];
+const GUEST = crypto.randomUUID(); // account guest, project guest on PROJECT (AD88)
+const USERS = [OWNER, MANAGER, MEMBER, BOB, GUEST];
 const LEGAL = crypto.randomUUID(); // public, agents ['legal']
 const P_IN = crypto.randomUUID(); // private, MEMBER is in it
 const P_OUT = crypto.randomUUID(); // private, only BOB
@@ -99,7 +100,12 @@ beforeAll(async () => {
   await insertIntoView(db, accountMembers, [
     { userId: OWNER, accountId: ACCOUNT, accountRole: 'owner' as const, isSuperAdmin: false },
     ...[MANAGER, MEMBER, BOB].map((userId) => ({ userId, accountId: ACCOUNT, accountRole: 'member' as const, isSuperAdmin: false })),
+    { userId: GUEST, accountId: ACCOUNT, accountRole: 'guest' as const, isSuperAdmin: false },
   ]);
+  await db.execute(sql`
+    insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+    select ${ACCOUNT}::uuid, 'user', ${GUEST}::uuid, role_id, 'project', ${PROJECT}::uuid
+      from kortix.roles where account_id is null and scope_type = 'project' and key = 'guest'`);
   await insertIntoView(db, projectMembers, [
     { accountId: ACCOUNT, projectId: PROJECT, userId: MANAGER, projectRole: 'manager' },
     { accountId: ACCOUNT, projectId: PROJECT, userId: MEMBER, projectRole: 'member' },
@@ -202,6 +208,20 @@ describe('a member with no agent grant posts in a channel', () => {
     await expect(resolveAndAuthorizeAgentAs(actor, undefined, loaded, PROJECT, 'legal')).rejects.toMatchObject({ status: 403 });
     await expect(
       resolveAndAuthorizeAgentAs(actor, undefined, loaded, PROJECT, 'kortix', undefined, undefined, P_OUT),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe('a guest runs only agents shared with them by name (AD88, Strix review 4)', () => {
+  test('the create gate: no channel opens the project default to a guest, in #general or a public channel', async () => {
+    const actor = actorForUser(GUEST, ACCOUNT);
+    const [row] = await db.select().from(projects).where(eq(projects.projectId, PROJECT));
+    const loaded = { row, userId: GUEST };
+    await expect(
+      resolveAndAuthorizeAgentAs(actor, undefined, loaded, PROJECT, undefined, undefined, undefined, general),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      resolveAndAuthorizeAgentAs(actor, undefined, loaded, PROJECT, 'kortix', undefined, undefined, LEGAL),
     ).rejects.toMatchObject({ status: 403 });
   });
 });

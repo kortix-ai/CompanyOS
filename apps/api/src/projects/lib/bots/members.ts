@@ -7,7 +7,7 @@
 import { botMembers, botRuns, bots, projectSessionGrants, projectSessions } from '@kortix/db';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { sessionIntentToVisibility, setSessionSharing, type SessionVisibility, type SharingIntent } from '../../../connectors/share';
-import { resolvePrincipal } from '../../../iam/authorize';
+import { resolvePrincipal, userIsGuestIn } from '../../../iam/authorize';
 import { db } from '../../../shared/db';
 import type { BotMemberGrant } from './access';
 
@@ -30,6 +30,15 @@ function toGrant(row: Pick<MemberRow, 'principalType' | 'principalId'>): BotMemb
 export async function botActorGroupIds(userId: string, accountId: string): Promise<string[]> {
   const record = await resolvePrincipal({ type: 'user', id: userId }, accountId).catch(() => null);
   return [...(record?.groupIds ?? [])];
+}
+
+/**
+ * The caller's Bot reach in one workspace: their IAM groups and the guest
+ * verdict (AD88, Strix review 4: a `workspace` Bot is closed to a guest).
+ */
+export async function botActorReach(userId: string, accountId: string, projectId: string): Promise<{ groupIds: string[]; guest: boolean }> {
+  const [groupIds, guest] = await Promise.all([botActorGroupIds(userId, accountId), userIsGuestIn(userId, accountId, projectId)]);
+  return { groupIds, guest };
 }
 
 /** Every grant of one Bot, oldest first. */

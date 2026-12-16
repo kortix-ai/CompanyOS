@@ -16,6 +16,13 @@ export interface BotAccessActor {
   isAdmin: boolean;
   groupIds: readonly string[];
   /**
+   * AD88 (Strix review 4): the person is a guest of the workspace. A
+   * `workspace` Bot is shared with everyone in the workspace, which a guest is
+   * not part of: only the owner or a member grant naming them opens it.
+   * Required, so no caller can leave the verdict out.
+   */
+  guest: boolean;
+  /**
    * A sandbox credential (`KORTIX_TOKEN`): it acts for the person it names, and
    * a Bot's chat box names the Bot's owner while any member may prompt it. It
    * keeps `use`, never `configure` or `share`.
@@ -38,14 +45,15 @@ function granted(actor: BotAccessActor, members: readonly BotMemberGrant[]): boo
 /**
  * The caller's rights on one Bot:
  * - `configure` and `share`: the owner and workspace admins;
- * - `use`: not archived, and the owner, or `visibility: 'workspace'`, or a
- *   member grant for the caller or one of the caller's groups.
+ * - `use`: not archived, and the owner, or `visibility: 'workspace'` (never
+ *   for a guest, AD88), or a member grant for the caller or one of the
+ *   caller's groups.
  * An admin configures a private Bot but uses it only with a grant.
  */
 export function botAccess(bot: BotAccessRow, actor: BotAccessActor, members: readonly BotMemberGrant[]): BotAccess {
   const owner = bot.ownerUserId === actor.userId;
   const configure = !actor.sessionBound && (owner || actor.isAdmin);
-  const use = bot.archivedAt === null && (owner || bot.visibility === 'workspace' || granted(actor, members));
+  const use = bot.archivedAt === null && (owner || (bot.visibility === 'workspace' && !actor.guest) || granted(actor, members));
   return { use, configure, share: configure };
 }
 

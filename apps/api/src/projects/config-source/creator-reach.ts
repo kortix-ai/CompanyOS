@@ -28,6 +28,7 @@
  */
 import { apps, connectors, projectSecrets } from '@kortix/db';
 import { and, eq, isNull } from 'drizzle-orm';
+import { CREATOR_PROVIDERS } from '../../connectors/creator-providers';
 import type { AgentGrant } from '@kortix/db';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { db } from '../../shared/db';
@@ -120,6 +121,21 @@ export function boundSecretsOf(manifestText: string | null): Map<string, string>
   const out = new Map<string, string>();
   for (const spec of connectorSpecsOf(manifestText)) if (spec.auth.secret) out.set(spec.slug, spec.auth.secret.toUpperCase());
   return out;
+}
+
+/**
+ * The first connector the change adds, or moves to another provider, whose
+ * provider a connector creator may not add ({@link CREATOR_PROVIDERS}: not
+ * `channel`, `app` or `computer`). Null: every new provider is a creator's.
+ * Strix review 4: the connector route refuses these; a config save must too.
+ */
+export function providerBeyondReach(beforeText: string | null, afterText: string | null): { connector: string; provider: string } | null {
+  const before = new Map(connectorSpecsOf(beforeText).map((spec) => [spec.slug, spec.provider]));
+  for (const spec of connectorSpecsOf(afterText)) {
+    if (before.get(spec.slug) === spec.provider) continue;
+    if (!CREATOR_PROVIDERS.has(spec.provider)) return { connector: spec.slug, provider: spec.provider };
+  }
+  return null;
 }
 
 /**

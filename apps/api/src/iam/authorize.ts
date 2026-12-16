@@ -598,8 +598,10 @@ async function listAccessibleProjectsUntimed(actor: Actor, action: string): Prom
   // company project with no system project role at all.
   // AD88 (Strix review 3): a custom role lists for an account guest only an
   // action the guest role holds, as `authorize` decides it for them.
-  const customCounts = rec.accountRoleKey !== 'guest' || (roles.byKey.get('project:guest')?.actions.has(action) ?? false);
-  for (const ca of customCounts ? rec.customActions : []) {
+  // An account-wide grant lists nothing for them (Strix review 4): only one that names a project.
+  const accountGuest = rec.accountRoleKey === 'guest';
+  const customCounts = !accountGuest || (roles.byKey.get('project:guest')?.actions.has(action) ?? false);
+  for (const ca of customCounts ? (accountGuest ? projectScopedOnly(rec.customActions) : rec.customActions) : []) {
     if (ca.action !== action) continue;
     if (ca.scopeType === 'account') return { mode: 'all' };
     if (ca.scopeType === 'project' && ca.scopeId) allowed.add(ca.scopeId);
@@ -1215,7 +1217,14 @@ function guestCustomRoleAllows(
 ): boolean {
   if (!customRoleAllows(rec, 'project', action, obj)) return false;
   if (rec.kind !== 'member' || !guestTier(systemRole, rec.accountRoleKey)) return true;
-  return roles.byKey.get('project:guest')?.actions.has(toLegacyAction(action)) ?? false;
+  if (!(roles.byKey.get('project:guest')?.actions.has(toLegacyAction(action)) ?? false)) return false;
+  // Strix review 4: only a grant that names this project counts; an account-wide one shares nothing by name.
+  return customRoleAllows({ customActions: projectScopedOnly(rec.customActions) }, 'project', action, obj);
+}
+
+/** The custom role actions granted on one project, never account-wide (a guest's reach, AD88). */
+function projectScopedOnly(actions: CustomAction[]): CustomAction[] {
+  return actions.filter((ca) => ca.scopeType === 'project');
 }
 
 export function customRoleAllows(
@@ -1420,7 +1429,10 @@ export async function workspaceRoleFor(actor: Actor, workspaceId: string): Promi
   if (rec.accountRoleKey === 'member' && (facts.soleProjectId === id || id === accountId)) return 'member';
   if (projectRoleKeys.includes('member')) return 'member';
   // AD88 (Strix review 3): a custom role never lifts an account guest above the guest rung.
-  if (customRoleAllows(rec, 'project', 'project.read', { type: 'project', id })) return rec.accountRoleKey === 'guest' ? 'guest' : 'member';
+  // An account-wide grant names no project, so it gives an account guest none (Strix review 4).
+  if (rec.accountRoleKey === 'guest') {
+    if (customRoleAllows({ customActions: projectScopedOnly(rec.customActions) }, 'project', 'project.read', { type: 'project', id })) return 'guest';
+  } else if (customRoleAllows(rec, 'project', 'project.read', { type: 'project', id })) return 'member';
   if (rec.accountRoleKey === 'guest' && (facts.soleProjectId === id || id === accountId)) return 'guest';
   if (projectRoleKeys.includes('guest')) return 'guest';
   return null;

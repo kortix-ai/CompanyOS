@@ -579,7 +579,7 @@ accountInvitesRouter.openapi(
   // Staged `pending` assignments become this user's own. They are the
   // account's current staging (SCIM, an admin), not a replay of the invite.
   try {
-    await convertPendingAssignments(invite.accountId, invite.email, userId);
+    await convertPendingAssignments(invite.accountId, invite.email, userId, { guest: inviteAcceptRole(invite.initialRole) === 'guest' });
   } catch (err) {
     console.warn('[accept-invite] converting pending assignments failed', err);
   }

@@ -1444,6 +1444,12 @@ export async function convertPendingAssignments(
   accountId: string,
   email: string,
   userId: string,
+  /**
+   * AD88 (Strix review 4): the invitee joins as a guest. A staged project
+   * member or manager role converts at the guest tier: the project stays
+   * theirs, under the guest rules, as a demotion settles it.
+   */
+  opts: { guest: boolean } = { guest: false },
 ): Promise<void> {
   const principalId = pendingPrincipalId(email);
   const staged = await listAssignments({
@@ -1452,9 +1458,10 @@ export async function convertPendingAssignments(
     liveOnly: true,
   });
   for (const row of staged) {
+    const lifts = opts.guest && row.roleIsSystem && row.objectType === null && row.scopeType === 'project' && (row.roleKey === 'member' || row.roleKey === 'manager');
     await assignRole(SYSTEM_ACTOR, accountId, {
       principal: { type: 'user', id: userId },
-      roleId: row.roleId,
+      ...(lifts ? { roleKey: 'guest', exclusive: true } : { roleId: row.roleId }),
       scope: { type: row.scopeType as ScopeType, id: row.scopeId },
       ...(row.objectType && row.objectId
         ? { object: { type: row.objectType as ObjectType, id: row.objectId } }

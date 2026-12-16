@@ -7,11 +7,12 @@
 // with a compare-and-set that also checks expiry, so an invite that expired
 // between the read and the write applies nothing either.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accountGroupMembers, accountGroups, accountInvitations, accountMemberships, accounts } from '@kortix/db';
+import { accountGroupMembers, accountGroups, accountInvitations, accountMemberships, accounts, projects } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { createAccountToken } from '../repositories/account-tokens';
-import { assignRole, SYSTEM_ACTOR } from '../iam/assignments';
+import { assignPendingProjectRole, assignRole, listAssignments, SYSTEM_ACTOR } from '../iam/assignments';
+import { clearAuthorizeCaches, userIsGuestIn } from '../iam/authorize';
 import { interleave } from './helpers/interleave';
 
 const { app } = await import('../index');
@@ -99,6 +100,26 @@ afterAll(async () => {
   await db.execute(sql`DELETE FROM kortix.account_tokens WHERE account_id IN (${sql.join(all.map((id) => sql`${id}::uuid`), sql`, `)})`);
   await db.delete(accounts).where(inArray(accounts.accountId, all));
   await db.execute(sql`DELETE FROM auth.users WHERE id IN (${sql.join([OWNER, ...users].map((id) => sql`${id}::uuid`), sql`, `)})`);
+});
+
+describe('a guest invite accept keeps the guest a guest (AD88, Strix review 4)', () => {
+  test('a staged project:member row converts at the guest tier: the invitee is a guest, with no member row', async () => {
+    const projectId = crypto.randomUUID();
+    await db.insert(projects).values({ projectId, accountId: ACCOUNT, name: 'reaccept-guest', repoUrl: 'https://example.test/guest.git' });
+    const address = email();
+    // An earlier project invite staged member on the workspace; the account invite is then sent as guest.
+    await assignPendingProjectRole(ACCOUNT, address, { projectId, roleKey: 'member' });
+    const user = await invitee(address);
+    const [row] = await db
+      .insert(accountInvitations)
+      .values({ accountId: ACCOUNT, email: address, invitedBy: OWNER, initialRole: 'guest', expiresAt: new Date(Date.now() + 86_400_000) })
+      .returning({ inviteId: accountInvitations.inviteId });
+    expect((await user.accept(row!.inviteId)).status).toBe(200);
+    clearAuthorizeCaches();
+    const direct = await listAssignments({ accountId: ACCOUNT, principal: { type: 'user', id: user.id }, scopeType: 'project' });
+    expect(direct.filter((r) => r.roleIsSystem && r.objectType === null).map((r) => r.roleKey)).not.toContain('member');
+    expect(await userIsGuestIn(user.id, ACCOUNT, projectId)).toBe(true);
+  });
 });
 
 describe('invite re-entry and expiry (real PostgreSQL)', () => {

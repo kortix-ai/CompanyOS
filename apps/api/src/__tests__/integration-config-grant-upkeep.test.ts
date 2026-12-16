@@ -442,7 +442,7 @@ describe('an App allow-list names an agent by the service account kept for its n
     await db.insert(appAgentAccessGrants).values({ appId, serviceAccountId: id });
     const listed = async () => (await db.select({ id: appAgentAccessGrants.serviceAccountId }).from(appAgentAccessGrants).where(eq(appAgentAccessGrants.appId, appId))).map((r) => r.id);
     const revision = async () => (await db.select({ r: apps.accessRevision }).from(apps).where(eq(apps.appId, appId)))[0]!.r;
-    return { w, id, listed, revision };
+    return { w, id, appId, listed, revision };
   }
 
   test('a deleted agent leaves the allow-list, so an agent made later under its name opens nothing; the App signs its viewers out', async () => {
@@ -473,6 +473,33 @@ describe('an App allow-list names an agent by the service account kept for its n
     const { w, id, listed } = await appWorld('drafter');
     await save(w, [{ path: 'agents/drafter.yaml', content: agentFile('drafter', LISTS.reader!) }]);
     expect(await listed()).toEqual([id]);
+  });
+
+  /** The root with one more agent declared in it (no agent file). */
+  const rootWithInline = (name: string) => `${CONFIG['kortix.yaml']}${agentFile(name, [])}`;
+
+  // Flag on refuses an agent outside its own file (AD14); flag off, a seeded workspace declares one in kortix.yaml.
+  test('Strix review 4: flag off, an inline agent (declared in kortix.yaml) leaves the allow-list when removed, and a re-created one starts on none', async () => {
+    const { w, id, appId, listed } = await appWorld('inline-helper', 'off');
+    // A re-used name declared inline starts on none.
+    await save(w, [{ path: 'kortix.yaml', content: rootWithInline('inline-helper') }]);
+    expect(await listed()).toEqual([]);
+    // Listed again by its owner, then removed from kortix.yaml: it leaves the list.
+    await db.insert(appAgentAccessGrants).values({ appId, serviceAccountId: id });
+    expect(await listed()).toEqual([id]);
+    await save(w, [{ path: 'kortix.yaml', content: CONFIG['kortix.yaml']! }]);
+    expect(await listed()).toEqual([]);
+  });
+
+  test('Strix review 4: every save path (the connector sync after a git push or a save) drops an allow-list entry of an agent the config no longer declares; a declared agent and a runtime agent keep theirs', async () => {
+    const { w, id: gone, appId, listed } = await appWorld('long-gone');
+    const declared = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'writer' });
+    const runtime = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'plan' });
+    await db.insert(appAgentAccessGrants).values([{ appId, serviceAccountId: declared }, { appId, serviceAccountId: runtime }]);
+    expect((await listed()).sort()).toEqual([gone, declared, runtime].sort());
+    const { syncProjectConnectors } = await import('../connectors/sync');
+    await syncProjectConnectors(w.projectId, w.accountId);
+    expect((await listed()).sort()).toEqual([declared, runtime].sort());
   });
 });
 

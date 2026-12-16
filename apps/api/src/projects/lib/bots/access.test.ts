@@ -2,9 +2,18 @@ import { describe, expect, test } from 'bun:test';
 import { botAccess, botVisible, type BotMemberGrant } from './access';
 
 const NOW = new Date('2026-12-02T00:00:00Z');
-const person = (userId: string, groupIds: string[] = [], isAdmin = false) => ({ userId, isAdmin, groupIds });
+const person = (userId: string, groupIds: string[] = [], isAdmin = false, guest = false) => ({ userId, isAdmin, groupIds, guest });
 
 describe('botAccess', () => {
+  test('AD88 (Strix review 4): a workspace Bot is closed to a guest; a grant that names them, or their team, opens it', () => {
+    const bot = { ownerUserId: 'o', visibility: 'workspace', archivedAt: null };
+    expect(botAccess(bot, person('m'), []).use).toBe(true);
+    expect(botAccess(bot, person('g', [], false, true), []).use).toBe(false);
+    expect(botAccess(bot, person('g', [], false, true), [{ principalType: 'member', principalId: 'g' }]).use).toBe(true);
+    expect(botAccess(bot, person('g', ['team'], false, true), [{ principalType: 'group', principalId: 'team' }]).use).toBe(true);
+    expect(botVisible(bot, person('g', [], false, true), [])).toBe(false);
+  });
+
   test('private bot: owner uses, invited member uses, other member does not', () => {
     const bot = { ownerUserId: 'o', visibility: 'private', archivedAt: null };
     const members: readonly BotMemberGrant[] = [{ principalType: 'member', principalId: 'm' }];

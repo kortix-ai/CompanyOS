@@ -1,4 +1,5 @@
 /** Admin routes: list, create, delete a connector and set or bind its credential. */
+import { CREATOR_PROVIDERS } from '../creator-providers';
 import { type OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { OAuth2ClientCredentialsSchema, UpdateConnectionCredentialInputSchema } from '@kortix/api-contract';
 import type { Context } from 'hono';
@@ -89,8 +90,6 @@ export function allowedSourceValidationResponse(c: Context, err: unknown): Respo
   return null;
 }
 
-/** The providers a connector creator (AD89, not an administrator) may add: each brings its own credential and writes kortix.yaml. */
-const CREATOR_PROVIDERS: ReadonlySet<unknown> = new Set(['composio', 'mcp', 'openapi', 'postman', 'graphql', 'http']);
 
 export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRouterDeps): void {
   // ── Admin: list connectors for the dashboard ─────────────────────────────
@@ -307,7 +306,7 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
         // `computer` writes a row outside kortix.yaml and its reserved-slug
         // checks; `channel` and `app` carry the workspace's channel install
         // or an App's authority. Those stay administration.
-        if (!CREATOR_PROVIDERS.has(body.provider)) {
+        if (typeof body.provider !== 'string' || !CREATOR_PROVIDERS.has(body.provider)) {
           return c.json({ error: 'provider_not_allowed', code: 'provider_not_allowed', message: `A connector creator adds only providers ${[...CREATOR_PROVIDERS].join(', ')}.` }, 400);
         }
         body.create_only = true;

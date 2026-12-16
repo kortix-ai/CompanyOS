@@ -99,6 +99,8 @@ export interface ConfigGrantUpkeepInput {
   /** The agents declared at the base and in the saved version. */
   grantsBefore: AgentGrantMap;
   grantsAfter: AgentGrantMap;
+  /** False: a side did not compile, so its agents are unknown and no declared-name difference counts. */
+  agentsRead?: boolean;
   /** Who saved it; null for Kortix itself and for a session that acts as its person (My Kortix). */
   creator: ConfigCreator | null;
   /** The workspace is seeded (`path_access_seed`). */
@@ -158,6 +160,19 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
   const goneAgents = removedAgents.map((p) => stemOf(p)!).filter((name) => !input.grantsAfter.has(name) && (!rename || name !== stemOf(rename.from)));
   const ids = (agentName: string) => ({ accountId: project.accountId, projectId: project.projectId, agentName });
   const goneAccounts = (await Promise.all(goneAgents.map((name) => activeAgentServiceAccountId(ids(name))))).filter((id): id is string => id !== null);
+  // AD90 (Strix review 4): an agent declared outside its own file (flag off, in kortix.yaml) leaves or joins the
+  // config with no agent file in the change. The declared names at both sides say which: an App allow-list drops it.
+  // Only when both sides read (an unread side declares nothing): the connector sync prunes by the declared names too.
+  const declarationChanged =
+    input.agentsRead === false
+      ? []
+      : (
+          await Promise.all(
+            [...input.grantsBefore.keys(), ...input.grantsAfter.keys()]
+              .filter((name) => input.grantsBefore.has(name) !== input.grantsAfter.has(name))
+              .map((name) => activeAgentServiceAccountId(ids(name))),
+          )
+        ).filter((id): id is string => id !== null);
   const renamed = rename
     ? { from: await activeAgentServiceAccountId(ids(stemOf(rename.from)!)), to: await ensureAgentServiceAccount(ids(stemOf(rename.to)!)) }
     : null;
@@ -246,7 +261,7 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
     // AD90 (Strix review 3): an App allow-list names the same kept service account. A removed agent leaves every
     // allow-list, and a new agent of a re-used name (or the new name of a rename) starts on none. Both flag states:
     // the allow-list is new, so no earlier behavior keeps it. Loaded on use, as the drive shares below.
-    const unlisted = [...goneAccounts, ...created, ...(renamed && renamed.from !== renamed.to ? [renamed.to] : [])];
+    const unlisted = [...goneAccounts, ...created, ...(renamed && renamed.from !== renamed.to ? [renamed.to] : []), ...declarationChanged];
     if (unlisted.length > 0) await (await import('../../apps/access')).removeAgentsFromAppAllowLists(project.projectId, unlisted);
     const held = await listConfigGrants(project.projectId);
     const holds = (principal: { type: FolderPrincipalType; id: string }, path: string, level: 'read' | 'manage') =>

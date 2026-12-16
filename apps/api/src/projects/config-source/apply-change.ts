@@ -1759,8 +1759,9 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   // AD39: read on each skill and file the change gives an agent, at any level the writer has. Held like a level refusal.
   const unread = await readRefusal(input, root, allowed);
   if (unread) return { refused: unread, access: true, holdable: true };
-  // A connector that binds a secret beyond the writer's reach is no create: it asks `project.connector.write`.
-  const writeOnly = beyond?.binding ? new Set([PROJECT_ACTIONS.PROJECT_CONNECTOR_CREATE]) : undefined;
+  // A connector that binds a secret beyond the writer's reach, or uses a provider only an administrator adds, is no
+  // create: it asks `project.connector.write`.
+  const writeOnly = beyond?.binding || beyond?.provider ? new Set([PROJECT_ACTIONS.PROJECT_CONNECTOR_CREATE]) : undefined;
   return sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFileOf(before, after, root), writeOnly);
 }
 
@@ -1782,6 +1783,9 @@ function isCreatorGrant(grant: ConfigAccessFacts['grants'][number], userId: stri
  *   `secrets: all`, `connectors: all` and `apps: all` are always beyond.
  * - `binding`: without `project.connector.write`, the first connector whose
  *   `auth.secret` the change sets to a secret the person may not read.
+ * - `provider`: without `project.connector.write`, the first connector the
+ *   change adds with a provider only an administrator adds (`channel`, `app`,
+ *   `computer`; connectors/creator-providers.ts), as the connector route.
  * Null: the change is within reach, or the writer may write both. Only a
  * person and a session that acts as its person are asked; an agent writer
  * keeps its own rule. The reach is read only when the change adds a line or a
@@ -1792,12 +1796,12 @@ async function beyondCreatorReach(
   grantsBefore: ReturnType<typeof grantsOf>,
   grantsAfter: ReturnType<typeof grantsOf>,
   allowed: (action: string) => Promise<boolean>,
-): Promise<{ agent: GrantEscalation | null; binding: { connector: string; secret: string } | null } | null> {
+): Promise<CreatorReachExcess | null> {
   if (input.principal.kind !== 'person' && input.principal.kind !== 'borrowed') return null;
   const agentWriter = await allowed(CREATOR_WRITE_ACTION.agent);
   const connectorWriter = await allowed(CREATOR_WRITE_ACTION.connector);
   if (agentWriter && connectorWriter) return null;
-  const [{ findGrantEscalation }, { AGENT_DEFAULT_CEILING }, { loadCreatorReach, boundSecretsOf, bindingBeyondReach }] = await Promise.all([
+  const [{ findGrantEscalation }, { AGENT_DEFAULT_CEILING }, { loadCreatorReach, boundSecretsOf, bindingBeyondReach, providerBeyondReach }] = await Promise.all([
     import('../../iam/grant-escalation'),
     import('../../iam/agent-principal'),
     import('./creator-reach'),
@@ -1810,7 +1814,9 @@ async function beyondCreatorReach(
   const nothing: AgentGrant = { agent: 'creator', permissions: 'all', connectors: [], env: [], apps: [] };
   const mayEscalate = !agentWriter && (await escalationWith(nothing)) !== null;
   const mayBind = !connectorWriter && bindingBeyondReach(boundBefore, boundAfter, new Set()) !== null;
-  if (!mayEscalate && !mayBind) return null;
+  // Strix review 4: a provider only an administrator adds is beyond every creator's reach, as on the connector route.
+  const provider = connectorWriter ? null : providerBeyondReach(input.before.manifest?.content ?? null, input.after.manifest?.content ?? null);
+  if (!mayEscalate && !mayBind) return provider ? { agent: null, binding: null, provider } : null;
   const reach = await loadCreatorReach({
     projectId: input.project.projectId,
     accountId: input.actor.accountId,
@@ -1820,7 +1826,14 @@ async function beyondCreatorReach(
   });
   const agent = mayEscalate ? await escalationWith(reach.writer) : null;
   const binding = mayBind ? bindingBeyondReach(boundBefore, boundAfter, reach.secretNames) : null;
-  return agent || binding ? { agent, binding } : null;
+  return agent || binding || provider ? { agent, binding, provider } : null;
+}
+
+/** What a creator's change gives beyond their reach ({@link beyondCreatorReach}): each part null when in reach. */
+interface CreatorReachExcess {
+  agent: GrantEscalation | null;
+  binding: { connector: string; secret: string } | null;
+  provider: { connector: string; provider: string } | null;
 }
 
 /**
@@ -1828,7 +1841,7 @@ async function beyondCreatorReach(
  * gives, and that the manage the person holds from creating a file does not
  * count for it.
  */
-function reachWords(beyond: { agent: GrantEscalation | null; binding: { connector: string; secret: string } | null }): string {
+function reachWords(beyond: CreatorReachExcess): string {
   const noun: Record<string, [string, string]> = {
     permissions: ['the permission', 'every permission'],
     connectors: ['the connector', 'every connector'],
@@ -1842,7 +1855,9 @@ function reachWords(beyond: { agent: GrantEscalation | null; binding: { connecto
   };
   const what = beyond.agent
     ? `It gives agent "${beyond.agent.target}" ${gives(beyond.agent)}, which its author may not use.`
-    : `Connector "${beyond.binding!.connector}" uses the secret ${beyond.binding!.secret}, which its author may not read.`;
+    : beyond.binding
+      ? `Connector "${beyond.binding.connector}" uses the secret ${beyond.binding.secret}, which its author may not read.`
+      : `Connector "${beyond.provider!.connector}" uses the provider ${beyond.provider!.provider}, which only a connector administrator adds.`;
   return ` ${what} The manage its author holds from creating a file does not cover that (AD89).`;
 }
 
@@ -2164,8 +2179,11 @@ async function suggestionRequirements(
     .map((n) => ({ tree: treePath(n.path, root), need: n.need }));
   const sectionActions = sectionActionsOf(before, after, grantsOf(before), grantsOf(after), ownFileOf(before, after, root));
   // AD89: a change that binds a secret to a connector is no create; accepting it asks the connector write.
-  const { boundSecretsOf, bindingBeyondReach } = await import('./creator-reach');
-  const binds = bindingBeyondReach(boundSecretsOf(before.manifest?.content ?? null), boundSecretsOf(after.manifest?.content ?? null), new Set()) !== null;
+  // Strix review 4: so does a connector whose provider only an administrator adds.
+  const { boundSecretsOf, bindingBeyondReach, providerBeyondReach } = await import('./creator-reach');
+  const binds =
+    bindingBeyondReach(boundSecretsOf(before.manifest?.content ?? null), boundSecretsOf(after.manifest?.content ?? null), new Set()) !== null ||
+    providerBeyondReach(before.manifest?.content ?? null, after.manifest?.content ?? null) !== null;
   const actions = binds ? [...new Set(sectionActions.map((action) => (CREATE_SATISFIED_BY.get(action) ?? action)))] : sectionActions;
   const [{ resourcesWritten }, declared] = await Promise.all([import('../lib/project-resources'), declaredBySides(before, after)]);
   const resources = declared ? resourcesWritten(declared, [...changedPaths(planned), ...moved.map(({ path }) => path)], root) : { agents: ['*'], skills: ['*'] };
@@ -2620,6 +2638,7 @@ async function keepGrantsAfterSave(
       topEntries: () => listConfigTopEntries(cv, version),
       grantsBefore: grantsOf(before),
       grantsAfter,
+      agentsRead: before.valid && compiled.valid,
       creator: await creatorOf(actor, opts, principal, access.on),
       seeded: access.seeded,
       on: access.on,

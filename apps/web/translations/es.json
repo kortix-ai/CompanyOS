@@ -4340,6 +4340,17 @@
       "heldMeta": "Recibe un correo cuando empiece tu prueba",
       "added": "Añadido"
     },
+    "name": {
+      "title": "Ponle nombre a tu workspace",
+      "description": "Tu equipo ve este nombre. Puedes cambiarlo más tarde en la configuración.",
+      "label": "Nombre del workspace",
+      "saveFailed": "No se pudo cambiar el nombre del workspace. {reason}",
+      "validation": {
+        "nameRequired": "El nombre es obligatorio",
+        "nameCharacters": "Usa solo letras, números, espacios, guiones, guiones bajos o puntos",
+        "nameTooLong": "El nombre debe tener {max} caracteres o menos"
+      }
+    },
     "finish": {
       "cta": "Abrir workspace",
       "failed": "No se pudo terminar la configuración. {reason}",

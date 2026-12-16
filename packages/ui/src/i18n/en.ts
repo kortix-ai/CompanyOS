@@ -2605,6 +2605,17 @@ const catalog = {
       "heldMeta": "Gets an email once your trial starts",
       "added": "Added"
     },
+    "name": {
+      "title": "Name your workspace",
+      "description": "Your team sees this name. You can change it later in Settings.",
+      "label": "Workspace name",
+      "saveFailed": "Could not rename the workspace. {reason}",
+      "validation": {
+        "nameRequired": "Name is required",
+        "nameCharacters": "Use only letters, numbers, spaces, hyphens, underscores or dots",
+        "nameTooLong": "Name must be {max} characters or fewer"
+      }
+    },
     "finish": {
       "cta": "Open workspace",
       "failed": "Setup could not be finished. {reason}",

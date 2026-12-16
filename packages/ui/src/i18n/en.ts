@@ -14253,11 +14253,6 @@ const catalog = {
       "tasksNeedYou": "{count, plural, one {# task needs you} other {# tasks need you}}",
       "openTasks": "Open Tasks"
     },
-    "create": {
-      "nameTaken": "Another agent already has this name. Pick another.",
-      "personal": "Only you",
-      "team": "Everyone in the workspace"
-    },
     "page": {
       "files": {
         "tab": "Folder",

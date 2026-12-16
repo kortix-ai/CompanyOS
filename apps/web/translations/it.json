@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "Accesso ai segreti non disponibile",
       "unavailableDescription": "La selezione attuale dei segreti rimane invariata.",
-      "useProjectDefault": "Usa il predefinito del workspace",
+      "useProjectDefault": "Usa il predefinito dell’agente",
       "empty": "Nessun segreto disponibile per questo agente.",
-      "loading": "Caricamento dei segreti…"
+      "loading": "Caricamento dei segreti…",
+      "yours": "Tuo"
     },
     "connectors": {
       "unavailableTitle": "Accesso ai connettori non disponibile",
@@ -31515,9 +31516,6 @@
     "none": "Nessuno dei tuoi file",
     "choose": "Scegli file…",
     "picked": "{count} scelti",
-    "chipAll": "I tuoi file: tutti",
-    "chipNone": "I tuoi file: nessuno",
-    "chipPicked": "I tuoi file: {count} scelti",
     "pickerTitle": "Scegli i tuoi file",
     "pickerSessionDescription": "Questa sessione vede solo ciò che scegli. Memory resta sempre.",
     "pickerAgentDescription": "Le sessioni che avvii con {agent} vedono solo ciò che scegli. Memory resta sempre.",
@@ -31536,7 +31534,12 @@
     "retry": "Riprova",
     "sectionTitle": "Le tue sessioni",
     "rowHelp": "Il tuo predefinito per le sessioni che avvii. Memory resta sempre.",
-    "savedToast": "Predefinito salvato"
+    "savedToast": "Predefinito salvato",
+    "rowDescription": "Quali dei tuoi file vede questa sessione. Fisso quando la sessione parte. Memory resta sempre.",
+    "noneHint": "Solo la vista propria dell’agente",
+    "allHint": "Tutto nella tua cartella",
+    "chooseHint": "Solo i file e le cartelle che scegli",
+    "resetDefault": "Ripristina il predefinito dell’agente"
   },
   "grantRequests": {
     "title": "{count, plural, one {# richiesta di accesso} other {# richieste di accesso}}",

@@ -178,13 +178,34 @@ describe('path_access on: the level decides between a save and a suggestion (A3.
     expect((await fx.heldFiles((await heldRequest(w, mixed.body)).crId)).map((f) => f.path)).toEqual(['agents/alpha.yaml', 'workflows/files.md']);
   });
 
-  test('AD26: My Kortix acts as its person capped at read: always a suggestion, even for the owner', async () => {
+  test("AD85: My Kortix acts as its person at the person's own level: the owner's saves (200), a reader's is a suggestion (202)", async () => {
     const w = await workspace();
-    const { sessionId, bearer } = await fx.myKortixSession(w, w.owner);
-    const held = await change(w, bearer.token, [edit('alpha', 'By My Kortix.')]);
+    const owners = await fx.myKortixSession(w, w.owner);
+    const saved = await change(w, owners.bearer.token, [edit('alpha', 'By My Kortix.')]);
+    expect([saved.status, saved.body.status]).toEqual([200, 'applied']);
+    expect(fx.fileAtHead(w, 'agents/alpha.yaml')).toContain('By My Kortix.');
+    const reader = await personWithId(w, { actions: READS }, 'mkreader');
+    const readers = await fx.myKortixSession(w, reader.userId);
+    const held = await change(w, readers.bearer.token, [edit('alpha', 'Suggested by My Kortix.')]);
     expect(held.status).toBe(202);
     expect(held.body).toMatchObject({ reason: { code: 'config_level_insufficient' } });
-    expect((await heldRequest(w, held.body)).headRef).toBe(`held:${sessionId}`);
+    expect((await heldRequest(w, held.body)).headRef).toBe(`held:${readers.sessionId}`);
+  });
+
+  test("AD85 holds only in the person's own session: once another person reaches the owner's My Kortix session, its saves are suggestions (202)", async () => {
+    const w = await workspace();
+    const reach = {
+      shared: { visibility: 'project' as const, reachedByOthersAt: new Date() },
+      marked: { reachedByOthersAt: new Date() },
+    };
+    for (const [label, change_] of Object.entries(reach)) {
+      const session = await fx.myKortixSession(w, w.owner);
+      await db.update(projectSessions).set(change_).where(eq(projectSessions.sessionId, session.sessionId));
+      const held = await change(w, session.bearer.token, [edit('alpha', `Suggested by a ${label} My Kortix.`)]);
+      expect([label, held.status]).toEqual([label, 202]);
+      expect(held.body).toMatchObject({ reason: { code: 'config_level_insufficient' } });
+      expect(fx.fileAtHead(w, 'agents/alpha.yaml')).not.toContain(`Suggested by a ${label} My Kortix.`);
+    }
   });
 
   test('AD29: a root section edit by a member with only that section right: 200; the /Config level does not gate the root', async () => {
@@ -750,8 +771,8 @@ async function ungovernedSession(w: Workspace, launcher: string, serviceAccountI
   return { sessionId, bearer: { ...w, token: token.secretKey } };
 }
 
-describe('decision on AD26: an activated agent session acts as its agent, not as its person', () => {
-  test('the same write grant and actions: an activated session saves (200) and is held below its level (202 on its session), as a governed one; My Kortix of the same person: 202', async () => {
+describe('decision on AD26 (kept by AD85): an activated agent session acts as its agent, not as its person', () => {
+  test('the same write grant and actions: an activated session saves (200) and is held below its level (202 on its session), as a governed one; My Kortix of the same person: its level (200)', async () => {
     const w = await workspace();
     const worker = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
     // The role of an activated session is all it holds: `project.read` loads the workspace (a governed grant has it implicitly).
@@ -770,11 +791,11 @@ describe('decision on AD26: an activated agent session acts as its agent, not as
       expect(held.body).toMatchObject({ reason: { code: 'config_level_insufficient' } });
       expect((await heldRequest(w, held.body)).headRef).toBe(`held:${session.sessionId}`);
     }
-    // The person's My Kortix session stays capped at read (AD26), even for a path the owner writes.
+    // The person's My Kortix session acts at the person's level (AD85): the owner writes the path, so it saves.
     const mine = await fx.myKortixSession(w, w.owner);
-    const capped = await change(w, mine.bearer.token, [{ path: 'workflows/my-kortix.md', content: '# by My Kortix\n' }]);
-    expect(capped.status).toBe(202);
-    expect(fx.fileAtHead(w, 'workflows/my-kortix.md')).toBeNull();
+    const saved = await change(w, mine.bearer.token, [{ path: 'workflows/my-kortix.md', content: '# by My Kortix\n' }]);
+    expect([saved.status, saved.body.status]).toEqual([200, 'applied']);
+    expect(fx.fileAtHead(w, 'workflows/my-kortix.md')).toBe('# by My Kortix\n');
   });
 });
 

@@ -1,0 +1,127 @@
+/**
+ * Integration test (real Postgres, the real app, Platinum faked at `fetch`):
+ * the default "Can list" rows (Drive-style Access Plan, decision AD82).
+ *
+ * - The operator's switch writes them: everyone in the workspace at "Can
+ *   list" on `/Config` and on each ordinary top-level Files folder (never a
+ *   person's own folder, `/Project`, a Space's, an agent's or a Bot's, never
+ *   a file), and `list: true` in the seed marker.
+ * - A workspace switched before AD82 gets them from the one-time step
+ *   (`seedListAccess`, `scripts/path-access-seed.ts --list-access`): a dry
+ *   run counts and writes nothing; the apply writes the rows and the marker;
+ *   a second apply adds nothing.
+ * - What a person chose stays: a manager's "No access" (the row removed) is
+ *   not written again by a later seed, and a higher general level on
+ *   `/Config` stays as it is.
+ *
+ * The Drive's top level is a stub (the fake serves config volumes only).
+ * Every fixture is synthetic.
+ */
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import type { Workspace } from './helpers/config-volume-write-refusal';
+
+const { pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
+const { sql, eq } = await import('drizzle-orm');
+const { projects } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+const driveService = await import('../drives/service');
+const volumes = await import('../drives/volumes');
+const { seedListAccess, seedPathAccess } = await import('../projects/path-access-seed');
+const { loadProjectRow } = await import('../projects/lib/project-access');
+const { pathAccessListOf, setConfigGrant } = await import('../iam/path-access');
+
+const world = pathAccessSeedWorld('kortix-list-seed-');
+const { workspaceAt, metadataOf, generalRows } = world;
+
+/** The Drive's top level, as storage lists it: two ordinary folders, a file and the folders that take no general access row. */
+const TOP = ['/Sales', '/Research', '/Users', '/Project', '/Spaces', '/Agents', '/Bots', '/Channels'].map((path) => ({ path, type: 'dir' as const, size: 0, mtime: 0 }));
+const ENTRIES = [...TOP, { path: '/notes.md', type: 'file' as const, size: 4, mtime: 0 }];
+
+const spies: Array<{ mockRestore(): void }> = [];
+beforeAll(async () => {
+  await world.setup('integration-path-access-list-seed');
+  // A Drive with a volume whose top level is ENTRIES: the seed lists it once per workspace.
+  spies.push(spyOn(driveService, 'readDriveVolume').mockImplementation(async (_drive, op) => op({} as never)));
+  spies.push(spyOn(volumes, 'listVolumeFiles').mockImplementation(async () => ENTRIES as never));
+});
+afterAll(async () => {
+  for (const s of spies) s.mockRestore();
+  await world.teardown();
+});
+
+/** The "Can list" rows of `w`: the config row(s) at `/Config` and the Files rows, as `path source`, sorted. */
+async function listRows(w: Workspace): Promise<{ config: string[]; files: string[] }> {
+  const config = (await generalRows(w)).filter((r) => r.who === 'workspace' && r.level === 'list').map((r) => `${r.path} ${r.source}`);
+  const drive = await driveService.ensureProjectDrive(w.accountId, w.projectId);
+  const files = (await driveService.listFolderListRows(drive)).map((r) => `${r.path} ${r.source}`).sort();
+  return { config, files };
+}
+
+/** Make `w` a workspace switched before AD82: no "Can list" row, no `list` in the seed marker. */
+async function beforeListLevel(w: Workspace): Promise<void> {
+  await db.execute(sql`
+    delete from kortix.role_assignments ra using kortix.roles r
+     where r.role_id = ra.role_id and r.key = 'folder-lister' and ra.scope_id::text = ${w.projectId}`);
+  await db
+    .update(projects)
+    .set({ metadata: sql`jsonb_set(${projects.metadata}, '{path_access_seed}', (${projects.metadata} -> 'path_access_seed') - 'list')` })
+    .where(eq(projects.projectId, w.projectId));
+}
+
+const rowOf = async (w: Workspace) => (await loadProjectRow(w.projectId))!;
+
+describe('the default "Can list" rows (AD82)', () => {
+  test("the operator's switch writes them on /Config and each ordinary top-level folder, and marks the workspace", async () => {
+    const w = await workspaceAt('seeded');
+    await driveService.ensureProjectDrive(w.accountId, w.projectId);
+    // The drive existed before the switch in a real workspace: run the step on it now that it has one.
+    await beforeListLevel(w);
+    await seedPathAccess(await rowOf(w));
+    expect(await listRows(w)).toEqual({ config: ['/Config seed'], files: ['/Research seed', '/Sales seed'] });
+    expect(pathAccessListOf(await metadataOf(w))).toBe(true);
+  });
+
+  test('a workspace switched before AD82: the dry run counts and writes nothing; the apply writes the rows; a second apply adds nothing', async () => {
+    const w = await workspaceAt('seeded');
+    await driveService.ensureProjectDrive(w.accountId, w.projectId);
+    await beforeListLevel(w);
+    expect(await listRows(w)).toEqual({ config: [], files: [] });
+
+    const dry = await seedListAccess(await rowOf(w), { apply: false });
+    expect(dry).toEqual({ config: 'added', filesAdded: 2, filesKept: 0, applied: false });
+    expect(await listRows(w)).toEqual({ config: [], files: [] });
+    expect(pathAccessListOf(await metadataOf(w))).toBe(false);
+
+    const applied = await seedListAccess(await rowOf(w));
+    expect(applied).toEqual({ config: 'added', filesAdded: 2, filesKept: 0, applied: true });
+    expect(await listRows(w)).toEqual({ config: ['/Config seed'], files: ['/Research seed', '/Sales seed'] });
+    expect(pathAccessListOf(await metadataOf(w))).toBe(true);
+
+    const again = await seedListAccess(await rowOf(w));
+    expect(again).toEqual({ config: 'kept', filesAdded: 0, filesKept: 2, applied: true });
+    expect(await listRows(w)).toEqual({ config: ['/Config seed'], files: ['/Research seed', '/Sales seed'] });
+  });
+
+  test('a manager\'s "No access" stays through a later seed; a higher general level on /Config stays', async () => {
+    const w = await workspaceAt('seeded');
+    const drive = await driveService.ensureProjectDrive(w.accountId, w.projectId);
+    await beforeListLevel(w);
+    await seedListAccess(await rowOf(w));
+    // "No access" on /Sales: the row removed, as DELETE /v1/drives/:id/access/:grantId does.
+    const sales = (await driveService.listFolderListRows(drive)).find((r) => r.path === '/Sales')!;
+    await driveService.removeFolderGrant(drive, sales.grantId);
+    await seedPathAccess(await rowOf(w));
+    expect((await listRows(w)).files).toEqual(['/Research seed']);
+
+    // A workspace whose /Config row for everyone is read already: the step keeps it.
+    const v = await workspaceAt('seeded');
+    await driveService.ensureProjectDrive(v.accountId, v.projectId);
+    await beforeListLevel(v);
+    await setConfigGrant({ accountId: v.accountId, projectId: v.projectId, path: '/Config', principal: { type: 'project', id: v.projectId }, level: 'read', source: 'manual', grantedBy: v.owner });
+    const before = (await generalRows(v)).filter((r) => r.who === 'workspace' && r.path === '/Config');
+    expect(before).toEqual([{ who: 'workspace', path: '/Config', level: 'read', source: 'manual' }]);
+    const kept = await seedListAccess(await rowOf(v));
+    expect(kept.config).toBe('kept');
+    expect((await generalRows(v)).filter((r) => r.who === 'workspace' && r.path === '/Config')).toEqual(before);
+  });
+});

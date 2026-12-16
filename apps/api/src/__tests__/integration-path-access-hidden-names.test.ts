@@ -21,9 +21,11 @@
  * - `kortix.yaml` at level none, for a person who holds a section of it: the
  *   text they send is refused, equal or not; a form that edits the section
  *   works as before.
- * - The forms that edit an agent or a skill answer a person its file is not
- *   shared with the same refusal, also for an edit that changes nothing. An
- *   agent session gets no answer there: in view mode it has no repository.
+ * - The forms that edit an agent or a skill answer a person who may not run
+ *   the agent as for a name no agent has, also for an edit that changes
+ *   nothing. A person who may run it reads its file through it (AD83): the
+ *   forms answer as to a person the file is shared with at read. An agent
+ *   session gets no answer there: in view mode it has no repository.
  * - The connector views that name agents, and the refusal of a policy set's
  *   delete, leave out an agent whose file is not shared with the reader.
  * - A form that edits every agent which uses a thing (a policy set's rename, a
@@ -519,7 +521,8 @@ describe('a route that repeats a line of a config file', () => {
 });
 
 describe('the forms that edit an agent or a skill, for a person its file is not shared with', () => {
-  test('an edit that changes nothing is refused as any other: the answer holds no line of the file', async () => {
+  /** A closed workspace, a person who edits agents there, and the six forms they send for one agent name. */
+  async function formsWorld() {
     const w = await closedWorkspace();
     const actions = [...READS, 'project.agent.write', 'project.connector.read', 'project.connector.write', 'project.secret.read'];
     const person = await personWithId(w, { actions }, 'forms');
@@ -537,19 +540,41 @@ describe('the forms that edit an agent or a skill, for a person its file is not 
       ];
       return answers.map((r) => [r.status, r.body.code]);
     };
+    const mayRun = async () => {
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'reader', principalType: 'member', principalId: person.userId, grantedBy: w.owner });
+      clearAuthorizeCaches();
+    };
+    return { w, person, forms, mayRun };
+  }
+
+  test('an agent they may not run answers as no agent; one they may run, as a file they read (AD83): no answer holds a line of the file', async () => {
+    const { w, forms, mayRun } = await formsWorld();
     const head = fx.headOf(w);
     // An agent they may not run either: the answers of a name no agent has.
     const none = await forms('nobody');
     expect(none.map(([status]) => status)).toEqual([404, 404, 404, 404, 404, 404]);
     expect((await forms('reader')).slice(0, 5)).toEqual(none.slice(0, 5));
-    // One they may run: its name is no secret, its file is.
-    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'reader', principalType: 'member', principalId: person.userId, grantedBy: w.owner });
-    clearAuthorizeCaches();
-    expect(await forms('reader')).toEqual(Array.from({ length: 6 }, () => [403, 'agent_config_not_shared']));
+    // One they may run: they read its file through it (AD83). An edit is a suggestion (202), an edit that changes
+    // nothing answers 200, a policy set the agent lacks answers 404; nothing lands.
+    await mayRun();
+    const viaAgent = await forms('reader');
+    expect(viaAgent).toEqual([
+      [202, undefined],
+      [200, undefined],
+      [202, undefined],
+      [200, undefined],
+      [404, 'policy_set_not_found'],
+      [404, 'policy_set_not_found'],
+    ]);
     expect(fx.headOf(w)).toBe(head);
-    // Shared with them at read: the form takes the edit.
-    await storeGrant(w, 'config', '/Config/agents/reader.yaml', { type: 'user', id: person.userId }, 'read');
-    expect((await forms('reader'))[0]).toEqual([202, undefined]);
+    // A person who may run it and to whom its file is shared at read, in a workspace of its own (the
+    // suggestions above are open in this one): the same answers.
+    const shared = await formsWorld();
+    await shared.mayRun();
+    await storeGrant(shared.w, 'config', '/Config/agents/reader.yaml', { type: 'user', id: shared.person.userId }, 'read');
+    const sharedHead = fx.headOf(shared.w);
+    expect(await shared.forms('reader')).toEqual(viaAgent);
+    expect(fx.headOf(shared.w)).toBe(sharedHead);
   });
 
   test('a new skill: the same refusal whether its name is taken or free', async () => {

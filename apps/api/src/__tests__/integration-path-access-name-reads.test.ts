@@ -3,17 +3,19 @@
  * the reads by agent or skill name with `path_access` on (Drive-style Access
  * Plan A8.3, finding 2 of the security review).
  *
- * A person may run an agent whose file nobody shared with them (AD55): they
- * see its name and description, and nothing its file says.
+ * A person may run an agent whose file nobody shared with them: they read
+ * its file through it, at read (AD83, which replaces AD55 for a person), and
+ * nothing else of the config it does not read.
  *
  * - A workspace that started closed: RUNNER (reads files by role, may run
- *   `reader`, no share) gets `reader` in `GET detail` without its grants, its
- *   program or its path, no skill, command or tool of the workspace, and no
- *   manifest; `GET …/agents/reader/config` and `/capabilities` answer 403
- *   `agent_config_not_shared`; the connector access views leave it out. An
- *   agent they may not run answers 404, as before. A share of the agent's
- *   file opens that agent, a share of `/Config/skills/<name>` that skill, a share
- *   of `/Config` the manifest, the commands and the tools.
+ *   `reader`, no share) gets `reader` in `GET detail` with its path and scope,
+ *   no skill, command or tool of the workspace, and no manifest;
+ *   `GET …/agents/reader/config` and `/capabilities` answer 200 at read; the
+ *   connector access views list it. An agent they may not run answers 404, as
+ *   before. A share of the agent's file opens that agent, a share of
+ *   `/Config/skills/<name>` that skill, a share of `/Config` the manifest, the
+ *   commands and the tools. A skill folder they may use but do not read
+ *   answers 403 `list_only`: everyone lists `/Config` (AD82).
  *   What the server derives from the merged manifest follows the same levels
  *   (AD66): its issues, a broken import's text and the default agent's name.
  *   The grant picker and the secrets list say nothing of what such an agent
@@ -139,24 +141,21 @@ const catalogOf = (r: { body: Record<string, unknown> }) => {
 };
 
 describe('a workspace that started closed (AD55)', () => {
-  test('RUNNER sees the agent they may run by name only; its configuration, the manifest, the skills, the commands and the tools stay closed', async () => {
+  test('RUNNER reads the file of the agent they may run, at read (AD83); the manifest, the skills, the commands and the tools stay closed', async () => {
     const { w, as } = await closedWorkspace();
     const seen = await detail(as);
     expect(seen.own).toEqual({ agents: ['reader'], skills: [], commands: [], manifest: false });
-    expect(seen.agent('reader')).toMatchObject({ name: 'reader', description: 'Reads things.', path: '' });
-    expect(Object.keys(seen.agent('reader')!)).not.toEqual(expect.arrayContaining(['scope']));
-    expect(seen.agent('reader')).not.toHaveProperty('run');
+    expect(seen.agent('reader')).toMatchObject({ name: 'reader', description: 'Reads things.', path: 'agents/reader.yaml#agents.reader' });
+    expect(seen.agent('reader')).toHaveProperty('scope');
     expect(seen.config.manifest_health.state).toBe('restricted');
     // The default agent is one they may run: the composer starts it.
     expect(seen.config.default_agent).toBe('reader');
     // Kortix's own skills are no file of the workspace.
     expect(seen.config.skills.length).toBeGreaterThan(0);
 
-    for (const path of ['/agents/reader/config', '/agents/reader/capabilities']) {
-      const r = await get(as, path);
-      expect([path, r.status, r.body.code]).toEqual([path, 403, 'agent_config_not_shared']);
-      expect(String(r.body.error)).toContain('/Config/agents/reader.yaml');
-    }
+    const config = await get(as, '/agents/reader/config');
+    expect([config.status, (config.body.access as { level: string }).level]).toEqual([200, 'read']);
+    expect((await get(as, '/agents/reader/capabilities')).status).toBe(200);
     // One they may not run: no word that it exists.
     for (const path of ['/agents/drafter/config', '/agents/drafter/capabilities']) {
       const r = await get(as, path);
@@ -171,16 +170,17 @@ describe('a workspace that started closed (AD55)', () => {
     expect(catalogOf(await get(w, '/capabilities'))).toEqual({ skills: ['triage', 'vault'], tools: ['ledger'] });
   });
 
-  test('the connector access views say nothing of an agent whose file is not shared; the owner sees both', async () => {
+  test('the connector access views list the agent a person reads through running it (AD83), never one they may not run; the owner sees both', async () => {
     const { w, as } = await closedWorkspace();
     const listed = async (who: Workspace) => ((await access(who, '/access')).body.agents as Array<{ agent: string }>).map((row) => row.agent).sort();
     const tab = async (who: Workspace) => {
       const r = await access(who, '/connectors/kortix/access');
       return [r.status, ((r.body.agents ?? []) as Array<{ agent: string }>).map((row) => row.agent).sort()];
     };
-    expect(await listed(as)).toEqual([]);
-    expect(await tab(as)).toEqual([200, []]);
-    expect((await access(as, '/agents/reader/access')).status).toBe(404);
+    expect(await listed(as)).toEqual(['reader']);
+    expect(await tab(as)).toEqual([200, ['reader']]);
+    expect((await access(as, '/agents/reader/access')).status).toBe(200);
+    expect((await access(as, '/agents/drafter/access')).status).toBe(404);
     expect(await listed(w)).toEqual(['drafter', 'reader']);
     expect(await tab(w)).toEqual([200, ['drafter', 'reader']]);
     expect((await access(w, '/agents/reader/access')).status).toBe(200);
@@ -239,10 +239,10 @@ describe('a workspace that started closed (AD55)', () => {
     expect(JSON.stringify(typo)).not.toContain('synthetic-machine');
 
     for (const path of ['/Config/kortix.yaml', '/Config/machines.yaml']) await storeGrant(w, 'config', path, me, 'read');
+    // RUNNER may run `reader`, so they read its file (AD83): its issue shows beside the manifest's.
     const reader = await seen(as);
-    expect(reader).toMatchObject({ counted: true, defaultAgent: null, keys: ['synthetic_root_key'] });
+    expect(reader).toMatchObject({ counted: true, defaultAgent: null, keys: ['synthetic_reader_key', 'synthetic_root_key'] });
     expect(reader.text).not.toMatch(closed);
-    expect(reader.text).not.toContain('synthetic_reader_key');
 
     await storeGrant(w, 'config', '/Config/agents/reader.yaml', me, 'read');
     const shared = await seen(as);
@@ -382,7 +382,9 @@ describe('a workspace that started closed (AD55)', () => {
 
     // Reads the skills folder, the root manifest and the files the entries run; neither `shared/ops.yaml` nor `vendor/pdf`.
     for (const path of ['/Config/skills', '/Config/kortix.yaml', '/Config/tools', '/Config/commands']) await storeGrant(w, 'config', path, me, 'read');
-    expect((await get(as, '/files/content?path=vendor/pdf/SKILL.md')).status).toBe(404);
+    // `pdf` is a skill they may use: everyone lists `/Config`, so its file names the request to send (AD82).
+    const pdf = await get(as, '/files/content?path=vendor/pdf/SKILL.md');
+    expect([pdf.status, pdf.body.code]).toEqual([403, 'list_only']);
     const closed = await seen(as);
     expect(closed).toMatchObject({ skills: ['triage', 'vault'], commands: ['report'], catalog: { tools: ['ledger'] } });
     expect(closed.catalog.skills).not.toContain('pdf');

@@ -188,7 +188,7 @@ export function pathAccessSeedWorld(prefix: string) {
         join kortix.roles r on r.role_id = ra.role_id
         left join kortix.roles audience on ra.principal_type = 'role' and audience.role_id = ra.principal_id
        where ra.object_type = 'config' and ra.scope_id::text = ${w.projectId} and ra.principal_type in ('project', 'role')`);
-    const level = (key: string) => key.replace('folder-', '').replace('reader', 'read').replace('writer', 'write').replace('manager', 'manage');
+    const level = (key: string) => key.replace('folder-', '').replace('reader', 'read').replace('writer', 'write').replace('manager', 'manage').replace('lister', 'list');
     return [...rows]
       .map((r) => ({ who: r.principal_type === 'project' ? 'workspace' : `role:${r.role_key ?? 'deleted'}`, path: r.object_id, level: level(r.key), source: r.source }))
       .sort((a, b) => `${a.who} ${a.path}`.localeCompare(`${b.who} ${b.path}`));

@@ -1367,13 +1367,24 @@ export function sharedDrivesOn(projectId: string): Promise<boolean> {
   return projectFeatureFlagEnabled(projectId, 'shared_drives');
 }
 
-/** The service accounts of `agentNames` that have one (a grant to the agent made it). */
+/**
+ * The active service accounts of `agentNames` that have one (a grant to the
+ * agent made it). A disabled one authenticates and reads nothing, so nothing
+ * is read through it either (as iam/path-access.ts `projectAgentAccounts`).
+ */
 export async function agentServiceAccountIds(accountId: string, projectId: string, agentNames: readonly string[]): Promise<Set<string>> {
   if (agentNames.length === 0) return new Set();
   const rows = await db
     .select({ id: serviceAccounts.serviceAccountId })
     .from(serviceAccounts)
-    .where(and(eq(serviceAccounts.accountId, accountId), eq(serviceAccounts.projectId, projectId), inArray(serviceAccounts.agentName, [...agentNames])));
+    .where(
+      and(
+        eq(serviceAccounts.accountId, accountId),
+        eq(serviceAccounts.projectId, projectId),
+        inArray(serviceAccounts.agentName, [...agentNames]),
+        eq(serviceAccounts.status, 'active'),
+      ),
+    );
   return new Set(rows.map((r) => r.id));
 }
 

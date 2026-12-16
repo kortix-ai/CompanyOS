@@ -27,7 +27,7 @@ const { pathAccessSeedWorld } = await import('./helpers/path-access-seed-world')
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { personWithId } = await import('./helpers/path-access-fixtures');
 const { sql, eq } = await import('drizzle-orm');
-const { connectorProjectPolicies, projects } = await import('@kortix/db');
+const { connectorProjectPolicies, projects, serviceAccounts } = await import('@kortix/db');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { actorForUser, tokenCredential } = await import('../iam/actor');
 const { usableDriveAgents } = await import('../drives/agent-drives');
@@ -212,6 +212,11 @@ describe('the default "Can list" rows (AD82)', () => {
     expect(await top(member)).toEqual(['/Research:list', '/Sales:list']);
     await db.delete(connectorProjectPolicies).where(eq(connectorProjectPolicies.policyId, rule!.policyId));
     expect(await top(member)).toEqual(['/Research:list', '/Sales:read']);
+    // An agent whose identity is disabled authenticates and reads nothing: nothing is read through it either.
+    await db.update(serviceAccounts).set({ status: 'disabled' }).where(eq(serviceAccounts.serviceAccountId, writerAgent));
+    expect(await top(member)).toEqual(['/Research:list', '/Sales:list']);
+    await db.update(serviceAccounts).set({ status: 'active' }).where(eq(serviceAccounts.serviceAccountId, writerAgent));
+    expect(await top(member)).toEqual(['/Research:list', '/Sales:read']);
 
     // The workspace key of `reader`, another agent: it acts as its agent and uses none. (An unbound key keeps the admin
     // reach its IAM gives it in Files, so the decision is asserted where AD83 makes it, for the key's own actor.)
@@ -227,5 +232,16 @@ describe('the default "Can list" rows (AD82)', () => {
     expect(keyActor.credential.kind).toBe('agent_session');
     expect(await usableDriveAgents(keyActor, w.projectId, { person: true })).toEqual([]);
     expect(await usableDriveAgents(await actorForUser(person.userId, w.accountId), w.projectId, { person: true })).toEqual(['writer']);
+    // A personal token whose row carries an agent grant (and no session) acts for that grant, not as its person.
+    const granted = await createAccountToken({
+      accountId: w.accountId,
+      userId: person.userId,
+      projectId: w.projectId,
+      name: 'synthetic-agent-grant-token',
+      agentGrant: { agent: 'writer', permissions: [], connectors: [], env: [], apps: [] },
+    });
+    const grantedActor = { userId: person.userId, accountId: w.accountId, credential: await tokenCredential(granted.tokenId, w.accountId, null), ctx: {} };
+    expect(grantedActor.credential.kind).toBe('pat');
+    expect(await usableDriveAgents(grantedActor, w.projectId, { person: true })).toEqual([]);
   });
 });

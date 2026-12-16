@@ -5,6 +5,7 @@
 import { eq } from 'drizzle-orm';
 import type { Actor } from '../iam/actor';
 import { filterAccessibleObjects } from '../iam/authorize';
+import { configPrincipalKindOf } from '../iam/path-access';
 import { logger } from '../lib/logger';
 import { grantsByAgent, loadProjectAgents } from '../projects/surface';
 import { db } from '../shared/db';
@@ -53,17 +54,28 @@ export async function projectPrimaryAgents(projectId: string): Promise<Set<strin
 
 /**
  * The project's agents `actor` may use. `person` (decision AD83, `path_access`
- * on: a person reads what each agent they may use reads): only a person's (a
- * JWT or a personal token; a service-account or agent key acts as its own
- * agent and uses none), and only the agents whose own rules read Files with
- * no person behind them ({@link agentsReadingFiles}).
+ * on: a person reads what each agent they may use reads): only a person's
+ * ({@link actsAsPerson}; a service-account or agent key, or a token that
+ * carries an agent grant, acts for its agent and uses none), and only the
+ * agents whose own rules read Files with no person behind them
+ * ({@link agentsReadingFiles}).
  */
 export async function usableDriveAgents(actor: Actor | null, projectId: string, opts: { person?: boolean } = {}): Promise<string[]> {
   if (!actor) return [];
-  if (opts.person && actor.credential.kind !== 'jwt' && actor.credential.kind !== 'pat') return [];
+  if (opts.person && !(await actsAsPerson(actor))) return [];
   const agents = await projectDriveAgents(projectId);
   const usable = await filterAccessibleObjects(actor, projectId, 'agent', agents);
   return opts.person ? agentsReadingFiles(projectId, usable) : usable;
+}
+
+/**
+ * A person's own credential: a JWT, or a personal token whose row carries no
+ * session and no agent grant (iam/path-access.ts `configPrincipalKindOf`,
+ * the config reads' test). A key or a token of an agent acts for that agent.
+ */
+async function actsAsPerson(actor: Actor): Promise<boolean> {
+  if (actor.credential.kind !== 'jwt' && actor.credential.kind !== 'pat') return false;
+  return (await configPrincipalKindOf(actor)) === 'person';
 }
 
 /**

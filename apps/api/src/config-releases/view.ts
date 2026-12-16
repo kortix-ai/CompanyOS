@@ -465,38 +465,52 @@ async function grantReadsFiles(accountId: string, projectId: string, serviceAcco
 }
 
 /**
- * Decision AD83: what agent `agent` reads on its own, as a session of it
- * would with no person behind it, for a person who may use it.
- * - `enabled`: the agent is on in its file; a turned-off agent has no
- *   session, so nothing is read through it.
+ * Decision AD83: what each agent of `wanted` reads on its own, as a session
+ * of it would with no person behind it, for a person who may use it. One
+ * read of the agents (kept per manifest commit). An agent absent from the
+ * answer reads nothing: it is off in its file, or the manifest does not
+ * declare it, so it has no session and nothing passes through it, its own
+ * file included. Else:
  * - `files` (asked only when `files` is wanted): it reads config files
  *   outside `/Config/agents`: IAM's `project.file.read` for it, as
  *   {@link agentMayReadFiles} asks it, and its rules (its list, its rule
  *   set, the workspace's rules) run `files.content.get` with no one to
  *   approve (iam/agent-rules-ahead.ts: Ask and Block both read nothing).
- * A config volume outage throws (the build's 503); an agent the manifest
- * does not declare reads nothing (fail closed).
+ * A config volume outage throws (the build's 503); agents that cannot be
+ * read read nothing (fail closed).
  */
-export async function agentOwnReads(projectId: string, agent: string, serviceAccountId: string, files: boolean): Promise<{ enabled: boolean; files: boolean }> {
+export async function agentsOwnReads(
+  projectId: string,
+  wanted: ReadonlyArray<{ agent: string; serviceAccountId: string; files: boolean }>,
+): Promise<Map<string, { files: boolean }>> {
+  const out = new Map<string, { files: boolean }>();
+  if (wanted.length === 0) return out;
   const row = await loadProjectRow(projectId);
-  if (!row) return { enabled: false, files: false };
+  if (!row) return out;
   let loaded: Awaited<ReturnType<typeof loadProjectAgents>>;
   try {
-    loaded = await loadProjectAgents(row, { rethrowReadErrors: true });
+    loaded = await loadProjectAgents(row, { rethrowReadErrors: true, memoByCommit: true });
   } catch (error) {
     rethrowConfigVolumeUnavailable(error);
-    logger.warn('[config-views] the agents could not be read; the agent reads no file', { projectId, agent, error: errorMessage(error) });
-    return { enabled: false, files: false };
+    logger.warn('[config-views] the agents could not be read; nothing is read through an agent', { projectId, error: errorMessage(error) });
+    return out;
   }
-  const grant = grantsByAgent(loaded).get(agent);
-  if (!grant || !loaded.specs.some((s) => s.name === agent && s.enabled)) return { enabled: false, files: false };
-  if (!files) return { enabled: true, files: false };
+  const grants = grantsByAgent(loaded);
+  const on = new Set(loaded.specs.filter((s) => s.enabled).map((s) => s.name));
   const { CONFIG_FILE_READ, agentOperationRunsAhead } = await import('../iam/agent-rules-ahead');
-  const [iam, runs] = await Promise.all([
-    grantReadsFiles(row.accountId, projectId, serviceAccountId, grant),
-    agentOperationRunsAhead({ projectId, sessionId: null, grant, operation: CONFIG_FILE_READ, agentName: agent }),
-  ]);
-  return { enabled: true, files: iam && runs };
+  await Promise.all(
+    wanted.map(async ({ agent, serviceAccountId, files }) => {
+      const grant = grants.get(agent);
+      if (!grant || !on.has(agent)) return;
+      if (!files) return void out.set(agent, { files: false });
+      const [iam, runs] = await Promise.all([
+        grantReadsFiles(row.accountId, projectId, serviceAccountId, grant),
+        agentOperationRunsAhead({ projectId, sessionId: null, grant, operation: CONFIG_FILE_READ, agentName: agent }),
+      ]);
+      out.set(agent, { files: iam && runs });
+    }),
+  );
+  return out;
 }
 
 /**

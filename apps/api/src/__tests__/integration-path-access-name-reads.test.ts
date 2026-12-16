@@ -270,6 +270,7 @@ describe('a workspace that started closed (AD55)', () => {
     };
     const { w, as } = await world(reads);
     expect((await read(as, 'skills/triage/SKILL.md'))[0]).toBe(200);
+    expect((await read(as, 'agents/reader.yaml'))[0]).toBe(200);
     for (const action of ['block', 'require_approval'] as const) {
       const [rule] = await db.insert(connectorProjectPolicies).values({ projectId: w.projectId, match: 'kortix.files.content.get', action, position: 0 }).returning();
       expect([action, await read(as, 'skills/triage/SKILL.md')]).toEqual([action, [403, 'list_only']]);
@@ -279,6 +280,8 @@ describe('a workspace that started closed (AD55)', () => {
     // The agent turned off in its file: no session of it reads anything, so nothing is read through it.
     const off = await world({ ...reads, 'agents/reader.yaml': reads['agents/reader.yaml']!.replace('    tools: "*"\n', '    tools: "*"\n    enabled: false\n') });
     expect(await read(off.as, 'skills/triage/SKILL.md')).toEqual([403, 'list_only']);
+    // Its own file too: the person may run it no more than the agent runs.
+    expect(await read(off.as, 'agents/reader.yaml')).toEqual([403, 'list_only']);
   });
 
   test('the connector access views list the agent a person reads through running it (AD83), never one they may not run; the owner sees both', async () => {

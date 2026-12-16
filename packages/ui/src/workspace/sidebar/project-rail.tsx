@@ -1,7 +1,7 @@
 'use client';
 
 import { useFeatureFlag } from '@kortix/sdk/react';
-import { CardsThreeIcon, CirclesThreePlusIcon, GitPullRequestIcon, MagnifyingGlassIcon, RobotIcon } from '@phosphor-icons/react';
+import { CardsThreeIcon, CirclesThreePlusIcon, DotsThreeIcon, GitPullRequestIcon, MagnifyingGlassIcon, PushPinSlashIcon, RobotIcon } from '@phosphor-icons/react';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -13,6 +13,7 @@ import { reviewHref } from '../../internal/lib/capability-tab-routes';
 import { adminPath, uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../../primitives/context-menu';
 import { CountBadge } from '../../primitives/count-badge';
 import Hint from '../../primitives/hint';
 import { Kbd, KbdGroup } from '../../primitives/kbd';
@@ -22,7 +23,8 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '../
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { useArtifactsRowVisible } from './footer/project-apps-nav';
 import { ProjectNavItems } from './project-nav-items';
-import type { RailPanelPage } from './rail-page-panel';
+import { isRailPanelPage, type RailPanelPage } from './rail-page-panel';
+import { PinnedRailItem, useRailPins, type PinnablePage } from './rail-pins';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 const modSymbol = isMac ? '⌘' : 'Ctrl';
@@ -44,16 +46,18 @@ const under = (pathname: string | null | undefined, href: string | null) => {
  * window's left edge beside the sidebar panel, on screen whether the panel is
  * open or not.
  *
- * Top: the Kortix logo, then Home, Agents, Artifacts and Review.
- * Each item shows only where the workspace offers its page. The logo opens a
- * menu of every other page (Search, Spaces, Drive, Apps, Goals, Memory), so
- * nothing is unreachable and the rail stays six items. Review carries an
- * orange corner dot while something waits on the viewer; the count is in its
- * name. Bottom: Help, Customize and the panel toggle. The toggle hides the panel, never
- * the rail.
+ * Top: the Kortix logo (a mark, not a control), then Home, Agents,
+ * Artifacts and Review, each only where the workspace offers its page. Review
+ * carries an orange corner dot while something waits on the viewer; the count
+ * is in its name. Then the pages pinned from More, then More (⋯): Search,
+ * Spaces, Drive, Apps, Goals and Memory, with a pin on Drive, Apps and Goals
+ * that puts the page on the rail (kept per workspace in this browser;
+ * right-click or double-click a pinned page to hide it). Bottom: Help,
+ * Customize and the panel toggle. The toggle hides the panel, never the rail.
  *
  * Hovering Home shows the panel on the sessions, Agents on the agents,
- * Artifacts on the artifacts and Customize on the workspace settings list.
+ * Artifacts on the artifacts, a pinned Apps or Goals on its items and
+ * Customize on the workspace settings list.
  * Collapsed, the hover peeks the panel; docked open, it swaps the panel's
  * list until the pointer leaves the rail and the panel.
  */
@@ -106,6 +110,7 @@ export function ProjectRail({
   const reviewPage = reviewHref(projectId);
   const reviewLink = reviewPage && settled && access.tabs.includes('review') ? reviewPage : null;
   const onArtifacts = under(pathname, artifactsHref);
+  const railPins = useRailPins(projectId);
   const onReview = under(pathname, reviewLink);
   const onHome = !settingsOpen && !onAgents && !onArtifacts && !onReview && !under(pathname, uiRoutes().apps(projectId));
 
@@ -113,7 +118,9 @@ export function ProjectRail({
     <nav aria-label={tRail('navigation')} className="flex h-full w-full flex-col items-center gap-1 py-2">
       {/* The desktop app's window controls sit in the top-left band (0 on the web): the rail starts below it. */}
       <div aria-hidden className="h-(--kx-titlebar-inset) shrink-0" />
-      <RailMenu projectId={projectId} onOpenSearch={onOpenSearch} />
+      <div className="text-foreground mb-1 flex size-8 shrink-0 items-center justify-center" aria-hidden>
+        <KortixLogo variant="icon" size={18} />
+      </div>
       <RailButton label={tRail('home')} href={uiRoutes().project(projectId)} current={onHome} {...hoverShows('home')}>
         <Home />
       </RailButton>
@@ -128,11 +135,18 @@ export function ProjectRail({
         </RailButton>
       ) : null}
       {artifactsHref ? (
-        <RailButton label={tArtifacts('title')} href={artifactsHref} current={onArtifacts} {...hoverShows('apps')}>
+        <RailButton label={tArtifacts('title')} href={artifactsHref} current={onArtifacts} {...hoverShows('artifacts')}>
           <CardsThreeIcon />
         </RailButton>
       ) : null}
       {reviewLink ? <RailReviewButton projectId={projectId} href={reviewLink} current={onReview} /> : null}
+      {/* The pages pinned from More, in pin order. Review has its own button. */}
+      {railPins.pins
+        .filter((id) => id !== 'review')
+        .map((id) => (
+          <PinnedRailPage key={id} projectId={projectId} id={id} onUnpin={() => railPins.toggle(id)} hoverShows={hoverShows} />
+        ))}
+      <RailMoreMenu projectId={projectId} onOpenSearch={onOpenSearch} pin={railPins} />
 
       <div className="mt-auto flex flex-col items-center gap-1">
         {/* The help menu brings its own trigger: sized here to match the rail. */}
@@ -167,12 +181,66 @@ export function ProjectRail({
   );
 }
 
+/** One page pinned from More: right-click or double-click for Hide tab; Apps and Goals peek the panel on hover. */
+function PinnedRailPage({
+  projectId,
+  id,
+  onUnpin,
+  hoverShows,
+}: {
+  projectId: string;
+  id: PinnablePage;
+  onUnpin: () => void;
+  hoverShows: (section: RailPanelPage) => { onPointerEnter: () => void; onPointerLeave: () => void };
+}) {
+  const tRail = useTranslations('sidebar.iconRail');
+  return (
+    <PinnedRailItem
+      projectId={projectId}
+      id={id}
+      render={(page, current) => (
+        <ContextMenu>
+          <ContextMenuTrigger
+            asChild
+            onDoubleClick={(event) => {
+              // A double-click opens the same menu, at the pointer.
+              event.currentTarget.dispatchEvent(
+                new globalThis.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY }),
+              );
+            }}
+          >
+            <span className="flex">
+              <RailButton label={page.label} href={page.href} current={current} {...(isRailPanelPage(id) ? hoverShows(id) : {})}>
+                {page.icon}
+              </RailButton>
+            </span>
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem onClick={onUnpin}>
+              <PushPinSlashIcon />
+              {tRail('unpinTab')}
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      )}
+    />
+  );
+}
+
 /**
- * The logo at the top of the rail: a menu of every page the rail does not
- * show (Search, Spaces, Drive, Apps, Goals, Memory). Each row applies its own
- * flag and permission gate.
+ * More (⋯), after Review: every page the rail does not show (Search, Spaces,
+ * Drive, Apps, Goals, Memory). Drive, Apps and Goals carry a pin that puts the
+ * page on the rail. Each row applies its own flag and permission gate.
  */
-function RailMenu({ projectId, onOpenSearch }: { projectId: string; onOpenSearch?: () => void }) {
+function RailMoreMenu({
+  projectId,
+  onOpenSearch,
+  pin,
+}: {
+  projectId: string;
+  onOpenSearch?: () => void;
+  pin: { pins: readonly PinnablePage[]; toggle: (id: PinnablePage) => void };
+}) {
   const t = useTranslations('sidebar');
   const tRail = useTranslations('sidebar.iconRail');
   const tGroups = useTranslations('sidebar.sessionGroups');
@@ -188,9 +256,9 @@ function RailMenu({ projectId, onOpenSearch }: { projectId: string; onOpenSearch
             variant="ghost"
             size="icon"
             aria-label={tRail('more')}
-            className={cn(RAIL_CONTROL, 'text-foreground mb-1', open && 'bg-sidebar-accent')}
+            className={cn(RAIL_CONTROL, 'text-muted-foreground hover:text-foreground', open && 'bg-sidebar-accent text-foreground')}
           >
-            <KortixLogo variant="icon" size={18} />
+            <DotsThreeIcon weight="bold" />
           </Button>
         </PopoverTrigger>
       </Hint>
@@ -222,12 +290,7 @@ function RailMenu({ projectId, onOpenSearch }: { projectId: string; onOpenSearch
               </SidebarMenuButton>
             </SidebarMenuItem>
           ) : null}
-          <ProjectNavItems
-            projectId={projectId}
-            every
-            omit={['review', 'customize', 'artifacts', 'bots']}
-            counts={false}
-          />
+          <ProjectNavItems projectId={projectId} review={false} customize={false} omit={['artifacts']} pin={pin} counts={false} />
         </SidebarMenu>
       </PopoverContent>
     </Popover>

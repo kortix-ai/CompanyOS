@@ -351,16 +351,16 @@ test('the desktop sidebar shows Review first under New session, with what waits 
   expect(review).toBeLessThan(html.indexOf('data-testid="session-list"'));
 });
 
-test('sidebar_rail on, desktop: the rail is the logo menu, Home and Review on top, Customize below Help; Review leaves the sessions panel', async () => {
+test('sidebar_rail on, desktop: Home and Review, then More; Customize below at the bottom; Review leaves the sessions panel', async () => {
   railOn = true;
   await mountSidebar(1280);
   const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]');
   expect(rail).not.toBeNull();
   const order = [...rail!.querySelectorAll('a[aria-label], button[aria-label]')].map((el) => el.getAttribute('aria-label'));
-  // The logo (its menu is "more"), then the pages; Customize and the panel toggle sit at the bottom.
-  expect(order.slice(0, 3)).toEqual(['more', 'home', 'review']);
+  // The logo is a mark, not a control. More follows Review; Customize and the panel toggle sit at the bottom.
+  expect(order.slice(0, 3)).toEqual(['home', 'review', 'more']);
   expect(order.slice(-2)).toEqual(['customize', 'collapse']);
-  // No Search, Spaces or pin buttons on the rail: ⌘K and the logo menu reach them.
+  // No Search or Spaces button on the rail: ⌘K and the More menu reach them.
   expect(rail!.querySelector('button[aria-label="search"]')).toBeNull();
   // Home: New session and the sessions, no page rows.
   expect(container!.innerHTML).toContain('newSession');
@@ -403,7 +403,7 @@ test('sidebar_rail off: every page is a row of the one sidebar', async () => {
   for (const href of PAGE_HREFS) expect(rows).toContain(href);
 });
 
-test('sidebar_rail on: every page stays reachable, on the rail or in the logo menu', async () => {
+test('sidebar_rail on: every page stays reachable, on the rail or in its More menu', async () => {
   otherFlagsOn = true;
   railOn = true;
   await mountSidebar(1280, seedAppDeployer);
@@ -412,10 +412,37 @@ test('sidebar_rail on: every page stays reachable, on the rail or in the logo me
   // On the rail: Customize, Artifacts and Review (the v2 Agents page too).
   for (const page of ['admin', 'artifacts', 'review', 'bot']) expect(linkedHrefs(rail)).toContain(`/workspaces/synthetic-project/${page}`);
   await act(async () => rail?.querySelector<HTMLButtonElement>('button[aria-label="more"]')?.click());
-  // The logo menu is portaled out of the rail: the rail plus the open menu are the whole navigation.
+  // The More menu is portaled out of the rail: the rail plus the open menu are the whole navigation.
   for (const href of PAGE_HREFS) expect(linkedHrefs(document)).toContain(href);
   // A page on the rail is not repeated in the menu.
   expect(linkedHrefs(document).filter((href) => href === REVIEW_HREF)).toHaveLength(1);
+  expect(linkedHrefs(document).filter((href) => href === '/workspaces/synthetic-project/artifacts')).toHaveLength(1);
+});
+
+test('sidebar_rail on: the pin on a More row puts that page on the rail before More, and the pin again takes it off', async () => {
+  otherFlagsOn = true;
+  railOn = true;
+  await mountSidebar(1280, seedAppDeployer);
+  const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]')!;
+  const railLinks = () => linkedHrefs(rail).length;
+  const before = railLinks();
+  await act(async () => (rail.querySelector('button[aria-label="more"]') as HTMLButtonElement).click());
+  // The pin on the Goals row.
+  const goals = document.querySelector('a[href="/workspaces/synthetic-project/goals"]')!;
+  const pin = goals.closest('.group\\/pin')?.querySelector('button[aria-label="pinTab"]') as HTMLButtonElement;
+  expect(pin).not.toBeNull();
+  await act(async () => pin.click());
+  expect(railLinks()).toBe(before + 1);
+  expect(linkedHrefs(rail)).toContain('/workspaces/synthetic-project/goals');
+  // Right before More: Review, then the pinned icon, then More.
+  const more = rail.querySelector('button[aria-label="more"]')!;
+  const pinned = rail.querySelector('a[href="/workspaces/synthetic-project/goals"]')!;
+  expect(rail.querySelector(`a[href="${REVIEW_HREF}"]`)!.compareDocumentPosition(pinned) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(pinned.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const unpin = document.querySelector('button[aria-label="unpinTab"]') as HTMLButtonElement;
+  expect(unpin).not.toBeNull();
+  await act(async () => unpin.click());
+  expect(railLinks()).toBe(before);
 });
 
 test('sidebar_rail on, phone: no rail, the mobile sheet is unchanged', async () => {

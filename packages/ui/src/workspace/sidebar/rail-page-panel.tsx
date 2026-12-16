@@ -22,12 +22,13 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '../../primitive
 import { Skeleton } from '../../primitives/skeleton';
 import { UiLink as Link, useUiPathname, useUiSearchParams } from '../../providers/ui-provider';
 import { BotRailActions, BotSidebarList } from '../bots/bot-sidebar-list';
+import { ArtifactCreateMenu } from './footer/project-apps-nav';
 
 /**
  * The rail pages whose items the panel lists, as it lists the sessions and the spaces (`sidebar_rail`).
- * Apps is the library of Apps AND artifacts (KRTX-5370): no Artifacts page of its own.
+ * Apps lists the Apps, Artifacts the slides, sheets and docs: two pages, two lists.
  */
-export const RAIL_PANEL_PAGES = ['bots', 'apps', 'goals'] as const;
+export const RAIL_PANEL_PAGES = ['bots', 'apps', 'artifacts', 'goals'] as const;
 export type RailPanelPage = (typeof RAIL_PANEL_PAGES)[number];
 
 export function isRailPanelPage(value: string): value is RailPanelPage {
@@ -37,6 +38,7 @@ export function isRailPanelPage(value: string): value is RailPanelPage {
 /** The page's own URL, or null where the host does not offer it. */
 export function railPanelHref(projectId: string, page: RailPanelPage): string | null {
   if (page === 'bots') return uiRoutes().bots?.(projectId) ?? null;
+  if (page === 'artifacts') return uiRoutes().artifacts(projectId);
   return page === 'apps' ? uiRoutes().apps(projectId) : uiRoutes().goals(projectId);
 }
 
@@ -49,12 +51,10 @@ const under = (pathname: string, href: string | null) => !!href && (pathname ===
 
 /**
  * The rail page the route is on: the panel shows its items there, and its
- * sidebar row and rail pin read as the current page. An artifact (the
- * Artifacts gallery, one artifact) is in the Apps library.
+ * sidebar row and rail pin read as the current page.
  */
 export function railPanelPageOf(projectId: string, pathname: string | null | undefined): RailPanelPage | null {
   if (!pathname) return null;
-  if (under(pathname, uiRoutes().artifacts(projectId))) return 'apps';
   return (
     RAIL_PANEL_PAGES.find((page) => {
       const href = railPanelHref(projectId, page);
@@ -63,6 +63,12 @@ export function railPanelPageOf(projectId: string, pathname: string | null | und
   );
 }
 
+/**
+ * The panel's search field: its left edge on the title's x, its right edge on
+ * the last title action's glyph, pulled up toward the title row.
+ */
+export const RAIL_SEARCH_CLASS = '-mt-1.5 pr-3 pl-2';
+
 /** Above this many items the list gets a search field. */
 const SEARCH_THRESHOLD = 10;
 const SKELETON_WIDTHS = ['w-36', 'w-28', 'w-40', 'w-24'];
@@ -70,12 +76,13 @@ const SKELETON_WIDTHS = ['w-36', 'w-28', 'w-40', 'w-24'];
 /**
  * The panel's list for Bots, Apps, Artifacts or Goals: one sidebar row per
  * item, the open one marked, so these pages read like the sessions and the
- * spaces beside them. A long list gets a search field. Rows prefetch on hover
- * only. Bots bring their own list (`BotSidebarList`), shared with the Bots
- * page's column where the rail is off.
+ * spaces beside them. A long list gets a search field, fixed above the list:
+ * only the list scrolls. Rows prefetch on hover only. Bots bring their own
+ * list (`BotSidebarList`), shared with the Bots page's column where the rail
+ * is off.
  */
 export function RailPagePanel({ projectId, page }: { projectId: string; page: RailPanelPage }) {
-  if (page === 'bots') return <BotSidebarList projectId={projectId} />;
+  if (page === 'bots') return <BotSidebarList projectId={projectId} searchClassName={RAIL_SEARCH_CLASS} />;
   return <RailItemsPanel projectId={projectId} page={page} />;
 }
 
@@ -85,11 +92,12 @@ function RailItemsPanel({ projectId, page }: { projectId: string; page: Exclude<
   const [searchable, setSearchable] = useState(false);
   const [onCount] = useState(() => (count: number) => setSearchable(count > SEARCH_THRESHOLD));
   const needle = query.trim().toLowerCase();
-  const placeholder = page === 'apps' ? t('searchApps') : t('iconRail.searchGoals');
+  const placeholder =
+    page === 'apps' ? t('iconRail.searchApps') : page === 'artifacts' ? t('searchApps') : t('iconRail.searchGoals');
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
       {searchable ? (
-        <div className="px-2">
+        <div className={RAIL_SEARCH_CLASS}>
           <InputGroupSearch>
             <InputGroupSearchIcon>
               <MagnifyingGlassIcon />
@@ -102,6 +110,8 @@ function RailItemsPanel({ projectId, page }: { projectId: string; page: Exclude<
         <SidebarMenu className="gap-px">
           {page === 'apps' ? (
             <AppsList projectId={projectId} needle={needle} onCount={onCount} />
+          ) : page === 'artifacts' ? (
+            <ArtifactsList projectId={projectId} needle={needle} onCount={onCount} />
           ) : (
             <GoalsList projectId={projectId} needle={needle} onCount={onCount} />
           )}
@@ -114,7 +124,7 @@ function RailItemsPanel({ projectId, page }: { projectId: string; page: Exclude<
 /**
  * The panel title row's actions for a page: the page itself (↗), then create
  * one (+, a ghost button like the page link). Apps opens New app, Goals opens New goal on the
- * Goals page. Each create shows only to a caller who may create there. Bots bring
+ * Goals page, Artifacts the Create menu of the Artifacts page. Each create shows only to a caller who may create there. Bots bring
  * their own (`BotRailActions`): New bot (+), then the list's ⋯ menu.
  */
 export function RailPageActions({ projectId, page, label }: { projectId: string; page: RailPanelPage; label: string }) {
@@ -130,7 +140,14 @@ function RailItemActions({ projectId, page, label }: { projectId: string; page: 
   if (!href) return null;
 
   const createLabel = page === 'apps' ? tApps('create') : tGoals('newGoal');
-  const createHref = page === 'apps' ? (canStart ? `${uiRoutes().project(projectId)}/apps/new` : null) : `${href}?new=1`;
+  const createHref =
+    page === 'artifacts'
+      ? null
+      : page === 'apps'
+        ? canStart
+          ? `${uiRoutes().project(projectId)}/apps/new`
+          : null
+        : `${href}?new=1`;
 
   return (
     // `-mr-1.75` cancels the `icon` button's inset: the last glyph ends on the row's edge.
@@ -142,6 +159,7 @@ function RailItemActions({ projectId, page, label }: { projectId: string; page: 
           </Link>
         </Button>
       </Hint>
+      {page === 'artifacts' ? <ArtifactCreateMenu projectId={projectId} href={href} /> : null}
       {createHref ? (
         <Hint label={createLabel} side="bottom">
           <Button asChild variant="ghost" className="text-muted-foreground hover:text-foreground" size="icon">
@@ -231,44 +249,24 @@ function ArtifactItem({ artifact, artifactsHref, pathname }: { artifact: Artifac
   );
 }
 
-/**
- * What the Apps page shows: the Apps (`gridApps`), then the slides, sheets and
- * docs the page lists beside them (the project's artifacts, newest first).
- * App read and artifact read are separate rights: a list the caller may not
- * read (or that failed) is left out, and the other one still shows.
- */
+/** The Apps (`gridApps`): each opens on the Apps page, with its running dot. */
 function AppsList({ projectId, needle, onCount }: ListProps) {
   const t = useTranslations('sidebar.iconRail');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const pathname = useUiPathname();
   const apps = useProjectApps(projectId);
-  const artifacts = useArtifacts(projectId, { scope: 'all' });
   const canAdmin = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_ADMIN).allowed === true;
   const open = useUiSearchParams()?.get('app');
   const href = uiRoutes().apps(projectId);
-  const artifactsHref = uiRoutes().artifacts(projectId);
   const listed = apps.data ? gridApps(apps.data, canAdmin) : [];
-  const docs = artifacts.data ?? [];
-  const total = listed.length + docs.length;
-  useCount(total, onCount);
+  useCount(listed.length, onCount);
   if (!href) return null;
-  if (apps.isLoading || artifacts.isLoading) return <LoadingRows />;
-  if (apps.isError && artifacts.isError) {
-    return (
-      <LoadError
-        onRetry={() => {
-          void apps.refetch();
-          void artifacts.refetch();
-        }}
-      />
-    );
-  }
-  const shownApps = needle ? listed.filter((app) => app.name.toLowerCase().includes(needle) || app.slug.includes(needle)) : listed;
-  const shownDocs = needle ? docs.filter((artifact) => artifact.title.toLowerCase().includes(needle)) : docs;
-  if (shownApps.length + shownDocs.length === 0) return <Empty>{needle ? t('noMatches') : t('appsEmpty')}</Empty>;
+  if (apps.isLoading) return <LoadingRows />;
+  if (apps.isError) return <LoadError onRetry={() => void apps.refetch()} />;
+  const shown = needle ? listed.filter((app) => app.name.toLowerCase().includes(needle) || app.slug.includes(needle)) : listed;
+  if (shown.length === 0) return <Empty>{needle ? t('noMatches') : t('noApps')}</Empty>;
   return (
     <>
-      {shownApps.map((app) => {
+      {shown.map((app) => {
         const status = appStatus(app, tI18nComplete);
         return (
           <Row
@@ -288,9 +286,28 @@ function AppsList({ projectId, needle, onCount }: ListProps) {
           </Row>
         );
       })}
-      {artifactsHref
-        ? shownDocs.map((artifact) => <ArtifactItem key={artifact.artifact_id} artifact={artifact} artifactsHref={artifactsHref} pathname={pathname} />)
-        : null}
+    </>
+  );
+}
+
+/** The project's slides, sheets and docs, newest first, each to its own page. */
+function ArtifactsList({ projectId, needle, onCount }: ListProps) {
+  const t = useTranslations('sidebar.iconRail');
+  const pathname = useUiPathname();
+  const artifacts = useArtifacts(projectId, { scope: 'all' });
+  const artifactsHref = uiRoutes().artifacts(projectId);
+  const docs = artifacts.data ?? [];
+  useCount(docs.length, onCount);
+  if (!artifactsHref) return null;
+  if (artifacts.isLoading) return <LoadingRows />;
+  if (artifacts.isError) return <LoadError onRetry={() => void artifacts.refetch()} />;
+  const shown = needle ? docs.filter((artifact) => artifact.title.toLowerCase().includes(needle)) : docs;
+  if (shown.length === 0) return <Empty>{needle ? t('noMatches') : t('appsEmpty')}</Empty>;
+  return (
+    <>
+      {shown.map((artifact) => (
+        <ArtifactItem key={artifact.artifact_id} artifact={artifact} artifactsHref={artifactsHref} pathname={pathname} />
+      ))}
     </>
   );
 }

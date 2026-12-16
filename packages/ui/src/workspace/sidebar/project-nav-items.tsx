@@ -7,6 +7,7 @@ import { ProjectMemoryNavItem } from './footer/project-memory-nav';
 import { ProjectFilesNavItem } from './footer/project-files-nav';
 import { ProjectReviewNavItem } from './footer/project-review-nav';
 import { ProjectTasksNavItem } from './footer/project-tasks-nav';
+import { PinnableRow, type PinnablePage } from './rail-pins';
 import {
   CustomizeGlyph,
   useCapabilityAccess,
@@ -55,13 +56,13 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
  *
  * `apps` is the Apps row and `artifacts` the Artifacts row.
  *
- * `memory` (`config_volume`) is the only entry to
+ * `memory` (`config_volume`) is not pinnable. It is the only entry to
  * workspace memory when `chat` is off.
  *
  * `bots` (`kortix_v2_ux`) is last: a section, the Bots row and one row per Bot
  * (`ProjectBotsNavItem`), right above the session list. Last, so its rows
  * never push the fixed rows down. The icon rail (`sidebar_rail`) draws its own
- * Agents button, so its logo menu leaves it out.
+ * Bots button, so its More menu leaves it out.
  */
 /** The customizable rows, Bots and Tasks (`ProjectBotNavItems`). */
 type NavRowId = SidebarNavEntry['id'] | 'bots' | 'tasks';
@@ -91,41 +92,41 @@ export const ProjectNavItems = memo(function ProjectNavItems({
   review = true,
   bots = true,
   customize = true,
-  every = false,
+  pin,
   omit = [],
   counts = true,
 }: {
   projectId: string;
   review?: boolean;
-  /** False: the host shows the Bots row elsewhere (`chat` on: first in `ProjectSpacesNav`). */
+  /** False: the host shows the Bots row elsewhere (`chat` on: first in `ProjectSpacesNav`; the icon rail: its own button). */
   bots?: boolean;
-  /** False: Customize has its own control. */
+  /** False: Customize has its own control (the icon rail's, `sidebar_rail`). */
   customize?: boolean;
-  /** The rail's logo menu: every row in the default order, no More row. */
-  every?: boolean;
-  /** Rows the host shows elsewhere (the rail's own buttons). */
+  /** The rail's More menu: each row gets a pin button that shows the page on the rail. */
+  pin?: { pins: readonly PinnablePage[]; toggle: (id: PinnablePage) => void };
+  /** Rows the host shows elsewhere (the icon rail's own buttons). */
   omit?: readonly NavRowId[];
-  /** False (the rail's logo menu): no count badges. */
+  /** False (the rail's More menu): no count badges. */
   counts?: boolean;
 }) {
   const { shown, layout } = useNavRows();
-  // The rail's logo menu (`every`) lists every row; the plain sidebar follows the layout.
+  // The rail's More menu (`pin`) lists every row; the plain sidebar follows the layout.
   // Review is the workspace home, so a shown Review row leads.
-  const rows: NavRowId[] = every ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots'] : reviewFirst(shown);
+  const rows: NavRowId[] = pin
+    ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots']
+    : reviewFirst(shown);
   return (
     <>
-      {rows
-        .filter(
-          (id) =>
-            !omit.includes(id) &&
-            (review || id !== 'review') &&
-            (customize || id !== 'customize') &&
-            (bots || id !== 'bots'),
-        )
-        .map((id) => (
+      {rows.filter((id) => !omit.includes(id) && (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
+        pin && id !== 'customize' && id !== 'bots' && id !== 'memory' && id !== 'artifacts' && id !== 'tasks' ? (
+          <PinnableRow key={id} pinned={pin.pins.includes(id)} onToggle={() => pin.toggle(id)}>
+            <NavItem id={id} projectId={projectId} counts={counts} />
+          </PinnableRow>
+        ) : (
           <NavItem key={id} id={id} projectId={projectId} counts={counts} />
-        ))}
-      {every ? null : <MoreNavItem projectId={projectId} layout={layout} />}
+        ),
+      )}
+      {pin ? null : <MoreNavItem projectId={projectId} layout={layout} />}
     </>
   );
 });

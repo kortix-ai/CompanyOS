@@ -1123,12 +1123,17 @@ function SessionListHeader({
         />
       )}
       <DropdownMenuTrigger asChild>
+        {/* In the panel's title row: the same ghost `icon` button as the other panels' title actions. */}
         <Button
           variant="ghost"
-          size="icon-xs"
+          size={filterSlot ? 'icon' : 'icon-xs'}
           type="button"
           aria-label={t('sessionViewOptions')}
-          className={filterSlot ? SESSION_MENU_TRIGGER_CLASS : controlClass}
+          className={
+            filterSlot
+              ? 'text-muted-foreground hover:text-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground'
+              : controlClass
+          }
         >
           <FunnelSimpleIcon className="size-4" />
         </Button>

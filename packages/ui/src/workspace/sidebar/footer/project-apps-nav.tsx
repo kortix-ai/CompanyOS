@@ -135,7 +135,7 @@ export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
  * Create makes them: the editors on and artifact write allowed. With neither, there is no "+".
  * The last row opens the Artifacts page.
  */
-function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: string }) {
+export function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: string }) {
   const tApps = useTranslations('appsList');
   const tArtifacts = useTranslations('artifacts');
   const router = useUiRouter();

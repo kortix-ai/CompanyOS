@@ -103,6 +103,7 @@ const { IntlTestProvider } = await import('../../test-utils/intl');
 const { ProjectBotNavItems, ProjectNavItems } = await import('./project-nav-items');
 const { ProjectBotsNavItem } = await import('./footer/project-bots-nav');
 const { RailPagePanel, railPanelPageOf } = await import('./rail-page-panel');
+const { useRailPins } = await import('./rail-pins');
 
 let root: Root | undefined;
 afterEach(async () => {
@@ -139,8 +140,8 @@ async function mountNav(nav: React.ReactNode = <ProjectNavItems projectId="p1" r
   return host;
 }
 
-/** The `sidebar_rail` panel of the Apps page (an artifact route opens it too): its row links. */
-async function mountRailPanel() {
+/** The `sidebar_rail` panel of the Apps or the Artifacts page: its row links. */
+async function mountRailPanel(page: 'apps' | 'artifacts' = 'apps') {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const mounted = createRoot(host);
@@ -150,7 +151,7 @@ async function mountRailPanel() {
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })}>
         <IntlTestProvider>
           <SidebarProvider defaultOpen>
-            <RailPagePanel projectId="p1" page="apps" />
+            <RailPagePanel projectId="p1" page={page} />
           </SidebarProvider>
         </IntlTestProvider>
       </QueryClientProvider>,
@@ -178,7 +179,7 @@ test('an admins-only App is in the rail panel for an admin and absent for a memb
   if (admin) await act(async () => admin.unmount());
   document.body.replaceChildren();
   allowed = new Set([PROJECT_ACTIONS.PROJECT_APP_DEPLOY]);
-  expect(panelLinks(await mountRailPanel())).toEqual(['/workspaces/p1/apps?app=app-1', '/workspaces/p1/artifacts/art-1']);
+  expect(panelLinks(await mountRailPanel())).toEqual(['/workspaces/p1/apps?app=app-1']);
 });
 
 test('an Apps row and an Artifacts row, each to its own page', async () => {
@@ -214,20 +215,40 @@ test('no Artifacts, no App and no right to deploy: no row at all', async () => {
   expect(libraryRows(host)).toEqual([]);
 });
 
-test('the Artifacts gallery and an artifact are in the Apps library; other routes are not', () => {
-  expect(railPanelPageOf('p1', '/workspaces/p1/artifacts')).toBe('apps');
-  expect(railPanelPageOf('p1', '/workspaces/p1/artifacts/art-1')).toBe('apps');
+test('the Artifacts gallery and an artifact are the Artifacts page, the Apps page is Apps; other routes are not', () => {
+  expect(railPanelPageOf('p1', '/workspaces/p1/artifacts')).toBe('artifacts');
+  expect(railPanelPageOf('p1', '/workspaces/p1/artifacts/art-1')).toBe('artifacts');
   expect(railPanelPageOf('p1', '/workspaces/p1/apps')).toBe('apps');
   expect(railPanelPageOf('p1', '/workspaces/p1/goals')).toBe('goals');
   expect(railPanelPageOf('p1', '/workspaces/p1/artifactsx')).toBeNull();
   expect(railPanelPageOf('p1', '/workspaces/p2/artifacts')).toBeNull();
 });
 
+test('a stored rail pin of the Artifacts page becomes a pin of Apps, once', async () => {
+  const seen: string[][] = [];
+  function Pins() {
+    seen.push(useRailPins('p1').pins);
+    return null;
+  }
+  for (const [stored, pins] of [
+    ['["artifacts","review"]', ['apps', 'review']],
+    ['["apps","artifacts"]', ['apps']],
+    ['["goals"]', ['goals']],
+  ] as const) {
+    localStorage.setItem('kortix:rail-pins:v2:p1', stored);
+    const mounted = createRoot(document.createElement('div'));
+    await act(async () => mounted.render(<Pins />));
+    expect(seen.at(-1)).toEqual([...pins]);
+    await act(async () => mounted.unmount());
+  }
+  localStorage.removeItem('kortix:rail-pins:v2:p1');
+});
+
 test('a reader refused App read (403) still finds their artifacts in the rail panel and the Artifacts row', async () => {
   apps = [app({})];
   artifacts = [doc];
   appRead = 'denied';
-  const panel = await mountRailPanel();
+  const panel = await mountRailPanel('artifacts');
   expect(panelLinks(panel)).toEqual(['/workspaces/p1/artifacts/art-1']);
   expect(panel.querySelector('.animate-pulse')).toBeNull();
   await act(async () => root?.unmount());
@@ -244,7 +265,7 @@ test('a reader refused artifact read (403) still finds the Apps in the rail pane
   expect(Array.from(panel.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'))).toEqual(['/workspaces/p1/apps?app=app-1']);
 });
 
-test('the rail panel shows loading rows while either list is still on its way, then both', async () => {
+test('the Apps panel shows loading rows while the list is on its way, then the Apps only', async () => {
   apps = [app({})];
   artifacts = [doc];
   appRead = 'loading';
@@ -256,10 +277,12 @@ test('the rail panel shows loading rows while either list is still on its way, t
   document.body.replaceChildren();
   appRead = 'ok';
   const loaded = await mountRailPanel();
-  expect(Array.from(loaded.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'))).toEqual([
-    '/workspaces/p1/apps?app=app-1',
-    '/workspaces/p1/artifacts/art-1',
-  ]);
+  expect(Array.from(loaded.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'))).toEqual(['/workspaces/p1/apps?app=app-1']);
+  await act(async () => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+  // The Artifacts panel lists the artifacts only.
+  expect(panelLinks(await mountRailPanel('artifacts'))).toEqual(['/workspaces/p1/artifacts/art-1']);
 });
 
 test('kortix_v2_ux on: the Bots block lists each live Bot under its heading, My Kortix first', async () => {

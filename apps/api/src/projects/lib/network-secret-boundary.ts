@@ -32,15 +32,19 @@ async function loadSessionSecretRows(
 
   // The owner read needs nothing from the grant: it starts beside it.
   const ownerRead = personalOwner();
+  let grantUnreadable = false;
   const agentGrantEnv = await grantEnv().catch((error: unknown) => {
-    if (onGrantError === 'assume_all') return 'all' as const;
-    throw error;
+    if (onGrantError !== 'assume_all') throw error;
+    grantUnreadable = true;
+    return 'all' as const;
   });
   const personalUserId = await ownerRead;
   const rows = await listResolvedProjectSecrets(projectId, personalUserId, subject);
   // AD97: the person's own secrets they named on top of the agent's (session-own-secrets.ts).
   const withOwn = await sessionGrantWithOwnSecrets({ projectId, sessionId, grantEnv: agentGrantEnv, allowlist: session.secretsAllowlist });
-  return { rows, session, agentGrantEnv: withOwn, ownAdded: new Set(outsideGrant(agentGrantEnv, session.secretsAllowlist).map((id) => id.toUpperCase())) };
+  // Fail closed: with no grant to compare against, any allowlisted identifier may be one of theirs.
+  const ownAdded = grantUnreadable ? (session.secretsAllowlist ?? []) : outsideGrant(agentGrantEnv, session.secretsAllowlist);
+  return { rows, session, agentGrantEnv: withOwn, ownAdded: new Set(ownAdded.map((id) => id.toUpperCase())) };
 }
 
 export async function resolveSessionNetworkBoundary(
@@ -78,11 +82,12 @@ export async function listSessionDeliveredSecretRows(
 ) {
   const loaded = await loadSessionSecretRows(projectId, sessionId, subject, null, 'assume_all');
   if (!loaded) return [];
+  // The person's own value of a secret, and their own secret added on top of
+  // the agent's grant (AD97), reach the session only through its person.
+  const throughPerson = (row: (typeof loaded.rows)[number]) =>
+    row.ownValue || loaded.ownAdded.has(row.identifier.toUpperCase()) ? { ...row, audience: 'person' as const } : row;
   const admitted = intersectSecretGrants(loaded.agentGrantEnv, loaded.session.secretsAllowlist ?? null);
-  if (admitted === undefined || admitted === 'all') return loaded.rows;
+  if (admitted === undefined || admitted === 'all') return loaded.rows.map(throughPerson);
   const allowed = new Set(admitted.map((identifier) => identifier.toUpperCase()));
-  // A person's own secret added on top of the agent's grant (AD97) reaches the session only through its person.
-  return loaded.rows
-    .filter((row) => allowed.has(row.identifier.toUpperCase()))
-    .map((row) => (loaded.ownAdded.has(row.identifier.toUpperCase()) ? { ...row, audience: 'person' as const } : row));
+  return loaded.rows.filter((row) => allowed.has(row.identifier.toUpperCase())).map(throughPerson);
 }

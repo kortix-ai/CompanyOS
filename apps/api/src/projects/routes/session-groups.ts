@@ -54,7 +54,7 @@ import { serializeTabs } from '../lib/project-spaces';
 import { updateSpaceMemory } from '../lib/space-memory-update/service';
 import { canManageGroup, canSeeGroup, canShareGroup, groupMemberAddedAt, groupMemberIds, type GroupViewer } from '../../shared/session-group-access';
 import { groupViewerFor, SPACE_SESSION_PRIVATE } from '../lib/session-group-viewer';
-import { sessionHoldingPersonOnlySecretsIn } from '../lib/secret-audience';
+import { personalSecretRefusal, sessionHoldingPersonOnlySecretsIn } from '../lib/secret-audience';
 import { resolveUserIdentities, type UserIdentity } from '../lib/user-identity';
 import { accountMemberRolesAmong } from '../../iam/membership-read';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -66,20 +66,12 @@ const sessionParams = projectParams.extend({ sessionId: z.string().min(1).max(12
 const GROUP_NOT_FOUND = { error: 'No such session group in this workspace.', code: 'group_not_found' } as const;
 const NAME_TAKEN = { error: 'Another group in this workspace already has that name.', code: 'group_name_taken' } as const;
 /**
- * A session of the change holds values only its person may read (their own
- * secrets, AD97, or values shared only with them): a Space that lets another
- * person reach it would hand those to them, and an env var cannot be taken
- * back out of a running box. The same refusal as sharing the session.
+ * Whether a Space shares its sessions with a person other than `person`
+ * (drives/session-reach.ts `REACHED_BY_OTHERS`). A change that lets another
+ * person reach a session holding values only its person may read is refused
+ * as sharing the session is (secret-audience.ts `personalSecretRefusal`): an
+ * env var cannot be taken back out of a running box.
  */
-function personalSecretHeld(held: { sessionId: string; secrets: string[] }) {
-  return {
-    error: `A session here holds ${held.secrets.join(', ')}, shared only with its owner. A space others see would let them read ${held.secrets.length === 1 ? 'it' : 'them'}. Start a new session for the space, or share ${held.secrets.length === 1 ? 'that secret' : 'those secrets'} with everyone first.`,
-    code: 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION',
-    session_id: held.sessionId,
-    secrets: held.secrets,
-  } as const;
-}
-/** Whether a Space shares its sessions with a person other than `person` (drives/session-reach.ts `REACHED_BY_OTHERS`). */
 function spaceReachesOthers(space: { visibility: string; createdBy: string | null }, memberIds: readonly string[], person: string | null): boolean {
   return space.visibility === 'project' || space.createdBy !== person || memberIds.some((id) => id !== person);
 }
@@ -469,7 +461,7 @@ export function registerSessionGroupsRoutes(): void {
       tags: ['sessions'],
       summary: 'Change who sees a session group (Space)',
       description:
-        '`private` with no `member_ids`: only its creator. `private` with ids: its creator and those people (each a member of the account: 400 `not_a_member` otherwise). `project`: everyone in the project. Whoever sees a group sees every session in it and its Files folder. A personal drive leaves the sandbox of each session the change shares first: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and nothing changes. A session of the group that started a chain of more than 32 sessions: 409 `SESSION_CHAIN_TOO_DEEP`, and nothing changes. A change that lets another person see the group while one of its sessions holds values only its owner may read (their own secrets, or values shared only with them): 409 `PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION` with `session_id` and `secrets`, and nothing changes. Its creator only, also under account session oversight: 403 `group_manage_forbidden`; a session-bound credential: 403 `session_bound_caller`.',
+        '`private` with no `member_ids`: only its creator. `private` with ids: its creator and those people (each a member of the account: 400 `not_a_member` otherwise). `project`: everyone in the project. Whoever sees a group sees every session in it and its Files folder. A personal drive leaves the sandbox of each session the change shares first: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and nothing changes. A session of the group that started a chain of more than 32 sessions: 409 `SESSION_CHAIN_TOO_DEEP`, and nothing changes. A change that lets another person see the group while one of its sessions holds values only its owner may read (their own secrets, their own value of a secret, or values shared only with them): 409 `PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`, with `session_id` and `secrets` only for the person who created that session, and nothing changes. Its creator only, also under account session oversight: 403 `group_manage_forbidden`; a session-bound credential: 403 `session_bound_caller`.',
       ...auth,
       request: {
         params: groupParams,
@@ -491,7 +483,7 @@ export function registerSessionGroupsRoutes(): void {
           projectId: loaded.row.projectId,
           scope: { groupId: found.group.groupId, projectId: loaded.row.projectId },
         });
-        if (held) return c.json(personalSecretHeld(held), 409);
+        if (held) return c.json(personalSecretRefusal(held, loaded.userId), 409);
       }
       const result = await setSessionGroupSharing({
         projectId: loaded.row.projectId,
@@ -550,7 +542,7 @@ export function registerSessionGroupsRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'File a session into a session group',
-      description: '`group_id` files the session into that group of its project (one the caller sees: 404 `group_not_found` otherwise); `null` takes it out of its group. A group shares the sessions in it, so only the session’s owner may file a session that is not visible to the whole project (403 `group_share_forbidden`). The session keeps its `updated_at`, so it keeps its place in the list. A session another session started stays with its parent: 400 `group_child_session`. A session shared beyond its owner (`project` or `restricted`) is not filed into a private group: 409 `space_session_private` (make it private first, or share the group with the workspace). A personal drive leaves the sandbox of the session, and of each session it started, before a group that shares them is written: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and the session stays where it was. A session that started a chain of more than 32 sessions: 409 `SESSION_CHAIN_TOO_DEEP`, and it stays where it was. A group another person sees, while the session or one it started holds values only its owner may read (their own secrets, or values shared only with them): 409 `PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION` with `session_id` and `secrets`, and it stays where it was.',
+      description: '`group_id` files the session into that group of its project (one the caller sees: 404 `group_not_found` otherwise); `null` takes it out of its group. A group shares the sessions in it, so only the session’s owner may file a session that is not visible to the whole project (403 `group_share_forbidden`). The session keeps its `updated_at`, so it keeps its place in the list. A session another session started stays with its parent: 400 `group_child_session`. A session shared beyond its owner (`project` or `restricted`) is not filed into a private group: 409 `space_session_private` (make it private first, or share the group with the workspace). A personal drive leaves the sandbox of the session, and of each session it started, before a group that shares them is written: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and the session stays where it was. A session that started a chain of more than 32 sessions: 409 `SESSION_CHAIN_TOO_DEEP`, and it stays where it was. A group another person sees, while the session or one it started holds values only its owner may read (their own secrets, their own value of a secret, or values shared only with them): 409 `PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`, with `session_id` and `secrets` only for the person who created that session, and it stays where it was.',
       ...auth,
       request: {
         params: sessionParams,
@@ -584,7 +576,7 @@ export function registerSessionGroupsRoutes(): void {
             projectId: loaded.row.projectId,
             scope: { sessionAndStarted: sessionId, projectId: loaded.row.projectId },
           });
-          if (held) return c.json(personalSecretHeld(held), 409);
+          if (held) return c.json(personalSecretRefusal(held, loaded.userId), 409);
         }
       }
       const result = await setSessionGroup(loaded.row.projectId, sessionId, target);

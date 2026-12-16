@@ -47,6 +47,44 @@ async function grantSessionMember(sessionId: string, userId: string): Promise<vo
     });
 }
 
+/**
+ * Whether the session, or a session it started, holds a value only its person
+ * may use (projects/lib/secret-audience.ts `sessionHoldingPersonOnlySecretsIn`).
+ * Another person never joins such a session through its thread, as sharing
+ * it is refused (`PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`). A member who
+ * already joined is not asked again: their turn marks the session reached by
+ * others, and from then on no such value enters it.
+ */
+async function holdsPersonOnlySecrets(projectId: string, sessionId: string, userId: string): Promise<boolean> {
+  const [joined] = await db
+    .select({ grantId: projectSessionGrants.grantId })
+    .from(projectSessionGrants)
+    .where(and(
+      eq(projectSessionGrants.sessionId, sessionId),
+      eq(projectSessionGrants.principalType, 'member'),
+      eq(projectSessionGrants.principalId, userId),
+    ))
+    .limit(1);
+  if (joined) return false;
+  const [session] = await db
+    .select({ accountId: projectSessions.accountId })
+    .from(projectSessions)
+    .where(eq(projectSessions.sessionId, sessionId))
+    .limit(1);
+  if (!session) return true;
+  // Loaded on use: the projects surface must not load with the channel modules.
+  const { sessionHoldingPersonOnlySecretsIn } = await import('../../projects/surface');
+  const held = await sessionHoldingPersonOnlySecretsIn({
+    accountId: session.accountId,
+    projectId,
+    scope: { sessionAndStarted: sessionId, projectId },
+  });
+  return held !== null;
+}
+
+const PERSONAL_SECRETS_NOTICE =
+  "This Kortix session holds secrets only its owner may use, so it stays theirs alone. Start a new thread if you want Kortix to work with you.";
+
 async function approvedParticipantExists(input: {
   teamId: string;
   threadId: string;
@@ -224,10 +262,27 @@ export async function ensureSlackThreadParticipant(input: {
     return true;
   }
 
-  if (policy === 'project_open') {
+  /** Admit the member, unless the session holds a value only its owner may use. */
+  const admit = async (): Promise<boolean> => {
+    if (await holdsPersonOnlySecrets(input.projectId, input.sessionId, input.actorUserId)) {
+      const notifyWith = input.channel ? await loadSlackTokenForProject(input.projectId) : null;
+      if (notifyWith && input.channel) {
+        await postEphemeral(
+          notifyWith,
+          input.channel,
+          input.slackUserId,
+          PERSONAL_SECRETS_NOTICE,
+          [{ type: 'section', text: { type: 'mrkdwn', text: `*This Kortix session stays private.*\n${PERSONAL_SECRETS_NOTICE}` } }],
+          input.threadId,
+        );
+      }
+      return false;
+    }
     await grantSessionMember(input.sessionId, input.actorUserId);
     return true;
-  }
+  };
+
+  if (policy === 'project_open') return admit();
 
   const token = input.channel ? await loadSlackTokenForProject(input.projectId) : null;
   if (policy === 'owner_only') {
@@ -252,10 +307,7 @@ export async function ensureSlackThreadParticipant(input: {
     return false;
   }
 
-  if (await approvedParticipantExists(input)) {
-    await grantSessionMember(input.sessionId, input.actorUserId);
-    return true;
-  }
+  if (await approvedParticipantExists(input)) return admit();
 
   const loaded = await loadParticipant(input);
   // A decision from an earlier session in this thread does not carry over.
@@ -417,6 +469,12 @@ export async function decideSlackThreadJoin(input: {
   }
   if (!('userId' in (await resolveProjectChatActor(deciderUser, session.projectId)))) {
     return { ok: false, text: 'Your Kortix account no longer has access to this Kortix workspace, so you cannot approve people for it.' };
+  }
+  if (input.decision === 'approved' && (await holdsPersonOnlySecrets(session.projectId, input.sessionId, requesterUserId))) {
+    return {
+      ok: false,
+      text: 'This session holds secrets only you may use, so no one else can join it. Remove them from the session in Kortix, or start a new thread together.',
+    };
   }
 
   const now = new Date();

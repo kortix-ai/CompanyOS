@@ -21,23 +21,28 @@ import {
   accountTokens,
   accounts,
   projectSecrets,
+  projectSessionGrants,
+  projectSessionGroups,
   projectSessions,
   projects,
   roleAssignments,
   serviceAccounts,
 } from '@kortix/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { assignRole, deleteProjectScopeAssignments, SYSTEM_ACTOR } from '../iam/assignments';
 import { deleteResourceGrant } from '../iam/resource-grants';
 import { deleteGroup } from '../repositories/iam';
 import { deleteServiceAccount } from '../repositories/service-accounts';
 import { clearAuthorizeCaches } from '../iam/authorize';
 import {
+  encryptProjectSecret,
   getProjectSecretValueForConsumer,
   listProjectSecrets,
+  listProjectSecretsSnapshotForUser,
   listResolvedProjectSecrets,
   writeSharedProjectSecret,
 } from '../projects/secrets';
+import { ensureSlackThreadParticipant } from '../channels/slack/participants';
 import { resolveGrantedSecretSelection } from '../projects/secrets/grant-policy';
 import {
   clearSecretAudience,
@@ -422,5 +427,87 @@ describe('an audience outlives the principals it names', () => {
     expect(await deleteResourceGrant(grant!.id, PROJECT, ACCOUNT)).toBe(false);
     clearAuthorizeCaches();
     expect(await envFor(TEAMMATE)).not.toHaveProperty('OWNER_KEY');
+  });
+});
+
+/**
+ * A value only the session's person may use: narrowed to them, or their own
+ * value of a secret (`PUT …/secrets/:name/personal`). It enters only a session
+ * that is theirs alone, and a write that lets another person reach a session
+ * holding one is refused (`PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`).
+ */
+describe('a value only the person may use stays in a session that is theirs alone', () => {
+  const ANA = crypto.randomUUID();
+  const SPACE = crypto.randomUUID();
+  const ANA_PRIVATE = crypto.randomUUID();
+  const ANA_IN_SPACE = crypto.randomUUID();
+
+  beforeAll(async () => {
+    // A person with an auth user, so her sessions' tokens can name her (`on_behalf_of`).
+    await db.execute(sql`INSERT INTO auth.users (id, email, instance_id, aud, role) VALUES (${ANA}::uuid, ${`audience-ana-${ANA.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+    await insertIntoView(db, accountMembers, { userId: ANA, accountId: ACCOUNT, accountRole: 'member' });
+    // Her own value of MAPS_KEY, which everyone else uses as maps-team, and a value narrowed to her.
+    await db.insert(projectSecrets).values({
+      projectId: PROJECT, identifier: 'MAPS_KEY', name: 'MAPS_KEY', valueEnc: encryptProjectSecret(PROJECT, 'maps-ana'),
+      ownerUserId: ANA, active: true, createdBy: ANA,
+    });
+    await writeSharedProjectSecret({ projectId: PROJECT, name: 'ANA_ENV_KEY', value: 'ana-env' });
+    await onlyFor('ANA_ENV_KEY', [{ principal_type: 'user', principal_id: ANA }]);
+    // Her private session, and one in a Space the whole workspace sees.
+    await db.insert(projectSessionGroups).values({ groupId: SPACE, accountId: ACCOUNT, projectId: PROJECT, name: 'Team space', visibility: 'project', position: 0, createdBy: OWNER });
+    for (const [sessionId, groupId] of [[ANA_PRIVATE, null], [ANA_IN_SPACE, SPACE]] as const) {
+      await db.insert(projectSessions).values({
+        sessionId, accountId: ACCOUNT, projectId: PROJECT, branchName: sessionId, createdBy: ANA, visibility: 'private', origin: 'user', groupId,
+      });
+      await db.insert(accountTokens).values({
+        accountId: ACCOUNT, userId: ANA, name: 'agent session', projectId: PROJECT, sessionId,
+        serviceAccountId: AGENT_SA, onBehalfOfUserId: ANA,
+        publicKey: `pk_${sessionId.slice(0, 12)}`, secretKeyHash: `h_${sessionId}`,
+        agentGrant: { agent: 'kortix', permissions: 'all', connectors: 'all', env: 'all' },
+      });
+    }
+    clearAuthorizeCaches();
+  });
+
+  afterAll(async () => {
+    await db.delete(accountTokens).where(eq(accountTokens.onBehalfOfUserId, ANA));
+    await db.execute(sql`DELETE FROM auth.users WHERE id = ${ANA}::uuid`);
+  });
+
+  test("her own value of a secret is hers alone, whatever the agent's grant read says: it blocks sharing", async () => {
+    const held = await sessionPersonOnlyPlaintextSecrets({ accountId: ACCOUNT, projectId: PROJECT, sessionId: ANA_PRIVATE });
+    expect(held).toContain('MAPS_KEY');
+    expect(held).toContain('ANA_ENV_KEY');
+  });
+
+  test('her private session receives her own value and the value narrowed to her', async () => {
+    const { env } = await listProjectSecretsSnapshotForUser(PROJECT, ANA, 'all', ANA_PRIVATE);
+    expect(env.MAPS_KEY).toBe('maps-ana');
+    expect(env.ANA_ENV_KEY).toBe('ana-env');
+  });
+
+  test('her session in a Space another person sees has no person: it receives neither', async () => {
+    expect((await secretAudienceSubject({ projectId: PROJECT, sessionId: ANA_IN_SPACE })).personId).toBeNull();
+    const { env } = await listProjectSecretsSnapshotForUser(PROJECT, ANA, 'all', ANA_IN_SPACE);
+    expect(env.MAPS_KEY).toBe('maps-team');
+    expect(env.ANA_ENV_KEY).toBeUndefined();
+  });
+
+  const joinThread = (sessionId: string) =>
+    ensureSlackThreadParticipant({
+      projectId: PROJECT, teamId: 'T_AUDIENCE', threadId: `${sessionId}.thread`, sessionId,
+      sessionOwnerId: ANA, sessionMetadata: null, channelPolicy: null, slackUserId: 'U_TEAMMATE', actorUserId: TEAMMATE,
+    });
+  const teammateGranted = async (sessionId: string) =>
+    (await db.select().from(projectSessionGrants).where(and(eq(projectSessionGrants.sessionId, sessionId), eq(projectSessionGrants.principalId, TEAMMATE)))).length > 0;
+
+  test('a Slack thread member does not join her private session that holds such a value: no grant is written', async () => {
+    expect(await joinThread(ANA_PRIVATE)).toBe(false);
+    expect(await teammateGranted(ANA_PRIVATE)).toBe(false);
+  });
+
+  test('a Slack thread member joins a session that holds none: the grant is written', async () => {
+    expect(await joinThread(AGENT_TRIGGER)).toBe(true);
+    expect(await teammateGranted(AGENT_TRIGGER)).toBe(true);
   });
 });

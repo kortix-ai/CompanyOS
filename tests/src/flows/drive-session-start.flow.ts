@@ -14,10 +14,13 @@
  * - DRIVE-34 (AD97): a person adds their own secret to their own private
  *   session on top of the agent's grant; another person's session never
  *   receives it, and a value shared with everyone stays refused outside the
- *   grant, also under an identifier that differs only in case. A session
+ *   grant, also under an identifier that differs only in case. Only the
+ *   person adds one: an app holding their OAuth token does not. A session
  *   another person reaches through a Space never takes one, and filing or
- *   sharing that would let another person reach a session holding one is
- *   refused (409 `PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`).
+ *   sharing that would let another person reach a session holding one, or
+ *   holding the person's own value of a secret, is refused (409
+ *   `PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`), also through a session it
+ *   started.
  *
  * The local profile has no sandbox and no model: a create that passes the
  * file scope check answers 409 `no_model_available`, so a session here is a
@@ -50,6 +53,7 @@ const SECRET_REQUESTS = '/v1/workspaces/:projectId/secret-requests';
 const SPACES = '/v1/workspaces/:projectId/session-groups';
 const SPACE_SHARING = '/v1/workspaces/:projectId/session-groups/:groupId/sharing';
 const FILE_INTO_SPACE = '/v1/workspaces/:projectId/sessions/:sessionId/group';
+const OAUTH = ['POST /v1/oauth/register', 'GET /v1/oauth/authorize', 'POST /v1/oauth/authorize/consent', 'POST /v1/oauth/token'];
 const MY_KORTIX = 'mykortix';
 /** The grant the session mint writes on a My Kortix token: the platform grant, no service account. */
 const MY_KORTIX_GRANT = { agent: MY_KORTIX, permissions: 'all', connectors: 'all', env: 'all' };
@@ -250,6 +254,26 @@ flow(
   },
 );
 
+const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url');
+
+/** An OAuth access token (`kortix_oat_`) the person behind `person` grants a public client for workspace `projectId`: what a connected app holds. */
+async function oauthTokenOf(ctx: FlowContext, person: Client, projectId: string): Promise<string> {
+  const anon = ctx.client.as(ctx.P.ANON);
+  const redirectUri = 'http://127.0.0.1:33419/callback';
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  const clientId = (await anon.post('/v1/oauth/register', { client_name: 'DRIVE-34 app', redirect_uris: [redirectUri] })).status(201).json<{ client_id: string }>().client_id;
+  const authorize = (await anon.get('/v1/oauth/authorize', {
+    query: { client_id: clientId, redirect_uri: redirectUri, response_type: 'code', state: 'st', code_challenge: challenge, code_challenge_method: 'S256' },
+  })).status(302);
+  const requestId = new URL(authorize.header('location')!).searchParams.get('request_id') ?? '';
+  const consent = (await person.post('/v1/oauth/authorize/consent', { request_id: requestId, approved: true, workspace_id: projectId })).status(200);
+  const code = new URL(consent.json<{ redirect_uri: string }>().redirect_uri).searchParams.get('code') ?? '';
+  const form = new FormData();
+  for (const [k, v] of Object.entries({ grant_type: 'authorization_code', client_id: clientId, code, redirect_uri: redirectUri, code_verifier: verifier })) form.append(k, v);
+  return (await anon.post('/v1/oauth/token', form)).status(200).json<{ access_token: string }>().access_token;
+}
+
 /** A kortix.yaml: the agent `worker` is granted the secret WORKER_KEY only. */
 const SECRETS_MANIFEST = [
   'project:',
@@ -269,7 +293,7 @@ flow(
     domain: 'secrets',
     requires: ['database', 'configVolume'],
     timeoutMs: 240_000,
-    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, `POST ${SECRETS}`, `PUT ${PERSONAL}`, `GET ${SCOPE}`, `PUT ${SCOPE}`, `PUT ${SHARING}`, `POST ${SECRET_REQUESTS}`, `POST ${SPACES}`, `PUT ${SPACE_SHARING}`, `PUT ${FILE_INTO_SPACE}`],
+    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, `POST ${SECRETS}`, `PUT ${PERSONAL}`, `GET ${SCOPE}`, `PUT ${SCOPE}`, `PUT ${SHARING}`, `POST ${SECRET_REQUESTS}`, `POST ${SPACES}`, `PUT ${SPACE_SHARING}`, `PUT ${FILE_INTO_SPACE}`, ...OAUTH],
   },
   async (ctx) => {
     const { team, project, world } = await openWorld(ctx);
@@ -293,6 +317,11 @@ flow(
       const brunoRun = await world.mintAgentSession({ agent: 'worker', launcher: bruno });
       // A second session of alice's, for the Space steps.
       const aliceSpaceRun = await world.mintAgentSession({ agent: 'worker', launcher: alice });
+      // A session of alice's and one it started (a subagent), for the started-session step.
+      const aliceStarter = await world.mintAgentSession({ agent: 'worker', launcher: alice });
+      const aliceStarted = await world.mintAgentSession({ agent: 'worker', launcher: alice, metadata: { spawned_by_session: aliceStarter.sessionId } });
+      // A session of alice's that holds nothing she added, for the own-value step.
+      const aliceShareRun = await world.mintAgentSession({ agent: 'worker', launcher: alice });
       // Drive-style access needs the config volume first.
       (await asPlatformAdmin(ctx).post(IMPORT, undefined, { params: { id: project.id } })).status(200).body().has('$.status', 'imported');
       await setFeatureAsOperator(ctx, project.id, 'path_access', false);
@@ -313,8 +342,14 @@ flow(
         check(JSON.stringify(names) === JSON.stringify(['ALICE_KEY', 'OPEN_KEY']), 'the session withholds what the grant does not name', names);
       });
 
-      await ctx.step('path_access on: alice adds ALICE_KEY and PERSONAL_KEY on top of the grant → 200; the scope reads back WORKER_KEY, ALICE_KEY, PERSONAL_KEY', async () => {
+      await ctx.step("path_access on: an app alice connected cannot add her secrets: her OAuth token adding ALICE_KEY and PERSONAL_KEY → 403 NOT_IN_AGENT_GRANT; the scope is unchanged", async () => {
         await setFeatureAsOperator(ctx, project.id, 'path_access', true);
+        const app = ctx.client.withBearer(await oauthTokenOf(ctx, ctx.client.as(alice), project.id), 'ALICE_APP');
+        (await app.put(SCOPE, { secrets: ['WORKER_KEY', 'ALICE_KEY', 'PERSONAL_KEY'] }, scopeOf(aliceRun.sessionId))).status(403).body().has('$.code', 'NOT_IN_AGENT_GRANT');
+        (await ctx.client.as(alice).get(SCOPE, scopeOf(aliceRun.sessionId))).status(200).body().has('$.secrets_allowlist', null);
+      });
+
+      await ctx.step('path_access on: alice adds ALICE_KEY and PERSONAL_KEY on top of the grant → 200; the scope reads back WORKER_KEY, ALICE_KEY, PERSONAL_KEY', async () => {
         const r = (await ctx.client.as(alice).put(SCOPE, { secrets: ['WORKER_KEY', 'ALICE_KEY', 'PERSONAL_KEY'] }, scopeOf(aliceRun.sessionId))).status(200);
         r.body().has('$.secrets_allowlist', ['WORKER_KEY', 'ALICE_KEY', 'PERSONAL_KEY']);
         (await ctx.client.as(alice).get(SCOPE, scopeOf(aliceRun.sessionId))).status(200).body().has('$.secrets_allowlist', ['WORKER_KEY', 'ALICE_KEY', 'PERSONAL_KEY']);
@@ -346,6 +381,12 @@ flow(
         (await ctx.client.as(alice).put(SHARING, { mode: 'project' }, scopeOf(aliceRun.sessionId))).status(409).body().has('$.code', 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION');
         const names = await withheld(aliceRun.client, ['ALICE_KEY', 'PERSONAL_KEY', 'OPEN_KEY']);
         check(JSON.stringify(names) === JSON.stringify(['OPEN_KEY']), 'the session still receives her secrets', names);
+      });
+
+      await ctx.step("a session she started holding her own secret keeps the starting session private: alice adds PERSONAL_KEY to it → 200; sharing the starting session → 409 PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION naming the started session and PERSONAL_KEY", async () => {
+        (await ctx.client.as(alice).put(SCOPE, { secrets: ['WORKER_KEY', 'PERSONAL_KEY'] }, scopeOf(aliceStarted.sessionId))).status(200);
+        (await ctx.client.as(alice).put(SHARING, { mode: 'project' }, scopeOf(aliceStarter.sessionId)))
+          .status(409).body().has('$.code', 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION').has('$.session_id', aliceStarted.sessionId).has('$.secrets', ['PERSONAL_KEY']);
       });
 
       // A grant names an identifier without regard to case, so a value of hers
@@ -404,6 +445,14 @@ flow(
         (await owner.post(SECRETS, { name: 'ALICE_KEY', shared_with: [] }, { params })).status(200);
         (await ctx.client.as(alice).put(SHARING, { mode: 'project' }, scopeOf(aliceRun.sessionId)))
           .status(409).body().has('$.code', 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION').has('$.secrets', ['PERSONAL_KEY']);
+      });
+
+      await ctx.step("her own value of a secret the agent holds keeps a session private too: alice sets her own WORKER_KEY; sharing a session she added nothing to → 409 listing WORKER_KEY; after she narrows it to no secret → 200", async () => {
+        (await ctx.client.as(alice).put(PERSONAL, { value: 'worker-key-alice' }, { params: { ...params, name: 'WORKER_KEY' } })).status(200);
+        (await ctx.client.as(alice).put(SHARING, { mode: 'project' }, scopeOf(aliceShareRun.sessionId)))
+          .status(409).body().has('$.code', 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION').has('$.secrets', ['WORKER_KEY']);
+        (await ctx.client.as(alice).put(SCOPE, { secrets: [] }, scopeOf(aliceShareRun.sessionId))).status(200);
+        (await ctx.client.as(alice).put(SHARING, { mode: 'project' }, scopeOf(aliceShareRun.sessionId))).status(200);
       });
     } finally {
       await setFeatureAsOperator(ctx, project.id, 'path_access', null).catch(() => undefined);

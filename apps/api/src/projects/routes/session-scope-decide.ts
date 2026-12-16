@@ -24,6 +24,8 @@ import {
   projectCapabilityAllowed,
 } from '../lib/access';
 import { callerKortixSessionId } from '../../middleware/caller-session';
+import { actorOf } from '../../middleware/actor';
+import { actsAsFullIdentity } from '../../iam/person-credential';
 import { resolveSessionPersonalOwner } from '../lib/personal-resources';
 import { ownSecretsCallerMayAdd } from '../lib/session-own-secrets';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -241,9 +243,12 @@ export async function decideSecretsRescope({
   let canReadSecretNames = false;
   if (wantsSecrets) {
     const requested = (body.secrets ?? null) as string[] | null;
-    // AD97: the session's own person (never a session acting for them) may add
-    // their own secrets on top of the agent's grant; the ceiling widens by those only.
-    const own = callerKortixSessionId(c)
+    // AD97: the session's own person may add their own secrets on top of the
+    // agent's grant; the ceiling widens by those only. Only the person themselves
+    // (a browser sign-in or their unscoped personal token): never a session acting
+    // for them, an app holding their OAuth token, or a key narrowed to a project.
+    const own =
+      callerKortixSessionId(c) || !actsAsFullIdentity(c.get('authType') as string | undefined, await actorOf(c, loaded.row.accountId))
       ? []
       : await ownSecretsCallerMayAdd({
           projectId,

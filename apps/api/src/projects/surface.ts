@@ -80,6 +80,8 @@ export { refusesSelfMerge, resolveChangeRequestBase } from './change-request-pol
 export { resolveSessionPersonalOwner } from './lib/personal-resources';
 // A person's own secrets on top of the agent's in their private session (AD97).
 export { sessionGrantWithOwnSecrets } from './lib/session-own-secrets';
+// A session holding values only its person may use (consumed by the Slack thread admission).
+export { sessionHoldingPersonOnlySecretsIn } from './lib/secret-audience';
 
 // Idle sessions off a fallback model (consumed by worker/jobs/session-model-fallback).
 export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert';

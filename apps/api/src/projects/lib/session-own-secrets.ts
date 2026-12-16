@@ -17,11 +17,15 @@
  * strict) and is that person's own in the Files sense (`personalSessionOf`):
  * a trigger run, a shared session, a session after a foreign prompt, a
  * session in a Space another person sees and a chat or Bot session never
- * receive it. Every write that lets another person reach a session holding
- * one is refused while it does (`PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`:
- * session sharing, filing into a Space, sharing a Space). It is decided per session, at
- * every delivery site, from the stored allowlist; nothing is copied anywhere.
- * Flag off: the grant is the ceiling, exactly as before.
+ * receive it. Only the person themselves adds one (a browser sign-in or an
+ * unscoped personal token: `actsAsFullIdentity`), never a session acting for
+ * them, an app holding their OAuth token or a key narrowed to a project.
+ * Every write that lets another person reach a session holding one, or a
+ * session it started that does, is refused while it does
+ * (`PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`: session sharing, filing into a
+ * Space, sharing a Space, a Slack thread member joining). It is decided per
+ * session, at every delivery site, from the stored allowlist; nothing is
+ * copied anywhere. Flag off: the grant is the ceiling, exactly as before.
  */
 import { projectSecrets } from '@kortix/db';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
@@ -100,13 +104,22 @@ export async function ownSecretIdentifiers(input: {
  * reaches (drives/service.ts `isCallersPersonalSession`: user-started, in no
  * Space another person sees, never reached by another person, not a chat or
  * Bot session). A private session in a Space others see keeps its visibility,
- * so visibility alone does not decide this. Null otherwise.
+ * so visibility alone does not decide this. Null otherwise, and on a read
+ * failure: a missing answer costs the person's own secrets only.
  */
 async function personalSessionOf(projectId: string, sessionId: string, accountId: string | null): Promise<string | null> {
-  const personId = await resolveSessionPersonalOwner({ projectId, sessionId, accountId, legacyUserId: null, strict: true });
-  if (!personId) return null;
-  const { isCallersPersonalSession } = await import('../../drives/service');
-  return (await isCallersPersonalSession(sessionId, personId)) ? personId : null;
+  try {
+    const personId = await resolveSessionPersonalOwner({ projectId, sessionId, accountId, legacyUserId: null, strict: true });
+    if (!personId) return null;
+    const { isCallersPersonalSession } = await import('../../drives/service');
+    return (await isCallersPersonalSession(sessionId, personId)) ? personId : null;
+  } catch (error) {
+    logger.warn('[secrets] the person of a session was not read; its own secrets are left out', {
+      session_id: sessionId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
 }
 
 /**

@@ -36,6 +36,7 @@ import type { Workspace } from './helpers/config-volume-write-refusal';
 const { LISTS, agentFile, pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
+const { setConfigGrant } = await import('../iam/path-access');
 const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { upsertResourceGrant } = await import('../iam');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
@@ -46,7 +47,7 @@ const { readableSync } = await import('../connectors/readable-sync');
 const { syncProjectConnectors } = await import('../connectors/sync');
 const { actorForUser } = await import('../iam/actor');
 const { eq, sql } = await import('drizzle-orm');
-const { configVolumes, projects } = await import('@kortix/db');
+const { configVolumes, projectSessions, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 
 const world = pathAccessSeedWorld('kortix-name-reads-');
@@ -192,6 +193,52 @@ describe('a workspace that started closed (AD55)', () => {
     const open = await closedWorkspace(reads);
     await shareTriage(open.w);
     expect((await read(open.as, 'skills/triage/SKILL.md'))[0]).toBe(200);
+  });
+
+  test("a borrowed session (My Kortix) where AD83, AD82 and AD85 meet: no read passes through an agent to it, it answers list_only by name, and once another person reaches it only the workspace's list rows show", async () => {
+    const reads = { ...FILES, 'agents/reader.yaml': FILES['agents/reader.yaml']!.replace('[project.read]', '[project.read, project.file.read]') };
+    const { w } = await closedWorkspace(reads);
+    const ROLE = ['project.read', 'project.agent.read', 'project.session.start', 'project.session.read'];
+    // A member whose role reads no files and who may run `reader`, an agent that reads files and holds a share of `triage`.
+    const member = await personWithId(w, { actions: ROLE }, 'member');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'reader', principalType: 'member', principalId: member.userId, grantedBy: w.owner });
+    const id = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'reader' });
+    await storeGrant(w, 'config', '/Config/skills/triage', { type: 'service_account', id }, 'read');
+    clearAuthorizeCaches();
+    const read = async (as: Workspace, path: string) => {
+      const r = await get(as, `/files/content?path=${path}`);
+      return [r.status, r.body.code];
+    };
+    const reached = async (launcher: string) => {
+      const session = await fx.myKortixSession(w, launcher);
+      await db.update(projectSessions).set({ reachedByOthersAt: new Date() }).where(eq(projectSessions.sessionId, session.sessionId));
+      return session.bearer;
+    };
+    expect((await read(fx.as(w, member.bearer), 'skills/triage/SKILL.md'))[0]).toBe(200);
+    // AD83 is a person's, never a session's: their own private My Kortix session sees the name and not the content, and so
+    // does one another person reaches (AD85: capped at read, nothing at its person's level).
+    const own = (await fx.myKortixSession(w, member.userId)).bearer;
+    expect(await read(own, 'skills/triage/SKILL.md')).toEqual([403, 'list_only']);
+    expect(await read(await reached(member.userId), 'skills/triage/SKILL.md')).toEqual([403, 'list_only']);
+
+    // "Can list" on /Config for one role only (a member who may run no agent holds it): their own session lists by it; a
+    // reached one acts for no one person, so it answers as for a name no file has.
+    const plain = await personWithId(w, { actions: ROLE }, 'plain');
+    const plainOwn = (await fx.myKortixSession(w, plain.userId)).bearer;
+    const plainReached = await reached(plain.userId);
+    expect(await read(fx.as(w, plain.bearer), 'commands/report.md')).toEqual([403, 'list_only']);
+    expect(await read(plainReached, 'commands/report.md')).toEqual([403, 'list_only']);
+    await db.execute(sql`
+      delete from kortix.role_assignments ra using kortix.roles r
+       where r.role_id = ra.role_id and r.key = 'folder-lister' and ra.object_type = 'config' and ra.scope_id::text = ${w.projectId}`);
+    const [{ role_id: roleId }] = (await db.execute(sql`
+      select ra.role_id::text as role_id from kortix.role_assignments ra
+       where ra.principal_id::text = ${plain.userId} and ra.scope_id::text = ${w.projectId} and ra.object_type is null limit 1`)) as unknown as Array<{ role_id: string }>;
+    await setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path: '/Config', principal: { type: 'role', id: roleId! }, level: 'list', source: 'manual', grantedBy: w.owner });
+    clearAuthorizeCaches();
+    expect(await read(fx.as(w, plain.bearer), 'commands/report.md')).toEqual([403, 'list_only']);
+    expect(await read(plainOwn, 'commands/report.md')).toEqual([403, 'list_only']);
+    expect(await read(plainReached, 'commands/report.md')).toEqual(await read(plainReached, 'commands/synthetic-free.md'));
   });
 
   test('the connector access views list the agent a person reads through running it (AD83), never one they may not run; the owner sees both', async () => {

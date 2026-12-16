@@ -636,7 +636,8 @@ export interface ConfigAccessFacts {
    * reaches the principal (stored general access on): it sees the names
    * there and below, and opens nothing. Never a level: no content decision
    * reads it, only the listings ({@link listedTreePath}). A person and a
-   * borrowed session by their audience, an agent by the workspace's rows (it
+   * borrowed session by their audience; an agent, and a borrowed session
+   * another person reaches ({@link othersReach}), by the workspace's rows (it
    * sees names so it can ask). Absent: none.
    */
   listed?: readonly string[];
@@ -1022,7 +1023,7 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
   const scoped = binding?.scopes ? { keyScopes: binding.scopes } : {};
   // A borrowed session another person reaches acts for no one person (AD85 holds only in the person's own).
   const reach = kind === 'borrowed' && (await borrowedSessionReached(actor, binding)) ? { othersReach: true } : {};
-  if (opts.general && GENERAL_ACCESS_KINDS.has(kind)) return { ...(await withGeneralAccess(actor, projectId, kind, agentId, scoped)), ...reach };
+  if (opts.general && GENERAL_ACCESS_KINDS.has(kind)) return { ...(await withGeneralAccess(actor, projectId, kind, agentId, scoped, reach.othersReach === true)), ...reach };
   // A session that acts for its person (`borrowed`) and is no activated agent: the live rule only.
   if (kind === 'borrowed' && agentId === null) return { kind, grants: [], ...reach };
   const rows = await listConfigRows(projectId);
@@ -1067,11 +1068,14 @@ async function withGeneralAccess(
   kind: ConfigPrincipalKind,
   agentId: string | null,
   scoped: { keyScopes?: KeyScopes },
+  othersReach = false,
 ): Promise<Omit<ConfigAccessFacts, 'root'>> {
   const [rows, audience] = await Promise.all([listConfigRows(projectId), configAudienceOf(actor, projectId)]);
   const general = generalAccessFor(audience, rows.general);
-  // AD82: the "Can list" rows that reach the person, by the same audience as a general row.
-  const listedPaths = generalAccessFor(audience, rows.listed.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path);
+  // AD82: the "Can list" rows that reach the person, by the same audience as a general row. A borrowed session another
+  // person reaches acts for no one person (AD85): the workspace's rows only, as an agent sees them, never a role's.
+  const listRows = othersReach ? rows.listed.filter((r) => r.audience === 'workspace') : rows.listed;
+  const listedPaths = generalAccessFor(audience, listRows.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path);
   const listed = listedPaths.length ? { listed: listedPaths } : {};
   if (kind === 'borrowed' && agentId === null) return { kind, grants: [], general, projectGeneral: rows.general, ...listed, ...scoped };
   const teams = rows.grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;

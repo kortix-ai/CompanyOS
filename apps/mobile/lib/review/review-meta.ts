@@ -12,6 +12,8 @@ import {
   type ReviewVerdict,
 } from '@kortix/sdk';
 
+import { mergeNeedsConfirm } from './review-v2';
+
 export const REVIEW_SEGMENTS: { key: ReviewSegment; label: string }[] = [
   { key: 'needs_you', label: 'Needs you' },
   { key: 'waiting', label: 'Waiting' },
@@ -125,13 +127,19 @@ export function verdictNeedsFeedback(verdict: ReviewVerdict): boolean {
 }
 
 /**
- * A verdict that confirms first: merging a change rated medium or high (web
- * parity: a low-risk merge goes at once and its toast offers Undo merge), and
+ * A verdict that confirms first: merging a change rated high or not rated
+ * yet (web parity: a low or medium risk merge goes at once and its toast
+ * offers Undo merge), and
  * running or denying a connector call. Dismissing a change does not: its
- * toast carries Undo. A change with no rating passed confirms.
+ * toast carries Undo.
  */
-export function verdictNeedsConfirm(kind: ReviewItemKind, verdict: ReviewVerdict, risk?: string): boolean {
-  if (kind === 'change') return verdict === 'approve' && risk !== 'low' && risk !== 'none';
+export function verdictNeedsConfirm(
+  kind: ReviewItemKind,
+  verdict: ReviewVerdict,
+  risk?: string,
+  unrated = false,
+): boolean {
+  if (kind === 'change') return verdict === 'approve' && mergeNeedsConfirm(risk, unrated);
   if (kind === 'approval') return verdict === 'approve' || verdict === 'reject';
   return false;
 }

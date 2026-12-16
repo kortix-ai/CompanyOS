@@ -161,9 +161,9 @@ export const JOBS: readonly Job[] = [
   // Spaces (flag `session_groups`, `memory_auto_update` on): file durable facts from idle sessions into the Space memory, 5 Spaces per tick.
   // Stale limit: 3 min between ticks + up to 5 × ~80 s of model calls, with margin.
   { ticks: { 'space-memory': 15 * MIN }, start: startSpaceMemoryJob, stop: stopSpaceMemoryJob },
-  // Bots (flag `kortix_bot`): settle child, channel and schedule runs whose session ended without a notice, 500 per tick.
+  // Bots (flag `kortix_v2_ux`): settle child, channel and schedule runs whose session ended without a notice, 500 per tick.
   { ticks: { 'bot-runs': 30 * MIN }, start: startBotRunsJob, stop: stopBotRunsJob },
-  // Bots over iMessage (flag `kortix_bot`, with a configured provider): answers failed prompts every minute; spent pairing codes and throttle rows hourly, 1000 per table.
+  // Bots over iMessage (flag `kortix_v2_ux`, with a configured provider): answers failed prompts every minute; spent pairing codes and throttle rows hourly, 1000 per table.
   { ticks: { 'bot-imessage-cleanup': 10 * MIN }, start: startBotImessageCleanup, stop: stopBotImessageCleanup },
   // Session speed records: sends the records that waited a minute for a missing step, every minute; deletes records past 90 days hourly, 5000 per tick.
   { ticks: { 'session-timings': 10 * MIN }, start: startSessionTimings, stop: stopSessionTimings },

@@ -119,6 +119,7 @@ import {
   canReplyOn,
   changeChoices,
   isMergeChoice,
+  isUnrated,
   riskRefusalKey,
   type SettableRisk,
 } from '@/lib/review/review-v2';
@@ -269,10 +270,9 @@ function ConfirmVerdictDialog({
 }) {
   const { t } = useTranslation();
   // A change's Merge names its number and why it is not low risk (web parity):
-  // "Merge #146?" · "It is rated medium risk: Changes code that runs."
+  // "Merge #146?" · "It is rated high risk: Contains a password or key."
   const merge = confirming?.item.kind === 'change' && confirming.verdict === 'approve' ? confirming.item : null;
   const reason = merge ? riskReasonLine(merge) : null;
-  const level = merge?.risk === 'high' ? 'high' : 'medium';
   const title = merge
     ? merge.detail.number != null
       ? t('review.v2.mergeConfirm.title', { number: merge.detail.number })
@@ -281,9 +281,11 @@ function ConfirmVerdictDialog({
       ? reviewVerdictLabel(confirming.item.kind, confirming.verdict)
       : '';
   const description = merge
-    ? reason
-      ? t(`review.v2.mergeConfirm.${level}`, { reason: t(reason.key, reason.values) })
-      : t(`review.v2.mergeConfirm.${level}NoReason`)
+    ? isUnrated(merge)
+      ? t('review.v2.mergeConfirm.notRated')
+      : reason
+        ? t('review.v2.mergeConfirm.high', { reason: t(reason.key, reason.values) })
+        : t('review.v2.mergeConfirm.highNoReason')
     : (confirming?.item.title ?? '');
   const cancelLabel = merge ? t('review.v2.mergeConfirm.cancel') : 'Cancel';
   const confirmLabel = merge
@@ -402,6 +404,11 @@ function RequestChangesComposer({
 export interface ReviewDetailSheetRef extends SheetRef {
   /** Opens with the Request changes composer up (the deck's left swipe). */
   openSendBack: () => void;
+  /**
+   * Opens only the Merge confirm for `item`, the sheet stays closed (the
+   * deck's right swipe on a medium, high or unrated change). Cancel closes it.
+   */
+  confirmMerge: (item: ReviewItem) => void;
 }
 
 export const ReviewDetailSheet = React.forwardRef<
@@ -539,6 +546,8 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
     // went out (Jay, 2026-09-27).
     const { deferAfterClose, takeAfterClose } = useCloseThen<PendingVerdict>();
     const [confirming, setConfirming] = React.useState<PendingVerdict | null>(null);
+    // The confirm came from the deck (`confirmMerge`): its Cancel leaves the sheet closed.
+    const confirmOnlyRef = React.useRef(false);
 
     // ── Review v2: reply, choices, risk level, Dismiss with a reason ──
     // The level picked in the risk sheet, shown before the server answers.
@@ -577,6 +586,11 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
         presentedRef.current = true;
         modalRef.current?.present();
       },
+      confirmMerge: (target: ReviewItem) => {
+        confirmOnlyRef.current = true;
+        // The swipe is the decision: it captures the revision of the diff the card shows.
+        setConfirming({ item: target, verdict: 'approve', reviewed: capture(target.id, 'approve') });
+      },
       close: closeSheet,
     }));
 
@@ -612,6 +626,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
         submitting.current = true;
         haptics.tap();
         setConfirming(null);
+        confirmOnlyRef.current = false;
         closeSheet();
         verdictMutation.mutate({
           itemId: target.id,
@@ -635,7 +650,11 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
         // The decision is this tap: a change's accept captures the revision of
         // the diff on screen now, and the confirm sends that one.
         const reviewed = capture(item.id, verdict);
-        if (verdictNeedsConfirm(item.kind, verdict, pendingRisk ?? item.risk)) {
+        // The server's rating counts until a lower level the person picked is accepted.
+        if (
+          verdictNeedsConfirm(item.kind, verdict, item.risk, isUnrated(item)) ||
+          (pendingRisk !== null && verdictNeedsConfirm(item.kind, verdict, pendingRisk))
+        ) {
           deferAfterClose({ item, verdict, reviewed });
           closeSheet();
           return;
@@ -651,7 +670,10 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
       setOpenFile(null);
       setOutputPreview(null);
       const queued = takeAfterClose();
-      if (queued) setConfirming(queued);
+      if (queued) {
+        confirmOnlyRef.current = false;
+        setConfirming(queued);
+      }
       onDismiss?.();
     }, [takeAfterClose, onDismiss]);
 
@@ -1082,8 +1104,13 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
           onSend={(pending) => send(pending.item, pending.verdict, undefined, pending.reviewed)}
           onOpenChange={(open) => {
             if (open) return;
-            // Cancel: the item is still undecided, so its sheet comes back.
+            // Cancel: the item is still undecided, so its sheet comes back
+            // (not for the deck's swipe: its card is still on top).
             setConfirming(null);
+            if (confirmOnlyRef.current) {
+              confirmOnlyRef.current = false;
+              return;
+            }
             presentedRef.current = true;
             modalRef.current?.present();
           }}

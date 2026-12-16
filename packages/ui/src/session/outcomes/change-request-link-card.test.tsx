@@ -21,7 +21,7 @@ mock.module('../../internal/lib/use-project-can', () => ({
     Object.fromEntries(actions.map((action) => [action, { allowed: true, reason: null, isLoading: false, isError: false }])),
 }));
 // Review's merge toast (failure wording, Undo): not under test here.
-mock.module('../../workspace/review/merge-feedback', () => ({
+mock.module('../../files/project/merge-feedback', () => ({
   FAILURE_TOAST_MS: 8000,
   useMergeFeedback: () => ({ report: () => {} }),
   useUndoMerge: () => () => {},

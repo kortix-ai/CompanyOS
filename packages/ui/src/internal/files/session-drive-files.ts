@@ -30,7 +30,7 @@ export interface SessionDriveFile {
   path: string;
 }
 
-type DriveMount = Pick<SessionDrive, 'driveId' | 'mountPath' | 'subdir'>;
+export type DriveMount = Pick<SessionDrive, 'driveId' | 'mountPath' | 'subdir'>;
 
 /**
  * `/drives/me/a.gif`, or the relative `drives/me/a.gif` an agent writes, as the
@@ -66,15 +66,23 @@ export function resolveSessionDriveFile(
 
 interface DriveFilesScope {
   projectId: string;
-  sessionId: string;
+  /** The session whose mounts name the folders; null: none is open. */
+  sessionId: string | null;
   queryClient: QueryClient;
+  /** Mounts the page knows without a session (an Agent chat: the viewer's and the Agent's folders). Read first. */
+  knownMounts?: () => Promise<readonly DriveMount[]>;
 }
 
 let scope: DriveFilesScope | null = null;
 
-/** The open session the file client resolves its paths against, or null (no session page). */
-export function sessionFilesScope(): DriveFilesScope | null {
-  return scope;
+function hasSession(current: DriveFilesScope | null): current is DriveFilesScope & { sessionId: string } {
+  return !!current?.sessionId;
+}
+
+/** The open session the file client resolves its paths against, or null (none is open: no session page, an Agent chat). */
+export function sessionFilesScope(): (DriveFilesScope & { sessionId: string }) | null {
+  const current = scope;
+  return hasSession(current) ? current : null;
 }
 
 /**
@@ -101,7 +109,7 @@ function subscribeScope(listener: () => void) {
   scopeListeners.add(listener);
   return () => scopeListeners.delete(listener);
 }
-const scopeId = () => (scope ? `${scope.projectId}/${scope.sessionId}` : '');
+const scopeId = () => (hasSession(scope) ? `${scope.projectId}/${scope.sessionId}` : '');
 
 /** `<projectId>/<sessionId>` of the open session the file client reads, '' outside one. Re-renders when it changes. */
 export function useSessionFilesScopeId(): string {
@@ -109,17 +117,17 @@ export function useSessionFilesScopeId(): string {
 }
 
 /** Make the open session's mounts the ones drive paths resolve against. */
-export function useSessionDriveFilesScope(projectId: string, sessionId: string) {
+export function useSessionDriveFilesScope(projectId: string, sessionId: string | null, knownMounts?: DriveFilesScope['knownMounts']) {
   const queryClient = useQueryClient();
   // A layout effect: it lands before any file query's first fetch.
   useLayoutEffect(
-    () => setSessionDriveFilesScope({ projectId, sessionId, queryClient }),
-    [projectId, sessionId, queryClient],
+    () => setSessionDriveFilesScope({ projectId, sessionId, queryClient, knownMounts }),
+    [projectId, sessionId, queryClient, knownMounts],
   );
 }
 
-export function SessionDriveFilesScope({ projectId, sessionId }: { projectId: string; sessionId: string }) {
-  useSessionDriveFilesScope(projectId, sessionId);
+export function SessionDriveFilesScope({ projectId, sessionId, knownMounts }: Pick<DriveFilesScope, 'projectId' | 'sessionId' | 'knownMounts'>) {
+  useSessionDriveFilesScope(projectId, sessionId, knownMounts);
   return null;
 }
 
@@ -131,6 +139,11 @@ export function SessionDriveFilesScope({ projectId, sessionId }: { projectId: st
 export async function sessionDriveFileFor(filePath: string): Promise<SessionDriveFile | null> {
   const current = scope;
   if (!current || !sessionDriveMountPath(filePath)) return null;
+  if (current.knownMounts) {
+    const known = resolveSessionDriveFile(filePath, await current.knownMounts().catch(() => []));
+    if (known) return known;
+  }
+  if (!current.sessionId) return null;
   const { queryKey, queryFn, staleTime } = sessionDrivesQueryOptions(current.projectId, current.sessionId, true);
   try {
     const mounts = await current.queryClient.fetchQuery({ queryKey, queryFn, staleTime });

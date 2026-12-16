@@ -1,11 +1,13 @@
 import type { BotLiveReply, BotMessage, BotRun, SessionLogBlock, SessionLogMessage } from '@kortix/sdk';
 import { fileTagBlocks, isBotHandoff, parseBotSender, removeSpans } from '@kortix/shared';
 
+import { attachmentMime } from '../../internal/lib/attachment-mime';
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
+import { messageArtifactUrls } from './bot-artifacts';
 import { conversationItems, messageTime, taskReports, withTasks, type ConversationItem } from './bot-conversation-items';
 
 /**
- * The Bot chat as its stored DM (flag `kortix_bot`, `useBotMessages`): every
+ * The Bot chat as its stored DM (flag `kortix_v2_ux`, `useBotMessages`): every
  * prompt a person sent and every post of the Bot, in `seq` order, with the
  * chat's work around them:
  *
@@ -64,10 +66,20 @@ export function dmItem(message: BotMessage): ConversationItem {
   const cached = items.get(message);
   if (cached) return cached;
   let item: ConversationItem;
+  // The artifacts the message shows: the ones it hands over, then the artifact links in its text (an unfurl).
+  const artifacts = message.source === 'notice' ? [] : messageArtifactUrls(message);
   if (message.author === 'person') {
     const { text } = dmPersonText(message.text);
-    // The DM keeps a file's name only: the bubble draws it by name, and Retry asks to attach it again.
-    const blocks = message.files.map((file, i): SessionLogBlock => ({ type: 'attachment', id: `${dmKey(message.message_id)}:file:${i}`, name: file.path, mime: '' }));
+    // The stored message keeps each file's path only: the card reads it from there (`usePersonFiles`), and Retry asks to attach it again.
+    const blocks = message.files.map(
+      ({ path }, i): SessionLogBlock => ({
+        type: 'attachment',
+        id: `${dmKey(message.message_id)}:file:${i}`,
+        name: path.split('/').pop() || path,
+        mime: attachmentMime('', path),
+        source_path: path,
+      }),
+    );
     item = {
       kind: 'person',
       key: dmKey(message.message_id),
@@ -77,6 +89,7 @@ export function dmItem(message: BotMessage): ConversationItem {
       // text, so neither its id nor its name is used: the name comes from the member list by user_id.
       sender: message.user_id ? { id: message.user_id, name: '' } : null,
       ...(blocks.length > 0 ? { blocks } : {}),
+      ...(artifacts.length > 0 ? { artifacts } : {}),
     };
   } else {
     item = {
@@ -87,6 +100,7 @@ export function dmItem(message: BotMessage): ConversationItem {
       streaming: false,
       post: 'stored',
       ...(message.files.length > 0 ? { files: message.files } : {}),
+      ...(artifacts.length > 0 ? { artifacts } : {}),
     };
   }
   items.set(message, item);

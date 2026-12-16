@@ -173,8 +173,8 @@ describe('ownBotCount', () => {
   });
 });
 
-describe('sidebar layout by kortix_bot', () => {
-  test('chat layout: only with chat on and kortix_bot off', () => {
+describe('sidebar layout by kortix_v2_ux', () => {
+  test('chat layout: only with chat on and kortix_v2_ux off', () => {
     expect(chatSidebarLayout({ chat: true, kortixBot: false })).toBe(true);
     expect(chatSidebarLayout({ chat: true, kortixBot: true })).toBe(false);
     expect(chatSidebarLayout({ chat: false, kortixBot: false })).toBe(false);

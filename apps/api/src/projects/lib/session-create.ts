@@ -2117,7 +2117,7 @@ export async function createProjectSession(rawInput: {
   error?: SessionCreateError;
   pendingPromptIdempotencyKey?: string | null;
 }> {
-  // Only the platform names a Bot chat (`kortix_bot`): a caller's `bot_id` and `source: bot` are dropped
+  // Only the platform names a Bot chat (`kortix_v2_ux`): a caller's `bot_id` and `source: bot` are dropped
   // here, before any step reads the metadata or the body.
   const receivedAtMs = Date.now();
   const marks = botSessionCreateMarks(rawInput);
@@ -2421,10 +2421,10 @@ export async function createProjectSession(rawInput: {
         parentSessionId: typeof body.parent_session_id === 'string' ? body.parent_session_id : null,
       })
     : false;
-  // A person's chat with a Bot, v1 (`kortix_bot`, agent-bots/): only `ensureAgentChat` passes the
+  // A person's chat with a Bot, v1 (`kortix_v2_ux`, agent-bots/): only `ensureAgentChat` passes the
   // `agent_chats` id as `botChatId`. Any other id falls through to the v0 Bot chat below.
   const agentChatSession = !front && !watcher && marks.botChatId ? await agentChatSessionContext(project, marks.botChatId, input.agentChatThreadRootId ?? null) : null;
-  // A person's chat with a Bot (`kortix_bot`): only `ensureBotChat` passes `botChatId`; metadata never counts.
+  // A person's chat with a Bot (`kortix_v2_ux`): only `ensureBotChat` passes `botChatId`; metadata never counts.
   const botContext = !front && !watcher && !agentChatSession && marks.botChatId ? await botSessionRuntimeContext(marks.botChatId, input.userId) : null;
   // Only the platform names a session's Bot: every `kortix.bot.*` key a caller wrote is dropped,
   // a box's own child included (a child naming another Bot would mount that Bot's folder).
@@ -2514,12 +2514,12 @@ export async function createProjectSession(rawInput: {
   }
 
   setContextField('sessionId', sessionId);
-  // A child the Bot started (the `agent` tool) is one of its runs (`kortix_bot`, lib/bots/runs.ts).
+  // A child the Bot started (the `agent` tool) is one of its runs (`kortix_v2_ux`, lib/bots/runs.ts).
   // Only the server-written spawn edge counts: the parent the caller's own box
   // credential names, never a `parent_session_id` from the request body.
   if (sessionRow.parentSessionId && input.callerSessionId && sessionRow.parentSessionId === input.callerSessionId) {
     await recordBotChildRun({ sessionId, parentSessionId: sessionRow.parentSessionId, title: titleSourceForCreate(body) ?? null });
-    // v1: a child of a Bot chat session or of one of its child runs (agent-bots/runs.ts). Nothing while `kortix_bot` is off.
+    // v1: a child of a Bot chat session or of one of its child runs (agent-bots/runs.ts). Nothing while `kortix_v2_ux` is off.
     await recordAgentChatChildRun({
       projectMetadata: project.metadata,
       sessionId,

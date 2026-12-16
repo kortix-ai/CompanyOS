@@ -14,8 +14,8 @@ import type { ChangeRequest, ChangeRequestStatus } from '../api/change-requests'
 import { useProjectContext } from '../context';
 import { useChangeRequestPages, usePrefetchChangeRequest } from '../hooks/use-change-requests';
 import { ChangeRequestDetailDialog } from './change-request-detail-dialog';
-import { RiskBadge } from '../../../workspace/review/risk-badge';
-import { changeRequestRisk } from '../../../workspace/review/risk-copy';
+import { RiskBadge } from './risk-badge';
+import { changeRequestRisk } from '../risk-copy';
 import { OpenChangeRequestDialog } from './open-change-request-dialog';
 import {
   groupByDate,

@@ -155,8 +155,11 @@ one version stays at the path and the other is saved beside it as
 - A session never changes sharing: `kortix drive share` answers 403
   `session_cannot_share` there.
 - A Files folder is shared with agents only. Where Drive-style access is on,
-  Files also holds the config (`/Agents/<name>.yaml`, `/Skills/<name>`,
-  `/Config/...`), shared with people and teams too. Write on a config path
+  Files also holds the config in one folder, `/Config`, with the
+  repository's paths (`/Config/kortix.yaml`, `/Config/agents/<name>.yaml`,
+  `/Config/skills/<name>/`), shared with people and teams too. A level on a
+  folder covers everything below it. `/Agents/<agent>` is an agent's own
+  Files folder, not config. Write on a config path
   saves; read makes a suggestion: `put`, `mv` or `rm` exits 3 and prints its
   change request, and a person with write accepts it (`kortix cr ls
   --suggestions`). Tell the user who may give you write (`kortix drive access

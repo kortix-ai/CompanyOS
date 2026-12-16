@@ -1,5 +1,5 @@
 /**
- * Bots v1 (flag `kortix_bot`): a Bot is a primary agent of kortix.yaml. The
+ * Bots v1 (flag `kortix_v2_ux`): a Bot is a primary agent of kortix.yaml. The
  * names every agent-bots module shares: who calls (`BotActor`) and the errors
  * the routes answer. Pure: no I/O.
  */

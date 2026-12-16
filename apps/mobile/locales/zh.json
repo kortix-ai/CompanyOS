@@ -1577,12 +1577,11 @@
       "mergeConfirm": {
         "title": "合并 #{{number}}？",
         "titleNoNumber": "合并此更改？",
-        "medium": "它被评为中风险：{{reason}}。",
-        "mediumNoReason": "它被评为中风险。",
         "high": "它被评为高风险：{{reason}}。",
         "highNoReason": "它被评为高风险。",
         "merge": "合并",
-        "cancel": "取消"
+        "cancel": "取消",
+        "notRated": "尚未评估，因此风险未知。"
       },
       "undoMerge": {
         "action": "撤销合并",
@@ -1593,6 +1592,11 @@
         "undoneNoNumber": "已撤销合并",
         "alsoReverted": "同时撤销了 {{numbers}}",
         "failed": "合并未被撤销。"
+      },
+      "askedAnchor": {
+        "page": "第 {{n}} 页",
+        "slide": "幻灯片 {{n}}",
+        "line": "第 {{n}} 行"
       }
     }
   },

@@ -630,7 +630,7 @@ async function publishTurnEnd(
     );
     // A Bot chat's turn ended: its last visible text is posted to the person's DM, unless the agent
     // already posted it this turn (`kortix board post`). One row per turn, so a re-sent end writes
-    // nothing. Only a chat's own session (a task session never posts), only while `kortix_bot` is on.
+    // nothing. Only a chat's own session (a task session never posts), only while `kortix_v2_ux` is on.
     // Tracked, never awaited, never throws.
     // A thread's worker then settles: it is no longer working (unless a queued prompt runs next), and a task's
     // thread reaches Ready for review with a push (agent-bots/threads.ts).

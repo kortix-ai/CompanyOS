@@ -72,6 +72,7 @@ const real = new Set([
   '@/lib/review/review-meta',
   '@/lib/review/review-risk',
   '@/lib/review/review-swipe',
+  '@/lib/review/review-v2',
 ]);
 const stubs: Record<string, Record<string, unknown>> = {};
 for (const [, def, names, name] of source.matchAll(
@@ -104,7 +105,7 @@ const CHANGE = {
   agent: 'kortix',
   createdAt: '2026-12-12T08:00:00.000Z',
   sessionId: null,
-  detail: { crId: '42', number: 7, whatChanged: [], advanced: { headRef: 'held:person', files: [] } },
+  detail: { crId: '42', number: 7, riskReasons: [], whatChanged: [], advanced: { headRef: 'held:person', files: [] } },
 };
 
 let tree: any;
@@ -116,17 +117,18 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-function mount() {
+function mount(item: Record<string, unknown> = CHANGE, onConfirmMerge: (item: { id: string }) => void = () => {}) {
   act(() => {
     tree = create(
       <ReviewSwipeDeck
         projectId="proj-1"
-        items={[CHANGE as never]}
+        items={[item as never]}
         allows={() => true}
         onDecide={(item, verdict, _text, reviewed) => {
           decided.push({ id: item.id, verdict, reviewed });
         }}
         onOpen={() => {}}
+        onConfirmMerge={onConfirmMerge}
         onSendBack={() => {}}
         bottomInset={0}
       />,
@@ -172,5 +174,37 @@ test('a card with no revision on screen (a git change request) sends a capture w
   act(() => {
     jest.advanceTimersByTime(5_500);
   });
+  expect(decided).toEqual([{ id: 'cr:42', verdict: 'approve', reviewed: { expectedRevision: undefined } }]);
+});
+
+test('a high-risk change: Merge and the accessibility "yes" open the Merge confirm; nothing is sent', () => {
+  jest.useFakeTimers();
+  const confirming: string[] = [];
+  mount({ ...CHANGE, risk: 'high' }, (item) => confirming.push(item.id));
+  act(() => merge().props.onPress());
+  const card = tree.root.findAll((node: any) => typeof node.props.onAccessibilityAction === 'function')[0];
+  act(() => card.props.onAccessibilityAction({ nativeEvent: { actionName: 'yes' } }));
+  act(() => {
+    jest.advanceTimersByTime(6_000);
+  });
+  expect(confirming).toEqual(['cr:42', 'cr:42']);
+  expect(decided).toEqual([]);
+});
+
+test('a change not rated yet asks too; a rated medium change merges on the swipe', () => {
+  jest.useFakeTimers();
+  const confirming: string[] = [];
+  mount({ ...CHANGE, risk: 'medium', detail: { ...CHANGE.detail, riskReasons: undefined } }, (item) => confirming.push(item.id));
+  act(() => merge().props.onPress());
+  expect(confirming).toEqual(['cr:42']);
+  act(() => tree.unmount());
+  tree = undefined;
+  expect(decided).toEqual([]);
+  mount({ ...CHANGE, risk: 'medium' }, (item) => confirming.push(item.id));
+  act(() => merge().props.onPress());
+  act(() => {
+    jest.advanceTimersByTime(6_000);
+  });
+  expect(confirming).toEqual(['cr:42']);
   expect(decided).toEqual([{ id: 'cr:42', verdict: 'approve', reviewed: { expectedRevision: undefined } }]);
 });

@@ -252,6 +252,16 @@ export {
 } from './use-bot-tasks';
 export { useBotMessages, useSendBotMessage, type BotMessageDraft, type BotMessagesView } from './use-bot-messages';
 export {
+  useBoardChannel,
+  useBoardChannelMessages,
+  useBoardChannels,
+  useBoardChannelWorkers,
+  useCreateBoardChannel,
+  usePostBoardChannelMessage,
+  useUpdateBoardChannel,
+  type BoardChannelMessageDraft,
+} from './use-board-channels';
+export {
   useWorkspaceCalendarActions,
   useWorkspaceCalendarItem,
   useWorkspaceCalendarItems,

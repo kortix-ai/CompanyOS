@@ -880,10 +880,6 @@ const catalog = {
           "name": "Evals",
           "description": "Run your agents on a list of tasks and score the results. A task is an instruction, a sandbox and a test script that writes a score (the Harbor task format). Declare a set of tasks under `evals:` in kortix.yaml, run it against any agent and model, and compare runs to see whether a change made the agent better or worse."
         },
-        "desktop_tabs": {
-          "name": "Desktop tabs",
-          "description": "The desktop app shows browser-style tabs in the title bar: each session, artifact and page opens in its own tab, and ⌘T, ⌘W and ⌘1–9 work like a browser. The web app is unchanged."
-        },
         "review_swipe": {
           "name": "Review cards",
           "description": "The Review page's Needs you opens as a swipe deck: one item per card. Swipe right to approve or merge, left to send it back to the agent with what should change."
@@ -948,21 +944,17 @@ const catalog = {
           "name": "Phone channel",
           "description": "Agents get phone numbers on Telnyx: they send texts, make calls and talk live, and people reach them by text or call. Work in progress."
         },
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "The agent-first workspace: Agents you chat with one to one, and Channels where every message starts a thread and an @mentioned agent works on it. Off: today's product."
+        },
         "kortix_bot": {
           "name": "Agents",
           "description": "An Agents page under Home in the sidebar rail. Each person chats with an agent in private. The agent works in the background, asks when it needs you and brings back the result."
         },
-        "library": {
-          "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
-        },
         "review_automation": {
           "name": "Review reminders",
           "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
-        },
-        "review_home": {
-          "name": "Review home",
-          "description": "Opening the workspace lands on Review, ranked by what needs you, and Review sits first in the sidebar. New session still opens the composer."
         }
       },
       "channelsSwitch": {
@@ -7040,12 +7032,15 @@ const catalog = {
       "mergeConfirm": {
         "title": "Merge #{number}?",
         "titleNoNumber": "Merge this change?",
-        "medium": "It is rated medium risk: {reason}.",
-        "mediumNoReason": "It is rated medium risk.",
         "high": "It is rated high risk: {reason}.",
         "highNoReason": "It is rated high risk.",
         "merge": "Merge",
         "cancel": "Cancel"
+      },
+      "asked": {
+        "page": "page {n}",
+        "slide": "slide {n}",
+        "line": "line {n}"
       }
     },
     "reviewOutcome": {
@@ -7584,7 +7579,8 @@ const catalog = {
     "enabledToast": "Admins can now open private sessions, channels and folders",
     "disabledToast": "Private work is owner-only again",
     "failedToast": "Could not update this setting",
-    "shareDisclosure": "Workspace owners and admins can read the chat of every session in this workspace, whatever you choose here."
+    "shareDisclosure": "Workspace owners and admins can read the chat of every session in this workspace, whatever you choose here.",
+    "shareSaveUnconfirmed": "Could not confirm the access change. Reload the page and check who has access before saving again."
   },
   "dataBoundary": {
     "label": "EU data boundary",
@@ -9007,7 +9003,7 @@ const catalog = {
       "session_cannot_share": "A session can't change who has access. Change it here in Files.",
       "key_scope_insufficient": "Your access key doesn't allow changes to who has access here.",
       "grantee_not_in_workspace": "That person isn't in this workspace. Add them to the workspace first, then share.",
-      "config_path_follows_agent": "Access to this file follows its agent's definition. Share the agent's file in /Agents instead.",
+      "config_path_follows_agent": "Access to this file follows its agent's definition. Share the agent's file in /Config/agents instead.",
       "project_folder_not_shareable": "/Project follows repository access and can't be shared here.",
       "project_folder_follows_repository": "/Project follows repository access. Share it with an agent, or change the person's repository access.",
       "agent_view_follows_release": "This agent's view follows its released version. Change the agent instead.",
@@ -9016,7 +9012,7 @@ const catalog = {
       "config_tree_folder_needs_file": "A folder of the workspace setup shows once it holds a file. Save a file in it.",
       "config_tree_block_upload": "A file of the workspace setup is saved whole. Open it and save it instead of uploading.",
       "general_access_not_stored": "This workspace doesn't store general access yet. Ask a workspace owner to turn path access off and on again.",
-      "general_role_top_folder_only": "A role's access is set on /Agents, /Skills or /Config only."
+      "general_role_top_folder_only": "A role's access is set only on /Config or on a file or folder directly in it."
     },
     "suggestion": {
       "sent": "Sent as a suggestion",
@@ -9551,7 +9547,9 @@ const catalog = {
       "noLimit": "No limit",
       "steps": "steps",
       "jsonNotSet": "JSON · not set",
-      "jsonSet": "JSON · set"
+      "jsonSet": "JSON · set",
+      "tuning": "Tuning",
+      "optionsNotApplied": "Provider options are set in kortix.yaml. This runtime does not apply them."
     }
   },
   "agentSettings": {
@@ -9562,7 +9560,8 @@ const catalog = {
         "reach": "Reach",
         "work": "Work",
         "boundary": "Boundary",
-        "build": "Build"
+        "build": "Build",
+        "access": "Access"
       },
       "rows": {
         "general": "General",
@@ -12298,6 +12297,10 @@ const catalog = {
     "cardGithubUser": "GitHub account",
     "cardGithubRepo": "Repository"
   },
+  "markdownSessionLinks": {
+    "working": "Working",
+    "untitled": "New session"
+  },
   "subscriptionUsage": {
     "fiveHour": "5-hour",
     "weekly": "Weekly",
@@ -13200,7 +13203,6 @@ const catalog = {
     },
     "columnKind": "Kind",
     "filterBy": "Filter: {scope}",
-    "library": "Library",
     "createMore": "More ways to create",
     "folderMore": "+{count} more",
     "typeSection": "Type",
@@ -13442,15 +13444,19 @@ const catalog = {
       "reminderSet": "Reminder set for {time}",
       "reminderFailed": "The reminder was not set",
       "threadReplies": "{count, plural, one {# reply} other {# replies}}",
-      "threadMoreReplies": "{count, plural, one {# more reply} other {# more replies}}",
+      "answers": "In reply to: {text}",
       "threadWorking": "Working",
+      "waitingToStart": "Waiting to start",
+      "workingCount": "{count} working",
+      "waitingCount": "{count} waiting",
+      "showMore": "Show {count} more",
+      "showFewer": "Show fewer",
       "openThread": "Open thread",
       "threadTitle": "Thread",
       "closeThread": "Close thread",
       "threadPlaceholder": "Reply in thread",
       "viewWork": "View work",
-      "threadLimit": "{name} is already working on 5 threads. Reply in one, or try again when one finishes.",
-      "threadsHint": "Each message starts its own thread.",
+      "threadLimit": "{name} is already working on 25 threads. Reply in one, or try again when one finishes.",
       "driveFilesOnly": "This file can't be sent here. Send a file from your device, your folder, or the Agent's folder.",
       "uploadFailed": "The file did not upload. Try again.",
       "threadLoadFailed": "Could not load this thread"
@@ -13623,6 +13629,13 @@ const catalog = {
       "nameLabel": "Name",
       "descriptionLabel": "Description",
       "nameRequired": "Name is required"
+    },
+    "files": {
+      "open": "Open",
+      "openFile": "Open {name}",
+      "copyLink": "Copy link",
+      "copied": "Copied",
+      "download": "Download"
     },
     "media": {
       "empty": "{name} has not shared anything yet",

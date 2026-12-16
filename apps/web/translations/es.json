@@ -668,6 +668,8 @@
       "languageDescription": "El idioma Kortix aparece en todas partes de la aplicación.",
       "motionTitle": "Reducir movimiento",
       "motionDescription": "Detiene los destellos, pulsos y transiciones en toda la app. Los indicadores de carga siguen girando.",
+      "tabsTitle": "Pestañas",
+      "tabsDescription": "Abre sesiones, artefactos y páginas en pestañas en la barra de título.",
       "keyboardTitle": "Atajos de teclado",
       "keyboardDescription": "La tecla modificadora utilizada para cambiar de pestaña y todos los accesos directos de la aplicación.",
       "modifierKey": "Tecla modificadora",
@@ -1380,10 +1382,6 @@
           "name": "Evals",
           "description": "Run your agents on a list of tasks and score the results. A task is an instruction, a sandbox and a test script that writes a score (the Harbor task format). Declare a set of tasks under `evals:` in kortix.yaml, run it against any agent and model, and compare runs to see whether a change made the agent better or worse."
         },
-        "desktop_tabs": {
-          "name": "Pestañas de escritorio",
-          "description": "La app de escritorio muestra pestañas como las de un navegador en la barra de título: cada sesión, artefacto y página se abre en su propia pestaña, y ⌘T, ⌘W y ⌘1–9 funcionan como en un navegador. La app web no cambia."
-        },
         "review_swipe": {
           "name": "Tarjetas de revisión",
           "description": "«Te necesita» en la página de revisión se abre como un mazo de tarjetas: un elemento por tarjeta. Desliza a la derecha para aprobar o fusionar, a la izquierda para devolverlo al agente con lo que debe cambiar."
@@ -1448,21 +1446,17 @@
           "name": "Canal telefónico",
           "description": "Los agentes obtienen números de teléfono en Telnyx: envían SMS, hacen llamadas y hablan en directo, y las personas los contactan por SMS o llamada. En desarrollo."
         },
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "El espacio de trabajo centrado en agentes: Agentes con los que chateas uno a uno y Canales donde cada mensaje inicia un hilo y un agente @mencionado trabaja en él. Desactivado: el producto actual."
+        },
         "kortix_bot": {
           "name": "Agentes",
           "description": "Una página de Agentes bajo Inicio en la barra lateral. Cada persona chatea en privado con un agente. El agente trabaja en segundo plano, pregunta cuando te necesita y trae el resultado."
         },
-        "library": {
-          "name": "Library",
-          "description": "Una sola página Library para todo lo que crean los agentes: las Apps que despliegan y los documentos, presentaciones, hojas y páginas que publican comparten una cuadrícula, una búsqueda y un conjunto de carpetas, con una pestaña por tipo y Crear para presentaciones y hojas. Desactivada, Apps y Artifacts son dos páginas con sus propias filas en la barra lateral. En desarrollo."
-        },
         "review_automation": {
           "description": "Las personas reciben aviso de los cambios propuestos que esperan revisión: el 2.º día laborable quien inició la sesión, el 5.º también quienes pueden fusionar. Aproximadamente una semana después de la última actividad, y un día después del último recordatorio, un cambio que sigue esperando se descarta; su trabajo se conserva y Reabrir lo recupera y reinicia la espera. Nada se fusiona nunca por su antigüedad.",
           "name": "Recordatorios de revisión"
-        },
-        "review_home": {
-          "name": "Revisión como inicio",
-          "description": "Al abrir el espacio de trabajo aparece Revisión, ordenada por lo que te necesita, y Revisión va primero en la barra lateral. Nueva sesión sigue abriendo el editor."
         }
       },
       "channelsSwitch": {
@@ -22324,12 +22318,15 @@
       "mergeConfirm": {
         "title": "¿Fusionar #{number}?",
         "titleNoNumber": "¿Fusionar este cambio?",
-        "medium": "Tiene riesgo medio: {reason}.",
-        "mediumNoReason": "Tiene riesgo medio.",
         "high": "Tiene riesgo alto: {reason}.",
         "highNoReason": "Tiene riesgo alto.",
         "merge": "Fusionar",
         "cancel": "Cancelar"
+      },
+      "asked": {
+        "page": "página {n}",
+        "slide": "diapositiva {n}",
+        "line": "línea {n}"
       }
     },
     "reviewOutcome": {
@@ -22872,7 +22869,8 @@
     "enabledToast": "Los admins ya pueden abrir sesiones, canales y carpetas privados",
     "disabledToast": "El trabajo privado vuelve a ser solo del propietario",
     "failedToast": "No se pudo actualizar este ajuste",
-    "shareDisclosure": "Los propietarios y administradores del espacio de trabajo pueden abrir cualquier sesión de este espacio de trabajo, elijas lo que elijas aquí."
+    "shareDisclosure": "Los propietarios y administradores del espacio de trabajo pueden abrir cualquier sesión de este espacio de trabajo, elijas lo que elijas aquí.",
+    "shareSaveUnconfirmed": "No se pudo confirmar el cambio de acceso. Recarga la página y comprueba quién tiene acceso antes de volver a guardar."
   },
   "dataBoundary": {
     "label": "Límite de datos de la UE",
@@ -24402,7 +24400,7 @@
       "session_cannot_share": "Una sesión no puede cambiar quién tiene acceso. Cámbialo aquí, en Archivos.",
       "key_scope_insufficient": "Tu clave de acceso no permite cambiar quién tiene acceso aquí.",
       "grantee_not_in_workspace": "Esa persona no está en este espacio de trabajo. Añádela primero al espacio de trabajo y luego comparte.",
-      "config_path_follows_agent": "El acceso a este archivo sigue la definición de su agente. Comparte el archivo del agente en /Agents.",
+      "config_path_follows_agent": "El acceso a este archivo sigue la definición de su agente. Comparte el archivo del agente en /Config/agents.",
       "project_folder_not_shareable": "/Project sigue el acceso al repositorio y no se puede compartir aquí.",
       "project_folder_follows_repository": "/Project sigue el acceso al repositorio. Compártelo con un agente o cambia el acceso al repositorio de la persona.",
       "agent_view_follows_release": "La vista de este agente sigue su versión publicada. Cambia el agente.",
@@ -24411,7 +24409,7 @@
       "config_tree_folder_needs_file": "Una carpeta de la configuración del espacio de trabajo aparece cuando contiene un archivo. Guarda un archivo en ella.",
       "config_tree_block_upload": "Un archivo de la configuración del espacio de trabajo se guarda completo. Ábrelo y guárdalo en lugar de subirlo.",
       "general_access_not_stored": "Este espacio de trabajo aún no guarda el acceso general. Pide a un propietario que desactive y vuelva a activar el acceso por ruta.",
-      "general_role_top_folder_only": "El acceso de un rol solo se define en /Agents, /Skills o /Config."
+      "general_role_top_folder_only": "El acceso de un rol solo se define en /Config o en un archivo o carpeta directamente en /Config."
     },
     "suggestion": {
       "sent": "Enviado como sugerencia",
@@ -26354,7 +26352,9 @@
       "noLimit": "Sin límite",
       "steps": "pasos",
       "jsonNotSet": "JSON · sin definir",
-      "jsonSet": "JSON · definido"
+      "jsonSet": "JSON · definido",
+      "tuning": "Ajuste",
+      "optionsNotApplied": "Las opciones del proveedor están en kortix.yaml. Este entorno de ejecución no las aplica."
     }
   },
   "agentSettings": {
@@ -26365,7 +26365,8 @@
         "reach": "Alcance",
         "work": "Trabajo",
         "boundary": "Límites",
-        "build": "Construcción"
+        "build": "Construcción",
+        "access": "Acceso"
       },
       "rows": {
         "general": "General",
@@ -29203,6 +29204,10 @@
     "cardGithubUser": "Cuenta de GitHub",
     "cardGithubRepo": "Repositorio"
   },
+  "markdownSessionLinks": {
+    "working": "Trabajando",
+    "untitled": "Nueva sesión"
+  },
   "subscriptionUsage": {
     "fiveHour": "5 horas",
     "weekly": "Semanal",
@@ -30205,7 +30210,6 @@
     },
     "columnKind": "Tipo",
     "filterBy": "Filtro: {scope}",
-    "library": "Biblioteca",
     "createMore": "Más opciones de creación",
     "folderMore": "+{count} más",
     "typeSection": "Tipo",
@@ -30550,15 +30554,19 @@
       "reminderSet": "Recordatorio para las {time}",
       "reminderFailed": "El recordatorio no se creó",
       "threadReplies": "{count, plural, one {# respuesta} other {# respuestas}}",
-      "threadMoreReplies": "{count, plural, one {# respuesta más} other {# respuestas más}}",
+      "answers": "En respuesta a: {text}",
       "threadWorking": "Trabajando",
+      "waitingToStart": "En espera de empezar",
+      "workingCount": "{count} en curso",
+      "waitingCount": "{count} en espera",
+      "showMore": "Mostrar {count} más",
+      "showFewer": "Mostrar menos",
       "openThread": "Abrir hilo",
       "threadTitle": "Hilo",
       "closeThread": "Cerrar hilo",
       "threadPlaceholder": "Responder en el hilo",
       "viewWork": "Ver trabajo",
-      "threadLimit": "{name} ya está trabajando en 5 hilos. Responde en uno o vuelve a intentarlo cuando termine alguno.",
-      "threadsHint": "Cada mensaje inicia un hilo.",
+      "threadLimit": "{name} ya está trabajando en 25 hilos. Responde en uno o vuelve a intentarlo cuando termine alguno.",
       "driveFilesOnly": "Este archivo no se puede enviar aquí. Envía un archivo de tu dispositivo, de tu carpeta o de la carpeta del Agente.",
       "uploadFailed": "El archivo no se subió. Inténtalo de nuevo.",
       "threadLoadFailed": "No se pudo cargar este hilo"
@@ -30731,6 +30739,13 @@
       "nameLabel": "Nombre",
       "descriptionLabel": "Descripción",
       "nameRequired": "El nombre es obligatorio"
+    },
+    "files": {
+      "open": "Abrir",
+      "openFile": "Abrir {name}",
+      "copyLink": "Copiar enlace",
+      "copied": "Copiado",
+      "download": "Descargar"
     },
     "media": {
       "empty": "{name} aún no ha compartido nada",

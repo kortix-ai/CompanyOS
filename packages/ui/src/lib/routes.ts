@@ -75,19 +75,19 @@ export interface UiRoutes {
   sessionSpaces?: (projectId: string) => string | null;
   sessionSpace?: (projectId: string, groupId: string) => string | null;
   /**
-   * The workspace's Bots (flag `kortix_bot`), and one Bot's page (its private
+   * The workspace's Bots (flag `kortix_v2_ux`), and one Bot's page (its private
    * chat) with `botId`. An apps/web page: a host that maps any route links it
    * only when it maps `bots` too.
    */
   bots?: (projectId: string, botId?: string) => string | null;
   /**
-   * The Bot template library (flag `kortix_bot`). Its own top-level segment,
+   * The Bot template library (flag `kortix_v2_ux`). Its own top-level segment,
    * so no template path is read as a `/bot/<botId>`. An apps/web page: a host
    * that maps any route links it only when it maps `botTemplates` too.
    */
   botTemplates?: (projectId: string) => string | null;
   /**
-   * The caller's Bot tasks (flag `kortix_bot`), and one task open in it with
+   * The caller's Bot tasks (flag `kortix_v2_ux`), and one task open in it with
    * `taskId` (`?task=<task_id>`). An apps/web page: a host that maps any route
    * links it only when it maps `tasks` too.
    */

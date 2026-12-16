@@ -363,6 +363,7 @@
     "./internal/stores/billing-account-context": "./src/internal/stores/billing-account-context.tsx",
     "./internal/stores/browser-recents-store": "./src/internal/stores/browser-recents-store.ts",
     "./internal/stores/chat-send-store": "./src/internal/stores/chat-send-store.ts",
+    "./internal/stores/chat-side-panel-store": "./src/internal/stores/chat-side-panel-store.ts",
     "./internal/stores/composer-prefill-store": "./src/internal/stores/composer-prefill-store.ts",
     "./internal/stores/connector-gate-store": "./src/internal/stores/connector-gate-store.ts",
     "./internal/stores/current-account-store": "./src/internal/stores/current-account-store.ts",
@@ -1952,6 +1953,10 @@
       "./internal/stores/chat-send-store": {
         "types": "./dist/internal/stores/chat-send-store.d.ts",
         "import": "./dist/internal/stores/chat-send-store.js"
+      },
+      "./internal/stores/chat-side-panel-store": {
+        "types": "./dist/internal/stores/chat-side-panel-store.d.ts",
+        "import": "./dist/internal/stores/chat-side-panel-store.js"
       },
       "./internal/stores/composer-prefill-store": {
         "types": "./dist/internal/stores/composer-prefill-store.d.ts",

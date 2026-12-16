@@ -1,27 +1,29 @@
 'use client';
 
 /**
- * The one agent editor (flag `kortix_bot`): one component tree, two hosts.
+ * The one agent editor (flag `kortix_v2_ux`): one component tree, two hosts.
  *
  *  - `page`: the workspace settings agent page (`agent-page.tsx`). The URL
  *    names the row (`?tab=<row>[&view=<focus>]`); a link off the page while
  *    dirty asks first; ⌘S saves.
  *  - `dialog`: the chat's settings dialog (`agent-editor-dialog.tsx`). Local
- *    state names the row; a close while dirty asks first. Rows whose screens
- *    write the page URL (Triggers, Kortix Apps) link out to the page instead.
+ *    state names the row; a close while dirty asks first. Triggers and Kortix
+ *    Apps render in place (Apps through the host's `AgentAppsView` slot); a
+ *    host with no Apps screen links out to the page.
  *
  *   ┌ Agent     ┬ the row, one centered column            ┐
  *   │  General  │                                         │
  *   │  …        │                                         │
- *   │ Reach     │                                         │
+ *   │ Access    │                                         │
  *   │ Work      │                                         │
- *   │ Boundary  │                                         │
- *   │ Advanced  │                                         │
  *   └─────────── [ Unsaved changes · General  Discard  Save ]
  *
- * Thirteen rows in four groups and Advanced (`AGENT_EDITOR_GROUPS`). A row
- * holds what used to be several rail rows, as sections under headings; an
- * old link names one of them and lands on it (`resolveAgentEditorRow`).
+ * `kortix_v2_ux` on (`simple`): fifteen rows in three plain groups, Agent,
+ * Access and Work (`AGENT_EDITOR_GROUPS_SIMPLE`). In Kortix holds the rules,
+ * Skills holds Commands, General holds the environment. Off: the five-group
+ * nav of eighteen rows (`AGENT_EDITOR_GROUPS`). A row holds what used to be
+ * several rail rows, as sections under headings; an old link names one of
+ * them and lands on it (`resolveAgentEditorRow`).
  *
  * Who may write what, and through which route (`AgentEditorMode`):
  *  - `config`: `project.agent.write` on an editable project. The Save bar
@@ -108,6 +110,7 @@ import {
   useAgentDraft,
   useAgentEditorOptions,
 } from '../sections/view/agent-editor';
+import { EnvironmentRows, RegistryGrantSection } from '../sections/view/agent-editor-access-fields';
 import { EditorSectionStyleProvider } from '../sections/view/agent-editor-primitives';
 import { ToolsSection } from '../sections/view/permission-editor';
 import { useAgentGrant } from '../shared/agent-resource-scope';
@@ -140,8 +143,11 @@ import { LeaveDialog, SaveBar, useInPageNavigate } from './agent-page-chrome';
 import { AgentPeople } from './agent-people';
 import {
   AGENT_EDITOR_GROUPS,
+  AGENT_EDITOR_GROUPS_SIMPLE,
   AGENT_EDITOR_ROWS,
+  AGENT_EDITOR_ROWS_SIMPLE,
   type AgentEditorFocus,
+  type AgentEditorGroup,
   type AgentEditorLocation,
   type AgentEditorRow,
   agentEditorHref,
@@ -206,11 +212,14 @@ export function agentEditorMode({
 /**
  * The rows one viewer gets, in nav order. Pure.
  *
- *  - Connections, Apps, Secrets and Advanced write kortix.yaml grants: `config` only.
+ *  - Connections, Apps, Secrets, Skills, Tools, Extensions, Commands and
+ *    Workspace write kortix.yaml: `config` only.
  *    Apps also needs the host's Kortix Apps screen (`appsScreen`).
  *  - Files is the agent's own folder (a Bot) and its drive grants (`drives`, `config`).
  *  - Identity is a Bot's built-ins: its folder, and each capability on in the workspace.
  *  - My Kortix (`builtin`): General, and Identity while a capability is on; Kortix owns the rest.
+ *  - `simple` (`kortix_v2_ux` on): the same rules over the simple nav's rows
+ *    (`AGENT_EDITOR_ROWS_SIMPLE`), which has no Rules, Commands or Workspace.
  */
 export function agentEditorRows({
   mode,
@@ -219,6 +228,7 @@ export function agentEditorRows({
   drivesOn,
   capabilities,
   appsScreen = true,
+  simple = false,
 }: {
   mode: AgentEditorMode;
   isBot: boolean;
@@ -228,6 +238,8 @@ export function agentEditorRows({
   capabilities: boolean;
   /** The host renders Kortix Apps here, or links out to a page that does. */
   appsScreen?: boolean;
+  /** The simple nav (`kortix_v2_ux` on). */
+  simple?: boolean;
 }): AgentEditorRow[] {
   if (builtin) return capabilities ? ['general', 'identity'] : ['general'];
   const offered = (row: AgentEditorRow): boolean => {
@@ -250,7 +262,7 @@ export function agentEditorRows({
         return true;
     }
   };
-  return AGENT_EDITOR_ROWS.filter(offered);
+  return (simple ? AGENT_EDITOR_ROWS_SIMPLE : AGENT_EDITOR_ROWS).filter(offered);
 }
 
 /**
@@ -302,6 +314,36 @@ export function blockWithBotFallback(
  */
 export function configBackedRow(row: AgentEditorRow, bot: Pick<Bot, 'model'> | null): boolean {
   return row === 'kortix' || row === 'rules' || (row === 'model' && bot?.model === undefined);
+}
+
+/**
+ * Whether the open row hands the rules draft to the Save bar. The rules live
+ * in the Rules row (flag `kortix_v2_ux` off) or in the merged In Kortix row
+ * (`simple`); only a kortix.yaml writer edits them. Pure.
+ */
+export function rulesDraftReachesSaveBar({
+  mode,
+  simple,
+  row,
+}: {
+  mode: AgentEditorMode;
+  simple: boolean;
+  row: AgentEditorRow;
+}): boolean {
+  if (mode !== 'config') return false;
+  return simple ? row === 'kortix' : row === 'rules';
+}
+
+/**
+ * The Save bar's changed rows. Flag off: the edited rows in nav order, then
+ * Rules last when only its draft changed (as before). `simple`: the rules
+ * mark In Kortix, in nav order. Pure.
+ */
+export function saveBarRows(changed: readonly AgentEditorRow[], rulesDirty: boolean, simple: boolean): AgentEditorRow[] {
+  const rulesRow: AgentEditorRow = simple ? 'kortix' : 'rules';
+  if (!rulesDirty || changed.includes(rulesRow)) return [...changed];
+  if (!simple) return [...changed, rulesRow];
+  return AGENT_EDITOR_ROWS_SIMPLE.filter((row) => row === rulesRow || changed.includes(row));
 }
 
 /**
@@ -386,7 +428,6 @@ export function AgentEditor({
   const shallow = useUiShallowNavigate();
   const router = useUiRouter();
   // Read once: the caller keys the editor on the agent.
-  const editor = useAgentDraft(configError && bot ? blockWithBotFallback(initial, bot) : initial);
   const options = useAgentEditorOptions(projectId);
   const updateConfig = useUpdateAgentConfig(projectId, agent.name);
   const updateBot = useUpdateBot(projectId);
@@ -394,6 +435,9 @@ export function AgentEditor({
   const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
   const spacesOn = useSpacesEnabled(projectId);
   const programAgentsOn = useFeatureFlag(projectId, 'program_agents').enabled;
+  // Agents (`kortix_v2_ux`): the simple nav and panes. Off: the five-group editor, unchanged.
+  const simple = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const editor = useAgentDraft(configError && bot ? blockWithBotFallback(initial, bot) : initial, { clearsLastBehaviorKey: simple });
   const capabilities = useAvailableCapabilities(projectId);
   const canManageMembers = useCanManageMembers(projectId);
   const counts = useAgentUseCounts(projectId, agent.name, config);
@@ -413,13 +457,14 @@ export function AgentEditor({
         capabilities: capabilities.loading || capabilities.available.length > 0,
         // The dialog links out to the page's Apps screen.
         appsScreen: host === 'dialog' || renderApps !== undefined,
+        simple,
       }),
-    [mode, isBot, builtin, drivesOn, capabilities.loading, capabilities.available.length, host, renderApps],
+    [mode, isBot, builtin, drivesOn, capabilities.loading, capabilities.available.length, host, renderApps, simple],
   );
   const location =
     host === 'page'
-      ? resolveAgentEditorRow({ tab: params.get('tab'), view: params.get('view'), section: params.get('section') }, rows)
-      : resolveAgentEditorRow({ tab: dialogLocation?.row ?? null, view: dialogLocation?.focus ?? null, section: null }, rows);
+      ? resolveAgentEditorRow({ tab: params.get('tab'), view: params.get('view'), section: params.get('section') }, rows, { simple })
+      : resolveAgentEditorRow({ tab: dialogLocation?.row ?? null, view: dialogLocation?.focus ?? null, section: null }, rows, { simple });
   const go = useCallback(
     (row: AgentEditorRow, focus?: AgentEditorFocus) => {
       if (host === 'page') shallow(agentEditorHref(pathname, row, focus));
@@ -466,8 +511,9 @@ export function AgentEditor({
     const fresh = await getAgentConfig(projectId, agent.name).catch(() => null);
     if (fresh?.block) editor.rebase(fresh.block);
   }, [projectId, agent.name, editor]);
-  // The In Kortix rules: their draft saves with this Save bar too. Stable: the
-  // rules editor reports its draft from an effect that depends on it.
+  // The In Kortix rules (the Rules row with `kortix_v2_ux` off): their draft
+  // saves with this Save bar too. Stable: the rules editor reports its draft
+  // from an effect that depends on it.
   const [rulesDraft, setRulesDraft] = useState<RulesDraftHost | null>(null);
   const onRulesDraft = useCallback((next: RulesDraftHost | null) => setRulesDraft(next), []);
 
@@ -528,10 +574,10 @@ export function AgentEditor({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
-  const dirtyRows = useMemo(() => {
-    const changed = changedEditorRows(editor.draft, editor.baseline);
-    return rulesDraft && !changed.includes('rules') ? [...changed, 'rules' as const] : changed;
-  }, [editor.draft, editor.baseline, rulesDraft]);
+  const dirtyRows = useMemo(
+    () => saveBarRows(changedEditorRows(editor.draft, editor.baseline, { simple }), !!rulesDraft, simple),
+    [editor.draft, editor.baseline, rulesDraft, simple],
+  );
   const rowLabel = (row: AgentEditorRow) => t(`nav.rows.${row}`);
   const changed = getConjunctionListFormat(locale).format(dirtyRows.map(rowLabel));
 
@@ -571,11 +617,31 @@ export function AgentEditor({
 
   // ── Focus: a link that names a section scrolls it into view ────────────
   const paneRef = useRef<HTMLDivElement>(null);
+  // Content above the target (a skills list, a rules table) loads after the
+  // first paint and pushes it down, so keep it in view while the pane grows,
+  // for up to 10 s (a rules list can take seconds) or until the person scrolls.
   useEffect(() => {
-    if (!location.focus) return;
-    const target = paneRef.current?.querySelector(`[data-editor-focus="${location.focus}"]`);
-    target?.scrollIntoView({ block: 'start' });
-  }, [location.row, location.focus]);
+    const pane = paneRef.current;
+    if (!location.focus || !pane) return;
+    const selector = `[data-editor-focus~="${location.focus}"]`;
+    const scroll = () => pane.querySelector(selector)?.scrollIntoView({ block: 'start' });
+    scroll();
+    // Flag off keeps its one scroll; the merged simple rows load lists above their sections.
+    if (!simple || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(scroll);
+    observer.observe(pane);
+    for (const child of Array.from(pane.children)) observer.observe(child);
+    const stop = () => observer.disconnect();
+    const timer = window.setTimeout(stop, 10_000);
+    pane.addEventListener('wheel', stop, { once: true, passive: true });
+    pane.addEventListener('touchstart', stop, { once: true, passive: true });
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+      pane.removeEventListener('wheel', stop);
+      pane.removeEventListener('touchstart', stop);
+    };
+  }, [location.row, location.focus, simple]);
 
   // ── Rows ───────────────────────────────────────────────────────────────
   // A link from the dialog to the full page leaves the chat: unsaved edits ask first.
@@ -617,6 +683,18 @@ export function AgentEditor({
             meta={metaLine}
             showSpace={spacesOn}
             sourcePath={sourcePath}
+            simple={simple}
+            environment={
+              // The environment was the Workspace row: a kortix.yaml writer's only.
+              simple && mode === 'config' ? (
+                <EnvironmentRows
+                  draft={draft}
+                  set={set}
+                  environments={options.environments}
+                  defaultEnvironment={options.defaultEnvironment}
+                />
+              ) : undefined
+            }
           />
         );
       case 'instructions':
@@ -650,6 +728,9 @@ export function AgentEditor({
             oc={editor.oc}
             setOc={editor.setOc}
             pinOnly={mode === 'bot'}
+            simple={simple}
+            projectId={projectId}
+            agentName={agent.name}
             footer={<ProjectModelsLink projectId={projectId} />}
             program={
               mode === 'config' && programAgentsOn && typeof draft.run === 'string'
@@ -685,7 +766,7 @@ export function AgentEditor({
               projectId={projectId}
               agentName={agent.name}
               agentLabel={name}
-              kortixHref={agentEditorHref(host === 'page' ? pathname : pageHref, 'rules', 'actions')}
+              kortixHref={agentEditorHref(host === 'page' ? pathname : pageHref, simple ? 'kortix' : 'rules', 'actions')}
               onSaved={onConnectionsSaved}
               block={draft}
             />
@@ -708,7 +789,7 @@ export function AgentEditor({
         return (
           <div className="mx-auto w-full max-w-3xl space-y-10">
             {bot ? (
-              <AgentFolderRows projectId={projectId} bot={bot} readOnly={!bot.access.configure} />
+              <AgentFolderRows projectId={projectId} bot={bot} readOnly={!bot.access.configure} simple={simple} />
             ) : null}
             {drivesOn && mode === 'config' ? (
               <section data-editor-focus="drives" className="scroll-mt-6">
@@ -730,13 +811,14 @@ export function AgentEditor({
       case 'identity':
         return bot ? (
           <div className="mx-auto w-full max-w-3xl">
-            <AgentIdentity projectId={projectId} bot={bot} readOnly={!bot.access.configure} />
+            <AgentIdentity projectId={projectId} bot={bot} readOnly={!bot.access.configure} simple={simple} />
           </div>
         ) : null;
       case 'kortix':
       case 'rules':
         return (
-          <EditorSectionStyleProvider value="panel">
+          // `kortix_v2_ux` on: one In Kortix row holds the API switch, the role and the rules (`all`).
+          <EditorSectionStyleProvider value={simple ? 'flush' : 'panel'}>
             <div className="mx-auto w-full max-w-3xl">
               <AgentKortixView
                 key={location.row}
@@ -747,18 +829,33 @@ export function AgentEditor({
                 onKortixChange={mode === 'config' ? (on) => set('kortix_permissions', on ? 'all' : 'none') : undefined}
                 canManageRole={mode === 'config' && canManageMembers}
                 canEditRules={mode === 'config'}
-                part={location.row === 'kortix' ? 'access' : 'rules'}
-                onDraft={mode === 'config' && location.row === 'rules' ? onRulesDraft : undefined}
+                part={simple ? 'all' : location.row === 'kortix' ? 'access' : 'rules'}
+                // The rules draft reaches the Save bar from the row that shows the rules.
+                onDraft={rulesDraftReachesSaveBar({ mode, simple, row: location.row }) ? onRulesDraft : undefined}
               />
             </div>
           </EditorSectionStyleProvider>
         );
       case 'skills':
         return (
-          <div className="mx-auto w-full max-w-3xl">
+          <div className={cn('mx-auto w-full max-w-3xl', simple && 'space-y-10')}>
             <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
               <SkillsPage projectId={projectId} agent={{ name: agent.name, editor }} />
             </CapabilityShellEmbedProvider>
+            {simple ? (
+              // `kortix_v2_ux` on: Commands is a section of Skills, under a plain heading.
+              <section data-editor-focus="commands" className="scroll-mt-6">
+                <EditorSectionStyleProvider value="flush">
+                  <RegistryGrantSection
+                    grant="commands"
+                    draft={draft}
+                    set={set}
+                    options={registryOptions.commands ?? []}
+                    lead={false}
+                  />
+                </EditorSectionStyleProvider>
+              </section>
+            ) : null}
           </div>
         );
       case 'tools':
@@ -856,6 +953,7 @@ export function AgentEditor({
   const nav = (
     <AgentEditorNav
       host={host}
+      groups={simple ? AGENT_EDITOR_GROUPS_SIMPLE : AGENT_EDITOR_GROUPS}
       rows={rows}
       active={location.row}
       dirty={dirtyRows}
@@ -946,14 +1044,15 @@ export function AgentEditor({
 }
 
 /**
- * The editor's nav, in the Settings rail's dialect: rows under four group
- * labels, Advanced last with no label. A row carries a dot while it holds an
- * unsaved edit, and a quiet value on the right when the editor already knows
- * it. On the page a row is a link (`?tab=<row>`); in the dialog a button.
- * Below `md` the rows are one horizontal row of pills.
+ * The editor's nav, in the Settings rail's dialect: rows under plain group
+ * labels (`groups`: three with `kortix_v2_ux` on, else five). A row carries a
+ * dot while it holds an unsaved edit, and a quiet value on the right when the
+ * editor already knows it. On the page a row is a link (`?tab=<row>`); in the
+ * dialog a button. Below `md` the rows are one horizontal row of pills.
  */
 function AgentEditorNav({
   host,
+  groups: navGroups,
   rows,
   active,
   dirty,
@@ -964,6 +1063,7 @@ function AgentEditorNav({
   heading,
 }: {
   host: AgentEditorHost;
+  groups: ReadonlyArray<{ key: AgentEditorGroup; rows: readonly AgentEditorRow[] }>;
   rows: readonly AgentEditorRow[];
   active: AgentEditorRow;
   dirty: readonly AgentEditorRow[];
@@ -977,10 +1077,9 @@ function AgentEditorNav({
   const tTabs = useTranslations('agentEditor.tabs');
   const inPage = useInPageNavigate();
   const rowSet = new Set(rows);
-  const groups = AGENT_EDITOR_GROUPS.map((group) => ({
-    key: group.key,
-    rows: (group.rows as readonly AgentEditorRow[]).filter((row) => rowSet.has(row)),
-  })).filter((group) => group.rows.length > 0);
+  const groups = navGroups
+    .map((group) => ({ key: group.key, rows: group.rows.filter((row) => rowSet.has(row)) }))
+    .filter((group) => group.rows.length > 0);
 
   const item = (row: AgentEditorRow, pill: boolean) => {
     const on = row === active;

@@ -23,6 +23,7 @@ import { SESSION_PROMPT_REASONS } from './wire-values';
 export * from './memory';
 export * from './goals';
 export * from './bots';
+export * from './board';
 export * from './needs-you';
 export * from './evals';
 export * from './config-change';
@@ -77,11 +78,13 @@ export const FeatureFlagMapSchema = z.object({
   spaces_proactive: z.boolean(),
   program_agents: z.boolean(),
   evals: z.boolean(),
-  desktop_tabs: z.boolean(),
   review_swipe: z.boolean(),
   platinum_cache: z.boolean(),
   managed_pi: z.boolean(),
   sidebar_rail: z.boolean(),
+  /** v2 UX: Agents you chat with one to one and Channels on the Board. Off: today's product. Off by default. */
+  kortix_v2_ux: z.boolean(),
+  /** Withdrawn into `kortix_v2_ux` (2026-12-15): always equal to it, sent for released clients and boxes. */
   kortix_bot: z.boolean(),
   agent_rail: z.boolean(),
   config_volume: z.boolean(),
@@ -95,8 +98,6 @@ export const FeatureFlagMapSchema = z.object({
   agent_payments: z.boolean(),
   /** Platinum browser: agents browse in a Platinum browser a person can watch and take over, through the Browser connector (a fresh browser, or a saved website account). Work in progress, off by default. */
   platinum_browser: z.boolean(),
-  /** Library: Apps and artifacts in one page at /apps. Client-only, off by default. */
-  library: z.boolean(),
   /** Untrusted sessions: a session that read a message from outside the workspace asks a person before every write. Off by default. */
   untrusted_sessions: z.boolean(),
   /** Artifact editors: docs, sheets and slides open as editors, and Create makes them. Off: they open read-only. Off by default. */
@@ -105,7 +106,6 @@ export const FeatureFlagMapSchema = z.object({
   canvas: z.boolean(),
   /** Review reminders and the stale dismiss of waiting change requests. Off by default. */
   review_automation: z.boolean(),
-  review_home: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 
@@ -262,6 +262,10 @@ export const ProjectSchema = z.object({
     secrets_egress: z.literal(true).optional(),
     /** Not a flag since 2026-12-07 (the desktop title-bar toolbar is on for every project); always `true` for older SDK and web clients. */
     desktop_toolbar: z.literal(true).optional(),
+    /** Not a flag since 2026-12-15 (the desktop tab strip is on for every project; each person turns it off in Preferences); always `true` for older SDK and web clients. */
+    desktop_tabs: z.literal(true).optional(),
+    /** Not a flag since 2026-12-15 (Review is the workspace home for every project); always `true` for older SDK, web and mobile clients. */
+    review_home: z.literal(true).optional(),
     /** Not a flag since 2026-11-03 (warm sessions were removed); always `false` for older SDK, web and mobile clients, which pre-create a session only while it is true. */
     warm_sessions: z.literal(false).optional(),
     /** Not a flag since 2026-11-02 (every project has a Drive); `true` wherever the platform stores a Drive (Platinum), for older SDK, CLI and hosts. */

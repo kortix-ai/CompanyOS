@@ -94,6 +94,14 @@ describe('mergeFailure', () => {
     expect(mergeFailure(apiError(403, { error: 'Forbidden' }), 'undo', t).title).toBe('undoForbidden');
   });
 
+  test('a config path the person may not write names that path, and does not send them to a manager', () => {
+    const sentence = 'Saving this change needs write on /Config/agents. Its author has no access there.';
+    const f = mergeFailure(apiError(403, { error: sentence, code: 'config_level_insufficient' }), 'merge', t);
+    expect(f).toMatchObject({ kind: 'failed', title: 'forbidden', description: sentence });
+    expect(f.action).toBeUndefined();
+    expect(mergeFailure(apiError(403, { code: 'config_level_insufficient' }), 'merge', t).description).toBe('nothingMerged');
+  });
+
   test('a code-less 409 reads the generic sentence for its operation, never the raw text', () => {
     const raw = apiError(409, { error: 'fatal: push to base branch rejected' });
     expect(mergeFailure(raw, 'merge', t).title).toBe('generic');

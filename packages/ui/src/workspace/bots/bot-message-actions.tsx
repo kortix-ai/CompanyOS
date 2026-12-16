@@ -76,9 +76,14 @@ export function messageAge(at: string, locale: string, now: number): string {
   return locale.toLowerCase().startsWith('en') ? label.replace(/\.(?=\s)/g, '') : label;
 }
 
+/** Now (ms) from the page's one age clock: it moves each second while any age label is mounted. 0 on the server. */
+export function useAgeClock(): number {
+  return useSyncExternalStore(subscribeClock, () => clockNow, () => 0);
+}
+
 export function MessageAge({ at, align }: { at: string; align: 'start' | 'end' }) {
   const locale = useLocale();
-  const now = useSyncExternalStore(subscribeClock, () => clockNow, () => 0);
+  const now = useAgeClock();
   const iso = messageTime(at);
   if (!now) return null;
   return (

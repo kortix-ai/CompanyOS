@@ -1,5 +1,5 @@
 /**
- * The runs of a Bot chat (v1, flag `kortix_bot`): one `agent_chat_runs` row
+ * The runs of a Bot chat (v1, flag `kortix_v2_ux`): one `agent_chat_runs` row
  * per session a chat owns. `thread`: the worker of one thread (threads.ts),
  * recorded by the create (`recordAgentChatSessionRun`) before the box boots,
  * and settled at each turn end (`settleThreadWorkerTurn`) or by the sweep.
@@ -56,6 +56,7 @@ export function runTitleFromBrief(brief: string | null | undefined): string {
 export interface AgentChatOwner {
   chatId: string;
   projectId: string;
+  /** The chat's agent. */
   agentName: string;
   /** The person the chat belongs to: every run of it works for them. */
   userId: string;
@@ -81,23 +82,29 @@ const ownerColumns = {
  */
 export async function agentChatOwnerOfSession(sessionId: string): Promise<AgentChatOwner | null> {
   const [run] = await db
-    .select({ ...ownerColumns, trigger: agentChatRuns.trigger, threadRootId: agentChatRuns.threadRootId })
+    .select({
+      ...ownerColumns,
+      trigger: agentChatRuns.trigger,
+      threadRootId: agentChatRuns.threadRootId,
+    })
     .from(agentChatRuns)
     .innerJoin(agentChats, eq(agentChats.chatId, agentChatRuns.chatId))
     .where(eq(agentChatRuns.sessionId, sessionId))
     .limit(1);
-  if (run) return run;
+  // Only a 1:1 has an agent and a person: a run of a removed channel belongs to no chat.
+  if (run) return run.agentName && run.userId ? { ...run, agentName: run.agentName, userId: run.userId } : null;
   const [chat] = await db.select(ownerColumns).from(agentChats).where(eq(agentChats.currentSessionId, sessionId)).limit(1);
-  return chat ? { ...chat, trigger: null, threadRootId: null } : null;
+  if (!chat?.agentName || !chat.userId) return null;
+  return { ...chat, agentName: chat.agentName, userId: chat.userId, trigger: null, threadRootId: null };
 }
 
 /**
  * What a person's prompt into `sessionId` targets, for the `prompt_sent` event: a Bot chat (a chat's
- * own session), a Bot task (a task's session) or any other session. `session` while `kortix_bot` is
+ * own session), a Bot task (a task's session) or any other session. `session` while `kortix_v2_ux` is
  * off, and when the read fails. Never throws.
  */
 export async function agentChatPromptTarget(projectMetadata: unknown, sessionId: string): Promise<'session' | 'bot_chat' | 'bot_task'> {
-  if (!resolveFeatureFlag(projectMetadata, 'kortix_bot')) return 'session';
+  if (!resolveFeatureFlag(projectMetadata, 'kortix_v2_ux')) return 'session';
   try {
     const [task] = await db.select({ taskId: agentChatTasks.taskId }).from(agentChatTasks).where(eq(agentChatTasks.sessionId, sessionId)).limit(1);
     if (task) return 'bot_task';
@@ -148,7 +155,7 @@ const TASK_BRIEF_MAX = 8_000;
  * A new session was created by its parent's own box (the server-written spawn
  * edge: the parent is the caller's session credential). When the parent is a
  * Bot chat session or a child run, record the new session as a `child` run of
- * that chat, before the create returns. Nothing while `kortix_bot` is off.
+ * that chat, before the create returns. Nothing while `kortix_v2_ux` is off.
  *
  * Bot tasks, in the same transaction as the run:
  * - `botTaskId` (a person's task, `createAgentChatTask`): the run is linked to that task of the chat.
@@ -165,7 +172,7 @@ export async function recordAgentChatChildRun(input: {
   notifyParent?: boolean;
   botTaskId?: string | null;
 }): Promise<void> {
-  if (!resolveFeatureFlag(input.projectMetadata, 'kortix_bot')) return;
+  if (!resolveFeatureFlag(input.projectMetadata, 'kortix_v2_ux')) return;
   try {
     const owner = await agentChatOwnerOfSession(input.parentSessionId);
     if (!owner) return;
@@ -287,7 +294,8 @@ export async function finishAgentChatRun(
       .innerJoin(projectsView, eq(projectsView.projectId, agentChats.projectId))
       .where(eq(agentChatTasks.runId, run.runId))
       .limit(1);
-    if (!task || task.state !== 'started') return null;
+    // Tasks live in 1:1 chats, which always have their agent and person.
+    if (!task || task.state !== 'started' || !task.userId || !task.agentName) return null;
     await db.update(agentChatTasks).set({ updatedAt: now }).where(eq(agentChatTasks.taskId, task.taskId));
     // A turn that armed a reminder and ended is Scheduled, not ready (`deriveBotTaskStatus`): no ready push or event
     // until a later turn ends with no reminder left.
@@ -324,11 +332,11 @@ async function holdsActiveReminder(projectId: string, projectMetadata: unknown, 
  * A prompt reached the session of a Bot task (a person's reply, a reminder fire, the Bot's follow-up): its settled run
  * runs again (`running`, `finished_at` null) and a done task is open again (`started`), with the reminders its close
  * switched off turned back on (`rearmSessionReminders`, as a re-open by PATCH). An archived task stays archived;
- * its run still runs, so its work is not lost. Nothing for any other session, or while `kortix_bot` is off. Best effort:
+ * its run still runs, so its work is not lost. Nothing for any other session, or while `kortix_v2_ux` is off. Best effort:
  * never throws. True when a run was re-opened.
  */
 export async function reopenAgentChatRun(projectMetadata: unknown, sessionId: string): Promise<boolean> {
-  if (!resolveFeatureFlag(projectMetadata, 'kortix_bot')) return false;
+  if (!resolveFeatureFlag(projectMetadata, 'kortix_v2_ux')) return false;
   try {
     const now = new Date();
     const [run] = await db

@@ -5,19 +5,23 @@ import {
   uploadDriveFile,
   type Bot,
   type BotChat,
+  type BotChatWorker,
   type BotMessage,
+  type BotRun,
   type NeedsYouItem,
 } from '@kortix/sdk';
 import {
   classifySendError,
   projectDriveQueryOptions,
   useBotMessages,
+  useBotRuns,
   useBotThreadLiveReply,
   useFeatureFlag,
   useNeedsYou,
   useSendBotMessage,
   useSession,
   type BotMessageDraft,
+  type BotMessagesView,
   type KortixSendError,
 } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -53,22 +57,25 @@ import {
 import { dmKey, liveKey } from './bot-conversation-dm';
 import { BotConversationEmpty } from './bot-conversation-empty';
 import { conversationRows, messageTime, parseReply, showSender, type ConversationItem, type ConversationRow } from './bot-conversation-items';
-import { RowView, UnreadLine, WorkingLine } from './bot-conversation-rows';
-import { anyThreadWaits, runningRoots, threadedTimeline, threadItems, threadMessages, threadWaits, threadWorker } from './bot-conversation-threads';
+import { ChatMessagesContext, RowView, UnreadLine, WorkingLine } from './bot-conversation-rows';
+import { anyThreadWaits, chatTimeline, runningRoots, threadItems, threadMessages, threadWaits, threadWorker } from './bot-conversation-threads';
 import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { BotEarlierSessions } from './bot-earlier-sessions';
-import { boxPathOf, uploadFolderOf } from './bot-file-paths';
+import { AGENT_MOUNT, boxPathOf, ME_MOUNT, uploadFolderOf } from './bot-file-paths';
 import { needsYouHref } from './bot-needs-you-section';
 
 /** How often the chat (its workers) re-reads while something works or waits (ms). */
 const LIVE_CHAT_MS = 5_000;
-const NO_RUNS: never[] = [];
+const NO_RUNS: BotRun[] = [];
+
+/** A person's post to the chat; its `message_id` comes with the send. */
+type ThreadedDraft = Omit<BotMessageDraft, 'message_id'>;
 
 /** A send that the server refused: drawn as "Not sent" with Retry, which sends the same draft (the same `message_id`). */
 interface FailedSend {
   key: string;
-  draft: BotMessageDraft & { message_id: string };
+  draft: ThreadedDraft & { message_id: string };
   at: string;
   error: KortixSendError | null;
   /** The refusal in words, drawn under "Not sent" with no error row (the Agent's thread limit). */
@@ -76,8 +83,8 @@ interface FailedSend {
 }
 
 /** The send state the main view and the thread panel share. */
-export interface ThreadedSend {
-  post: (draft: Omit<BotMessageDraft, 'message_id'>) => void;
+interface ThreadedSend {
+  post: (draft: ThreadedDraft) => void;
   resend: (item: ConversationItem) => void;
   failures: readonly FailedSend[];
 }
@@ -90,24 +97,25 @@ export interface ThreadedSend {
  * again. The thread limit (`429 bot_thread_limit`) says so in that row and
  * nowhere else: no toast, no error card.
  */
-export function useThreadedSend(projectId: string, bot: Bot, stored: readonly BotMessage[]): ThreadedSend {
+function useThreadedSend(projectId: string, bot: Bot, stored: readonly BotMessage[]): ThreadedSend {
   const t = useTranslations('botPage.chat');
-  const send = useSendBotMessage(projectId, bot.bot_id);
+  const { mutateAsync } = useSendBotMessage(projectId, bot.bot_id);
+  // What "Not sent" says for the thread limit.
+  const limitNote = t('threadLimit', { name: bot.name });
   const [failed, setFailed] = useState<FailedSend[]>([]);
-  const { mutateAsync } = send;
   const deliver = useCallback(
-    (draft: BotMessageDraft & { message_id: string }) => {
+    (draft: ThreadedDraft & { message_id: string }) => {
       mutateAsync(draft).catch((error: unknown) => {
         const limit = error instanceof ApiError && error.code === 'bot_thread_limit';
         const entry: FailedSend = limit
-          ? { key: `unsent:${draft.message_id}`, draft, at: new Date().toISOString(), error: null, note: t('threadLimit', { name: bot.name }) }
+          ? { key: `unsent:${draft.message_id}`, draft, at: new Date().toISOString(), error: null, note: limitNote }
           : { key: `unsent:${draft.message_id}`, draft, at: new Date().toISOString(), error: classifySendError(error) };
         setFailed((list) => [...list.filter((f) => f.draft.message_id !== draft.message_id), entry]);
       });
     },
-    [mutateAsync, t, bot.name],
+    [mutateAsync, limitNote],
   );
-  const post = useCallback((draft: Omit<BotMessageDraft, 'message_id'>) => deliver({ ...draft, message_id: randomUUID() }), [deliver]);
+  const post = useCallback((draft: ThreadedDraft) => deliver({ ...draft, message_id: randomUUID() }), [deliver]);
   const resend = useCallback(
     (item: ConversationItem) => {
       const entry = failed.find((f) => f.key === item.key);
@@ -189,7 +197,7 @@ const SETTLE_REREAD_MS = 1_500;
  * header's "Working" must not wait for the next poll. Once now, and once
  * `SETTLE_REREAD_MS` later for a settle that lands after the first read.
  */
-function useRefetchWhenAnswered(messages: readonly BotMessage[], workers: BotChat['workers'], refetch: () => unknown) {
+function useRefetchWhenAnswered(messages: readonly BotMessage[], workers: readonly BotChatWorker[] | null | undefined, refetch: () => unknown) {
   const answered = useMemo(() => {
     const running = runningRoots(workers ?? undefined);
     if (running.size === 0) return '';
@@ -217,12 +225,56 @@ function useRefetchWhenAnswered(messages: readonly BotMessage[], workers: BotCha
 }
 
 /**
+ * What the main column and the thread panel of an Agent's chat both read.
+ */
+interface ThreadedSource {
+  /** Keys the main composer's draft: `agent-chat:<bot_id>`. */
+  scope: string;
+  /** Keys a thread composer's draft. */
+  threadScope: (rootId: string) => string;
+  /** The conversation's workers, running first. */
+  workers: readonly BotChatWorker[] | undefined;
+  /** The threads with no worker yet (`BotChat.waiting_thread_root_ids`). */
+  waitingRoots?: readonly string[];
+  /** People who write here: more than one draws other people's runs on the left. */
+  memberCount: number;
+  /** The viewer may post. */
+  canPost: boolean;
+  /** The main composer's placeholder. */
+  placeholder: string;
+  /** The Agent whose Scheduled list a reminder chip reads. */
+  botId: string;
+  /** The Agent whose read state the chat marks once its newest answer is on screen. */
+  readBot: Pick<Bot, 'bot_id' | 'unread'>;
+  /** The sessions the Agent started that run now, newest first. The newest is the working row when no thread works. */
+  background?: readonly BotRun[];
+  /** The conversation's top; `empty`: nothing follows it yet. */
+  intro: (empty: boolean) => ReactNode;
+  /** Sessions from before threads: their logs read above the first stored message. */
+  history: readonly string[];
+  /** The composer of the main column and of a thread panel. */
+  composer: (props: ThreadComposerProps) => ReactNode;
+}
+
+/** What the conversation hands its composer. */
+interface ThreadComposerProps {
+  scope: string;
+  placeholder: string;
+  inputLabel?: string;
+  disabled: boolean;
+  history: readonly string[];
+  onSend: (text: string, files: { path: string }[]) => void;
+  autoFocus?: boolean;
+}
+
+/**
  * The threaded Agent chat (`BotChat.workers` present): the stored messages,
- * with no session mounted for the chat. The main column holds the top-level
- * messages; a message with a thread carries a summary row that opens the
- * thread in the right panel (`BotThreadPanel`). The main composer posts a new
- * top-level message (a new thread); the panel's composer replies in its
- * thread. `layout` draws the page around it (`BotLayout`).
+ * with no session mounted for the chat. The main column is one conversation
+ * (`chatTimeline`): every message and every post as it lands, then what the
+ * Agent works on now. Each message is still a thread of its own with its own
+ * worker: Reply opens it in the right panel (`BotThreadPanel`), whose composer
+ * steers that worker. The main composer starts a new one. `layout` draws the
+ * page around it (`BotLayout`).
  */
 export function BotThreadedChat({
   projectId,
@@ -245,6 +297,7 @@ export function BotThreadedChat({
   /** The page around the chat, given the main column and the thread panel. */
   layout: (main: ReactNode, thread: ReactNode) => ReactNode;
 }) {
+  const t = useTranslations('botPage');
   const workers = useMemo(() => chat.workers ?? [], [chat.workers]);
   const runningIds = workers
     .filter((worker) => worker.status === 'running')
@@ -257,7 +310,8 @@ export function BotThreadedChat({
   const dm = useBotMessages(projectId, bot.bot_id, { sessionIds: workerIds, live: clockOn });
   // A person's message with no answer yet waits, after a reload too: keep reading until the Agent answers.
   const waiting = useMemo(() => anyThreadWaits(dm.messages, now), [dm.messages, now]);
-  const busy = running || waiting;
+  // A thread can wait longer than a message reads as waiting: the server's line keeps the chat reading.
+  const busy = running || waiting || (chat.waiting_thread_root_ids?.length ?? 0) > 0;
   // The clock and the live read follow `busy`, which needs the messages they read: set during render, as React allows.
   if (busy !== clockOn) setClockOn(busy);
   // The chat's workers say which thread works: read them again while one runs, or a message waits for one.
@@ -267,21 +321,52 @@ export function BotThreadedChat({
   // And the other way: an answer that lands while its worker still reads as running re-reads the workers.
   useRefetchWhenAnswered(dm.messages, chat.workers, refetchChat);
   // The workers' sessions are this page's: their turn ends must not toast "Turn finished" over the chat.
-  const workerKey = workerIds.join(',');
-  useEffect(() => {
-    const offs = workerKey.split(',').filter(Boolean).map((id) => markSessionOnScreen(id));
-    return () => offs.forEach((off) => off());
-  }, [workerKey]);
+  useWorkersOnScreen(workerIds);
   const send = useThreadedSend(projectId, bot, dm.messages);
   const asks = useThreadAsks(projectId, bot.bot_id, chat.workers);
-  // A drive path resolves against a session's mounts: any session of the chat has the Agent's folder.
-  const mountSession = chat.session_id || workerIds[0] || '';
+  const mountSession = chat.session_id || workerIds[0] || null;
+  // The Agent's folder is mounted only while its Drive folder is on.
+  const agentFolder = bot.drive_enabled === false ? null : (bot.drive_path ?? null);
+  const viewerId = useUiViewerId();
+  const queryClient = useQueryClient();
+  // A 1:1 has two folders, the viewer's and the Agent's: a file in them opens before any session starts.
+  const knownMounts = useCallback(async () => {
+    const drive = await queryClient.fetchQuery(projectDriveQueryOptions(projectId, viewerId));
+    const mount = (mountPath: string, subdir: string | null) => (subdir ? [{ driveId: drive.driveId, mountPath, subdir }] : []);
+    return [...mount(ME_MOUNT, drive.personalFolder), ...mount(AGENT_MOUNT, agentFolder)];
+  }, [queryClient, projectId, viewerId, agentFolder]);
+  const history = useMemo(() => {
+    const own = new Set(workers.map((worker) => worker.session_id));
+    // The chat's session from before threads still holds its history: it reads as the newest older session.
+    return [...new Set([...(chat.session_id && !own.has(chat.session_id) ? [chat.session_id] : []), ...chat.previous_session_ids])];
+  }, [workers, chat.session_id, chat.previous_session_ids]);
+  // The runs the header and the sidebar read already: no second request. `live`: the first session a worker starts shows while it works.
+  const { data: runs, refetch: refetchRuns } = useBotRuns(projectId, bot.bot_id, { live: busy });
+  useRefetchWhenDone(runningIds, refetchRuns);
+  const background = useMemo(() => (runs ?? NO_RUNS).filter((run) => run.trigger === 'child' && run.status === 'running'), [runs]);
+  const source = useMemo<ThreadedSource>(
+    () => ({
+      scope: `agent-chat:${bot.bot_id}`,
+      threadScope: (rootId) => `agent-thread:${rootId}`,
+      workers: chat.workers ?? undefined,
+      waitingRoots: chat.waiting_thread_root_ids,
+      memberCount: chat.member_count,
+      canPost: bot.access.use,
+      placeholder: t('chat.placeholder', { name: bot.name }),
+      botId: bot.bot_id,
+      readBot: bot,
+      intro: () => <BotConversationEmpty bot={bot} />,
+      background,
+      history,
+      composer: (props) => <AgentMessageComposer projectId={projectId} agentFolder={agentFolder} {...props} />,
+    }),
+    [bot, chat.workers, chat.waiting_thread_root_ids, chat.member_count, t, history, projectId, agentFolder, background],
+  );
 
   const main = (
     <ThreadedConversation
       projectId={projectId}
-      bot={bot}
-      chat={chat}
+      source={source}
       dm={dm}
       send={send}
       confirmed={confirmed}
@@ -295,8 +380,8 @@ export function BotThreadedChat({
     <BotThreadPanel
       key={openThreadId}
       projectId={projectId}
-      bot={bot}
-      chat={chat}
+      botId={bot.bot_id}
+      source={source}
       rootId={openThreadId}
       chatMessages={dm.messages}
       send={send}
@@ -309,16 +394,28 @@ export function BotThreadedChat({
   return (
     // No session: a reply's "Remind me" has no chat session to set a reminder on, so it does not show.
     <ProjectScope projectId={projectId}>
-      {mountSession ? <SessionDriveFilesScope projectId={projectId} sessionId={mountSession} /> : null}
+      <SessionDriveFilesScope projectId={projectId} sessionId={mountSession} knownMounts={knownMounts} />
       {layout(main, thread)}
     </ProjectScope>
   );
 }
 
+/** The workers' sessions are on screen: their turn ends do not toast "Turn finished" over the chat. */
+function useWorkersOnScreen(workerIds: readonly string[]) {
+  const workerKey = workerIds.join(',');
+  useEffect(() => {
+    const offs = workerKey.split(',').filter(Boolean).map((id) => markSessionOnScreen(id));
+    return () => offs.forEach((off) => off());
+  }, [workerKey]);
+}
+
+/**
+ * The main column: the whole conversation (`chatTimeline`), then the composer,
+ * which posts a new top-level message.
+ */
 function ThreadedConversation({
   projectId,
-  bot,
-  chat,
+  source,
   dm,
   send,
   confirmed,
@@ -328,9 +425,8 @@ function ThreadedConversation({
   asks,
 }: {
   projectId: string;
-  bot: Bot;
-  chat: BotChat;
-  dm: ReturnType<typeof useBotMessages>;
+  source: ThreadedSource;
+  dm: BotMessagesView;
   send: ThreadedSend;
   confirmed: boolean;
   openThreadId: string | null;
@@ -342,38 +438,39 @@ function ThreadedConversation({
 }) {
   const t = useTranslations('botPage');
   const viewerId = useUiViewerId();
-  const memberCount = chat.member_count;
+  const memberCount = source.memberCount;
   const shared = memberCount > 1;
-  const canChat = bot.access.use;
+  const canChat = source.canPost;
   const senderName = useCallback(
     (item: ConversationItem) => (item.kind === 'person' && showSender(item, viewerId, memberCount) ? item.sender?.name || null : null),
     [viewerId, memberCount],
   );
-  const workers = chat.workers;
+  const workers = source.workers;
   const { failures, post, resend } = send;
+  const { background, waitingRoots } = source;
   const shown = useMemo<ConversationItem[]>(() => {
-    // A reply that did not send in a thread: its root's summary says so while the panel is closed.
-    const unsentRoots = new Set(failures.flatMap((entry) => (entry.draft.thread_root_id ? [entry.draft.thread_root_id] : [])));
-    return [
-      ...threadedTimeline({ messages: dm.messages, workers, unsentRoots, now }),
-      ...failures.filter((entry) => !entry.draft.thread_root_id).map((entry) => failedItem(entry, viewerId)),
-    ];
-  }, [dm.messages, workers, now, failures, viewerId]);
+    const items = chatTimeline({ messages: dm.messages, workers, waitingRoots, now, background });
+    const working = (item: ConversationItem) => item.kind === 'working';
+    // What works now stays last, under a message that did not send.
+    return [...items.filter((item) => !working(item)), ...failures.map((entry) => failedItem(entry, viewerId)), ...items.filter(working)];
+  }, [dm.messages, workers, now, failures, viewerId, background, waitingRoots]);
+  // What the reader can miss: a working row is no message.
+  const posted = useMemo(() => shown.filter((item) => item.kind !== 'working'), [shown]);
   const rows = useMemo(() => conversationRows(shown, viewerId, shared), [shown, viewerId, shared]);
 
-  const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace, reveal } = useConversationScroll(shown, false);
+  const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace, reveal } = useConversationScroll(posted, posted.length !== shown.length);
   const loaded = !dm.isLoading;
   const enter = useEnteringKeys(shown, loaded);
-  const unread = useUnreadMarker(shown, loaded, atEnd);
+  const unread = useUnreadMarker(posted, loaded, atEnd);
   // Read once the newest Agent message, in any thread, is on screen.
   const lastReplyKey = newestAgentKey(dm.messages);
-  const markSeen = useMarkReadWhenSeen(projectId, bot, lastReplyKey, loaded, atEnd);
+  const markSeen = useMarkReadWhenSeen(projectId, source.readBot, lastReplyKey, loaded, atEnd);
   const onScrollAndSee = useCallback(() => {
     onScroll();
     markSeen();
   }, [onScroll, markSeen]);
 
-  // Reply on a message opens its thread: the reply goes there. The Agent's answer shown under a root opens that root's thread.
+  // Reply on a message opens its thread: the reply goes there.
   const messages = dm.messages;
   const openThread = useCallback(
     (item: ConversationItem) => {
@@ -388,20 +485,16 @@ function ThreadedConversation({
       enter,
       workHref: '',
       sessionId: '',
-      botId: bot.bot_id,
+      botId: source.botId,
       onReply: canChat ? openThread : undefined,
       senderName,
       onOpenThread,
-      openThreadId,
     }),
-    [enter, bot.bot_id, canChat, openThread, senderName, onOpenThread, openThreadId],
+    [enter, source.botId, canChat, openThread, senderName, onOpenThread],
   );
+  const resendIfAllowed = canChat && confirmed ? resend : undefined;
 
-  const history = useMemo(() => {
-    const own = new Set((workers ?? []).map((worker) => worker.session_id));
-    // The chat's session from before threads still holds its history: it reads as the newest older session.
-    return [...new Set([...(chat.session_id && !own.has(chat.session_id) ? [chat.session_id] : []), ...chat.previous_session_ids])];
-  }, [workers, chat.session_id, chat.previous_session_ids]);
+  const history = source.history;
 
   const mainRef = useRef<HTMLDivElement>(null);
   // An opened thread's root stays in view beside its panel: the panel's title does not repeat it.
@@ -457,33 +550,33 @@ function ThreadedConversation({
         className="min-h-0 flex-1 overflow-y-auto"
       >
         {empty ? (
-          <div className={cn(COLUMN, 'pt-14 pb-40')}>
-            <BotConversationEmpty bot={bot} threaded />
-          </div>
+          <div className={cn(COLUMN, 'pt-24 pb-40')}>{source.intro(true)}</div>
         ) : (
-          <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-14 pb-40')}>
-            {/* The agent's intro opens the chat, above any history: an older chat whose log reads empty still has a top. */}
-            {!dm.hasOlder ? <BotConversationEmpty bot={bot} threaded={shown.length === 0} /> : null}
-            {dm.hasOlder ? (
-              <EarlierButton loading={dm.isLoadingOlder} load={dm.loadOlder} keepPlace={keepPlace} />
-            ) : history.length > 0 ? (
-              // The chat from before threads: its sessions' logs, up to the first stored message.
-              <BotEarlierSessions
-                projectId={projectId}
-                sessionIds={history}
-                senderName={senderName}
-                runs={NO_RUNS}
-                shared={shared}
-                before={dm.messages[0]?.created_at ?? null}
-              />
-            ) : null}
-            {rows.map((row) => (
-              <Fragment key={row.key}>
-                {row.type === 'group' && row.items[0]?.key === unread.key ? <UnreadLine lineRef={unread.lineRef} /> : null}
-                <RowView row={row} {...groupProps} typing={false} unread={unread} resend={canChat && confirmed ? resend : undefined} />
-              </Fragment>
-            ))}
-            <AsksElsewhere projectId={projectId} items={asks.elsewhere} />
+          <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-24 pb-40')}>
+            <ChatMessagesContext value={dm.messages}>
+              {/* The intro opens the chat, above any history: an older chat whose log reads empty still has a top. */}
+              {!dm.hasOlder ? source.intro(shown.length === 0) : null}
+              {dm.hasOlder ? (
+                <EarlierButton loading={dm.isLoadingOlder} load={dm.loadOlder} keepPlace={keepPlace} />
+              ) : history.length > 0 ? (
+                // The chat from before threads: its sessions' logs, up to the first stored message.
+                <BotEarlierSessions
+                  projectId={projectId}
+                  sessionIds={history}
+                  senderName={senderName}
+                  runs={NO_RUNS}
+                  shared={shared}
+                  before={dm.messages[0]?.created_at ?? null}
+                />
+              ) : null}
+              {rows.map((row) => (
+                <Fragment key={row.key}>
+                  {row.type === 'group' && row.items[0]?.key === unread.key ? <UnreadLine lineRef={unread.lineRef} /> : null}
+                  <RowView row={row} {...groupProps} typing={false} unread={unread} resend={resendIfAllowed} />
+                </Fragment>
+              ))}
+              <AsksElsewhere projectId={projectId} items={asks.elsewhere} />
+            </ChatMessagesContext>
           </div>
         )}
       </div>
@@ -493,47 +586,31 @@ function ThreadedConversation({
         <div className={cn(COLUMN, 'relative pb-4')}>
           <ScrollButton unseen={unseen} far={far} onClick={jump} />
           <ThreadInputBar roots={[...asks.byRoot.keys()].filter((root) => root !== openThreadId)} messages={dm.messages} onOpen={onOpenThread} />
-          {canChat ? (
-            <AgentMessageComposer
-              projectId={projectId}
-              bot={bot}
-              scope={`agent-chat:${bot.bot_id}`}
-              placeholder={t('chat.placeholder', { name: bot.name })}
-              disabled={!confirmed}
-              history={promptHistory}
-              onSend={onSend}
-            />
-          ) : (
-            <ClosedComposer />
-          )}
+          {canChat
+            ? source.composer({ scope: source.scope, placeholder: source.placeholder, disabled: !confirmed, history: promptHistory, onSend })
+            : <ClosedComposer />}
         </div>
       </div>
     </div>
   );
 }
 
-/**
- * One thread in the right panel: its root, every reply, and what its worker
- * writes now. The live reply comes from the worker's log while it runs
- * (`useBotThreadLiveReply`), until the post that carries it lands. Before any text, one spinner
- * line says it works. The composer replies in this thread.
- */
-function BotThreadPanel({
-  projectId,
-  bot,
-  chat,
-  rootId,
-  chatMessages,
-  send,
-  confirmed,
-  now,
-  askSessionId,
-  onClose,
-}: {
+/** The thread panel: the thread's own read (`useBotMessages`), live while its worker runs. */
+function BotThreadPanel({ projectId, botId, ...props }: Omit<ThreadPanelProps, 'thread' | 'worker'> & { botId: string }) {
+  const worker = threadWorker(props.source.workers, props.rootId);
+  const running = worker?.status === 'running';
+  const thread = useBotMessages(projectId, botId, { threadRootId: props.rootId, live: running, ...(worker ? { sessionIds: [worker.session_id] } : {}) });
+  return <ThreadPanel projectId={projectId} {...props} thread={thread} worker={worker} />;
+}
+
+interface ThreadPanelProps {
   projectId: string;
-  bot: Bot;
-  chat: BotChat;
+  source: ThreadedSource;
   rootId: string;
+  /** The thread's own read: its root and every reply. */
+  thread: BotMessagesView;
+  /** The thread's worker (`threadWorker`); null: none yet. */
+  worker: BotChatWorker | null;
   chatMessages: readonly BotMessage[];
   send: ThreadedSend;
   confirmed: boolean;
@@ -542,14 +619,32 @@ function BotThreadPanel({
   /** The worker session whose question or permission waits on the person in this thread; null: none. */
   askSessionId: string | null;
   onClose: () => void;
-}) {
+}
+
+/**
+ * One thread in the right panel: its root, every reply, and what its worker
+ * writes now. The live reply comes from the worker's log while it runs
+ * (`useBotThreadLiveReply`), until the post that carries it lands. Before any text, one spinner
+ * line says it works. The composer replies in this thread.
+ */
+function ThreadPanel({
+  projectId,
+  source,
+  rootId,
+  thread,
+  worker,
+  chatMessages,
+  send,
+  confirmed,
+  now,
+  askSessionId,
+  onClose,
+}: ThreadPanelProps) {
   const t = useTranslations('botPage');
   const viewerId = useUiViewerId();
-  const shared = chat.member_count > 1;
-  const canChat = bot.access.use;
-  const worker = threadWorker(chat.workers, rootId);
+  const shared = source.memberCount > 1;
+  const canChat = source.canPost;
   const running = worker?.status === 'running';
-  const thread = useBotMessages(projectId, bot.bot_id, { threadRootId: rootId, live: running, ...(worker ? { sessionIds: [worker.session_id] } : {}) });
   const messages = useMemo(() => threadMessages(rootId, thread.messages, chatMessages), [rootId, thread.messages, chatMessages]);
   const root = messages.find((message) => message.message_id === rootId) ?? null;
   // The worker ended after the thread's last read: read once more, so its last reply shows.
@@ -560,14 +655,24 @@ function BotThreadPanel({
   const live = useBotThreadLiveReply(projectId, workerId, { enabled: running, threadRootId: rootId, messages });
 
   const { failures, post, resend } = send;
-  const working = running || (root !== null && threadWaits(messages.filter((m) => m.message_id !== rootId), root, now));
+  // It has no worker yet: the server's line says so however long that takes.
+  const queued = !running && (source.waitingRoots?.includes(rootId) ?? false);
+  const working =
+    running || queued || (root !== null && threadWaits(messages.filter((m) => m.message_id !== rootId), root, now));
   const shown = useMemo<ConversationItem[]>(() => {
     const items = [
       ...threadItems(messages),
       ...failures.filter((entry) => entry.draft.thread_root_id === rootId).map((entry) => failedItem(entry, viewerId)),
     ];
     if (live?.messageId && live.text && !live.postedAs)
-      items.push({ kind: 'bot', key: liveKey(live.messageId), text: live.text, at: messageTime(live.at), streaming: live.streaming, post: 'live' });
+      items.push({
+        kind: 'bot',
+        key: liveKey(live.messageId),
+        text: live.text,
+        at: messageTime(live.at),
+        streaming: live.streaming,
+        post: 'live',
+      });
     return items;
   }, [messages, failures, rootId, viewerId, live]);
   const rows = useMemo(() => withRepliesLine(conversationRows(shown, viewerId, shared), dmKey(rootId)), [shown, viewerId, shared, rootId]);
@@ -578,7 +683,10 @@ function BotThreadPanel({
   const panelRef = useRef<HTMLElement>(null);
   useOwnComposerFocus(panelRef, canChat && confirmed && root !== null);
   const enter = useEnteringKeys(shown, !thread.isLoading);
-  const groupProps = useMemo(() => ({ enter, workHref: '', sessionId: '', botId: bot.bot_id }), [enter, bot.bot_id]);
+  const groupProps = useMemo(
+    () => ({ enter, workHref: '', sessionId: '', botId: source.botId }),
+    [enter, source.botId],
+  );
   const lastStreaming = shown[shown.length - 1]?.kind === 'bot' && (shown[shown.length - 1] as { streaming: boolean }).streaming;
 
   const onSend = useCallback(
@@ -588,6 +696,7 @@ function BotThreadPanel({
     },
     [follow, post, rootId],
   );
+  const resendIfAllowed = canChat && confirmed ? resend : undefined;
   const promptHistory = useMemo(
     () => messages.filter((m) => m.author === 'person' && (!m.user_id || m.user_id === viewerId)).map((m) => m.text),
     [messages, viewerId],
@@ -629,10 +738,10 @@ function BotThreadPanel({
             row === REPLIES_LINE ? (
               replyCount > 0 ? <RepliesLine key={row.key} count={replyCount} /> : null
             ) : (
-              <RowView key={row.key} row={row} {...groupProps} typing={false} unread={NO_LINE} resend={canChat && confirmed ? resend : undefined} />
+              <RowView key={row.key} row={row} {...groupProps} typing={false} unread={NO_LINE} resend={resendIfAllowed} />
             ),
           )}
-          {working && !lastStreaming ? <WorkingLine text={live?.activity || undefined} /> : null}
+          {working && !lastStreaming ? <WorkingLine text={live?.activity || (queued && !worker ? t('chat.waitingToStart') : undefined)} /> : null}
           {/* The worker's question or permission: right after the thread's last message, as the session page draws it. */}
           {askSessionId ? <WorkerAsks projectId={projectId} sessionId={askSessionId} /> : null}
         </div>
@@ -672,17 +781,15 @@ function BotThreadPanel({
           <div className="relative px-4 pb-4">
             <ScrollButton unseen={unseen} far={far} onClick={jump} />
             {canChat && root ? (
-              <AgentMessageComposer
-                projectId={projectId}
-                bot={bot}
-                scope={`agent-thread:${rootId}`}
-                placeholder={t('chat.threadPlaceholder')}
-                inputLabel={t('chat.threadPlaceholder')}
-                disabled={!confirmed}
-                history={promptHistory}
-                onSend={onSend}
-                autoFocus
-              />
+              source.composer({
+                scope: source.threadScope(rootId),
+                placeholder: t('chat.threadPlaceholder'),
+                inputLabel: t('chat.threadPlaceholder'),
+                disabled: !confirmed,
+                history: promptHistory,
+                onSend,
+                autoFocus: true,
+              })
             ) : canChat ? null : (
               <ClosedComposer />
             )}
@@ -898,7 +1005,7 @@ function askHref(projectId: string, item: Pick<NeedsYouItem, 'href' | 'session_i
  */
 function AgentMessageComposer({
   projectId,
-  bot,
+  agentFolder,
   scope,
   placeholder,
   inputLabel,
@@ -906,25 +1013,16 @@ function AgentMessageComposer({
   history,
   onSend,
   autoFocus,
-}: {
+}: ThreadComposerProps & {
   projectId: string;
-  bot: Bot;
-  scope: string;
-  placeholder: string;
-  /** The textbox's accessible name; default "Message input". */
-  inputLabel?: string;
-  disabled: boolean;
-  history: readonly string[];
-  onSend: (text: string, files: { path: string }[]) => void;
-  autoFocus?: boolean;
+  /** The Agent's Drive folder its sessions mount at `/drives/agent`; null: none (off). */
+  agentFolder: string | null;
 }) {
   const t = useTranslations('botPage.chat');
   const draftScope = useMemo(() => ({ kind: 'session' as const, sessionId: scope }), [scope]);
   const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
   const viewerId = useUiViewerId();
   const queryClient = useQueryClient();
-  // The Agent's folder is mounted only while its Drive folder is on.
-  const agentFolder = bot.drive_enabled === false ? null : (bot.drive_path ?? null);
   const handleSend = useCallback(
     async (text: string, files?: AttachedFile[], mentions?: TrackedMention[], attachments?: AttachmentSubmission) => {
       const picked = files ?? [];

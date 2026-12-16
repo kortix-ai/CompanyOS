@@ -199,6 +199,15 @@ describe('session workspace volume routing', () => {
     expect(boxCalls).toEqual(['list /workspace', 'read /workspace/a.txt', 'list /tmp', 'upload /workspace undefined']);
   });
 
+  test('an Agent chat (a scope with no open session) is no session: the box path, and no volume of session null', async () => {
+    volume = { box: 'stopped', writable: true };
+    undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: null, queryClient: new QueryClient() });
+    await files.listFiles('/workspace');
+    await files.mkdirFile('/workspace/d');
+    expect(volumeCalls).toEqual([]);
+    expect(boxCalls).toEqual(['list /workspace', 'mkdir /workspace/d']);
+  });
+
   test('a file over 64 MiB while the computer is stopped is refused and never reaches (wakes) the box', async () => {
     openSession({ box: 'stopped', writable: true });
     await expect(files.uploadFile(new File([new Uint8Array(65 * 1024 * 1024)], 'big.bin'), '/workspace')).rejects.toMatchObject({ code: 'workspace_volume_too_large', status: 413 });

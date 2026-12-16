@@ -16,9 +16,6 @@
 
 import { useState } from 'react';
 
-import { fetchChangeRequest, type ChangeRequest } from '../../files/project/api/change-requests';
-import { useProjectContext } from '../../files/project/context';
-import { useRevertChangeRequest } from '../../files/project/hooks/use-change-requests';
 import { useTranslations } from '../../i18n';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import {
@@ -28,6 +25,9 @@ import {
   successToast,
   type ToastAction,
 } from '../../primitives/toast';
+import { fetchChangeRequest, type ChangeRequest } from './api/change-requests';
+import { useProjectContext } from './context';
+import { useRevertChangeRequest } from './hooks/use-change-requests';
 import { mergeFailure, type MergeFailure, type MergeFailureAction, type MergeOp } from './merge-failure';
 
 /** How long a failure toast stays up: a display time, not motion. */

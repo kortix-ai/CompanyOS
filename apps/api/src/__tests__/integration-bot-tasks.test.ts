@@ -1,6 +1,6 @@
 /**
  * Integration test (real local DB, real routes, real git): Bot tasks v1 (flag
- * `kortix_bot`, projects/lib/agent-bots/tasks.ts).
+ * `kortix_v2_ux`, projects/lib/agent-bots/tasks.ts).
  *
  * People: OWNER (account owner), A and B (members with a grant on `ledger`).
  *
@@ -51,7 +51,7 @@ agents:
     tools: "*"
 `;
 
-const FLAGS = { experimental: { kortix_bot: true } };
+const FLAGS = { experimental: { kortix_v2_ux: true } };
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
 const FLAG_OFF_PROJECT = crypto.randomUUID();

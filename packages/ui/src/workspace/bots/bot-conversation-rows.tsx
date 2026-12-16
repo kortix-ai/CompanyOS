@@ -37,6 +37,20 @@ import { uiRoutes } from '../../lib/routes';
 import { ArtifactChatCard } from '../../artifacts/artifact-session';
 
 /**
+ * Whether a threaded chat links to the hidden sessions that do its work. Off for everyone:
+ * the Agent's chat is where its work is read. A developer turns it on in a development build
+ * with `localStorage.setItem('kortix:debug-work', '1')`, to debug a run that never answered.
+ */
+function debugWorkLinks(): boolean {
+  if (process.env.NODE_ENV !== 'development' || typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem('kortix:debug-work') === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The rows of a Bot chat, drawn: time lines, the Bot's runs and other
  * people's runs on the left, the viewer's own runs on the right. `BotConversation` draws the live session
  * with them, `BotEarlierSessions` the chat's older sessions.
@@ -411,7 +425,8 @@ function ThreadWorkingItem({ item, entering }: { item: Extract<ConversationItem,
   const line = <WorkingLine text={live?.activity || (item.slowStart ? t('slowStart') : item.rootId === null ? t('threadWorking') : undefined)} about={item.about} />;
   return (
     <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
-      {projectId && item.sessionId ? (
+      {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
+      {debugWorkLinks() && projectId && item.sessionId ? (
         <div className="group/working flex max-w-full min-w-0 items-center gap-1">
           {line}
           <Button
@@ -562,8 +577,8 @@ function PersonItem({
   // The bubble's inner edge: `ml-0` on the right (own), `mr-0` on the left (someone else's).
   const edge = own ? 'ml-0' : 'mr-0';
   const { projectId } = useSessionIds();
-  // A development build only: the hidden session that works on this message, to debug a run that never answered.
-  const workHref = process.env.NODE_ENV === 'development' && item.workSessionId && projectId ? uiRoutes().session(projectId, item.workSessionId) : undefined;
+  // Debugging only (`debugWorkLinks`): the hidden session that works on this message.
+  const workHref = debugWorkLinks() && item.workSessionId && projectId ? uiRoutes().session(projectId, item.workSessionId) : undefined;
   const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} at={item.at} side={own ? 'end' : 'start'} workHref={workHref} />;
   const bubble = quote || text;
   return (

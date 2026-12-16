@@ -2604,6 +2604,17 @@ const catalog = {
       "heldMeta": "Gets an email once your trial starts",
       "added": "Added"
     },
+    "name": {
+      "title": "Name your workspace",
+      "description": "Your team sees this name. You can change it later in Settings.",
+      "label": "Workspace name",
+      "saveFailed": "Could not rename the workspace. {reason}",
+      "validation": {
+        "nameRequired": "Name is required",
+        "nameCharacters": "Use only letters, numbers, spaces, hyphens, underscores or dots",
+        "nameTooLong": "Name must be {max} characters or fewer"
+      }
+    },
     "finish": {
       "cta": "Open workspace",
       "failed": "Setup could not be finished. {reason}",
@@ -4512,6 +4523,7 @@ const catalog = {
       "text764d25f38250": "Workspace · Members",
       "text765b240c2900": "Deny — nothing granted.",
       "text765f388e2ce6": "Which tools this agent may call. Allow runs it straight away, Ask pauses for your approval, Deny blocks it.",
+      "textecb48af54c2d": "Which tools this agent may call. Allow runs it straight away, Ask pauses for your approval, Block stops it.",
       "text7673a45d3385": "Could not delete secret",
       "text7689a34422be": "Budget exceeded",
       "text768b4b146c74": "Read the Markdown representation of a Kortix public page.",
@@ -9425,12 +9437,12 @@ const catalog = {
       "colorCustom": "Custom color",
       "ruleAllow": "Allow",
       "ruleAsk": "Ask",
-      "ruleDeny": "Deny",
+      "ruleDeny": "Block",
       "ruleCustom": "Rules",
-      "approvalTitle": "Approval rules",
-      "approvalAsk": "{count, plural, one {# tool asks} other {# tools ask}} before it runs.",
-      "approvalDenied": "{list} is denied.",
-      "approvalNone": "No approval rules. Every tool follows the runtime default.",
+      "approvalTitle": "Tool permissions",
+      "approvalAsk": "{count, plural, one {# tool asks before it runs.} other {# tools ask before they run.}}",
+      "approvalDenied": "Blocked: {list}.",
+      "approvalNone": "No rules. Every tool runs without asking.",
       "editRules": "Edit rules",
       "hideRules": "Hide rules",
       "addConnector": "Add connector",
@@ -11920,7 +11932,7 @@ const catalog = {
     "emptyProjectExtensions": "No workspace extensions. Register one under extensions in kortix.yaml.",
     "allBut": "All but {count}",
     "allExcept": "All except {list}",
-    "rulesTitle": "Approval rules",
+    "rulesTitle": "Rules",
     "builtinOn": "{on} of {total} on",
     "toolsAccess": "Tool access for this agent",
     "emptyProjectTools": "No workspace tools. Register one under tools in kortix.yaml.",
@@ -13460,9 +13472,25 @@ const catalog = {
       "workingCount": "{count} working",
       "waitingCount": "{count} waiting",
       "viewWork": "View work",
+      "modelSaveFailed": "Could not change the model.",
       "threadLimit": "{name} is already working on 25 things. Try again when one finishes.",
       "driveFilesOnly": "This file can't be sent here. Send a file from your device, your folder, or the Agent's folder.",
       "uploadFailed": "The file did not upload. Try again."
+    },
+    "add": {
+      "label": "Add",
+      "tabsLabel": "Agent tabs",
+      "chat": "Chat",
+      "new": "New {kind}",
+      "newGoal": "New goal",
+      "import": "Import",
+      "all": "View all",
+      "remove": "Remove {name}",
+      "drive": "Drive",
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Triggers",
+      "connectors": "Connectors"
     },
     "panel": {
       "label": "{name} details",

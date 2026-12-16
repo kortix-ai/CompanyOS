@@ -35,7 +35,6 @@ import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
-import Loading from '../../primitives/loading';
 import { errorToast } from '../../primitives/toast';
 import { UiLink as Link, useUiViewerId } from '../../providers/ui-provider';
 import type { AttachmentSubmission } from '../../session/composer/attachment-submission';
@@ -43,6 +42,9 @@ import { SessionChatInput, type AttachedFile, type TrackedMention } from '../../
 import { appendMentionRefs } from '../../internal/lib/project-preamble';
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { focusBotComposer, ReplyComposer, type BotReplyTarget } from './bot-composer';
+import { BotChatSkeleton } from './bot-chat-skeleton';
+import { BotModelSwitcher } from './bot-model-switcher';
+import { useLoadReveal } from '../../primitives/load-reveal';
 import {
   COLUMN,
   ClosedComposer,
@@ -367,7 +369,15 @@ export function BotThreadedChat({
       intro: () => <BotConversationEmpty bot={bot} />,
       background,
       history,
-      composer: (props) => <AgentMessageComposer projectId={projectId} agentFolder={agentFolder} {...props} />,
+      composer: (props) => (
+        <>
+          {/* Outside the card, over its plus: the model is the Agent's, not a part of one message. */}
+          <div className="flex min-w-0 pb-1">
+            <BotModelSwitcher projectId={projectId} bot={bot} />
+          </div>
+          <AgentMessageComposer projectId={projectId} agentFolder={agentFolder} {...props} />
+        </>
+      ),
     }),
     [bot, chat.workers, chat.waiting_thread_root_ids, chat.member_count, t, history, projectId, agentFolder, background],
   );
@@ -455,6 +465,7 @@ function ThreadedConversation({
 
   const { scrollRef, contentRef, onScroll, unseen, far, away, atEnd, follow, jump, keepPlace, reveal } = useConversationScroll(posted, posted.length !== shown.length);
   const loaded = !dm.isLoading;
+  const loadReveal = useLoadReveal(dm.isLoading);
   const enter = useEnteringKeys(shown, loaded);
   const unread = useUnreadMarker(posted, loaded, atEnd);
   // Read once the newest Agent message, in any thread, is on screen.
@@ -555,11 +566,7 @@ function ThreadedConversation({
   );
 
   if (dm.isLoading) {
-    return (
-      <div aria-busy className="flex min-h-0 flex-1 items-center justify-center">
-        <Loading className="size-5" />
-      </div>
-    );
+    return <BotChatSkeleton />;
   }
   if (dm.isError && dm.messages.length === 0) {
     return (
@@ -582,7 +589,7 @@ function ThreadedConversation({
   const [askRoot, askSessionId] = asks.byRoot.entries().next().value ?? [null, null];
   const askedAbout = askRoot ? messages.find((message) => message.message_id === askRoot) : undefined;
   return (
-    <div ref={mainRef} className="@container/botchat relative flex min-h-0 flex-1 flex-col">
+    <div ref={mainRef} className={cn('@container/botchat relative flex min-h-0 flex-1 flex-col', loadReveal)}>
       {/* The top fade, as on dev's Bot chat: the bottom fade mirrored, the page colour at the top. */}
       <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-0 z-10 h-20 bg-linear-to-b to-transparent" />
       <div

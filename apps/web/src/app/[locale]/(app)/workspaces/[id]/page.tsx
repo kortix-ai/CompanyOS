@@ -12,6 +12,7 @@ import {
 import { useFreeGrantUnspent } from '@kortix/ui/internal/billing/index';
 import { openSignupTrialCheckout } from '@/features/billing/signup-trial';
 import { useAuth } from '@/features/providers/auth-provider';
+import { useExperimentVariant } from '@/lib/analytics/experiments';
 import { useProjectSendGate } from '@/hooks/projects/use-project-send-gate';
 import { isBillingEnabled } from '@/lib/config';
 import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
@@ -23,7 +24,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { resolveHomeLanding, type WorkspaceSetup } from './home-landing';
+import { resolveHomeLanding } from './home-landing';
 import { promptFromSearchParams } from './prompt-from-search-params';
 
 const FREE_ONBOARDING_UPGRADE_MODAL_KEY = 'kortix:free-onboarding-upgrade-modal-shown';
@@ -52,12 +53,23 @@ export default function ProjectIndexPage() {
   // trial the setup ends as usual.
   const { signOut } = useAuth();
   const trialOffered = isBillingEnabled() && (!accountState || Boolean(accountState.signup_trial));
+  // The setup asks for the workspace's name before the card in one arm of
+  // `EXPERIMENTS.workspaceNameStep`. Read (and so exposed) only for a loaded
+  // workspace still in its setup whose account the API offers the trial.
+  const askName =
+    useExperimentVariant('workspaceNameStep', {
+      enabled: isBillingEnabled() && Boolean(projectRow && !onboarded && accountState?.signup_trial),
+    }) === 'name_step';
   const onboardingCheckout = useMemo(
     () =>
       trialOffered && projectAccountId
-        ? { open: () => openSignupTrialCheckout(projectId, projectAccountId), signOut: () => void signOut() }
+        ? {
+            open: () => openSignupTrialCheckout(projectId, projectAccountId),
+            signOut: () => void signOut(),
+            askName,
+          }
         : undefined,
-    [trialOffered, projectAccountId, projectId, signOut],
+    [trialOffered, projectAccountId, projectId, signOut, askName],
   );
   const openUpgradeDialog = useUpgradeDialogStore((s) => s.openUpgradeDialog);
   // KRTX-4713: a further workspace on Free holds no free credits by design —
@@ -79,17 +91,17 @@ export default function ProjectIndexPage() {
   // Latched once the row is read: the wizard's exit stamps the row, and the
   // landing must not flip to Review under its navigation to the first chat. A
   // failed read lands on Review, as before.
-  const setupNow = projectRow ? (onboarded ? 'done' : 'pending') : projectRowFailed ? 'done' : 'loading';
-  const [setupAtOpen, setSetupAtOpen] = useState<WorkspaceSetup>(setupNow);
-  if (setupAtOpen === 'loading' && setupNow !== 'loading') setSetupAtOpen(setupNow);
+  const setupNow = projectRow ? !onboarded : projectRowFailed ? false : null;
+  const [setupAtOpen, setSetupAtOpen] = useState(setupNow);
+  if (setupAtOpen === null && setupNow !== null) setSetupAtOpen(setupNow);
   const channels = useFeatureFlag(projectId, 'chat');
   const landing = resolveHomeLanding({
     flagLoading: channels.isLoading,
     channelsOn: channels.enabled,
-    setup: setupAtOpen,
     newSessionRequested: isNewSessionRequested(searchParams),
     firstChatRequested: isFirstChatRequested(searchParams),
     promptPending: cameWithPrompt,
+    setupPending: setupAtOpen,
   });
   const landingHref =
     landing.kind === 'space'

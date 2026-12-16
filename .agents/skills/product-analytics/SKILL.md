@@ -342,10 +342,10 @@ README section "Experiments" lists them and holds the launch steps.
   4 s give control and no exposure.
 - The metric events are API events on the same person (rule 3). Write the
   experiment's metrics against them, never against a browser click.
-- PostHog runs only on kortix.com (rule 4), so local, dev and staging always
-  show control. To see an arm there, sign in, then (a sign-in clears
-  `kortix:` keys) `localStorage.setItem('kortix:experiment:<flag>', '<arm>')`
-  and reload.
+- The flags live in the production project only (rule 4), so local, dev and
+  staging show control. To see an arm on any host, sign in, then (a sign-in
+  clears `kortix:` keys) `localStorage.setItem('kortix:experiment:<flag>', '<arm>')`
+  and reload. A forced arm reads no flag: no exposure, the tester never counts.
 - Launch only after the code that reads the flag is live in production: the
   flag stays `active = false` until then.
 

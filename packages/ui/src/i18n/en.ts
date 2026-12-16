@@ -13464,9 +13464,25 @@ const catalog = {
       "workingCount": "{count} working",
       "waitingCount": "{count} waiting",
       "viewWork": "View work",
+      "modelSaveFailed": "Could not change the model.",
       "threadLimit": "{name} is already working on 25 things. Try again when one finishes.",
       "driveFilesOnly": "This file can't be sent here. Send a file from your device, your folder, or the Agent's folder.",
       "uploadFailed": "The file did not upload. Try again."
+    },
+    "add": {
+      "label": "Add",
+      "tabsLabel": "Agent tabs",
+      "chat": "Chat",
+      "new": "New {kind}",
+      "newGoal": "New goal",
+      "import": "Import",
+      "all": "View all",
+      "remove": "Remove {name}",
+      "drive": "Drive",
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Triggers",
+      "connectors": "Connectors"
     },
     "panel": {
       "label": "{name} details",

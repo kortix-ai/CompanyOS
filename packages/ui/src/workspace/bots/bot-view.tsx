@@ -1,7 +1,7 @@
 'use client';
 
 import { ApiError, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
-import { qk, useBot, useBotChat, useBotRuns, useSession } from '@kortix/sdk/react';
+import { qk, useBot, useBotChat, useBotRuns, useFeatureFlag, useSession } from '@kortix/sdk/react';
 import { CaretLeftIcon, CaretRightIcon, GearSixIcon, ListChecksIcon } from '@phosphor-icons/react';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQueryClient } from '@tanstack/react-query';
@@ -17,14 +17,16 @@ import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
+import Loading from '../../primitives/loading';
 import Hint from '../../primitives/hint';
 import { Kbd, KbdGroup } from '../../primitives/kbd';
-import Loading from '../../primitives/loading';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
+import { BotAddMenu, BotTabs } from './bot-add-menu';
+import { BotChatSkeleton } from './bot-chat-skeleton';
 import { BotConversation } from './bot-conversation';
 import { BotThreadedChat } from './bot-threaded-chat';
 import type { BotPanelTab } from './bot-panel';
@@ -102,8 +104,7 @@ const BOT_BAR = 'kx-titlebar-row kx-capability-titlebar flex h-11 shrink-0 items
 
 /**
  * A Bot page before its Bot loads: an empty bar of the header's height, then
- * the chat's spinner, so the spinner sits where every later loading stage
- * draws it.
+ * the chat's skeleton, on the lines every later loading stage draws it.
  */
 export function BotLoadingShell() {
   return (
@@ -114,13 +115,18 @@ export function BotLoadingShell() {
   );
 }
 
-/** Every loading stage of a Bot draws this one spinner, centred in the chat column, so it never jumps. */
-function ChatLoading() {
+/** The right panel while its code loads: it holds a file, an artifact or a list, so the chat's skeleton does not fit it. */
+function PanelLoading() {
   return (
     <div aria-busy className="flex min-h-0 flex-1 items-center justify-center">
       <Loading className="size-5" />
     </div>
   );
+}
+
+/** Every loading stage of a Bot draws this one skeleton, in the chat column, so nothing jumps between stages. */
+function ChatLoading() {
+  return <BotChatSkeleton />;
 }
 
 /**
@@ -465,6 +471,14 @@ function BotLayout({
     setTab('tasks');
     setDetailsOpen(true);
   }, [tasksShown, closeDetails, fileOpen, closeFile, setTab, setDetailsOpen]);
+  // The header's Needs you button: the same rule, on the Needs you list.
+  const needsShown = mode === 'details' && tab === 'needs';
+  const toggleNeeds = useCallback(() => {
+    if (needsShown) return closeDetails();
+    if (fileOpen) closeFile();
+    setTabState('needs');
+    setDetailsOpen(true);
+  }, [needsShown, closeDetails, fileOpen, closeFile, setTabState, setDetailsOpen]);
 
   const toggleDetails = useCallback(() => {
     if (fileOpen) {
@@ -473,9 +487,10 @@ function BotLayout({
     } else if (detailsOpen) {
       closeDetails();
     } else {
+      if (tab === 'needs') setTabState('tasks');
       setDetailsOpen(true);
     }
-  }, [fileOpen, closeFile, setDetailsOpen, detailsOpen, closeDetails]);
+  }, [fileOpen, closeFile, setDetailsOpen, detailsOpen, closeDetails, tab, setTabState]);
 
   // ⌘I / Ctrl+I: the same rule as the panel button. The desktop shell sends it as a command from inside a preview frame.
   useEffect(() => {
@@ -537,8 +552,10 @@ function BotLayout({
           bot={bot}
           panelOpen={mode !== null}
           tasksShown={tasksShown}
+          needsShown={needsShown}
           onToggleDetails={toggleDetails}
           onToggleTasks={toggleTasks}
+          onToggleNeeds={toggleNeeds}
           onOpenSettings={openSettings}
           threadsWorking={threadsWorking}
         />
@@ -560,11 +577,11 @@ function BotLayout({
             className={cn('bg-background flex min-w-0 flex-col', expanded && 'absolute inset-0 z-[35]')}
           >
             {mode === 'file' ? (
-              <Suspense fallback={<ChatLoading />}>
+              <Suspense fallback={<PanelLoading />}>
                 {opened ? <ChatSidePanel target={opened} /> : <SessionDetailPanel />}
               </Suspense>
             ) : (
-              <Suspense fallback={<ChatLoading />}>
+              <Suspense fallback={<PanelLoading />}>
                 <BotPanel projectId={projectId} bot={bot} tab={tab} onTabChange={changeTab} onClose={closeDetails} onConnectApps={connectApps} />
               </Suspense>
             )}
@@ -587,9 +604,10 @@ function BotLayout({
 }
 
 /**
- * The Bot's mark and name, and what the Bot does now (only while it works). The name is a heading, not a control: the gear opens the agent editor dialog.
+ * The Bot's mark and name at the leading edge, and what the Bot does now (only while it works).
  * A DM is one person and the Bot, so there are no faces, no lock and no
- * Share. At the right, in this order, all fixed: Tasks (the details panel on
+ * Share. At the right, in this order: Needs you with its count (only while
+ * something waits; the details panel on that list), then, fixed, Tasks (the details panel on
  * Tasks), the gear, and the details panel button (⌘I). Tasks carries no
  * count: the sidebar's Tasks row is the one place that counts them.
  */
@@ -598,8 +616,10 @@ function BotHeader({
   bot,
   panelOpen,
   tasksShown,
+  needsShown,
   onToggleDetails,
   onToggleTasks,
+  onToggleNeeds,
   onOpenSettings,
   threadsWorking,
 }: {
@@ -614,8 +634,11 @@ function BotHeader({
   panelOpen: boolean;
   /** The details panel shows Tasks: the Tasks button reads pressed. */
   tasksShown: boolean;
+  /** The details panel shows Needs you: its button reads pressed. */
+  needsShown: boolean;
   onToggleDetails: () => void;
   onToggleTasks: () => void;
+  onToggleNeeds: () => void;
   /** Opens the agent editor dialog; absent: the viewer cannot configure the Bot. */
   onOpenSettings?: () => void;
 }) {
@@ -633,6 +656,9 @@ function BotHeader({
   const liveStatus = things > 1 ? t('header.workingOn', { count: things }) : working ? t('status.working') : null;
   const botsHref = uiRoutes().bots?.(projectId);
   const sidebar = useOptionalSidebar();
+  const needsYou = bot.needs_you_count ?? 0;
+  // The v2 Agent page: the name at the leading edge, with its tabs. Without the flag the bar is as it was.
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   return (
     // The session page's bar height, without its rule: the messages dissolve under the bar
     // (the conversation's top fade). `kx-titlebar-row` clears the desktop window controls,
@@ -641,41 +667,87 @@ function BotHeader({
       className={cn(BOT_BAR, 'relative gap-2 px-2')}
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
-        {botsHref ? (
-          <Button asChild variant="ghost" size="icon" className="md:hidden">
-            <Link href={botsHref} aria-label={t('backToBots')}>
-              <CaretLeftIcon />
-            </Link>
+      {v2 ? (
+          <div className="flex min-w-0 flex-1 items-center gap-1 px-1">
+            {botsHref ? (
+              <Button asChild variant="ghost" size="icon" className="md:hidden">
+                <Link href={botsHref} aria-label={t('backToBots')}>
+                  <CaretLeftIcon />
+                </Link>
+              </Button>
+            ) : null}
+            {/* The way back to a collapsed sidebar: the chat has no other bar to hold it. */}
+            <SidebarToggle />
+            {/* Who the chat is with, at the bar's leading edge: the mark and the name. The name opens the
+                Agent's settings; a person who cannot change them gets the details panel. */}
+            <button
+              type="button"
+              onClick={onOpenSettings ?? onToggleDetails}
+              aria-label={onOpenSettings ? t('header.settings') : t('chatHeader.details')}
+              aria-haspopup={onOpenSettings ? 'dialog' : undefined}
+              className="text-foreground hover:bg-hover focus-visible:ring-ring duration-fast flex h-[29px] min-w-0 items-center gap-2 rounded-lg pr-2 pl-1 text-sm font-medium transition-colors outline-none select-none focus-visible:ring-2"
+            >
+              <BotMarkTile bot={bot} size={14} tile={20} />
+              <h1 className="min-w-0 truncate">{bot.name}</h1>
+            </button>
+            {/* Chat and what the person keeps beside it, then the "+" that adds more. */}
+            <span aria-hidden className="bg-border mx-1 h-4 w-px shrink-0" />
+            <BotTabs projectId={projectId} botId={bot.bot_id} />
+            <BotAddMenu projectId={projectId} botId={bot.bot_id} canConfigure={bot.access.configure} />
+            {/* What it works on now, after the name. */}
+            {liveStatus ? (
+              <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate ps-1 text-xs tabular-nums">
+                <BotStatusDot status={working ? 'working' : bot.status} className="flex items-center" />
+                {liveStatus}
+              </span>
+            ) : null}
+          </div>
+      ) : (
+        <>
+          <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
+            {botsHref ? (
+              <Button asChild variant="ghost" size="icon" className="md:hidden">
+                <Link href={botsHref} aria-label={t('backToBots')}>
+                  <CaretLeftIcon />
+                </Link>
+              </Button>
+            ) : null}
+            {/* The way back to a collapsed sidebar: the chat has no other bar to hold it. */}
+            <SidebarToggle />
+            {/* What it works on now, at the bar's leading edge: the centre holds who it is. */}
+            {liveStatus ? (
+              <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums">
+                <BotStatusDot status={working ? 'working' : bot.status} className="flex items-center" />
+                {liveStatus}
+              </span>
+            ) : null}
+          </div>
+          {/* Who the chat is with, centred and hanging below the bar: the mark, then its name in a pill that opens
+              the settings. The messages dissolve under both (the conversation's top fade). */}
+          <div className="pointer-events-none absolute top-2 left-1/2 z-20 flex max-w-[50%] -translate-x-1/2 flex-col items-center gap-1">
+            <BotMarkTile bot={bot} size={21} tile={40} />
+            {/* The name opens the Agent's settings; a person who cannot change them gets the details panel. */}
+            <button
+              type="button"
+              onClick={onOpenSettings ?? onToggleDetails}
+              aria-label={onOpenSettings ? t('header.settings') : t('chatHeader.details')}
+              aria-haspopup={onOpenSettings ? 'dialog' : undefined}
+              className="bg-background text-foreground hover:bg-hover focus-visible:ring-ring pointer-events-auto flex h-7 max-w-full min-w-0 items-center gap-0.5 rounded-full border pr-2 pl-3 text-sm font-medium outline-none transition-colors duration-(--duration-fast) select-none focus-visible:ring-2"
+            >
+              <h1 className="min-w-0 truncate">{bot.name}</h1>
+              <CaretRightIcon aria-hidden className="text-muted-foreground size-3 shrink-0" />
+            </button>
+          </div>
+        </>
+      )}
+      <div className="flex shrink-0 items-center gap-px">
+        {/* Only while something waits: what this Agent needs from the viewer, in the right panel. */}
+        {v2 && needsYou > 0 ? (
+          <Button variant="ghost" aria-pressed={needsShown} className={cn('me-1 gap-1.5 font-normal', needsShown && 'bg-active')} onClick={onToggleNeeds}>
+            {t('status.waiting')}
+            <span className="bg-kortix-yellow/15 text-foreground min-w-5 rounded-sm px-1 text-center text-xs font-medium tabular-nums">{needsYou}</span>
           </Button>
         ) : null}
-        {/* The way back to a collapsed sidebar: the chat has no other bar to hold it. */}
-        <SidebarToggle />
-        {/* What it works on now, at the bar's leading edge: the centre holds who it is. */}
-        {liveStatus ? (
-          <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums">
-            <BotStatusDot status={working ? 'working' : bot.status} className="flex items-center" />
-            {liveStatus}
-          </span>
-        ) : null}
-      </div>
-      {/* Who the chat is with, centred and hanging below the bar: the mark, then its name in a pill that opens
-          the settings. The messages dissolve under both (the conversation's top fade). */}
-      <div className="pointer-events-none absolute top-2 left-1/2 z-20 flex max-w-[50%] -translate-x-1/2 flex-col items-center gap-1">
-        <BotMarkTile bot={bot} size={21} tile={40} />
-        {/* The name opens the Agent's settings; a person who cannot change them gets the details panel. */}
-        <button
-          type="button"
-          onClick={onOpenSettings ?? onToggleDetails}
-          aria-label={onOpenSettings ? t('header.settings') : t('chatHeader.details')}
-          aria-haspopup={onOpenSettings ? 'dialog' : undefined}
-          className="bg-background text-foreground hover:bg-hover focus-visible:ring-ring pointer-events-auto flex h-7 max-w-full min-w-0 items-center gap-0.5 rounded-full border pr-2 pl-3 text-sm font-medium outline-none transition-colors duration-(--duration-fast) select-none focus-visible:ring-2"
-        >
-          <h1 className="min-w-0 truncate">{bot.name}</h1>
-          <CaretRightIcon aria-hidden className="text-muted-foreground size-3 shrink-0" />
-        </button>
-      </div>
-      <div className="flex shrink-0 items-center gap-px">
         <Hint side="bottom" label={t('tabs.work')}>
           <Button
             variant="ghost"

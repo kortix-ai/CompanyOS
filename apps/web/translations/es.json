@@ -30573,9 +30573,25 @@
       "workingCount": "{count} en curso",
       "waitingCount": "{count} en espera",
       "viewWork": "Ver trabajo",
+      "modelSaveFailed": "No se pudo cambiar el modelo.",
       "threadLimit": "{name} ya está trabajando en 25 tareas. Vuelve a intentarlo cuando termine alguna.",
       "driveFilesOnly": "Este archivo no se puede enviar aquí. Envía un archivo de tu dispositivo, de tu carpeta o de la carpeta del Agente.",
       "uploadFailed": "El archivo no se subió. Inténtalo de nuevo."
+    },
+    "add": {
+      "label": "Add",
+      "tabsLabel": "Agent tabs",
+      "chat": "Chat",
+      "new": "New {kind}",
+      "newGoal": "New goal",
+      "import": "Import",
+      "all": "View all",
+      "remove": "Remove {name}",
+      "drive": "Drive",
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Triggers",
+      "connectors": "Connectors"
     },
     "panel": {
       "label": "Detalles de {name}",

@@ -46,4 +46,3 @@ export function CodeText({ lines, style }: { lines: CodeLine[]; style: StyleProp
     </MarkdownText>
   );
 }
-

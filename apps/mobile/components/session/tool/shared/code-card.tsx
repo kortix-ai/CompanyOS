@@ -30,11 +30,7 @@ import { parseFrontmatter, type FrontmatterValue } from '@/lib/session/tool-part
 import { TURN_SPACE, TURN_TYPE, monoFont, useTurnPalette } from './styles';
 import { ToolCopyButton, useToolCardFrame, useToolCardPad, useToolIndent, ToolScroll } from './surface';
 
-/**
- * Shiki-highlighted source as one selectable text (`CodeText`), as
- * `components/markdown/code-block.tsx` renders it: a code block can hold
- * thousands of spans, and `ui/text` runs `cn()` per instance.
- */
+/** Shiki-highlighted source as one selectable text, as a markdown code block renders it (`CodeText`). */
 export const HighlightedCode = memo(function HighlightedCode({
   code,
   language,

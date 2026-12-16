@@ -93,14 +93,6 @@ mock.module('@/components/files/file-preview-documents', () => ({
   MediaPreview: none,
 }));
 mock.module('@/components/files/file-preview-html', () => ({ generateHighlightedCodeHtml: () => '' }));
-mock.module('./file-preview-webview', () => ({
-  FilePreviewBottomInsetContext: React.createContext(0),
-  PreviewWebView: none,
-  constructHtmlPreviewUrl: () => null,
-  usePreviewNavigationGuard: () => noop,
-}));
-mock.module('./file-preview-documents', () => ({ ImagePreview: none, PdfPreview: none, DocumentPreview: none, MediaPreview: none }));
-mock.module('./file-preview-html', () => ({ generateHighlightedCodeHtml: () => '' }));
 
 /** Synthetic: punctuation, non-ASCII, an empty line, a long wrapped line. */
 const SOURCE = [

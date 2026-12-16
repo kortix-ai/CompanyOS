@@ -51,8 +51,8 @@ const INTERACTIVE = {
 
 describe('session sharing — default private; team-wide or select-members', () => {
   test('owner always sees their own session, regardless of visibility', () => {
-    expect(isSessionVisibleTo('private', ALICE, [], { userId: ALICE, groupIds: [] }, INTERACTIVE)).toBe(true);
-    expect(isSessionVisibleTo('private', ALICE, [], { userId: BOB, groupIds: [] }, INTERACTIVE)).toBe(false);
+    expect(isSessionVisibleTo('private', ALICE, [], { userId: ALICE, groupIds: [], guest: false }, INTERACTIVE)).toBe(true);
+    expect(isSessionVisibleTo('private', ALICE, [], { userId: BOB, groupIds: [], guest: false }, INTERACTIVE)).toBe(false);
   });
 
   // ── Kortix-as-a-Backend isolation ──
@@ -62,7 +62,7 @@ describe('session sharing — default private; team-wide or select-members', () 
   // bound to one end-user's sandbox, is a cross-end-user disclosure. The prompt
   // that drives that sandbox is untrusted by construction in KaaB.
   test('a sandbox token cannot reach a DIFFERENT backend session via shared created_by', () => {
-    const wrapper = { userId: WRAPPER, groupIds: [] };
+    const wrapper = { userId: WRAPPER, groupIds: [], guest: false };
     expect(
       isSessionVisibleTo('private', WRAPPER, [], wrapper, {
         origin: 'backend',
@@ -75,7 +75,7 @@ describe('session sharing — default private; team-wide or select-members', () 
 
   test('a sandbox token still reaches its OWN backend session', () => {
     expect(
-      isSessionVisibleTo('private', WRAPPER, [], { userId: WRAPPER, groupIds: [] }, {
+      isSessionVisibleTo('private', WRAPPER, [], { userId: WRAPPER, groupIds: [], guest: false }, {
         origin: 'backend',
         sessionId: 'session-a',
         callerSessionId: 'session-a',
@@ -88,7 +88,7 @@ describe('session sharing — default private; team-wide or select-members', () 
     // The operator API must keep working — this is the wrapper's own credential,
     // acting for nobody in particular, so created_by ownership is legitimate.
     expect(
-      isSessionVisibleTo('private', WRAPPER, [], { userId: WRAPPER, groupIds: [] }, {
+      isSessionVisibleTo('private', WRAPPER, [], { userId: WRAPPER, groupIds: [], guest: false }, {
         origin: 'backend',
         sessionId: 'session-b',
         callerSessionId: null,
@@ -101,7 +101,7 @@ describe('session sharing — default private; team-wide or select-members', () 
     // created_by genuinely IS one person for interactive sessions, so narrowing
     // here would break `kortix sessions ls` from inside a normal sandbox.
     expect(
-      isSessionVisibleTo('private', ALICE, [], { userId: ALICE, groupIds: [] }, {
+      isSessionVisibleTo('private', ALICE, [], { userId: ALICE, groupIds: [], guest: false }, {
         origin: 'interactive',
         sessionId: 'other-session',
         callerSessionId: 'my-session',
@@ -111,7 +111,7 @@ describe('session sharing — default private; team-wide or select-members', () 
   });
 
   test('project visibility → every member', () => {
-    expect(isSessionVisibleTo('project', ALICE, [], { userId: BOB, groupIds: [] }, INTERACTIVE)).toBe(true);
+    expect(isSessionVisibleTo('project', ALICE, [], { userId: BOB, groupIds: [], guest: false }, INTERACTIVE)).toBe(true);
   });
 
   test('restricted → owner + member/group grants only', () => {
@@ -119,9 +119,9 @@ describe('session sharing — default private; team-wide or select-members', () 
       { principalType: 'member', principalId: BOB },
       { principalType: 'group', principalId: SALES },
     ];
-    expect(isSessionVisibleTo('restricted', ALICE, grants, { userId: BOB, groupIds: [] }, INTERACTIVE)).toBe(true);
-    expect(isSessionVisibleTo('restricted', ALICE, grants, { userId: 'carol', groupIds: [SALES] }, INTERACTIVE)).toBe(true);
-    expect(isSessionVisibleTo('restricted', ALICE, grants, { userId: 'carol', groupIds: [] }, INTERACTIVE)).toBe(false);
+    expect(isSessionVisibleTo('restricted', ALICE, grants, { userId: BOB, groupIds: [], guest: false }, INTERACTIVE)).toBe(true);
+    expect(isSessionVisibleTo('restricted', ALICE, grants, { userId: 'carol', groupIds: [SALES], guest: false }, INTERACTIVE)).toBe(true);
+    expect(isSessionVisibleTo('restricted', ALICE, grants, { userId: 'carol', groupIds: [], guest: false }, INTERACTIVE)).toBe(false);
   });
 
   test('intent ⇄ visibility round-trips', () => {
@@ -192,28 +192,28 @@ describe('trigger-created session visibility', () => {
 
   test('project manager can open a private trigger-created session', () => {
     expect(isProjectSessionVisibleTo(
-      'private', serviceAccount, [], { userId: ALICE, groupIds: [] }, INTERACTIVE,
+      'private', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false }, INTERACTIVE,
       { metadata, spaceVisible: true, canManageProject: true },
     )).toBe(true);
   });
 
   test('ordinary project member cannot open a private trigger-created session', () => {
     expect(isProjectSessionVisibleTo(
-      'private', serviceAccount, [], { userId: ALICE, groupIds: [] }, INTERACTIVE,
+      'private', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false }, INTERACTIVE,
       { metadata, spaceVisible: true, canManageProject: false },
     )).toBe(false);
   });
 
   test('manager still cannot open an ordinary private human session', () => {
     expect(isProjectSessionVisibleTo(
-      'private', BOB, [], { userId: ALICE, groupIds: [] }, INTERACTIVE,
+      'private', BOB, [], { userId: ALICE, groupIds: [], guest: false }, INTERACTIVE,
       { spaceVisible: true, metadata: {}, canManageProject: true },
     )).toBe(false);
   });
 
   test('trigger agent service account remains the private-session owner', () => {
     expect(isProjectSessionVisibleTo(
-      'private', serviceAccount, [], { userId: serviceAccount, groupIds: [] }, INTERACTIVE,
+      'private', serviceAccount, [], { userId: serviceAccount, groupIds: [], guest: false }, INTERACTIVE,
       { metadata, spaceVisible: true, canManageProject: false },
     )).toBe(true);
   });
@@ -222,11 +222,11 @@ describe('trigger-created session visibility', () => {
     expect(isProjectSessionVisibleTo(
       'restricted', serviceAccount,
       [{ principalType: 'member', principalId: ALICE }],
-      { userId: ALICE, groupIds: [] }, INTERACTIVE,
+      { userId: ALICE, groupIds: [], guest: false }, INTERACTIVE,
       { metadata, spaceVisible: true, canManageProject: false },
     )).toBe(true);
     expect(isProjectSessionVisibleTo(
-      'project', serviceAccount, [], { userId: ALICE, groupIds: [] }, INTERACTIVE,
+      'project', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false }, INTERACTIVE,
       { metadata, spaceVisible: true, canManageProject: false },
     )).toBe(true);
   });
@@ -243,7 +243,7 @@ describe('trigger-created session visibility', () => {
       null,
     ]) {
       expect(isProjectSessionVisibleTo(
-        'private', serviceAccount, [], { userId: ALICE, groupIds: [] }, INTERACTIVE,
+        'private', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false }, INTERACTIVE,
         { metadata: incomplete, spaceVisible: true, canManageProject: true },
       )).toBe(false);
     }
@@ -278,7 +278,7 @@ describe('trigger-created session visibility', () => {
 
   test('a session-bound agent token does NOT get the manager override', () => {
     expect(isProjectSessionVisibleTo(
-      'private', serviceAccount, [], { userId: ALICE, groupIds: [] }, BOUND_AGENT,
+      'private', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false }, BOUND_AGENT,
       { metadata, spaceVisible: true, canManageProject: true },
     )).toBe(false);
   });
@@ -287,18 +287,18 @@ describe('trigger-created session visibility', () => {
     // The case Strix's suggested diff broke. A non-null `callerSessionId` is
     // the normal state for a logged-in human, so it can never mean "an agent".
     expect(isProjectSessionVisibleTo(
-      'private', serviceAccount, [], { userId: ALICE, groupIds: [] }, BROWSER_MANAGER,
+      'private', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false }, BROWSER_MANAGER,
       { metadata, spaceVisible: true, canManageProject: true },
     )).toBe(true);
   });
 
   test('the owner still sees their own session, bound or not', () => {
     expect(isProjectSessionVisibleTo(
-      'private', ALICE, [], { userId: ALICE, groupIds: [] }, BOUND_AGENT,
+      'private', ALICE, [], { userId: ALICE, groupIds: [], guest: false }, BOUND_AGENT,
       { metadata, spaceVisible: true, canManageProject: false },
     )).toBe(true);
     expect(isProjectSessionVisibleTo(
-      'private', ALICE, [], { userId: ALICE, groupIds: [] }, BROWSER_MANAGER,
+      'private', ALICE, [], { userId: ALICE, groupIds: [], guest: false }, BROWSER_MANAGER,
       { metadata, spaceVisible: true, canManageProject: false },
     )).toBe(true);
   });
@@ -307,20 +307,20 @@ describe('trigger-created session visibility', () => {
     // Losing the override must not cost it project-wide sessions or an
     // explicit grant — it only stops the manager shortcut.
     expect(isProjectSessionVisibleTo(
-      'project', serviceAccount, [], { userId: ALICE, groupIds: [] }, BOUND_AGENT,
+      'project', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false }, BOUND_AGENT,
       { metadata, spaceVisible: true, canManageProject: true },
     )).toBe(true);
     expect(isProjectSessionVisibleTo(
       'restricted', serviceAccount,
       [{ principalType: 'member', principalId: ALICE }],
-      { userId: ALICE, groupIds: [] }, BOUND_AGENT,
+      { userId: ALICE, groupIds: [], guest: false }, BOUND_AGENT,
       { metadata, spaceVisible: true, canManageProject: true },
     )).toBe(true);
   });
 
   test('manager access never bypasses backend sibling-session isolation', () => {
     expect(isProjectSessionVisibleTo(
-      'private', serviceAccount, [], { userId: ALICE, groupIds: [] },
+      'private', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false },
       {
         origin: 'backend',
         sessionId: 'trigger-session-b',
@@ -351,7 +351,7 @@ describe('trigger-created session visibility', () => {
 
   test('the session own credential opens a private trigger-created session', () => {
     expect(isProjectSessionVisibleTo(
-      'private', serviceAccount, [], { userId: ALICE, groupIds: [] }, OWN_CREDENTIAL,
+      'private', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false }, OWN_CREDENTIAL,
       { metadata, spaceVisible: true, canManageProject: true },
     )).toBe(true);
   });
@@ -360,14 +360,14 @@ describe('trigger-created session visibility', () => {
     // The launcher is not a project manager here: the binding, not
     // `canManageProject`, is the authority.
     expect(isProjectSessionVisibleTo(
-      'private', serviceAccount, [], { userId: ALICE, groupIds: [] }, OWN_CREDENTIAL,
+      'private', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false }, OWN_CREDENTIAL,
       { metadata, spaceVisible: true, canManageProject: false },
     )).toBe(true);
   });
 
   test('a plain session own credential opens it, with no trigger marker', () => {
     expect(isProjectSessionVisibleTo(
-      'private', BOB, [], { userId: ALICE, groupIds: [] },
+      'private', BOB, [], { userId: ALICE, groupIds: [], guest: false },
       { origin: 'user', sessionId: 'own-session', callerSessionId: 'own-session', boundCredentialSessionId: 'own-session' },
       { spaceVisible: true, metadata: {}, canManageProject: false },
     )).toBe(true);
@@ -375,7 +375,7 @@ describe('trigger-created session visibility', () => {
 
   test('a coordinator credential opens the worker session it spawned', () => {
     expect(isProjectSessionVisibleTo(
-      'private', serviceAccount, [], { userId: ALICE, groupIds: [] },
+      'private', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false },
       { origin: 'trigger', sessionId: 'worker-session', callerSessionId: 'coordinator-session', boundCredentialSessionId: 'coordinator-session' },
       { spaceVisible: true, metadata: { spawned_by_session: 'coordinator-session' }, canManageProject: false },
     )).toBe(true);
@@ -384,7 +384,7 @@ describe('trigger-created session visibility', () => {
   test('another session credential still cannot open a trigger-created session', () => {
     // No sibling reach: the binding must name the target or its spawner.
     expect(isProjectSessionVisibleTo(
-      'private', serviceAccount, [], { userId: ALICE, groupIds: [] },
+      'private', serviceAccount, [], { userId: ALICE, groupIds: [], guest: false },
       { origin: 'trigger', sessionId: 'trigger-session-b', callerSessionId: 'other-session', boundCredentialSessionId: 'other-session' },
       { metadata, spaceVisible: true, canManageProject: true },
     )).toBe(false);
@@ -408,7 +408,7 @@ describe('KaaB: sharing is not exempt from the isolation narrowing', () => {
     // Same shape as the read path: shared creator, backend origin, different
     // caller session. If this returns true, A can mint a public URL onto B.
     expect(
-      isSessionVisibleTo('private', WRAPPER, [], { userId: WRAPPER, groupIds: [] }, {
+      isSessionVisibleTo('private', WRAPPER, [], { userId: WRAPPER, groupIds: [], guest: false }, {
         origin: 'backend',
         sessionId: 'session-of-end-user-b',
         callerSessionId: 'session-of-end-user-a',
@@ -419,7 +419,7 @@ describe('KaaB: sharing is not exempt from the isolation narrowing', () => {
 
   test('a sandbox may still manage sharing on its OWN session', () => {
     expect(
-      isSessionVisibleTo('private', WRAPPER, [], { userId: WRAPPER, groupIds: [] }, {
+      isSessionVisibleTo('private', WRAPPER, [], { userId: WRAPPER, groupIds: [], guest: false }, {
         origin: 'backend',
         sessionId: 'session-a',
         callerSessionId: 'session-a',
@@ -532,7 +532,7 @@ describe('account session oversight', () => {
 
   test('oversight opens another member\'s private session', () => {
     expect(isProjectSessionVisibleTo(
-      'private', BOB, [], { userId: ALICE, groupIds: [] }, HUMAN,
+      'private', BOB, [], { userId: ALICE, groupIds: [], guest: false }, HUMAN,
       { spaceVisible: true, metadata: {}, canManageProject: true, accountSessionOversight: true },
     )).toBe(true);
   });
@@ -540,25 +540,25 @@ describe('account session oversight', () => {
   test('oversight opens a restricted session the admin is not granted', () => {
     expect(isProjectSessionVisibleTo(
       'restricted', BOB, [{ principalType: 'member', principalId: 'user-carol' }],
-      { userId: ALICE, groupIds: [] }, HUMAN,
+      { userId: ALICE, groupIds: [], guest: false }, HUMAN,
       { spaceVisible: true, metadata: {}, canManageProject: true, accountSessionOversight: true },
     )).toBe(true);
   });
 
   test('without oversight a private session stays owner-only, even for a manager', () => {
     expect(isProjectSessionVisibleTo(
-      'private', BOB, [], { userId: ALICE, groupIds: [] }, HUMAN,
+      'private', BOB, [], { userId: ALICE, groupIds: [], guest: false }, HUMAN,
       { spaceVisible: true, metadata: {}, canManageProject: true, accountSessionOversight: false },
     )).toBe(false);
     expect(isProjectSessionVisibleTo(
-      'private', BOB, [], { userId: ALICE, groupIds: [] }, HUMAN,
+      'private', BOB, [], { userId: ALICE, groupIds: [], guest: false }, HUMAN,
       { spaceVisible: true, metadata: {}, canManageProject: true },
     )).toBe(false);
   });
 
   test('a session-bound credential never inherits oversight', () => {
     expect(isProjectSessionVisibleTo(
-      'private', BOB, [], { userId: ALICE, groupIds: [] },
+      'private', BOB, [], { userId: ALICE, groupIds: [], guest: false },
       { origin: 'user', sessionId: 'sess-1', callerSessionId: 'sess-other', boundCredentialSessionId: 'sess-other' },
       { spaceVisible: true, metadata: {}, canManageProject: true, accountSessionOversight: true },
     )).toBe(false);
@@ -566,7 +566,7 @@ describe('account session oversight', () => {
 
   test('oversight does not bypass the sibling backend-session narrowing', () => {
     expect(isProjectSessionVisibleTo(
-      'private', BOB, [], { userId: ALICE, groupIds: [] },
+      'private', BOB, [], { userId: ALICE, groupIds: [], guest: false },
       { origin: 'backend', sessionId: 'sess-1', callerSessionId: 'sess-2', boundCredentialSessionId: 'sess-2' },
       { spaceVisible: true, metadata: {}, canManageProject: true, accountSessionOversight: true },
     )).toBe(false);
@@ -584,49 +584,49 @@ describe('private channel threads (spaceVisible)', () => {
 
   test('a project-visible thread of a hidden private channel is refused to a project member', () => {
     expect(isProjectSessionVisibleTo(
-      'project', BOB, [], { userId: ALICE, groupIds: [] }, HUMAN,
+      'project', BOB, [], { userId: ALICE, groupIds: [], guest: false }, HUMAN,
       { metadata: {}, canManageProject: false, spaceVisible: false },
     )).toBe(false);
   });
 
   test('a member of the channel opens the same thread', () => {
     expect(isProjectSessionVisibleTo(
-      'project', BOB, [], { userId: ALICE, groupIds: [] }, HUMAN,
+      'project', BOB, [], { userId: ALICE, groupIds: [], guest: false }, HUMAN,
       { metadata: {}, canManageProject: false, spaceVisible: true },
     )).toBe(true);
   });
 
   test('the thread\'s own creator who left the channel is refused', () => {
     expect(isProjectSessionVisibleTo(
-      'private', ALICE, [], { userId: ALICE, groupIds: [] }, HUMAN,
+      'private', ALICE, [], { userId: ALICE, groupIds: [], guest: false }, HUMAN,
       { metadata: {}, canManageProject: false, spaceVisible: false },
     )).toBe(false);
   });
 
   test('a restricted grant to a non-member gives nothing', () => {
     expect(isProjectSessionVisibleTo(
-      'restricted', BOB, [{ principalType: 'member', principalId: ALICE }], { userId: ALICE, groupIds: [] }, HUMAN,
+      'restricted', BOB, [{ principalType: 'member', principalId: ALICE }], { userId: ALICE, groupIds: [], guest: false }, HUMAN,
       { metadata: {}, canManageProject: false, spaceVisible: false },
     )).toBe(false);
   });
 
   test('the trigger-run manager override does not open a hidden private channel run', () => {
     expect(isProjectSessionVisibleTo(
-      'private', 'trigger-agent-service-account', [], { userId: ALICE, groupIds: [] }, HUMAN,
+      'private', 'trigger-agent-service-account', [], { userId: ALICE, groupIds: [], guest: false }, HUMAN,
       { metadata: triggerRun, canManageProject: true, spaceVisible: false },
     )).toBe(false);
   });
 
   test('account session oversight still opens it (audited by the caller)', () => {
     expect(isProjectSessionVisibleTo(
-      'project', BOB, [], { userId: ALICE, groupIds: [] }, HUMAN,
+      'project', BOB, [], { userId: ALICE, groupIds: [], guest: false }, HUMAN,
       { metadata: {}, canManageProject: true, accountSessionOversight: true, spaceVisible: false },
     )).toBe(true);
   });
 
   test('oversight never reaches a hidden channel through a session-bound token', () => {
     expect(isProjectSessionVisibleTo(
-      'project', BOB, [], { userId: ALICE, groupIds: [] },
+      'project', BOB, [], { userId: ALICE, groupIds: [], guest: false },
       { origin: 'user', sessionId: 'sess-p', callerSessionId: 'sess-g', boundCredentialSessionId: 'sess-g' },
       { metadata: {}, canManageProject: false, accountSessionOversight: true, spaceVisible: false },
     )).toBe(false);
@@ -634,7 +634,7 @@ describe('private channel threads (spaceVisible)', () => {
 
   test('a thread\'s own credential no longer opens its thread once the channel is hidden from it (launcher removed)', () => {
     expect(isProjectSessionVisibleTo(
-      'project', BOB, [], { userId: ALICE, groupIds: [] },
+      'project', BOB, [], { userId: ALICE, groupIds: [], guest: false },
       { origin: 'user', sessionId: 'sess-p', callerSessionId: 'sess-p', boundCredentialSessionId: 'sess-p' },
       { metadata: {}, canManageProject: false, spaceVisible: false },
     )).toBe(false);
@@ -642,7 +642,7 @@ describe('private channel threads (spaceVisible)', () => {
 
   test('a thread\'s own credential opens its thread while the channel is visible to it', () => {
     expect(isProjectSessionVisibleTo(
-      'private', BOB, [], { userId: ALICE, groupIds: [] },
+      'private', BOB, [], { userId: ALICE, groupIds: [], guest: false },
       { origin: 'user', sessionId: 'sess-p', callerSessionId: 'sess-p', boundCredentialSessionId: 'sess-p' },
       { metadata: {}, canManageProject: false, spaceVisible: true },
     )).toBe(true);
@@ -653,7 +653,7 @@ describe('a guest is not in "everyone in the workspace" (Drive-style Access Plan
   const guest = { userId: BOB, groupIds: [SALES], guest: true };
   test('a session shared with the whole workspace does not reach a guest', () => {
     expect(isSessionVisibleTo('project', ALICE, [], guest, INTERACTIVE)).toBe(false);
-    expect(isSessionVisibleTo('project', ALICE, [], { userId: BOB, groupIds: [] }, INTERACTIVE)).toBe(true);
+    expect(isSessionVisibleTo('project', ALICE, [], { userId: BOB, groupIds: [], guest: false }, INTERACTIVE)).toBe(true);
   });
   test('their own session, a member grant and a group grant still reach a guest', () => {
     expect(isSessionVisibleTo('project', BOB, [], guest, INTERACTIVE)).toBe(true);

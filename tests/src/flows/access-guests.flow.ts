@@ -63,7 +63,8 @@ const SPLIT: Record<string, string> = {
   'agents/worker.yaml': ['agents:', '  worker:', '    description: The sessions agent.', '    tools: "*"', '    kortix_permissions: [project.read]', ''].join('\n'),
 };
 
-const newAgent = (name: string) => ['agents:', `  ${name}:`, '    description: Made by a member.', '    tools: "*"', '    kortix_permissions: [project.read]', ''].join('\n');
+const newAgent = (name: string, extra: string[] = [], description = 'Made by a member.') =>
+  ['agents:', `  ${name}:`, `    description: ${description}`, '    tools: "*"', '    kortix_permissions: [project.read]', ...extra.map((line) => `    ${line}`), ''].join('\n');
 
 type Client = ReturnType<FlowContext['client']['as']>;
 
@@ -374,6 +375,33 @@ flow(
         (await asMember.post(CONNECTORS, connector(slug, 'Replaced by a member'), { params: { workspaceId } })).status(409);
         const names = (await owner.get(CONNECTORS, { params: { workspaceId } })).status(200).json<any>().connectors?.filter((c: any) => c.slug === slug).map((c: any) => c.name);
         if (JSON.stringify(names) !== JSON.stringify(['Made by a member'])) fail('one connector, the first name', names);
+      });
+      const save = async (path: string, content: string, message: string) =>
+        asMember.post(CHANGES, { base: await head(), message, files: [{ path, content }], removes: [] }, { params: { workspaceId } });
+
+      await ctx.step('path_access on: the member saves a new agent declaring secrets all, connectors all, apps all or a permission they lack → 202 held each; the head stays (AD89: lines within their own reach)', async () => {
+        const base = await head();
+        for (const [file, line] of [
+          ['agents/greedy-secrets.yaml', 'secrets: all'],
+          ['agents/greedy-connectors.yaml', 'connectors: all'],
+          ['agents/greedy-apps.yaml', 'apps: all'],
+          ['agents/greedy-perms.yaml', 'kortix_permissions: [project.read, project.agent.write]'],
+        ] as const) {
+          const name = file.slice('agents/'.length, -'.yaml'.length);
+          const content = line.startsWith('kortix_permissions')
+            ? newAgent(name).replace('    kortix_permissions: [project.read]\n', `    ${line}\n`)
+            : newAgent(name, [line]);
+          (await save(file, content, `ke2e: ${line}`)).status(202);
+        }
+        if ((await head()) !== base) fail('no greedy agent saved', await head());
+      });
+
+      await ctx.step('the member edits their own agents/helper.yaml: a new description → 200; secrets all → 202 held: the manage the creation gave holds no line beyond their reach', async () => {
+        (await save('agents/helper.yaml', newAgent('helper', [], 'Made by a member, edited.'), 'ke2e: describe helper')).status(200);
+        const base = await head();
+        const held = (await save('agents/helper.yaml', newAgent('helper', ['secrets: all'], 'Made by a member, edited.'), 'ke2e: helper takes every secret')).status(202).json<{ reason?: { text?: string } }>();
+        if (!held.reason?.text?.includes('It gives agent "helper" every secret')) fail('the reason names the line beyond reach', held.reason);
+        if ((await head()) !== base) fail('the escalating edit is held', await head());
       });
     } finally {
       await setFeatureAsOperator(ctx, project.id, 'path_access', null).catch(() => undefined);

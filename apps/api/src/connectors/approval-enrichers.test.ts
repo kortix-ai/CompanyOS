@@ -103,7 +103,7 @@ function gmailCtx(
   } as unknown as GatewayDeps;
   const ctx = {
     deps,
-    input: { projectId: 'p', accountId: 'a', subject: { userId: 'u', groupIds: [] }, connectorSlug: 'mail', actionPath: 'send_draft' },
+    input: { projectId: 'p', accountId: 'a', subject: { userId: 'u', groupIds: [], guest: false }, connectorSlug: 'mail', actionPath: 'send_draft' },
     connector: { ...GMAIL, connectionId: 'conn-1', connectionMetadata: { connected_account_id: 'ca-1', session_id: 'trs-1' } },
     binding: { kind: 'composio', toolkit: 'gmail', toolSlug: 'GMAIL_SEND_DRAFT' },
     args,

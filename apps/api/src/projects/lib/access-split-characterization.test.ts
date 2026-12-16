@@ -57,7 +57,7 @@ mock.module('../../shared/db', () => ({
 }));
 
 // ─── share mock: real ladder, stubbed sources ────────────────────────────────
-let shareSubject: ShareSubject = { userId: USER_ID, groupIds: [] };
+let shareSubject: ShareSubject = { userId: USER_ID, groupIds: [], guest: false };
 let sessionGrants = new Map<string, SecretGrant[]>();
 mock.module('../../connectors/share', () => ({
   ...realShare,
@@ -116,7 +116,7 @@ const loaded = (overrides: Record<string, unknown> = {}) =>
 describe('access split characterization — visibility decisions', () => {
   test('a private session is visible to its owner (user decision)', async () => {
     dbResults = [[sessionRow({ createdBy: USER_ID })]];
-    shareSubject = { userId: USER_ID, groupIds: [] };
+    shareSubject = { userId: USER_ID, groupIds: [], guest: false };
     sessionGrants = new Map();
 
     const result = await loadVisibleSession(loaded(), SESSION_ID, null, null);
@@ -132,7 +132,7 @@ describe('access split characterization — visibility decisions', () => {
 
   test('the same private session is invisible to everyone else (user denial)', async () => {
     dbResults = [[sessionRow({ createdBy: OWNER_ID })]];
-    shareSubject = { userId: USER_ID, groupIds: [] };
+    shareSubject = { userId: USER_ID, groupIds: [], guest: false };
     sessionGrants = new Map();
 
     const result = await loadVisibleSession(loaded(), SESSION_ID, null, null);
@@ -142,7 +142,7 @@ describe('access split characterization — visibility decisions', () => {
 
   test('a restricted session opens through a GROUP grant (group decision)', async () => {
     dbResults = [[sessionRow({ createdBy: OWNER_ID, visibility: 'restricted' })]];
-    shareSubject = { userId: USER_ID, groupIds: ['group-sales'] };
+    shareSubject = { userId: USER_ID, groupIds: ['group-sales'], guest: false };
     sessionGrants = new Map([
       [SESSION_ID, [{ principalType: 'group', principalId: 'group-sales' } as SecretGrant]],
     ]);
@@ -164,7 +164,7 @@ describe('access split characterization — an agent session reads itself', () =
 
   test('a trigger session whose created_by is the agent service account still opens itself', async () => {
     dbResults = [[sessionRow({ createdBy: OWNER_ID, origin: 'trigger', initiatorType: 'trigger' })]];
-    shareSubject = { userId: USER_ID, groupIds: [] };
+    shareSubject = { userId: USER_ID, groupIds: [], guest: false };
     sessionGrants = new Map();
 
     const result = await loadVisibleSession(loaded({ actor: agentActor }), SESSION_ID, SESSION_ID, SESSION_ID);
@@ -175,7 +175,7 @@ describe('access split characterization — an agent session reads itself', () =
 
   test('the same agent token still cannot open a private sibling session', async () => {
     dbResults = [[sessionRow({ createdBy: OWNER_ID, origin: 'trigger', initiatorType: 'trigger' })]];
-    shareSubject = { userId: USER_ID, groupIds: [] };
+    shareSubject = { userId: USER_ID, groupIds: [], guest: false };
     sessionGrants = new Map();
 
     const result = await loadVisibleSession(loaded({ actor: agentActor }), SESSION_ID, OTHER_ID, OTHER_ID);

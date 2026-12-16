@@ -216,6 +216,7 @@ import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { actingPrincipal, type Actor } from '../../iam/actor';
 import { assertNoGrantEscalationBy } from '../../iam/agent-grant-ceiling';
+import type { GrantEscalation } from '../../iam/grant-escalation';
 import { authorize, workspaceRoleFor, type Verdict } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import {
@@ -258,6 +259,8 @@ import {
   unreadTree,
   writeLevel,
   type ConfigAccessFacts,
+  CONFIG_TREE_ROOT,
+  CREATOR_WRITE_ACTION,
   type ReadAdded,
   type SuggestionRequirements,
   type WriteLevelFacts,
@@ -1615,16 +1618,19 @@ async function sectionRefusal(
   grantsBefore: ReturnType<typeof grantsOf>,
   grantsAfter: ReturnType<typeof grantsOf>,
   ownFile: { before: ReadonlySet<string>; after: ReadonlySet<string> } | undefined,
+  /** Create actions this change does not satisfy (AD89, a binding beyond reach): only their writer counts. */
+  writeOnly?: ReadonlySet<string>,
 ): Promise<PersonRefusal | null> {
   for (const action of sectionActionsOf(before, after, grantsBefore, grantsAfter, ownFile)) {
-    let verdict = verdicts.get(action) ?? (await ask(action));
-    // AD89: a create a writer also makes (`CREATE_SATISFIED_BY`).
     const writer = CREATE_SATISFIED_BY.get(action);
-    if (!verdict.allowed && writer) {
+    const asked = writeOnly?.has(action) && writer ? writer : action;
+    let verdict = verdicts.get(asked) ?? (await ask(asked));
+    // AD89: a create a writer also makes (`CREATE_SATISFIED_BY`).
+    if (!verdict.allowed && writer && asked === action) {
       const write = verdicts.get(writer) ?? (await ask(writer));
       if (write.allowed) verdict = write;
     }
-    if (!verdict.allowed) return ownFile && TOKEN_SCOPE_REASONS.has(verdict.reason) ? scopeDenied(deny(action, verdict)) : accessDenied(deny(action, verdict));
+    if (!verdict.allowed) return ownFile && TOKEN_SCOPE_REASONS.has(verdict.reason) ? scopeDenied(deny(asked, verdict)) : accessDenied(deny(asked, verdict));
   }
   return null;
 }
@@ -1733,20 +1739,111 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   };
   const unseen = await unseenDeclaration(input, root, moved, allowed);
   if (unseen) return { refused: unseen, access: true, holdable: false };
+  // AD89: a person who creates but may not write stays within their own reach
+  // ({@link beyondCreatorReach}). Beyond it, the manage their creations gave
+  // them counts for nothing and nothing is created: the change is held. The
+  // person who accepts a suggestion is asked the same: an author never
+  // accepts their own line beyond reach with the manage their creation gave.
+  const beyond = await beyondCreatorReach(input, grantsBefore, grantsAfter, allowed);
+  const levelFacts = beyond ? { ...facts, grants: principal.grants.filter((grant) => !isCreatorGrant(grant, actor.userId)) } : facts;
   // A seeded agent's root sections follow its level at the file, not the automerge flag (A3.3).
   const sectionLevel = (path: string) => sectionFileLevel(principal.kind, automerge, principal.kind === 'agent' && facts.seeded ? writeLevel(path, facts) : null);
-  const levelOf = (path: string) => (sections.has(path) ? sectionLevel(path) : writeLevel(path, facts));
-  const created = input.accept ? new Set<string>() : await createdByPermission(input, root, needs, allowed);
+  const levelOf = (path: string) => (sections.has(path) ? sectionLevel(path) : writeLevel(path, levelFacts));
+  const created = input.accept || beyond ? new Set<string>() : await createdByPermission(input, root, needs, allowed);
   const short = decideWrite(needs.filter((n) => !created.has(n.path)), levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
   if (short) {
     const unseen = !input.named(short.path) && !(await readsPath(input, root)(short.path));
-    const refusal = unseen ? unsharedFileRefusal() : levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after));
+    const refusal = unseen ? unsharedFileRefusal() : levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after), beyond ? reachWords(beyond) : '');
     return { refused: refusal, access: true, holdable: short.level !== 'none', blind: planned.files.some((f) => opensNothing(f.path, facts)) };
   }
   // AD39: read on each skill and file the change gives an agent, at any level the writer has. Held like a level refusal.
   const unread = await readRefusal(input, root, allowed);
   if (unread) return { refused: unread, access: true, holdable: true };
-  return sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFileOf(before, after, root));
+  // A connector that binds a secret beyond the writer's reach is no create: it asks `project.connector.write`.
+  const writeOnly = beyond?.binding ? new Set([PROJECT_ACTIONS.PROJECT_CONNECTOR_CREATE]) : undefined;
+  return sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFileOf(before, after, root), writeOnly);
+}
+
+/**
+ * A config grant an AD89 creation gave its creator (`keepConfigGrantsInLine`):
+ * Kortix made it (`system`), it is the person's own, at manage, on one file.
+ * The workspace creator's `/Config` grant (`startPathAccess`) is not one.
+ */
+function isCreatorGrant(grant: ConfigAccessFacts['grants'][number], userId: string): boolean {
+  return grant.principalType === 'user' && grant.principalId === userId && grant.source === 'system' && grant.level === 'manage' && grant.path !== CONFIG_TREE_ROOT;
+}
+
+/**
+ * Drive-style Access Plan AD89, Strix findings 6 and 7: what a person who
+ * creates through a create permission, but may not write, gives beyond their
+ * own reach ({@link loadCreatorReach}, creator-reach.ts):
+ * - `agent`: without `project.agent.write`, the first agent line the change
+ *   adds that the person does not hold (`findGrantEscalation`, AD20/AD28).
+ *   `secrets: all`, `connectors: all` and `apps: all` are always beyond.
+ * - `binding`: without `project.connector.write`, the first connector whose
+ *   `auth.secret` the change sets to a secret the person may not read.
+ * Null: the change is within reach, or the writer may write both. Only a
+ * person and a session that acts as its person are asked; an agent writer
+ * keeps its own rule. The reach is read only when the change adds a line or a
+ * binding at all.
+ */
+async function beyondCreatorReach(
+  input: AccessInput,
+  grantsBefore: ReturnType<typeof grantsOf>,
+  grantsAfter: ReturnType<typeof grantsOf>,
+  allowed: (action: string) => Promise<boolean>,
+): Promise<{ agent: GrantEscalation | null; binding: { connector: string; secret: string } | null } | null> {
+  if (input.principal.kind !== 'person' && input.principal.kind !== 'borrowed') return null;
+  const agentWriter = await allowed(CREATOR_WRITE_ACTION.agent);
+  const connectorWriter = await allowed(CREATOR_WRITE_ACTION.connector);
+  if (agentWriter && connectorWriter) return null;
+  const [{ findGrantEscalation }, { AGENT_DEFAULT_CEILING }, { loadCreatorReach, boundSecretsOf, bindingBeyondReach }] = await Promise.all([
+    import('../../iam/grant-escalation'),
+    import('../../iam/agent-principal'),
+    import('./creator-reach'),
+  ]);
+  const escalationWith = (writer: AgentGrant) =>
+    findGrantEscalation({ writer, writerMayPerform: allowed, allPermissions: AGENT_DEFAULT_CEILING, before: grantsBefore, after: grantsAfter });
+  const boundBefore = boundSecretsOf(input.before.manifest?.content ?? null);
+  const boundAfter = boundSecretsOf(input.after.manifest?.content ?? null);
+  // With nothing in reach: a change that adds no line and binds nothing new is within every reach.
+  const nothing: AgentGrant = { agent: 'creator', permissions: 'all', connectors: [], env: [], apps: [] };
+  const mayEscalate = !agentWriter && (await escalationWith(nothing)) !== null;
+  const mayBind = !connectorWriter && bindingBeyondReach(boundBefore, boundAfter, new Set()) !== null;
+  if (!mayEscalate && !mayBind) return null;
+  const reach = await loadCreatorReach({
+    projectId: input.project.projectId,
+    accountId: input.actor.accountId,
+    userId: input.actor.userId,
+    allowed,
+    afterManifest: input.after.manifest?.content ?? null,
+  });
+  const agent = mayEscalate ? await escalationWith(reach.writer) : null;
+  const binding = mayBind ? bindingBeyondReach(boundBefore, boundAfter, reach.secretNames) : null;
+  return agent || binding ? { agent, binding } : null;
+}
+
+/**
+ * The sentence a change beyond its creator's reach ends with (AD89): what it
+ * gives, and that the manage the person holds from creating a file does not
+ * count for it.
+ */
+function reachWords(beyond: { agent: GrantEscalation | null; binding: { connector: string; secret: string } | null }): string {
+  const noun: Record<string, [string, string]> = {
+    permissions: ['the permission', 'every permission'],
+    connectors: ['the connector', 'every connector'],
+    secrets: ['the secret', 'every secret'],
+    apps: ['the App', 'every App'],
+  };
+  const gives = (e: GrantEscalation) => {
+    const words = noun[e.dimension];
+    if (!words) return e.dimension === 'governance' ? 'more than the default agent grant' : 'a policy set change';
+    return e.item === 'all' ? words[1] : `${words[0]} ${e.item}`;
+  };
+  const what = beyond.agent
+    ? `It gives agent "${beyond.agent.target}" ${gives(beyond.agent)}, which its author may not use.`
+    : `Connector "${beyond.binding!.connector}" uses the secret ${beyond.binding!.secret}, which its author may not read.`;
+  return ` ${what} The manage its author holds from creating a file does not cover that (AD89).`;
 }
 
 /** The create permission of each kind {@link createdKindOf} names (AD89). */
@@ -1761,9 +1858,9 @@ const CREATE_ACTION = {
  * A path counts when the base holds no file there (`statesAt` reads null), it is
  * a new agent's file or prompt or a new file in the `connectors` folder
  * ({@link createdKindOf}), and the writer holds `project.agent.create` or
- * `project.connector.create`. A new agent's lines stay within the writer's
- * own rights (`findGrantEscalation`, as the bot create asks): one that would
- * hold more keeps its manage need. Only a person and a session that acts as
+ * `project.connector.create`. The caller asks this only for a change within
+ * the writer's own reach ({@link beyondCreatorReach}): one beyond it creates
+ * nothing and keeps every need. Only a person and a session that acts as
  * its person create this way; an agent writer keeps its own rule (B5). The
  * creator then manages the new file only (AD19, `keepConfigGrantsInLine`).
  */
@@ -1789,18 +1886,6 @@ async function createdByPermission(
   if (candidates.length === 0) return created;
   const may = new Map<'agent' | 'connector', boolean>();
   for (const kind of new Set(candidates.map((c) => c.kind))) may.set(kind, await allowed(CREATE_ACTION[kind]));
-  if (may.get('agent')) {
-    const { findGrantEscalation } = await import('../../iam/grant-escalation');
-    const { AGENT_DEFAULT_CEILING } = await import('../../iam/agent-principal');
-    const escalation = await findGrantEscalation({
-      writer: { agent: 'creator', permissions: 'all', connectors: 'all', env: 'all', apps: 'all' },
-      writerMayPerform: allowed,
-      allPermissions: AGENT_DEFAULT_CEILING,
-      before: grantsOf(input.before),
-      after: grantsOf(input.after),
-    });
-    if (escalation) may.set('agent', false);
-  }
   for (const c of candidates) if (may.get(c.kind)) created.add(c.path);
   return created;
 }
@@ -2077,7 +2162,11 @@ async function suggestionRequirements(
   const paths = withRedeclared(writeNeeds(planned, sections, root, atBase), moved)
     .filter((n) => !sections.has(n.path))
     .map((n) => ({ tree: treePath(n.path, root), need: n.need }));
-  const actions = sectionActionsOf(before, after, grantsOf(before), grantsOf(after), ownFileOf(before, after, root));
+  const sectionActions = sectionActionsOf(before, after, grantsOf(before), grantsOf(after), ownFileOf(before, after, root));
+  // AD89: a change that binds a secret to a connector is no create; accepting it asks the connector write.
+  const { boundSecretsOf, bindingBeyondReach } = await import('./creator-reach');
+  const binds = bindingBeyondReach(boundSecretsOf(before.manifest?.content ?? null), boundSecretsOf(after.manifest?.content ?? null), new Set()) !== null;
+  const actions = binds ? [...new Set(sectionActions.map((action) => (CREATE_SATISFIED_BY.get(action) ?? action)))] : sectionActions;
   const [{ resourcesWritten }, declared] = await Promise.all([import('../lib/project-resources'), declaredBySides(before, after)]);
   const resources = declared ? resourcesWritten(declared, [...changedPaths(planned), ...moved.map(({ path }) => path)], root) : { agents: ['*'], skills: ['*'] };
   // AD39: read on each skill and file the change gives an agent.
@@ -2295,7 +2384,15 @@ function levelWords(level: string): string {
  * 403 `config_level_insufficient` (or {@link REMOVAL_NEEDS_MANAGE} for AD37): the first path below its need, the level
  * it needs and the level the writer has, and why.
  */
-function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: boolean, needs: readonly WriteNeed[], manifest: ReadonlySet<string>): ConfigChangeRefused {
+function levelRefusal(
+  short: WriteShortfall,
+  facts: WriteLevelFacts,
+  section: boolean,
+  needs: readonly WriteNeed[],
+  manifest: ReadonlySet<string>,
+  /** AD89: why a creator's manage did not count ({@link reachWords}); empty for any other change. */
+  reach = '',
+): ConfigChangeRefused {
   // The tree path the level was asked at (`writeLevel`): an agent's prompt at its agent file.
   const at = levelTreePath(short.path, facts.root);
   // The agent the path belongs to: the one the writer does not hold first (a `prompt_file` may name several).
@@ -2326,7 +2423,7 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
   const what = section ? `${short.tree} (its sections)` : short.tree;
   // AD37: `sharedRemovalNeeds` marks a need it raised to manage `shared`; a need of manage of its own (AD13) is not marked.
   const removal = short.need === 'manage' && needs.some((n) => n.path === short.path && n.shared);
-  return refused(403, removal ? REMOVAL_NEEDS_MANAGE : 'config_level_insufficient', `Saving this change needs ${short.need} on ${what}. Its author has ${levelWords(short.level)} there.${why}`, {
+  return refused(403, removal ? REMOVAL_NEEDS_MANAGE : 'config_level_insufficient', `Saving this change needs ${short.need} on ${what}. Its author has ${levelWords(short.level)} there.${why}${reach}`, {
     action: treeWriteAction(short.tree, facts.root),
     paths: [short.path],
   });

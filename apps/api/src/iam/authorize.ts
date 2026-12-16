@@ -407,7 +407,7 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
       rec.groupIds,
       managerTier,
       obj.resource.id,
-      guestTier(systemRole),
+      guestTier(systemRole, rec.accountRoleKey),
     );
     if (!usable) return deny('resource_scope_insufficient');
   }
@@ -672,7 +672,7 @@ export async function objectRuleFor(actor: Actor, projectId: string, objectType:
     customRoleAllows(rec, 'project', 'project.read', { type: 'project', id: projectId });
   if (!inProject) return NO_OBJECT;
   const managerTier = systemRole !== null && systemRole.actions.has('project.write');
-  const guest = guestTier(systemRole);
+  const guest = guestTier(systemRole, rec.accountRoleKey);
   const [grants, unscoped] = await Promise.all([loadObjectGrants(projectId, objectType), unscopedDefaultFor(objectType)]);
   // AD88: a guest gets no type's open default; only a grant that names them opens an object.
   const ungrantedOpen = managerTier || (unscoped === 'open' && !guest);
@@ -1135,8 +1135,12 @@ function implicitProjectTierKey(accountRoleKey: string | null): 'member' | 'gues
  * workspace"), no My Kortix, and no general access. A guest who also holds a
  * stronger project role there (a split_pending account's grant) is that role.
  */
-export function guestTier(systemRole: { key: string } | null): boolean {
-  return systemRole?.key === 'guest';
+export function guestTier(systemRole: { key: string } | null, accountRoleKey: string | null): boolean {
+  if (systemRole?.key === 'guest') return true;
+  // An account guest on a split_pending workspace holds no implicit tier: a
+  // custom project role alone must not lift them out of the guest rules.
+  if (accountRoleKey !== 'guest') return false;
+  return systemRole === null || (systemRole.key !== 'member' && systemRole.key !== 'manager');
 }
 
 /**
@@ -1435,7 +1439,7 @@ export function userIsGuestIn(userId: string, accountId: string, projectId: stri
 async function guestIn(principal: PrincipalRef, accountId: string, projectId: string): Promise<boolean> {
   const [rec, facts] = await Promise.all([resolvePrincipal(principal, accountId), workspaceFactsOf(accountId)]);
   if (!rec || rec.kind !== 'member' || rec.isSuperAdmin) return false;
-  return guestTier(effectiveProjectRole(await loadSystemRoles(), rec, projectId, facts.soleProjectId));
+  return guestTier(effectiveProjectRole(await loadSystemRoles(), rec, projectId, facts.soleProjectId), rec.accountRoleKey);
 }
 
 /**
@@ -1468,7 +1472,7 @@ export async function configAudienceOf(actor: Actor, projectId: string): Promise
   }
   for (const held of rec.customRoles) if (held.scopeType === 'account' || held.scopeId === projectId) roleIds.add(held.roleId);
   // AD88: a guest gets no general access, the workspace's row or a role's: only grants that name them.
-  const guest = guestTier(effectiveProjectRole(roles, rec, projectId, (await workspaceFactsOf(actor.accountId)).soleProjectId));
+  const guest = guestTier(effectiveProjectRole(roles, rec, projectId, (await workspaceFactsOf(actor.accountId)).soleProjectId), rec.accountRoleKey);
   return { reaches: true, ownerOrAdmin: isImplicitManager(rec.accountRoleKey), roleIds, guest };
 }
 

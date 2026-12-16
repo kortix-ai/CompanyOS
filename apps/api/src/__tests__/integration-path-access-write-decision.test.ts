@@ -207,7 +207,8 @@ describe('A7.1 (AD13): an agent\'s permission lines need manage on its file', ()
     const lines = await change(w, writer.bearer, [withSecret]);
     expect(lines.status).toBe(202);
     expect(String((lines.body.reason as { text: string }).text)).toContain('needs manage on /Config/agents/alpha.yaml. Its author has write there.');
-    expect((await change(w, writer.bearer, [edit('beta', 'x')])).status).toBe(202);
+    // Another agent's existing file (a new one is a create, AD89).
+    expect((await change(w, writer.bearer, [edit('narrow', 'x')])).status).toBe(202);
     const prompt = await personWithId(w, { actions: READS }, 'prompt');
     await storeGrant(w, 'config', '/Config/agents/alpha.yaml', { type: 'user', id: prompt.userId }, 'write');
     expect((await change(w, prompt.bearer, [edit('alpha', 'Only the description.')])).status).toBe(200);
@@ -219,7 +220,7 @@ describe('A7.1 (AD13): an agent\'s permission lines need manage on its file', ()
     expect((await change(w, granted.bearer, [{ path: 'agents/alpha.yaml', content: next }])).status).toBe(200);
   });
 
-  test('T5: a `connectors:` block smuggled into an agent file asks project.connector.write (a service account: 403 with that action)', async () => {
+  test('T5: a `connectors:` block smuggled into an agent file asks the connector create (AD89: project.connector.create, or the write; a service account with neither: 403 naming the create)', async () => {
     const w = await workspace();
     const sa = await createServiceAccount({ accountId: w.accountId, name: `write-${crypto.randomUUID().slice(0, 8)}`, createdBy: w.owner });
     const roleId = crypto.randomUUID();
@@ -230,7 +231,7 @@ describe('A7.1 (AD13): an agent\'s permission lines need manage on its file', ()
     clearAuthorizeCaches();
     const smuggled = `${agentFile('alpha', 'Smuggles a connector.')}connectors:\n  - slug: synthetic-crm\n    provider: mcp\n    url: https://crm.example.test/mcp\n`;
     const refused = await change(w, sa.secret, [{ path: 'agents/alpha.yaml', content: smuggled }]);
-    expect([refused.status, refused.body.action]).toEqual([403, 'project.connector.write']);
+    expect([refused.status, refused.body.action]).toEqual([403, 'project.connector.create']);
     // The same file without the block: its level (manage by project.agent.write) saves it.
     expect((await change(w, sa.secret, [edit('alpha', 'No connector.')])).status).toBe(200);
   });
@@ -479,7 +480,10 @@ describe('security review 3 (AD17): a suggestion is read by who meets the requir
   test('a root connector section: a /Config writer without project.connector.write: 404; a section-only accepter reads and merges it', async () => {
     const w = await workspace();
     const suggester = await personWithId(w, { actions: GIT_READ }, 'rootsuggester');
-    const root = fx.fileAtHead(w, 'kortix.yaml')!.replace('project:\n', '  - slug: synthetic-crm\n    provider: mcp\n    url: https://crm.example.test/mcp\nproject:\n');
+    // A member creates a plain connector (AD89); one that binds a secret beyond their reach asks project.connector.write.
+    const root = fx
+      .fileAtHead(w, 'kortix.yaml')!
+      .replace('project:\n', '  - slug: synthetic-crm\n    provider: mcp\n    url: https://crm.example.test/mcp\n    auth:\n      type: bearer\n      secret: SYNTHETIC_TOKEN\nproject:\n');
     const held = await change(w, suggester.bearer, [{ path: 'kortix.yaml', content: root }]);
     expect(held.status).toBe(202);
     const cr = await heldRequest(w, held.body);

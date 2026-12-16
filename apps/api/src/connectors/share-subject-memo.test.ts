@@ -32,17 +32,22 @@ mock.module('../iam/group-read', () => ({
   },
 }));
 
+// The guest verdict (AD88) reads IAM; this suite pins the group read only.
+const realAuthorize = await import('../iam/authorize');
+mock.module('../iam/authorize', () => ({ ...realAuthorize, userIsGuestIn: async () => false }));
+
 const { resolveShareSubject } = await import('./share');
+const SCOPE = { accountId: 'cccccccc-3333-4333-8333-333333333333', projectId: 'dddddddd-4444-4444-8444-444444444444' };
 
 describe('resolveShareSubject request memo', () => {
   test('resolves the subject once per request across repeated resolutions', async () => {
     groupsByUser = new Map([[USER_A, ['g1']]]);
     subjectReads = 0;
     await runWithContext('GET', '/v1/projects/p/apps', async () => {
-      const first = await resolveShareSubject(USER_A);
-      const second = await resolveShareSubject(USER_A);
-      const third = await resolveShareSubject(USER_A);
-      expect(first).toEqual({ userId: USER_A, groupIds: ['g1'] });
+      const first = await resolveShareSubject(USER_A, SCOPE);
+      const second = await resolveShareSubject(USER_A, SCOPE);
+      const third = await resolveShareSubject(USER_A, SCOPE);
+      expect(first).toEqual({ userId: USER_A, groupIds: ['g1'], guest: false });
       expect(second).toBe(first); // same request, same resolution
       expect(third).toBe(first);
     });
@@ -53,12 +58,12 @@ describe('resolveShareSubject request memo', () => {
     groupsByUser = new Map([[USER_A, []]]);
     subjectReads = 0;
     await runWithContext('GET', '/v1/projects/p/apps', async () => {
-      expect(await resolveShareSubject(USER_A)).toEqual({ userId: USER_A, groupIds: [] });
+      expect(await resolveShareSubject(USER_A, SCOPE)).toEqual({ userId: USER_A, groupIds: [], guest: false });
     });
     // The write SCIM would have made between the two requests.
     groupsByUser = new Map([[USER_A, ['g9']]]);
     await runWithContext('GET', '/v1/projects/p/apps', async () => {
-      expect(await resolveShareSubject(USER_A)).toEqual({ userId: USER_A, groupIds: ['g9'] });
+      expect(await resolveShareSubject(USER_A, SCOPE)).toEqual({ userId: USER_A, groupIds: ['g9'], guest: false });
     });
     expect(subjectReads).toBe(2); // one fresh read per request, never a cached cross-request answer
   });
@@ -70,10 +75,10 @@ describe('resolveShareSubject request memo', () => {
     ]);
     subjectReads = 0;
     await runWithContext('GET', '/v1/projects/p/apps', async () => {
-      expect((await resolveShareSubject(USER_A)).groupIds).toEqual(['g1']);
-      expect((await resolveShareSubject(USER_B)).groupIds).toEqual(['g2']);
-      await resolveShareSubject(USER_A);
-      await resolveShareSubject(USER_B);
+      expect((await resolveShareSubject(USER_A, SCOPE)).groupIds).toEqual(['g1']);
+      expect((await resolveShareSubject(USER_B, SCOPE)).groupIds).toEqual(['g2']);
+      await resolveShareSubject(USER_A, SCOPE);
+      await resolveShareSubject(USER_B, SCOPE);
     });
     expect(subjectReads).toBe(2);
   });
@@ -81,8 +86,8 @@ describe('resolveShareSubject request memo', () => {
   test('outside a request scope there is no memo — every call reads', async () => {
     groupsByUser = new Map([[USER_A, ['g1']]]);
     subjectReads = 0;
-    await resolveShareSubject(USER_A);
-    await resolveShareSubject(USER_A);
+    await resolveShareSubject(USER_A, SCOPE);
+    await resolveShareSubject(USER_A, SCOPE);
     expect(subjectReads).toBe(2);
   });
 });

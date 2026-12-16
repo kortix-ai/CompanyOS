@@ -105,31 +105,35 @@ export async function auditSearchOpenToSql(input: {
     ?? (await db.select({ projectId: projectsView.projectId }).from(projectsView).where(eq(projectsView.accountId, input.accountId))).map((row) => row.projectId);
   // A session's private channel belongs to its project, so one union serves every project.
   const hidden = new Set<string>();
-  const managed: string[] = [];
-  const unmanaged: string[] = [];
+  // Projects bucketed by the two per-project facts of the rule: manager standing, and the guest verdict (AD88).
+  const buckets = new Map<string, { canManageProject: boolean; guest: boolean; ids: string[] }>();
   // One project at a time: the IAM memos the first check fills serve the next ones.
   for (const projectId of projectIds) {
     for (const id of await hiddenSpaceIds(projectId, userId, bound)) hidden.add(id);
-    (bound === null && (await input.managesProject(projectId)) ? managed : unmanaged).push(projectId);
+    const canManageProject = bound === null && (await input.managesProject(projectId));
+    const guest = await userIsGuestIn(userId, input.accountId, projectId);
+    const key = `${canManageProject}:${guest}`;
+    const bucket = buckets.get(key) ?? { canManageProject, guest, ids: [] };
+    bucket.ids.push(projectId);
+    buckets.set(key, bucket);
   }
   const s = projectSessions;
-  const inProjects = (ids: string[], canManageProject: boolean) =>
-    ids.length === 0
-      ? undefined
-      : and(
-          inArray(s.projectId, ids),
-          sessionListViewerSql({
-            scope: 'project',
-            allowDeleted: true,
-            viewerId: userId,
-            boundCredentialSessionId: bound,
-            agentPrincipal: input.reader.agentPrincipal,
-            canManageProject,
-            accountSessionOversight: false,
-            hiddenSpaceIds: hidden,
-          }),
-        );
-  const open = or(inProjects(managed, true), inProjects(unmanaged, false)) ?? sql`false`;
+  const inProjects = ({ ids, canManageProject, guest }: { canManageProject: boolean; guest: boolean; ids: string[] }) =>
+    and(
+      inArray(s.projectId, ids),
+      sessionListViewerSql({
+        scope: 'project',
+        allowDeleted: true,
+        viewerId: userId,
+        boundCredentialSessionId: bound,
+        agentPrincipal: input.reader.agentPrincipal,
+        canManageProject,
+        accountSessionOversight: false,
+        hiddenSpaceIds: hidden,
+        guest,
+      }),
+    );
+  const open = or(...[...buckets.values()].map(inProjects)) ?? sql`false`;
   // NULL is not "open" (see `sessionsClosedTo`). The lookup is one primary-key probe per candidate row.
   return sql`(${auditEventsAll.sessionId} is null or not exists (
     select 1 from ${projectSessions}

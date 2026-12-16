@@ -41,9 +41,10 @@ export interface ShareSubject {
    * The subject reaches the project as a guest (Drive-style Access Plan AD88):
    * what is shared with everyone in the workspace (a `project` session, a
    * `project` App) does not reach them; only an owner, a member grant or a
-   * group grant does. Absent: not a guest (the caller named no project).
+   * group grant does. REQUIRED: every builder decides it for the subject's
+   * project ({@link resolveShareSubject}); no default can let a guest in.
    */
-  guest?: boolean;
+  guest: boolean;
 }
 
 /** The dashboard's three sharing options, before persistence. */
@@ -74,7 +75,8 @@ export function parseSharingIntent(body: any, fallbackOwner: string): SharingInt
 
 /* ─── DB helpers (used by the gateway + CRUD) ─────────────────────────────── */
 
-/** Resolve a user's group memberships → the subject the gateway authorizes with.
+/** Resolve a user's group memberships and their guest verdict in one project
+ *  (Drive-style Access Plan AD88) → the subject the gateway authorizes with.
  *
  *  Read fresh on every REQUEST: a membership added between two connector calls
  *  must authorize (or deny) the second one, and no TTL can honor that without
@@ -93,16 +95,16 @@ export function parseSharingIntent(body: any, fallbackOwner: string): SharingInt
  *  memberships and does not re-resolve). If one appears, it must call
  *  `invalidateRequestMemo('share-subject:' + userId)` after its write, like
  *  `git.ts` and `session-connector-bindings.ts` do for their memos. */
-export async function resolveShareSubject(userId: string, scope?: { accountId: string; projectId: string }): Promise<ShareSubject> {
-  const [base, guest] = await Promise.all([
-    requestMemo(`share-subject:${userId}`, async () => {
-      const rows = await groupIdsOfUser(userId);
-      return { userId, groupIds: rows.map((r) => r.groupId) };
-    }),
-    // AD88: read from IAM's principal memo, so it adds no query to a request that authorized already.
-    scope ? import('../iam/authorize').then(({ userIsGuestIn }) => userIsGuestIn(userId, scope.accountId, scope.projectId)) : false,
-  ]);
-  return guest ? { ...base, guest: true } : base;
+export async function resolveShareSubject(userId: string, scope: { accountId: string; projectId: string }): Promise<ShareSubject> {
+  return requestMemo(`share-subject:${userId}:${scope.projectId}`, async () => {
+    const [groupIds, guest] = await Promise.all([
+      requestMemo(`share-subject:${userId}`, async () => (await groupIdsOfUser(userId)).map((r) => r.groupId)),
+      // AD88: the guest verdict is per project, so the scope is required. Read
+      // from IAM's principal memo: no query for a request that authorized already.
+      import('../iam/authorize').then(({ userIsGuestIn }) => userIsGuestIn(userId, scope.accountId, scope.projectId)),
+    ]);
+    return { userId, groupIds, guest };
+  });
 }
 
 /* ─── Session sharing — default private; team-wide or select-members ───────────
@@ -233,7 +235,7 @@ export function isSessionVisibleTo(
 
   if (ownerId && ownerId === subject.userId) return true;
   // AD88: a session shared with the whole workspace does not reach its guests.
-  if (visibility === 'project') return subject.guest !== true;
+  if (visibility === 'project') return !subject.guest;
   if (visibility === 'restricted') {
     for (const g of grants) {
       if (g.principalType === 'member' && g.principalId === subject.userId) return true;

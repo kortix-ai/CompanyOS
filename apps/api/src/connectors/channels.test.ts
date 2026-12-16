@@ -89,7 +89,7 @@ describe('Slack curated defaults reach the outgoing request', () => {
     };
     const result = await handleCall(deps, {
       projectId: 'project-synthetic', accountId: 'account-synthetic',
-      subject: { userId: 'user-synthetic', groupIds: [] },
+      subject: { userId: 'user-synthetic', groupIds: [], guest: false },
       connectorSlug: SLACK_CHANNEL_CONNECTOR_SLUG, actionPath: 'get_history',
       args: { channel: 'C0PUBLIC', cursor: 'page+2=', oldest: '0.000001', latest: '9.999999', inclusive: false },
     });

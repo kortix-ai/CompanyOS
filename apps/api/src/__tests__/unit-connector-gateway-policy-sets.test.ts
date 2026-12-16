@@ -66,7 +66,7 @@ function makeDeps(opts: { base?: Policy[]; project?: Policy[]; loadPolicySet?: G
 const input = (policySet: string | null): CallInput => ({
   projectId: 'proj-1',
   accountId: 'acct-1',
-  subject: { userId: 'user-1', groupIds: [] },
+  subject: { userId: 'user-1', groupIds: [], guest: false },
   sessionId: 'sess-1',
   connectorSlug: 'gmail',
   actionPath: 'send_email',

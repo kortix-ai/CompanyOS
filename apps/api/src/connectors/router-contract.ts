@@ -8,6 +8,7 @@ import type { CatalogTools } from './catalog-tools';
 import type { ConnectorCatalogKind, ConnectorSurfaceVariant } from './connector-catalog';
 import type { UpdateConnectionCredentialInput } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
+import type { ShareSubject } from './share';
 import type { ConnectorRouterAuth } from './http-principal';
 import type { FeatureFlagKey } from '../feature-flags/registry';
 import type { ConnectorConnectOwner } from '../projects/lib/connection-access';
@@ -34,8 +35,8 @@ export interface ConnectorPrincipal {
   /** The presented account token's id, when the caller used one. With
    *  `sessionId`, identifies the agent session a Kortix App assertion names. */
   tokenId?: string | null;
-  /** The acting identity resolved to its group memberships. */
-  subject: { userId: string; groupIds: string[] };
+  /** The acting identity resolved to its group memberships and its guest verdict (AD88). */
+  subject: ShareSubject;
   /** Per-agent grant from the session token — restricts which connectors this
    *  agent may call. Null = no restriction (non-agent token). */
   agentGrant?: AgentGrant | null;

@@ -23,7 +23,7 @@ import {
   SYSTEM_ACTOR,
   type Writer,
 } from '../../iam/assignments';
-import { db } from '../../shared/db';
+import { db, withDbTransaction } from '../../shared/db';
 import { registerInviteRoutes, registerMemberInviteRoute } from './invites';
 import { grantAccountRole } from './member-role-write';
 import { canSeeSensitiveMemberColumns } from './member-visibility';
@@ -105,15 +105,58 @@ async function auditProjectAssignmentsRevoked(
   }
 }
 
-/** The user's live system `manager` row on one project, or null. */
-async function projectManagerAssignment(accountId: string, userId: string, projectId: string) {
+/** The key of the user's strongest live direct system role on one project (`manager`, then `member`), or null. */
+async function projectTierRole(accountId: string, userId: string, projectId: string): Promise<'manager' | 'member' | null> {
   const rows = await listAssignments({
     accountId,
     principal: { type: 'user', id: userId },
     scopeType: 'project',
     scopeId: projectId,
   });
-  return rows.find((row) => row.roleIsSystem && row.objectType === null && row.roleKey === 'manager') ?? null;
+  const keys = new Set(rows.filter((row) => row.roleIsSystem && row.objectType === null).map((row) => row.roleKey));
+  return keys.has('manager') ? 'manager' : keys.has('member') ? 'member' : null;
+}
+
+/**
+ * Put a member or a guest on one project tier (Drive-style Access Plan AD88).
+ * Every direct SYSTEM project row that the new rung must not keep changes:
+ * - to `guest`: every row above guest (`member`, `manager`, a retired tier).
+ *   A direct `member` row would keep member access.
+ * - to `member`: a `manager` row on the account's one workspace (as before),
+ *   and every `guest` row. A direct `guest` row has no use for a member.
+ * The account's one workspace needs no row (membership is access): the row
+ * goes. A project of a split_pending account keeps its reach at the new rung:
+ * an exclusive grant of the rung replaces the row.
+ */
+async function settleProjectTier(
+  writer: Writer,
+  accountId: string,
+  userId: string,
+  tier: 'member' | 'guest',
+  soleProjectId: string | null,
+  grantedBy: string,
+): Promise<void> {
+  const rows = await listAssignments({ accountId, principal: { type: 'user', id: userId }, scopeType: 'project', liveOnly: false });
+  const stale = rows.filter((row) => {
+    if (!row.roleIsSystem || row.objectType !== null || !row.scopeId) return false;
+    if (tier === 'guest') return row.roleKey !== 'guest';
+    return row.roleKey === 'guest' || (row.roleKey === 'manager' && row.scopeId === soleProjectId);
+  });
+  for (const row of stale) {
+    if (row.scopeId === soleProjectId) {
+      await auditAssignmentRevoked(writer, accountId, row);
+      await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, row.assignmentId));
+    } else {
+      await assignRole(SYSTEM_ACTOR, accountId, {
+        principal: { type: 'user', id: userId },
+        roleKey: tier,
+        scope: { type: 'project', id: row.scopeId! },
+        source: 'manual',
+        exclusive: true,
+        grantedBy,
+      });
+    }
+  }
 }
 
 // Routes are registered via this function (called by the orchestrator in the
@@ -448,9 +491,10 @@ export function registerMemberRoutes(): void {
           400,
         );
       }
-      const managerRow = soleProjectId ? await projectManagerAssignment(accountId, targetUserId, soleProjectId) : null;
-      const currentRole =
-        workspaceRoleFromRows(targetMembership.accountRole, managerRow ? 'manager' : null) ?? 'member';
+      // The strongest direct system row on the one workspace: a guest who still holds a
+      // `member` row reads as a member, so a change to guest settles it (AD88).
+      const workspaceRow = soleProjectId ? await projectTierRole(accountId, targetUserId, soleProjectId) : null;
+      const currentRole = workspaceRoleFromRows(targetMembership.accountRole, workspaceRow) ?? 'member';
 
       if (currentRole === newRole) {
         return c.json({
@@ -476,35 +520,36 @@ export function registerMemberRoutes(): void {
       }
 
       const writer = await actorOf(c, accountId);
-      if (targetMembership.accountRole !== newAccountRole) {
-        await auditAccountRoleRevoked(writer, accountId, targetUserId, newAccountRole);
-        // Demoting an owner also clears the super-admin bypass the owner held
-        // (`clearSuperAdminAfterOwnerLoss`, run by the exclusive grant).
-        await grantAccountRole(writer, accountId, targetUserId, newAccountRole);
-      }
+      // One transaction: the account role and the project rows change together,
+      // so no reader sees the new rung beside a row that outranks it.
+      await withDbTransaction(async () => {
+        if (targetMembership.accountRole !== newAccountRole) {
+          await auditAccountRoleRevoked(writer, accountId, targetUserId, newAccountRole);
+          // Demoting an owner also clears the super-admin bypass the owner held
+          // (`clearSuperAdminAfterOwnerLoss`, run by the exclusive grant).
+          await grantAccountRole(writer, accountId, targetUserId, newAccountRole);
+        }
 
-      if (newRole === 'owner' || newRole === 'admin') {
-        // Owners/admins get implicit Manager on every project; their direct
-        // project assignments would shadow nothing useful, so clean them up.
-        await auditProjectAssignmentsRevoked(writer, accountId, targetUserId);
-        await deleteProjectScopeAssignments(accountId, targetUserId);
-      } else if (newRole === 'manager' && soleProjectId) {
-        // The route asserted member.update; `SYSTEM_ACTOR` skips re-deriving
-        // project.members.manage, `grantedBy` names the caller.
-        await assignRole(SYSTEM_ACTOR, accountId, {
-          principal: { type: 'user', id: targetUserId },
-          roleKey: 'manager',
-          scope: { type: 'project', id: soleProjectId },
-          source: 'manual',
-          exclusive: true,
-          grantedBy: callerUserId,
-        });
-      } else if ((newRole === 'member' || newRole === 'guest') && managerRow) {
-        // Membership is access: a member (or a guest, AD88) needs no project
-        // row, so the manager row goes and nothing replaces it.
-        await auditAssignmentRevoked(writer, accountId, managerRow);
-        await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, managerRow.assignmentId));
-      }
+        if (newRole === 'owner' || newRole === 'admin') {
+          // Owners/admins get implicit Manager on every project; their direct
+          // project assignments would shadow nothing useful, so clean them up.
+          await auditProjectAssignmentsRevoked(writer, accountId, targetUserId);
+          await deleteProjectScopeAssignments(accountId, targetUserId);
+        } else if (newRole === 'manager' && soleProjectId) {
+          // The route asserted member.update; `SYSTEM_ACTOR` skips re-deriving
+          // project.members.manage, `grantedBy` names the caller.
+          await assignRole(SYSTEM_ACTOR, accountId, {
+            principal: { type: 'user', id: targetUserId },
+            roleKey: 'manager',
+            scope: { type: 'project', id: soleProjectId },
+            source: 'manual',
+            exclusive: true,
+            grantedBy: callerUserId,
+          });
+        } else if (newRole === 'member' || newRole === 'guest') {
+          await settleProjectTier(writer, accountId, targetUserId, newRole, soleProjectId, callerUserId);
+        }
+      });
       invalidateIamCacheForUser(targetUserId);
       if (newAccountRole === 'member' || newAccountRole === 'guest') {
         // An owner or admin reached every company drive; as a member (or a

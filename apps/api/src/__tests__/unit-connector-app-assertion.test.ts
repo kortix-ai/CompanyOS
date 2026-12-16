@@ -61,7 +61,7 @@ function deps(o: {
 const input: CallInput = {
   projectId: 'proj-1',
   accountId: 'acct-1',
-  subject: { userId: 'user-1', groupIds: [] },
+  subject: { userId: 'user-1', groupIds: [], guest: false },
   sessionId: 'sess-1',
   actingTokenId: 'tok-1',
   connectorSlug: 'reports-dashboard-api',

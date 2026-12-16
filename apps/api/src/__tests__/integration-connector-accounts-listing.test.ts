@@ -251,7 +251,7 @@ describe('why a call found no account', () => {
       accountId: ACCOUNT,
       projectId: PROJECT,
       sessionId: null,
-      subject: { userId: MEMBER, groupIds: [] },
+      subject: { userId: MEMBER, groupIds: [], guest: false },
       agentGrant: null,
     }).explainMissingConnector!(PROJECT, slug);
 

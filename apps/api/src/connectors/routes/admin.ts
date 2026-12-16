@@ -89,6 +89,9 @@ export function allowedSourceValidationResponse(c: Context, err: unknown): Respo
   return null;
 }
 
+/** The providers a connector creator (AD89, not an administrator) may add: each brings its own credential and writes kortix.yaml. */
+const CREATOR_PROVIDERS: ReadonlySet<unknown> = new Set(['composio', 'mcp', 'openapi', 'postman', 'graphql', 'http']);
+
 export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRouterDeps): void {
   // ── Admin: list connectors for the dashboard ─────────────────────────────
   app.openapi(
@@ -247,7 +250,7 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
       tags: ['connector'],
       summary: 'Create or update a connector in kortix.yaml',
       description:
-        'Add or update a connector. It is committed to kortix.yaml. Fields depend on provider. With the `path_access` flag on, a caller who holds `project.connector.create` but not `project.connector.write` (a member) adds a new connector only: the call behaves as `create_only: true`.',
+        'Add or update a connector. It is committed to kortix.yaml. Fields depend on provider. With the `path_access` flag on, a caller who holds `project.connector.create` but not `project.connector.write` (a member) adds a new connector only: the call behaves as `create_only: true`, and `provider` must be composio, mcp, openapi, postman, graphql or http (else 400 `provider_not_allowed`).',
       ...auth,
       request: {
         params: ProjectParam,
@@ -299,7 +302,16 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
       if (body?.create_only !== undefined && typeof body.create_only !== 'boolean') {
         return c.json({ error: 'create_only must be a boolean' }, 400);
       }
-      if (creatorOnly && body && typeof body === 'object') body.create_only = true;
+      if (creatorOnly && body && typeof body === 'object') {
+        // AD89: a creator adds a connector that brings its own credential.
+        // `computer` writes a row outside kortix.yaml and its reserved-slug
+        // checks; `channel` and `app` carry the workspace's channel install
+        // or an App's authority. Those stay administration.
+        if (!CREATOR_PROVIDERS.has(body.provider)) {
+          return c.json({ error: 'provider_not_allowed', code: 'provider_not_allowed', message: `A connector creator adds only providers ${[...CREATOR_PROVIDERS].join(', ')}.` }, 400);
+        }
+        body.create_only = true;
+      }
       const refused = await customSourceRefusal(c, deps, projectId, body);
       if (refused) return c.json(refused, 403);
       let authDiscovery: ConnectorAuthDiscovery | undefined;

@@ -67,7 +67,7 @@ const call = (actionPath: string) =>
   handleCall(deps(actionPath), {
     projectId: 'project-fake',
     accountId: 'account-fake',
-    subject: { userId: 'user-fake', groupIds: [] },
+    subject: { userId: 'user-fake', groupIds: [], guest: false },
     connectorSlug: 'linear',
     actionPath,
     args: {},
@@ -175,7 +175,7 @@ const callComposio = (actionPath: string, status: number, data: string) =>
   handleCall(composioDeps(actionPath, status, data), {
     projectId: 'project-fake',
     accountId: 'account-fake',
-    subject: { userId: 'user-fake', groupIds: [] },
+    subject: { userId: 'user-fake', groupIds: [], guest: false },
     connectorSlug: 'linear',
     actionPath,
     args: {},

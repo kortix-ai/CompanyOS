@@ -17,8 +17,8 @@ const SECRET = 'test-app-access-secret-at-least-32-characters';
 
 describe('Kortix App access', () => {
   test('defaults to owner-only Kortix access and supports every explicit mode', () => {
-    const owner = { userId: OWNER_ID, groupIds: [] };
-    const member = { userId: MEMBER_ID, groupIds: ['44444444-4444-4444-8444-444444444444'] };
+    const owner = { userId: OWNER_ID, groupIds: [], guest: false };
+    const member = { userId: MEMBER_ID, groupIds: ['44444444-4444-4444-8444-444444444444'], guest: false };
 
     expect(appAccessDecision({ mode: 'private', ownerId: OWNER_ID, grants: [], subject: owner })).toBe(true);
     expect(appAccessDecision({ mode: 'private', ownerId: OWNER_ID, grants: [], subject: member })).toBe(false);
@@ -38,11 +38,11 @@ describe('Kortix App access', () => {
 
   test('scopes the App to the team the same way a session is scoped', () => {
     const GROUP_ID = '44444444-4444-4444-8444-444444444444';
-    const owner = { userId: OWNER_ID, groupIds: [] as string[] };
-    const member = { userId: MEMBER_ID, groupIds: [GROUP_ID] };
+    const owner = { userId: OWNER_ID, groupIds: [] as string[], guest: false };
+    const member = { userId: MEMBER_ID, groupIds: [GROUP_ID], guest: false };
     const visible = (
       mode: Parameters<typeof appTeamScope>[0],
-      subject: { userId: string; groupIds: string[] },
+      subject: { userId: string; groupIds: string[]; guest: boolean },
       grants: Array<{ principalType: 'member' | 'group'; principalId: string }> = [],
       isProjectManager = false,
     ) => appVisibleToSubject({ mode, ownerId: OWNER_ID, grants, subject, isProjectManager });
@@ -87,10 +87,10 @@ describe('Kortix App access', () => {
       { principalType: 'group' as const, principalId: QR },
       { principalType: 'group' as const, principalId: ABS },
     ];
-    const inQrOnly = { userId: MEMBER_ID, groupIds: [QR] };
-    const inAbsOnly = { userId: MEMBER_ID, groupIds: [ABS] };
-    const inBoth = { userId: MEMBER_ID, groupIds: [QR, ABS, OTHER] };
-    const inNeither = { userId: MEMBER_ID, groupIds: [OTHER] };
+    const inQrOnly = { userId: MEMBER_ID, groupIds: [QR], guest: false };
+    const inAbsOnly = { userId: MEMBER_ID, groupIds: [ABS], guest: false };
+    const inBoth = { userId: MEMBER_ID, groupIds: [QR, ABS, OTHER], guest: false };
+    const inNeither = { userId: MEMBER_ID, groupIds: [OTHER], guest: false };
 
     for (const [name, subject] of [['first group only', inQrOnly], ['second group only', inAbsOnly], ['both groups', inBoth]] as const) {
       const input = { mode: 'restricted' as const, ownerId: null, grants, subject };
@@ -111,9 +111,9 @@ describe('Kortix App access', () => {
       { principalType: 'member' as const, principalId: OTHER_MEMBER },
       { principalType: 'group' as const, principalId: GROUP_ID },
     ];
-    const viaMember = { userId: OTHER_MEMBER, groupIds: [] as string[] };
-    const viaGroup = { userId: MEMBER_ID, groupIds: [GROUP_ID] };
-    const viaNeither = { userId: MEMBER_ID, groupIds: [] as string[] };
+    const viaMember = { userId: OTHER_MEMBER, groupIds: [] as string[], guest: false };
+    const viaGroup = { userId: MEMBER_ID, groupIds: [GROUP_ID], guest: false };
+    const viaNeither = { userId: MEMBER_ID, groupIds: [] as string[], guest: false };
     for (const subject of [viaMember, viaGroup]) {
       expect(appAccessDecision({ mode: 'restricted', ownerId: null, grants, subject })).toBe(true);
     }
@@ -127,10 +127,10 @@ describe('Kortix App access', () => {
     const A = '44444444-4444-4444-8444-444444444444';
     const B = '44444444-4444-4444-8444-444444444445';
     const C = '44444444-4444-4444-8444-444444444446';
-    const subjects: Array<{ userId: string; groupIds: string[] }> = [
-      { userId: MEMBER_ID, groupIds: [A] },
-      { userId: MEMBER_ID, groupIds: [B] },
-      { userId: MEMBER_ID, groupIds: [A, B] },
+    const subjects: Array<{ userId: string; groupIds: string[]; guest: boolean }> = [
+      { userId: MEMBER_ID, groupIds: [A], guest: false },
+      { userId: MEMBER_ID, groupIds: [B], guest: false },
+      { userId: MEMBER_ID, groupIds: [A, B], guest: false },
     ];
     const steps: Array<Array<{ principalType: 'member' | 'group'; principalId: string }>> = [
       [{ principalType: 'group', principalId: B }],
@@ -148,7 +148,7 @@ describe('Kortix App access', () => {
       }
     }
     // The two-group subject is admitted from the first step on and never loses it.
-    const inBoth = subjects[2] ?? { userId: MEMBER_ID, groupIds: [] as string[] };
+    const inBoth = subjects[2] ?? { userId: MEMBER_ID, groupIds: [] as string[], guest: false };
     for (const grants of steps) {
       expect(appAccessDecision({ mode: 'restricted', ownerId: null, grants, subject: inBoth })).toBe(true);
     }
@@ -163,8 +163,8 @@ describe('Kortix App access', () => {
     const GROUP_ID = '44444444-4444-4444-8444-444444444444';
     const MODES = ['private', 'restricted', 'project', 'password', 'public'] as const;
     const SUBJECTS = [
-      { name: 'owner', subject: { userId: OWNER_ID, groupIds: [] as string[] } },
-      { name: 'member', subject: { userId: MEMBER_ID, groupIds: [GROUP_ID] } },
+      { name: 'owner', subject: { userId: OWNER_ID, groupIds: [] as string[], guest: false } },
+      { name: 'member', subject: { userId: MEMBER_ID, groupIds: [GROUP_ID], guest: false } },
     ];
     const GRANTS = [
       [],
@@ -200,7 +200,7 @@ describe('Kortix App access', () => {
     // for any made through a credential carrying no user. `private` means "only
     // the creator", so with nobody to match, these were listed to managers and
     // openable by NOBODY — 403 to the only people who could have fixed them.
-    const manager = { userId: MEMBER_ID, groupIds: [] as string[] };
+    const manager = { userId: MEMBER_ID, groupIds: [] as string[], guest: false };
     const orphan = { mode: 'private' as const, ownerId: null, grants: [], subject: manager };
 
     expect(appAccessDecision(orphan)).toBe(false);

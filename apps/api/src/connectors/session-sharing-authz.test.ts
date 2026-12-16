@@ -9,7 +9,7 @@ import {
   type ShareSubject,
 } from './share';
 
-const subject = (userId: string, groupIds: string[] = []): ShareSubject => ({ userId, groupIds });
+const subject = (userId: string, groupIds: string[] = []): ShareSubject => ({ userId, groupIds, guest: false });
 const member = (id: string): SecretGrant => ({ principalType: 'member', principalId: id });
 const group = (id: string): SecretGrant => ({ principalType: 'group', principalId: id });
 

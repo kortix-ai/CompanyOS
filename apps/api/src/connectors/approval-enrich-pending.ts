@@ -9,6 +9,7 @@ import { connectorCalls, connectors } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
+import { userIsGuestIn } from '../iam/authorize';
 import { isPlainRecord } from './args-preview';
 import { approvalNotExpired, isApprovalExpired } from './approval-expiry';
 import {
@@ -52,7 +53,8 @@ async function enricherContextFor(
     accountId: call.accountId,
     projectId: call.projectId,
     sessionId: call.sessionId,
-    subject: { userId: call.actingUserId, groupIds: [] },
+    // AD88: the held call's caller, judged in its project as every gateway principal is.
+    subject: { userId: call.actingUserId, groupIds: [], guest: await userIsGuestIn(call.actingUserId, call.accountId, call.projectId) },
     requestedConnectorAccount: call.connectionId,
   };
   const connection = await resolveActiveConnectorConnection(principal, row);

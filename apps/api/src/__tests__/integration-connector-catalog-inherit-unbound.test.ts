@@ -60,7 +60,7 @@ function principalFor(sessionId: string | null) {
     accountId: ACCOUNT,
     projectId: PROJECT,
     sessionId,
-    subject: { userId: USER, groupIds: [] },
+    subject: { userId: USER, groupIds: [], guest: false },
     // Agent grant allows both connectors, so the agent-grant filter is not the
     // thing hiding them — the binding resolution is.
     agentGrant: { agent: 'test', connectors: ['veyris', 'unbound', 'revoked'], permissions: [] },

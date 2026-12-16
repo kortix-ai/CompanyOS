@@ -325,9 +325,10 @@ export interface SessionListViewer {
   /**
    * The viewer reaches the project as a guest (Drive-style Access Plan AD88,
    * `ShareSubject.guest`): a session shared with the whole workspace
-   * (`visibility = 'project'`) does not list for them. Absent: false.
+   * (`visibility = 'project'`) does not list for them. REQUIRED: a builder
+   * that omits it would list those sessions to a guest.
    */
-  guest?: boolean;
+  guest: boolean;
 }
 
 /**
@@ -396,7 +397,7 @@ export function sessionListViewerSql(viewer: SessionListViewer): SQL {
       or ${t.parentSessionId} in (select p.session_id from ${projectSessions} as p where p.group_id in (${sharedList}))
       or ${t.metadata} ->> 'spawned_by_session' in (select p.session_id from ${projectSessions} as p where p.group_id in (${sharedList})))`;
   // AD88: `visibility = 'project'` names everyone in the workspace but its guests.
-  const everyone = viewer.guest === true ? sql`` : sql` or ${t.visibility} = 'project'`;
+  const everyone = viewer.guest ? sql`` : sql` or ${t.visibility} = 'project'`;
   const byRules = sql`(${t.createdBy} = ${viewer.viewerId}${everyone}
     or (${t.visibility} = 'restricted' and ${granted})${throughGroup ? sql` or ${throughGroup}` : sql``})`;
   // Oversight and the trigger-run manager override are a human's powers only.

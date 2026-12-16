@@ -38,10 +38,10 @@ beforeAll(async () => {
 afterAll(async () => { await db.delete(accounts).where(eq(accounts.accountId, accountId)); });
 
 async function selected(principal: TriggerReaderPrincipal, bound: string | null) {
-  const viewer: SessionListViewer = { scope: 'visible', viewerId, boundCredentialSessionId: bound, canManageProject: false, accountSessionOversight: false, agentPrincipal: bound !== null, hiddenSpaceIds: new Set([hiddenId]), readerPrincipal: principal };
+  const viewer: SessionListViewer = { scope: 'visible', viewerId, boundCredentialSessionId: bound, canManageProject: false, accountSessionOversight: false, agentPrincipal: bound !== null, hiddenSpaceIds: new Set([hiddenId]), readerPrincipal: principal, guest: false };
   const sqlRows = await db.select().from(projectSessions).where(and(eq(projectSessions.projectId, projectId), sessionListViewerSql(viewer)));
   const rows = await db.select().from(projectSessions).where(eq(projectSessions.projectId, projectId));
-  const jsRows = selectSessionRowsForViewer({ rows, scope: 'visible', subject: { userId: viewerId, groupIds: [] }, canManageProject: false, callerSessionId: bound, boundCredentialSessionId: bound, agentPrincipal: bound !== null, hiddenSpaceIds: new Set([hiddenId]), readerPrincipal: principal, readerExcludedSpaceIds: new Set([dmId]), grantsBySession: new Map(), runtimeStatusBySession: new Map() }).items;
+  const jsRows = selectSessionRowsForViewer({ rows, scope: 'visible', subject: { userId: viewerId, groupIds: [], guest: false }, canManageProject: false, callerSessionId: bound, boundCredentialSessionId: bound, agentPrincipal: bound !== null, hiddenSpaceIds: new Set([hiddenId]), readerPrincipal: principal, readerExcludedSpaceIds: new Set([dmId]), grantsBySession: new Map(), runtimeStatusBySession: new Map() }).items;
   return { sql: sqlRows.map((row) => row.branchName).sort(), js: jsRows.map(({ row }) => row.branchName).sort() };
 }
 

@@ -53,7 +53,7 @@ function row(
   };
 }
 
-const subject = { userId: VIEWER_ID, groupIds: [] };
+const subject = { userId: VIEWER_ID, groupIds: [], guest: false };
 
 describe('selectSessionRowsForViewer', () => {
   test('normal project inventory hides a deleted session even with account oversight', () => {
@@ -355,7 +355,7 @@ describe('mergeSessionOwnerIdentities', () => {
 
 describe('backend credential session isolation', () => {
   const WRAPPER = '33333333-3333-4333-8333-333333333333';
-  const wrapperSubject = { userId: WRAPPER, groupIds: [] };
+  const wrapperSubject = { userId: WRAPPER, groupIds: [], guest: false };
 
   const alice = row('aaaa1111-1111-4111-8111-111111111111', {
     createdBy: WRAPPER,
@@ -643,7 +643,7 @@ describe('selectSessionRowsForViewer — agent principal (spec §2)', () => {
       ],
       scope: 'visible',
       canManageProject: false,
-      subject: { userId: VIEWER_ID, groupIds: [] },
+      subject: { userId: VIEWER_ID, groupIds: [], guest: false },
       grantsBySession: new Map(),
       callerSessionId: 'agent-own',
       boundCredentialSessionId: 'agent-own',
@@ -659,7 +659,7 @@ describe('selectSessionRowsForViewer — agent principal (spec §2)', () => {
       rows: [row('agent-own'), row('launcher-private')],
       scope: 'visible',
       canManageProject: false,
-      subject: { userId: VIEWER_ID, groupIds: [] },
+      subject: { userId: VIEWER_ID, groupIds: [], guest: false },
       grantsBySession: new Map(),
       callerSessionId: 'agent-own',
       boundCredentialSessionId: 'agent-own',

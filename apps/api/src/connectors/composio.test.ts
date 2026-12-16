@@ -1177,7 +1177,7 @@ test('gateway executes Composio with selected-row metadata and never exposes a s
   const result = await handleCall(deps, {
     projectId: 'project-1',
     accountId: 'account-1',
-    subject: { userId: 'user-1', groupIds: [] },
+    subject: { userId: 'user-1', groupIds: [], guest: false },
     sessionId: 'kortix-session-1',
     connectorSlug: 'gmail',
     actionPath: 'send_email',
@@ -1277,7 +1277,7 @@ test('gateway fails closed with needs_auth when it cannot record a started Compo
     const result = await handleCall(deps, {
       projectId: 'project-1',
       accountId: 'account-1',
-      subject: { userId: 'user-1', groupIds: [] },
+      subject: { userId: 'user-1', groupIds: [], guest: false },
       sessionId: 'kortix-session-1',
       connectorSlug: 'gmail',
       actionPath: 'get_profile',

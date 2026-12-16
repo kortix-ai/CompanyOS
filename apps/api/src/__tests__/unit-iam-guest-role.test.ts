@@ -49,10 +49,18 @@ describe('the guest rung of the workspace ladder (AD88)', () => {
     expect(objectGrantReaches({ principalType: 'group', principalId: GROUP }, PERSON, new Set([GROUP]), true)).toBe(true);
   });
 
-  test('the guest tier is the system role key guest only', () => {
-    expect(guestTier({ key: 'guest' })).toBe(true);
-    expect(guestTier({ key: 'member' })).toBe(false);
-    expect(guestTier(null)).toBe(false);
+  test('the guest tier is the system role key guest, or an account guest with no stronger system role', () => {
+    expect(guestTier({ key: 'guest' }, 'guest')).toBe(true);
+    expect(guestTier({ key: 'guest' }, 'member')).toBe(true);
+    expect(guestTier({ key: 'member' }, 'member')).toBe(false);
+    expect(guestTier(null, 'member')).toBe(false);
+    expect(guestTier(null, null)).toBe(false);
+    // Strix finding 5: on a split_pending workspace an account guest holds no
+    // implicit tier. A custom project role only (no system role) keeps them a guest.
+    expect(guestTier(null, 'guest')).toBe(true);
+    // A stronger system role on the project is that role.
+    expect(guestTier({ key: 'member' }, 'guest')).toBe(false);
+    expect(guestTier({ key: 'manager' }, 'guest')).toBe(false);
   });
 });
 

@@ -198,7 +198,7 @@ describe('Slack writes follow the Slack workspace link, on real install rows', (
       const res = await handleCall(deps, {
         projectId,
         accountId: mine.account_id,
-        subject: { userId: crypto.randomUUID(), groupIds: [] },
+        subject: { userId: crypto.randomUUID(), groupIds: [], guest: false },
         connectorSlug: 'kortix_slack',
         actionPath: 'send_message',
         args,
@@ -579,7 +579,7 @@ describe('Telegram writes stay in the chat that started or is bound to the sessi
       const res = await handleCall(deps, {
         projectId: mine.project_id,
         accountId: mine.account_id,
-        subject: { userId: crypto.randomUUID(), groupIds: [] },
+        subject: { userId: crypto.randomUUID(), groupIds: [], guest: false },
         sessionId,
         connectorSlug: 'kortix_telegram',
         actionPath: 'send_message',

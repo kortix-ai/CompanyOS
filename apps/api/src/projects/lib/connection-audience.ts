@@ -11,7 +11,7 @@
 // A namespace import, not named ones: `session-connector-bindings.ts` imports
 // this module, and suites that stub `iam/authorize` with an explicit export
 // list would otherwise fail to LINK on a name they omit. Every stub returns an
-// empty grant map, which answers `open` before the other two are touched.
+// empty grant map and no guest, which answers `open` before the others are touched.
 import * as iamAuthorize from '../../iam/authorize';
 import type { ConnectionAudienceReach } from './connection-access';
 
@@ -33,14 +33,23 @@ export function audienceReachOf(
   agentId: string | null = null,
   /** The person is a workspace owner or admin: admin roles reach every shared account. */
   personIsManager = false,
+  /** The person is a guest (AD88, `userIsGuestIn`). */
+  personIsGuest = false,
 ): ConnectionAudienceReach {
-  if (!grants || grants.length === 0) return 'open';
-  if (grants.some((grant) => grant.principalType === 'project')) return 'open';
+  // AD88: a guest is never "everyone in the workspace". Without an agent that
+  // stands in for them (a shared agent's session), only a grant that names
+  // them or their team reaches them.
+  const guestAlone = personIsGuest && !agentId;
+  if (!guestAlone) {
+    if (!grants || grants.length === 0) return 'open';
+    if (grants.some((grant) => grant.principalType === 'project')) return 'open';
+  }
+  if (!grants) return 'out';
   if (agentId && grants.some((grant) => grant.principalType === 'service_account' && grant.principalId === agentId)) {
     return 'agent';
   }
   if (userId && personIsManager) return 'in';
-  if (userId && grants.some((grant) => iamAuthorize.objectGrantReaches(grant, userId, groupIds))) return 'in';
+  if (userId && grants.some((grant) => iamAuthorize.objectGrantReaches(grant, userId, groupIds, guestAlone))) return 'in';
   return 'out';
 }
 
@@ -71,14 +80,19 @@ export async function loadConnectionAudience(input: {
   /** The calling session's agent service account, when it acts as one. */
   agentId?: string | null;
 }): Promise<(connectionId: string) => ConnectionAudienceReach> {
-  const grants = await iamAuthorize.loadObjectGrants(input.projectId, 'connection');
-  if (grants.size === 0) return () => 'open';
   const userId = input.userId ? input.userId : null;
+  const agentId = input.agentId ?? null;
+  const [grants, guest] = await Promise.all([
+    iamAuthorize.loadObjectGrants(input.projectId, 'connection'),
+    // AD88: only a person with no agent that stands in can be closed out as a guest.
+    userId && !agentId ? iamAuthorize.userIsGuestIn(userId, input.accountId, input.projectId) : false,
+  ]);
+  if (grants.size === 0 && !guest) return () => 'open';
   const record = userId
     ? await iamAuthorize.resolvePrincipal({ type: 'user', id: userId }, input.accountId)
     : null;
   const groupIds = new Set(record?.groupIds ?? []);
   // An owner or admin holds `*`: as a person (never through an agent) they reach every shared account.
   const manager = record?.kind === 'member' && iamAuthorize.isImplicitManager(record.accountRoleKey ?? null);
-  return (objectId) => audienceReachOf(grants.get(objectId), userId, groupIds, input.agentId ?? null, manager);
+  return (objectId) => audienceReachOf(grants.get(objectId), userId, groupIds, agentId, manager, guest);
 }

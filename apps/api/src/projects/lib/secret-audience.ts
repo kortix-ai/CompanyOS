@@ -55,10 +55,23 @@ interface AudienceGrant {
 /** One value's grants, resolved for one subject. Pure. */
 export function secretReachOf(
   grants: readonly AudienceGrant[] | undefined,
-  subject: { personId: string | null; groupIds: ReadonlySet<string>; agentId: string | null; personIsManager?: boolean },
+  subject: {
+    personId: string | null;
+    groupIds: ReadonlySet<string>;
+    agentId: string | null;
+    personIsManager?: boolean;
+    /** The person calls directly (no session) and is a guest (AD88, `userIsGuestIn`). */
+    personIsGuest?: boolean;
+  },
 ): SecretReach | 'out' {
-  if (!grants || grants.length === 0) return 'open';
-  if (grants.some((grant) => grant.principalType === 'project')) return 'open';
+  // AD88: a guest is never "everyone in the workspace". A guest who calls with
+  // no session (no agent stands in) reaches only a value shared with them or
+  // their team.
+  if (!subject.personIsGuest) {
+    if (!grants || grants.length === 0) return 'open';
+    if (grants.some((grant) => grant.principalType === 'project')) return 'open';
+  }
+  if (!grants) return 'out';
   // An owner or admin holds `*`: as a person (never through an agent) they reach every shared value.
   if (subject.personId && subject.personIsManager) return 'person';
   if (
@@ -78,6 +91,33 @@ export function secretReachOf(
     return 'agent';
   }
   return 'out';
+}
+
+/**
+ * A person who calls with no session is both subjects
+ * ({@link secretAudienceSubject}): no agent stands in for them. Only such a
+ * caller is closed out as a guest (AD88).
+ */
+function directPerson(subject: SecretAudienceSubject): string | null {
+  return subject.personId !== null && subject.agentId === subject.personId ? subject.personId : null;
+}
+
+/**
+ * {@link secretAudienceSubject}, lazy only when a session must be looked up:
+ * a direct caller resolves with no read, so {@link filterSecretRowsByAudience}
+ * can close it out as a guest (AD88) on a project with no `secret` grant.
+ */
+export function secretSubjectOf(input: {
+  projectId: string;
+  accountId?: string | null;
+  sessionId?: string | null;
+  actorUserId?: string | null;
+}): SecretAudienceSubject | (() => Promise<SecretAudienceSubject>) {
+  if (!input.sessionId) {
+    const actor = input.actorUserId ?? null;
+    return { personId: actor, agentId: actor };
+  }
+  return () => secretAudienceSubject(input);
 }
 
 /** Who a session — or, without one, the direct caller — acts as. */
@@ -120,7 +160,9 @@ export async function filterSecretRowsByAudience<T extends { secretId: string }>
   if (input.rows.length === 0) return [];
   const { loadObjectGrants } = await import('../../iam/authorize');
   const grants = await loadObjectGrants(input.projectId, 'secret');
-  if (grants.size === 0) return input.rows.map((row) => ({ ...row, audience: 'open' as const }));
+  // A direct caller (a plain subject) may be a guest (AD88): `loadSecretReach` decides.
+  const direct = typeof input.subject !== 'function' && directPerson(input.subject) !== null;
+  if (grants.size === 0 && !direct) return input.rows.map((row) => ({ ...row, audience: 'open' as const }));
   const reachOf = await loadSecretReach({
     projectId: input.projectId,
     accountId: input.accountId ?? null,
@@ -142,15 +184,19 @@ export async function loadSecretReach(input: {
 }): Promise<(secretId: string) => SecretReach | 'out'> {
   const iamAuthorize = await import('../../iam/authorize');
   const grants = await iamAuthorize.loadObjectGrants(input.projectId, 'secret');
-  if (grants.size === 0) return () => 'open';
+  const direct = directPerson(input.subject);
+  if (grants.size === 0 && direct === null) return () => 'open';
   const accountId = input.accountId ?? (await projectAccountId(input.projectId));
+  // AD88: a guest who calls with no session reaches only values shared with them.
+  const personIsGuest = direct !== null && accountId !== null && (await iamAuthorize.userIsGuestIn(direct, accountId, input.projectId));
+  if (grants.size === 0 && !personIsGuest) return () => 'open';
   // No account = no way to resolve groups: a group grant then reaches nobody.
   const record =
     accountId && input.subject.personId
       ? await iamAuthorize.resolvePrincipal({ type: 'user', id: input.subject.personId }, accountId)
       : null;
   const personIsManager = record?.kind === 'member' && iamAuthorize.isImplicitManager(record.accountRoleKey ?? null);
-  const subject = { ...input.subject, groupIds: new Set(record?.groupIds ?? []), personIsManager };
+  const subject = { ...input.subject, groupIds: new Set(record?.groupIds ?? []), personIsManager, personIsGuest };
   return (secretId) => secretReachOf(grants.get(secretId), subject);
 }
 

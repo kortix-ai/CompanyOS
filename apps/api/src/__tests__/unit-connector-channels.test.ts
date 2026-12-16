@@ -344,7 +344,7 @@ function makeDeps(body: string, status = 200) {
 const input: CallInput = {
   projectId: 'proj-1',
   accountId: 'acct-1',
-  subject: { userId: 'u1', groupIds: [] },
+  subject: { userId: 'u1', groupIds: [], guest: false },
   sessionId: 'sess-1',
   connectorSlug: 'slack',
   actionPath: 'send_message',

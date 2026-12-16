@@ -129,14 +129,14 @@ function callAs(connectionId: string) {
     accountId: ACCOUNT,
     projectId: PROJECT,
     sessionId: null,
-    subject: { userId: OWNER, groupIds: [] },
+    subject: { userId: OWNER, groupIds: [], guest: false },
     agentGrant: null,
     requestedConnectorAccount: connectionId,
   };
   return handleCall(makeDbGatewayDeps(principal), {
     projectId: PROJECT,
     accountId: ACCOUNT,
-    subject: { userId: OWNER, groupIds: [] },
+    subject: { userId: OWNER, groupIds: [], guest: false },
     sessionId: null,
     connectorSlug: 'gmail',
     actionPath: 'get_profile',

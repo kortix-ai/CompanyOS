@@ -497,15 +497,17 @@ describe.if(hasDatabase)('GET /v1/accounts/:accountId/iam/roles', () => {
       roles: Array<{ role_id: string; key: string; is_system: boolean; resource_type: string }>;
     };
     const system = roles.filter((r) => r.is_system);
-    // All SIX seeded rows, the object-grant marker included — it is a system
-    // role, and the edit guards have to recognise it. The three Files folder
-    // roles are seeded too but never listed: they are only the level of a
-    // folder grant, set from the Files access dialog.
+    // All EIGHT seeded rows, the object-grant marker included — it is a system
+    // role, and the edit guards have to recognise it. The guest pair is AD88.
+    // The three Files folder roles are seeded too but never listed: they are
+    // only the level of a folder grant, set from the Files access dialog.
     expect(system.map((r) => `${r.resource_type}:${r.key}`).sort()).toEqual([
       'account:admin',
+      'account:guest',
       'account:member',
       'account:owner',
       'project:agent-user',
+      'project:guest',
       'project:manager',
       'project:member',
     ]);

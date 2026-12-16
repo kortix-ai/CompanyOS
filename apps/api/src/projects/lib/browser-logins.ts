@@ -27,7 +27,7 @@ import { encryptProjectSecret } from '../secrets/envelope';
 import { resolveProjectSecretForConsumer } from '../secrets/consumer-resolution';
 import { isValidSecretName } from '../secrets/grant-policy';
 import { type RequestAccess, requestAccessFields } from '../../iam/request-access';
-import { filterSecretRowsByAudience, secretAudienceSubject, setSecretAudience } from './secret-audience';
+import { filterSecretRowsByAudience, secretSubjectOf, setSecretAudience } from './secret-audience';
 import {
   resolveSessionSecretReach,
   type SessionWithheldSecrets,
@@ -209,13 +209,12 @@ export async function listBrowserLogins(input: {
   const reachable = await filterSecretRowsByAudience({
     projectId: input.projectId,
     accountId: input.accountId,
-    subject: () =>
-      secretAudienceSubject({
-        projectId: input.projectId,
-        accountId: input.accountId,
-        sessionId: input.sessionId,
-        actorUserId: input.actorUserId,
-      }),
+    subject: secretSubjectOf({
+      projectId: input.projectId,
+      accountId: input.accountId,
+      sessionId: input.sessionId,
+      actorUserId: input.actorUserId,
+    }),
     rows,
   });
   let reach: Awaited<ReturnType<typeof resolveSessionSecretReach>> = null;
@@ -294,13 +293,12 @@ export async function resolveBrowserLogin(input: {
   const rows = await filterSecretRowsByAudience({
     projectId: input.projectId,
     accountId: input.accountId,
-    subject: () =>
-      secretAudienceSubject({
-        projectId: input.projectId,
-        accountId: input.accountId,
-        sessionId: input.sessionId,
-        actorUserId: input.actorUserId,
-      }),
+    subject: secretSubjectOf({
+      projectId: input.projectId,
+      accountId: input.accountId,
+      sessionId: input.sessionId,
+      actorUserId: input.actorUserId,
+    }),
     rows: allRows,
   });
   const logins = rows.filter((row) => row.consumer === 'browser' && row.active);

@@ -158,8 +158,8 @@ function launch(sessionId: string) {
 /** The agent's own call through the real gateway, naming no account. */
 function agent(sessionId: string, actionPath: string, args: Record<string, unknown> = {}) {
   return handleCall(
-    makeDbGatewayDeps({ userId: USER, accountId: project.account_id, projectId: project.project_id, sessionId, subject: { userId: USER, groupIds: [] }, agentGrant: null } as never),
-    { projectId: project.project_id, accountId: project.account_id, subject: { userId: USER, groupIds: [] }, sessionId, connectorSlug: 'kortix-browser', actionPath, args },
+    makeDbGatewayDeps({ userId: USER, accountId: project.account_id, projectId: project.project_id, sessionId, subject: { userId: USER, groupIds: [], guest: false }, agentGrant: null } as never),
+    { projectId: project.project_id, accountId: project.account_id, subject: { userId: USER, groupIds: [], guest: false }, sessionId, connectorSlug: 'kortix-browser', actionPath, args },
   ) as Promise<{ status: string; risk?: string; output?: Record<string, unknown>; reason?: string; message?: string }>;
 }
 

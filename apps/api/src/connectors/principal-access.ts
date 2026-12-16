@@ -22,6 +22,8 @@
  *      parent first (`inheritedGrants`). A child that runs as a different
  *      named agent uses only its own grant (`inheritableGrants`): every
  *      principal holds its own access and asks for what it lacks.
+ *   5. A GUEST (Drive-style Access Plan AD88) with no session reaches no
+ *      workspace connector: a guest acts through the agents shared with them.
  *
  * The channel allowance is deliberately narrow: only the channel connector(s)
  * for the platform that created THIS session or an ancestor, resolved
@@ -54,6 +56,10 @@ export interface ConnectorAccessPrincipal {
    * kortix-agent/agent-capabilities-db.ts). Absent or empty: no per-agent limit.
    */
   withheldCapabilities?: readonly BotCapability[];
+  /** The caller's share subject. `guest` (AD88) closes every workspace connector to a call with no session. */
+  subject?: { guest: boolean } | null;
+  /** The caller's session. Null or absent: a direct call (a person's token). */
+  sessionId?: string | null;
 }
 
 /** `slug` MUST be canonical (`canonicalConnectorAlias`). */
@@ -63,6 +69,10 @@ export function principalMayUseConnector(
 ): boolean {
   // The platform connectors (the Kortix API, Kortix Toolbox): their own rules decide, never the connector list.
   if (slug === KORTIX_CONNECTOR_SLUG || slug === TOOLBOX_CONNECTOR_SLUG) return true;
+  // AD88: a guest uses a workspace connector only through a shared agent's
+  // session. A direct call reaches none: no account, `auth.secret` or channel
+  // install of the workspace. Kortix Vault keeps its per-caller sharing.
+  if (principal.subject?.guest === true && !principal.sessionId) return isPerCallerConnectorSlug(slug);
   // A capability the caller's agent does not hold is closed to it before any other rule.
   const capability = capabilityOfConnectorSlug(slug);
   if (capability && principal.withheldCapabilities?.includes(capability)) return false;

@@ -4,7 +4,7 @@ import type { SecretConsumer, SecretEgressPolicy, SecretStrategy } from '../../s
 import { recordAuditEvent } from '../../shared/audit';
 import { createFirstInWindow } from '../../shared/audit-dedupe';
 import { db } from '../../shared/db';
-import { filterSecretRowsByAudience, secretAudienceSubject } from '../lib/secret-audience';
+import { filterSecretRowsByAudience, secretSubjectOf } from '../lib/secret-audience';
 import { SecretUndecryptableError } from '../../secrets/undecryptable';
 import { decryptProjectSecret } from './envelope';
 import { secretAudienceRank } from './grant-policy';
@@ -260,13 +260,12 @@ async function loadProjectSecretConsumerRows(
   const reachable = await filterSecretRowsByAudience({
     projectId: input.projectId,
     accountId,
-    subject: () =>
-      secretAudienceSubject({
-        projectId: input.projectId,
-        accountId,
-        sessionId: input.sessionId,
-        actorUserId: input.actorUserId,
-      }),
+    subject: secretSubjectOf({
+      projectId: input.projectId,
+      accountId,
+      sessionId: input.sessionId,
+      actorUserId: input.actorUserId,
+    }),
     rows,
   });
   type Row = (typeof reachable)[number];

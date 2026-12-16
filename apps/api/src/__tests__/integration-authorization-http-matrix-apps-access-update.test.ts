@@ -51,7 +51,7 @@ registerAuthorizationMatrix('apps-access-update', {
       const body = await response.json();
       if (allowed) {
         changed = true;
-        expect(body).toEqual({ mode: 'private', revision: 2, member_ids: [], group_ids: [], password_configured: false, viewer_token_scope: 'off' });
+        expect(body).toEqual({ mode: 'private', revision: 2, member_ids: [], group_ids: [], agent_ids: [], password_configured: false, viewer_token_scope: 'off' });
       } else expect(body.message ?? body.error).toEqual(expect.any(String));
     }
     if (changed) {

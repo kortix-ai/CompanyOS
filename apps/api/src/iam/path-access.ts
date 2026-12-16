@@ -2195,6 +2195,17 @@ export function fileAgents(path: string, tree: string, f: Pick<WriteLevelFacts, 
  * `root` (AD91 puts each connector in `connectors/<name>/connector.yaml`).
  * Null: no create permission covers it.
  */
+/**
+ * AD89 (Strix findings 6 and 7): the write action of each kind a person may
+ * create. A person who holds it is out of the creator reach rule
+ * (config-source/creator-reach.ts): they may give an agent any line and bind
+ * any secret their level lets them save.
+ */
+export const CREATOR_WRITE_ACTION: Readonly<Record<'agent' | 'connector', string>> = {
+  agent: PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+  connector: PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+};
+
 export function createdKindOf(path: string, root: string): 'agent' | 'connector' | null {
   if (agentOfTree(levelTreePath(path, root)) !== null) return 'agent';
   return configFolderOf(path) === 'connectors' || configFolderOf(configRootRelative(path, root)) === 'connectors' ? 'connector' : null;

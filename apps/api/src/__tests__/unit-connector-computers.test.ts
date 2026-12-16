@@ -196,7 +196,7 @@ function input(args: Record<string, unknown>): CallInput {
   return {
     projectId: 'proj-1',
     accountId: 'acct-1',
-    subject: { userId: 'u1', groupIds: [] },
+    subject: { userId: 'u1', groupIds: [], guest: false },
     sessionId: 'sess-1',
     connectorSlug: COMPUTER.slug,
     actionPath: 'fs.read',

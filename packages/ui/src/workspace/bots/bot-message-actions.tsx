@@ -154,7 +154,7 @@ export function BotMessageActions({
   at?: string;
   /** Which side of the bubble the actions sit on: `start` right of it (a reply, someone else's message), `end` left of it (your own). */
   side?: 'start' | 'end';
-  /** The page of the session that wrote this reply: the menu adds "View work". Absent: no such session. */
+  /** The page of the session that wrote this reply (the menu adds "View work"), or that works on your message (a button). Absent: no such session. */
   workHref?: string;
   /** The session "Remind me" sets its reminder on. Absent: the scope's session. */
   remindSessionId?: string;
@@ -228,7 +228,18 @@ export function BotMessageActions({
   );
   // One order on both sides, so the eye finds the same control in the same place:
   // Copy, Reply, More. A person's message has no More menu.
-  const actions = reply ? [copyButton, replyButton, moreMenu] : [copyButton, replyButton];
+  // Your own message opens the session that works on it: there is no More menu to hold the link.
+  const workButton =
+    !reply && workHref ? (
+      <Hint key="work" label={t('chat.viewWork')} side="top">
+        <Button asChild variant="ghost" size="icon-xs" className={ACTION}>
+          <Link href={workHref} aria-label={t('chat.viewWork')}>
+            <ArrowUpRightIcon />
+          </Link>
+        </Button>
+      </Hint>
+    ) : null;
+  const actions = reply ? [copyButton, replyButton, moreMenu] : [copyButton, replyButton, workButton];
   return (
     <div
       data-slot="message-actions"

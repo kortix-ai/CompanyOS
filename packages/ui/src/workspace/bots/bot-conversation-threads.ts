@@ -148,6 +148,9 @@ function aboutText(message: BotMessage): string {
 export function chatTimeline({ messages, workers, waitingRoots = [], now, background = [] }: ChatTimelineInput): ConversationItem[] {
   const running = runningRoots(workers);
   const replies = repliesByRoot(messages);
+  // The session of each thread, the newest run of it: a person's message opens the work it started.
+  const sessionOf = new Map<string, string>();
+  for (const worker of workers ?? []) if (worker.thread_root_id && worker.session_id && !sessionOf.has(worker.thread_root_id)) sessionOf.set(worker.thread_root_id, worker.session_id);
   const threadOf = (message: BotMessage) => message.thread_root_id ?? message.message_id;
   const out: ConversationItem[] = [];
   /** The newest message of each thread so far, and the newest person message: what the next one is read against. */
@@ -157,7 +160,9 @@ export function chatTimeline({ messages, workers, waitingRoots = [], now, backgr
   const items = threadedItems(messages);
   for (const [index, message] of messages.entries()) {
     const thread = threadOf(message);
-    const item = items[index]!;
+    const read = items[index]!;
+    const session = read.kind === 'person' ? sessionOf.get(thread) : undefined;
+    const item = session && read.kind === 'person' ? { ...read, workSessionId: session } : read;
     if (item.kind === 'notice') {
       if (!message.thread_root_id) out.push(item);
       else if (!running.has(thread) && replies.get(thread)?.at(-1) === message) out.push({ ...item, failure: true });

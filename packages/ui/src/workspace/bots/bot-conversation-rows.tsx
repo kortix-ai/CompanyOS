@@ -564,7 +564,10 @@ function PersonItem({
   const own = align === 'end';
   // The bubble's inner edge: `ml-0` on the right (own), `mr-0` on the left (someone else's).
   const edge = own ? 'ml-0' : 'mr-0';
-  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} at={item.at} side={own ? 'end' : 'start'} />;
+  const { projectId } = useSessionIds();
+  // A development build only: the hidden session that works on this message, to debug a run that never answered.
+  const workHref = process.env.NODE_ENV === 'development' && item.workSessionId && projectId ? uiRoutes().session(projectId, item.workSessionId) : undefined;
+  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} at={item.at} side={own ? 'end' : 'start'} workHref={workHref} />;
   const bubble = quote || text;
   return (
     <div data-item-key={item.key} className={cn('group/message flex w-full items-center gap-1', ITEM_SCROLL_MARGIN, own && 'justify-end', entering && ENTER)}>

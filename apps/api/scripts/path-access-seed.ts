@@ -44,6 +44,17 @@
  *                          seed runs. A dry run prints the counts per
  *                          workspace. Idempotent: a marked workspace is no
  *                          candidate, and a second run adds nothing.
+ *   ... --resplit [--apply] the re-split (decision AD91): for each workspace with
+ *                          path_access on whose config volume serves it, move
+ *                          every connector, trigger, app, environment, tool,
+ *                          command and extension still declared outside its own
+ *                          file into it, as one version, and copy the config
+ *                          grants of each file an entry left to its new file
+ *                          (projects/agent-split.ts `resplitResourceFiles`). A
+ *                          dry run prints, per workspace, what would move and
+ *                          how many grants would be copied. Idempotent: a
+ *                          workspace in the layout answers unchanged. A refusal
+ *                          is printed with its code; the others go on.
  * General access (Drive-style Access Plan A2.12): a workspace whose marker has
  * no `general` qualifies too (seeded before general access); the seed writes
  * its general access rows once and sets `general`. A dry run also prints, per
@@ -58,11 +69,12 @@ import { projectsView } from '../src/workspaces/rows';
 
 const args = process.argv.slice(2);
 for (const [i, a] of args.entries()) {
-  if (a === '--apply' || a === '--all' || a === '--access-move' || a === '--switch' || a === '--list-access' || a === '--project' || args[i - 1] === '--project') continue;
+  if (a === '--apply' || a === '--all' || a === '--access-move' || a === '--switch' || a === '--list-access' || a === '--resplit' || a === '--project' || args[i - 1] === '--project') continue;
   throw new Error(`unknown arg ${a}`);
 }
 if (args.includes('--access-move') && args.includes('--apply')) throw new Error('--access-move is a dry run: it takes no --apply');
 if (args.includes('--switch') && (args.includes('--access-move') || args.includes('--all'))) throw new Error('--switch takes --apply and --project only');
+if (args.includes('--resplit') && (args.includes('--access-move') || args.includes('--all') || args.includes('--switch') || args.includes('--list-access'))) throw new Error('--resplit takes --apply and --project only');
 const apply = args.includes('--apply');
 const reseed = args.includes('--all');
 const projectIndex = args.indexOf('--project');
@@ -72,6 +84,41 @@ if (projectIndex >= 0 && !/^[0-9a-f-]{36}$/i.test(only ?? '')) throw new Error('
 const started = Date.now();
 const rows = await db.select({ projectId: projectsView.projectId, metadata: projectsView.metadata }).from(projectsView);
 
+if (args.includes('--resplit')) {
+  const { resplitResourceFiles } = await loadAgentSplit();
+  const ons = rows.filter((r) => (!only || r.projectId === only) && resolveFeatureFlag(r.metadata, 'path_access'));
+  const total = { split: 0, unchanged: 0, refused: 0, noHead: 0, grants: 0 };
+  for (const candidate of ons) {
+    const project = await loadProjectRow(candidate.projectId);
+    if (!project || !(await servedConfigVolumeHead(project))) {
+      total.noHead++;
+      process.stdout.write(`  ${candidate.projectId}: skipped, the config volume serves no head\n`);
+      continue;
+    }
+    try {
+      const r = await resplitResourceFiles(project, { apply });
+      if (r.status === 'unchanged') {
+        total.unchanged++;
+        process.stdout.write(`  ${candidate.projectId}: unchanged, every resource is in its own file at ${r.versionId}\n`);
+        continue;
+      }
+      total.split++;
+      total.grants += r.grantCopies;
+      const moved = Object.entries(r.moved).map(([key, n]) => `${key} ${n}`).join(', ');
+      process.stdout.write(
+        `  ${candidate.projectId}: ${apply ? `split in ${r.versionId}` : `would split ${r.versionId}`}; ${apply ? '' : 'would '}move ${moved}; ${r.files} file(s) written, ${r.removes} removed; ${r.grantCopies} config grant(s) ${apply ? '' : 'would be '}copied\n`,
+      );
+    } catch (err) {
+      total.refused++;
+      const code = err && typeof err === 'object' && 'code' in err && typeof (err as { code: unknown }).code === 'string' ? (err as { code: string }).code : null;
+      process.stdout.write(`  ${candidate.projectId}: ${code ? `refused, ${code}` : `failed, ${err instanceof Error ? err.name : 'error'}`}; nothing changed\n`);
+    }
+  }
+  process.stdout.write(
+    `\n${apply ? 'RE-SPLIT' : 'RE-SPLIT DRY RUN (no writes; pass --apply)'} in ${((Date.now() - started) / 1000).toFixed(1)} s: ${ons.length} workspace(s) with path_access on; ${total.split} ${apply ? 'split' : 'would split'}, ${total.unchanged} unchanged, ${total.refused} refused or failed, ${total.noHead} with no head; ${total.grants} config grant(s) ${apply ? '' : 'would be '}copied\n`,
+  );
+  process.exit(total.refused ? 1 : 0);
+}
 if (args.includes('--switch')) {
   const { planAccessMoveDryRun } = await loadAgentSplit();
   const { writeProjectFeatureFlag } = await import('../src/feature-flags/write');
@@ -108,7 +155,7 @@ if (args.includes('--switch')) {
   process.exit(total.refused ? 1 : 0);
 }
 if (args.includes('--list-access')) {
-  if (args.includes('--all') || args.includes('--switch') || args.includes('--access-move')) throw new Error('--list-access takes --apply and --project only');
+  if (args.includes('--all') || args.includes('--switch') || args.includes('--access-move') || args.includes('--resplit')) throw new Error('--list-access takes --apply and --project only');
   const { seedListAccess } = await loadPathAccessSeed();
   const marked = rows.filter((r) => (!only || r.projectId === only) && generalAccessOn(r.metadata) && !pathAccessListOf(r.metadata));
   const total = { workspaces: 0, config: 0, files: 0, failed: 0 };

@@ -493,7 +493,7 @@ export { noteOldDaemonView, scheduleViewPurgeReplacement } from './lib/view-purg
 export {
   CONFIG_TREE_PATH_INVALID_CODE,
   configTreeAccess,
-  configTreeListed,
+  configTreeListedFile,
   configTreeShown,
   configTreeTopEntries,
   configTreeWriter,

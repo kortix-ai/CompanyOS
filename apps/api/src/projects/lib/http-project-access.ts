@@ -128,12 +128,14 @@ async function configReadVerdict(actor: Actor, projectId: string, request: Confi
  * path) with 403 `list_only` and the access request to send, when the
  * caller sees the path by name only: stored general access is on, a "Can
  * list" row reaches the caller there (iam/path-access.ts `listedTreePath`),
- * and the read scope does not close its agent or skill (AD45). Returns
- * otherwise: the caller answers as before (404 or its own refusal). The
+ * the read scope does not hide it (AD45: its agent or skill, wherever the
+ * config declares it), and the head holds a file there. Returns otherwise:
+ * the caller answers as before (404 or its own refusal), so a hidden name
+ * and a free name answer alike. The
  * request names the path whose access decides it (`levelTreeOf`) at read,
  * on the project's Drive, as `PUT /v1/drives/{driveId}/access` takes it.
  */
-export async function refuseConfigListed(actor: Actor, projectId: string, row: { metadata: unknown; manifestPath: string | null }, configPath: string): Promise<void> {
+export async function refuseConfigListed(actor: Actor, projectId: string, row: ConfigRequestPaths['row'], configPath: string): Promise<void> {
   const { generalAccessOn, levelTreeOf, listedTreePath, loadConfigPrincipal, skillIdsOfTree, treePath, CONFIG_TREE } = await import('../../iam/path-access');
   if (!generalAccessOn(row.metadata)) return;
   const root = row.manifestPath ?? MANIFEST_FILENAME;
@@ -145,6 +147,15 @@ export async function refuseConfigListed(actor: Actor, projectId: string, row: {
   const [agents, skills] = await Promise.all([objectRuleFor(actor, projectId, 'agent'), objectRuleFor(actor, projectId, 'skill')]);
   if (at.startsWith(`${CONFIG_TREE.agents}/`) && !agents.usable(at.slice(CONFIG_TREE.agents.length + 1).replace(/\.ya?ml$/i, ''))) return;
   if (skillIdsOfTree(at).some((slug) => !skills.usable(slug))) return;
+  // AD45: a file the read scope hides wherever the config declares it (an agent's prompt, a skill folder outside `skills/`).
+  const project = 'accountId' in row ? row : await loadProjectRow(projectId);
+  if (!project) return;
+  const { scopeHidesAtHead } = await import('./project-resources');
+  if (await scopeHidesAtHead({ actor, projectId, row: project }, configPath)) return;
+  // A name the head holds no file at answers as before: a free name and a hidden one answer alike (AD45).
+  const [{ servedConfigVolume }, { configFileExistsAt }] = await Promise.all([import('./config-volume-files'), import('../config-volume')]);
+  const cv = await servedConfigVolume(project);
+  if (!cv?.head || !(await configFileExistsAt(cv, configPath, cv.head))) return;
   const { ensureProjectDrive } = await import('../../drives/service');
   const drive = await ensureProjectDrive(actor.accountId, projectId);
   const { requestAccessFields } = await import('../../iam/request-access');

@@ -81,7 +81,7 @@ import {
   type PathLevel,
 } from '../iam/path-access';
 import { isContentPath, levelOpensPath, type ConfigPathRules } from './config-source/config-paths';
-import { CONFIG_LIST_MAX_PAGES, readConfigFileBytes, readConfigTree, statConfigPath, type ConfigVolume } from './config-volume';
+import { CONFIG_LIST_MAX_PAGES, configFileExistsAt, readConfigFileBytes, readConfigTree, statConfigPath, type ConfigVolume } from './config-volume';
 import {
   directApplyRefusal,
   storageRefusal,
@@ -228,6 +228,18 @@ export function configTreeListed(tree: ConfigTree, path: string): boolean {
   if (CONFIG_TREE_FOLDERS.includes(path)) return true;
   const configPath = configPathOf(path, tree.access.root);
   return !!configPath && !tree.level.hidden(configPath) && (isContentPath(configPath) || shownFile(tree, configPath));
+}
+
+/**
+ * Decision AD82 for a read or a save of file `path`: {@link configTreeListed},
+ * and the head holds a file there. A free name and a name the read scope
+ * hides then answer alike (404, or the refusal they had before), so no answer
+ * tells a hidden agent or skill from a name nobody uses (AD45). One stat.
+ */
+export async function configTreeListedFile(tree: ConfigTree, path: string): Promise<boolean> {
+  if (!configTreeListed(tree, path)) return false;
+  const configPath = configPathOf(path, tree.access.root);
+  return !!configPath && (await configFileExistsAt(tree.cv, configPath, tree.head));
 }
 
 /** The level a listing shows at tree path `path`: the caller's level, else `list` where {@link configTreeListed}. */

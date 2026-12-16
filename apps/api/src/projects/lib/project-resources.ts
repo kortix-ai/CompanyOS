@@ -1265,6 +1265,21 @@ export async function configTreeLevels(
 }
 
 /**
+ * Whether the read scope hides config path `path` from the caller at the
+ * head (decision AD45): a file of an agent or a skill IAM closes to them,
+ * wherever the config declares it (a prompt in `memory/`, a skill folder
+ * outside `skills/`). Such a path never shows by name, not even at "Can
+ * list" (AD82). A head that does not load hides every path (fails closed).
+ */
+export async function scopeHidesAtHead(ctx: ResourceAccessContext, path: string): Promise<boolean> {
+  const rules = await scopeRules({ ...ctx, need: 'read' });
+  if (!rules) return false;
+  const head = await headScope(ctx);
+  if (!head) return true;
+  return scopeFactsOf(head.declared, ...scopeInputs(head.declared, rules)).hides(path);
+}
+
+/**
  * The Files tree's levels ({@link configTreeLevels}) and the read scope's
  * hidden test: a config path of an agent or a skill IAM closes to the
  * caller (decision AD45). A path it hides never shows by name, not even at

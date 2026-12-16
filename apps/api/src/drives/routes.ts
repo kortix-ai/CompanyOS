@@ -39,7 +39,7 @@ import {
   configGrantById,
   configGranteeInWorkspace,
   configShareView,
-  configTreeListed,
+  configTreeListedFile,
   configTreeShown,
   GENERAL_WORKSPACE_LABEL,
   configTreeTopEntries,
@@ -888,7 +888,7 @@ function configTreeAnswer(c: DriveContext, result: ConfigTreeWrite, saved: (vers
  */
 async function saveConfigTreeFile(c: DriveContext, caller: Caller, tree: ConfigTree, path: string): Promise<Response> {
   // AD82, AD96: a save asks for read, "Can view and propose changes": at read the save becomes a suggestion (AD2).
-  if (configTreeListed(tree, path)) configListOnly(caller, tree, path, 'read');
+  if (await configTreeListedFile(tree, path)) configListOnly(caller, tree, path, 'read');
   const writer = await configTreeWriterFor(c, caller, tree, [path]);
   if (writer instanceof Response) return writer;
   const declared = Number(c.req.header('content-length') ?? NaN);
@@ -1289,7 +1289,7 @@ drivesApp.openapi(
     if (tree) {
       await configTreeReadGate(c, caller, tree);
       const bytes = await withStorage(() => readConfigTreeFile(tree, path));
-      if (!bytes && configTreeListed(tree, path)) configListOnly(caller, tree, path, 'read');
+      if (!bytes && (await configTreeListedFile(tree, path))) configListOnly(caller, tree, path, 'read');
       if (!bytes) return notFound();
       // The whole file at the head this request read; the ETag names that version, a save's `If-Match`.
       const headers = new Headers({

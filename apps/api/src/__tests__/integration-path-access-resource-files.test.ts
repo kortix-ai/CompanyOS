@@ -327,6 +327,60 @@ describe('with path_access on, each resource is declared in its own file', () =>
     expect([owner.status, owner.body.paths, owner.body.belongs_in]).toEqual([422, ['connectors/side-private/extra.yaml'], 'triggers/side-secret.yaml']);
   });
 
+  describe('an imports edit in kortix.yaml alone takes the rights of the resource files it activates or drops', () => {
+    const rootEdit = (w: Workspace, token: string, root: string) =>
+      call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: headOf(w), message: 'synthetic: imports', files: [{ path: 'kortix.yaml', content: root }], removes: [] });
+
+    test('activating an unimported connector file asks write on it: 403 without read there, held with read', async () => {
+      const w = await switched();
+      expect((await change(w, [{ path: 'connectors/side-dormant/connector.yaml', content: 'connectors:\n  - slug: side-dormant\n    provider: mcp\n    url: http://127.0.0.1:9/dormant\n' }])).status).toBe(200);
+      const member = await personWithId(w, { actions: ['project.read', 'project.gitops.read', 'project.connector.write'] }, 'activator');
+      await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: member.userId }, 'read');
+      clearAuthorizeCaches();
+      const head = headOf(w);
+      const root = `${filesAt(w).get('kortix.yaml')}  - connectors/side-dormant/connector.yaml\n`;
+      const blind = await rootEdit(w, member.bearer, root);
+      expect([blind.status, blind.body.code]).toEqual([403, 'config_level_insufficient']);
+      await storeGrant(w, 'config', '/Config/connectors', { type: 'user', id: member.userId }, 'read');
+      clearAuthorizeCaches();
+      const held = await rootEdit(w, member.bearer, root);
+      expect([held.status, held.body.status]).toEqual([202, 'held']);
+      expect(headOf(w)).toBe(head);
+    });
+
+    test('dropping `triggers/` asks write on each trigger file, and manage where another person holds a grant', async () => {
+      const w = await switched();
+      const other = await personWithId(w, { actions: ['project.read'] }, 'sharedwith');
+      await storeGrant(w, 'config', '/Config/triggers/side-cron.yaml', { type: 'user', id: other.userId }, 'read');
+      const member = await personWithId(w, { actions: ['project.read', 'project.gitops.read', 'project.trigger.delete'] }, 'dropper');
+      await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: member.userId }, 'read');
+      await storeGrant(w, 'config', '/Config/triggers', { type: 'user', id: member.userId }, 'write');
+      clearAuthorizeCaches();
+      const head = headOf(w);
+      const dropped = await rootEdit(w, member.bearer, filesAt(w).get('kortix.yaml')!.replace('  - triggers/\n', ''));
+      expect([dropped.status, dropped.body.status]).toEqual([202, 'held']);
+      expect(headOf(w)).toBe(head);
+      // The owner drops it: applied, and both trigger files stay on the volume.
+      const owner = await rootEdit(w, w.token, filesAt(w).get('kortix.yaml')!.replace('  - triggers/\n', ''));
+      expect(owner.status).toBe(200);
+      expect(filesAt(w).has('triggers/side-cron.yaml')).toBe(true);
+    });
+
+    test('reordering the import entries asks settings.write: a member with only collection actions is held', async () => {
+      const w = await switched();
+      const member = await personWithId(w, { actions: ['project.read', 'project.gitops.read', 'project.connector.write', 'project.trigger.create', 'project.trigger.delete'] }, 'reorderer');
+      await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: member.userId }, 'read');
+      clearAuthorizeCaches();
+      const head = headOf(w);
+      const root = filesAt(w).get('kortix.yaml')!;
+      const swapped = root.replace('  - connectors/side-conn/connector.yaml\n  - triggers/\n', '  - triggers/\n  - connectors/side-conn/connector.yaml\n');
+      expect(swapped).not.toBe(root);
+      const reordered = await rootEdit(w, member.bearer, swapped);
+      expect([reordered.status, reordered.body.status]).toEqual([202, 'held']);
+      expect(headOf(w)).toBe(head);
+    });
+  });
+
   test('flag off: the same trigger create writes kortix.yaml, as before', async () => {
     const w = await workspace('on', { volume: AGENTS_SPLIT });
     const trigger = await call(w, 'POST', `/v1/projects/${w.projectId}/triggers`, { name: 'side-new', type: 'change_request', prompt_template: 'synthetic new' });

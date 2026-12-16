@@ -319,4 +319,10 @@ describe('requiredManifestActions: a one-file import entry asks its collection (
     expect(requiredManifestActions(base, `${base}  - triggers/\n  - team.yaml\n`, 'kortix.yaml', own)).toEqual(['project.settings.write']);
     expect(requiredManifestActions(base, `${base}  - triggers/\n`, 'kortix.yaml')).toEqual(['project.settings.write']);
   });
+
+  test('an imports change that adds and removes no entry (a reorder) matches no collection: it asks settings.write', () => {
+    const two = `${base}  - triggers/\n  - connectors/synthetic-crm/connector.yaml\n`;
+    const swapped = `${base}  - connectors/synthetic-crm/connector.yaml\n  - triggers/\n`;
+    expect(requiredManifestActions(two, swapped, 'kortix.yaml', own)).toEqual(['project.settings.write']);
+  });
 });

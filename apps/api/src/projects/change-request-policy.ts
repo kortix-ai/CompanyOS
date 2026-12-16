@@ -222,7 +222,9 @@ const ONE_FILE_IMPORT_ACTION: Readonly<Record<OneFileCollection, { add: string; 
  * `connectors/<slug>/connector.yaml`, …; manifest-schema
  * `resourceImportCollection`) and every other entry stays, in order: the
  * action of each such entry's collection ({@link ONE_FILE_IMPORT_ACTION}).
- * Null for any other `imports` change.
+ * Null for any other `imports` change, and for one that adds and removes no
+ * entry. The files an added or removed entry covers take their own path
+ * rights in the write decision (apply-change.ts `redeclared`).
  */
 function oneFileImportActions(before: unknown, after: unknown, manifestPath: string): string[] | null {
   const list = (value: unknown): unknown[] | null => (value === undefined || value === null ? [] : Array.isArray(value) ? value : null);
@@ -247,7 +249,8 @@ function oneFileImportActions(before: unknown, after: unknown, manifestPath: str
     if (diff > 0) actions.add(ONE_FILE_IMPORT_ACTION[key].add);
     if (diff < 0) actions.add(ONE_FILE_IMPORT_ACTION[key].remove);
   }
-  return [...actions];
+  // A change that adds and removes no entry (a reorder) is no collection's: it asks settings.write.
+  return actions.size > 0 ? [...actions] : null;
 }
 
 /**

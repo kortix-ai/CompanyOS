@@ -887,6 +887,7 @@ function configTreeAnswer(c: DriveContext, result: ConfigTreeWrite, saved: (vers
  * `config_conflict`), else on the head this request read.
  */
 async function saveConfigTreeFile(c: DriveContext, caller: Caller, tree: ConfigTree, path: string): Promise<Response> {
+  // AD82, AD96: a save asks for read, "Can view and propose changes": at read the save becomes a suggestion (AD2).
   if (configTreeListed(tree, path)) configListOnly(caller, tree, path, 'read');
   const writer = await configTreeWriterFor(c, caller, tree, [path]);
   if (writer instanceof Response) return writer;

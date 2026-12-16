@@ -30,7 +30,7 @@ A flag-gated skill exists only while its flag is on.
   `workspace.gitops.read` in your agent's `kortix_permissions`.
 - You hold your own access, like a person: never your person's private accounts, keys or secrets. Refused something a grant fixes (`403` with
   `request_access` and `ask`)? Run the `ask` line once: `kortix access ask <app|connector|secret|permission|skill|command|extension|tool|folder> <id> --reason "<why>"`
-  (a folder: `<drive id>:<path>`, `--level read|write|manage`). A person decides; you get a message. Tell the user what waits; go on or end the turn.
+  (a folder: `<drive id>:<path>`, `--level read|write|manage`; also a name you see at `list`, `403 list_only`). A person decides; you get a message. Tell the user what waits; go on or end the turn.
   A refusal with no `ask` (people-only, ceiling, a call to another agent) no grant fixes: tell the person.
 - Asked what Kortix can do: answer as `references/capabilities.md` says.
 </overview>

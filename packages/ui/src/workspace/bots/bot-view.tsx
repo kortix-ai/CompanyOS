@@ -11,7 +11,7 @@ import { useTranslations } from '../../i18n';
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
 import { uiRoutes } from '../../lib/routes';
-import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
+import { closeChatSidePanel } from '../../internal/stores/chat-side-panel-store';
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
@@ -30,6 +30,7 @@ import type { BotPanelTab } from './bot-panel';
 import type { AgentEditorRow } from '../../customize/agents/agent-editor-dialog';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { BotStatusDot } from './bot-status';
+import { useChatSidePanel, usePanelFullScreen } from './use-chat-side-panel';
 import { MOD_KEY } from './tasks/task-model';
 
 const AgentEditorDialog = lazy(() =>
@@ -38,6 +39,7 @@ const AgentEditorDialog = lazy(() =>
 const BotPanel = lazy(() =>
   import('./bot-panel').then((m) => ({ default: m.BotPanel })),
 );
+const ChatSidePanel = lazy(() => import('./chat-side-panel').then((m) => ({ default: m.ChatSidePanel })));
 const SessionDetailPanel = lazy(() =>
   import('../../session/panel/session-detail-panel').then((m) => ({ default: m.SessionDetailPanel })),
 );
@@ -165,7 +167,7 @@ function BotChat({
               bot={bot}
               layout={layout}
               thread={thread}
-              threadsWorking={(chat.data?.workers ?? []).some((worker) => worker.status === 'running')}
+              threadsWorking={(chat.data?.workers ?? []).filter((worker) => worker.status === 'running').length}
             >
               {main}
             </BotLayout>
@@ -340,7 +342,10 @@ function useBotLayoutState(botId: string): BotLayoutState {
   const threadId = params?.get('thread') || null;
   const openThread = useCallback(
     (rootId: string | null) => {
-      if (rootId) setDetailsOpen(false);
+      if (rootId) {
+        setDetailsOpen(false);
+        closeChatSidePanel();
+      }
       if ((params?.get('thread') || null) === rootId) return;
       const next = new URLSearchParams(params?.toString() ?? '');
       if (rootId) {
@@ -386,16 +391,19 @@ function BotLayout({
   layout: BotLayoutState;
   /** The open thread's panel (a threaded chat); null: no thread is open. */
   thread?: ReactNode;
-  /** Set on a threaded chat: the header then shows task runs only (`BotHeader`). Absent: a session chat. */
-  threadsWorking?: boolean;
+  /** Set on a threaded chat: how many of its threads' workers run (`BotHeader`). Absent: a session chat. */
+  threadsWorking?: number;
   children: ReactNode;
 }) {
   const sessionPanel = useOptionalSessionPanel();
-  // A file, the browser, the files or the terminal holds the panel (the session panel's own views).
-  const fileOpen = !!sessionPanel?.detail || !!sessionPanel?.terminalOpen;
+  // A chat with threads mounts no session: a file or an artifact it opens shows here (`ChatSidePanel`).
+  const opened = useChatSidePanel(sessionPanel ? null : bot.bot_id);
+  // A file, an artifact, or the session panel's own views (the browser, the files, the terminal) hold the panel.
+  const fileOpen = !!opened || !!sessionPanel?.detail || !!sessionPanel?.terminalOpen;
   const closeDetail = sessionPanel?.closeDetail;
   const closeTerminal = sessionPanel?.closeTerminal;
   const closeFile = useCallback(() => {
+    closeChatSidePanel();
     closeDetail?.();
     closeTerminal?.();
   }, [closeDetail, closeTerminal]);
@@ -415,21 +423,8 @@ function BotLayout({
     [setTabState],
   );
   const mode: PanelMode | null = fileOpen ? 'file' : threadOpen ? 'thread' : detailsOpen ? 'details' : null;
-  // Full screen (the viewer's expand button): the file panel covers the whole Bot page,
-  // as on a session page. It is the same panel, restyled, so a live shell keeps its
-  // connection. Closing the file, or leaving the page, ends full screen.
-  const isExpanded = useKortixComputerStore((state) => state.isExpanded);
-  const toggleExpanded = useKortixComputerStore((state) => state.toggleExpanded);
-  const expanded = isExpanded && mode === 'file';
-  useEffect(() => {
-    if (isExpanded && mode !== 'file') toggleExpanded();
-  }, [isExpanded, mode, toggleExpanded]);
-  useEffect(
-    () => () => {
-      if (useKortixComputerStore.getState().isExpanded) useKortixComputerStore.getState().toggleExpanded();
-    },
-    [],
-  );
+  // Full screen: the same panel, restyled, so a live shell keeps its connection.
+  const expanded = usePanelFullScreen(mode === 'file');
 
   // `?pane=tasks` (a task's chip in the chat, a link): the details open on Tasks, over a file if one held the panel.
   // The task itself (`?task=`) is the Tasks view's own URL state.
@@ -574,20 +569,22 @@ function BotLayout({
       </ResizablePanel>
       {mode ? (
         <>
-          {/* A 1px hairline with a 12px hit strip, as between a channel and its details. */}
+          {/* A 1px hairline with a 12px hit strip. */}
           <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
           <ResizablePanel
-            id="bot-details"
+            // A file reads wider than the details or a thread: its own panel, with its own kept width.
+            key={mode === 'file' ? 'file' : 'details'}
+            id={mode === 'file' ? 'bot-file' : 'bot-details'}
             order={2}
             minSize={25}
-            maxSize={50}
-            defaultSize={35}
+            maxSize={mode === 'file' ? 65 : 50}
+            defaultSize={mode === 'file' ? 50 : 35}
             // Full screen: out of the split and over the chat, edge to edge.
             className={cn('bg-background flex min-w-0 flex-col', expanded && 'absolute inset-0 z-[35]')}
           >
             {mode === 'file' ? (
               <Suspense fallback={<ChatLoading />}>
-                <SessionDetailPanel />
+                {opened ? <ChatSidePanel target={opened} /> : <SessionDetailPanel />}
               </Suspense>
             ) : mode === 'thread' ? (
               thread
@@ -634,11 +631,10 @@ function BotHeader({
   projectId: string;
   bot: Bot;
   /**
-   * Set on a threaded chat (a thread's worker runs). Each thread draws its own
-   * working line in the timeline and the panel, so the header then says only
-   * the task runs. Absent: `bot.status` says the chat works.
+   * Set on a threaded chat: how many threads' workers run. Absent: `bot.status`
+   * says the chat works.
    */
-  threadsWorking?: boolean;
+  threadsWorking?: number;
   /** The right panel is open: it holds its own close, so the toggle hides. */
   panelOpen: boolean;
   /** The details panel shows Tasks: the Tasks button reads pressed. */
@@ -649,16 +645,17 @@ function BotHeader({
   onOpenSettings?: () => void;
 }) {
   const t = useTranslations('botPage');
-  // What it works on now: each task that runs (a chat's own run never settles, so it does not count). The chat's own read of the runs, shared.
+  // What it works on now: each thread and each task that runs (a session chat's own run never settles, so it does not count). The chat's own read of the runs, shared.
   const botRuns = useBotRuns(projectId, bot.bot_id);
   const running = useMemo(
     () => (botRuns.data ?? []).filter((run) => run.trigger === 'child' && run.status === 'running').length,
     [botRuns.data],
   );
   // Only "working": a Bot that waits shows one "Needs you", the button with the feed's count.
-  // A threaded chat shows a thread's work on the thread itself (`WorkingLine`): a second "Working" here repeats it.
-  const working = threadsWorking === undefined && bot.status === 'working';
-  const liveStatus = running > 0 ? t('header.workingOn', { count: running }) : working ? t('status.working') : null;
+  // It stays in view when the chat is scrolled away from its end, where the working rows are.
+  const things = running + (threadsWorking ?? 0);
+  const working = things > 0 || (threadsWorking === undefined && bot.status === 'working');
+  const liveStatus = things > 1 ? t('header.workingOn', { count: things }) : working ? t('status.working') : null;
   const botsHref = uiRoutes().bots?.(projectId);
   const sidebar = useOptionalSidebar();
   return (

@@ -35,7 +35,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 9;
+const AGENT_CHAT_NOTE_REVISION = 10;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -43,17 +43,16 @@ export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
 export interface AgentChatNoteInput {
   /** The Bot's display name. */
   name: string;
+  /** The chat's workspace: the 1:1 note links a finished session as `<webUrl>/workspaces/<projectId>/sessions/<session_id>`. */
+  projectId: string;
+  /** The web app's address, without a trailing slash (`sandboxFrontendBaseUrl()`). */
+  webUrl: string;
   /** The Bot's own folder switch is on (`agent_profiles.drive_enabled`, never for My Kortix). */
   driveEnabled: boolean;
   /** The server has Drive storage, so the folder can mount. Default: `driveStorageAvailable()`. */
   driveAvailable?: boolean;
   /** Set: the session is the worker of this thread of the chat (threads.ts); its note explains threads. */
   threadRootId?: string | null;
-  /**
-   * Set: the thread is in a channel (board-channels.ts), not a 1:1. `askedBy`:
-   * the display name of the person whose message started the worker.
-   */
-  channel?: { name: string; topic: string; askedBy: string } | null;
 }
 
 /**
@@ -75,7 +74,9 @@ function oneLine(text: string, max: number): string {
 /**
  * The chat note, at most `AGENT_CHAT_NOTE_MAX` characters. A thread's worker
  * (`threadRootId`) reads that it works on one thread, that `kortix board post`
- * posts there, and that `kortix board history --thread <root>` reads it. It names
+ * posts there, and that `kortix board history --thread <root>` reads it. Long
+ * work runs in one background session per deliverable, and a finished one is
+ * linked in the reply by its full web address, which the mobile app opens too. It names
  * {@link AGENT_DRIVE_MOUNT} only when the folder can mount: the switch is on
  * and the server has Drive storage. The session's mount plan can still omit
  * it, so the note tells the agent to check the folder exists.
@@ -86,27 +87,21 @@ export function agentChatNote(input: AgentChatNoteInput): string {
   const files = mounted ? `${AGENT_DRIVE_MOUNT}/Files` : '/workspace';
   const memory = `${AGENT_DRIVE_MOUNT}/Memory`;
   const root = input.threadRootId ?? null;
-  if (root && input.channel) return channelNote({ ...input, name, files, mounted, root, channel: input.channel });
   const lines = [
     '## This chat',
-    `You are ${name}. One person messages you here, in a direct chat, as they would a colleague.`,
-    ...(root
-      ? [
-          'You work on ONE thread of this chat. Only what is posted in your thread reaches the person; your last message of each turn is posted there, so end every turn with your answer.',
-        ]
-      : ['Only what is posted to this chat reaches them. The last message of each of your turns is posted for you, so end every turn with your answer.']),
-    '',
-    '## How you talk',
-    '- Each message is 1-3 short sentences in plain words. No headings, no preamble, no restating the request, no "Let me know if…".',
-    "- Reply in the person's language.",
-    '- A quick task (a reminder, a lookup, one change): do it in this turn, then send ONE line with the outcome. Never announce it, and never start a background task for it.',
-    '- Never narrate tools, sub-agents or your reasoning. Never mention sessions or paste a session link or id.',
-    '- No tables or long lists in the chat: anything longer goes in an artifact or a file you hand over.',
-    '- Never claim work you did not do. If something failed, say so in one line.',
+    `You are ${name}. One person messages you here, in a direct chat, as they would a colleague. They see one chat; each post shows there at once.`,
+    root
+      ? 'You work on ONE thread of it: only posts in your thread reach them. Your last message of each turn is posted there: end every turn with your answer, and do not post it again with `kortix board post`.'
+      : 'The last message of each of your turns is posted for you: end every turn with your answer, and do not post it again with `kortix board post`.',
+    "- Each message is 1-3 short sentences in plain words, in the person's language: no headings, preamble or restated request. No tables or long lists: anything longer goes in an artifact or a file you hand over.",
+    '- Never narrate tools, sub-agents or your reasoning. Never claim work you did not do; if something failed, say so in one line.',
     '',
     '## How you work',
-    `- Long work (many steps or minutes): send one short line, then start it with the \`agent\` tool and \`run_in_background: true\`, with a full brief: the goal, the inputs, what done means, and that the output goes to \`${files}/\`. Check the result against the ask before you report it.`,
-    '- When work you started reports back, send the answer, not the findings, in at most two sentences under 40 words: the full report is in their Tasks panel.',
+    '- A quick task (a reminder, a lookup, one change): do it now, then send ONE line with the outcome. Never announce it, and never start a background task for it.',
+    `- Long work, a session they ask for, or several things: post one short line ("Starting it."), then start one background session per deliverable (a website and a deck are two): the \`agent\` tool, \`run_in_background: true\`, and a brief whose first sentence is a short title, then the goal, inputs, what done means, output to \`${files}/\`.`,
+    '- Post each result once it is ready and checked against the ask; never wait for the others. Say in a few words what still runs.',
+    `- When a session you started for them is done, say the outcome in one line ending with its link \`[<short title>](${input.webUrl}/workspaces/${input.projectId}/sessions/<session_id>)\`; never a bare id.`,
+    '- Asked something while work runs: answer at once; `kortix board history` says what is going on.',
     root
       ? // `show` draws only in this hidden session: a thread's file reaches the person only as a post.
         `- Files you make go in \`${files}/\`; files elsewhere vanish with this session.`
@@ -115,25 +110,21 @@ export function agentChatNote(input: AgentChatNoteInput): string {
     ...(mounted
       ? [
           // The note is written at session create; the mount plan decides later (a mount limit, a revoked grant, a storage outage), so the agent checks.
-          `- If \`${AGENT_DRIVE_MOUNT}\` does not exist in this session, your folder did not mount: files stay in \`/workspace\` only. Say so when you hand one over.`,
+          `- If \`${AGENT_DRIVE_MOUNT}\` does not exist in this session, files stay in \`/workspace\` only: say so when you hand one over.`,
         ]
       : input.driveEnabled
-        ? ['- This workspace has no Drive storage: files stay in this session\'s `/workspace` only. Say so when you hand one over.']
-        : ['- Your own Drive folder is turned off: files stay in this session\'s `/workspace` only. Say so when you hand one over.']),
-    '- A reminder ("remind me in 30 min", "every Friday at 3"): run `kortix board remind \'<the message they get then, for example: Call the vendor>\' --in 30m` (or `--at <ISO time>`, `--every 1d`, `--cron "<expr>" --timezone <tz>`). Then one line that says when in the person\'s own words, never a UTC clock time. `kortix board remind ls` lists them; `kortix board remind cancel <id>` removes one.',
-    '- Keep the message in single quotes: inside double quotes the shell drops `$15` and backticks. Write an apostrophe inside it as `\'\\\'\'`.',
-    '- If the command says triggers are paused, say the reminder is saved but waits until triggers resume. Never say it will fire.',
-    '- When a reminder fires, its text arrives as a message. Send ONE short line with the reminder. If it asks for work, do it first.',
-    '- Work you see but the person did not ask for: do not start it. Offer it with `kortix board suggest "<verb-first title>" --detail "<one line: why it matters now and where>"`; nothing runs until they start it.',
-    '- When you need a decision, ask it with the `question` tool, with the options as short answers. One question at a time.',
-    '- Your question shows in this chat and in the person\'s Needs you list. Never point them to a Review inbox.',
-    ...(mounted
-      ? [`- Memory: one fact per Markdown file in \`${memory}/\`. Read it before work that needs it.`]
-      : []),
+        ? ["- This workspace has no Drive storage: files stay in this session's `/workspace` only. Say so when you hand one over."]
+        : ["- Your own Drive folder is turned off: files stay in this session's `/workspace` only. Say so when you hand one over."]),
+    "- A reminder: `kortix board remind '<the message they get then, for example: Call the vendor>' --in 30m` (or `--at <ISO time>`, `--every 1d`, `--cron \"<expr>\" --timezone <tz>`), then say when in their words, never a UTC clock time. `kortix board remind ls` lists them; `kortix board remind cancel <id>` removes one.",
+    "- Keep the message in single quotes (double quotes drop `$15` and backticks); an apostrophe is `'\\''`.",
+    '- Triggers paused: say the reminder waits until they resume. Never say it will fire.',
+    '- When a reminder fires, its text arrives as a message. Send ONE short line with it; if it asks for work, do it first.',
+    '- Work they did not ask for: offer it, never start it: `kortix board suggest "<verb-first title>" --detail "<why now, and where>"`.',
+    "- A decision: ask it with the `question` tool, short options, one at a time. Your question shows in this chat and in the person's Needs you list. Never point them to a Review inbox.",
+    ...(mounted ? [`- Memory: one fact per Markdown file in \`${memory}/\`. Read it before work that needs it.`] : []),
     '',
-    '## Posting and reading the chat',
-    `- Post before your turn ends when it helps: a file, an artifact, or the result of long work; never a question. Run \`kortix board post "<text>"\`, with \`--file <path>\` for each file${root ? '; it posts in your thread' : ''}. A task session you start can post here the same way.`,
-    '- Keep your final answer as the last message of your turn; do not post it again with `kortix board post`.',
+    '## Posting and reading',
+    `- To post before your turn ends (never a question): \`kortix board post "<text>"\`, with \`--file <path>\` for each file${root ? '; it posts in your thread' : ''}. A task session you start can post here the same way.`,
     ...(root
       ? [
           `- Read the chat with \`kortix board history\` (\`--search <words>\`, \`--before <seq>\`); add \`--thread ${root}\` for your thread only. Never guess what was said.`,
@@ -143,51 +134,6 @@ export function agentChatNote(input: AgentChatNoteInput): string {
           '- Read the conversation with `kortix board history` (`--search <words>`, `--before <seq>`, `--limit <n>`). Never guess what was said.',
           '- Read the work of an earlier session of this chat: `kortix sessions log <session_id> -n 50 --json`, piped to `rg` or `jq`.',
         ]),
-  ];
-  return lines.join('\n').slice(0, AGENT_CHAT_NOTE_MAX);
-}
-
-/**
- * The note of a channel thread's worker: it works in #name for the person who
- * asked, other people of the workspace read its replies, it replies with
- * `kortix board post` and reads with `kortix board history`.
- */
-function channelNote(input: {
-  name: string;
-  files: string;
-  mounted: boolean;
-  driveEnabled: boolean;
-  root: string;
-  channel: { name: string; topic: string; askedBy: string };
-}): string {
-  const channel = oneLine(input.channel.name, 80);
-  const topic = oneLine(input.channel.topic, 250);
-  const askedBy = oneLine(input.channel.askedBy, 120) || 'A person';
-  const lines = [
-    '## This channel',
-    `You are ${input.name}. You work in the channel #${channel}${topic ? ` (topic: ${topic})` : ''}. ${askedBy} asked you; other people of the workspace read your replies there too.`,
-    'You work on ONE thread of the channel; each thread has its own session. Only what is posted in your thread reaches the channel. Your last message of each turn is posted there for you, so end every turn with your answer.',
-    'A reply in your thread reaches you with a platform note that names who wrote it: anyone in the workspace may reply.',
-    '',
-    '## How you talk',
-    '- Each message is 1-3 short sentences in plain words. No headings, no preamble, no restating the request.',
-    "- Reply in the language of the person who asked.",
-    '- Tools, sub-agents and your reasoning are invisible to the channel. Never narrate them. Never mention sessions or paste a session link or id.',
-    '- No tables or long lists in the channel: anything longer goes in an artifact or a file you hand over.',
-    '- Never claim work you did not do. If something failed, say so in one line.',
-    '',
-    '## How you work',
-    `- Long work: send one short line, then start it with the \`agent\` tool and \`run_in_background: true\`. The output goes to \`${input.files}/\`.`,
-    `- Files you make go in \`${input.files}/\`; then post them: \`kortix board post "<one line>" --file <path>\`. Files elsewhere vanish with this session.`,
-    HANDOVER_LINE,
-    ...(input.mounted
-      ? [`- If \`${AGENT_DRIVE_MOUNT}\` does not exist in this session, your folder did not mount: files stay in \`/workspace\` only. Say so when you hand one over.`]
-      : ["- Files stay in this session's `/workspace` only. Say so when you hand one over."]),
-    '- When you need a decision, ask it in your thread: end your turn with the question and its options as short answers, or post it with `kortix board post`. One question at a time. Never use the `question` tool: the channel does not show it.',
-    '',
-    '## Posting and reading the channel',
-    '- Reply with `kortix board post "<text>"` (`--file <path>` for each file, `--artifact <id>` for each artifact); it posts in your thread. Keep your final answer as the last message of your turn; do not post it again.',
-    `- Read the channel with \`kortix board history\` (\`--search <words>\`, \`--before <seq>\`); add \`--thread ${input.root}\` for your thread only. Never guess what was said.`,
   ];
   return lines.join('\n').slice(0, AGENT_CHAT_NOTE_MAX);
 }

@@ -80,7 +80,7 @@ import {
   type SubscriptionKind,
   useSubscriptionSignIn,
 } from '../sections/llm-provider/chatgpt-subscription-connect';
-import { GoogleUltraSignIn } from '../sections/llm-provider/google-ultra-sign-in';
+import { GoogleUltraSignIn, useGoogleUltraSignIn } from '../sections/llm-provider/google-ultra-sign-in';
 import { useConnectedProviders } from '../sections/llm-provider/use-connected-providers';
 import {
   envVarPlaceholder,
@@ -945,6 +945,7 @@ export function ProviderSheet({
   const canShare = useCanShareProviderAccounts(projectId);
   const { connectedProviders } = useConnectedProviders(projectId, enabled);
   const googleUltra = useFeatureFlag(enabled ? projectId : null, 'google_ai_ultra').enabled;
+  const googleSignIn = useGoogleUltraSignIn(projectId);
 
   const entry = providerId === 'kortix' ? managed : LLM_PROVIDER_BY_ID.get(providerId);
   if (!entry) return null;
@@ -1074,7 +1075,7 @@ export function ProviderSheet({
     content = (
       <SplitSheetBody className="space-y-7">
         {/* A Google AI Ultra plan login is one more Google connection: it lists with the keys below. */}
-        {entry.id === 'google' && googleUltra ? <GoogleUltraSignIn projectId={projectId} /> : null}
+        {entry.id === 'google' && googleUltra ? <GoogleUltraSignIn signIn={googleSignIn} /> : null}
         <AccountSecretResourcesPanel
           accountId={pooled.accountId}
           projectId={projectId}
@@ -1082,6 +1083,7 @@ export function ProviderSheet({
           providerName={entry.label}
           envVar={entry.envVars[0]!}
           canWrite
+          reconnectLogin={entry.id === 'google' && googleUltra ? (secret) => void googleSignIn.start(secret) : undefined}
         />
         {models}
       </SplitSheetBody>

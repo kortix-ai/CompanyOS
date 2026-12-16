@@ -14,13 +14,17 @@ const FLAG_ON = { experimental: { google_ai_ultra: true } };
 
 let projectMetadata: unknown = FLAG_ON;
 let written: Array<{ label: string; value: string; kind: { providerId: string; name: string }; sharing?: unknown }> = [];
+const REVOKED_ID = '00000000-0000-4000-a000-00000057a004';
+let storedConnections: unknown[] = [];
+let reconnected: Array<{ secretId: string; value: string; kind: { providerId: string; name: string } }> = [];
 let tokenAnswer: () => Response = () => new Response('{}', { status: 500 });
 
 mock.module('../../shared/db', () => ({
   afterDbCommit: () => false,
   withDbTransaction: <T,>(action: () => Promise<T>): Promise<T> => action(),
   hasDatabase: true,
-  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }) },
+  // The one row read: the connection a reconnect names.
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => storedConnections }) }) }) },
 }));
 
 const realAccess = await import('../lib/access');
@@ -47,6 +51,10 @@ mock.module('../../secrets/provider-accounts', () => ({
   writeProviderAccount: async (input: (typeof written)[number] & { secretId: string }) => {
     written.push(input);
     return input.secretId;
+  },
+  reconnectProviderAccount: async (input: (typeof reconnected)[number]) => {
+    reconnected.push(input);
+    return { secretId: input.secretId, label: 'Google AI Ultra · Ada' };
   },
 }));
 
@@ -81,6 +89,8 @@ async function started() {
 beforeEach(() => {
   projectMetadata = FLAG_ON;
   written = [];
+  reconnected = [];
+  storedConnections = [];
   config.GOOGLE_AI_ULTRA_CLIENT_ID = 'synthetic-client.apps.googleusercontent.com';
   config.GOOGLE_AI_ULTRA_CLIENT_SECRET = 'synthetic-client-secret';
   globalThis.fetch = (async (input: string | URL | Request) => {
@@ -145,6 +155,19 @@ describe('the sign-in', () => {
     expect(written).toHaveLength(1);
     expect(written[0]).toMatchObject({ label: 'Google AI Ultra · Ada', kind: { providerId: 'google', name: 'GOOGLE_GENERATIVE_AI_API_KEY' }, sharing: { mode: 'private' } });
     expect(parseGooglePlanLogin(written[0]?.value ?? '')).toMatchObject({ access: 'ya29.synthetic-access', refresh: '1//synthetic-refresh' });
+  });
+
+  test('a reconnect signs the revoked connection in again in place: same resource id, no new connection', async () => {
+    storedConnections = [{ projectId: PROJECT_ID, providerId: 'google', name: 'GOOGLE_GENERATIVE_AI_API_KEY', createdBy: USER_ID }];
+    const start = await post('start', { resource_id: REVOKED_ID });
+    expect(start.status).toBe(200);
+    const state = new URL(String(start.body.verification_url)).searchParams.get('state');
+    const answer = await post('complete', { flow_id: start.body.flow_id, callback_url: `${GOOGLE_PLAN_REDIRECT_URI}?code=synthetic-code&state=${state}` });
+    expect(answer.body).toMatchObject({ status: 'success', credential: { provider_id: 'google', secret_id: REVOKED_ID } });
+    expect(written).toEqual([]);
+    expect(reconnected).toHaveLength(1);
+    expect(reconnected[0]).toMatchObject({ secretId: REVOKED_ID, kind: { providerId: 'google', name: 'GOOGLE_GENERATIVE_AI_API_KEY' } });
+    expect(parseGooglePlanLogin(reconnected[0]?.value ?? '')).toMatchObject({ access: 'ya29.synthetic-access' });
   });
 
   test('a flow id of another provider or a tampered one is expired', async () => {

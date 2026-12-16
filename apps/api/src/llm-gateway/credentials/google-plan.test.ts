@@ -28,6 +28,7 @@ beforeEach(() => {
   config.GOOGLE_AI_ULTRA_CLIENT_SECRET = client.secret;
 });
 
+const codeHash = (code: string) => createHash('sha256').update(code).digest('base64url');
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers });
 const granted = { access_token: 'ya29.synthetic-access', refresh_token: '1//synthetic-refresh', expires_in: 3599, scope: GOOGLE_PLAN_SCOPE };
@@ -108,7 +109,9 @@ describe('code exchange', () => {
     );
     expect(result.status).toBe('authorized');
     const login = parseGooglePlanLogin(result.status === 'authorized' ? result.authJson : '');
-    expect(login).toMatchObject({ type: 'oauth', plan: 'google-ai-ultra', access: granted.access_token, refresh: granted.refresh_token, dpop: { nonce: 'nonce-1' } });
+    expect(login).toMatchObject({ type: 'oauth', plan: 'google-ai-ultra', access: granted.access_token, refresh: granted.refresh_token });
+    // Refreshes get their own nonce: the exchange's is not kept.
+    expect(login?.dpop).not.toHaveProperty('nonce');
     expect(login?.expires).toBeGreaterThan(Date.now() + 3500_000);
 
     const [call] = calls;
@@ -118,7 +121,8 @@ describe('code exchange', () => {
     });
     expect(call?.header).toMatchObject({ typ: 'dpop+jwt', alg: 'ES256', jwk: { kty: 'EC', crv: 'P-256' } });
     expect(call?.header.jwk).not.toHaveProperty('d');
-    expect(call?.payload).toMatchObject({ htm: 'POST', htu: 'https://oauth2.googleapis.com/token' });
+    // Google binds the code to the proof: the jti is the code's SHA-256, never random.
+    expect(call?.payload).toMatchObject({ htm: 'POST', htu: 'https://oauth2.googleapis.com/token', jti: codeHash('synthetic-code') });
     expect(call?.signatureValid).toBe(true);
     // The stored private key is the one that signed the proof.
     const storedPublic = createPublicKey({ key: login?.dpop.jwk ?? {}, format: 'jwk' }).export({ format: 'jwk' });
@@ -148,7 +152,7 @@ describe('code exchange', () => {
     );
     expect(result.status).toBe('authorized');
     expect(calls.map((call) => call.payload.nonce)).toEqual([undefined, 'server-nonce']);
-    expect(calls[0]?.payload.jti).not.toBe(calls[1]?.payload.jti);
+    expect(calls.map((call) => call.payload.jti)).toEqual([codeHash('synthetic-code'), codeHash('synthetic-code')]);
   });
 });
 
@@ -199,6 +203,44 @@ describe('stored login', () => {
     expect(error).toHaveProperty('message', 'Google AI Ultra login refresh failed (invalid_grant)');
     expect(writes).toEqual([expect.objectContaining({ needsReauthAt: expect.anything() })]);
     expect(audits[0]).toMatchObject({ action: 'secret.consumer.refresh_failed', outcome: 'failure', metadata: { error_code: 'invalid_grant' } });
+  });
+
+  // Google's clock, an hour behind ours: a proof dated by our clock is "in the future".
+  const googleDate = 'Wed, 16 Dec 2026 09:00:00 GMT';
+  const googleIat = Date.parse(googleDate) / 1000;
+  const nonceChallenge = () => json(400, { error: 'use_dpop_nonce' }, { 'DPoP-Nonce': 'refresh-nonce' });
+  const clockChallenge = () => json(400, { error: 'invalid_dpop_proof' }, { Date: googleDate });
+  const refreshed = () => json(200, { access_token: 'ya29.synthetic-fresh', expires_in: 3599 });
+
+  test('a refresh answers a nonce challenge and then a clock challenge, once each', async () => {
+    const login = await storedLogin(Date.now() - 1000);
+    const endpoint = tokenEndpoint(nonceChallenge(), clockChallenge(), refreshed());
+    expect((await resolveGooglePlanLogin(row(JSON.stringify(login)), endpoint.fetchImpl))?.access).toBe('ya29.synthetic-fresh');
+    expect(endpoint.calls.map((call) => call.payload.nonce)).toEqual([undefined, 'refresh-nonce', 'refresh-nonce']);
+    expect(endpoint.calls[2]?.payload.iat).toBe(googleIat);
+    expect(endpoint.calls.every((call) => call.signatureValid)).toBe(true);
+    // A refresh proof's jti is new each time.
+    expect(new Set(endpoint.calls.map((call) => call.payload.jti)).size).toBe(3);
+  });
+
+  test('a refresh answers a clock challenge and then a nonce challenge, once each, and keeps the nonce', async () => {
+    const login = await storedLogin(Date.now() - 1000);
+    const endpoint = tokenEndpoint(clockChallenge(), nonceChallenge(), refreshed());
+    const fresh = await resolveGooglePlanLogin(row(JSON.stringify(login)), endpoint.fetchImpl);
+    expect(fresh?.access).toBe('ya29.synthetic-fresh');
+    expect(endpoint.calls.map((call) => [call.payload.nonce, call.payload.iat])).toEqual([
+      [undefined, expect.any(Number)], [undefined, googleIat], ['refresh-nonce', googleIat],
+    ]);
+    // The nonce that worked signs the next refresh, saving a round trip.
+    expect(fresh?.dpop.nonce).toBe('refresh-nonce');
+  });
+
+  test('the same challenge twice is not answered again', async () => {
+    const login = await storedLogin(Date.now() - 1000);
+    const endpoint = tokenEndpoint(clockChallenge(), clockChallenge());
+    const error = await resolveGooglePlanLogin(row(JSON.stringify(login)), endpoint.fetchImpl).catch((err: unknown) => err);
+    expect(error).toHaveProperty('message', 'Google AI Ultra login refresh failed (invalid_dpop_proof)');
+    expect(endpoint.calls).toHaveLength(2);
   });
 
   test('a failed refresh keeps serving a token that has not expired', async () => {

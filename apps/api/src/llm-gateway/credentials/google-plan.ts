@@ -98,16 +98,19 @@ export async function completeGooglePlanSignIn(
   const read = readGooglePlanCallback(callback, state);
   if ('error' in read) return { status: 'failed', error: read.error };
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  // Google binds the code to its proof: the jti is the code's SHA-256. A random
+  // jti is refused, and the refusal uses up the single-use code.
   const token = await requestToken(fetchImpl, privateKey, {
     grant_type: 'authorization_code', code: read.code, code_verifier: verifier,
     redirect_uri: GOOGLE_PLAN_REDIRECT_URI, client_id: client.id, client_secret: client.secret,
-  });
+  }, { jti: createHash('sha256').update(read.code).digest('base64url') });
   if (!token.ok) return { status: 'failed', error: signInRefusal(token.status, token.code) };
   if (!token.scope?.split(/\s+/).includes(GOOGLE_PLAN_SCOPE)) return { status: 'failed', error: SCOPE_MISSING };
   if (!token.refresh) return { status: 'failed', error: 'Google returned no refresh token. Start the sign-in again.' };
   const login: GooglePlanLogin = {
     type: 'oauth', plan: 'google-ai-ultra', access: token.access, refresh: token.refresh, expires: token.expires,
-    dpop: { jwk: privateKey.export({ format: 'jwk' }), ...(token.nonce ? { nonce: token.nonce } : {}) },
+    // The exchange's nonce is not kept: refreshes get their own.
+    dpop: { jwk: privateKey.export({ format: 'jwk' }) },
   };
   return { status: 'authorized', authJson: JSON.stringify(login) };
 }
@@ -134,11 +137,11 @@ export function parseGooglePlanLogin(value: string): GooglePlanLogin | null {
 }
 
 /** An RFC 9449 proof for one POST to the token endpoint, signed by the login's key. */
-export function dpopProof(key: KeyObject, nonce: string | undefined, nowMs: number): string {
+function dpopProof(key: KeyObject, claims: { jti: string; nonce?: string; iat: number }): string {
   const { kty, crv, x, y } = createPublicKey(key).export({ format: 'jwk' });
   const input = [
     { typ: 'dpop+jwt', alg: 'ES256', jwk: { kty, crv, x, y } },
-    { jti: randomBytes(16).toString('base64url'), htm: 'POST', htu: TOKEN_URL, iat: Math.floor(nowMs / 1000), ...(nonce ? { nonce } : {}) },
+    { ...claims, htm: 'POST', htu: TOKEN_URL },
   ].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.');
   const signature = sign('sha256', Buffer.from(input), { key, dsaEncoding: 'ieee-p1363' });
   return `${input}.${signature.toString('base64url')}`;
@@ -150,28 +153,35 @@ type TokenResult =
 
 /**
  * One token request. Google may ask for a server nonce (`use_dpop_nonce`) or
- * refuse a proof dated by a skewed clock (`invalid_dpop_proof`): each is
- * answered once, with the nonce or Google's own time.
+ * refuse a proof dated by a clock more than 10 s ahead of its own
+ * (`invalid_dpop_proof`): each is answered once, in either order, with the
+ * nonce or Google's own time. `jti` is fixed for a code exchange, else new per
+ * proof.
  */
-async function requestToken(fetchImpl: FetchImpl, key: KeyObject, form: Record<string, string>, storedNonce?: string): Promise<TokenResult> {
-  const post = async (nonce: string | undefined, nowMs: number) => {
+async function requestToken(
+  fetchImpl: FetchImpl, key: KeyObject, form: Record<string, string>, proof: { jti?: string; nonce?: string } = {},
+): Promise<TokenResult> {
+  const post = async (nonce: string | undefined, iat: number) => {
+    const jti = proof.jti ?? randomBytes(16).toString('base64url');
     const res = await fetchImpl(TOKEN_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', DPoP: dpopProof(key, nonce, nowMs) },
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', DPoP: dpopProof(key, { jti, iat, ...(nonce ? { nonce } : {}) }) },
       body: new URLSearchParams(form).toString(),
     });
     const body: unknown = await res.json().catch(() => null);
     return { res, body, code: refreshErrorCode(body) };
   };
-  let nonce = storedNonce;
-  let answer = await post(nonce, Date.now());
-  const serverNow = Date.parse(answer.res.headers.get('date') ?? '');
-  const askedNonce = answer.res.headers.get('dpop-nonce');
-  if (answer.res.status === 400 && answer.code === 'use_dpop_nonce' && askedNonce) {
-    nonce = askedNonce;
-    answer = await post(nonce, Date.now());
-  } else if (answer.res.status === 400 && answer.code === 'invalid_dpop_proof' && Number.isFinite(serverNow)) {
-    answer = await post(nonce, serverNow);
+  let nonce = proof.nonce;
+  let serverIat: number | undefined;
+  const now = () => serverIat ?? Math.floor(Date.now() / 1000);
+  let answer = await post(nonce, now());
+  for (let retry = 0; retry < 2; retry++) {
+    const askedNonce = answer.res.headers.get('dpop-nonce');
+    const serverMs = Date.parse(answer.res.headers.get('date') ?? '');
+    if (answer.code === 'use_dpop_nonce' && askedNonce && askedNonce !== nonce) nonce = askedNonce;
+    else if (answer.code === 'invalid_dpop_proof' && serverIat === undefined && Number.isFinite(serverMs)) serverIat = Math.floor(serverMs / 1000);
+    else break;
+    answer = await post(nonce, now());
   }
   const { res, body, code } = answer;
   const tokens = typeof body === 'object' && body !== null ? new Map(Object.entries(body)) : new Map<string, unknown>();
@@ -196,7 +206,7 @@ async function refreshGooglePlanLogin(current: GooglePlanLogin, fetchImpl: Fetch
   if (!client) return { ok: false, status: 0, code: 'client_not_configured', permanent: false };
   const token = await requestToken(fetchImpl, createPrivateKey({ key: current.dpop.jwk, format: 'jwk' }), {
     grant_type: 'refresh_token', refresh_token: current.refresh, client_id: client.id, client_secret: client.secret,
-  }, current.dpop.nonce);
+  }, current.dpop.nonce ? { nonce: current.dpop.nonce } : {});
   if (!token.ok) {
     // A 403 is Google refusing the client or the scope: signing in again is the only fix.
     return { ok: false, status: token.status, code: token.code, permanent: token.status === 403 || isPermanentRefreshRejection(token.status, token.code) };

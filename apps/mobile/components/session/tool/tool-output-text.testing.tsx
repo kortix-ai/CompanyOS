@@ -7,7 +7,7 @@
  * test file (`bun test --isolate`).
  */
 import { mockGraph } from '@/lib/testing/mock-graph';
-import { type ToolPart, toolCallBlock } from '@kortix/sdk';
+import type { ToolCallBlock } from '@kortix/sdk';
 import React from 'react';
 import { type ReactTestInstance, type ReactTestRenderer, act, create } from 'react-test-renderer';
 
@@ -44,21 +44,19 @@ const LINES = [
 ];
 const SOURCE = LINES.join('\n');
 
-const completedCall = (tool: string, input: Record<string, unknown>, output: string): ToolPart => ({
-  type: 'tool',
-  id: `part-${tool}`,
-  sessionID: 'session',
-  messageID: 'message',
-  callID: `call-${tool}`,
-  tool,
-  state: {
-    status: 'completed',
-    input,
-    output,
-    title: '',
-    metadata: {},
-    time: { start: 0, end: 1 },
-  },
+const completedCall = (
+  name: string,
+  input: Record<string, unknown>,
+  output: string,
+): ToolCallBlock => ({
+  id: `block-${name}`,
+  type: 'tool_call',
+  call_id: `call-${name}`,
+  name,
+  kind: 'other',
+  input,
+  status: 'complete',
+  result: { content: [{ type: 'text', text: output }], is_error: false },
 });
 
 /** One tool output: the element, and the selectable texts it shows, in order. */
@@ -189,23 +187,17 @@ export async function loadToolOutputs({ iosTextView }: { iosTextView: boolean })
   const cases: ToolOutputCase[] = [
     {
       name: 'the plain shell output',
-      element: (
-        <BashTool
-          call={toolCallBlock(completedCall('bash', { command: 'cat notes.txt' }, SOURCE))}
-        />
-      ),
+      element: <BashTool call={completedCall('bash', { command: 'cat notes.txt' }, SOURCE)} />,
       texts: [SOURCE],
     },
     {
       name: 'the terminal output, its folded earlier lines and visible tail,',
       element: (
         <PtyReadTool
-          call={toolCallBlock(
-            completedCall(
-              'pty_read',
-              { id: 'pty_1' },
-              `<pty_output id="pty_1" status="running">\n${terminal.join('\n')}\n</pty_output>`,
-            ),
+          call={completedCall(
+            'pty_read',
+            { id: 'pty_1' },
+            `<pty_output id="pty_1" status="running">\n${terminal.join('\n')}\n</pty_output>`,
           )}
         />
       ),

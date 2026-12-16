@@ -94,12 +94,14 @@ export function secretReachOf(
 }
 
 /**
- * A person who calls with no session is both subjects
- * ({@link secretAudienceSubject}): no agent stands in for them. Only such a
- * caller is closed out as a guest (AD88).
+ * A person no agent stands in for: one who calls with no session is both
+ * subjects ({@link secretAudienceSubject}), and a person-only subject has no
+ * agent (`agentId: null`, the colleague access check). Only such a caller is
+ * closed out as a guest (AD88, Strix review 3).
  */
 function directPerson(subject: SecretAudienceSubject): string | null {
-  return subject.personId !== null && subject.agentId === subject.personId ? subject.personId : null;
+  if (subject.personId === null) return null;
+  return subject.agentId === null || subject.agentId === subject.personId ? subject.personId : null;
 }
 
 /**

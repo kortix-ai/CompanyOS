@@ -237,6 +237,30 @@ export async function loadAppAgentGrants(appId: string): Promise<string[]> {
   return rows.map((row) => row.serviceAccountId);
 }
 
+/**
+ * Takes these agents (service account ids) off every App allow-list (AD90,
+ * Strix review 3). The service account of an agent is kept for its name: a
+ * removed agent's entries must go, and a new agent of a re-used name starts
+ * with none. Each App that lost an entry bumps its access revision, which
+ * signs its viewers out, as an allow-list change does.
+ */
+export async function removeAgentsFromAppAllowLists(projectId: string, serviceAccountIds: readonly string[]): Promise<void> {
+  const ids = [...new Set(serviceAccountIds)];
+  if (ids.length === 0) return;
+  await db.transaction(async (tx) => {
+    const removed = await tx
+      .delete(appAgentAccessGrants)
+      .where(and(
+        inArray(appAgentAccessGrants.serviceAccountId, ids),
+        inArray(appAgentAccessGrants.appId, tx.select({ appId: apps.appId }).from(apps).where(eq(apps.projectId, projectId))),
+      ))
+      .returning({ appId: appAgentAccessGrants.appId });
+    const appIds = [...new Set(removed.map((row) => row.appId))];
+    if (appIds.length === 0) return;
+    await tx.update(apps).set({ accessRevision: sql`${apps.accessRevision} + 1`, updatedAt: new Date() }).where(inArray(apps.appId, appIds));
+  });
+}
+
 /* ─── Connector → App assertion ───────────────────────────────────────────────
  *
  * A connector built from an App's OpenAPI document puts the App's OWN key in

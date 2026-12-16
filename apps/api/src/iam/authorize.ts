@@ -362,10 +362,11 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
     return deny('account_mfa_required');
   }
 
-  // 7/8. Account scope.
+  // 7/8. Account scope. AD88 (Strix review 3): a custom role never lifts an
+  // account guest; the guest role alone decides for them.
   if (scope === 'account') {
     if (rec.kind === 'member' && rec.accountRoleActions.has(action)) return allow('role');
-    if (customRoleAllows(rec, scope, action, obj)) return allow('role');
+    if (!(rec.kind === 'member' && rec.accountRoleKey === 'guest') && customRoleAllows(rec, scope, action, obj)) return allow('role');
     return deny('account_role_insufficient');
   }
 
@@ -381,7 +382,7 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
   const roles = await loadSystemRoles();
   const systemRole = effectiveProjectRole(roles, rec, obj.id, facts.soleProjectId);
   const granted =
-    (systemRole !== null && systemRole.actions.has(action)) || customRoleAllows(rec, scope, action, obj);
+    (systemRole !== null && systemRole.actions.has(action)) || guestCustomRoleAllows(roles, rec, systemRole, action, obj);
 
   if (!granted) {
     if (rec.kind === 'service_account') return deny('service_account_scope_insufficient');
@@ -595,7 +596,10 @@ async function listAccessibleProjectsUntimed(actor: Actor, action: string): Prom
   // Custom roles union in: an account-scoped one covers every project, a
   // project-scoped one adds just its project — so a department member sees the
   // company project with no system project role at all.
-  for (const ca of rec.customActions) {
+  // AD88 (Strix review 3): a custom role lists for an account guest only an
+  // action the guest role holds, as `authorize` decides it for them.
+  const customCounts = rec.accountRoleKey !== 'guest' || (roles.byKey.get('project:guest')?.actions.has(action) ?? false);
+  for (const ca of customCounts ? rec.customActions : []) {
     if (ca.action !== action) continue;
     if (ca.scopeType === 'account') return { mode: 'all' };
     if (ca.scopeType === 'project' && ca.scopeId) allowed.add(ca.scopeId);
@@ -1196,6 +1200,24 @@ function projectRoleRank(key: string): number {
  * the action on every project, a project-scoped one only on its own project.
  * There is no deny — a custom role can only ever ADD.
  */
+/**
+ * `customRoleAllows` on a project, under the guest tier (AD88, Strix review
+ * 3): a custom role never lifts a person on the guest tier there. It grants
+ * them only what the project guest role grants. Only a project member or
+ * manager role assigned to the person lifts a guest.
+ */
+function guestCustomRoleAllows(
+  roles: { byKey: ReadonlyMap<string, { actions: ReadonlySet<string> }> },
+  rec: { kind: string; customActions: CustomAction[]; accountRoleKey: string | null },
+  systemRole: { key: string } | null,
+  action: string,
+  obj: Obj,
+): boolean {
+  if (!customRoleAllows(rec, 'project', action, obj)) return false;
+  if (rec.kind !== 'member' || !guestTier(systemRole, rec.accountRoleKey)) return true;
+  return roles.byKey.get('project:guest')?.actions.has(toLegacyAction(action)) ?? false;
+}
+
 export function customRoleAllows(
   rec: { customActions: CustomAction[] },
   scope: ScopeType,
@@ -1397,7 +1419,8 @@ export async function workspaceRoleFor(actor: Actor, workspaceId: string): Promi
   if (projectRoleKeys.includes('manager')) return 'manager';
   if (rec.accountRoleKey === 'member' && (facts.soleProjectId === id || id === accountId)) return 'member';
   if (projectRoleKeys.includes('member')) return 'member';
-  if (customRoleAllows(rec, 'project', 'project.read', { type: 'project', id })) return 'member';
+  // AD88 (Strix review 3): a custom role never lifts an account guest above the guest rung.
+  if (customRoleAllows(rec, 'project', 'project.read', { type: 'project', id })) return rec.accountRoleKey === 'guest' ? 'guest' : 'member';
   if (rec.accountRoleKey === 'guest' && (facts.soleProjectId === id || id === accountId)) return 'guest';
   if (projectRoleKeys.includes('guest')) return 'guest';
   return null;

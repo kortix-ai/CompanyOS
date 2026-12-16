@@ -23,6 +23,14 @@
  *   demoted guest above the guest tier. A team's role now reads as the
  *   project guest tier for an account guest.
  *
+ * Strix review 3 of the same PR:
+ * - A custom role never lifts a guest: on the guest tier it grants only what
+ *   the guest role grants, and the workspace role reads `guest`.
+ * - A trigger run read by every member (`humans: members`) stays closed to a
+ *   guest, in the list and on one read.
+ * - A person-only secret subject with no agent (the colleague access check)
+ *   gets the guest verdict, so a guest resolves no open value.
+ *
  * Every fixture is synthetic (`example.test`).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -39,11 +47,12 @@ import {
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { app } from '../index';
 import { actorForUser } from '../iam/actor';
-import { clearAuthorizeCaches, listAccessible, userIsGuestIn } from '../iam/authorize';
+import { authorize, clearAuthorizeCaches, listAccessible, userIsGuestIn, workspaceRoleFor } from '../iam/authorize';
 import { listAssignments } from '../iam/assignments';
 import { filterSessionRecipients, loadSessionAccessRows, mayPromptSessions, maySeeSessions } from '../notifications/access';
 import { auditSearchOpenToSql } from '../projects/lib/private-work';
 import { sessionSharedThroughSpace } from '../projects/lib/session-group-viewer';
+import { listResolvedProjectSecrets, writeSharedProjectSecret } from '../projects/secrets';
 import { createAccountToken } from '../repositories/account-tokens';
 import { flushAuditEvents, recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
@@ -59,7 +68,10 @@ const LEGACY_OWNER = crypto.randomUUID();
 const LEGACY_DEMOTED = crypto.randomUUID(); // member of a split_pending account, project:member on project A
 const GROUPED = crypto.randomUUID(); // member whose team holds project:member on the sole workspace
 const LEGACY_GROUPED = crypto.randomUUID(); // member of the split_pending account, project:manager through a team
-const USERS = [OWNER, CREATOR, MEMBER, GUEST, DEMOTED, LEGACY_OWNER, LEGACY_DEMOTED, GROUPED, LEGACY_GROUPED];
+const CUSTOMED = crypto.randomUUID(); // member with a custom project role that manages members and creates
+const USERS = [OWNER, CREATOR, MEMBER, GUEST, DEMOTED, LEGACY_OWNER, LEGACY_DEMOTED, GROUPED, LEGACY_GROUPED, CUSTOMED];
+const CUSTOM_ROLE = crypto.randomUUID();
+const CUSTOM_ACTIONS = ['project.members.manage', 'project.agent.create', 'project.connector.create', 'project.read'];
 const TEAM = crypto.randomUUID();
 const LEGACY_TEAM = crypto.randomUUID();
 
@@ -71,6 +83,8 @@ const ids = { shared: crypto.randomUUID(), named: crypto.randomUUID(), own: cryp
 const SPACE_OPEN = crypto.randomUUID();
 const SPACE_NAMED = crypto.randomUUID();
 const inSpace = { open: crypto.randomUUID(), named: crypto.randomUUID() };
+// Strix review 3: a trigger run whose readers are every member of the workspace.
+const TRIGGER_RUN = crypto.randomUUID();
 let guestKey = '';
 let memberKey = '';
 const WORD = `wombat${crypto.randomUUID().slice(0, 6)}`;
@@ -136,7 +150,17 @@ beforeAll(async () => {
     { userId: LEGACY_DEMOTED, accountId: legacyA.account_id, accountRole: 'member' as const },
     { userId: GROUPED, accountId: sole.account_id, accountRole: 'member' as const },
     { userId: LEGACY_GROUPED, accountId: legacyA.account_id, accountRole: 'member' as const },
+    { userId: CUSTOMED, accountId: sole.account_id, accountRole: 'member' as const },
   ]);
+  await db.execute(sql`
+    insert into kortix.roles (role_id, account_id, key, name, scope_type, is_system)
+    values (${CUSTOM_ROLE}::uuid, ${sole.account_id}::uuid, ${`people-${CUSTOM_ROLE.slice(0, 8)}`}, 'Synthetic people role', 'project', false)`);
+  for (const action of CUSTOM_ACTIONS) {
+    await db.execute(sql`insert into kortix.role_permissions (role_id, action) values (${CUSTOM_ROLE}::uuid, ${action})`);
+  }
+  await db.execute(sql`
+    insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+    values (${sole.account_id}::uuid, 'user', ${CUSTOMED}::uuid, ${CUSTOM_ROLE}::uuid, 'project', ${sole.project_id}::uuid)`);
   await teamWithProjectRole(sole.account_id, sole.project_id, TEAM, GROUPED, 'member');
   await teamWithProjectRole(legacyA.account_id, legacyA.project_id, LEGACY_TEAM, LEGACY_GROUPED, 'manager');
   await grantProjectRole(sole.account_id, sole.project_id, DEMOTED, 'member');
@@ -158,6 +182,14 @@ beforeAll(async () => {
   await db.insert(projectSessions).values([
     { ...base, sessionId: inSpace.open, branchName: inSpace.open, visibility: 'private', groupId: SPACE_OPEN },
     { ...base, sessionId: inSpace.named, branchName: inSpace.named, visibility: 'private', groupId: SPACE_NAMED },
+    {
+      ...base,
+      sessionId: TRIGGER_RUN,
+      branchName: TRIGGER_RUN,
+      visibility: 'private',
+      status: 'stopped',
+      metadata: { source: 'trigger:cron', trigger_kind: 'git', trigger_slug: 'synthetic-nightly', trigger_session_readers: { humans: 'members', agents: [] } },
+    },
   ]);
   for (const sessionId of [ids.shared, ids.named]) {
     await recordAuditEvent({
@@ -172,6 +204,8 @@ beforeAll(async () => {
     } as never);
   }
   await flushAuditEvents({ waitMs: 2_000 });
+  // A runtime value open to everyone in the workspace (no audience): a guest must not reach it.
+  await writeSharedProjectSecret({ projectId: sole.project_id, name: 'SYNTHETIC_OPEN_KEY', value: 'synthetic-open' });
   ownerKey = (await createAccountToken({ accountId: sole.account_id, userId: OWNER, name: 'guest-closures-owner', agentGrant: null as never })).secretKey;
   legacyOwnerKey = (await createAccountToken({ accountId: legacyA.account_id, userId: LEGACY_OWNER, name: 'guest-closures-legacy', agentGrant: null as never })).secretKey;
   guestKey = (await createAccountToken({ accountId: sole.account_id, userId: GUEST, projectId: sole.project_id, name: 'guest-closures-guest' })).secretKey;
@@ -184,6 +218,9 @@ afterAll(async () => {
   await db.delete(projectSessions).where(eq(projectSessions.accountId, sole.account_id));
   await db.delete(projectSessionGroups).where(eq(projectSessionGroups.projectId, sole.project_id));
   await db.execute(sql`delete from kortix.role_assignments where principal_type = 'group' and principal_id in (${TEAM}::uuid, ${LEGACY_TEAM}::uuid)`);
+  await db.execute(sql`delete from kortix.role_assignments where role_id = ${CUSTOM_ROLE}::uuid`);
+  await db.execute(sql`delete from kortix.role_permissions where role_id = ${CUSTOM_ROLE}::uuid`);
+  await db.execute(sql`delete from kortix.roles where role_id = ${CUSTOM_ROLE}::uuid`);
   await db.delete(accountGroupMembers).where(inArray(accountGroupMembers.groupId, [TEAM, LEGACY_TEAM]));
   await db.delete(accountGroups).where(inArray(accountGroups.groupId, [TEAM, LEGACY_TEAM]));
   await removeSeeded([sole, legacyB, legacyA]);
@@ -267,6 +304,37 @@ describe('a Space shared with the workspace shares nothing with a guest (Strix r
   });
 });
 
+describe('a trigger run read by every member stays closed to a guest (Strix review 3)', () => {
+  const get = async (key: string, path: string) => {
+    const res = await app.request(`/v1/projects/${sole.project_id}${path}`, { headers: { Authorization: `Bearer ${key}` } });
+    return { status: res.status, body: (await res.json().catch(() => null)) as any };
+  };
+  const listed = async (key: string) => {
+    const res = await get(key, '/sessions');
+    expect(res.status).toBe(200);
+    const rows: any[] = Array.isArray(res.body) ? res.body : (res.body?.sessions ?? res.body?.items ?? []);
+    return new Set(rows.map((row) => row.session_id ?? row.id));
+  };
+
+  test('a member lists and reads the trigger run; a guest neither lists nor reads it', async () => {
+    expect((await listed(memberKey)).has(TRIGGER_RUN)).toBe(true);
+    expect((await get(memberKey, `/sessions/${TRIGGER_RUN}`)).status).toBe(200);
+    expect((await listed(guestKey)).has(TRIGGER_RUN)).toBe(false);
+    expect((await get(guestKey, `/sessions/${TRIGGER_RUN}`)).status).toBe(404);
+  });
+});
+
+describe('a person-only secret subject with no agent gets the guest verdict (Strix review 3)', () => {
+  // The colleague access check resolves `{ personId, agentId: null }` and names what it found in its 404.
+  const names = async (personId: string) =>
+    (await listResolvedProjectSecrets(sole.project_id, personId, { personId, agentId: null })).map((secret) => secret.identifier);
+
+  test('a member resolves the open value; a guest does not', async () => {
+    expect(await names(MEMBER)).toContain('SYNTHETIC_OPEN_KEY');
+    expect(await names(GUEST)).not.toContain('SYNTHETIC_OPEN_KEY');
+  });
+});
+
 describe('the audit log search closes the workspace audience to a guest (finding 3)', () => {
   const searchable = async (userId: string) => {
     const open = await auditSearchOpenToSql({
@@ -323,6 +391,35 @@ describe('a role change leaves no row above the new rung (finding 4)', () => {
     expect(await setRole(legacyOwnerKey, legacyA.account_id, LEGACY_GROUPED, 'guest')).toBe(200);
     expect(await userIsGuestIn(LEGACY_GROUPED, legacyA.account_id, legacyA.project_id)).toBe(true);
     expect(await listed()).toEqual({ mode: 'allow_only', allowed: new Set([legacyA.project_id]) });
+  });
+
+  test('Strix review 3: a custom role never lifts a guest: demoted, the guest keeps only what the guest role grants, and reads as a guest', async () => {
+    const actor = () => actorForUser(CUSTOMED, sole.account_id);
+    const project = { type: 'project' as const, id: sole.project_id };
+    const may = async (action: string) => (await authorize(actor(), action, project)).allowed;
+    for (const action of CUSTOM_ACTIONS) expect(await may(action)).toBe(true);
+    expect(await workspaceRoleFor(actor(), sole.project_id)).toBe('member');
+    // The HTTP surface: the custom role lets the member hand a project role to a colleague.
+    const key = (await createAccountToken({ accountId: sole.account_id, userId: CUSTOMED, projectId: sole.project_id, name: 'guest-closures-customed' })).secretKey;
+    const assign = () =>
+      app.request(`/v1/accounts/${sole.account_id}/iam/assignments`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ principal_type: 'user', principal_id: MEMBER, role_key: 'member', scope_type: 'project', scope_id: sole.project_id }),
+      });
+    expect((await assign()).status).toBeLessThan(300);
+
+    expect(await setRole(ownerKey, sole.account_id, CUSTOMED, 'guest')).toBe(200);
+    expect(await may('project.members.manage')).toBe(false);
+    expect(await may('project.agent.create')).toBe(false);
+    expect(await may('project.connector.create')).toBe(false);
+    expect(await may('project.read')).toBe(true);
+    expect(await workspaceRoleFor(actor(), sole.project_id)).toBe('guest');
+    expect(await userIsGuestIn(CUSTOMED, sole.account_id, sole.project_id)).toBe(true);
+
+    // The same write as a guest: refused.
+    clearAuthorizeCaches();
+    expect((await assign()).status).toBe(403);
   });
 
   test('on a split_pending account, demotion to guest replaces each project:member row with project:guest; promotion reverses it', async () => {

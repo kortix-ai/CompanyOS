@@ -243,6 +243,11 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
     // (kept for it) may still hold grants: a remove whose cleanup failed, or one made before the workspace was seeded.
     const created = fresh.flatMap((f) => (f.created && !f.renamedTo && f.serviceAccountId ? [f.serviceAccountId] : []));
     if (created.length > 0) for (const g of await configGrantsOf(project.projectId, { principals: created })) await remove(g);
+    // AD90 (Strix review 3): an App allow-list names the same kept service account. A removed agent leaves every
+    // allow-list, and a new agent of a re-used name (or the new name of a rename) starts on none. Both flag states:
+    // the allow-list is new, so no earlier behavior keeps it. Loaded on use, as the drive shares below.
+    const unlisted = [...goneAccounts, ...created, ...(renamed && renamed.from !== renamed.to ? [renamed.to] : [])];
+    if (unlisted.length > 0) await (await import('../../apps/access')).removeAgentsFromAppAllowLists(project.projectId, unlisted);
     const held = await listConfigGrants(project.projectId);
     const holds = (principal: { type: FolderPrincipalType; id: string }, path: string, level: 'read' | 'manage') =>
       held.some((g) => g.principalType === principal.type && g.principalId === principal.id && g.path === path && pathLevelAtLeast(g.level, level));

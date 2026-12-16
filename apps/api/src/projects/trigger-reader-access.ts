@@ -1,6 +1,7 @@
 import { projectSpaces, serviceAccounts } from '@kortix/db';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Actor } from '../iam/actor';
+import { userIsGuestIn } from '../iam/authorize';
 import { accountMemberRow } from '../iam/membership-read';
 import { db } from '../shared/db';
 import { isHumanCaller } from '../connectors/share';
@@ -14,7 +15,9 @@ export async function triggerReaderPrincipal(
 ): Promise<TriggerReaderPrincipal> {
   if (!actor) return { kind: 'none' };
   if (isHumanCaller({ credentialKind: actor.credential.kind, boundSessionId: bound })) {
-    return { kind: 'human', member: (await accountMemberRow(actor.accountId, actor.userId)).length > 0 };
+    const [rows, guest] = await Promise.all([accountMemberRow(actor.accountId, actor.userId), userIsGuestIn(actor.userId, actor.accountId, projectId)]);
+    // AD88 (Strix review 3): `humans: members` is everyone in the workspace, which a guest is not part of.
+    return { kind: 'human', member: rows.length > 0 && !guest };
   }
   const credential = actor.credential;
   if (credential.kind !== 'agent_session' && credential.kind !== 'service_account') return { kind: 'none' };

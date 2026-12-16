@@ -35,7 +35,7 @@ const { CONFIG, LISTS, agentFile, pathAccessSeedWorld } = await import('./helper
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, projects } = await import('@kortix/db');
+const { accountMembers, appAgentAccessGrants, apps, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { setConfigGrant, withConfigGrantLock } = await import('../iam/path-access');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
@@ -425,6 +425,54 @@ describe('the Files folders shared with an agent follow its name (T16, A8.3)', (
     await save(w, [], ['agents/drafter.yaml']);
     await save(w, [{ path: 'agents/drafter.yaml', content: agentFile('drafter', LISTS.writer!) }]);
     expect(await held('drafter')).toEqual(BOTH);
+  });
+});
+
+describe('an App allow-list names an agent by the service account kept for its name (AD90, Strix review 3)', () => {
+  /** A restricted App of `w` whose allow-list names `agent`; returns the list and the App's access revision. */
+  async function appWorld(agent: string, flag: 'on' | 'off' = 'on') {
+    const w = await workspaceAt('seeded', FILES);
+    if (flag === 'off') expect(await operatorPut(w.projectId, 'path_access', false)).toMatchObject({ status: 200 });
+    const id = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: agent });
+    const appId = crypto.randomUUID();
+    await db.insert(apps).values({
+      appId, accountId: w.accountId, projectId: w.projectId, slug: `synthetic-${appId.slice(0, 8)}`, name: 'Synthetic app',
+      routeKey: appId.replaceAll('-', '').slice(0, 16), accessMode: 'restricted', createdBy: w.owner,
+    });
+    await db.insert(appAgentAccessGrants).values({ appId, serviceAccountId: id });
+    const listed = async () => (await db.select({ id: appAgentAccessGrants.serviceAccountId }).from(appAgentAccessGrants).where(eq(appAgentAccessGrants.appId, appId))).map((r) => r.id);
+    const revision = async () => (await db.select({ r: apps.accessRevision }).from(apps).where(eq(apps.appId, appId)))[0]!.r;
+    return { w, id, listed, revision };
+  }
+
+  test('a deleted agent leaves the allow-list, so an agent made later under its name opens nothing; the App signs its viewers out', async () => {
+    const { w, id, listed, revision } = await appWorld('drafter');
+    expect(await listed()).toEqual([id]);
+    const before = await revision();
+    await save(w, [], ['agents/drafter.yaml']);
+    expect(await listed()).toEqual([]);
+    expect(await revision()).toBe(before + 1);
+    await save(w, [{ path: 'agents/drafter.yaml', content: agentFile('drafter', LISTS.writer!) }]);
+    expect(await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'drafter' })).toBe(id);
+    expect(await listed()).toEqual([]);
+  });
+
+  test('a new agent whose name is still on an allow-list (an entry a failed cleanup left) starts on none', async () => {
+    const { w, listed } = await appWorld('scribe');
+    await save(w, [{ path: 'agents/scribe.yaml', content: agentFile('scribe', LISTS.reader!) }]);
+    expect(await listed()).toEqual([]);
+  });
+
+  test('flag off on a seeded workspace: a deleted agent leaves the allow-list too', async () => {
+    const { w, listed } = await appWorld('drafter', 'off');
+    await save(w, [], ['agents/drafter.yaml']);
+    expect(await listed()).toEqual([]);
+  });
+
+  test('an edit of an agent that stays keeps its allow-list entry', async () => {
+    const { w, id, listed } = await appWorld('drafter');
+    await save(w, [{ path: 'agents/drafter.yaml', content: agentFile('drafter', LISTS.reader!) }]);
+    expect(await listed()).toEqual([id]);
   });
 });
 

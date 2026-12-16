@@ -240,6 +240,8 @@ solo = Stat("Solo", "4")`);
   });
 
   test('table columns line up: every row gives a column the same basis, and numbers align right', () => {
+    // A 600pt screen: these three columns fit its text column (on a 375pt phone they read as labeled rows, below).
+    mockScreen = { ...mockScreen, width: 600 };
     const root = render(`root = Stack([t])
 t = Table(["Name", "Nights", "Note"], [["Option A", 3, "Close to the venue and the station"], ["B", 12, "x"]])`);
     const rows = all(root, 'view').filter((n) => String(n.props.className ?? '').includes('flex-row') && all(n, 'text').length === 3);
@@ -387,6 +389,72 @@ plain = Badge("Hotel")`);
     ]);
     for (const chip of found) expect(className(chip.label)).not.toMatch(/text-kortix-/);
     expect(all(root, 'badge')).toHaveLength(0);
+  });
+
+  describe('a table never scrolls the transcript sideways (KRTX-5792)', () => {
+    const WIDE = `root = Stack([t])
+t = Table(["Plan", "Seats", "Monthly price", "Annual commitment", "Support channel"], [["Team", 10, "$200", "Twelve months, billed up front", "Shared inbox"], ["Starter", "", "$20", "", "Email"], ["Free"]])`;
+    const COMPACT = `root = Stack([t])
+t = Table(["Name", "Qty"], [["Apples", 3], ["Pears", 12]])`;
+    /** The labeled lines of the stacked layout: every `Column: value` text, as one string each. */
+    const labeledLines = (root: ReactTestInstance) =>
+      all(root, 'text')
+        .filter((n) => all(n, 'text').some((label) => label !== n && label.props.variant === 'muted'))
+        .map((n) => texts(n).join(''));
+    const alignedRows = (root: ReactTestInstance) => all(root, 'view').filter((n) => className(n).includes('flex-row'));
+
+    test('a wide table on a phone reads each row as Column: value lines, the rightmost field and blanks included', () => {
+      const root = render(WIDE);
+      expect(all(root, 'gh-scroll')).toHaveLength(0);
+      expect(alignedRows(root)).toHaveLength(0);
+      expect(labeledLines(root)).toEqual([
+        'Plan: Team',
+        'Seats: 10',
+        'Monthly price: $200',
+        'Annual commitment: Twelve months, billed up front',
+        'Support channel: Shared inbox',
+        'Plan: Starter',
+        'Seats: —',
+        'Monthly price: $20',
+        'Annual commitment: —',
+        'Support channel: Email',
+        'Plan: Free',
+        'Seats: —',
+        'Monthly price: —',
+        'Annual commitment: —',
+        'Support channel: —',
+      ]);
+    });
+
+    test('a compact table keeps aligned columns on a phone', () => {
+      const root = render(COMPACT);
+      expect(all(root, 'gh-scroll')).toHaveLength(0);
+      expect(labeledLines(root)).toEqual([]);
+      expect(alignedRows(root).map((row) => texts(row))).toEqual([
+        ['Name', 'Qty'],
+        ['Apples', '3'],
+        ['Pears', '12'],
+      ]);
+    });
+
+    test('a larger system text size stacks a table that fits at the default size', () => {
+      mockScreen = { ...mockScreen, fontScale: 3 };
+      const root = render(COMPACT);
+      expect(alignedRows(root)).toHaveLength(0);
+      expect(labeledLines(root)).toEqual(['Name: Apples', 'Qty: 3', 'Name: Pears', 'Qty: 12']);
+    });
+
+    test('the measured card width decides once known: a narrow card stacks, a wide one aligns', () => {
+      const root = render(COMPACT);
+      const layout = (width: number) =>
+        all(root, 'view')
+          .filter((n) => typeof n.props.onLayout === 'function')
+          .forEach((card) => act(() => card.props.onLayout({ nativeEvent: { layout: { width } } })));
+      layout(80);
+      expect(alignedRows(root)).toHaveLength(0);
+      layout(300);
+      expect(alignedRows(root)).toHaveLength(3);
+    });
   });
 
   test('a table caption is the title above the table card', () => {
@@ -595,7 +663,7 @@ b = Card("Go", null, null, "https://example.com/go.png")`);
     expect(all(tile, 'markdown-image')[0]!.props.fixedHeight).toBe(292);
   });
 
-  test('tables and tab labels scroll sideways on the gesture-handler ScrollView, as markdown tables do', () => {
+  test('tab labels scroll sideways on the gesture-handler ScrollView; a table does not scroll', () => {
     const root = render(`root = Stack([t, tabs])
 t = Table(["Name"], [["a"]])
 tabs = Tabs([t1, t2])
@@ -603,7 +671,7 @@ t1 = Tab("One", [b1])
 t2 = Tab("Two", [b2])
 b1 = Badge("first")
 b2 = Badge("second")`);
-    expect(all(root, 'gh-scroll')).toHaveLength(2);
+    expect(all(root, 'gh-scroll')).toHaveLength(1);
     expect(all(root, 'scroll')).toHaveLength(0);
   });
 
@@ -888,9 +956,10 @@ b = Badge("Sibling")`;
       expect(texts(tree!.root)).toEqual(expect.arrayContaining(['Fixed', 'Sibling']));
     });
 
-    test('a block keeps web my-4 spacing', () => {
+    test('a block adds no margin of its own: the message stack gives it the one collapsed gap (KRTX-5792)', () => {
       const root = render(BADGE);
-      expect(className(all(root, 'view')[0]!)).toBe('my-4');
+      const margins = all(root, 'view').filter((n) => /(^|\s)-?m[ytb]?-/.test(className(n)) || Object.keys(flatten(n.props.style)).some((key) => key.startsWith('margin')));
+      expect(margins).toHaveLength(0);
     });
   });
 

@@ -1074,7 +1074,7 @@ describe('PR4 agentPermissionLinesChanged (AD13, T19): the raw block per file of
   test('an allowlist: run, permission, subagents, an unknown key, a retired key and every other non-content key change them; content keys do not', () => {
     const before = file('    prompt: hi\n    description: Before\n');
     // The security review's cases: a program agent's command, the tool policy, the subagent list, a key no schema knows.
-    for (const line of ['run: ./deploy.sh', 'permission: { bash: allow }', 'subagents: all', 'not_a_key_yet: 1', 'env: { TOKEN: x }']) {
+    for (const line of ['run: ./deploy.sh', 'tool_permissions: { bash: allow }', 'permission: { bash: allow }', 'subagents: all', 'not_a_key_yet: 1', 'env: { TOKEN: x }']) {
       expect([line, agentPermissionLinesChanged(before, file(`    prompt: hi\n    description: Before\n    ${line}\n`))]).toEqual([line, true]);
     }
     for (const line of ['timeout: 2h', 'enabled: false', 'codemode: on', 'options: { baseURL: x }', 'prompt_file: skills/x/SKILL.md', 'environment: other', 'space: ops']) {
@@ -1084,6 +1084,24 @@ describe('PR4 agentPermissionLinesChanged (AD13, T19): the raw block per file of
     const content = file('    prompt: changed\n    description: After\n    title: Alpha\n    model: synthetic/model\n    temperature: 0.2\n    color: blue\n    primary: true\n');
     expect(agentPermissionLinesChanged(before, content)).toBe(false);
     expect([...AGENT_CONTENT_KEYS].sort()).toEqual(['color', 'context', 'description', 'hidden', 'mode', 'model', 'primary', 'prompt', 'steps', 'temperature', 'title', 'top_p', 'variant']);
+  });
+});
+
+describe('AD93: `permission` renamed `tool_permissions` is no permission-line change', () => {
+  const file = (block: string) => `agents:\n  alpha:\n    prompt: hi\n${block}`;
+  test('a save that writes the new name for the same rules changes nothing; changed rules do', () => {
+    const before = file('    permission:\n      bash: ask\n');
+    expect(agentPermissionLinesChanged(before, file('    tool_permissions:\n      bash: ask\n'))).toBe(false);
+    expect(agentPermissionLinesChanged(before, file('    tool_permissions: { bash: ask }\n'))).toBe(false);
+    expect(agentPermissionLinesChanged(before.replace('prompt: hi', 'prompt: changed'), file('    tool_permissions:\n      bash: ask\n'))).toBe(false);
+    expect(agentPermissionLinesChanged(before, file('    tool_permissions:\n      bash: allow\n'))).toBe(true);
+    expect(agentPermissionLinesChanged(before, file(''))).toBe(true);
+  });
+
+  test('a block with both names compares them as written: dropping the old one is a change', () => {
+    const both = file('    tool_permissions: { bash: ask }\n    permission: { bash: allow }\n');
+    expect(agentPermissionLinesChanged(both, file('    tool_permissions: { bash: ask }\n'))).toBe(true);
+    expect(agentPermissionLinesChanged(file('    tool_permissions: { bash: ask }\n'), both)).toBe(true);
   });
 });
 

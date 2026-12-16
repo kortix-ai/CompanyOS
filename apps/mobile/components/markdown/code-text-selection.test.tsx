@@ -123,7 +123,8 @@ function render(element: React.ReactElement) {
   act(() => {
     tree = create(element);
   });
-  return tree!.root;
+  if (!tree) throw new Error('Expected the renderer to mount');
+  return tree.root;
 }
 
 /**

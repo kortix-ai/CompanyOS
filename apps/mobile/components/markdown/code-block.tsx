@@ -10,7 +10,7 @@
  * renders plain in the theme's base colour and follows the newest line; the
  * block highlights once, when the fence closes.
  */
-import React, { createContext, memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, Text as RNText, View, type StyleProp, type ViewStyle } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
@@ -77,7 +77,7 @@ export const CodeBlock = memo(function CodeBlock({
   }, [isStreaming, language]);
 
   const fullHeight = useContext(CodeBlockFullHeightContext);
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   // Web pins the scroll to the newest lines while tokens arrive; without it the
   // 520pt clamp holds the reader at the top of a block growing underneath.
   const onContentSizeChange = useCallback(() => {

@@ -38,6 +38,7 @@ export function CodeText({ lines, style }: { lines: CodeLine[]; style: StyleProp
       {lines.flatMap((line, lineIndex) => [
         lineIndex > 0 ? '\n' : null,
         ...line.map((token, tokenIndex) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: Tokens have no IDs and carry no state; positions preserve repeated text and streaming updates.
           <MarkdownText key={`${lineIndex}:${tokenIndex}`} style={{ color: token.color }}>
             {token.content}
           </MarkdownText>

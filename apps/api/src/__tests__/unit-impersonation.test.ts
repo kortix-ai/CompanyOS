@@ -143,6 +143,7 @@ const DURABLE_ACCESS_PATHS = [
   '/v1/projects/p1/sessions/s1/public-shares',
   // Agent governance written into kortix.yaml.
   '/v1/projects/p1/agents/researcher/scope',
+  '/v1/projects/p1/agents/researcher/grants',
   '/v1/projects/p1/secrets/OPENAI_API_KEY/grant',
   // Drive access: Files shares with agents and config shares with people, teams and agents.
   '/v1/drives/d1/access',
@@ -303,9 +304,10 @@ describe('decideImpersonation', () => {
       '/v1/projects/p1/sessions/s1/public-shares',
       '/v1/tunnel/connections',
       '/v1/tunnel/connections/t1/rotate-token',
-      // Agent governance: both routes commit `kortix.yaml` changes that widen
+      // Agent governance: these routes commit `kortix.yaml` changes that widen
       // what an agent may read in every future session, outliving the grant.
       '/v1/projects/p1/agents/researcher/scope',
+      '/v1/projects/p1/agents/researcher/grants',
       '/v1/projects/p1/secrets/OPENAI_API_KEY/grant',
       // Connector management, BOTH mounts: connection rows, credentials and
       // OAuth state outlive the grant like any other minted credential.

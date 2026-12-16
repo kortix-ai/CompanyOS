@@ -27,8 +27,8 @@
  *   writer that holds every grant (`holdsEveryGrant`).
  * - The `default` session. It runs with the grant of `default_agent`, or with
  *   no restriction when none names an enabled agent. It is checked as one
- *   more target: removing `default_agent`, or pointing it at a wider agent,
- *   adds what the writer must hold.
+ *   more target: naming `default_agent` where none was, removing it, or
+ *   pointing it at a wider agent adds what the writer must hold.
  * A person, and a session that borrows a person's authority, is bounded on
  * Kortix permissions only, through the same widenings
  * (`kortixPermissionsBeyondCaller`, 403 `grant_exceeds_own_access`).

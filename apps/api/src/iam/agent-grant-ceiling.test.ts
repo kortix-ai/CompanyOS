@@ -156,6 +156,12 @@ describe('findGrantEscalation: governance and the default agent (grant maps from
     expect(await verdict(governed([writer, narrow], writer), governed([writer, narrow], narrow))).toBeNull();
   });
 
+  test('default_agent named where none was: a default session moves onto that grant, so the writer must hold all of it', async () => {
+    expect(await verdict(governed([writer, wide], null), governed([writer, wide], wide))).toMatchObject({ target: 'default', dimension: 'permissions' });
+    expect(await verdict(governed([writer, narrow], null), governed([writer, narrow], narrow))).toBeNull();
+    expect(await verdict(governed([writer, wide], null), governed([writer, wide], null))).toBeNull();
+  });
+
   test('a writer that holds every grant may remove default_agent or point it anywhere', async () => {
     expect(await verdict(governed([full, wide], full), governed([full, wide], null), full, () => true)).toBeNull();
     expect(await verdict(governed([full, narrow], narrow), governed([full, narrow], full), full, () => true)).toBeNull();
@@ -201,6 +207,11 @@ describe('findPermissionBeyond: a person gives an agent, or the default session,
     expect(await beyond(governed([narrow, wide], narrow), governed([narrow, wide], wide))).toEqual({ target: 'default', action: 'project.delete', governance: false });
     expect(await beyond(governed([narrow], null), governed([narrow], narrow))).toBeNull();
     expect(await beyond(governed([narrow, wide], wide), governed([narrow, wide], wide))).toBeNull();
+  });
+
+  test('default_agent named where none was: a default session moves onto that grant, so the writer must hold all of it', async () => {
+    expect(await beyond(governed([narrow, wide], null), governed([narrow, wide], wide))).toEqual({ target: 'default', action: 'project.delete', governance: false });
+    expect(await beyond(governed([narrow, wide], null), governed([narrow, wide], null))).toBeNull();
   });
 
   test('ungoverned before and after, or an agent narrowed or removed: nothing widens', async () => {

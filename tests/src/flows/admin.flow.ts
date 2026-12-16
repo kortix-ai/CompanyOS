@@ -1198,6 +1198,7 @@ flow(
       "PATCH /v1/accounts/:accountId/automations",
       "GET /v1/accounts/:accountId/automations",
       "POST /v1/accounts/:accountId/members",
+      "POST /v1/workspaces/:workspaceId/agents/:agentName/grants",
       "POST /v1/account/request-deletion",
       "POST /v1/account/cancel-deletion",
       "DELETE /v1/account/delete-immediately",
@@ -1330,6 +1331,17 @@ flow(
         "/v1/accounts/:accountId/members",
         { email: "imp1-should-fail@ke2e.kortix.test", role: "admin" },
         { params: { accountId: victim.id }, ...acting() },
+      );
+      r.status(403).body().has("$.code", "impersonation_invalid");
+    });
+
+    // A grant to an agent is written into kortix.yaml and reaches every later
+    // session of the workspace, after the hour ends. Refused before the handler.
+    await ctx.step("acting-as CANNOT give an agent a grant (POST /agents/:name/grants) → 403", async () => {
+      const r = await admin.post(
+        "/v1/workspaces/:workspaceId/agents/:agentName/grants",
+        { kind: "kortix_permissions", item: "workspace.session.read" },
+        { params: { workspaceId: crypto.randomUUID(), agentName: "imp1-agent" }, ...acting() },
       );
       r.status(403).body().has("$.code", "impersonation_invalid");
     });

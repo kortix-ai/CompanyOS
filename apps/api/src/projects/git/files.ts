@@ -772,7 +772,7 @@ export async function readManifestFromRepo(
     winner === tomlPath ||
     !/^imports\s*:/m.test(shown.stdout)
   ) {
-    return legacyFrom ? convertLegacyRead(found, legacyFrom, repoPath, commit ?? treeRef) : found;
+    return legacyFrom ? convertLegacyRead(found, legacyFrom, repoPath, commit ?? treeRef, undefined, withFile) : found;
   }
   let rootRaw: Record<string, unknown>;
   try {
@@ -781,7 +781,7 @@ export async function readManifestFromRepo(
     // A root syntax error is the caller's to report, from the same text.
     return found;
   }
-  if (!hasManifestImports(rootRaw)) return legacyFrom ? convertLegacyRead(found, legacyFrom, repoPath, commit ?? treeRef) : found;
+  if (!hasManifestImports(rootRaw)) return legacyFrom ? convertLegacyRead(found, legacyFrom, repoPath, commit ?? treeRef, undefined, withFile) : found;
   const mergeImports = async () => {
     // Read imports at the commit the root was read at, not the branch name: a
     // push landing between the two reads would otherwise mix two revisions.
@@ -807,7 +807,7 @@ export async function readManifestFromRepo(
     ? await cachedGitRead(repoPath, commit, 'manifest-imports', winner, mergeImports, { maxEntryBytes: MERGED_MANIFEST_CACHE_BYTES })
     : await mergeImports();
   const merged = { ...found, content, imports };
-  return legacyFrom ? convertLegacyRead(merged, legacyFrom, repoPath, commit ?? treeRef, imports.raw) : merged;
+  return legacyFrom ? convertLegacyRead(merged, legacyFrom, repoPath, commit ?? treeRef, imports.raw, withFile) : merged;
 }
 
 /** A merged `imports:` manifest kept per commit (`readManifestFromRepo`): its text and its merged tree, both counted. */
@@ -886,7 +886,8 @@ function legacyVersionLine(text: string): 1 | 2 | null {
 /**
  * Convert a legacy manifest read: `content` becomes the latest shape, built from
  * the root (or the merged `imports` document) and the files it points at, all
- * read at `ref`. A TOML syntax error leaves an empty manifest and says why.
+ * read at `ref`, `withFile` in place (listed, and read with its text). A TOML
+ * syntax error leaves an empty manifest and says why.
  */
 async function convertLegacyRead<T extends { path: string; content: string; rootContent: string }>(
   found: T,
@@ -894,6 +895,7 @@ async function convertLegacyRead<T extends { path: string; content: string; root
   repoPath: string,
   ref: string,
   merged?: Record<string, unknown>,
+  withFile?: { path: string | null; content: string } | null,
 ): Promise<T & { legacy: ManifestLegacy }> {
   let raw: Record<string, unknown>;
   try {
@@ -912,9 +914,12 @@ async function convertLegacyRead<T extends { path: string; content: string; root
     if (captured.exitCode !== 0) throw new Error(`git ls-tree -r ${ref} failed (exit ${captured.exitCode}): ${captured.stderr.trim() || 'no output'}`);
     return captured;
   });
-  const paths = listed.stdout.split('\0').filter(Boolean);
+  const stored = listed.stdout.split('\0').filter(Boolean);
+  const edited = withFile?.path ? { path: withFile.path, content: withFile.content } : null;
+  const paths = edited && !stored.includes(edited.path) ? [...stored, edited.path].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) : stored;
   const conversion = await convertLegacyManifestAsync(raw, from, found.path, paths, async (path) => {
-    if (!paths.includes(path)) return null;
+    if (edited?.path === path) return edited.content;
+    if (!stored.includes(path)) return null;
     const shown = await cache('legacy-show', path, async () => {
       await ensurePathObjects(repoPath, ref, [path], { maxBytes: FILE_READ_MAX_BYTES });
       return runGitCapture(['show', `${ref}:${path}`], repoPath);
@@ -973,7 +978,6 @@ async function fetchDeclaredImports(repoPath: string, ref: string, paths: string
   await ensureStoreObjects(repoPath, blobs, { maxBytes: FILE_READ_MAX_BYTES });
 }
 
-/** `ManifestImportReader` over a bare mirror at one fixed ref. */
 /** The blob revision `readManifestFromRepo` gives the `withFile` file: no git object has it. */
 const WITH_FILE_REVISION = 'with-file';
 
@@ -991,6 +995,7 @@ function readerWithFile(reader: ManifestImportReader, file: { path: string; cont
   };
 }
 
+/** `ManifestImportReader` over a bare mirror at one fixed ref. */
 function gitManifestImportReader(repoPath: string, ref: string): ManifestImportReader {
   // `ref` is the commit the root manifest was read at, so reads are cacheable
   // under it whenever it is a full SHA.

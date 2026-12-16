@@ -245,8 +245,7 @@ describe('planAgentSplit writes kortix_permissions as kortix rules (AD95)', () =
 
   test("the rules go after the agent's own kortix rules that an access row moves inline, with no rule change", () => {
     const own = "  - slug: kortix\n    provider: mcp\n    url: https://agent.mcp.kortix.com/kortix\n    policy_sets:\n      careful:\n        policies:\n          - match: \"@agents\"\n            action: block\n      beta:\n        policies:\n          - match: \"@sessions\"\n            action: require_approval\n";
-    const root = ROOT.replace(/  - slug: kortix\n[\s\S]*$/, own);
-    const extra = { 'kortix.yaml': root, 'agents/beta.yaml': agentFile('beta', '    kortix_permissions: "*"\n') };
+    const extra = { 'connectors/kortix/connector.yaml': `connectors:\n${own}`, 'agents/beta.yaml': agentFile('beta', '    kortix_permissions: "*"\n') };
     const result = split(plan([row('beta', 'kortix', { policySet: 'beta', storedSets: ['careful', 'beta'] })], extra));
     expect(blockOf(result, 'beta', extra).policy_sets).toEqual({ kortix: { policies: [{ match: '@sessions', action: 'require_approval' }, ALLOW_ALL] } });
     expect(blockOf(result, 'beta', extra).kortix_permissions).toBeUndefined();

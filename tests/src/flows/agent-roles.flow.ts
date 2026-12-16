@@ -488,7 +488,7 @@ flow(
         if ((await manifestOnMain(world)) !== before) fail('main is unchanged', 'it moved');
       });
 
-      await ctx.step('a project manager cannot leave a default session or every agent with no restriction: the file editor saves kortix.yaml without default_agent, or without the agents map → 403 grant_exceeds_own_access; main is unchanged. The owner PUTs auditor "*" → 200; the manager then points default_agent at auditor (PUT /default-agent) → 403; the owner removes the agents map → 200', async () => {
+      await ctx.step('a project manager cannot leave a default session or every agent with no restriction: the file editor saves kortix.yaml without default_agent, or without the agents map → 403 grant_exceeds_own_access; main is unchanged. The owner PUTs auditor "*" → 200; the manager then points default_agent at auditor (PUT /default-agent) → 403, and again once the owner removed default_agent → 403; the owner removes the agents map → 200', async () => {
         const manager = await team.addMember('member');
         await team.grantProjectRole(p, manager.userId!, 'manager');
         const before = await manifestOnMain(world);
@@ -512,10 +512,18 @@ flow(
         (await ctx.client.as(manager).put(DEFAULT_AGENT, { agent: 'auditor' }, { params: { projectId: p }, timeoutMs: 60_000 }))
           .status(403).body().has('$.code', 'grant_exceeds_own_access');
         if ((await manifestOnMain(world)) !== widened) fail('main is unchanged', 'it moved');
-        const now = (await world.owner.get(FILE_CONTENT, { params: { projectId: p }, query: { path: 'kortix.yaml' } })).status(200).json<{ ref: string; content: string; revision: string }>();
-        const ownerNoAgents = now.content.replace(/^default_agent: kortix\n/m, '').replace(/^agents:\n(?:[ \t]+.*\n|\n)*/m, '');
-        (await world.owner.put(FILE_CONTENT, { path: 'kortix.yaml', ref: now.ref, content: ownerNoAgents, expected_revision: now.revision }, { params: { projectId: p }, timeoutMs: 60_000 }))
-          .status(200);
+        const ownerSaves = async (edit: (text: string) => string) => {
+          const now = (await world.owner.get(FILE_CONTENT, { params: { projectId: p }, query: { path: 'kortix.yaml' } })).status(200).json<{ ref: string; content: string; revision: string }>();
+          (await world.owner.put(FILE_CONTENT, { path: 'kortix.yaml', ref: now.ref, content: edit(now.content), expected_revision: now.revision }, { params: { projectId: p }, timeoutMs: 60_000 }))
+            .status(200);
+        };
+        // With no default_agent, naming auditor moves every default session onto its grant.
+        await ownerSaves((text) => text.replace(/^default_agent: kortix\n/m, ''));
+        const unnamed = await manifestOnMain(world);
+        (await ctx.client.as(manager).put(DEFAULT_AGENT, { agent: 'auditor' }, { params: { projectId: p }, timeoutMs: 60_000 }))
+          .status(403).body().has('$.code', 'grant_exceeds_own_access');
+        if ((await manifestOnMain(world)) !== unnamed) fail('main is unchanged', 'it moved');
+        await ownerSaves((text) => text.replace(/^agents:\n(?:[ \t]+.*\n|\n)*/m, ''));
         if (/^agents:/m.test(await manifestOnMain(world))) fail('main holds no agents map', 'it still does');
         await world.writeManifest(before, 'iam73: restore the agents');
       });

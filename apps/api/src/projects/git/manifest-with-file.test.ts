@@ -72,3 +72,17 @@ test('a repository with no manifest: the root a save creates is read', async () 
   expect(await agentsOf()).toBeNull();
   expect((await agentsOf({ path: 'kortix.yaml', content: agentFile('auditor', '"*"') }))?.auditor?.kortix_permissions).toBe('*');
 });
+
+test('a legacy manifest: the conversion reads the saved file in place, an agent prompt file added or changed', async () => {
+  const legacy = 'kortix_version: 2\nagents:\n  boss:\n    kortix_permissions: "*"\n';
+  await seed({ 'kortix.yaml': legacy, 'agents/boss.md': '---\ndisable: true\n---\nYou are boss.\n' });
+  type Block = { enabled?: boolean; kortix_permissions?: unknown; description?: string };
+  const blocks = async (withFile?: { path: string; content: string }) => (await agentsOf(withFile)) as Record<string, Block> | null;
+  expect((await blocks())?.boss?.enabled).toBe(false);
+  // The prompt file's frontmatter disabled the agent; the saved file enables it.
+  expect((await blocks({ path: 'agents/boss.md', content: 'You are boss.\n' }))?.boss?.enabled).not.toBe(false);
+  // A file the tree does not hold yet is read too: an OpenCode folder agent the save adds.
+  expect(Object.keys((await blocks({ path: 'harnesses/opencode/agents/ghost.md', content: 'You are ghost.\n' })) ?? {}).sort()).toEqual(['boss', 'ghost']);
+  // The tree as stored is unchanged after.
+  expect((await blocks())?.boss?.enabled).toBe(false);
+});

@@ -303,6 +303,11 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
   const mayNeedTrialSettle =
     errorState === 'notFound' ||
     (metadata !== null && (workspaceSeedPending(metadata) || !metadata.onboarding_completed_at));
+  // Once mounted, the gate stays: dropping it when the setup is stamped would
+  // remount the workspace under it, and the setup's exit to the first chat
+  // with it (KRTX-5809).
+  const [trialSettleGate, setTrialSettleGate] = useState(mayNeedTrialSettle);
+  if (mayNeedTrialSettle && !trialSettleGate) setTrialSettleGate(true);
 
   const forbidden = errorState === 'request';
   // The two TERMINAL unrenderable verdicts. `unavailable` is deliberately not
@@ -368,7 +373,7 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
       />
     );
 
-  if (mayNeedTrialSettle) {
+  if (trialSettleGate) {
     return (
       <SignupTrialSettleGate errorState={errorState} metadata={metadata}>
         {rendered}

@@ -16,13 +16,14 @@ import { useProjectSendGate } from '@/hooks/projects/use-project-send-gate';
 import { isBillingEnabled } from '@/lib/config';
 import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
 import { useUpgradeDialogStore } from '@kortix/ui/internal/stores/upgrade-dialog-store';
+import { isFirstChatRequested } from '@kortix/ui/internal/stores/first-chat-store';
 import { getProject } from '@kortix/sdk';
 import { contract, qk, useFeatureFlag } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { resolveHomeLanding } from './home-landing';
+import { resolveHomeLanding, type WorkspaceSetup } from './home-landing';
 import { promptFromSearchParams } from './prompt-from-search-params';
 
 const FREE_ONBOARDING_UPGRADE_MODAL_KEY = 'kortix:free-onboarding-upgrade-modal-shown';
@@ -35,7 +36,7 @@ export default function ProjectIndexPage() {
   const searchParams = useSearchParams();
 
   // The bare project row (one database read), never the git-backed detail.
-  const { data: projectRow } = useQuery({
+  const { data: projectRow, isError: projectRowFailed } = useQuery({
     queryKey: qk.project.summary(projectId),
     queryFn: () => getProject(projectId),
     enabled: !!projectId,
@@ -68,17 +69,26 @@ export default function ProjectIndexPage() {
   // ProjectHome). This gate runs first and refuses a send the account cannot run.
   const beforeSend = useProjectSendGate(projectId);
 
-  // Review is the workspace home (`resolveHomeLanding`), unless the person
-  // asked for a new session (`?new=1`, `newSessionHref`) or came with a prompt
-  // to send (`?q=`): then the composer, or the person's own space with Spaces
-  // on. Latched at mount: the strip below removes `q`, and the landing must
-  // not flip to Review then.
+  // Review is the workspace home (`resolveHomeLanding`), unless the setup is
+  // not finished (the home draws its wizard), the person asked for a new
+  // session (`?new=1`, `newSessionHref`) or the first chat (`firstChatHref`),
+  // or came with a prompt to send (`?q=`): then the composer, or the person's
+  // own space with Spaces on. Latched at mount: the strip below removes `q`,
+  // and the landing must not flip to Review then.
   const [cameWithPrompt] = useState(() => promptFromSearchParams(searchParams) !== null);
+  // Latched once the row is read: the wizard's exit stamps the row, and the
+  // landing must not flip to Review under its navigation to the first chat. A
+  // failed read lands on Review, as before.
+  const setupNow = projectRow ? (onboarded ? 'done' : 'pending') : projectRowFailed ? 'done' : 'loading';
+  const [setupAtOpen, setSetupAtOpen] = useState<WorkspaceSetup>(setupNow);
+  if (setupAtOpen === 'loading' && setupNow !== 'loading') setSetupAtOpen(setupNow);
   const channels = useFeatureFlag(projectId, 'chat');
   const landing = resolveHomeLanding({
     flagLoading: channels.isLoading,
     channelsOn: channels.enabled,
+    setup: setupAtOpen,
     newSessionRequested: isNewSessionRequested(searchParams),
+    firstChatRequested: isFirstChatRequested(searchParams),
     promptPending: cameWithPrompt,
   });
   const landingHref =

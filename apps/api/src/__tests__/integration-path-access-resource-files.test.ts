@@ -332,11 +332,13 @@ describe('the re-split of a workspace switched before AD91', () => {
     expect(headOf(w)).toBe(head);
   });
 
-  test('a trigger from an imported file (team.yaml) beside one from kortix.yaml: a person who read only kortix.yaml reads the one that came from it, not the other', async () => {
+  test('a trigger from an imported file (team.yaml) beside one from kortix.yaml, and a spec beside a connector: a person who read only kortix.yaml reads what came from it, not the other trigger or the spec', async () => {
     const { w, row } = await switchedBefore({
       ...AGENTS_SPLIT,
       'kortix.yaml': AGENTS_SPLIT['kortix.yaml']!.replace('  - agents/\n', '  - agents/\n  - team.yaml\n'),
       'team.yaml': 'triggers:\n  - slug: side-team\n    type: cron\n    cron: "0 6 * * *"\n    prompt: synthetic team\n',
+      // A spec beside the connector: the connectors folder is not fresh, and the connector's grant lands on its file only.
+      'connectors/side-conn/openapi.json': '{"openapi":"3.0.0","info":{"title":"synthetic"}}\n',
     });
     // No `project.file.read`: the role rule gives no read in /Config, so only config rows open a file.
     const reader = await personWithId(w, { actions: ['project.read'] }, 'rootonly');
@@ -356,6 +358,8 @@ describe('the re-split of a workspace switched before AD91', () => {
     expect(await access('/Config/triggers/side-cron.yaml')).toEqual(['/Config/triggers/side-cron.yaml', 200, 'read']);
     // A path the reader cannot read answers 404 (the read scope hides it).
     expect(await access('/Config/triggers/side-team.yaml')).toEqual(['/Config/triggers/side-team.yaml', 404, undefined]);
+    expect(await access('/Config/connectors/side-conn/connector.yaml')).toEqual(['/Config/connectors/side-conn/connector.yaml', 200, 'read']);
+    expect(await access('/Config/connectors/side-conn/openapi.json')).toEqual(['/Config/connectors/side-conn/openapi.json', 404, undefined]);
   });
 
   test('flag off: 409 path_access_off, nothing saved', async () => {

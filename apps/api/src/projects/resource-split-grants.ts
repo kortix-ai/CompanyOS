@@ -24,10 +24,11 @@
  *   trigger, app, …;
  * - in any other folder (it already held files, or it also receives an entry
  *   from another file such as `team.yaml`), each moved entry takes the rows
- *   of its own old file on its own path (`/Config/triggers/<slug>.yaml`, the
- *   folder `/Config/connectors/<slug>`), so no other file there gains a
- *   read: a person who read only `kortix.yaml` does not read a trigger that
- *   came from `team.yaml`.
+ *   of its own old file on its own file (`/Config/triggers/<slug>.yaml`,
+ *   `/Config/connectors/<slug>/connector.yaml`: never the connector's folder,
+ *   whose other files the old row never reached), so no other file there
+ *   gains a read: a person who read only `kortix.yaml` does not read a
+ *   trigger that came from `team.yaml`.
 
  * Writes stay as they were: the new files are section files (decision AD29),
  * so a write in them asks the same section actions (`project.connector.write`,
@@ -65,14 +66,13 @@ export interface ConfigRowsRead {
 
 /**
  * The tree path a moved entry's grants stand on ({@link planResourceGrantCopies}):
- * the collection's folder when `fresh`, else the connector's folder or the
- * entry's file.
+ * the collection's folder when `fresh`, else the entry's own file. For a
+ * connector that is `connectors/<slug>/connector.yaml`, never its folder: the
+ * folder may hold other files (an OpenAPI spec), which the row on the old
+ * file never reached.
  */
 export function moveGrantPath(move: ResourceMove, root: string, fresh: boolean): string {
-  const folder = collectionTree(move.key, root);
-  if (fresh) return folder;
-  if (move.key === 'connectors') return `${folder}/${move.id}`;
-  return treePath(move.to, root);
+  return fresh ? collectionTree(move.key, root) : treePath(move.to, root);
 }
 
 /**

@@ -258,11 +258,11 @@ describe('planResourceGrantCopies: nobody gains or loses a read (AD91)', () => {
     expect(copies).toEqual(FOLDERS.flatMap(rootRows));
   });
 
-  test('a folder that already held files: an entry moved there takes the rows on its own path, so the other files gain nothing', () => {
+  test('a folder that already held files: an entry moved there takes the rows on its own file (for a connector, connector.yaml, never its folder), so the other files gain nothing', () => {
     const copies = planResourceGrantCopies({ projectId: PROJECT, root: 'kortix.yaml', moves, rows, held: ['triggers/other.yaml', 'connectors/other/connector.yaml'] });
     const fresh = FOLDERS.filter((f) => f !== '/Config/triggers' && f !== '/Config/connectors');
     expect(copies).toEqual(
-      [...fresh.flatMap(rootRows), ...rootRows('/Config/triggers/nightly.yaml'), ...rootRows('/Config/connectors/synthetic-crm')].sort((a, b) =>
+      [...fresh.flatMap(rootRows), ...rootRows('/Config/triggers/nightly.yaml'), ...rootRows('/Config/connectors/synthetic-crm/connector.yaml')].sort((a, b) =>
         a.path < b.path ? -1 : a.path > b.path ? 1 : `${a.principal.type}:${a.principal.id}` < `${b.principal.type}:${b.principal.id}` ? -1 : 1,
       ),
     );

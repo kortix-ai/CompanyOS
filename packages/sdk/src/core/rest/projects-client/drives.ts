@@ -24,6 +24,22 @@ import { stripTrailingSlashes } from '../../../platform/strings';
 export type FolderLevel = 'read' | 'write' | 'manage';
 export type FolderAccess = 'none' | FolderLevel;
 /**
+ * What a listing shows the caller may do with an item (the API from
+ * 2026-12-16, `path_access` on): a {@link FolderAccess}, or `list` ("Can
+ * list"): a general access row shows the item's name and opens nothing.
+ * Opening it answers the refusal `list_only` ({@link driveAccessRefusal}),
+ * which carries the access request to send.
+ */
+export type FolderListedAccess = FolderAccess | 'list';
+/**
+ * The level of a general access row ({@link FolderGeneralAccessRow}) and of
+ * a share that sets one: a {@link FolderLevel}, or `list` ("Can list").
+ * `list` is general access only: a share with a person, a team or an agent
+ * at `list` answers 400 `list_level_general_only`. On a Files folder,
+ * general access is the workspace's row at `list`, or none ("No access").
+ */
+export type FolderGeneralLevel = FolderLevel | 'list';
+/**
  * Who a grant names: a person (`user`, a user id), a team (`group`, a group
  * id) or an `agent`.
  *
@@ -259,6 +275,10 @@ export const DRIVE_ACCESS_REFUSAL_CODES = [
   'config_tree_block_upload',
   'general_access_not_stored',
   'general_role_top_folder_only',
+  /** The caller sees the item by name only ("Can list"): {@link DriveAccessRefusal.requestAccess} names the request to send. */
+  'list_only',
+  'list_level_general_only',
+  'general_list_not_here',
 ] as const;
 
 export type DriveAccessRefusalCode = (typeof DRIVE_ACCESS_REFUSAL_CODES)[number];
@@ -269,6 +289,11 @@ export interface DriveAccessRefusal {
   status?: number;
   /** `files_reserved_name_taken`: the top-level folders that take a reserved name. */
   folders?: string[];
+  /**
+   * `list_only`: the access request to send for the item (`createGrantRequest`
+   * takes these fields): a folder grant on `<driveId>:<path>` at `level`.
+   */
+  requestAccess?: { resourceType: string; resourceId: string; level: string };
   /** The server's sentence for people. */
   message: string;
 }
@@ -298,10 +323,16 @@ export function driveAccessRefusal(error: unknown): DriveAccessRefusal | null {
   }
   if (!code || !ACCESS_CODES.has(code)) return null;
   const folders = Array.isArray(body.folders) && body.folders.every((f) => typeof f === 'string') ? { folders: body.folders as string[] } : {};
+  const asked = body.request_access as { resource_type?: unknown; resource_id?: unknown; level?: unknown } | undefined;
+  const requestAccess =
+    asked && typeof asked.resource_type === 'string' && typeof asked.resource_id === 'string' && typeof asked.level === 'string'
+      ? { requestAccess: { resourceType: asked.resource_type, resourceId: asked.resource_id, level: asked.level } }
+      : {};
   return {
     code: code as DriveAccessRefusalCode,
     ...(status !== undefined ? { status } : {}),
     ...folders,
+    ...requestAccess,
     message: typeof e.message === 'string' ? e.message : '',
   };
 }
@@ -348,8 +379,8 @@ export interface DriveEntry {
   type: 'file' | 'dir' | 'symlink';
   size: number;
   mtime: number;
-  /** What the caller may do with this entry. */
-  access: FolderAccess;
+  /** What the caller may do with this entry; `list`: its name only ({@link FolderListedAccess}). */
+  access: FolderListedAccess;
   /** The folder has sharing of its own. */
   shared?: boolean;
 }
@@ -425,7 +456,8 @@ export interface FolderGeneralAccessRow {
   principalId: string | null;
   /** `Everyone in the workspace`, or the role's name (`Deleted role` once the role is gone). */
   label: string;
-  level: FolderLevel;
+  /** `list`: "Can list" ({@link FolderGeneralLevel}). */
+  level: FolderGeneralLevel;
   /** `seed`: Kortix set it from the workspace's roles when general access was first stored; `manual`: a person set it. */
   source: 'seed' | 'manual';
 }
@@ -461,7 +493,8 @@ export interface FolderShareInput {
   path: string;
   principalType: FolderPrincipalType | FolderGeneralAudience;
   principalId?: string;
-  level: FolderLevel;
+  /** `list` ("Can list") only with `principalType` `workspace` or `role` ({@link FolderGeneralLevel}). */
+  level: FolderGeneralLevel;
 }
 
 /** One folder a new session of an agent mounts (`listAgentMounts`). */
@@ -720,9 +753,9 @@ export async function listDriveFiles(driveId: string, path = '/'): Promise<Drive
  * gone), so it raises no app-wide error: a folder listed a moment before it
  * exists answers 404 and is no user-facing error.
  */
-export async function listDriveFolder(driveId: string, path = '/'): Promise<{ entries: DriveEntry[]; access: FolderAccess }> {
+export async function listDriveFolder(driveId: string, path = '/'): Promise<{ entries: DriveEntry[]; access: FolderListedAccess }> {
   return unwrap(
-    await backendApi.get<{ entries: DriveEntry[]; access: FolderAccess }>(
+    await backendApi.get<{ entries: DriveEntry[]; access: FolderListedAccess }>(
       `${drivePath(driveId)}/files?${new URLSearchParams({ path })}`,
       { showErrors: false },
     ),

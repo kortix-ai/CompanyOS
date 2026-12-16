@@ -13,6 +13,7 @@ import {
   driveLimitRefusal,
   driveWriteHeld,
   getFolderAccess,
+  listDriveFolder,
   makeDriveFolder,
   moveDriveFile,
   shareFolder,
@@ -22,7 +23,9 @@ import {
   type FolderAccessView,
   type FolderGeneralAccess,
   type FolderGeneralAccessRow,
+  type FolderGeneralLevel,
   type FolderGrant,
+  type FolderListedAccess,
   type FolderShareInput,
 } from './drives';
 import { CONFIG_HOLD_REASON_CODES, type ConfigChangeHeld, type ConfigHoldReasonCode } from './config-versions';
@@ -314,6 +317,9 @@ test('the refusal codes are exactly the listed ones; any other error is not an a
       'grantee_not_in_workspace',
       'key_scope_insufficient',
       'level_insufficient',
+      'general_list_not_here',
+      'list_level_general_only',
+      'list_only',
       'principal_not_accepted',
       'project_folder_follows_repository',
       'project_folder_not_shareable',
@@ -431,4 +437,31 @@ test('an AD39 hold (a skill added to an agent that the writer does not read) rea
   const code: ConfigHoldReasonCode | undefined = held?.reason?.code;
   expect(code).toBe('skill_not_readable');
   expect(CONFIG_HOLD_REASON_CODES).toContain('skill_not_readable');
+});
+
+// Decision AD82: "Can list" (`list`) shows a name and opens nothing; it is general access only.
+test('a listing names an item at "Can list", and the general access row and the share carry it', async () => {
+  respond(200, { access: 'list', entries: [{ path: '/Sales/plan.md', name: 'plan.md', type: 'file', size: 0, mtime: 0, access: 'list' }] });
+  const folder = await listDriveFolder(D, '/Sales');
+  const listed: FolderListedAccess = folder.entries[0]!.access;
+  expect(listed).toBe('list');
+  expect(folder.access).toBe('list');
+
+  respond(200, { grantId: 'g-list' });
+  const level: FolderGeneralLevel = 'list';
+  await shareFolder(D, { path: '/Sales', principalType: 'workspace', level });
+  expect(calls.at(-1)!.body).toEqual({ path: '/Sales', principalType: 'workspace', level: 'list' });
+
+  const row: FolderGeneralAccessRow = { grantId: 'g-list', path: '/Sales', inherited: false, principalType: 'workspace', principalId: null, label: 'Everyone in the workspace', level: 'list', source: 'seed' };
+  expect(row.level).toBe('list');
+});
+
+test('opening an item at "Can list" is a typed refusal that carries the access request to send', async () => {
+  const request_access = { resource_type: 'folder', resource_id: `${D}:/Sales/plan.md`, level: 'read' };
+  respond(403, { error: true, message: 'You can see /Sales/plan.md in the list but not open it.', status: 403, code: 'list_only', request_access, ask: 'kortix access ask …' });
+  const err = await getFolderAccess(D, '/Sales/plan.md').catch((e: unknown) => e);
+  const refusal = driveAccessRefusal(err);
+  expect(refusal?.code).toBe('list_only');
+  expect(refusal?.requestAccess).toEqual({ resourceType: 'folder', resourceId: `${D}:/Sales/plan.md`, level: 'read' });
+  expect(DRIVE_ACCESS_REFUSAL_CODES).toContain('list_only');
 });

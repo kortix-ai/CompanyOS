@@ -144,7 +144,8 @@ describe('MarkdownDoc: a Markdown file read and edited as a doc', () => {
       expect(useFilePreviewStore.getState().filePath).toBe('/workspace/notes.md');
       await act(async () => root?.unmount());
     }
-    for (const href of ['sandbox:/etc/passwd', 'file:///workspace/../etc/passwd', 'javascript:alert(1)']) {
+    // `sandbox:workspace/notes.md` names no absolute path: it would open beside the document, not at the root.
+    for (const href of ['sandbox:/etc/passwd', 'file:///workspace/../etc/passwd', 'sandbox:workspace/notes.md', 'javascript:alert(1)']) {
       const editor = await mount({ value: `[outside](${href})\n`, onChange: () => {}, documentPath: '/workspace/plans/launch.md' });
       expect(editor.querySelector('a')).toBeNull();
       await act(async () => root?.unmount());

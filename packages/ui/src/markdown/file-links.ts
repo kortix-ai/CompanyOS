@@ -94,11 +94,16 @@ export function workspaceFileLinkPath(url: string | undefined, baseDir?: string)
   return path || null;
 }
 
-/** An agent's file link (`sandbox:`, `file:` or `computer:`) to a path the file preview can open. */
+/**
+ * An agent's file link (`sandbox:`, `file:` or `computer:`) to an absolute path
+ * the file preview can open. A relative one would open beside the document
+ * (`documentFileLinkPath`), not where it claims, so it is no link.
+ */
 export function isFileSchemeLink(href: string): boolean {
   if (!FILE_SCHEME.test(href.trim())) return false;
-  const path = resolveDocumentRelative('', workspaceFileLinkPath(href) ?? '');
-  return !!path && isFilePreviewPath(path);
+  const path = workspaceFileLinkPath(href);
+  const resolved = path?.startsWith('/') ? resolveDocumentRelative('', path) : null;
+  return !!resolved && isFilePreviewPath(resolved);
 }
 
 /** The workspace file a link in the Markdown file at `documentPath` points at (relative to its directory), or null. */

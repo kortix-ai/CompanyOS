@@ -3,15 +3,13 @@ import { parseArtifactUrl, type BotChatWorker, type BotMessage, type BotRun } fr
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { messageArtifactUrls } from './bot-artifacts';
 import { dmItem, dmKey } from './bot-conversation-dm';
-import { messageTime, parseReply, replyExcerpt, taskTitle, type ChatTask, type ConversationItem } from './bot-conversation-items';
+import { messageTime, parseReply, postWords, replyExcerpt, taskTitle, type ChatTask, type ConversationItem } from './bot-conversation-items';
 
 /**
  * A threaded Agent chat (`BotChat.workers` present), drawn from its stored
  * messages only. No session is mounted for it:
- *
- *   chat      a 1:1 (`chatTimeline`): every message and every post, whatever
- *             its thread, in the order they landed, then what works now.
- *   thread    one thread: its root, then every reply, oldest first.
+ * every message and every post, whatever its thread, in the order they landed,
+ * then what works now (`chatTimeline`).
  *
  * A `notice` message is a quiet line, never a bubble. An Agent post names the
  * session that wrote it (`workSessionId`): "View work" opens it. Pure.
@@ -29,11 +27,6 @@ export function runningRoots(workers: readonly BotChatWorker[] | undefined): Set
   const out = new Set<string>();
   for (const worker of workers ?? []) if (worker.status === 'running' && worker.thread_root_id) out.add(worker.thread_root_id);
   return out;
-}
-
-/** The session of a thread's worker: the running one first, else the newest (`workers` lists running first). */
-export function threadWorker(workers: readonly BotChatWorker[] | undefined, rootId: string): BotChatWorker | null {
-  return (workers ?? []).find((worker) => worker.thread_root_id === rootId) ?? null;
 }
 
 /** One stored message as a row of the threaded chat. */
@@ -128,7 +121,7 @@ function fileName(message: BotMessage): string {
 
 /** A message in one plain line, to name what a post answers or what the Agent has in progress. */
 function aboutText(message: BotMessage): string {
-  return replyExcerpt(markdownToPlainText(parseReply(message.text).text).replace(/\s+/g, ' '), ABOUT_MAX);
+  return replyExcerpt(markdownToPlainText(postWords(parseReply(message.text).text)).replace(/\s+/g, ' '), ABOUT_MAX);
 }
 
 /**
@@ -137,8 +130,9 @@ function aboutText(message: BotMessage): string {
  *
  *   quote     a message that does not follow what it answers names it
  *             (`answers`). An Agent post: when another question was asked
- *             after the one it answers, and it is that question's first post;
- *             a later post of the same work speaks for itself. A person's
+ *             after the one it answers, or it stands under the answer to
+ *             another one, and it is that question's first post; a later
+ *             post of the same work speaks for itself. A person's
  *             reply in a thread: when the message above is of another thread.
  *   notice    a thread's notice (it could not start, it stopped) shows while
  *             it is the thread's last word; an answer after it replaces it.
@@ -172,10 +166,11 @@ export function chatTimeline({ messages, workers, waitingRoots = [], now, backgr
     const before = newestOf.get(thread);
     const apart =
       message.author === 'agent'
-        ? before?.author === 'person' && before !== newestAsk
-        : before !== undefined && above !== null && threadOf(above) !== thread;
+        ? before?.author === 'person' && (before !== newestAsk || above !== before)
+        : // A reply that quotes its message says so itself.
+          before !== undefined && above !== null && threadOf(above) !== thread && !parseReply(message.text).quote;
     const about = apart && before ? aboutText(before) : '';
-    out.push(about && (item.kind === 'person' || item.kind === 'bot') ? { ...item, answers: { rootId: thread, text: about } } : item);
+    out.push(about && (item.kind === 'person' || item.kind === 'bot') ? { ...item, answers: { rootId: thread, messageId: before!.message_id, text: about } } : item);
     newestOf.set(thread, message);
     if (message.author === 'person') newestAsk = message;
     above = message;
@@ -218,21 +213,4 @@ export function chatTimeline({ messages, workers, waitingRoots = [], now, backgr
 /** The running worker's session of a thread; null while the chat lists none. */
 function runningWorker(workers: readonly BotChatWorker[] | undefined, rootId: string): string | null {
   return (workers ?? []).find((worker) => worker.thread_root_id === rootId && worker.status === 'running')?.session_id ?? null;
-}
-
-/**
- * One thread: its root and its replies, oldest first, from the thread's own
- * read and the whole chat's read joined (each message once, by `seq`): a
- * reply sent from the main view shows before the thread's read answers. Pure.
- */
-export function threadMessages(rootId: string, ...reads: readonly (readonly BotMessage[])[]): BotMessage[] {
-  const byId = new Map<string, BotMessage>();
-  for (const read of reads)
-    for (const message of read) if (message.message_id === rootId || message.thread_root_id === rootId) byId.set(message.message_id, message);
-  return [...byId.values()].sort((a, b) => a.seq - b.seq);
-}
-
-/** The thread's rows: the root, then each reply. Pure. */
-export function threadItems(messages: readonly BotMessage[]): ConversationItem[] {
-  return threadedItems(messages);
 }

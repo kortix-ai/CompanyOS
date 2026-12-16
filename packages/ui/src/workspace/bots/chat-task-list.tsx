@@ -21,18 +21,19 @@ const ROW =
 
 /**
  * Everything the Agent has in progress in a chat, at the end of it: one row
- * each, working ones first, then those that wait to start. A row opens its
- * thread, or the session the Agent started. A finished one leaves the list.
+ * each, working ones first, then those that wait to start. A row opens the
+ * session that works; one that waits shows the message that asked for it. A
+ * finished one leaves the list.
  */
 export function ChatTaskList({
   tasks,
   projectId,
-  onOpenThread,
+  onShowMessage,
   className,
 }: {
   tasks: readonly ChatTask[];
   projectId: string | null | undefined;
-  onOpenThread?: (rootId: string) => void;
+  onShowMessage?: (messageId: string) => void;
   className?: string;
 }) {
   const t = useTranslations('botPage.chat');
@@ -74,14 +75,14 @@ export function ChatTaskList({
           const { rootId, sessionId } = task;
           return (
             <li key={task.key}>
-              {rootId !== null ? (
-                <button type="button" className={ROW} onClick={() => onOpenThread?.(rootId)}>
-                  {content}
-                </button>
-              ) : projectId && sessionId ? (
+              {projectId && sessionId ? (
                 <Link href={uiRoutes().session(projectId, sessionId)} className={ROW}>
                   {content}
                 </Link>
+              ) : rootId !== null ? (
+                <button type="button" className={ROW} onClick={() => onShowMessage?.(rootId)}>
+                  {content}
+                </button>
               ) : null}
             </li>
           );

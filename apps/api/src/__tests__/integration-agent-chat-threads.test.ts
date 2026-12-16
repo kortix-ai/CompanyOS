@@ -15,9 +15,10 @@
  *   replaced and its successor reads the thread; a new top-level message is a
  *   second worker. Five running workers: a new thread is stored and waits, in
  *   send order, until one finishes; a reply still goes through.
- * - The worker posts into its thread (`kortix board post`, and the turn-end
- *   auto-post). `settleThreadWorkerTurn` marks the run done or failed, and
- *   does nothing when a queued prompt runs next.
+ * - The worker posts into its thread (`kortix board post`); a turn that posted
+ *   nothing gets its last text there (`settleTurnReply`). `settleThreadWorkerTurn`
+ *   marks the run done or failed, and does nothing when a queued prompt runs
+ *   next. A stopped turn leaves one notice, never what it had written.
  * - `POST /bots/:botId/chat?threads=1` creates no session and lists the
  *   workers, running first; without `threads=1` (an older client) the open
  *   keeps the chat's one session. `GET /bots/:botId/messages?thread_root_id=`
@@ -86,7 +87,7 @@ const { and, asc, eq, inArray, sql } = await import('drizzle-orm');
 const { app } = await import('../index');
 const { grantBotToPerson } = await import('../projects/lib/agent-bots/grants');
 const { agentChatOwnerOfSession, recordAgentChatChildRun, recordAgentChatSessionRun } = await import('../projects/lib/agent-bots/runs');
-const { agentChatOfSession, autoPostMessageId, autoPostTurnReply } = await import('../projects/lib/agent-bots/messages');
+const { agentChatOfSession, autoPostMessageId, noteStoppedTurns, settleTurnReply } = await import('../projects/lib/agent-bots/messages');
 const { AGENT_CHAT_BUSY_THREADS_MAX, AGENT_CHAT_QUEUE, AGENT_CHAT_RUNNING_THREADS_MAX, routeAgentChatMessage, settleThreadWorkerTurn } = await import('../projects/lib/agent-bots/threads');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { claimJobs, JobDeferred } = await import('../shared/job-queue');
@@ -202,6 +203,13 @@ async function createCommand(key: string, status: 'queued' | 'running' | 'succee
     idempotencyKey: key,
     payload: { metadata: { agent_chat_quoted_seq: quotedSeq } },
   });
+}
+
+/** A turn of `sessionId` that starts now, as the ledger keeps it: what the session posts after it belongs to it. */
+async function startTurn(sessionId: string): Promise<string> {
+  const messageId = `msg_${crypto.randomUUID()}`;
+  await db.insert(sessionTurns).values({ turnToken: crypto.randomUUID(), sessionId, sandboxId: sessionId, projectId: PROJECT, accountId: ACCOUNT, messageId, startedAt: sql`clock_timestamp()` });
+  return messageId;
 }
 
 const threadRuns = async () =>
@@ -464,40 +472,53 @@ describe('the worker answers in its thread', () => {
     expect(read.body.messages.length).toBe((await messagesOf()).length);
   });
 
-  test("the turn-end auto-post lands in the worker's thread; once per turn; none when the worker posted the same text this turn", async () => {
-    const turnId = `msg_${crypto.randomUUID()}`;
-    const posted = await autoPostTurnReply({ sessionId: workerA, status: 'idle', finalText: 'Done: April rate applied.', turnMessageId: turnId });
-    expect(posted).toMatchObject({ message_id: autoPostMessageId(workerA, turnId), source: 'auto', session_id: workerA, thread_root_id: rootA, text: 'Done: April rate applied.' });
-    expect(await autoPostTurnReply({ sessionId: workerA, status: 'idle', finalText: 'Done: April rate applied.', turnMessageId: turnId })).toBeNull();
+  test("a turn that posted nothing gets its last text in the worker's thread, once; a turn that posted gets nothing more, whatever its last text", async () => {
+    const silent = await startTurn(workerA);
+    const end = { sessionId: workerA, status: 'idle' as const, finalText: 'Done: April rate applied.', turnMessageId: silent };
+    expect(await settleTurnReply(end)).toBe('Done: April rate applied.');
+    expect(await settleTurnReply(end)).toBe('Done: April rate applied.');
+    const autos = async () => (await messagesOf()).filter((row) => row.source === 'auto');
+    expect((await autos()).map((row) => [row.messageId, row.sessionId, row.threadRootId, row.text])).toEqual([
+      [autoPostMessageId(workerA, silent), workerA, rootA, 'Done: April rate applied.'],
+    ]);
 
-    // A turn the ledger knows, in which the worker already posted its answer.
-    const sameTurn = `msg_${crypto.randomUUID()}`;
-    await db.insert(sessionTurns).values({
-      turnToken: crypto.randomUUID(), sessionId: workerA, sandboxId: workerA, projectId: PROJECT, accountId: ACCOUNT, messageId: sameTurn,
-      startedAt: new Date(Date.now() - 60_000),
-    });
+    const answered = await startTurn(workerA);
     const token = await createAccountToken({ accountId: ACCOUNT, userId: A, projectId: PROJECT, sessionId: workerA, name: 'chat-threads-session-2' });
     expect((await req('POST', `/sessions/${workerA}/chat-messages`, token.secretKey, { text: 'May total: 2,300 EUR.' })).status).toBe(201);
-    expect(await autoPostTurnReply({ sessionId: workerA, status: 'idle', finalText: 'May total:  2,300 EUR.', turnMessageId: sameTurn })).toBeNull();
+    expect(await settleTurnReply({ ...end, finalText: 'I totalled May and posted the result to the chat.', turnMessageId: answered })).toBe('May total: 2,300 EUR.');
+    expect(await autos()).toHaveLength(1);
+  });
+
+  test('a stopped turn says so once in its thread, whichever end comes first, and never what it had written', async () => {
+    const before = await messagesOf();
+    const turnMessageId = await startTurn(workerA);
+    const turn = { token: 'tok_stop', state: 'active', runtimeSessionId: 'ses_stop', messageId: turnMessageId, startedAtMs: 1 };
+    await noteStoppedTurns(workerA, { activeTurns: { tok_stop: turn, tok_none: { ...turn, token: 'tok_none', messageId: undefined } } });
+    await noteStoppedTurns(workerA, { activeTurns: { tok_stop: turn } });
+    expect(await settleTurnReply({ sessionId: workerA, status: 'error', finalText: '1. North Haul\n2. Blue', turnMessageId })).toBeNull();
+    const added = (await messagesOf()).slice(before.length);
+    expect(added.map((row) => [row.author, row.source, row.threadRootId, row.text])).toEqual([
+      ['agent', 'notice', rootA, 'Stopped before it finished. Reply to go on.'],
+    ]);
   });
 
   test('settleThreadWorkerTurn: a queued prompt runs next → nothing; else the run is done or failed; a settled run is not settled again', async () => {
-    expect(await settleThreadWorkerTurn(workerA, { promoted: true, failed: false, finalText: 'x' })).toBeNull();
+    expect(await settleThreadWorkerTurn(workerA, { promoted: true, failed: false, reply: 'x' })).toBeNull();
     expect((await workerOf(rootA)).status).toBe('running');
     // A reply's continue command still queued (or being delivered): its turn runs next, the run stays working.
     expect(
       (await db.select().from(sessionLifecycleCommands).where(and(eq(sessionLifecycleCommands.sessionId, workerA), eq(sessionLifecycleCommands.status, 'queued')))).length,
     ).toBeGreaterThan(0);
-    expect(await settleThreadWorkerTurn(workerA, { promoted: false, failed: false, finalText: 'x', endedAt: new Date() })).toBeNull();
+    expect(await settleThreadWorkerTurn(workerA, { promoted: false, failed: false, reply: 'x', endedAt: new Date() })).toBeNull();
     expect((await workerOf(rootA)).status).toBe('running');
     // Delivered after this turn ended: it started the next turn, the run stays working.
     const endedAt = new Date(Date.now() - 30_000);
     await db.update(sessionLifecycleCommands).set({ status: 'succeeded', updatedAt: new Date() }).where(eq(sessionLifecycleCommands.sessionId, workerA));
-    expect(await settleThreadWorkerTurn(workerA, { promoted: false, failed: false, finalText: 'x', endedAt })).toBeNull();
+    expect(await settleThreadWorkerTurn(workerA, { promoted: false, failed: false, reply: 'x', endedAt })).toBeNull();
     expect((await workerOf(rootA)).status).toBe('running');
     // Delivered before the turn ended: nothing runs next.
     await settleCommands(workerA);
-    await settleThreadWorkerTurn(workerA, { promoted: false, failed: false, finalText: 'March and April totalled.' });
+    await settleThreadWorkerTurn(workerA, { promoted: false, failed: false, reply: 'March and April totalled.' });
     expect(await workerOf(rootA)).toMatchObject({ status: 'done', report: 'March and April totalled.' });
     expect((await workerOf(rootA)).finishedAt).toBeInstanceOf(Date);
     expect(await settleThreadWorkerTurn(workerA, { promoted: false, failed: true })).toBeNull();
@@ -509,12 +530,21 @@ describe('the worker answers in its thread', () => {
     expect((await workerOf(rootA)).status).toBe('running');
     await settleCommands(workerA);
     const turnMessageId = `msg_${crypto.randomUUID()}`;
-    await settleThreadWorkerTurn(workerA, { promoted: false, failed: true, finalText: '', turnMessageId });
+    await settleThreadWorkerTurn(workerA, { promoted: false, failed: true, reply: '', turnMessageId });
     expect((await workerOf(rootA)).status).toBe('failed');
     // A re-sent end of the same turn settles nothing and writes no second notice.
-    await settleThreadWorkerTurn(workerA, { promoted: false, failed: true, finalText: '', turnMessageId });
-    const notices = (await messagesOf()).filter((row) => row.source === 'notice' && row.threadRootId === rootA);
+    await settleThreadWorkerTurn(workerA, { promoted: false, failed: true, reply: '', turnMessageId });
+    const notices = (await messagesOf()).filter((row) => row.source === 'notice' && row.threadRootId === rootA && row.text.includes('try again'));
     expect(notices.map((row) => [row.author, row.sessionId, row.text])).toEqual([['agent', null, 'Ledger stopped before it finished. Reply to try again.']]);
+
+    // A turn a person stopped is done, not failed: the thread says it stopped, once.
+    const again = await post('And July.', { threadRootId: rootA });
+    await route(again.body.message.message_id);
+    await settleCommands(workerA);
+    const stoppedTurn = `msg_${crypto.randomUUID()}`;
+    await settleThreadWorkerTurn(workerA, { promoted: false, failed: false, stopped: true, turnMessageId: stoppedTurn });
+    expect((await workerOf(rootA)).status).toBe('done');
+    expect((await messagesOf()).at(-1)).toMatchObject({ source: 'notice', threadRootId: rootA, text: 'Stopped before it finished. Reply to go on.' });
 
     // Any session that is no thread worker: nothing.
     expect(await settleThreadWorkerTurn(crypto.randomUUID(), { promoted: false, failed: false })).toBeNull();
@@ -540,17 +570,17 @@ describe('artifacts on replies', () => {
 
       // The turn-end post: the linked one in text order, then the one the session made. Another workspace's link: never.
       const text = `The Q3 deck is ready. Budget: https://kortix.example${url(budget.artifactId)}. Also /workspaces/${FLAG_OFF_PROJECT}/artifacts/${foreign.artifactId} and /share/artifact/${foreign.artifactId}.`;
-      const posted = await autoPostTurnReply({ sessionId: workerA, status: 'idle', finalText: text, turnMessageId: `msg_${crypto.randomUUID()}` });
-      expect(posted?.artifacts).toEqual([
-        { artifact_id: budget.artifactId, url: url(budget.artifactId) },
-        { artifact_id: deck.artifactId, url: url(deck.artifactId) },
-      ]);
-      const [stored] = await db.select().from(agentChatMessages).where(eq(agentChatMessages.messageId, posted!.message_id));
+      const turn = await startTurn(workerA);
+      expect(await settleTurnReply({ sessionId: workerA, status: 'idle', finalText: text, turnMessageId: turn })).toBe(text);
+      const autoId = autoPostMessageId(workerA, turn);
+      const [stored] = await db.select().from(agentChatMessages).where(eq(agentChatMessages.messageId, autoId));
       expect(stored!.artifacts).toEqual([{ artifact_id: budget.artifactId }, { artifact_id: deck.artifactId }]);
 
       // Handed over once per chat: a later reply that links the budget again carries nothing.
-      const again = await autoPostTurnReply({ sessionId: workerA, status: 'idle', finalText: `Budget again: ${url(budget.artifactId)}`, turnMessageId: `msg_${crypto.randomUUID()}` });
-      expect(again?.artifacts).toEqual([]);
+      const next = await startTurn(workerA);
+      await settleTurnReply({ sessionId: workerA, status: 'idle', finalText: `Budget again: ${url(budget.artifactId)}`, turnMessageId: next });
+      const [again] = await db.select().from(agentChatMessages).where(eq(agentChatMessages.messageId, autoPostMessageId(workerA, next)));
+      expect(again!.artifacts).toEqual([]);
 
       // `kortix board post` with a new link attaches it; the read model carries it on every route.
       const token = (await createAccountToken({ accountId: ACCOUNT, userId: A, projectId: PROJECT, sessionId: workerA, name: 'chat-threads-artifacts' })).secretKey;
@@ -559,7 +589,10 @@ describe('artifacts on replies', () => {
       expect(linked.body.message.artifacts).toEqual([{ artifact_id: notes.artifactId, url: url(notes.artifactId) }]);
       const read = await req('GET', `/sessions/${workerA}/chat-messages?limit=200`, token);
       const byId = new Map(read.body.messages.map((m: { message_id: string; artifacts: unknown }) => [m.message_id, m.artifacts]));
-      expect(byId.get(posted!.message_id)).toEqual(posted!.artifacts);
+      expect(byId.get(autoId)).toEqual([
+        { artifact_id: budget.artifactId, url: url(budget.artifactId) },
+        { artifact_id: deck.artifactId, url: url(deck.artifactId) },
+      ]);
       expect(byId.get(linked.body.message.message_id)).toEqual(linked.body.message.artifacts);
       expect(read.body.messages.every((m: { artifacts?: unknown }) => Array.isArray(m.artifacts))).toBe(true);
       const person = await req('GET', '/bots/ledger/messages?limit=200', keys[A]!);
@@ -599,7 +632,7 @@ describe('opening and reading the chat', () => {
     const firstNotRunning = statuses.findIndex((status) => status !== 'running');
     expect(firstNotRunning).toBeGreaterThan(0);
     expect(statuses.slice(firstNotRunning).every((status) => status !== 'running')).toBe(true);
-    expect(workers.find((worker) => worker.session_id === workerA)).toMatchObject({ thread_root_id: rootA, status: 'failed' });
+    expect(workers.find((worker) => worker.session_id === workerA)).toMatchObject({ thread_root_id: rootA, status: 'done' });
     // `session_id`, for older clients: the newest worker.
     expect(res.body.session_id).toBe(runs.at(-1)!.sessionId);
   });

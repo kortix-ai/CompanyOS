@@ -8,8 +8,8 @@
  *   a top-level message     → a new thread: its own worker session, created by the job
  *   a reply in a thread     → the thread's worker: steers its running turn, or starts the next one
  *   the worker is gone      → a new worker for that thread, which reads the thread first
- *   the worker answers      → `kortix board post`, or its turn's last text (messages.ts)
- *   the worker's turn fails → a notice in its thread
+ *   the worker answers      → `kortix board post`: its own message, never a copy of its session's text (messages.ts)
+ *   its turn fails or stops → a notice in its thread
  *
  * Jobs of one thread run one at a time, in send order (`order` = chat and
  * thread root): a reply never overtakes the message that started its worker.
@@ -32,6 +32,7 @@ import type { BotMessage, PostPersonMessageBody } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
 import { jobQueue, projectSessions, sessionLifecycleCommands } from '@kortix/db';
 import { agentChatMessages, agentChatRuns, agentChats } from '@kortix/db/schema';
+import { genuiToMarkdown } from '@kortix/sdk/genui';
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
@@ -44,7 +45,7 @@ import { BOT_SESSION_SOURCE } from '../bots/keys';
 import type { ProjectRow } from '../serializers';
 import { sessionContinues, upsertAgentChat } from './chat';
 import { finishAgentChatRun, reopenAgentChatRun, type ReadyAgentChatTask } from './runs';
-import { fileKindOf, postedFilePath, postThreadNotice, serializeChatMessage } from './messages';
+import { fileKindOf, postedFilePath, postStoppedNotice, postThreadNotice, serializeChatMessage } from './messages';
 import { botKindOf } from './task-events';
 import {
   AGENT_CHAT_BUSY_THREADS_MAX,
@@ -283,7 +284,7 @@ function neutralizeChatTags(text: string): string {
 function quoted(row: Pick<MessageRow, 'author' | 'text' | 'files' | 'threadRootId'>, agentName: string, inThread = false): string {
   const who = row.author === 'person' ? 'Person' : agentName;
   const where = !inThread && row.threadRootId ? ' (in a thread)' : '';
-  const text = neutralizeChatTags(row.text);
+  const text = neutralizeChatTags(genuiToMarkdown(row.text));
   const body = text.length > CONTEXT_MESSAGE_CHARS ? `${text.slice(0, CONTEXT_MESSAGE_CHARS)}…` : text;
   const files = Array.isArray(row.files) && row.files.length > 0 ? ` [files: ${row.files.map((file) => file.path).join(', ')}]` : '';
   return `${who}${where}: ${body}${files}`;
@@ -407,7 +408,8 @@ async function newWorkerPrompt(
     note.push(`Other work running now in this chat: ${running.map((run) => `"${neutralizeChatTags(run.title)}"`).join(', ')}. Do not redo it.`);
   }
   note.push(
-    'Your last message of each turn is posted in this thread for you. Post a file or an update before that with `kortix board post "<text>" --file <path>`.',
+    'Answer with `kortix board post`: the person sees only what you post, never the text you write here.',
+    'Long work or more than one deliverable: post one short line before anything else, then start one background session per deliverable.',
     `Read more of the chat with \`kortix board history\` (\`--search <words>\`; \`--thread ${root}\` for this thread only).`,
   );
   parts.push('', hiddenContext(note.join('\n')));
@@ -755,12 +757,13 @@ async function nextTurnQueued(sessionId: string, endedAt: Date): Promise<boolean
  * A thread worker's turn ended (`publishTurnEnd`): its run is no longer
  * working, unless a queued prompt runs next (`promoted`, or a continue
  * command queued, being delivered, or delivered since `endedAt`). A failed
- * turn leaves a notice in its thread. Nothing for any other session. Never
- * throws.
+ * or stopped turn leaves a notice in its thread. `reply`: what the chat holds
+ * for this turn (`settleTurnReply`), which is the report of a task's run.
+ * Nothing for any other session. Never throws.
  */
 export async function settleThreadWorkerTurn(
   sessionId: string,
-  opts: { promoted: boolean; failed: boolean; finalText?: string; turnMessageId?: string | null; endedAt?: Date },
+  opts: { promoted: boolean; failed: boolean; stopped?: boolean; reply?: string; turnMessageId?: string | null; endedAt?: Date },
 ): Promise<ReadyAgentChatTask | null> {
   if (opts.promoted) return null;
   try {
@@ -778,13 +781,15 @@ export async function settleThreadWorkerTurn(
     if (!run) return null;
     if (await nextTurnQueued(sessionId, opts.endedAt ?? new Date())) return null;
     // The run of a task's thread reaches Ready for review here, with its answer as the report.
-    const ready = await finishAgentChatRun(sessionId, opts.failed ? 'failed' : 'done', { report: opts.finalText ?? '', outputs: [] });
+    const ready = await finishAgentChatRun(sessionId, opts.failed ? 'failed' : 'done', { report: opts.reply ?? '', outputs: [] });
     await wakeWaitingThreads(run.chatId).catch(warn('waiting threads not woken; they look again themselves', { chat_id: run.chatId }));
+    const turn = opts.turnMessageId ?? `${run.runId}:${Date.now()}`;
+    // Without a turn id a re-sent end could say it twice.
+    if (opts.stopped && opts.turnMessageId && run.threadRootId) await postStoppedNotice(run.chatId, run.threadRootId, sessionId, turn);
     if (opts.failed && run.threadRootId) {
       const [session] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
       const named = (session?.metadata as Record<string, unknown> | null)?.[AGENT_CHAT_AGENT_NAME_KEY];
       const agentName = typeof named === 'string' && named ? named : run.agentName;
-      const turn = opts.turnMessageId ?? `${run.runId}:${Date.now()}`;
       await postNotice(run.chatId, run.threadRootId, `turn-failed:${sessionId}:${turn}`, `${agentName} stopped before it finished. Reply to try again.`);
     }
     return ready;

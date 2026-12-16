@@ -27,7 +27,7 @@ Consequences:
 
 The Slack connector already separates the conversation from the work (`apps/api/src/channels/slack/dispatch.ts`,
 `channels/core/conversation.ts`): Slack stores the messages, `chat_threads` maps a thread to the session that
-works on it, the session posts back through a CLI, and the turn's last text is posted when it posts nothing.
+works on it, and the session posts back through a CLI.
 
 The Agent 1:1 adopts the same model. It has its own router (`agent-bots/threads.ts`), not the channel core:
 the channel core would publish private messages as workspace events, treat the sender as an outside user, and
@@ -40,7 +40,7 @@ needs a platform id in the public `CHANNEL_PLATFORM_IDS`.
 | A thread | A top-level message (`thread_root_id` null) is a thread root. A reply carries its root's id. |
 | The worker | One hidden session per thread: an `agent_chat_runs` row with `trigger = 'thread'` and `thread_root_id`. |
 | Context | A new worker's first prompt carries the message, the thread so far, the last 12 chat messages (at most 1,500 characters each, about 8,000 in all), the newest reply of the 3 newest threads, and the running threads. It reads more with `kortix board history [--thread <root>]`. |
-| Write-back | `kortix board post` posts into the worker's own thread. The turn's last text is posted when the worker posted nothing (the Slack rule). |
+| Write-back | `kortix board post` posts into the worker's own thread: one message the agent writes for the person, with what shows the outcome (an artifact, a file, or an ```openui block). The text of its session is never copied to the chat. |
 
 What wakes a worker: a person's post (a new top-level message starts a thread and a worker; a reply wakes the
 thread's worker), a reminder the worker set, and a report from background work it started. Nothing polls.
@@ -93,11 +93,31 @@ thread's worker), a reminder the worker set, and a report from background work i
 
 - `kortix board post "<text>" [--file <path>] [--artifact <id|url>]`: `POST …/sessions/:sid/chat-messages`. The
   chat and the thread come from the session's run row, never from the body.
-- Turn end (`turn-stream-handlers.ts`): `autoPostTurnReply` posts the turn's last text into the thread when the
-  worker posted nothing. Then `settleThreadWorkerTurn` marks the run `done` or `failed`, unless a prompt was
-  promoted or a continue command for the session is queued, running or delivered after the turn ended. A
-  failed turn also posts one notice: "{agent} stopped before it finished. Reply to try again."
+- Turn end (`turn-stream-handlers.ts`): `settleTurnReply` (below), then `settleThreadWorkerTurn` marks the run
+  `done` or `failed`, unless a prompt was promoted or a continue command for the session is queued, running or
+  delivered after the turn ended. The report of the run is the turn's newest post. A failed turn also posts one
+  notice: "{agent} stopped before it finished. Reply to try again."
 - The stale-run sweep marks a worker whose session is missing, deleted or failed as `failed`.
+
+#### The answer is a post
+
+A worker ends with a post, and no layer copies its text. A copy read like the raw output of a session, stood
+beside the real post as a near duplicate, and showed half sentences after a stop. Three layers, in order:
+
+| Layer | Where | What |
+|---|---|---|
+| The instructions | `chat-note.ts` (revision 11) and the first prompt (`newWorkerPrompt`) | End every turn with one post: the outcome first, what was checked, what is missing, what still runs, one next step. |
+| The guard | kortixd `harness/pi/extensions/chat-post.ts`, only for a session with a chat note | A turn that ends with no post, or worked on after its last post and holds a result, goes back once, in the same turn, with a hidden note. A turn a platform notice started may stay silent. |
+| The safety net | `settleTurnReply` in `messages.ts` | A turn that ended well with no post, for a prompt that owes an answer: its last text, once (`source: 'auto'`). Never when the turn posted. `REPORT_SOURCES` lists the prompts that owe none. `bot_message_posted` with `via: auto` counts how often this runs. |
+
+A turn that failed or was stopped has no answer: its thread gets a notice (`settleThreadWorkerTurn`; a computer
+stop: `noteStoppedTurns`, "Stopped before it finished. Reply to go on."), once per turn.
+
+Generative UI is an ```openui block in the post's text, so there is no new field and every client that renders
+markdown shows it. `genuiPostProblem` (`post-genui.ts`) refuses a block that does not render as written with
+`400 bot_invalid` and the reason, because the renderer drops what it cannot read without a word. Previews,
+history, quotes, Copy and the text a next worker reads turn a block into words (`genuiToMarkdown`, `postWords`).
+On the web a block stands on the page between the bubbles of its post (`postParts`), never inside one.
 
 #### Artifacts on replies
 
@@ -110,16 +130,16 @@ A reply hands over the deliverable itself, never a report about it. `BotMessage.
   artifact of the chat's workspace that the posting session may view (`mayView` with the session's own artifact
   access, `artifactReaderOf`). An unknown id, another workspace's artifact, one the session may not view, and a
   session without `project.artifact.read` or Drive all answer the same `400 bot_invalid`.
-- Attached by itself (`replyArtifacts`, in `postAgentMessage` and `autoPostTurnReply`), so a forgotten
+- Attached by itself (`replyArtifacts`, in `postAgentMessage` and `settleTurnReply`), so a forgotten
   `--artifact` still reaches the person: the workspace's artifacts whose link is in the reply text (text order),
   then the ones the replying session created (`created_by_session_id`, oldest first). Only those no earlier
   message of the chat carries, at most 10 per message, one query each.
-- The worker note says: the reply is the result, its first line says what was made, an artifact goes with
-  `--artifact` and shows as a live preview, a file with `--file`, and never a review, handoff or summary file.
+- The worker note says: only what they asked for, in its final form: never sources, zips, notes, or review and
+  handoff files.
 
 #### Background sessions
 
-- The 1:1 note (revision 10) tells the worker to post "Starting it.", start one titled background session per
+- The 1:1 note tells the worker to post "Starting it.", start one titled background session per
   deliverable, post each result at once, and link a
   finished session it started as `[<title>](<web address>/workspaces/<project_id>/sessions/<session_id>)`.
 
@@ -129,9 +149,12 @@ A reply hands over the deliverable itself, never a report about it. `BotMessage.
 - `POST /bots/:botId/chat?threads=1` opens the chat without creating a session. It returns `chat_id` and
   `workers` `[{ run_id, session_id, thread_root_id, status }]`, running first. Without `threads=1` the route
   keeps the old behavior (one chat session, created or replaced): old mobile builds and CLIs keep working.
-- Web: the main timeline shows each thread's root and the agent's reply; the thread opens in the right panel
-  (`?thread=<root>`). A running worker's live text comes from `useBotThreadLiveReply`. "View work" opens the
-  worker session. Mobile shows the same stored messages and posts through the same route.
+- Web: one conversation in time order (`chatTimeline`). There is no thread panel. A post that does not stand
+  right under its question names it, and a click scrolls there; Reply continues that thread from the one
+  composer; a worker's question or approval card stands at the end of the chat. A running worker shows as one
+  line with what it does (`useBotThreadLiveReply`, `activity` only); its text stays in its session, which "View
+  work" opens. `?thread=<root>` scrolls to that thread's newest message. Mobile shows the same stored messages
+  and posts through the same route.
 
 ### 3.5 Out of scope: tasks and suggestions
 

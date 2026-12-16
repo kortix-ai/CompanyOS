@@ -2,7 +2,7 @@ import type { BotChatWorker, BotMessage } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import { conversationRows, runPartCorners, type ConversationItem } from './bot-conversation-items';
-import { anyThreadWaits, chatTimeline, PENDING_WORK_MS, threadItems, threadMessages, threadWorker } from './bot-conversation-threads';
+import { anyThreadWaits, chatTimeline, PENDING_WORK_MS, threadedItems } from './bot-conversation-threads';
 
 const T0 = Date.parse('2026-12-14T10:00:00Z');
 const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
@@ -34,7 +34,7 @@ const worker = (root: string, status: BotChatWorker['status'], session = `w-${ro
   created_at: at(0),
 });
 
-describe('threadItems', () => {
+describe('threadedItems', () => {
   const ID = '11111111-1111-4111-8111-111111111111';
   const url = `/workspaces/22222222-2222-4222-8222-222222222222/artifacts/${ID}`;
   const post = { artifacts: [{ artifact_id: ID, url }] } as unknown as Partial<BotMessage>;
@@ -42,13 +42,13 @@ describe('threadItems', () => {
 
   test('a closing reply that links to the document just posted draws no second card', () => {
     const link = { thread_root_id: 'a', text: `Done: [the plan](${url})` };
-    expect(shown(threadItems([msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a', ...post }), msg('a2', 3, 'agent', link)]))).toEqual([0, 1, 0]);
+    expect(shown(threadedItems([msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a', ...post }), msg('a2', 3, 'agent', link)]))).toEqual([0, 1, 0]);
     const share = { thread_root_id: 'a', text: `Share it: https://kortix.com/share/artifact/${ID}` };
-    expect(shown(threadItems([msg('a1', 2, 'agent', { thread_root_id: 'a', ...post }), msg('a2', 3, 'agent', share)]))).toEqual([1, 0]);
+    expect(shown(threadedItems([msg('a1', 2, 'agent', { thread_root_id: 'a', ...post }), msg('a2', 3, 'agent', share)]))).toEqual([1, 0]);
     // A new ask, another thread, or a document handed over again shows it again.
     expect(
       shown(
-        threadItems([
+        threadedItems([
           msg('a1', 2, 'agent', { thread_root_id: 'a', ...post }),
           msg('b1', 3, 'agent', { ...link, thread_root_id: 'b' }),
           msg('a2', 4, 'agent', { thread_root_id: 'a', ...post }),
@@ -83,7 +83,7 @@ describe('chatTimeline', () => {
     expect(items[5]).toMatchObject({ workSessionId: 'sess-9' });
   });
 
-  test('an answer names its question only when another question came after it, and only once', () => {
+  test('an answer names its question when another question, or the answer to one, stands between them, and only once', () => {
     const messages = [
       msg('a', 1, 'person', { text: 'Build a **website**\nfor Acme Labs' }),
       msg('b', 2, 'person', { text: 'What day is it?' }),
@@ -96,9 +96,10 @@ describe('chatTimeline', () => {
     ];
     const items = chatTimeline({ messages, now: later });
     expect(answers(items, 'b1')).toBeNull();
-    expect(answers(items, 'a1')).toEqual({ rootId: 'a', text: 'Build a website for Acme Labs' });
+    expect(answers(items, 'a1')).toEqual({ rootId: 'a', messageId: 'a', text: 'Build a website for Acme Labs' });
     expect(answers(items, 'a2')).toBeNull();
-    expect(answers(items, 'c1')).toBeNull();
+    // Right under an answer to something else: without its name it would read as more of that one.
+    expect(answers(items, 'c1')).toEqual({ rootId: 'c', messageId: 'c', text: 'c text' });
   });
 
   test('a person reply in a thread names the message it follows, unless that thread is right above', () => {
@@ -113,7 +114,7 @@ describe('chatTimeline', () => {
     const items = chatTimeline({ messages, now: later });
     expect(answers(items, 'near')).toBeNull();
     expect(answers(items, 'b')).toBeNull();
-    expect(answers(items, 'far')).toEqual({ rootId: 'a', text: 'near text' });
+    expect(answers(items, 'far')).toEqual({ rootId: 'a', messageId: 'near', text: 'near text' });
     expect(answers(items, 'a2')).toBeNull();
   });
 
@@ -205,29 +206,10 @@ describe('runPartCorners', () => {
   });
 
   test('a line above or below a bubble ends the stack: what it answers, a failed send, the working row', () => {
-    const named = post('two', { answers: { rootId: 'a', text: 'a text' } });
+    const named = post('two', { answers: { rootId: 'a', messageId: 'a', text: 'a text' } });
     const working: ConversationItem = { kind: 'working', key: 'w', at: at(1), rootId: 'a', sessionId: null };
     expect(runPartCorners([post('one'), named, working], 'start')).toEqual([['rounded-2xl'], ['rounded-2xl'], []]);
     const person = (key: string, unsent?: null): ConversationItem => ({ kind: 'person', key, text: key, at: at(1), sender: null, ...(unsent === null ? { unsent } : {}) });
     expect(runPartCorners([person('a'), person('b', null), person('c')], 'end')).toEqual([['rounded-2xl rounded-br-md'], ['rounded-2xl rounded-tr-md'], ['rounded-2xl']]);
-  });
-});
-
-describe('threadMessages', () => {
-  test('joins the thread read and the chat read, each message once, in seq order', () => {
-    const root = msg('a', 1, 'person');
-    const reply = msg('r', 3, 'agent', { thread_root_id: 'a' });
-    const optimistic = msg('mine', 4, 'person', { thread_root_id: 'a' });
-    const other = msg('b', 2, 'person');
-    expect(threadMessages('a', [root, reply], [root, other, reply, optimistic]).map((m) => m.message_id)).toEqual(['a', 'r', 'mine']);
-  });
-});
-
-describe('threadWorker', () => {
-  test('names the worker of a thread, running first as the chat lists them', () => {
-    const workers = [worker('a', 'running', 's-new'), worker('a', 'done', 's-old'), worker('b', 'done')];
-    expect(threadWorker(workers, 'a')?.session_id).toBe('s-new');
-    expect(threadWorker(workers, 'c')).toBeNull();
-    expect(threadWorker(undefined, 'a')).toBeNull();
   });
 });

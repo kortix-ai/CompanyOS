@@ -14,7 +14,10 @@
  * - DRIVE-34 (AD97): a person adds their own secret to their own private
  *   session on top of the agent's grant; another person's session never
  *   receives it, and a value shared with everyone stays refused outside the
- *   grant.
+ *   grant, also under an identifier that differs only in case. A session
+ *   another person reaches through a Space never takes one, and filing or
+ *   sharing that would let another person reach a session holding one is
+ *   refused (409 `PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`).
  *
  * The local profile has no sandbox and no model: a create that passes the
  * file scope check answers 409 `no_model_available`, so a session here is a
@@ -44,6 +47,9 @@ const SHARING = '/v1/workspaces/:projectId/sessions/:sessionId/sharing';
 const SECRETS = '/v1/workspaces/:projectId/secrets';
 const PERSONAL = '/v1/workspaces/:projectId/secrets/:name/personal';
 const SECRET_REQUESTS = '/v1/workspaces/:projectId/secret-requests';
+const SPACES = '/v1/workspaces/:projectId/session-groups';
+const SPACE_SHARING = '/v1/workspaces/:projectId/session-groups/:groupId/sharing';
+const FILE_INTO_SPACE = '/v1/workspaces/:projectId/sessions/:sessionId/group';
 const MY_KORTIX = 'mykortix';
 /** The grant the session mint writes on a My Kortix token: the platform grant, no service account. */
 const MY_KORTIX_GRANT = { agent: MY_KORTIX, permissions: 'all', connectors: 'all', env: 'all' };
@@ -263,7 +269,7 @@ flow(
     domain: 'secrets',
     requires: ['database', 'configVolume'],
     timeoutMs: 240_000,
-    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, `POST ${SECRETS}`, `PUT ${PERSONAL}`, `GET ${SCOPE}`, `PUT ${SCOPE}`, `PUT ${SHARING}`, `POST ${SECRET_REQUESTS}`],
+    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, `POST ${SECRETS}`, `PUT ${PERSONAL}`, `GET ${SCOPE}`, `PUT ${SCOPE}`, `PUT ${SHARING}`, `POST ${SECRET_REQUESTS}`, `POST ${SPACES}`, `PUT ${SPACE_SHARING}`, `PUT ${FILE_INTO_SPACE}`],
   },
   async (ctx) => {
     const { team, project, world } = await openWorld(ctx);
@@ -285,6 +291,8 @@ flow(
       // Minted while the grant resolves from the git commit the fixture wrote; the volume then serves the same config.
       const aliceRun = await world.mintAgentSession({ agent: 'worker', launcher: alice });
       const brunoRun = await world.mintAgentSession({ agent: 'worker', launcher: bruno });
+      // A second session of alice's, for the Space steps.
+      const aliceSpaceRun = await world.mintAgentSession({ agent: 'worker', launcher: alice });
       // Drive-style access needs the config volume first.
       (await asPlatformAdmin(ctx).post(IMPORT, undefined, { params: { id: project.id } })).status(200).body().has('$.status', 'imported');
       await setFeatureAsOperator(ctx, project.id, 'path_access', false);
@@ -338,6 +346,64 @@ flow(
         (await ctx.client.as(alice).put(SHARING, { mode: 'project' }, scopeOf(aliceRun.sessionId))).status(409).body().has('$.code', 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION');
         const names = await withheld(aliceRun.client, ['ALICE_KEY', 'PERSONAL_KEY', 'OPEN_KEY']);
         check(JSON.stringify(names) === JSON.stringify(['OPEN_KEY']), 'the session still receives her secrets', names);
+      });
+
+      // A grant names an identifier without regard to case, so a value of hers
+      // must not stand for a workspace value whose identifier differs only in case.
+      await ctx.step("an identifier is hers only when every value it names, in any case, is hers: OWNER saves identifier case_key (CASE_SHARED_KEY) for everyone, alice sets her own CASE_KEY; alice adding CASE_KEY → 403 NOT_IN_AGENT_GRANT, the scope is unchanged and her session withholds CASE_SHARED_KEY", async () => {
+        (await owner.post(SECRETS, { name: 'CASE_SHARED_KEY', identifier: 'case_key', value: 'case-shared-synthetic' }, { params })).status(200);
+        (await ctx.client.as(alice).put(PERSONAL, { value: 'case-key-alice' }, { params: { ...params, name: 'CASE_KEY' } })).status(200);
+        (await ctx.client.as(alice).put(SCOPE, { secrets: ['WORKER_KEY', 'ALICE_KEY', 'PERSONAL_KEY', 'CASE_KEY'] }, scopeOf(aliceRun.sessionId))).status(403).body().has('$.code', 'NOT_IN_AGENT_GRANT');
+        (await ctx.client.as(alice).get(SCOPE, scopeOf(aliceRun.sessionId))).status(200).body().has('$.secrets_allowlist', ['WORKER_KEY', 'ALICE_KEY', 'PERSONAL_KEY']);
+        const names = await withheld(aliceRun.client, ['CASE_KEY', 'CASE_SHARED_KEY']);
+        check(JSON.stringify(names) === JSON.stringify(['CASE_KEY', 'CASE_SHARED_KEY']), 'the session receives neither value', names);
+      });
+
+      await ctx.step("a workspace value saved later under a case variant takes hers back out: alice adds her own LATE_KEY → 200 and her session holds it (the share refusal's 409 lists ALICE_KEY, LATE_KEY, PERSONAL_KEY); OWNER then saves identifier late_key (LATE_SHARED_KEY) for everyone → the 409 lists ALICE_KEY and PERSONAL_KEY only, and her session withholds LATE_KEY and LATE_SHARED_KEY", async () => {
+        /** The identifiers the session holds through its person: the `secrets` of the 409 a share attempt gets. */
+        const heldThroughHer = async () =>
+          ((await ctx.client.as(alice).put(SHARING, { mode: 'project' }, scopeOf(aliceRun.sessionId))).status(409).json<{ secrets?: string[] }>().secrets ?? []);
+        (await ctx.client.as(alice).put(PERSONAL, { value: 'late-key-alice' }, { params: { ...params, name: 'LATE_KEY' } })).status(200);
+        (await ctx.client.as(alice).put(SCOPE, { secrets: ['WORKER_KEY', 'ALICE_KEY', 'PERSONAL_KEY', 'LATE_KEY'] }, scopeOf(aliceRun.sessionId))).status(200);
+        const before = await heldThroughHer();
+        check(JSON.stringify(before) === JSON.stringify(['ALICE_KEY', 'LATE_KEY', 'PERSONAL_KEY']), 'the session holds her LATE_KEY', before);
+        (await owner.post(SECRETS, { name: 'LATE_SHARED_KEY', identifier: 'late_key', value: 'late-shared-synthetic' }, { params })).status(200);
+        const after = await heldThroughHer();
+        check(JSON.stringify(after) === JSON.stringify(['ALICE_KEY', 'PERSONAL_KEY']), 'the session holds neither LATE_KEY nor the workspace late_key', after);
+        const names = await withheld(aliceRun.client, ['LATE_KEY', 'LATE_SHARED_KEY']);
+        check(JSON.stringify(names) === JSON.stringify(['LATE_KEY', 'LATE_SHARED_KEY']), 'the session receives neither value', names);
+      });
+
+      // A Space shares the sessions in it with everyone who sees it: a session another person reaches so is not hers alone.
+      await world.setFeature('session_groups', true);
+      const spaceOf = async (client: Client, name: string) =>
+        (await client.post(SPACES, { name }, { params })).status(201).json<{ group_id: string }>().group_id;
+      const ownerSpace = await spaceOf(owner, 'Team space');
+      (await owner.put(SPACE_SHARING, { visibility: 'project' }, { params: { ...params, groupId: ownerSpace } })).status(200);
+
+      await ctx.step("a session another person reaches through a Space never takes her own secrets: alice files her other session into OWNER's workspace Space → 200; alice adding PERSONAL_KEY to it → 403 NOT_IN_AGENT_GRANT", async () => {
+        (await ctx.client.as(alice).put(FILE_INTO_SPACE, { group_id: ownerSpace }, scopeOf(aliceSpaceRun.sessionId))).status(200);
+        (await ctx.client.as(alice).put(SCOPE, { secrets: ['WORKER_KEY', 'PERSONAL_KEY'] }, scopeOf(aliceSpaceRun.sessionId))).status(403).body().has('$.code', 'NOT_IN_AGENT_GRANT');
+      });
+
+      await ctx.step("her session holding her own secrets is not filed into a Space another person sees → 409 PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION listing ALICE_KEY and PERSONAL_KEY; it stays out of the Space", async () => {
+        (await ctx.client.as(alice).put(FILE_INTO_SPACE, { group_id: ownerSpace }, scopeOf(aliceRun.sessionId)))
+          .status(409).body().has('$.code', 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION').has('$.secrets', ['ALICE_KEY', 'PERSONAL_KEY']);
+      });
+
+      await ctx.step("her own Space may hold it, but is not shared wider: alice files it into her private Space → 200; sharing that Space with the workspace → 409 PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION, and with bruno → 409; taking the session out → 200", async () => {
+        const aliceSpace = await spaceOf(ctx.client.as(alice), 'My space');
+        (await ctx.client.as(alice).put(FILE_INTO_SPACE, { group_id: aliceSpace }, scopeOf(aliceRun.sessionId))).status(200);
+        const sharing = { params: { ...params, groupId: aliceSpace } };
+        (await ctx.client.as(alice).put(SPACE_SHARING, { visibility: 'project' }, sharing)).status(409).body().has('$.code', 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION');
+        (await ctx.client.as(alice).put(SPACE_SHARING, { visibility: 'private', member_ids: [bruno.userId] }, sharing)).status(409).body().has('$.code', 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION');
+        (await ctx.client.as(alice).put(FILE_INTO_SPACE, { group_id: null }, scopeOf(aliceRun.sessionId))).status(200);
+      });
+
+      await ctx.step('with no value shared with only some people, her own value still keeps the session private: OWNER shares ALICE_KEY with everyone; sharing her session → 409 PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION listing PERSONAL_KEY', async () => {
+        (await owner.post(SECRETS, { name: 'ALICE_KEY', shared_with: [] }, { params })).status(200);
+        (await ctx.client.as(alice).put(SHARING, { mode: 'project' }, scopeOf(aliceRun.sessionId)))
+          .status(409).body().has('$.code', 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION').has('$.secrets', ['PERSONAL_KEY']);
       });
     } finally {
       await setFeatureAsOperator(ctx, project.id, 'path_access', null).catch(() => undefined);

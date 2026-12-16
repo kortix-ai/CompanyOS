@@ -167,7 +167,9 @@ export async function sessionPersonOnlyPlaintextSecrets(input: {
   sessionId: string;
 }): Promise<string[]> {
   const { loadObjectGrants } = await import('../../iam/authorize');
-  if ((await loadObjectGrants(input.projectId, 'secret')).size === 0) return [];
+  // No narrowed value in the project: only the person's own secrets named in
+  // the session's allowlist (AD97, session-own-secrets.ts) can be theirs alone.
+  if ((await loadObjectGrants(input.projectId, 'secret')).size === 0 && !(await sessionNamesSecrets(input.sessionId))) return [];
   const subject = await secretAudienceSubject(input);
   if (!subject.personId) return [];
   const { listSessionDeliveredSecretRows } = await import('./network-secret-boundary');
@@ -176,6 +178,45 @@ export async function sessionPersonOnlyPlaintextSecrets(input: {
     .filter((row) => row.audience === 'person' && (row.strategy ?? 'runtime') === 'runtime')
     .map((row) => row.identifier)
     .sort();
+}
+
+/** The rows of a raw `db.execute` result (an array, or `{ rows }` under a stubbed driver). */
+function rowsOf<T>(result: unknown): T[] {
+  return ((result as { rows?: T[] }).rows ?? result) as T[];
+}
+
+/** Whether the session's `secrets_allowlist` names at least one identifier. */
+async function sessionNamesSecrets(sessionId: string): Promise<boolean> {
+  const result = await db.execute(
+    sql`select 1 from kortix.project_sessions where session_id = ${sessionId} and jsonb_typeof(secrets_allowlist) = 'array' and jsonb_array_length(secrets_allowlist) > 0 limit 1`,
+  );
+  return rowsOf<unknown>(result).length > 0;
+}
+
+/**
+ * The first private session of `scope` (drives/session-reach.ts
+ * `reachScopeCte`: a session and the sessions it started, or a Space's
+ * sessions and theirs) that holds values only its person may read
+ * ({@link sessionPersonOnlyPlaintextSecrets}), with those values; null when
+ * none. A write that lets another person reach the scope is refused while
+ * one does, as sharing the session is (`PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`).
+ */
+export async function sessionHoldingPersonOnlySecretsIn(input: {
+  accountId: string;
+  projectId: string;
+  scope: import('../../drives/session-reach').ReachScope;
+}): Promise<{ sessionId: string; secrets: string[] } | null> {
+  const { reachScopeCte } = await import('../../drives/session-reach');
+  const result = await db.execute(sql`
+    ${reachScopeCte(input.scope)}
+    select s.session_id as "sessionId"
+      from kortix.project_sessions s
+     where s.session_id in (select session_id from reached) and s.visibility = 'private'`);
+  for (const { sessionId } of rowsOf<{ sessionId: string }>(result)) {
+    const secrets = await sessionPersonOnlyPlaintextSecrets({ accountId: input.accountId, projectId: input.projectId, sessionId });
+    if (secrets.length > 0) return { sessionId, secrets };
+  }
+  return null;
 }
 
 export interface SecretAudiencePrincipal {

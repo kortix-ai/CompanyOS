@@ -14,13 +14,17 @@
  * outside the agent's grant it stays refused (`NOT_IN_AGENT_GRANT`), as
  * before. The addition holds only while the session has a person (the
  * on-behalf-of human of a PRIVATE session, `resolveSessionPersonalOwner`
- * strict): a trigger run, a shared session and a session after a foreign
- * prompt have none, so they never receive it. It is decided per session, at
+ * strict) and is that person's own in the Files sense (`personalSessionOf`):
+ * a trigger run, a shared session, a session after a foreign prompt, a
+ * session in a Space another person sees and a chat or Bot session never
+ * receive it. Every write that lets another person reach a session holding
+ * one is refused while it does (`PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`:
+ * session sharing, filing into a Space, sharing a Space). It is decided per session, at
  * every delivery site, from the stored allowlist; nothing is copied anywhere.
  * Flag off: the grant is the ceiling, exactly as before.
  */
 import { projectSecrets } from '@kortix/db';
-import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
 import { projectSecretRowNotMoved } from '../../secrets/llm-credential-ledger';
 import { logger } from '../../lib/logger';
@@ -42,6 +46,12 @@ export function outsideGrant(grant: GrantEnv, allowlist: readonly string[] | nul
  * Which of `among` are `personId`'s own in `projectId` (see the header): one
  * read of the rows of those identifiers, and the audience reach only when a
  * shared row could be theirs.
+ *
+ * A grant names an identifier without regard to case
+ * (`resolveGrantedSecretSelection`), so admitting `CASE_KEY` also delivers a
+ * value stored as `case_key`. An identifier is theirs only when every value it
+ * names, in any case, is theirs: one shared with everyone under a case variant
+ * makes it not theirs, also for an allowlist saved before that value existed.
  */
 export async function ownSecretIdentifiers(input: {
   projectId: string;
@@ -57,20 +67,46 @@ export async function ownSecretIdentifiers(input: {
       and(
         eq(projectSecrets.projectId, input.projectId),
         eq(projectSecrets.scope, 'runtime'),
-        inArray(projectSecrets.identifier, [...input.among]),
+        inArray(sql`upper(${projectSecrets.identifier})`, [...new Set(input.among.map((id) => id.toUpperCase()))]),
         or(isNull(projectSecrets.ownerUserId), eq(projectSecrets.ownerUserId, input.personId)),
         notBrowserLogin(),
         projectSecretRowNotMoved(),
       ),
     );
   if (rows.length === 0) return [];
-  const own = new Set(rows.filter((row) => row.ownerUserId === input.personId && row.active).map((row) => row.identifier));
-  const shared = rows.filter((row) => row.ownerUserId === null && !own.has(row.identifier));
-  if (shared.length > 0) {
-    const reachOf = await loadSecretReach({ projectId: input.projectId, accountId: input.accountId ?? null, subject: { personId: input.personId, agentId: null } });
-    for (const row of shared) if (reachOf(row.secretId) === 'person') own.add(row.identifier);
+  // The value delivery picks per identifier (`listResolvedProjectSecrets`): their active value, else the shared one.
+  const delivered = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    const mine = row.ownerUserId === input.personId;
+    if (mine && !row.active) continue;
+    if (mine || !delivered.has(row.identifier)) delivered.set(row.identifier, row);
   }
-  return input.among.filter((id) => own.has(id));
+  const shared = [...delivered.values()].filter((row) => row.ownerUserId === null);
+  const reachOf = shared.length > 0
+    ? await loadSecretReach({ projectId: input.projectId, accountId: input.accountId ?? null, subject: { personId: input.personId, agentId: null } })
+    : null;
+  const theirs = (row: (typeof rows)[number]) => row.ownerUserId === input.personId || reachOf?.(row.secretId) === 'person';
+  const allTheirs = new Map<string, boolean>();
+  for (const [identifier, row] of delivered) {
+    const key = identifier.toUpperCase();
+    allTheirs.set(key, (allTheirs.get(key) ?? true) && theirs(row));
+  }
+  return input.among.filter((id) => delivered.has(id) && allTheirs.get(id.toUpperCase()) === true);
+}
+
+/**
+ * The session's person, when the session is theirs alone: the strict
+ * on-behalf-of human of a private session, and a session no other person
+ * reaches (drives/service.ts `isCallersPersonalSession`: user-started, in no
+ * Space another person sees, never reached by another person, not a chat or
+ * Bot session). A private session in a Space others see keeps its visibility,
+ * so visibility alone does not decide this. Null otherwise.
+ */
+async function personalSessionOf(projectId: string, sessionId: string, accountId: string | null): Promise<string | null> {
+  const personId = await resolveSessionPersonalOwner({ projectId, sessionId, accountId, legacyUserId: null, strict: true });
+  if (!personId) return null;
+  const { isCallersPersonalSession } = await import('../../drives/service');
+  return (await isCallersPersonalSession(sessionId, personId)) ? personId : null;
 }
 
 /**
@@ -92,13 +128,7 @@ export async function sessionGrantWithOwnSecrets(input: {
   if (outside.length === 0) return input.grantEnv;
   try {
     if (!(await projectFeatureFlagEnabled(input.projectId, 'path_access'))) return input.grantEnv;
-    const personId = await resolveSessionPersonalOwner({
-      projectId: input.projectId,
-      sessionId: input.sessionId,
-      accountId: input.accountId ?? null,
-      legacyUserId: null,
-      strict: true,
-    });
+    const personId = await personalSessionOf(input.projectId, input.sessionId, input.accountId ?? null);
     if (!personId) return input.grantEnv;
     const own = await ownSecretIdentifiers({ projectId: input.projectId, accountId: input.accountId, personId, among: outside });
     return own.length > 0 ? [...(input.grantEnv as string[]), ...own] : input.grantEnv;
@@ -115,7 +145,8 @@ export async function sessionGrantWithOwnSecrets(input: {
 /**
  * The identifiers of `requested` outside the agent's grant that `callerUserId`
  * may add to session `sessionId` (AD97): only the session's own person, in
- * their own private session, with `path_access` on, and only their own.
+ * a session that is theirs alone (`personalSessionOf`), with `path_access`
+ * on, and only their own.
  * The rescope route widens the ceiling it checks by these.
  */
 export async function ownSecretsCallerMayAdd(input: {
@@ -131,13 +162,7 @@ export async function ownSecretsCallerMayAdd(input: {
   if (!input.pathAccess) return [];
   const outside = outsideGrant(input.grantEnv, input.requested);
   if (outside.length === 0) return [];
-  const personId = await resolveSessionPersonalOwner({
-    projectId: input.projectId,
-    sessionId: input.sessionId,
-    accountId: input.accountId,
-    legacyUserId: null,
-    strict: true,
-  });
+  const personId = await personalSessionOf(input.projectId, input.sessionId, input.accountId);
   if (!personId || personId !== input.callerUserId) return [];
   return ownSecretIdentifiers({ projectId: input.projectId, accountId: input.accountId, personId, among: outside });
 }

@@ -305,12 +305,14 @@ export async function rebuildHeldCallPrincipal(held: HeldCallInput): Promise<Hel
     sessionConnectorLineage(projectId, sessionId),
     sessionId ? sessionWithheldCapabilities(projectId, sessionId) : Promise.resolve([]),
   ]);
-  const { agentGrant, ancestorGrants } = await joinAgentConnectorAccess(projectId, reconciled, lineage.ancestorGrants);
+  const [{ agentGrant, ancestorGrants }, subject] = await Promise.all([
+    joinAgentConnectorAccess(projectId, reconciled, lineage.ancestorGrants),
+    // AD88 (Strix review 2): the guest verdict at run time. A caller demoted to guest since the hold reaches what a guest reaches.
+    resolveShareSubject(userId, { accountId, projectId }),
+  ]);
   const slug = canonicalConnectorAlias(held.connector_slug);
-  if (
-    !principalMayUseConnector({ agentGrant: held.agent_grant, channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: ancestorGrants, withheldCapabilities }, slug) ||
-    !principalMayUseConnector({ agentGrant, channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: ancestorGrants, withheldCapabilities }, slug)
-  ) {
+  const gate = { channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: ancestorGrants, withheldCapabilities, subject, sessionId };
+  if (!principalMayUseConnector({ ...gate, agentGrant: held.agent_grant }, slug) || !principalMayUseConnector({ ...gate, agentGrant }, slug)) {
     return { ok: false, reason: 'grant_narrowed' };
   }
 
@@ -331,7 +333,7 @@ export async function rebuildHeldCallPrincipal(held: HeldCallInput): Promise<Hel
     projectId,
     sessionId,
     tokenId: token.tokenId ?? null,
-    subject: await resolveShareSubject(userId, { accountId, projectId }),
+    subject,
     agentGrant,
     channelConnectorSlugs: lineage.channelSlugs,
     inheritedGrants: ancestorGrants,

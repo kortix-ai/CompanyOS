@@ -32,7 +32,8 @@ export function rulesMatrix(
       for (const connector of connectors) {
         const slug = canonicalConnectorAlias(connector.slug);
         // The one access predicate: it also answers for Kortix Vault, which every agent reaches.
-        const granted = principalMayUseConnector({ agentGrant: grant }, slug);
+        // An agent's own rule: no person calls, so no share subject and no session.
+        const granted = principalMayUseConnector({ agentGrant: grant, subject: null, sessionId: null }, slug);
         const set = granted ? agentPolicySet(grant, slug) : null;
         cells[connector.slug] = {
           granted,

@@ -849,14 +849,15 @@ export async function loadProjectSessionInventory(input: {
     on ? foreignDmSpaceIds(input.projectId, input.userId) : new Set<string>(),
   );
   myKortixForeignDmsRead.catch(() => undefined);
-  // The Spaces this viewer sees: the page WHERE and the fold both list their sessions. An agent principal never widens.
-  const sharedRead = input.agentPrincipal === true ? Promise.resolve(new Set<string>()) : sharedGroupIdsWhileOn(input.projectId, input.userId);
-  sharedRead.catch(() => undefined);
-  const sharedGroupIds = await sharedRead;
   // AD88: a guest's page WHERE drops the sessions shared with everyone in the workspace, as the fold does.
   const subjectRead = resolveShareSubject(input.userId, { accountId: input.accountId, projectId: input.projectId });
   subjectRead.catch(() => undefined);
   const guest = (await subjectRead).guest === true;
+  // The Spaces this viewer sees: the page WHERE and the fold both list their sessions. An agent principal never
+  // widens; a `project` Space widens nothing for a guest (AD88).
+  const sharedRead = input.agentPrincipal === true ? Promise.resolve(new Set<string>()) : sharedGroupIdsWhileOn(input.projectId, input.userId, guest);
+  sharedRead.catch(() => undefined);
+  const sharedGroupIds = await sharedRead;
   const viewerSql = (canManageProject: boolean, accountSessionOversight: boolean, hidden: ReadonlySet<string>, myKortixTriggerRuns: boolean) =>
     sessionListViewerSql({
       scope: input.scope,

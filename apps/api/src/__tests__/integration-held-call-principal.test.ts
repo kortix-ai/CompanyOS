@@ -34,6 +34,7 @@ const { createServiceAccount, deleteServiceAccount, disableServiceAccount } = aw
   '../repositories/service-accounts'
 );
 const { SYSTEM_ACTOR } = await import('../iam/assignments');
+const { clearAuthorizeCaches } = await import('../iam/authorize');
 
 const GRANT: AgentGrant = {
   agent: 'mailer',
@@ -206,6 +207,22 @@ describe('rebuildHeldCallPrincipal', () => {
     expect((await rebuildHeldCallPrincipal(heldFor(c, {}, member))).ok).toBe(true);
     await offboardMember(SYSTEM_ACTOR as Writer, seeded.account_id, member, 'left');
     expect(await rebuildHeldCallPrincipal(heldFor(c, {}, member))).toEqual({ ok: false, reason: 'caller_revoked' });
+  });
+
+  test('AD88: a member demoted to guest since the hold: their direct call (no session) refuses grant_narrowed', async () => {
+    currentGrant = undefined;
+    const member = crypto.randomUUID();
+    await insertIntoView(db, accountMembers, { accountId: seeded.account_id, userId: member, accountRole: 'member' });
+    // A person's own project token: no session, no agent grant.
+    const token = await createAccountToken({ accountId: seeded.account_id, userId: member, projectId: seeded.project_id, name: 'held-call-direct' });
+    const held = heldFor({ sessionId: '', tokenId: token.tokenId, secretKey: token.secretKey }, { session_id: null, agent_grant: null }, member);
+    expect((await rebuildHeldCallPrincipal(held)).ok).toBe(true);
+    await db.execute(sql`
+      update kortix.role_assignments
+         set role_id = (select role_id from kortix.roles where account_id is null and key = 'guest' and scope_type = 'account')
+       where account_id = ${seeded.account_id} and principal_type = 'user' and principal_id = ${member} and scope_type = 'account'`);
+    clearAuthorizeCaches();
+    expect(await rebuildHeldCallPrincipal(held)).toEqual({ ok: false, reason: 'grant_narrowed' });
   });
 
   test('a service-account caller (a trigger session re-minted from created_by) runs while the account is active', async () => {

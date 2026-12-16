@@ -1089,7 +1089,14 @@ function privateFolderOfSpace(spaceId: string): string | null {
 export async function privateChannelFoldersFor(projectId: string, userId: string, bound: string | null): Promise<PrivateChannelFolderAccess> {
   const [{ all, hidden }, spaces] = await Promise.all([
     privateChannelAccess(projectId, userId, bound),
-    groupFolderAccess(projectId, userId, bound, (accountId) => hasAccountSessionOversight(userId, accountId)),
+    groupFolderAccess(
+      projectId,
+      userId,
+      bound,
+      (accountId) => hasAccountSessionOversight(userId, accountId),
+      // AD88: a `project` Space's folder is closed to a guest. Loaded on use: IAM reads the config store.
+      async (accountId) => (await import('../iam/authorize')).userIsGuestIn(userId, accountId, projectId),
+    ),
   ]);
   // A Space's folder (`/Spaces/<group_id>`) is reserved the same way: only the people who see the space reach it.
   const allFolders = new Set<string>(spaces.all);
@@ -1257,8 +1264,13 @@ export async function sessionGroupOf(projectId: string, sessionId: string): Prom
   if (!row) return null;
   const audience = { groupVisibility: row.visibility, sessionVisibility: row.session_visibility, parentVisibility: row.parent_visibility };
   if (!spaceFolderMountable(audience)) return null;
-  const seen = await ownerSeesGroup({ visibility: row.visibility, createdBy: row.group_created_by }, row.owner_id, !!row.owner_is_member, () =>
-    hasAccountSessionOversight(row.owner_id!, row.account_id).catch(() => false),
+  const seen = await ownerSeesGroup(
+    { visibility: row.visibility, createdBy: row.group_created_by },
+    row.owner_id,
+    !!row.owner_is_member,
+    () => hasAccountSessionOversight(row.owner_id!, row.account_id).catch(() => false),
+    // AD88: a guest owner's session does not keep a `project` Space.
+    async () => (await import('../iam/authorize')).userIsGuestIn(row.owner_id!, row.account_id, projectId),
   );
   if (!seen) return null;
   return { groupId: row.group_id, name: row.name, description: row.description };

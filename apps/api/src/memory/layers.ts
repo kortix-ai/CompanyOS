@@ -306,10 +306,12 @@ async function spaceGroupLayer(
     .limit(1);
   if (!group || !(await projectFeatureFlagEnabled(project.projectId, 'session_groups'))) return null;
   const members = (await groupMemberIds([group.groupId])).get(group.groupId) ?? [];
+  // AD88: a `project` group is closed to a guest; the verdict is read only for one.
+  const guest = group.visibility === 'project' && (await (await import('../iam/authorize')).userIsGuestIn(viewer.userId, project.accountId, project.projectId));
   // Oversight is asked only when nothing else lets the viewer see the group.
-  const seenWithout = canSeeGroup(group, members, { userId: viewer.userId, oversight: false });
+  const seenWithout = canSeeGroup(group, members, { userId: viewer.userId, oversight: false, guest });
   const oversight = !seenWithout && (await hasAccountSessionOversight(viewer.userId, project.accountId).catch(() => false));
-  if (!canSeeGroup(group, members, { userId: viewer.userId, oversight })) return null;
+  if (!canSeeGroup(group, members, { userId: viewer.userId, oversight, guest })) return null;
   const folder = sessionGroupDriveFolder(group.groupId);
   if (!folder) return null;
   return { scope: 'channel', spaceId: null, name: group.name, root: `${folder}/${MEMORY_DIR_NAME}`, readOnly: false };

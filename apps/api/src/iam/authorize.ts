@@ -969,6 +969,7 @@ async function resolvePrincipalUncached(
           scopeType: roleAssignments.scopeType,
           scopeId: roleAssignments.scopeId,
           objectType: roleAssignments.objectType,
+          principalType: roleAssignments.principalType,
           roleKey: iamRoles.key,
           roleScopeType: iamRoles.scopeType,
         })
@@ -1009,27 +1010,33 @@ async function resolvePrincipalUncached(
   let accountRoleActions: ReadonlySet<string> = EMPTY_SET;
   const projectSystemRoleIds = new Map<string, string[]>();
 
+  // The account role first: an account guest reads a team's project role below.
   for (const row of assignmentRows) {
     // An object assignment carries the `agent-user` marker role and grants
     // nothing on its own — it must never be read as a project role, or a member
     // handed one agent would silently acquire the tier the role implies.
     if (row.objectType !== null) continue;
     // The workspace form (R2b) reads as its role's scope (`workspace-scope.ts`).
-    const scope = grantScopeOf(row);
-    if (row.roleScopeType === 'account' && scope === 'account') {
-      const role = systemRoles.byId.get(row.roleId);
-      if (role && accountRoleRank(role.key) > accountRoleRank(accountRoleKey)) {
-        accountRoleKey = role.key;
-        accountRoleActions = role.actions;
-      }
-      continue;
+    if (row.roleScopeType !== 'account' || grantScopeOf(row) !== 'account') continue;
+    const role = systemRoles.byId.get(row.roleId);
+    if (role && accountRoleRank(role.key) > accountRoleRank(accountRoleKey)) {
+      accountRoleKey = role.key;
+      accountRoleActions = role.actions;
     }
-    if (row.roleScopeType === 'project' && scope === 'project' && row.scopeId) {
-      if (row.roleKey === 'agent-user') continue;
-      const list = projectSystemRoleIds.get(row.scopeId);
-      if (list) list.push(row.roleId);
-      else projectSystemRoleIds.set(row.scopeId, [row.roleId]);
-    }
+  }
+  // AD88 (Strix review 2): a team's project member or manager role never
+  // lifts an account guest. It reads as the project guest tier: the workspace
+  // stays theirs, under the guest rules. Only a role assigned to the person
+  // (a members manager's decision about them) lifts a guest.
+  const guestRoleId = accountRoleKey === 'guest' ? systemRoles.byKey.get('project:guest')?.roleId : undefined;
+  for (const row of assignmentRows) {
+    if (row.objectType !== null || row.roleScopeType !== 'project' || grantScopeOf(row) !== 'project' || !row.scopeId) continue;
+    if (row.roleKey === 'agent-user') continue;
+    const teamLift = guestRoleId && row.principalType === 'group' && (row.roleKey === 'member' || row.roleKey === 'manager');
+    const roleId = teamLift ? guestRoleId : row.roleId;
+    const list = projectSystemRoleIds.get(row.scopeId);
+    if (list) list.push(roleId);
+    else projectSystemRoleIds.set(row.scopeId, [roleId]);
   }
 
   // Normalized to the legacy scope and action name, so a workspace-form row

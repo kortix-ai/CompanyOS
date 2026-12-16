@@ -606,7 +606,7 @@ async function sessionReadAccess(
     !(loaded.actor && isAgentPrincipalActor(loaded.actor)) &&
     isSessionTargetVisibleToCaller(ownership) &&
     resolveFeatureFlag(loaded.row.metadata, 'session_groups') &&
-    (await sessionSharedThroughGroup(loaded.row.projectId, loaded.userId, row))
+    (await sessionSharedThroughGroup(loaded.row.projectId, loaded.userId, row, subject.guest))
   ) {
     visible = true;
   }

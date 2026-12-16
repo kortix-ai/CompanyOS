@@ -498,7 +498,9 @@ async function visibleGroup(input: CreateProjectSessionInput, groupId: string): 
   const group = await findSessionGroup(project.projectId, groupId);
   if (!group || !input.userId) return null;
   const members = (await groupMemberIds([group.groupId])).get(group.groupId) ?? [];
-  return canSeeGroup(group, members, { userId: input.userId, oversight: false }) ? { groupId: group.groupId, visibility: group.visibility } : null;
+  // AD88: a guest files no session into a `project` Space; the verdict is read only for one.
+  const guest = group.visibility === 'project' && (await (await import('../../iam/authorize')).userIsGuestIn(input.userId, project.accountId, project.projectId));
+  return canSeeGroup(group, members, { userId: input.userId, oversight: false, guest }) ? { groupId: group.groupId, visibility: group.visibility } : null;
 }
 
 /** The session's sharing: explicit, or inherited from the spawning session. */

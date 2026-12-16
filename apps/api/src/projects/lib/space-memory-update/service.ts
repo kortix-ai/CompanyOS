@@ -29,7 +29,7 @@ import { db } from '../../../shared/db';
 import { errorMessage } from '../../../shared/error-message';
 import { qualifiedColumn } from '../../../shared/sql-qualified-column';
 import { resolveInternalModel, standaloneGatewayUrl } from '../../session-title-generate';
-import { sessionOwnerSeesGroup } from '../session-group-viewer';
+import { guestCheckIn, sessionOwnerSeesGroup } from '../session-group-viewer';
 import { sessionTitleFromMetadata } from '../session-title-placeholder';
 import { sessionGroupDriveFolder } from '@kortix/shared';
 import { and, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
@@ -318,7 +318,7 @@ async function runUpdate(
   for (const session of candidates) {
     const mark = syncMarkOf(session.metadata, cutoff);
     const owner = session.createdBy;
-    if (!(await sessionOwnerSeesGroup(group, owner, !!owner && members.includes(owner), group.accountId))) {
+    if (!(await sessionOwnerSeesGroup(group, owner, !!owner && members.includes(owner), group.accountId, guestCheckIn(group.projectId)))) {
       // Never read: its owner no longer sees the Space. The mark moves so it does not hold a slot every tick.
       marks.push({ sessionId: session.sessionId, seq: mark.seq, readAt: mark.at });
       continue;

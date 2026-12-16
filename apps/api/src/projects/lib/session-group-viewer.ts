@@ -10,25 +10,42 @@ import { hasAccountSessionOversight } from '../../iam/session-oversight';
 import { db } from '../../shared/db';
 import { canSeeGroup, ownerSeesGroup, type GroupViewer, sessionSharedThroughGroup, sharedGroupIdsFor } from '../../shared/session-group-access';
 
-export async function groupViewerFor(userId: string, accountId: string): Promise<GroupViewer> {
-  return { userId, oversight: await hasAccountSessionOversight(userId, accountId).catch(() => false) };
+/** AD88: whether `userId` is a guest of the workspace (loaded on use: IAM reads the config store). */
+async function guestOf(userId: string, accountId: string, projectId: string): Promise<boolean> {
+  const { userIsGuestIn } = await import('../../iam/authorize');
+  return userIsGuestIn(userId, accountId, projectId);
+}
+
+/** Whether a person of an account is a guest of one workspace (AD88): a `project` Space is closed to them. */
+export type GuestCheck = (userId: string, accountId: string) => Promise<boolean>;
+
+/** The {@link GuestCheck} of workspace `projectId`. */
+export function guestCheckIn(projectId: string): GuestCheck {
+  return (userId, accountId) => guestOf(userId, accountId, projectId);
+}
+
+export async function groupViewerFor(userId: string, accountId: string, projectId: string): Promise<GroupViewer> {
+  const [oversight, guest] = await Promise.all([hasAccountSessionOversight(userId, accountId).catch(() => false), guestOf(userId, accountId, projectId)]);
+  return { userId, oversight, guest };
 }
 
 /** `sharedGroupIdsFor` while the project's `session_groups` flag is on; empty while it is off. */
-export async function sharedGroupIdsWhileOn(projectId: string, userId: string): Promise<Set<string>> {
+export async function sharedGroupIdsWhileOn(projectId: string, userId: string, guest: boolean): Promise<Set<string>> {
   if (!(await projectFeatureFlagEnabled(projectId, 'session_groups'))) return new Set();
-  return sharedGroupIdsFor(projectId, userId);
+  return sharedGroupIdsFor(projectId, userId, guest);
 }
 
 /** The session is in a Space this person sees (or is a child of a session in one), with `session_groups` on. */
 export async function sessionSharedThroughSpace(projectId: string, userId: string, sessionId: string): Promise<boolean> {
   if (!(await projectFeatureFlagEnabled(projectId, 'session_groups'))) return false;
   const [row] = await db
-    .select({ groupId: projectSessions.groupId, parentSessionId: projectSessions.parentSessionId, metadata: projectSessions.metadata })
+    .select({ accountId: projectSessions.accountId, groupId: projectSessions.groupId, parentSessionId: projectSessions.parentSessionId, metadata: projectSessions.metadata })
     .from(projectSessions)
     .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)))
     .limit(1);
-  return row ? sessionSharedThroughGroup(projectId, userId, row) : false;
+  if (!row) return false;
+  // AD88: the guest verdict is read here, so no caller of the session paths can leave it out.
+  return sessionSharedThroughGroup(projectId, userId, row, await guestOf(userId, row.accountId, projectId));
 }
 
 /**
@@ -42,10 +59,19 @@ export async function sessionOwnerSeesGroup(
   ownerId: string | null,
   ownerIsMember: boolean,
   accountId: string | null,
+  /** AD88: whether a person is a guest of the Space's workspace ({@link guestCheckIn}). */
+  guest: GuestCheck,
   oversight: (userId: string, accountId: string) => Promise<boolean> = (userId, account) =>
     hasAccountSessionOversight(userId, account).catch(() => false),
 ): Promise<boolean> {
-  return ownerSeesGroup(group, ownerId, ownerIsMember, async () => !!ownerId && !!accountId && (await oversight(ownerId, accountId)));
+  return ownerSeesGroup(
+    group,
+    ownerId,
+    ownerIsMember,
+    async () => !!ownerId && !!accountId && (await oversight(ownerId, accountId)),
+    // No account to read the verdict in: fail closed, as a guest.
+    async () => !ownerId || !accountId || (await guest(ownerId, accountId)),
+  );
 }
 
 /**
@@ -58,12 +84,14 @@ export async function sessionOwnerSeesGroup(
 export async function turnSeesGroup(
   group: { visibility: string; createdBy: string | null },
   who: { ownerId: string | null; ownerIsMember: boolean; prompterId: string | null; prompterIsMember: boolean; accountId: string | null },
+  /** AD88: whether a person is a guest of the Space's workspace ({@link guestCheckIn}). */
+  guest: GuestCheck,
   oversight: (userId: string, accountId: string) => Promise<boolean> = (userId, account) =>
     hasAccountSessionOversight(userId, account).catch(() => false),
 ): Promise<boolean> {
-  if (!(await sessionOwnerSeesGroup(group, who.ownerId, who.ownerIsMember, who.accountId, oversight))) return false;
+  if (!(await sessionOwnerSeesGroup(group, who.ownerId, who.ownerIsMember, who.accountId, guest, oversight))) return false;
   if (!who.prompterId || who.prompterId === who.ownerId) return true;
-  return sessionOwnerSeesGroup(group, who.prompterId, who.prompterIsMember, who.accountId, oversight);
+  return sessionOwnerSeesGroup(group, who.prompterId, who.prompterIsMember, who.accountId, guest, oversight);
 }
 
 /**

@@ -56,10 +56,15 @@ export interface ConnectorAccessPrincipal {
    * kortix-agent/agent-capabilities-db.ts). Absent or empty: no per-agent limit.
    */
   withheldCapabilities?: readonly BotCapability[];
-  /** The caller's share subject. `guest` (AD88) closes every workspace connector to a call with no session. */
-  subject?: { guest: boolean } | null;
-  /** The caller's session. Null or absent: a direct call (a person's token). */
-  sessionId?: string | null;
+  /**
+   * The caller's share subject. `guest` (AD88) closes every workspace
+   * connector to a call with no session. Required, so no caller omits the
+   * guest rule (Strix review 2): null only where no person calls (an agent's
+   * own rule matrix).
+   */
+  subject: { guest: boolean } | null;
+  /** The caller's session. Null: a direct call (a person's token), or no caller. */
+  sessionId: string | null;
 }
 
 /** `slug` MUST be canonical (`canonicalConnectorAlias`). */

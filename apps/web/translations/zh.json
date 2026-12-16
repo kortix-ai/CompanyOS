@@ -30569,9 +30569,25 @@
       "workingCount": "{count} 项进行中",
       "waitingCount": "{count} 项等待中",
       "viewWork": "查看工作",
+      "modelSaveFailed": "无法更改模型。",
       "threadLimit": "{name} 已在处理 25 项任务。请等其中一项完成后再试。",
       "driveFilesOnly": "此文件无法在这里发送。请发送设备上、你的文件夹或智能体文件夹中的文件。",
       "uploadFailed": "文件未上传。请重试。"
+    },
+    "add": {
+      "label": "Add",
+      "tabsLabel": "Agent tabs",
+      "chat": "Chat",
+      "new": "New {kind}",
+      "newGoal": "New goal",
+      "import": "Import",
+      "all": "View all",
+      "remove": "Remove {name}",
+      "drive": "Drive",
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Triggers",
+      "connectors": "Connectors"
     },
     "panel": {
       "label": "{name} 的详情",

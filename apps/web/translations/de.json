@@ -30569,9 +30569,25 @@
       "workingCount": "{count} in Arbeit",
       "waitingCount": "{count} wartend",
       "viewWork": "Arbeit ansehen",
+      "modelSaveFailed": "Das Modell konnte nicht geändert werden.",
       "threadLimit": "{name} arbeitet bereits an 25 Aufgaben. Versuche es erneut, wenn eine fertig ist.",
       "driveFilesOnly": "Diese Datei lässt sich hier nicht senden. Sende eine Datei von deinem Gerät, aus deinem Ordner oder aus dem Ordner des Agenten.",
       "uploadFailed": "Die Datei wurde nicht hochgeladen. Versuche es noch einmal."
+    },
+    "add": {
+      "label": "Add",
+      "tabsLabel": "Agent tabs",
+      "chat": "Chat",
+      "new": "New {kind}",
+      "newGoal": "New goal",
+      "import": "Import",
+      "all": "View all",
+      "remove": "Remove {name}",
+      "drive": "Drive",
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Triggers",
+      "connectors": "Connectors"
     },
     "panel": {
       "label": "Details zu {name}",

@@ -12,7 +12,8 @@
  *   earlier role of its name goes), and a renamed agent keeps its role when
  *   the writer may assign it. A name the base declares disabled is no new
  *   agent. With it off, a new agent holds no role.
- * - An agent may hold the account `admin` role; a bot and `owner` may not.
+ * - No agent holds an account role (`admin`, `owner`: 400); a project role
+ *   binds and is its ceiling.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -292,27 +293,73 @@ describe.if(hasDatabase)('AD86: the agent-default role', () => {
     expect([await rolesOf(major), await rolesOf(captain)]).toEqual([['admin'], []]);
   });
 
+  test('path_access on: a role a writer may not change never moves or goes, on a new name or on a rename target', async () => {
+    const adminRow = (id: string) => raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${id}, role_id, 'account'
+                    from kortix.roles where account_id is null and key = 'admin' and scope_type = 'account'`);
+    const manager = actorForUser(FLAG_MANAGER, FLAG_PROJECT_ACCOUNT);
+    // A name used again whose identity holds a role the project manager may not assign: it stays, nothing is added.
+    const veteran = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'veteran' });
+    await adminRow(veteran);
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['veteran'], before: [], after: ['veteran'], writer: manager });
+    expect(await rolesOf(veteran)).toEqual(['admin']);
+    // The owner may: the earlier role goes and the agent starts as member.
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['veteran'], before: [], after: ['veteran'], writer: actorForUser(FLAG_OWNER, FLAG_PROJECT_ACCOUNT) });
+    expect(await rolesOf(veteran)).toEqual(['member']);
+    // A rename onto a name whose identity holds such a role: neither identity's roles change.
+    const scout = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'pathfinder' });
+    const target = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'trailblazer' });
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${scout}, role_id, 'project', ${FLAG_PROJECT}
+                    from kortix.roles where account_id is null and key = 'member' and scope_type = 'project'`);
+    await adminRow(target);
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, {
+      added: ['trailblazer'], removed: ['pathfinder'], before: ['pathfinder'], after: ['trailblazer'], writer: manager,
+    });
+    expect([await rolesOf(target), await rolesOf(scout)]).toEqual([['admin'], ['member']]);
+  });
+
   test('path_access off: a new agent holds no role, which reads as agent-default', async () => {
     await saveAgents(PROJECT, ACCOUNT, false, { added: ['fresh'], before: [], after: ['fresh'] });
     const fresh = await ensureAgentServiceAccount({ accountId: ACCOUNT, projectId: PROJECT, agentName: 'fresh' });
     expect(await rolesOf(fresh)).toEqual([]);
   });
 
-  test('an owner gives an agent the account admin role; a bot and the owner role are refused', async () => {
+  test('no agent holds an account role: admin and owner are refused (400); a project role binds and is its ceiling', async () => {
     const owner = actorForUser(OWNER, ACCOUNT);
-    const admin = await assignRole(owner, ACCOUNT, { principal: { type: 'service_account', id: sa.lister! }, roleKey: 'admin', scope: { type: 'account' } });
-    expect(admin.roleKey).toBe('admin');
+    // An account role makes its holder an account member (the engine's member branch): only a person holds one.
+    for (const roleKey of ['admin', 'owner']) {
+      await expect(assignRole(owner, ACCOUNT, { principal: { type: 'service_account', id: sa.lister! }, roleKey, scope: { type: 'account' } })).rejects.toMatchObject({ status: 400 });
+    }
     clearAuthorizeCaches();
-    // Bound: the admin role is its ceiling now, so an account administration action its list holds passes.
-    expect(await activated('lister')).toBe(true);
-    expect((await verdicts('lister'))['member.invite']).toBe(true);
-    // A member-role agent whose list holds everything is refused the same administration action.
+    expect(await activated('lister')).toBe(false);
+    // A member-role agent whose list holds everything is refused an account administration action.
     await assignRole(owner, ACCOUNT, { principal: { type: 'service_account', id: sa.everything! }, roleKey: 'member', scope: { type: 'project', id: PROJECT } });
     clearAuthorizeCaches();
     const member = await verdicts('everything');
     expect(member['member.invite']).toBe(false);
     expect(member['project.session.start']).toBe(true);
     await expect(assignRole(owner, ACCOUNT, { principal: { type: 'service_account', id: sa.bot! }, roleKey: 'admin', scope: { type: 'account' } })).rejects.toMatchObject({ status: 400 });
-    await expect(assignRole(owner, ACCOUNT, { principal: { type: 'service_account', id: sa.everything! }, roleKey: 'owner', scope: { type: 'account' } })).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('an account role row a service account holds anyway (written outside IAM) makes it no account member: no session of it inherits account administration', async () => {
+    for (const name of ['ungoverned', 'unattended', 'lister'] as const) {
+      await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type)
+                    select ${ACCOUNT}, 'service_account', ${sa[name]!}, role_id, 'account'
+                      from kortix.roles where account_id is null and key = 'admin' and scope_type = 'account'`);
+    }
+    clearAuthorizeCaches();
+    try {
+      // A person drives `ungoverned`, nobody drives `unattended`, `lister`'s list names member.invite.
+      for (const name of ['ungoverned', 'unattended', 'lister'] as const) {
+        const answers = await verdicts(name);
+        expect({ name, invite: answers['member.invite'], update: answers['member.update'] }).toEqual({ name, invite: false, update: false });
+      }
+    } finally {
+      await raw(sql`delete from kortix.role_assignments ra using kortix.roles r
+                     where ra.role_id = r.role_id and r.key = 'admin' and ra.scope_type = 'account'
+                       and ra.principal_id in (${sa.ungoverned!}, ${sa.unattended!}, ${sa.lister!})`);
+      clearAuthorizeCaches();
+    }
   });
 });

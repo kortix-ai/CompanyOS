@@ -724,9 +724,9 @@ export function registerAgentConfigRoutes(): void {
       // Changing which policy set an agent runs under is a rule edit: a name, an inline set's content, or its accounts (`changedPolicySet`).
       const grantBefore = grantsByAgent(extractAgents(manifest)).get(agentName);
       const grantAfter = grantsByAgent(parsedCheck).get(agentName);
-      // Any caller, a person included, gives the agent only Kortix permissions it holds, on either store: the rule of
-      // `POST /agents/:name/grants`. Checked before anything is written; a governed agent is bounded again below.
-      const beyond = await kortixPermissionBeyondCaller(loaded.actor, projectId, grantBefore, grantAfter);
+      // Any caller, a person included, gives the agent only Kortix permissions it holds: the rule of
+      // `POST /agents/:name/grants`. On the config volume the write path asks it of every writer (check 4).
+      const beyond = checkedByStore ? null : await kortixPermissionBeyondCaller(loaded.actor, projectId, grantBefore, grantAfter);
       if (beyond) {
         return c.json({ error: `You do not hold ${beyond} yourself, so you cannot give it to an agent.`, code: 'grant_exceeds_own_access', action: beyond }, 403);
       }

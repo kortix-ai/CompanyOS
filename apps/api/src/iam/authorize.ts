@@ -960,6 +960,7 @@ async function resolvePrincipalUncached(
           scopeType: roleAssignments.scopeType,
           scopeId: roleAssignments.scopeId,
           objectType: roleAssignments.objectType,
+          principalType: roleAssignments.principalType,
           roleKey: iamRoles.key,
           roleScopeType: iamRoles.scopeType,
         })
@@ -1008,6 +1009,9 @@ async function resolvePrincipalUncached(
     // The workspace form (R2b) reads as its role's scope (`workspace-scope.ts`).
     const scope = grantScopeOf(row);
     if (row.roleScopeType === 'account' && scope === 'account') {
+      // An account role makes a person a member. A service account never is one (IAM refuses it the role, 400): a row
+      // written anyway grants nothing, so no session that runs as a service account reaches account administration.
+      if (row.principalType === 'service_account') continue;
       const role = systemRoles.byId.get(row.roleId);
       if (role && accountRoleRank(role.key) > accountRoleRank(accountRoleKey)) {
         accountRoleKey = role.key;

@@ -9274,7 +9274,7 @@ An assignment is the one grant record: one principal (`user`, `group`, `service_
 | `permissions.list(accountId)` · `permissions.forRole(…)` | The permission catalog (`action`, `scope_type`, `resource_type`, `delegable`, `description`, `area`, `level`, `implies`) · one role's permissions. |
 | `roles.list` · `.create` · `.update` · `.setPermissions` · `.remove` · `.usage` | Custom roles. Without the account's `rbac` entitlement the API returns `402 entitlement_required`. |
 | `groups.list` · `.get` · `.create` · `.update` · `.remove` · `groups.members.list` · `.add` · `.remove` | Groups and their members. |
-| `agentIdentities(accountId)` | Agent principals, to bind a role to an agent. An agent holds any workspace role a person may hold except `owner`: a project role or custom role at the workspace, or `admin` at account scope on its service account. `agent-default` ("Default for agents") is the reach of an agent with no role: every permission an agent may hold. |
+| `agentIdentities(accountId)` | Agent principals, to bind a role to an agent. An agent holds a workspace role, as a person does: a project role (`manager`, `member`) or a custom role. It never holds an account role (`owner`, `admin`): 400. `agent-default` ("Default for agents") is the reach of an agent with no role: every permission an agent may hold. |
 | `oauthClients.list` · `.get` · `.create` · `.update` · `.rotateSecret` · `.remove` | Sign in with Kortix clients. The API returns the secret once, on `create` and on `rotateSecret`. |
 | `can(accountId, userId, { action, resourceType?, resourceId? })` · `canBatch(accountId, userId, probes)` | Whether a principal may do one action · many actions in one request, answers in input order. An unknown action returns `400`. |
 
@@ -10179,6 +10179,8 @@ a permission rule is an error: Ask is set on an operation's rule. The conversion
 `{ match: "workspace.*", action: block }`. A key the rules cannot say exactly (beside a shared `kortix` set, with an
 entry that grants nothing) stays, and `POST /v1/workspaces/<workspace_id>/manifest/validate` says why.
 
-In either form you give an agent only the Kortix permissions you hold yourself. `PUT
-/v1/workspaces/<workspace_id>/agents/<name>/config` that adds one you do not hold answers `403
-grant_exceeds_own_access` naming it, as `POST .../agents/<name>/grants` does.
+In either form you give an agent only the Kortix permissions you hold yourself, an action only a person takes
+included. Every save of an agent file through Kortix checks it: `PUT
+/v1/workspaces/<workspace_id>/agents/<name>/config`, `POST .../config/changes` (a Files save, the CLI) and a change
+request's merge. A save that adds a permission you do not hold answers `403 grant_exceeds_own_access` naming it, as
+`POST .../agents/<name>/grants` does.

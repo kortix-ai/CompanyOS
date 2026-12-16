@@ -206,6 +206,35 @@ describe('a save writes the rules', () => {
   });
 });
 
+describe('a permission rule\'s match is a glob read in linear time', () => {
+  test('`*` matches any run of characters, dots included; case is ignored', () => {
+    const allowed = (match: string) => kortixPermissionsFromRules([{ match, action: 'always_run' }, BLOCK_ALL]);
+    expect(allowed('workspace.*')).toBe('all');
+    expect(allowed('WORKSPACE.SESSION.READ')).toEqual(['project.session.read']);
+    expect(allowed('workspace.*.read')).toContain('project.session.read');
+    expect(allowed('workspace.*.read')).not.toContain('project.session.start');
+    expect(allowed('workspace.*session.r*d')).toEqual(['project.session.read']);
+    expect(allowed('workspace.session')).toEqual([]);
+  });
+
+  test('a match of many stars against every permission ends at once (no backtracking)', () => {
+    // 30 stars in a row: a regex of `.*` per star backtracks for minutes on every permission name.
+    const match = `workspace.${'*'.repeat(30)}!`;
+    const text = file(`    policy_sets:\n      kortix:\n        policies:\n${Array.from({ length: 20 }, () => `          - { match: "${match}", action: block }\n`).join('')}`);
+    const started = performance.now();
+    kortixPermissionsFromRules(Array.from({ length: 20 }, () => ({ match, action: 'always_run' })));
+    validateManifest(text);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  test('a match longer than 200 characters is an error', () => {
+    const text = file(`    policy_sets:\n      kortix:\n        policies:\n          - { match: "workspace.${'a'.repeat(200)}", action: block }\n`);
+    expect(validateManifest(text).issues).toContainEqual(
+      expect.objectContaining({ path: 'agents.a.policy_sets.kortix.policies[0].match', severity: 'error' }),
+    );
+  });
+});
+
 describe('validation of permission rules', () => {
   test('Ask on a permission is an error; a match that names no permission is a warning', () => {
     const text = file('    policy_sets:\n      kortix:\n        policies:\n          - { match: workspace.read, action: require_approval }\n          - { match: workspace.nope, action: block }\n');

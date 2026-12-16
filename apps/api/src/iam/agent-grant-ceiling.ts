@@ -32,8 +32,9 @@
  * Humans and sessions that borrow a human's authority are not affected.
  */
 import type { AgentGrant } from '@kortix/db';
-import { toLegacyAction, toWorkspaceAction } from '@kortix/shared/workspace-actions';
-import { AGENT_DEFAULT_CEILING, HUMAN_ONLY_ACTIONS } from './agent-principal';
+import { isMyKortixAgentName } from '@kortix/shared';
+import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
+import { AGENT_DEFAULT_CEILING } from './agent-principal';
 import { AgentGrantMap } from './agent-grant-map';
 import { authorize } from './authorize';
 import { buildDenialError } from './denial-message';
@@ -139,9 +140,10 @@ export async function assertNoGrantEscalationBy(
  * The first Kortix permission a write adds to one agent's grant that the
  * caller does not hold, in its workspace name, or null. Any caller, a person
  * included, gives an agent only what it holds: the rule of `POST
- * /agents/:name/grants` (403 `grant_exceeds_own_access`), asked by every route
- * that saves an agent's Kortix permissions. A people-only action is not
- * asked: no agent holds it, whatever its grant says.
+ * /agents/:name/grants` (403 `grant_exceeds_own_access`). A people-only
+ * action is compared like any other: a run of the agent a person approved
+ * may use it (`authorize` step 1b). `all` adds every action of the agent
+ * ceiling, people-only ones included.
  */
 export async function kortixPermissionBeyondCaller(
   actor: Actor,
@@ -152,8 +154,31 @@ export async function kortixPermissionBeyondCaller(
   if (!after) return null;
   const added = grantAdditions(before, after).permissions;
   for (const action of added === 'all' ? [...AGENT_DEFAULT_CEILING] : added) {
-    if (HUMAN_ONLY_ACTIONS.has(toLegacyAction(action))) continue;
     if (!(await authorize(actor, action, { type: 'project', id: projectId })).allowed) return toWorkspaceAction(action);
+  }
+  return null;
+}
+
+/**
+ * {@link kortixPermissionBeyondCaller} for every agent a write leaves
+ * declared: the first agent and the action, or null. The shared config save
+ * (`config-source/apply-change.ts` check 4) and a change request's merge ask
+ * it of every writer a governed agent's ceiling does not already bound, so
+ * no way to change an agent file through Kortix (the agent page, a Files
+ * save, the CLI, a merge) gives an agent more than its writer holds. My
+ * Kortix is not asked: its grant is the platform's, not the file's, and a
+ * session of it never exceeds the person who launched it (`authorize` 5a).
+ */
+export async function kortixPermissionsBeyondCaller(
+  actor: Actor,
+  projectId: string,
+  before: Map<string, AgentGrant>,
+  after: Map<string, AgentGrant>,
+): Promise<{ agent: string; action: string } | null> {
+  for (const [agent, grant] of after) {
+    if (isMyKortixAgentName(agent)) continue;
+    const action = await kortixPermissionBeyondCaller(actor, projectId, before.get(agent), grant);
+    if (action) return { agent, action };
   }
   return null;
 }

@@ -5,7 +5,8 @@
  * AD86: every agent holds a workspace role, like a person. `agent-default`
  * ("Default for agents") is the reach of an agent nobody gave a role; the
  * `agent-role-backfill` job writes that row for every such agent, so nothing
- * changes (IAM-70). An agent may hold `admin` (IAM-71). With `path_access` on,
+ * changes (IAM-70). An agent holds a workspace role (`manager`, `member`,
+ * custom), never an account role such as `admin` (IAM-71). With `path_access` on,
  * a new agent starts as `member`; with it off, as before, with no role
  * (IAM-72).
  *
@@ -37,6 +38,7 @@ const IMPORT = '/v1/admin/api/projects/:id/config-volume/import';
 const FEATURES = '/v1/admin/api/projects/:id/features';
 const CONTENT = '/v1/workspaces/:projectId/files/content';
 const VERSIONS = '/v1/workspaces/:projectId/config/versions';
+const CHANGES = '/v1/workspaces/:projectId/config/changes';
 
 type RoleRow = { assignment_id: string; role_key: string; scope_type: string; source: string; object_type: string | null };
 type Issue = { path: string; message: string; severity: 'error' | 'warning'; fix?: string };
@@ -61,15 +63,8 @@ async function rolesOf(world: AgentPrincipalsWorld, agent: string): Promise<Role
   return r.json<{ assignments: RoleRow[] }>().assignments.filter((row) => row.object_type === null);
 }
 
-/** Give `agent` the role `roleKey`: at the workspace, or on the account (`admin`). Returns the assignment id. */
-async function giveRole(
-  ctx: FlowContext,
-  world: AgentPrincipalsWorld,
-  by: Principal,
-  agent: string,
-  roleKey: string,
-  scope: 'project' | 'account' = 'project',
-): Promise<string> {
+/** Give `agent` the workspace role `roleKey`. Returns the assignment id. */
+async function giveRole(ctx: FlowContext, world: AgentPrincipalsWorld, by: Principal, agent: string, roleKey: string): Promise<string> {
   const serviceAccountId = await world.serviceAccountId(agent);
   const r = await ctx.client.as(by).post(
     ASSIGNMENTS,
@@ -77,8 +72,8 @@ async function giveRole(
       principal_type: 'service_account',
       principal_id: serviceAccountId,
       role_key: roleKey,
-      scope_type: scope,
-      ...(scope === 'project' ? { scope_id: world.projectId } : {}),
+      scope_type: 'project',
+      scope_id: world.projectId,
     },
     { params: { accountId: world.accountId } },
   );
@@ -195,7 +190,7 @@ flow(
   },
 );
 
-// ── IAM-71 — an admin agent does what a member agent is refused ──────────────
+// ── IAM-71 — a manager agent does what a member agent is refused; no agent holds an account role ──
 flow(
   'IAM-71',
   {
@@ -224,19 +219,21 @@ flow(
         await world.writeManifest(manifestOf('iam71', { boss: every, clerk: every }));
       });
 
-      await ctx.step('the owner gives boss the account role `admin` (scope account) → 201 and clerk the workspace role `member` → 201; the read-back lists each', async () => {
-        given.push(await giveRole(ctx, world, ctx.P.OWNER, 'boss', 'admin', 'account'));
+      await ctx.step('the owner gives boss the workspace role `manager` → 201 and clerk the workspace role `member` → 201; the read-back lists each', async () => {
+        given.push(await giveRole(ctx, world, ctx.P.OWNER, 'boss', 'manager'));
         given.push(await giveRole(ctx, world, ctx.P.OWNER, 'clerk', 'member'));
         const boss = await rolesOf(world, 'boss');
-        if (boss.length !== 1 || boss[0]!.role_key !== 'admin' || boss[0]!.scope_type !== 'account') fail('boss holds admin on the account', boss);
+        if (boss.length !== 1 || boss[0]!.role_key !== 'manager' || boss[0]!.scope_type !== 'project') fail('boss holds manager at the workspace', boss);
         const clerk = await rolesOf(world, 'clerk');
         if (clerk.length !== 1 || clerk[0]!.role_key !== 'member' || clerk[0]!.scope_type !== 'project') fail('clerk holds member at the workspace', clerk);
       });
 
-      await ctx.step('no agent owns the workspace: the account role `owner` for clerk → 400; clerk still holds only member', async () => {
+      await ctx.step('no agent holds an account role: `admin` and `owner` (scope account) for clerk → 400 each; clerk still holds only member', async () => {
         const serviceAccountId = await world.serviceAccountId('clerk');
-        (await world.owner.post(ASSIGNMENTS, { principal_type: 'service_account', principal_id: serviceAccountId, role_key: 'owner', scope_type: 'account' }, { params: { accountId: team.id } }))
-          .status(400);
+        for (const roleKey of ['admin', 'owner']) {
+          (await world.owner.post(ASSIGNMENTS, { principal_type: 'service_account', principal_id: serviceAccountId, role_key: roleKey, scope_type: 'account' }, { params: { accountId: team.id } }))
+            .status(400);
+        }
         const clerk = await rolesOf(world, 'clerk');
         if (clerk.length !== 1 || clerk[0]!.role_key !== 'member') fail('clerk holds only member', clerk);
       });
@@ -244,7 +241,7 @@ flow(
       const boss = await world.mintAgentSession({ agent: 'boss', launcher: ctx.P.OWNER });
       const clerk = await world.mintAgentSession({ agent: 'clerk', launcher: ctx.P.OWNER });
 
-      await ctx.step('an admin action (set a secret, project.secret.write): boss → 200; clerk → 403 agent_ceiling_insufficient naming project.secret.write', async () => {
+      await ctx.step('a manager action (set a secret, project.secret.write): boss → 200; clerk → 403 agent_ceiling_insufficient naming project.secret.write', async () => {
         await eventually('boss sets a secret', async () => {
           const r = await setSecret(boss, p, 'IAM71_BOSS');
           return { ok: r.statusCode === 200, detail: `${r.statusCode} ${r.text().slice(0, 200)}` };
@@ -432,7 +429,7 @@ flow(
         if (block.includes('policy_sets')) fail('no policy_sets', block);
       });
 
-      await ctx.step('a project manager (no workspace.session.list) PUTs auditor with workspace.session.list added → 403 grant_exceeds_own_access naming it; main is unchanged; without it → 200', async () => {
+      await ctx.step('a project manager (no workspace.session.list, no workspace.token.create) PUTs auditor with either added → 403 grant_exceeds_own_access naming it; main is unchanged; without them → 200', async () => {
         const manager = await team.addMember('member');
         await team.grantProjectRole(p, manager.userId!, 'manager');
         const before = await manifestOnMain(world);
@@ -442,6 +439,13 @@ flow(
           { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 },
         );
         refused.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.session.list');
+        // A people-only action is compared like any other: a person-approved run of the agent would use it.
+        const peopleOnly = await ctx.client.as(manager).put(
+          AGENT_CONFIG,
+          { kortix_permissions: ['workspace.session.read', 'workspace.trigger.read', 'workspace.token.create'] },
+          { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 },
+        );
+        peopleOnly.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.token.create');
         if ((await manifestOnMain(world)) !== before) fail('main is unchanged', 'it moved');
         // What the agent already holds, or what the manager holds, saves.
         (await ctx.client.as(manager).put(
@@ -490,6 +494,7 @@ flow(
       `PUT ${FEATURES}`,
       `GET ${CONTENT}`,
       `GET ${VERSIONS}`,
+      `POST ${CHANGES}`,
       `POST ${VALIDATE}`,
       `PUT ${AGENT_CONFIG}`,
       `POST ${AGENT_GRANTS}`,
@@ -501,7 +506,7 @@ flow(
     ],
   },
   async (ctx) => {
-    const { project, world } = await openWorld(ctx);
+    const { team, project, world } = await openWorld(ctx);
     const operator = asPlatformAdmin(ctx);
     const p = project.id;
     const fileAtHead = async (path: string) => (await world.owner.get(CONTENT, { params: { projectId: p }, query: { path } })).status(200).json<{ content: string }>().content;
@@ -554,6 +559,22 @@ flow(
         const auditor = await fileAtHead('agents/auditor.yaml');
         const rules = rulesOf(auditor);
         if (!rules.includes('workspace.agent.read always_run') || rules.at(-1) !== 'workspace.* block' || auditor.includes('kortix_permissions')) fail('the new Allow rule before the Block rule', auditor);
+      });
+
+      await ctx.step("a project manager saves auditor's file through POST /config/changes with an Allow rule for workspace.session.list, which a manager does not hold → 403 grant_exceeds_own_access naming it; the head does not move", async () => {
+        const manager = await team.addMember('member');
+        await team.grantProjectRole(p, manager.userId!, 'manager');
+        const head = (await world.owner.get(VERSIONS, { params: { projectId: p }, query: { limit: 1 } })).status(200).json<{ head: string }>().head;
+        const before = await fileAtHead('agents/auditor.yaml');
+        const widened = before.replace(/(\n(\s*)- match: "?workspace\.\*"?)/, '\n$2- match: workspace.session.list\n$2  action: always_run$1');
+        if (widened === before) fail('the file gains an Allow rule', before);
+        const refused = await ctx.client.as(manager).post(
+          CHANGES,
+          { files: [{ path: 'agents/auditor.yaml', content: widened }], removes: [], base: head, message: 'ke2e: widen auditor' },
+          { params: { projectId: p }, timeoutMs: 60_000 },
+        );
+        refused.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.session.list');
+        if ((await fileAtHead('agents/auditor.yaml')) !== before) fail('the file is unchanged', 'it moved');
       });
 
       await ctx.step('a people-only permission is refused: grants {item: workspace.token.create} → 409 agent_human_only_action; the file does not move', async () => {

@@ -45,13 +45,12 @@ const CATALOG = [
 ];
 
 describe('agentRoleOptions (AD86)', () => {
-  test('every role a person may hold but the owner, read from the catalog, the default first', () => {
+  test('every workspace role a person may hold, read from the catalog, the default first; no account role (owner, admin)', () => {
     expect(agentRoleOptions(CATALOG).map((r) => `${r.key}/${r.resource_type}`)).toEqual([
       'agent-default/project',
       'manager/project',
       'member/project',
       'guest/project',
-      'admin/account',
       'auditor/project',
     ]);
   });
@@ -95,11 +94,12 @@ describe('agentRoleWrites', () => {
   test('the same role again writes nothing', () => {
     expect(agentRoleWrites([row({})], { kind: 'builtin', role: 'manager' }, SA, PROJECT)).toEqual({ revoke: [], create: null });
   });
-  test('admin is an account role: it is written on the account, and every older row goes', () => {
-    const rows = [row({ assignment_id: 'p' }), row({ assignment_id: 'a', scope_type: 'account', scope_id: null, role_key: 'admin' })];
-    const writes = agentRoleWrites(rows, { kind: 'builtin', role: 'admin' }, SA, PROJECT, CATALOG);
+  test('an account custom role is written on the account, and every older row goes', () => {
+    const catalog = [...CATALOG, role('reviewer', 'account', false)];
+    const rows = [row({ assignment_id: 'p' }), row({ assignment_id: 'a', scope_type: 'account', scope_id: null, role_is_system: false, role_key: 'reviewer' })];
+    const writes = agentRoleWrites(rows, { kind: 'custom', roleId: 'r-reviewer-account' }, SA, PROJECT, catalog);
     expect(writes.revoke).toEqual(['p', 'a']);
-    expect(writes.create).toEqual({ principal: { type: 'service_account', id: SA }, scope: { type: 'account' }, roleKey: 'admin' });
+    expect(writes.create).toEqual({ principal: { type: 'service_account', id: SA }, scope: { type: 'account' }, roleId: 'r-reviewer-account' });
   });
   test('the default with a catalog writes the agent-default row, and nothing when only that row is there', () => {
     expect(agentRoleWrites([row({ assignment_id: 'old' })], { kind: 'none' }, SA, PROJECT, CATALOG).create).toEqual({

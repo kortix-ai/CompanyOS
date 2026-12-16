@@ -195,15 +195,23 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
   );
   // AD86, with the flag on: a new agent starts as member (before its seed, which its role caps), and a renamed one keeps
   // its role. With it off, roles stay as they are: a new agent holds none, which reads as `agent-default`.
-  // A name the base declares (a disabled agent too) is no new agent and no rename target: its roles stay. A rename moves
-  // roles only for a writer who may change them (`mayChangeRoles`, the authority IAM asks to assign each one); for any
-  // other writer the old identity keeps them and the new name starts as a new agent.
+  // A name the base declares (a disabled agent too) is no new agent and no rename target: its roles stay. A role row
+  // changes only for a writer who may change it (`mayChangeRoles`, the authority IAM asks to assign each one): a rename
+  // moves roles when the writer may change those of both identities, else the new name starts as a new agent; a new
+  // agent's identity drops an earlier agent's roles only for such a writer, else it keeps them and gets none added. An
+  // identity with no role row always starts as member: a narrower reach than no row.
   if (input.on) {
+    const mayChange = async (accounts: ReadonlyArray<string | null>) => {
+      const held = accounts.filter((id): id is string => id !== null);
+      return !input.mayChangeRoles || (await input.mayChangeRoles(held));
+    };
     const roleRename = renamed && rename && !input.declaredBefore(stemOf(rename.to)!) ? renamed : null;
-    const movesRoles = roleRename !== null && (!roleRename.from || !input.mayChangeRoles || (await input.mayChangeRoles([roleRename.from])));
+    const movesRoles = roleRename !== null && (await mayChange([roleRename.from, roleRename.to]));
     for (const f of fresh) {
       const startsNew = f.renamedTo ? roleRename !== null && !movesRoles : f.created && !input.declaredBefore(f.name);
-      if (startsNew && f.serviceAccountId) await startNewAgentRole({ ...ids(f.name), serviceAccountId: f.serviceAccountId });
+      if (startsNew && f.serviceAccountId && (await mayChange([f.serviceAccountId]))) {
+        await startNewAgentRole({ ...ids(f.name), serviceAccountId: f.serviceAccountId });
+      }
     }
     if (roleRename && movesRoles) await moveAgentRoles({ accountId: project.accountId, projectId: project.projectId, from: roleRename.from, to: roleRename.to });
   }

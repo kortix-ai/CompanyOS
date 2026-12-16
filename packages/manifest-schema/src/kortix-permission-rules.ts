@@ -60,10 +60,31 @@ export function isKortixPermissionRule(rule: unknown): boolean {
   return isTable(rule) && typeof rule.match === 'string' && rule.match.trim().toLowerCase().startsWith(KORTIX_PERMISSION_RULE_PREFIX);
 }
 
-/** `*` matches any run of characters, dots included; case is ignored. */
+/** The longest `match` a permission rule may have; a longer one is an error (`validateKortixPermissionRules`). */
+const KORTIX_PERMISSION_MATCH_MAX = 200;
+
+/**
+ * `*` matches any run of characters, dots included; case is ignored. Linear
+ * in the name: the literal parts between stars are found left to right, each
+ * at its first place after the last (the first part at the start, the last at
+ * the end). No regular expression, so no pattern backtracks.
+ */
 function globMatches(glob: string, name: string): boolean {
-  const pattern = glob.trim().toLowerCase().split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
-  return new RegExp(`^${pattern}$`).test(name);
+  const parts = glob.trim().toLowerCase().split('*');
+  const text = name.toLowerCase();
+  if (parts.length === 1) return text === parts[0];
+  const first = parts[0]!;
+  const last = parts[parts.length - 1]!;
+  if (text.length < first.length + last.length || !text.startsWith(first) || !text.endsWith(last)) return false;
+  let at = first.length;
+  const end = text.length - last.length;
+  for (const part of parts.slice(1, -1)) {
+    if (part === '') continue;
+    const found = text.indexOf(part, at);
+    if (found === -1 || found + part.length > end) return false;
+    at = found + part.length;
+  }
+  return true;
 }
 
 /** The rules of an inline set (`{ policies: [...] }`), or [] for anything else. */
@@ -268,6 +289,10 @@ export function validateKortixPermissionRules(agents: unknown, path: string, iss
       const where = `${path}.${agent}.policy_sets.${KORTIX_PERMISSION_CONNECTOR}.policies[${index}]`;
       const { match, action } = rule as { match: string; action?: unknown };
       const verb = typeof action === 'string' ? action.trim().toLowerCase() : '';
+      if (match.length > KORTIX_PERMISSION_MATCH_MAX) {
+        issues.push({ path: `${where}.match`, message: `a permission rule's match is at most ${KORTIX_PERMISSION_MATCH_MAX} characters.`, severity: 'error' });
+        return;
+      }
       if (verb === 'require_approval') {
         issues.push({ path: `${where}.action`, message: 'a permission rule (`workspace.…`) is always_run or block: Ask is set on an operation\'s rule.', severity: 'error' });
       }

@@ -88,7 +88,9 @@
  *    or to the `default` session (`default_agent`), and leaves no governed
  *    manifest ungoverned (`assertNoGrantEscalationBy`). A side that does not
  *    compile is governed, its default session denied. 403
- *    `agent_grant_escalation`. Before it, with `path_access` on: a private
+ *    `agent_grant_escalation`. Every other writer but Kortix itself, a
+ *    person included, gives an agent only the Kortix permissions it holds
+ *    (`kortixPermissionsBeyondCaller`): 403 `grant_exceeds_own_access`. Before it, with `path_access` on: a private
  *    account an agent's `accounts` gains, or whose rules or default change,
  *    needs its owner, acting with their full identity (account-owner.ts);
  *    else 403 `account_owner_only`. An agent session's change is held for a
@@ -215,7 +217,7 @@ import { featureFlagDef, resolveFeatureFlag } from '../../feature-flags/registry
 import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { actingPrincipal, type Actor } from '../../iam/actor';
-import { assertNoGrantEscalationBy } from '../../iam/agent-grant-ceiling';
+import { assertNoGrantEscalationBy, kortixPermissionsBeyondCaller } from '../../iam/agent-grant-ceiling';
 import { authorize, workspaceRoleFor, type Verdict } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import {
@@ -1533,6 +1535,14 @@ async function checkChange(
     }
     throw err;
   }
+  // Every other writer, a person included, gives an agent only the Kortix permissions it holds; Kortix itself is not asked.
+  if (!governed && owner !== 'system') {
+    const beyond = await kortixPermissionsBeyondCaller(actor, projectId, grantsBefore, grantsAfter);
+    if (beyond) {
+      const message = `You do not hold ${beyond.action} yourself, so you cannot give it to agent "${beyond.agent}".`;
+      return { refused: refused(403, 'grant_exceeds_own_access', message, { action: beyond.action }), access: false, holdable: false };
+    }
+  }
   return null;
 }
 
@@ -2449,8 +2459,9 @@ async function keepGrantsAfterSave(
   const { planned, atBase, before, compiled } = change;
   const root = compiled.manifest?.path ?? before.manifest?.path ?? change.manifestPath ?? 'kortix.yaml';
   const grantsAfter = grantsOf(compiled);
-  // Every agent the base declares, a disabled one too; a base that does not read declares every name (no role changes).
-  const declared = declaredAgentNamesOfManifestText(before.manifest?.content ?? null);
+  // Every agent the base declares, a disabled one too. A base that does not compile (its imports unresolved: the text is
+  // the root alone) or does not read declares every name, so no role changes.
+  const declared = before.valid ? declaredAgentNamesOfManifestText(before.manifest?.content ?? null) : null;
   try {
     await keepConfigGrantsInLine({
       project,

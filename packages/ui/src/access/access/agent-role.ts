@@ -6,8 +6,8 @@
  * changes it.
  *
  * Stored as one role assignment on the agent's service account: at the
- * workspace's project, or on the account for an account role (`admin`, an
- * account custom role). `agent-default` ("Default for agents") is the reach of
+ * workspace's project, or on the account for an account custom role. No
+ * agent holds a built-in account role (owner, admin). `agent-default` ("Default for agents") is the reach of
  * an agent nobody gave a role, every permission an agent may hold; no row
  * reads the same. What an agent does within its role is decided by its rules
  * on each connector (Allow, Ask, Block); people-only actions always ask.
@@ -58,16 +58,13 @@ const isObjectGrantRole = (role: Pick<IamRole, 'key' | 'is_system'>) =>
  * The roles an agent may hold (AD86), read from the account's role catalog in
  * its order, never a fixed list: "Default for agents" first, then every
  * workspace role a person may hold, custom roles included. Left out: the
- * owner (an agent never owns a workspace), the roles that only name an object
- * grant, and the account `member` row, which is membership: the workspace's
- * `member` is the role.
+ * built-in account roles (owner, admin and the account `member` row, which is
+ * membership): only a person holds one, and the server refuses them for an
+ * agent (400). Also the roles that only name an object grant.
  */
 export function agentRoleOptions(roles: readonly IamRole[] | undefined): IamRole[] {
   const usable = (roles ?? []).filter(
-    (role) =>
-      !isObjectGrantRole(role) &&
-      !(role.is_system && role.key === 'owner') &&
-      !(role.is_system && role.key === 'member' && role.resource_type === 'account'),
+    (role) => !isObjectGrantRole(role) && !(role.is_system && role.resource_type === 'account'),
   );
   const fallback = usable.find((role) => role.is_system && role.key === AGENT_DEFAULT_ROLE_KEY);
   return fallback ? [fallback, ...usable.filter((role) => role !== fallback)] : usable;

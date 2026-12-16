@@ -39,7 +39,6 @@ export function matchingAgents(roles: readonly AgentRole[], search: string): Age
 function agentRoleTone(value: RoleValue): RoleTone {
   if (value.kind === 'none') return ROLE_TONE.none;
   if (value.kind === 'custom') return ROLE_TONE.custom;
-  if (value.role === 'admin') return ROLE_TONE.admin;
   return value.role === 'manager' ? ROLE_TONE.manager : ROLE_TONE.member;
 }
 

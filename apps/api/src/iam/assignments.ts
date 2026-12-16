@@ -310,7 +310,7 @@ export async function assignRole(writer: Writer, accountId: string, input: Assig
   }
 
   await assertPrincipalExists(accountId, input.principal);
-  await assertAccountRoleHolder(writer, role, scopeType, input.principal);
+  assertAccountRoleHolder(writer, role, scopeType, input.principal);
   await assertWriterMayAssign(writer, accountId, role, scopeType, scopeId, input.object?.type ?? null);
   await assertDelegable(role);
 
@@ -488,7 +488,7 @@ export async function updateAssignment(
     throw new HTTPException(400, { message: 'an assignment with scope type `project` must name its workspace in scope_id' });
   }
   if (scopeId) await assertProjectInAccount(accountId, scopeId);
-  await assertAccountRoleHolder(writer, role, scopeType, {
+  assertAccountRoleHolder(writer, role, scopeType, {
     type: existing.principalType as PrincipalRef['type'],
     id: existing.principalId,
   });
@@ -989,9 +989,10 @@ function refuseDriveRow(code: string, error: string): never {
  * Whether `writer` may revoke and assign every role row (no object) the given
  * service accounts hold: the authority {@link assertWriterMayAssign} asks of
  * each row. A config save that renames an agent moves its roles to the new
- * name only then (config-grant-upkeep.ts): the save itself needs only write
- * on the agent files, never the authority to move an account `admin` or a
- * custom role. `SYSTEM_ACTOR` (Kortix itself) may.
+ * name only then, and a new agent's identity drops an earlier agent's roles
+ * only then (config-grant-upkeep.ts): the save itself needs only write on the
+ * agent files, never the authority to move a custom role or a project
+ * `manager` row. `SYSTEM_ACTOR` (Kortix itself) may.
  */
 export async function writerMayChangeRolesOf(writer: Writer, accountId: string, serviceAccountIds: readonly string[]): Promise<boolean> {
   if (writer === SYSTEM_ACTOR || serviceAccountIds.length === 0) return true;
@@ -1104,32 +1105,18 @@ async function assertWriterMayAssign(
  * creating a role nobody can see. SYSTEM_ACTOR is exempt: internal writers
  * choose their own principals.
  */
-async function assertAccountRoleHolder(
+function assertAccountRoleHolder(
   writer: Writer,
   role: ResolvedRole,
   scopeType: ScopeType,
   principal: PrincipalRef,
-): Promise<void> {
+): void {
   if (writer === SYSTEM_ACTOR) return;
   if (!role.isSystem || scopeType !== 'account') return;
   if (principal.type === 'user' || principal.type === 'pending') return;
-  // AD86: an agent holds a workspace role like a person, admin included. The
-  // admin row is the agent's own (its service account), so no member gains a
-  // tier through it. No agent is an owner.
-  if (principal.type === 'service_account' && role.key === 'admin' && (await isAgentServiceAccount(principal.id))) return;
   throw new HTTPException(400, {
-    message: `an account role ("${role.key}") is held by a person or, for admin, an agent, not this ${principal.type}; give it a role with scope type "project" or a custom role instead`,
+    message: `an account role ("${role.key}") is held by a person, not a ${principal.type}; give the group a role with scope type "project" or a custom role instead`,
   });
-}
-
-/** Is this service account an agent's standing identity (a kortix.yaml agent)? */
-async function isAgentServiceAccount(serviceAccountId: string): Promise<boolean> {
-  const [row] = await db
-    .select({ agentName: serviceAccounts.agentName })
-    .from(serviceAccounts)
-    .where(eq(serviceAccounts.serviceAccountId, serviceAccountId))
-    .limit(1);
-  return row?.agentName != null;
 }
 
 /**

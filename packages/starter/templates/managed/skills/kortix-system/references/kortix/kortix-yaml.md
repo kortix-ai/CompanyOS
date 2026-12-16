@@ -89,7 +89,7 @@ agents:
 
 ## kortix_permissions
 
-What an agent may do to the workspace (CLI, API, Git), capped by its role (Member, Manager, Admin or custom; none: every permission an agent may hold).
+What an agent may do to the workspace (CLI, API, Git), capped by its role (Member, Manager or custom; none: every permission an agent may hold).
 
 - `kortix validate --scopes` prints every value. Write `workspace.*` names; `"*"` (alias `all`) is all. `project.*` names still grant the same; `--fix` renames them.
 - People-only actions (credentials, billing, deleting the workspace) are not grantable. `workspace.read` in your own workspace is always granted. You grant only what you hold.

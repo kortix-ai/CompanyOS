@@ -1,10 +1,10 @@
 'use client';
 
 /**
- * Change an agent's role from Members, beside the people (AD86). The roles a
- * person may hold, read from the account's catalog (`AgentRoleSelect`):
- * Admin and custom roles included, plus "Default for agents". Owner is a
- * person's role: an agent never owns the workspace.
+ * Change an agent's role from Members, beside the people (AD86). The
+ * workspace roles a person may hold, read from the account's catalog
+ * (`AgentRoleSelect`): custom roles included, plus "Default for agents".
+ * Owner and Admin are account roles, held only by people.
  */
 
 import { useRef, useState } from 'react';

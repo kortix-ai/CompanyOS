@@ -6,7 +6,6 @@
  * `MarkdownText` picks its branch once, at import, so each branch needs its own
  * test file (`bun test --isolate`).
  */
-import { parseErrorContent } from '@/lib/session/activity';
 import { mockGraph } from '@/lib/testing/mock-graph';
 import { type ToolPart, toolCallBlock } from '@kortix/sdk';
 import React from 'react';
@@ -178,15 +177,12 @@ export async function loadToolOutputs({ iosTextView }: { iosTextView: boolean })
 
   // 30 lines: 6 fold away as "earlier", the last 24 stay visible.
   const terminal = Array.from({ length: 30 }, (_, i) => `${i + 1}: ${LINES[i % LINES.length]}`);
-  const error = [
-    'Error: synthetic failure — Grüße "quoted"',
+  const trace = [
     'Traceback (most recent call last):',
     '  File "/tmp/example.py", line 3, in <module>',
     '    main()',
     'ValueError: bad value',
   ].join('\n');
-  const { summary, traceback } = parseErrorContent(error);
-  if (!traceback) throw new Error('Expected the error to carry a stack trace');
   const failure = `Request failed: ${JSON.stringify({ message: 'Nested detail: "quoted" — €42', status: 422 })}`;
   const hint = 'Try again with a smaller file.\nOr split it in two.';
 
@@ -217,8 +213,14 @@ export async function loadToolOutputs({ iosTextView }: { iosTextView: boolean })
     },
     {
       name: 'a tool error, its summary and opened stack trace,',
-      element: <ToolError error={error} partId="part-error" />,
-      texts: [summary, traceback],
+      // The card drops the `Error: ` prefix from the summary.
+      element: (
+        <ToolError
+          error={`Error: synthetic failure — Grüße "quoted"\n${trace}`}
+          partId="part-error"
+        />
+      ),
+      texts: ['synthetic failure — Grüße "quoted"', trace],
     },
     {
       name: 'the `{success:false}` failure card, its summary, detail and hint,',

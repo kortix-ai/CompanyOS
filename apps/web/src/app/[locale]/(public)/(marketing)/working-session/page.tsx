@@ -25,7 +25,7 @@ export default function WorkingSessionPage() {
     <PageFrame>
       <section className="mx-auto grid max-w-7xl items-center gap-6 px-8 pt-24 pb-10 sm:px-12 sm:pt-36 sm:pb-16 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-x-16 lg:gap-y-4 lg:px-28 lg:pt-40 lg:pb-20">
         <div className="flex min-w-0 flex-col items-start gap-5 sm:gap-7">
-          <h1 className="text-foreground max-w-3xl text-5xl leading-[0.98] font-medium tracking-tighter text-balance sm:text-7xl xl:text-8xl">
+          <h1 className="text-foreground max-w-3xl text-5xl leading-none font-medium tracking-tighter text-balance sm:text-7xl xl:text-8xl">
             {t('title')}
           </h1>
           <p className="text-muted-foreground max-w-xl text-base leading-relaxed text-pretty sm:text-xl">

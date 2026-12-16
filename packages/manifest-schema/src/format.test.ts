@@ -21,7 +21,7 @@ describe('parse/serialize round-trip', () => {
   const obj = {
     project: { name: 'demo' },
     triggers: [{ slug: 'nightly', type: 'cron', cron: '0 9 * * *', prompt: 'line one\nline two' }],
-    agents: { 'pr-bot': { connectors: ['github'], policy_sets: { kortix: { policies: [{ match: 'workspace.gitops.push', action: 'always_run' }, { match: 'workspace.*', action: 'block' }] } }, tools: 'all' } },
+    agents: { 'pr-bot': { connectors: ['github'], kortix_permissions: ['project.gitops.push'], tools: 'all' } },
   };
 
   test('object → text → object is stable', () => {

@@ -48,7 +48,8 @@ defaults keep today's behavior, so a valid file stays valid.
 | `commands` | `"*"`, `none` (default) or registered names. |
 | `subagents` | Deprecated: grants nothing. Which agents an agent may call is a rule on its Kortix page (`@call`). `kortix validate --fix` deletes it. |
 | `connectors`, `secrets`, `apps` | `"*"`, `none` (default) or names. |
-| `policy_sets` | Connector slug → policy set name for this agent, or its own set inline. On `kortix`, rules on `workspace.*` names are its Kortix permissions (below). |
+| `policy_sets` | Connector slug → policy set name for this agent, or its own set inline. With Drive-style access, its Kortix permissions are rules there (below). |
+| `kortix_permissions` | `"*"`, `none` (default) or a list of `workspace.*` values (`project.*` names still validate). The older form of the Kortix permissions (below). |
 | `environment` | The `environments` entry its sessions run in, or `default` (the Kortix image, open internet). Omitted: `default_environment`. A name `environments` does not declare is a sandbox template made in the dashboard (a warning). |
 | `space` | Work in progress: the space the agent works in. Grouping only, never a grant. |
 
@@ -86,23 +87,17 @@ agents:
 - A skill, command or extension reaches only the agents that grant it. A
   tool reaches every agent whose `tools` allows it.
 
-## Kortix permissions
+## kortix_permissions
 
-What an agent may do to the workspace (CLI, API, Git). Its workspace role (Member, Manager,
-Admin or custom, as a person's; none: every permission an agent may hold) is the ceiling. Rules in its own `kortix` set narrow it:
-`policy_sets: { kortix: { policies: [{ match: workspace.gitops.read, action: always_run }] } }`.
+What an agent may do to the workspace (CLI, API, Git), capped by its role (Member, Manager, Admin or custom; none: every permission an agent may hold).
 
-- A `match` that starts with `workspace.` names permissions: `*` matches any
-  run (`workspace.*` is all, `workspace.session.*` a group). The first match
-  decides, `always_run` or `block`; no match is Block. `--scopes` lists names.
-- An old `kortix_permissions` list reads as the same rules (deprecated);
-  Kortix writes save rules. You grant only what you hold.
-- No agent session holds a people-only action (credentials, billing, deleting
-  the workspace). `workspace.read` in your own workspace is always granted.
+- `kortix validate --scopes` prints every value. Write `workspace.*` names; `"*"` (alias `all`) is all. `project.*` names still grant the same; `--fix` renames them.
+- People-only actions (credentials, billing, deleting the workspace) are not grantable. `workspace.read` in your own workspace is always granted. You grant only what you hold.
+- Drive-style access on: the permissions are rules in `policy_sets.kortix`, and Kortix saves them so: `{ kortix: { policies: [{ match: workspace.gitops.read, action: always_run }] } }`. A `workspace.` match names permissions (`*` any run); the first match decides (`always_run` or `block`); none is Block. `"*"` is an Allow on `workspace.*`; a list is an Allow each, then a Block on `workspace.*`. The switch converts every key; elsewhere write `kortix_permissions`. Readers take both; never write both.
 
 | `403` code | Meaning | Do |
 | --- | --- | --- |
-| `agent_scope_insufficient` | No Allow rule in your `policy_sets.kortix` covers the action (`workspace_action` in the body). | Ask for it: `kortix access ask permission <action> --reason "…"`. |
+| `agent_scope_insufficient` | The action (`workspace_action` in the body) is not in your Kortix permissions. | Ask for it: `kortix access ask permission <action> --reason "…"`. |
 | `agent_app_not_granted` | The App is not in your `apps`. | Ask for it: `kortix access ask app <slug> --reason "…"`. |
 | `connector_not_assigned` | The connector is not in your `connectors`. | Ask for it: the `ask` line in the body (`kortix access ask connector <slug>`). |
 | `connector_not_shared` | A shared account is narrowed to others. | Ask for it: the `ask` line in the body (`kortix access ask connector <connection id>`). |

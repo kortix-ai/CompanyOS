@@ -225,7 +225,7 @@ git pull              # bring the merged work into your clone
 
 `1` is the change request number from `kortix cr ls`. To send the work back, run `kortix cr request-changes 1 --message "…"`. The note goes to the change request's session and wakes it if it sleeps. In the web app, use the workspace's **Review** page.
 
-The starter `worker` agent allows every Kortix permission (an Allow rule on `workspace.*` in its `policy_sets.kortix`), so the API lets it merge its own change request. The `kortix-system` skill tells it to wait until you ask. Who may merge: [Agents that merge](/docs/developers#agents-that-merge).
+The starter `worker` agent holds `kortix_permissions: "*"`, so the API lets it merge its own change request. The `kortix-system` skill tells it to wait until you ask. Who may merge: [Agents that merge](/docs/developers#agents-that-merge).
 
 ### Check your setup
 
@@ -458,9 +458,9 @@ IP allowlist and MFA policies of the account apply to git requests too.
 **Sessions** push with the session token:
 
 - A session pushes only its own branch, the branch named after its `session_id`.
-- Any other branch needs `workspace.gitops.ref.any` in the agent's Kortix permissions. Deleting a branch needs `workspace.gitops.ref.delete`.
+- Any other branch needs `project.gitops.ref.any` in the agent's `kortix_permissions`. Deleting a branch needs `project.gitops.ref.delete`.
 - A push to the default branch skips the change-request merge, so it also needs every permission that merge can ask for a `kortix.yaml` change: `project.agent.write`, `project.trigger.create`, `project.trigger.update`, `project.trigger.delete`, `project.connector.write`, `project.app.write`, `project.skill.write`, `project.command.write`, `project.sandbox.write`, `project.secret.write`, `project.settings.write`, `project.gitops.read` and `project.trigger.read`. The last two are what a trigger on `change_request.merged` or `handler.failed` needs.
-- An Allow rule in the agent's `policy_sets.kortix` must match the permission (a name such as `workspace.gitops.merge`, or a group such as `workspace.gitops.*`), and the agent's role must also hold it. Neither widens the other. The role of the person who started the session is not an input. An agent with no permission rule holds no workspace permission. See [What an agent may do](/docs/guide#agents).
+- The agent's `kortix_permissions` must list the permission, include a matching group wildcard, or be `"*"`, and the agent's ceiling role must also hold it. Neither widens the other. The role of the person who started the session is not an input. An agent with no `kortix_permissions` key holds no workspace permission. See [What an agent may do](/docs/guide#agents).
 
 By default, agents land work through [change requests](#change-requests). [Agents](/docs/guide#agents) shows how to grant permissions.
 
@@ -504,10 +504,7 @@ environments:
       - { run: pnpm build, cwd: apps/web }   # in a folder of it
 agents:
   dev:
-    policy_sets:
-      kortix:
-        policies:
-          - { match: workspace.gitops.read, action: always_run }
+    kortix_permissions: [workspace.gitops.read]
     environment: node
 ```
 
@@ -520,12 +517,12 @@ agents:
 
 A session may read the repository only when two grants hold:
 
-- the session's agent allows `workspace.gitops.read` in its `policy_sets.kortix` (an Allow rule on `workspace.gitops.read` or on `workspace.*`);
+- the session's agent has `project.gitops.read` in `kortix_permissions` (for example `kortix_permissions: "*"`);
 - the person who launched the session holds `project.file.read`.
 
 Otherwise, repository calls answer `403` `session_repository_access_denied`, and the session's config release compiles only the session's own agent.
 
-A running session follows the current `kortix.yaml` on the default branch. Merge an Allow rule for `workspace.gitops.read` into the agent's `policy_sets.kortix`, and the same session can push and open a change request: no new session and no restart. The session's next repository call, its next box start and its next config reload decide its access again. The session token's own grant is renewed before every prompt. A grant you take back stops the session's repository calls the same way.
+A running session follows the current `kortix.yaml` on the default branch. Merge `project.gitops.read` into the agent's `kortix_permissions`, and the same session can push and open a change request: no new session and no restart. The session's next repository call, its next box start and its next config reload decide its access again. The session token's own grant is renewed before every prompt. A grant you take back stops the session's repository calls the same way.
 
 Inside the sandbox, the branch is `$KORTIX_BRANCH_NAME`. The agent commits there and runs `git push origin HEAD`. The Git proxy accepts a push only to the session's own branch. A checkout on another branch (for example `main`, kept on the session's volume) pushes with `git push origin HEAD:$KORTIX_BRANCH_NAME`. [Inside a session sandbox](/docs/developers#inside-a-session-sandbox) lists the other variables.
 
@@ -611,8 +608,8 @@ A session token reads a change request through the request's session: its own se
 
 #### Agents that merge
 
-- An agent merges only when its Kortix permissions allow `workspace.gitops.merge` and its role holds it. An agent with no permission rule cannot merge.
-- A session cannot merge a change request it opened unless its agent's Kortix permissions in `kortix.yaml` allow `workspace.gitops.merge`. Without it, the merge returns `403` `CR_SELF_MERGE_REFUSED`.
+- An agent that declares `kortix_permissions` merges only when the grant includes `project.gitops.merge`. An agent without `kortix_permissions` cannot merge.
+- A session cannot merge a change request it opened unless its grant in `kortix.yaml` includes `project.gitops.merge`. Without it, the merge returns `403` `CR_SELF_MERGE_REFUSED`.
 - A merge also needs the permission that edits each `kortix.yaml` section it changes (table below), compared between the base branch and what the merge lands. The merging agent cannot grant any permission it does not hold. The same rule holds for a person: a custom role with `project.gitops.merge` but without `project.connector.write` cannot merge a change to a connector.
 
 | Section the change request changes | The merge also needs |
@@ -993,14 +990,14 @@ Validate before you push:
 ```bash
 kortix validate                                  # ./kortix.yaml and its imports
 kortix validate --file config/kortix.yaml --json
-kortix validate --scopes                         # every Kortix permission an agent rule may allow
+kortix validate --scopes                         # every grantable kortix_permissions entry
 ```
 
 | Flag | Effect |
 | --- | --- |
 | `--file <path>` | Validate this file instead of `./kortix.yaml`. |
 | `--json` | Print a JSON report: `valid`, `path`, `issues`. |
-| `--scopes` | Print every Kortix permission an agent's `policy_sets.kortix` rule may allow, and the renamed ones, then exit. |
+| `--scopes` | Print the grantable `kortix_permissions` entries and the renamed ones, then exit. |
 | `--no-dockerfile-lint` | Skip the checks on sandbox template Dockerfiles. |
 
 - `kortix validate` prints one line per issue: the file, line and column (`kortix.yaml:14:7`), the key path, and the fix. It exits `0` with no errors, `1` with one or more errors, and `2` when the file is missing or unreadable.
@@ -1073,7 +1070,7 @@ Kortix reads the file and the files it points at as the format on this page: eac
 
 ### Deprecated keys
 
-Each row still validates. `kortix validate --fix` writes the replacement with the same meaning. A session never checks out the repository at boot, so the old shapes of `agent-workspace`, `agent-repository-access` and `agent-workspace-mode` are replaced by a grant: an agent that had the checkout gets an Allow rule for `workspace.gitops.read` in `policy_sets.kortix`, so it can still run `kortix workspaces clone`. `--fix` and every Kortix write delete the old keys. The current `workspace: { sandbox, repos, setup }` map is not a deprecation.
+Each row still validates. `kortix validate --fix` writes the replacement with the same meaning. A session never checks out the repository at boot, so the old shapes of `agent-workspace`, `agent-repository-access` and `agent-workspace-mode` are replaced by a grant: an agent that had the checkout gets `workspace.gitops.read` in `kortix_permissions`, so it can still run `kortix workspaces clone`. `--fix` and every Kortix write delete the old keys. The current `workspace: { sandbox, repos, setup }` map is not a deprecation.
 
 | Fix id | Deprecated | Write instead |
 | --- | --- | --- |
@@ -1086,12 +1083,11 @@ Each row still validates. `kortix validate --fix` writes the replacement with th
 | `agent-subagents` | An agent's `subagents` list | Delete the line; an agent may call any agent. A person limits which ones under Call other agents on the agent's Kortix page. |
 | `agent-disable` | `disable: true` | `enabled: false` |
 | `agent-env` | An agent's `env` | `secrets` |
-| `agent-kortix-cli` | `kortix_cli` | `kortix_permissions`, then `policy_sets.kortix` (deprecation `agent-kortix-permissions`) |
-| `agent-kortix-permissions` | An agent's `kortix_permissions` | Rules of its own set on the `kortix` connector, which its role caps. `"*"` is `{ match: "workspace.*", action: always_run }`; a list is one Allow rule per permission, then `{ match: "workspace.*", action: block }`; `none` is no rule. A list the rules cannot express exactly stays, and `kortix validate` names the reason. Every Kortix write saves the rules. |
+| `agent-kortix-cli` | `kortix_cli` | `kortix_permissions` |
 | `agent-connectors-personal` | `connectors_personal` | `connectors_required` |
-| `agent-repository-access` | `repository_access: true` | The agent's Kortix permissions gain `workspace.gitops.read`; the key goes (deprecation `agent-workspace`). |
+| `agent-repository-access` | `repository_access: true` | `kortix_permissions` gains `workspace.gitops.read`; the key goes (deprecation `agent-workspace`). |
 | `agent-workspace-mode` | `workspace: branch` or `workspace: runtime` | `branch` adds `workspace.gitops.read`; `runtime` adds nothing; the key goes (deprecation `agent-workspace`). |
-| `agent-workspace` | An agent's `workspace: branch \| runtime \| read`, `workspace: { project_repository }` or `repository_access: …` | `project_repository: true` adds `workspace.gitops.read` to the agent's Kortix permissions (`"*"` already holds it); any other value adds nothing. The old key goes; a `workspace` map keeps its other keys for the `environments` rewrite. |
+| `agent-workspace` | An agent's `workspace: branch \| runtime \| read`, `workspace: { project_repository }` or `repository_access: …` | `project_repository: true` adds `workspace.gitops.read` to `kortix_permissions` (`"*"` already holds it); any other value adds nothing. The old key goes; a `workspace` map keeps its other keys for the `environments` rewrite. |
 | `sandbox-templates` | The top-level `sandboxes` list | `sandbox.templates`, then `environments` |
 | `sandbox-singular` | Image keys (`image`, `dockerfile`, `context`, …) set on `sandbox` itself | One `sandbox.templates` entry, then `environments` |
 | `environments` | `sandbox.templates`, `sandbox.default`, an agent's `sandbox`, its `workspace: { sandbox, repos, setup }` and `network_egress` | `environments`, `default_environment` and `agents.<name>.environment`. A template becomes the environment of its slug (`residential_proxy` moves under `network`). Repos and setup move into the environment: the shared one when every agent on it has the same, else a new one named after the agent. `network_egress` never took effect and is deleted. |
@@ -1185,12 +1181,7 @@ agents:
     extensions: [web-access]
     connectors: [helpdesk]
     secrets: [HELPDESK_TOKEN]
-    policy_sets:
-      kortix:                # its Kortix permissions: Allow rules on workspace.* names
-        policies:
-          - { match: workspace.session.read, action: always_run }
-          - { match: workspace.gitops.read, action: always_run }
-          - { match: workspace.gitops.push, action: always_run }
+    kortix_permissions: [project.session.read, project.gitops.read, project.gitops.push]
   researcher:
     description: Looks up an order's history. Never edits files.
     prompt: You research orders and report what you find. Never edit files.
@@ -1254,9 +1245,9 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `apps`: Apps | `apps` |
 
 - **A grant** is `"*"` (every name), `none` (or `""`), or a list of names. Quote the `*`: a bare `*` is a YAML alias, and `kortix validate` prints the quoted line. `all` is the accepted alias of `"*"`, and a list that contains `"*"` is every name too.
-- **Omitted means none.** An omitted `skills`, `commands`, `extensions`, `connectors`, `secrets` or `apps` grants nothing. An agent with no permission rule in `policy_sets.kortix` holds no Kortix permission.
+- **Omitted means none.** An omitted `skills`, `commands`, `extensions`, `connectors`, `secrets`, `apps` or `kortix_permissions` grants nothing.
 - **Three keys are open by default:** `tools` is `"*"` (`kortix validate` warns when an agent omits it), `tool_permissions` is `allow`, and `codemode` is `on`.
-- **No session gets a checkout.** `/workspace` starts empty. An agent that reads or changes the repository runs `kortix workspaces clone`, and needs an Allow rule for `workspace.gitops.read` in `policy_sets.kortix`.
+- **No session gets a checkout.** `/workspace` starts empty. An agent that reads or changes the repository runs `kortix workspaces clone`, and needs `project.gitops.read` in `kortix_permissions`.
 - **Names must exist.** A listed skill, command, extension or tool that is not registered or built in is an error.
 - **`secrets` reaches the sandbox.** A granted secret is an environment variable or a network-enforced secret in the agent's sandbox. A network-enforced secret reaches an agent whose `secrets` list names it; `secrets: all` withholds it. My Kortix is the exception: it receives every secret its person can use, network-enforced ones included. Model logins, connector and git credentials stay with Kortix services: the agent's model and connector settings decide their use.
 - **Built in, with no entry.** The Kortix skills: `kortix-cli`, `kortix-memory` and the other `kortix-*` skills. The Kortix tools: `web_search`, `image_search`, `image_gen`, `scrape_webpage`, `show`. See [Kortix tools](/docs/developers#kortix-tools). The built-in tools: `bash`, `read`, `write`, `edit`, `glob`, `grep`, `question`, `task`. An agent loads a Kortix skill only when its `skills` grant names it or is `"*"`.
@@ -1324,10 +1315,11 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `extensions` | grant or map | — | Registered extensions that a session of the agent loads. `{ exclude: [...] }` grants every one but those. "*" (every name; alias `all`), "none" (default), a list of names, or `{ exclude: [names] }` for every name but those. |
 | `connectors` | grant | `none` | Connector slugs the agent may call. |
 | `connectors_required` | list | — | Connector slugs, a subset of `connectors`. Sessions do not check it. |
-| `policy_sets` | map | the base rules | Connector slug → the name of a policy set on that connector, or this agent's own set inline: `{ description, policies }`, at most 200 rules. A built-in connector (`kortix`, `kortix_toolbox`) takes an inline set with no declaration. On `kortix`, a rule whose `match` starts with `workspace.` names Kortix permissions (`workspace.session.start`, `workspace.*`): Allow grants them, the first matching rule decides, and no rule is Block. The agent's role caps them; `kortix validate --scopes` prints every name. See [Connector rules and approvals](#connector-rules-and-approvals) and [Agents](/docs/guide#agents). |
+| `policy_sets` | map | the base rules | Connector slug → the name of a policy set on that connector, or this agent's own set inline: `{ description, policies }`, at most 200 rules. A built-in connector (`kortix`, `kortix_toolbox`) takes an inline set with no declaration. On `kortix`, a rule whose `match` starts with `workspace.` names Kortix permissions (`workspace.session.start`, `workspace.*`): Allow grants them, the first matching rule decides, and no rule is Block. The agent's role caps them; `kortix validate --scopes` prints every name. See [Connector rules and approvals](#connector-rules-and-approvals). |
 | `accounts` | map | — | Connector slug → the accounts the agent runs as on that connector, 1 to 50, each `{ account, owner, policy_set, default }`. `account` is the account's label. `owner` is the user id of a private account's owner; leave it out for a shared account. `policy_set` is a set the connector declares, or `own` for this agent's inline set; leave it out for the base rules. `default: true` marks at most one. Not on the built-in connectors. With `path_access` on, it is what the agent runs as: turning it on writes each agent's accounts here, and every change applies. Only a private account's owner can add it, change its `policy_set` or make it the default; anyone who may edit the file can remove it. With it off, Kortix checks and keeps it, and the accounts an agent runs as are set on its Connectors page. |
 | `secrets` | grant | `none` | Secret names the agent's sandbox receives. |
 | `apps` | grant | `none` | App slugs the agent may open when the App's access is restricted or private. |
+| `kortix_permissions` | grant | `none` | Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions. The older form: a workspace with Drive-style access writes the agent's Kortix permissions as rules in `policy_sets.kortix` (the switch converts this key), and every reader takes either form. See [Agents](/docs/guide#agents). |
 | `environment` | string | `default_environment` | The `environments` entry this agent's sessions run in, or `default` (the Kortix image, open internet). |
 | `space` | string | — | The space the agent works in (a key of the top-level `spaces` map, or a bare slug). Grouping only. |
 
@@ -1397,7 +1389,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `environments.<name>.network.allow` | list | — | Only these destinations, at most 56. `[]`: no internet. |
 | `environments.<name>.network.deny` | list | — | Open internet except these IPv4 addresses and CIDR ranges (each /8 or narrower). |
 | `environments.<name>.network.residential_proxy` | boolean or map | — | `true`, or `{ country: us }`: the sandbox's web traffic leaves through a residential IP address, billed per GB from credits. Kortix hosts and package registries connect directly. Sessions start only where the deployment offers it. Not part of the image. |
-| `environments.<name>.repos` | list | — | Explicit clones of the workspace repository, on the session branch. Needs an Allow rule for `workspace.gitops.read` in the agent's `policy_sets.kortix`. None by default. |
+| `environments.<name>.repos` | list | — | Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent's Kortix permissions (`kortix_permissions`, or an Allow rule in `policy_sets.kortix`). None by default. |
 | `environments.<name>.setup` | list | — | Steps run in order after the clones, each in its own login shell with the agent's secrets, in the first clone's folder (or `/workspace`). A `cd` does not carry to the next step. A failure stops the rest; the session keeps running. |
 
 #### triggers keys
@@ -1720,10 +1712,7 @@ agents:
       You review pull requests.
 
       Comment on each problem you find.
-    policy_sets:
-      kortix:
-        policies:
-          - { match: workspace.gitops.read, action: always_run }
+    kortix_permissions: [workspace.gitops.read]
     tools: "*"
 ```
 
@@ -2440,7 +2429,7 @@ Commands an agent uses:
 
 `--on event` starts a session on a connector event. Connector events are experimental and off by default. Turn them on in **Workspace admin** → **Feature flags**.
 
-What an agent may do is set by its role and by the Kortix permission rules in its `policy_sets.kortix` in `kortix.yaml`. When the API refuses a command, the CLI prints the token kind, the agent and its grant. See [Agents](/docs/guide#agents). These commands are refused for an agent session's token, whatever the grant:
+What an agent may do is set by its `kortix_permissions` in `kortix.yaml`. When the API refuses a command, the CLI prints the token kind, the agent and its grant. See [Agents](/docs/guide#agents). These commands are refused for an agent session's token, whatever the grant:
 
 - `kortix workspaces cli-tokens new` and `rm`
 - `kortix gateway keys` (`ls`, `new`, `rm`)
@@ -2674,7 +2663,7 @@ The commands below are `kortix artifacts <subcommand>`. `kortix artifacts --help
 
 | Command | Effect |
 | --- | --- |
-| `kortix validate` | Check `kortix.yaml` against the schema, lint each environment's Dockerfile (inline ones too), and warn about large files in git. Exit `0` valid, `1` errors, `2` file not found. `--file <path>`, `--json`, `--no-dockerfile-lint`, `--fix` (rewrites deprecated shapes first). `--scopes` prints every Kortix permission an agent rule may allow. `kortix ship` runs the same checks. |
+| `kortix validate` | Check `kortix.yaml` against the schema, lint each environment's Dockerfile (inline ones too), and warn about large files in git. Exit `0` valid, `1` errors, `2` file not found. `--file <path>`, `--json`, `--no-dockerfile-lint`, `--fix` (rewrites deprecated shapes first). `--scopes` prints every grantable `kortix_permissions` value. `kortix ship` runs the same checks. |
 | `kortix schema` | Print the `kortix.yaml` JSON Schema. `--url` prints its URL instead: `https://kortix.com/schema/kortix.schema.json`. |
 | `kortix doctor` | Check the login and workspace, then start a throwaway session, send `ping` and wait for a reply. `--no-session`, `--keep-session`, `--prompt "<text>"`, `--timeout <seconds>`: how long to wait for the sandbox (default 180). Exit `0` pass, `1` fail. |
 | `kortix system-skills list` | List the Kortix system skills. |
@@ -4015,10 +4004,7 @@ Apps of its own workspace.
 agents:
   report-writer:
     prompt: Write the weekly report from the reports App.
-    policy_sets:
-      kortix:
-        policies:
-          - { match: workspace.app.read, action: always_run }
+    kortix_permissions: [project.app.read]
     apps: [reports]    # App slugs, "*", or none (the default)
 ```
 
@@ -5428,7 +5414,7 @@ kortix keys create my-script --expires 90d
 | Acts as | The key's rights | It stops working when | Who can create it |
 |---|---|---|---|
 | You (`--as me`, the default) | Your current role in the workspace | You leave the workspace, or it expires | Every member |
-| An agent (`--as agent:<name>`) | The agent's Kortix permissions (`policy_sets.kortix` in `kortix.yaml`), inside its role. Its requests are audited as the agent. | It expires or is revoked. The person who created it leaving changes nothing. | People with `token.create` |
+| An agent (`--as agent:<name>`) | The agent's `kortix_permissions` in `kortix.yaml`, inside its role. Its requests are audited as the agent. | It expires or is revoked. The person who created it leaving changes nothing. | People with `token.create` |
 | A bot (`--as bot:<name>`) | The bot's roles. A new name creates the bot with the Member role; change it in **People → Roles**. | It expires or is revoked | People with `token.create` |
 
 **Access** narrows any key further: `Full` (all of the principal's rights), `Read only` (every `*.read` permission, GET requests only) or `Custom` (a permission list). A key never holds more than its principal: a custom list outside the principal's rights is refused with `403 key_scope_exceeds_principal`. A key expires after 90 days by default and after 365 days at most. No key that acts as an agent or a bot can create a key, move money or delete the workspace.
@@ -5545,7 +5531,7 @@ also holds its own service account key, `kortix_sa_`: it keeps working and is
 listed as a bot key under **Workspace settings → API keys**. Kortix sets `KORTIX_TOKEN` and
 `KORTIX_API_URL` inside a session sandbox. They act as the session's agent,
 limited to that workspace and session. Their permissions are the agent's
-Kortix permission rules (`policy_sets.kortix`), capped by its role (see
+`kortix_permissions`, capped by its ceiling role (see
 [What an agent may do](/docs/guide#agents)).
 Creation, expiry, workspace binding and key rules for every credential are in
 [Security](/docs/guide#security). A valid credential without the needed permission
@@ -10127,16 +10113,13 @@ Never send a peer message to yourself to continue a model switch.
 
 ### Session inventory permission
 
-Allow `workspace.session.list` in an agent's `policy_sets.kortix` to enumerate live sessions in its own workspace:
+Grant `session.list` in an agent's `kortix_permissions` to enumerate live sessions in its own workspace:
 
 ```yaml
 agents:
   observer:
     prompt: Inspect session inventory.
-    policy_sets:
-      kortix:
-        policies:
-          - { match: workspace.session.list, action: always_run }
+    kortix_permissions: [session.list]
 ```
 
 `project.session.list` and `workspace.session.list` name the same permission. The agent's role must also hold it. The permission does not cross the credential's project/workspace or account boundary.
@@ -10145,7 +10128,35 @@ Use `kortix sessions ls` or `GET /v1/projects/<workspace_id>/sessions`. Follow t
 
 ### Permission group wildcards
 
-Use a terminal `.*` in a permission rule's `match` to allow a registered group:
+Use terminal `.*` entries in `kortix_permissions` to grant a registered group:
+
+```yaml
+agents:
+  worker:
+    prompt: Help with sessions.
+    kortix_permissions: [session.*, workspace.gitops.read]
+```
+
+`workspace.*` selects every agent-grantable workspace permission, not arbitrary permission names.
+`workspace.session.*`, legacy `project.session.*`, and shorthand `session.*` select the same session group.
+Every dotted prefix of a registered grantable permission is a group, including nested groups such as
+`workspace.session.bindings.*` and `workspace.gitops.ref.*`. Legacy administration groups such as
+`billing.*`, `member.*`, and `role.*` retain their registry names; their canonical names start with `workspace.`.
+A group includes all descendant leaves, but never similarly prefixed siblings: `session.*` does not match `sessions`.
+Unknown groups, interior stars, and partial-segment stars are invalid. Use a list for group patterns;
+scalar `"*"` and `"all"` keep their existing global meaning. Exact entries can be mixed with groups.
+
+Groups resolve against the current permission registry when the grant is loaded. Future grantable leaves
+under that prefix are included on the next grant resolution; already minted credentials retain their resolved list.
+Existing explicit lists do not change. Role ceilings, human-only exclusions and workspace boundaries still apply.
+
+### Kortix permissions as rules (Drive-style access)
+
+In a workspace with Drive-style access, an agent's Kortix permissions are rules of its own set on the `kortix`
+connector, and the agent's workspace role is their ceiling. Turning Drive-style access on converts every agent's
+`kortix_permissions` in the same version, and every Kortix write there (the agent page, the API, the CLI, a change
+request built by Kortix) saves the rules. Every other workspace keeps `kortix_permissions`. Every reader takes both
+forms; an agent block that holds both is an error.
 
 ```yaml
 agents:
@@ -10156,18 +10167,18 @@ agents:
         policies:
           - { match: workspace.session.*, action: always_run }
           - { match: workspace.gitops.read, action: always_run }
+          - { match: workspace.*, action: block }
 ```
 
-In a permission rule, `*` matches any run of characters, dots included. `workspace.*` matches every
-permission an agent may hold. `workspace.session.*` matches the session permissions and their nested groups,
-such as `workspace.session.bindings.*`; it never matches `workspace.sessions`. Legacy administration groups
-such as `billing.*` are `workspace.billing.*` here. The first rule that matches a permission decides it: Allow
-(`always_run`) or Block (`block`). A permission no rule matches is blocked. A rule that names no permission is
-a warning in `kortix validate`, and a permission rule with Ask (`require_approval`) is an error: Ask is set on
-an operation's rule.
+A rule whose `match` starts with `workspace.` names permissions, not operations. `*` matches any run of characters,
+dots included: `workspace.*` matches every permission an agent may hold, and `workspace.session.*` the session
+permissions and their nested groups. The first rule that matches a permission decides it: Allow (`always_run`) or
+Block (`block`). A permission no rule matches is blocked, and no permission rule is Off. Ask (`require_approval`) on
+a permission rule is an error: Ask is set on an operation's rule. The conversion is exact: `"*"` becomes
+`{ match: "workspace.*", action: always_run }`, and a list becomes one Allow rule per permission it grants, then
+`{ match: "workspace.*", action: block }`. A key the rules cannot say exactly (beside a shared `kortix` set, with an
+entry that grants nothing) stays, and `POST /v1/workspaces/<workspace_id>/manifest/validate` says why.
 
-Rules resolve against the current permission registry when the grant is loaded. A new permission under a
-matched prefix joins on the next grant resolution; credentials already minted keep their resolved list. The
-agent's role, human-only exclusions and workspace boundaries still apply. An old `kortix_permissions` list
-reads as one Allow rule per permission it named (a group such as `session.*` or `project.session.*` expands
-to its permissions), then a Block rule on `workspace.*`.
+In either form you give an agent only the Kortix permissions you hold yourself. `PUT
+/v1/workspaces/<workspace_id>/agents/<name>/config` that adds one you do not hold answers `403
+grant_exceeds_own_access` naming it, as `POST .../agents/<name>/grants` does.

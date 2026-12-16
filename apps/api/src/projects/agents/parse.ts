@@ -302,10 +302,10 @@ function parseAgentEntry(name: string, block: unknown, filename: string, environ
   // the entry instead gave the agent an EMPTY grant on every dimension (a
   // prod `kortix` agent lost connectors and secrets over one bad string). The
   // validator still rejects it, so a CR or `kortix validate` names it.
-  // AD95: the permissions are rules of the agent's own set on `kortix`
-  // (`policy_sets.kortix`, `kortix-permission-rules.ts`); every reader gets
-  // that shape (deprecation `agent-kortix-permissions`). An old key the
-  // rewrite kept (a shared set, a retired entry) still decides, as before.
+  // AD95: the permissions are the key `kortix_permissions`, or, with
+  // Drive-style access, rules of the agent's own set on `kortix`
+  // (`policy_sets.kortix`, `kortix-permission-rules.ts`). Every reader takes
+  // both; the key decides where a block holds it.
   const ownKortixSet = isTable(row.policy_sets) ? (row.policy_sets as Record<string, unknown>)[KORTIX_PERMISSION_CONNECTOR] : undefined;
   const kortixRaw =
     row.kortix_permissions === undefined || row.kortix_permissions === null

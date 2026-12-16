@@ -181,6 +181,21 @@ export function grantsOfManifestText(text: string | null): AgentGrantMap {
 }
 
 /**
+ * Every agent name a manifest text (the merged document) declares, enabled or
+ * disabled: `grantsOfManifestText` holds only the enabled ones. Null when the
+ * text does not read.
+ */
+export function declaredAgentNamesOfManifestText(text: string | null): Set<string> | null {
+  if (!text?.trim()) return new Set();
+  try {
+    const agents = parseManifestString(text).raw.agents;
+    return new Set(agents && typeof agents === 'object' && !Array.isArray(agents) ? Object.keys(agents) : []);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The grants of a manifest that does not read or does not compile (an
  * import that does not resolve): the per-agent grants its text declares,
  * governed, and the default session denied. The runtime never serves such a

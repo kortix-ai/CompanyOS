@@ -3,9 +3,6 @@ import { type ManifestIssue, validateManifest } from '../index.ts';
 
 import { GOLDEN_V3 as GOLDEN } from './fixtures/golden-v3.ts';
 
-/** The golden agent's Kortix permission rules (AD95), as written in the fixture. */
-const GOLDEN_KORTIX_RULES = '    policy_sets:\n      kortix:\n        policies:\n          - { match: workspace.session.start, action: always_run }\n          - { match: workspace.*, action: block }\n';
-
 function check(yaml: string): { errors: ManifestIssue[]; warnings: ManifestIssue[] } {
   const result = validateManifest(yaml);
   return {
@@ -127,8 +124,7 @@ describe('agents', () => {
     ['opencode: {}', 'opencode'],
     ['harnesses: {}', 'harnesses'],
     ['env: all', 'env'],
-    // The deprecated alias beside a different `kortix_permissions` is a conflict (`agent-kortix-cli`).
-    ['kortix_cli: all\n    kortix_permissions: [project.read]', 'kortix_cli'],
+    ['kortix_cli: all', 'kortix_cli'],
     ['temprature: 0.2', 'temprature'],
   ])('rejects agent key %s', (line, key) => {
     expect(errorPaths(swap('    primary: true\n', `    primary: true\n    ${line}\n`))).toContain(`agents.assistant.${key}`);
@@ -155,7 +151,7 @@ describe('agents', () => {
     const skill = check(swap('skills: [triage-rules, kortix-system]', 'skills: [triage-rules, kortix-rooms]'));
     expect(skill.errors).toEqual([]);
     expect(skill.warnings.map((issue) => issue.path)).toContain('agents.researcher.skills');
-    const permission = check(swap(GOLDEN_KORTIX_RULES, '    kortix_permissions: [project.session.start, project.room.read]\n'));
+    const permission = check(swap('kortix_permissions: [project.session.start]', 'kortix_permissions: [project.session.start, project.room.read]'));
     expect(permission.errors).toEqual([]);
     expect(permission.warnings.some((issue) => issue.message.includes('project.room.read'))).toBe(true);
   });
@@ -399,11 +395,9 @@ describe('"*" is the canonical "every" value; `all` stays its alias', () => {
       expect(check(swap(`    ${key}: all\n`, `    ${key}: "*"\n`)).errors).toEqual([]);
       expect(check(swap(`    ${key}: all\n`, `    ${key}: ["*"]\n`)).errors).toEqual([]);
     }
-    for (const [from, key] of [['commands: [weekly-report, summarize]', 'commands'], ['extensions: [audit, web-access]', 'extensions'], ['secrets: [HELPDESK_TOKEN]', 'secrets'], [GOLDEN_KORTIX_RULES, 'kortix_permissions']] as const) {
-      // The golden agent's permissions are rules (AD95): the old key goes in its place, as a full line.
-      const [before, after] = from === GOLDEN_KORTIX_RULES ? [from, '\n'] : [from, ''];
-      expect(check(swap(before, `${before === GOLDEN_KORTIX_RULES ? '    ' : ''}${key}: "*"${after}`)).errors).toEqual([]);
-      expect(check(swap(before, `${before === GOLDEN_KORTIX_RULES ? '    ' : ''}${key}: all${after}`)).errors).toEqual([]);
+    for (const [from, key] of [['commands: [weekly-report, summarize]', 'commands'], ['extensions: [audit, web-access]', 'extensions'], ['secrets: [HELPDESK_TOKEN]', 'secrets'], ['kortix_permissions: [project.session.start]', 'kortix_permissions']] as const) {
+      expect(check(swap(from, `${key}: "*"`)).errors).toEqual([]);
+      expect(check(swap(from, `${key}: all`)).errors).toEqual([]);
     }
   });
 

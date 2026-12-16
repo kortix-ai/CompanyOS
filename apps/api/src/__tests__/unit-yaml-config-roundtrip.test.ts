@@ -52,8 +52,7 @@ describe('manifest — parse + extract', () => {
     const names = specs.map((s) => s.name).sort();
     expect(names).toEqual(['kortix', 'scout']);
     const scout = specs.find((s) => s.name === 'scout')!;
-    // The list is a permission rule now (AD95), spelled by its workspace name.
-    expect(scout.permissions).toEqual(['workspace.gitops.push']);
+    expect(scout.permissions).toEqual(['project.gitops.push']);
     expect(scout.connectors).toEqual(['github']);
     const kortix = specs.find((s) => s.name === 'kortix')!;
     expect(kortix.connectors).toBe('all');

@@ -115,11 +115,14 @@ import {
   excludedNamesV3,
   grantedNamesV3,
   isEveryGrant,
+  isHumanOnlyKortixPermission,
   KORTIX_SKILL_PREFIX,
   KORTIX_TOOL_NAMES,
+  kortixSetRunsAsRuleSet,
   kortixToolRef,
   parseManifestText,
   policySetsWithoutPermissionRules,
+  RETIRED_KORTIX_PERMISSIONS,
 } from '@kortix/manifest-schema';
 import { parse as parseYaml } from 'yaml';
 import {
@@ -1882,13 +1885,35 @@ function parseYamlRenamed(text: string): unknown {
  * An agent block with its Kortix permissions compared by meaning (AD95): the
  * old `kortix_permissions` list (or `kortix_cli`) and the permission rules of
  * its `kortix` set are one permission line, so a save that writes the same
- * permissions in the other spelling (the reader's conversion) changes none.
- * Any other change of either key still does.
+ * permissions in the other form (the switch's conversion) changes none.
+ * Any other change of either key still does, and so do two things the
+ * meaning alone drops but the runtime reads:
+ * - whether the `kortix` set runs as the agent's rule set
+ *   (`kortixSetRunsAsRuleSet`): an empty set asks by default, a set of
+ *   permission rules only is a list;
+ * - a retired or people-only entry of the list: it grants nothing, but the
+ *   runtime keeps it, so the list is not Off.
  */
 function withKortixPermissionsByMeaning(block: Record<string, unknown>): Record<string, unknown> {
   const { kortix_permissions: _list, kortix_cli: _cli, policy_sets: sets, ...rest } = block;
   const policySets = policySetsWithoutPermissionRules(sets);
-  return { ...rest, ...(policySets === undefined ? {} : { policy_sets: policySets }), kortix_permissions: agentBlockKortixPermissions(block) };
+  // No set and a set of permission rules only both run no rule set: only a set that runs as one is marked.
+  const kortixSet = sets && typeof sets === 'object' && !Array.isArray(sets) ? (sets as Record<string, unknown>).kortix : undefined;
+  const list = block.kortix_permissions ?? block.kortix_cli;
+  const kept = Array.isArray(list)
+    ? list
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim())
+        .filter((item) => RETIRED_KORTIX_PERMISSIONS.includes(item) || isHumanOnlyKortixPermission(item))
+        .sort()
+    : [];
+  return {
+    ...rest,
+    ...(policySets === undefined ? {} : { policy_sets: policySets }),
+    ...(kortixSet !== undefined && kortixSetRunsAsRuleSet(kortixSet) ? { kortix_set_runs_as_rule_set: true } : {}),
+    kortix_permissions: agentBlockKortixPermissions(block),
+    ...(kept.length > 0 ? { kortix_permissions_kept: kept } : {}),
+  };
 }
 
 /** {@link agentPermissionLinesChanged} for one reading of the text (`agentBlocksOf`). */

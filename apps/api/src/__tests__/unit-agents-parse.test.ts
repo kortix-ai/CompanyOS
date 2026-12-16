@@ -5,14 +5,10 @@
  * grant-set forms ("all"/"none"/[]/"*"), sandbox resolution, and the
  * rejection paths.
  */
-import { toLegacyAction } from '@kortix/shared/workspace-actions';
 import { describe, expect, test } from 'bun:test';
 import { extractAgents, GRANTABLE_KORTIX_PERMISSIONS, sandboxFromLoadedAgents, networkFromLoadedAgents } from '../projects/agents';
 import { parseManifestString } from '../projects/triggers';
 import { GRANTABLE_KORTIX_PERMISSIONS as SCHEMA_GRANTABLE_KORTIX_PERMISSIONS } from '@kortix/manifest-schema';
-
-/** What a permission list holds, spelling and order aside: readers move `kortix_permissions` into rules (AD95). */
-const held = (permissions: unknown) => (Array.isArray(permissions) ? [...new Set(permissions.map((action: string) => toLegacyAction(action)))].sort() : permissions);
 
 function parseAgents(agentsBody: string, opts: { defaultAgent?: string } = {}) {
   const text = [
@@ -68,7 +64,7 @@ describe('agents — the 3 manager-tier project leaves parse (HUMAN_ONLY ones gr
       const { specs, errors } = parseAgents(`  a:\n    kortix_permissions: [${action}]\n`);
       expect(errors).toEqual([]);
       expect(specs).toHaveLength(1);
-      expect(held(specs[0].permissions)).toEqual(held([action]));
+      expect(specs[0].permissions).toEqual([action]);
     });
   }
 });
@@ -77,7 +73,7 @@ describe('agents — kortix_permissions enum enforcement', () => {
   test('every project connector action is grantable', () => {
     const { specs, errors } = parseAgents('  a:\n    kortix_permissions: [project.connector.write, project.connector.read]\n');
     expect(errors).toEqual([]);
-    expect(held(specs[0].permissions)).toEqual(held(['project.connector.write', 'project.connector.read']));
+    expect(specs[0].permissions).toEqual(['project.connector.write', 'project.connector.read']);
   });
 
   // An ungrantable entry drops out on its own. Failing the whole entry gave the
@@ -85,14 +81,14 @@ describe('agents — kortix_permissions enum enforcement', () => {
   test('channel.* actions are no longer grantable (removed dead catalog leaves)', () => {
     const { specs, errors } = parseAgents('  a:\n    kortix_permissions: [channel.send, project.file.read]\n    connectors: all\n');
     expect(errors).toEqual([]);
-    expect(held(specs[0].permissions)).toEqual(held(['project.file.read']));
+    expect(specs[0].permissions).toEqual(['project.file.read']);
     expect(specs[0].connectors).toBe('all');
   });
 
   test('former account actions (member.invite, project.create) are ordinary workspace grants', () => {
     const { specs, errors } = parseAgents('  a:\n    kortix_permissions: [member.invite, project.create]\n');
     expect(errors).toEqual([]);
-    expect(held(specs[0].permissions)).toEqual(held(['member.invite', 'project.create']));
+    expect(specs[0].permissions).toEqual(['member.invite', 'project.create']);
   });
 
   // Workspaces: every grantable action has a workspace.* name, accepted forever.
@@ -101,13 +97,13 @@ describe('agents — kortix_permissions enum enforcement', () => {
       '  a:\n    kortix_permissions: [workspace.session.start, workspace.billing.read, project.file.read]\n',
     );
     expect(errors).toEqual([]);
-    expect(held(specs[0].permissions)).toEqual(held(['workspace.session.start', 'workspace.billing.read', 'project.file.read']));
+    expect(specs[0].permissions).toEqual(['workspace.session.start', 'workspace.billing.read', 'project.file.read']);
   });
 
   test('unknown action is dropped, the rest of the list stays', () => {
     const { specs, errors } = parseAgents('  a:\n    kortix_permissions: [project.frobnicate, project.file.read]\n');
     expect(errors).toEqual([]);
-    expect(held(specs[0].permissions)).toEqual(held(['project.file.read']));
+    expect(specs[0].permissions).toEqual(['project.file.read']);
   });
 
   // `project.cr.open` / `project.cr.merge` are OUT of the live catalog: spec
@@ -121,7 +117,7 @@ describe('agents — kortix_permissions enum enforcement', () => {
   test('a renamed action still PARSES, so an old manifest keeps its grant under the new name', () => {
     const { specs, errors } = parseAgents('  a:\n    kortix_permissions: [project.cr.open, project.trigger.create]\n');
     expect(errors).toEqual([]);
-    expect(held(specs[0]!.permissions)).toEqual(held(['project.gitops.push', 'project.trigger.create']));
+    expect(specs[0]!.permissions).toEqual(['project.gitops.push', 'project.trigger.create']);
   });
 
   test('administration actions are grantable; HUMAN_ONLY ones are not', () => {
@@ -172,7 +168,7 @@ describe('agents — `agents:` map', () => {
 `);
     expect(errors).toEqual([]);
     expect(specs[0].connectors).toEqual(['github', 'slack']);
-    expect(held(specs[0].permissions)).toEqual(held(['project.trigger.create', 'project.gitops.push']));
+    expect(specs[0].permissions).toEqual(['project.trigger.create', 'project.gitops.push']);
     expect(specs[0].env).toEqual(['STRIPE_KEY', 'GH_TOKEN']);
   });
 
@@ -237,7 +233,7 @@ describe('agents — `agents:` map', () => {
     secrets: all
 `);
     expect(errors).toEqual([]);
-    expect(held(specs[0].permissions)).toEqual(held(['project.file.read']));
+    expect(specs[0].permissions).toEqual(['project.file.read']);
     expect(specs[0].connectors).toBe('all');
     expect(specs[0].env).toBe('all');
   });

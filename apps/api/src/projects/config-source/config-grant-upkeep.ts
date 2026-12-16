@@ -116,6 +116,18 @@ export interface ConfigGrantUpkeepInput {
   mayShare: ((trees: readonly string[]) => Promise<ReadonlySet<string>>) | null;
   /** Whether the writer shares every Files folder (an owner or admin, AD18): a renamed agent then keeps its folders. Null: Kortix itself. */
   sharesAllFiles: (() => Promise<boolean>) | null;
+  /**
+   * Whether the base declares the agent `name`, enabled or disabled. A name it
+   * declares is no new agent, and no rename target: its roles stay (AD86).
+   * `grantsBefore` holds only the enabled agents.
+   */
+  declaredBefore: (name: string) => boolean;
+  /**
+   * Whether the writer may change every role the given agent identities hold
+   * (iam/assignments.ts `writerMayChangeRolesOf`): a renamed agent's roles
+   * move only then. Null: Kortix itself, which may.
+   */
+  mayChangeRoles: ((serviceAccountIds: readonly string[]) => Promise<boolean>) | null;
 }
 
 const sourceOf = (g: { source: string }): 'manual' | 'system' | 'seed' => (g.source === 'seed' || g.source === 'system' ? g.source : 'manual');
@@ -183,11 +195,17 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
   );
   // AD86, with the flag on: a new agent starts as member (before its seed, which its role caps), and a renamed one keeps
   // its role. With it off, roles stay as they are: a new agent holds none, which reads as `agent-default`.
+  // A name the base declares (a disabled agent too) is no new agent and no rename target: its roles stay. A rename moves
+  // roles only for a writer who may change them (`mayChangeRoles`, the authority IAM asks to assign each one); for any
+  // other writer the old identity keeps them and the new name starts as a new agent.
   if (input.on) {
+    const roleRename = renamed && rename && !input.declaredBefore(stemOf(rename.to)!) ? renamed : null;
+    const movesRoles = roleRename !== null && (!roleRename.from || !input.mayChangeRoles || (await input.mayChangeRoles([roleRename.from])));
     for (const f of fresh) {
-      if (f.created && !f.renamedTo && f.serviceAccountId) await startNewAgentRole({ ...ids(f.name), serviceAccountId: f.serviceAccountId });
+      const startsNew = f.renamedTo ? roleRename !== null && !movesRoles : f.created && !input.declaredBefore(f.name);
+      if (startsNew && f.serviceAccountId) await startNewAgentRole({ ...ids(f.name), serviceAccountId: f.serviceAccountId });
     }
-    if (renamed) await moveAgentRoles({ accountId: project.accountId, projectId: project.projectId, from: renamed.from, to: renamed.to });
+    if (roleRename && movesRoles) await moveAgentRoles({ accountId: project.accountId, projectId: project.projectId, from: roleRename.from, to: roleRename.to });
   }
   const seedLevels =
     SEED_NEW_AGENTS_READ_ONLY && input.seeded

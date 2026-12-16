@@ -268,7 +268,7 @@ import { logger } from '../../lib/logger';
 import { boundedIssues } from '../../openapi';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { grantNewlyHolds } from '../agents/automerge-grant';
-import { grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
+import { declaredAgentNamesOfManifestText, grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
 import { agentFilePath } from '../agent-files';
 import { bytesOutsideSectionsChanged, ownFileAgents, requiredManifestActions } from '../change-request-policy';
 import {
@@ -2449,6 +2449,8 @@ async function keepGrantsAfterSave(
   const { planned, atBase, before, compiled } = change;
   const root = compiled.manifest?.path ?? before.manifest?.path ?? change.manifestPath ?? 'kortix.yaml';
   const grantsAfter = grantsOf(compiled);
+  // Every agent the base declares, a disabled one too; a base that does not read declares every name (no role changes).
+  const declared = declaredAgentNamesOfManifestText(before.manifest?.content ?? null);
   try {
     await keepConfigGrantsInLine({
       project,
@@ -2471,6 +2473,9 @@ async function keepGrantsAfterSave(
         opts.system || actor.credential.kind === 'sandbox'
           ? null
           : async () => (await import('../config-share')).sharesAsOwner(actor, project.projectId),
+      declaredBefore: (name) => declared === null || declared.has(name),
+      // A renamed agent's roles move only for a writer who may assign them (AD86); Kortix itself moves them.
+      mayChangeRoles: opts.system ? null : async (ids) => (await import('../../iam/assignments')).writerMayChangeRolesOf(actor, project.accountId, ids),
     });
     // An earlier save's upkeep failed: every stale grant goes now, after this save's own upkeep (so a rename in it
     // still moves its grants), and the mark is cleared.

@@ -2,8 +2,9 @@
  * An agent's Kortix permissions as rules of its own set on the `kortix`
  * connector (Drive-style Access Plan, decision AD95).
  *
- * `kortix_permissions` leaves the agent file. The agent's workspace role is
- * its ceiling (AD86); its rule set on `kortix` narrows it. A rule whose
+ * With Drive-style access `kortix_permissions` leaves the agent file. The
+ * agent's workspace role is its ceiling (AD86); its rule set on `kortix`
+ * narrows it. A rule whose
  * `match` starts with `workspace.` names permissions (`workspace.session.start`,
  * `workspace.secret.*`), not operations: no operation id starts with
  * `workspace.`, so the connector rule engine never matches one against a
@@ -19,10 +20,14 @@
  * For each permission the first permission rule that matches it decides; no
  * match is Block. Every permission allowed reads as `all`.
  *
- * Readers rewrite an old `kortix_permissions` into these rules
- * (`agent-kortix-permissions` in `./deprecations.ts`); writers save them
- * (`planKortixPermissionsWrite`). Both keep what the agent may do exactly.
- * Pure, no I/O: the web app bundles it.
+ * Two forms, read everywhere (`agentBlockKortixPermissions`): the older key
+ * `kortix_permissions` and these rules. Only a workspace with Drive-style
+ * access (`path_access` on) writes the rules: the switch converts each
+ * agent's key (`kortixPermissionsAsRules`, the split), and a save there
+ * writes rules (`planKortixPermissionsWrite`). Every other workspace keeps
+ * writing the key, so an API that predates the rules never meets a
+ * rules-only agent outside a switched workspace. Both conversions keep what
+ * the agent may do exactly. Pure, no I/O: the web app bundles it.
  */
 import { isHumanOnlyAction, toLegacyAction, toWorkspaceAction, WORKSPACE_ACTION_BY_LEGACY } from '@kortix/shared/workspace-actions';
 import { DEPRECATED_KORTIX_PERMISSION_ALIASES, expandKortixPermissionGroup, isEveryGrant, isKortixPermissionGroup } from './constants';
@@ -181,9 +186,10 @@ export type KortixPermissionsPlan =
     };
 
 /**
- * The reader's rewrite of an old `kortix_permissions` (deprecation
- * `agent-kortix-permissions`): exact, or keep the key. The key is kept where a
- * rewrite would change what the agent may do or which rules it runs under:
+ * The conversion of an old `kortix_permissions` into rules
+ * (`kortixPermissionsAsRules`: the switch to Drive-style access): exact, or
+ * keep the key. The key is kept where the rules would change what the agent
+ * may do or which rules it runs under:
  *
  * - `policy_sets.kortix` names a shared set: the rules cannot go there.
  * - the inline set already has permission rules: the key still decides.
@@ -272,14 +278,73 @@ export function validateKortixPermissionRules(agents: unknown, path: string, iss
         issues.push({ path: `${where}.match`, message: `"${match}" is an action only a person takes (a credential, a payment, deleting the workspace): allowing it grants nothing, the agent always asks.`, severity: 'warning' });
       }
     });
-    if (block.kortix_permissions === undefined || block.kortix_cli !== undefined) continue;
-    const plan = planKortixPermissionsRead(block.kortix_permissions, set);
-    if (plan.kind === 'keep') {
-      // Two answers to one question is an error; every other kept key is only deprecated.
-      const severity = plan.reason === 'set_has_permission_rules' ? 'error' : 'warning';
-      issues.push({ path: `${path}.${agent}.kortix_permissions`, message: KEEP_MESSAGES[plan.reason], severity });
+    // Two answers to one question: the key and permission rules beside it.
+    if (block.kortix_permissions !== undefined && block.kortix_cli === undefined && rulesOf(set).some(isKortixPermissionRule)) {
+      issues.push({ path: `${path}.${agent}.kortix_permissions`, message: KEEP_MESSAGES.set_has_permission_rules, severity: 'error' });
     }
   }
+}
+
+/** The fix id of the warning on `kortix_permissions` in a workspace with Drive-style access. */
+export const KORTIX_PERMISSIONS_KEY_FIX = 'agent-kortix-permissions';
+
+/**
+ * The warnings on `agents.<a>.kortix_permissions` in a workspace with
+ * Drive-style access (`path_access` on), where the agents' permissions are
+ * rules: the server adds them to its validation there, and no other
+ * validation says them. A key the rules can say exactly names the rules
+ * (`fix` {@link KORTIX_PERMISSIONS_KEY_FIX}); a key they cannot says why it
+ * stays. Both forms at once is the validator's error, not repeated here.
+ */
+export function kortixPermissionsKeyIssues(agents: unknown, path: string): ManifestIssue[] {
+  if (!isTable(agents)) return [];
+  const issues: ManifestIssue[] = [];
+  for (const [agent, block] of Object.entries(agents)) {
+    if (!isTable(block) || block.kortix_permissions === undefined || block.kortix_cli !== undefined) continue;
+    const set = isTable(block.policy_sets) ? block.policy_sets[KORTIX_PERMISSION_CONNECTOR] : undefined;
+    const plan = planKortixPermissionsRead(block.kortix_permissions, set);
+    const where = `${path}.${agent}.kortix_permissions`;
+    if (plan.kind === 'rewrite') {
+      issues.push({ path: where, message: KEY_IN_SWITCHED_WORKSPACE, severity: 'warning', fix: KORTIX_PERMISSIONS_KEY_FIX });
+    } else if (plan.reason !== 'set_has_permission_rules') {
+      issues.push({ path: where, message: KEEP_MESSAGES[plan.reason], severity: 'warning' });
+    }
+  }
+  return issues;
+}
+
+const KEY_IN_SWITCHED_WORKSPACE =
+  '`kortix_permissions` is the older form. With Drive-style access, an agent\'s Kortix permissions are rules in `policy_sets.kortix`, capped by its role: ' +
+  '`"*"` is `{ match: "workspace.*", action: always_run }`, a list is one Allow rule per permission then `{ match: "workspace.*", action: block }`. ' +
+  'The key still decides; the next save of the agent writes the rules.';
+
+/**
+ * `block` with its `kortix_permissions` written as permission rules of its
+ * own set on `kortix` ({@link planKortixPermissionsRead}: exact, or the key
+ * stays). The new set takes the key's place in the block. Null when nothing
+ * changes. The switch to Drive-style access runs it on every agent.
+ */
+export function kortixPermissionsAsRules(block: Record<string, unknown>): Record<string, unknown> | null {
+  // Beside the deprecated `kortix_cli` the pair is a conflict, and it stays an error (`agent-kortix-cli`).
+  if (block.kortix_permissions === undefined || block.kortix_cli !== undefined) return null;
+  const sets = block.policy_sets;
+  if (sets !== undefined && !isTable(sets)) return null;
+  const set = sets?.[KORTIX_PERMISSION_CONNECTOR];
+  const plan = planKortixPermissionsRead(block.kortix_permissions, set);
+  if (plan.kind === 'keep') return null;
+  const nextSets: Record<string, unknown> | undefined = plan.createSet
+    ? { ...(sets ?? {}), [KORTIX_PERMISSION_CONNECTOR]: { policies: plan.append } }
+    : plan.append.length > 0
+      ? { ...sets, [KORTIX_PERMISSION_CONNECTOR]: { ...(set as Record<string, unknown>), policies: [...rulesOf(set), ...plan.append] } }
+      : sets;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(block)) {
+    if (key === 'kortix_permissions') {
+      if (sets === undefined && nextSets !== undefined) out.policy_sets = nextSets;
+    } else if (key === 'policy_sets') out.policy_sets = nextSets;
+    else out[key] = value;
+  }
+  return out;
 }
 
 const KEEP_MESSAGES: Record<KortixPermissionsKeep, string> = {

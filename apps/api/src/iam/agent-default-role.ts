@@ -13,7 +13,10 @@
  * mean the same; the row makes the role explicit and shows it in the picker.
  *
  * - A new agent with `path_access` on starts as `member` (`startNewAgentRole`),
- *   and a renamed one keeps its role (`moveAgentRoles`). With it off, a new
+ *   and a renamed one keeps its role (`moveAgentRoles`) when the writer may
+ *   assign it (`writerMayChangeRolesOf`); else the old identity keeps it and
+ *   the new name starts as a new agent. A name the base declares, a disabled
+ *   agent too, is no new agent: its role stays. With the flag off, a new
  *   agent starts with no row, which reads as `agent-default`.
  * - `bindAgentDefaultRoles` (the `agent-role-backfill` worker job) writes the
  *   `agent-default` row for every agent that holds no role. It runs from new
@@ -40,8 +43,9 @@ export function isAgentDefaultRoleKey(key: string | null | undefined): boolean {
 
 /**
  * A new agent's role (AD86), where `path_access` is on: `member`, and only
- * that. The caller decides "new": an agent file a save adds, for an agent the
- * config did not declare before (config-grant-upkeep.ts). Its service account
+ * that. The caller decides "new": an agent file a save adds, for a name the
+ * config did not declare before, enabled or disabled (config-grant-upkeep.ts),
+ * or a rename whose writer may not move the old roles. Its service account
  * may hold roles from an earlier agent of the same name: they go, as its
  * config grants do (T16). With the flag off nothing is written: the agent
  * holds no role, which reads as `agent-default` (the backfill writes that
@@ -80,8 +84,11 @@ export async function startNewAgentRole(args: { accountId: string; projectId: st
 /**
  * A renamed agent keeps its role (AD86), where `path_access` is on: the roles
  * of the old name's service account (`from`, null when it had none) replace
- * those of the new name's (`to`). Otherwise a rename would drop a role and
- * read as `agent-default`, a wider reach, for anyone who may rename the file.
+ * those of the new name's (`to`, a name the base did not declare). Otherwise a
+ * rename would drop a role and read as `agent-default`, a wider reach, for
+ * anyone who may rename the file. The caller moves them only for a writer who
+ * may assign every one (`writerMayChangeRolesOf`): renaming an agent never
+ * hands its account `admin` or custom role to a name the writer picked.
  * Object grants are no role and stay (config-grant-upkeep.ts moves those).
  * Never throws; a failure is logged.
  */

@@ -163,13 +163,11 @@ flow(
         assertDenial(await secretsOf(modern, world.projectId), 'agent_scope_insufficient', 'project.secret.read');
       });
 
-      await ctx.step('kortix_permissions is deprecated (AD95): valid, one warning at agents.modern.kortix_permissions with fix agent-kortix-permissions', async () => {
+      await ctx.step('kortix_permissions validates with no issue on the agent', async () => {
         const r = await validate(canonical);
         r.status(200).body().has('$.valid', true);
-        const issues = r.json<{ issues: Array<Issue & { fix?: string }> }>().issues.filter((i) => i.path.startsWith('agents.modern.kortix_permissions'));
-        if (issues.length !== 1 || issues[0]!.severity !== 'warning' || issues[0]!.fix !== 'agent-kortix-permissions') {
-          throw new Error(`expected one deprecation warning, got ${JSON.stringify(issues)}`);
-        }
+        const issues = r.json<{ issues: Issue[] }>().issues.filter((i) => i.path.startsWith('agents.modern.kortix_permissions'));
+        if (issues.length) throw new Error(`canonical key produced issues: ${JSON.stringify(issues)}`);
       });
 
       await ctx.step('group wildcard validates, persists resolved leaves and grants only its group through HTTP', async () => {

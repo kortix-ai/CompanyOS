@@ -1,5 +1,4 @@
 import { describe, test, expect } from 'bun:test';
-import { agentBlockKortixPermissions } from '@kortix/manifest-schema';
 import { parseManifestString, serializeManifest } from '../projects/triggers';
 import { applyAgentScopeV2 } from '../projects/lib/agent-config-v2';
 import { extractAgents } from '../projects/agents';
@@ -33,7 +32,7 @@ describe('applyAgentScopeV2 — agents map scope edit', () => {
     const scout = (r.raw.agents as Record<string, any>).scout;
     expect(scout.connectors).toEqual(['github', 'linear']);
     // kortix_permissions + skills untouched.
-    expect(agentBlockKortixPermissions(scout)).toEqual(['project.gitops.push']);
+    expect(scout.kortix_permissions).toEqual(['project.gitops.push']);
     expect(scout.skills).toEqual(['research']);
   });
 
@@ -67,7 +66,7 @@ describe('applyAgentScopeV2 — agents map scope edit', () => {
     expect(scout).not.toHaveProperty('secrets');
     expect(scout).not.toHaveProperty('connectors');
     // Non-scope fields still preserved.
-    expect(agentBlockKortixPermissions(scout)).toEqual(['project.gitops.push']);
+    expect(scout.kortix_permissions).toEqual(['project.gitops.push']);
   });
 
   test('undeclared agent → notFound (route maps to 404)', () => {

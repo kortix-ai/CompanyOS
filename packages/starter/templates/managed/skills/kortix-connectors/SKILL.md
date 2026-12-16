@@ -37,7 +37,7 @@ Every connector declares the events it emits, next to its actions: `kortix event
    Never post a private link first and a shared one after it.
    Every member may connect their own account. A shared one
    (`--owner workspace`) needs `workspace.connector.connections.manage`: a
-   declared agent holds it through its role and `policy_sets.kortix`, My Kortix through
+   declared agent holds it through its `kortix_permissions`, My Kortix through
    its person's role (an owner, admin or manager). A refusal names the missing
    permission and who holds it.
 3. **Pick the account** (see `<accounts>`). With 2 or more accounts, pass

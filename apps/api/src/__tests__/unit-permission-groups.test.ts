@@ -17,7 +17,7 @@ test('every registered group resolves through the manifest adapter and authorize
     const resolved = canonicalizeGrantActions(grantFromLoadedAgents('worker', loaded));
     const members = expandKortixPermissionGroup(group);
     expect(members.length).toBeGreaterThan(0);
-    expect(new Set(resolved?.permissions as string[])).toEqual(new Set(members));
+    expect(resolved?.permissions).toEqual([...members]);
     for (const member of members) expect(agentMayPerform(resolved, member)).toBe(true);
     for (const human of HUMAN_ONLY) expect(agentMayPerform(resolved, human)).toBe(false);
   }

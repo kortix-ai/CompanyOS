@@ -7,7 +7,6 @@ import { describe, expect, test } from 'bun:test';
 import Ajv2020 from 'ajv/dist/2020';
 import { parse as parseYaml } from 'yaml';
 import {
-  agentBlockKortixPermissions,
   DEPRECATED_KORTIX_PERMISSION_ALIASES,
   GRANTABLE_KORTIX_PERMISSIONS,
   GRANTABLE_KORTIX_WORKSPACE_PERMISSIONS,
@@ -21,8 +20,7 @@ import { KORTIX_JSON_SCHEMA } from '../json-schema';
 function summarize(input: string) {
   const result = validateManifest(input);
   const errors = result.issues.filter((i) => i.severity === 'error');
-  // The move into rules (`agent-kortix-permissions`, AD95) is its own warning, tested in kortix-permission-rules.test.ts.
-  const warnings = result.issues.filter((i) => i.severity === 'warning' && i.fix !== 'agent-kortix-permissions');
+  const warnings = result.issues.filter((i) => i.severity === 'warning');
   return { valid: result.valid, errors, warnings };
 }
 
@@ -50,8 +48,7 @@ describe('kortix_permissions — canonical key', () => {
   test('a HUMAN_ONLY action validates with a warning that it grants nothing', () => {
     const r = summarize(doc('    kortix_permissions: [project.read, token.create, workspace.billing.write]\n'));
     expect(r.valid).toBe(true);
-    // Read as permission rules: the people-only Allow rules warn that they grant nothing.
-    expect(r.warnings.map((w) => w.path)).toEqual(['agents.w.policy_sets.kortix.policies[0].match', 'agents.w.policy_sets.kortix.policies[1].match']);
+    expect(r.warnings.map((w) => w.path)).toEqual(['agents.w.kortix_permissions[1]', 'agents.w.kortix_permissions[2]']);
   });
 });
 
@@ -60,7 +57,7 @@ describe('kortix_cli — deprecated key', () => {
     const result = validateManifest(doc('    kortix_cli: [project.read]\n'));
     expect(result.valid).toBe(true);
     expect(result.issues.find((i) => i.path === 'agents.w.kortix_cli')).toMatchObject({ severity: 'warning', fix: 'agent-kortix-cli' });
-    expect(agentBlockKortixPermissions((result.parsed?.agents as Record<string, Record<string, unknown>>).w!)).toEqual(['project.read']);
+    expect((result.parsed?.agents as Record<string, Record<string, unknown>>).w!.kortix_permissions).toEqual(['project.read']);
   });
 
   test('kortix_cli that disagrees with kortix_permissions stays an error', () => {

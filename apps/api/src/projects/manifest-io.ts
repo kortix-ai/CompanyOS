@@ -8,8 +8,6 @@ import {
   EVERY_GRANT,
   isManifestSyntaxError,
   isTable,
-  KORTIX_PERMISSION_CONNECTOR,
-  kortixPermissionRules,
   manifestCandidatePaths,
   parseManifestText,
   parseYamlDocument,
@@ -250,8 +248,7 @@ export function synthesizeBlankManifest(project: {
           extensions: EVERY_GRANT,
           connectors: EVERY_GRANT,
           secrets: EVERY_GRANT,
-          // Every Kortix permission its role allows (AD95: a rule of its own set on `kortix`).
-          policy_sets: { [KORTIX_PERMISSION_CONNECTOR]: { policies: kortixPermissionRules('all') } },
+          kortix_permissions: EVERY_GRANT,
         },
       },
     },

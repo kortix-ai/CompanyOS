@@ -39,7 +39,7 @@ import { db } from '../../shared/db';
 import { resolveTemplateBySlug } from '../../snapshots/templates';
 import { extractAgents, agentNotDeclaredError, grantsByAgent } from '../agents';
 import { builtinAgentConfigView, builtinAgentWriteRefusal, enabledBuiltinAgentKey, projectBuiltinAgents } from '../lib/my-kortix-agent';
-import { changedPolicySet } from '../../iam/agent-grant-ceiling';
+import { changedPolicySet, kortixPermissionBeyondCaller } from '../../iam/agent-grant-ceiling';
 import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
 import { isRepoFileNotFoundError } from '../git';
 import { configReaderAt, configReferences, rethrowConfigVolumeUnavailable, type ConfigRefReader } from '../config-source';
@@ -563,6 +563,7 @@ export function registerAgentConfigRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Set an agent\'s configuration',
+      description: 'A Kortix permission the save adds to the agent needs the caller to hold it (403 `grant_exceeds_own_access` naming it), as `POST /agents/{agentName}/grants` asks.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string(), agentName: z.string() }),
@@ -723,6 +724,12 @@ export function registerAgentConfigRoutes(): void {
       // Changing which policy set an agent runs under is a rule edit: a name, an inline set's content, or its accounts (`changedPolicySet`).
       const grantBefore = grantsByAgent(extractAgents(manifest)).get(agentName);
       const grantAfter = grantsByAgent(parsedCheck).get(agentName);
+      // Any caller, a person included, gives the agent only Kortix permissions it holds, on either store: the rule of
+      // `POST /agents/:name/grants`. Checked before anything is written; a governed agent is bounded again below.
+      const beyond = await kortixPermissionBeyondCaller(loaded.actor, projectId, grantBefore, grantAfter);
+      if (beyond) {
+        return c.json({ error: `You do not hold ${beyond} yourself, so you cannot give it to an agent.`, code: 'grant_exceeds_own_access', action: beyond }, 403);
+      }
       if (!checkedByStore && grantAfter && changedPolicySet(grantBefore, grantAfter) !== null) {
         await assertProjectCapability(
           c,

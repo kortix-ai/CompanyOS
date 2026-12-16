@@ -124,7 +124,8 @@ const TABLES = [
     see: {
       model: 'See [Models](/docs/guide#models).',
       tool_permissions: 'See [Tool permissions](#tool-permissions).',
-      policy_sets: 'See [Connector rules and approvals](#connector-rules-and-approvals) and [Agents](/docs/guide#agents).',
+      policy_sets: 'See [Connector rules and approvals](#connector-rules-and-approvals).',
+      kortix_permissions: 'See [Agents](/docs/guide#agents).',
     },
   },
   { heading: '### Registry entries' },

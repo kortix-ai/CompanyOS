@@ -15,7 +15,6 @@ import {
   readAgentBlockV2,
 } from '../projects/lib/agent-config-v2';
 import { parseManifestString, synthesizeBlankManifest } from '../projects/triggers';
-import { agentBlockKortixPermissions } from '@kortix/manifest-schema';
 import { extractAgents } from '../projects/agents';
 
 const V2 = `
@@ -46,10 +45,8 @@ describe('readAgentBlockV2', () => {
       connectors: ['github'],
       secrets: ['STRIPE_KEY'],
       skills: ['pdf-export'],
+      kortix_permissions: ['project.session.start'],
     });
-    // The reader holds the permissions as rules of the agent's own set on `kortix` (AD95).
-    expect(agentBlockKortixPermissions(read.block!)).toEqual(['project.session.start']);
-    expect(read.block).not.toHaveProperty('kortix_permissions');
     expect(read.block).not.toHaveProperty('repository_access');
     expect(read.block).not.toHaveProperty('workspace');
     expect(read.block).not.toHaveProperty('opencode');

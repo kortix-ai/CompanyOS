@@ -181,7 +181,7 @@ export async function splitAgentsForPathAccess(project: ProjectRow): Promise<Age
       }
       const access = accessResult(plan.access, hash);
       logger.info(
-        `[agent-split] project ${project.projectId}: moved ${plan.agents.length} agent(s) into their own files (${plan.inlined.length} prompt(s) inline, ${plan.removes.length} file(s) removed) in ${saved.versionId}; ${access.moved} access row(s) and ${access.inlined} own rule set(s) into the files; compiled config ${plan.etagUnchanged ? 'byte for byte the same' : 'the same but for agent order'}`,
+        `[agent-split] project ${project.projectId}: moved ${plan.agents.length} agent(s) into their own files (${plan.inlined.length} prompt(s) inline, ${plan.permissionRules.length} agent(s) with Kortix permissions as rules, ${plan.removes.length} file(s) removed) in ${saved.versionId}; ${access.moved} access row(s) and ${access.inlined} own rule set(s) into the files; compiled config ${plan.etagUnchanged ? 'byte for byte the same' : 'the same but for agent order'}`,
       );
       return { status: 'split', versionId: saved.versionId, agents: plan.agents.length, etagUnchanged: plan.etagUnchanged, access };
     }

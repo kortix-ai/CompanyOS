@@ -187,11 +187,13 @@ flow(
         const pulled = await memberCli.run(['config', 'pull', 'cfg', ...at]);
         check(pulled.exitCode === 0, 'the member pulls', pulled.all);
         const local = join(memberCli.cwd, 'cfg', 'agents', 'scout.yaml');
-        check(readFileSync(local, 'utf8') === SPLIT['agents/scout.yaml'], 'the pulled agents/scout.yaml is the head', readFileSync(local, 'utf8'));
+        // The switch wrote scout's Kortix permissions as kortix rules (AD95): the head is that file, not the committed one.
+        const pulledScout = readFileSync(local, 'utf8');
+        check(pulledScout === (await fileAtHead('agents/scout.yaml')), 'the pulled agents/scout.yaml is the head', pulledScout);
         writeFileSync(local, scoutWith('Finds sources, pushed by a member.'));
         const r = await memberCli.run(['config', 'push', 'cfg', ...at]);
         check(r.exitCode === 1 && r.stderr.includes(`Change request #${number} holds another change of agents/scout.yaml`), 'the overlap refusal', r.all);
-        writeFileSync(local, SPLIT['agents/scout.yaml']!);
+        writeFileSync(local, pulledScout);
         check((await head()) === before, 'the head is unchanged', await head());
       });
 

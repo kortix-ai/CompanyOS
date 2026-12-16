@@ -986,6 +986,47 @@ function refuseDriveRow(code: string, error: string): never {
 }
 
 /**
+ * Whether `writer` may revoke and assign every role row (no object) the given
+ * service accounts hold: the authority {@link assertWriterMayAssign} asks of
+ * each row. A config save that renames an agent moves its roles to the new
+ * name only then (config-grant-upkeep.ts): the save itself needs only write
+ * on the agent files, never the authority to move an account `admin` or a
+ * custom role. `SYSTEM_ACTOR` (Kortix itself) may.
+ */
+export async function writerMayChangeRolesOf(writer: Writer, accountId: string, serviceAccountIds: readonly string[]): Promise<boolean> {
+  if (writer === SYSTEM_ACTOR || serviceAccountIds.length === 0) return true;
+  const rows = await db
+    .select({
+      roleId: roleAssignments.roleId,
+      key: iamRoles.key,
+      roleScopeType: iamRoles.scopeType,
+      roleAccountId: iamRoles.accountId,
+      scopeType: roleAssignments.scopeType,
+      scopeId: roleAssignments.scopeId,
+    })
+    .from(roleAssignments)
+    .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
+    .where(
+      and(
+        eq(roleAssignments.accountId, accountId),
+        eq(roleAssignments.principalType, 'service_account'),
+        inArray(roleAssignments.principalId, [...serviceAccountIds]),
+        isNull(roleAssignments.objectType),
+      ),
+    );
+  for (const row of rows) {
+    const role: ResolvedRole = { roleId: row.roleId, key: row.key, scopeType: row.roleScopeType as ScopeType, isSystem: row.roleAccountId === null };
+    try {
+      await assertWriterMayAssign(writer, accountId, role, row.scopeType as ScopeType, row.scopeId, null);
+    } catch (err) {
+      if (err instanceof HTTPException && err.status === 403) return false;
+      throw err;
+    }
+  }
+  return true;
+}
+
+/**
  * May this writer hand out this role, here?
  *
  * The action is chosen by WHAT is being granted, so the ceiling cannot be

@@ -26,8 +26,8 @@ A flag-gated skill exists only while its flag is on.
   your agent's environment declares a clone in `repos` (your prompt then names
   it and its setup progress). Otherwise `kortix workspaces clone` clones the
   repository onto your session branch. Send it with `kortix cr`; config: `<config>`.
-- Only your session branch accepts your push. The push needs an Allow
-  rule for `workspace.gitops.read` in your agent's `policy_sets.kortix`.
+- Only your session branch accepts your push. The push needs
+  `workspace.gitops.read` in your agent's Kortix permissions (`kortix_permissions`).
 - You hold your own access, like a person: never your person's private accounts, keys or secrets. Refused something a grant fixes (`403` with
   `request_access` and `ask`)? Run the `ask` line once: `kortix access ask <app|connector|secret|permission|skill|command|extension|tool|folder> <id> --reason "<why>"`
   (a folder: `<drive id>:<path>`, `--level read|write|manage`). A person decides; you get a message. Tell the user what waits; go on or end the turn.
@@ -59,7 +59,7 @@ Explicit download formats and other file outputs use `kortix-drives`; do not sub
 `kortix.yaml` and the files it names (prompts, skills, tools, commands, extensions, triggers) change only with `kortix config`, on every workspace. Never clone, branch or `git push` for config.
 1. `kortix config pull <dir>`: a new folder the first time; pull again before each change (your edits stay). Edit there until `kortix validate` exits 0.
 2. `kortix config push <dir> -m "<imperative summary>"`, then do what it prints. `Saved version vc_…`: live in new sessions and, when idle, in running ones. Report it; ask nobody to approve it.
-   Exit 3, `A person must merge change request #<n>`: nothing saved, the change waits as a suggestion. Where Drive-style access is on, write on a path saves and read suggests; the permission lines of an agent (`connectors`, `secrets`, `apps`, `policy_sets` with its Kortix permissions, `tools`, `skills`) need manage on its file (`/Config/agents/<name>.yaml`). A person with write accepts it (`kortix cr ls --suggestions`). Tell the user the reason in one line, and who may give you write (`kortix drive access <path>`), then end the turn; the merge wakes you. Exit 1 with `<path>.mine`: merge it into `<path>`, delete it, push again.
+   Exit 3, `A person must merge change request #<n>`: nothing saved, the change waits as a suggestion. Where Drive-style access is on, write on a path saves and read suggests; the permission lines of an agent (`kortix_permissions`, `connectors`, `secrets`, `apps`, `policy_sets`, `tools`, `skills`) need manage on its file (`/Config/agents/<name>.yaml`). A person with write accepts it (`kortix cr ls --suggestions`). Tell the user the reason in one line, and who may give you write (`kortix drive access <path>`), then end the turn; the merge wakes you. Exit 1 with `<path>.mine`: merge it into `<path>`, delete it, push again.
    Config in Git: push opens a CR as `kortix cr open` does; go on at `<change-requests>` step 5. Its merge wakes you too: add no loop or trigger for it. `kortix config restore <version>` only when the user asks.
 </config>
 <change-requests>
@@ -243,7 +243,7 @@ agents:
     extensions: [audit]
     connectors: "*"
     secrets: [ORDERS_API_KEY]
-    policy_sets: { kortix: { policies: [{ match: workspace.gitops.read, action: always_run }, { match: workspace.gitops.push, action: always_run }] } }
+    kortix_permissions: [workspace.read, workspace.gitops.read, workspace.gitops.push]
   researcher:
     prompt: Research the question. Cite every source.
     tools: [read, grep, web_search, scrape_webpage]
@@ -276,8 +276,8 @@ triggers:
   A `tools:` registry entry with a Kortix tool's name replaces that tool.
 - `tool_permissions` (old name `permission`): per key `allow | ask | deny`,
   or a pattern map where the longest matching pattern wins. Omitted: `allow`.
-- Kortix permissions: `policy_sets.kortix` rules on `workspace.*` names, capped
-  by the agent's role. `kortix validate --scopes` lists them. You grant only what you hold.
+- `kortix_permissions`: what the agent may do to the workspace, within its role. With
+  Drive-style access: rules in `policy_sets.kortix` (`kortix-yaml.md`). `--scopes` lists values. You grant only what you hold.
 - `env.required`: a session starts without it; its prompt names a missing one (`<credentials>`).
 - A skill: `skills/<name>/SKILL.md`, the folder named like the skill, not
   `kortix-*`; frontmatter `name` and a quoted `description` that says when

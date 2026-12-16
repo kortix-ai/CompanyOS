@@ -6,10 +6,11 @@
  *
  *   Role          the most it can reach, like a person's role (AD86: the IAM
  *                 ceiling, any role of the account's catalog but the owner)
- *   Kortix API    the permission rule on every Kortix action (AD95: Allow is
- *                 `workspace.*` always_run in its `kortix` set; no rule is
- *                 Block, the default). A list from an old `kortix_permissions`
- *                 shows as its rules, below.
+ *   Kortix API    Allow or Block on every Kortix action. The API serves and
+ *                 takes it as `kortix_permissions` (`"*"` / none, Block the
+ *                 default) and saves it in the workspace's form: with
+ *                 Drive-style access a `workspace.*` rule of the agent's
+ *                 `kortix` set (AD95), else the key. A list shows below.
  *   Rules         per topic and per action: Allow, Ask or Block, the agent's
  *                 own rule set on the `kortix` connector
  *
@@ -70,7 +71,7 @@ export function AgentKortixView({
   projectId: string;
   agentName: string;
   agentLabel: string;
-  /** The agent's Kortix permissions as the API serves them (`kortix_permissions`, read from its `kortix` rules): the editor's draft, or the committed block when read-only. */
+  /** The agent's Kortix permissions as the API serves them (`kortix_permissions`, from the key or its `kortix` rules): the editor's draft, or the committed block when read-only. */
   kortixPermissions: AgentGrantSetV2 | undefined;
   /** Sets the Kortix API rule: Allow every action (`"*"`), or none (Block, the default). Absent when read-only. */
   onKortixChange?: (on: boolean) => void;
@@ -252,7 +253,7 @@ export function AgentKortixView({
             )}
           </div>
         </SettingRow>
-        {/* AD95: no on/off field. The rule on every Kortix action: Allow, or Block (no rule, the default). */}
+        {/* AD95: Allow or Block on every Kortix action (Block, the default). The server saves it in the workspace's form. */}
         <SettingRow label={t('kortixApi')} help={t('kortixApiHelp', { agent: agentLabel })}>
           <div className="flex sm:justify-end" data-testid="agent-kortix-api-rule">
             <AllowAskBlockControl

@@ -193,7 +193,7 @@ banded rows. Credential and sharing boundaries are in `<publish>`.
 | `kortix artifacts versions` / `restore` / `rename` / `pin` / `unpin` / `rm` | manage |
 
 Add `--json` for machine-readable output. Permissions (a role's, and for an
-agent its `policy_sets.kortix` rules in kortix.yaml, within its role):
+agent its `kortix_permissions` in kortix.yaml):
 
 | Permission | Lets you |
 |---|---|

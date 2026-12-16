@@ -32,12 +32,13 @@
  * Humans and sessions that borrow a human's authority are not affected.
  */
 import type { AgentGrant } from '@kortix/db';
-import { AGENT_DEFAULT_CEILING } from './agent-principal';
+import { toLegacyAction, toWorkspaceAction } from '@kortix/shared/workspace-actions';
+import { AGENT_DEFAULT_CEILING, HUMAN_ONLY_ACTIONS } from './agent-principal';
 import { AgentGrantMap } from './agent-grant-map';
 import { authorize } from './authorize';
 import { buildDenialError } from './denial-message';
 import type { Actor } from './actor';
-import { DEFAULT_TARGET, findGrantEscalation, POLICY_SET_WRITE_PERMISSION, type GrantEscalation } from './grant-escalation';
+import { DEFAULT_TARGET, findGrantEscalation, grantAdditions, POLICY_SET_WRITE_PERMISSION, type GrantEscalation } from './grant-escalation';
 
 // The request readers `isGovernedAgentWriter` and `assertNoGrantEscalation`
 // read the Hono context, so they live in `middleware/agent-grant-ceiling.ts`;
@@ -132,4 +133,27 @@ export async function assertNoGrantEscalationBy(
     'agent_grant_escalation',
     `Agent "${writer.agent}" cannot grant ${what} to agent "${escalation.target}": it does not hold it. An agent grants only what it holds.`,
   );
+}
+
+/**
+ * The first Kortix permission a write adds to one agent's grant that the
+ * caller does not hold, in its workspace name, or null. Any caller, a person
+ * included, gives an agent only what it holds: the rule of `POST
+ * /agents/:name/grants` (403 `grant_exceeds_own_access`), asked by every route
+ * that saves an agent's Kortix permissions. A people-only action is not
+ * asked: no agent holds it, whatever its grant says.
+ */
+export async function kortixPermissionBeyondCaller(
+  actor: Actor,
+  projectId: string,
+  before: AgentGrant | undefined,
+  after: AgentGrant | undefined,
+): Promise<string | null> {
+  if (!after) return null;
+  const added = grantAdditions(before, after).permissions;
+  for (const action of added === 'all' ? [...AGENT_DEFAULT_CEILING] : added) {
+    if (HUMAN_ONLY_ACTIONS.has(toLegacyAction(action))) continue;
+    if (!(await authorize(actor, action, { type: 'project', id: projectId })).allowed) return toWorkspaceAction(action);
+  }
+  return null;
 }

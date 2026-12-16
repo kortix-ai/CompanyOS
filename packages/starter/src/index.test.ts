@@ -169,10 +169,8 @@ describe('getStarterFiles', () => {
     const agents = manifest.slice(manifest.indexOf('\nagents:\n'));
     const names = [...agents.matchAll(/^  ([a-z][a-z0-9-]*):$/gm)].map((m) => m[1]);
     expect(names).toEqual(['worker']);
-    // Allow on `workspace.*` holds workspace.gitops.read: `kortix workspaces clone` works. No `workspace:` key: that is gone.
-    // AD95: the permissions are rules of the agent's own set on the `kortix` connector, no `kortix_permissions` field.
-    expect(agents).toMatch(/^    policy_sets:\n      kortix:\n        policies:\n          - \{ match: "workspace\.\*", action: always_run \}$/m);
-    expect(agents).not.toMatch(/kortix_permissions/);
+    // `"*"` holds workspace.gitops.read: `kortix workspaces clone` works. No `workspace:` key: that is gone.
+    expect(agents).toMatch(/^    kortix_permissions: "\*"$/m);
     expect(agents).not.toMatch(/^\s*workspace:/m);
   });
 

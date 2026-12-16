@@ -9,8 +9,9 @@
  *   backfill (a governed list, a governed `all`, an ungoverned session a
  *   person drives, an ungoverned run nobody drives), and stays unactivated.
  * - With `path_access` on, a new agent file's agent starts as `member` (an
- *   earlier role of its name goes), and a renamed agent keeps its role. With
- *   it off, a new agent holds no role.
+ *   earlier role of its name goes), and a renamed agent keeps its role when
+ *   the writer may assign it. A name the base declares disabled is no new
+ *   agent. With it off, a new agent holds no role.
  * - An agent may hold the account `admin` role; a bot and `owner` may not.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -22,7 +23,8 @@ import { authorize, clearAuthorizeCaches } from '../iam/authorize';
 import { actorForToken, actorForUser } from '../iam/actor';
 import { AGENT_DEFAULT_CEILING } from '../iam/agent-principal';
 import { AGENT_DEFAULT_ROLE_KEY, bindAgentDefaultRoles } from '../iam/agent-default-role';
-import { assignRole } from '../iam/assignments';
+import { assignRole, writerMayChangeRolesOf } from '../iam/assignments';
+import type { Actor } from '../iam/actor';
 import { loadPermissionCatalog } from '../iam/catalog';
 import { VALID_ACTIONS } from '../iam/actions';
 import { AgentGrantMap } from '../iam/agent-grant-map';
@@ -37,6 +39,9 @@ const FLAG_PROJECT_ACCOUNT = crypto.randomUUID();
 const FLAG_PROJECT = crypto.randomUUID();
 const OWNER = crypto.randomUUID();
 const LAUNCHER = crypto.randomUUID();
+/** The owner and a project manager of the flagged workspace's account. */
+const FLAG_OWNER = crypto.randomUUID();
+const FLAG_MANAGER = crypto.randomUUID();
 
 /** The agents of the workspace: each one's service account and session token. */
 const AGENTS = {
@@ -88,9 +93,19 @@ async function activated(name: AgentName): Promise<boolean> {
   return actor.credential.kind === 'agent_session' && actor.credential.activated;
 }
 
-/** A save's grant upkeep in `projectId`: `added`/`removed` agent files, the agents declared before and after. */
-async function saveAgents(projectId: string, accountId: string, on: boolean, change: { added: string[]; removed?: string[]; before: string[]; after: string[] }) {
+/**
+ * A save's grant upkeep in `projectId`: `added`/`removed` agent files, the enabled agents before and after,
+ * the names the base declares disabled (`disabledBefore`), and who saved it (`writer`; none: Kortix itself).
+ */
+async function saveAgents(
+  projectId: string,
+  accountId: string,
+  on: boolean,
+  change: { added: string[]; removed?: string[]; before: string[]; after: string[]; disabledBefore?: string[]; writer?: Actor },
+) {
   const grants = (names: string[]) => new AgentGrantMap(names.map((agent) => [agent, { agent, permissions: 'all', connectors: 'all' }]), { governed: true, defaultGrant: null });
+  const declared = new Set([...change.before, ...(change.disabledBefore ?? [])]);
+  const writer = change.writer;
   await keepConfigGrantsInLine({
     project: { accountId, projectId, metadata: {} },
     root: 'kortix.yaml',
@@ -105,6 +120,8 @@ async function saveAgents(projectId: string, accountId: string, on: boolean, cha
     on,
     mayShare: null,
     sharesAllFiles: null,
+    declaredBefore: (name) => declared.has(name),
+    mayChangeRoles: writer ? (ids) => writerMayChangeRolesOf(writer, accountId, ids) : null,
   });
 }
 
@@ -125,7 +142,14 @@ beforeAll(async () => {
     { userId: OWNER, accountId: ACCOUNT, accountRole: 'owner', isSuperAdmin: false },
     { userId: LAUNCHER, accountId: ACCOUNT, accountRole: 'member', isSuperAdmin: false },
   ]);
-  await insertIntoView(db, projectMembers, [{ accountId: ACCOUNT, projectId: PROJECT, userId: LAUNCHER, projectRole: 'member' }]);
+  await insertIntoView(db, accountMembers, [
+    { userId: FLAG_OWNER, accountId: FLAG_PROJECT_ACCOUNT, accountRole: 'owner', isSuperAdmin: false },
+    { userId: FLAG_MANAGER, accountId: FLAG_PROJECT_ACCOUNT, accountRole: 'member', isSuperAdmin: false },
+  ]);
+  await insertIntoView(db, projectMembers, [
+    { accountId: ACCOUNT, projectId: PROJECT, userId: LAUNCHER, projectRole: 'member' },
+    { accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, userId: FLAG_MANAGER, projectRole: 'manager' },
+  ]);
   for (const name of Object.keys(AGENTS) as AgentName[]) {
     sa[name] = await insertServiceAccount(ACCOUNT, PROJECT, name);
     const tokenId = crypto.randomUUID();
@@ -232,6 +256,40 @@ describe.if(hasDatabase)('AD86: the agent-default role', () => {
                     from kortix.roles where account_id is null and key = 'admin' and scope_type = 'account'`);
     await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['ranger'], removed: ['scout'], before: ['scout'], after: ['ranger'] });
     expect([await rolesOf(ranger), await rolesOf(scout)]).toEqual([['manager'], []]);
+  });
+
+  test('path_access on: an agent the base declares disabled is no new agent, so its own file keeps its role', async () => {
+    const sleeper = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'sleeper' });
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${sleeper}, role_id, 'account'
+                    from kortix.roles where account_id is null and key = 'admin' and scope_type = 'account'`);
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, {
+      added: ['sleeper'], before: [], disabledBefore: ['sleeper'], after: ['sleeper'], writer: actorForUser(FLAG_MANAGER, FLAG_PROJECT_ACCOUNT),
+    });
+    expect(await rolesOf(sleeper)).toEqual(['admin']);
+  });
+
+  test('path_access on: a rename moves a role only for a writer who may assign it; otherwise the new name starts as member', async () => {
+    const chief = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'chief' });
+    const deputy = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'deputy' });
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${chief}, role_id, 'account'
+                    from kortix.roles where account_id is null and key = 'admin' and scope_type = 'account'`);
+    // A project manager may not assign the account admin role (member.update): the role stays where an administrator put it.
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, {
+      added: ['deputy'], removed: ['chief'], before: ['chief'], after: ['deputy'], writer: actorForUser(FLAG_MANAGER, FLAG_PROJECT_ACCOUNT),
+    });
+    expect([await rolesOf(deputy), await rolesOf(chief)]).toEqual([['member'], ['admin']]);
+    // The owner may: their rename moves it.
+    const captain = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'captain' });
+    const major = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'major' });
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${captain}, role_id, 'account'
+                    from kortix.roles where account_id is null and key = 'admin' and scope_type = 'account'`);
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, {
+      added: ['major'], removed: ['captain'], before: ['captain'], after: ['major'], writer: actorForUser(FLAG_OWNER, FLAG_PROJECT_ACCOUNT),
+    });
+    expect([await rolesOf(major), await rolesOf(captain)]).toEqual([['admin'], []]);
   });
 
   test('path_access off: a new agent holds no role, which reads as agent-default', async () => {

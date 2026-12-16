@@ -49,6 +49,12 @@
  *   JSON, and so `agentConfigEtag`, stays byte for byte.
  * With `access` (the switch passes it), the project's access rows move into
  * the agents' blocks in the same version (`moveAccessIntoAgents`).
+ * Each agent's `kortix_permissions` becomes permission rules of its own set
+ * on `kortix` in the same version (AD95, `kortixPermissionsAsRules`): a
+ * workspace with Drive-style access holds its agents' Kortix permissions as
+ * rules. The conversion is exact or keeps the key, and the split refuses
+ * (500 `agent_split_changes_agents`) when an agent's permissions would read
+ * differently after it.
  * A tree already in this layout, whose YAML already says what the rows say,
  * plans `unchanged`: no version.
  */
@@ -57,11 +63,14 @@ import {
   YAML_TEXT_MAX_CHARS,
   frontmatterBody,
   hasManifestImports,
+  agentBlockKortixPermissions,
   isTable,
+  kortixPermissionsAsRules,
   legacyFormatOf,
   parseManifestText,
   resolveManifestImportsSync,
   safeAgentFile,
+  sameKortixPermissions,
   usableManifest,
   validateManifest,
   type ManifestImportReaderSync,
@@ -123,6 +132,8 @@ export type AgentSplitPlan =
       agents: string[];
       /** The agents whose `prompt_file` went inline. */
       inlined: string[];
+      /** The agents whose `kortix_permissions` became permission rules of their `kortix` set (AD95). */
+      permissionRules: string[];
       /** Prompt files that went inline and stay (still named, or an instruction file). */
       keptPromptFiles: string[];
       /** The compiled config is the same JSON before and after: `agentConfigEtag` does not change. */
@@ -211,6 +222,7 @@ interface Drafted {
   inlined: string[];
   promptFiles: string[];
   access: AgentSplitAccessSummary | undefined;
+  permissionRules: string[];
 }
 
 /** Plan the split of `input`; see the header. */
@@ -246,7 +258,8 @@ export function planAgentSplit(input: AgentSplitInput): AgentSplitPlan {
       reasons,
     });
   }
-  const agents = moved ? moved.move.agents : prompted.agents;
+  const converted = withKortixPermissionRules(moved ? moved.move.agents : prompted.agents);
+  const agents = converted.agents;
   const access: AgentSplitAccessSummary | undefined = moved ? { moved: moved.move.moved, skipped: moved.move.skipped, inlined: moved.move.inlined } : undefined;
   const targets = new Map(
     names.map((name) => {
@@ -268,7 +281,30 @@ export function planAgentSplit(input: AgentSplitInput): AgentSplitPlan {
     const changes = input.access ? accessChanges(resolved.raw, resolved.raw, input.access) : null;
     return changes ?? { status: 'unchanged', agents: names.length, ...(access ? { access } : {}) };
   }
-  return checkedSplit(input, { before: resolved, names, targets, written, removes: placement.removes, inlined, promptFiles, access });
+  return checkedSplit(input, { before: resolved, names, targets, written, removes: placement.removes, inlined, promptFiles, access, permissionRules: converted.names });
+}
+
+/**
+ * The agents with each `kortix_permissions` written as permission rules of
+ * its own set on `kortix` (AD95, `kortixPermissionsAsRules`: exact, or the
+ * key stays), and the names of the agents it changed.
+ */
+function withKortixPermissionRules(agents: Record<string, unknown>): { agents: Record<string, unknown>; names: string[] } {
+  const out: Record<string, unknown> = {};
+  const names: string[] = [];
+  for (const [name, block] of Object.entries(agents)) {
+    const rules = isTable(block) ? kortixPermissionsAsRules(block) : null;
+    if (rules) names.push(name);
+    out[name] = rules ?? block;
+  }
+  return { agents: out, names };
+}
+
+/** The agents whose Kortix permissions read differently in `after` than in `before` (`agentBlockKortixPermissions`). */
+function changedKortixPermissions(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
+  const table = (value: unknown) => (isTable(value) ? value : {});
+  const [was, now] = [table(before.agents), table(after.agents)];
+  return Object.keys(was).filter((name) => !sameKortixPermissions(agentBlockKortixPermissions(table(was[name])), agentBlockKortixPermissions(table(now[name]))));
 }
 
 /** The tree after the draft: read again, its prompt files decided, and its compile compared with the one before. */
@@ -308,6 +344,13 @@ function checkedSplit(input: AgentSplitInput, draft: Drafted): AgentSplitPlan {
   if (changed.agents.length > 0 || changed.keys.length > 0) {
     return refused(500, 'agent_split_changes_agents', `The split would change the compiled config (${[...changed.agents.map((a) => `agent ${a}`), ...changed.keys].slice(0, 5).join(', ')}). Nothing was saved.`, changed);
   }
+  const permissionsChanged = changedKortixPermissions(draft.before.raw, resolved.raw);
+  if (permissionsChanged.length > 0) {
+    return refused(500, 'agent_split_changes_agents', `The split would change the Kortix permissions of ${permissionsChanged.slice(0, 5).map((a) => `agent ${a}`).join(', ')}. Nothing was saved.`, {
+      agents: permissionsChanged.slice(0, 50),
+      keys: ['kortix_permissions'],
+    });
+  }
   const changes = input.access ? accessChanges(draft.before.raw, resolved.raw, input.access) : null;
   if (changes) return changes;
   return {
@@ -316,6 +359,7 @@ function checkedSplit(input: AgentSplitInput, draft: Drafted): AgentSplitPlan {
     removes: [...draft.removes, ...promptRemoves],
     agents: draft.names,
     inlined: draft.inlined,
+    permissionRules: draft.permissionRules,
     keptPromptFiles: [...kept],
     etagUnchanged: beforeSet === afterSet,
     ...(draft.access ? { access: draft.access } : {}),

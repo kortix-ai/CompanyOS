@@ -461,7 +461,7 @@
               },
               "repos": {
                 "type": "array",
-                "description": "Explicit clones of the workspace repository, on the session branch. Needs an Allow rule for `workspace.gitops.read` in the agent's `policy_sets.kortix`. None by default.",
+                "description": "Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent's Kortix permissions (`kortix_permissions`, or an Allow rule in `policy_sets.kortix`). None by default.",
                 "items": {
                   "type": "object",
                   "properties": {
@@ -4558,7 +4558,7 @@
             "default": "none"
           },
           "kortix_permissions": {
-            "description": "Deprecated: the agent's Kortix permissions are Allow rules in its `policy_sets.kortix` (a `match` that starts with `workspace.`). Readers rewrite this list into those rules; every Kortix write saves them.",
+            "description": "Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions. The older form: a workspace with Drive-style access writes the agent's Kortix permissions as rules in `policy_sets.kortix` (the switch converts this key), and every reader takes either form.",
             "oneOf": [
               {
                 "type": "array",
@@ -4871,8 +4871,7 @@
                 ]
               }
             ],
-            "default": "none",
-            "deprecated": true
+            "default": "none"
           },
           "environment": {
             "type": "string",
@@ -5474,7 +5473,7 @@
                   },
                   "repos": {
                     "type": "array",
-                    "description": "Explicit clones of the workspace repository, on the session branch. Needs an Allow rule for `workspace.gitops.read` in the agent's `policy_sets.kortix`. None by default.",
+                    "description": "Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent's Kortix permissions (`kortix_permissions`, or an Allow rule in `policy_sets.kortix`). None by default.",
                     "items": {
                       "type": "object",
                       "properties": {

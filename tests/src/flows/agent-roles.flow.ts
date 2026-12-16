@@ -9,9 +9,12 @@
  * a new agent starts as `member`; with it off, as before, with no role
  * (IAM-72).
  *
- * AD95: `kortix_permissions` leaves the agent file. A list still reads, with a
- * deprecation warning, and decides exactly as before (IAM-73); a save writes
- * the rules into `policy_sets.kortix` (IAM-74).
+ * AD95: an agent's Kortix permissions have two forms, and every reader takes
+ * both. Without Drive-style access the key `kortix_permissions` stays the
+ * written form: no warning, and every save writes the key (IAM-73). The switch
+ * to Drive-style access converts each key into rules of the agent's own set on
+ * `kortix` (`policy_sets.kortix`), a save there writes the rules, and the
+ * workspace's validation warns about the key (IAM-74).
  *
  * Every name, email and value here is synthetic.
  */
@@ -32,6 +35,8 @@ const AGENT_GRANTS = '/v1/workspaces/:projectId/agents/:agentName/grants';
 const VALIDATE = '/v1/workspaces/:projectId/manifest/validate';
 const IMPORT = '/v1/admin/api/projects/:id/config-volume/import';
 const FEATURES = '/v1/admin/api/projects/:id/features';
+const CONTENT = '/v1/workspaces/:projectId/files/content';
+const VERSIONS = '/v1/workspaces/:projectId/config/versions';
 
 type RoleRow = { assignment_id: string; role_key: string; scope_type: string; source: string; object_type: string | null };
 type Issue = { path: string; message: string; severity: 'error' | 'warning'; fix?: string };
@@ -340,94 +345,16 @@ flow(
   },
 );
 
-// ── IAM-73 — an old kortix_permissions list: a warning, the same answers ────
+// ── IAM-73 — without Drive-style access: both forms read, every save writes the key ──
 flow(
   'IAM-73',
   {
     domain: 'iam',
     requires: ['database'],
-    timeoutMs: 180_000,
+    timeoutMs: 240_000,
     routes: [
       `POST ${VALIDATE}`,
       `GET ${AGENT_CONFIG}`,
-      'GET /v1/accounts/:accountId/iam/agent-identities',
-      'GET /v1/connectors/workspaces/:projectId/catalog',
-      'GET /v1/workspaces/:projectId/sessions',
-      'GET /v1/workspaces/:projectId/secrets',
-    ],
-  },
-  async (ctx) => {
-    const team = await ctx.fixtures.team();
-    const project = await team.project({ managedGit: true });
-    const world = await AgentPrincipalsWorld.open(ctx, { accountId: team.id, projectId: project.id });
-    const p = project.id;
-    const sandbox = new CliSandbox('iam73');
-    const listForm = manifestOf('iam73', { auditor: '    kortix_permissions: [workspace.session.read]\n' });
-    const ruleForm = manifestOf('iam73', {
-      auditor: '    policy_sets:\n      kortix:\n        policies:\n          - { match: workspace.session.read, action: always_run }\n          - { match: "workspace.*", action: block }\n',
-    });
-    const answers = async (s: AgentSession) => {
-      (await sessionsOf(s, p)).status(200);
-      const refused = await secretsOf(s, p);
-      assertDenial(refused, 'agent_scope_insufficient', 'project.secret.read');
-      if (refused.json<{ operation?: string }>().operation !== 'secrets.list') fail('the refusal names secrets.list', refused.text());
-    };
-    try {
-      await ctx.step('POST /manifest/validate on the list form → 200 valid, one warning at agents.auditor.kortix_permissions, fix agent-kortix-permissions', async () => {
-        const r = await world.owner.post(VALIDATE, { raw: listForm }, { params: { projectId: p } });
-        r.status(200).body().has('$.valid', true);
-        const issues = r.json<{ issues: Issue[] }>().issues.filter((i) => i.path.startsWith('agents.auditor'));
-        if (issues.length !== 1 || issues[0]!.severity !== 'warning' || issues[0]!.fix !== 'agent-kortix-permissions' || issues[0]!.path !== 'agents.auditor.kortix_permissions') {
-          fail('one deprecation warning', issues);
-        }
-      });
-
-      await ctx.step('the real CLI: kortix validate --json on the list form → exit 0 with the same warning; on the rule form → exit 0, no issue on auditor', async () => {
-        sandbox.writeFile('kortix.yaml', listForm);
-        const old = await sandbox.run(['validate', '--json', '--no-dockerfile-lint']);
-        if (old.exitCode !== 0) fail('exit 0 on the list form', old.all);
-        const report = JSON.parse(old.stdout.trim()) as { issues: Issue[] };
-        if (!report.issues.some((i) => i.severity === 'warning' && i.path === 'agents.auditor.kortix_permissions' && i.fix === 'agent-kortix-permissions')) {
-          fail('the CLI reports the deprecation warning', old.stdout.slice(0, 600));
-        }
-        sandbox.writeFile('kortix.yaml', ruleForm);
-        const current = await sandbox.run(['validate', '--json', '--no-dockerfile-lint']);
-        if (current.exitCode !== 0) fail('exit 0 on the rule form', current.all);
-        const clean = (JSON.parse(current.stdout.trim()) as { issues: Issue[] }).issues.filter((i) => i.path.startsWith('agents.auditor'));
-        if (clean.length !== 0) fail('no issue on the rule form', clean);
-      });
-
-      await ctx.step('commit the list form; GET the agent config → its Kortix permissions read [workspace.session.read]', async () => {
-        await world.writeManifest(listForm);
-        const config = await world.owner.get(AGENT_CONFIG, { params: { projectId: p, agentName: 'auditor' } });
-        config.status(200);
-        const permissions = config.json<{ block?: { kortix_permissions?: unknown } }>().block?.kortix_permissions;
-        if (JSON.stringify(permissions) !== JSON.stringify(['workspace.session.read'])) fail('the permissions read back', permissions);
-      });
-
-      await ctx.step('a session of the list form: sessions → 200, secrets → 403 agent_scope_insufficient naming secrets.list', async () => {
-        await answers(await world.mintAgentSession({ agent: 'auditor', launcher: ctx.P.OWNER }));
-      });
-
-      await ctx.step('commit the rule form; a new session gets the same answers', async () => {
-        await world.writeManifest(ruleForm);
-        await answers(await world.mintAgentSession({ agent: 'auditor', launcher: ctx.P.OWNER }));
-      });
-    } finally {
-      sandbox.dispose();
-      await world.close();
-    }
-  },
-);
-
-// ── IAM-74 — a save writes policy_sets.kortix ────────────────────────────────
-flow(
-  'IAM-74',
-  {
-    domain: 'iam',
-    requires: ['database'],
-    timeoutMs: 180_000,
-    routes: [
       `PUT ${AGENT_CONFIG}`,
       `POST ${AGENT_GRANTS}`,
       'GET /v1/accounts/:accountId/iam/agent-identities',
@@ -442,13 +369,58 @@ flow(
     const project = await team.project({ managedGit: true });
     const world = await AgentPrincipalsWorld.open(ctx, { accountId: team.id, projectId: project.id });
     const p = project.id;
+    const sandbox = new CliSandbox('iam73');
+    const listForm = manifestOf('iam73', { auditor: '    kortix_permissions: [workspace.session.read]\n' });
+    const ruleForm = manifestOf('iam73', {
+      auditor: '    policy_sets:\n      kortix:\n        policies:\n          - { match: workspace.session.read, action: always_run }\n          - { match: "workspace.*", action: block }\n',
+    });
     const auditorBlock = (text: string) => text.slice(text.indexOf('\n  auditor:'));
+    const answers = async (s: AgentSession) => {
+      (await sessionsOf(s, p)).status(200);
+      const refused = await secretsOf(s, p);
+      assertDenial(refused, 'agent_scope_insufficient', 'project.secret.read');
+      if (refused.json<{ operation?: string }>().operation !== 'secrets.list') fail('the refusal names secrets.list', refused.text());
+    };
     try {
-      await ctx.step('commit `auditor` with the old list kortix_permissions [workspace.session.read]', async () => {
-        await world.writeManifest(manifestOf('iam74', { auditor: '    kortix_permissions: [workspace.session.read]\n' }));
+      await ctx.step('POST /manifest/validate on the list form and on the rule form → 200 valid, no issue on auditor', async () => {
+        for (const raw of [listForm, ruleForm]) {
+          const r = await world.owner.post(VALIDATE, { raw }, { params: { projectId: p } });
+          r.status(200).body().has('$.valid', true);
+          const issues = r.json<{ issues: Issue[] }>().issues.filter((i) => i.path.startsWith('agents.auditor'));
+          if (issues.length !== 0) fail('no issue on auditor', issues);
+        }
       });
 
-      await ctx.step('the owner saves auditor with kortix_permissions [workspace.session.read, workspace.trigger.read] → 200; kortix.yaml on main holds them as Allow rules in policy_sets.kortix, then Block on workspace.*, and no kortix_permissions key', async () => {
+      await ctx.step('the real CLI: kortix validate --json on each form → exit 0, no issue on auditor; the file is not rewritten', async () => {
+        for (const raw of [listForm, ruleForm]) {
+          sandbox.writeFile('kortix.yaml', raw);
+          const r = await sandbox.run(['validate', '--json', '--no-dockerfile-lint']);
+          if (r.exitCode !== 0) fail('exit 0', r.all);
+          const issues = (JSON.parse(r.stdout.trim()) as { issues: Issue[] }).issues.filter((i) => i.path.startsWith('agents.auditor'));
+          if (issues.length !== 0) fail('no issue on auditor', issues);
+          if (sandbox.readFile('kortix.yaml') !== raw) fail('the file unchanged', sandbox.readFile('kortix.yaml'));
+        }
+      });
+
+      await ctx.step('commit the list form; GET the agent config → kortix_permissions [workspace.session.read]; a session: sessions → 200, secrets → 403 agent_scope_insufficient naming secrets.list', async () => {
+        await world.writeManifest(listForm);
+        const config = await world.owner.get(AGENT_CONFIG, { params: { projectId: p, agentName: 'auditor' } });
+        config.status(200);
+        const permissions = config.json<{ block?: { kortix_permissions?: unknown } }>().block?.kortix_permissions;
+        if (JSON.stringify(permissions) !== JSON.stringify(['workspace.session.read'])) fail('the permissions read back', permissions);
+        await answers(await world.mintAgentSession({ agent: 'auditor', launcher: ctx.P.OWNER }));
+      });
+
+      await ctx.step('commit the rule form; GET serves the same kortix_permissions; a new session gets the same answers', async () => {
+        await world.writeManifest(ruleForm);
+        const config = await world.owner.get(AGENT_CONFIG, { params: { projectId: p, agentName: 'auditor' } });
+        if (JSON.stringify(config.status(200).json<{ block?: { kortix_permissions?: unknown } }>().block?.kortix_permissions) !== JSON.stringify(['workspace.session.read'])) {
+          fail('the rule form served as kortix_permissions', config.text());
+        }
+        await answers(await world.mintAgentSession({ agent: 'auditor', launcher: ctx.P.OWNER }));
+      });
+
+      await ctx.step('PUT auditor with kortix_permissions [workspace.session.read, workspace.trigger.read] → 200; main holds the key with both, and no policy_sets', async () => {
         const r = await world.owner.put(
           AGENT_CONFIG,
           { kortix_permissions: ['workspace.session.read', 'workspace.trigger.read'] },
@@ -456,20 +428,33 @@ flow(
         );
         r.status(200);
         const block = auditorBlock(await manifestOnMain(world));
-        if (block.includes('kortix_permissions')) fail('no kortix_permissions key', block);
-        const order = ['match: workspace.session.read', 'match: workspace.trigger.read', 'match: workspace.*'].map((m) => block.indexOf(m));
-        if (!/policy_sets:\s*\n\s+kortix:\s*\n\s+policies:/.test(block) || order.some((i) => i < 0) || !(order[0]! < order[1]! && order[1]! < order[2]!)) {
-          fail('the rules in policy_sets.kortix, in order', block);
-        }
-        if (!/match: workspace\.\*\s*\n\s+action: block/.test(block)) fail('the last rule blocks workspace.*', block);
+        if (!/kortix_permissions:\s*\n?\s*-?\s*\[?\s*workspace\.session\.read/.test(block) || !block.includes('workspace.trigger.read')) fail('the key with both permissions', block);
+        if (block.includes('policy_sets')) fail('no policy_sets', block);
       });
 
-      await ctx.step('POST /agents/auditor/grants {kind: kortix_permissions, item: workspace.agent.read} → 200; main gains its Allow rule before the Block rule', async () => {
-        const r = await world.owner.post(AGENT_GRANTS, { kind: 'kortix_permissions', item: 'workspace.agent.read' }, { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 });
-        r.status(200);
+      await ctx.step('a project manager (no workspace.session.list) PUTs auditor with workspace.session.list added → 403 grant_exceeds_own_access naming it; main is unchanged; without it → 200', async () => {
+        const manager = await team.addMember('member');
+        await team.grantProjectRole(p, manager.userId!, 'manager');
+        const before = await manifestOnMain(world);
+        const refused = await ctx.client.as(manager).put(
+          AGENT_CONFIG,
+          { kortix_permissions: ['workspace.session.read', 'workspace.trigger.read', 'workspace.session.list'] },
+          { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 },
+        );
+        refused.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.session.list');
+        if ((await manifestOnMain(world)) !== before) fail('main is unchanged', 'it moved');
+        // What the agent already holds, or what the manager holds, saves.
+        (await ctx.client.as(manager).put(
+          AGENT_CONFIG,
+          { kortix_permissions: ['workspace.session.read', 'workspace.trigger.read'] },
+          { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 },
+        )).status(200);
+      });
+
+      await ctx.step('POST /agents/auditor/grants {kind: kortix_permissions, item: workspace.agent.read} → 200; the key on main gains it', async () => {
+        (await world.owner.post(AGENT_GRANTS, { kind: 'kortix_permissions', item: 'workspace.agent.read' }, { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 })).status(200);
         const block = auditorBlock(await manifestOnMain(world));
-        const allow = block.indexOf('match: workspace.agent.read');
-        if (allow < 0 || allow > block.indexOf('match: workspace.*') || block.includes('kortix_permissions')) fail('the new Allow rule before the Block rule', block);
+        if (!block.includes('kortix_permissions') || !block.includes('workspace.agent.read') || block.includes('policy_sets')) fail('the key gains workspace.agent.read', block);
       });
 
       await ctx.step('a people-only permission is refused: grants {item: workspace.token.create} → 409 agent_human_only_action; main is unchanged', async () => {
@@ -479,7 +464,7 @@ flow(
         if ((await manifestOnMain(world)) !== before) fail('main is unchanged', 'it moved');
       });
 
-      await ctx.step("the saved rules decide: auditor's next session lists sessions and triggers → 200, secrets → 403 agent_scope_insufficient", async () => {
+      await ctx.step("the saved key decides: auditor's next session lists sessions and triggers → 200, secrets → 403 agent_scope_insufficient", async () => {
         await world.adoptManifestHead();
         const s = await world.mintAgentSession({ agent: 'auditor', launcher: ctx.P.OWNER });
         (await sessionsOf(s, p)).status(200);
@@ -487,6 +472,107 @@ flow(
         assertDenial(await secretsOf(s, p), 'agent_scope_insufficient', 'project.secret.read');
       });
     } finally {
+      sandbox.dispose();
+      await world.close();
+    }
+  },
+);
+
+// ── IAM-74 — with Drive-style access: the switch converts, a save writes policy_sets.kortix ──
+flow(
+  'IAM-74',
+  {
+    domain: 'iam',
+    requires: ['database', 'configVolume'],
+    timeoutMs: 300_000,
+    routes: [
+      `POST ${IMPORT}`,
+      `PUT ${FEATURES}`,
+      `GET ${CONTENT}`,
+      `GET ${VERSIONS}`,
+      `POST ${VALIDATE}`,
+      `PUT ${AGENT_CONFIG}`,
+      `POST ${AGENT_GRANTS}`,
+      'GET /v1/accounts/:accountId/iam/agent-identities',
+      'GET /v1/connectors/workspaces/:projectId/catalog',
+      'GET /v1/workspaces/:projectId/sessions',
+      'GET /v1/workspaces/:projectId/triggers',
+      'GET /v1/workspaces/:projectId/secrets',
+    ],
+  },
+  async (ctx) => {
+    const { project, world } = await openWorld(ctx);
+    const operator = asPlatformAdmin(ctx);
+    const p = project.id;
+    const fileAtHead = async (path: string) => (await world.owner.get(CONTENT, { params: { projectId: p }, query: { path } })).status(200).json<{ content: string }>().content;
+    const agentFile = (name: string, body: string) => ['agents:', `  ${name}:`, '    description: A synthetic agent.', '    tools: "*"', body].join('\n');
+    const rulesOf = (text: string) => [...text.matchAll(/match: "?(workspace\.[a-z.*]+)"?,?\s*\n?\s*action: (always_run|block)/g)].map((m) => `${m[1]} ${m[2]}`);
+    try {
+      await ctx.step('a split config (auditor: kortix_permissions [workspace.session.read]; worker: "*") is committed and imported; config_volume on, then path_access on → 200 each', async () => {
+        await world.commitToMain({
+          'kortix.yaml': ['project:', '  name: example-org-iam74', 'default_agent: worker', 'imports:', '  - agents/', ''].join('\n'),
+          'agents/worker.yaml': agentFile('worker', '    kortix_permissions: "*"\n'),
+          'agents/auditor.yaml': agentFile('auditor', '    kortix_permissions: [workspace.session.read]\n'),
+        }, 'ke2e: a split config with Kortix permissions');
+        (await operator.post(IMPORT, undefined, { params: { id: p } })).status(200).body().has('$.status', 'imported');
+        await setFeatureAsOperator(ctx, p, 'config_volume', true);
+        (await operator.put(FEATURES, { feature: 'path_access', enabled: true }, { params: { id: p } })).status(200).body().has('$.enabled', true);
+      });
+
+      await ctx.step('the switch converted each key in the head version: auditor holds Allow workspace.session.read then Block workspace.*, worker Allow workspace.*, and neither file holds kortix_permissions', async () => {
+        const auditor = await fileAtHead('agents/auditor.yaml');
+        const worker = await fileAtHead('agents/worker.yaml');
+        if (auditor.includes('kortix_permissions') || worker.includes('kortix_permissions')) fail('no kortix_permissions key', { auditor, worker });
+        if (JSON.stringify(rulesOf(auditor)) !== JSON.stringify(['workspace.session.read always_run', 'workspace.* block'])) fail("auditor's rules", auditor);
+        if (JSON.stringify(rulesOf(worker)) !== JSON.stringify(['workspace.* always_run'])) fail("worker's rules", worker);
+      });
+
+      await ctx.step('POST /manifest/validate with an agent that still holds the key → 200 valid, one warning at agents.auditor.kortix_permissions, fix agent-kortix-permissions', async () => {
+        const raw = manifestOf('iam74', { auditor: '    kortix_permissions: [workspace.session.read]\n' });
+        const r = await world.owner.post(VALIDATE, { raw }, { params: { projectId: p } });
+        r.status(200).body().has('$.valid', true);
+        const issues = r.json<{ issues: Issue[] }>().issues.filter((i) => i.path.startsWith('agents.auditor'));
+        if (issues.length !== 1 || issues[0]!.severity !== 'warning' || issues[0]!.fix !== 'agent-kortix-permissions' || issues[0]!.path !== 'agents.auditor.kortix_permissions') {
+          fail('one warning on the key', issues);
+        }
+      });
+
+      await ctx.step('PUT auditor with kortix_permissions [workspace.session.read, workspace.trigger.read] → 200; its file holds one Allow rule each, then Block workspace.*, and no key', async () => {
+        (await world.owner.put(
+          AGENT_CONFIG,
+          { kortix_permissions: ['workspace.session.read', 'workspace.trigger.read'] },
+          { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 },
+        )).status(200);
+        const auditor = await fileAtHead('agents/auditor.yaml');
+        if (auditor.includes('kortix_permissions')) fail('no kortix_permissions key', auditor);
+        const rules = rulesOf(auditor);
+        if (JSON.stringify(rules) !== JSON.stringify(['workspace.session.read always_run', 'workspace.trigger.read always_run', 'workspace.* block'])) fail('the rules in order', auditor);
+      });
+
+      await ctx.step('POST /agents/auditor/grants {kind: kortix_permissions, item: workspace.agent.read} → 200; its Allow rule lands before the Block rule', async () => {
+        (await world.owner.post(AGENT_GRANTS, { kind: 'kortix_permissions', item: 'workspace.agent.read' }, { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 })).status(200);
+        const auditor = await fileAtHead('agents/auditor.yaml');
+        const rules = rulesOf(auditor);
+        if (!rules.includes('workspace.agent.read always_run') || rules.at(-1) !== 'workspace.* block' || auditor.includes('kortix_permissions')) fail('the new Allow rule before the Block rule', auditor);
+      });
+
+      await ctx.step('a people-only permission is refused: grants {item: workspace.token.create} → 409 agent_human_only_action; the file does not move', async () => {
+        const before = await fileAtHead('agents/auditor.yaml');
+        (await world.owner.post(AGENT_GRANTS, { kind: 'kortix_permissions', item: 'workspace.token.create' }, { params: { projectId: p, agentName: 'auditor' } }))
+          .status(409).body().has('$.code', 'agent_human_only_action');
+        if ((await fileAtHead('agents/auditor.yaml')) !== before) fail('the file is unchanged', 'it moved');
+      });
+
+      await ctx.step("the saved rules decide: auditor's next session lists sessions and triggers → 200, secrets → 403 agent_scope_insufficient", async () => {
+        // The workspace is served from its config volume: the grant resolves at the head version, not at git.
+        world.adoptManifestVersion((await world.owner.get(VERSIONS, { params: { projectId: p }, query: { limit: 1 } })).status(200).json<{ head: string }>().head);
+        const s = await world.mintAgentSession({ agent: 'auditor', launcher: ctx.P.OWNER });
+        (await sessionsOf(s, p)).status(200);
+        (await s.client.get('/v1/workspaces/:projectId/triggers', { params: { projectId: p } })).status(200);
+        assertDenial(await secretsOf(s, p), 'agent_scope_insufficient', 'project.secret.read');
+      });
+    } finally {
+      await setFeatureAsOperator(ctx, p, 'path_access', null).catch(() => undefined);
       await world.close();
     }
   },

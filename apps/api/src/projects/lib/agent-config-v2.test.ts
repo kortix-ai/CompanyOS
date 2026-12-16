@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { agentBlockKortixPermissions } from '@kortix/manifest-schema';
 import {
   applyAgentBlockV2,
   applyAgentScopeV2,
@@ -97,10 +96,9 @@ describe('applyAgentScopeV2 — connectors_required', () => {
     );
     expect(res.ok).toBe(true);
     expect(blockOf(res).support.secrets).toBe('all');
-    // The deprecated `kortix_cli` key is written back as permission rules
-    // (AD95), the same permissions — as kortix_permissions would be.
-    expect(agentBlockKortixPermissions(blockOf(res).support)).toEqual(['project.read']);
-    expect(blockOf(res).support).not.toHaveProperty('kortix_permissions');
+    // The deprecated `kortix_cli` key is written back under its canonical
+    // name, value unchanged — same canonicalization as connectors_personal.
+    expect(blockOf(res).support.kortix_permissions).toEqual(['project.read']);
     expect(blockOf(res).support).not.toHaveProperty('kortix_cli');
   });
 });
@@ -114,11 +112,10 @@ describe('kortix_permissions / kortix_cli alias', () => {
     expect(block).not.toHaveProperty('kortix_cli');
   });
 
-  test('applyAgentBlockV2 accepts a kortix_cli request and writes the permission rules', () => {
+  test('applyAgentBlockV2 accepts a kortix_cli request and writes kortix_permissions', () => {
     const res = applyAgentBlockV2(manifest({ support: {} }), 'support', { kortix_cli: 'all' });
     expect(res.ok).toBe(true);
-    expect(blockOf(res).support.policy_sets).toEqual({ kortix: { policies: [{ match: 'workspace.*', action: 'always_run' }] } });
-    expect(blockOf(res).support).not.toHaveProperty('kortix_permissions');
+    expect(blockOf(res).support.kortix_permissions).toBe('all');
     expect(blockOf(res).support).not.toHaveProperty('kortix_cli');
   });
 

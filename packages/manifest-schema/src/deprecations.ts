@@ -24,7 +24,6 @@ import { type Document, isMap, isScalar, isSeq, type Node, type Pair, Scalar, ty
 import { parseYamlDocument, TOO_LARGE, yamlTextValue } from './yaml-text';
 import { MANIFEST_DOCUMENT_OPTIONS } from './yaml-write';
 import { DEPRECATED_KORTIX_PERMISSION_ALIASES, EVERY_GRANT, EVERY_GRANT_KEYS, isEveryGrant, LEGACY_SANDBOX_KEYS, RETIRED_KORTIX_TOOLS } from './constants';
-import { KORTIX_PERMISSION_CONNECTOR, planKortixPermissionsRead } from './kortix-permission-rules';
 
 export interface Deprecation {
   /** Stable id, shown as `fix: <id>`. Never reused. */
@@ -604,58 +603,7 @@ export const DEPRECATIONS: readonly Deprecation[] = [
       'A template becomes the environment of the same name (`residential_proxy` moves under `network`). Repos and setup move into the environment: into the shared one when every agent on it has the same, else into a new environment named after the agent. `network_egress` never took effect and is deleted.',
     apply: rewriteToEnvironments,
   },
-  {
-    id: 'agent-kortix-permissions',
-    since: '2026-12-16',
-    summary:
-      "an agent's `kortix_permissions` is now rules of its own set on the `kortix` connector (`policy_sets.kortix`); its workspace role is the ceiling. " +
-      '`"*"` is `{ match: "workspace.*", action: always_run }`, a list is one Allow rule per permission then `{ match: "workspace.*", action: block }`, and Off is no permission rule.',
-    apply: rewriteKortixPermissions,
-  },
 ];
-
-/**
- * `agents.<a>.kortix_permissions` → permission rules in the agent's own set on
- * `kortix` (decision AD95, `./kortix-permission-rules.ts`). Exact: where the
- * rules would change what the agent may do, the key stays and the validator
- * says why (`planKortixPermissionsRead`). An existing inline set keeps its
- * rules and comments, and the permission rules are appended; a new set takes
- * the key's place in the block.
- */
-function rewriteKortixPermissions(doc: Document): string[] {
-  // A kortix_version 1 or 2 file is the converter's (./legacy.ts): it writes the grant, then this rewrite runs on its output.
-  const version = doc.get('kortix_version');
-  if (version === 1 || version === 2) return [];
-  return agentBlocks(doc).flatMap(([name, block]) => {
-    // Beside the deprecated `kortix_cli` the pair is a conflict, and it stays an error (`agent-kortix-cli`).
-    if (!block.has('kortix_permissions') || block.has('kortix_cli')) return [];
-    const json = block.toJSON() as Record<string, unknown>;
-    const sets = json.policy_sets;
-    if (sets !== undefined && (sets === null || typeof sets !== 'object' || Array.isArray(sets))) return [];
-    const set = (sets as Record<string, unknown> | undefined)?.[KORTIX_PERMISSION_CONNECTOR];
-    const plan = planKortixPermissionsRead(json.kortix_permissions, set);
-    if (plan.kind === 'keep') return [];
-    if (plan.createSet) {
-      const setsNode = block.get('policy_sets', true);
-      const created = doc.createNode({ policies: plan.append });
-      if (isMap(setsNode)) setsNode.set(KORTIX_PERMISSION_CONNECTOR, created);
-      else {
-        // The new `policy_sets` takes the old key's place, so the file reads in the same order.
-        const at = block.items.findIndex((item) => item.key === 'kortix_permissions' || (isScalar(item.key) && item.key.value === 'kortix_permissions'));
-        block.items.splice(at, 0, doc.createPair('policy_sets', doc.createNode({ [KORTIX_PERMISSION_CONNECTOR]: { policies: plan.append } })) as never);
-      }
-    } else if (plan.append.length > 0) {
-      const setsNode = block.get('policy_sets', true);
-      const setNode = isMap(setsNode) ? setsNode.get(KORTIX_PERMISSION_CONNECTOR, true) : undefined;
-      const policies = isMap(setNode) ? setNode.get('policies', true) : undefined;
-      if (!isSeq(policies)) return [];
-      if (policies.items.length === 0) policies.flow = false;
-      for (const rule of plan.append) policies.add(doc.createNode(rule));
-    }
-    deleteKeepingComments(block, 'kortix_permissions', block.has('policy_sets') ? 'policy_sets' : undefined);
-    return [`agents.${name}.kortix_permissions`];
-  });
-}
 
 /**
  * Rewrites of a valid shape to its canonical spelling. Only `--fix` and a

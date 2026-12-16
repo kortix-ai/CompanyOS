@@ -3,10 +3,13 @@
  * A8.5): a workspace created with Drive-style access saves its starter with
  * each agent in its own file `agents/<name>.yaml`, prompt inline, so the
  * first version is the only one and no save removes a file. A starter the
- * split refuses would fail every workspace created from it.
+ * split refuses would fail every workspace created from it. Each agent's
+ * `kortix_permissions` is saved as permission rules of its own set on
+ * `kortix` (AD95), with the same meaning; the templates keep the key, so a
+ * workspace created without Drive-style access is unchanged.
  */
 import { describe, expect, test } from 'bun:test';
-import { parseManifestText } from '@kortix/manifest-schema';
+import { agentBlockKortixPermissions, parseManifestText } from '@kortix/manifest-schema';
 import { STARTER_TEMPLATE_IDS } from '@kortix/starter';
 import { buildProjectSeedFiles } from '../seed-files';
 import { splitStarterAgents } from './starter';
@@ -15,9 +18,11 @@ describe('splitStarterAgents: every starter template', () => {
   for (const template of STARTER_TEMPLATE_IDS) {
     test(`${template}: each agent in agents/<name>.yaml with its prompt inline; the root imports agents/ and declares none`, async () => {
       const { files } = await buildProjectSeedFiles({ projectName: 'Synthetic Co', repoFullName: 'kortix/synthetic-co', template });
-      const before = parseManifestText(files.find((f) => f.path === 'kortix.yaml')!.content) as { agents?: Record<string, { prompt_file?: string }> };
+      const before = parseManifestText(files.find((f) => f.path === 'kortix.yaml')!.content) as { agents?: Record<string, Record<string, unknown>> };
       const names = Object.keys(before.agents ?? {});
       expect(names.length).toBeGreaterThan(0);
+      // The template keeps the older key: a workspace created with the flag off saves it as is.
+      expect(names.some((name) => before.agents![name]!.kortix_permissions !== undefined)).toBe(true);
 
       const split = splitStarterAgents(files, 'kortix.yaml');
       const byPath = new Map(split.map((f) => [f.path, f.content]));
@@ -25,10 +30,14 @@ describe('splitStarterAgents: every starter template', () => {
       expect(root.agents).toBeUndefined();
       expect(JSON.stringify(root.imports)).toContain('agents/');
       for (const name of names) {
-        const own = parseManifestText(byPath.get(`agents/${name}.yaml`) ?? '') as { agents?: Record<string, { prompt?: string; prompt_file?: string }> };
+        const own = parseManifestText(byPath.get(`agents/${name}.yaml`) ?? '') as { agents?: Record<string, Record<string, unknown> & { prompt?: string; prompt_file?: string }> };
         expect(Object.keys(own.agents ?? {})).toEqual([name]);
-        expect(own.agents![name]!.prompt_file).toBeUndefined();
-        expect(own.agents![name]!.prompt?.length ?? 0).toBeGreaterThan(0);
+        const block = own.agents![name]!;
+        expect(block.prompt_file).toBeUndefined();
+        expect(block.prompt?.length ?? 0).toBeGreaterThan(0);
+        // AD95: the permissions are rules of the agent's own set on `kortix`, and they mean what the key meant.
+        expect(block.kortix_permissions).toBeUndefined();
+        expect(agentBlockKortixPermissions(block)).toEqual(agentBlockKortixPermissions(before.agents![name]!));
       }
       // A second run finds nothing to move: the switch after the create saves no version.
       expect(splitStarterAgents(split, 'kortix.yaml')).toEqual(split);

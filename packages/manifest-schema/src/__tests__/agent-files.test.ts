@@ -66,7 +66,7 @@ describe('agentFileIssues', () => {
     expect(agentFileIssues(resolved.files)).toEqual([]);
     expect(validateManifest(resolved.raw).issues).toEqual([]);
     expect(resolved.raw.agents).toEqual({
-      reviewer: { description: 'Reviews pull requests', prompt: 'You review pull requests.\n\nComment on each problem you find.\n', policy_sets: { kortix: { policies: [{ match: 'workspace.gitops.read', action: 'always_run' }, { match: 'workspace.*', action: 'block' }] } }, tools: '*' },
+      reviewer: { description: 'Reviews pull requests', prompt: 'You review pull requests.\n\nComment on each problem you find.\n', kortix_permissions: ['workspace.gitops.read'], tools: '*' },
       writer: { prompt: 'You write release notes.\nKeep them short.', tools: '*' },
     });
   });

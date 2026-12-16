@@ -7,6 +7,7 @@ import {
   parseManifestText,
   resolveManifestImportsSync,
 } from '@kortix/manifest-schema';
+import { insideFolder } from './inside-folder.ts';
 
 /**
  * `imports:` for the manifest in a working tree. The same resolver the API
@@ -45,14 +46,20 @@ export function repoPaths(root: string): string[] {
 /**
  * The file or folder an import names, inside `root`. An absolute path or a
  * drive-letter path (`C:/…`, which `resolve` takes as absolute on Windows) is
- * refused, as is any path that leaves `root`: an import is a repository path,
- * and the CLI writers edit the file it names (`declaringFile`).
+ * refused, as is any path that leaves `root`, lexically or through a link
+ * ({@link insideFolder}): an import is a repository path, and the CLI
+ * writers edit the file it names (`declaringFile`, `validate --fix`).
  */
 function importAt(root: string, path: string): string {
   const abs = resolve(root, path);
   const rel = relative(root, abs);
-  if (isAbsolute(path) || /^[A-Za-z]:/.test(path) || isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) {
-    throw new ManifestImportError(`import ${JSON.stringify(path)} is not a path inside the repository`);
+  const refused = () => new ManifestImportError(`import ${JSON.stringify(path)} is not a path inside the repository`);
+  if (isAbsolute(path) || /^[A-Za-z]:/.test(path) || isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) throw refused();
+  // Links resolved: a folder or file that is a link out of the repository is refused too.
+  try {
+    insideFolder(root, abs);
+  } catch {
+    throw refused();
   }
   return abs;
 }

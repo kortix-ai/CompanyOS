@@ -1,5 +1,5 @@
-import { closeSync, constants, existsSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeSync } from 'node:fs';
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { closeSync, constants, existsSync, ftruncateSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeSync } from 'node:fs';
+import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { parseDocument, stringify as stringifyYaml } from 'yaml';
 import {
   MANIFEST_DOCUMENT_OPTIONS,
@@ -17,6 +17,7 @@ import {
   resourceImportCollection,
   resourceImportEntry,
 } from '@kortix/manifest-schema';
+import { insideFolder } from './inside-folder.ts';
 import { resolveLocalManifestImports } from './manifest-imports.ts';
 import { legacyWriteRefusal } from './manifest-legacy.ts';
 
@@ -51,6 +52,8 @@ function resolveManifest(cwd: string = process.cwd()): { path: string; exists: b
 
 /** Write a manifest file (the root or an imported one). A legacy format is converted first, by `kortix validate --fix`. */
 function writeManifest(file: string, text: string): void {
+  // `kortix.yaml` or an imported file: never through a link out of its folder (the caller checks the folder against the manifest's).
+  insideFolder(dirname(file), file);
   const fd = openSync(file, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
   try {
     const from = legacyFormatOf(parseManifestText(readFileSync(fd, 'utf8')));
@@ -105,45 +108,6 @@ function declaringFile(section: string, value: string, cwd?: string): string {
   if (section !== 'triggers' && section !== 'connectors') return m.path;
   const origin = resolveLocalManifestImports(m.path).origins[section][value];
   return origin ? insideFolder(dirname(m.path), resolve(dirname(m.path), origin)) : m.path;
-}
-
-/**
- * `abs` when it stays in `folder` (the root manifest's folder) once links
- * resolve: the real path of its folder, and of `abs` itself when it exists,
- * is `folder` or below it. A path that does not exist yet is checked at its
- * nearest existing folder. Throws otherwise. Every write or delete of a file
- * other than the root manifest passes here first (AD91): a committed folder
- * that is a link out of the checkout (`triggers/` → elsewhere) or an absolute
- * path never makes an edit create, change or delete a file outside it.
- * `O_NOFOLLOW` in {@link writeManifest} guards only the last part of a path.
- */
-export function insideFolder(folder: string, abs: string): string {
-  const shown = relative(folder, abs).split(sep).join('/');
-  const refusal = () => new Error(`${shown || abs} is outside the folder of the manifest (${folder}) through a link or an absolute path. Nothing was written.`);
-  if (shown === '' || isAbsolute(shown) || shown === '..' || shown.startsWith('../')) throw refusal();
-  const home = realpathSync(folder);
-  for (const path of [dirname(abs), abs]) {
-    let probe = path;
-    while (!present(probe)) probe = dirname(probe);
-    let real: string;
-    try {
-      real = realpathSync(probe);
-    } catch {
-      throw refusal(); // a link that leads nowhere
-    }
-    if (real !== home && !real.startsWith(`${home}${sep}`)) throw refusal();
-  }
-  return abs;
-}
-
-/** Whether `path` exists as an entry, a link that leads nowhere included. */
-function present(path: string): boolean {
-  try {
-    lstatSync(path);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

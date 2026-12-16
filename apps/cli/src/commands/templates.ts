@@ -13,7 +13,8 @@ import { composeTemplateOnboarding, composeTemplateSteps, getTemplate, getTempla
 import { takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { githubRepoFromRemote } from '../github-remote.ts';
 import { runGit } from '../git-run.ts';
-import { addManifestImport, insideFolder, splitIntoOwnFiles } from '../manifest-edit.ts';
+import { insideFolder } from '../inside-folder.ts';
+import { addManifestImport, splitIntoOwnFiles } from '../manifest-edit.ts';
 import { runTemplatesDoctor } from './templates-doctor.ts';
 import { C, help, status } from '../style.ts';
 import { currentCredential, reportTemplateAdded } from '../setup-telemetry.ts';
@@ -150,6 +151,8 @@ async function runAdd(argv: string[], json: boolean): Promise<number> {
 
   const existing = manifestCandidatePaths().map((path) => join(root, path)).find((path) => existsSync(path));
   const manifest = existing ?? join(root, 'kortix.yaml');
+  // Never a manifest that is a link out of the checkout (a link that leads nowhere included).
+  insideFolder(root, manifest);
   if (!existing) {
     writeFileSync(
       manifest,

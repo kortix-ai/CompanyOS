@@ -32,7 +32,8 @@ import { splitHelp } from '../command-argv.ts';
 import { emitJson, resolveProjectContext, surfaceApiError, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import KORTIX_TOOL_SOURCES from '../kortix-tools.generated.json' with { type: 'json' };
 import { resolveLocalManifestImports } from '../manifest-imports.ts';
-import { insideFolder, oneFileLayout, setYamlMapEntry, writeOwnEntryFile } from '../manifest-edit.ts';
+import { insideFolder } from '../inside-folder.ts';
+import { oneFileLayout, setYamlMapEntry, writeOwnEntryFile } from '../manifest-edit.ts';
 import { resolveLocalManifest } from '../manifest.ts';
 import { C, help, pad, status } from '../style.ts';
 

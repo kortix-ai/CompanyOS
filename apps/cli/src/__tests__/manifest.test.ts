@@ -488,8 +488,9 @@ describe('one file per resource (AD91): the local writers in the one-file layout
       write({ 'kortix.yaml': `${SPLIT_ROOT}  - triggers/\n`, 'agents/worker.yaml': 'agents:\n  worker:\n    description: Synthetic.\n' });
       fs().writeFileSync(join(outside, 'old.yaml'), OLD);
       linkOut('triggers');
-      expect(() => removeArrayBlock('triggers', 'slug', 'old', dir)).toThrow(/triggers\/old\.yaml is outside the folder/);
-      expect(() => setScalarInArrayBlock('triggers', 'slug', 'old', 'prompt', 'changed', dir)).toThrow(/triggers\/old\.yaml is outside the folder/);
+      // The import resolver refuses the linked folder before any writer reaches it.
+      expect(() => removeArrayBlock('triggers', 'slug', 'old', dir)).toThrow('import "triggers" is not a path inside the repository');
+      expect(() => setScalarInArrayBlock('triggers', 'slug', 'old', 'prompt', 'changed', dir)).toThrow('import "triggers" is not a path inside the repository');
       expect(fs().readFileSync(join(outside, 'old.yaml'), 'utf8')).toBe(OLD);
 
       // An environment in a linked folder: no edit, no delete.
@@ -497,8 +498,8 @@ describe('one file per resource (AD91): the local writers in the one-file layout
       fs().writeFileSync(join(dir, 'kortix.yaml'), `${SPLIT_ROOT}  - environments/\n`);
       fs().writeFileSync(join(outside, 'build.yaml'), 'environments:\n  build:\n    cpu: 2\n');
       linkOut('environments');
-      expect(() => editEnvironment('build', { cpu: 4 }, dir)).toThrow(/environments\/build\.yaml is outside the folder/);
-      expect(() => editEnvironment('build', null, dir)).toThrow(/environments\/build\.yaml is outside the folder/);
+      expect(() => editEnvironment('build', { cpu: 4 }, dir)).toThrow('import "environments" is not a path inside the repository');
+      expect(() => editEnvironment('build', null, dir)).toThrow('import "environments" is not a path inside the repository');
       expect(outsideFiles()).toEqual(['build.yaml', 'old.yaml']);
       expect(fs().readFileSync(join(outside, 'build.yaml'), 'utf8')).toBe('environments:\n  build:\n    cpu: 2\n');
     });

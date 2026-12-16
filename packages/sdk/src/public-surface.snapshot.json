@@ -2044,6 +2044,7 @@
     "workspaceArchiveRequest",
     "workspaceConnectionConnectRestDeps",
     "workspaceConnectionConnectSteps",
+    "workspaceFileRawRequest",
     "workspaceFromProject",
     "workspaceRole",
     "workspaceSessionForRuntimeId",

@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (stream one workspace file's raw bytes to disk)
+- `workspaceFileRawRequest(workspaceId, path, ref?)` (`AuthenticatedRequest`): the
+  `GET /workspaces/:id/files/raw` read of `fetchWorkspaceFileRaw` as `{ url, headers }`, for a host
+  that streams the file to disk itself (React Native's `FileSystem.downloadAsync`), like
+  `workspaceArchiveRequest` for the zip.
+
 ### Changed (the config in Files is one folder, `/Config`; flag `path_access`; no type changes)
 - With `path_access` on, Files shows the workspace config in one folder, `/Config`, that mirrors the
   repository path for path: `/Config/kortix.yaml`, `/Config/agents/<name>.yaml`,

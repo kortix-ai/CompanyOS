@@ -3,24 +3,30 @@
  * (Jay, 2026-09-28: a .md Download opened a Markdown viewer instead of
  * saving the file).
  *
+ * - iOS: the system export panel (`UIDocumentPickerViewController` for
+ *   exporting, the local module `KortixFileExport`): the person picks a
+ *   folder in Files and the system saves a copy there under the file's own
+ *   name. Never the folder picker: its only action reads Open, which reads as
+ *   an import, and a folder it cannot open was a silent cancel. A binary built
+ *   before the module keeps the folder picker.
  * - Android: the system folder picker (Storage Access Framework) the first
  *   time, preset to Downloads by the system. The grant is persistable
  *   (`FilePickerContract` takes it), so the folder is remembered and every
  *   later Download saves there with no prompt. A folder that went away or lost
  *   its grant is forgotten and picked again.
- * - iOS: the system folder picker every time (the Files "Save" location).
- *   iOS grants a picked folder for that session only, so it cannot be
- *   remembered.
  *
- * The file is fetched to the cache first (`downloadSandboxFileToCache`);
- * this copies it into the chosen folder under a name
+ * The file is fetched to the cache first (`downloadSandboxFileToCache`,
+ * `downloadToDevice`); this copies it into the chosen folder under a name
  * that does not overwrite an existing file.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Directory, File } from 'expo-file-system';
+import { requireOptionalNativeModule } from 'expo';
+import { Directory, File, Paths } from 'expo-file-system';
+import * as LegacyFileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 
+import { downloadFailureMessage } from './download-status';
 import { availableFileName } from './file-name';
 import { mimeTypeForFile } from './mime-type';
 
@@ -29,6 +35,27 @@ const FOLDER_KEY = 'files.download-folder-uri';
 export type SaveToDeviceResult =
   | { status: 'saved'; name: string; folder: string }
   | { status: 'cancelled' };
+
+/** `modules/kortix-context-menu/ios/KortixFileExportModule.swift`. */
+interface FileExporter {
+  /** The saved copy's name and folder; `null` when the person cancels. */
+  exportFile(uri: string): Promise<{ name: string; folder: string } | null>;
+}
+
+/**
+ * iOS: the export panel saves the file under its own name, so the cached
+ * copy is staged as `name` first (a cache file can carry another name).
+ */
+async function exportOnIos(exporter: FileExporter, sourceUri: string, name: string): Promise<SaveToDeviceResult> {
+  // One staging folder, emptied per export: the last staged copy goes with the next one.
+  const staging = new Directory(Paths.cache, 'export');
+  if (staging.exists) staging.delete();
+  staging.create();
+  const staged = new File(staging, name);
+  await new File(sourceUri).copy(staged);
+  const saved = await exporter.exportFile(staged.uri);
+  return saved ? { status: 'saved', ...saved } : { status: 'cancelled' };
+}
 
 function isPickerCancel(error: unknown): boolean {
   const text = `${(error as { code?: string })?.code ?? ''} ${(error as Error)?.message ?? ''}`;
@@ -73,6 +100,10 @@ async function writeInto(folder: Directory, sourceUri: string, name: string): Pr
 
 /** Save the cached file `sourceUri` as `name` in a folder on the device. */
 export async function saveFileToDevice(sourceUri: string, name: string): Promise<SaveToDeviceResult> {
+  if (Platform.OS === 'ios') {
+    const exporter = requireOptionalNativeModule<FileExporter>('KortixFileExport');
+    if (exporter) return exportOnIos(exporter, sourceUri, name);
+  }
   if (Platform.OS === 'android') {
     const remembered = await rememberedFolder();
     if (remembered) {
@@ -89,4 +120,30 @@ export async function saveFileToDevice(sourceUri: string, name: string): Promise
   const saved = await writeInto(folder, sourceUri, name);
   if (Platform.OS === 'android') await AsyncStorage.setItem(FOLDER_KEY, folder.uri).catch(() => {});
   return { status: 'saved', name: saved, folder: folder.name };
+}
+
+/**
+ * Stream an authenticated download (`{ url, headers }` from the SDK) to the
+ * cache, then save it on the device. `downloadAsync` writes the body whatever
+ * the status, so a 401 or 404 body used to be saved as the file (COR-155): a
+ * non-2xx status deletes the cache file and throws the message to show.
+ */
+export async function downloadToDevice(
+  request: { url: string; headers: Record<string, string> },
+  name: string,
+): Promise<SaveToDeviceResult> {
+  const target = `${LegacyFileSystem.cacheDirectory}${name}`;
+  let status: number | undefined;
+  try {
+    status = (await LegacyFileSystem.downloadAsync(request.url, target, { headers: request.headers })).status;
+  } catch (error) {
+    await LegacyFileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
+    throw error;
+  }
+  const failure = downloadFailureMessage(status);
+  if (failure) {
+    await LegacyFileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
+    throw new Error(failure);
+  }
+  return saveFileToDevice(target, name);
 }

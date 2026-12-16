@@ -7,7 +7,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
  * never through a whole-file buffer in JS (the same rule the download path
  * `downloadSandboxFileToCache` holds). These doubles record the copy
  * strategy; the streaming tests are RED on a `bytesSync()` whole-file read
- * and GREEN on the streaming copy.
+ * and GREEN on the streaming copy. On iOS the save is the system export panel
+ * (`KortixFileExport`), never the folder picker whose only action reads Open.
  */
 
 const FOLDER_KEY = 'files.download-folder-uri';
@@ -19,6 +20,16 @@ let wholeFileReads: string[] = [];
 let pickerCalls = 0;
 let pickerError: unknown = null;
 let createdFiles: Array<{ folder: string; name: string; mime: string | null }> = [];
+let folderOps: string[] = [];
+let copies: Array<{ from: string; to: string }> = [];
+const platform = { OS: 'android' };
+
+/** The `KortixFileExport` native module: what the export panel answers, and every file it was handed. */
+let exporter: { exported: string[]; answer: () => Promise<{ name: string; folder: string } | null> } | null = null;
+const exportPanel = (answer: () => Promise<{ name: string; folder: string } | null>) => {
+  exporter = { exported: [], answer };
+  return exporter;
+};
 
 const chunkOf = (bytes: number, seed: number): Uint8Array => {
   const chunk = new Uint8Array(bytes);
@@ -70,14 +81,17 @@ class RecordingTarget {
 
 class FolderDouble {
   readonly children: RecordingTarget[] = [];
+  readonly uri: string;
   private createFileFailWrites: boolean;
 
+  /** `new Directory(uri)` or `new Directory(parent, name)`, as the real class takes it. */
   constructor(
-    readonly uri: string,
-    readonly registeredName: string,
+    location: string | FolderDouble,
+    readonly registeredName: string = '',
     existing: string[] = [],
     failNewTargets = false,
   ) {
+    this.uri = typeof location === 'string' ? location : `${location.uri}/${registeredName}`;
     this.createFileFailWrites = failNewTargets; // every new target refuses its first write
     for (const existingName of existing) this.children.push(new RecordingTarget(existingName, null));
   }
@@ -100,6 +114,14 @@ class FolderDouble {
     return this.resolve().children;
   }
 
+  create(): void {
+    folderOps.push(`create ${this.uri}`);
+  }
+
+  delete(): void {
+    folderOps.push(`delete ${this.uri}`);
+  }
+
   createFile(name: string, mime: string | null): RecordingTarget {
     createdFiles.push({ folder: this.uri, name, mime });
     const target = new RecordingTarget(name, mime);
@@ -117,7 +139,18 @@ class FolderDouble {
 }
 
 class RecordingFile {
-  constructor(readonly uri: string) {}
+  readonly uri: string;
+
+  /** `new File(uri)` or `new File(directory, name)`. */
+  constructor(location: string | FolderDouble, name?: string) {
+    this.uri = typeof location === 'string' ? location : `${location.uri}/${name}`;
+  }
+
+  /** A native copy: the bytes never pass through JS. */
+  async copy(destination: RecordingFile): Promise<void> {
+    copies.push({ from: this.uri, to: destination.uri });
+    sources.set(destination.uri, sources.get(this.uri) ?? []);
+  }
 
   bytesSync(): Uint8Array {
     wholeFileReads.push(this.uri);
@@ -136,10 +169,41 @@ class RecordingFile {
   }
 }
 
-mock.module('react-native', () => ({ Platform: { OS: 'android' } }));
-mock.module('expo-file-system', () => ({ Directory: FolderDouble, File: RecordingFile }));
+/** `downloadAsync` of `expo-file-system/legacy`: the status it answers with, and every download it started. */
+let downloadStatus = 200;
+let downloads: Array<{ url: string; target: string; headers: Record<string, string> }> = [];
+let deletedCacheFiles: string[] = [];
 
-const { saveFileToDevice } = await import('./save-to-device');
+mock.module('react-native', () => ({ Platform: platform }));
+mock.module('expo', () => ({
+  requireOptionalNativeModule: (name: string) =>
+    name === 'KortixFileExport' && exporter
+      ? {
+          exportFile: (uri: string) => {
+            exporter?.exported.push(uri);
+            return exporter?.answer();
+          },
+        }
+      : null,
+}));
+mock.module('expo-file-system', () => ({
+  Directory: FolderDouble,
+  File: RecordingFile,
+  Paths: { cache: new FolderDouble('file:///cache', 'cache') },
+}));
+mock.module('expo-file-system/legacy', () => ({
+  cacheDirectory: 'file:///cache/',
+  downloadAsync: async (url: string, target: string, options: { headers: Record<string, string> }) => {
+    downloads.push({ url, target, headers: options.headers });
+    sources.set(target, [chunkOf(2_048, 41)]);
+    return { status: downloadStatus, uri: target };
+  },
+  deleteAsync: async (target: string) => {
+    deletedCacheFiles.push(target);
+  },
+}));
+
+const { downloadToDevice, saveFileToDevice } = await import('./save-to-device');
 
 const addSource = (uri: string, chunks: Uint8Array[]): void => {
   sources.set(uri, chunks);
@@ -162,6 +226,13 @@ beforeEach(async () => {
   pickerCalls = 0;
   pickerError = null;
   createdFiles = [];
+  folderOps = [];
+  copies = [];
+  exporter = null;
+  platform.OS = 'android';
+  downloadStatus = 200;
+  downloads = [];
+  deletedCacheFiles = [];
   await AsyncStorage.removeItem(FOLDER_KEY);
   addFolder(PICKER_URI, 'Downloads');
 });
@@ -230,4 +301,94 @@ test('a remembered folder that lost write access is forgotten and picked again',
   expect(failed.receivedChunks).toEqual([]);
   expect(wholeFileReads).toEqual([]); // the failure path never fell back to bytesSync
   expect(concatChunks(lastTargetIn(PICKER_URI).receivedChunks)).toEqual(concatChunks(sources.get('file:///cache/data.json') ?? []));
+});
+
+test('iOS saves through the system export panel, never the folder picker', async () => {
+  platform.OS = 'ios';
+  const chunks = [chunkOf(65_536, 5), chunkOf(65_536, 77)];
+  addSource('file:///cache/clip.mp4', chunks);
+  const panel = exportPanel(async () => ({ name: 'clip.mp4', folder: 'Downloads' }));
+
+  const result = await saveFileToDevice('file:///cache/clip.mp4', 'clip.mp4');
+
+  expect(result).toEqual({ status: 'saved', name: 'clip.mp4', folder: 'Downloads' });
+  expect(pickerCalls).toEqual(0); // the Open-only folder picker never shows
+  expect(panel.exported).toEqual(['file:///cache/export/clip.mp4']);
+  expect(copies).toEqual([{ from: 'file:///cache/clip.mp4', to: 'file:///cache/export/clip.mp4' }]);
+  expect(concatChunks(sources.get('file:///cache/export/clip.mp4') ?? [])).toEqual(concatChunks(chunks));
+  expect(wholeFileReads).toEqual([]);
+  expect(createdFiles).toEqual([]);
+  expect(await AsyncStorage.getItem(FOLDER_KEY)).toBeNull(); // iOS remembers no folder
+});
+
+test('iOS exports the file under its own name, whatever the cache file is called', async () => {
+  platform.OS = 'ios';
+  addSource('file:///cache/review-outputs/head/out/Q3_report.pdf', [chunkOf(4_096, 9)]);
+  const panel = exportPanel(async () => ({ name: 'Q3 report.pdf', folder: 'Documents' }));
+
+  const result = await saveFileToDevice('file:///cache/review-outputs/head/out/Q3_report.pdf', 'Q3 report.pdf');
+
+  expect(result).toEqual({ status: 'saved', name: 'Q3 report.pdf', folder: 'Documents' });
+  expect(panel.exported).toEqual(['file:///cache/export/Q3 report.pdf']);
+  // The staging folder is emptied before each export, so a second save never meets the first copy.
+  expect(folderOps).toEqual(['delete file:///cache/export', 'create file:///cache/export']);
+});
+
+test('iOS export cancel returns cancelled, and a second Download opens the panel again', async () => {
+  platform.OS = 'ios';
+  addSource('file:///cache/notes.txt', [chunkOf(1_024, 3)]);
+  const answers = [null, { name: 'notes.txt', folder: 'Downloads' }];
+  const panel = exportPanel(async () => answers.shift() ?? null);
+
+  expect(await saveFileToDevice('file:///cache/notes.txt', 'notes.txt')).toEqual({ status: 'cancelled' });
+  expect(await saveFileToDevice('file:///cache/notes.txt', 'notes.txt')).toEqual({
+    status: 'saved',
+    name: 'notes.txt',
+    folder: 'Downloads',
+  });
+  expect(panel.exported).toHaveLength(2);
+  expect(pickerCalls).toEqual(0);
+});
+
+test('an iOS export failure rejects, so the caller shows the error and allows a retry', async () => {
+  platform.OS = 'ios';
+  addSource('file:///cache/archive.zip', [chunkOf(1_024, 11)]);
+  exportPanel(async () => {
+    throw new Error('ERR_EXPORT_FAILED');
+  });
+
+  await expect(saveFileToDevice('file:///cache/archive.zip', 'archive.zip')).rejects.toThrow('ERR_EXPORT_FAILED');
+  expect(pickerCalls).toEqual(0);
+});
+
+test('an iOS binary without the export module keeps the folder picker', async () => {
+  platform.OS = 'ios';
+  addSource('file:///cache/image.png', [chunkOf(2_048, 19)]);
+
+  const result = await saveFileToDevice('file:///cache/image.png', 'image.png');
+
+  expect(result).toEqual({ status: 'saved', name: 'image.png', folder: 'Downloads' });
+  expect(pickerCalls).toEqual(1);
+  expect(await AsyncStorage.getItem(FOLDER_KEY)).toBeNull();
+});
+
+test('downloadToDevice streams the authenticated request to the cache, then saves those bytes', async () => {
+  const request = { url: 'https://api.test/v1/workspaces/w1/files/raw?path=a.png', headers: { authorization: 'Bearer t' } };
+
+  const result = await downloadToDevice(request, 'a.png');
+
+  expect(result).toEqual({ status: 'saved', name: 'a.png', folder: 'Downloads' });
+  expect(downloads).toEqual([{ url: request.url, target: 'file:///cache/a.png', headers: request.headers }]);
+  expect(concatChunks(lastTargetIn(PICKER_URI).receivedChunks)).toEqual(concatChunks(sources.get('file:///cache/a.png') ?? []));
+});
+
+test('downloadToDevice never saves an error body: it deletes it and throws the message', async () => {
+  downloadStatus = 404;
+
+  await expect(downloadToDevice({ url: 'https://api.test/x', headers: {} }, 'gone.zip')).rejects.toThrow(
+    'Not found in this version. Refresh and try again.',
+  );
+  expect(deletedCacheFiles).toEqual(['file:///cache/gone.zip']);
+  expect(pickerCalls).toEqual(0);
+  expect(createdFiles).toEqual([]);
 });

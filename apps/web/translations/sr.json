@@ -4339,6 +4339,17 @@
       "heldMeta": "Dobija e-poruku kada počne probni period",
       "added": "Dodato"
     },
+    "name": {
+      "title": "Imenujte svoj workspace",
+      "description": "Vaš tim vidi ovaj naziv. Možete ga kasnije promeniti u podešavanjima.",
+      "label": "Naziv workspace-a",
+      "saveFailed": "Nije moguće preimenovati workspace. {reason}",
+      "validation": {
+        "nameRequired": "Naziv je obavezan",
+        "nameCharacters": "Koristite samo slova, brojeve, razmake, crtice, donje crte ili tačke",
+        "nameTooLong": "Naziv može imati najviše {max} znakova"
+      }
+    },
     "finish": {
       "cta": "Отвори радни простор",
       "failed": "Подешавање није могло да се заврши. {reason}",

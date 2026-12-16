@@ -4339,6 +4339,17 @@
       "heldMeta": "试用开始后会收到邮件",
       "added": "已添加"
     },
+    "name": {
+      "title": "为工作区命名",
+      "description": "你的团队会看到这个名称。之后可以在设置中更改。",
+      "label": "工作区名称",
+      "saveFailed": "无法重命名工作区。{reason}",
+      "validation": {
+        "nameRequired": "名称为必填项",
+        "nameCharacters": "只能使用字母、数字、空格、连字符、下划线或点",
+        "nameTooLong": "名称不得超过 {max} 个字符"
+      }
+    },
     "finish": {
       "cta": "打开工作区",
       "failed": "无法完成设置。{reason}",

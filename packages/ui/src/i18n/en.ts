@@ -1263,8 +1263,6 @@ const catalog = {
       "navigation": "Workspace navigation",
       "home": "Home",
       "more": "More",
-      "pinTab": "Show tab",
-      "unpinTab": "Hide tab",
       "appsEmpty": "No artifacts yet",
       "goalsEmpty": "No goals yet",
       "loadError": "Could not load this list",

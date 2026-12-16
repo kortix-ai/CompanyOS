@@ -1797,8 +1797,6 @@
       "navigation": "Navegación del espacio de trabajo",
       "home": "Inicio",
       "more": "Más",
-      "pinTab": "Mostrar pestaña",
-      "unpinTab": "Ocultar pestaña",
       "appsEmpty": "Aún no hay artefactos",
       "goalsEmpty": "Aún no hay objetivos",
       "loadError": "No se pudo cargar esta lista",

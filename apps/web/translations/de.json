@@ -1797,8 +1797,6 @@
       "navigation": "Workspace-Navigation",
       "home": "Startseite",
       "more": "Mehr",
-      "pinTab": "Tab anzeigen",
-      "unpinTab": "Tab ausblenden",
       "appsEmpty": "Noch keine Artefakte",
       "goalsEmpty": "Noch keine Ziele",
       "loadError": "Diese Liste konnte nicht geladen werden",

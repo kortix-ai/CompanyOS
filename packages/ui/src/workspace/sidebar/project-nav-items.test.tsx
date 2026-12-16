@@ -103,7 +103,6 @@ const { IntlTestProvider } = await import('../../test-utils/intl');
 const { ProjectBotNavItems, ProjectNavItems } = await import('./project-nav-items');
 const { ProjectBotsNavItem } = await import('./footer/project-bots-nav');
 const { RailPagePanel, railPanelPageOf } = await import('./rail-page-panel');
-const { useRailPins } = await import('./rail-pins');
 
 let root: Root | undefined;
 afterEach(async () => {
@@ -222,26 +221,6 @@ test('the Artifacts gallery and an artifact are in the Apps library; other route
   expect(railPanelPageOf('p1', '/workspaces/p1/goals')).toBe('goals');
   expect(railPanelPageOf('p1', '/workspaces/p1/artifactsx')).toBeNull();
   expect(railPanelPageOf('p1', '/workspaces/p2/artifacts')).toBeNull();
-});
-
-test('a stored rail pin of the Artifacts page becomes a pin of Apps, once', async () => {
-  const seen: string[][] = [];
-  function Pins() {
-    seen.push(useRailPins('p1').pins);
-    return null;
-  }
-  for (const [stored, pins] of [
-    ['["artifacts","review"]', ['apps', 'review']],
-    ['["apps","artifacts"]', ['apps']],
-    ['["goals"]', ['goals']],
-  ] as const) {
-    localStorage.setItem('kortix:rail-pins:v2:p1', stored);
-    const mounted = createRoot(document.createElement('div'));
-    await act(async () => mounted.render(<Pins />));
-    expect(seen.at(-1)).toEqual([...pins]);
-    await act(async () => mounted.unmount());
-  }
-  localStorage.removeItem('kortix:rail-pins:v2:p1');
 });
 
 test('a reader refused App read (403) still finds their artifacts in the rail panel and the Artifacts row', async () => {

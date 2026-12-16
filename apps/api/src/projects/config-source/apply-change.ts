@@ -2044,9 +2044,10 @@ export const CONFIG_RESOURCE_FILE_INVALID_CODE = 'config_resource_file_invalid';
 
 /**
  * The entries a side declares outside their own file (AD91), each keyed
- * `<collection> <id>`, with the file it is in and the file it belongs in. An
- * entry whose name cannot be a file name is not listed: the manifest
- * validator names it.
+ * `<collection> <id>`, with the file it is in and the file it belongs in. The
+ * id is the slug trimmed, as the validator and the runtime read it. An entry
+ * whose name cannot be a file name is not listed: the manifest validator
+ * names it.
  */
 function misplacedResources(side: CompiledVersion, root: string): Map<string, { key: ResourceCollection; id: string; file: string; own: string }> {
   const out = new Map<string, { key: ResourceCollection; id: string; file: string; own: string }>();
@@ -2054,9 +2055,11 @@ function misplacedResources(side: CompiledVersion, root: string): Map<string, { 
   if (!raw) return out;
   const origins = side.manifest?.imports?.origins;
   for (const key of RESOURCE_COLLECTIONS) {
-    for (const id of entryIds(raw, key)) {
+    for (const slug of entryIds(raw, key)) {
+      // The validator and the runtime trim a slug, so the gate does too: `" side-cron "` is trigger side-cron. Origins keep the text.
+      const id = slug.trim();
       if (!isResourceFileStem(id)) continue;
-      const file = origins && Object.hasOwn(origins[key], id) ? origins[key][id]! : root;
+      const file = origins && Object.hasOwn(origins[key], slug) ? origins[key][slug]! : root;
       if (isOwnResourceFile(root, key, id, file)) continue;
       out.set(`${key} ${id}`, { key, id, file, own: resourceFilePath(root, key, id) });
     }
@@ -2143,7 +2146,7 @@ function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: str
   const written = new Set(planned.files.map((f) => f.path));
   const declares = (side: CompiledVersion) => {
     const raw = parsedManifest(side);
-    return ({ key, id }: OwnResourceFile) => raw === null || entryIds(raw, key).includes(id);
+    return ({ key, id }: OwnResourceFile) => raw === null || entryIds(raw, key).some((slug) => slug.trim() === id);
   };
   const [had, has] = [declares(before), declares(after)];
   for (const own of ownResourceFiles(before, root)) if (removed.has(own.path) && !has(own)) files.add(own.path);
@@ -2173,7 +2176,7 @@ function ownResourceFiles(side: CompiledVersion, root: string): OwnResourceFile[
     const keys = Object.keys(file.raw);
     const key = keys.length === 1 ? (RESOURCE_COLLECTIONS as readonly string[]).find((k): k is ResourceCollection => k === keys[0]) : undefined;
     if (!key) continue;
-    const ids = entryIds(file.raw, key);
+    const ids = entryIds(file.raw, key).map((slug) => slug.trim());
     if (ids.length === 1 && isOwnResourceFile(root, key, ids[0]!, file.path)) out.push({ path: file.path, key, id: ids[0]! });
   }
   return out;

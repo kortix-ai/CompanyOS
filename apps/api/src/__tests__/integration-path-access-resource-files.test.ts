@@ -327,6 +327,16 @@ describe('with path_access on, each resource is declared in its own file', () =>
     expect([owner.status, owner.body.paths, owner.body.belongs_in]).toEqual([422, ['connectors/side-private/extra.yaml'], 'triggers/side-secret.yaml']);
   });
 
+  test('a slug padded with spaces names the same entry as the runtime reads it: declared in kortix.yaml, 422 config_resource_file_invalid', async () => {
+    const w = await switched();
+    const head = headOf(w);
+    const trigger = await change(w, [{ path: 'kortix.yaml', content: `${ROOT_AFTER}triggers:\n  - slug: " side-pad "\n    type: cron\n    cron: "0 7 * * *"\n    prompt: synthetic\n` }]);
+    expect([trigger.status, trigger.body.code, trigger.body.belongs_in, trigger.body.paths]).toEqual([422, 'config_resource_file_invalid', 'triggers/side-pad.yaml', ['kortix.yaml']]);
+    const connector = await change(w, [{ path: 'kortix.yaml', content: `${ROOT_AFTER}connectors:\n  - slug: "side-pad "\n    provider: mcp\n    url: http://127.0.0.1:9/pad\n` }]);
+    expect([connector.status, connector.body.code, connector.body.belongs_in]).toEqual([422, 'config_resource_file_invalid', 'connectors/side-pad/connector.yaml']);
+    expect(headOf(w)).toBe(head);
+  });
+
   describe('an imports edit in kortix.yaml alone takes the rights of the resource files it activates or drops', () => {
     const rootEdit = (w: Workspace, token: string, root: string) =>
       call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: headOf(w), message: 'synthetic: imports', files: [{ path: 'kortix.yaml', content: root }], removes: [] });

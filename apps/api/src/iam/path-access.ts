@@ -1045,18 +1045,20 @@ export interface ConfigReadRequest {
  * Whether `actor` is a person whose level reads `request` ({@link gateReadLevel},
  * {@link gateReadsUnder}), for a root manifest at `root`. The
  * `project.file.read` gate of the config content routes asks it after IAM
- * refused the read (Drive-style Access Plan S4, A2.11). Only a person: a
- * session never reaches its person's grants, and an agent's or a service
- * account's read right stays its own (its list, its role), so the seed,
- * which freezes every agent's rule into grants, moves no gate (T3). Only
- * with no key scope: a workspace key whose scope leaves the read out stays
- * without it. Reads the project's config grants once.
+ * refused the read (Drive-style Access Plan S4, A2.11). A person, or a
+ * session that acts as its person (`borrowed`, My Kortix: AD85), which takes
+ * the person's rule and general access and never the grants to them
+ * ({@link loadConfigPrincipal}, AD12). An agent's or a service account's
+ * read right stays its own (its list, its role), so the seed, which freezes
+ * every agent's rule into grants, moves no gate (T3). Only with no key
+ * scope: a workspace key whose scope leaves the read out stays without it.
+ * Reads the project's config grants once.
  */
 export async function configLevelReads(actor: Actor, projectId: string, root: string, request: ConfigReadRequest & { general?: boolean }): Promise<boolean> {
   const access = await loadConfigPrincipal(actor, projectId, request.general ? { general: true } : {});
   const { kind, grants, keyScopes } = access;
   // A workspace key with a scope acts inside that scope only: neither the rule nor a grant to its person stands for a right it left out.
-  if (kind !== 'person' || keyScopes || request.paths.length === 0) return false;
+  if (!GENERAL_ACCESS_KINDS.has(kind) || keyScopes || request.paths.length === 0) return false;
   const general = generalOf(access) ?? undefined;
   if (request.under) return request.paths.every((folder) => gateReadsUnder(folder, root, grants, general));
   return request.paths.every((path) => pathLevelAtLeast(gateReadLevel(path, root, grants, general), 'read'));

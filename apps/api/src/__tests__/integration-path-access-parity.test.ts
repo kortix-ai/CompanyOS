@@ -235,13 +235,19 @@ const ALL_CHANGES = ['new-agent', 'edit-agent', 'remove-agent', 'skill', 'workfl
  *   `POST /config/changes` (the level decides, design §4);
  * - an agent's held change: the reason is the level's (`config_level_insufficient`),
  *   automerge being part of the agent's level (T3);
- * - My Kortix: capped at read, always a suggestion (AD26);
+ * - My Kortix: capped at read, always a suggestion (AD26), except a new agent:
+ *   it saves for its person, who holds `project.agent.create` (AD89);
  * - a service account below write: still 403, with the level's code;
  * - a member (no `project.file.read`): an agent file is a suggestion (202)
  *   instead of the read gate's 403, as the role rule reads `/Config/agents` (A2.11:
  *   the gate takes the level, the rule and the config grants). `/Config/skills` and
- *   `/Config` keep the 403: the rule gives the member none there.
+ *   `/Config` keep the 403: the rule gives the member none there;
+ * - a new agent by a workspace member (the member and the viewer: both hold
+ *   `project.agent.create` through the member role): saved, 200, with no manage
+ *   on `/Config/agents` (AD89, refines AD44).
  */
+/** AD89: a person who holds `project.agent.create` saves a new agent's file. */
+const CREATED = cell(200, 'applied', null, null, null);
 const PR4_CHANGES = [
   ...['skill', 'workflow', 'root-section'].map((change) => ({
     principal: 'agentw',
@@ -254,13 +260,13 @@ const PR4_CHANGES = [
     change,
     // The read gate's 403 is the API's own body: its `status` is the number.
     off: { status: 403, outcome: 403, code: 'project_role_insufficient', action: 'project.file.read', reason: null },
-    on: HELD_BY_LEVEL,
+    on: change === 'new-agent' ? CREATED : HELD_BY_LEVEL,
   })),
   ...ALL_CHANGES.map((change) => ({
     principal: 'viewer',
     change,
     off: cell(403, 'refused', 'project_role_insufficient', 'project.gitops.push', null),
-    on: change === 'root-section' ? HELD_BY_SECTION : HELD_BY_LEVEL,
+    on: change === 'root-section' ? HELD_BY_SECTION : change === 'new-agent' ? CREATED : HELD_BY_LEVEL,
   })),
   ...(
     [
@@ -272,7 +278,8 @@ const PR4_CHANGES = [
   ...['new-agent', 'edit-agent', 'remove-agent', 'skill'].map((change) => ({ principal: 'agent-f-m', change, off: cell(202, 'held', null, null, 'agent_scope_insufficient'), on: HELD_BY_LEVEL })),
   { principal: 'agent-fa-m', change: 'skill', off: cell(202, 'held', null, null, 'agent_scope_insufficient'), on: HELD_BY_LEVEL },
   ...['new-agent', 'edit-agent', 'remove-agent'].map((change) => ({ principal: 'agent-fs-m', change, off: cell(202, 'held', null, null, 'agent_scope_insufficient'), on: HELD_BY_LEVEL })),
-  ...ALL_CHANGES.map((change) => ({ principal: 'borrowed', change, off: cell(200, 'applied', null, null, null), on: HELD_BY_LEVEL })),
+  // A new agent saves either way (AD89), so it is no change.
+  ...ALL_CHANGES.filter((change) => change !== 'new-agent').map((change) => ({ principal: 'borrowed', change, off: cell(200, 'applied', null, null, null), on: HELD_BY_LEVEL })),
   ...['new-agent', 'edit-agent', 'remove-agent'].map((change) => ({
     principal: 'sa',
     change,

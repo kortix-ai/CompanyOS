@@ -1093,3 +1093,79 @@ test.each([
     client.clear();
   }
 });
+
+test('opening a session commits its newest turns first and renders the older ones right after (KRTX-5779)', async () => {
+  const { Window } = await import('happy-dom');
+  const browser = new Window();
+  Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: browser.document, configurable: true });
+  for (const name of ['Element', 'HTMLElement', 'Node', 'ShadowRoot']) {
+    Object.defineProperty(globalThis, name, { value: Reflect.get(browser, name), configurable: true });
+  }
+  // happy-dom lays nothing out: the observers the transcript mounts see no change.
+  class Unobserved {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  }
+  for (const name of ['ResizeObserver', 'IntersectionObserver']) {
+    Object.defineProperty(globalThis, name, { value: Unobserved, configurable: true, writable: true });
+  }
+  const { act, startTransition, useLayoutEffect } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { FIRST_PAINT_SETTLED_TURNS } = await import('./session-chat');
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const TURNS = 30;
+  fixtureMessages = Array.from({ length: TURNS }, (_, t) => [
+    { info: { id: `user-${t}`, role: 'user', time: { created: t * 10 + 1 } }, parts: [{ id: `user-${t}-text`, type: 'text', text: `synthetic question ${t}` }] },
+    {
+      info: { id: `assistant-${t}`, role: 'assistant', parentID: `user-${t}`, agent: 'build', time: { created: t * 10 + 2, completed: t * 10 + 3 } },
+      parts: [{ id: `answer-${t}`, type: 'text', text: `synthetic answer ${t}` }],
+    },
+  ]).flat();
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const turnsInDom = () => host.querySelectorAll('[data-turn-id]').length;
+  // Runs in the commit that first shows the chat: what the reader sees after the click.
+  let firstCommit = -1;
+  let firstCommitText = '';
+  function FirstCommit() {
+    useLayoutEffect(() => {
+      firstCommit = turnsInDom();
+      firstCommitText = host.textContent ?? '';
+    }, []);
+    return null;
+  }
+  const client = new QueryClient();
+  const root = createRoot(host);
+  try {
+    // A navigation renders the destination inside a transition.
+    await act(async () => {
+      startTransition(() => {
+        root.render(
+          <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><SidebarProvider>
+            <SessionChat sessionId="session-fixture" projectId="project-fixture" projectSessionId="project-session-fixture" />
+            <FirstCommit />
+          </SidebarProvider></TestUiHost></IntlTestProvider></QueryClientProvider>,
+        );
+      });
+    });
+    // The newest settled turns plus the trailing one, never the whole history.
+    expect(firstCommit).toBe(FIRST_PAINT_SETTLED_TURNS + 1);
+    expect(firstCommitText).toContain(`synthetic answer ${TURNS - 1}`);
+    expect(firstCommitText).toContain(`synthetic answer ${TURNS - 1 - FIRST_PAINT_SETTLED_TURNS}`);
+    expect(firstCommitText).not.toContain(`synthetic answer ${TURNS - 2 - FIRST_PAINT_SETTLED_TURNS}`);
+    // The deferred pass brings every older turn, in order.
+    expect(turnsInDom()).toBe(TURNS);
+    const answers = Array.from(host.textContent?.matchAll(/synthetic answer (\d+)/g) ?? [], (m) => Number(m[1]));
+    expect(answers).toEqual(Array.from({ length: TURNS }, (_, t) => t));
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    fixtureMessages = baseFixtureMessages;
+    client.clear();
+  }
+});

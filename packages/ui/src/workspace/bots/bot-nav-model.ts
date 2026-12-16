@@ -59,15 +59,6 @@ export function chatSidebarLayout(flags: { chat: boolean; kortixBot: boolean }):
   return flags.chat && !flags.kortixBot;
 }
 
-/**
- * Whether the sidebar lists sessions (Spaces, Pinned, Sessions). With
- * `kortix_v2_ux` on, or while that flag still loads, it does not: the sidebar
- * is Review, Agents and Channels, and New session stays its first row. Pure.
- */
-export function sidebarShowsSessionList(flags: { kortixBot: boolean; kortixBotLoading: boolean }): boolean {
-  return !flags.kortixBot && !flags.kortixBotLoading;
-}
-
 /** The Tasks row's count: the caller's open tasks that need them, plus the ones ready for their review. */
 export function tasksNavCount(counts: Pick<BotTaskCounts, 'needs_you' | 'ready'> | null | undefined): number {
   if (!counts) return 0;

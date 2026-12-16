@@ -13,8 +13,8 @@
  *   worker whose run is `thread` with the message as `thread_root_id`; a reply
  *   continues the live worker (no new session); a worker that failed is
  *   replaced and its successor reads the thread; a new top-level message is a
- *   second worker. Five running workers: a new thread is `429
- *   bot_thread_limit`, a reply still goes through.
+ *   second worker. Five running workers: a new thread is stored and waits, in
+ *   send order, until one finishes; a reply still goes through.
  * - The worker posts into its thread (`kortix board post`, and the turn-end
  *   auto-post). `settleThreadWorkerTurn` marks the run done or failed, and
  *   does nothing when a queued prompt runs next.
@@ -22,9 +22,8 @@
  *   workers, running first; without `threads=1` (an older client) the open
  *   keeps the chat's one session. `GET /bots/:botId/messages?thread_root_id=`
  *   reads one thread.
- * - The thread limit counts running workers and new threads whose job has
- *   not made a worker yet, under the chat row's lock: concurrent posts count
- *   each other. Settle skips a worker whose next prompt is queued or was
+ * - The thread limit (25 threads that work or wait, `429 bot_thread_limit`)
+ *   is counted under the chat row's lock: concurrent posts count each other. Settle skips a worker whose next prompt is queued or was
  *   delivered after the turn ended; a failed turn leaves a notice.
  * - A first prompt quotes the replies stored before the worker existed (and
  *   their jobs deliver nothing again) and the agent's last reply in the newest
@@ -86,11 +85,13 @@ const { agentChatMessages, agentChatRuns, agentChats } = await import('@kortix/d
 const { and, asc, eq, inArray, sql } = await import('drizzle-orm');
 const { app } = await import('../index');
 const { grantBotToPerson } = await import('../projects/lib/agent-bots/grants');
-const { recordAgentChatSessionRun } = await import('../projects/lib/agent-bots/runs');
-const { autoPostMessageId, autoPostTurnReply } = await import('../projects/lib/agent-bots/messages');
-const { AGENT_CHAT_QUEUE, AGENT_CHAT_RUNNING_THREADS_MAX, routeAgentChatMessage, settleThreadWorkerTurn } = await import('../projects/lib/agent-bots/threads');
+const { agentChatOwnerOfSession, recordAgentChatChildRun, recordAgentChatSessionRun } = await import('../projects/lib/agent-bots/runs');
+const { agentChatOfSession, autoPostMessageId, autoPostTurnReply } = await import('../projects/lib/agent-bots/messages');
+const { AGENT_CHAT_BUSY_THREADS_MAX, AGENT_CHAT_QUEUE, AGENT_CHAT_RUNNING_THREADS_MAX, routeAgentChatMessage, settleThreadWorkerTurn } = await import('../projects/lib/agent-bots/threads');
 const { createAccountToken } = await import('../repositories/account-tokens');
-const { claimJobs } = await import('../shared/job-queue');
+const { claimJobs, JobDeferred } = await import('../shared/job-queue');
+
+const openChat = () => req('POST', '/bots/ledger/chat?threads=1', keys[A]!);
 const { db } = await import('../shared/db');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
@@ -418,29 +419,35 @@ describe('routing', () => {
     expect(second.title).toBe('Gone worker thread.');
   });
 
-  test(`${AGENT_CHAT_RUNNING_THREADS_MAX} running workers: a new thread is 429 bot_thread_limit and stores nothing; a reply still goes through`, async () => {
+  test(`${AGENT_CHAT_RUNNING_THREADS_MAX} running workers: a new thread is stored and waits, and the chat lists it; a reply still goes through`, async () => {
     const running = (await threadRuns()).filter((run) => run.status === 'running').length;
     const padding = Array.from({ length: Math.max(0, AGENT_CHAT_RUNNING_THREADS_MAX - running) }, () => crypto.randomUUID());
     if (padding.length > 0) {
       // Workers of threads of their own: the newest run of a thread is its worker, so they never stand in for rootA's.
       await db.insert(agentChatRuns).values(padding.map((sessionId) => ({ chatId, sessionId, trigger: 'thread', threadRootId: crypto.randomUUID(), status: 'running', requestedByUserId: A, title: 'busy' })));
     }
+    let waiting = '';
     try {
-      const before = (await messagesOf()).length;
-      const refused = await post('One more thing.');
-      expect([refused.status, refused.body.code]).toEqual([429, 'bot_thread_limit']);
-      expect(refused.body.error).toContain(`${AGENT_CHAT_RUNNING_THREADS_MAX} things`);
-      expect((await messagesOf()).length).toBe(before);
+      const stored = await post('One more thing.');
+      expect(stored.status).toBe(201);
+      waiting = stored.body.message.message_id;
+      const creates = createCalls.length;
+      await expect(route(waiting)).rejects.toBeInstanceOf(JobDeferred);
+      // Its last attempt waits too: a full chat is no failure, so the thread gets no notice.
+      await expect(route(waiting, 6)).rejects.toBeInstanceOf(JobDeferred);
+      expect(createCalls.length).toBe(creates);
+      expect((await openChat()).body.waiting_thread_root_ids).toEqual([waiting]);
       const reply = await post('And the May rate?', { threadRootId: rootA });
       expect(reply.status).toBe(201);
-      const creates = createCalls.length;
       await route(reply.body.message.message_id);
       expect(createCalls.length).toBe(creates);
       expect((await workerOf(rootA)).sessionId).toBe(workerA);
     } finally {
       if (padding.length > 0) await db.delete(agentChatRuns).where(inArray(agentChatRuns.sessionId, padding));
     }
-    expect((await post('After the limit.')).status).toBe(201);
+    await route(waiting);
+    expect((await workerOf(waiting)).status).toBe('running');
+    expect((await openChat()).body.waiting_thread_root_ids).toEqual([]);
   });
 });
 
@@ -700,25 +707,39 @@ describe('job order', () => {
 });
 
 describe('the thread limit under concurrent posts', () => {
-  test(`${AGENT_CHAT_RUNNING_THREADS_MAX + 2} new threads at once with no worker yet: ${AGENT_CHAT_RUNNING_THREADS_MAX} are stored, the rest are 429; a reply still goes through`, async () => {
+  test(`${AGENT_CHAT_RUNNING_THREADS_MAX + 2} new threads at once: all are stored, the first ${AGENT_CHAT_RUNNING_THREADS_MAX} in line may start, and a finished worker wakes the next`, async () => {
     await quietChat();
-    const n = AGENT_CHAT_RUNNING_THREADS_MAX + 2;
-    const results = await Promise.all(Array.from({ length: n }, (_, i) => post(`Concurrent thread ${i}.`)));
-    const statuses = results.map((res) => res.status).sort();
-    expect(statuses.filter((status) => status === 201)).toHaveLength(AGENT_CHAT_RUNNING_THREADS_MAX);
-    expect(results.filter((res) => res.status === 429).every((res) => res.body.code === 'bot_thread_limit')).toBe(true);
-    expect(statuses.filter((status) => status === 429)).toHaveLength(2);
-    // Their jobs have not run: no run exists, and the queued jobs count.
-    const stored = results.filter((res) => res.status === 201).map((res) => res.body.message.message_id as string);
-    expect((await threadRuns()).filter((run) => stored.includes(run.threadRootId!))).toHaveLength(0);
-    const reply = await post('A reply is no new thread.', { threadRootId: stored[0]! });
-    expect(reply.status).toBe(201);
-    // A routed thread whose worker finished frees its place.
-    await route(stored[0]!);
-    await db.update(agentChatRuns).set({ status: 'done' }).where(eq(agentChatRuns.threadRootId, stored[0]!));
-    await db.update(jobQueue).set({ status: 'done' }).where(eq(jobQueue.jobKey, `agent-chat-msg:${reply.body.message.message_id}`));
-    expect((await post('One place is free.')).status).toBe(201);
-    expect((await post('No place is free.')).status).toBe(429);
+    const results = await Promise.all(Array.from({ length: AGENT_CHAT_RUNNING_THREADS_MAX + 2 }, (_, i) => post(`Concurrent thread ${i}.`)));
+    expect(results.every((res) => res.status === 201)).toBe(true);
+    const line = results.map((res) => res.body.message as { message_id: string; seq: number }).sort((a, b) => a.seq - b.seq).map((message) => message.message_id);
+    expect((await openChat()).body.waiting_thread_root_ids).toEqual(line);
+    // The last in line finds no place although no worker runs yet: the places belong to the ones ahead.
+    await expect(route(line.at(-1)!)).rejects.toBeInstanceOf(JobDeferred);
+    for (const root of line.slice(0, AGENT_CHAT_RUNNING_THREADS_MAX)) await route(root);
+    const [next, last] = line.slice(AGENT_CHAT_RUNNING_THREADS_MAX) as [string, string];
+    await expect(route(next)).rejects.toBeInstanceOf(JobDeferred);
+    // Put back, as the queue does: no attempt counted, due later. A worker that finishes makes them due now.
+    const later = new Date(Date.now() + 3_600_000);
+    await db.update(jobQueue).set({ runAt: later, attempts: 0 }).where(inArray(jobQueue.jobKey, [next, last].map((id) => `agent-chat-msg:${id}`)));
+    const done = (await workerOf(line[0]!)).sessionId;
+    await settleCommands(done);
+    await settleThreadWorkerTurn(done, { promoted: false, failed: false, endedAt: new Date(Date.now() + 60_000) });
+    expect((await jobOf(next))!.runAt.getTime()).toBeLessThan(later.getTime());
+    await expect(route(last)).rejects.toBeInstanceOf(JobDeferred);
+    await route(next);
+    expect((await workerOf(next)).status).toBe('running');
+  });
+
+  test(`${AGENT_CHAT_BUSY_THREADS_MAX} threads that work or wait: a new one is 429 bot_thread_limit and stores nothing; a reply still goes through`, async () => {
+    await quietChat();
+    const roots: string[] = [];
+    for (let i = 0; i < AGENT_CHAT_BUSY_THREADS_MAX; i += 1) roots.push((await post(`Thread ${i}.`)).body.message.message_id);
+    const before = (await messagesOf()).length;
+    const refused = await post('One too many.');
+    expect([refused.status, refused.body.code]).toEqual([429, 'bot_thread_limit']);
+    expect((await messagesOf()).length).toBe(before);
+    expect((await post('A reply is no new thread.', { threadRootId: roots[0]! })).status).toBe(201);
+    await quietChat();
   });
 });
 
@@ -840,6 +861,23 @@ describe('one worker per thread', () => {
     expect(calls.length).toBeGreaterThan(0);
     expect(new Set(calls.map((call) => call.idempotencyKey))).toEqual(new Set([`${base}:retry-1`]));
     expect((await threadRuns()).filter((run) => run.threadRootId === root)).toHaveLength(1);
+  });
+});
+
+describe('a removed channel', () => {
+  test('its leftover message starts nothing, and its worker belongs to no chat', async () => {
+    const [channel] = await db.insert(agentChats).values({ projectId: PROJECT, kind: 'channel', agentName: null, userId: null }).returning();
+    const messageId = crypto.randomUUID();
+    await db.insert(agentChatMessages).values({ messageId, chatId: channel!.chatId, seq: 1, author: 'person', source: 'person', userId: A, agentName: 'ledger', text: 'Draft the plan' });
+    await routeAgentChatMessage({ payload: { message_id: messageId, agent_name: 'Ledger' }, attempts: 1, maxAttempts: 1 });
+    expect(await db.select().from(agentChatRuns).where(eq(agentChatRuns.chatId, channel!.chatId))).toEqual([]);
+    expect(await db.select().from(agentChatMessages).where(eq(agentChatMessages.chatId, channel!.chatId))).toHaveLength(1);
+
+    const sessionId = crypto.randomUUID();
+    await insertSession(sessionId, A);
+    await db.insert(agentChatRuns).values({ chatId: channel!.chatId, sessionId, trigger: 'thread', threadRootId: messageId, requestedByUserId: A, agentName: 'ledger', title: 'Draft the plan' });
+    expect(await agentChatOfSession(sessionId)).toBeNull();
+    expect(await agentChatOwnerOfSession(sessionId)).toBeNull();
   });
 });
 

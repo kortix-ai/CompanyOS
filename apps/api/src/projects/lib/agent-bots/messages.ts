@@ -119,9 +119,7 @@ export interface ChatOfSession {
   chatId: string;
   projectId: string;
   accountId: string;
-  /** `channel`: a channel thread's worker (board-channels.ts). */
-  kind: 'dm' | 'channel';
-  /** The agent the session runs: the chat's, or a channel run's own. */
+  /** The agent the session runs: the chat's. */
   agentName: string;
   /** The person the chat belongs to. */
   userId: string;
@@ -147,7 +145,8 @@ export async function agentChatOfSession(sessionId: string, projectId?: string):
   const columns = {
     chatId: agentChats.chatId,
     projectId: agentChats.projectId,
-    kind: agentChats.kind,
+    agentName: agentChats.agentName,
+    userId: agentChats.userId,
     accountId: projectsView.accountId,
     metadata: projectsView.metadata,
   };
@@ -155,9 +154,6 @@ export async function agentChatOfSession(sessionId: string, projectId?: string):
   const [run] = await db
     .select({
       ...columns,
-      // A channel's run names its agent and the person it runs for; a 1:1 run runs the chat's.
-      agentName: sql<string>`coalesce(${agentChats.agentName}, ${agentChatRuns.agentName}, '')`,
-      userId: sql<string>`coalesce(${agentChats.userId}, ${agentChatRuns.requestedByUserId})`,
       runId: agentChatRuns.runId,
       trigger: agentChatRuns.trigger,
       threadRootId: agentChatRuns.threadRootId,
@@ -170,20 +166,21 @@ export async function agentChatOfSession(sessionId: string, projectId?: string):
     .where(and(eq(agentChatRuns.sessionId, sessionId), inProject))
     .limit(1);
   if (run) {
-    const { metadata, trigger, kind, ...rest } = run;
-    return { ...rest, kind: kind === 'channel' ? 'channel' : 'dm', trigger: trigger === 'child' || trigger === 'thread' ? trigger : 'chat', flagOn: resolveFeatureFlag(metadata, 'kortix_v2_ux') };
+    // Only a 1:1 has an agent and a person: a run of a removed channel belongs to no chat.
+    if (!run.agentName || !run.userId) return null;
+    const { metadata, trigger, agentName, userId, ...rest } = run;
+    return { ...rest, agentName, userId, trigger: trigger === 'child' || trigger === 'thread' ? trigger : 'chat', flagOn: resolveFeatureFlag(metadata, 'kortix_v2_ux') };
   }
   // The chat run is recorded at create, best effort: the current session still counts without it.
   const [chat] = await db
-    .select({ ...columns, agentName: agentChats.agentName, userId: agentChats.userId })
+    .select(columns)
     .from(agentChats)
     .innerJoin(projectsView, eq(projectsView.projectId, agentChats.projectId))
     .where(and(eq(agentChats.currentSessionId, sessionId), inProject))
     .limit(1);
-  // Only a 1:1 has a session of its own.
   if (!chat || !chat.agentName || !chat.userId) return null;
-  const { metadata, kind: _kind, agentName, userId, ...rest } = chat;
-  return { ...rest, kind: 'dm', agentName, userId, trigger: 'chat', runId: null, threadRootId: null, taskId: null, flagOn: resolveFeatureFlag(metadata, 'kortix_v2_ux') };
+  const { metadata, agentName, userId, ...rest } = chat;
+  return { ...rest, agentName, userId, trigger: 'chat', runId: null, threadRootId: null, taskId: null, flagOn: resolveFeatureFlag(metadata, 'kortix_v2_ux') };
 }
 
 /** A message on the wire. `projectId`: the chat's workspace, which each artifact's URL names. Pure. */
@@ -244,7 +241,7 @@ interface NewMessage {
   taskId: string | null;
   /** The thread's root message; null (or absent) for a top-level message. */
   threadRootId?: string | null;
-  /** The agent that wrote it (`agent` rows), or the agent a person addressed in a channel. */
+  /** The agent that wrote it (`agent` rows). */
   agentName?: string | null;
   text: string;
   files: MessageFile[];

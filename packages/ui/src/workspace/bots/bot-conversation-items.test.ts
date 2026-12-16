@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, reminderPromptText, stampBotSender } from '@kortix/shared';
 
-import { bubbleCorners, conversationItems, reminderMessage, reminderSet, runCorners, conversationRows, failedTurnPrompt, failureIsTransient, learnSendIds, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
+import { bubbleCorners, conversationItems, reminderMessage, reminderSet, runPartCorners, conversationRows, failedTurnPrompt, failureIsTransient, learnSendIds, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
 
 function message(
   id: string,
@@ -611,22 +611,27 @@ describe('replies', () => {
   });
 });
 
-describe('runCorners', () => {
+describe('runPartCorners', () => {
   const bot = (key: string): ConversationItem => ({ kind: 'bot', key, text: key, at: '2026-01-01T00:00:00Z', streaming: false });
   const chip: ConversationItem = { kind: 'remind', key: 'c', at: '2026-01-01T00:00:00Z', text: 'Stretch', reminderId: 'reminder.0123456789ab' };
   const fired: ConversationItem = { kind: 'reminder', key: 'r', at: '2026-01-01T00:00:00Z', text: 'Stretch', recurring: false };
 
   test('a chip joins nothing: the bubble under it is round all over', () => {
-    expect(runCorners([chip, bot('b1')])).toEqual(['', 'rounded-2xl']);
+    expect(runPartCorners([chip, bot('b1')], 'start')).toEqual([[], ['rounded-2xl']]);
   });
 
   test('a reminder caption ends the run above it and starts the run under it', () => {
-    expect(runCorners([bot('b1'), bot('b2'), fired, bot('b3')])).toEqual(['rounded-t-2xl rounded-b-md', 'rounded-t-md rounded-b-2xl', '', 'rounded-2xl']);
+    expect(runPartCorners([bot('b1'), bot('b2'), fired, bot('b3')], 'start')).toEqual([
+      ['rounded-2xl rounded-bl-md'],
+      ['rounded-2xl rounded-tl-md'],
+      [],
+      ['rounded-2xl'],
+    ]);
   });
 
   test('a run of bubbles alone is the bubble corners', () => {
-    expect(runCorners([bot('b1'), bot('b2'), bot('b3')])).toEqual([0, 1, 2].map((i) => bubbleCorners(i, 3)));
-    expect(runCorners([])).toEqual([]);
+    expect(runPartCorners([bot('b1'), bot('b2'), bot('b3')], 'end')).toEqual([0, 1, 2].map((i) => [bubbleCorners(i, 3, 'end')]));
+    expect(runPartCorners([], 'start')).toEqual([]);
   });
 });
 
@@ -680,15 +685,11 @@ describe('a reminder the Bot set', () => {
 
 describe('bubbleCorners', () => {
   test('a bubble on its own is round all over', () => {
-    expect(bubbleCorners(0, 1)).toBe('rounded-2xl');
+    expect(bubbleCorners(0, 1, 'start')).toBe('rounded-2xl');
   });
-  test('a run keeps its outer corners round and its joins small', () => {
-    expect([0, 1, 2].map((i) => bubbleCorners(i, 3))).toEqual([
-      'rounded-t-2xl rounded-b-md',
-      'rounded-md',
-      'rounded-t-md rounded-b-2xl',
-    ]);
-    expect([0, 1].map((i) => bubbleCorners(i, 2))).toEqual(['rounded-t-2xl rounded-b-md', 'rounded-t-md rounded-b-2xl']);
+  test('a run joins only on the side of its speaker', () => {
+    expect([0, 1, 2].map((i) => bubbleCorners(i, 3, 'start'))).toEqual(['rounded-2xl rounded-bl-md', 'rounded-2xl rounded-l-md', 'rounded-2xl rounded-tl-md']);
+    expect([0, 1].map((i) => bubbleCorners(i, 2, 'end'))).toEqual(['rounded-2xl rounded-br-md', 'rounded-2xl rounded-tr-md']);
   });
 });
 

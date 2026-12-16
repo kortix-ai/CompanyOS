@@ -377,7 +377,7 @@ function registerBotWriteRoutes(): void {
       description:
         "Needs `use`. The caller's one-to-one chat with the agent, created on the first call. With `threads=1` (a client that sends " +
         '`POST /bots/{botId}/messages`): opening it starts no session, a message does. `chat_id` and `workers` (the sessions working on the ' +
-        "chat's threads, every running one first) are set; `session_id`, `generation` and `previous_session_ids` are kept for older clients. " +
+        "chat's threads, every running one first) are set, and `waiting_thread_root_ids` (the threads whose session has not started yet); `session_id`, `generation` and `previous_session_ids` are kept for older clients. " +
         "Without it (older clients): the chat's one session, created or replaced as needed, and its create's error passes through. Flag `kortix_v2_ux`.",
       ...auth,
       request: { params: botParams, query: CHAT_OPEN_QUERY_DOCS },
@@ -656,7 +656,7 @@ function registerBotMessageRoutes(): void {
         "The caller's message to their own chat with the agent. It is stored first, then routed: a new message (no `thread_root_id`) starts a thread " +
         'and a session that works on it; a reply in a thread goes to that thread\'s session. The agent answers in the chat. `message_id` (generated ' +
         'by the caller) makes a retry return the same message (`200`) and start nothing new; the same id with other content is `409 message_id_conflict`. ' +
-        '`429 bot_thread_limit` when the agent already works on the most threads at once. `503 bot_chat_unavailable` when the message was not stored. ' +
+        'A new thread waits its turn when 5 already run; `429 bot_thread_limit` when 25 work or wait. `503 bot_chat_unavailable` when the message was not stored. ' +
         'A person only: a session token is `403 bot_forbidden`. Flag `kortix_v2_ux`.',
       ...auth,
       request: {

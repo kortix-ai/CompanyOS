@@ -146,6 +146,14 @@ describe('planAgentSplit refusals for resources', () => {
     expect(plan).toMatchObject({ status: 'refused', httpStatus: 409, code: 'agent_split_path_taken', detail: { paths: ['triggers/nightly.yaml'] } });
   });
 
+  test.each([
+    ['an imported trigger file', 'imports:\n  - triggers/\ntriggers:\n  - slug: nightly\n    on: { cron: "0 3 * * *" }\n    run: { prompt: Hi. }\n', 'triggers/nightly.yaml', 'triggers:\n  - slug: weekly\n    on: { cron: "0 3 * * 1" }\n    run: { prompt: Hi. }\n'],
+    ['an imported connector file', 'imports:\n  - connectors/crm/connector.yaml\nconnectors:\n  - slug: crm\n    provider: mcp\n    url: http://127.0.0.1:9/crm\n', 'connectors/crm/connector.yaml', 'connectors:\n  - slug: other\n    provider: mcp\n    url: http://127.0.0.1:9/other\n'],
+  ])('%s at a moved entry\'s own path holds another entry: 409 agent_split_path_taken, the file keeps its grants and its entry', (_case, root, own, held) => {
+    const plan = planAgentSplit({ rootPath: 'kortix.yaml', files: tree({ 'kortix.yaml': root, [own]: held }), prompts: new Map(), held: [own] });
+    expect(plan).toMatchObject({ status: 'refused', httpStatus: 409, code: 'agent_split_path_taken', detail: { paths: [own] } });
+  });
+
   test('a config with only root keys plans nothing', () => {
     expect(planAgentSplit({ rootPath: 'kortix.yaml', files: tree({ 'kortix.yaml': 'project:\n  name: Synthetic\nskills: {}\n' }), prompts: new Map() }).status).toBe('unchanged');
   });

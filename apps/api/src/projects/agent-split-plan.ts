@@ -337,6 +337,7 @@ export function planAgentSplit(input: AgentSplitInput): AgentSplitPlan {
   if (agentTargets.size > 0) targets.agents = agentTargets;
   const imports: string[] = names.length > 0 ? [`${folder}/`] : [];
   const moves: ResourceMove[] = [];
+  const reused: string[] = [];
   for (const [key, ids] of others) {
     const byId = new Map<string, string>();
     for (const id of ids) {
@@ -344,11 +345,19 @@ export function planAgentSplit(input: AgentSplitInput): AgentSplitPlan {
       // An entry alone in its own file spelled `.yml` keeps that file.
       const from = resolved.origins[key][id] ?? input.rootPath;
       const to = from === own.replace(/\.yaml$/, '.yml') ? from : own;
+      // A file already at the own path of an entry that moves holds other config: the entry would take its grants.
+      if (from !== to && input.files.has(to)) reused.push(to);
       byId.set(id, to);
       imports.push(resourceImportEntry(input.rootPath, key, id));
       if (from !== to) moves.push({ key, id, from, to });
     }
     targets[key] = byId;
+  }
+  if (reused.length > 0) {
+    // AD91: config grants stand on paths (`resource-split-grants.ts`), so a moved entry never takes over a file that is there.
+    return refused(409, 'agent_split_path_taken', `${reused.length} file(s) at the own file of an entry that moves already hold other config: ${reused.slice(0, 5).join(', ')}. The entry would take the grants of that file. Move or rename them, then turn path_access on again.`, {
+      paths: reused.slice(0, 50),
+    });
   }
   const rootText = input.files.get(input.rootPath)!;
   const merged = { ...resolved.raw, ...(agents ? { agents } : {}), ...(moved?.move.inlined.length ? { connectors: moved.move.connectors } : {}) };

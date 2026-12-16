@@ -24,6 +24,7 @@ import {
   generalAccessOn,
   generalReadsEveryTop,
   grantLevel,
+  levelTreeOf,
   levelTreePath,
   loadConfigPrincipal,
   NO_CONFIG_WRITES,
@@ -34,6 +35,7 @@ import {
   type PathFacts,
   type PathLevel,
   roleRuleReadsEveryTop,
+  skillIdsOfTree,
   skillsFolderOf,
   treePath,
 } from '../../iam/path-access';
@@ -1232,7 +1234,10 @@ const LEVELS_LOW_FIRST: readonly PathLevel[] = ['none', 'read', 'write', 'manage
  * asks the same level with no write action, after its own
  * `project.file.read`, so a path is none here exactly where it answers 404.
  * When a config cannot decide the scope, every path but a root manifest is
- * none ({@link failClosedDenier}), as there.
+ * none ({@link failClosedDenier}), as there. `hidden` (the names "Can list"
+ * never shows, AD82 and AD45) also holds every skill folder whose slug IAM
+ * closes to the caller, declared in the manifest or not, as
+ * lib/http-project-access.ts `refuseConfigListed` asks it.
  */
 export async function configTreeLevels(
   ctx: ResourceAccessContext & { access: ConfigAccessFacts },
@@ -1242,10 +1247,13 @@ export async function configTreeLevels(
   const openLevel = (path: string, writes: ReadonlySet<string>) => open(path, writes).level;
   const rules = await scopeRules({ ...ctx, need: 'read' });
   if (!rules) return Object.assign(openLevel, { hidden: () => false });
+  const root = ctx.row.manifestPath ?? MANIFEST_FILENAME;
+  // A skill folder IAM closes by its slug, wherever the manifest declares it or not.
+  const closedSkill = (path: string) => skillIdsOfTree(levelTreeOf(treePath(trimPath(path), root), root)).some((slug) => !rules.skill.usable(slug));
   const shut = failClosedDenier(ctx.row.manifestPath);
   const failClosed = (path: string, writes: ReadonlySet<string>): PathLevel => (shut.isDenied(path) ? 'none' : openLevel(path, writes));
   const head = await headScope(ctx);
-  if (!head) return Object.assign(failClosed, { hidden: (path: string) => shut.isDenied(path) });
+  if (!head) return Object.assign(failClosed, { hidden: (path: string) => shut.isDenied(path) || closedSkill(path) });
   const declared = [head.declared];
   if (at !== ctx.row.defaultBranch && at !== head.at) {
     try {
@@ -1261,7 +1269,7 @@ export async function configTreeLevels(
     const levels = scopes.map((scope) => scope(path, writes).level);
     return LEVELS_LOW_FIRST.find((l) => levels.includes(l))!;
   };
-  return Object.assign(level, { hidden: (path: string) => facts.some(({ hides }) => hides(trimPath(path))) });
+  return Object.assign(level, { hidden: (path: string) => facts.some(({ hides }) => hides(trimPath(path))) || closedSkill(path) });
 }
 
 /**

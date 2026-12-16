@@ -275,9 +275,10 @@ async function driveLs(drive: Drive, path: string, json: boolean): Promise<numbe
     process.stdout.write(`  ${C.dim}${path} is empty.${C.reset}\n`);
     return 0;
   }
+  // An entry name is another member's choice: each escape sequence and line break prints as '?'.
   for (const e of folder.entries) {
-    const name = e.type === 'dir' ? `${e.name}/` : e.name;
-    process.stdout.write(`  ${pad(name, 40)} ${C.faded}${e.access}${e.shared ? ' · shared' : ''}${C.reset}\n`);
+    const name = terminalName(e.type === 'dir' ? `${e.name}/` : e.name);
+    process.stdout.write(`  ${pad(name, 40)} ${C.faded}${terminalName(String(e.access))}${e.shared ? ' · shared' : ''}${C.reset}\n`);
   }
   return 0;
 }
@@ -288,12 +289,12 @@ async function driveAccess(driveId: string, path: string, json: boolean): Promis
     emitJson(view);
     return 0;
   }
-  process.stdout.write(`  ${C.dim}${view.path} · your access: ${view.access}${C.reset}\n`);
+  process.stdout.write(`  ${C.dim}${terminalName(view.path)} · your access: ${terminalName(String(view.access))}${C.reset}\n`);
   // A config path of a workspace that stores general access (A2.12): its rows, then each grant.
   if (view.general) {
     process.stdout.write(`  General access (workspace owners and admins manage every config path):\n`);
     for (const r of view.general) {
-      const from = r.inherited ? ` ${C.faded}(from ${r.path})${C.reset}` : '';
+      const from = r.inherited ? ` ${C.faded}(from ${terminalName(r.path)})${C.reset}` : '';
       process.stdout.write(`  ${pad(GENERAL_KIND[r.principalType] ?? 'role', 8)} ${pad(terminalName(r.label), 32)} ${pad(r.level, 7)} ${C.faded}${r.grantId}${C.reset}${from}\n`);
     }
   }
@@ -302,9 +303,9 @@ async function driveAccess(driveId: string, path: string, json: boolean): Promis
   const configPath = !!view.general || !!view.generalAccess;
   const width = view.general ? 8 : 7;
   for (const g of view.grants) {
-    const from = g.inherited ? ` ${C.faded}(from ${g.path})${C.reset}` : '';
+    const from = g.inherited ? ` ${C.faded}(from ${terminalName(g.path)})${C.reset}` : '';
     const kind = configPath ? `${pad(GRANT_KIND[g.principalType], width)} ` : '';
-    process.stdout.write(`  ${kind}${pad(g.label, 32)} ${pad(g.level, 7)} ${C.faded}${g.grantId ?? derivedFrom(g)}${C.reset}${from}\n`);
+    process.stdout.write(`  ${kind}${pad(terminalName(g.label), 32)} ${pad(g.level, 7)} ${C.faded}${g.grantId ?? derivedFrom(g)}${C.reset}${from}\n`);
   }
   return 0;
 }

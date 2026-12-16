@@ -837,7 +837,7 @@ Config shows in Files as one folder, `/Config`, with the repository's own paths:
 | Level | Shown as | What it allows |
 | --- | --- | --- |
 | None | No access | A read answers `404`. Lists, search, diffs, suggestions and refusals do not name the path. A change you send to it answers `403`, never a suggestion, whether the file exists or not. |
-| List | Can list | See the name in Files, `/Config`, `kortix drive ls` and the agent and skill lists, with no size and no time. Open nothing: a read or a change of a file there answers `403 list_only` with `request_access` and the `kortix access ask` command. A name no file has answers as under None. A session's box holds none of it. General access only. |
+| List | Can list | See the name in Files, `/Config`, `kortix drive ls` and the agent and skill lists, with no size, no time and no sharing mark. Open nothing: a read or a change of a file there answers `403 list_only` with `request_access` and the `kortix access ask` command. A name no file has answers as under None. A session's box holds none of it. General access only. |
 | Read | Can view and propose changes (a Files folder: Can view) | Open the file. A change you save becomes a suggestion. Nothing changes until a person with write accepts it. |
 | Write | Can edit and merge without approval (a Files folder: Can edit) | Save the file directly, and accept suggestions for it. |
 | Manage | Can manage | Also share the path, and change what an agent may do: its connectors, secrets, Apps, tools and Kortix permissions. |

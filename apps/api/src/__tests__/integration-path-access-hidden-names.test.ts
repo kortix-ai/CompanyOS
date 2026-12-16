@@ -697,6 +697,30 @@ describe('"Can list" (AD82) names nothing the read scope hides (AD45)', () => {
     expect(await ls(fx.as(w, holder.bearer), '/Config/skills')).toEqual([200, ['/Config/skills/vault:list']]);
   });
 
+  test('a skill folder the manifest does not declare, that IAM closes to a person: not listed in /Config/skills; its file answers as a free name', async () => {
+    const w = await closedWorkspace({ ...FILES, 'skills/ghost/SKILL.md': skillMd('ghost') });
+    const holder = await personWithId(w, { actions: ['project.read', 'project.skill.read'] }, 'ghost-holder');
+    const person = await personWithId(w, { actions: ['project.read', 'project.skill.read'] }, 'lister');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'skill', resourceId: 'ghost', principalType: 'member', principalId: holder.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    const names = async (as: Workspace) => {
+      const r = await call(as, 'GET', `/v1/drives/${driveId}/files?path=${encodeURIComponent('/Config/skills')}`);
+      return ((r.body.entries ?? []) as Array<{ path: string }>).map((e) => e.path).filter((p) => p.endsWith('/ghost'));
+    };
+    const read = async (as: Workspace, path: string) => {
+      const r = await call(as, 'GET', `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(path)}`);
+      return [r.status, r.body.code];
+    };
+    const as = fx.as(w, person.bearer);
+    expect(await names(as)).toEqual([]);
+    expect(await read(as, '/Config/skills/ghost/SKILL.md')).toEqual(await read(as, '/Config/skills/synthetic-free/SKILL.md'));
+    // The holder lists it, by name.
+    const theirs = fx.as(w, holder.bearer);
+    expect(await names(theirs)).toEqual(['/Config/skills/ghost']);
+    expect(await read(theirs, '/Config/skills/ghost/SKILL.md')).toEqual([403, 'list_only']);
+  });
+
   test('a file of the volume that no config level opens (no config path) answers as a free name: on the raw config route and in Files', async () => {
     const w = await closedWorkspace({ ...FILES, 'docs/open.md': 'Synthetic notes.\n' });
     const person = await personWithId(w, { actions: ['project.read'] }, 'lister');

@@ -1247,13 +1247,13 @@ drivesApp.openapi(
         const access = listedAt(caller, e.path);
         return {
           ...e,
-          // AD82: an entry at "Can list" shows its name only, no size and no time, as the config tree lists one.
+          // AD82: an entry at "Can list" shows its name only, as the config tree lists one: no size, no time, no `shared`.
           ...(access === 'list' ? { size: 0, mtime: 0 } : {}),
           ...(channelNames?.has(e.path) ? { name: channelNames.get(e.path)! } : {}),
           ...(spaceNames?.has(e.path) ? { name: spaceNames.get(e.path)! } : {}),
           ...(personNames?.has(e.path) ? { name: personNames.get(e.path)! } : {}),
           access,
-          ...(e.type === 'dir' && sharedPaths.has(e.path) ? { shared: true } : {}),
+          ...(e.type === 'dir' && access !== 'list' && sharedPaths.has(e.path) ? { shared: true } : {}),
         };
       });
     return c.json({

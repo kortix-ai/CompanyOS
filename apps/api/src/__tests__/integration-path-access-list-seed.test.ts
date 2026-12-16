@@ -15,7 +15,7 @@
  *   `/Config` stays as it is.
  *
  * - A listing at "Can list" names an entry and nothing of its content: no
- *   size, no time.
+ *   size, no time, and not whether it has sharing of its own.
  *
  * The Drive's top level is a stub (the fake serves config volumes only).
  * Every fixture is synthetic.
@@ -150,5 +150,15 @@ describe('the default "Can list" rows (AD82)', () => {
     expect(await ls(as, '/')).toEqual([{ path: '/Sales', access: 'list', size: 0, mtime: 0 }]);
     expect(await ls(as, '/Sales')).toEqual([{ path: '/Sales/plan.md', access: 'list', size: 0, mtime: 0 }]);
     expect(await ls(w, '/Sales')).toEqual([{ path: '/Sales/plan.md', access: 'manage', size: 120, mtime: STAMP }]);
+
+    // A share of /Sales with another person: the listed entry does not say that it has sharing of its own; a reader's does.
+    const other = await personWithId(w, { actions: ['project.read'] }, 'other');
+    await driveService.shareFolderWithPeople({ drive, path: '/Sales', principal: { type: 'user', id: other.userId }, level: 'read', grantedBy: w.owner });
+    const shared = async (as: Workspace) => {
+      const r = await call(as, 'GET', `/v1/drives/${drive.driveId}/files?path=/`);
+      return (r.body.entries as Array<{ path: string; access: string; shared?: boolean }>).filter((e) => e.path === '/Sales').map(({ access, shared }) => ({ access, shared }));
+    };
+    expect(await shared(as)).toEqual([{ access: 'list', shared: undefined }]);
+    expect(await shared(fx.as(w, other.bearer))).toEqual([{ access: 'read', shared: true }]);
   });
 });

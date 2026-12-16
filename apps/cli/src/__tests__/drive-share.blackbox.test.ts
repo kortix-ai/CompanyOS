@@ -78,6 +78,15 @@ function startApi() {
       }
       if (req.method === 'GET' && url.pathname === `${drivePath}/access`) {
         const path = url.searchParams.get('path');
+        // Names another member chose, with terminal escape sequences and a line break in them.
+        if (path === HOSTILE) {
+          return Response.json({
+            path: `${HOSTILE}/\x1b[2Jsub`,
+            access: 'list',
+            grantable: false,
+            grants: [{ grantId: 'grant-h', path: `/\x1b]0;title\x07Top`, inherited: true, system: false, principalType: 'agent', principalId: 'sa-1', label: '\x1b[31mscout\nfake line', level: 'read' }],
+          });
+        }
         if (path === PATH && pathAccess) {
           return Response.json({
             path,
@@ -127,6 +136,15 @@ function startApi() {
           grants: [{ grantId: 'grant-f', path, inherited: false, system: false, principalType: 'agent', principalId: 'sa-1', label: 'scout', level: 'write' }],
         });
       }
+      if (req.method === 'GET' && url.pathname === `${drivePath}/files` && url.searchParams.get('path') === HOSTILE) {
+        return Response.json({
+          access: 'list',
+          entries: [
+            { path: `${HOSTILE}/red.md`, name: '\x1b[31mred.md', type: 'file', size: 0, mtime: 0, access: 'list' },
+            { path: `${HOSTILE}/two.md`, name: 'two\nlines.md', type: 'file', size: 0, mtime: 0, access: '\x1b[2Jlist' },
+          ],
+        });
+      }
       // A 403 with no code of its own: a write below write, and a read the API refuses.
       if (url.searchParams.get('path') === '/Locked/x.md') return Response.json({ error: 'Forbidden' }, { status: 403 });
       // "Can list" (AD82): the name shows, a read answers 403 list_only with the request to send.
@@ -141,6 +159,8 @@ function startApi() {
 }
 
 const LISTED = '/Sales/plan.md';
+/** A folder whose entry names and grant labels carry terminal escape sequences. */
+const HOSTILE = '/Shared';
 const LIST_ASK = `kortix access ask folder ${DRIVE_ID}:${LISTED} --level read --reason "<why>"`;
 const LIST_ONLY = {
   error: true,
@@ -437,5 +457,22 @@ describe('kortix drive writes held as a suggestion', () => {
     const run = await runCli(['drive', 'put', 'scout.yaml', PATH, '--json']);
     expect(run.code).toBe(3);
     expect(JSON.parse(run.stdout)).toMatchObject({ held: true, change_request: { number: 12 } });
+  });
+});
+
+describe('names another member chose, in drive ls and drive access', () => {
+  test('print each escape sequence and line break as "?": nothing recolors, clears or adds a line', async () => {
+    const ls = await runCli(['drive', 'ls', HOSTILE]);
+    expect(ls.code).toBe(0);
+    expect(ls.stdout).not.toContain('\x1b');
+    expect(ls.stdout.split('\n').map((line) => line.trimEnd())).toEqual([`  ${'?red.md'.padEnd(40)} list`, `  ${'two?lines.md'.padEnd(40)} ?list`, '']);
+    const access = await runCli(['drive', 'access', HOSTILE]);
+    expect(access.code).toBe(0);
+    expect(access.stdout).not.toContain('\x1b');
+    expect(access.stdout.split('\n').map((line) => line.trimEnd())).toEqual([
+      `  ${HOSTILE}/?sub · your access: list`,
+      `  ${'?scout?fake line'.padEnd(32)} read    grant-h (from /?Top)`,
+      '',
+    ]);
   });
 });

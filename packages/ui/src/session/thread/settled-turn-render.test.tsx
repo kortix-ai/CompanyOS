@@ -15,7 +15,7 @@ import { Window } from 'happy-dom';
 import { act, createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { sessionLogOfV1Rows, sessionLogTurns } from '@kortix/sdk';
+import { sessionLogOfV1Rows, sessionLogTurns, type SessionLogTurn } from '@kortix/sdk';
 
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 const win = new Window({ width: 1440, height: 900 });
@@ -39,21 +39,24 @@ mock.module('./session-turn-meta', () => ({
 }));
 const { SessionTurn } = await import('./transcript');
 
-function settledTurn() {
-  const [turn] = sessionLogTurns(
-    sessionLogOfV1Rows(
-      's',
-      'rs',
-      [
-        { info: { id: 'u0', role: 'user', time: { created: 1 } }, parts: [{ id: 't0', type: 'text', text: 'Explain the plan.' }] },
-        {
-          info: { id: 'a0', role: 'assistant', parentID: 'u0', time: { created: 2, completed: 3 }, finish: 'stop' },
-          parts: [{ id: 't1', type: 'text', text: '## Plan\n\n- first\n- second\n\n```ts\nconst x = 1;\n```' }],
-        },
-      ] as never[],
-    ).threads[0]!,
-  );
-  return turn!;
+type V1MessageRow = Parameters<typeof sessionLogOfV1Rows>[2][number];
+
+const rows: V1MessageRow[] = [
+  {
+    info: { id: 'u0', sessionID: 'rs', role: 'user', agent: 'build', model: { providerID: 'test', modelID: 'test' }, time: { created: 1_000 } },
+    parts: [{ id: 't0', sessionID: 'rs', messageID: 'u0', type: 'text', text: 'Explain the plan.' }],
+  },
+  {
+    info: { id: 'a0', sessionID: 'rs', role: 'assistant', agent: 'build', modelID: 'test', providerID: 'test', mode: 'build', path: { cwd: '/', root: '/' }, cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, parentID: 'u0', time: { created: 2_000, completed: 3_000 }, finish: 'stop' },
+    parts: [{ id: 't1', sessionID: 'rs', messageID: 'a0', type: 'text', text: '## Plan\n\n- first\n- second\n\n```ts\nconst x = 1;\n```' }],
+  },
+];
+
+function settledTurn(): SessionLogTurn {
+  const thread = sessionLogOfV1Rows('s', 'rs', rows).threads[0];
+  const turn = thread ? sessionLogTurns(thread)[0] : undefined;
+  if (!turn) throw new Error('the fixture rows form no turn');
+  return turn;
 }
 
 let root: Root | null = null;
@@ -65,7 +68,7 @@ afterEach(() => {
 describe('a settled turn (KRTX-5806)', () => {
   test('renders its body once on mount: its status clock schedules no second render', () => {
     bodyRenders = 0;
-    const container = document.createElement('div') as unknown as Element;
+    const container = document.createElement('div');
     act(() => {
       root = createRoot(container);
       root.render(
@@ -92,7 +95,7 @@ describe('a settled turn (KRTX-5806)', () => {
         </QueryClientProvider>,
       );
     });
-    expect((container as unknown as HTMLElement).textContent).toContain('Plan');
+    expect(container.textContent).toContain('Plan');
     expect(bodyRenders).toBe(1);
   });
 });

@@ -68,18 +68,16 @@ export default function ProjectIndexPage() {
   // ProjectHome). This gate runs first and refuses a send the account cannot run.
   const beforeSend = useProjectSendGate(projectId);
 
-  // Spaces on: home is the person's own space (`resolveHomeLanding`), unless
-  // the person asked for a new session (`?new=1`, `newSessionHref`).
-  // Review home on (`review_home`): home is the workspace's Review page,
-  // unless the person came with a prompt to send (`?q=`). Latched at mount:
-  // the strip below removes `q`, and the landing must not flip to Review then.
+  // Review is the workspace home (`resolveHomeLanding`), unless the person
+  // asked for a new session (`?new=1`, `newSessionHref`) or came with a prompt
+  // to send (`?q=`): then the composer, or the person's own space with Spaces
+  // on. Latched at mount: the strip below removes `q`, and the landing must
+  // not flip to Review then.
   const [cameWithPrompt] = useState(() => promptFromSearchParams(searchParams) !== null);
   const channels = useFeatureFlag(projectId, 'chat');
-  const reviewHome = useFeatureFlag(projectId, 'review_home');
   const landing = resolveHomeLanding({
-    flagLoading: channels.isLoading || reviewHome.isLoading,
+    flagLoading: channels.isLoading,
     channelsOn: channels.enabled,
-    reviewHomeOn: reviewHome.enabled,
     newSessionRequested: isNewSessionRequested(searchParams),
     promptPending: cameWithPrompt,
   });

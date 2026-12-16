@@ -16,10 +16,11 @@
  *   the Review pane, under its property row.
  */
 
-import { useTranslations } from '../../i18n';
-import { cn } from '../../internal/lib/utils';
-import { Alert, AlertMedia, AlertTitle } from '../../primitives/alert';
-import type { ReviewRisk } from './types';
+import type { ReviewItemRisk as ReviewRisk } from '@kortix/sdk';
+
+import { useTranslations } from '../../../i18n';
+import { cn } from '../../../internal/lib/utils';
+import { Alert, AlertMedia, AlertTitle } from '../../../primitives/alert';
 
 /**
  * One property of a change (status, risk, author, time): an icon and a word,

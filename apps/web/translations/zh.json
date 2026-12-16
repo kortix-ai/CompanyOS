@@ -668,6 +668,8 @@
       "languageDescription": "应用程序中随处显示语言 Kortix。",
       "motionTitle": "减弱动态效果",
       "motionDescription": "停止整个应用中的闪光、脉冲和过渡动画。加载指示器仍会转动。",
+      "tabsTitle": "标签页",
+      "tabsDescription": "在标题栏的标签页中打开会话、工件和页面。",
       "keyboardTitle": "键盘快捷键",
       "keyboardDescription": "用于选项卡切换的修饰键以及应用程序中的每个快捷方式。",
       "modifierKey": "修饰键",
@@ -1380,10 +1382,6 @@
           "name": "Evals",
           "description": "Run your agents on a list of tasks and score the results. A task is an instruction, a sandbox and a test script that writes a score (the Harbor task format). Declare a set of tasks under `evals:` in kortix.yaml, run it against any agent and model, and compare runs to see whether a change made the agent better or worse."
         },
-        "desktop_tabs": {
-          "name": "桌面标签页",
-          "description": "桌面应用在标题栏中显示类似浏览器的标签页：每个会话、工件和页面都在各自的标签页中打开，⌘T、⌘W 和 ⌘1–9 的用法与浏览器相同。网页版保持不变。"
-        },
         "review_swipe": {
           "name": "审阅卡片",
           "description": "审阅页面的“待你处理”以卡片堆显示：每张卡片一项。向右滑动批准或合并，向左滑动附上修改意见退回给智能体。"
@@ -1448,21 +1446,17 @@
           "name": "电话渠道",
           "description": "智能体在 Telnyx 上获得电话号码：可以发短信、打电话并实时通话，人们可以通过短信或电话联系它们。开发中。"
         },
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "以智能体为中心的工作区：与智能体一对一聊天，以及频道：每条消息都会开启一个线程，被 @提及的智能体会处理它。关闭：当前的产品。"
+        },
         "kortix_bot": {
           "name": "智能体",
           "description": "侧边栏中“首页”下方的智能体页面。每个人都可以和智能体私聊。智能体在后台工作，需要你时会询问，并带回结果。"
         },
-        "library": {
-          "name": "Library",
-          "description": "一个 Library 页面汇集代理创建的所有内容：它们部署的应用，以及发布的文档、幻灯片、表格和页面，共用一个网格、一个搜索和一套文件夹，每种类型一个标签页，并可新建幻灯片和表格。关闭后，应用和 Artifacts 是两个页面，在侧边栏中各占一行。仍在开发中。"
-        },
         "review_automation": {
           "description": "提议的更改等待审查时会通知相关人员：第 2 个工作日通知发起会话的人，第 5 个工作日还会通知可以合并的人。在最后一次活动约一周后、最后一次提醒一天后，仍在等待的更改会被忽略；其工作会保留，重新打开即可恢复并重新开始等待。不会因为时间长而合并任何更改。",
           "name": "审查提醒"
-        },
-        "review_home": {
-          "name": "审阅作为首页",
-          "description": "打开工作区时进入审阅页，按需要你处理的事项排序，审阅位于侧边栏首位。新建会话仍会打开输入框。"
         }
       },
       "channelsSwitch": {
@@ -22324,12 +22318,15 @@
       "mergeConfirm": {
         "title": "合并 #{number}？",
         "titleNoNumber": "合并此更改？",
-        "medium": "它被评为中风险：{reason}。",
-        "mediumNoReason": "它被评为中风险。",
         "high": "它被评为高风险：{reason}。",
         "highNoReason": "它被评为高风险。",
         "merge": "合并",
         "cancel": "取消"
+      },
+      "asked": {
+        "page": "第 {n} 页",
+        "slide": "幻灯片 {n}",
+        "line": "第 {n} 行"
       }
     },
     "reviewOutcome": {
@@ -22872,7 +22869,8 @@
     "enabledToast": "管理员现在可以打开私密会话、频道和文件夹",
     "disabledToast": "私密工作再次仅限所有者",
     "failedToast": "无法更新此设置",
-    "shareDisclosure": "无论你在这里如何选择，工作区所有者和管理员都可以打开此工作区中的所有会话。"
+    "shareDisclosure": "无论你在这里如何选择，工作区所有者和管理员都可以打开此工作区中的所有会话。",
+    "shareSaveUnconfirmed": "无法确认访问权限是否已更改。请重新加载页面，确认谁有访问权限后再保存。"
   },
   "dataBoundary": {
     "label": "欧盟数据边界",
@@ -24406,7 +24404,7 @@
       "session_cannot_share": "会话无法更改访问权限。请在“文件”中更改。",
       "key_scope_insufficient": "你的访问密钥不允许更改此处的访问权限。",
       "grantee_not_in_workspace": "此人不在该工作区中。请先将其添加到工作区，然后再共享。",
-      "config_path_follows_agent": "此文件的访问权限跟随其智能体的定义。请改为共享 /Agents 中该智能体的文件。",
+      "config_path_follows_agent": "此文件的访问权限跟随其智能体的定义。请改为共享 /Config/agents 中该智能体的文件。",
       "project_folder_not_shareable": "/Project 跟随仓库访问权限，无法在此共享。",
       "project_folder_follows_repository": "/Project 跟随仓库访问权限。请与智能体共享，或更改此人的仓库访问权限。",
       "agent_view_follows_release": "此智能体的视图跟随其已发布版本。请改为修改智能体。",
@@ -24415,7 +24413,7 @@
       "config_tree_folder_needs_file": "工作区设置中的文件夹在包含文件后才会显示。请在其中保存一个文件。",
       "config_tree_block_upload": "工作区设置中的文件需整体保存。请打开并保存，而不是上传。",
       "general_access_not_stored": "此工作区尚未保存常规访问权限。请让工作区所有者关闭再重新开启路径访问。",
-      "general_role_top_folder_only": "角色的访问权限只能在 /Agents、/Skills 或 /Config 上设置。"
+      "general_role_top_folder_only": "角色的访问权限只能在 /Config 或 /Config 下一级的文件或文件夹上设置。"
     },
     "suggestion": {
       "sent": "已作为建议发送",
@@ -26358,7 +26356,9 @@
       "noLimit": "无上限",
       "steps": "步",
       "jsonNotSet": "JSON · 未设置",
-      "jsonSet": "JSON · 已设置"
+      "jsonSet": "JSON · 已设置",
+      "tuning": "调优",
+      "optionsNotApplied": "kortix.yaml 中设置了提供方选项。此运行时不会应用它们。"
     }
   },
   "agentSettings": {
@@ -26369,7 +26369,8 @@
         "reach": "触达",
         "work": "工作",
         "boundary": "边界",
-        "build": "构建"
+        "build": "构建",
+        "access": "访问"
       },
       "rows": {
         "general": "常规",
@@ -30209,7 +30210,6 @@
     },
     "columnKind": "类型",
     "filterBy": "筛选：{scope}",
-    "library": "资料库",
     "createMore": "更多创建选项",
     "folderMore": "另外 {count} 项",
     "typeSection": "类型",
@@ -31533,6 +31533,37 @@
       "reason": "原因（可选）",
       "sent": "已请求 — 由有权授予的人决定",
       "failed": "请求未能发送。"
+    }
+  },
+  "board": {
+    "title": "频道",
+    "description": "人与智能体协作的主题频道。",
+    "loadFailed": "此频道未能加载。",
+    "listFailed": "频道未能加载。",
+    "tryAgain": "重试",
+    "threadLimit": "此频道中正在进行的话题太多。请在其中一个完成后重试。",
+    "someone": "某人",
+    "people": "成员",
+    "agents": "智能体",
+    "placeholder": "发消息到 {name}",
+    "intro": {
+      "title": "这是 {name} 的开始。",
+      "lead": "{name} 会回复这里的每条消息。如需询问其他智能体，请 @ 提及它。",
+      "noAgents": "为此频道添加一个智能体，让它开始工作。"
+    },
+    "create": {
+      "title": "新建频道",
+      "name": "名称",
+      "namePlaceholder": "launch-plan",
+      "nameTaken": "已存在同名频道。",
+      "topic": "主题",
+      "topicPlaceholder": "此频道的用途",
+      "agents": "智能体",
+      "agentsLoading": "正在加载智能体…",
+      "noAgents": "还没有你可以使用的智能体。",
+      "cancel": "取消",
+      "submit": "创建",
+      "failed": "频道未能创建。"
     }
   }
 }

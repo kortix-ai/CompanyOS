@@ -668,6 +668,8 @@
       "languageDescription": "O idioma Kortix é exibido em todos os lugares do aplicativo.",
       "motionTitle": "Reduzir movimento",
       "motionDescription": "Interrompe brilhos, pulsos e transições em todo o app. Os indicadores de carregamento continuam girando.",
+      "tabsTitle": "Abas",
+      "tabsDescription": "Abre sessões, artefatos e páginas em abas na barra de título.",
       "keyboardTitle": "Atalhos de teclado",
       "keyboardDescription": "A tecla modificadora usada para alternar guias e todos os atalhos do aplicativo.",
       "modifierKey": "Tecla modificadora",
@@ -1380,10 +1382,6 @@
           "name": "Evals",
           "description": "Run your agents on a list of tasks and score the results. A task is an instruction, a sandbox and a test script that writes a score (the Harbor task format). Declare a set of tasks under `evals:` in kortix.yaml, run it against any agent and model, and compare runs to see whether a change made the agent better or worse."
         },
-        "desktop_tabs": {
-          "name": "Abas no desktop",
-          "description": "O app de desktop mostra abas como as de um navegador na barra de título: cada sessão, artefato e página abre em sua própria aba, e ⌘T, ⌘W e ⌘1–9 funcionam como em um navegador. O app web não muda."
-        },
         "review_swipe": {
           "name": "Cartões de revisão",
           "description": "«Precisa de você» na página de revisão abre como uma pilha de cartões: um item por cartão. Deslize para a direita para aprovar ou mesclar, para a esquerda para devolver ao agente com o que deve mudar."
@@ -1448,21 +1446,17 @@
           "name": "Canal telefônico",
           "description": "Os agentes recebem números de telefone na Telnyx: enviam SMS, fazem ligações e falam ao vivo, e as pessoas os contatam por SMS ou ligação. Em desenvolvimento."
         },
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "O workspace centrado em agentes: Agentes com quem você conversa um a um e Canais onde cada mensagem inicia um thread e um agente @mencionado trabalha nele. Desligado: o produto atual."
+        },
         "kortix_bot": {
           "name": "Agentes",
           "description": "Uma página de Agentes abaixo de Início na barra lateral. Cada pessoa conversa em privado com um agente. O agente trabalha em segundo plano, pergunta quando precisa de você e traz o resultado."
         },
-        "library": {
-          "name": "Library",
-          "description": "Uma página Library para tudo o que os agentes criam: os Apps que publicam e os documentos, apresentações, planilhas e páginas que compartilham usam uma só grade, uma só pesquisa e um só conjunto de pastas, com uma aba por tipo e Criar para apresentações e planilhas. Desativado, Apps e Artifacts são duas páginas com suas próprias linhas na barra lateral. Em desenvolvimento."
-        },
         "review_automation": {
           "description": "As pessoas são avisadas sobre alterações propostas que aguardam revisão: no 2.º dia útil quem iniciou a sessão, no 5.º também quem pode mesclar. Cerca de uma semana após a última atividade, e um dia após o último lembrete, uma alteração ainda pendente é descartada; o trabalho é mantido, e Reabrir a traz de volta e reinicia a espera. Nada é mesclado por causa da idade.",
           "name": "Lembretes de revisão"
-        },
-        "review_home": {
-          "name": "Revisão como início",
-          "description": "Ao abrir o workspace, você chega à Revisão, ordenada pelo que precisa de você, e a Revisão fica em primeiro na barra lateral. Nova sessão continua abrindo o editor."
         }
       },
       "channelsSwitch": {
@@ -22324,12 +22318,15 @@
       "mergeConfirm": {
         "title": "Mesclar #{number}?",
         "titleNoNumber": "Mesclar esta alteração?",
-        "medium": "Ela tem risco médio: {reason}.",
-        "mediumNoReason": "Ela tem risco médio.",
         "high": "Ela tem risco alto: {reason}.",
         "highNoReason": "Ela tem risco alto.",
         "merge": "Mesclar",
         "cancel": "Cancelar"
+      },
+      "asked": {
+        "page": "página {n}",
+        "slide": "slide {n}",
+        "line": "linha {n}"
       }
     },
     "reviewOutcome": {
@@ -22872,7 +22869,8 @@
     "enabledToast": "Admins agora podem abrir sessões, canais e pastas privados",
     "disabledToast": "O trabalho privado voltou a ser só do dono",
     "failedToast": "Não foi possível atualizar esta configuração",
-    "shareDisclosure": "Proprietários e admins do espaço de trabalho podem abrir todas as sessões deste espaço de trabalho, seja qual for a sua escolha aqui."
+    "shareDisclosure": "Proprietários e admins do espaço de trabalho podem abrir todas as sessões deste espaço de trabalho, seja qual for a sua escolha aqui.",
+    "shareSaveUnconfirmed": "Não foi possível confirmar a alteração de acesso. Recarregue a página e verifique quem tem acesso antes de salvar novamente."
   },
   "dataBoundary": {
     "label": "Fronteira de dados da UE",
@@ -24406,7 +24404,7 @@
       "session_cannot_share": "Uma sessão não pode mudar quem tem acesso. Mude aqui, em Arquivos.",
       "key_scope_insufficient": "Sua chave de acesso não permite mudar quem tem acesso aqui.",
       "grantee_not_in_workspace": "Essa pessoa não está neste espaço de trabalho. Adicione-a ao espaço de trabalho primeiro e depois compartilhe.",
-      "config_path_follows_agent": "O acesso a este arquivo segue a definição do agente. Compartilhe o arquivo do agente em /Agents.",
+      "config_path_follows_agent": "O acesso a este arquivo segue a definição do agente. Compartilhe o arquivo do agente em /Config/agents.",
       "project_folder_not_shareable": "/Project segue o acesso ao repositório e não pode ser compartilhado aqui.",
       "project_folder_follows_repository": "/Project segue o acesso ao repositório. Compartilhe com um agente ou mude o acesso da pessoa ao repositório.",
       "agent_view_follows_release": "A visão deste agente segue a versão publicada. Altere o agente.",
@@ -24415,7 +24413,7 @@
       "config_tree_folder_needs_file": "Uma pasta da configuração do espaço de trabalho aparece quando tem um arquivo. Salve um arquivo nela.",
       "config_tree_block_upload": "Um arquivo da configuração do espaço de trabalho é salvo inteiro. Abra e salve em vez de enviar.",
       "general_access_not_stored": "Este espaço de trabalho ainda não guarda o acesso geral. Peça a um proprietário para desativar e reativar o acesso por caminho.",
-      "general_role_top_folder_only": "O acesso de uma função só é definido em /Agents, /Skills ou /Config."
+      "general_role_top_folder_only": "O acesso de uma função só é definido em /Config ou em um arquivo ou pasta diretamente em /Config."
     },
     "suggestion": {
       "sent": "Enviado como sugestão",
@@ -26358,7 +26356,9 @@
       "noLimit": "Sem limite",
       "steps": "passos",
       "jsonNotSet": "JSON · não definido",
-      "jsonSet": "JSON · definido"
+      "jsonSet": "JSON · definido",
+      "tuning": "Ajuste",
+      "optionsNotApplied": "As opções do provedor estão definidas no kortix.yaml. Este runtime não as aplica."
     }
   },
   "agentSettings": {
@@ -26369,7 +26369,8 @@
         "reach": "Alcance",
         "work": "Trabalho",
         "boundary": "Limites",
-        "build": "Construção"
+        "build": "Construção",
+        "access": "Acesso"
       },
       "rows": {
         "general": "Geral",
@@ -30209,7 +30210,6 @@
     },
     "columnKind": "Tipo",
     "filterBy": "Filtro: {scope}",
-    "library": "Biblioteca",
     "createMore": "Mais opções de criação",
     "folderMore": "+{count} mais",
     "typeSection": "Tipo",
@@ -31533,6 +31533,37 @@
       "reason": "Motivo (opcional)",
       "sent": "Pedido — uma pessoa que pode concedê-lo decide",
       "failed": "O pedido não foi enviado."
+    }
+  },
+  "board": {
+    "title": "Canais",
+    "description": "Canais por tema onde pessoas e agentes trabalham juntos.",
+    "loadFailed": "Este canal não carregou.",
+    "listFailed": "Os canais não carregaram.",
+    "tryAgain": "Tentar novamente",
+    "threadLimit": "Há muitos tópicos em andamento neste canal. Tente de novo quando um terminar.",
+    "someone": "Alguém",
+    "people": "Pessoas",
+    "agents": "Agentes",
+    "placeholder": "Mensagem para {name}",
+    "intro": {
+      "title": "Este é o início de {name}.",
+      "lead": "{name} responde a todas as mensagens aqui. Mencione outro agente com @ para perguntar a ele.",
+      "noAgents": "Adicione um agente a este canal para colocá-lo para trabalhar."
+    },
+    "create": {
+      "title": "Novo canal",
+      "name": "Nome",
+      "namePlaceholder": "plano-lancamento",
+      "nameTaken": "Já existe um canal com este nome.",
+      "topic": "Tema",
+      "topicPlaceholder": "Para que serve este canal",
+      "agents": "Agentes",
+      "agentsLoading": "Carregando agentes…",
+      "noAgents": "Ainda não há agentes que você possa usar.",
+      "cancel": "Cancelar",
+      "submit": "Criar",
+      "failed": "O canal não foi criado."
     }
   }
 }

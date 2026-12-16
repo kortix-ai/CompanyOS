@@ -1588,12 +1588,11 @@
       "mergeConfirm": {
         "title": "Unire #{{number}}?",
         "titleNoNumber": "Unire questa modifica?",
-        "medium": "È classificata a rischio medio: {{reason}}.",
-        "mediumNoReason": "È classificata a rischio medio.",
         "high": "È classificata a rischio alto: {{reason}}.",
         "highNoReason": "È classificata a rischio alto.",
         "merge": "Unisci",
-        "cancel": "Annulla"
+        "cancel": "Annulla",
+        "notRated": "Non è ancora valutata, quindi il suo rischio è sconosciuto."
       },
       "undoMerge": {
         "action": "Annulla unione",
@@ -1604,6 +1603,11 @@
         "undoneNoNumber": "Unione annullata",
         "alsoReverted": "Annullate anche: {{numbers}}",
         "failed": "L’unione non è stata annullata."
+      },
+      "askedAnchor": {
+        "page": "pagina {{n}}",
+        "slide": "slide {{n}}",
+        "line": "riga {{n}}"
       }
     }
   },

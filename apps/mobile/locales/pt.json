@@ -1588,12 +1588,11 @@
       "mergeConfirm": {
         "title": "Mesclar #{{number}}?",
         "titleNoNumber": "Mesclar esta alteração?",
-        "medium": "Ela tem risco médio: {{reason}}.",
-        "mediumNoReason": "Ela tem risco médio.",
         "high": "Ela tem risco alto: {{reason}}.",
         "highNoReason": "Ela tem risco alto.",
         "merge": "Mesclar",
-        "cancel": "Cancelar"
+        "cancel": "Cancelar",
+        "notRated": "Ainda não foi classificada, então o risco é desconhecido."
       },
       "undoMerge": {
         "action": "Desfazer mesclagem",
@@ -1604,6 +1603,11 @@
         "undoneNoNumber": "Mesclagem desfeita",
         "alsoReverted": "Também desfeito: {{numbers}}",
         "failed": "A mesclagem não foi desfeita."
+      },
+      "askedAnchor": {
+        "page": "página {{n}}",
+        "slide": "slide {{n}}",
+        "line": "linha {{n}}"
       }
     }
   },

@@ -161,7 +161,7 @@ describe('bot reads', () => {
     expect(chat.staleTime).toBe(0);
   });
 
-  test('a read is disabled without its ids (the host passes null while kortix_bot is off) or when the caller disables it', () => {
+  test('a read is disabled without its ids (the host passes null while kortix_v2_ux is off) or when the caller disables it', () => {
     expect((useBots(null) as any).enabled).toBe(false);
     expect((useBots('P1', { enabled: false }) as any).enabled).toBe(false);
     expect((useBot('P1', null) as any).enabled).toBe(false);

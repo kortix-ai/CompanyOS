@@ -171,7 +171,7 @@ describe('useBotMessages', () => {
     expect(last().messages).toEqual([]);
   });
 
-  test('reads nothing without ids (the host passes null while kortix_bot is off) or when disabled', async () => {
+  test('reads nothing without ids (the host passes null while kortix_v2_ux is off) or when disabled', async () => {
     const off = await mount([null, 'b1']);
     expect(off.last().isLoading).toBe(false);
     expect(off.last().messages).toEqual([]);

@@ -169,7 +169,7 @@ export function registerChangeRequestsRoutes(): void {
               'Only held config changes: `person` (a person\'s suggestion, `head_ref` `held:person`), `session` (an agent session\'s, `held:<session_id>`) or `any`. Anything else is a 400.',
             ),
             path: queryText(
-              'Only the held config changes that change this Files tree path or a path below it (`/Agents`, `/Skills`, `/Config` and below). A merged or closed one keeps no held files and never matches. Anything else is a 400.',
+              'Only the held config changes that change this Files tree path or a path below it (`/Config` and below). A merged or closed one keeps no held files and never matches. Anything else is a 400.',
             ),
           })
           .passthrough(),
@@ -227,7 +227,7 @@ export function registerChangeRequestsRoutes(): void {
       }
       const rawPath = normalizeString(c.req.query('path'));
       const tree = rawPath != null ? suggestionTreePath(rawPath) : null;
-      if (rawPath != null && tree == null) return c.json({ error: 'Invalid path: name a path in /Agents, /Skills or /Config' }, 400);
+      if (rawPath != null && tree == null) return c.json({ error: 'Invalid path: name a path in /Config' }, 400);
       // In view mode, a held change's record names no path the caller may not read, and a path it may not read
       // filters as one no held change touches (M1, `viewHeldRecordHides`); an agent session's, at its level (A4.6).
       const hidden = await viewHeldRecordHides(loaded.actor, loaded.row, sessionReadsConfigOnly(c));

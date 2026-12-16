@@ -1,6 +1,6 @@
 /**
  * Bots v1 — a Bot is a primary agent of kortix.yaml (`primary: true`), behind
- * `kortix_bot`. Spec: tests/spec/end-to-end.md § 7a4. Source of truth:
+ * `kortix_v2_ux`. Spec: tests/spec/end-to-end.md § 7a4. Source of truth:
  * apps/api/src/projects/routes/bots.ts + projects/lib/agent-bots/; wire
  * contract @kortix/api-contract bots.ts.
  *
@@ -133,10 +133,10 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
   const ledger = { ...params, botId: 'ledger' };
   const chatIds: string[] = [];
   try {
-    await ctx.step('with kortix_bot off (the default), GET /bots and POST /bots → 403 feature_disabled', async () => {
-      (await world.owner.get(BOTS, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_bot');
+    await ctx.step('with kortix_v2_ux off (the default), GET /bots and POST /bots → 403 feature_disabled', async () => {
+      (await world.owner.get(BOTS, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_v2_ux');
       (await world.owner.post(BOTS, { name: 'Off' }, { params })).status(403).body().has('$.code', 'feature_disabled');
-      (await world.owner.get(TASKS, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_bot');
+      (await world.owner.get(TASKS, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_v2_ux');
       (await world.owner.get(TASK, { params: { ...params, taskId: crypto.randomUUID() } })).status(403).body().has('$.code', 'feature_disabled');
       (await world.owner.post(BOT_TASKS, { task_id: crypto.randomUUID(), title: 'Off' }, { params: ledger })).status(403).body().has('$.code', 'feature_disabled');
       (await world.owner.patch(TASK, { state: 'done' }, { params: { ...params, taskId: crypto.randomUUID() } })).status(403).body().has('$.code', 'feature_disabled');
@@ -152,7 +152,7 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       (await ctx.client.as(ctx.P.ANON).get(BOTS, { params })).status(401);
     });
 
-    await world.setFeature('kortix_bot', true);
+    await world.setFeature('kortix_v2_ux', true);
     const member = await team.addMember('member');
     await team.grantProjectRole(project.id, member.userId!, 'member');
     const asMember = ctx.client.as(member);
@@ -552,11 +552,11 @@ flow('BOT-2', flowMeta('spaces', RETIRED_ROUTES, { timeoutMs: 60_000 }), async (
     return world.owner.post(path, {}, { params: p });
   };
   try {
-    await ctx.step('with kortix_bot off, every retired route → 403 feature_disabled', async () => {
+    await ctx.step('with kortix_v2_ux off, every retired route → 403 feature_disabled', async () => {
       for (const [method, path] of retired) (await call(method, path)).status(403).body().has('$.code', 'feature_disabled');
     });
-    await world.setFeature('kortix_bot', true);
-    await ctx.step('with kortix_bot on, every retired route → 410 bot_route_retired', async () => {
+    await world.setFeature('kortix_v2_ux', true);
+    await ctx.step('with kortix_v2_ux on, every retired route → 410 bot_route_retired', async () => {
       for (const [method, path] of retired) (await call(method, path)).status(410).body().has('$.code', 'bot_route_retired');
     });
   } finally {
@@ -570,14 +570,14 @@ flow('BOT-3', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/needs-you', '
   const { project, world } = await openWorld(ctx);
   const params = { projectId: project.id };
   try {
-    await ctx.step('with kortix_bot off, GET /needs-you → 403 feature_disabled; an anonymous caller → 401', async () => {
-      (await world.owner.get(NEEDS_YOU, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_bot');
+    await ctx.step('with kortix_v2_ux off, GET /needs-you → 403 feature_disabled; an anonymous caller → 401', async () => {
+      (await world.owner.get(NEEDS_YOU, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_v2_ux');
       (await ctx.client.as(ctx.P.ANON).get(NEEDS_YOU, { params })).status(401);
     });
 
-    await world.setFeature('kortix_bot', true);
+    await world.setFeature('kortix_v2_ux', true);
 
-    await ctx.step('with kortix_bot on, the owner reads what waits on them → 200, the contract shape, on both mounts', async () => {
+    await ctx.step('with kortix_v2_ux on, the owner reads what waits on them → 200, the contract shape, on both mounts', async () => {
       for (const path of [NEEDS_YOU, '/v1/projects/:projectId/needs-you'] as const) {
         const res = await world.owner.get(path, { params, query: { tz: 'Europe/Berlin' } });
         res.status(200).body().schema(NeedsYouResponseSchema);

@@ -6,7 +6,7 @@
  *
  * Pure data: unit-tested under `bun test`.
  */
-import type { ReviewItem, ReviewItemRisk } from '@kortix/sdk';
+import type { ChangeRequestReplyAnchor, ReviewItem, ReviewItemRisk } from '@kortix/sdk';
 
 /** A choice label that means "merge this change": the real Merge runs, not a reply. */
 export function isMergeChoice(label: string): boolean {
@@ -30,11 +30,11 @@ export function canReplyOn(item: ReviewItem | null | undefined): boolean {
 }
 
 /**
- * A change rated medium or high asks before it merges (Merge, a "Merge it"
- * choice). Low risk merges at once; its toast offers Undo merge.
+ * A merge that asks first (web parity): a change rated high, or one not rated
+ * yet (`unrated`: the server shows it as medium, but it may turn out high).
  */
-export function mergeNeedsConfirm(risk: ReviewItemRisk | string | undefined): boolean {
-  return risk === 'medium' || risk === 'high';
+export function mergeNeedsConfirm(risk: ReviewItemRisk | string | undefined, unrated = false): boolean {
+  return risk === 'high' || unrated;
 }
 
 /** The levels a person may set from the risk chip, lowest first. */
@@ -72,4 +72,29 @@ export function apiErrorCode(error: unknown): { code: string | undefined; data: 
   const data = [e.data, e.body, e.details].find((v): v is Record<string, unknown> => !!v && typeof v === 'object') ?? {};
   const code = typeof e.code === 'string' ? e.code : typeof data.code === 'string' ? data.code : undefined;
   return { code, data };
+}
+
+/** A change not rated yet: no reasons from the server and no level set by a person. Its Merge confirm says so. */
+export function isUnrated(item: ReviewItem): boolean {
+  return item.kind === 'change' && item.detail.riskReasons === undefined && !item.detail.riskOverride;
+}
+
+/**
+ * One note pinned on a request for changes, as the Requested changes card
+ * lists it (web parity): `onboarding-tasks.xlsx · Onboarding Tasks!E5`,
+ * `onboarding-plan.docx · page 2`, or the file name alone.
+ */
+export function askedAnchorLine(
+  anchor: ChangeRequestReplyAnchor,
+  t: (key: string, values: { n: number }) => string,
+): string {
+  const file = anchor.path.slice(anchor.path.lastIndexOf('/') + 1);
+  const place = anchor.page
+    ? t('review.v2.askedAnchor.page', { n: anchor.page })
+    : anchor.slide
+      ? t('review.v2.askedAnchor.slide', { n: anchor.slide })
+      : anchor.sheet && anchor.cell
+        ? `${anchor.sheet}!${anchor.cell}`
+        : (anchor.cell ?? anchor.sheet ?? (anchor.line ? t('review.v2.askedAnchor.line', { n: anchor.line }) : null));
+  return place ? `${file} · ${place}` : file;
 }

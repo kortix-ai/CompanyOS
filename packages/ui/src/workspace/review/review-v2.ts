@@ -4,6 +4,7 @@
  * Pure, so web tests and mobile can share them.
  */
 
+import type { ChangeRequestReplyAnchor } from '@kortix/sdk';
 import type { ReviewItem } from './types';
 
 type Change = Extract<ReviewItem, { kind: 'change' }>;
@@ -13,13 +14,18 @@ export function isMergeChoice(label: string): boolean {
   return /^\s*merge(\s+(it|this|now|this change))?\s*[.!]?\s*$/i.test(label);
 }
 
+/** A change not rated yet: no reasons from the server and no level set by a person. */
+export function isUnrated(item: Change): boolean {
+  return item.detail.riskReasons === undefined && !item.detail.riskOverride;
+}
+
 /**
- * A change rated medium or high asks before it merges: M, a "Merge it"
- * choice and the header's Merge open one confirm. Low risk (and an item that
- * is not a change) merges at once and keeps Undo in its toast.
+ * A merge that asks first: a change rated high, or one not rated yet (the
+ * server shows it as medium, but it may turn out high). A low or medium merge
+ * goes at once; its toast offers Undo merge.
  */
 export function mergeNeedsConfirm(item: ReviewItem): item is Change {
-  return item.kind === 'change' && (item.risk === 'medium' || item.risk === 'high');
+  return item.kind === 'change' && (item.risk === 'high' || isUnrated(item));
 }
 
 /** The choices a person may pick now: an open change the agent offered them on. */
@@ -48,3 +54,24 @@ export function riskRefusalKey(reason: unknown): 'riskRefused.notRated' | 'riskR
 /** The four dismissal reasons, in the order the popover shows them. */
 export const DISMISS_REASONS = ['agent_could_merge', 'not_my_area', 'duplicate', 'not_wanted'] as const;
 export type DismissReason = (typeof DISMISS_REASONS)[number];
+
+/**
+ * One note pinned on a request for changes, as the "You asked for changes"
+ * card lists it: `onboarding-tasks.xlsx · Onboarding Tasks!E5`,
+ * `onboarding-plan.docx · page 2`, or the file name alone. `t` reads
+ * `asked.page`, `asked.slide` and `asked.line` with `{ n }`.
+ */
+export function askedAnchorLine(
+  anchor: ChangeRequestReplyAnchor,
+  t: (key: 'asked.page' | 'asked.slide' | 'asked.line', values: { n: number }) => string,
+): string {
+  const file = anchor.path.slice(anchor.path.lastIndexOf('/') + 1);
+  const place = anchor.page
+    ? t('asked.page', { n: anchor.page })
+    : anchor.slide
+      ? t('asked.slide', { n: anchor.slide })
+      : anchor.sheet && anchor.cell
+        ? `${anchor.sheet}!${anchor.cell}`
+        : (anchor.cell ?? anchor.sheet ?? (anchor.line ? t('asked.line', { n: anchor.line }) : null));
+  return place ? `${file} · ${place}` : file;
+}

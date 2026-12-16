@@ -39,7 +39,7 @@ import { prefetchSessionOpen } from './prefetch-session-open';
 import { contract } from './query-contracts';
 import { qk } from './query-keys';
 
-// Every hook takes `null` ids while the project's `kortix_bot` flag is off: nothing loads.
+// Every hook takes `null` ids while the project's `kortix_v2_ux` flag is off: nothing loads.
 type Id = string | null | undefined;
 type ReadOptions = { enabled?: boolean };
 
@@ -553,7 +553,7 @@ const IMESSAGE_POLL_MS = 2_000;
  * server offers iMessage (`available`: false when it has no iMessage
  * provider). `poll: true` re-reads every 2 s, so a phone that texts its
  * pairing code appears without a reload. The error is an `ApiError`: 403
- * `feature_disabled` when `kortix_bot` is off; refusals are not retried.
+ * `feature_disabled` when `kortix_v2_ux` is off; refusals are not retried.
  * @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently.
  */
 export function useBotImessageHandles(projectId: Id, botId: Id, options?: ReadOptions & { poll?: boolean }) {

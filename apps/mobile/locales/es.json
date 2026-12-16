@@ -1588,12 +1588,11 @@
       "mergeConfirm": {
         "title": "¿Fusionar #{{number}}?",
         "titleNoNumber": "¿Fusionar este cambio?",
-        "medium": "Tiene riesgo medio: {{reason}}.",
-        "mediumNoReason": "Tiene riesgo medio.",
         "high": "Tiene riesgo alto: {{reason}}.",
         "highNoReason": "Tiene riesgo alto.",
         "merge": "Fusionar",
-        "cancel": "Cancelar"
+        "cancel": "Cancelar",
+        "notRated": "Aún no está calificado, así que su riesgo es desconocido."
       },
       "undoMerge": {
         "action": "Deshacer fusión",
@@ -1604,6 +1603,11 @@
         "undoneNoNumber": "Fusión deshecha",
         "alsoReverted": "También se deshizo {{numbers}}",
         "failed": "La fusión no se deshizo."
+      },
+      "askedAnchor": {
+        "page": "página {{n}}",
+        "slide": "diapositiva {{n}}",
+        "line": "línea {{n}}"
       }
     }
   },

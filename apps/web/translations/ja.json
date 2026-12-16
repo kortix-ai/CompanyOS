@@ -668,6 +668,8 @@
       "languageDescription": "アプリ内のあらゆる場所に言語「0」が表示されます。",
       "motionTitle": "モーションを減らす",
       "motionDescription": "アプリ全体のシマー、パルス、トランジションを止めます。読み込みスピナーは回り続けます。",
+      "tabsTitle": "タブ",
+      "tabsDescription": "セッション、アーティファクト、ページをタイトルバーのタブで開きます。",
       "keyboardTitle": "キーボードショートカット",
       "keyboardDescription": "タブの切り替えとアプリ内のすべてのショートカットに使用される修飾キー。",
       "modifierKey": "修飾キー",
@@ -1380,10 +1382,6 @@
           "name": "Evals",
           "description": "Run your agents on a list of tasks and score the results. A task is an instruction, a sandbox and a test script that writes a score (the Harbor task format). Declare a set of tasks under `evals:` in kortix.yaml, run it against any agent and model, and compare runs to see whether a change made the agent better or worse."
         },
-        "desktop_tabs": {
-          "name": "デスクトップのタブ",
-          "description": "デスクトップアプリのタイトルバーにブラウザのようなタブを表示します。セッション、アーティファクト、ページはそれぞれ専用のタブで開き、⌘T、⌘W、⌘1〜9 はブラウザと同じように動作します。Web アプリは変わりません。"
-        },
         "review_swipe": {
           "name": "レビューカード",
           "description": "レビューページの「対応待ち」をカードの山で表示します。1 枚に 1 件。右にスワイプで承認またはマージ、左にスワイプで変更点を添えてエージェントに差し戻します。"
@@ -1448,21 +1446,17 @@
           "name": "電話チャネル",
           "description": "エージェントが Telnyx の電話番号を持ち、SMS の送信、通話、ライブでの会話ができます。人は SMS または電話でエージェントに連絡できます。開発中です。"
         },
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "エージェント中心のワークスペース：1 対 1 でチャットするエージェントと、各メッセージからスレッドが始まり @メンションされたエージェントが作業するチャンネル。オフ：現在の製品。"
+        },
         "kortix_bot": {
           "name": "エージェント",
           "description": "サイドバーのレールでホームの下にあるエージェントのページ。各自がエージェントとプライベートにチャットします。エージェントはバックグラウンドで動き、必要なときに質問し、結果を届けます。"
         },
-        "library": {
-          "name": "Library",
-          "description": "エージェントが作るものすべてをまとめる1つの Library ページです。デプロイしたアプリと、公開したドキュメント、スライド、シート、ページが1つのグリッド、1つの検索、1組のフォルダーを共有し、種類ごとのタブと、スライドとシートの新規作成があります。オフにすると、アプリと Artifacts はサイドバーにそれぞれの行を持つ2つのページです。開発中です。"
-        },
         "review_automation": {
           "description": "レビュー待ちの提案された変更を通知します。2 営業日目にセッションを開始した人へ、5 営業日目にはマージできる人にも通知します。最後の操作から約 1 週間、最後のリマインダーから 1 日経っても待機中の変更は却下されます。作業は保持され、再オープンで戻して待機をやり直せます。古さを理由にマージされることはありません。",
           "name": "レビューのリマインダー"
-        },
-        "review_home": {
-          "name": "レビューをホームに",
-          "description": "ワークスペースを開くとレビューが表示され、対応が必要な順に並びます。レビューはサイドバーの先頭に表示されます。新しいセッションは引き続き入力画面を開きます。"
         }
       },
       "channelsSwitch": {
@@ -22324,12 +22318,15 @@
       "mergeConfirm": {
         "title": "#{number} をマージしますか？",
         "titleNoNumber": "この変更をマージしますか？",
-        "medium": "中リスクと評価されています：{reason}。",
-        "mediumNoReason": "中リスクと評価されています。",
         "high": "高リスクと評価されています：{reason}。",
         "highNoReason": "高リスクと評価されています。",
         "merge": "マージ",
         "cancel": "キャンセル"
+      },
+      "asked": {
+        "page": "{n} ページ",
+        "slide": "スライド {n}",
+        "line": "{n} 行目"
       }
     },
     "reviewOutcome": {
@@ -22872,7 +22869,8 @@
     "enabledToast": "管理者がプライベートなセッション、チャネル、フォルダーを開けるようになりました",
     "disabledToast": "プライベートな作業は再び持ち主だけのものになりました",
     "failedToast": "この設定を更新できませんでした",
-    "shareDisclosure": "ここでの選択にかかわらず、ワークスペースのオーナーと管理者はこのワークスペースのすべてのセッションを開けます。"
+    "shareDisclosure": "ここでの選択にかかわらず、ワークスペースのオーナーと管理者はこのワークスペースのすべてのセッションを開けます。",
+    "shareSaveUnconfirmed": "アクセスの変更を確認できませんでした。もう一度保存する前に、ページを再読み込みして、誰がアクセスできるか確認してください。"
   },
   "dataBoundary": {
     "label": "EUデータ境界",
@@ -24406,7 +24404,7 @@
       "session_cannot_share": "セッションはアクセス権を変更できません。ここ、ファイルで変更してください。",
       "key_scope_insufficient": "このアクセスキーでは、ここでのアクセス権を変更できません。",
       "grantee_not_in_workspace": "このユーザーはこのワークスペースにいません。先にワークスペースに追加してから共有してください。",
-      "config_path_follows_agent": "このファイルへのアクセス権はエージェントの定義に従います。代わりに /Agents のエージェントのファイルを共有してください。",
+      "config_path_follows_agent": "このファイルへのアクセス権はエージェントの定義に従います。代わりに /Config/agents のエージェントのファイルを共有してください。",
       "project_folder_not_shareable": "/Project はリポジトリのアクセス権に従うため、ここでは共有できません。",
       "project_folder_follows_repository": "/Project はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
       "agent_view_follows_release": "このエージェントのビューは公開済みバージョンに従います。代わりにエージェントを変更してください。",
@@ -24415,7 +24413,7 @@
       "config_tree_folder_needs_file": "ワークスペース設定のフォルダーは、ファイルを含むと表示されます。その中にファイルを保存してください。",
       "config_tree_block_upload": "ワークスペース設定のファイルは全体で保存されます。アップロードせずに、開いて保存してください。",
       "general_access_not_stored": "このワークスペースは一般アクセスをまだ保存していません。ワークスペースのオーナーに、パスアクセスをオフにしてから再びオンにするよう依頼してください。",
-      "general_role_top_folder_only": "ロールのアクセス権は /Agents、/Skills、/Config でのみ設定できます。"
+      "general_role_top_folder_only": "ロールのアクセス権は /Config、または /Config の直下のファイルやフォルダーでのみ設定できます。"
     },
     "suggestion": {
       "sent": "提案として送信しました",
@@ -26358,7 +26356,9 @@
       "noLimit": "上限なし",
       "steps": "ステップ",
       "jsonNotSet": "JSON · 未設定",
-      "jsonSet": "JSON · 設定済み"
+      "jsonSet": "JSON · 設定済み",
+      "tuning": "チューニング",
+      "optionsNotApplied": "プロバイダーオプションが kortix.yaml に設定されています。このランタイムでは適用されません。"
     }
   },
   "agentSettings": {
@@ -26369,7 +26369,8 @@
         "reach": "利用範囲",
         "work": "作業",
         "boundary": "境界",
-        "build": "構成"
+        "build": "構成",
+        "access": "アクセス"
       },
       "rows": {
         "general": "一般",
@@ -30209,7 +30210,6 @@
     },
     "columnKind": "種類",
     "filterBy": "フィルター: {scope}",
-    "library": "ライブラリ",
     "createMore": "その他の作成オプション",
     "folderMore": "他 {count} 件",
     "typeSection": "種類",
@@ -31533,6 +31533,37 @@
       "reason": "理由（任意）",
       "sent": "リクエスト済み — 付与できる人が決定します",
       "failed": "リクエストを送信できませんでした。"
+    }
+  },
+  "board": {
+    "title": "チャンネル",
+    "description": "人とエージェントが一緒に働くトピック別のチャンネル。",
+    "loadFailed": "このチャンネルを読み込めませんでした。",
+    "listFailed": "チャンネルを読み込めませんでした。",
+    "tryAgain": "再試行",
+    "threadLimit": "このチャンネルで動いているスレッドが多すぎます。どれかが終わってから再試行してください。",
+    "someone": "誰か",
+    "people": "メンバー",
+    "agents": "エージェント",
+    "placeholder": "{name} にメッセージ",
+    "intro": {
+      "title": "{name} の始まりです。",
+      "lead": "このチャンネルのメッセージにはすべて {name} が答えます。別のエージェントに聞くときは @メンションしてください。",
+      "noAgents": "このチャンネルにエージェントを追加して、仕事を任せましょう。"
+    },
+    "create": {
+      "title": "新しいチャンネル",
+      "name": "名前",
+      "namePlaceholder": "launch-plan",
+      "nameTaken": "この名前のチャンネルはすでにあります。",
+      "topic": "トピック",
+      "topicPlaceholder": "このチャンネルの目的",
+      "agents": "エージェント",
+      "agentsLoading": "エージェントを読み込み中…",
+      "noAgents": "使えるエージェントはまだありません。",
+      "cancel": "キャンセル",
+      "submit": "作成",
+      "failed": "チャンネルを作成できませんでした。"
     }
   }
 }

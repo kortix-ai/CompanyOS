@@ -1,5 +1,5 @@
 /**
- * Bots v1 (flag `kortix_bot`): a Bot is a primary agent of kortix.yaml. The
+ * Bots v1 (flag `kortix_v2_ux`): a Bot is a primary agent of kortix.yaml. The
  * Bot routes (`routes/bots.ts`) call this file with a {@link BotActor}; it
  * reads the roster (roster.ts), the agent grants (grants.ts), the agent
  * profiles (profiles.ts) and the caller's chats, and never the v0 `bots` /
@@ -97,7 +97,8 @@ async function loadChats(projectId: string, userId: string): Promise<Map<string,
     })
     .from(agentChats)
     .where(and(eq(agentChats.projectId, projectId), eq(agentChats.userId, userId)));
-  return new Map(rows.map((row) => [row.agentName, row]));
+  // A person's chats are 1:1s: a channel has no person of its own, so it never matches.
+  return new Map(rows.flatMap((row) => (row.agentName ? [[row.agentName, { ...row, agentName: row.agentName }] as const] : [])));
 }
 
 /** The sessions of `ids` the caller may open (`BotActor.visibleSessions`); every one when the actor has no check. */
@@ -321,7 +322,8 @@ async function agentSlugState(projectId: string, userId: string): Promise<{ take
     db.selectDistinct({ name: agentChats.agentName }).from(agentChats).where(eq(agentChats.projectId, projectId)),
     loadAgentGrants(projectId),
   ]);
-  const chatNames = new Set(chats.map((row) => row.name));
+  // A channel row has no agent of its own.
+  const chatNames = new Set(chats.flatMap((row) => (row.name ? [row.name] : [])));
   const mine = new Set(
     profiles
       .filter(
@@ -598,7 +600,7 @@ export async function listAgentBotMessages(project: ProjectRow, actor: BotActor,
     .where(and(eq(agentChats.projectId, project.projectId), eq(agentChats.agentName, bot.slug), eq(agentChats.userId, actor.userId)))
     .limit(1);
   if (!chat) throw botNotFound();
-  return listChatMessages(chat.chatId, query);
+  return listChatMessages(chat.chatId, project.projectId, query);
 }
 
 /**

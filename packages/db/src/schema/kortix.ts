@@ -11999,8 +11999,17 @@ export const agentChats = kortixSchema.table(
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.projectId, { onDelete: 'cascade' }),
-    agentName: text('agent_name').notNull(),
-    userId: uuid('user_id').notNull(),
+    /**
+     * `dm`: one person's chat with one agent (`agent_name`, `user_id` set).
+     * `channel`: a topic channel on the Board (flag `kortix_v2_ux`): no agent
+     * and no person of its own; `agent_chat_channels` names it and
+     * `agent_chat_members` lists the agents it can wake.
+     */
+    kind: text('kind').default('dm').notNull(),
+    /** The agent of a `dm`. Null for a `channel`. */
+    agentName: text('agent_name'),
+    /** The person of a `dm`. Null for a `channel`. */
+    userId: uuid('user_id'),
     /** The session the chat continues. Null until the first open creates it. */
     currentSessionId: text('current_session_id'),
     /** +1 each time the API replaces a session that can no longer continue. */
@@ -12018,6 +12027,8 @@ export const agentChats = kortixSchema.table(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
+    check('agent_chats_kind_check', sql`${table.kind} in ('dm', 'channel')`),
+    check('agent_chats_dm_fields_check', sql`${table.kind} = 'channel' or (${table.agentName} is not null and ${table.userId} is not null)`),
     uniqueIndex('uniq_agent_chats_person').on(table.projectId, table.agentName, table.userId),
     // "Is this session a Bot chat" runs on session create, list and delivery. A session serves at most one chat.
     uniqueIndex('uniq_agent_chats_current_session').on(table.currentSessionId).where(sql`${table.currentSessionId} IS NOT NULL`),
@@ -12047,6 +12058,8 @@ export const agentChatRuns = kortixSchema.table(
     /** The thread a `thread` run works on: its root message (`agent_chat_messages.message_id`). */
     threadRootId: uuid('thread_root_id'),
     requestedByUserId: uuid('requested_by_user_id'),
+    /** The agent the run's session runs. Set on a channel's thread worker; null on a `dm` run (the chat's agent). */
+    agentName: text('agent_name'),
     title: text('title').default('').notNull(),
     /** `running`, `done` or `failed`. */
     status: text('status').default('running').notNull(),
@@ -12148,9 +12161,19 @@ export const agentChatMessages = kortixSchema.table(
      * top-level message, which is itself a thread root (decoupled chat).
      */
     threadRootId: uuid('thread_root_id'),
+    /**
+     * In a channel: the agent a person addressed (`person` rows) or the agent
+     * that wrote it (`agent` rows). Agent rows of a `dm` carry its agent too.
+     */
+    agentName: text('agent_name'),
     text: text('text').notNull(),
     /** Files the message carries: `[{ path, kind }]`. */
     files: jsonb('files').$type<{ path: string; kind: string }[]>().default(sql`'[]'::jsonb`).notNull(),
+    /**
+     * Kortix artifacts the message hands over: `[{ artifact_id }]`, oldest
+     * first, each of the chat's workspace. The API adds each one's URL on read.
+     */
+    artifacts: jsonb('artifacts').$type<{ artifact_id: string }[]>().default(sql`'[]'::jsonb`).notNull(),
     /**
      * `person` (a post or a prompt), `cli` (`kortix chat post`), `auto` (the
      * turn-end post) or `notice` (an outcome the worker could not report: its
@@ -12169,6 +12192,43 @@ export const agentChatMessages = kortixSchema.table(
     // One thread in order: the worker's catch-up and the thread view.
     index('idx_agent_chat_messages_thread').on(table.chatId, table.threadRootId, table.seq).where(sql`${table.threadRootId} IS NOT NULL`),
   ],
+).enableRLS();
+
+/**
+ * A topic channel on the Board (flag `kortix_v2_ux`): the name and topic of
+ * an `agent_chats` row with `kind = 'channel'`. Public to the workspace (v0).
+ * `project_id` repeats the chat's, for the unique name; the chat's own key
+ * into projects deletes the row with the workspace.
+ */
+export const agentChatChannels = kortixSchema.table(
+  'agent_chat_channels',
+  {
+    chatId: uuid('chat_id')
+      .primaryKey()
+      .references(() => agentChats.chatId, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').notNull(),
+    /** Unique in the workspace, without the `#`. */
+    name: text('name').notNull(),
+    topic: text('topic').default('').notNull(),
+    createdByUserId: uuid('created_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('uniq_agent_chat_channels_name').on(table.projectId, table.name)],
+).enableRLS();
+
+/** The agents a channel can wake (flag `kortix_v2_ux`): one row per (channel, agent slug). */
+export const agentChatMembers = kortixSchema.table(
+  'agent_chat_members',
+  {
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => agentChats.chatId, { onDelete: 'cascade' }),
+    agentName: text('agent_name').notNull(),
+    addedByUserId: uuid('added_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.chatId, table.agentName] })],
 ).enableRLS();
 
 /**

@@ -19,10 +19,10 @@ import { Badge } from '../../primitives/badge';
 import { Checkbox } from '../../primitives/checkbox';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { CountBadge } from '../../primitives/count-badge';
-import { isEasyApply, riskReasonLine } from './risk-copy';
-import { RiskGlyph, RiskSignal } from './risk-badge';
-import { mergeFailure } from './merge-failure';
-import { mergeNote } from './undo-copy';
+import { isEasyApply, riskReasonLine } from '../../files/project/risk-copy';
+import { RiskGlyph, RiskSignal } from '../../files/project/components/risk-badge';
+import { mergeFailure } from '../../files/project/merge-failure';
+import { mergeNote } from '../../files/project/undo-copy';
 import { Button } from '../../primitives/button';
 import {
   DropdownMenu,
@@ -668,10 +668,11 @@ export type ReviewView = 'list' | 'cards';
 const REVIEW_VIEW_KEY = 'kortix.review.view';
 
 /** The Needs you view, kept per browser. Storage may be absent or throw. */
-function useReviewView(fallback: ReviewView): [ReviewView, (next: ReviewView) => void] {
+function useReviewView(fallback: ReviewView): [ReviewView, (next: ReviewView) => void, boolean] {
   // The viewer's own choice, else the default (which can change once the
-  // project's flags load).
+  // project's flags load). `read`: storage was read, so the view is settled.
   const [choice, setChoice] = useState<ReviewView | null>(null);
+  const [read, setRead] = useState(false);
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(REVIEW_VIEW_KEY);
@@ -679,6 +680,7 @@ function useReviewView(fallback: ReviewView): [ReviewView, (next: ReviewView) =>
     } catch {
       // No storage: the fallback stands.
     }
+    setRead(true);
   }, []);
   const view = choice ?? fallback;
   const choose = useCallback((next: ReviewView) => {
@@ -689,7 +691,7 @@ function useReviewView(fallback: ReviewView): [ReviewView, (next: ReviewView) =>
       // No storage: the choice lasts this visit.
     }
   }, []);
-  return [view, choose];
+  return [view, choose, read];
 }
 
 export function ReviewCenter({
@@ -729,8 +731,7 @@ export function ReviewCenter({
   layout = 'panes',
 }: {
   /**
-   * `panes`: the list beside the open item. `focus` (the Review page, flag
-   * `review_home`): one item at a time, the first one open; the view lives in
+   * `panes`: the list beside the open item. `focus` (the Review page): one item at a time, the first one open; the view lives in
    * the breadcrumb's switcher, and ↑ ↓ walk the queue.
    */
   layout?: 'panes' | 'focus';
@@ -888,10 +889,14 @@ export function ReviewCenter({
   // a session's reviews + approvals sit together. Both operate on `sessionId`.
   const [sessionFilter, setSessionFilter] = useState<string | 'all'>('all');
   const [grouped, setGrouped] = useState(false);
-  const [view, setView] = useReviewView(defaultView);
+  const [view, setView, viewRead] = useReviewView(defaultView);
   // The deck shows Needs you only: Waiting and Done hold nothing to decide.
   const focus = layout === 'focus';
   const cards = !focus && deckEnabled && view === 'cards' && segment === 'needs_you';
+  // The Review page as cards: Needs you shows the swipe deck where the open
+  // item would be. A card opens its item; closing the item returns to the deck.
+  // `viewRead`: the saved Cards/List choice is known, so neither view flashes first.
+  const focusCards = focus && deckEnabled && viewRead && view === 'cards' && segment === 'needs_you' && !showQuestions;
   const [deckTabChoice, setDeckTab] = useState<'reviews' | 'questions' | null>(null);
   // The open review lives in the URL (`?id=<review item id>`), not in state,
   // so a refresh or a shared link lands on the same page.
@@ -1047,8 +1052,8 @@ export function ReviewCenter({
   // The deck shows one card at a time: as it runs low, read the next page.
   const loadNext = loadMore && !loadMore.isLoading && !loadMore.isError ? loadMore.onLoadMore : null;
   useEffect(() => {
-    if (cards && loadNext && visible.length < 3) loadNext();
-  }, [cards, loadNext, visible.length]);
+    if ((cards || focusCards) && loadNext && visible.length < 3) loadNext();
+  }, [cards, focusCards, loadNext, visible.length]);
   /** After a verdict the item leaves its list: open the row that took its
    *  place (the next one, else the one above).
    *  Reads the list as it was before the verdict. */
@@ -1059,6 +1064,8 @@ export function ReviewCenter({
     return to ? () => setSelectedId(to.id, 'replace') : undefined;
   };
   const advanceFrom = (id: string) => {
+    // Cards: a decided item hands back to the deck, which shows the next card.
+    if (focusCards) return setSelectedId(null, 'replace');
     const at = visible.findIndex((i) => i.id === id);
     const next = at >= 0 ? (visible[at + 1] ?? visible[at - 1]) : undefined;
     setSelectedId(next?.id ?? null, 'replace');
@@ -1524,8 +1531,9 @@ export function ReviewCenter({
       if (typing) return (el as HTMLElement).blur();
       // A modal closes itself on Escape and marks it handled: only the top
       // layer closes (a file preview opened from the item, then the item).
-      // The Review page always has an item open: Escape closes nothing there.
-      if (selectedId && !e.defaultPrevented && !focus) return back();
+      // The Review page always has an item open: Escape closes nothing there,
+      // except over the cards, where it returns to the deck.
+      if (selectedId && !e.defaultPrevented && (!focus || focusCards)) return back();
       // An Esc that a dialog or menu already handled is theirs, not the selection's.
       if (selectMode && !bulkProgress && !e.defaultPrevented && !hasOpenFloatingLayer()) {
         exitSelectMode();
@@ -1538,6 +1546,8 @@ export function ReviewCenter({
     if (typing) return; // don't hijack search typing
     if (hasOpenFloatingLayer()) return; // a menu or dialog owns its keys
 
+    // Cards hide the list and its search: `/` has nothing to open.
+    if (e.key === '/' && focusCards) return;
     if (e.key === '/' && focus && !showQuestions) {
       // `/` opens the list pane (if closed) and puts the cursor in its search.
       e.preventDefault();
@@ -1602,7 +1612,7 @@ export function ReviewCenter({
     }
     // The deck owns its keys; the hidden list's cursor must not decide
     // an item the deck does not show.
-    if (cards) return;
+    if (cards || focusCards) return;
     if (visible.length === 0) return;
     // j/k/x move from the open item's row when one is open, else from the
     // cursor's row. Select mode moves the cursor, not the open item: there
@@ -1691,10 +1701,11 @@ export function ReviewCenter({
   // wins; one it does not hold (gone, or another view's) yields to the first.
   const firstVisibleId = visible[0]?.id ?? null;
   useEffect(() => {
-    if (!focus || showQuestions || selectedId || !listLoaded || !firstVisibleId) return;
+    // Wait for the saved Cards/List choice: Cards opens on the deck, not an item.
+    if (!focus || !viewRead || focusCards || showQuestions || selectedId || !listLoaded || !firstVisibleId) return;
     if (idParam === firstVisibleId) return;
     setSelectedId(firstVisibleId, 'replace');
-  }, [focus, showQuestions, selectedId, listLoaded, firstVisibleId, idParam, setSelectedId]);
+  }, [focus, viewRead, focusCards, showQuestions, selectedId, listLoaded, firstVisibleId, idParam, setSelectedId]);
   // The items opened on this page, newest first: the switcher's Recent.
   const [recent, setRecent] = useState<RecentReviewItem[]>([]);
   const openedTitle = selected?.title;
@@ -1717,17 +1728,49 @@ export function ReviewCenter({
   // way to the first match.
   const changeFacets = (next: ReviewFacets) => setFacets(next);
   const settleFacets = () => {
-    if (selectedId && !visible.some((i) => i.id === selectedId)) setSelectedId(visible[0]?.id ?? null, 'replace');
+    // Cards: a hidden card returns to the deck.
+    if (selectedId && !visible.some((i) => i.id === selectedId)) {
+      setSelectedId(focusCards ? null : (visible[0]?.id ?? null), 'replace');
+    }
   };
   // The Review page's filter sits at the bar's right end, before ↑ ↓.
   // The Review page's list: the toggle always shows at the bar's start.
-  const listPaneShown = focus && !showQuestions && peekOpen;
+  const listPaneShown = focus && !showQuestions && !focusCards && peekOpen;
   const listToggle =
-    focus && !showQuestions ? <ReviewListToggle open={peekOpen} onToggle={() => setPeekOpen(!peekOpen)} /> : null;
+    focus && !showQuestions && !focusCards ? <ReviewListToggle open={peekOpen} onToggle={() => setPeekOpen(!peekOpen)} /> : null;
   const toBar = (node: React.ReactNode) => (focus && barEl ? createPortal(node, barEl) : focus ? null : node);
+  // Needs you on the Review page: Cards or List, the viewer's choice kept in this browser.
+  const viewToggle =
+    focus && deckEnabled && pageView === 'needs_you' ? (
+      <Hint label={focusCards ? tDeck('showList') : tDeck('showCards')} side="bottom">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={focusCards ? tDeck('showList') : tDeck('showCards')}
+          data-testid="review-view-toggle"
+          className="text-muted-foreground hover:text-foreground shrink-0"
+          onClick={() => {
+            const next = focusCards ? 'list' : 'cards';
+            setView(next);
+            // Cards open on the deck, unfiltered by the hidden list's search;
+            // the list opens its first item again.
+            if (next === 'cards') {
+              setQuery('');
+              setSelectedId(null, 'replace');
+            }
+          }}
+        >
+          {focusCards ? <Rows className="size-4" /> : <Cards className="size-4" />}
+        </Button>
+      </Hint>
+    ) : null;
   const filterMenu =
     focus && !showQuestions ? (
-      <ReviewFilterMenu items={viewItems} facets={facets} onChange={changeFacets} onClose={settleFacets} />
+      <>
+        {viewToggle}
+        <ReviewFilterMenu items={viewItems} facets={facets} onChange={changeFacets} onClose={settleFacets} />
+      </>
     ) : null;
   const viewMenu = focus ? (
     <ReviewViewMenu
@@ -2049,40 +2092,52 @@ export function ReviewCenter({
       </div>
     );
 
+  // A linked item (`?id=`) still loading holds the page: the deck waits, hidden and paused.
+  const linkPending = !!idParam && !selected && !listLoaded && !isError;
+  // Nothing on the pages read so far, and more pages exist: never "caught up"
+  // (KRTX-1727). The deck stays mounted behind Load more: a staged verdict keeps its Undo.
+  const deckAwaitsPages = visible.length === 0 && !!loadMore;
   const deckBody =
     (isError || isLoading) && items.length === 0 ? (
       listBody
-    ) : visible.length === 0 && loadMore ? (
-      // Nothing on the pages read so far, and more pages exist: never
-      // "caught up" (KRTX-1727).
-      <div className="pt-6">{loadMoreButton}</div>
     ) : (
-      <ReviewSwipeDeck
-        items={visible}
-        allows={verdictAllowed}
-        paused={!!selected || deckTab !== 'reviews'}
-        onOpen={(item) => setSelectedId(item.id)}
-        onDecide={(item, verdict, feedback, reviewed) =>
-          actions.resolve(
-            item.id,
-            verdict === 'approve'
-              ? 'approved'
-              : verdict === 'reject'
-                ? 'rejected'
-                : verdict === 'changes'
-                  ? 'changes_requested'
-                  : 'dismissed',
-            undefined,
-            feedback,
-            reviewed,
-          )
-        }
-      />
+      <>
+        {deckAwaitsPages ? <div className="pt-6">{loadMoreButton}</div> : null}
+        <div className={cn('flex min-h-0 flex-1 flex-col', deckAwaitsPages && 'hidden')}>
+          <ReviewSwipeDeck
+            items={visible}
+            allows={verdictAllowed}
+            paused={!!selected || linkPending || deckAwaitsPages || deckTab !== 'reviews'}
+            onOpen={(item) => setSelectedId(item.id)}
+            onDecide={(item, verdict, feedback, reviewed) =>
+              actions.resolve(
+                item.id,
+                verdict === 'approve'
+                  ? 'approved'
+                  : verdict === 'reject'
+                    ? 'rejected'
+                    : verdict === 'changes'
+                      ? 'changes_requested'
+                      : 'dismissed',
+                undefined,
+                feedback,
+                reviewed,
+              )
+            }
+          />
+        </div>
+      </>
     );
 
   /** The Review page with nothing to open: the view is empty, or still loading. */
+  // Until the list and the Cards/List choice settle, the page is loading, not empty.
   const focusEmpty =
-    (isLoading || isFetching) && visible.length === 0 && !isError ? (
+    !isError &&
+    (((isLoading || isFetching) && visible.length === 0) ||
+      !listLoaded ||
+      !viewRead ||
+      // The list opens its first item on the next effect: no empty flash before it.
+      (!focusCards && !showQuestions && visible.length > 0)) ? (
       <ReviewPageSkeleton />
     ) : (
       <div className="flex min-h-full flex-1 items-center justify-center px-6 py-8">
@@ -2139,8 +2194,15 @@ export function ReviewCenter({
           toBar(
             <header className={REVIEW_BAR}>
               <SidebarToggle />
+              {focusCards ? <ClosePaneButton onClick={back} part="back" /> : null}
               <ReviewCrumb viewMenu={viewMenu} title={selected.title} />
               {filterMenu}
+              {focusCards ? (
+                <>
+                  <span aria-hidden className="bg-border mx-1 hidden h-4 w-px @3xl/inbox:block" />
+                  <ClosePaneButton onClick={back} part="close" />
+                </>
+              ) : null}
             </header>,
           )
         ) : (
@@ -2188,12 +2250,14 @@ export function ReviewCenter({
         onBack={back}
         onResolved={() => advanceFrom(selected.id)}
         paneRef={paneRef}
-        onPrev={neighbour(selected.id, -1)}
-        onNext={neighbour(selected.id, 1)}
+        // Cards: an open card returns to the deck; the hidden list has no order to walk.
+        onPrev={focusCards ? undefined : neighbour(selected.id, -1)}
+        onNext={focusCards ? undefined : neighbour(selected.id, 1)}
+        stepper={!focusCards}
         viewMenu={viewMenu}
         tools={filterMenu}
         barTarget={focus ? barEl : undefined}
-        closable={!focus}
+        closable={!focus || focusCards}
       />
     )
   ) : idParam && !listLoaded && !isError ? (
@@ -2208,6 +2272,13 @@ export function ReviewCenter({
   // Wide inbox, Needs you: the asks deck holds the empty pane. The Review
   // page shows the questions in its one pane at every width.
   const deckInPane = (focus || wide) && showQuestions && !cards;
+  // The Review page as cards: the deck where the open item would be. It stays
+  // mounted (paused, hidden) while a card is open, so a staged verdict keeps
+  // its Undo window.
+  const focusDeckShown = focusCards;
+  // Nothing to deal (filters hide every card, or Needs you is empty): the empty
+  // state shows, and the deck stays mounted behind it so a staged verdict keeps its Undo.
+  const deckEmpty = focusCards && visible.length === 0 && !isLoading && !isError && !loadMore;
 
   return (
     // Two panes in a named container: the inbox's own width picks the layout,
@@ -2625,7 +2696,27 @@ export function ReviewCenter({
                   <div className="hidden min-h-full flex-1 peer-empty:flex">{paneEmpty}</div>
                 </div>
               ) : null}
-              {selected || !deckInPane ? (
+              {/* Access requests no session carries wait on the viewer too: above the deck or the empty page. */}
+              {focus && pageView === 'needs_you' && !selected && !listPaneShown && !linkPending && needsYouRequests ? (
+                <div className="mx-auto w-full max-w-2xl shrink-0 px-6 pt-6 empty:hidden">{needsYouRequests}</div>
+              ) : null}
+              {focusDeckShown ? (
+                <div
+                  className={cn(
+                    'min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto',
+                    selected || linkPending || deckEmpty ? 'hidden' : 'flex',
+                  )}
+                >
+                  <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col px-6 py-8">
+                    {deckBody}
+                    {/* A failed next-page read stops the automatic paging: offer Retry under the deck. */}
+                    {visible.length > 0 && loadMore?.isError ? (
+                      <div className="flex shrink-0 justify-center pb-2">{loadMoreButton}</div>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              {selected || (focusDeckShown && (linkPending || deckEmpty)) || !(deckInPane || focusDeckShown) ? (
                 // Keyed by the open item: each one opens scrolled to its top.
                 <div key={selected?.id ?? 'none'} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
                   {detail}
@@ -2646,7 +2737,12 @@ export function ReviewCenter({
                     setFocusedIdx(0);
                   }}
                 >
+                  {/* Access requests no session carries wait on the viewer too. */}
+                  {segment === 'needs_you' && needsYouRequests ? (
+                    <div className="px-1 pt-1 pb-3 empty:hidden">{needsYouRequests}</div>
+                  ) : null}
                   {listBody}
+                  {visible.length > 0 && loadMore ? <div className="pt-2">{loadMoreButton}</div> : null}
                 </ReviewListPane>
               </ResizablePanel>
               <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />

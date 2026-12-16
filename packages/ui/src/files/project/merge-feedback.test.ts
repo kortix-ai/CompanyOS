@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { ChangeRequest } from '../../files/project/api/change-requests';
+import type { ChangeRequest } from './api/change-requests';
 import { landedTitle, waitForChangeRequest } from './merge-feedback';
 
 const echo = (ns: string) => (key: string, values?: Record<string, string | number>) =>

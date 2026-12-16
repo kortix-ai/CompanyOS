@@ -58,12 +58,12 @@ import {
 } from '@phosphor-icons/react';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { useMemo, useState } from 'react';
-import { useMergeFeedback, useUndoMerge } from '../../../workspace/review/merge-feedback';
-import { RiskBadge } from '../../../workspace/review/risk-badge';
-import { changeRequestRisk, riskReasonLines } from '../../../workspace/review/risk-copy';
+import { useMergeFeedback, useUndoMerge } from '../merge-feedback';
+import { RiskBadge } from './risk-badge';
+import { changeRequestRisk, riskReasonLines } from '../risk-copy';
 import {
   autoDismissedAfterDays,
-} from '../../../workspace/review/undo-copy';
+} from '../undo-copy';
 import type { ChangeRequestRecoveryBlocker, ManifestIssue } from '../change-request-recovery';
 import { useProjectContext } from '../context';
 import { uiRoutes } from '../../../lib/routes';

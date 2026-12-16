@@ -849,7 +849,7 @@ interface SettledTurnsListProps extends TurnRowRenderContext {
  * Receives reference-stabilized props so live streaming tokens on the trailing
  * active turn skip reconciling all 50–200 historical turns entirely.
  */
-export const SettledTurnsList = memo(function SettledTurnsList({ turns, newest, ...ctx }: SettledTurnsListProps) {
+const SettledTurnsList = memo(function SettledTurnsList({ turns, newest, ...ctx }: SettledTurnsListProps) {
   const first = newest === undefined ? 0 : Math.max(0, turns.length - newest);
   return (
     <>
@@ -5718,7 +5718,8 @@ export function SessionChat({
                         {settledTurns.length > 0 && (
                           <SettledTurnsList
                             turns={settledTurns}
-                            newest={allTurnsRendered ? undefined : FIRST_PAINT_SETTLED_TURNS}
+                            // A view that opens at its start shows the oldest turns first: all of them at once.
+                            newest={allTurnsRendered || initialScrollTop ? undefined : FIRST_PAINT_SETTLED_TURNS}
                             lastCompactionTurnIndex={lastCompactionTurnIndex}
                             activeTurnId={activeTurnId}
                             pendingDelivery={!!working.pendingDelivery}

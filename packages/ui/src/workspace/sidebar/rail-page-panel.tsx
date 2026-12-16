@@ -1,9 +1,9 @@
 'use client';
 
-import type { Artifact, ProjectGoal } from '@kortix/sdk';
+import type { Artifact, ArtifactKind, ProjectGoal } from '@kortix/sdk';
 import { useArtifacts, useProjectApps, useProjectGoals } from '@kortix/sdk/react';
-import { ArrowUpRightIcon, BrowserIcon, FileTextIcon, MagnifyingGlassIcon, PlusIcon } from '@phosphor-icons/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { FunnelSimpleIcon, MagnifyingGlassIcon, PlusIcon } from '@phosphor-icons/react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import { AppIcon } from '../../apps/app-icon';
 import { appStatus, gridApps } from '../../apps/app-shared';
@@ -15,10 +15,20 @@ import { useProjectCan } from '../../internal/lib/use-project-can';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../primitives/dropdown-menu';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import Hint from '../../primitives/hint';
 import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '../../primitives/sidebar';
+import { KIND_GLYPH, artifactKindOf } from '../../primitives/kind-glyphs';
 import { Skeleton } from '../../primitives/skeleton';
 import { UiLink as Link, useUiPathname, useUiSearchParams } from '../../providers/ui-provider';
 import { BotRailActions, BotSidebarList } from '../bots/bot-sidebar-list';
@@ -123,10 +133,11 @@ function RailItemsPanel({ projectId, page }: { projectId: string; page: Exclude<
 }
 
 /**
- * The panel title row's actions for a page: the page itself (↗), then create
- * one (+, a ghost button like the page link). Apps opens New app, Goals opens New goal on the
- * Goals page, Artifacts the Create menu of the Artifacts page. Each create shows only to a caller who may create there. Bots bring
- * their own (`BotRailActions`): New bot (+), then the list's ⋯ menu.
+ * The panel title row's actions for a page: create one (+, a ghost button). Apps opens New app,
+ * Goals opens New goal on the Goals page, Artifacts the Create menu of the Artifacts page, after
+ * its sort-and-filter menu. Each create shows only to a caller who may create there. The rail
+ * button itself opens the page, so the row has no page link. Bots bring their own
+ * (`BotRailActions`): New bot (+), then the list's ⋯ menu.
  */
 export function RailPageActions({ projectId, page, label }: { projectId: string; page: RailPanelPage; label: string }) {
   if (page === 'bots') return <BotRailActions projectId={projectId} />;
@@ -153,13 +164,7 @@ function RailItemActions({ projectId, page, label }: { projectId: string; page: 
   return (
     // `-mr-1.75` cancels the `icon` button's inset: the last glyph ends on the row's edge.
     <div className="-mr-1.75 flex shrink-0 items-center gap-1">
-      <Hint label={label} side="bottom">
-        <Button asChild variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
-          <Link href={href} prefetch aria-label={label}>
-            <ArrowUpRightIcon className="cn-rtl-flip size-4" />
-          </Link>
-        </Button>
-      </Hint>
+      {page === 'artifacts' ? <ArtifactViewMenu projectId={projectId} /> : null}
       {page === 'artifacts' ? <ArtifactCreateMenu projectId={projectId} href={href} header /> : null}
       {createHref ? (
         <Hint label={createLabel} side="bottom">
@@ -242,9 +247,10 @@ type ListProps = { projectId: string; needle: string; onCount: (count: number) =
 /** One artifact row: its type glyph and title, to its own page. */
 function ArtifactItem({ artifact, artifactsHref, pathname }: { artifact: Artifact; artifactsHref: string; pathname: string | null }) {
   const to = `${artifactsHref}/${encodeURIComponent(artifact.artifact_id)}`;
-  const Glyph = artifact.type === 'html' ? BrowserIcon : FileTextIcon;
+  // The kind's own glyph (Slides, Sheet, Doc, PDF, Page, Canvas), as on the Artifacts page.
+  const Glyph = KIND_GLYPH[artifactKindOf(artifact)];
   return (
-    <Row href={to} active={pathname === to} noPanel={desktopTabsMounted()} title={artifact.title} icon={<Glyph className="text-muted-foreground size-4" />}>
+    <Row href={to} active={pathname === to} noPanel={desktopTabsMounted()} title={artifact.title} icon={<Glyph className="size-4" />}>
       {artifact.title}
     </Row>
   );
@@ -297,13 +303,22 @@ function ArtifactsList({ projectId, needle, onCount }: ListProps) {
   const pathname = useUiPathname();
   const artifacts = useArtifacts(projectId, { scope: 'all' });
   const artifactsHref = uiRoutes().artifacts(projectId);
+  const view = useArtifactView();
   const docs = artifacts.data ?? [];
   useCount(docs.length, onCount);
   if (!artifactsHref) return null;
   if (artifacts.isLoading) return <LoadingRows />;
   if (artifacts.isError) return <LoadError onRetry={() => void artifacts.refetch()} />;
-  const shown = needle ? docs.filter((artifact) => artifact.title.toLowerCase().includes(needle)) : docs;
-  if (shown.length === 0) return <Empty>{needle ? t('noMatches') : t('appsEmpty')}</Empty>;
+  const shown = sortArtifacts(
+    docs.filter(
+      (artifact) =>
+        (view.kind === 'all' || artifactKindOf(artifact) === view.kind) &&
+        (!needle || artifact.title.toLowerCase().includes(needle)),
+    ),
+    view.sort,
+  );
+  const filtered = !!needle || view.kind !== 'all';
+  if (shown.length === 0) return <Empty>{filtered ? t('noMatches') : t('appsEmpty')}</Empty>;
   return (
     <>
       {shown.map((artifact) => (
@@ -340,4 +355,120 @@ function GoalsList({ projectId, needle, onCount }: ListProps) {
 /** Reports the list's full size to the panel, which shows the search field past `SEARCH_THRESHOLD`. */
 function useCount(count: number, onCount: (count: number) => void) {
   useEffect(() => onCount(count), [count, onCount]);
+}
+
+type ArtifactSort = 'updated' | 'created' | 'name';
+type ArtifactView = { sort: ArtifactSort; kind: ArtifactKind | 'all' };
+
+const ARTIFACT_SORTS: readonly ArtifactSort[] = ['updated', 'created', 'name'];
+const ARTIFACT_KINDS: readonly ArtifactKind[] = ['slides', 'sheet', 'doc', 'pdf', 'page', 'canvas'];
+const DEFAULT_ARTIFACT_VIEW: ArtifactView = { sort: 'updated', kind: 'all' };
+const ARTIFACT_VIEW_KEY = 'kortix:rail-artifacts-view:v1';
+
+// One view per browser, shared by the panel's title-row menu and its list; kept in localStorage.
+let artifactView: ArtifactView | null = null;
+const artifactViewListeners = new Set<() => void>();
+
+function readArtifactView(): ArtifactView {
+  if (artifactView) return artifactView;
+  artifactView = DEFAULT_ARTIFACT_VIEW;
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(ARTIFACT_VIEW_KEY) ?? 'null') as Partial<ArtifactView> | null;
+    artifactView = {
+      sort: raw?.sort && ARTIFACT_SORTS.includes(raw.sort) ? raw.sort : 'updated',
+      kind: raw?.kind && ARTIFACT_KINDS.includes(raw.kind as ArtifactKind) ? raw.kind : 'all',
+    };
+  } catch {
+    // Unreadable storage: the default view.
+  }
+  return artifactView;
+}
+
+function setArtifactView(next: Partial<ArtifactView>) {
+  artifactView = { ...readArtifactView(), ...next };
+  try {
+    globalThis.localStorage?.setItem(ARTIFACT_VIEW_KEY, JSON.stringify(artifactView));
+  } catch {
+    // Storage full or blocked: the view still applies until reload.
+  }
+  for (const listener of artifactViewListeners) listener();
+}
+
+function subscribeArtifactView(listener: () => void) {
+  artifactViewListeners.add(listener);
+  return () => void artifactViewListeners.delete(listener);
+}
+
+function useArtifactView(): ArtifactView {
+  return useSyncExternalStore(subscribeArtifactView, readArtifactView, () => DEFAULT_ARTIFACT_VIEW);
+}
+
+function sortArtifacts(list: Artifact[], sort: ArtifactSort): Artifact[] {
+  const sorted = [...list];
+  if (sort === 'name') sorted.sort((a, b) => a.title.localeCompare(b.title));
+  else {
+    const key = sort === 'created' ? 'created_at' : 'updated_at';
+    sorted.sort((a, b) => Date.parse(b[key]) - Date.parse(a[key]));
+  }
+  return sorted;
+}
+
+/** Sort and filter the Artifacts panel in one menu: the order, then the kinds the workspace has. */
+function ArtifactViewMenu({ projectId }: { projectId: string }) {
+  const t = useTranslations('sidebar.iconRail');
+  const tKind = useTranslations('appsList.kind');
+  const view = useArtifactView();
+  const artifacts = useArtifacts(projectId, { scope: 'all' });
+  const present = new Set((artifacts.data ?? []).map(artifactKindOf));
+  const kinds = ARTIFACT_KINDS.filter((kind) => present.has(kind) || view.kind === kind);
+  const label = t('sortFilter');
+  const sortLabel: Record<ArtifactSort, string> = { updated: t('sortUpdated'), created: t('sortCreated'), name: t('sortName') };
+  return (
+    <DropdownMenu>
+      <Hint label={label} side="bottom">
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            type="button"
+            aria-label={label}
+            className={cn(
+              'text-muted-foreground hover:text-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground relative',
+              view.kind !== 'all' && 'text-foreground',
+            )}
+          >
+            <FunnelSimpleIcon className="size-4" weight={view.kind !== 'all' ? 'fill' : 'regular'} />
+          </Button>
+        </DropdownMenuTrigger>
+      </Hint>
+      <DropdownMenuContent side="bottom" align="end" className="min-w-48">
+        <DropdownMenuLabel>{t('sortHeading')}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={view.sort} onValueChange={(sort) => setArtifactView({ sort: sort as ArtifactSort })}>
+          {ARTIFACT_SORTS.map((sort) => (
+            <DropdownMenuRadioItem key={sort} value={sort}>
+              {sortLabel[sort]}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        {kinds.length > 1 || view.kind !== 'all' ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{t('kindHeading')}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={view.kind} onValueChange={(kind) => setArtifactView({ kind: kind as ArtifactView['kind'] })}>
+              <DropdownMenuRadioItem value="all">{t('kindAll')}</DropdownMenuRadioItem>
+              {kinds.map((kind) => {
+                const Glyph = KIND_GLYPH[kind];
+                return (
+                  <DropdownMenuRadioItem key={kind} value={kind}>
+                    <Glyph className="size-4" />
+                    {tKind(kind)}
+                  </DropdownMenuRadioItem>
+                );
+              })}
+            </DropdownMenuRadioGroup>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }

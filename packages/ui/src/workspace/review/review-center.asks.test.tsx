@@ -50,7 +50,7 @@ const ask: SessionAsk = {
   expires_at: null,
 };
 
-test('an open question appears in Needs you, and opening it puts its link in the URL', async () => {
+test('an open question sits in the Questions tab, not in Needs you, and opening it puts its link in the URL', async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -70,10 +70,17 @@ test('an open question appears in Needs you, and opening it puts its link in the
         </IntlTestProvider>,
       ),
     );
+    // Needs you holds review items only.
+    expect(host.querySelectorAll('[data-testid="review-ask-row"]').length).toBe(0);
+    const tab = [...host.querySelectorAll('[role="tab"]')].find((el) => el.textContent?.startsWith('Questions'));
+    expect(tab?.textContent).toContain('1');
+    await act(async () => {
+      tab!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      (tab as HTMLButtonElement).click();
+    });
     const rows = host.querySelectorAll('[data-testid="review-ask-row"]');
     expect(rows.length).toBe(1);
     expect(rows[0]?.textContent).toContain(ask.title);
-    expect(host.textContent?.includes('Nothing here')).toBe(false);
     await act(async () => (rows[0] as HTMLButtonElement).click());
     // The ask's Review link: the URL names it, so it can be copied and shared.
     expect(opened).toEqual([`/?${new URLSearchParams({ id: ask.id })}`]);
@@ -114,47 +121,6 @@ test('open asks do not hide pagination for review items', async () => {
     expect(!!loadMore).toBe(true);
     await act(async () => loadMore?.click());
     expect(loaded).toBe(true);
-  } finally {
-    act(() => root.unmount());
-    host.remove();
-  }
-});
-
-test('Needs you lists questions and review items in one list, newest first', async () => {
-  // An approval newer than most of the open questions: the questions must not
-  // all render above it, or a long question queue buries the approval.
-  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
-  // Minutes relative to the approval: one question is newer, two are older.
-  const questions: SessionAsk[] = [
-    ['newer', 30],
-    ['older', -30],
-    ['oldest', -90],
-  ].map(([label, minutes]) => ({
-    ...ask,
-    id: `question:synthetic-${label}`,
-    request_id: `synthetic-request-${label}`,
-    title: `Question ${label}`,
-    asked_at: new Date(Date.parse(approval.createdAt) + Number(minutes) * 60_000).toISOString(),
-  }));
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  try {
-    await act(async () =>
-      root.render(
-        <IntlTestProvider>
-          <TestUiHost>
-            <ReviewCenter initialItems={[approval]} // The deck's order: oldest first.
-              sessionAsks={[...questions].reverse()}
-              needsYouDeck={() => null} />
-          </TestUiHost>
-        </IntlTestProvider>,
-      ),
-    );
-    const order = Array.from(host.querySelectorAll('[data-testid="review-ask-row"], li[data-idx]')).map((row) =>
-      row.getAttribute('data-testid') === 'review-ask-row' ? row.textContent?.match(/Question (newer|older|oldest)/)?.[0] : 'approval',
-    );
-    expect(order).toEqual(['Question newer', 'approval', 'Question older', 'Question oldest']);
   } finally {
     act(() => root.unmount());
     host.remove();
@@ -300,7 +266,7 @@ test('in the swipe view, a new ask link opens the questions stack over an earlie
   }
 });
 
-test('an ask link opened from Waiting or Done goes back to Needs you, where its deck is', async () => {
+test('an ask link opened from Waiting or Done opens the Questions view, where its deck is', async () => {
   const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
   const host = document.createElement('div');
   document.body.append(host);
@@ -335,26 +301,75 @@ test('an ask link opened from Waiting or Done goes back to Needs you, where its 
     tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
   };
   const deck = () => host.querySelector('[data-testid="asks-deck"]')?.textContent;
-  const segment = () => host.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+  const view = () => host.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
   try {
     await act(async () => render(''));
-    expect(deck()).toBe('shown');
+    // Needs you holds the review items; the questions have their own view.
+    expect(deck()).toBeUndefined();
     for (const [away, id] of [['Done', ask.id], ['Waiting', 'question:synthetic-answered']]) {
       await act(async () => pick(away));
       expect(deck()).toBeUndefined();
       // A new ask link, in the same page.
       await act(async () => render(new URLSearchParams({ id }).toString()));
-      expect(segment()).toStartWith('Needs you');
+      expect(view()).toStartWith('Questions');
       expect(deck()).toBe('shown');
     }
-    // The viewer can still leave Needs you while the link stays.
+    // The viewer can still leave the questions while the link stays.
     await act(async () => pick('Done'));
-    expect(segment()).toStartWith('Done');
+    expect(view()).toStartWith('Done');
     expect(deck()).toBeUndefined();
   } finally {
     act(() => root.unmount());
     host.remove();
   }
+});
+
+test('on the Review page, an ask link opens the questions deck, not the first review item', async () => {
+  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
+  const replaced: string[] = [];
+  const router = { push() {}, replace: (href: string) => void replaced.push(href), prefetch() {}, back() {} };
+  const page = (searchParams: string) => (
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlTestProvider>
+        <TestUiHost router={router} searchParams={searchParams}>
+          <ReviewCenter
+            layout="focus"
+            initialItems={[approval]}
+            sessionAsks={[ask]}
+            needsYouDeck={() => <div data-testid="asks-deck">shown</div>}
+          />
+        </TestUiHost>
+      </IntlTestProvider>
+    </QueryClientProvider>
+  );
+  const link = new URLSearchParams({ id: ask.id }).toString();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const deck = () => host.querySelector('[data-testid="asks-deck"]')?.textContent;
+  for (const opened of [true, false]) {
+    const root = createRoot(host);
+    replaced.length = 0;
+    try {
+      if (opened) {
+        // Opened from a shared link: the deck shows, and no review item takes
+        // the link's place in the URL.
+        await act(async () => root.render(page(link)));
+        expect(deck()).toBe('shown');
+        expect(replaced).toEqual([]);
+      } else {
+        // No link: the page opens its first review item; a new ask link in
+        // the same page then opens the deck.
+        await act(async () => root.render(page('')));
+        expect(deck()).toBeUndefined();
+        expect(replaced).toEqual([`/?${new URLSearchParams({ id: approval.id })}`]);
+        await act(async () => root.render(page(link)));
+        expect(deck()).toBe('shown');
+      }
+    } finally {
+      act(() => root.unmount());
+    }
+  }
+  host.remove();
 });
 
 function renderRequests(viewerId: string) {

@@ -54,29 +54,34 @@ for (const width of [375, 1358]) {
         `<!doctype html><html class="${theme}"><head><style>${css}</style></head><body class="bg-background text-foreground">${markup}</body></html>`,
       );
       const layout = await page.evaluate(() => {
-        const box = (el: Element) => {
-          const { left, right, width, height } = el.getBoundingClientRect();
-          return { left, right, width, height };
-        };
+        const box = (selector: string) =>
+          [...document.querySelectorAll(selector)].map((el) => {
+            const { left, right, width, height } = el.getBoundingClientRect();
+            return { left, right, width, height };
+          });
         return {
-          reference: box(document.querySelector('[data-testid="reference"]')!),
-          slots: [...document.querySelectorAll('[data-slot="input-otp-slot"]')].map(box),
-          separator: box(document.querySelector('[data-slot="input-otp-separator"]')!),
+          reference: box('[data-testid="reference"]'),
+          slots: box('[data-slot="input-otp-slot"]'),
+          separator: box('[data-slot="input-otp-separator"]'),
           viewport: window.innerWidth,
           scrollWidth: document.documentElement.scrollWidth,
         };
       });
       await page.close();
 
-      const { reference, slots, separator } = layout;
+      const { slots } = layout;
+      expect(layout.reference).toHaveLength(1);
+      expect(layout.separator).toHaveLength(1);
       expect(slots).toHaveLength(6);
+      const [reference] = layout.reference;
+      const [separator] = layout.separator;
       // Every slot is a square as tall as the rendered Input xl (h-11).
       expect(reference.height).toBeGreaterThan(0);
       for (const slot of slots) {
         expect(slot.height).toBe(reference.height);
         expect(slot.width).toBe(slot.height);
       }
-      // In order, touching within a group, never overlapping, separator between the groups.
+      // In order, never overlapping, the separator between the two groups.
       for (let i = 1; i < slots.length; i++) expect(slots[i].left).toBeGreaterThanOrEqual(slots[i - 1].right);
       expect(separator.width).toBeGreaterThan(0);
       expect(separator.left).toBeGreaterThanOrEqual(slots[2].right);

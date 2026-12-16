@@ -68,6 +68,7 @@ import {
   CoffeeIcon,
   CoinsIcon,
   CookieIcon,
+  CopyIcon,
   CowIcon,
   CpuIcon,
   CreditCardIcon,
@@ -168,6 +169,7 @@ import {
   RadioIcon,
   RainbowIcon,
   ReceiptIcon,
+  RobotIcon,
   RocketIcon,
   ScissorsIcon,
   ScooterIcon,
@@ -583,6 +585,7 @@ import {
   FileArrowDownIcon,
   PencilLineIcon,
   FloppyDiskIcon,
+  DownloadSimpleIcon,
   UploadSimpleIcon,
   ExportIcon,
   MagnifyingGlassIcon,
@@ -599,6 +602,7 @@ import {
   PaperPlaneRightIcon,
   CheckCircleIcon,
   XCircleIcon,
+  DownloadIcon,
   UploadIcon,
   ShareFatIcon,
   PaperPlaneIcon,
@@ -959,7 +963,6 @@ import {
 } from '@phosphor-icons/react';
 
 import { KORTIX_GLYPH_COMPONENTS, KORTIX_GLYPH_SEARCH } from './kortix-glyphs';
-import { Copy as CopyIcon, AgentIcon, DownloadIcon } from '../icons';
 
 export const GLYPH_COMPONENTS: Record<string, Icon> = {
   ...KORTIX_GLYPH_COMPONENTS,
@@ -1062,7 +1065,7 @@ export const GLYPH_COMPONENTS: Record<string, Icon> = {
   // Actions (more)
   PencilLine: PencilLineIcon,
   FloppyDisk: FloppyDiskIcon,
-  DownloadSimple: DownloadIcon,
+  DownloadSimple: DownloadSimpleIcon,
   UploadSimple: UploadSimpleIcon,
   Export: ExportIcon,
   MagnifyingGlass: MagnifyingGlassIcon,
@@ -1840,7 +1843,7 @@ export const GLYPH_COMPONENTS: Record<string, Icon> = {
   Monitor: MonitorIcon,
   DeviceMobile: DeviceMobileIcon,
   Keyboard: KeyboardIcon,
-  Robot: AgentIcon,
+  Robot: RobotIcon,
   // Nature
   Leaf: LeafIcon,
   Tree: TreeIcon,

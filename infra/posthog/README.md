@@ -91,7 +91,8 @@ managed dashboard loses its position on the next apply. Add it here instead.
   on the flag and `running` on the experiment, in one apply, only after the
   code that reads the flag is live on kortix.com.
 - PostHog runs only on kortix.com, so local, dev and staging always show
-  control. To see an arm there, force it in the browser:
+  control. To see an arm there, sign in, then force it in the browser (a
+  sign-in clears `kortix:` keys):
   `localStorage.setItem('kortix:experiment:<flag>', '<arm>')`, then reload.
 
 ## Query notes

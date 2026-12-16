@@ -20,7 +20,8 @@ import { getPostHog } from './posthog-client';
  *   shows control, and the person is not exposed.
  * - One page load decides once per flag, so two screens never disagree.
  * - No PostHog on the host (local, dev, staging, self-host): no arm, unless a
- *   tester forces one in this browser:
+ *   tester forces one in this browser, after signing in (an identity change
+ *   clears `kortix:` keys), then reloads:
  *   `localStorage.setItem('kortix:experiment:<flag>', '<variant>')`.
  */
 export const EXPERIMENTS = {

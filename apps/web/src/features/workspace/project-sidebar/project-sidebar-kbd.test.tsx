@@ -351,14 +351,15 @@ test('the desktop sidebar shows Review first under New session, with what waits 
   expect(review).toBeLessThan(html.indexOf('data-testid="session-list"'));
 });
 
-test('sidebar_rail on, desktop: the rail is the logo menu, Home, Customize and Review in that order; Review leaves the sessions panel', async () => {
+test('sidebar_rail on, desktop: the rail is the logo menu, Home and Review on top, Customize below Help; Review leaves the sessions panel', async () => {
   railOn = true;
   await mountSidebar(1280);
   const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]');
   expect(rail).not.toBeNull();
   const order = [...rail!.querySelectorAll('a[aria-label], button[aria-label]')].map((el) => el.getAttribute('aria-label'));
-  // The logo (its menu is "more"), then the pages; the panel toggle sits at the bottom.
-  expect(order.slice(0, 4)).toEqual(['more', 'home', 'customize', 'review']);
+  // The logo (its menu is "more"), then the pages; Customize and the panel toggle sit at the bottom.
+  expect(order.slice(0, 3)).toEqual(['more', 'home', 'review']);
+  expect(order.slice(-2)).toEqual(['customize', 'collapse']);
   // No Search, Spaces or pin buttons on the rail: ⌘K and the logo menu reach them.
   expect(rail!.querySelector('button[aria-label="search"]')).toBeNull();
   // Home: New session and the sessions, no page rows.

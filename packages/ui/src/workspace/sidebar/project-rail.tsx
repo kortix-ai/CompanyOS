@@ -44,12 +44,12 @@ const under = (pathname: string | null | undefined, href: string | null) => {
  * window's left edge beside the sidebar panel, on screen whether the panel is
  * open or not.
  *
- * Top: the Kortix logo, then Home, Agents, Customize, Artifacts and Review.
+ * Top: the Kortix logo, then Home, Agents, Artifacts and Review.
  * Each item shows only where the workspace offers its page. The logo opens a
  * menu of every other page (Search, Spaces, Drive, Apps, Goals, Memory), so
  * nothing is unreachable and the rail stays six items. Review carries an
  * orange corner dot while something waits on the viewer; the count is in its
- * name. Bottom: Help and the panel toggle. The toggle hides the panel, never
+ * name. Bottom: Help, Customize and the panel toggle. The toggle hides the panel, never
  * the rail.
  *
  * Hovering Home shows the panel on the sessions, Agents on the agents,
@@ -127,16 +127,6 @@ export function ProjectRail({
           <RobotIcon />
         </RailButton>
       ) : null}
-      {customizeHref ? (
-        <RailButton
-          label={t('customize')}
-          href={customizeHref}
-          current={settingsOpen && !onAgents}
-          {...hoverShows('customize')}
-        >
-          <CustomizeGlyph />
-        </RailButton>
-      ) : null}
       {artifactsHref ? (
         <RailButton label={tArtifacts('title')} href={artifactsHref} current={onArtifacts} {...hoverShows('apps')}>
           <CardsThreeIcon />
@@ -147,6 +137,16 @@ export function ProjectRail({
       <div className="mt-auto flex flex-col items-center gap-1">
         {/* The help menu brings its own trigger: sized here to match the rail. */}
         {help ? <div className="[&_button]:size-8 [&_button]:rounded-lg [&_svg]:size-4.5!">{help}</div> : null}
+        {customizeHref ? (
+          <RailButton
+            label={t('customize')}
+            href={customizeHref}
+            current={settingsOpen && !onAgents}
+            {...hoverShows('customize')}
+          >
+            <CustomizeGlyph />
+          </RailButton>
+        ) : null}
         <RailButton
           label={
             <span className="flex items-center gap-1.5">

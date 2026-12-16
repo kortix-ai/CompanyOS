@@ -3,7 +3,7 @@
 // and agents, its access view names the role rule (`generalAccess`), every
 // refusal a host branches on reads as one typed value, and a Files write the
 // API holds as a suggestion (202) is never taken for a saved file.
-import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { ApiError } from '../../http/api-client';
 import { configureKortix } from '../../http/config';
 import {
@@ -17,6 +17,7 @@ import {
   listDriveFolder,
   makeDriveFolder,
   moveDriveFile,
+  readDriveFile,
   shareFolder,
   unshareFolder,
   uploadDriveFile,
@@ -36,6 +37,12 @@ let calls: Call[] = [];
 let next: { status: number; body: string | null } = { status: 200, body: '{}' };
 const respond = (status: number, body: unknown) => (next = { status, body: body === null ? null : JSON.stringify(body) });
 const reported: unknown[] = [];
+// Put the real fetch back: a later file in the same `bun test` process reads it
+// at import (drives.test.ts opens a real socket with it).
+const realFetch = globalThis.fetch;
+afterAll(() => {
+  globalThis.fetch = realFetch;
+});
 
 beforeEach(() => {
   calls = [];
@@ -464,4 +471,14 @@ test('opening an item at "Can list" is a typed refusal that carries the access r
   // Not a sharing refusal: the code list a host maps exhaustively stays as it was.
   expect(driveAccessRefusal(err)).toBeNull();
   expect(driveListOnlyRefusal(new ApiError('Not found', { status: 404, code: '404' }))).toBeNull();
+});
+
+test('a file read at "Can list" keeps the refusal, so the viewer offers the access request', async () => {
+  const request_access = { resource_type: 'folder', resource_id: `${D}:/Sales/plan.md`, level: 'read' };
+  respond(403, { error: true, message: 'You can see /Sales/plan.md in the list but not open it.', status: 403, code: 'list_only', request_access, ask: 'kortix access ask …' });
+  const err = await caught(readDriveFile(D, '/Sales/plan.md'));
+  expect(err).toBeInstanceOf(ApiError);
+  expect((err as ApiError).status).toBe(403);
+  expect((err as ApiError).message).toBe('You can see /Sales/plan.md in the list but not open it.');
+  expect(driveListOnlyRefusal(err)?.requestAccess).toEqual({ resourceType: 'folder', resourceId: `${D}:/Sales/plan.md`, level: 'read' });
 });

@@ -495,9 +495,11 @@ export interface FolderAccessView {
    */
   generalAccess?: FolderGeneralAccess;
   /**
-   * Only on a config path of a workspace that stores general access (A2.12):
+   * On a config path of a workspace that stores general access (A2.12):
    * the rows on the path and above it. Absent from an API before 2026-12-12
-   * and from a workspace that stores none yet.
+   * and from a workspace that stores none yet. With `path_access` on, a
+   * Files folder that takes general access also lists its "Can list" rows
+   * here (`level: 'list'`, AD82): the folder's own and the nearest above it.
    */
   general?: FolderGeneralAccessRow[];
 }
@@ -809,8 +811,14 @@ export async function readDriveFile(
 ): Promise<{ blob: Blob; version: string | null }> {
   const response = await authenticatedFetch(getDriveFileUrl(driveId, path), { signal });
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { message?: string } | null;
-    throw new ApiError(body?.message || 'Could not download file', { status: response.status });
+    const body = (await response.json().catch(() => null)) as { message?: string; code?: unknown } | null;
+    // The body rides along: a refusal a grant can fix ("Can list", AD82)
+    // carries the access request to send (`driveListOnlyRefusal`).
+    throw new ApiError(body?.message || 'Could not download file', {
+      status: response.status,
+      ...(typeof body?.code === 'string' ? { code: body.code } : {}),
+      ...(body ? { details: body } : {}),
+    });
   }
   return { blob: await response.blob(), version: response.headers.get('etag') };
 }

@@ -71,6 +71,7 @@ import {
   configTreeTopLevel,
   configReadWrites,
   generalAccessOn,
+  listedTreePath,
   loadConfigPrincipal,
   managesRootByRole,
   pathAccessSeedOf,
@@ -95,7 +96,7 @@ import { isRepoFileNotFoundError } from './git/files';
 import { configHoldRule } from './lib/config-save';
 import { levelReadRules } from './lib/config-volume-head';
 import { servedConfigVolume } from './lib/config-volume-files';
-import { configTreeLevels, resourceDeniersAtVersions, type ResourceDenier } from './lib/project-resources';
+import { configTreeLevels, type ConfigTreeLevels, resourceDeniersAtVersions, type ResourceDenier } from './lib/project-resources';
 import type { ProjectRow } from './lib/serializers';
 
 /** One workspace's config tree for one request, at the head it read. */
@@ -111,8 +112,8 @@ export interface ConfigTree {
   writes: ReadonlySet<string>;
   /** False for an agent session whose workspace has no repository access: it sees no config folder. */
   repository: boolean;
-  /** The read scope's level at a config path of the head (`configTreeLevels`). */
-  level: (path: string, writes: ReadonlySet<string>) => PathLevel;
+  /** The read scope's level at a config path of the head (`configTreeLevels`), and its hidden test (`level.hidden`). */
+  level: ConfigTreeLevels;
   /**
    * Without `project.file.read`: the rules of the paths a level opens
    * (`levelOpensPath`, the served manifest's); a listing and a read show no
@@ -142,7 +143,8 @@ export interface ConfigTreeEntry {
   size: number;
   /** The config volume names no time per file. */
   mtime: number;
-  access: PathLevel;
+  /** `list` (AD82): a general access row at "Can list" shows the name, and the level is none. */
+  access: PathLevel | 'list';
 }
 
 /** A refusal of the config tree itself, before the write path: the route answers it as Files answers its own. */
@@ -214,6 +216,26 @@ export function configTreeAccess(tree: ConfigTree, path: string): PathLevel {
   return configPath ? tree.level(configPath, tree.writes) : 'none';
 }
 
+/**
+ * Decision AD82: the caller sees tree path `path` by name only: its level is
+ * none, a general access row at "Can list" that reaches the caller covers it
+ * (`listedTreePath`), the read scope does not hide it (AD45: an agent or a
+ * skill IAM closes stays unnamed), and a config file is one a listing shows
+ * ({@link shownFile}). A read of it answers 403 with the access request.
+ */
+export function configTreeListed(tree: ConfigTree, path: string): boolean {
+  if (!tree.access.listed?.length || configTreeAccess(tree, path) !== 'none' || !listedTreePath(path, tree.access)) return false;
+  if (CONFIG_TREE_FOLDERS.includes(path)) return true;
+  const configPath = configPathOf(path, tree.access.root);
+  return !!configPath && !tree.level.hidden(configPath) && (isContentPath(configPath) || shownFile(tree, configPath));
+}
+
+/** The level a listing shows at tree path `path`: the caller's level, else `list` where {@link configTreeListed}. */
+function shownAccess(tree: ConfigTree, path: string): PathLevel | 'list' {
+  const access = configTreeAccess(tree, path);
+  return access === 'none' && configTreeListed(tree, path) ? 'list' : access;
+}
+
 /** The config path of Files path `path`, or null: it names no config file (an area folder, `/Config/agents/notes.md`, workspace content). */
 function configFileOf(tree: ConfigTree, path: string): string | null {
   const configPath = configPathOf(path, tree.access.root);
@@ -238,15 +260,25 @@ function shownFile(tree: ConfigTree, path: string): boolean {
 export function configTreeTopEntries(tree: ConfigTree): ConfigTreeEntry[] {
   if (!tree.repository) return [];
   const top = CONFIG_TREE.config;
-  const access = configTreeAccess(tree, top);
-  const sees = access !== 'none' || reachedAreas(tree).length > 0 || configTreeAccess(tree, configAreaProbe(top, tree.access.root)) !== 'none' || tree.access.grants.some((g) => pathWithinFolder(g.path, top));
+  const access = shownAccess(tree, top);
+  // AD82: a "Can list" row in `/Config` shows it too.
+  const listedIn = tree.access.listed?.some((row) => pathWithinFolder(row, top)) ?? false;
+  const sees =
+    access !== 'none' ||
+    listedIn ||
+    reachedAreas(tree).length > 0 ||
+    configTreeAccess(tree, configAreaProbe(top, tree.access.root)) !== 'none' ||
+    tree.access.grants.some((g) => pathWithinFolder(g.path, top));
   return sees ? [{ path: top, name: top.slice(1), type: 'dir' as const, size: 0, mtime: 0, access }] : [];
 }
 
-/** The area folders of `/Config` (`/Config/agents`, `/Config/skills`) the caller reaches: a level above none there, or a config grant in it. */
+/** The area folders of `/Config` (`/Config/agents`, `/Config/skills`) the caller reaches: a level above none there, a config grant in it, or "Can list" (AD82). */
 function reachedAreas(tree: ConfigTree): string[] {
   return [CONFIG_TREE.agents, CONFIG_TREE.skills].filter(
-    (area) => configTreeAccess(tree, area) !== 'none' || tree.access.grants.some((g) => pathWithinFolder(g.path, area)),
+    (area) =>
+      shownAccess(tree, area) !== 'none' ||
+      tree.access.grants.some((g) => pathWithinFolder(g.path, area)) ||
+      (tree.access.listed?.some((row) => pathWithinFolder(row, area)) ?? false),
   );
 }
 
@@ -288,28 +320,31 @@ async function filesUnder(tree: ConfigTree, folder: string): Promise<TreeFile[]>
  * agent's prompt folder). A top folder is always there; one the caller
  * reaches only through a grant below it lists empty until a file is there.
  */
-export async function listConfigTreeFolder(tree: ConfigTree, folder: string): Promise<{ access: PathLevel; entries: ConfigTreeEntry[] } | null> {
+export async function listConfigTreeFolder(tree: ConfigTree, folder: string): Promise<{ access: PathLevel | 'list'; entries: ConfigTreeEntry[] } | null> {
   const files = await filesUnder(tree, folder);
   const top = CONFIG_TREE_FOLDERS.includes(folder);
   if (!top && files.length === 0) return null;
-  const access = configTreeAccess(tree, folder);
-  const visible = files.filter((f) => shownFile(tree, f.path) && configTreeAccess(tree, f.tree) !== 'none');
+  const access = shownAccess(tree, folder);
+  // AD82: an entry at "Can list" shows by name ({@link configTreeListed}).
+  const visible = files.filter((f) => (shownFile(tree, f.path) && configTreeAccess(tree, f.tree) !== 'none') || configTreeListed(tree, f.tree));
   if (!top && visible.length === 0) return null;
   const granted = tree.access.grants.some((g) => pathWithinFolder(g.path, folder));
   // `/Config` shows each area folder the caller reaches, empty or not (AD81), as the root shows `/Config` for it.
   const areas = folder === CONFIG_TREE.config ? reachedAreas(tree) : [];
   if (access === 'none' && visible.length === 0 && !granted && areas.length === 0) return null;
   const entries = new Map<string, ConfigTreeEntry>();
-  for (const area of areas) entries.set(area, { path: area, name: area.slice(folder.length + 1), type: 'dir', size: 0, mtime: 0, access: configTreeAccess(tree, area) });
+  for (const area of areas) entries.set(area, { path: area, name: area.slice(folder.length + 1), type: 'dir', size: 0, mtime: 0, access: shownAccess(tree, area) });
   for (const f of visible) {
     const rest = f.tree.slice(folder.length + 1);
     const slash = rest.indexOf('/');
     if (slash < 0) {
-      entries.set(f.tree, { path: f.tree, name: rest, type: 'file', size: f.size, mtime: 0, access: configTreeAccess(tree, f.tree) });
+      // A file at "Can list" shows no size: its name only.
+      const fileAccess = shownAccess(tree, f.tree);
+      entries.set(f.tree, { path: f.tree, name: rest, type: 'file', size: fileAccess === 'list' ? 0 : f.size, mtime: 0, access: fileAccess });
       continue;
     }
     const dir = `${folder}/${rest.slice(0, slash)}`;
-    if (!entries.has(dir)) entries.set(dir, { path: dir, name: rest.slice(0, slash), type: 'dir', size: 0, mtime: 0, access: configTreeAccess(tree, dir) });
+    if (!entries.has(dir)) entries.set(dir, { path: dir, name: rest.slice(0, slash), type: 'dir', size: 0, mtime: 0, access: shownAccess(tree, dir) });
   }
   return { access, entries: [...entries.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) };
 }

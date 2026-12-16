@@ -39,7 +39,9 @@ import {
   configGrantById,
   configGranteeInWorkspace,
   configShareView,
+  configTreeListed,
   configTreeShown,
+  GENERAL_WORKSPACE_LABEL,
   configTreeTopEntries,
   configTreeWriter,
   isVolumeVersion,
@@ -64,7 +66,7 @@ import {
   type ConfigTreeWriter,
   whileIndexPending,
 } from '../projects/surface';
-import { CONFIG_TREE, CONFIG_TREE_FOLDERS, CONFIG_TREE_TOP_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, isGeneralRoleTree, mayWriteConfigPath, pathLevel } from '../iam/path-access';
+import { CONFIG_TREE, CONFIG_TREE_FOLDERS, CONFIG_TREE_TOP_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, isGeneralRoleTree, levelTreeOf, mayWriteConfigPath, pathLevel } from '../iam/path-access';
 import {
   FILES_RESERVED_NAME_CODE,
   reservedDriveName,
@@ -85,6 +87,7 @@ import {
   shareablePrincipals,
 } from './queries';
 import { normalizeDrivePath } from './access';
+import { requestAccessFields } from '../iam/request-access';
 import { listAdminFolderReads, noteAdminFolderAccess } from './admin-access';
 import { noteDriveWrite } from './conflicts';
 import {
@@ -99,8 +102,12 @@ import {
   adminOnlyPersonalFolder,
   folderAccess,
   folderAccessAtLeast,
+  folderListed,
   folderVisible,
+  generalListFolder,
   grantableFolder,
+  type ListedAccess,
+  listedAccess,
   grantCounts,
   grantReaches,
   grantsCovering,
@@ -125,16 +132,20 @@ import {
   enforceProjectMounts,
   ensureProjectDrive,
   getDrive,
+  type FolderListRow,
   listFolderGrants,
+  listFolderListRows,
   moveDriveFolder,
   openConflictRows,
   readDriveVolume,
   removeFolderGrant,
+  removeFolderListRowsUnder,
   type SessionFacts,
   planSessionDrives,
   projectPrivateChannelFolders,
   sessionFilesScopeFor,
   setFolderGrant,
+  setFolderListRow,
   shareFolderWithPeople,
   toDriveJson,
   userEmails,
@@ -178,8 +189,11 @@ export const MAX_DRIVE_UPLOAD_BYTES = MAX_DRIVE_REQUEST_BYTES;
 const UPLOAD_BLOCK_BYTES = 1024 * 1024;
 type DriveContext = Context<AppEnv>;
 
-const AccessSchema = z.enum(['none', 'read', 'write', 'manage']);
+/** What the caller may do (decision AD82): `list` shows the name only, with `path_access` on; flag off it never shows. */
+const AccessSchema = z.enum(['none', 'list', 'read', 'write', 'manage']);
 const LevelSchema = z.enum(['read', 'write', 'manage']);
+/** A general access row's level: `list` ("Can list", AD82) or a content level. */
+const GeneralLevelSchema = z.enum(['list', 'read', 'write', 'manage']);
 
 const DriveSchema = z
   .object({
@@ -243,8 +257,9 @@ const FolderGeneralAccessRowSchema = z
     principalId: z.string().nullable(),
     /** "Everyone in the workspace", or the role's name. */
     label: z.string(),
-    level: LevelSchema,
-    /** Written by the switch from the roles of that day (`seed`), or set by a person (`manual`). */
+    /** `list` ("Can list", AD82): the names only. A Files folder holds only the workspace's row at `list`. */
+    level: GeneralLevelSchema,
+    /** Written by Kortix (the switch, a new folder, the one-time step: `seed`), or set by a person (`manual`). */
     source: z.enum(['seed', 'manual']),
   })
   .openapi('FolderGeneralAccessRow');
@@ -299,7 +314,7 @@ function fail(
   status: DriveStorageStatus,
   message: string,
   code?: string,
-  detail?: DriveLimitDetail | { folders: string[] },
+  detail?: DriveLimitDetail | { folders: string[] } | ReturnType<typeof requestAccessFields>,
   retryAfterSeconds?: number,
 ): never {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -348,6 +363,12 @@ interface Caller {
   personalFolder: string | null;
   /** Set for a session token outside its person's own private session (`sessionCallerOn`). */
   session?: { principalId: string; agentName: string };
+  /**
+   * The general access rows at "Can list" (decision AD82), read with
+   * `path_access` on only: they reach everyone in the workspace, a session
+   * too, and show names, never content ({@link listedAt}). Empty flag off.
+   */
+  listRows: FolderListRow[];
 }
 
 // replica-local: one entry per in-flight request, dropped with the request.
@@ -387,10 +408,12 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   // The project folder follows the rights the repository routes ask of this credential.
   const projectRights = (action: ProjectFolderRight) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action);
   // A session that acts as its agent has no admin reach while `path_access` is on (AD12).
-  const adminRule = adminRuleReaches({ actor: actor ?? null, bound, pathAccess: resolveFeatureFlag(project.row.metadata, 'path_access') });
+  const pathAccess = resolveFeatureFlag(project.row.metadata, 'path_access');
+  const adminRule = adminRuleReaches({ actor: actor ?? null, bound, pathAccess });
   return {
     drive,
     project,
+    listRows: pathAccess ? await listFolderListRows(drive) : [],
     ...(await driveSubjectFor(
       drive,
       userId,
@@ -416,7 +439,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
 async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: string, sessionId: string, session: SessionFacts): Promise<Caller> {
   const projectId = drive.projectId!;
   if (session.projectId !== projectId) fail(404, 'Files not found');
-  const [plan, grants, privateChannelFolders] = await Promise.all([
+  const [plan, grants, privateChannelFolders, listRows] = await Promise.all([
     planSessionDrives({
       accountId: drive.accountId,
       projectId,
@@ -427,6 +450,8 @@ async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: 
     }),
     listFolderGrants(drive),
     projectPrivateChannelFolders(projectId),
+    // A session sees listed names too (AD82), so its agent can ask for one; it never mounts them.
+    resolveFeatureFlag(project.row.metadata, 'path_access') ? listFolderListRows(drive) : Promise.resolve([]),
   ]);
   const principalId = `session:${sessionId}`;
   const reach: FolderGrant[] = plan.mounts.map((m) => ({
@@ -444,6 +469,7 @@ async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: 
     personalFolder: null,
     subject: { agentIds: new Set([principalId]), admin: false, privateChannelFolders, projectFolderMade: plan.projectFolderMade, pathAccess: plan.pathAccess },
     session: { principalId, agentName: session.agentName },
+    listRows,
   };
 }
 
@@ -475,6 +501,8 @@ async function loadDrive(c: DriveContext): Promise<Caller> {
 /** The caller's access at `path`; 404 for a path they may not see, 403 when they see it but need more. */
 function need(caller: Caller, path: string, level: FolderLevel): FolderAccess {
   const access = folderAccess(path, caller.grants, caller.subject);
+  // AD82: an item at "Can list" is seen by name, so opening it answers 403 with the ask, never 404.
+  if (access === 'none' && folderListed(path, caller.listRows, caller.subject)) listOnly(caller, path, level);
   if (caller.session) needInSession(caller.session.agentName, path, access, level, folderVisible(path, caller.grants, caller.subject));
   if (!folderVisible(path, caller.grants, caller.subject)) fail(404, 'File or folder not found');
   if (!folderAccessAtLeast(access, level)) {
@@ -484,6 +512,35 @@ function need(caller: Caller, path: string, level: FolderLevel): FolderAccess {
   }
   noteAdminOpen(caller, path, level);
   return access;
+}
+
+/** The code of a refusal at "Can list" (AD82): the caller sees the name and may ask for access. */
+export const LIST_ONLY_CODE = 'list_only';
+
+/**
+ * The refusal at "Can list" (decision AD82): 403 with the access request to
+ * send (`request_access`, `ask`): read on the item for a read, the level asked
+ * for a write or a share. A session's agent sends the same request
+ * (`kortix access ask`), and a person who manages the folder decides it.
+ */
+function listOnly(caller: Caller, path: string, level: FolderLevel): never {
+  const ask = requestAccessFields('folder', `${caller.drive.driveId}:${path}`, level);
+  fail(403, `You can see ${path} in the list but not open it. Ask for access: ${ask.ask}`, LIST_ONLY_CODE, ask);
+}
+
+/**
+ * {@link listOnly} for a config tree path (AD82): the request names the path
+ * whose access decides it (an agent's folder: its file,
+ * `/Config/agents/<name>.yaml`), which a share takes. Read: a person
+ * reads and proposes changes there (AD96).
+ */
+function configListOnly(caller: Caller, tree: ConfigTree, path: string, level: FolderLevel): never {
+  return listOnly(caller, levelTreeOf(path, tree.access.root), level);
+}
+
+/** The level a listing shows at `path`: the caller's level, else `list` where a "Can list" row covers it (AD82). */
+function listedAt(caller: Caller, path: string): ListedAccess {
+  return listedAccess(path, caller.grants, caller.listRows, caller.subject);
 }
 
 /**
@@ -741,7 +798,7 @@ interface FilesEntry {
   type: 'file' | 'dir' | 'symlink';
   size: number;
   mtime: number;
-  access: FolderAccess;
+  access: ListedAccess;
   shared?: boolean;
 }
 
@@ -830,6 +887,7 @@ function configTreeAnswer(c: DriveContext, result: ConfigTreeWrite, saved: (vers
  * `config_conflict`), else on the head this request read.
  */
 async function saveConfigTreeFile(c: DriveContext, caller: Caller, tree: ConfigTree, path: string): Promise<Response> {
+  if (configTreeListed(tree, path)) configListOnly(caller, tree, path, 'read');
   const writer = await configTreeWriterFor(c, caller, tree, [path]);
   if (writer instanceof Response) return writer;
   const declared = Number(c.req.header('content-length') ?? NaN);
@@ -1111,7 +1169,11 @@ drivesApp.openapi(
     'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'List a folder',
-    description: 'Only what the caller may see. Folders shared with the caller appear even before anything was written to them.' + CONFIG_TREE_DOC,
+    description:
+      'Only what the caller may see. Folders shared with the caller appear even before anything was written to them. ' +
+      'With `path_access` on, an item that only a general access row at "Can list" reaches is listed by name with `access: \'list\'` (decision AD82): ' +
+      'a listing of a folder at `list` names its entries at `list`, and reading or downloading a file there answers 403 `list_only` with `request_access` and `ask`, the request to send for read.' +
+      CONFIG_TREE_DOC,
     ...auth,
     request: { params: DriveParams, query: PathQuery },
     responses: { 200: json(z.object({ entries: z.array(DriveEntrySchema), access: AccessSchema }), 'Folder entries'), ...errors(400, 401, 404, 503) },
@@ -1133,7 +1195,8 @@ drivesApp.openapi(
     // without access of its own (`/Users` for someone with a share in another
     // person's folder). The visibility filter below lists only the entries on
     // that way, never the folder's other contents.
-    if (path !== '/' && !folderVisible(path, grants, subject)) notFound();
+    // AD82: a folder at "Can list" lists its entries by name, each at `list` (or the caller's own level).
+    if (path !== '/' && !folderVisible(path, grants, subject) && !folderListed(path, caller.listRows, subject)) notFound();
     noteAdminOpen(caller, path, 'read');
     const raw = await withStorage(() =>
       readDriveVolume(
@@ -1176,17 +1239,17 @@ drivesApp.openapi(
     // A space's folder is named by its id (`/Spaces/<group_id>`); it lists under the space's name.
     const spaceNames = path === SESSION_GROUPS_DIR ? await sessionGroupFolderNames(drive.projectId!) : null;
     const listed = entries
-      .filter((e) => folderVisible(e.path, grants, subject))
+      .filter((e) => folderVisible(e.path, grants, subject) || folderListed(e.path, caller.listRows, subject))
       .map((e) => ({
         ...e,
         ...(channelNames?.has(e.path) ? { name: channelNames.get(e.path)! } : {}),
         ...(spaceNames?.has(e.path) ? { name: spaceNames.get(e.path)! } : {}),
         ...(personNames?.has(e.path) ? { name: personNames.get(e.path)! } : {}),
-        access: folderAccess(e.path, grants, subject),
+        access: listedAt(caller, e.path),
         ...(e.type === 'dir' && sharedPaths.has(e.path) ? { shared: true } : {}),
       }));
     return c.json({
-      access: folderAccess(path, grants, subject),
+      access: listedAt(caller, path),
       // `/Config` takes its name in the root: every route sends it to the config.
       entries: tree ? rootWithConfigTree(tree, listed) : listed,
     });
@@ -1223,6 +1286,7 @@ drivesApp.openapi(
     if (tree) {
       await configTreeReadGate(c, caller, tree);
       const bytes = await withStorage(() => readConfigTreeFile(tree, path));
+      if (!bytes && configTreeListed(tree, path)) configListOnly(caller, tree, path, 'read');
       if (!bytes) return notFound();
       // The whole file at the head this request read; the ETag names that version, a save's `If-Match`.
       const headers = new Headers({
@@ -1525,7 +1589,9 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Create a folder',
     description:
-      'A new top-level folder needs a project admin; inside a folder, write access to it. A config folder holds files: save one in it instead (400 `config_tree_folder_needs_file`).' + CONFIG_TREE_DOC,
+      'A new top-level folder needs a project admin; inside a folder, write access to it. A config folder holds files: save one in it instead (400 `config_tree_folder_needs_file`). ' +
+      'With `path_access` on, a new top-level folder starts with general access "Can list" for everyone in the workspace (`general` of `GET access`): they see its names and open nothing until someone shares it.' +
+      CONFIG_TREE_DOC,
     ...auth,
     request: {
       params: DriveParams,
@@ -1548,6 +1614,8 @@ drivesApp.openapi(
         writeVolumeFile(volume, `${path}/${FOLDER_MARKER}`, new Uint8Array(), { overwrite: false }),
       ),
     );
+    // AD82: a new top-level folder starts at "Can list" for everyone in the workspace; its manager may set "No access".
+    if (caller.subject.pathAccess && parentOf(path) === '/' && generalListFolder(path)) await setFolderListRow(caller.drive, path, { grantedBy: caller.userId, source: 'seed' });
     return c.json({ path });
   },
 );
@@ -1695,6 +1763,8 @@ drivesApp.openapi(
       ),
     );
     for (const g of shared) await removeFolderGrant(caller.drive, g.grantId!);
+    // AD82: the folder's "Can list" rows go with it, so a folder made again later starts as a new one.
+    if (caller.listRows.some((r) => pathWithinFolder(r.path, path))) await removeFolderListRowsUnder(caller.drive, path);
     const pendingSessions = shared.length ? await enforceProjectMounts(caller.drive) : 0;
     noteDriveWrite(caller.drive.driveId);
     forgetDriveUsage(caller.drive.platinumVolumeName);
@@ -1808,7 +1878,7 @@ async function shareConfig(c: DriveContext, caller: Caller, path: string, body: 
   } else {
     principal = await granteeInWorkspace(drive, { type: body.principalType, id });
   }
-  const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: body.level, grantedBy: caller.userId });
+  const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: contentLevel(body.level), grantedBy: caller.userId });
   return { grantId };
 }
 
@@ -1912,7 +1982,7 @@ async function shareFolderWithPerson(c: DriveContext, caller: Caller, path: stri
   }
   need(caller, path, 'manage');
   const principal = await granteeInWorkspace(caller.drive, { type: body.principalType as 'user' | 'group', id: (body.principalId ?? '').trim() });
-  const grantId = await shareFolderWithPeople({ drive: caller.drive, path, principal, level: body.level, grantedBy: caller.userId });
+  const grantId = await shareFolderWithPeople({ drive: caller.drive, path, principal, level: contentLevel(body.level), grantedBy: caller.userId });
   // Kortix gave them their access here (a `system` row: their own folder): a share would replace it.
   if (!grantId) fail(409, `Kortix gives ${principal.type === 'user' ? 'this person' : 'this team'} their access to ${path}, and a share does not change it.`);
   return { grantId };
@@ -1977,6 +2047,8 @@ drivesApp.openapi(
       path,
       access,
       grantable,
+      // AD82: a folder that takes general access lists its "Can list" rows (none: "No access"). Flag off: absent, as before.
+      ...(caller.subject.pathAccess && path !== '/' && generalListFolder(path) ? { general: filesGeneralRows(caller, path) } : {}),
       grants: covering.map((g) => ({
         // A grant Kortix derives per request (`/Project`, a Space, a Bot, an agent's own folder) has no row.
         grantId: g.grantId ?? null,
@@ -2047,7 +2119,8 @@ const ShareBodyFields = z.object({
   principalType: z.enum(['user', 'group', 'agent', 'workspace', 'role']),
   /** The agent's name; a person's user id; a team's group id; a role's id or key (`manager`, a custom role's key). None for `workspace`. */
   principalId: z.string().min(1).max(128).optional(),
-  level: LevelSchema,
+  /** `list` ("Can list", AD82): general access only (`workspace`, `role`); a person, a team or an agent answers 400 `list_level_general_only`. */
+  level: GeneralLevelSchema,
 });
 
 const ShareBody = ShareBodyFields.superRefine((body, ctx) => {
@@ -2055,7 +2128,7 @@ const ShareBody = ShareBodyFields.superRefine((body, ctx) => {
 });
 
 /** The body a share takes with `path_access` off (an agent only): the route's whole schema before config shares. */
-const FolderShareBody = ShareBodyFields.extend({ principalType: z.literal('agent'), principalId: z.string().min(1).max(128) });
+const FolderShareBody = ShareBodyFields.extend({ principalType: z.literal('agent'), principalId: z.string().min(1).max(128), level: LevelSchema });
 
 /**
  * The validation of `PUT access`. The schema names every principal a share
@@ -2098,9 +2171,10 @@ async function sharePerson(c: DriveContext, body: z.infer<typeof ShareBody>): Pr
   const folderOnly = () => new HTTPException(400, { res: defaultHook(FolderShareBody.safeParse(body), c) });
   const clientError = (err: unknown) => err instanceof HTTPException && err.status < 500;
   const configPath = isConfigTreePath(normalizeDrivePath(body.path) ?? '');
-  // General access (A2.12) is a config path's only: on a Files folder the body answers as before, with no read.
+  // General access (A2.12) on a Files folder: only the workspace's "Can list" row (AD82), with `path_access` on. Any other
+  // general body on a Files folder answers as before, with no read.
   const general = body.principalType === 'workspace' || body.principalType === 'role';
-  if (general && !configPath) throw folderOnly();
+  if (general && !configPath && !(body.principalType === 'workspace' && body.level === 'list')) throw folderOnly();
   if (!configPath && !(await folderPeopleSharesOn(c))) throw folderOnly();
   let caller: Caller;
   let path: string;
@@ -2111,8 +2185,61 @@ async function sharePerson(c: DriveContext, body: z.infer<typeof ShareBody>): Pr
     throw clientError(err) ? folderOnly() : err;
   }
   if (configSharePath(caller, path)) return shareConfig(c, caller, path, body);
-  if (caller.subject.pathAccess !== true || general) throw folderOnly();
+  if (caller.subject.pathAccess !== true) throw folderOnly();
+  if (general) return shareFolderGeneral(c, caller, path);
   return shareFolderWithPerson(c, caller, path, body);
+}
+
+/** The general access rows of Files folder `path` for `GET access` (AD82): the "Can list" rows on it and above it. */
+function filesGeneralRows(caller: Caller, path: string) {
+  return caller.listRows
+    .filter((r) => pathWithinFolder(path, r.path))
+    .map((r) => ({
+      grantId: r.grantId,
+      path: r.path,
+      inherited: r.path !== path,
+      principalType: 'workspace' as const,
+      principalId: null,
+      label: GENERAL_WORKSPACE_LABEL,
+      level: 'list' as const,
+      source: r.source === 'seed' ? ('seed' as const) : ('manual' as const),
+    }));
+}
+
+/** The code of a share at "Can list" with a person, a team or an agent: "Can list" is general access only (AD82). */
+const LIST_LEVEL_GENERAL_ONLY = 'list_level_general_only';
+
+/** The code of "Can list" on a Files folder that takes no general access row (a person's own folder, `/Project`, a Space's, an agent's, a Bot's). */
+const GENERAL_LIST_NOT_HERE = 'general_list_not_here';
+
+/** A share's level as a content level: "Can list" never reaches here ({@link refuseListToOne} refused it first). */
+function contentLevel(level: z.infer<typeof GeneralLevelSchema>): FolderLevel {
+  if (level === 'list') fail(400, '"Can list" is general access only', LIST_LEVEL_GENERAL_ONLY);
+  return level;
+}
+
+/** Refuse a share at "Can list" with one principal (AD82): it shows names to everyone or no one. */
+function refuseListToOne(body: { level: string; principalType: string }): void {
+  if (body.level === 'list' && body.principalType !== 'workspace' && body.principalType !== 'role') {
+    fail(400, '"Can list" is general access: set it for everyone in the workspace. Share with a person, a team or an agent at read, write or manage.', LIST_LEVEL_GENERAL_ONLY);
+  }
+}
+
+/**
+ * PUT "Can list" for everyone in the workspace on Files folder `path`
+ * (`path_access` on, decision AD82): one `project` row, `folder-lister`.
+ * Its manager sets it, never a session (403 `session_cannot_share`); not on
+ * a folder that takes no general access row (400 `general_list_not_here`).
+ * "No access" is `DELETE …/access/{grantId}` of the row.
+ */
+async function shareFolderGeneral(c: DriveContext, caller: Caller, path: string): Promise<{ grantId: string }> {
+  await refuseSessionShare(c, caller);
+  if (!grantableFolder(path, privateFolders(caller)) || !generalListFolder(path)) {
+    fail(400, `General access is set on an ordinary folder in Files: not on a person's own folder, ${PROJECT_FOLDER_DIR}, a Space's, an agent's or a Bot's.`, GENERAL_LIST_NOT_HERE);
+  }
+  await refuseReservedName(caller, path);
+  need(caller, path, 'manage');
+  return { grantId: await setFolderListRow(caller.drive, path, { grantedBy: caller.userId, source: 'manual' }) };
 }
 
 // PUT /v1/drives/:driveId/access
@@ -2151,6 +2278,7 @@ drivesApp.openapi(
   }),
   async (c) => {
     const body = c.req.valid('json') as z.infer<typeof ShareBody>;
+    refuseListToOne(body);
     if (body.principalType !== 'agent') return c.json(await sharePerson(c, body));
     const caller = await loadDrive(c);
     const path = drivePath(body.path, { allowRoot: false });
@@ -2177,7 +2305,7 @@ drivesApp.openapi(
       drive,
       path,
       principal: { type: 'agent', id: principalId },
-      level: body.level,
+      level: contentLevel(body.level),
       grantedBy: caller.userId,
     });
     const pendingSessions = await enforceProjectMounts(drive);
@@ -2214,6 +2342,14 @@ drivesApp.openapi(
     const grantId = c.req.param('grantId');
     const grant = isUuid(grantId) ? caller.grants.find((g) => g.grantId === grantId) : undefined;
     if (!grant && caller.subject.pathAccess && isUuid(grantId)) {
+      // AD82: a Files folder's "Can list" row: "No access" for everyone in the workspace there.
+      const listRow = caller.listRows.find((r) => r.grantId === grantId);
+      if (listRow) {
+        await refuseSessionShare(c, caller);
+        need(caller, listRow.path, 'manage');
+        await removeFolderGrant(caller.drive, grantId);
+        return c.body(null, 204);
+      }
       const config = (await configGrantById(caller.drive.projectId!, grantId)) ?? (await configGeneralRowById(caller.project.row, grantId));
       if (config) {
         await unshareConfig(c, caller, config);

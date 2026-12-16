@@ -56,6 +56,7 @@ import {
   configShareLevel,
   configTreeWriteAction,
   type GeneralAccessRow,
+  type ShownGeneralRow,
   generalAccessOn,
   grantLevel,
   levelTreeOf,
@@ -98,8 +99,12 @@ export interface ConfigShareView {
   general: { action: ConfigWriteAction; level: FolderLevel; others: 'read' | 'none' };
   /** Stored general access decides a person's rule in the workspace (A2.12, iam/path-access.ts `generalAccessOn`). */
   generalOn: boolean;
-  /** With `generalOn`: the general access rows on `decidedAt` and on every folder above it. Empty otherwise. */
-  generalRows: GeneralAccessRow[];
+  /**
+   * With `generalOn`: the general access rows on `decidedAt` and on every
+   * folder above it, the rows at "Can list" (AD82) among them. Empty
+   * otherwise.
+   */
+  generalRows: ShownGeneralRow[];
 }
 
 /**
@@ -136,13 +141,15 @@ export async function configShareView(actor: Actor, projectId: string, tree: str
     authorize(actor, action, project),
     authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, project),
     workspaceRoleFor(actor, projectId),
-    generalOn ? listConfigRows(projectId) : listConfigGrants(projectId).then((grants) => ({ grants, general: [] as GeneralAccessRow[] })),
+    generalOn ? listConfigRows(projectId) : listConfigGrants(projectId).then((grants) => ({ grants, general: [] as GeneralAccessRow[], listed: [] })),
     objectRuleFor(actor, projectId, 'agent'),
     objectRuleFor(actor, projectId, 'skill'),
   ]);
   const all = rows.grants;
   const generalRows = rows.general.filter((r) => pathWithinFolder(at, r.path));
   const general = generalOn ? { action, ...generalLegacyOf(generalRows, at) } : ruleGeneral;
+  // AD82: the "Can list" rows show beside the others; they give no level, so `general` above leaves them out.
+  const listedRows = rows.listed.filter((r) => pathWithinFolder(at, r.path));
   const seeded = pathAccessSeedOf(row.metadata) !== null;
   const may = (a: string) => (a === action && writes.allowed) || (a === PROJECT_ACTIONS.PROJECT_FILE_READ && reads.allowed);
   // The read scope (projects/lib/project-resources.ts): the agent or the skill a path belongs to, by name.
@@ -163,7 +170,7 @@ export async function configShareView(actor: Actor, projectId: string, tree: str
     grants: all.filter((g): g is ConfigGrantRow => g.grantId !== undefined && g.source !== undefined && pathWithinFolder(at, g.path)),
     general,
     generalOn,
-    generalRows,
+    generalRows: [...generalRows, ...listedRows],
   };
 }
 
@@ -290,9 +297,10 @@ export async function configGrantById(projectId: string, grantId: string): Promi
  * such row, or stored general access is off there (iam/path-access.ts
  * `generalAccessOn`, read from the row: no query while it is off).
  */
-export async function configGeneralRowById(project: { projectId: string; metadata: unknown }, grantId: string): Promise<GeneralAccessRow | null> {
+export async function configGeneralRowById(project: { projectId: string; metadata: unknown }, grantId: string): Promise<ShownGeneralRow | null> {
   if (!generalAccessOn(project.metadata)) return null;
-  return (await listConfigRows(project.projectId)).general.find((r) => r.grantId === grantId) ?? null;
+  const rows = await listConfigRows(project.projectId);
+  return rows.general.find((r) => r.grantId === grantId) ?? rows.listed.find((r) => r.grantId === grantId) ?? null;
 }
 
 /**
@@ -309,7 +317,8 @@ export async function setGeneralAccess(input: {
   projectId: string;
   path: string;
   audience: { type: 'workspace' } | { type: 'role'; id: string };
-  level: FolderLevel;
+  /** `list` ("Can list", AD82): the audience sees names there and below, and opens nothing. */
+  level: FolderLevel | 'list';
   grantedBy: string;
 }): Promise<string> {
   const principal = input.audience.type === 'workspace' ? { type: 'project' as const, id: input.projectId } : { type: 'role' as const, id: input.audience.id };
@@ -336,7 +345,7 @@ export async function generalRoleIdOf(accountId: string, value: string): Promise
 }
 
 /** The label of each general access row of `rows` by its grant id: "Everyone in the workspace", or the role's name. Reads the account's custom roles only when a row names a role. */
-export async function generalRowLabels(accountId: string, rows: readonly GeneralAccessRow[]): Promise<Map<string, string>> {
+export async function generalRowLabels(accountId: string, rows: readonly ShownGeneralRow[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const roles = rows.filter((r) => r.audience === 'role');
   const [system, custom] = roles.length > 0 ? await Promise.all([loadSystemRoles(), accountCustomRoles(accountId)]) : [null, []];

@@ -743,6 +743,69 @@ export async function shareFolderWithPeople(input: {
   return setFolderGrant({ ...input, source: 'manual' });
 }
 
+/**
+ * One general access row of a Files folder at "Can list" (decision AD82): a
+ * `project` row (everyone in the workspace) with the `folder-lister` role.
+ * It shows the names of its folder and everything below it, and opens
+ * nothing: no content reader ({@link listFolderGrants}) reads it.
+ */
+export interface FolderListRow {
+  grantId: string;
+  path: string;
+  level: 'list';
+  /** `seed`: Kortix wrote it (a new folder, the switch, the one-time step); `manual`: a person set it. */
+  source: string;
+}
+
+/** The system role of a "Can list" row (migration 20261216181638017). */
+export const FOLDER_LIST_ROLE = 'folder-lister';
+
+/** The general access rows at "Can list" of a project's Files ({@link FolderListRow}), oldest first. */
+export async function listFolderListRows(drive: Pick<DriveRow, 'accountId' | 'projectId'>): Promise<FolderListRow[]> {
+  if (!drive.projectId) return [];
+  const rows = await db
+    .select({ assignmentId: roleAssignments.assignmentId, objectId: roleAssignments.objectId, source: roleAssignments.source })
+    .from(roleAssignments)
+    .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
+    .where(
+      and(
+        folderGrantRowsWhere(drive.accountId, drive.projectId),
+        eq(roleAssignments.principalType, 'project'),
+        eq(roleAssignments.principalId, drive.projectId),
+        eq(iamRoles.key, FOLDER_LIST_ROLE),
+      ),
+    )
+    .orderBy(asc(roleAssignments.createdAt));
+  return rows.flatMap((r) => (r.objectId ? [{ grantId: r.assignmentId, path: r.objectId, level: 'list' as const, source: r.source }] : []));
+}
+
+/**
+ * Give everyone in the workspace "Can list" on Files folder `path` (AD82):
+ * one `project` row, `folder-lister`. Idempotent: a second call keeps the
+ * row (the store upserts one row per principal, role and object). The
+ * caller checked who may and that the folder may hold one
+ * (`generalListFolder`).
+ */
+export async function setFolderListRow(drive: DriveRow, path: string, opts: { grantedBy: string | null; source: 'seed' | 'manual' }): Promise<string> {
+  if (!drive.projectId) throw new Error('only a project drive has folder grants');
+  const assignment = await assignRole(SYSTEM_ACTOR, drive.accountId, {
+    principal: { type: 'project', id: drive.projectId },
+    roleKey: FOLDER_LIST_ROLE,
+    scope: { type: 'project', id: drive.projectId },
+    object: { type: 'folder', id: path },
+    source: opts.source,
+    grantedBy: opts.grantedBy,
+  });
+  return assignment.assignmentId;
+}
+
+/** Remove every "Can list" row on `path` and below it: the folder is gone (a delete). */
+export async function removeFolderListRowsUnder(drive: DriveRow, path: string): Promise<number> {
+  const rows = (await listFolderListRows(drive)).filter((r) => pathWithinFolder(r.path, path));
+  for (const r of rows) await removeFolderGrant(drive, r.grantId);
+  return rows.length;
+}
+
 export async function removeFolderGrant(drive: DriveRow, grantId: string): Promise<void> {
   await revokeAssignment(SYSTEM_ACTOR, drive.accountId, grantId, { skipWriterAuthz: true });
 }
@@ -949,7 +1012,8 @@ export async function driveSubjectFor(
   const [admin, groupIds, agents] = await Promise.all([
     may('write'),
     groupIdsOf(userId, drive.accountId),
-    !shared ? [] : bound ? sessionFacts(bound).then((s) => (s?.agentName ? [s.agentName] : [])) : usableAgents(),
+    // AD83 (`path_access` on): a person reads what each agent they may use reads, `shared_drives` on or off.
+    bound ? (shared ? sessionFacts(bound).then((s) => (s?.agentName ? [s.agentName] : [])) : []) : shared || state.pathAccess ? usableAgents() : [],
   ]);
   // `path_access` on: a share with the person or a team of theirs counts (A2.6), never for a session-bound credential (AD12).
   const people = { people: state.pathAccess };
@@ -1020,7 +1084,8 @@ export async function driveSubjectFor(
     userId,
     grants,
     personalFolder,
-    subject: { userId, groupIds, agentIds, admin, adminPeople, privateChannelFolders, projectFolderMade, pathAccess },
+    // AD83: a folder granted to an agent the person may use reaches them at read at most.
+    subject: { userId, groupIds, agentIds, admin, adminPeople, privateChannelFolders, projectFolderMade, pathAccess, ...(pathAccess && bound === null ? { agentsReadOnly: true } : {}) },
   };
 }
 

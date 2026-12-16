@@ -118,7 +118,39 @@ async function configReadVerdict(actor: Actor, projectId: string, request: Confi
   const verdict = await authorize(actor, action, { type: 'project', id: projectId });
   if (verdict.allowed) return { fileRead: true };
   if (verdict.reason === 'project_role_insufficient' && (await configLevelReads(actor, projectId, request))) return { fileRead: false };
+  // AD82: a file the caller sees by name ("Can list") answers with the access request to send.
+  if (verdict.reason === 'project_role_insufficient' && !request.under && request.paths.length === 1) await refuseConfigListed(actor, projectId, request.row, request.paths[0]!);
   throw buildDenialError(action, verdict.reason);
+}
+
+/**
+ * Decision AD82: refuse a read of config path `configPath` (a repository
+ * path) with 403 `list_only` and the access request to send, when the
+ * caller sees the path by name only: stored general access is on, a "Can
+ * list" row reaches the caller there (iam/path-access.ts `listedTreePath`),
+ * and the read scope does not close its agent or skill (AD45). Returns
+ * otherwise: the caller answers as before (404 or its own refusal). The
+ * request names the path whose access decides it (`levelTreeOf`) at read,
+ * on the project's Drive, as `PUT /v1/drives/{driveId}/access` takes it.
+ */
+export async function refuseConfigListed(actor: Actor, projectId: string, row: { metadata: unknown; manifestPath: string | null }, configPath: string): Promise<void> {
+  const { generalAccessOn, levelTreeOf, listedTreePath, loadConfigPrincipal, skillIdsOfTree, treePath, CONFIG_TREE } = await import('../../iam/path-access');
+  if (!generalAccessOn(row.metadata)) return;
+  const root = row.manifestPath ?? MANIFEST_FILENAME;
+  const facts = await loadConfigPrincipal(actor, projectId, { general: true });
+  const tree = treePath(configPath, root);
+  if (!listedTreePath(tree, { ...facts, root })) return;
+  const at = levelTreeOf(tree, root);
+  const { objectRuleFor } = await import('../../iam/authorize');
+  const [agents, skills] = await Promise.all([objectRuleFor(actor, projectId, 'agent'), objectRuleFor(actor, projectId, 'skill')]);
+  if (at.startsWith(`${CONFIG_TREE.agents}/`) && !agents.usable(at.slice(CONFIG_TREE.agents.length + 1).replace(/\.ya?ml$/i, ''))) return;
+  if (skillIdsOfTree(at).some((slug) => !skills.usable(slug))) return;
+  const { ensureProjectDrive } = await import('../../drives/service');
+  const drive = await ensureProjectDrive(actor.accountId, projectId);
+  const { requestAccessFields } = await import('../../iam/request-access');
+  const ask = requestAccessFields('folder', `${drive.driveId}:${at}`, 'read');
+  const message = `You can see ${at} in the list but not open it. Ask for access: ${ask.ask}`;
+  throw new HTTPException(403, { message, res: new Response(JSON.stringify({ error: message, code: 'list_only', ...ask }), { status: 403, headers: { 'content-type': 'application/json' } }) });
 }
 
 /**

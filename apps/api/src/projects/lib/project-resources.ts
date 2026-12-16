@@ -1237,33 +1237,40 @@ const LEVELS_LOW_FIRST: readonly PathLevel[] = ['none', 'read', 'write', 'manage
 export async function configTreeLevels(
   ctx: ResourceAccessContext & { access: ConfigAccessFacts },
   at: string,
-): Promise<(path: string, writes: ReadonlySet<string>) => PathLevel> {
+): Promise<ConfigTreeLevels> {
   const open = scopeLevel(() => false, { access: ctx.access });
   const openLevel = (path: string, writes: ReadonlySet<string>) => open(path, writes).level;
   const rules = await scopeRules({ ...ctx, need: 'read' });
-  if (!rules) return openLevel;
+  if (!rules) return Object.assign(openLevel, { hidden: () => false });
   const shut = failClosedDenier(ctx.row.manifestPath);
   const failClosed = (path: string, writes: ReadonlySet<string>): PathLevel => (shut.isDenied(path) ? 'none' : openLevel(path, writes));
   const head = await headScope(ctx);
-  if (!head) return failClosed;
+  if (!head) return Object.assign(failClosed, { hidden: (path: string) => shut.isDenied(path) });
   const declared = [head.declared];
   if (at !== ctx.row.defaultBranch && at !== head.at) {
     try {
       declared.push(await declaredResourcesAt(ctx.row, at, () => withProjectGitAuth(ctx.row)));
     } catch (err) {
       logFailClosed(ctx, 'the config at a version', err);
-      return failClosed;
+      return Object.assign(failClosed, { hidden: (path: string) => shut.isDenied(path) });
     }
   }
-  const scopes = declared.map((d) => {
-    const { hides, levelPath } = scopeFactsOf(d, ...scopeInputs(d, rules));
-    return scopeLevel(hides, { access: rules.access, levelPath });
-  });
-  return (path, writes) => {
+  const facts = declared.map((d) => scopeFactsOf(d, ...scopeInputs(d, rules)));
+  const scopes = facts.map(({ hides, levelPath }) => scopeLevel(hides, { access: rules.access, levelPath }));
+  const level = (path: string, writes: ReadonlySet<string>) => {
     const levels = scopes.map((scope) => scope(path, writes).level);
-    return LEVELS_LOW_FIRST.find((level) => levels.includes(level))!;
+    return LEVELS_LOW_FIRST.find((l) => levels.includes(l))!;
   };
+  return Object.assign(level, { hidden: (path: string) => facts.some(({ hides }) => hides(trimPath(path))) });
 }
+
+/**
+ * The Files tree's levels ({@link configTreeLevels}) and the read scope's
+ * hidden test: a config path of an agent or a skill IAM closes to the
+ * caller (decision AD45). A path it hides never shows by name, not even at
+ * "Can list" (AD82).
+ */
+export type ConfigTreeLevels = ((path: string, writes: ReadonlySet<string>) => PathLevel) & { hidden: (path: string) => boolean };
 
 /** The configs {@link resourceDeniersAtVersions} and {@link resourceDeniersAtRefs} read at once. */
 const VERSION_CONFIG_READS_AT_ONCE = 4;

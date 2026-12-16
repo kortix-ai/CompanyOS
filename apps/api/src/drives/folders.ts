@@ -43,6 +43,12 @@ export const NO_PRIVATE_CHANNEL_FOLDERS: PrivateChannelFolders = new Set();
 
 export type FolderLevel = 'read' | 'write' | 'manage';
 export type FolderAccess = 'none' | FolderLevel;
+/**
+ * What a listing and a share dialog answer (decision AD82): a content level,
+ * or `list` where only a general access row at "Can list" reaches the caller.
+ * The ladder: none < list < read < write < manage.
+ */
+export type ListedAccess = FolderAccess | 'list';
 
 const RANK: Record<FolderAccess, number> = { none: 0, read: 1, write: 2, manage: 3 };
 
@@ -104,6 +110,13 @@ export interface FolderSubject {
    * agents reaches them too. Access to a Drive follows access to its agents.
    */
   agentIds?: ReadonlySet<string>;
+  /**
+   * Decision AD83 (`path_access` on, a person): a grant that reaches the
+   * subject only through an agent they may use (`agentIds`) gives read at
+   * most. Write and manage never pass through an agent: a person gets them
+   * only from their own grants. Absent: the agent's level, as before.
+   */
+  agentsReadOnly?: boolean;
   /** Project admin: manage everywhere except in private channels' folders, and in people's own folders only with `adminPeople`. */
   admin?: boolean;
   /**
@@ -293,6 +306,40 @@ export function folderVisible(path: string, grants: readonly FolderGrant[], subj
   if (folderAccess(path, grants, subject) !== 'none') return true;
   if (subject.admin && adminReaches(path, subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS, subject)) return true;
   return grants.some((g) => g.path !== path && pathWithinFolder(g.path, path) && grantCounts(g, subject.projectFolderMade, subject.pathAccess) && grantReaches(g, subject));
+}
+
+/**
+ * The roots whose folders take no general access row (decision AD82): a
+ * person's own folder (`/Users`), the project folder (it follows repository
+ * access), a private channel's and a Space's (membership is their key), an
+ * agent's and a Bot's own folder (using the agent or the Bot is their key).
+ * `/Config` is the config tree's: its general access is a config row.
+ */
+export const GENERAL_LIST_EXCLUDED_ROOTS: readonly string[] = [USERS_DIR, PROJECT_FOLDER_DIR, PRIVATE_CHANNELS_DIR, SESSION_GROUPS_DIR, '/Agents', '/Bots', '/Config'];
+
+/** Whether Files folder `path` may hold a general access row at "Can list" (AD82): an ordinary folder outside {@link GENERAL_LIST_EXCLUDED_ROOTS}. */
+export function generalListFolder(path: string): boolean {
+  return path !== '/' && !GENERAL_LIST_EXCLUDED_ROOTS.some((root) => pathWithinFolder(path, root));
+}
+
+/**
+ * Decision AD82 (`path_access` on): `subject` sees the name of `path` and
+ * nothing of its content: a general access row at "Can list" (`rows`, the
+ * project's `project` rows with `folder-lister`) covers it. A person's own
+ * folder and a private channel's below a row stay out (`grantCovers`), as
+ * does every root of {@link GENERAL_LIST_EXCLUDED_ROOTS}. The caller asks it
+ * only where the content level is none.
+ */
+export function folderListed(path: string, rows: readonly Pick<FolderGrant, 'path'>[], subject: Pick<FolderSubject, 'pathAccess' | 'privateChannelFolders'>): boolean {
+  if (!subject.pathAccess || rows.length === 0 || !generalListFolder(path)) return false;
+  const channels = subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS;
+  return rows.some((r) => grantCovers(r.path, path, channels));
+}
+
+/** The level a listing shows: the content level, else `list` where {@link folderListed}. */
+export function listedAccess(path: string, grants: readonly FolderGrant[], rows: readonly Pick<FolderGrant, 'path'>[], subject: FolderSubject): ListedAccess {
+  const access = folderAccess(path, grants, subject);
+  return access === 'none' && folderListed(path, rows, subject) ? 'list' : access;
 }
 
 /** The grants that reach `subject` and cover `path`, nearest folder first. */

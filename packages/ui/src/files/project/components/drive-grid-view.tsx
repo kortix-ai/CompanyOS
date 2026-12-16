@@ -556,8 +556,9 @@ const FileCard = memo(function FileCard({
             fileName={node.name}
             // No preview until the server has the file: a read before the
             // write lands is a 404 the card would keep (D-08).
+            deferPreview={uploading}
             // A file at "Can list" shows no preview: its content is not the caller's to read.
-            deferPreview={uploading || node.listOnly}
+            listed={node.listOnly}
             onOpen={open}
             className={cn(
               'border-border h-[120px] rounded-xl border',

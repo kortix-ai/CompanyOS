@@ -142,7 +142,12 @@ export function LevelSelect<L extends FolderGeneralLevel | 'none' = FolderLevel>
   const options = only ? all.filter((l) => only.includes(l)) : all;
   return (
     <Select value={value} onValueChange={(v) => onChange(v as L)} disabled={disabled}>
-      <SelectTrigger size="md" className={cn(config ? 'w-auto max-w-64' : wide ? 'w-32' : 'w-28', 'shrink-0')} aria-label={label}>
+      <SelectTrigger
+        size="md"
+        // The general row's "No access" is longer than a grant's labels in most locales: it fits its text.
+        className={cn(config ? 'w-auto max-w-64' : allowList ? 'w-auto max-w-64 min-w-28' : wide ? 'w-32' : 'w-28', 'shrink-0')}
+        aria-label={label}
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

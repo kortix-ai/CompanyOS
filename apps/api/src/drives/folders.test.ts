@@ -594,7 +594,7 @@ describe('"Can list" (AD82) and read through an agent (AD83)', () => {
     const grants: FolderGrant[] = [{ path: '/Ops', level: 'write', principalType: 'agent', principalId: 'sa-ops', source: 'manual', createdAt: new Date() } as FolderGrant];
     const person = { userId: 'u-member', groupIds: new Set<string>(), agentIds: new Set(['sa-ops']), pathAccess: true, projectFolderMade: false };
     expect(folderAccess('/Ops/run.md', grants, { ...person, agentsReadOnly: true })).toBe('read');
-    // Without the cap (flag off, or a session's own agent): the agent's level, as before.
+    // Without the cap (a session's own agent): the grant's level.
     expect(folderAccess('/Ops/run.md', grants, person)).toBe('write');
     expect(folderAccess('/Ops/run.md', grants, { agentId: 'sa-ops', pathAccess: true, agentsReadOnly: true, projectFolderMade: false })).toBe('write');
   });

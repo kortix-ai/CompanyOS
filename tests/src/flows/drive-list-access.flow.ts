@@ -325,7 +325,7 @@ flow(
         (await s().asMember.put(ACCESS, { path: '/Config/workflows', principalType: 'user', principalId: s().member.userId, level: 'write' }, { params: { driveId: s().driveId } })).status(403);
       });
 
-      await ctx.step('the Files folder /Research that worker writes: the member reaches it at read (capped under path_access); a save → 403', async () => {
+      await ctx.step('the Files folder /Research that worker writes: the member reaches it at read; a save → 403', async () => {
         const access = (await s().accessOf(s().asMember, '/Research')).access;
         if (access !== 'read') fail('read through worker, capped', access);
         (await s().asMember.put(FILE, 'notes\n', { ...s().at('/Research/notes.md'), raw: true })).status(403);

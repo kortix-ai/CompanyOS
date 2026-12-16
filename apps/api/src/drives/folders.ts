@@ -114,7 +114,7 @@ export interface FolderSubject {
    * Decision AD83 (`path_access` on, a person): a grant that reaches the
    * subject only through an agent they may use (`agentIds`) gives read at
    * most. Write and manage never pass through an agent: a person gets them
-   * only from their own grants. Absent: the agent's level, as before.
+   * only from their own grants. Absent (a session's own agent): the grant's level.
    */
   agentsReadOnly?: boolean;
   /** Project admin: manage everywhere except in private channels' folders, and in people's own folders only with `adminPeople`. */

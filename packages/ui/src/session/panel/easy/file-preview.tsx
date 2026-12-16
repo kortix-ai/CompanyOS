@@ -31,7 +31,7 @@ import {
 import { useContentRevision } from '../../../files/viewer/use-content-revision';
 import { workspaceFileSource } from '../../../files/runtime/file-source';
 import { NO_OWNER, sessionFilesKey, useSessionFileSource } from '../../../files/runtime/session-file-source';
-import type { FileOwner } from '../../../internal/stores/file-preview-store';
+import { type FileOwner, PostedFileOwnerContext } from '../../../internal/stores/file-preview-store';
 import { useFileContent } from '../../../files/runtime/hooks';
 import { useFileRefresh } from '../../../files/runtime/hooks/use-file-refresh';
 import { getFileIcon } from '../../../files/project/components/file-icon';
@@ -343,7 +343,8 @@ export function FilePreview({
 
   // With the artifact editors on, an .xlsx edits in place in the workbook grid the Spreadsheet Artifact
   // uses, and Save writes its bytes over the file in the session's computer; a Markdown file reads as a doc.
-  const editorsOn = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
+  // Beside an Agent chat there is no share context: the owner names the workspace.
+  const editorsOn = useFeatureFlag(owner?.projectId ?? shareContext?.projectId, 'artifact_feature_flag').enabled === true;
   // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
   // workbook goes through the SDK's atomic overwrite. Save resolves once this file's text and bytes are read
   // again, so the viewer shows what was saved, never an older cached version.
@@ -447,17 +448,21 @@ export function FilePreview({
             onMeasure={({ width, height }) => setPanelAspect(width / height)}
             onUnmeasurable={() => setPanelAspect(null)}
           >
-            <FileContentRenderer
-              filePath={path}
-              reloadKey={reloadKey}
-              showCaption
-              showHeader={false}
-              className="h-full"
-              fitOnOpen={isPdf}
-              onStatusChange={handleStatusChange}
-              readOnly={!!owner}
-              editWorkbook={editorsOn && !owner}
-            />
+            {/* A file this one links to opens from the same computer. */}
+            <PostedFileOwnerContext.Provider value={owner}>
+              <FileContentRenderer
+                filePath={path}
+                reloadKey={reloadKey}
+                showCaption
+                showHeader={false}
+                className="h-full"
+                fitOnOpen={isPdf}
+                onStatusChange={handleStatusChange}
+                readOnly={!!owner}
+                editWorkbook={editorsOn && !owner}
+                docMarkdown={editorsOn}
+              />
+            </PostedFileOwnerContext.Provider>
           </PreviewFitProvider>
         </FileSourceProvider>
       </PreviewShell>

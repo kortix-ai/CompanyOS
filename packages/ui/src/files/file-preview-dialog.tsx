@@ -17,7 +17,7 @@
 import { useTranslations } from '../i18n';
 import { useFeatureFlag } from '@kortix/sdk/react';
 
-import { type FileOwner, useFilePreviewStore } from '../internal/stores/file-preview-store';
+import { type FileOwner, PostedFileOwnerContext, useFilePreviewStore } from '../internal/stores/file-preview-store';
 import { useSessionIds } from '../providers/session-ids';
 import { getFileIcon } from './project';
 import { workspaceFileSource } from './runtime/file-source';
@@ -55,7 +55,12 @@ export function FilePreviewDialog() {
 
 function OwnedFilePreview({ owner, path, onClose }: { owner: FileOwner; path: string; onClose: () => void }) {
   const source = useSessionFileSource(owner);
-  return <Preview path={path} onClose={onClose} source={source} projectId={owner.projectId} />;
+  // A file this one links to opens from the same computer.
+  return (
+    <PostedFileOwnerContext.Provider value={owner}>
+      <Preview path={path} onClose={onClose} source={source} projectId={owner.projectId} />
+    </PostedFileOwnerContext.Provider>
+  );
 }
 
 function Preview({ path: filePath, onClose: closePreview, source, projectId }: { path: string; onClose: () => void; source: FileSource; projectId?: string }) {

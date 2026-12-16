@@ -232,19 +232,19 @@ describe('connectRuntimeStream', () => {
 
     // The adapter's machine connects at once and opens only on a runtime
     // event: an idle session never sends one, so its states say nothing.
-    const machineState = openedEventStream(0).opts.onConnectionChange as
-      | ((state: string) => void)
-      | undefined;
-    machineState?.('connecting');
-    machineState?.('open');
-    machineState?.('lost');
+    const machineState = openedEventStream(0).opts.onConnectionChange;
+    if (typeof machineState === 'function') {
+      machineState('connecting');
+      machineState('open');
+      machineState('lost');
+    }
     expect(signals).toEqual(['connecting']);
 
     // The shared connection's first frame (a heartbeat on an idle session)
     // is the open; its drop is the loss; its reconnect opens again.
-    const connection = state.sessionStreams[0].opts.onConnectionChange as (
-      connected: boolean,
-    ) => void;
+    const connection = state.sessionStreams[0]?.opts.onConnectionChange;
+    if (typeof connection !== 'function')
+      throw new Error('expected the session stream to report its connection');
     connection(true);
     connection(false);
     connection(true);
@@ -268,7 +268,10 @@ describe('connectRuntimeStream', () => {
     // Its own connection is the only one: its states are the signals.
     const signals: string[] = [];
     const off = subscribeRuntimeStream((signal) => signals.push(signal.type));
-    (eventStream.opts.onConnectionChange as (state: string) => void)('open');
+    const machineState = eventStream.opts.onConnectionChange;
+    if (typeof machineState !== 'function')
+      throw new Error('expected the machine to report its connection');
+    machineState('open');
     expect(signals).toEqual(['open']);
     off();
 

@@ -13,7 +13,7 @@ import { composeTemplateOnboarding, composeTemplateSteps, getTemplate, getTempla
 import { takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { githubRepoFromRemote } from '../github-remote.ts';
 import { runGit } from '../git-run.ts';
-import { addManifestImport, splitIntoOwnFiles } from '../manifest-edit.ts';
+import { addManifestImport, insideFolder, splitIntoOwnFiles } from '../manifest-edit.ts';
 import { runTemplatesDoctor } from './templates-doctor.ts';
 import { C, help, status } from '../style.ts';
 import { currentCredential, reportTemplateAdded } from '../setup-telemetry.ts';
@@ -130,6 +130,8 @@ async function runAdd(argv: string[], json: boolean): Promise<number> {
   const template = getTemplate(id);
   const files = getTemplateFiles(id, { repoFullName, defaultBranch });
 
+  // No file is written through a folder that is a link out of the checkout.
+  for (const file of files) insideFolder(root, join(root, file.path));
   const conflicts = files.filter((file) => {
     const abs = join(root, file.path);
     return existsSync(abs) && readFileSync(abs, 'utf8') !== file.content;

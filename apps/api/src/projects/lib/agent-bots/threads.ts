@@ -6,6 +6,7 @@
  *
  *   a person posts          → the message is stored and one job is queued, in one transaction
  *   a top-level message     → a new thread: its own worker session, created by the job
+ *   a plain message         → with `continue_thread`: a reply in the chat's last thread when it can take it (threadToContinue)
  *   a reply in a thread     → the thread's worker: steers its running turn, or starts the next one
  *   the worker is gone      → a new worker for that thread, which reads the thread first
  *   the worker answers      → `kortix board post`: its own message, never a copy of its session's text (messages.ts)
@@ -30,7 +31,7 @@
  */
 import type { BotMessage, PostPersonMessageBody } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
-import { jobQueue, projectSessions, sessionLifecycleCommands } from '@kortix/db';
+import { jobQueue, projectSessions, sessionLifecycleCommands, sessionTurns } from '@kortix/db';
 import { agentChatMessages, agentChatRuns, agentChats } from '@kortix/db/schema';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
@@ -86,6 +87,21 @@ const WAIT_DELAY_MS = 60_000;
 const WAIT_MAX = 6;
 /** Creates of one worker that failed for good before the thread gets a notice instead. */
 const CREATE_RETRIES_MAX = 5;
+/** A plain message joins the chat's last thread only while that thread's newest message is at most this old. */
+export const CONTINUE_THREAD_IDLE_MS = 15 * 60_000;
+/**
+ * A worker with an open turn takes no plain message once the person's last
+ * message in its thread is older than this: it is at work. A worker whose box
+ * still boots has no open turn, so this clock does not apply to it.
+ */
+export const CONTINUE_THREAD_BUSY_MS = 30_000;
+/**
+ * A message that joined a thread by itself (`continue_thread`) and finds the
+ * thread's worker still created looks again this often while it is younger
+ * than the window: it reaches the worker seconds after the worker exists.
+ */
+const WORKER_START_POLL_MS = 3_000;
+const WORKER_START_POLL_WINDOW_MS = 2 * 60_000;
 
 export { AGENT_CHAT_BUSY_THREADS_MAX, AGENT_CHAT_QUEUE, AGENT_CHAT_RUNNING_THREADS_MAX };
 
@@ -121,11 +137,67 @@ async function threadStarted(tx: Tx, chatId: string, threadRootId: string): Prom
 }
 
 /**
+ * The thread a plain message joins (`continue_thread`, no `thread_root_id`):
+ * the thread of the chat's newest message before `seq`, so quick messages and
+ * small talk share one worker. Null (a new thread) when the chat has no
+ * message yet, when that thread's newest message is a notice (a failed start
+ * or a stopped turn) or older than {@link CONTINUE_THREAD_IDLE_MS}, or when
+ * its worker runs and is at work: it posted after the person's last message
+ * there, or it has an open turn and that message is older than
+ * {@link CONTINUE_THREAD_BUSY_MS}. A worker whose box still boots has no open
+ * turn: it takes the message, however long the boot. In doubt a new thread:
+ * one long task never holds a new question. Read in the caller's transaction
+ * after the seq bump, at the database's clock, once.
+ */
+async function threadToContinue(tx: Tx, chatId: string, seq: number): Promise<string | null> {
+  // The chat's newest message is also the newest message of its thread. `turn_open`: the box took a prompt
+  // (its claim or acceptance writes the ledger row) and that turn has not ended.
+  const rows = await tx.execute<{
+    root: string;
+    source: string;
+    idle_ms: string | number;
+    person_ms: string | number | null;
+    running: boolean;
+    turn_open: boolean;
+    answered: boolean;
+  }>(sql`
+    with last as (
+      select coalesce(m.thread_root_id, m.message_id) as root, m.source, m.created_at
+        from ${agentChatMessages} m
+       where m.chat_id = ${chatId}::uuid and m.seq < ${seq}
+       order by m.seq desc limit 1
+    ), person as (
+      select max(p.seq) as seq, max(p.created_at) as at
+        from ${agentChatMessages} p, last
+       where p.chat_id = ${chatId}::uuid and p.author = 'person' and (p.message_id = last.root or p.thread_root_id = last.root)
+    )
+    select last.root::text as root, last.source,
+           extract(epoch from now() - last.created_at) * 1000 as idle_ms,
+           extract(epoch from now() - person.at) * 1000 as person_ms,
+           exists (select 1 from ${agentChatRuns} r
+             where r.chat_id = ${chatId}::uuid and r.trigger = 'thread' and r.thread_root_id = last.root and r.status = 'running') as running,
+           exists (select 1 from ${agentChatRuns} r join ${sessionTurns} t on t.session_id = r.session_id
+             where r.chat_id = ${chatId}::uuid and r.trigger = 'thread' and r.thread_root_id = last.root and r.status = 'running'
+               and t.state <> 'ended') as turn_open,
+           exists (select 1 from ${agentChatMessages} a
+             where a.chat_id = ${chatId}::uuid and a.source in ('cli', 'auto') and (a.message_id = last.root or a.thread_root_id = last.root)
+               and a.seq > coalesce(person.seq, 0)) as answered
+      from last, person`);
+  const last = [...rows][0];
+  if (!last || last.source === 'notice' || Number(last.idle_ms) > CONTINUE_THREAD_IDLE_MS) return null;
+  const lateForTurn = Boolean(last.turn_open) && Number(last.person_ms) > CONTINUE_THREAD_BUSY_MS;
+  const atWork = Boolean(last.running) && (Boolean(last.answered) || last.person_ms === null || lateForTurn);
+  return atWork ? null : last.root;
+}
+
+/**
  * Store a person's message and queue its routing (`POST /bots/:botId/messages`).
  * The service checked that the caller may use the agent. `message_id` is the
  * client's: a retry with the same id and the same text returns the stored row
  * (`created: false`) and queues nothing; the same id with anything else
- * answers `409 message_id_conflict`. A new thread past
+ * answers `409 message_id_conflict`. A message with `continue_thread` and no
+ * `thread_root_id` is stored as a reply in the thread {@link threadToContinue}
+ * picks, else as a new thread. A new thread past
  * {@link AGENT_CHAT_RUNNING_THREADS_MAX} running workers is stored and waits for
  * a place; past {@link AGENT_CHAT_BUSY_THREADS_MAX} threads that work or wait it
  * answers `429 bot_thread_limit`: counted under the chat row's lock, so concurrent posts
@@ -146,15 +218,17 @@ export async function postPersonMessage(
   });
   if (!text && files.length === 0) throw botInvalid('The message is empty.');
 
+  // The server picks the thread: a retry may find its message in any thread.
+  const continues = !body.thread_root_id && body.continue_thread === true;
   const [stored] = await db.select().from(agentChatMessages).where(eq(agentChatMessages.messageId, body.message_id)).limit(1);
-  if (stored) return { message: sameRetry(stored, project.projectId, chat.chatId, userId, text, body.thread_root_id), created: false };
+  if (stored) return { message: sameRetry(stored, project.projectId, chat.chatId, userId, text, body.thread_root_id, continues), created: false };
 
-  const threadRootId = body.thread_root_id ?? null;
-  if (threadRootId) {
+  const explicitRoot = body.thread_root_id ?? null;
+  if (explicitRoot) {
     const [root] = await db
       .select({ threadRootId: agentChatMessages.threadRootId, source: agentChatMessages.source })
       .from(agentChatMessages)
-      .where(and(eq(agentChatMessages.messageId, threadRootId), eq(agentChatMessages.chatId, chat.chatId)))
+      .where(and(eq(agentChatMessages.messageId, explicitRoot), eq(agentChatMessages.chatId, chat.chatId)))
       .limit(1);
     // Only a top-level person or agent message starts a thread: a reply is never a root, nor a notice.
     if (!root || root.threadRootId !== null || root.source === 'notice') throw botInvalid('thread_root_id names no thread of this chat.');
@@ -168,6 +242,9 @@ export async function postPersonMessage(
       .where(eq(agentChats.chatId, chat.chatId))
       .returning({ seq: agentChats.lastMessageSeq });
     if (!bumped) return null;
+    const seq = Number(bumped.seq);
+    // Under the lock: two quick plain messages see each other, so the second joins the first's thread.
+    const threadRootId = explicitRoot ?? (continues ? await threadToContinue(tx, chat.chatId, seq) : null);
     // Only a post that starts a thread's first worker counts against the limit: a new thread, or a reply
     // that wakes an agent in a thread with no worker yet (an agent's own post).
     const startsWorker = !threadRootId || !(await threadStarted(tx, chat.chatId, threadRootId));
@@ -178,7 +255,6 @@ export async function postPersonMessage(
         `${agent.name} already has ${AGENT_CHAT_BUSY_THREADS_MAX} things to do. Reply in one of them, or wait until one is done.`,
       );
     }
-    const seq = Number(bumped.seq);
     const [row] = await tx
       .insert(agentChatMessages)
       .values({
@@ -199,11 +275,11 @@ export async function postPersonMessage(
       .onConflictDoNothing({ target: agentChatMessages.messageId })
       .returning();
     if (!row) return null;
-    // The job commits with the message: a stored message is always routed.
+    // The job commits with the message: a stored message is always routed. `continued`: it joined a thread by itself.
     await enqueueJob(
       AGENT_CHAT_QUEUE,
       `agent-chat-msg:${row.messageId}`,
-      { message_id: row.messageId, agent_name: agent.name },
+      { message_id: row.messageId, agent_name: agent.name, ...(continues && threadRootId ? { continued: true } : {}) },
       { maxAttempts: JOB_MAX_ATTEMPTS, order: { key: threadOrderKey(chat.chatId, threadRootOf(row)), seq }, executor: tx },
     );
     return row;
@@ -212,7 +288,7 @@ export async function postPersonMessage(
     // A concurrent retry of the same id committed first.
     const [raced] = await db.select().from(agentChatMessages).where(eq(agentChatMessages.messageId, body.message_id)).limit(1);
     if (!raced) throw new AgentBotError(503, 'bot_chat_unavailable', 'The message was not stored. Try again.');
-    return { message: sameRetry(raced, project.projectId, chat.chatId, userId, text, body.thread_root_id), created: false };
+    return { message: sameRetry(raced, project.projectId, chat.chatId, userId, text, body.thread_root_id, continues), created: false };
   }
   void runQueueNow(AGENT_CHAT_QUEUE).catch(() => undefined);
   captureProductEvent({
@@ -225,16 +301,31 @@ export async function postPersonMessage(
       author: 'person',
       via: 'person',
       bot_kind: botKindOf(agent.slug),
-      thread: threadRootId ? 'reply' : 'new',
+      thread: inserted.threadRootId ? 'reply' : 'new',
     },
   });
   return { message: serializeChatMessage(inserted, project.projectId), created: true };
 }
 
-/** A stored row a retry names: the same post, else `409 message_id_conflict`. */
-function sameRetry(row: MessageRow, projectId: string, chatId: string, userId: string, text: string, threadRootId: string | undefined): BotMessage {
+/**
+ * A stored row a retry names: the same post, else `409 message_id_conflict`.
+ * `anyThread`: the server picked the thread (`continue_thread`), so the stored one stands.
+ */
+function sameRetry(
+  row: MessageRow,
+  projectId: string,
+  chatId: string,
+  userId: string,
+  text: string,
+  threadRootId: string | undefined,
+  anyThread: boolean,
+): BotMessage {
   const same =
-    row.chatId === chatId && row.author === 'person' && row.userId === userId && row.text === text && (row.threadRootId ?? undefined) === threadRootId;
+    row.chatId === chatId &&
+    row.author === 'person' &&
+    row.userId === userId &&
+    row.text === text &&
+    (anyThread || (row.threadRootId ?? undefined) === threadRootId);
   if (!same) throw new AgentBotError(409, 'message_id_conflict', 'message_id names another message.');
   return serializeChatMessage(row, projectId);
 }
@@ -480,9 +571,12 @@ class WorkerStarting extends Error {
 
 /**
  * Route one stored person message (the `agent-chat.messages` job). Throws to
- * retry. On the last attempt a message whose worker still waits for capacity
- * is queued again (`…:wait-<n>`, up to {@link WAIT_MAX} times); any other
- * failure leaves a notice in the thread.
+ * retry. A message that joined a thread by itself (`continued`) and finds its
+ * worker still created is put back for {@link WORKER_START_POLL_MS} while it
+ * is younger than {@link WORKER_START_POLL_WINDOW_MS}. On the last attempt a
+ * message whose worker still waits for capacity is queued again
+ * (`…:wait-<n>`, up to {@link WAIT_MAX} times); any other failure leaves a
+ * notice in the thread.
  */
 export async function routeAgentChatMessage(job: Pick<Job, 'payload' | 'attempts' | 'maxAttempts'>): Promise<void> {
   const messageId = String(job.payload.message_id ?? '');
@@ -506,6 +600,10 @@ export async function routeAgentChatMessage(job: Pick<Job, 'payload' | 'attempts
   try {
     await routeMessage(project, chat, message, root, agentName);
   } catch (error) {
+    // A young message that joined a thread by itself waits for the starting worker in short steps: put back with
+    // no attempt counted, so it keeps its place before the thread's later messages and keeps every retry.
+    const young = Date.now() - message.createdAt.getTime() < WORKER_START_POLL_WINDOW_MS;
+    if (error instanceof WorkerStarting && job.payload.continued === true && young) throw new JobDeferred(WORKER_START_POLL_MS);
     if (!finalAttempt || error instanceof JobDeferred) throw error;
     if (error instanceof WorkerStarting && waits < WAIT_MAX) {
       // The worker is queued for capacity: this message waits for it, in its thread's order.

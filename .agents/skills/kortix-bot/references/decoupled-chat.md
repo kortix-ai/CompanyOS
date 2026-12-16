@@ -49,13 +49,14 @@ thread's worker), a reminder the worker set, and a report from background work i
 
 ### 3.1 A person posts
 
-`POST /v1/workspaces/:id/bots/:botId/messages` `{ message_id, text, files?, thread_root_id? }`
+`POST /v1/workspaces/:id/bots/:botId/messages` `{ message_id, text, files?, thread_root_id?, continue_thread? }`
 (`bots.messages.create`, a person only: a session token is `403`).
 
 1. Access: the caller may `use` the agent, and the flag is on.
 2. One transaction: upsert the chat row and bump its `seq` (this serializes the posts of one chat); check that
-   `thread_root_id` names a top-level, non-notice message of this chat; for a post that starts a thread's
-   first worker (a new thread, or a reply that wakes an agent in a thread with no run and no queued job),
+   `thread_root_id` names a top-level, non-notice message of this chat, or pick the thread of a plain message
+   (§3.1.1); for a post that starts a thread's first worker (a new thread, or a reply that wakes an agent in a
+   thread with no run and no queued job),
    check the cap (25 threads that work or wait: `429 bot_thread_limit`); insert the person row; enqueue one job on the durable job queue
    (`agent-chat.messages`), ordered by (chat, thread root).
 3. `201` with the stored message. A retry with the same `message_id` returns it (`200`) and enqueues nothing;
@@ -63,6 +64,29 @@ thread's worker), a reminder the worker set, and a report from background work i
    Up to 8 routing jobs run at once on a replica, so one thread's worker start never holds another thread's
    message. Each job that settles claims the next due one, so a job no post could claim still runs on a
    replica whose job loop is off (a worktree on its own database runs none).
+
+#### 3.1.1 Which thread a plain message joins
+
+A plain message is one with no `thread_root_id`. Without `continue_thread` it starts a new thread (the mobile
+app). With `continue_thread: true` (the web) it joins the thread of the chat's newest message, so quick
+messages and small talk stay in one session (`threadToContinue` in `threads.ts`). It starts a new thread when
+any of these holds:
+
+1. The chat has no message yet.
+2. The newest message of that thread is a notice: a failed start or a stopped turn pulls nothing in.
+3. That message is older than 15 min (`CONTINUE_THREAD_IDLE_MS`).
+4. The thread's worker is at work: a `thread` run of the root is `running`, and the agent posted (`cli` or
+   `auto`) after the person's newest message in the thread, or the worker has an open turn (a
+   `session_turns` row that is not `ended`) and that message is older than 30 s (`CONTINUE_THREAD_BUSY_MS`).
+   A worker whose box still boots has no open turn, so the 30 s clock does not apply to it, however long the
+   boot. In doubt a new thread: one long task never holds a new question.
+
+The rule runs in the post's transaction, after the seq bump, at the database's clock. A message that joins is
+stored with that `thread_root_id`, and everything after is the reply path: the thread limit, the thread's job
+order, the first prompt that quotes it, or a continue command to the live worker. So a thread whose worker
+has not started, a worker that boots, a young first turn, and an idle worker that answered a moment ago (the
+same session) all take it. The response carries `thread_root_id`; `bot_message_posted` says `thread: reply`.
+A retry of a joined message returns the stored row, whatever thread it joined.
 
 ### 3.2 The router (`routeAgentChatMessage`, job consumer)
 
@@ -82,8 +106,9 @@ thread's worker), a reminder the worker set, and a report from background work i
 - The create key is per thread generation: `agent-chat:create:<chat>:<root>:<n>`, then `…:<n>:retry-<k>` after
   a failed create. Every job of a thread computes the same key, so one thread never gets two workers.
 - A worker still starting: the job retries. On its last attempt it re-enqueues itself (`…:wait-<n>`, 60 s,
-  at most 6 times). The first prompt quotes replies stored after the root, so a reply sent during the start is
-  delivered once.
+  at most 6 times). A message that joined a thread by itself (job payload `continued`) is put back for 3 s
+  instead, no attempt counted, while it is younger than 2 min: it reaches the worker seconds after it exists.
+  The first prompt quotes replies stored after the root, so a reply sent during the start is delivered once.
 - A create that succeeded but recorded no `thread` run (an older replica, a lost write) is bound to the
   thread, and the message is not delivered again.
 - Failures the worker cannot report (the flag is off, the create was refused, the last attempt failed) become
@@ -186,7 +211,7 @@ OpenAPI summaries say agent. A workspace API key's "bot" (a service account) is 
   in the thread reused the same worker and its context. A second top-level message ran a second worker in
   parallel.
 - **Cost.** One sandbox per running thread, idle-stopped after the turn (`KORTIX_SANDBOX_AUTOSTOP_MINUTES`).
-- **Open:** quick consecutive messages each start a thread (grouping needs a product decision); notices are
+- **Open:** a mobile client sends no `continue_thread`, so its quick messages each start a thread; notices are
   English only; the threaded composer takes Drive files but not device uploads, and has no "Remind me".
 
 ## 8. Channels on the Board (removed 2026-12-16)

@@ -276,10 +276,12 @@ interface ThreadComposerProps {
  * The threaded Agent chat (`BotChat.workers` present): the stored messages,
  * with no session mounted for the chat. The main column is one conversation
  * (`chatTimeline`): every message and every post as it lands, then what the
- * Agent works on now. Each message is still a thread of its own with its own
- * worker, which the person never sees as one: Reply on a message puts it over
+ * Agent works on now. Messages form threads, each with its own worker, which
+ * the person never sees as one: Reply on a message puts it over
  * the composer, and that send goes to the same worker. A send with no reply
- * starts new work. `layout` draws the page around it (`BotLayout`).
+ * continues the chat's last thread when that thread can take it, else starts
+ * new work (`continue_thread`): the server says which in the stored message.
+ * `layout` draws the page around it (`BotLayout`).
  */
 export function BotThreadedChat({
   projectId,
@@ -403,7 +405,8 @@ function useWorkersOnScreen(workerIds: readonly string[]) {
 
 /**
  * The main column: the whole conversation (`chatTimeline`), then the composer,
- * which posts a new top-level message.
+ * which posts a reply when Reply set one, else a message that continues the
+ * chat's last thread when it can.
  */
 function ThreadedConversation({
   projectId,
@@ -539,7 +542,9 @@ function ThreadedConversation({
     (text: string, files: { path: string }[]) => {
       follow();
       // The quote says which message of the thread is meant, to the Agent and in the bubble.
-      post({ text: replyTo?.quote ? withReply(replyTo.quote, text) : text, ...(replyTo ? { thread_root_id: replyTo.rootId } : {}), ...(files.length ? { files } : {}) });
+      // A plain message continues the chat's last thread when it can, so small talk stays in one session.
+      const where = replyTo ? { thread_root_id: replyTo.rootId } : { continue_thread: true };
+      post({ text: replyTo?.quote ? withReply(replyTo.quote, text) : text, ...where, ...(files.length ? { files } : {}) });
       setReplyTo(null);
     },
     [follow, post, replyTo],

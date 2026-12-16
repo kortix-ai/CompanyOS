@@ -1,8 +1,8 @@
-import type { BotChatWorker, BotMessage } from '@kortix/sdk';
+import type { BotChatWorker, BotMessage, BotRun, BotRunStep } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import { conversationRows, runPartCorners, type ConversationItem } from './bot-conversation-items';
-import { anyThreadWaits, chatTimeline, PENDING_WORK_MS, threadedItems } from './bot-conversation-threads';
+import { anyThreadWaits, chatTimeline, PENDING_WORK_MS, START_GRACE_MS, threadedItems } from './bot-conversation-threads';
 
 const T0 = Date.parse('2026-12-14T10:00:00Z');
 const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
@@ -136,36 +136,70 @@ describe('chatTimeline', () => {
     expect(anyThreadWaits(followUp.slice(0, 2), T0 + 3_000)).toBe(false);
   });
 
-  test('many things at work are one working row: the running thread written to last, then one that waits, then a session', () => {
+  test('many things at work are one working row, never a list: the running thread written to last, then one that waits, then a session', () => {
     const messages = [msg('a', 1, 'person'), msg('b', 2, 'person'), msg('c', 3, 'person')];
     const row = (input: Partial<Parameters<typeof chatTimeline>[0]>) => {
       const items = chatTimeline({ messages, now: later, ...input }).filter((item) => item.kind === 'working');
       expect(items.length).toBeLessThanOrEqual(1);
       return items[0];
     };
-    expect(row({ now: T0 + 4_000 })).toMatchObject({ rootId: 'c', sessionId: null });
+    expect(row({ now: T0 + 4_000 })).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: 'c', sessionId: null });
     // A running worker says what it does, so it wins over a message that still waits for one.
     expect(row({ now: T0 + 4_000, workers: [worker('a', 'running', 's-a'), worker('b', 'running', 's-b')] })).toMatchObject({ rootId: 'b', sessionId: 's-b' });
     const followUp = [...messages, msg('f', 9, 'person', { thread_root_id: 'a' })];
     expect(row({ messages: followUp, workers: [worker('b', 'running', 's-b'), worker('a', 'running', 's-a')] })).toMatchObject({ rootId: 'a', sessionId: 's-a' });
-    const run = (id: string, title: string) => ({ run_id: id, session_id: `s-${id}`, title, created_at: at(4) });
+    const run = (id: string, title: string, steps?: BotRun['steps']) => ({ run_id: id, session_id: `s-${id}`, title, created_at: at(4), ...(steps ? { steps } : {}) });
     expect(row({ background: [run('new', 'Build the launch page. It has three sections.')] })).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: null, sessionId: null, about: 'Build the launch page' });
-    // One thing is a line; more than one is the list: running threads, the Agent's sessions, then who waits, in the server's order.
-    expect(row({ workers: [worker('b', 'running', 's-b')] })).not.toHaveProperty('tasks');
-    const list = row({ workers: [worker('b', 'running', 's-b')], background: [run('new', 'Draft the post')], waitingRoots: ['c', 'a', 'b'] });
-    expect(list?.kind === 'working' && list.tasks).toEqual([
-      { key: 'b', title: 'b text', state: 'working', since: at(2), rootId: 'b', sessionId: 's-b' },
-      { key: 'new', title: 'Draft the post', state: 'working', since: at(4), rootId: null, sessionId: 's-new' },
-      { key: 'c', title: 'c text', state: 'waiting', since: at(3), rootId: 'c', sessionId: null },
-      { key: 'a', title: 'a text', state: 'waiting', since: at(1), rootId: 'a', sessionId: null },
-    ]);
+    // Two running threads, a session of the Agent and three threads in line: still the one line of the thread written to last.
+    expect(row({ workers: [worker('b', 'running', 's-b'), worker('a', 'running', 's-a')], background: [run('new', 'Draft the post')], waitingRoots: ['c'] })).toEqual({
+      kind: 'working',
+      key: 'working',
+      at: at(3),
+      rootId: 'b',
+      sessionId: 's-b',
+    });
+    expect(row({ background: [run('newer', 'Draft the post'), run('older', 'Plan the launch')] })).toMatchObject({ rootId: null, about: 'Draft the post' });
     expect(row({})).toBeUndefined();
   });
 
-  test('a thread the server still holds in line shows past PENDING_WORK_MS, and says it waits only once that takes long', () => {
+  test("a session of the Agent with a plan carries its steps under the line; a thread's row never does", () => {
+    const steps: BotRunStep[] = [
+      { title: 'Read the brief', status: 'completed' },
+      { title: 'Draft the copy', status: 'in_progress' },
+      { title: 'Build the page', status: 'pending' },
+    ];
+    const background = [{ run_id: 'r1', session_id: 's-1', title: 'Launch page for Northwind Pottery', created_at: at(4), steps }];
+    const messages = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' })];
+    expect(chatTimeline({ messages, background, now: later }).at(-1)).toEqual({
+      kind: 'working',
+      key: 'working',
+      at: at(2),
+      rootId: null,
+      sessionId: null,
+      about: 'Launch page for Northwind Pottery',
+      steps,
+    });
+    // No plan yet: the line alone.
+    expect(chatTimeline({ messages, background: [{ ...background[0]!, steps: [] }], now: later }).at(-1)).not.toHaveProperty('steps');
+    // A running thread is the row: the session's plan stays in the Tasks panel.
+    expect(chatTimeline({ messages, background, workers: [worker('a', 'running', 's-a')], now: later }).at(-1)).not.toHaveProperty('steps');
+  });
+
+  test('a thread with no worker START_GRACE_MS after its last ask says its start is slow; a worker that ran before never does', () => {
+    expect(START_GRACE_MS).toBe(15_000);
     const messages = [msg('a', 1, 'person')];
-    expect(chatTimeline({ messages, waitingRoots: ['a'], now: T0 + 3_000 })[1]).not.toHaveProperty('waiting');
-    expect(chatTimeline({ messages, waitingRoots: ['a'], now: T0 + PENDING_WORK_MS * 10 })[1]).toMatchObject({ kind: 'working', rootId: 'a', waiting: true });
+    const last = (input: Partial<Parameters<typeof chatTimeline>[0]>) => chatTimeline({ messages, now: T0, ...input }).at(-1);
+    // The server's line, past PENDING_WORK_MS too.
+    expect(last({ waitingRoots: ['a'], now: T0 + 3_000 })).not.toHaveProperty('slowStart');
+    expect(last({ waitingRoots: ['a'], now: T0 + PENDING_WORK_MS * 10 })).toMatchObject({ kind: 'working', rootId: 'a', slowStart: true });
+    // A message the server has not listed yet: the same, from its own time.
+    expect(last({ now: T0 + 1_000 + START_GRACE_MS })).not.toHaveProperty('slowStart');
+    expect(last({ now: T0 + 1_001 + START_GRACE_MS })).toMatchObject({ rootId: 'a', slowStart: true });
+    // A plain message that continued a thread whose worker finished: that worker takes it, so the line stays neutral.
+    const continued = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' }), msg('b', 3, 'person', { thread_root_id: 'a' })];
+    expect(chatTimeline({ messages: continued, workers: [worker('a', 'done')], now: T0 + 60_000 }).at(-1)).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: 'a', sessionId: null });
+    // Measured from the newest ask of the thread, not from its root.
+    expect(chatTimeline({ messages: [...messages, msg('f', 20, 'person', { thread_root_id: 'a' })], now: T0 + 30_000 }).at(-1)).not.toHaveProperty('slowStart');
   });
 
   test("a thread's notice is its failure row while it is the last word, and goes once the Agent works or answers", () => {
@@ -183,6 +217,43 @@ describe('chatTimeline', () => {
   test('a reply whose root is on an older page still shows, and its running thread works', () => {
     const items = chatTimeline({ messages: [msg('r', 5, 'agent', { thread_root_id: 'old' })], workers: [worker('old', 'running', 's')], now: later });
     expect(kinds(items)).toEqual(['bot:dm:r', 'working:working']);
+  });
+
+  test('a quick second message filed in the same thread, then two posts: four plain rows, no line says what anything answers', () => {
+    const messages = [
+      msg('a', 1, 'person', { text: 'Hi' }),
+      msg('b', 2, 'person', { thread_root_id: 'a', text: 'Can you check the Acme Labs invoice?' }),
+      msg('a1', 3, 'agent', { thread_root_id: 'a', text: 'Hi Alex.' }),
+      msg('a2', 4, 'agent', { thread_root_id: 'a', text: 'The invoice is paid.' }),
+    ];
+    const items = chatTimeline({ messages, now: later });
+    expect(kinds(items)).toEqual(['person:dm:a', 'person:dm:b', 'bot:dm:a1', 'bot:dm:a2']);
+    expect(items.map((item) => (item.kind === 'person' || item.kind === 'bot' ? (item.answers ?? null) : 'other'))).toEqual([null, null, null, null]);
+    const groups = conversationRows(items).filter((row) => row.type === 'group');
+    expect(groups.map((row) => (row.type === 'group' ? row.items.map((item) => item.kind) : null))).toEqual([['person', 'person'], ['bot', 'bot']]);
+  });
+
+  test('a person message that continues the thread right above it names nothing', () => {
+    const messages = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' }), msg('b', 3, 'person', { thread_root_id: 'a' }), msg('a2', 4, 'agent', { thread_root_id: 'a' })];
+    const items = chatTimeline({ messages, now: later });
+    expect(answers(items, 'b')).toBeNull();
+    expect(answers(items, 'a2')).toBeNull();
+  });
+
+  test('a plain message draws the same rows before and after the server files it in the last thread', () => {
+    const base = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' })];
+    const rows = (thread: string | null) => {
+      const items = chatTimeline({ messages: [...base, msg('b', 3, 'person', { thread_root_id: thread })], workers: [worker('a', 'running', 's-a')], now: T0 + 4_000 });
+      return items.map((item) => [item.key, item.kind === 'person' || item.kind === 'bot' ? (item.answers ?? null) : null]);
+    };
+    // Sent (no thread yet), then stored (in thread a): the same keys, once each, and no new line.
+    expect(rows('a')).toEqual(rows(null));
+    expect(rows('a')).toEqual([
+      ['dm:a', null],
+      ['dm:a1', null],
+      ['dm:b', null],
+      ['working', null],
+    ]);
   });
 
   test('two posts and the working row are one run of the Agent', () => {

@@ -10,6 +10,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { useTranslations } from '../../i18n';
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
+import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { uiRoutes } from '../../lib/routes';
 import { closeChatSidePanel } from '../../internal/stores/chat-side-panel-store';
 import { cn } from '../../lib/utils';
@@ -648,6 +649,8 @@ function BotHeader({
             </Link>
           </Button>
         ) : null}
+        {/* The way back to a collapsed sidebar: the chat has no other bar to hold it. */}
+        <SidebarToggle />
         {/* What it works on now, at the bar's leading edge: the centre holds who it is. */}
         {liveStatus ? (
           <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums">

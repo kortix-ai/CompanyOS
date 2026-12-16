@@ -1,24 +1,10 @@
-import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotRun, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
+import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotRun, type BotRunStep, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
 import type { KortixSendError } from '@kortix/sdk/react';
 import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles } from '@kortix/shared';
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
 import { separateGenuiClosers, splitGenui } from '../../markdown/code/genui-fence';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
-
-/** One thing the Agent has in progress in a chat: a thread, or a session it started. */
-export interface ChatTask {
-  key: string;
-  /** Plain text; '' when the message has neither text nor a file. */
-  title: string;
-  state: 'working' | 'waiting';
-  /** When the person last wrote in the thread, or the session started (ISO 8601). */
-  since: string;
-  /** The thread; null: a session the Agent started. */
-  rootId: string | null;
-  /** The session that works on it; null while it waits. */
-  sessionId: string | null;
-}
 
 /**
  * The Bot chat as a conversation: what the person typed and what the Bot
@@ -94,11 +80,11 @@ export type ConversationItem =
    */
   | { kind: 'notice'; key: string; at: string; text: string; failure?: true }
   /**
-   * A threaded 1:1: the Agent works on a thread now. It shows the worker's
-   * text as it streams in, and what the worker does. `rootId`: the thread; null
-   * for a session the Agent started, which works on its own. `sessionId`: the
-   * thread's running worker; null before the chat lists it. `about`: the
-   * title of that session.
+   * A threaded 1:1: the ONE row of what the Agent works on now, however many
+   * things work (`chatTimeline` picks the one it describes). It shows what the
+   * worker does. `rootId`: the thread; null for a session the Agent started,
+   * which works on its own. `sessionId`: the thread's running worker; null
+   * before the chat lists it. `about`: the title of that session.
    */
   | {
       kind: 'working';
@@ -107,10 +93,10 @@ export type ConversationItem =
       rootId: string | null;
       sessionId: string | null;
       about?: string;
-      /** The thread has no worker yet and waits for one to start. */
-      waiting?: true;
-      /** Everything in progress, when it is more than one thing: the list draws in place of the line. */
-      tasks?: ChatTask[];
+      /** The thread has no worker `START_GRACE_MS` after its last ask: the line says its start takes longer than usual. */
+      slowStart?: true;
+      /** The plan of the session the Agent started (`BotRun.steps`), drawn under the line. Absent: it wrote none. */
+      steps?: readonly BotRunStep[];
     };
 
 /** The message another one answers: its thread, and one plain line of its text. */

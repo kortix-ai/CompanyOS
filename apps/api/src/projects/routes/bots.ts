@@ -654,7 +654,9 @@ function registerBotMessageRoutes(): void {
       summary: 'Send a message to an agent',
       description:
         "The caller's message to their own chat with the agent. It is stored first, then routed: a new message (no `thread_root_id`) starts a thread " +
-        'and a session that works on it; a reply in a thread goes to that thread\'s session. The agent answers in the chat. `message_id` (generated ' +
+        'and a session that works on it; a reply in a thread goes to that thread\'s session. With `continue_thread: true` and no `thread_root_id`, ' +
+        "the message joins the chat's last thread while that thread can take it (its last message is no notice and at most 15 min old, and its session " +
+        'is not at work), else it starts a thread; the returned `thread_root_id` names the thread. The agent answers in the chat. `message_id` (generated ' +
         'by the caller) makes a retry return the same message (`200`) and start nothing new; the same id with other content is `409 message_id_conflict`. ' +
         'A new thread waits its turn when 5 already run; `429 bot_thread_limit` when 25 work or wait. `503 bot_chat_unavailable` when the message was not stored. ' +
         'A person only: a session token is `403 bot_forbidden`. Flag `kortix_v2_ux`.',

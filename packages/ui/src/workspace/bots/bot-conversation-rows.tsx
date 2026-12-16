@@ -293,7 +293,7 @@ function BotItem({
     ) : (
       <NoticeRow text={item.text} className={cn('py-1', entering && ENTER)} />
     );
-  if (item.kind === 'working') return <ThreadWorkingItem item={item} entering={entering} onShowMessage={onShowMessage} />;
+  if (item.kind === 'working') return <ThreadWorkingItem item={item} entering={entering} />;
   if (item.kind === 'failed') {
     // A Retry that only a file blocks says so, where the Retry would stand.
     const reattach = retry === 'reattach' ? <p className="text-muted-foreground text-xs">{t('chat.reattachToRetry')}</p> : null;
@@ -396,40 +396,37 @@ function MessageArtifacts({ urls, shapes, entering = false }: { urls: readonly s
 }
 
 /**
- * What the Agent works on now, at the end of a threaded 1:1: one line with
- * what its worker does (`useBotThreadLiveReply`), which opens that session.
- * The text the worker writes stays in its session: the chat shows only what
- * it posts. With more than one thing in progress, the list of them
- * (`ChatTaskList`) stands in place of the line.
+ * What the Agent works on now, at the end of a threaded 1:1: ONE line,
+ * however many things work. A thread's line says what its worker does
+ * (`useBotThreadLiveReply`) and opens that session; a start that takes longer
+ * than usual says so. The text the worker writes stays in its session: the
+ * chat shows only what it posts. A session the Agent started shows its plan
+ * under the line (`ChatTaskList`).
  */
-function ThreadWorkingItem({
-  item,
-  entering,
-  onShowMessage,
-}: {
-  item: Extract<ConversationItem, { kind: 'working' }>;
-  entering: boolean;
-  onShowMessage?: (messageId: string) => void;
-}) {
+function ThreadWorkingItem({ item, entering }: { item: Extract<ConversationItem, { kind: 'working' }>; entering: boolean }) {
   const t = useTranslations('botPage.chat');
   const { projectId } = useSessionIds();
   const live = useBotThreadLiveReply(projectId, item.sessionId, { enabled: item.sessionId !== null, threadRootId: item.rootId });
-  const enter = cn(entering && ENTER);
-  if (item.tasks) return <ChatTaskList tasks={item.tasks} projectId={projectId} onShowMessage={onShowMessage} className={enter} />;
   // A session the Agent started has no log here: it says "Working" and its title.
-  const line = <WorkingLine text={live?.activity || (item.waiting ? t('waitingToStart') : item.rootId === null ? t('threadWorking') : undefined)} about={item.about} />;
-  if (!projectId || !item.sessionId) return <div className={enter}>{line}</div>;
+  const line = <WorkingLine text={live?.activity || (item.slowStart ? t('slowStart') : item.rootId === null ? t('threadWorking') : undefined)} about={item.about} />;
   return (
-    <div className={cn('group/working flex max-w-full min-w-0 items-center gap-1', enter)}>
-      {line}
-      <Button
-        asChild
-        variant="ghost"
-        size="sm"
-        className="text-muted-foreground opacity-0 transition-opacity duration-(--duration-fast) group-hover/working:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-      >
-        <Link href={uiRoutes().session(projectId, item.sessionId)}>{t('viewWork')}</Link>
-      </Button>
+    <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
+      {projectId && item.sessionId ? (
+        <div className="group/working flex max-w-full min-w-0 items-center gap-1">
+          {line}
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground opacity-0 transition-opacity duration-(--duration-fast) group-hover/working:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          >
+            <Link href={uiRoutes().session(projectId, item.sessionId)}>{t('viewWork')}</Link>
+          </Button>
+        </div>
+      ) : (
+        line
+      )}
+      {item.steps ? <ChatTaskList steps={item.steps} /> : null}
     </div>
   );
 }

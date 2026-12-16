@@ -36,6 +36,13 @@
  * - A create that fails on the job's last attempt, or for good, leaves a
  *   `notice` in the thread.
  * - Jobs of one thread run in send order; another thread is not held.
+ * - A plain message with `continue_thread` joins the chat's last thread: one
+ *   that has no worker yet, one whose box boots, an idle one, or a young first
+ *   turn. A new thread when that thread's newest message is a notice or older
+ *   than 15 min, or its running worker answered since the person's last message,
+ *   or has an open turn and that message is older than 30 s. A retry returns
+ *   the stored row; while its worker is still created, the message looks
+ *   again every few seconds.
  *
  * Stubbed: the session create (the real one needs a model and a sandbox; the
  * fake records the run the way session create does), the drain kick, and the
@@ -158,7 +165,12 @@ async function sessionKey(sessionId: string) {
 }
 
 /** A person's message through the real route. */
-const post = (text: string, opts: { messageId?: string; threadRootId?: string; files?: Array<{ path: string }> } = {}, key = keys[A]!, project = PROJECT) =>
+const post = (
+  text: string,
+  opts: { messageId?: string; threadRootId?: string; files?: Array<{ path: string }>; continueThread?: boolean } = {},
+  key = keys[A]!,
+  project = PROJECT,
+) =>
   req(
     'POST',
     '/bots/ledger/messages',
@@ -168,6 +180,7 @@ const post = (text: string, opts: { messageId?: string; threadRootId?: string; f
       text,
       ...(opts.threadRootId ? { thread_root_id: opts.threadRootId } : {}),
       ...(opts.files ? { files: opts.files } : {}),
+      ...(opts.continueThread ? { continue_thread: true } : {}),
     },
     project,
   );
@@ -949,5 +962,195 @@ describe('notices', () => {
     const noticeOf = async (root: string) => (await messagesOf()).filter((row) => row.source === 'notice' && row.threadRootId === root).map((row) => row.text);
     expect(await noticeOf(coded)).toEqual(['Ledger could not start: the workspace is out of credits. Add credits, then send it again.']);
     expect(await noticeOf(bare)).toEqual(['Ledger could not start: something went wrong. Send it again.']);
+  });
+});
+
+/** Every message of A's chat `seconds` older, as the clock would make them. */
+const ageChat = (seconds: number) =>
+  db.execute(sql`update kortix.agent_chat_messages set created_at = created_at - make_interval(secs => ${seconds}) where chat_id = ${chatId}::uuid`);
+
+const deliveriesOf = async (messageId: string) =>
+  db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, `agent-chat:msg:${messageId}`));
+
+describe('a plain message continues the last thread (`continue_thread`)', () => {
+  // Shared in order: the thread of two quick messages, its worker and the worker's token.
+  let quickRoot = '';
+  let quickWorker = '';
+  let quickToken = '';
+
+  test('two quick messages: the second joins the first thread before any worker exists; one worker, whose first prompt quotes both', async () => {
+    await quietChat();
+    // Every earlier thread is idle for an hour: the first message starts a thread.
+    await ageChat(3_600);
+    const first = await post('Hi!', { continueThread: true });
+    expect(first.status).toBe(201);
+    expect(first.body.message.thread_root_id).toBeNull();
+    quickRoot = first.body.message.message_id;
+    const second = await post('Can you total March?', { continueThread: true });
+    expect(second.status).toBe(201);
+    expect(second.body.message).toMatchObject({ thread_root_id: quickRoot, seq: first.body.message.seq + 1 });
+    const secondId = second.body.message.message_id as string;
+    expect(await jobOf(secondId)).toMatchObject({ orderKey: `agent-chat:${chatId}:${quickRoot}`, payload: { message_id: secondId, continued: true } });
+    // One thread waits, whatever number of messages it holds.
+    expect((await openChat()).body.waiting_thread_root_ids).toEqual([quickRoot]);
+
+    const before = createCalls.length;
+    await route(quickRoot);
+    await route(secondId);
+    const creates = createCalls.slice(before);
+    expect(creates.map((call) => call.agentChatThreadRootId)).toEqual([quickRoot]);
+    expect(promptText(creates[0]!).startsWith('Hi!\n\nThen, in this thread:\nPerson: Can you total March?')).toBe(true);
+    // The first prompt quoted the second message: its job delivers nothing again.
+    expect(await deliveriesOf(secondId)).toHaveLength(0);
+    const chat = (await openChat()).body;
+    expect(chat.waiting_thread_root_ids).toEqual([]);
+    expect(chat.workers.filter((worker: { thread_root_id: string }) => worker.thread_root_id === quickRoot)).toHaveLength(1);
+    quickWorker = (await workerOf(quickRoot)).sessionId;
+  });
+
+  test('the thread answered and is idle: a message 20 s later joins it, and the same session takes it', async () => {
+    quickToken = await sessionKey(quickWorker);
+    expect((await req('POST', `/sessions/${quickWorker}/chat-messages`, quickToken, { text: 'Hello! March total: 4,210 EUR.' })).status).toBe(201);
+    await settleCommands(quickWorker);
+    await settleThreadWorkerTurn(quickWorker, { promoted: false, failed: false, reply: 'Hello! March total: 4,210 EUR.' });
+    expect((await workerOf(quickRoot)).status).toBe('done');
+    await ageChat(20);
+
+    const before = createCalls.length;
+    const next = await post('And April?', { continueThread: true });
+    expect([next.status, next.body.message.thread_root_id]).toEqual([201, quickRoot]);
+    const nextId = next.body.message.message_id as string;
+    await route(nextId);
+    expect(createCalls.length).toBe(before);
+    const continues = await db
+      .select()
+      .from(sessionLifecycleCommands)
+      .where(and(eq(sessionLifecycleCommands.sessionId, quickWorker), eq(sessionLifecycleCommands.commandType, 'continue_session')));
+    expect(continues.map((command) => command.idempotencyKey)).toEqual([`agent-chat:msg:${nextId}`]);
+    expect((await workerOf(quickRoot)).status).toBe('running');
+  });
+
+  test("the worker runs and answered after the person's last message: a plain message starts a new thread", async () => {
+    expect((await workerOf(quickRoot)).status).toBe('running');
+    expect((await req('POST', `/sessions/${quickWorker}/chat-messages`, quickToken, { text: 'April total: 3,980 EUR. Checking May next.' })).status).toBe(201);
+    const next = await post('Also draft the summary.', { continueThread: true });
+    expect(next.status).toBe(201);
+    expect(next.body.message.thread_root_id).toBeNull();
+    const nextId = next.body.message.message_id as string;
+    const job = (await jobOf(nextId))!;
+    expect(job.orderKey).toBe(`agent-chat:${chatId}:${nextId}`);
+    expect(job.payload.continued).toBeUndefined();
+  });
+
+  test("the worker's turn runs and the person wrote more than 30 s ago: a new thread; while its box boots, or within 30 s, the worker takes the message", async () => {
+    await quietChat();
+    const root = (await post('Reconcile Q1.')).body.message.message_id as string;
+    await route(root);
+    const worker = await workerOf(root);
+    expect(worker.status).toBe('running');
+    // The box still boots (no open turn): the age of the person's last message says nothing about work.
+    await ageChat(45);
+    const booting = await post('Use the bank export.', { continueThread: true });
+    expect([booting.status, booting.body.message.thread_root_id]).toEqual([201, root]);
+    await route(booting.body.message.message_id);
+    expect(await deliveriesOf(booting.body.message.message_id)).toMatchObject([{ sessionId: worker.sessionId, commandType: 'continue_session' }]);
+
+    // A young first turn: the message joins the thread and steers the running turn.
+    await startTurn(worker.sessionId);
+    const young = await post('Only the EUR account.', { continueThread: true });
+    expect(young.body.message.thread_root_id).toBe(root);
+    await route(young.body.message.message_id);
+    expect(await deliveriesOf(young.body.message.message_id)).toMatchObject([{ sessionId: worker.sessionId, commandType: 'continue_session' }]);
+
+    await ageChat(45);
+    const late = await post('Also check the fees.', { continueThread: true });
+    expect([late.status, late.body.message.thread_root_id]).toEqual([201, null]);
+  });
+
+  test("the thread's newest message is older than 15 min: a new thread; at 14 min it still joins", async () => {
+    await quietChat();
+    const root = (await post('Plan the offsite.')).body.message.message_id as string;
+    await route(root);
+    // Idle: the worker answered and its run is done.
+    await quietChat();
+    await ageChat(14 * 60);
+    const joined = await post('Any update?', { continueThread: true });
+    expect(joined.body.message.thread_root_id).toBe(root);
+    await quietChat();
+    await ageChat(16 * 60);
+    const fresh = await post('New topic: the budget.', { continueThread: true });
+    expect([fresh.status, fresh.body.message.thread_root_id]).toEqual([201, null]);
+  });
+
+  test("the thread's newest message is a notice: a new thread", async () => {
+    await quietChat();
+    const root = (await post('Draft the board memo.')).body.message.message_id as string;
+    createOverride = async () => ({ status: 'failed', error: { status: 402, body: { error: 'stubbed create', code: 'insufficient_credits' } } });
+    try {
+      await route(root);
+    } finally {
+      createOverride = null;
+    }
+    expect((await messagesOf()).at(-1)).toMatchObject({ source: 'notice', threadRootId: root });
+    const next = await post('Try again please.', { continueThread: true });
+    expect([next.status, next.body.message.thread_root_id]).toEqual([201, null]);
+  });
+
+  test('no continue_thread: a new thread, as before; an explicit thread_root_id wins over continue_thread', async () => {
+    await quietChat();
+    const root = (await post('Book the venue.')).body.message.message_id as string;
+    const plain = await post('Thanks.');
+    expect([plain.status, plain.body.message.thread_root_id]).toEqual([201, null]);
+    // The chat's last thread is now `plain`'s: the explicit root still decides.
+    const explicit = await post('For the venue: Friday.', { threadRootId: root, continueThread: true });
+    expect([explicit.status, explicit.body.message.thread_root_id]).toEqual([201, root]);
+    expect((await jobOf(explicit.body.message.message_id))!.payload.continued).toBeUndefined();
+  });
+
+  test('a retry of a continued message returns the stored row (200) and queues nothing; other text is 409', async () => {
+    await quietChat();
+    const root = (await post('Order the catering.')).body.message.message_id as string;
+    const messageId = crypto.randomUUID();
+    const first = await post('For 40 people.', { messageId, continueThread: true });
+    expect([first.status, first.body.message.thread_root_id]).toEqual([201, root]);
+    const stored = (await messagesOf()).length;
+    const again = await post('For 40 people.', { messageId, continueThread: true });
+    expect(again.status).toBe(200);
+    expect(again.body.message).toMatchObject({ message_id: messageId, thread_root_id: root, seq: first.body.message.seq });
+    const other = await post('For 50 people.', { messageId, continueThread: true });
+    expect([other.status, other.body.code]).toEqual([409, 'message_id_conflict']);
+    expect((await messagesOf()).length).toBe(stored);
+    const jobs = await db.select().from(jobQueue).where(and(eq(jobQueue.queue, AGENT_CHAT_QUEUE), sql`${jobQueue.jobKey} like ${`agent-chat-msg:${messageId}%`}`));
+    expect(jobs).toHaveLength(1);
+  });
+
+  test('a continued message whose worker is still created looks again every 3 s while young, then takes the retry path, and reaches the worker once', async () => {
+    await quietChat();
+    const root = (await post('Long start.')).body.message.message_id as string;
+    const rootSeq = (await messagesOf()).find((row) => row.messageId === root)!.seq;
+    await createCommand(`agent-chat:create:${chatId}:${root}:0`, 'queued', null, rootSeq);
+    await route(root);
+    const replyId = (await post('Also the totals.', { continueThread: true })).body.message.message_id as string;
+    expect((await messagesOf()).find((row) => row.messageId === replyId)!.threadRootId).toBe(root);
+    const { payload } = (await jobOf(replyId))!;
+    expect(payload).toMatchObject({ message_id: replyId, continued: true });
+
+    // Put back, no attempt counted, on any attempt: no wait job yet, no notice.
+    await expect(routeAgentChatMessage({ payload, attempts: 1, maxAttempts: 6 })).rejects.toMatchObject({ delayMs: 3_000 });
+    await expect(routeAgentChatMessage({ payload, attempts: 6, maxAttempts: 6 })).rejects.toBeInstanceOf(JobDeferred);
+    const waitJobs = await db.select().from(jobQueue).where(and(eq(jobQueue.queue, AGENT_CHAT_QUEUE), eq(jobQueue.jobKey, `agent-chat-msg:${replyId}:wait-1`)));
+    expect(waitJobs).toHaveLength(0);
+    expect((await messagesOf()).filter((row) => row.source === 'notice' && row.threadRootId === root)).toHaveLength(0);
+    // Older than 2 min: the retry path of any reply.
+    await db.execute(sql`update kortix.agent_chat_messages set created_at = created_at - interval '3 minutes' where message_id = ${replyId}::uuid`);
+    await expect(routeAgentChatMessage({ payload, attempts: 1, maxAttempts: 6 })).rejects.toThrow('still starting');
+
+    // The create ran: the next look delivers the message, and a second run delivers nothing more.
+    const sessionId = crypto.randomUUID();
+    await insertSession(sessionId, A, { agent_chat_quoted_seq: rootSeq });
+    await recordAgentChatSessionRun({ chatId, sessionId, userId: A, title: 'Long start.', threadRootId: root });
+    await routeAgentChatMessage({ payload, attempts: 2, maxAttempts: 6 });
+    await routeAgentChatMessage({ payload, attempts: 3, maxAttempts: 6 });
+    expect(await deliveriesOf(replyId)).toMatchObject([{ sessionId, commandType: 'continue_session' }]);
   });
 });

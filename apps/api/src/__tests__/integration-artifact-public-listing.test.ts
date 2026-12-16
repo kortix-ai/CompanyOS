@@ -47,19 +47,15 @@ async function req(as: string, method: string, path: string, body?: unknown) {
     headers: { Authorization: `Bearer ${keys[as]}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
-  const text = await res.text();
-  let parsed: any = text;
-  try {
-    parsed = JSON.parse(text);
-  } catch {}
-  return { status: res.status, body: parsed };
+  const json: { artifacts: Array<{ artifact_id: string }>; folder_id: string } = await res.json();
+  return { status: res.status, body: json };
 }
 
 /** The artifact ids the member's list returns for `query`. */
 async function memberLists(query = ''): Promise<string[]> {
   const res = await req(MEMBER, 'GET', `/artifacts${query}`);
   expect(res.status).toBe(200);
-  return res.body.artifacts.map((a: { artifact_id: string }) => a.artifact_id);
+  return res.body.artifacts.map((a) => a.artifact_id);
 }
 
 beforeAll(async () => {
@@ -71,7 +67,7 @@ beforeAll(async () => {
       values (${user}::uuid, ${`${user.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '{}'::jsonb)`);
     await insertIntoView(db, accountMembers, [{ userId: user, accountId: ACCOUNT, accountRole: 'member' as const, isSuperAdmin: false }]);
     await insertIntoView(db, projectMembers, [{ accountId: ACCOUNT, projectId: PROJECT, userId: user, projectRole: 'member' as const }]);
-    const token = await createAccountToken({ accountId: ACCOUNT, userId: user, projectId: PROJECT, name: 'artifact-public-listing', agentGrant: null as any });
+    const token = await createAccountToken({ accountId: ACCOUNT, userId: user, projectId: PROJECT, name: 'artifact-public-listing' });
     minted.push(token.tokenId);
     keys[user] = token.secretKey;
   }
@@ -105,7 +101,7 @@ describe('a public link is not a listing', () => {
     expect((await req(MEMBER, 'GET', `/artifacts/${ids.publicOnly}`)).status).toBe(200);
     const link = await app.request(`/v1/artifacts/p/${ids.publicOnly}/`);
     expect(link.status).toBe(200);
-    expect((await req(OWNER, 'GET', '/artifacts?scope=mine')).body.artifacts.map((a: { artifact_id: string }) => a.artifact_id)).toContain(ids.publicOnly);
+    expect((await req(OWNER, 'GET', '/artifacts?scope=mine')).body.artifacts.map((a) => a.artifact_id)).toContain(ids.publicOnly);
   });
 
   test('a direct share lists under Shared with you; a project artifact lists for every member', async () => {

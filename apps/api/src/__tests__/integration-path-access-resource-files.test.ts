@@ -517,6 +517,27 @@ describe('the re-split of a workspace switched before AD91', () => {
       expect(filesAt(w).has('team.yaml')).toBe(true);
     });
 
+    test('team.yaml declares an agent outside agents/: dropping it asks manage on that agent, so a member with project.settings.write and write on team.yaml gets 403 while the agent is not shared with them and is held with read on it; the owner drops it', async () => {
+      const { w } = await switchedBefore({
+        ...TEAM,
+        'team.yaml': 'agents:\n  side-helper:\n    description: A synthetic helper.\n    tools: "*"\n',
+      });
+      const member = await personWithId(w, { actions: ['project.read', 'project.gitops.read', 'project.settings.write'] }, 'agentdrop');
+      await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: member.userId }, 'read');
+      await storeGrant(w, 'config', '/Config/team.yaml', { type: 'user', id: member.userId }, 'write');
+      clearAuthorizeCaches();
+      const head = headOf(w);
+      const blind = await dropTeam(w, member.bearer);
+      expect([blind.status, blind.body.code]).toEqual([403, 'config_level_insufficient']);
+      await storeGrant(w, 'config', '/Config/agents/side-helper.yaml', { type: 'user', id: member.userId }, 'read');
+      clearAuthorizeCaches();
+      const held = await dropTeam(w, member.bearer);
+      expect([held.status, held.body.status]).toEqual([202, 'held']);
+      expect(headOf(w)).toBe(head);
+      expect((await dropTeam(w, w.token)).status).toBe(200);
+      expect(filesAt(w).has('team.yaml')).toBe(true);
+    });
+
     test('write on team.yaml while another person holds a grant there: held, the drop asks manage (AD37)', async () => {
       const { w } = await switchedBefore(TEAM);
       const member = await dropper(w);

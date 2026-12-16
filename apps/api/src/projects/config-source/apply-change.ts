@@ -1787,7 +1787,9 @@ interface Redeclared {
 
 /**
  * Decision AD73 (Drive-style Access Plan A8.3): each agent declared in its own
- * file at one side of the change only, and each skill folder registered, under
+ * file at one side of the change only, each agent declared in another imported
+ * file (`team.yaml` before the split) that one side imports and the other does
+ * not, where the other side does not declare it, and each skill folder registered, under
  * that id, before the change only. Dropping `agents/` from `imports:` takes
  * every agent out of the workspace and writes none of their files; taking
  * `pdf: vendor/pdf` out of `skills:` opens a folder the rule of `pdf` closed.
@@ -1828,9 +1830,19 @@ async function redeclared(before: CompiledVersion, after: CompiledVersion, root:
       .map((path) => ({ what: 'resource', starts, path, need: 'write', trees: [levelTreePath(path, root)] }));
   };
   const [importedBefore, importedAfter] = [imported(before), imported(after)];
+  // An agent declared in an imported file that is not its own (`team.yaml` before the split), and nowhere at the other
+  // side: that file going in or out of `imports:` declares or drops it, which asks manage on the agent (AD13).
+  const elsewhere = (side: CompiledVersion, from: ReadonlySet<string>, to: ReadonlySet<string>, other: CompiledVersion, starts: boolean): Redeclared[] => {
+    const theirs = other.manifest?.imports?.origins.agents ?? {};
+    return Object.entries(side.manifest?.imports?.origins.agents ?? {})
+      .filter(([name, file]) => from.has(file) && !to.has(file) && agentOfTree(treePath(file, root)) === null && !Object.hasOwn(theirs, name))
+      .map(([name]) => ({ what: 'agent', starts, path: agentFilePath(root, name), need: 'manage', trees: [agentTreePath(name)] }));
+  };
   return [
     ...agents(own.before, own.after, before, false),
     ...agents(own.after, own.before, after, true),
+    ...elsewhere(before, importedBefore, importedAfter, after, false),
+    ...elsewhere(after, importedAfter, importedBefore, before, true),
     ...skills,
     ...resources(importedBefore, importedAfter, before, false),
     ...resources(importedAfter, importedBefore, after, true),

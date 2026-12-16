@@ -149,6 +149,11 @@ function startApi() {
       if (url.searchParams.get('path') === '/Locked/x.md') return Response.json({ error: 'Forbidden' }, { status: 403 });
       // "Can list" (AD82): the name shows, a read answers 403 list_only with the request to send.
       if (url.searchParams.get('path') === LISTED) return Response.json(LIST_ONLY, { status: 403 });
+      // A listed name another member chose, with a line break and an escape sequence.
+      if (url.searchParams.get('path') === HOSTILE_LISTED) {
+        const ask = `kortix access ask folder ${DRIVE_ID}:${HOSTILE_LISTED} --level read --reason "<why>"`;
+        return Response.json({ ...LIST_ONLY, message: `You can see ${HOSTILE_LISTED} in the list but not open it. Ask for access: ${ask}`, ask }, { status: 403 });
+      }
       // A save, a move and a delete in the config tree that the writer may only suggest: 202, the held answer.
       if (req.method === 'PUT' && url.pathname === `${drivePath}/files/content`) return Response.json(HELD, { status: 202 });
       if (req.method === 'POST' && url.pathname === `${drivePath}/files/move`) return Response.json(HELD, { status: 202 });
@@ -161,6 +166,7 @@ function startApi() {
 const LISTED = '/Sales/plan.md';
 /** A folder whose entry names and grant labels carry terminal escape sequences. */
 const HOSTILE = '/Shared';
+const HOSTILE_LISTED = '/Shared/a\n✓  fake\x1b[2J.md';
 const LIST_ASK = `kortix access ask folder ${DRIVE_ID}:${LISTED} --level read --reason "<why>"`;
 const LIST_ONLY = {
   error: true,
@@ -474,5 +480,14 @@ describe('names another member chose, in drive ls and drive access', () => {
       `  ${'?scout?fake line'.padEnd(32)} read    grant-h (from /?Top)`,
       '',
     ]);
+  });
+
+  test('a "Can list" refusal of such a name is one line: the sentence and the ask command, each break and sequence as "?"', async () => {
+    const run = await runCli(['drive', 'cat', HOSTILE_LISTED]);
+    expect(run.code).toBe(1);
+    expect(run.stderr).not.toContain('\x1b');
+    expect(errors(run.stderr)).toBe(`✗  You can see /Shared/a?✓  fake?.md in the list but not open it. Ask for access: kortix access ask folder ${DRIVE_ID}:/Shared/a?✓  fake?.md --level read --reason "<why>"`);
+    // The name stays on the refusal's one line: no line of its own that reads like the CLI's.
+    expect(run.stderr.split('\n').filter((line) => line.includes('fake'))).toHaveLength(1);
   });
 });

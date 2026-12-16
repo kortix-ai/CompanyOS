@@ -227,8 +227,9 @@ export async function runDrive(argv: string[]): Promise<number> {
     const held = driveWriteHeld(err);
     if (held) return surfaceApiError(new HeldChangeError(held));
     // "Can list" (AD82): the item shows by name only; the API's sentence names the `kortix access ask` command.
+    // One line: the path in it is another member's choice, so each break and escape sequence prints as '?'.
     const listOnly = driveListOnlyRefusal(err);
-    if (listOnly) return refuse(403, 'list_only', terminalText(listOnly.message) || `Ask for access: ${listOnly.ask}`);
+    if (listOnly) return refuse(403, 'list_only', terminalName(listOnly.message || `Ask for access: ${listOnly.ask}`));
     const refusal = verb ? driveAccessRefusal(err) : null;
     if (refusal) return refuse(refusal.status, refusal.code, driveRefusalLine(refusal, refused));
     return surfaceApiError(err);

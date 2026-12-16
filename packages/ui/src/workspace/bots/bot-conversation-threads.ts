@@ -1,16 +1,16 @@
-import type { BotChatWorker, BotMessage } from '@kortix/sdk';
+import { parseArtifactUrl, type BotChatWorker, type BotMessage, type BotRun } from '@kortix/sdk';
 
+import { markdownToPlainText } from '../spaces/space-timeline';
+import { messageArtifactUrls } from './bot-artifacts';
 import { dmItem, dmKey } from './bot-conversation-dm';
-import { messageTime, type ConversationItem, type ThreadSummary } from './bot-conversation-items';
+import { messageTime, parseReply, replyExcerpt, taskTitle, type ChatTask, type ConversationItem } from './bot-conversation-items';
 
 /**
  * A threaded Agent chat (`BotChat.workers` present), drawn from its stored
  * messages only. No session is mounted for it:
  *
- *   timeline  each top-level message (`thread_root_id` null), oldest first,
- *             then the Agent's first answer in its thread as a post (or its
- *             working row, or the notice it failed with), then one link to
- *             the rest of the thread (`ThreadSummary`).
+ *   chat      a 1:1 (`chatTimeline`): every message and every post, whatever
+ *             its thread, in the order they landed, then what works now.
  *   thread    one thread: its root, then every reply, oldest first.
  *
  * A `notice` message is a quiet line, never a bubble. An Agent post names the
@@ -45,55 +45,64 @@ export function threadedItem(message: BotMessage): ConversationItem {
 }
 
 /**
+ * Messages as rows, oldest first, where an artifact link draws no second card:
+ * the Agent posts a document, then its closing reply links to it again. The
+ * link stays in the text. A person's message starts over, so an answer to a
+ * new ask shows its artifact, and one a post hands over always shows. Pure.
+ */
+export function threadedItems(messages: readonly BotMessage[]): ConversationItem[] {
+  const shownIn = new Map<string, Set<string>>();
+  return messages.map((message) => {
+    const item = threadedItem(message);
+    const thread = message.thread_root_id ?? message.message_id;
+    if (message.author === 'person') shownIn.delete(thread);
+    if (item.kind !== 'bot' || !item.artifacts?.length) return item;
+    const shown = shownIn.get(thread) ?? new Set<string>();
+    shownIn.set(thread, shown);
+    const idOf = (url: string) => parseArtifactUrl(url)?.artifactId.toLowerCase() ?? url;
+    const handedOver = new Set(messageArtifactUrls({ text: '', artifacts: message.artifacts }).map(idOf));
+    const artifacts = item.artifacts.filter((url) => handedOver.has(idOf(url)) || !shown.has(idOf(url)));
+    for (const url of artifacts) shown.add(idOf(url));
+    return artifacts.length === item.artifacts.length ? item : { ...item, artifacts: artifacts.length > 0 ? artifacts : undefined };
+  });
+}
+
+/**
  * A thread waits on the Agent: its newest message is a person's, less than
  * `PENDING_WORK_MS` old. Any person's, not only this view's: after a reload,
  * or for another member's send, the thread still reads as working.
  */
-export function threadWaits(replies: readonly BotMessage[], root: BotMessage, now: number, addressedOnly = false): boolean {
+export function threadWaits(replies: readonly BotMessage[], root: BotMessage, now: number): boolean {
   const newest = replies[replies.length - 1] ?? root;
   if (newest.author !== 'person' || newest.source === 'notice') return false;
-  // A channel: a thread where nobody addressed an agent wakes nobody, so nothing works on it.
-  if (addressedOnly && !threadAddressed(root, replies)) return false;
   const at = Date.parse(newest.created_at);
   return Number.isFinite(at) && now - at < PENDING_WORK_MS;
 }
 
-/**
- * A channel's thread addressed an agent: a person's message in it names one
- * (`agent_name`), or an agent already wrote in it. Pure.
- */
-export function threadAddressed(root: BotMessage, replies: readonly BotMessage[]): boolean {
-  return [root, ...replies].some((message) => (message.author === 'person' && !!message.agent_name) || (message.author === 'agent' && message.source !== 'notice'));
-}
-
 /** Some thread of `messages` waits on the Agent (`threadWaits`): the chat keeps reading until it answers. */
-export function anyThreadWaits(messages: readonly BotMessage[], now: number, addressedOnly = false): boolean {
+export function anyThreadWaits(messages: readonly BotMessage[], now: number): boolean {
   const replies = repliesByRoot(messages);
   for (const message of messages) {
     if (message.thread_root_id) continue;
-    if (threadWaits(replies.get(message.message_id) ?? [], message, now, addressedOnly)) return true;
+    if (threadWaits(replies.get(message.message_id) ?? [], message, now)) return true;
   }
   return false;
 }
 
-export interface ThreadedTimelineInput {
+/** A message that waits longer than this says so; a shorter wait is a normal start (ms). */
+const START_GRACE_MS = 15_000;
+
+export interface ChatTimelineInput {
   /** The chat's stored messages read so far (every thread), oldest first (`useBotMessages`). */
   messages: readonly BotMessage[];
   /** `BotChat.workers`. */
   workers?: readonly BotChatWorker[];
-  /** The roots with a reply of this view that did not send: their summary says "Not sent". */
-  unsentRoots?: ReadonlySet<string>;
+  /** `BotChat.waiting_thread_root_ids`: the threads with no worker yet, the first in line first. */
+  waitingRoots?: readonly string[];
   /** Now (ms): `PENDING_WORK_MS` is measured against it. */
   now: number;
-  /** A channel: only a thread that addressed an agent waits on one (`threadAddressed`). */
-  addressedOnly?: boolean;
-  /**
-   * A channel drawn as Slack draws one: each top-level message alone, and its
-   * whole thread (every reply, the agent's answer too) behind one summary row
-   * (`collapsedSummary`). No `working` or failure row in the timeline: the
-   * summary says it.
-   */
-  collapsed?: boolean;
+  /** Sessions the Agent started that run now (its `child` runs). */
+  background?: readonly Pick<BotRun, 'run_id' | 'title' | 'session_id' | 'created_at'>[];
 }
 
 /** The replies of each thread in `messages`, by root id, oldest first. */
@@ -109,152 +118,101 @@ export function repliesByRoot(messages: readonly BotMessage[]): Map<string, BotM
   return out;
 }
 
-/** The Agent's first answer in a thread: its first post that is not a notice. -1 while there is none. */
-export function firstAnswerIndex(replies: readonly BotMessage[]): number {
-  return replies.findIndex((message) => message.author === 'agent' && message.source !== 'notice');
+/** How much of a message a quote line names it by (characters): it shows one line. */
+const ABOUT_MAX = 120;
+
+/** The name of a message's first file, or ''. */
+function fileName(message: BotMessage): string {
+  return message.files[0]?.path.split('/').pop() ?? '';
+}
+
+/** A message in one plain line, to name what a post answers or what the Agent has in progress. */
+function aboutText(message: BotMessage): string {
+  return replyExcerpt(markdownToPlainText(parseReply(message.text).text).replace(/\s+/g, ' '), ABOUT_MAX);
 }
 
 /**
- * The link to the rest of the thread under `root`, past what the timeline
- * shows of it (`answer`: the index in `replies` of the first answer the
- * timeline draws as a post, -1 for none). Null when there is nothing more to open: no further
- * reply, no follow-up the worker answers now, no failure and no unsent reply.
- * A notice is never counted as a reply; one that ends the thread while nothing
- * works is its `failed` state (`failedShown`: the timeline already draws it
- * as the answer's row, so the link does not repeat it). Pure.
- */
-export function threadSummary(
-  root: BotMessage,
-  replies: readonly BotMessage[],
-  answer: number,
-  running: ReadonlySet<string>,
-  now: number,
-  { unsent = false, failedShown = false, addressedOnly = false }: { unsent?: boolean; failedShown?: boolean; addressedOnly?: boolean } = {},
-): ThreadSummary | null {
-  const answered = root.author === 'agent' || answer >= 0;
-  // Before the first answer, the timeline's `working` row says it: the link only carries a follow-up's work.
-  const working = answered && (running.has(root.message_id) || threadWaits(replies, root, now, addressedOnly));
-  const rest = replies.filter((_, index) => index !== answer);
-  const counted = rest.filter((message) => message.source !== 'notice');
-  const newest = replies[replies.length - 1];
-  const failed = !working && !failedShown && !running.has(root.message_id) && newest?.source === 'notice' ? newest.text : null;
-  if (counted.length === 0 && !working && failed === null && !unsent) return null;
-  const last = rest[rest.length - 1];
-  return {
-    rootId: root.message_id,
-    replies: counted.length,
-    more: root.author !== 'agent',
-    lastAt: last ? messageTime(last.created_at) : null,
-    working,
-    failed,
-    unsent,
-  };
-}
-
-/**
- * The main timeline, one thread after another: each top-level message, then
- * on the Agent's side what answers it.
+ * The 1:1 chat as one conversation: every message and every Agent post in the
+ * order they landed, whatever thread each belongs to.
  *
- *   answered   the Agent's first reply, drawn as its post; then, when the
- *              thread holds more, one link to it (`threadSummary`).
- *   working    no answer yet and the worker runs (or the message waits,
- *              `threadWaits`): a `working` row where the answer will stand.
- *   failed     no answer and the thread ended on a notice: that notice, as
- *              a failure row where the answer would stand.
+ *   quote     a message that does not follow what it answers names it
+ *             (`answers`). An Agent post: when another question was asked
+ *             after the one it answers, and it is that question's first post;
+ *             a later post of the same work speaks for itself. A person's
+ *             reply in a thread: when the message above is of another thread.
+ *   notice    a thread's notice (it could not start, it stopped) shows while
+ *             it is the thread's last word; an answer after it replaces it.
+ *   working   last, ONE row however many things work: the running thread
+ *             written to last, else the thread that waits, else the newest
+ *             session the Agent started that still runs (`background`), by its
+ *             title. With more than one, the row holds all of them (`tasks`):
+ *             the running threads, those sessions, then the threads that wait
+ *             for a worker, in the order they start.
  *
- * An Agent's own top-level post carries the link to its replies. A reply
- * whose root is not read yet (an older page) waits for that page. Pure.
+ * Pure.
  */
-export function threadedTimeline({ messages, workers, unsentRoots, now, addressedOnly = false, collapsed = false }: ThreadedTimelineInput): ConversationItem[] {
+export function chatTimeline({ messages, workers, waitingRoots = [], now, background = [] }: ChatTimelineInput): ConversationItem[] {
   const running = runningRoots(workers);
   const replies = repliesByRoot(messages);
+  const threadOf = (message: BotMessage) => message.thread_root_id ?? message.message_id;
   const out: ConversationItem[] = [];
-  for (const message of messages) {
-    if (message.thread_root_id) continue;
-    const item = threadedItem(message);
-    out.push(item);
-    if (item.kind !== 'person' && item.kind !== 'bot') continue;
-    const id = message.message_id;
-    const list = replies.get(id) ?? [];
-    const unsent = unsentRoots?.has(id) ?? false;
-    if (collapsed) {
-      const thread = collapsedSummary(message, list, running, now, { workers, unsent, addressedOnly });
-      if (thread) out.push({ kind: 'thread', key: `thread:${id}`, at: item.at, thread });
+  /** The newest message of each thread so far, and the newest person message: what the next one is read against. */
+  const newestOf = new Map<string, BotMessage>();
+  let newestAsk: BotMessage | null = null;
+  let above: BotMessage | null = null;
+  const items = threadedItems(messages);
+  for (const [index, message] of messages.entries()) {
+    const thread = threadOf(message);
+    const item = items[index]!;
+    if (item.kind === 'notice') {
+      if (!message.thread_root_id) out.push(item);
+      else if (!running.has(thread) && replies.get(thread)?.at(-1) === message) out.push({ ...item, failure: true });
       continue;
     }
-    let answer = -1;
-    let failedShown = false;
-    let at = item.at;
-    if (item.kind === 'person') {
-      answer = firstAnswerIndex(list);
-      if (answer >= 0) {
-        const post = threadedItem(list[answer]!);
-        out.push(post);
-        at = post.at;
-      } else if (running.has(id) || threadWaits(list, message, now, addressedOnly)) {
-        out.push({ kind: 'working', key: `working:${id}`, at, rootId: id, sessionId: runningWorker(workers, id) });
-      } else {
-        const newest = list[list.length - 1];
-        if (newest?.source === 'notice') {
-          out.push({ kind: 'notice', key: dmKey(newest.message_id), at: messageTime(newest.created_at), text: newest.text, failure: true });
-          failedShown = true;
-          at = messageTime(newest.created_at);
-        }
-      }
-    }
-    const thread = threadSummary(message, list, answer, running, now, { unsent, failedShown, addressedOnly });
-    // The link keeps the time of the row above it: a later reply's time would split the thread with a time line.
-    if (thread) out.push({ kind: 'thread', key: `thread:${id}`, at, thread });
+    const before = newestOf.get(thread);
+    const apart =
+      message.author === 'agent'
+        ? before?.author === 'person' && before !== newestAsk
+        : before !== undefined && above !== null && threadOf(above) !== thread;
+    const about = apart && before ? aboutText(before) : '';
+    out.push(about && (item.kind === 'person' || item.kind === 'bot') ? { ...item, answers: { rootId: thread, text: about } } : item);
+    newestOf.set(thread, message);
+    if (message.author === 'person') newestAsk = message;
+    above = message;
+  }
+
+  const lastWritten = (threads: Iterable<string>) =>
+    [...threads].reduce<string | null>((best, id) => (best === null || (newestOf.get(id)?.seq ?? -1) > (newestOf.get(best)?.seq ?? -1) ? id : best), null);
+  const rootsById = new Map(messages.filter((message) => !message.thread_root_id).map((root) => [root.message_id, root]));
+  // The server's line, then what it has not listed yet: a message just sent, or a reply a worker is about to take.
+  const waiting = new Set(waitingRoots.filter((id) => !running.has(id)));
+  for (const [id, root] of rootsById) if (!running.has(id) && threadWaits(replies.get(id) ?? [], root, now)) waiting.add(id);
+  // The newest message's time: work that goes on is no quiet gap, so it starts no time line of its own.
+  const at = out.at(-1)?.at ?? new Date(now).toISOString();
+  const threadTask = (id: string, state: ChatTask['state']): ChatTask => {
+    const root = rootsById.get(id);
+    const asked = replies.get(id)?.findLast((reply) => reply.author === 'person') ?? root;
+    const since = asked?.created_at ?? workers?.find((worker) => worker.thread_root_id === id)?.created_at ?? at;
+    return { key: id, title: root ? aboutText(root) || fileName(root) : '', state, since, rootId: id, sessionId: state === 'working' ? runningWorker(workers, id) : null };
+  };
+  const tasks: ChatTask[] = [
+    ...[...running].map((id) => threadTask(id, 'working')).sort((a, b) => a.since.localeCompare(b.since)),
+    ...background.map((run): ChatTask => ({ key: run.run_id, title: taskTitle(run.title), state: 'working', since: run.created_at, rootId: null, sessionId: run.session_id })),
+    ...[...waiting].map((id) => threadTask(id, 'waiting')),
+  ];
+  const first = tasks[0];
+  if (!first) return out;
+  const rootId = lastWritten(running) ?? lastWritten(waiting);
+  // One key for the row: it stays in place when what it shows changes.
+  const row = { kind: 'working' as const, key: 'working', at, rootId, sessionId: rootId === null ? null : runningWorker(workers, rootId) };
+  if (tasks.length > 1) out.push({ ...row, tasks });
+  else if (rootId === null) out.push({ ...row, about: first.title });
+  else {
+    // A start takes seconds: only one that takes longer says it waits.
+    const late = waitingRoots.includes(rootId) && now - Date.parse((replies.get(rootId)?.at(-1) ?? rootsById.get(rootId))?.created_at ?? at) > START_GRACE_MS;
+    out.push(late ? { ...row, waiting: true } : row);
   }
   return out;
-}
-
-/**
- * The summary row under a top-level message of a collapsed timeline: every
- * reply counted (notices are not), the newest one's time, who replied
- * (`repliers`), the agent that answers the thread (`agent`), and whether it
- * works now. Null when the thread holds nothing to open: no reply, no work,
- * no failure and no unsent reply. Pure.
- */
-export function collapsedSummary(
-  root: BotMessage,
-  replies: readonly BotMessage[],
-  running: ReadonlySet<string>,
-  now: number,
-  { workers, unsent = false, addressedOnly = false }: { workers?: readonly BotChatWorker[]; unsent?: boolean; addressedOnly?: boolean } = {},
-): ThreadSummary | null {
-  const working = running.has(root.message_id) || threadWaits(replies, root, now, addressedOnly);
-  const counted = replies.filter((message) => message.source !== 'notice');
-  const newest = replies[replies.length - 1];
-  const failed = !working && newest?.source === 'notice' ? newest.text : null;
-  if (counted.length === 0 && !working && failed === null && !unsent) return null;
-  const last = counted[counted.length - 1];
-  const agent = threadAgentName(root, replies, workers);
-  return {
-    rootId: root.message_id,
-    replies: counted.length,
-    more: false,
-    lastAt: last ? messageTime(last.created_at) : null,
-    working,
-    failed,
-    unsent,
-    repliers: repliersOf(counted),
-    ...(agent ? { agent } : {}),
-  };
-}
-
-/** The agent of a channel's thread: its worker's, else the one its root addressed, else the first that answered. */
-function threadAgentName(root: BotMessage, replies: readonly BotMessage[], workers: readonly BotChatWorker[] | undefined): string | null {
-  const worker = threadWorker(workers, root.message_id) as (BotChatWorker & { agent_name?: string }) | null;
-  if (worker?.agent_name) return worker.agent_name;
-  if (root.agent_name) return root.agent_name;
-  return replies.find((message) => message.author === 'agent' && message.agent_name)?.agent_name ?? null;
-}
-
-/** Who replied in a thread, first reply first, each once: `a:<agent>` or `p:<user_id>`, joined with commas (a primitive, as rows compare). */
-function repliersOf(replies: readonly BotMessage[]): string {
-  const keys = replies.map((message) => (message.author === 'agent' ? `a:${message.agent_name ?? ''}` : `p:${message.user_id ?? ''}`));
-  return [...new Set(keys)].join(',');
 }
 
 /** The running worker's session of a thread; null while the chat lists none. */
@@ -276,5 +234,5 @@ export function threadMessages(rootId: string, ...reads: readonly (readonly BotM
 
 /** The thread's rows: the root, then each reply. Pure. */
 export function threadItems(messages: readonly BotMessage[]): ConversationItem[] {
-  return messages.map(threadedItem);
+  return threadedItems(messages);
 }

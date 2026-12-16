@@ -29207,6 +29207,10 @@
     "cardGithubUser": "Cuenta de GitHub",
     "cardGithubRepo": "Repositorio"
   },
+  "markdownSessionLinks": {
+    "working": "Trabajando",
+    "untitled": "Nueva sesión"
+  },
   "subscriptionUsage": {
     "fiveHour": "5 horas",
     "weekly": "Semanal",
@@ -30553,15 +30557,19 @@
       "reminderSet": "Recordatorio para las {time}",
       "reminderFailed": "El recordatorio no se creó",
       "threadReplies": "{count, plural, one {# respuesta} other {# respuestas}}",
-      "threadMoreReplies": "{count, plural, one {# respuesta más} other {# respuestas más}}",
+      "answers": "En respuesta a: {text}",
       "threadWorking": "Trabajando",
+      "waitingToStart": "En espera de empezar",
+      "workingCount": "{count} en curso",
+      "waitingCount": "{count} en espera",
+      "showMore": "Mostrar {count} más",
+      "showFewer": "Mostrar menos",
       "openThread": "Abrir hilo",
       "threadTitle": "Hilo",
       "closeThread": "Cerrar hilo",
       "threadPlaceholder": "Responder en el hilo",
       "viewWork": "Ver trabajo",
-      "threadLimit": "{name} ya está trabajando en 5 hilos. Responde en uno o vuelve a intentarlo cuando termine alguno.",
-      "threadsHint": "Cada mensaje inicia un hilo.",
+      "threadLimit": "{name} ya está trabajando en 25 hilos. Responde en uno o vuelve a intentarlo cuando termine alguno.",
       "driveFilesOnly": "Este archivo no se puede enviar aquí. Envía un archivo de tu dispositivo, de tu carpeta o de la carpeta del Agente.",
       "uploadFailed": "El archivo no se subió. Inténtalo de nuevo.",
       "threadLoadFailed": "No se pudo cargar este hilo"
@@ -30734,6 +30742,13 @@
       "nameLabel": "Nombre",
       "descriptionLabel": "Descripción",
       "nameRequired": "El nombre es obligatorio"
+    },
+    "files": {
+      "open": "Abrir",
+      "openFile": "Abrir {name}",
+      "copyLink": "Copiar enlace",
+      "copied": "Copiado",
+      "download": "Descargar"
     },
     "media": {
       "empty": "{name} aún no ha compartido nada",
@@ -31532,37 +31547,6 @@
       "reason": "Motivo (opcional)",
       "sent": "Solicitado — decide una persona que puede concederlo",
       "failed": "La solicitud no se envió."
-    }
-  },
-  "board": {
-    "title": "Canales",
-    "description": "Canales por tema donde personas y agentes trabajan juntos.",
-    "loadFailed": "Este canal no se cargó.",
-    "listFailed": "Los canales no se cargaron.",
-    "tryAgain": "Reintentar",
-    "threadLimit": "Hay demasiados hilos trabajando en este canal. Inténtalo de nuevo cuando termine uno.",
-    "someone": "Alguien",
-    "people": "Personas",
-    "agents": "Agentes",
-    "placeholder": "Mensaje a {name}",
-    "intro": {
-      "title": "Este es el comienzo de {name}.",
-      "lead": "{name} responde a cada mensaje aquí. Menciona a otro agente con @ para preguntarle a él.",
-      "noAgents": "Añade un agente a este canal para ponerlo a trabajar."
-    },
-    "create": {
-      "title": "Nuevo canal",
-      "name": "Nombre",
-      "namePlaceholder": "plan-lanzamiento",
-      "nameTaken": "Ya existe un canal con este nombre.",
-      "topic": "Tema",
-      "topicPlaceholder": "Para qué es este canal",
-      "agents": "Agentes",
-      "agentsLoading": "Cargando agentes…",
-      "noAgents": "Aún no hay agentes que puedas usar.",
-      "cancel": "Cancelar",
-      "submit": "Crear",
-      "failed": "No se creó el canal."
     }
   }
 }

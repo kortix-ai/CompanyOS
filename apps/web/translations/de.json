@@ -29207,6 +29207,10 @@
     "cardGithubUser": "GitHub-Konto",
     "cardGithubRepo": "Repository"
   },
+  "markdownSessionLinks": {
+    "working": "Arbeitet",
+    "untitled": "Neue Sitzung"
+  },
   "subscriptionUsage": {
     "fiveHour": "5 Stunden",
     "weekly": "Wöchentlich",
@@ -30553,15 +30557,19 @@
       "reminderSet": "Erinnerung für {time} gesetzt",
       "reminderFailed": "Die Erinnerung wurde nicht gesetzt",
       "threadReplies": "{count, plural, one {# Antwort} other {# Antworten}}",
-      "threadMoreReplies": "{count, plural, one {# weitere Antwort} other {# weitere Antworten}}",
+      "answers": "Antwort auf: {text}",
       "threadWorking": "Arbeitet",
+      "waitingToStart": "Wartet auf Start",
+      "workingCount": "{count} in Arbeit",
+      "waitingCount": "{count} wartend",
+      "showMore": "{count} weitere anzeigen",
+      "showFewer": "Weniger anzeigen",
       "openThread": "Thread öffnen",
       "threadTitle": "Thread",
       "closeThread": "Thread schließen",
       "threadPlaceholder": "Im Thread antworten",
       "viewWork": "Arbeit ansehen",
-      "threadLimit": "{name} arbeitet bereits an 5 Threads. Antworte in einem davon oder versuche es erneut, wenn einer fertig ist.",
-      "threadsHint": "Jede Nachricht startet einen Thread.",
+      "threadLimit": "{name} arbeitet bereits an 25 Threads. Antworte in einem davon oder versuche es erneut, wenn einer fertig ist.",
       "driveFilesOnly": "Diese Datei lässt sich hier nicht senden. Sende eine Datei von deinem Gerät, aus deinem Ordner oder aus dem Ordner des Agenten.",
       "uploadFailed": "Die Datei wurde nicht hochgeladen. Versuche es noch einmal.",
       "threadLoadFailed": "Dieser Thread konnte nicht geladen werden"
@@ -30734,6 +30742,13 @@
       "nameLabel": "Name",
       "descriptionLabel": "Beschreibung",
       "nameRequired": "Name ist erforderlich"
+    },
+    "files": {
+      "open": "Öffnen",
+      "openFile": "{name} öffnen",
+      "copyLink": "Link kopieren",
+      "copied": "Kopiert",
+      "download": "Herunterladen"
     },
     "media": {
       "empty": "{name} hat noch nichts geteilt",
@@ -31532,37 +31547,6 @@
       "reason": "Grund (optional)",
       "sent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet",
       "failed": "Die Anfrage wurde nicht gesendet."
-    }
-  },
-  "board": {
-    "title": "Channels",
-    "description": "Themen-Channels, in denen Menschen und Agenten zusammenarbeiten.",
-    "loadFailed": "Dieser Channel konnte nicht geladen werden.",
-    "listFailed": "Channels konnten nicht geladen werden.",
-    "tryAgain": "Erneut versuchen",
-    "threadLimit": "In diesem Channel arbeiten zu viele Threads. Versuche es erneut, wenn einer fertig ist.",
-    "someone": "Jemand",
-    "people": "Personen",
-    "agents": "Agenten",
-    "placeholder": "Nachricht an {name}",
-    "intro": {
-      "title": "Das ist der Anfang von {name}.",
-      "lead": "{name} beantwortet hier jede Nachricht. Erwähne einen anderen Agenten mit @, um stattdessen ihn zu fragen.",
-      "noAgents": "Füge diesem Channel einen Agenten hinzu, damit er loslegt."
-    },
-    "create": {
-      "title": "Neuer Channel",
-      "name": "Name",
-      "namePlaceholder": "launch-plan",
-      "nameTaken": "Ein Channel mit diesem Namen existiert bereits.",
-      "topic": "Thema",
-      "topicPlaceholder": "Wofür dieser Channel ist",
-      "agents": "Agenten",
-      "agentsLoading": "Agenten werden geladen…",
-      "noAgents": "Noch keine Agenten, die du nutzen kannst.",
-      "cancel": "Abbrechen",
-      "submit": "Erstellen",
-      "failed": "Der Channel wurde nicht erstellt."
     }
   }
 }

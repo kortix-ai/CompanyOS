@@ -29207,6 +29207,10 @@
     "cardGithubUser": "Conta do GitHub",
     "cardGithubRepo": "Repositório"
   },
+  "markdownSessionLinks": {
+    "working": "Trabalhando",
+    "untitled": "Nova sessão"
+  },
   "subscriptionUsage": {
     "fiveHour": "5 horas",
     "weekly": "Semanal",
@@ -30553,15 +30557,19 @@
       "reminderSet": "Lembrete definido para {time}",
       "reminderFailed": "O lembrete não foi criado",
       "threadReplies": "{count, plural, one {# resposta} other {# respostas}}",
-      "threadMoreReplies": "{count, plural, one {mais # resposta} other {mais # respostas}}",
+      "answers": "Em resposta a: {text}",
       "threadWorking": "Trabalhando",
+      "waitingToStart": "Aguardando início",
+      "workingCount": "{count} em andamento",
+      "waitingCount": "{count} em espera",
+      "showMore": "Mostrar mais {count}",
+      "showFewer": "Mostrar menos",
       "openThread": "Abrir conversa",
       "threadTitle": "Conversa",
       "closeThread": "Fechar conversa",
       "threadPlaceholder": "Responder na conversa",
       "viewWork": "Ver trabalho",
-      "threadLimit": "{name} já está trabalhando em 5 conversas. Responda em uma delas ou tente de novo quando uma terminar.",
-      "threadsHint": "Cada mensagem inicia uma conversa.",
+      "threadLimit": "{name} já está trabalhando em 25 conversas. Responda em uma delas ou tente de novo quando uma terminar.",
       "driveFilesOnly": "Este arquivo não pode ser enviado aqui. Envie um arquivo do seu dispositivo, da sua pasta ou da pasta do Agente.",
       "uploadFailed": "O arquivo não foi enviado. Tente novamente.",
       "threadLoadFailed": "Não foi possível carregar esta conversa"
@@ -30734,6 +30742,13 @@
       "nameLabel": "Nome",
       "descriptionLabel": "Descrição",
       "nameRequired": "O nome é obrigatório"
+    },
+    "files": {
+      "open": "Abrir",
+      "openFile": "Abrir {name}",
+      "copyLink": "Copiar link",
+      "copied": "Copiado",
+      "download": "Baixar"
     },
     "media": {
       "empty": "{name} ainda não compartilhou nada",
@@ -31532,37 +31547,6 @@
       "reason": "Motivo (opcional)",
       "sent": "Pedido — uma pessoa que pode concedê-lo decide",
       "failed": "O pedido não foi enviado."
-    }
-  },
-  "board": {
-    "title": "Canais",
-    "description": "Canais por tema onde pessoas e agentes trabalham juntos.",
-    "loadFailed": "Este canal não carregou.",
-    "listFailed": "Os canais não carregaram.",
-    "tryAgain": "Tentar novamente",
-    "threadLimit": "Há muitos tópicos em andamento neste canal. Tente de novo quando um terminar.",
-    "someone": "Alguém",
-    "people": "Pessoas",
-    "agents": "Agentes",
-    "placeholder": "Mensagem para {name}",
-    "intro": {
-      "title": "Este é o início de {name}.",
-      "lead": "{name} responde a todas as mensagens aqui. Mencione outro agente com @ para perguntar a ele.",
-      "noAgents": "Adicione um agente a este canal para colocá-lo para trabalhar."
-    },
-    "create": {
-      "title": "Novo canal",
-      "name": "Nome",
-      "namePlaceholder": "plano-lancamento",
-      "nameTaken": "Já existe um canal com este nome.",
-      "topic": "Tema",
-      "topicPlaceholder": "Para que serve este canal",
-      "agents": "Agentes",
-      "agentsLoading": "Carregando agentes…",
-      "noAgents": "Ainda não há agentes que você possa usar.",
-      "cancel": "Cancelar",
-      "submit": "Criar",
-      "failed": "O canal não foi criado."
     }
   }
 }

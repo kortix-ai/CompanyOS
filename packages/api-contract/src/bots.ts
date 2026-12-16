@@ -257,6 +257,11 @@ export const BotChatSchema = z.object({
    * Sent with `?threads=1`; absent without it and from an older server (a client then uses `session_id`).
    */
   workers: z.array(BotChatWorkerSchema).optional(),
+  /**
+   * The threads (their root messages) that wait for a worker to start, the first in line first: each
+   * is in no `workers` row yet. Sent with `?threads=1`; absent without it and from an older server.
+   */
+  waiting_thread_root_ids: z.array(z.string().uuid()).optional(),
   /** People in the chat. v1: always 1 (a one-to-one chat). */
   member_count: z.number().int().nonnegative(),
 });

@@ -363,6 +363,7 @@
     "./internal/stores/billing-account-context": "./src/internal/stores/billing-account-context.tsx",
     "./internal/stores/browser-recents-store": "./src/internal/stores/browser-recents-store.ts",
     "./internal/stores/chat-send-store": "./src/internal/stores/chat-send-store.ts",
+    "./internal/stores/chat-side-panel-store": "./src/internal/stores/chat-side-panel-store.ts",
     "./internal/stores/composer-prefill-store": "./src/internal/stores/composer-prefill-store.ts",
     "./internal/stores/connector-gate-store": "./src/internal/stores/connector-gate-store.ts",
     "./internal/stores/current-account-store": "./src/internal/stores/current-account-store.ts",
@@ -543,7 +544,6 @@
     "./workspace": "./src/workspace/index.ts",
     "./workspace/admin/project-admin-dashboard": "./src/workspace/admin/project-admin-dashboard.tsx",
     "./workspace/admin/workspace-settings-rail": "./src/workspace/admin/workspace-settings-rail.tsx",
-    "./workspace/board/channel-view": "./src/workspace/board/channel-view.tsx",
     "./workspace/bots/bots-page": "./src/workspace/bots/bots-page.tsx",
     "./workspace/home/access-requests-bell": "./src/workspace/home/access-requests-bell.tsx",
     "./workspace/home/first-chat": "./src/workspace/home/first-chat.tsx",
@@ -1955,6 +1955,10 @@
         "types": "./dist/internal/stores/chat-send-store.d.ts",
         "import": "./dist/internal/stores/chat-send-store.js"
       },
+      "./internal/stores/chat-side-panel-store": {
+        "types": "./dist/internal/stores/chat-side-panel-store.d.ts",
+        "import": "./dist/internal/stores/chat-side-panel-store.js"
+      },
       "./internal/stores/composer-prefill-store": {
         "types": "./dist/internal/stores/composer-prefill-store.d.ts",
         "import": "./dist/internal/stores/composer-prefill-store.js"
@@ -2656,10 +2660,6 @@
       "./workspace/admin/workspace-settings-rail": {
         "types": "./dist/workspace/admin/workspace-settings-rail.d.ts",
         "import": "./dist/workspace/admin/workspace-settings-rail.js"
-      },
-      "./workspace/board/channel-view": {
-        "types": "./dist/workspace/board/channel-view.d.ts",
-        "import": "./dist/workspace/board/channel-view.js"
       },
       "./workspace/bots/bots-page": {
         "types": "./dist/workspace/bots/bots-page.d.ts",

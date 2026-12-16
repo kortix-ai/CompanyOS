@@ -29207,6 +29207,10 @@
     "cardGithubUser": "Compte GitHub",
     "cardGithubRepo": "Dépôt"
   },
+  "markdownSessionLinks": {
+    "working": "Au travail",
+    "untitled": "Nouvelle session"
+  },
   "subscriptionUsage": {
     "fiveHour": "5 heures",
     "weekly": "Hebdomadaire",
@@ -30553,15 +30557,19 @@
       "reminderSet": "Rappel prévu à {time}",
       "reminderFailed": "Le rappel n’a pas été créé",
       "threadReplies": "{count, plural, one {# réponse} other {# réponses}}",
-      "threadMoreReplies": "{count, plural, one {# autre réponse} other {# autres réponses}}",
+      "answers": "En réponse à : {text}",
       "threadWorking": "En cours",
+      "waitingToStart": "En attente de démarrage",
+      "workingCount": "{count} en cours",
+      "waitingCount": "{count} en attente",
+      "showMore": "Afficher {count} de plus",
+      "showFewer": "Afficher moins",
       "openThread": "Ouvrir le fil",
       "threadTitle": "Fil",
       "closeThread": "Fermer le fil",
       "threadPlaceholder": "Répondre dans le fil",
       "viewWork": "Voir le travail",
-      "threadLimit": "{name} travaille déjà sur 5 fils. Répondez dans l’un d’eux, ou réessayez quand l’un se termine.",
-      "threadsHint": "Chaque message ouvre un fil.",
+      "threadLimit": "{name} travaille déjà sur 25 fils. Répondez dans l’un d’eux, ou réessayez quand l’un se termine.",
       "driveFilesOnly": "Ce fichier ne peut pas être envoyé ici. Envoyez un fichier depuis votre appareil, votre dossier ou le dossier de l'Agent.",
       "uploadFailed": "Le fichier n'a pas été envoyé. Réessayez.",
       "threadLoadFailed": "Impossible de charger ce fil"
@@ -30734,6 +30742,13 @@
       "nameLabel": "Nom",
       "descriptionLabel": "Description",
       "nameRequired": "Le nom est obligatoire"
+    },
+    "files": {
+      "open": "Ouvrir",
+      "openFile": "Ouvrir {name}",
+      "copyLink": "Copier le lien",
+      "copied": "Copié",
+      "download": "Télécharger"
     },
     "media": {
       "empty": "{name} n’a encore rien partagé",
@@ -31532,37 +31547,6 @@
       "reason": "Raison (facultatif)",
       "sent": "Demandé — une personne qui peut l'accorder décide",
       "failed": "La demande n'a pas abouti."
-    }
-  },
-  "board": {
-    "title": "Canaux",
-    "description": "Des canaux par sujet où personnes et agents travaillent ensemble.",
-    "loadFailed": "Ce canal ne s’est pas chargé.",
-    "listFailed": "Les canaux ne se sont pas chargés.",
-    "tryAgain": "Réessayer",
-    "threadLimit": "Trop de fils sont en cours dans ce canal. Réessayez quand l’un d’eux se termine.",
-    "someone": "Quelqu’un",
-    "people": "Personnes",
-    "agents": "Agents",
-    "placeholder": "Message à {name}",
-    "intro": {
-      "title": "Voici le début de {name}.",
-      "lead": "{name} répond à chaque message ici. Mentionnez un autre agent avec @ pour lui poser la question.",
-      "noAgents": "Ajoutez un agent à ce canal pour le mettre au travail."
-    },
-    "create": {
-      "title": "Nouveau canal",
-      "name": "Nom",
-      "namePlaceholder": "plan-lancement",
-      "nameTaken": "Un canal avec ce nom existe déjà.",
-      "topic": "Sujet",
-      "topicPlaceholder": "À quoi sert ce canal",
-      "agents": "Agents",
-      "agentsLoading": "Chargement des agents…",
-      "noAgents": "Aucun agent que vous pouvez utiliser pour l’instant.",
-      "cancel": "Annuler",
-      "submit": "Créer",
-      "failed": "Le canal n’a pas été créé."
     }
   }
 }

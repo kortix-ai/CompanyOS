@@ -481,20 +481,7 @@ Refusals reject with an `ApiError`: 404 `bot_not_found`, 403 `bot_forbidden`, 40
 
 ### Board channels
 
-Experimental, behind the workspace flag `kortix_v2_ux`. A channel is a topic chat of the workspace on the same store as the 1:1 chat: its id is the `chat_id` of its messages, and its messages are `BotMessage`s. Every member reads and posts. A message that names an agent of the channel (`agent_name`, or the first `@name` in its text) wakes that agent in the message's thread: the thread gets one worker session, run as the person who asked, and a reply in the thread reaches it. A new thread that names no agent goes to the channel's lead agent: the first agent of `channel.agents` the poster may use. A reply that names no agent in a thread without one, and any message in a channel with no agents, wake nothing.
-
-```ts
-const channels = kortix.workspace(workspaceId).board.channels;
-const list = await channels.list(); // newest activity first; each with name, topic, agents, last_message
-const channel = await channels.create({ name: 'launch', topic: 'The launch plan', agents: ['writer'] });
-await channels.post(channel.channel_id, { message_id: crypto.randomUUID(), text: '@writer draft the launch post' });
-const page = await channels.messages(channel.channel_id); // { messages, has_more }, oldest first; { thread_root_id } reads one thread
-const workers = await channels.workers(channel.channel_id); // [{ session_id, thread_root_id, status, agent_name, … }], running first
-```
-
-React: `useBoardChannels`, `useBoardChannel`, `useCreateBoardChannel`, `useUpdateBoardChannel` (optimistic, rolls back on a refusal), `useBoardChannelMessages(workspaceId, channelId, { threadRootId, sessionIds, live })` (the `useBotMessages` view; re-reads every 5 s while `live`, every 10 s otherwise), `usePostBoardChannelMessage` (optimistic, like `useSendBotMessage`) and `useBoardChannelWorkers` (re-reads every 5 s while a worker runs). A worker's live text is `useBotThreadLiveReply(workspaceId, worker.session_id, { enabled, threadRootId, messages })`.
-
-Refusals reject with an `ApiError`: 403 `feature_disabled`, 403 `operation_not_for_agents` (an agent credential: the agent gate answers first), 403 `board_forbidden` (any other session token), 403 `board_agent_forbidden` (a post to an agent of the channel the caller may not use), 404 `board_channel_not_found`, 400 `board_invalid` (also an agent the caller may not use on create or change), 409 `board_channel_name_taken`, 409 `board_thread_agent`, 429 `bot_thread_limit`.
+**Removed.** The channels of `kortix_v2_ux` no longer exist: every `board.channels` call rejects with a `404`. The functions, hooks and types stay exported, unchanged and `@deprecated`.
 
 ### Apps
 

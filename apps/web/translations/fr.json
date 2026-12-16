@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "Accès aux secrets indisponible",
       "unavailableDescription": "La sélection actuelle des secrets reste inchangée.",
-      "useProjectDefault": "Utiliser le secret par défaut de l’espace de travail",
+      "useProjectDefault": "Utiliser le réglage par défaut de l’agent",
       "empty": "Aucun secret n’est disponible pour cet agent.",
-      "loading": "Chargement des secrets…"
+      "loading": "Chargement des secrets…",
+      "yours": "À vous"
     },
     "connectors": {
       "unavailableTitle": "Accès aux connecteurs indisponible",
@@ -31516,9 +31517,6 @@
     "none": "Aucun de vos fichiers",
     "choose": "Choisir des fichiers…",
     "picked": "{count} choisis",
-    "chipAll": "Vos fichiers : tous",
-    "chipNone": "Vos fichiers : aucun",
-    "chipPicked": "Vos fichiers : {count} choisis",
     "pickerTitle": "Choisir vos fichiers",
     "pickerSessionDescription": "Cette session ne voit que ce que vous choisissez. Memory reste toujours.",
     "pickerAgentDescription": "Les sessions que vous lancez avec {agent} ne voient que ce que vous choisissez. Memory reste toujours.",
@@ -31537,7 +31535,12 @@
     "retry": "Réessayer",
     "sectionTitle": "Vos sessions",
     "rowHelp": "Votre propre réglage par défaut pour les sessions que vous lancez. Memory reste toujours.",
-    "savedToast": "Défaut enregistré"
+    "savedToast": "Défaut enregistré",
+    "rowDescription": "Les fichiers à vous que cette session voit. Fixé au démarrage de la session. Memory reste toujours.",
+    "noneHint": "Seulement la vue propre de l’agent",
+    "allHint": "Tout votre dossier",
+    "chooseHint": "Seulement les fichiers et dossiers choisis",
+    "resetDefault": "Revenir au réglage de l’agent"
   },
   "grantRequests": {
     "title": "{count, plural, one {# demande d'accès} other {# demandes d'accès}}",

@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "O acesso aos segredos está indisponível",
       "unavailableDescription": "A seleção atual de segredos permanece inalterada.",
-      "useProjectDefault": "Usar o padrão do espaço de trabalho",
+      "useProjectDefault": "Usar o padrão do agente",
       "empty": "Nenhum segredo está disponível para este agente.",
-      "loading": "A carregar segredos…"
+      "loading": "A carregar segredos…",
+      "yours": "Seu"
     },
     "connectors": {
       "unavailableTitle": "O acesso aos conectores está indisponível",
@@ -31516,9 +31517,6 @@
     "none": "Nenhum dos seus arquivos",
     "choose": "Escolher arquivos…",
     "picked": "{count} escolhidos",
-    "chipAll": "Seus arquivos: todos",
-    "chipNone": "Seus arquivos: nenhum",
-    "chipPicked": "Seus arquivos: {count} escolhidos",
     "pickerTitle": "Escolha seus arquivos",
     "pickerSessionDescription": "Esta sessão vê só o que você escolher. Memory sempre fica.",
     "pickerAgentDescription": "As sessões que você inicia com {agent} veem só o que você escolher. Memory sempre fica.",
@@ -31537,7 +31535,12 @@
     "retry": "Tentar novamente",
     "sectionTitle": "Suas sessões",
     "rowHelp": "Seu próprio padrão para as sessões que você inicia. Memory sempre fica.",
-    "savedToast": "Padrão salvo"
+    "savedToast": "Padrão salvo",
+    "rowDescription": "Quais arquivos seus esta sessão vê. Fica fixo quando a sessão começa. Memory sempre fica.",
+    "noneHint": "Só a visão própria do agente",
+    "allHint": "Tudo na sua pasta",
+    "chooseHint": "Só os arquivos e pastas que você escolher",
+    "resetDefault": "Voltar ao padrão do agente"
   },
   "grantRequests": {
     "title": "{count, plural, one {# pedido de acesso} other {# pedidos de acesso}}",

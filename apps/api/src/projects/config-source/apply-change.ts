@@ -1722,6 +1722,8 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
     keyScopes: principal.keyScopes ?? null,
     // Stored general access (A2.12): a person's general rows are their rule.
     ...(principal.general ? { general: principal.general } : {}),
+    // A borrowed session another person reaches: capped at read (AD85 holds only in the person's own).
+    ...(principal.othersReach ? { othersReach: true } : {}),
   };
   if (principal.kind === 'agent' && agentGrant) facts.holds = await agentsHeld(input, facts, agentGrant, grantsBefore, needs, asked);
   else if (principal.kind === 'agent' && needs.some(({ path }) => fileAgents(path, levelTreePath(path, root), facts).length > 0)) {
@@ -1737,7 +1739,8 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   const unseen = await unseenDeclaration(input, root, moved, allowed);
   if (unseen) return { refused: unseen, access: true, holdable: false };
   // A seeded agent's root sections follow its level at the file, not the automerge flag (A3.3).
-  const sectionLevel = (path: string) => sectionFileLevel(principal.kind, automerge, principal.kind === 'agent' && facts.seeded ? writeLevel(path, facts) : null);
+  const sectionLevel = (path: string) =>
+    sectionFileLevel(principal.kind, automerge, principal.kind === 'agent' && facts.seeded ? writeLevel(path, facts) : null, principal.othersReach === true);
   const levelOf = (path: string) => (sections.has(path) ? sectionLevel(path) : writeLevel(path, facts));
   const short = decideWrite(needs, levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
   if (short) {
@@ -2252,8 +2255,10 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
   const lines = needs.some((n) => n.path === short.path && n.need === 'manage' && !n.shared);
   const agent = targetWords(target, at, facts);
   const why =
-    facts.kind === 'borrowed'
-      ? ' This session acts as the person who started it, and its config changes wait for a person.'
+    facts.kind === 'borrowed' && facts.othersReach
+      ? ' Another person reaches this session, so it saves nothing directly: its changes are suggestions.'
+      : facts.kind === 'borrowed'
+      ? ' This session acts as the person who started it, at their level here (AD85).'
       : facts.ungoverned && target !== null && target !== facts.agent
         ? ` This session has no agent grant, so it holds no grant of ${agent}.`
         : facts.kind === 'agent' && !facts.seeded && !facts.automerge

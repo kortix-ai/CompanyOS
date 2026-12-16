@@ -1748,8 +1748,8 @@ export function sectionFileLevel(kind: ConfigPrincipalKind, automerge: boolean, 
  *   line, write changes it (M4, AD39), and adding a skill also needs read on
  *   that skill, as giving an agent any other config file does ({@link readsAdded});
  * - permission lines (not listed): `run` and `timeout` (a program agent runs
- *   a shell command with the project's secrets), `permission` (the tool
- *   policy), `enabled`, `codemode`, `options` (free-form provider options),
+ *   a shell command with the project's secrets), `tool_permissions` (the
+ *   tool policy; its old name `permission`, AD93), `enabled`, `codemode`, `options` (free-form provider options),
  *   `prompt_file` (which config file becomes the prompt: one the writer may
  *   not read), `tools`, `subagents`, `commands`, `extensions`,
  *   `connectors`, `connectors_required`, `policy_sets`, `secrets`, `apps`,
@@ -1828,7 +1828,36 @@ function agentBlocksOf(text: string | null, read: (text: string) => unknown = pa
  * does not parse changes them (fail closed).
  */
 export function agentPermissionLinesChanged(before: string | null, after: string | null): boolean {
-  return linesChanged(before, after, parseManifestText) || linesChanged(before, after, parseYaml);
+  return linesChanged(before, after, parseManifestText) || linesChanged(before, after, parseYamlRenamed);
+}
+
+/**
+ * Agent keys renamed with the same value: old name → new name. The runtime
+ * reads the old name as the new one, so a save that writes the new name for
+ * the old one (every editor save heals the file) changes no permission line.
+ * AD93: `permission` is `tool_permissions` (deprecation `agent-tool-permissions`).
+ */
+const RENAMED_AGENT_KEYS: Readonly<Record<string, string>> = { permission: 'tool_permissions' };
+
+/**
+ * The YAML as written, with only {@link RENAMED_AGENT_KEYS} read as their new
+ * name, and only where the block does not hold the new name too (both keys:
+ * a conflict the runtime refuses, compared as written).
+ */
+function parseYamlRenamed(text: string): unknown {
+  const doc = parseYaml(text) as Record<string, unknown> | null;
+  const agents = doc?.agents;
+  if (!agents || typeof agents !== 'object' || Array.isArray(agents)) return doc;
+  for (const block of Object.values(agents as Record<string, unknown>)) {
+    if (!block || typeof block !== 'object' || Array.isArray(block)) continue;
+    const entry = block as Record<string, unknown>;
+    for (const [from, to] of Object.entries(RENAMED_AGENT_KEYS)) {
+      if (!Object.hasOwn(entry, from) || Object.hasOwn(entry, to)) continue;
+      entry[to] = entry[from];
+      delete entry[from];
+    }
+  }
+  return doc;
 }
 
 /** {@link agentPermissionLinesChanged} for one reading of the text (`agentBlocksOf`). */

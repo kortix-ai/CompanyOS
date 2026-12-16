@@ -269,6 +269,7 @@ describe('kortix triggers fire — reports the run outcome', () => {
     session: Record<string, unknown> | null;
     /** Flip the trigger row to failed this long after the fire POST. */
     failAfterMs: number | null;
+    triggerReads: number;
     deletedSessions: string[];
   }
 
@@ -304,16 +305,14 @@ describe('kortix triggers fire — reports the run outcome', () => {
     };
   }
 
-  function startFireServer(opts: { triggersEndpoint?: 'down' } = {}): string {
+  function startFireServer(opts: { triggersEndpoint?: 'down'; sessionless?: boolean; commandId?: string | null; fireError?: string } = {}): string {
     const base = `/v1/workspaces/${PROJECT}/triggers`;
     server = Bun.serve({
       port: 0,
       fetch: async (req) => {
         const url = new URL(req.url);
-        if (opts.triggersEndpoint === 'down' && url.pathname === base && req.method === 'GET') {
-          return Response.json({ error: 'database unavailable' }, { status: 503 });
-        }
         if (url.pathname === `${base}/dogfood-cron/fire` && req.method === 'POST') {
+          if (opts.fireError) return Response.json({ error: opts.fireError }, { status: 500 });
           const now = new Date().toISOString();
           // The fire route's own write: last_status fired, last_attempt_at set.
           state.triggers = state.triggers.map((t) =>
@@ -338,8 +337,8 @@ describe('kortix triggers fire — reports the run outcome', () => {
           return Response.json(
             {
               status: state.fireStatus,
-              session_id: state.fireStatus === 'fired' ? SESSION_ID : null,
-              command_id: null,
+              session_id: state.fireStatus === 'fired' && !opts.sessionless ? SESSION_ID : null,
+              command_id: opts.sessionless ? opts.commandId : null,
               deduped: false,
               run_id: FIRE_RUN_ID,
             },
@@ -347,6 +346,10 @@ describe('kortix triggers fire — reports the run outcome', () => {
           );
         }
         if (url.pathname === base && req.method === 'GET') {
+          state.triggerReads += 1;
+          if (opts.triggersEndpoint === 'down') {
+            return Response.json({ error: 'database unavailable' }, { status: 503 });
+          }
           return Response.json({ triggers: state.triggers, triggers_paused: false, errors: [] });
         }
         if (url.pathname === `/v1/workspaces/${PROJECT}/sessions/${SESSION_ID}`) {
@@ -382,6 +385,7 @@ describe('kortix triggers fire — reports the run outcome', () => {
         updated_at: new Date().toISOString(),
       },
       failAfterMs: null,
+      triggerReads: 0,
       deletedSessions: [],
     };
   });
@@ -421,6 +425,55 @@ describe('kortix triggers fire — reports the run outcome', () => {
     expect(state.deletedSessions).toEqual([]);
   });
 
+  test('a completed sessionless fire prints success without reading trigger state', async () => {
+    const apiConfig = writeConfig(startFireServer({ sessionless: true, commandId: null }));
+    const result = await runCli(
+      ['triggers', 'fire', 'dogfood-cron', '--wait', '1s', '--project', PROJECT],
+      apiConfig,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stdout.trim()).toBe(`✓  Fired dogfood-cron → run ${FIRE_RUN_ID}`);
+    expect(state.triggerReads).toBe(0);
+    expect(state.deletedSessions).toEqual([]);
+  });
+
+  test.each([
+    { description: 'the command id is absent', commandId: undefined },
+    { description: 'a command is pending', commandId: 'pending-command' },
+  ])('a sessionless fire still watches when $description', async ({ commandId }) => {
+    const apiConfig = writeConfig(startFireServer({ sessionless: true, commandId }));
+    const result = await runCli(
+      ['triggers', 'fire', 'dogfood-cron', '--wait', '1s', '--project', PROJECT],
+      apiConfig,
+    );
+    expect(result.code).toBe(0);
+    expect(state.triggerReads).toBeGreaterThan(0);
+    expect(state.deletedSessions).toEqual([]);
+  });
+
+  test('a completed sessionless fire still rejects an invalid wait duration', async () => {
+    const apiConfig = writeConfig(startFireServer({ sessionless: true, commandId: null }));
+    const result = await runCli(
+      ['triggers', 'fire', 'dogfood-cron', '--wait', 'invalid', '--project', PROJECT],
+      apiConfig,
+    );
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('--wait must be a duration');
+    expect(state.triggerReads).toBe(0);
+  });
+
+  test('an App error exits nonzero without reading trigger state', async () => {
+    const apiConfig = writeConfig(startFireServer({ fireError: 'Synthetic App refused the request' }));
+    const result = await runCli(
+      ['triggers', 'fire', 'dogfood-cron', '--wait', '1s', '--project', PROJECT],
+      apiConfig,
+    );
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('Synthetic App refused the request');
+    expect(result.stdout).not.toContain('Fired');
+    expect(state.triggerReads).toBe(0);
+  });
+
   test('--wait 0 keeps the old fire-and-return behavior', async () => {
     state.failAfterMs = 100;
     const apiConfig = writeConfig(startFireServer());
@@ -430,6 +483,7 @@ describe('kortix triggers fire — reports the run outcome', () => {
     );
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(SESSION_ID);
+    expect(state.triggerReads).toBe(0);
     expect(state.deletedSessions).toEqual([]);
   });
 

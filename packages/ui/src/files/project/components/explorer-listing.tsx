@@ -106,6 +106,19 @@ export interface DriveListingProps {
   onShare?: (node: FileNode) => void;
   /** The items `onShare` serves. */
   canShare?: (path: string) => boolean;
+  /**
+   * Ask for access to an item at "Can list" (`node.listOnly`, AD82): its menu
+   * offers Request access, and nothing that reads or changes it.
+   */
+  onRequestAccess?: (node: FileNode) => void;
+}
+
+/**
+ * The handlers one item takes: all of them, or none for an item at "Can
+ * list" (AD82), whose content the caller cannot read or change.
+ */
+export function itemHandlers<T extends object>(node: FileNode, handlers: T): Partial<T> {
+  return node.listOnly ? {} : handlers;
 }
 
 /** The write handlers a listing passes to its rows: none when it is `readOnly`. */

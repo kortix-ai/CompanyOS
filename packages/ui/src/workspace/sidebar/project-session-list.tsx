@@ -150,7 +150,6 @@ import {
   PlusIcon,
   PushPinIcon,
   PushPinSlashIcon,
-  RobotIcon,
   FolderSimpleIcon as MetaFolder,
   GitForkIcon,
   PencilSimpleIcon,
@@ -168,6 +167,7 @@ import { createPortal } from 'react-dom';
 import { useSessionListActions } from '../../session/actions/use-session-list-actions';
 import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
 import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
+import { AgentIcon } from '../../icons';
 
 interface ProjectSessionListProps {
   /** The spaces are drawn elsewhere (the icon rail, `sidebar_rail`): no Spaces block here. */
@@ -2164,7 +2164,7 @@ function ProjectSubsessionRow({
           {/* The sub-agent mark, the same glyph its hover card names. A
               runtime sub-session carries no status and no agent identity, so
               the mark never changes. */}
-          <RobotIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
+          <AgentIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
           <span className={cn('flex-1 truncate', isActive && 'font-medium')}>{title}</span>
           {relative && <span className={SESSION_RELATIVE_TIME_CLASS}>{relative}</span>}
         </div>

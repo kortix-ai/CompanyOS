@@ -83,7 +83,8 @@ const SKELETON_WIDTHS = ['w-36', 'w-28', 'w-40', 'w-24'];
  */
 export function RailPagePanel({ projectId, page }: { projectId: string; page: RailPanelPage }) {
   if (page === 'bots') return <BotSidebarList projectId={projectId} searchClassName={RAIL_SEARCH_CLASS} />;
-  return <RailItemsPanel projectId={projectId} page={page} />;
+  // Keyed by page: a search typed in one list never filters the next one.
+  return <RailItemsPanel key={page} projectId={projectId} page={page} />;
 }
 
 function RailItemsPanel({ projectId, page }: { projectId: string; page: Exclude<RailPanelPage, 'bots'> }) {
@@ -159,7 +160,7 @@ function RailItemActions({ projectId, page, label }: { projectId: string; page: 
           </Link>
         </Button>
       </Hint>
-      {page === 'artifacts' ? <ArtifactCreateMenu projectId={projectId} href={href} /> : null}
+      {page === 'artifacts' ? <ArtifactCreateMenu projectId={projectId} href={href} header /> : null}
       {createHref ? (
         <Hint label={createLabel} side="bottom">
           <Button asChild variant="ghost" className="text-muted-foreground hover:text-foreground" size="icon">

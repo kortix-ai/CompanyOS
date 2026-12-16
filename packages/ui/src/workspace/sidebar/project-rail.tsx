@@ -1,7 +1,7 @@
 'use client';
 
 import { useFeatureFlag } from '@kortix/sdk/react';
-import { CardsThreeIcon, CirclesThreePlusIcon, DotsThreeIcon, GitPullRequestIcon, MagnifyingGlassIcon, PushPinSlashIcon, RobotIcon } from '@phosphor-icons/react';
+import { CardsThreeIcon, CirclesThreePlusIcon, DotsThreeIcon, GitPullRequestIcon, MagnifyingGlassIcon, PushPinSlashIcon } from '@phosphor-icons/react';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -25,6 +25,7 @@ import { useArtifactsRowVisible } from './footer/project-apps-nav';
 import { ProjectNavItems } from './project-nav-items';
 import { isRailPanelPage, type RailPanelPage } from './rail-page-panel';
 import { PinnedRailItem, useRailPins, type PinnablePage } from './rail-pins';
+import { AgentIcon } from '../../icons';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 const modSymbol = isMac ? '⌘' : 'Ctrl';
@@ -131,7 +132,7 @@ export function ProjectRail({
           current={onAgents}
           {...(botHref ? hoverShows('bots') : {})}
         >
-          <RobotIcon />
+          <AgentIcon />
         </RailButton>
       ) : null}
       {artifactsHref ? (

@@ -135,7 +135,16 @@ export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
  * Create makes them: the editors on and artifact write allowed. With neither, there is no "+".
  * The last row opens the Artifacts page.
  */
-export function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: string }) {
+export function ArtifactCreateMenu({
+  projectId,
+  href,
+  header = false,
+}: {
+  projectId: string;
+  href: string;
+  /** In the rail panel's title row: an always-visible ghost `icon` button, like the row's other actions. */
+  header?: boolean;
+}) {
   const tApps = useTranslations('appsList');
   const tArtifacts = useTranslations('artifacts');
   const router = useUiRouter();
@@ -181,14 +190,14 @@ export function ArtifactCreateMenu({ projectId, href }: { projectId: string; hre
       <Hint side="top" label={label}>
         <DropdownMenuTrigger asChild>
           <Button
-            variant="secondary"
-            size="icon-xs"
+            variant={header ? 'ghost' : 'secondary'}
+            size={header ? 'icon' : 'icon-xs'}
             aria-label={label}
             aria-busy={create.isPending || undefined}
             data-testid="sidebar-artifact-create"
-            className={NAV_ROW_ACTION_CLASS}
+            className={header ? 'text-muted-foreground hover:text-foreground' : NAV_ROW_ACTION_CLASS}
           >
-            <PlusIcon />
+            <PlusIcon className={header ? 'size-4' : undefined} />
           </Button>
         </DropdownMenuTrigger>
       </Hint>

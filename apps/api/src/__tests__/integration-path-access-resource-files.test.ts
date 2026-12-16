@@ -368,10 +368,30 @@ describe('with path_access on, each resource is declared in its own file', () =>
       clearAuthorizeCaches();
       const head = headOf(w);
       const dropped = await rootEdit(w, member.bearer, filesAt(w).get('kortix.yaml')!.replace('  - triggers/\n', ''));
-      expect([dropped.status, dropped.body.status]).toEqual([202, 'held']);
+      expect([dropped.status, dropped.body.status, dropped.body.code, dropped.body.error]).toEqual([202, 'held']);
       expect(headOf(w)).toBe(head);
       // The owner drops it: applied, and both trigger files stay on the volume.
       const owner = await rootEdit(w, w.token, filesAt(w).get('kortix.yaml')!.replace('  - triggers/\n', ''));
+      expect(owner.status).toBe(200);
+      expect(filesAt(w).has('triggers/side-cron.yaml')).toBe(true);
+    });
+
+    test('a base that does not compile: dropping `triggers/` still asks manage where another person holds a grant, so a manager is held as on a base that compiles; the owner drops it', async () => {
+      const w = await switched({ 'kortix.yaml': `# Synthetic resource fixture.\nproject:\n  name: Synthetic\ntriggers:\n  - slug: side-cron\n    type: cron\n    cron: "0 9 * * *"\n    prompt: synthetic\n  - slug: side-later\n    type: cron\n    cron: "0 18 * * *"\n    prompt: synthetic later\n` });
+      const root = filesAt(w).get('kortix.yaml')!;
+      expect(root).toContain('imports:\n  - triggers/\n');
+      const other = await personWithId(w, { actions: ['project.read'] }, 'sharedwith');
+      await storeGrant(w, 'config', '/Config/triggers/side-cron.yaml', { type: 'user', id: other.userId }, 'read');
+      // A file the base imports does not read: the base does not compile, so it names no imported file.
+      fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, { 'triggers/side-later.yaml': 'triggers: [\n' });
+      const manager = await personWithId(w, { projectRole: 'manager' }, 'brokenbase');
+      clearAuthorizeCaches();
+      const head = headOf(w);
+      const without = root.replace('imports:\n  - triggers/\n', '');
+      const dropped = await rootEdit(w, manager.bearer, without);
+      expect([dropped.status, dropped.body.status]).toEqual([202, 'held']);
+      expect(headOf(w)).toBe(head);
+      const owner = await rootEdit(w, w.token, without);
       expect(owner.status).toBe(200);
       expect(filesAt(w).has('triggers/side-cron.yaml')).toBe(true);
     });

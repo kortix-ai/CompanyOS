@@ -1825,6 +1825,39 @@ async function redeclared(before: CompiledVersion, after: CompiledVersion, root:
     ...skills,
     ...resources(importedBefore, importedAfter, false),
     ...resources(importedAfter, importedBefore, true),
+    ...uncompiledBaseDrops(before, after, root),
+  ];
+}
+
+/**
+ * Fails closed (AD91, AD73): a base that does not compile names no imported
+ * file (`compileFromReader` answers its root alone), so {@link redeclared}
+ * cannot tell what an `imports:` edit drops. When the change edits the
+ * root's `imports:` (or the base root does not read), it stops declaring,
+ * as far as anyone can tell, every agent and every file of each resource
+ * folder: manage at the agents folder, write at each resource folder, and
+ * AD37 manage where another principal holds a grant below one. The change
+ * itself must compile to save, so its side is always known.
+ */
+function uncompiledBaseDrops(before: CompiledVersion, after: CompiledVersion, root: string): Redeclared[] {
+  if (before.valid) return [];
+  const importsOf = (side: CompiledVersion): string | null => {
+    if (!side.manifest) return null;
+    try {
+      return JSON.stringify(parseManifestText(side.manifest.rootContent)?.imports ?? null);
+    } catch {
+      return null;
+    }
+  };
+  const was = importsOf(before);
+  if (was !== null && was === importsOf(after)) return [];
+  const agentsFolder = configTreeSource(CONFIG_TREE.agents, root);
+  return [
+    ...(agentsFolder === null ? [] : [{ what: 'agent' as const, starts: false, path: agentsFolder, need: 'manage' as const, trees: [CONFIG_TREE.agents] }]),
+    ...RESOURCE_COLLECTIONS.map((key): Redeclared => {
+      const path = `${manifestRootDir(root)}${RESOURCE_FILE_FOLDERS[key]}`;
+      return { what: 'resource', starts: false, path, need: 'write', trees: [levelTreePath(path, root)] };
+    }),
   ];
 }
 

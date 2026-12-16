@@ -39,6 +39,7 @@ import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
 import { captureProductEvent } from '../../../shared/product-analytics';
 import { qualifiedColumn } from '../../../shared/sql-qualified-column';
+import { isUuid, UUID_IN_TEXT_PATTERN } from '../../../shared/validate';
 import { projectsView } from '../../../workspaces/rows';
 import type { ProjectRow } from '../serializers';
 import { readLastTurnAnswer } from '../session-last-answer';
@@ -54,8 +55,7 @@ type MessageArtifact = { artifact_id: string };
 /** Most artifacts one message carries (`PostChatMessageBody.artifacts` takes as many). */
 export const MESSAGE_ARTIFACTS_MAX = 10;
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const UUID_SRC = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const UUID_SRC = UUID_IN_TEXT_PATTERN;
 /** An artifact link anywhere in a text: `/workspaces|projects/<project>/artifacts/<artifact>` or `/share/artifact/<artifact>`. */
 const ARTIFACT_LINK_RE = new RegExp(`/(?:(?:workspaces|projects)/(${UUID_SRC})/artifacts|share/artifact)/(${UUID_SRC})(?![0-9a-f-])`, 'gi');
 
@@ -71,7 +71,7 @@ export function artifactPagePath(projectId: string, artifactId: string): string 
  */
 export function artifactRefOf(raw: string): { artifactId: string; projectId: string | null } | null {
   const ref = raw.trim();
-  if (UUID_RE.test(ref)) return { artifactId: ref.toLowerCase(), projectId: null };
+  if (isUuid(ref)) return { artifactId: ref.toLowerCase(), projectId: null };
   return parseArtifactUrl(ref);
 }
 

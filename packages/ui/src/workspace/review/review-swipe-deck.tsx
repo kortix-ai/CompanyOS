@@ -51,8 +51,8 @@ import { crChangeRequestId, formatItemAge } from './review-actions';
 import { ROW_TILE, reviewKindLabel } from './review-meta';
 import { reviewSwipeVerdicts } from './review-swipe';
 import { isUnrated, mergeNeedsConfirm } from './review-v2';
-import { RiskBadge } from './risk-badge';
-import { riskReasonLines } from './risk-copy';
+import { RiskBadge } from '../../files/project/components/risk-badge';
+import { riskReasonLines } from '../../files/project/risk-copy';
 import type { ReviewedAccept, ReviewItem } from './types';
 
 /** How long a verdict waits for Undo before it is sent. */

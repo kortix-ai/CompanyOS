@@ -65,19 +65,19 @@ import {
 } from '../../../workspace/review/review-actions';
 import { DECK_KINDS, deckOrder } from '../../../session/prompts/ask-deck-model';
 import { ReviewCenter } from '../../../workspace/review/review-center';
-import { readMergeError, isStillMerging } from '../../../workspace/review/merge-failure';
+import { readMergeError, isStillMerging } from '../../../files/project/merge-failure';
 import {
   useMergeFeedback,
   useUndoMerge,
   waitForChangeRequest,
-} from '../../../workspace/review/merge-feedback';
+} from '../../../files/project/merge-feedback';
 
 const AskDeck = lazy(() =>
   import('../../../session/prompts/ask-deck').then((mod) => ({ default: mod.AskDeck })),
 );
 import { REVIEW_VERDICT_ANNOUNCED } from '../../../workspace/review/review-reducer';
 import type { ReviewedAccept } from '../../../workspace/review/types';
-import { isEasyApply } from '../../../workspace/review/risk-copy';
+import { isEasyApply } from '../../../files/project/risk-copy';
 
 /** Pages Merge all reads at most (200 items each): a bound on a runaway walk. */
 const MERGE_ALL_MAX_PAGES = 20;

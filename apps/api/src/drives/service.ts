@@ -534,7 +534,7 @@ export async function deleteOldPeopleGrants(projectId: string | null): Promise<n
  * Revokes the shares with person `userId` in `projectId`: the manual Drive
  * shares (`manual` folder rows to the user, of any date, live or expired)
  * and every config grant to the user (`config` rows: a share of a path of
- * `/Agents`, `/Skills` or `/Config`, of any source), one audited revoke each
+ * `/Config/agents`, `/Config/skills` or `/Config`, of any source), one audited revoke each
  * (`iam.assignment.revoked`, by `writer`), as {@link deleteOldPeopleGrants}
  * revokes. Never a folder row Kortix made (their own folder), never a share
  * with a team. `folderShares: false` revokes the config grants only.

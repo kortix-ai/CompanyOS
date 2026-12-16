@@ -315,13 +315,16 @@ describe("a person's suggestion (Drive-style Access Plan A6.10)", () => {
   test('a, with it open, keeps it open: it is never accepted from the list', () => {
     search = `id=${suggestion.id}`;
     mount([call(1), suggestion]);
-    // Its row and its open page both name it.
+    // Its row, the bar's breadcrumb and its open page's title name it.
     const shown = () => text().split(suggestion.title).length - 1;
-    expect(shown()).toBe(2);
+    const openTitle = () => document.querySelector('article h1')?.textContent;
+    expect(shown()).toBe(3);
+    expect(openTitle()).toBe(suggestion.title);
     press('a');
     expect(bulkCalls).toEqual([]);
     expect(opened).toEqual([]);
-    expect(shown()).toBe(2);
+    expect(shown()).toBe(3);
+    expect(openTitle()).toBe(suggestion.title);
   });
 });
 

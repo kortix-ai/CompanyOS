@@ -296,7 +296,7 @@ test('kortix_v2_ux on: the Bots block lists each live Bot under its heading, My 
   // The heading (its name and its All Bots grid), then one row per live Bot (an archived one is not drawn).
   expect(hrefs).toEqual(['/workspaces/p1/bot', '/workspaces/p1/bot', '/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout']);
   expect(host.querySelector('a[href="/workspaces/p1/bot/scout"]')?.textContent).toContain('Scout');
-  expect(host.querySelector('button[aria-label="New Bot"]')).not.toBeNull();
+  expect(host.querySelector('button[aria-label="New agent"]')).not.toBeNull();
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });
 
@@ -315,7 +315,7 @@ test('kortix_v2_ux on: a Bot row shows only an unread dot or nothing, never a ne
   expect(ledger.textContent).toBe('Ledger');
 });
 
-test('kortix_v2_ux on: Tasks leads with needs you + ready for review, then the flag-off rows and their More menu', async () => {
+test('kortix_v2_ux on: the flag-off rows and their More menu, and no Tasks row even when tasks wait on the person', async () => {
   botFlag = true;
   taskCounts = { needs_you: 2, ready: 1, working: 5, scheduled: 1 };
   artifacts = [doc];
@@ -323,10 +323,10 @@ test('kortix_v2_ux on: Tasks leads with needs you + ready for review, then the f
   const off = await mountNav();
   const hrefs = Array.from(host.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
   const offHrefs = Array.from(off.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
-  // Tasks first, then exactly the rows "Customize sidebar" draws with the flag off.
-  expect(hrefs).toEqual(['/workspaces/p1/tasks', ...offHrefs.filter((href) => !href?.startsWith('/workspaces/p1/bot'))]);
-  // Working and Scheduled are not counted: only what waits on the person.
-  expect(host.querySelector('a[href="/workspaces/p1/tasks"]')?.textContent).toBe('Tasks3');
+  // Exactly the rows "Customize sidebar" draws with the flag off.
+  expect(hrefs).toEqual(offHrefs.filter((href) => !href?.startsWith('/workspaces/p1/bot')));
+  // No Tasks row: an Agent's tasks open from its chat header.
+  expect(host.querySelector('a[href^="/workspaces/p1/tasks"]')).toBeNull();
   // More is the flag-off menu (rows moved under it, then "Customize sidebar"), not a fold.
   const mores = Array.from(host.querySelectorAll('button')).filter((button) => button.textContent?.includes('More'));
   expect(mores).toHaveLength(1);
@@ -334,13 +334,6 @@ test('kortix_v2_ux on: Tasks leads with needs you + ready for review, then the f
   expect(mores[0]!.getAttribute('aria-haspopup')).toMatch(/^(menu|dialog)$/);
   // No Bots row among the nav rows: the Bots block has its own place after them.
   expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
-});
-
-test('kortix_v2_ux on: no task waits on the person, the Tasks row has no count', async () => {
-  botFlag = true;
-  taskCounts = { needs_you: 0, ready: 0, working: 3, scheduled: 2 };
-  const host = await mountNav(<ProjectBotNavItems projectId="p1" />);
-  expect(host.querySelector('a[href="/workspaces/p1/tasks"]')?.textContent).toBe('Tasks');
 });
 
 test('kortix_v2_ux off: no Bots row and no spinner', async () => {

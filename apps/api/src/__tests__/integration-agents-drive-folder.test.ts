@@ -1,21 +1,18 @@
 /**
  * Integration test (real Postgres, the real app, Platinum faked at `fetch`,
- * git from local bare repositories): one `/Agents` folder in Files
- * (Drive-style Access Plan A2.9, decision AD36).
+ * git from local bare repositories): `/Agents` is the Drive's alone, and the
+ * agent definitions are in `/Config/agents` (Drive-style Access Plan,
+ * decision AD81, which supersedes AD36).
  *
- * With `path_access` and `kortix_v2_ux` both on, `/Agents` holds two kinds of
- * entry, each its own access object in its own store:
- * - `/Agents/<name>.yaml`: an agent's definition, in the config volume (the
- *   config tree, projects/config-tree.ts), at the caller's config level;
- * - `/Agents/<agent>/`: its Bot's folder, on the Drive (drives/agent-folder.ts),
- *   under the Drive's rules (`agentFolderGrants`, admins, folder grants).
- * Files lists both in one listing. A path directly in `/Agents` that is a
- * `.yaml` (or `.yml`) file goes to the config tree; any other path below
- * `/Agents` goes to the Drive, which refuses a plain file or a folder no agent
- * can be named as directly in `/Agents` (409 `files_reserved_name_taken`). The
- * switch of `path_access` to on accepts a Drive `/Agents` that holds only Bot
- * folders. With `kortix_v2_ux` off, `/Agents` is the config tree's alone (PR6a);
- * with `path_access` off, it is the Drive's, as before.
+ * With `path_access` on, Files shows the config at `/Config` path for path:
+ * `/Config/agents/<name>.yaml` is an agent's definition, in the config volume
+ * (the config tree, projects/config-tree.ts), at the caller's config level.
+ * `/Agents/<agent>/` is its Bot's folder on the Drive
+ * (drives/agent-folder.ts), under the Drive's rules (`agentFolderGrants`,
+ * admins, folder grants). `/Agents` itself is a plain Drive folder: any file
+ * or folder may stand there, and nothing in it is config. Only a top-level
+ * name a person could take for `/Config` is reserved; the switch of
+ * `path_access` to on refuses it. With `path_access` off, nothing changes.
  *
  * Every fixture is synthetic.
  */
@@ -35,16 +32,15 @@ const { config } = await import('../config');
 const { app } = await import('../index');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createAccountToken } = await import('../repositories/account-tokens');
-const { driveVolume, ensureProjectDrive, getDrive, removeFolderGrant, setFolderGrant } = await import('../drives/service');
-const { ensureAgentFolderMade } = await import('../drives/agent-folder');
+const { ensureProjectDrive, getDrive, removeFolderGrant, setFolderGrant } = await import('../drives/service');
 const { bustVolumeListCache } = await import('../drives/volumes');
 const { upsertResourceGrant } = await import('../iam');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 
 const fake = fakePlatinum();
-const cache = createLocalGitUpstream('agents-folder-merge');
-const fx = heldChangeFixtures(fake, { prefix: 'kortix-agents-merge-' });
+const cache = createLocalGitUpstream('agents-drive-folder');
+const fx = heldChangeFixtures(fake, { prefix: 'kortix-agents-drive-' });
 const OPERATOR = crypto.randomUUID();
 const saved = { localDev: process.env.KORTIX_LOCAL_DEV, configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
 // The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
@@ -52,7 +48,7 @@ const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
 let operator: Awaited<ReturnType<typeof browserSession>>;
 
 beforeAll(async () => {
-  if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-agents-folder-merge');
+  if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-agents-drive-folder');
   fake.install();
   // As Platinum: a listing names the folders too. A Drive write lands on the Drive's head.
   fake.pagesListings = true;
@@ -196,107 +192,100 @@ async function operatorPut(projectId: string, feature: string, enabled: boolean 
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 
-describe('path_access and kortix_v2_ux on: one /Agents folder (AD36)', () => {
-  test('the owner: /Agents lists alpha.yaml from the config and alpha/ from the Drive, once each, in byte order; each reads from its own store', async () => {
+describe('path_access and kortix_v2_ux on: /Agents is the Drive\'s, the definitions are in /Config/agents (AD81)', () => {
+  test('the owner: the root lists /Agents from the Drive and /Config from the config; each lists and reads from its own store', async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
-    // What the switch would refuse (a file, a folder no agent can be named as, the `.keep` marker of /Agents) is never listed.
-    const { driveId } = await driveOf(w, { 'Agents/.keep': '', 'Agents/alpha/notes.md': NOTES, 'Agents/notes.txt': 'stray\n', 'Agents/Archive/x.md': 'stray\n', 'team/a.md': 'team notes\n' });
+    const { driveId } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES, 'Agents/notes.txt': 'a Drive file\n', 'team/a.md': 'team notes\n' });
 
     const root = await files(w.token, 'GET', `${driveId}/files?path=/`);
     expect(root.status).toBe(200);
-    expect(entriesOf(root).filter((e) => e.path === '/Agents')).toEqual([{ path: '/Agents', type: 'dir', access: 'manage' }]);
-
-    const agents = await files(w.token, 'GET', `${driveId}/files?path=/Agents`);
-    expect([agents.status, agents.json.access]).toEqual([200, 'manage']);
-    expect(entriesOf(agents)).toEqual([
-      { path: '/Agents/alpha', type: 'dir', access: 'manage' },
-      { path: '/Agents/alpha.yaml', type: 'file', access: 'manage' },
-      { path: '/Agents/worker.yaml', type: 'file', access: 'manage' },
+    expect(entriesOf(root).filter((e) => ['/Agents', '/Config', '/Skills'].includes(e.path))).toEqual([
+      { path: '/Agents', type: 'dir', access: 'manage' },
+      { path: '/Config', type: 'dir', access: 'manage' },
     ]);
-
-    // The definition: the config volume's bytes, its ETag the config head.
-    const definition = await files(w.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha.yaml')}`);
+    // /Agents: the Drive's entries, whatever their name; no definition.
+    expect(entriesOf(await files(w.token, 'GET', `${driveId}/files?path=/Agents`))).toEqual([
+      { path: '/Agents/alpha', type: 'dir', access: 'manage' },
+      { path: '/Agents/notes.txt', type: 'file', access: 'manage' },
+    ]);
+    // /Config/agents: the definitions, from the config volume.
+    expect(entriesOf(await files(w.token, 'GET', `${driveId}/files?path=${q('/Config/agents')}`))).toEqual([
+      { path: '/Config/agents/alpha.yaml', type: 'file', access: 'manage' },
+      { path: '/Config/agents/worker.yaml', type: 'file', access: 'manage' },
+    ]);
+    const definition = await files(w.token, 'GET', `${driveId}/files/content?path=${q('/Config/agents/alpha.yaml')}`);
     expect([definition.status, definition.text, definition.headers.get('etag')]).toEqual([200, CONFIG['agents/alpha.yaml'], `"${fx.headOf(w)}"`]);
-    // The Bot folder: the Drive's listing and bytes.
-    expect(entriesOf(await files(w.token, 'GET', `${driveId}/files?path=${q('/Agents/alpha')}`))).toEqual([{ path: '/Agents/alpha/notes.md', type: 'file', access: 'manage' }]);
     expect(await files(w.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).toMatchObject({ status: 200, text: NOTES });
+    // A definition is never read through /Agents.
+    expect((await files(w.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha.yaml')}`)).status).toBe(404);
   });
 
-  test('a write goes to its own store: a definition saves a config version, a Bot folder file (a .yaml too) lands on the Drive', async () => {
+  test('a write goes to its own store: a definition saves a config version; anything in /Agents (a .yaml too) lands on the Drive', async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
     const { driveId, volume } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES });
 
     const before = fx.headOf(w);
     const edited = agentFile('alpha', 'Edited in Files.', '    primary: true\n');
-    const save = await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/alpha.yaml')}`, { body: edited });
+    const save = await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/Config/agents/alpha.yaml')}`, { body: edited });
     expect(save.status).toBe(200);
     const head = fx.headOf(w);
     expect(head).not.toBe(before);
-    expect(save.json).toMatchObject({ path: '/Agents/alpha.yaml', version: `"${head}"` });
+    expect(save.json).toMatchObject({ path: '/Config/agents/alpha.yaml', version: `"${head}"` });
     expect(fx.fileAtHead(w, 'agents/alpha.yaml')).toBe(edited);
     expect(driveFiles(volume)).toEqual({ 'Agents/alpha/notes.md': NOTES });
 
     for (const [path, body] of [
       ['/Agents/alpha/notes.md', 'Rewritten notes.\n'],
       ['/Agents/alpha/plan.yaml', 'steps: []\n'],
+      ['/Agents/alpha.yaml', 'a Drive file named as a definition\n'],
+      ['/Agents/notes.txt', 'a Drive file\n'],
     ] as const) {
       const write = await files(w.token, 'PUT', `${driveId}/files/content?path=${q(path)}`, { body });
       expect([path, write.status, write.json.path]).toEqual([path, 200, path]);
     }
-    expect(driveFiles(volume)).toEqual({ 'Agents/alpha/notes.md': 'Rewritten notes.\n', 'Agents/alpha/plan.yaml': 'steps: []\n' });
-    expect(fx.headOf(w)).toBe(head);
-    expect(fx.fileAtHead(w, 'agents/alpha/plan.yaml')).toBeNull();
-
-    // A delete too: the Bot folder's .yaml leaves the Drive, the definition stays.
-    expect((await files(w.token, 'DELETE', `${driveId}/files?path=${q('/Agents/alpha/plan.yaml')}`)).status).toBe(204);
-    expect(driveFiles(volume)).toEqual({ 'Agents/alpha/notes.md': 'Rewritten notes.\n' });
+    expect((await files(w.token, 'POST', `${driveId}/files/mkdir`, { json: { path: '/Agents/Archive' } })).status).toBe(200);
+    expect(driveFiles(volume)).toEqual({
+      'Agents/Archive/.keep': '',
+      'Agents/alpha.yaml': 'a Drive file named as a definition\n',
+      'Agents/alpha/notes.md': 'Rewritten notes.\n',
+      'Agents/alpha/plan.yaml': 'steps: []\n',
+      'Agents/notes.txt': 'a Drive file\n',
+    });
     expect([fx.headOf(w), fx.fileAtHead(w, 'agents/alpha.yaml')]).toEqual([head, edited]);
   });
 
-  test("a person who may run alpha reads both at read; the Drive refuses their write, the config store holds it as a suggestion; one who may not sees alpha.yaml only through a config grant, never the Bot folder", async () => {
+  test("a person who may run alpha reads the definition and the Bot folder at read; the Drive refuses their write, the config store holds it as a suggestion; a config grant opens the definition alone", async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
     const { driveId, volume } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES });
     const runner = await runnerOf(w, 'alpha');
     const outsider = await member(w);
 
-    const listed = await files(runner.token, 'GET', `${driveId}/files?path=/Agents`);
-    expect([listed.status, listed.json.access]).toEqual([200, 'read']);
-    expect(entriesOf(listed)).toEqual([
-      { path: '/Agents/alpha', type: 'dir', access: 'read' },
-      { path: '/Agents/alpha.yaml', type: 'file', access: 'read' },
-    ]);
-    expect((await files(runner.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha.yaml')}`)).text).toBe(CONFIG['agents/alpha.yaml']!);
+    expect(entriesOf(await files(runner.token, 'GET', `${driveId}/files?path=/Agents`))).toEqual([{ path: '/Agents/alpha', type: 'dir', access: 'read' }]);
+    expect(entriesOf(await files(runner.token, 'GET', `${driveId}/files?path=${q('/Config/agents')}`))).toEqual([{ path: '/Config/agents/alpha.yaml', type: 'file', access: 'read' }]);
+    expect((await files(runner.token, 'GET', `${driveId}/files/content?path=${q('/Config/agents/alpha.yaml')}`)).text).toBe(CONFIG['agents/alpha.yaml']!);
     expect((await files(runner.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).text).toBe(NOTES);
-    // The Drive refuses a write below read (its own 403). The config write path asks the level (A2.11): the runner reads
-    // /Agents by the role rule, so the save holds the change as their suggestion (202). Nothing is saved.
     const head = fx.headOf(w);
     const driveWrite = await files(runner.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`, { body: 'By a runner.\n' });
     expect(driveWrite.status).toBe(403);
-    expect(driveWrite.json.code).not.toBe('project_role_insufficient');
-    const configWrite = await files(runner.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/alpha.yaml')}`, { body: agentFile('alpha', 'By a runner.') });
+    const configWrite = await files(runner.token, 'PUT', `${driveId}/files/content?path=${q('/Config/agents/alpha.yaml')}`, { body: agentFile('alpha', 'By a runner.') });
     expect([configWrite.status, configWrite.json.status, configWrite.json.held]).toEqual([202, 'held', true]);
     expect([fx.headOf(w), driveFiles(volume)]).toEqual([head, { 'Agents/alpha/notes.md': NOTES }]);
 
-    // A member who may not run alpha: /Agents is there (every member reads it), empty.
-    const empty = await files(outsider.token, 'GET', `${driveId}/files?path=/Agents`);
-    expect([empty.status, empty.json.access, entriesOf(empty)]).toEqual([200, 'read', []]);
-    expect((await files(outsider.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha.yaml')}`)).status).toBe(404);
+    // A member who may not run alpha sees neither.
+    expect((await files(outsider.token, 'GET', `${driveId}/files/content?path=${q('/Config/agents/alpha.yaml')}`)).status).toBe(404);
     expect((await files(outsider.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).status).toBe(404);
     // A config grant on the definition opens the definition, and only it.
-    await storeConfigGrant(w, '/Agents/alpha.yaml', outsider.userId, 'read');
-    expect(entriesOf(await files(outsider.token, 'GET', `${driveId}/files?path=/Agents`))).toEqual([{ path: '/Agents/alpha.yaml', type: 'file', access: 'read' }]);
-    expect((await files(outsider.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha.yaml')}`)).status).toBe(200);
+    await storeConfigGrant(w, '/Config/agents/alpha.yaml', outsider.userId, 'read');
+    expect((await files(outsider.token, 'GET', `${driveId}/files/content?path=${q('/Config/agents/alpha.yaml')}`)).status).toBe(200);
     expect((await files(outsider.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).status).toBe(404);
     expect((await files(outsider.token, 'GET', `${driveId}/files?path=${q('/Agents/alpha')}`)).status).toBe(404);
   });
 
-  test("an agent session of alpha: its own Bot folder in /Agents at write (the Drive's rule), where its config grants show no definition", async () => {
+  test("an agent session of alpha: its own Bot folder at write (the Drive's rule); seeded with no config grant, it sees no /Config", async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
     const { driveId, volume } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES });
-    // Launched by a member who may run alpha: no admin rule reaches the session.
     const launcher = await runnerOf(w, 'alpha');
     const session = await fx.agentSession(w, launcher.userId, ['project.file.read', 'project.gitops.read'], 'alpha');
-    // Seeded, and no config grant of its own: the session sees no definition and no config folder (Q5).
     await db
       .update(projects)
       .set({ metadata: { experimental: { config_volume: true, path_access: true, kortix_v2_ux: true }, path_access_seed: { version: 'synthetic', at: new Date(0).toISOString() } } })
@@ -304,76 +293,45 @@ describe('path_access and kortix_v2_ux on: one /Agents folder (AD36)', () => {
     const token = session.bearer.token;
 
     const root = await files(token, 'GET', `${driveId}/files?path=/`);
-    expect(entriesOf(root).filter((e) => ['/Agents', '/Skills', '/Config'].includes(e.path))).toEqual([{ path: '/Agents', type: 'dir', access: 'none' }]);
-    // The Bot folder at the level the Drive's own rules give the session (its sharing view says the same).
+    expect(entriesOf(root).some((e) => e.path === '/Config')).toBe(false);
     const own = (await files(token, 'GET', `${driveId}/access?path=${q('/Agents/alpha')}`)).json.access as string;
     expect(['write', 'manage']).toContain(own);
-    const agents = await files(token, 'GET', `${driveId}/files?path=/Agents`);
-    expect([agents.status, agents.json.access, entriesOf(agents)]).toEqual([200, 'none', [{ path: '/Agents/alpha', type: 'dir', access: own }]]);
-    expect((await files(token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha.yaml')}`)).status).toBe(404);
+    expect(entriesOf(await files(token, 'GET', `${driveId}/files?path=/Agents`))).toEqual([{ path: '/Agents/alpha', type: 'dir', access: own }]);
+    expect((await files(token, 'GET', `${driveId}/files/content?path=${q('/Config/agents/alpha.yaml')}`)).status).toBe(404);
     expect((await files(token, 'PUT', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`, { body: 'By the Bot.\n' })).status).toBe(200);
     expect(driveFiles(volume)).toEqual({ 'Agents/alpha/notes.md': 'By the Bot.\n' });
   });
 
-  test('the Drive refuses a plain file or a non-Bot folder directly in /Agents (409, naming it); a Bot folder is made; /Skills and /Config stay reserved', async () => {
+  test('only a name a person could take for /Config is reserved: /Agents, /Skills and /agents are Drive folders; a restore holding /Config answers 409', async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
-    const { driveId, volume } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES, 'team/a.md': 'team notes\n' });
-    const refusals = [
-      await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/notes.txt')}`, { body: 'x' }),
-      // A file in a Bot folder's place.
-      await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/beta')}`, { body: 'x' }),
-      await files(w.token, 'POST', `${driveId}/files/mkdir`, { json: { path: '/Agents/Archive' } }),
-      await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/Archive/x.md')}`, { body: 'x' }),
-      await files(w.token, 'POST', `${driveId}/files/move`, { json: { from: '/team', to: '/Agents/Team' } }),
-      await files(w.token, 'POST', `${driveId}/files/move`, { json: { from: '/team/a.md', to: '/Agents/a.md' } }),
-      await files(w.token, 'POST', `${driveId}/files/upload`, { json: { path: '/Agents/notes.txt', size: 1, blocks: ['0'.repeat(64)] } }),
-      await files(w.token, 'PUT', `${driveId}/access`, { json: { path: '/Agents/Archive', principalType: 'agent', principalId: 'worker', level: 'read' } }),
-    ];
-    expect(refusals.map(refusal)).toEqual([
-      [409, 'files_reserved_name_taken', ['/Agents/notes.txt']],
-      [409, 'files_reserved_name_taken', ['/Agents/beta']],
-      [409, 'files_reserved_name_taken', ['/Agents/Archive']],
-      [409, 'files_reserved_name_taken', ['/Agents/Archive']],
-      [409, 'files_reserved_name_taken', ['/Agents/Team']],
-      [409, 'files_reserved_name_taken', ['/Agents/a.md']],
-      [409, 'files_reserved_name_taken', ['/Agents/notes.txt']],
-      [409, 'files_reserved_name_taken', ['/Agents/Archive']],
-    ]);
-    // A folder moved in as a Bot folder's place is a file there: refused too.
-    expect(refusal(await files(w.token, 'POST', `${driveId}/files/move`, { json: { from: '/team/a.md', to: '/Agents/beta' } }))).toEqual([409, 'files_reserved_name_taken', ['/Agents/beta']]);
-    // The other top names stay reserved, as before (AD30).
+    const { driveId, volume } = await driveOf(w, { 'team/a.md': 'team notes\n' }, { vd_config: { 'config/x.md': 'a lookalike\n' }, vd_agents: { 'Agents/notes.txt': 'a Drive file\n' } });
     expect([
-      refusal(await files(w.token, 'POST', `${driveId}/files/mkdir`, { json: { path: '/agents' } })),
-      refusal(await files(w.token, 'POST', `${driveId}/files/mkdir`, { json: { path: '/Skills' } })),
-      refusal(await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/config/x.md')}`, { body: 'x' })),
+      refusal(await files(w.token, 'POST', `${driveId}/files/mkdir`, { json: { path: '/config' } })),
+      refusal(await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/CONFIG/x.md')}`, { body: 'x' })),
+      refusal(await files(w.token, 'POST', `${driveId}/files/move`, { json: { from: '/team', to: '/Config ' } })),
     ]).toEqual([
-      [409, 'files_reserved_name_taken', ['/agents']],
-      [409, 'files_reserved_name_taken', ['/Skills']],
       [409, 'files_reserved_name_taken', ['/config']],
+      [409, 'files_reserved_name_taken', ['/CONFIG']],
+      // The name as the Drive stores it: whitespace at either end trimmed.
+      [409, 'files_reserved_name_taken', ['/Config']],
     ]);
-    expect(driveFiles(volume)).toEqual({ 'Agents/alpha/notes.md': NOTES, 'team/a.md': 'team notes\n' });
-
-    // A Bot folder is made: by the Drive's create-folder route, and by the platform at a session's first mount.
-    expect(await files(w.token, 'POST', `${driveId}/files/mkdir`, { json: { path: '/Agents/beta' } })).toMatchObject({ status: 200, json: { path: '/Agents/beta' } });
-    await ensureAgentFolderMade(driveVolume((await getDrive(driveId))!), '/Agents/gamma');
-    bustVolumeListCache(volume);
-    expect(Object.keys(driveFiles(volume))).toEqual(['Agents/alpha/notes.md', 'Agents/beta/.keep', 'Agents/gamma/.keep', 'team/a.md']);
-    expect(entriesOf(await files(w.token, 'GET', `${driveId}/files?path=/Agents`)).map((e) => e.path)).toEqual([
-      '/Agents/alpha',
-      '/Agents/alpha.yaml',
-      '/Agents/beta',
-      '/Agents/gamma',
-      '/Agents/worker.yaml',
-    ]);
+    for (const path of ['/Skills', '/agents', '/Agents/Archive']) {
+      expect([path, (await files(w.token, 'POST', `${driveId}/files/mkdir`, { json: { path } })).status]).toEqual([path, 200]);
+    }
+    expect(Object.keys(driveFiles(volume))).toEqual(['Agents/Archive/.keep', 'Skills/.keep', 'agents/.keep', 'team/a.md']);
+    const restore = (versionId: string) => files(w.token, 'POST', `${driveId}/restore`, { json: { versionId } });
+    expect(refusal(await restore('vd_config'))).toEqual([409, 'files_reserved_name_taken', ['/config']]);
+    // Past the reserved names: the fake has no restore route, so storage's own answer comes back.
+    expect((await restore('vd_agents')).json.code).not.toBe('files_reserved_name_taken');
   });
 
-  test('nothing moves between a definition and a Bot folder, either way: 409 files_move_crosses_config', async () => {
+  test('nothing moves between the config and the Drive, either way: 409 files_move_crosses_config', async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
     const { driveId, volume } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES });
     const head = fx.headOf(w);
     for (const [from, to] of [
-      ['/Agents/alpha.yaml', '/Agents/alpha/alpha.yaml'],
-      ['/Agents/alpha/notes.md', '/Agents/notes.yaml'],
+      ['/Config/agents/alpha.yaml', '/Agents/alpha/alpha.yaml'],
+      ['/Agents/alpha/notes.md', '/Config/agents/notes.yaml'],
       ['/Agents/alpha', '/Config/alpha'],
     ] as const) {
       expect([from, to, ...refusal(await files(w.token, 'POST', `${driveId}/files/move`, { json: { from, to } }))]).toEqual([from, to, 409, 'files_move_crosses_config', undefined]);
@@ -381,107 +339,63 @@ describe('path_access and kortix_v2_ux on: one /Agents folder (AD36)', () => {
     expect([fx.headOf(w), driveFiles(volume)]).toEqual([head, { 'Agents/alpha/notes.md': NOTES }]);
   });
 
-  test('sharing: /Agents/alpha.yaml takes a config grant, /Agents/alpha a Drive folder grant (a person, a team or an agent: A2.10); /Agents stays the config folder', async () => {
+  test('sharing: /Config/agents/alpha.yaml takes a config grant, /Agents/alpha and /Agents a Drive folder grant (a person or an agent)', async () => {
     const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
     const { driveId } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES });
     const runner = await runnerOf(w, 'alpha');
     const access = async (path: string) => (await files(w.token, 'GET', `${driveId}/access?path=${q(path)}`)).json;
 
     // The config view names the role rule (`generalAccess`); the Drive view does not.
-    expect(await access('/Agents/alpha.yaml')).toMatchObject({ path: '/Agents/alpha.yaml', grants: [], generalAccess: { action: 'project.agent.write' } });
-    expect(await access('/Agents')).toMatchObject({ path: '/Agents', generalAccess: { action: 'project.agent.write' } });
-    const bot = await access('/Agents/alpha');
-    expect(bot).toMatchObject({ path: '/Agents/alpha', access: 'manage', grantable: true });
-    expect('generalAccess' in bot).toBe(false);
+    expect(await access('/Config/agents/alpha.yaml')).toMatchObject({ path: '/Config/agents/alpha.yaml', grants: [], generalAccess: { action: 'project.agent.write' } });
+    for (const path of ['/Agents', '/Agents/alpha']) {
+      const drive = await access(path);
+      expect([path, drive.path, drive.access, 'generalAccess' in drive]).toEqual([path, path, 'manage', false]);
+    }
 
-    // Both take a person: the Bot folder a Drive grant, the definition a config grant.
-    const person = await files(w.token, 'PUT', `${driveId}/access`, { json: { path: '/Agents/alpha', principalType: 'user', principalId: runner.userId, level: 'read' } });
-    expect(person.status).toBe(200);
-    expect((await files(w.token, 'PUT', `${driveId}/access`, { json: { path: '/Agents/alpha.yaml', principalType: 'user', principalId: runner.userId, level: 'write' } })).status).toBe(200);
+    expect((await files(w.token, 'PUT', `${driveId}/access`, { json: { path: '/Agents/alpha', principalType: 'user', principalId: runner.userId, level: 'read' } })).status).toBe(200);
+    expect((await files(w.token, 'PUT', `${driveId}/access`, { json: { path: '/Config/agents/alpha.yaml', principalType: 'user', principalId: runner.userId, level: 'write' } })).status).toBe(200);
     expect((await files(w.token, 'PUT', `${driveId}/access`, { json: { path: '/Agents/alpha', principalType: 'agent', principalId: 'worker', level: 'read' } })).status).toBe(200);
 
-    const grantsAt = async (path: string) => ((await access(path)).grants as Array<{ principalType: string; level: string; inherited: boolean }>).map((g) => [g.principalType, g.level, g.inherited]);
-    expect(await grantsAt('/Agents/alpha.yaml')).toEqual([['user', 'write', false]]);
-    expect((await grantsAt('/Agents/alpha')).sort()).toEqual([
-      ['agent', 'read', false],
-      ['user', 'read', false],
-    ]);
-    // Each is its own object: the config grant is a `config` row, the Drive grant a `folder` row.
     const rows = (await db.execute(sql`
       select object_type, object_id, principal_type from kortix.role_assignments
        where scope_type = 'project' and scope_id = ${w.projectId} and object_type in ('config', 'folder') and object_id like '%alpha%'
        order by object_type, principal_type`)) as unknown as Array<{ object_type: string; object_id: string; principal_type: string }>;
-    expect(rows.map((r) => [r.object_type, r.principal_type, r.object_id.endsWith('/Agents/alpha.yaml') || r.object_id === '/Agents/alpha.yaml', r.object_id.endsWith('/Agents/alpha')])).toEqual([
+    expect(rows.map((r) => [r.object_type, r.principal_type, r.object_id.endsWith('/Config/agents/alpha.yaml') || r.object_id === '/Config/agents/alpha.yaml', r.object_id.endsWith('/Agents/alpha')])).toEqual([
       ['config', 'user', true, false],
       // An agent's grant names its service account.
       ['folder', 'service_account', false, true],
       ['folder', 'user', false, true],
     ]);
   });
-
-  test('a restore: a version whose /Agents holds only Bot folders goes on to storage; one with a stray file there answers 409 naming it', async () => {
-    const w = await agentsWorkspace({ pathAccess: true, kortixBot: true });
-    const { driveId } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES }, { vd_bots: { 'Agents/alpha/notes.md': 'Older notes.\n' }, vd_stray: { 'Agents/notes.txt': 'stray\n' } });
-    const restore = (versionId: string) => files(w.token, 'POST', `${driveId}/restore`, { json: { versionId } });
-    expect(refusal(await restore('vd_stray'))).toEqual([409, 'files_reserved_name_taken', ['/Agents/notes.txt']]);
-    // Past the reserved names: the fake has no restore route, so storage's own answer comes back.
-    expect((await restore('vd_bots')).json.code).not.toBe('files_reserved_name_taken');
-  });
 });
 
-describe('the switch of path_access to on (AD30, with AD36)', () => {
-  test('kortix_v2_ux on: a Drive /Agents that holds only Bot folders (and .keep markers) is accepted', async () => {
-    const w = await agentsWorkspace({ pathAccess: false, kortixBot: true });
-    await driveOf(w, { 'Agents/.keep': '', 'Agents/alpha/notes.md': NOTES, 'Agents/beta/.keep': '', 'Agents/old-bot/notes.md': 'A removed agent\'s files.\n', 'team/a.md': 'team notes\n' });
-    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200 });
-    expect(await storedOverrides(w.projectId)).toMatchObject({ path_access: true, kortix_v2_ux: true });
-  });
+describe('the switch of path_access to on (AD30, AD81)', () => {
+  for (const kortixBot of [true, false]) {
+    test(`kortix_v2_ux ${kortixBot ? 'on' : 'off'}: a Drive /Agents and /Skills of any content, shared or not, is accepted`, async () => {
+      const w = await agentsWorkspace({ pathAccess: false, kortixBot });
+      const { driveId } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES, 'Agents/notes.txt': 'a Drive file\n', 'Agents/Archive/x.md': 'old\n', 'Skills/x.md': 'a Drive file\n', 'team/a.md': 'team notes\n' });
+      const agent = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
+      await setFolderGrant({ drive: (await getDrive(driveId))!, path: '/Agents', principal: { type: 'agent', id: agent }, level: 'read', grantedBy: w.owner });
+      expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200 });
+      expect(await storedOverrides(w.projectId)).toMatchObject({ path_access: true, kortix_v2_ux: kortixBot });
+    });
+  }
 
-  test('kortix_v2_ux on: a stray file, a non-Bot folder, a Drive share of /Agents itself or a lookalike top name → 409 naming each; the flag stays off', async () => {
+  test('a Drive /Config, a lookalike, or a Drive share at either → 409 naming each; the flag stays off', async () => {
     const w = await agentsWorkspace({ pathAccess: false, kortixBot: true });
-    const { volume, driveId } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES, 'Agents/notes.txt': 'stray\n', 'Agents/Archive/x.md': 'stray\n', 'agents/x.md': 'a lookalike\n' });
-    const refused = await operatorPut(w.projectId, 'path_access', true);
-    expect(refused).toMatchObject({ status: 409, body: { code: 'files_reserved_name_taken', folders: ['/Agents/Archive', '/Agents/notes.txt', '/agents'] } });
+    const { volume, driveId } = await driveOf(w, { 'Config/x.md': 'a Drive file\n', 'c\u043enfig/y.md': 'a lookalike\n', 'Agents/alpha/notes.md': NOTES });
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 409, body: { code: 'files_reserved_name_taken', folders: ['/Config', '/c\u043enfig'] } });
     expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true, path_access: false, kortix_v2_ux: true });
 
-    // Only Bot folders left on the Drive, but a share of /Agents itself would reach every Bot folder unseen: refused.
+    // The files gone, a share of /config would still name a reserved path: refused.
     fake.volumes.get(volume)!.set('', new Map([['Agents/alpha/notes.md', NOTES]]));
     bustVolumeListCache(volume);
     const agent = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
-    const grantId = await setFolderGrant({ drive: (await getDrive(driveId))!, path: '/Agents', principal: { type: 'agent', id: agent }, level: 'read', grantedBy: w.owner });
-    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 409, body: { code: 'files_reserved_name_taken', folders: ['/Agents'] } });
-
-    // A share of a Bot folder is the Drive's: accepted.
     const drive = (await getDrive(driveId))!;
+    const grantId = await setFolderGrant({ drive, path: '/config', principal: { type: 'agent', id: agent }, level: 'read', grantedBy: w.owner });
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 409, body: { code: 'files_reserved_name_taken', folders: ['/config'] } });
     await removeFolderGrant(drive, grantId);
-    await setFolderGrant({ drive, path: '/Agents/alpha', principal: { type: 'agent', id: agent }, level: 'read', grantedBy: w.owner });
     expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200 });
-    expect(await storedOverrides(w.projectId)).toMatchObject({ path_access: true });
-  });
-
-  test('kortix_v2_ux off: any Drive /Agents → 409 /Agents, as before (its Bot folders would not show)', async () => {
-    const w = await agentsWorkspace({ pathAccess: false, kortixBot: false });
-    await driveOf(w, { 'Agents/alpha/notes.md': NOTES });
-    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 409, body: { code: 'files_reserved_name_taken', folders: ['/Agents'] } });
-    expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true, path_access: false, kortix_v2_ux: false });
-  });
-});
-
-describe('kortix_v2_ux off, path_access on: /Agents is the config tree alone (PR6a)', () => {
-  test('a Drive Bot folder is not listed; a path in it is no config path (404 read, 400 write); a stray name answers 400', async () => {
-    const w = await agentsWorkspace({ pathAccess: true, kortixBot: false });
-    const { driveId, volume } = await driveOf(w, { 'Agents/alpha/notes.md': NOTES });
-    expect(entriesOf(await files(w.token, 'GET', `${driveId}/files?path=/Agents`))).toEqual([
-      { path: '/Agents/alpha.yaml', type: 'file', access: 'manage' },
-      { path: '/Agents/worker.yaml', type: 'file', access: 'manage' },
-    ]);
-    expect((await files(w.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).status).toBe(404);
-    for (const path of ['/Agents/alpha/notes.md', '/Agents/notes.txt']) {
-      const write = await files(w.token, 'PUT', `${driveId}/files/content?path=${q(path)}`, { body: 'x' });
-      expect([path, write.status, write.json.code]).toEqual([path, 400, 'config_tree_path_invalid']);
-    }
-    expect((await files(w.token, 'GET', `${driveId}/access?path=${q('/Agents/alpha')}`)).status).toBe(404);
-    expect(driveFiles(volume)).toEqual({ 'Agents/alpha/notes.md': NOTES });
   });
 });
 

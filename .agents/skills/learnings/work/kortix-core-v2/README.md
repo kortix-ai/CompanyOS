@@ -33,7 +33,7 @@ The design is on the team's design canvas (boards G, F and 0–17; link in the t
 
 ## Track 1: what is done and what is next
 
-Done on `dev`: Config Volume P0–P7 behind `config_volume`; Drive-style Access A0 (#14116), A1 (#14121), A2 (#14175), A3 (#14126, #14167), A4 (#14130, #14173), A5 (#14170, #14190), A6 SDK (#14197), the `/Agents` layout AD36 (#14199).
+Done on `dev`: Config Volume P0–P7 behind `config_volume`; Drive-style Access A0 (#14116), A1 (#14121), A2 (#14175), A3 (#14126, #14167), A4 (#14130, #14173), A5 (#14170, #14190), A6 SDK (#14197), the `/Agents` layout AD36 (#14199), replaced by one `/Config` folder (AD81, 2026-12-15).
 
 Next, in order:
 
@@ -42,7 +42,7 @@ Next, in order:
 3. A7: rule changes need manage. A refused rule change becomes an access request routed only to people with manage, with an optional time limit (`kortix access request / show / grant`).
 4. Every Suggestion and held change is a Review task (kind `gate`). Agree the task shape with Track 2 first.
 5. `/Channels/<name>` in the tree: read = read, write = post and claim tasks, manage = members, tabs, settings. The Board then needs no access system of its own.
-6. Roles per M2: a role grants administration plus default levels on the top folders. Organizations choose whether members may create agents (write on `/Agents`), share them, make them workspace-wide, create channels. Custom roles exist (`role.create`, `kortix.role_permissions`).
+6. Roles per M2: a role grants administration plus default levels on the config areas (`/Config`, `/Config/agents`, `/Config/skills`). Organizations choose whether members may create agents (write on `/Config/agents`), share them, make them workspace-wide, create channels. Custom roles exist (`role.create`, `kortix.role_permissions`).
 7. Git import on an admin's push, as a new version checked at the pusher's level. P7 exports one way today.
 8. A8, then P8 rollout, then P9: delete the git config path and both change-request flags.
 9. Put the decision log (AD1–AD36) in `../drive-access/` and `../config-volume/`.

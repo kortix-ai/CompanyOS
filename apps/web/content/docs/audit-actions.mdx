@@ -225,10 +225,10 @@ One table per domain. The route column shows the method and route template. `any
 
 | Action | Title | Route |
 | --- | --- | --- |
-| `board.channel.create` | Created channel | `POST /v1/workspaces/:workspaceId/board/channels` (also `POST /v1/projects/:workspaceId/board/channels`) |
-| `board.channel.list` | Listed channels | `GET /v1/workspaces/:workspaceId/board/channels` (also `GET /v1/projects/:workspaceId/board/channels`) |
-| `board.channel.read` | Viewed channel | `GET /v1/workspaces/:workspaceId/board/channels/:channelId` (also `GET /v1/projects/:workspaceId/board/channels/:channelId`) |
-| `board.channel.update` | Changed channel | `PATCH /v1/workspaces/:workspaceId/board/channels/:channelId` (also `PATCH /v1/projects/:workspaceId/board/channels/:channelId`) |
+| `board.channel.create` | Created Board channel | `POST /v1/workspaces/:workspaceId/board/channels` (also `POST /v1/projects/:workspaceId/board/channels`) |
+| `board.channel.list` | Listed Board channels | `GET /v1/workspaces/:workspaceId/board/channels` (also `GET /v1/projects/:workspaceId/board/channels`) |
+| `board.channel.read` | Viewed Board channel | `GET /v1/workspaces/:workspaceId/board/channels/:channelId` (also `GET /v1/projects/:workspaceId/board/channels/:channelId`) |
+| `board.channel.update` | Changed Board channel | `PATCH /v1/workspaces/:workspaceId/board/channels/:channelId` (also `PATCH /v1/projects/:workspaceId/board/channels/:channelId`) |
 | `board.message.create` | Posted to channel | `POST /v1/workspaces/:workspaceId/board/channels/:channelId/messages` (also `POST /v1/projects/:workspaceId/board/channels/:channelId/messages`) |
 | `board.message.list` | Listed channel messages | `GET /v1/workspaces/:workspaceId/board/channels/:channelId/messages` (also `GET /v1/projects/:workspaceId/board/channels/:channelId/messages`) |
 | `board.worker.list` | Listed channel agent sessions | `GET /v1/workspaces/:workspaceId/board/channels/:channelId/workers` (also `GET /v1/projects/:workspaceId/board/channels/:channelId/workers`) |

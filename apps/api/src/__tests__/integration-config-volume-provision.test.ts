@@ -35,7 +35,7 @@
  *   starts closed (Drive-style Access Plan A2.17, AD55): one file per agent,
  *   each agent reads its own file and no other agent's without
  *   `project.agent.write` (AD56), no general access row. Its creator manages
- *   the three top folders; a member and a project manager read no config
+ *   `/Config`, one grant (AD81); a member and a project manager read no config
  *   file until someone shares it. A create that fails in this step leaves
  *   neither a project nor a grant. Under the kill switch
  *   `KORTIX_PATH_ACCESS=off` it starts with neither: the starter as written.
@@ -721,13 +721,18 @@ describe('created with path_access on: the workspace starts closed (AD55)', () =
 
     const grants = await grantsOf(projectId);
     expect(grants.filter((g) => /^(project|role):/.test(g))).toEqual([]);
-    expect(grants.filter((g) => g.startsWith('user:'))).toEqual(
-      ['/Agents', '/Config', '/Skills'].map((top) => `user:${o.userId} ${top} folder-manager system`),
-    );
+    // One grant on /Config, the root: it covers the agents and skills folders too (AD55, AD81).
+    expect(grants.filter((g) => g.startsWith('user:'))).toEqual([`user:${o.userId} /Config folder-manager system`]);
     for (const file of agentFiles) {
       const name = file.slice('agents/'.length, -'.yaml'.length);
-      // The starter is saved split (no split save), so the seed gives it (AD19).
-      expect(grants).toContain(`agent:${name} /Agents/${name}.yaml folder-reader seed`);
+      // The starter is saved split (no split save), so the seed gives it (AD19): a seed row that covers its own file,
+      // the file itself or a folder above it (one `/Config` row where every area reads, AD81).
+      const own = `/Config/agents/${name}.yaml`;
+      const covering = grants
+        .filter((g) => g.startsWith(`agent:${name} `) && g.endsWith(' seed'))
+        .map((g) => g.split(' ')[1]!)
+        .filter((path) => own === path || own.startsWith(`${path}/`));
+      expect([name, covering.length > 0]).toEqual([name, true]);
     }
 
     // The project manager role reads files (404: hidden by level); the member role has no `project.file.read` (403).
@@ -740,7 +745,7 @@ describe('created with path_access on: the workspace starts closed (AD55)', () =
 
     // Shared like a Drive folder: that folder opens, the rest stays closed.
     const { driveId } = await (await import('../drives/service')).ensureProjectDrive(o.accountId, projectId);
-    const share = await call(o.secret, 'PUT', `/v1/drives/${driveId}/access`, { path: '/Agents', principalType: 'user', principalId: manager.userId, level: 'read' });
+    const share = await call(o.secret, 'PUT', `/v1/drives/${driveId}/access`, { path: '/Config/agents', principalType: 'user', principalId: manager.userId, level: 'read' });
     expect(share.status).toBe(200);
     expect(await read(manager.secret, projectId, agentFiles[0]!)).toBe(200);
     expect(await read(manager.secret, projectId, 'kortix.yaml')).toBe(404);

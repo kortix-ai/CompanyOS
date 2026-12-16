@@ -24400,7 +24400,7 @@
       "session_cannot_share": "A session can't change who has access. Change it here in Files.",
       "key_scope_insufficient": "Your access key doesn't allow changes to who has access here.",
       "grantee_not_in_workspace": "That person isn't in this workspace. Add them to the workspace first, then share.",
-      "config_path_follows_agent": "Access to this file follows its agent's definition. Share the agent's file in /Agents instead.",
+      "config_path_follows_agent": "Access to this file follows its agent's definition. Share the agent's file in /Config/agents instead.",
       "project_folder_not_shareable": "/Project follows repository access and can't be shared here.",
       "project_folder_follows_repository": "/Project follows repository access. Share it with an agent, or change the person's repository access.",
       "agent_view_follows_release": "This agent's view follows its released version. Change the agent instead.",
@@ -24409,7 +24409,7 @@
       "config_tree_folder_needs_file": "A folder of the workspace setup shows once it holds a file. Save a file in it.",
       "config_tree_block_upload": "A file of the workspace setup is saved whole. Open it and save it instead of uploading.",
       "general_access_not_stored": "This workspace doesn't store general access yet. Ask a workspace owner to turn path access off and on again.",
-      "general_role_top_folder_only": "A role's access is set on /Agents, /Skills or /Config only."
+      "general_role_top_folder_only": "A role's access is set only on /Config or on a file or folder directly in it."
     },
     "suggestion": {
       "sent": "Sent as a suggestion",

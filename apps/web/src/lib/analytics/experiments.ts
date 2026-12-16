@@ -19,10 +19,11 @@ import { getPostHog } from './posthog-client';
  * - Flags that have not answered in `FLAG_WAIT_MS` give no arm: the screen
  *   shows control, and the person is not exposed.
  * - One page load decides once per flag, so two screens never disagree.
- * - No PostHog on the host (local, dev, staging, self-host): no arm, unless a
- *   tester forces one in this browser, after signing in (an identity change
- *   clears `kortix:` keys), then reloads:
- *   `localStorage.setItem('kortix:experiment:<flag>', '<variant>')`.
+ * - A tester forces an arm in one browser, on any host, after signing in (an
+ *   identity change clears `kortix:` keys), then reloads:
+ *   `localStorage.setItem('kortix:experiment:<flag>', '<variant>')`. A forced
+ *   arm reads no flag, so it sends no exposure and the tester never counts.
+ * - No PostHog on the host (local, self-host) and nothing forced: no arm.
  */
 export const EXPERIMENTS = {
   /**
@@ -37,7 +38,7 @@ export const EXPERIMENTS = {
 export type ExperimentKey = keyof typeof EXPERIMENTS;
 export type ExperimentVariant<K extends ExperimentKey> = (typeof EXPERIMENTS)[K]['variants'][number];
 
-/** The `localStorage` key that forces a variant where PostHog does not run. */
+/** The `localStorage` key prefix that forces a variant in one browser. */
 export const EXPERIMENT_OVERRIDE_PREFIX = 'kortix:experiment:';
 
 /** How long a screen waits for the person's flags before it shows control, unexposed. */
@@ -66,7 +67,8 @@ export type FlagClient = {
 /**
  * The person's arm, read from `posthog` once it holds flags for `userId`:
  * the read sends the exposure. Null when the flag names no arm, or when no such
- * flags arrive in `waitMs`. Without a client, the variant a tester forced.
+ * flags arrive in `waitMs`, or without a client. A variant a tester forced
+ * wins and reads no flag.
  */
 export function readVariant(
   posthog: FlagClient | null,
@@ -74,7 +76,9 @@ export function readVariant(
   userId: string,
   waitMs = FLAG_WAIT_MS,
 ): Promise<string | null> {
-  if (!posthog) return Promise.resolve(forcedVariant(flag));
+  const forced = forcedVariant(flag);
+  if (forced) return Promise.resolve(forced);
+  if (!posthog) return Promise.resolve(null);
   return new Promise((resolve) => {
     let done = false;
     let unsubscribe = () => {};

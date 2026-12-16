@@ -85,13 +85,13 @@ test('an inactive flag, or flags that never arrive, give no arm and no exposure'
   expect(silent.listeners.size).toBe(0);
 });
 
-test('without PostHog on the host, only a variant forced in this browser counts', async () => {
+test('a variant forced in this browser wins on every host and reads no flag', async () => {
   expect(await readVariant(null, FLAG, PERSON)).toBeNull();
   globalThis.localStorage.setItem(`${EXPERIMENT_OVERRIDE_PREFIX}${FLAG}`, 'name_step');
   expect(await readVariant(null, FLAG, PERSON)).toBe('name_step');
-  // Where PostHog runs, the override is ignored.
+  // Where PostHog runs, the forced arm still wins, and no read sends an exposure.
   const posthog = fakeClient({ [FLAG]: 'control' });
-  const arm = readVariant(posthog.client, FLAG, PERSON);
   posthog.load(PERSON);
-  expect(await arm).toBe('control');
+  expect(await readVariant(posthog.client, FLAG, PERSON)).toBe('name_step');
+  expect(posthog.reads).toEqual([]);
 });

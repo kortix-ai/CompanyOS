@@ -757,7 +757,7 @@ export interface FolderListRow {
   source: string;
 }
 
-/** The system role of a "Can list" row (migration 20261216181638017). */
+/** The system role of a "Can list" row (migration 20261216221816996). */
 export const FOLDER_LIST_ROLE = 'folder-lister';
 
 /** The general access rows at "Can list" of a project's Files ({@link FolderListRow}), oldest first. */

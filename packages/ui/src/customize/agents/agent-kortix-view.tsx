@@ -36,7 +36,7 @@ import { agentDisplayName } from '../../internal/components/agent-mark';
 import { useAgentConnectorAccess } from '../access/use-connector-access';
 import { toArray } from '../shared/utils';
 import { ConnectorTools, type RulesDraftHost } from '../connectors/detail/connector-tools';
-import { ToolPolicyControl } from '../connectors/tools/tool-policy-control';
+import { AllowAskBlockControl } from '../shared/allow-ask-block-control';
 import { ruleSetsForAgent } from '../connectors/tools/policy-sets';
 import { EditorSection, SettingBlock, SettingRow } from '../sections/view/agent-editor-primitives';
 
@@ -255,7 +255,7 @@ export function AgentKortixView({
         {/* AD95: no on/off field. The rule on every Kortix action: Allow, or Block (no rule, the default). */}
         <SettingRow label={t('kortixApi')} help={t('kortixApiHelp', { agent: agentLabel })}>
           <div className="flex sm:justify-end" data-testid="agent-kortix-api-rule">
-            <ToolPolicyControl
+            <AllowAskBlockControl
               label={t('kortixApi')}
               choices={['always_run', 'block']}
               value={kortixOn ? 'always_run' : 'default'}

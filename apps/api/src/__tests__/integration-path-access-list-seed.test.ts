@@ -27,7 +27,14 @@ const { pathAccessSeedWorld } = await import('./helpers/path-access-seed-world')
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { personWithId } = await import('./helpers/path-access-fixtures');
 const { sql, eq } = await import('drizzle-orm');
-const { projects } = await import('@kortix/db');
+const { connectorProjectPolicies, projects } = await import('@kortix/db');
+const { createAccountToken } = await import('../repositories/account-tokens');
+const { actorForUser, tokenCredential } = await import('../iam/actor');
+const { usableDriveAgents } = await import('../drives/agent-drives');
+const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { LISTS } = await import('./helpers/path-access-seed-world');
+const { upsertResourceGrant } = await import('../iam');
+const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { db } = await import('../shared/db');
 const driveService = await import('../drives/service');
 const volumes = await import('../drives/volumes');
@@ -160,5 +167,65 @@ describe('the default "Can list" rows (AD82)', () => {
     };
     expect(await shared(as)).toEqual([{ access: 'list', shared: undefined }]);
     expect(await shared(fx.as(w, other.bearer))).toEqual([{ access: 'read', shared: true }]);
+  });
+
+  test('a folder made again by a person who may only write it does not bring back the "Can list" a manager removed; a new folder of the owner starts at "Can list"', async () => {
+    const w = await workspaceAt('seeded');
+    const drive = await driveService.ensureProjectDrive(w.accountId, w.projectId);
+    await beforeListLevel(w);
+    await seedListAccess(await rowOf(w));
+    const writer = await personWithId(w, { actions: ['project.read'] }, 'writer');
+    await driveService.shareFolderWithPeople({ drive, path: '/Sales', principal: { type: 'user', id: writer.userId }, level: 'write', grantedBy: w.owner });
+    const sales = (await driveService.listFolderListRows(drive)).find((r) => r.path === '/Sales')!;
+    await driveService.removeFolderGrant(drive, sales.grantId);
+    // Storage takes the folder marker as new (the marker was deleted, or never there).
+    const writes = [spyOn(driveService, 'writeDriveVolume').mockImplementation(async (_drive, op) => op({} as never)), spyOn(volumes, 'writeVolumeFile').mockImplementation(async () => undefined as never)];
+    try {
+      const mkdir = (as: Workspace, path: string) => call(as, 'POST', `/v1/drives/${drive.driveId}/files/mkdir`, { path });
+      expect((await mkdir(fx.as(w, writer.bearer), '/Sales')).status).toBe(200);
+      expect((await listRows(w)).files).toEqual(['/Research seed']);
+      expect((await mkdir(w, '/Ops')).status).toBe(200);
+      expect((await listRows(w)).files).toEqual(['/Ops seed', '/Research seed']);
+    } finally {
+      for (const spy of writes) spy.mockRestore();
+    }
+  });
+
+  test("a person reads a folder through an agent they may use only while the agent's own rules read Files; an agent's workspace key reads no other agent's folder (AD83)", async () => {
+    const w = await workspaceAt('seeded');
+    const drive = await driveService.ensureProjectDrive(w.accountId, w.projectId);
+    await beforeListLevel(w);
+    await seedListAccess(await rowOf(w));
+    const writerAgent = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'writer' });
+    await driveService.setFolderGrant({ drive, path: '/Sales', principal: { type: 'agent', id: writerAgent }, level: 'read', grantedBy: w.owner });
+    const top = async (as: Workspace) => {
+      const r = await call(as, 'GET', `/v1/drives/${drive.driveId}/files?path=/`);
+      expect(r.status).toBe(200);
+      return (r.body.entries as Array<{ path: string; access: string }>).filter((e) => ['/Sales', '/Research'].includes(e.path)).map((e) => `${e.path}:${e.access}`).sort();
+    };
+    const person = await personWithId(w, { actions: ['project.read', 'project.agent.read'] }, 'member');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'writer', principalType: 'member', principalId: person.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const member = fx.as(w, person.bearer);
+    expect(await top(member)).toEqual(['/Research:list', '/Sales:read']);
+    const [rule] = await db.insert(connectorProjectPolicies).values({ projectId: w.projectId, match: 'kortix.drives.files.content.get', action: 'block', position: 0 }).returning();
+    expect(await top(member)).toEqual(['/Research:list', '/Sales:list']);
+    await db.delete(connectorProjectPolicies).where(eq(connectorProjectPolicies.policyId, rule!.policyId));
+    expect(await top(member)).toEqual(['/Research:list', '/Sales:read']);
+
+    // The workspace key of `reader`, another agent: it acts as its agent and uses none. (An unbound key keeps the admin
+    // reach its IAM gives it in Files, so the decision is asserted where AD83 makes it, for the key's own actor.)
+    const key = await createAccountToken({
+      accountId: w.accountId,
+      userId: w.owner,
+      projectId: w.projectId,
+      name: 'synthetic-agent-key',
+      agentGrant: { agent: 'reader', permissions: LISTS.reader!, connectors: [], env: [], apps: [] },
+      serviceAccountId: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'reader' }),
+    });
+    const keyActor = { userId: w.owner, accountId: w.accountId, credential: await tokenCredential(key.tokenId, w.accountId, null), ctx: {} };
+    expect(keyActor.credential.kind).toBe('agent_session');
+    expect(await usableDriveAgents(keyActor, w.projectId, { person: true })).toEqual([]);
+    expect(await usableDriveAgents(await actorForUser(person.userId, w.accountId), w.projectId, { person: true })).toEqual(['writer']);
   });
 });

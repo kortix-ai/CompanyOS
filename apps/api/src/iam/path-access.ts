@@ -587,12 +587,13 @@ export interface ConfigAccessFacts {
   /** Every config grant of the project, to whomever (AD28 reads another agent's). Absent: the caller read none. */
   projectGrants?: readonly FolderGrant[];
   /**
-   * Every stored general access row of the project (A2.12), read with the
-   * grants while stored general access is on, for any principal kind: a
-   * removal that clears one needs manage ({@link GENERAL_ROW_REMOVAL_NEEDS_MANAGE}).
-   * Absent: stored general access is off, or the caller read none.
+   * Every stored general access row of the project (A2.12), "Can list"
+   * rows (AD82) included, read with the grants while stored general access
+   * is on, for any principal kind: a removal that clears one needs manage
+   * ({@link GENERAL_ROW_REMOVAL_NEEDS_MANAGE}). Absent: stored general
+   * access is off, or the caller read none.
    */
-  projectGeneral?: readonly GeneralAccessRow[];
+  projectGeneral?: readonly (GeneralAccessRow | GeneralListRow)[];
   /**
    * The workspace was seeded (A2.3, {@link pathAccessSeedOf}): an agent's
    * level is its grants only, never its live rule. Absent or false: the live
@@ -1031,7 +1032,7 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
   // An agent or a service account keeps its live rule (AD43), but its removal of a path a general row names still needs manage.
   // AD82: an agent sees the names the workspace's "Can list" rows show, so it can ask for one (`kortix access ask`).
   const listed = opts.general && kind === 'agent' ? rows.listed.filter((r) => r.audience === 'workspace').map((r) => r.path) : [];
-  const projectGeneral = opts.general ? { projectGeneral: rows.general, ...(listed.length ? { listed } : {}) } : {};
+  const projectGeneral = opts.general ? { projectGeneral: [...rows.general, ...rows.listed], ...(listed.length ? { listed } : {}) } : {};
   if (grants.length === 0) return { kind, grants, projectGrants: grants, ...projectGeneral, ...scoped };
   let subject: FolderSubject;
   if (agentId !== null) {
@@ -1077,13 +1078,13 @@ async function withGeneralAccess(
   const listRows = othersReach ? rows.listed.filter((r) => r.audience === 'workspace') : rows.listed;
   const listedPaths = generalAccessFor(audience, listRows.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path);
   const listed = listedPaths.length ? { listed: listedPaths } : {};
-  if (kind === 'borrowed' && agentId === null) return { kind, grants: [], general, projectGeneral: rows.general, ...listed, ...scoped };
+  if (kind === 'borrowed' && agentId === null) return { kind, grants: [], general, projectGeneral: [...rows.general, ...rows.listed], ...listed, ...scoped };
   const teams = rows.grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;
   const subject: FolderSubject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };
   const reached = rows.grants.filter((g) => grantReaches(g, subject));
   // AD83: a person who may use agent X reads X's config and every config path X reads; never more than read.
   const viaAgents = kind === 'person' ? await agentReadGrants(actor, projectId, rows.grants) : [];
-  return { kind, grants: [...reached, ...viaAgents], projectGrants: rows.grants, general, projectGeneral: rows.general, ...listed, ...scoped };
+  return { kind, grants: [...reached, ...viaAgents], projectGrants: rows.grants, general, projectGeneral: [...rows.general, ...rows.listed], ...listed, ...scoped };
 }
 
 /**
@@ -1091,10 +1092,12 @@ async function withGeneralAccess(
  * use (IAM's agent object rule, `objectRuleFor`): read on each such agent's
  * file (`/Config/agents/<name>.yaml`; its folder takes the file's level,
  * {@link levelTreePath}), and read on every config path a config grant
- * gives that agent's service account and the agent itself reads: an agent
- * whose own rules leave `project.file.read` out reads no path outside
- * `/Config/agents` (AD77, {@link grantWithinAgentRules}), so nobody reads
- * one through it. Write and manage never pass through an agent: each grant
+ * gives that agent's service account and the agent itself reads, as its
+ * session would with no person behind it: a turned-off agent reads nothing;
+ * an agent whose IAM leaves `project.file.read` out, or whose rules block or
+ * ask its file read, reads no path outside `/Config/agents` (AD77,
+ * {@link grantWithinAgentRules}, config-releases/view.ts `agentOwnReads`),
+ * so nobody reads one through it. Write and manage never pass through an agent: each grant
  * is capped at read. Synthetic rows (`source = 'via_agent'`, no grant id):
  * they never show in a share dialog's list of grants, never count as a
  * share, and nobody removes them; they follow the agent's access live, per
@@ -1108,18 +1111,20 @@ async function agentReadGrants(actor: Actor, projectId: string, grants: readonly
     const via = (path: string): FolderGrant => ({ path, level: 'read', principalType: 'agent', principalId: serviceAccountId, source: VIA_AGENT_SOURCE });
     out.push(via(`${CONFIG_TREE.agents}/${agentName}.yaml`));
     const shared = grants.filter((g) => g.principalType === 'agent' && g.principalId === serviceAccountId);
-    // IAM is asked only when a grant reaches outside /Config/agents, where the agent's own read decides.
-    const fileRead = shared.some((g) => !pathWithinFolder(g.path, CONFIG_TREE.agents)) ? await agentReadsFiles(projectId, agentName, serviceAccountId) : true;
-    for (const g of shared) if (grantWithinAgentRules('read', g.path, 'agent', fileRead) !== 'none') out.push(via(g.path));
+    if (shared.length === 0) continue;
+    // What the agent reads on its own: nothing while it is off; outside /Config/agents, only what its IAM and its rules read.
+    const own = await agentOwnReads(projectId, agentName, serviceAccountId, shared.some((g) => !pathWithinFolder(g.path, CONFIG_TREE.agents)));
+    if (!own.enabled) continue;
+    for (const g of shared) if (grantWithinAgentRules('read', g.path, 'agent', own.files) !== 'none') out.push(via(g.path));
   }
   return out;
 }
 
-/** IAM's `project.file.read` for agent `agentName` (config-releases/view.ts `agentMayReadFiles`); false when it cannot be read (fails closed). */
-async function agentReadsFiles(projectId: string, agentName: string, serviceAccountId: string): Promise<boolean> {
+/** What agent `agentName` reads on its own (config-releases/view.ts `agentOwnReads`); nothing when it cannot be read (fails closed). */
+async function agentOwnReads(projectId: string, agentName: string, serviceAccountId: string, files: boolean): Promise<{ enabled: boolean; files: boolean }> {
   // Loaded here: config-releases/view.ts imports this module.
-  const { agentMayReadFiles } = await import('../config-releases/view');
-  return agentMayReadFiles(projectId, agentName, serviceAccountId).catch(() => false);
+  const view = await import('../config-releases/view');
+  return view.agentOwnReads(projectId, agentName, serviceAccountId, files).catch(() => ({ enabled: false, files: false }));
 }
 
 /** The source of a read grant a person gets through an agent they may use (AD83, {@link agentReadGrants}): never stored. */

@@ -741,4 +741,35 @@ describe('"Can list" (AD82) names nothing the read scope hides (AD45)', () => {
     // The owner reads it on the raw route.
     expect((await call(w, 'GET', `/v1/projects/${w.projectId}/files/content?path=docs/open.md`)).status).toBe(200);
   });
+
+  test("only what a config level opens is listed, whatever IAM's file read: a file no config path names answers as a free name on both routes, and workspace content (memory, an app's files) to a person who does not read files", async () => {
+    const w = await closedWorkspace({ ...FILES, 'docs/open.md': 'Synthetic notes.\n', 'memory/notes.md': 'Synthetic memory.\n', 'apps/site/index.html': '<p>synthetic</p>\n' });
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    for (const [label, actions] of [['file-reader', ['project.read', 'project.file.read']], ['lister', ['project.read']]] as const) {
+      const as = fx.as(w, (await personWithId(w, { actions: [...actions] }, label)).bearer);
+      const raw = async (path: string) => {
+        const r = await call(as, 'GET', `/v1/projects/${w.projectId}/files/content?path=${encodeURIComponent(path)}`);
+        return [r.status, r.body.code];
+      };
+      const files = async (path: string) => {
+        const r = await call(as, 'GET', `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(path)}`);
+        return [r.status, r.body.code];
+      };
+      const names = async (folder: string) => {
+        const r = await call(as, 'GET', `/v1/drives/${driveId}/files?path=${encodeURIComponent(folder)}`);
+        return ((r.body.entries ?? []) as Array<{ path: string }>).map((e) => e.path);
+      };
+      // A config file the head holds: seen by name, on both routes.
+      expect([label, await raw('kortix.yaml'), await files('/Config/kortix.yaml')]).toEqual([label, [403, 'list_only'], [403, 'list_only']]);
+      // Workspace content is IAM's file read's to open: a person who holds it reads it, whatever any level.
+      const content = label === 'lister' ? [['memory/notes.md', 'memory/synthetic-free.md'], ['apps/site/index.html', 'apps/site/synthetic-free.html']] : [];
+      for (const [path, free] of [['docs/open.md', 'docs/synthetic-free.md'], ...content] as Array<[string, string]>) {
+        expect([label, path, await raw(path)]).toEqual([label, path, await raw(free)]);
+        expect([label, path, await files(`/Config/${path}`)]).toEqual([label, path, await files(`/Config/${free}`)]);
+      }
+      for (const folder of ['/Config', '/Config/docs', '/Config/memory', '/Config/apps', '/Config/apps/site']) {
+        expect([label, folder, (await names(folder)).filter((p) => /\/(docs|memory|apps)(\/|$)/.test(p))]).toEqual([label, folder, []]);
+      }
+    }
+  });
 });

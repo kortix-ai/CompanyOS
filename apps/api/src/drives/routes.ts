@@ -420,7 +420,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
       async (action) => (action === 'session' || adminRule) && mayUseProject(c, projectId, action),
       bound,
       human,
-      () => usableDriveAgents(actor ?? null, projectId),
+      (opts) => usableDriveAgents(actor ?? null, projectId, opts),
       projectRights,
       // With `kortix_v2_ux` on, writing agents is the key to write every primary agent's own folder.
       () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action)),
@@ -1598,7 +1598,7 @@ drivesApp.openapi(
     summary: 'Create a folder',
     description:
       'A new top-level folder needs a project admin; inside a folder, write access to it. A config folder holds files: save one in it instead (400 `config_tree_folder_needs_file`). ' +
-      'With `path_access` on, a new top-level folder starts with general access "Can list" for everyone in the workspace (`general` of `GET access`): they see its names and open nothing until someone shares it.' +
+      'With `path_access` on, a new top-level folder made by a person who may manage it starts with general access "Can list" for everyone in the workspace (`general` of `GET access`): they see its names and open nothing until someone shares it. A folder made again by a person who may only write it, or by a session, keeps the general access it has.' +
       CONFIG_TREE_DOC,
     ...auth,
     request: {
@@ -1617,13 +1617,17 @@ drivesApp.openapi(
     }
     await refuseReservedName(caller, path);
     need(caller, path, 'write');
+    // AD82: a new top-level folder starts at "Can list" for everyone in the workspace; its manager may set "No access".
+    // Only a caller who may set its general access writes that row (manage, never a session), so a writer who makes a
+    // folder again (its marker gone) does not undo a manager's "No access". Decided before the write.
+    const lists =
+      caller.subject.pathAccess && parentOf(path) === '/' && generalListFolder(path) && !caller.session && !callerKortixSessionId(c) && levelAt(caller, path) === 'manage';
     await withStorage(() =>
       writeDriveVolume(caller.drive, (volume) =>
         writeVolumeFile(volume, `${path}/${FOLDER_MARKER}`, new Uint8Array(), { overwrite: false }),
       ),
     );
-    // AD82: a new top-level folder starts at "Can list" for everyone in the workspace; its manager may set "No access".
-    if (caller.subject.pathAccess && parentOf(path) === '/' && generalListFolder(path)) await setFolderListRow(caller.drive, path, { grantedBy: caller.userId, source: 'seed' });
+    if (lists) await setFolderListRow(caller.drive, path, { grantedBy: caller.userId, source: 'seed' });
     return c.json({ path });
   },
 );

@@ -121,6 +121,13 @@ export interface ConfigTree {
    * workspace content.
    */
   opens: ConfigPathRules | null;
+  /**
+   * Decision AD82: the rules of the paths a level opens, whatever IAM's file
+   * read, read when a "Can list" row reaches the caller: a listing at "Can
+   * list" names only such a path ({@link configTreeListed}). Null: no row
+   * reaches the caller.
+   */
+  listRules: ConfigPathRules | null;
 }
 
 /** Who asks, as the route reads it. */
@@ -190,8 +197,9 @@ export async function loadConfigTree(row: ProjectRow, caller: ConfigTreeCaller):
   const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead, seeded: pathAccessSeedOf(row.metadata) !== null, ownerOrAdmin };
   // Without `project.file.read` a level opens config paths only (`levelOpensPath`), as the raw file routes and history decide it.
   const opens = fileRead ? null : await levelReadRules(row);
+  const listRules = access.listed?.length ? (opens ?? (await levelReadRules(row))) : null;
   const level = await configTreeLevels({ actor: caller.actor, projectId, row, access, ...(opens ? { opens } : {}) }, cv.head);
-  return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level, opens };
+  return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level, opens, listRules };
 }
 
 /** The config volume the Files tree shows, or null: `path_access` is off (read from the row, no query) or the volume does not serve `row`. */
@@ -220,14 +228,16 @@ export function configTreeAccess(tree: ConfigTree, path: string): PathLevel {
  * Decision AD82: the caller sees tree path `path` by name only: its level is
  * none, a general access row at "Can list" that reaches the caller covers it
  * (`listedTreePath`), the read scope does not hide it (AD45: an agent or a
- * skill IAM closes stays unnamed), and a config file is one a listing shows
- * ({@link shownFile}). A read of it answers 403 with the access request.
+ * skill IAM closes stays unnamed), and a level opens its config path
+ * (`levelOpensPath`, {@link ConfigTree.listRules}), whatever IAM's file read:
+ * a file no config path names and workspace content are never listed. A read
+ * of it answers 403 with the access request.
  */
 export function configTreeListed(tree: ConfigTree, path: string): boolean {
   if (!tree.access.listed?.length || configTreeAccess(tree, path) !== 'none' || !listedTreePath(path, tree.access)) return false;
   if (CONFIG_TREE_FOLDERS.includes(path)) return true;
   const configPath = configPathOf(path, tree.access.root);
-  return !!configPath && !tree.level.hidden(configPath) && (isContentPath(configPath) || shownFile(tree, configPath));
+  return !!configPath && !!tree.listRules && !tree.level.hidden(configPath) && levelOpensPath(configPath, tree.listRules);
 }
 
 /**

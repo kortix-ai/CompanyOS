@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import type { Actor } from '../iam/actor';
 import { filterAccessibleObjects } from '../iam/authorize';
 import { logger } from '../lib/logger';
-import { loadProjectAgents } from '../projects/surface';
+import { grantsByAgent, loadProjectAgents } from '../projects/surface';
 import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
 
@@ -51,9 +51,47 @@ export async function projectPrimaryAgents(projectId: string): Promise<Set<strin
   }
 }
 
-/** The project's agents `actor` may use. */
-export async function usableDriveAgents(actor: Actor | null, projectId: string): Promise<string[]> {
+/**
+ * The project's agents `actor` may use. `person` (decision AD83, `path_access`
+ * on: a person reads what each agent they may use reads): only a person's (a
+ * JWT or a personal token; a service-account or agent key acts as its own
+ * agent and uses none), and only the agents whose own rules read Files with
+ * no person behind them ({@link agentsReadingFiles}).
+ */
+export async function usableDriveAgents(actor: Actor | null, projectId: string, opts: { person?: boolean } = {}): Promise<string[]> {
   if (!actor) return [];
+  if (opts.person && actor.credential.kind !== 'jwt' && actor.credential.kind !== 'pat') return [];
   const agents = await projectDriveAgents(projectId);
-  return filterAccessibleObjects(actor, projectId, 'agent', agents);
+  const usable = await filterAccessibleObjects(actor, projectId, 'agent', agents);
+  return opts.person ? agentsReadingFiles(projectId, usable) : usable;
+}
+
+/**
+ * Of `names`, the agents whose rules (their list, their rule set, the
+ * workspace's rules) run a Files read with no one to approve
+ * (iam/agent-rules-ahead.ts: Ask and Block both read nothing). An unreadable
+ * manifest lists none (fails closed).
+ */
+async function agentsReadingFiles(projectId: string, names: readonly string[]): Promise<string[]> {
+  if (names.length === 0) return [];
+  const [row] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+  if (!row) return [];
+  let grants: ReturnType<typeof grantsByAgent>;
+  try {
+    grants = grantsByAgent(await loadProjectAgents(row, { rethrowReadErrors: true }));
+  } catch (err) {
+    logger.warn('[drives] agent manifest unreadable; nothing is read through an agent', {
+      projectId,
+      error: err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
+    });
+    return [];
+  }
+  const { DRIVE_FILE_READ, agentOperationRunsAhead } = await import('../iam/agent-rules-ahead');
+  const runs = await Promise.all(
+    names.map((name) => {
+      const grant = grants.get(name);
+      return grant ? agentOperationRunsAhead({ projectId, sessionId: null, grant, operation: DRIVE_FILE_READ, agentName: name }) : Promise.resolve(false);
+    }),
+  );
+  return names.filter((_, i) => runs[i]);
 }

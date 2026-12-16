@@ -74,6 +74,7 @@ import {
   configAreaProbe,
   configRestTrees,
   type GeneralAccessRow,
+  type GeneralListRow,
   type GeneralSeedRow,
   generalAccessFor,
   generalSeedRows,
@@ -542,7 +543,10 @@ export interface ConfigPruneGround {
  * not check.
  */
 export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, at: ConfigPruneGround): Promise<Array<Pick<FolderGrant, 'grantId' | 'path'>>> {
-  const { grants, general } = await listConfigRows(project.projectId);
+  const rows = await listConfigRows(project.projectId);
+  const grants = rows.grants;
+  // A "Can list" row (AD82) is a general access row too: stale on the same tests.
+  const general = [...rows.general, ...rows.listed];
   const goneRoles = general.length > 0 ? await staleGeneralRows(project, general) : [];
   // The area folders and the rest's trees hold the seed's per-area levels (AD81): never stale, as a top folder never was.
   const tops = new Set<string>([...Object.values(CONFIG_TREE), ...configRestTrees(at.root)]);
@@ -603,7 +607,7 @@ export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 
  * config-grant-upkeep.ts); this prune catches the rest (a removal while the
  * flag was off, a cleanup that failed).
  */
-async function staleGeneralRows(project: Pick<ProjectRow, 'accountId'>, general: readonly GeneralAccessRow[]): Promise<GeneralAccessRow[]> {
+async function staleGeneralRows<R extends GeneralAccessRow | GeneralListRow>(project: Pick<ProjectRow, 'accountId'>, general: readonly R[]): Promise<R[]> {
   const roles = general.filter((r) => r.audience === 'role');
   if (roles.length === 0) return [];
   const [system, custom] = await Promise.all([loadSystemRoles(), accountCustomRoles(project.accountId)]);
@@ -650,8 +654,8 @@ export async function reconcileConfigGrants(project: Pick<ProjectRow, 'accountId
 /** Revoke `grants` that are still live (another write may have taken one already). */
 async function removeGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, grants: readonly Pick<FolderGrant, 'grantId'>[]): Promise<void> {
   if (grants.length === 0) return;
-  const { grants: held, general } = await listConfigRows(project.projectId);
-  const live = new Set<string | undefined>([...held.map((g) => g.grantId), ...general.map((r) => r.grantId)]);
+  const { grants: held, general, listed } = await listConfigRows(project.projectId);
+  const live = new Set<string | undefined>([...held.map((g) => g.grantId), ...general.map((r) => r.grantId), ...listed.map((r) => r.grantId)]);
   for (const g of grants) if (live.has(g.grantId)) await removeConfigGrant(project.accountId, g.grantId!);
 }
 

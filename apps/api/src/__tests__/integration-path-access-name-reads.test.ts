@@ -42,12 +42,13 @@ const { upsertResourceGrant } = await import('../iam');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { loadProjectRow } = await import('../projects/surface');
+const { ensureProjectDrive } = await import('../drives/service');
 const { seedPathAccess } = await import('../projects/path-access-seed');
 const { readableSync } = await import('../connectors/readable-sync');
 const { syncProjectConnectors } = await import('../connectors/sync');
 const { actorForUser } = await import('../iam/actor');
 const { eq, sql } = await import('drizzle-orm');
-const { configVolumes, projectSessions, projects } = await import('@kortix/db');
+const { configVolumes, connectorProjectPolicies, projectSessions, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 
 const world = pathAccessSeedWorld('kortix-name-reads-');
@@ -239,6 +240,45 @@ describe('a workspace that started closed (AD55)', () => {
     expect(await read(fx.as(w, plain.bearer), 'commands/report.md')).toEqual([403, 'list_only']);
     expect(await read(plainOwn, 'commands/report.md')).toEqual([403, 'list_only']);
     expect(await read(plainReached, 'commands/report.md')).toEqual(await read(plainReached, 'commands/synthetic-free.md'));
+    // Its access view of /Config names the role's row only to a person and a session that acts for one (AD82, AD85).
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    const listedFor = async (as: Workspace) => {
+      const r = await call(as, 'GET', `/v1/drives/${driveId}/access?path=/Config`);
+      expect(r.status).toBe(200);
+      return (r.body.general as Array<{ principalId: string | null; level: string }>).filter((g) => g.level === 'list').map((g) => g.principalId);
+    };
+    expect(await listedFor(w)).toEqual([roleId!]);
+    expect(await listedFor((await fx.myKortixSession(w, w.owner)).bearer)).toEqual([roleId!]);
+    expect(await listedFor(await reached(w.owner))).toEqual([]);
+  });
+
+  test("a person reads through an agent only what the agent reads under its own rules: a workspace rule that blocks or asks its file read, or the agent turned off, reads nothing through it (AD83)", async () => {
+    const reads = { ...FILES, 'agents/reader.yaml': FILES['agents/reader.yaml']!.replace('[project.read]', '[project.read, project.file.read]') };
+    const read = async (as: Workspace, path: string) => {
+      const r = await get(as, `/files/content?path=${path}`);
+      return [r.status, r.body.code];
+    };
+    /** `files`' workspace with a member who may run `reader`, which holds a read share of `triage`; the member's bearer. */
+    const world = async (files: Record<string, string>) => {
+      const { w } = await closedWorkspace(files);
+      const member = await personWithId(w, { actions: ['project.read', 'project.agent.read'] }, 'member');
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'reader', principalType: 'member', principalId: member.userId, grantedBy: w.owner });
+      const id = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'reader' });
+      await storeGrant(w, 'config', '/Config/skills/triage', { type: 'service_account', id }, 'read');
+      clearAuthorizeCaches();
+      return { w, as: fx.as(w, member.bearer) };
+    };
+    const { w, as } = await world(reads);
+    expect((await read(as, 'skills/triage/SKILL.md'))[0]).toBe(200);
+    for (const action of ['block', 'require_approval'] as const) {
+      const [rule] = await db.insert(connectorProjectPolicies).values({ projectId: w.projectId, match: 'kortix.files.content.get', action, position: 0 }).returning();
+      expect([action, await read(as, 'skills/triage/SKILL.md')]).toEqual([action, [403, 'list_only']]);
+      await db.delete(connectorProjectPolicies).where(eq(connectorProjectPolicies.policyId, rule!.policyId));
+    }
+    expect((await read(as, 'skills/triage/SKILL.md'))[0]).toBe(200);
+    // The agent turned off in its file: no session of it reads anything, so nothing is read through it.
+    const off = await world({ ...reads, 'agents/reader.yaml': reads['agents/reader.yaml']!.replace('    tools: "*"\n', '    tools: "*"\n    enabled: false\n') });
+    expect(await read(off.as, 'skills/triage/SKILL.md')).toEqual([403, 'list_only']);
   });
 
   test('the connector access views list the agent a person reads through running it (AD83), never one they may not run; the owner sees both', async () => {

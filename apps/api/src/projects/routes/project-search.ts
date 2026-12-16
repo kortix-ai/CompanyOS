@@ -96,8 +96,8 @@ export function registerProjectSearchRoutes(): void {
       const sessionId = callerKortixSessionId(c);
       const reader = sessionId
         ? await sessionSearchReader({ accountId: loaded.row.accountId, projectId, sessionId })
-        : await personSearchReader(drive, loaded.userId, mayOn(c, projectId), async () =>
-            usableDriveAgents((await actorFor(c, loaded.row.accountId)) ?? null, projectId),
+        : await personSearchReader(drive, loaded.userId, mayOn(c, projectId), async (opts) =>
+            usableDriveAgents((await actorFor(c, loaded.row.accountId)) ?? null, projectId, opts),
           );
       const result = await searchDriveIndex({ driveId: drive.driveId, query, under, limit, offset, reader });
       return c.json({ hits: result.hits, next_cursor: result.nextCursor }, 200);

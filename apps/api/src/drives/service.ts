@@ -992,8 +992,11 @@ export async function driveSubjectFor(
    * or an agent's.
    */
   human = false,
-  /** The agents the person may use (`filterAccessibleObjects`); absent: none. */
-  usableAgents: () => Promise<readonly string[]> = async () => [],
+  /**
+   * The agents the person may use (`filterAccessibleObjects`); absent: none.
+   * `person`: as AD83 reads them (drives/agent-drives.ts `usableDriveAgents`).
+   */
+  usableAgents: (opts?: { person?: boolean }) => Promise<readonly string[]> = async () => [],
   /**
    * The person's project rights the project folder follows (the request's own
    * credential, `projectCapabilityAllowed`); absent: no person reaches it here.
@@ -1012,8 +1015,9 @@ export async function driveSubjectFor(
   const [admin, groupIds, agents] = await Promise.all([
     may('write'),
     groupIdsOf(userId, drive.accountId),
-    // AD83 (`path_access` on): a person reads what each agent they may use reads, `shared_drives` on or off.
-    bound ? (shared ? sessionFacts(bound).then((s) => (s?.agentName ? [s.agentName] : [])) : []) : shared || state.pathAccess ? usableAgents() : [],
+    // AD83 (`path_access` on): a person reads what each agent they may use reads, `shared_drives` on or off; a key that
+    // acts as an agent uses none, and an agent whose rules do not read Files passes nothing on.
+    bound ? (shared ? sessionFacts(bound).then((s) => (s?.agentName ? [s.agentName] : [])) : []) : state.pathAccess ? usableAgents({ person: true }) : shared ? usableAgents() : [],
   ]);
   // `path_access` on: a share with the person or a team of theirs counts (A2.6), never for a session-bound credential (AD12).
   const people = { people: state.pathAccess };

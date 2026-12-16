@@ -19,6 +19,8 @@
  * text to show.
  */
 
+import { driveLimitRefusal, type DriveLimitRefusal } from '@kortix/sdk';
+
 /** What the file holds, as far as this tab knows: the entry version and its Markdown. */
 export type Known = { version: string | null; text: string };
 
@@ -31,16 +33,24 @@ export type DocSaveStatus =
   | SaveRefusal;
 
 /**
- * A refusal no retry can fix: the file is over the size limit, Files is full, or this user may
- * not write. The saver stops and keeps the edit; the next edit tries again.
+ * A refusal a quick retry cannot fix: the file is over the size limit, this user may not write,
+ * or storage is full: the plan's Files (`storageFull`) or Kortix's storage behind it
+ * (`storageCapacity`). The saver keeps the edit. Full storage frees up without an edit (files
+ * deleted elsewhere, Kortix adds room), so the saver tries it again every CAPACITY_RETRY_MS; the
+ * others wait for the next edit or ⌘S.
  */
-export type SaveRefusal = 'tooLarge' | 'storageFull' | 'denied';
+export type SaveRefusal = 'tooLarge' | 'storageFull' | 'storageCapacity' | 'denied';
+
+/** How often a save refused for full storage is tried again on its own. */
+export const CAPACITY_RETRY_MS = 60_000;
 
 /** The refusal `err` is, or null for an error a retry may fix (network, 5xx). */
 export function saveRefusal(err: unknown): SaveRefusal | null {
   const e = err as { status?: number; code?: string } | null;
   if (!e || typeof e !== 'object') return null;
   if (e.code === 'storage_limit_exceeded') return 'storageFull';
+  // Before the 403 check: the drive routes refuse it with 403, which is no access problem.
+  if (e.code === 'quota_exceeded') return 'storageCapacity';
   if (e.status === 413 || e.code === 'file_too_large' || e.code === 'publish_too_large') return 'tooLarge';
   if (e.status === 403) return 'denied';
   return null;
@@ -120,7 +130,7 @@ const ownTexts = new Map<string, string[]>();
 // replica-local: one browser tab.
 const landing = new Map<string, Promise<Known | null>>();
 // replica-local: one browser tab.
-const live = new Map<string, { settle(): Promise<void> }>();
+const live = new Map<string, { settle(): Promise<void>; flush(): void; blocked(): DriveLimitRefusal | null }>();
 
 /**
  * Before the server writes the file itself (a deck rename rewrites its `<title>`): the open
@@ -130,6 +140,13 @@ const live = new Map<string, { settle(): Promise<void> }>();
  */
 export const settleSaves = (artifactId: string): Promise<void> =>
   live.get(artifactId)?.settle() ?? Promise.resolve();
+
+/** The refusal for full storage that holds the open editor's edits, with its numbers; null when none does. */
+export const saveBlock = (artifactId: string): DriveLimitRefusal | null =>
+  live.get(artifactId)?.blocked() ?? null;
+
+/** Try again: the open editor saves what waits now (⌘S). */
+export const retrySave = (artifactId: string): void => live.get(artifactId)?.flush();
 
 /** A save makes `text` the newest; a load keeps the place it already has. */
 export function remember(artifactId: string, text: string, loaded = false) {
@@ -206,6 +223,8 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
   let failures = 0;
   /** The last save met a refusal no retry fixes: the edit waits for the next edit or ⌘S. */
   let refused = false;
+  /** Full storage refused the last save: the edit waits for the next try (CAPACITY_RETRY_MS). */
+  let blocked: DriveLimitRefusal | null = null;
   /** `settle` ran: the server writes the file next, and this tab reads it before checking it. */
   let held = false;
   let ended = -Infinity;
@@ -329,6 +348,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       known = wrote !== null && typeof wrote === 'object' ? wrote : { version: wrote, text };
       if (known.text !== text) remember(id, known.text);
       failures = 0;
+      blocked = null;
     } catch (err) {
       const now = deps.isConflict(err) ? await deps.read().catch(() => null) : null;
       const verdict = deps.isConflict(err)
@@ -336,16 +356,27 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
           ? reconcile(now, text, at.text)
           : 'theirs'
         : null;
+      const refusal = verdict ? null : saveRefusal(err);
+      // Only a refusal for full storage holds the block; any other outcome ends it.
+      blocked = null;
       if (verdict === 'theirs') {
         after = null;
         enterConflict();
-      } else if (!verdict && saveRefusal(err)) {
+      } else if (refusal === 'storageFull' || refusal === 'storageCapacity') {
+        // Keep the edit, say why, and try again later: never a quick retry, never "saved".
+        blocked = driveLimitRefusal(err);
+        queued = queued ?? text;
+        deps.onStatus(refusal);
+        after = CAPACITY_RETRY_MS;
+        failures = 0;
+        hand(null);
+      } else if (refusal) {
         // No retry can fix it: keep the edit, say why, and wait for the next edit or ⌘S.
         after = null;
         refused = true;
         failures = 0;
         if (queued === null) {
-          deps.onStatus(saveRefusal(err)!);
+          deps.onStatus(refusal);
           hand(null);
         }
       } else if (!verdict) {
@@ -491,6 +522,8 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     known: (): Known => known,
     /** Something is not in the file yet. */
     busy: () => debounce !== null || saving || next !== null || conflict || refused,
+    /** See {@link saveBlock}. */
+    blocked: () => blocked,
     /** See {@link settleSaves}. */
     settle(): Promise<void> {
       held = true;

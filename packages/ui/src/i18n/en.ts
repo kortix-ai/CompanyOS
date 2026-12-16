@@ -13332,12 +13332,6 @@ const catalog = {
     "trigger": "Trigger"
   },
   "botPage": {
-    "sessions": {
-      "heading": "{name}’s sessions",
-      "done": "Done",
-      "showMore": "Show more",
-      "untitled": "Untitled session"
-    },
     "title": "Agents",
     "description": "An agent works in the background and brings you the result.",
     "newBot": "New agent",
@@ -14341,37 +14335,6 @@ const catalog = {
       "reason": "Reason (optional)",
       "sent": "Requested — a person who may grant it decides",
       "failed": "The request did not go through."
-    }
-  },
-  "board": {
-    "title": "Channels",
-    "description": "Topic channels where people and agents work together.",
-    "loadFailed": "This channel did not load.",
-    "listFailed": "Channels did not load.",
-    "tryAgain": "Try again",
-    "threadLimit": "Too many threads are working in this channel. Try again when one finishes.",
-    "someone": "Someone",
-    "people": "People",
-    "agents": "Agents",
-    "placeholder": "Message {name}",
-    "intro": {
-      "title": "This is the start of {name}.",
-      "lead": "{name} answers every message here. @mention another agent to ask it instead.",
-      "noAgents": "Add an agent to this channel to put it to work."
-    },
-    "create": {
-      "title": "New channel",
-      "name": "Name",
-      "namePlaceholder": "launch-plan",
-      "nameTaken": "A channel with this name exists.",
-      "topic": "Topic",
-      "topicPlaceholder": "What this channel is for",
-      "agents": "Agents",
-      "agentsLoading": "Loading agents…",
-      "noAgents": "No agents you can use yet.",
-      "cancel": "Cancel",
-      "submit": "Create",
-      "failed": "The channel was not created."
     }
   }
 };

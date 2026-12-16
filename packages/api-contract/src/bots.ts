@@ -316,38 +316,11 @@ export const BotRunSchema = z.object({
   finished_at: z.string().nullable(),
   /** The task's plan as its session last wrote it; empty until it writes one. */
   steps: z.array(BotRunStepSchema),
-  /** The folder the agent filed the session in (`kortix board folder`); null or absent: none. Runs of one chat with the same name show together. */
-  folder: z.string().nullable().optional(),
 });
 export type BotRun = z.infer<typeof BotRunSchema>;
 
 export const BotRunListResponseSchema = z.object({ runs: z.array(BotRunSchema) });
 export type BotRunListResponse = z.infer<typeof BotRunListResponseSchema>;
-
-/** The longest folder name (`BotChatFolderBody.name`), in characters, after whitespace runs collapse and the ends are trimmed. */
-export const BOT_FOLDER_NAME_MAX = 60;
-
-/**
- * `PUT /sessions/:sessionId/chat-folder` (`kortix board folder`): file the calling session in a
- * folder of its chat, or take it out (`null`). A thread's worker names its whole thread (its own
- * run and the background work of the thread); any other session names only itself. Whitespace runs
- * collapse and the ends are trimmed; a name equal, in another case, to a folder the chat already
- * has takes that spelling. 1 to {@link BOT_FOLDER_NAME_MAX} characters, else `400 bot_invalid`.
- */
-export const BotChatFolderBodySchema = z.object({ name: z.string().max(1_000).nullable() }).strict();
-export type BotChatFolderBody = z.infer<typeof BotChatFolderBodySchema>;
-
-/** One folder of a chat: its name and how many sessions the chat's session lists show in it. */
-export const BotChatFolderSchema = z.object({ name: z.string(), sessions: z.number().int() });
-export type BotChatFolder = z.infer<typeof BotChatFolderSchema>;
-
-/** The answer to a folder write: the session's folder as stored (null: none), and the sessions in it now. */
-export const BotChatFolderSetResponseSchema = z.object({ folder: z.string().nullable(), sessions: z.number().int() });
-export type BotChatFolderSetResponse = z.infer<typeof BotChatFolderSetResponseSchema>;
-
-/** `GET /sessions/:sessionId/chat-folder`: the session's own folder, and every folder of its chat, newest first. */
-export const BotChatFolderListResponseSchema = z.object({ folder: z.string().nullable(), folders: z.array(BotChatFolderSchema) });
-export type BotChatFolderListResponse = z.infer<typeof BotChatFolderListResponseSchema>;
 
 /**
  * "Needs you": what the Bot asks a person to do.
@@ -861,9 +834,6 @@ export type PostPersonMessageBody = z.infer<typeof PostPersonMessageBodySchema>;
  *   else `404 bot_not_found` ("This session is not an agent chat or one of its tasks.").
  * - `GET  sessionList` `sessions.chatMessages.list`   → BotMessagesResponse. Same auth as
  *   `sessionPost`; the chat's whole history across every session; `q` filters.
- * - `PUT  sessionFolder` `sessions.chatFolder.set`     → BotChatFolderSetResponse (`BotChatFolderBody`).
- *   `GET  sessionFolder` `sessions.chatFolder.get`     → BotChatFolderListResponse. Only the session's own
- *   token (`403 bot_forbidden`); `404 bot_not_found` when the session is no run of an agent chat here.
  */
 export const BOT_MESSAGE_ROUTES = {
   list: '/{workspaceId}/bots/{botId}/messages',
@@ -871,6 +841,4 @@ export const BOT_MESSAGE_ROUTES = {
   personPost: '/{workspaceId}/bots/{botId}/messages',
   sessionPost: '/{workspaceId}/sessions/{sessionId}/chat-messages',
   sessionList: '/{workspaceId}/sessions/{sessionId}/chat-messages',
-  /** The calling session's folder (`kortix board folder`): `PUT` files it, `GET` lists the chat's folders. */
-  sessionFolder: '/{workspaceId}/sessions/{sessionId}/chat-folder',
 } as const;

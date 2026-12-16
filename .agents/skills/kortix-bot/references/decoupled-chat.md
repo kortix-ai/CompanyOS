@@ -118,28 +118,10 @@ A reply hands over the deliverable itself, never a report about it. `BotMessage.
 - The worker note says: the reply is the result, its first line says what was made, an artifact goes with
   `--artifact` and shows as a live preview, a file with `--file`, and never a review, handoff or summary file.
 
-#### Session folders
+#### Background sessions
 
-A worker files the sessions of one subject in a folder of the chat: `kortix board folder "<1-3 words>"`
-(`PUT …/sessions/:sid/chat-folder {name}`, `apps/cli/src/commands/chat-folder.ts`). Column
-`agent_chat_runs.folder` (nullable, 1-60 characters; migrations `20261215160114157_agent_chat_run_folder.sql` and
-`…160114257_validate_agent_chat_run_folder.sql`). Service: `setAgentChatRunFolder` in `runs.ts`.
-
-- A thread worker (`trigger: thread`) names its whole thread: every run of the chat with its `thread_root_id`.
-  Any other session names only its own run. `null` clears by the same rule.
-- A child run takes its parent's folder (`recordAgentChatChildRun`). A new worker of a thread takes the
-  thread's folder (`recordAgentChatSessionRun`, `bindWorkerRun`).
-- Whitespace runs collapse and the ends are trimmed. A name equal, in another case, to a folder the chat already
-  has takes that spelling (the chat row is locked for the write). `sessions` in the answer counts the
-  background sessions in the folder.
-- `GET …/sessions/:sid/chat-folder` answers `{folder, folders: [{name, sessions}]}`, the newest folder first.
-- Both routes answer only to the session's own token (`403 bot_forbidden`); `403 feature_disabled` with the flag
-  off; `404 bot_not_found` when the session is no run of an agent chat in the workspace, or a `chat` run (the
-  session from before threads, which starts work on every subject).
-- `BotRun.folder` carries it on the wire. The runs list (`loadChildRuns`) holds background sessions (`child`)
-  only: a worker's own session is never listed, so a folder shows once its thread starts a session.
 - The 1:1 note (revision 10) tells the worker to post "Starting it.", start one titled background session per
-  deliverable, file sessions of one subject with `kortix board folder`, post each result at once, and link a
+  deliverable, post each result at once, and link a
   finished session it started as `[<title>](<web address>/workspaces/<project_id>/sessions/<session_id>)`. The channel
   note keeps the ban on session links.
 
@@ -186,38 +168,9 @@ OpenAPI summaries say agent. A workspace API key's "bot" (a service account) is 
 - **Open:** quick consecutive messages each start a thread (grouping needs a product decision); notices are
   English only; the threaded composer takes Drive files but not device uploads, and has no "Remind me".
 
-## 8. Channels on the Board (flag `kortix_v2_ux`)
+## 8. Channels on the Board (removed 2026-12-16)
 
-A topic channel uses the same store and router. Contract: `packages/api-contract/src/board.ts`. Service:
-`apps/api/src/projects/lib/agent-bots/board-channels.ts`. Routes: `apps/api/src/projects/routes/board.ts`
-(`/v1/workspaces/:id/board/channels/*`). Migrations `20261215143100000_board_channels.sql` and
-`…143100100_validate_board_channels.sql`.
-
-| Concept | Lives in |
-|---|---|
-| The channel | `agent_chats` with `kind = 'channel'`, `agent_name` and `user_id` null. `agent_chat_channels`: name (unique per workspace), topic. |
-| Its agents | `agent_chat_members` (chat, agent slug), in the order added (`created_at`; one create keeps the order it was given). Listing an agent needs the right to use it (`400 board_invalid`, the answer for an unknown agent too, so a hidden agent never shows). |
-| A message | `agent_chat_messages`, plus `agent_name`: the agent a person addressed, or the agent that wrote it. |
-| A worker | `agent_chat_runs` `thread` run, plus `agent_name`; `requested_by_user_id` is the person whose message created it. |
-
-- Waking: `agent_name` in the body, else the first `@name` of the text that names an agent of the channel, else,
-  for a new thread only, the channel's lead agent: the first agent of its list that the poster may use
-  (`leadAgentOf`). A plain message starts work without an `@mention`. A channel with no agents (people only), or
-  none the poster may use, stores the message and queues no job. A reply that addresses no agent, in a thread
-  with no agent, is stored and queues no job.
-- One agent per thread: a reply reaches the thread's agent (its worker's, else the first one a person
-  addressed in it). An explicit other agent is `409 board_thread_agent`. A reply from a person who may not use
-  the thread's agent is stored and wakes nothing.
-- The worker runs as the poster of the message that created it; each reply's turn runs as its own poster, and
-  the worker reads who wrote it in a hidden note. Its chat note says it works in `#name`, who asked, and that
-  other people read its replies. A channel thread shows no asks: the note tells the worker to ask in its thread
-  reply, never with the `question` tool.
-- The thread cap counts a reply that wakes an agent in a thread with no worker yet: it starts that thread's
-  first worker. Routing jobs go on `agent-chat.channel-messages`.
-- A replacement worker reads an earlier worker of its thread (`isEarlierChatGeneration`) only when the same
-  person started both: one person's worker never reads another person's private worker session.
-- Access (v0): every person who may read the workspace's session content reads and posts. Every route is a
-  person's (`x-kortix-exposure: human`): an agent credential gets `403 operation_not_for_agents` from the agent
-  gate first; any other session credential `403 board_forbidden`.
-- Not built yet: the web and mobile channel views (other engineers), channel archive/delete, Slack mirrors, and
-  sharing a worker session with the other channel members (it stays private to its poster).
+The topic channels of `kortix_v2_ux` (sidebar section, `/workspaces/:id/channels/:channelId`, `/board/channels*`)
+are removed. The tables `agent_chat_channels` and `agent_chat_members` and the stored messages stay, and the
+published `@kortix/sdk` names stay `@deprecated`; their calls answer `404`. The router still reads
+`agent-chat.channel-messages`, so a message queued before the deploy is answered.

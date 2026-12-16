@@ -30442,12 +30442,6 @@
     "trigger": "触发器"
   },
   "botPage": {
-    "sessions": {
-      "heading": "{name} 的会话",
-      "done": "已完成",
-      "showMore": "显示更多",
-      "untitled": "未命名会话"
-    },
     "title": "智能体",
     "description": "智能体在后台工作，并把结果带给你。",
     "newBot": "新建智能体",
@@ -31550,37 +31544,6 @@
       "reason": "原因（可选）",
       "sent": "已请求 — 由有权授予的人决定",
       "failed": "请求未能发送。"
-    }
-  },
-  "board": {
-    "title": "频道",
-    "description": "人与智能体协作的主题频道。",
-    "loadFailed": "此频道未能加载。",
-    "listFailed": "频道未能加载。",
-    "tryAgain": "重试",
-    "threadLimit": "此频道中正在进行的话题太多。请在其中一个完成后重试。",
-    "someone": "某人",
-    "people": "成员",
-    "agents": "智能体",
-    "placeholder": "发消息到 {name}",
-    "intro": {
-      "title": "这是 {name} 的开始。",
-      "lead": "{name} 会回复这里的每条消息。如需询问其他智能体，请 @ 提及它。",
-      "noAgents": "为此频道添加一个智能体，让它开始工作。"
-    },
-    "create": {
-      "title": "新建频道",
-      "name": "名称",
-      "namePlaceholder": "launch-plan",
-      "nameTaken": "已存在同名频道。",
-      "topic": "主题",
-      "topicPlaceholder": "此频道的用途",
-      "agents": "智能体",
-      "agentsLoading": "正在加载智能体…",
-      "noAgents": "还没有你可以使用的智能体。",
-      "cancel": "取消",
-      "submit": "创建",
-      "failed": "频道未能创建。"
     }
   }
 }

@@ -80,8 +80,7 @@ function oneLine(text: string, max: number): string {
  * The chat note, at most `AGENT_CHAT_NOTE_MAX` characters. A thread's worker
  * (`threadRootId`) reads that it works on one thread, that `kortix board post`
  * posts there, and that `kortix board history --thread <root>` reads it. Long
- * work runs in one background session per deliverable, filed in a folder of
- * the chat (a thread's worker only: `kortix board folder`), and a finished one is
+ * work runs in one background session per deliverable, and a finished one is
  * linked in the reply by its full web address, which the mobile app opens too. It names
  * {@link AGENT_DRIVE_MOUNT} only when the folder can mount: the switch is on
  * and the server has Drive storage. The session's mount plan can still omit
@@ -105,7 +104,7 @@ export function agentChatNote(input: AgentChatNoteInput): string {
     '',
     '## How you work',
     '- A quick task (a reminder, a lookup, one change): do it now, then send ONE line with the outcome. Never announce it, and never start a background task for it.',
-    `- Long work, a session they ask for, or several things: post one short line ("Starting it."), then start one background session per deliverable (a website and a deck are two): the \`agent\` tool, \`run_in_background: true\`, and a brief whose first sentence is a short title, then the goal, inputs, what done means, output to \`${files}/\`.${root ? ' Sessions on one subject share a folder: `kortix board folder "<1-3 words>"`.' : ''}`,
+    `- Long work, a session they ask for, or several things: post one short line ("Starting it."), then start one background session per deliverable (a website and a deck are two): the \`agent\` tool, \`run_in_background: true\`, and a brief whose first sentence is a short title, then the goal, inputs, what done means, output to \`${files}/\`.`,
     '- Post each result once it is ready and checked against the ask; never wait for the others. Say in a few words what still runs.',
     `- When a session you started for them is done, say the outcome in one line ending with its link \`[<short title>](${input.webUrl}/workspaces/${input.projectId}/sessions/<session_id>)\`; never a bare id.`,
     '- Asked something while work runs: answer at once; `kortix board history` says what is going on.',

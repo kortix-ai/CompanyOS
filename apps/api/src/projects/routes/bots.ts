@@ -15,8 +15,7 @@
  * The DM of a chat (`BOT_MESSAGE_ROUTES`): the person reads it with
  * `GET /bots/:botId/messages`; the chat session and its runs post to it and
  * read it with their own token (`/sessions/:sessionId/chat-messages`):
- * projects/lib/agent-bots/messages.ts. A session files itself in a folder of
- * its chat with its own token (`/sessions/:sessionId/chat-folder`).
+ * projects/lib/agent-bots/messages.ts.
  *
  * Wire contract: @kortix/api-contract bots.ts. Errors: `404 bot_not_found`,
  * `403 bot_forbidden`, `400 bot_invalid`, `409 bot_exists`, body
@@ -28,11 +27,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import {
   BOT_LIMITS,
-  BOT_FOLDER_NAME_MAX,
   BOT_TASK_LIMITS,
-  BotChatFolderBodySchema,
-  BotChatFolderListResponseSchema,
-  BotChatFolderSetResponseSchema,
   BotChatSchema,
   BotMessagesQuerySchema,
   BotMessagesResponseSchema,
@@ -784,56 +779,6 @@ function registerBotMessageRoutes(): void {
       if (query instanceof Response) return query;
       return c.json(await botMessages.listSessionChatMessages(scope.project, scope.actor, param(c, 'sessionId'), query), 200);
     }, 'read'),
-  );
-
-  projectsApp.openapi(
-    createRoute({
-      method: 'put',
-      path: '/{workspaceId}/sessions/{sessionId}/chat-folder',
-      operationId: 'sessions.chatFolder.set',
-      'x-kortix-action': 'project.read',
-      'x-kortix-exposure': 'agent',
-      tags: ['bots'],
-      summary: 'File an agent session in a folder',
-      description:
-        "`kortix board folder`: a session of an agent chat files itself in a folder of the chat; `name: null` takes it out. A thread's worker " +
-        'names its whole thread (its own session and the background work of the thread); any other session names only itself. Background work ' +
-        "started later takes its parent's folder, and a new worker of the thread takes the thread's. Whitespace runs collapse and the ends are " +
-        `trimmed; 1-${BOT_FOLDER_NAME_MAX} characters, else \`400 bot_invalid\`. A name equal, in another case, to a folder the chat has takes that ` +
-        "spelling. `sessions`: how many sessions of the chat the folder lists now. Only the session's own token: `403 bot_forbidden` for any " +
-        'other caller, `404 bot_not_found` when the session is no session of an agent chat in this workspace. Flag `kortix_v2_ux`.',
-      ...auth,
-      request: {
-        params: sessionParams,
-        body: { content: { 'application/json': { schema: BotChatFolderBodySchema } }, required: true },
-      },
-      responses: { 200: json(BotChatFolderSetResponseSchema, 'The folder as stored'), ...BOT_ERRORS },
-    }),
-    handler(async (c, scope) => {
-      const body = await parseBody(c, BotChatFolderBodySchema);
-      if (body instanceof Response) return body;
-      return c.json(await bots.setAgentBotRunFolder(scope.project, scope.actor, param(c, 'sessionId'), body.name), 200);
-    }, 'read'),
-  );
-
-  projectsApp.openapi(
-    createRoute({
-      method: 'get',
-      path: '/{workspaceId}/sessions/{sessionId}/chat-folder',
-      operationId: 'sessions.chatFolder.get',
-      'x-kortix-action': 'project.read',
-      'x-kortix-exposure': 'agent',
-      tags: ['bots'],
-      summary: "List an agent chat's folders",
-      description:
-        '`kortix board folder ls`: the folder the session is filed in (`folder`, null when none) and every folder of its chat, each with the ' +
-        "number of sessions in it, the folder with the newest session first, at most 200. Only the session's own token: `403 bot_forbidden` for " +
-        'any other caller, `404 bot_not_found` when the session is no session of an agent chat in this workspace. Flag `kortix_v2_ux`.',
-      ...auth,
-      request: { params: sessionParams },
-      responses: { 200: json(BotChatFolderListResponseSchema, "The chat's folders"), ...BOT_ERRORS },
-    }),
-    handler(async (c, scope) => c.json(await bots.listAgentBotRunFolders(scope.project, scope.actor, param(c, 'sessionId')), 200), 'read'),
   );
 }
 

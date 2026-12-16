@@ -35,11 +35,6 @@
  * - A create that fails on the job's last attempt, or for good, leaves a
  *   `notice` in the thread.
  * - Jobs of one thread run in send order; another thread is not held.
- * - Session folders (`PUT|GET /sessions/:sid/chat-folder`): a thread's worker
- *   names its whole thread, a child only itself; later work inherits; another
- *   case takes the chat's spelling; null clears; only the session's own token.
- *   The runs list shows a thread's worker filed in a folder while its thread
- *   has no child run.
  *
  * Stubbed: the session create (the real one needs a model and a sandbox; the
  * fake records the run the way session create does), the drain kick, and the
@@ -904,114 +899,5 @@ describe('notices', () => {
     const noticeOf = async (root: string) => (await messagesOf()).filter((row) => row.source === 'notice' && row.threadRootId === root).map((row) => row.text);
     expect(await noticeOf(coded)).toEqual(['Ledger could not start: the workspace is out of credits. Add credits, then send it again.']);
     expect(await noticeOf(bare)).toEqual(['Ledger could not start: something went wrong. Send it again.']);
-  });
-});
-
-describe('session folders', () => {
-  // OWNER's chat with the agent, seeded with two threads: X with background work, Y without.
-  const ROOT_X = crypto.randomUUID();
-  const ROOT_Y = crypto.randomUUID();
-  const [workerX, childX1, childX2, workerX2, workerY, childY] = Array.from({ length: 6 }, () => crypto.randomUUID());
-  const tokens: Record<string, string> = {};
-  let folderChat = '';
-
-  const folderOf = async (sessionId: string) => (await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, sessionId)))[0]?.folder;
-  const setFolder = (sessionId: string, name: string | null, key = tokens[sessionId]!) => req('PUT', `/sessions/${sessionId}/chat-folder`, key, { name });
-  const mine = new Set<string>([workerX, childX1, childX2, workerX2, workerY, childY]);
-  /** The seeded runs the runs list shows (an earlier test may have opened OWNER's chat). */
-  const listed = async () => {
-    const res = await req('GET', '/bots/ledger/runs', keys[OWNER]!);
-    expect(res.status).toBe(200);
-    return (res.body.runs as Array<{ session_id: string; trigger: string; folder: string | null }>).filter((run) => mine.has(run.session_id));
-  };
-
-  beforeAll(async () => {
-    await db.insert(agentChats).values({ projectId: PROJECT, agentName: 'ledger', userId: OWNER }).onConflictDoNothing();
-    const [chat] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'ledger'), eq(agentChats.userId, OWNER)));
-    folderChat = chat!.chatId;
-    await insertSession(workerX, OWNER);
-    await recordAgentChatSessionRun({ chatId: folderChat, sessionId: workerX, userId: OWNER, title: 'Plan the launch', threadRootId: ROOT_X });
-    await insertSession(childX1, OWNER);
-    await recordAgentChatChildRun({ projectMetadata: FLAGS, sessionId: childX1, parentSessionId: workerX, brief: 'Draft the launch post.' });
-    await insertSession(workerY, OWNER);
-    await recordAgentChatSessionRun({ chatId: folderChat, sessionId: workerY, userId: OWNER, title: 'Book the venue', threadRootId: ROOT_Y });
-    for (const sessionId of [workerX, childX1, workerY]) tokens[sessionId] = await sessionKey(sessionId);
-  });
-
-  test("a thread's worker names its whole thread; a later child and a new worker of the thread take the folder", async () => {
-    const res = await setFolder(workerX, '  Launch \n\t plan ');
-    // The thread has background work, so its worker's own session is not listed: one session.
-    expect([res.status, res.body]).toEqual([200, { folder: 'Launch plan', sessions: 1 }]);
-    expect([await folderOf(workerX), await folderOf(childX1), await folderOf(workerY)]).toEqual(['Launch plan', 'Launch plan', null]);
-    await insertSession(childX2, OWNER);
-    await recordAgentChatChildRun({ projectMetadata: FLAGS, sessionId: childX2, parentSessionId: workerX, brief: 'Size the launch budget.' });
-    expect(await folderOf(childX2)).toBe('Launch plan');
-    await insertSession(workerX2, OWNER);
-    await recordAgentChatSessionRun({ chatId: folderChat, sessionId: workerX2, userId: OWNER, title: 'Plan the launch', threadRootId: ROOT_X });
-    expect(await folderOf(workerX2)).toBe('Launch plan');
-  });
-
-  test("a child names only itself; a name the chat holds in another case takes the chat's spelling", async () => {
-    const child = await setFolder(childX1, 'Launch assets');
-    expect([child.status, child.body]).toEqual([200, { folder: 'Launch assets', sessions: 1 }]);
-    expect([await folderOf(childX1), await folderOf(workerX), await folderOf(childX2)]).toEqual(['Launch assets', 'Launch plan', 'Launch plan']);
-    const joined = await setFolder(workerY, 'LAUNCH PLAN');
-    // childX2 only: a worker's own session is never listed.
-    expect([joined.status, joined.body]).toEqual([200, { folder: 'Launch plan', sessions: 1 }]);
-    expect(await folderOf(workerY)).toBe('Launch plan');
-  });
-
-  test("GET lists the folders, newest first; a filed worker's own session is never listed, its background session is", async () => {
-    const res = await req('GET', `/sessions/${workerY}/chat-folder`, tokens[workerY]!);
-    expect([res.status, res.body]).toEqual([200, { folder: 'Launch plan', folders: [{ name: 'Launch plan', sessions: 1 }, { name: 'Launch assets', sessions: 1 }] }]);
-    const before = await listed();
-    expect(before.map((run) => run.session_id).sort()).toEqual([childX1, childX2].sort());
-    await insertSession(childY, OWNER);
-    await recordAgentChatChildRun({ projectMetadata: FLAGS, sessionId: childY, parentSessionId: workerY, brief: 'Compare three venues.' });
-    expect(await folderOf(childY)).toBe('Launch plan');
-    const after = await listed();
-    expect(after.map((run) => run.session_id).sort()).toEqual([childX1, childX2, childY].sort());
-  });
-
-  test('a background session that runs another agent files itself but reads no folders of the chat', async () => {
-    const before = await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, childX1));
-    await db.update(projectSessions).set({ agentName: 'helper' }).where(eq(projectSessions.sessionId, childX1));
-    try {
-      const read = await req('GET', `/sessions/${childX1}/chat-folder`, tokens[childX1]!);
-      expect([read.status, read.body.code]).toEqual([403, 'bot_forbidden']);
-      expect((await setFolder(childX1, 'Launch assets')).status).toBe(200);
-    } finally {
-      await db.update(projectSessions).set({ agentName: before[0]!.agentName }).where(eq(projectSessions.sessionId, childX1));
-    }
-  });
-
-  test("null takes the worker's whole thread out; another session's token is 403, a session in no chat 404, a bad name 400", async () => {
-    const cleared = await setFolder(workerY, null);
-    expect([cleared.status, cleared.body]).toEqual([200, { folder: null, sessions: 0 }]);
-    expect([await folderOf(workerY), await folderOf(childY), await folderOf(childX2)]).toEqual([null, null, 'Launch plan']);
-    const other = await setFolder(childX1, 'Launch plan', tokens[workerY]);
-    expect([other.status, other.body.code]).toEqual([403, 'bot_forbidden']);
-    const otherRead = await req('GET', `/sessions/${childX1}/chat-folder`, tokens[workerY]!);
-    expect([otherRead.status, otherRead.body.code]).toEqual([403, 'bot_forbidden']);
-    const person = await setFolder(workerY, 'Launch plan', keys[OWNER]);
-    expect([person.status, person.body.code]).toEqual([403, 'bot_forbidden']);
-    expect(await folderOf(childX1)).toBe('Launch assets');
-    const stray = crypto.randomUUID();
-    await insertSession(stray, OWNER);
-    const strayKey = await sessionKey(stray);
-    const none = await setFolder(stray, 'Launch plan', strayKey);
-    expect([none.status, none.body.code]).toEqual([404, 'bot_not_found']);
-    // The chat's session from before threads starts work on every subject, so it takes no folder.
-    const earlier = crypto.randomUUID();
-    await insertSession(earlier, OWNER);
-    await db.insert(agentChatRuns).values({ chatId: folderChat, sessionId: earlier, trigger: 'chat', requestedByUserId: OWNER, title: 'Earlier chat.' });
-    const refused = await setFolder(earlier, 'Launch plan', await sessionKey(earlier));
-    expect([refused.status, refused.body.code]).toEqual([404, 'bot_not_found']);
-    expect(await folderOf(earlier)).toBeNull();
-    for (const name of ['   ', 'x'.repeat(61)]) {
-      const bad = await setFolder(workerY, name);
-      expect([bad.status, bad.body.code]).toEqual([400, 'bot_invalid']);
-    }
-    expect(await folderOf(workerY)).toBeNull();
   });
 });

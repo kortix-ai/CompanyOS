@@ -30442,12 +30442,6 @@
     "trigger": "Окидач"
   },
   "botPage": {
-    "sessions": {
-      "heading": "Сесије агента {name}",
-      "done": "Готово",
-      "showMore": "Прикажи више",
-      "untitled": "Сесија без наслова"
-    },
     "title": "Агенти",
     "description": "Агент ради у позадини и доноси вам резултат.",
     "newBot": "Нови агент",
@@ -31550,37 +31544,6 @@
       "reason": "Razlog (opciono)",
       "sent": "Zatraženo — odlučuje osoba koja može da ga odobri",
       "failed": "Zahtev nije poslat."
-    }
-  },
-  "board": {
-    "title": "Канали",
-    "description": "Тематски канали у којима људи и агенти раде заједно.",
-    "loadFailed": "Овај канал није учитан.",
-    "listFailed": "Канали нису учитани.",
-    "tryAgain": "Покушај поново",
-    "threadLimit": "Превише нити ради у овом каналу. Покушај поново када се једна заврши.",
-    "someone": "Неко",
-    "people": "Људи",
-    "agents": "Агенти",
-    "placeholder": "Порука за {name}",
-    "intro": {
-      "title": "Ово је почетак канала {name}.",
-      "lead": "{name} одговара на сваку поруку овде. Помени другог агента са @ да питаш њега.",
-      "noAgents": "Додај агента у овај канал да би почео да ради."
-    },
-    "create": {
-      "title": "Нови канал",
-      "name": "Назив",
-      "namePlaceholder": "launch-plan",
-      "nameTaken": "Канал са овим називом већ постоји.",
-      "topic": "Тема",
-      "topicPlaceholder": "Чему служи овај канал",
-      "agents": "Агенти",
-      "agentsLoading": "Учитавање агената…",
-      "noAgents": "Још нема агената које можеш да користиш.",
-      "cancel": "Откажи",
-      "submit": "Направи",
-      "failed": "Канал није направљен."
     }
   }
 }

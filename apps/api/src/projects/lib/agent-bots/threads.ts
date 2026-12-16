@@ -28,7 +28,7 @@
  *                    `…:<n>:retry-<k>` after that create failed for good k times
  *   delivery         `agent-chat:msg:<message_id>`
  *
- * A channel (`agent_chats.kind = 'channel'`, flag `kortix_v2_ux`, board-channels.ts)
+ * A channel (`agent_chats.kind = 'channel'`; removed 2026-12-16, what was queued before still runs)
  * uses the same router. Its thread's agent is its worker run's `agent_name`, else
  * the agent the message that woke it addressed (`agent_chat_messages.agent_name`).
  * A worker runs as the person whose message created it; a reply runs as its poster.
@@ -50,7 +50,7 @@ import { createSession, drainSessionLifecycleQueue, enqueueContinueSessionComman
 import { BOT_SESSION_SOURCE } from '../bots/keys';
 import type { ProjectRow } from '../serializers';
 import { sessionContinues, upsertAgentChat } from './chat';
-import { finishAgentChatRun, reopenAgentChatRun, threadFolderSql, type ReadyAgentChatTask } from './runs';
+import { finishAgentChatRun, reopenAgentChatRun, type ReadyAgentChatTask } from './runs';
 import { fileKindOf, postedFilePath, postThreadNotice, serializeChatMessage } from './messages';
 import { botKindOf } from './task-events';
 import {
@@ -150,22 +150,6 @@ export async function postPersonMessage(
 ): Promise<{ message: BotMessage; created: boolean }> {
   const chat = await upsertAgentChat(project.projectId, agent.slug, userId);
   return storePersonMessage(project, { chatId: chat.chatId, kind: 'dm' }, userId, body, agent);
-}
-
-/**
- * Store a person's message to a channel and queue its routing (board-channels.ts
- * checked the channel, the thread's agent and the caller's right to use it).
- * `agent`: the agent it wakes, stored on the row; null: it wakes nothing and no
- * job is queued. Same retry, reply and limit rules as {@link postPersonMessage}.
- */
-export async function postChannelPersonMessage(
-  project: ProjectRow,
-  chatId: string,
-  userId: string,
-  agent: ThreadAgent | null,
-  body: PostPersonMessageBody,
-): Promise<{ message: BotMessage; created: boolean }> {
-  return storePersonMessage(project, { chatId, kind: 'channel' }, userId, body, agent);
 }
 
 async function storePersonMessage(
@@ -654,7 +638,7 @@ async function currentWorkerCreate(projectId: string, base: string): Promise<Wor
 
 /**
  * Bind a created session to its thread as its worker: the `thread` run that
- * session create records, in the thread's folder. For a create whose run was
+ * session create records. For a create whose run was
  * never written (a best-effort insert failed) or was written as a `chat` run
  * (a replica from before threads ran the create).
  */
@@ -676,11 +660,10 @@ async function bindWorkerRun(
       // A channel's worker names its agent; a 1:1 run runs the chat's.
       agentName: chat.kind === 'channel' ? worker.agentSlug : null,
       title: title.slice(0, 200),
-      folder: threadFolderSql(chat.chatId, root),
     })
     .onConflictDoUpdate({
       target: agentChatRuns.sessionId,
-      set: { trigger: 'thread', threadRootId: root, folder: threadFolderSql(chat.chatId, root), updatedAt: new Date() },
+      set: { trigger: 'thread', threadRootId: root, updatedAt: new Date() },
       setWhere: and(eq(agentChatRuns.chatId, chat.chatId), eq(agentChatRuns.trigger, 'chat'), isNull(agentChatRuns.threadRootId)),
     });
 }

@@ -30442,12 +30442,6 @@
     "trigger": "Gatilho"
   },
   "botPage": {
-    "sessions": {
-      "heading": "Sessões de {name}",
-      "done": "Concluídas",
-      "showMore": "Mostrar mais",
-      "untitled": "Sessão sem título"
-    },
     "title": "Agentes",
     "description": "Um agente trabalha em segundo plano e traz o resultado para você.",
     "newBot": "Novo agente",
@@ -31550,37 +31544,6 @@
       "reason": "Motivo (opcional)",
       "sent": "Pedido — uma pessoa que pode concedê-lo decide",
       "failed": "O pedido não foi enviado."
-    }
-  },
-  "board": {
-    "title": "Canais",
-    "description": "Canais por tema onde pessoas e agentes trabalham juntos.",
-    "loadFailed": "Este canal não carregou.",
-    "listFailed": "Os canais não carregaram.",
-    "tryAgain": "Tentar novamente",
-    "threadLimit": "Há muitos tópicos em andamento neste canal. Tente de novo quando um terminar.",
-    "someone": "Alguém",
-    "people": "Pessoas",
-    "agents": "Agentes",
-    "placeholder": "Mensagem para {name}",
-    "intro": {
-      "title": "Este é o início de {name}.",
-      "lead": "{name} responde a todas as mensagens aqui. Mencione outro agente com @ para perguntar a ele.",
-      "noAgents": "Adicione um agente a este canal para colocá-lo para trabalhar."
-    },
-    "create": {
-      "title": "Novo canal",
-      "name": "Nome",
-      "namePlaceholder": "plano-lancamento",
-      "nameTaken": "Já existe um canal com este nome.",
-      "topic": "Tema",
-      "topicPlaceholder": "Para que serve este canal",
-      "agents": "Agentes",
-      "agentsLoading": "Carregando agentes…",
-      "noAgents": "Ainda não há agentes que você possa usar.",
-      "cancel": "Cancelar",
-      "submit": "Criar",
-      "failed": "O canal não foi criado."
     }
   }
 }

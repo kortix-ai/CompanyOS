@@ -18,7 +18,6 @@ import { Skeleton } from '../../primitives/skeleton';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
 import { createSessionOpenIntent } from '../sidebar/session-open-intent';
-import { AgentSessions } from './agent-sessions';
 import { botMatches } from './bot-nav-model';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { BotRowState, useBotRowPreview } from './bot-status';
@@ -82,7 +81,6 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
  * working ring; never a count). Above 10 Bots a search field sits on top.
  * What waits on the person (asks, results to review, what closed today) lives
  * on the Tasks page and in Review, not here.
- * Under the list, the open Agent's sessions (`AgentSessions`).
  *
  * One column, two hosts: the sidebar panel beside the rail, and the Bots
  * page's own column under the agent rail. The plain sidebar draws the same
@@ -171,7 +169,6 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
           <SidebarMenu aria-label={t('title')} className="gap-0.5" onKeyDown={moveBetweenRows}>
             {body}
           </SidebarMenu>
-          <AgentSessions projectId={projectId} botId={openBotId} as="div" />
         </div>
       </FadedScrollArea>
     </div>

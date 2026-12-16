@@ -236,8 +236,6 @@ export interface BotRun {
   finished_at: string | null;
   /** The task's plan, in order; empty until the task writes one. Absent from a server older than plans. */
   steps?: BotRunStep[];
-  /** The folder the Agent filed the run in; null when it filed none. Absent from a server older than folders. */
-  folder?: string | null;
 }
 
 /** `decision`: pick one of `options`. `review`: accept or reject a result. `permission`: allow an action. `report`: an FYI. */

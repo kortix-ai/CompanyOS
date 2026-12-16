@@ -26,7 +26,6 @@ import { ProjectRepositoryDisconnectedAlert } from '../repository-disconnected';
 import { NewAgentModalProvider } from './new-agent-modal-provider';
 import { ProjectBotNavItems, ProjectNavItems } from './project-nav-items';
 import { ProjectBotsNavItem } from './footer/project-bots-nav';
-import { ProjectBoardChannelsNav } from '../board/board-channels-nav';
 import { botIdForAgentChat, chatSidebarLayout } from '../bots/bot-nav-model';
 import { CustomizeSidebarModal } from './customize-sidebar-modal';
 import { ProjectSessionList } from './project-session-list';
@@ -576,11 +575,10 @@ function StandardProjectSidebar({
           </SidebarGroup>
 
           {kortixBot ? (
-            // Many Agents and Channels scroll in their own block: the session list below keeps at least 40% of the column.
+            // Many Agents scroll in their own block: the session list below keeps at least 40% of the column.
             <SidebarGroup className="max-h-3/5 shrink-0 overflow-y-auto py-0 pt-0.5 [scrollbar-width:none]">
               <SidebarMenu className="gap-0.5">
                 <ProjectBotsNavItem projectId={projectId} />
-                <ProjectBoardChannelsNav projectId={projectId} />
               </SidebarMenu>
             </SidebarGroup>
           ) : null}
@@ -609,7 +607,7 @@ function StandardProjectSidebar({
                 />
               </>
             ) : kortixBotFlag.isLoading ? null : (
-              // Always the last block: with `kortix_v2_ux` on it follows the Agents and the Channels.
+              // Always the last block: with `kortix_v2_ux` on it follows the Agents.
               <ProjectSessionList projectId={projectId} />
             )}
           </SidebarGroup>

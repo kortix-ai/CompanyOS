@@ -4,6 +4,7 @@ import {
   deleteDriveFile,
   type Drive,
   driveAccessRefusal,
+  driveListOnlyRefusal,
   driveWriteHeld,
   type FolderAccessView,
   type FolderGrant,
@@ -64,11 +65,13 @@ Subcommands:
         [--level read|write|manage] Give an agent, a person or a team access
                                     (default: read). An agent's sessions mount
                                     a Files folder shared with it.
-  share <path> --everyone | --role <key|id> [--level read|write|manage]
+  share <path> --everyone | --role <key|id> [--level list|read|write|manage]
                                     Set a config path's general access: what
                                     everyone in the workspace gets there, or
                                     what everyone with a role gets on /Config
                                     or on a file or folder directly in it.
+                                    On a Files folder: --everyone --level list
+                                    only. "No access" is unshare of the row.
   unshare <path> <grantId>          Stop one share or general access row (the
                                     id from \`access\`).
 
@@ -79,7 +82,8 @@ Options:
   --team <name|id>   share: a team of the account.
   --role <key|id>    share: a workspace role (manager, or a custom role's key).
   --everyone         share: everyone in the workspace (general access).
-  --level <level>    share: read (default), write or manage.
+  --level <level>    share: read (default), write or manage; list (names
+                     only) for --everyone or --role.
   --write            share: the same as --level write.
   --json             Emit the API payload as JSON.
   --workspace <id>   Operate on this workspace id (default: linked).
@@ -93,9 +97,13 @@ access says what everyone in the workspace, or everyone with a role, gets
 there. Workspace owners and admins manage every config path. A config change
 on a path you may only read is not saved: it becomes a suggestion that a
 person with write accepts (kortix cr ls --suggestions), and the command
-prints its change request and exits 3. A Files folder is not shared with the
-whole workspace. Sharing from inside a session works only in your own
-private session, and never on a config path.
+prints its change request and exits 3. Where Drive-style access is on,
+everyone in the workspace can list each ordinary folder and /Config by
+default ("Can list", \`list\` in \`ls\`): they see names and open nothing.
+Opening such an item fails with the \`kortix access ask\` command to send. A
+Files folder is not otherwise shared with the whole workspace. Sharing from
+inside a session works only in your own private session, and never on a
+config path.
 `;
 
 /** Paths in Files are absolute: `Agents/sales/x` means `/Agents/sales/x`. */
@@ -218,6 +226,9 @@ export async function runDrive(argv: string[]): Promise<number> {
     // A config write the API held as a suggestion: nothing saved, the change request, exit 3.
     const held = driveWriteHeld(err);
     if (held) return surfaceApiError(new HeldChangeError(held));
+    // "Can list" (AD82): the item shows by name only; the API's sentence names the `kortix access ask` command.
+    const listOnly = driveListOnlyRefusal(err);
+    if (listOnly) return refuse(403, 'list_only', terminalText(listOnly.message) || `Ask for access: ${listOnly.ask}`);
     const refusal = verb ? driveAccessRefusal(err) : null;
     if (refusal) return refuse(refusal.status, refusal.code, driveRefusalLine(refusal, refused));
     return surfaceApiError(err);

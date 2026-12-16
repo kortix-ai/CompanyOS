@@ -275,10 +275,6 @@ export const DRIVE_ACCESS_REFUSAL_CODES = [
   'config_tree_block_upload',
   'general_access_not_stored',
   'general_role_top_folder_only',
-  /** The caller sees the item by name only ("Can list"): {@link DriveAccessRefusal.requestAccess} names the request to send. */
-  'list_only',
-  'list_level_general_only',
-  'general_list_not_here',
 ] as const;
 
 export type DriveAccessRefusalCode = (typeof DRIVE_ACCESS_REFUSAL_CODES)[number];
@@ -289,13 +285,41 @@ export interface DriveAccessRefusal {
   status?: number;
   /** `files_reserved_name_taken`: the top-level folders that take a reserved name. */
   folders?: string[];
-  /**
-   * `list_only`: the access request to send for the item (`createGrantRequest`
-   * takes these fields): a folder grant on `<driveId>:<path>` at `level`.
-   */
-  requestAccess?: { resourceType: string; resourceId: string; level: string };
   /** The server's sentence for people. */
   message: string;
+}
+
+/**
+ * A read or a write of an item the caller sees by name only ("Can list",
+ * {@link FolderListedAccess}): 403 `list_only` with the access request to
+ * send. Read it off an error with {@link driveListOnlyRefusal}.
+ */
+export interface DriveListOnlyRefusal {
+  /** The access request to send: a folder grant on `<driveId>:<path>` at `level`. */
+  requestAccess: { resourceType: string; resourceId: string; level: string };
+  /** The CLI command that sends it (`kortix access ask …`). */
+  ask: string;
+  /** The server's sentence for people. */
+  message: string;
+}
+
+/**
+ * The "Can list" refusal an error carries ({@link DriveListOnlyRefusal}), or
+ * `null` when it is not one. Any read or write of Files or of a config path
+ * may answer it while Drive-style access is on.
+ */
+export function driveListOnlyRefusal(error: unknown): DriveListOnlyRefusal | null {
+  if (!error || typeof error !== 'object') return null;
+  const body = errorBody(error);
+  if (body.code !== 'list_only') return null;
+  const asked = body.request_access as { resource_type?: unknown; resource_id?: unknown; level?: unknown } | undefined;
+  if (!asked || typeof asked.resource_type !== 'string' || typeof asked.resource_id !== 'string' || typeof asked.level !== 'string') return null;
+  const message = (error as { message?: unknown }).message;
+  return {
+    requestAccess: { resourceType: asked.resource_type, resourceId: asked.resource_id, level: asked.level },
+    ask: typeof body.ask === 'string' ? body.ask : '',
+    message: typeof message === 'string' ? message : '',
+  };
 }
 
 const ACCESS_CODES: ReadonlySet<string> = new Set(DRIVE_ACCESS_REFUSAL_CODES);
@@ -323,16 +347,10 @@ export function driveAccessRefusal(error: unknown): DriveAccessRefusal | null {
   }
   if (!code || !ACCESS_CODES.has(code)) return null;
   const folders = Array.isArray(body.folders) && body.folders.every((f) => typeof f === 'string') ? { folders: body.folders as string[] } : {};
-  const asked = body.request_access as { resource_type?: unknown; resource_id?: unknown; level?: unknown } | undefined;
-  const requestAccess =
-    asked && typeof asked.resource_type === 'string' && typeof asked.resource_id === 'string' && typeof asked.level === 'string'
-      ? { requestAccess: { resourceType: asked.resource_type, resourceId: asked.resource_id, level: asked.level } }
-      : {};
   return {
     code: code as DriveAccessRefusalCode,
     ...(status !== undefined ? { status } : {}),
     ...folders,
-    ...requestAccess,
     message: typeof e.message === 'string' ? e.message : '',
   };
 }

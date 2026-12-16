@@ -129,6 +129,8 @@ function startApi() {
       }
       // A 403 with no code of its own: a write below write, and a read the API refuses.
       if (url.searchParams.get('path') === '/Locked/x.md') return Response.json({ error: 'Forbidden' }, { status: 403 });
+      // "Can list" (AD82): the name shows, a read answers 403 list_only with the request to send.
+      if (url.searchParams.get('path') === LISTED) return Response.json(LIST_ONLY, { status: 403 });
       // A save, a move and a delete in the config tree that the writer may only suggest: 202, the held answer.
       if (req.method === 'PUT' && url.pathname === `${drivePath}/files/content`) return Response.json(HELD, { status: 202 });
       if (req.method === 'POST' && url.pathname === `${drivePath}/files/move`) return Response.json(HELD, { status: 202 });
@@ -137,6 +139,17 @@ function startApi() {
     },
   });
 }
+
+const LISTED = '/Sales/plan.md';
+const LIST_ASK = `kortix access ask folder ${DRIVE_ID}:${LISTED} --level read --reason "<why>"`;
+const LIST_ONLY = {
+  error: true,
+  message: `You can see ${LISTED} in the list but not open it. Ask for access: ${LIST_ASK}`,
+  status: 403,
+  code: 'list_only',
+  request_access: { resource_type: 'folder', resource_id: `${DRIVE_ID}:${LISTED}`, level: 'read' },
+  ask: LIST_ASK,
+};
 
 async function runCli(args: string[], extraEnv: Record<string, string> = {}) {
   const proc = Bun.spawn({
@@ -286,8 +299,23 @@ describe('kortix drive share', () => {
     const off = await runCli(['drive', 'share', '/Sales', '--everyone']);
     expect([off.code, errors(off.stderr)]).toEqual([
       1,
-      '✗  General access is set on a config path (/Config and below) once Drive-style access is on for this workspace; share /Sales with an agent (--agent <name>).',
+      '✗  General access is set on a config path (/Config and below), and on a Files folder at list only (--everyone --level list), once Drive-style access is on for this workspace; share /Sales with an agent (--agent <name>).',
     ]);
+  });
+
+  test('"Can list" (AD82): --everyone --level list sets a Files folder\'s general access; list with one principal exits 2 before any call', async () => {
+    pathAccess = true;
+    const run = await runCli(['drive', 'share', '/Sales', '--everyone', '--level', 'list']);
+    expect([run.code, run.stdout.trim()]).toEqual([0, '✓  Shared /Sales with everyone in the workspace (list)']);
+    expect(shares).toEqual([{ path: '/Sales', principalType: 'workspace', level: 'list' }]);
+    const one = await runCli(['drive', 'share', '/Sales', '--agent', 'scout', '--level', 'list']);
+    expect([one.code, errors(one.stderr)]).toEqual([2, '✗  --level list is general access: pass --everyone or --role.']);
+    expect(shares).toHaveLength(1);
+  });
+
+  test('"Can list" (AD82): drive cat of an item seen by name only prints the API sentence with the kortix access ask command, exit 1', async () => {
+    const run = await runCli(['drive', 'cat', LISTED]);
+    expect([run.code, run.stdout, errors(run.stderr)]).toEqual([1, '', `✗  ${LIST_ONLY.message}`]);
   });
 
   test('usage errors exit 2 before any call: no principal, two principals, an unknown level, --write with another level', async () => {

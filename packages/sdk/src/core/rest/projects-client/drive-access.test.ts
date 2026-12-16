@@ -11,6 +11,7 @@ import {
   deleteDriveFile,
   driveAccessRefusal,
   driveLimitRefusal,
+  driveListOnlyRefusal,
   driveWriteHeld,
   getFolderAccess,
   listDriveFolder,
@@ -317,9 +318,6 @@ test('the refusal codes are exactly the listed ones; any other error is not an a
       'grantee_not_in_workspace',
       'key_scope_insufficient',
       'level_insufficient',
-      'general_list_not_here',
-      'list_level_general_only',
-      'list_only',
       'principal_not_accepted',
       'project_folder_follows_repository',
       'project_folder_not_shareable',
@@ -460,8 +458,10 @@ test('opening an item at "Can list" is a typed refusal that carries the access r
   const request_access = { resource_type: 'folder', resource_id: `${D}:/Sales/plan.md`, level: 'read' };
   respond(403, { error: true, message: 'You can see /Sales/plan.md in the list but not open it.', status: 403, code: 'list_only', request_access, ask: 'kortix access ask …' });
   const err = await getFolderAccess(D, '/Sales/plan.md').catch((e: unknown) => e);
-  const refusal = driveAccessRefusal(err);
-  expect(refusal?.code).toBe('list_only');
+  const refusal = driveListOnlyRefusal(err);
   expect(refusal?.requestAccess).toEqual({ resourceType: 'folder', resourceId: `${D}:/Sales/plan.md`, level: 'read' });
-  expect(DRIVE_ACCESS_REFUSAL_CODES).toContain('list_only');
+  expect(refusal?.ask).toBe('kortix access ask …');
+  // Not a sharing refusal: the code list a host maps exhaustively stays as it was.
+  expect(driveAccessRefusal(err)).toBeNull();
+  expect(driveListOnlyRefusal(new ApiError('Not found', { status: 404, code: '404' }))).toBeNull();
 });

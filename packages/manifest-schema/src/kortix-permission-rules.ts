@@ -57,34 +57,52 @@ const isTable = (value: unknown): value is Record<string, unknown> => value !== 
 
 /** True for a rule that names permissions (`workspace.*`), false for an operation or boundary rule. */
 export function isKortixPermissionRule(rule: unknown): boolean {
-  return isTable(rule) && typeof rule.match === 'string' && rule.match.trim().toLowerCase().startsWith(KORTIX_PERMISSION_RULE_PREFIX);
+  if (!isTable(rule) || typeof rule.match !== 'string') return false;
+  return rule.match.trimStart().slice(0, KORTIX_PERMISSION_RULE_PREFIX.length).toLowerCase() === KORTIX_PERMISSION_RULE_PREFIX;
 }
 
 /** The longest `match` a permission rule may have; a longer one is an error (`validateKortixPermissionRules`). */
 const KORTIX_PERMISSION_MATCH_MAX = 200;
+/** The most permission rules one set may hold; more is an error, and the set grants nothing. */
+const KORTIX_PERMISSION_RULES_MAX = 300;
 
 /**
- * `*` matches any run of characters, dots included; case is ignored. Linear
- * in the name: the literal parts between stars are found left to right, each
- * at its first place after the last (the first part at the start, the last at
- * the end). No regular expression, so no pattern backtracks.
+ * A glob, read once: `*` matches any run of characters, dots included; case
+ * is ignored. Linear in the name: the literal parts between stars are found
+ * left to right, each at its first place after the last (the first part at
+ * the start, the last at the end). No regular expression, so no pattern
+ * backtracks. Callers bound the glob's length first.
  */
-function globMatches(glob: string, name: string): boolean {
+function compileGlob(glob: string): (name: string) => boolean {
   const parts = glob.trim().toLowerCase().split('*');
-  const text = name.toLowerCase();
-  if (parts.length === 1) return text === parts[0];
   const first = parts[0]!;
   const last = parts[parts.length - 1]!;
-  if (text.length < first.length + last.length || !text.startsWith(first) || !text.endsWith(last)) return false;
-  let at = first.length;
-  const end = text.length - last.length;
-  for (const part of parts.slice(1, -1)) {
-    if (part === '') continue;
-    const found = text.indexOf(part, at);
-    if (found === -1 || found + part.length > end) return false;
-    at = found + part.length;
-  }
-  return true;
+  const middle = parts.slice(1, -1).filter((part) => part !== '');
+  return (name) => {
+    const text = name.toLowerCase();
+    if (parts.length === 1) return text === first;
+    if (text.length < first.length + last.length || !text.startsWith(first) || !text.endsWith(last)) return false;
+    let at = first.length;
+    const end = text.length - last.length;
+    for (const part of middle) {
+      const found = text.indexOf(part, at);
+      if (found === -1 || found + part.length > end) return false;
+      at = found + part.length;
+    }
+    return true;
+  };
+}
+
+const isAllow = (action: unknown) => typeof action === 'string' && action.trim().toLowerCase() === 'always_run';
+
+/**
+ * Which names one permission rule matches. A `match` over the length bound
+ * (a file that skipped validation) is never read: it fails closed, an Allow
+ * matching nothing and anything else matching every name.
+ */
+function ruleMatcher(rule: { match: string; action?: unknown }): (name: string) => boolean {
+  if (rule.match.length > KORTIX_PERMISSION_MATCH_MAX) return isAllow(rule.action) ? () => false : () => true;
+  return compileGlob(rule.match);
 }
 
 /** The rules of an inline set (`{ policies: [...] }`), or [] for anything else. */
@@ -100,11 +118,12 @@ function rulesOf(set: unknown): unknown[] {
  */
 export function kortixPermissionsFromRules(policies: readonly unknown[]): KortixPermissions {
   const rules = policies.filter(isKortixPermissionRule) as Array<{ match: string; action?: unknown }>;
-  if (rules.length === 0) return [];
+  // More rules than the bound (an error) grant nothing: the read stays bounded for a file that skipped validation.
+  if (rules.length === 0 || rules.length > KORTIX_PERMISSION_RULES_MAX) return [];
+  const compiled = rules.map((rule) => ({ allow: isAllow(rule.action), matches: ruleMatcher(rule) }));
   const held = EVERY_PERMISSION.filter((legacy) => {
     const name = toWorkspaceAction(legacy);
-    const rule = rules.find((candidate) => globMatches(candidate.match, name));
-    return typeof rule?.action === 'string' && rule.action.trim().toLowerCase() === 'always_run';
+    return compiled.find((rule) => rule.matches(name))?.allow === true;
   });
   return held.length === EVERY_PERMISSION.length ? 'all' : held;
 }
@@ -284,6 +303,15 @@ export function validateKortixPermissionRules(agents: unknown, path: string, iss
   for (const [agent, block] of Object.entries(agents)) {
     if (!isTable(block)) continue;
     const set = isTable(block.policy_sets) ? block.policy_sets[KORTIX_PERMISSION_CONNECTOR] : undefined;
+    const count = rulesOf(set).filter(isKortixPermissionRule).length;
+    if (count > KORTIX_PERMISSION_RULES_MAX) {
+      issues.push({
+        path: `${path}.${agent}.policy_sets.${KORTIX_PERMISSION_CONNECTOR}.policies`,
+        message: `a set holds at most ${KORTIX_PERMISSION_RULES_MAX} permission rules (\`workspace.…\`), not ${count}: with more it grants no permission.`,
+        severity: 'error',
+      });
+      continue;
+    }
     rulesOf(set).forEach((rule, index) => {
       if (!isKortixPermissionRule(rule)) return;
       const where = `${path}.${agent}.policy_sets.${KORTIX_PERMISSION_CONNECTOR}.policies[${index}]`;
@@ -296,7 +324,8 @@ export function validateKortixPermissionRules(agents: unknown, path: string, iss
       if (verb === 'require_approval') {
         issues.push({ path: `${where}.action`, message: 'a permission rule (`workspace.…`) is always_run or block: Ask is set on an operation\'s rule.', severity: 'error' });
       }
-      const named = EVERY_PERMISSION.filter((legacy) => globMatches(match, toWorkspaceAction(legacy)));
+      const matches = compileGlob(match);
+      const named = EVERY_PERMISSION.filter((legacy) => matches(toWorkspaceAction(legacy)));
       if (named.length === 0) {
         issues.push({ path: `${where}.match`, message: `"${match}" names no permission; the rule does nothing (see kortix validate --scopes).`, severity: 'warning' });
       } else if (verb === 'always_run' && named.every((legacy) => isHumanOnlyAction(legacy))) {

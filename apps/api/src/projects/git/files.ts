@@ -681,6 +681,9 @@ export async function readManifestFromRepo(
     /** Default true. False returns the root file alone, unresolved — for a
      *  caller degrading after a `ManifestImportError`, never as a first read. */
     resolveImports?: boolean;
+    /** One file read with this text in place of its text at `ref` (or added
+     *  there): the manifest a save of that file would land. Never cached. */
+    withFile?: { path: string; content: string };
   },
 ): Promise<{
   path: string;
@@ -733,15 +736,20 @@ export async function readManifestFromRepo(
     );
   }
   const revisions = new Map(lsTreeBlobs(listed.stdout).map((entry) => [entry.path, entry.revision]));
+  const withFile = opts?.withFile ? { path: normalizeTreePath(opts.withFile.path), content: opts.withFile.content } : null;
+  if (withFile?.path && lookup.includes(withFile.path)) revisions.set(withFile.path, WITH_FILE_REVISION);
   const winner = normalized.find((p) => revisions.has(p)) ?? (tomlPath && revisions.has(tomlPath) ? tomlPath : undefined);
   if (!winner) return null;
   const revision = revisions.get(winner);
   if (!revision) return null;
   // A blob is addressed by its own id: the same bytes at every commit.
-  const shown = await cachedGitRead(repoPath, revision, 'blob', winner, async () => {
-    await ensureStoreObjects(repoPath, [revision], { maxBytes: FILE_READ_MAX_BYTES });
-    return runGit(['show', `${treeSha ?? treeRef}:${winner}`], repoPath, false);
-  });
+  const shown =
+    revision === WITH_FILE_REVISION
+      ? { stdout: withFile!.content }
+      : await cachedGitRead(repoPath, revision, 'blob', winner, async () => {
+          await ensureStoreObjects(repoPath, [revision], { maxBytes: FILE_READ_MAX_BYTES });
+          return runGit(['show', `${treeSha ?? treeRef}:${winner}`], repoPath, false);
+        });
   const resolveCommit = () =>
     runGitCapture(['rev-parse', '--verify', '--quiet', `${treeSha ?? treeRef}^{commit}`], repoPath);
   const resolved = treeSha
@@ -779,9 +787,10 @@ export async function readManifestFromRepo(
     // push landing between the two reads would otherwise mix two revisions.
     await prefetchDeclaredImports(repoPath, commit ?? treeRef, rootRaw);
     // The root's text counts toward the characters the root and its imports may hold together.
+    const reader = gitManifestImportReader(repoPath, commit ?? treeRef);
     const imports = await resolveManifestImports(
-      { path: winner, raw: rootRaw, revision, text: shown.stdout },
-      gitManifestImportReader(repoPath, commit ?? treeRef),
+      { path: winner, raw: rootRaw, revision: withFile ? null : revision, text: shown.stdout },
+      withFile?.path ? readerWithFile(reader, { path: withFile.path, content: withFile.content }) : reader,
     );
     const content = serializeManifestObject(imports.raw);
     // Every reader parses `content` or reads `imports.raw`: past the parse bound, none of them reads it.
@@ -794,7 +803,7 @@ export async function readManifestFromRepo(
   // The session grant reconcile reads the manifest on every connector call and every prompt: a
   // workspace with 13 imports (~280 KB) spent ~25 ms of merge and re-serialization on each (dev
   // 2026-12-07). A failed merge is not kept: the next read merges again.
-  const { content, imports } = commit
+  const { content, imports } = commit && !withFile
     ? await cachedGitRead(repoPath, commit, 'manifest-imports', winner, mergeImports, { maxEntryBytes: MERGED_MANIFEST_CACHE_BYTES })
     : await mergeImports();
   const merged = { ...found, content, imports };
@@ -965,6 +974,23 @@ async function fetchDeclaredImports(repoPath: string, ref: string, paths: string
 }
 
 /** `ManifestImportReader` over a bare mirror at one fixed ref. */
+/** The blob revision `readManifestFromRepo` gives the `withFile` file: no git object has it. */
+const WITH_FILE_REVISION = 'with-file';
+
+/** `reader` with one file's text in place of its stored text, listed where its path falls. */
+function readerWithFile(reader: ManifestImportReader, file: { path: string; content: string }): ManifestImportReader {
+  return {
+    async list(path) {
+      const listed = (await reader.list(path)).filter((entry) => entry.path !== file.path);
+      const under = file.path === path || file.path.startsWith(`${path.replace(/\/+$/, '')}/`);
+      return under ? [...listed, { path: file.path, revision: null }].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) : listed;
+    },
+    async read(path) {
+      return path === file.path ? file.content : reader.read(path);
+    },
+  };
+}
+
 function gitManifestImportReader(repoPath: string, ref: string): ManifestImportReader {
   // `ref` is the commit the root manifest was read at, so reads are cacheable
   // under it whenever it is a full SHA.

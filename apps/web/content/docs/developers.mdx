@@ -10174,13 +10174,15 @@ A rule whose `match` starts with `workspace.` names permissions, not operations.
 dots included: `workspace.*` matches every permission an agent may hold, and `workspace.session.*` the session
 permissions and their nested groups. The first rule that matches a permission decides it: Allow (`always_run`) or
 Block (`block`). A permission no rule matches is blocked, and no permission rule is Off. Ask (`require_approval`) on
-a permission rule is an error: Ask is set on an operation's rule. The conversion is exact: `"*"` becomes
+a permission rule is an error: Ask is set on an operation's rule. A `match` holds at most 200 characters and a set at
+most 300 permission rules; past either bound validation errs, and a file that skipped it fails closed (that Allow
+matches nothing, that Block matches every permission, more rules grant nothing). The conversion is exact: `"*"` becomes
 `{ match: "workspace.*", action: always_run }`, and a list becomes one Allow rule per permission it grants, then
 `{ match: "workspace.*", action: block }`. A key the rules cannot say exactly (beside a shared `kortix` set, with an
 entry that grants nothing) stays, and `POST /v1/workspaces/<workspace_id>/manifest/validate` says why.
 
 In either form you give an agent only the Kortix permissions you hold yourself, an action only a person takes
 included. Every save of an agent file through Kortix checks it: `PUT
-/v1/workspaces/<workspace_id>/agents/<name>/config`, `POST .../config/changes` (a Files save, the CLI) and a change
-request's merge. A save that adds a permission you do not hold answers `403 grant_exceeds_own_access` naming it, as
+/v1/workspaces/<workspace_id>/agents/<name>/config`, `POST .../config/changes` (the CLI), `PUT .../files/content` (the
+file editor) and a change request's merge. A save that adds a permission you do not hold answers `403 grant_exceeds_own_access` naming it, as
 `POST .../agents/<name>/grants` does.

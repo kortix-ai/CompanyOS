@@ -71,7 +71,7 @@ import {
   withConfigGrantLock,
 } from '../../iam/path-access';
 import { activeAgentServiceAccountId, ensureAgentServiceAccount } from '../../repositories/service-accounts';
-import { moveAgentRoles, startNewAgentRole } from '../../iam/agent-default-role';
+import { agentHoldsRole, moveAgentRoles, startNewAgentRole } from '../../iam/agent-default-role';
 import { type FolderPrincipalType, pathWithinFolder } from '../../drives/folders';
 import { agentFilesFolder } from '../agent-files';
 import type { ProjectRow } from '../lib/serializers';
@@ -196,17 +196,23 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
   // AD86, with the flag on: a new agent starts as member (before its seed, which its role caps), and a renamed one keeps
   // its role. With it off, roles stay as they are: a new agent holds none, which reads as `agent-default`.
   // A name the base declares (a disabled agent too) is no new agent and no rename target: its roles stay. A role row
-  // changes only for a writer who may change it (`mayChangeRoles`, the authority IAM asks to assign each one): a rename
-  // moves roles when the writer may change those of both identities, else the new name starts as a new agent; a new
-  // agent's identity drops an earlier agent's roles only for such a writer, else it keeps them and gets none added. An
-  // identity with no role row always starts as member: a narrower reach than no row.
+  // changes only for a writer who may change it (`mayChangeRoles`, the authority IAM asks to assign each one). A rename
+  // moves roles when the old identity holds one (`agentHoldsRole`) and the writer may change those of both identities;
+  // else the new name starts as a new agent. A new agent's identity drops an earlier agent's roles only for such a
+  // writer, else it keeps them and gets none added. An identity with no role row always starts as member: a narrower
+  // reach than no row.
   if (input.on) {
     const mayChange = async (accounts: ReadonlyArray<string | null>) => {
       const held = accounts.filter((id): id is string => id !== null);
       return !input.mayChangeRoles || (await input.mayChangeRoles(held));
     };
     const roleRename = renamed && rename && !input.declaredBefore(stemOf(rename.to)!) ? renamed : null;
-    const movesRoles = roleRename !== null && (await mayChange([roleRename.from, roleRename.to]));
+    // Only a role moves: an old identity with none (or no identity) leaves the new name to start as member.
+    const movesRoles =
+      roleRename !== null &&
+      roleRename.from !== null &&
+      (await agentHoldsRole(project.accountId, roleRename.from)) &&
+      (await mayChange([roleRename.from, roleRename.to]));
     for (const f of fresh) {
       const startsNew = f.renamedTo ? roleRename !== null && !movesRoles : f.created && !input.declaredBefore(f.name);
       if (startsNew && f.serviceAccountId && (await mayChange([f.serviceAccountId]))) {

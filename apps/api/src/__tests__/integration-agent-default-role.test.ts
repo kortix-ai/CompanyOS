@@ -319,6 +319,19 @@ describe.if(hasDatabase)('AD86: the agent-default role', () => {
     expect([await rolesOf(target), await rolesOf(scout)]).toEqual([['admin'], ['member']]);
   });
 
+  test('path_access on: a rename of an agent that holds no role starts the new name as member, for any writer', async () => {
+    const manager = actorForUser(FLAG_MANAGER, FLAG_PROJECT_ACCOUNT);
+    // An identity with no role row reads as the agent default (every action an agent may hold): no role moves, the new name starts as member.
+    await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'wanderer' });
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['nomad'], removed: ['wanderer'], before: ['wanderer'], after: ['nomad'], writer: manager });
+    const nomad = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'nomad' });
+    expect(await rolesOf(nomad)).toEqual(['member']);
+    // The same for an agent that never had an identity.
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['drifter'], removed: ['ghost'], before: ['ghost'], after: ['drifter'], writer: manager });
+    const drifter = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'drifter' });
+    expect(await rolesOf(drifter)).toEqual(['member']);
+  });
+
   test('path_access off: a new agent holds no role, which reads as agent-default', async () => {
     await saveAgents(PROJECT, ACCOUNT, false, { added: ['fresh'], before: [], after: ['fresh'] });
     const fresh = await ensureAgentServiceAccount({ accountId: ACCOUNT, projectId: PROJECT, agentName: 'fresh' });

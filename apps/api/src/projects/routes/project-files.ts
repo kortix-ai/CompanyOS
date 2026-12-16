@@ -63,6 +63,7 @@ import { RepoFileNotFoundError, rankFileNameMatches } from '../git/files';
 import { CONFIG_VOLUME_SERVED_CODE } from '../manifest-io';
 import { levelReadRules, refusedServedConfigPaths, servedConfigWriteRule, volumeServedWriteRule } from '../lib/config-volume-head';
 import { levelOpensPath } from '../config-source/config-paths';
+import { assertFileSaveGivesNoGrant } from '../config-source/file-save-grants';
 import { configFolderOf } from '../../shared/config-folders';
 import type { ProjectRow } from '../lib/serializers';
 import { revisionConflictMessage, saveConfigChange } from '../lib/config-save';
@@ -523,6 +524,10 @@ export function registerProjectFilesRoutes(): void {
       const syntaxError = body.ref === loaded.row.defaultBranch ? manifestSyntaxErrorOf(path, body.content, loaded.row.manifestPath) : null;
       if (syntaxError) return c.json({ error: syntaxError, code: 'manifest_invalid' }, 409);
       if (target.store === 'volume') return saveFileOnVolume(c, loaded, target.head, path, body.content, body.expected_revision);
+      // The commit lands on the default branch with no merge: the grant ceiling of the shared config save runs here.
+      if (body.ref === loaded.row.defaultBranch) {
+        await assertFileSaveGivesNoGrant(loaded.actor, target.project, body.ref, { path, content: body.content });
+      }
       try {
         const result = await commitFileToBranch(target.project, {
           path, content: body.content, branch: body.ref,

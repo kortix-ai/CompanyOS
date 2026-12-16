@@ -227,6 +227,23 @@ describe('a permission rule\'s match is a glob read in linear time', () => {
     expect(performance.now() - started).toBeLessThan(500);
   });
 
+  test('a file that skipped validation: a match over 200 characters is read at once, and fails closed', () => {
+    const huge = `workspace.${'*'.repeat(1_000_000)}x`;
+    const started = performance.now();
+    // An Allow that long matches nothing; a Block that long matches everything left.
+    expect(kortixPermissionsFromRules([{ match: huge, action: 'always_run' }, { match: 'workspace.session.read', action: 'always_run' }])).toEqual(['project.session.read']);
+    expect(kortixPermissionsFromRules([{ match: huge, action: 'block' }, ALLOW_ALL])).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  test('more than 300 permission rules: the set grants nothing, and validation says why', () => {
+    const many = Array.from({ length: 301 }, (_, i) => ({ match: `workspace.nope${i}`, action: 'block' }));
+    expect(kortixPermissionsFromRules([...many, ALLOW_ALL])).toEqual([]);
+    expect(kortixPermissionsFromRules([...many.slice(2), ALLOW_ALL])).toBe('all');
+    const text = file(`    policy_sets:\n      kortix:\n        policies:\n${many.map((r) => `          - { match: ${r.match}, action: block }\n`).join('')}`);
+    expect(validateManifest(text).issues).toContainEqual(expect.objectContaining({ path: 'agents.a.policy_sets.kortix.policies', severity: 'error' }));
+  });
+
   test('a match longer than 200 characters is an error', () => {
     const text = file(`    policy_sets:\n      kortix:\n        policies:\n          - { match: "workspace.${'a'.repeat(200)}", action: block }\n`);
     expect(validateManifest(text).issues).toContainEqual(

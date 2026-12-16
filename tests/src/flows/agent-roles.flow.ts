@@ -39,6 +39,7 @@ const FEATURES = '/v1/admin/api/projects/:id/features';
 const CONTENT = '/v1/workspaces/:projectId/files/content';
 const VERSIONS = '/v1/workspaces/:projectId/config/versions';
 const CHANGES = '/v1/workspaces/:projectId/config/changes';
+const FILE_CONTENT = '/v1/workspaces/:projectId/files/content';
 
 type RoleRow = { assignment_id: string; role_key: string; scope_type: string; source: string; object_type: string | null };
 type Issue = { path: string; message: string; severity: 'error' | 'warning'; fix?: string };
@@ -354,6 +355,8 @@ flow(
       `GET ${AGENT_CONFIG}`,
       `PUT ${AGENT_CONFIG}`,
       `POST ${AGENT_GRANTS}`,
+      `GET ${FILE_CONTENT}`,
+      `PUT ${FILE_CONTENT}`,
       'GET /v1/accounts/:accountId/iam/agent-identities',
       'GET /v1/connectors/workspaces/:projectId/catalog',
       'GET /v1/workspaces/:projectId/sessions',
@@ -429,7 +432,7 @@ flow(
         if (block.includes('policy_sets')) fail('no policy_sets', block);
       });
 
-      await ctx.step('a project manager (no workspace.session.list, no workspace.token.create) PUTs auditor with either added → 403 grant_exceeds_own_access naming it; main is unchanged; without them → 200', async () => {
+      await ctx.step('a project manager (no workspace.session.list, no workspace.token.create) PUTs auditor with either added, or saves kortix.yaml with workspace.session.list added through the file editor (PUT /files/content) → 403 grant_exceeds_own_access naming it; main is unchanged; without them → 200', async () => {
         const manager = await team.addMember('member');
         await team.grantProjectRole(p, manager.userId!, 'manager');
         const before = await manifestOnMain(world);
@@ -446,6 +449,19 @@ flow(
           { params: { projectId: p, agentName: 'auditor' }, timeoutMs: 60_000 },
         );
         peopleOnly.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.token.create');
+        if ((await manifestOnMain(world)) !== before) fail('main is unchanged', 'it moved');
+        // The file editor on this git-served workspace commits kortix.yaml to main: the same comparison.
+        const read = (await ctx.client.as(manager).get(FILE_CONTENT, { params: { projectId: p }, query: { path: 'kortix.yaml' } }))
+          .status(200)
+          .json<{ ref: string; content: string; revision: string }>();
+        const widened = read.content.replace(/(\n\s*kortix_permissions:\n(\s*)- workspace\.session\.read\n)/, '$1$2- workspace.session.list\n');
+        if (widened === read.content) fail('the editor text gains workspace.session.list', read.content);
+        const edited = await ctx.client.as(manager).put(
+          FILE_CONTENT,
+          { path: 'kortix.yaml', ref: read.ref, content: widened, expected_revision: read.revision },
+          { params: { projectId: p }, timeoutMs: 60_000 },
+        );
+        edited.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.session.list');
         if ((await manifestOnMain(world)) !== before) fail('main is unchanged', 'it moved');
         // What the agent already holds, or what the manager holds, saves.
         (await ctx.client.as(manager).put(

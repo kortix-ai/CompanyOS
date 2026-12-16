@@ -82,15 +82,36 @@ export async function startNewAgentRole(args: { accountId: string; projectId: st
 }
 
 /**
+ * Whether an agent's service account holds a live role: an objectless row of
+ * any role but `agent-default`, which reads as no role (the engine's
+ * activation, `actor.ts`). A rename moves roles only from an identity that
+ * holds one (config-grant-upkeep.ts); else the new name starts as member.
+ */
+export async function agentHoldsRole(accountId: string, serviceAccountId: string): Promise<boolean> {
+  const rows = (await db.execute(sql`
+    select 1 as held
+      from kortix.role_assignments ra
+      join kortix.roles r on r.role_id = ra.role_id
+     where ra.account_id = ${accountId}
+       and ra.principal_type = 'service_account'
+       and ra.principal_id = ${serviceAccountId}
+       and ra.object_type is null
+       and (ra.expires_at is null or ra.expires_at > now())
+       and not (r.account_id is null and r.key = ${AGENT_DEFAULT_ROLE_KEY})
+     limit 1`)) as unknown as Array<{ held: number }>;
+  return rows.length > 0;
+}
+
+/**
  * A renamed agent keeps its role (AD86), where `path_access` is on: the roles
- * of the old name's service account (`from`, null when it had none) replace
- * those of the new name's (`to`, a name the base did not declare). Otherwise a
- * rename would drop a role and read as `agent-default`, a wider reach, for
- * anyone who may rename the file. The caller moves them only for a writer who
- * may assign every one (`writerMayChangeRolesOf`): renaming an agent never
- * hands its account `admin` or custom role to a name the writer picked.
- * Object grants are no role and stay (config-grant-upkeep.ts moves those).
- * Never throws; a failure is logged.
+ * of the old name's service account (`from`) replace those of the new name's
+ * (`to`, a name the base did not declare). Otherwise a rename would drop a
+ * role and read as `agent-default`, a wider reach, for anyone who may rename
+ * the file. The caller moves them only when `from` holds a role
+ * (`agentHoldsRole`) and the writer may change the rows of both identities
+ * (`writerMayChangeRolesOf`): renaming an agent never hands a custom role or a
+ * `manager` row to a name the writer picked. Object grants are no role and
+ * stay (config-grant-upkeep.ts moves those). Never throws; a failure is logged.
  */
 export async function moveAgentRoles(args: { accountId: string; projectId: string; from: string | null; to: string }): Promise<void> {
   if (args.from === args.to) return;

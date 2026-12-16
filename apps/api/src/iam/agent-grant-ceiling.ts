@@ -163,12 +163,38 @@ export async function kortixPermissionBeyondCaller(
  * {@link kortixPermissionBeyondCaller} for every agent a write leaves
  * declared: the first agent and the action, or null. The shared config save
  * (`config-source/apply-change.ts` check 4) and a change request's merge ask
- * it of every writer a governed agent's ceiling does not already bound, so
- * no way to change an agent file through Kortix (the agent page, a Files
- * save, the CLI, a merge) gives an agent more than its writer holds. My
+ * it of every writer a governed agent's ceiling does not already bound, and
+ * the file editor's commit on a workspace served from git asks it too
+ * (`assertWriterMayGiveGrants`), so no way to change an agent file through
+ * Kortix (the agent page, a Files save, the CLI, a merge) gives an agent more
+ * than its writer holds. A `git push` to the default branch is not read here. My
  * Kortix is not asked: its grant is the platform's, not the file's, and a
  * session of it never exceeds the person who launched it (`authorize` 5a).
  */
+/**
+ * The ceiling of any save that changes the agent grants a manifest holds,
+ * `before` to `after`: a governed agent grants only what it holds
+ * ({@link assertNoGrantEscalationBy}, 403 `agent_grant_escalation`); every
+ * other writer gives an agent only the Kortix permissions it holds
+ * ({@link kortixPermissionsBeyondCaller}, 403 `grant_exceeds_own_access`).
+ * For a save path that runs neither check of its own (the file editor's
+ * commit on a workspace served from git).
+ */
+export async function assertWriterMayGiveGrants(
+  actor: Actor,
+  projectId: string,
+  before: Map<string, AgentGrant>,
+  after: Map<string, AgentGrant>,
+): Promise<void> {
+  const credential = actor.credential;
+  const governed = credential.kind === 'agent_session' && credential.agentPrincipal === true && credential.agentGrant ? { actor, grant: credential.agentGrant } : null;
+  if (governed) return assertNoGrantEscalationBy(governed, projectId, before, after);
+  const beyond = await kortixPermissionsBeyondCaller(actor, projectId, before, after);
+  if (beyond) {
+    throw buildDenialError(beyond.action, 'grant_exceeds_own_access', `You do not hold ${beyond.action} yourself, so you cannot give it to agent "${beyond.agent}".`);
+  }
+}
+
 export async function kortixPermissionsBeyondCaller(
   actor: Actor,
   projectId: string,

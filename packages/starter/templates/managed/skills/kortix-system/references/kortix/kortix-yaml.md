@@ -134,11 +134,18 @@ imports:
   `imports`.
 - One name lives in one file. A duplicate fails the whole manifest.
 - A dashboard, CLI or API edit lands in the file that declares the entry;
-  a new entry lands in `kortix.yaml`. With Drive-style access on, a new agent goes in `agents/<name>.yaml` only (anywhere else: `422 config_agent_file_invalid`).
+  a new entry lands in `kortix.yaml`, or with Drive-style access on, in its own file.
 - One file per agent: `agents/<name>.yaml` (or `.yml`) beside `kortix.yaml`
   holds only `agents: { <name>: ... }`, prompt and permission lines included.
   Any other key or agent in it is a warning. Write a multi-line `prompt` as a
   literal block (`prompt: |`); Kortix saves it that way too.
+- With Drive-style access on, every entry has its own file and `kortix.yaml`
+  keeps root keys and `imports:`: `agents/<name>.yaml`,
+  `connectors/<slug>/connector.yaml` (imported by its path),
+  `triggers/<slug>.yaml`, `app-configs/<slug>.yaml`, and `<name>.yaml` in
+  `environments/`, `tools/`, `commands/`, `extensions/`. Declared anywhere
+  else: `422 config_agent_file_invalid` (an agent) or
+  `422 config_resource_file_invalid`, whose `belongs_in` names the file.
 
 ## env
 

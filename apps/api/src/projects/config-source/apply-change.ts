@@ -207,7 +207,7 @@ import {
   type ConfigVersionId,
 } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
-import { newManifestErrors, parseManifestText, validateManifest, type ManifestIssue } from '@kortix/manifest-schema';
+import { RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS, RESOURCE_NOUNS, type ResourceCollection, isOwnResourceFile, manifestRootDir, isResourceFileStem, newManifestErrors, parseManifestText, resourceFilePath, validateManifest, type ManifestIssue } from '@kortix/manifest-schema';
 import { withoutListedNames } from '../lib/manifest-health';
 import { structuredPatch } from 'diff';
 import { createHash } from 'node:crypto';
@@ -271,7 +271,7 @@ import { boundedIssues } from '../../openapi';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { grantNewlyHolds } from '../agents/automerge-grant';
 import { declaredAgentNamesOfManifestText, grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
-import { agentFilePath } from '../agent-files';
+import { agentFilePath, entryIds } from '../agent-files';
 import { bytesOutsideSectionsChanged, ownFileAgents, requiredManifestActions } from '../change-request-policy';
 import {
   CONFIG_FILE_MAX_BYTES,
@@ -698,7 +698,7 @@ async function checkAt(
   const pathRefusal =
     configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
     (await folderRefusal(planned, on)) ??
-    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on)) ?? misplacedAgentRefusal(before, compiled, root)) : null);
+    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on)) ?? (await misplacedRefusalSeen(before, compiled, root, facts ? shownTo(named, readsPath({ actor, project, principal: facts }, root)) : null))) : null);
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const other = (refused: ConfigChangeRefused | null): PersonRefusal | null => (refused ? { refused, access: false, holdable: false } : null);
   const otherRefusal = async (): Promise<PersonRefusal | null> =>
@@ -1689,7 +1689,8 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   const sections = sectionOnlyFiles(before, after, root, planned, input.atBase, input.callerText ? { ...principal, root } : null);
   const tree = (path: string) => treePath(path, root);
   const moved = await redeclared(before, after, root);
-  const needs = await sharedRemovalNeeds(input, withRedeclared(writeNeeds(planned, sections, root, input.atBase), moved), root);
+  const dropped = moved.filter((m) => m.what === 'resource' && !m.starts && !planned.removes.includes(m.path)).map((m) => m.path);
+  const needs = await sharedRemovalNeeds(input, withRedeclared(writeNeeds(planned, sections, root, input.atBase), moved), root, dropped);
   // IAM: each write action the paths' rules ask, once, where each path takes its level (`writeLevel`: `levelTreePath`).
   const actionOf = (path: string) => treeWriteAction(levelTreePath(path, root), root);
   const verdicts = new Map<string, Verdict>();
@@ -1784,9 +1785,9 @@ async function readsGiven(before: CompiledVersion, after: CompiledVersion, plann
   });
 }
 
-/** An agent or a skill a change starts or stops declaring ({@link redeclared}): its file, what the change needs there, and the tree paths whose read shows it. */
+/** An agent, a skill or a resource file a change starts or stops declaring ({@link redeclared}): its file, what the change needs there, and the tree paths whose read shows it. */
 interface Redeclared {
-  what: 'agent' | 'skill';
+  what: 'agent' | 'skill' | 'resource';
   starts: boolean;
   path: string;
   need: WriteNeed['need'];
@@ -1800,7 +1801,12 @@ interface Redeclared {
  * every agent out of the workspace and writes none of their files; taking
  * `pdf: vendor/pdf` out of `skills:` opens a folder the rule of `pdf` closed.
  * So each asks, at its file, what creating or removing it asks: manage for an
- * agent (AD13, AD44), write for a skill.
+ * agent (AD13, AD44), write for a skill. AD91: each file of a resource
+ * folder (`triggers/`, `connectors/`, …; manifest-schema
+ * `RESOURCE_FILE_FOLDERS`) one side imports and the other does not: an
+ * `imports:` edit in `kortix.yaml` alone activates or drops it, which asks
+ * write at the file, as writing or removing it does; a dropped file asks
+ * manage where another principal holds a grant (AD37, {@link sharedRemovalNeeds}).
  */
 async function redeclared(before: CompiledVersion, after: CompiledVersion, root: string): Promise<Redeclared[]> {
   const own = ownFileOf(before, after, root);
@@ -1818,7 +1824,53 @@ async function redeclared(before: CompiledVersion, after: CompiledVersion, root:
       const path = openedPath(skill.path) ?? skill.path;
       return { what: 'skill', starts: false, path, need: 'write', trees: [skillTreePath(skillId(skill)), levelTreePath(path, root)] };
     });
-  return [...agents(own.before, own.after, before, false), ...agents(own.after, own.before, after, true), ...skills];
+  const imported = (side: CompiledVersion) => new Set((side.manifest?.imports?.files ?? []).slice(1).map((file) => file.path));
+  const folders = RESOURCE_COLLECTIONS.map((key) => `${manifestRootDir(root)}${RESOURCE_FILE_FOLDERS[key]}/`);
+  const resources = (from: ReadonlySet<string>, to: ReadonlySet<string>, starts: boolean): Redeclared[] =>
+    [...from]
+      .filter((path) => !to.has(path) && folders.some((folder) => path.startsWith(folder)) && agentOfTree(treePath(path, root)) === null)
+      .map((path) => ({ what: 'resource', starts, path, need: 'write', trees: [levelTreePath(path, root)] }));
+  const [importedBefore, importedAfter] = [imported(before), imported(after)];
+  return [
+    ...agents(own.before, own.after, before, false),
+    ...agents(own.after, own.before, after, true),
+    ...skills,
+    ...resources(importedBefore, importedAfter, false),
+    ...resources(importedAfter, importedBefore, true),
+    ...uncompiledBaseDrops(before, after, root),
+  ];
+}
+
+/**
+ * Fails closed (AD91, AD73): a base that does not compile names no imported
+ * file (`compileFromReader` answers its root alone), so {@link redeclared}
+ * cannot tell what an `imports:` edit drops. When the change edits the
+ * root's `imports:` (or the base root does not read), it stops declaring,
+ * as far as anyone can tell, every agent and every file of each resource
+ * folder: manage at the agents folder, write at each resource folder, and
+ * AD37 manage where another principal holds a grant below one. The change
+ * itself must compile to save, so its side is always known.
+ */
+function uncompiledBaseDrops(before: CompiledVersion, after: CompiledVersion, root: string): Redeclared[] {
+  if (before.valid) return [];
+  const importsOf = (side: CompiledVersion): string | null => {
+    if (!side.manifest) return null;
+    try {
+      return JSON.stringify(parseManifestText(side.manifest.rootContent)?.imports ?? null);
+    } catch {
+      return null;
+    }
+  };
+  const was = importsOf(before);
+  if (was !== null && was === importsOf(after)) return [];
+  const agentsFolder = configTreeSource(CONFIG_TREE.agents, root);
+  return [
+    ...(agentsFolder === null ? [] : [{ what: 'agent' as const, starts: false, path: agentsFolder, need: 'manage' as const, trees: [CONFIG_TREE.agents] }]),
+    ...RESOURCE_COLLECTIONS.map((key): Redeclared => {
+      const path = `${manifestRootDir(root)}${RESOURCE_FILE_FOLDERS[key]}`;
+      return { what: 'resource', starts: false, path, need: 'write', trees: [levelTreePath(path, root)] };
+    }),
+  ];
 }
 
 /** `needs` with what each of `moved` needs at its file: a path the change writes too takes the higher need. */
@@ -1845,7 +1897,8 @@ async function unseenDeclaration(input: AccessInput, root: string, moved: readon
   const unread = await unreadOf(input, root, left.flatMap(({ trees }) => trees), allowed);
   if (!unread) return null;
   const { what, starts } = left.find(({ trees }) => trees.includes(unread.tree))!;
-  return refused(403, 'config_level_insufficient', `This change ${starts ? 'starts' : 'stops'} declaring ${what === 'agent' ? 'an agent' : 'a skill'} that is not shared with its author, and leaves its files. Ask an admin to make it.`, {
+  const noun = what === 'agent' ? 'an agent' : what === 'skill' ? 'a skill' : 'a connector, trigger or other resource';
+  return refused(403, 'config_level_insufficient', `This change ${starts ? 'starts' : 'stops'} declaring ${noun} that is not shared with its author, and leaves its files. Ask an admin to make it.`, {
     action: PROJECT_ACTIONS.PROJECT_FILE_READ,
   });
 }
@@ -1945,7 +1998,7 @@ function sectionOnlyFiles(
   atBase: Map<string, FileState | null>,
   sender: Parameters<typeof opensNothing>[1] | null = null,
 ): Set<string> {
-  const sections = sectionFiles(before, after, root);
+  const sections = sectionFiles(before, after, root, planned, atBase);
   if (sender) for (const path of sections) if (opensNothing(path, sender)) sections.delete(path);
   const outside = (path: string, next: string | null) => {
     const state = atBase.get(path) ?? null;
@@ -1993,11 +2046,96 @@ function misplacedAgents(side: CompiledVersion, root: string): Map<string, strin
  * (`splitAgentsForPathAccess`), so none is there before such a change; a
  * config that holds one already is not refused for it.
  */
-function misplacedAgentRefusal(before: CompiledVersion, after: CompiledVersion, root: string): ConfigChangeRefused | null {
+function misplacedAgentRefusal(before: CompiledVersion, after: CompiledVersion, root: string): MisplacedRefusal | null {
   const was = misplacedAgents(before, root);
   for (const [name, file] of misplacedAgents(after, root)) {
     if (was.get(name) === file) continue;
-    return refused(422, 'config_agent_file_invalid', `Agent "${name}" is declared in ${file}. Each agent has its own file: declare it in ${agentFilePath(root, name)}. Nothing was saved.`, { paths: [file] });
+    return {
+      file,
+      refusal: refused(422, 'config_agent_file_invalid', `Agent "${name}" is declared in ${file}. Each agent has its own file: declare it in ${agentFilePath(root, name)}. Nothing was saved.`, { paths: [file] }),
+      unseen: refused(422, 'config_agent_file_invalid', 'This change declares an agent outside its own file, in a file that is not shared with you. Each agent has its own file. Nothing was saved.'),
+    };
+  }
+  return null;
+}
+
+/** A misplaced-entry refusal ({@link misplacedAgentRefusal}, {@link misplacedResourceRefusal}): the file that declares the entry, the refusal that names it, and the one that names nothing. */
+interface MisplacedRefusal {
+  file: string;
+  refusal: ConfigChangeRefused;
+  unseen: ConfigChangeRefused;
+}
+
+/** Whether the writer may see config path `path` named: a path its change names, or one it reads ({@link readsPath}). */
+function shownTo(named: PathTest, reads: (path: string) => Promise<boolean>): (path: string) => Promise<boolean> {
+  return async (path) => named(path) || (await reads(path));
+}
+
+/**
+ * Flag on: the first misplaced agent or resource of the change (AD67, AD91),
+ * as `shown` lets the writer see it (AD61, as {@link issuesSeen} does for an
+ * issue): the declaring file, the entry and its own file are named only when
+ * the writer named or reads that file; otherwise a 422 of the same code that
+ * names nothing. `shown` null (no person decides): named.
+ */
+async function misplacedRefusalSeen(before: CompiledVersion, after: CompiledVersion, root: string, shown: ((path: string) => Promise<boolean>) | null): Promise<ConfigChangeRefused | null> {
+  const found = misplacedAgentRefusal(before, after, root) ?? misplacedResourceRefusal(before, after, root);
+  if (!found) return null;
+  return !shown || (await shown(found.file)) ? found.refusal : found.unseen;
+}
+
+/** The code of a change that declares a connector, trigger, app, environment, tool, command or extension outside its own file (AD91). */
+export const CONFIG_RESOURCE_FILE_INVALID_CODE = 'config_resource_file_invalid';
+
+/**
+ * The entries a side declares outside their own file (AD91), each keyed
+ * `<collection> <id>`, with the file it is in and the file it belongs in. The
+ * id is the slug trimmed, as the validator and the runtime read it. An entry
+ * whose name cannot be a file name is not listed: the manifest validator
+ * names it.
+ */
+function misplacedResources(side: CompiledVersion, root: string): Map<string, { key: ResourceCollection; id: string; file: string; own: string }> {
+  const out = new Map<string, { key: ResourceCollection; id: string; file: string; own: string }>();
+  const raw = parsedManifest(side);
+  if (!raw) return out;
+  const origins = side.manifest?.imports?.origins;
+  for (const key of RESOURCE_COLLECTIONS) {
+    for (const slug of entryIds(raw, key)) {
+      // The validator and the runtime trim a slug, so the gate does too: `" side-cron "` is trigger side-cron. Origins keep the text.
+      const id = slug.trim();
+      if (!isResourceFileStem(id)) continue;
+      const file = origins && Object.hasOwn(origins[key], slug) ? origins[key][slug]! : root;
+      if (isOwnResourceFile(root, key, id, file)) continue;
+      out.set(`${key} ${id}`, { key, id, file, own: resourceFilePath(root, key, id) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Flag on (AD91, the generalization of AD67): 422
+ * `config_resource_file_invalid` when the change declares a connector,
+ * trigger, app, environment, tool, command or extension anywhere but in its
+ * own file (`connectors/<slug>/connector.yaml`, `triggers/<slug>.yaml`, …:
+ * manifest-schema `resourceFilePath`), with `paths` (the file that declares
+ * it) and `belongs_in` (its own file). A config that still holds one where it
+ * held it at the base (a workspace switched before AD91, until its re-split)
+ * is not refused for it. An agent keeps its own code
+ * (`config_agent_file_invalid`, {@link misplacedAgentRefusal}).
+ */
+function misplacedResourceRefusal(before: CompiledVersion, after: CompiledVersion, root: string): MisplacedRefusal | null {
+  const was = misplacedResources(before, root);
+  for (const [entry, { key, id, file, own }] of misplacedResources(after, root)) {
+    if (was.get(entry)?.file === file) continue;
+    const noun = RESOURCE_NOUNS[key];
+    return {
+      file,
+      refusal: refused(422, CONFIG_RESOURCE_FILE_INVALID_CODE, `${noun} "${id}" is declared in ${file}. Each ${noun.toLowerCase()} has its own file: declare it in ${own}. Nothing was saved.`, {
+        paths: [file],
+        belongs_in: own,
+      }),
+      unseen: refused(422, CONFIG_RESOURCE_FILE_INVALID_CODE, 'This change declares a connector, trigger or other resource outside its own file, in a file that is not shared with you. Each has its own file. Nothing was saved.'),
+    };
   }
   return null;
 }
@@ -2036,13 +2174,57 @@ async function suggestionRequirements(
 
 /**
  * Flag on (AD29): the files that take section rights only: the manifest root
- * at either side and a file imported at both sides that is no agent file
- * (`/Config/agents/<n>.yaml`). An agent file takes its level (T4).
+ * at either side, a file imported at both sides that is no agent file
+ * (`/Config/agents/<n>.yaml`), and a resource's own file (AD91, {@link
+ * ownResourceFiles}) the change creates or removes WITH its entry: one the
+ * base imports and the change removes while the entry goes, or one the
+ * change writes where the base holds no file while the entry is new. A file
+ * the base holds at that path and does not import, and a file that moves an
+ * entry that stays (`triggers/<slug>.yaml` renamed to `.yml`), takes its
+ * path right, as any other file does: section rights never overwrite or
+ * move it. A side that does not parse declares every entry (fails closed).
+ * An agent file takes its level (T4).
  */
-function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: string): Set<string> {
+function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: string, planned: PlannedChange, atBase: Map<string, FileState | null>): Set<string> {
   const files = manifestFiles(before, after);
+  const removed = new Set(planned.removes);
+  const written = new Set(planned.files.map((f) => f.path));
+  const declares = (side: CompiledVersion) => {
+    const raw = parsedManifest(side);
+    return ({ key, id }: OwnResourceFile) => raw === null || entryIds(raw, key).some((slug) => slug.trim() === id);
+  };
+  const [had, has] = [declares(before), declares(after)];
+  for (const own of ownResourceFiles(before, root)) if (removed.has(own.path) && !has(own)) files.add(own.path);
+  for (const own of ownResourceFiles(after, root)) if (written.has(own.path) && (atBase.get(own.path) ?? null) === null && !had(own)) files.add(own.path);
   for (const path of [...files]) if (agentOfTree(treePath(path, root)) !== null) files.delete(path);
   return files;
+}
+
+/** A resource's own file ({@link ownResourceFiles}): its path, and the one entry it declares. */
+interface OwnResourceFile {
+  path: string;
+  key: ResourceCollection;
+  id: string;
+}
+
+/**
+ * Decision AD91: the own files of resources a side imports
+ * (`connectors/<slug>/connector.yaml`, `triggers/<slug>.yaml`, …: manifest-schema
+ * `resourceFilePath`), each declaring its one entry and no other key. A change
+ * that creates or removes one takes section rights there (AD29), as the same
+ * entry in `kortix.yaml` did: creating a trigger asks `project.trigger.create`,
+ * not write on `/Config/triggers`. Nobody gains or loses a write.
+ */
+function ownResourceFiles(side: CompiledVersion, root: string): OwnResourceFile[] {
+  const out: OwnResourceFile[] = [];
+  for (const file of side.manifest?.imports?.files.slice(1) ?? []) {
+    const keys = Object.keys(file.raw);
+    const key = keys.length === 1 ? (RESOURCE_COLLECTIONS as readonly string[]).find((k): k is ResourceCollection => k === keys[0]) : undefined;
+    if (!key) continue;
+    const ids = entryIds(file.raw, key).map((slug) => slug.trim());
+    if (ids.length === 1 && isOwnResourceFile(root, key, ids[0]!, file.path)) out.push({ path: file.path, key, id: ids[0]! });
+  }
+  return out;
 }
 
 /**
@@ -2158,9 +2340,9 @@ async function agentsHeld(
  * them) only when the change removes a path; reads a path of the version
  * only where another principal's grant sits at or below it.
  */
-async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: string): Promise<WriteNeed[]> {
+async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: string, dropped: readonly string[] = []): Promise<WriteNeed[]> {
   const { actor, planned, project } = input;
-  if (!REMOVAL_OF_SHARED_NEEDS_MANAGE || planned.removes.length === 0) return needs;
+  if (!REMOVAL_OF_SHARED_NEEDS_MANAGE || (planned.removes.length === 0 && dropped.length === 0)) return needs;
   const all = input.principal.projectGrants ?? (await listConfigGrants(project.projectId));
   const me = actingPrincipal(actor);
   const others = all.filter((g) => !(g.principalId === me.id && (g.principalType === 'user' ? me.type === 'user' : g.principalType === 'agent' && me.type === 'service_account')));
@@ -2187,6 +2369,11 @@ async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: 
   }
   const carries = (tree: string) => sharedAt.get(tree) ?? (others.some((g) => pathWithinFolder(g.path, tree)) || generalAt(tree));
   const cleared = await clearedTreePaths({ removed: planned.removes, root, exists: input.remains }, carries);
+  // AD91: a resource file an `imports:` edit drops ({@link redeclared}) stays on the volume, but its entry goes: as a removal.
+  for (const path of dropped) {
+    const tree = ownLevelTreePath(path, root);
+    if (tree !== null && !cleared.includes(tree) && carries(tree)) cleared.push(tree);
+  }
   if (cleared.length === 0) return needs;
   if ((input.principal.kind === 'person' || input.principal.kind === 'service_account') && ['owner', 'admin'].includes((await workspaceRoleFor(actor, project.projectId)) ?? '')) {
     return needs;
@@ -2194,7 +2381,7 @@ async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: 
   const out = [...needs];
   for (const tree of cleared) {
     // The removed path the tree path stands for, else its config path: each takes the tree path's level (`levelTreePath`).
-    const path = planned.removes.find((p) => ownLevelTreePath(p, root) === tree) ?? configTreeSource(tree, root);
+    const path = planned.removes.find((p) => ownLevelTreePath(p, root) === tree) ?? dropped.find((p) => ownLevelTreePath(p, root) === tree) ?? configTreeSource(tree, root);
     if (path === null) continue;
     const at = out.findIndex((n) => n.path === path);
     if (at < 0) out.push({ path, need: 'manage', shared: true });

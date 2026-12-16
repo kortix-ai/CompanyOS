@@ -6,6 +6,7 @@
  * wrong keep their preview and are reported as truncated.
  */
 import { afterEach, describe, expect, test } from 'bun:test'
+import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { SessionLogRestoreSchema, type SessionLog, type SessionLogMessage, type SessionLogRestore } from '@kortix/api-contract/session-log'
 import { apiBytesReader, apiTextReader, attachmentBytes, sessionLogFromRestore } from '@/harness/shared/session-log-restore'
@@ -105,6 +106,55 @@ describe('sessionLogFromRestore (P6.2)', () => {
     // One GET per listed text, with the sandbox credential; the unlisted one is never read.
     expect(api.requests.map((r) => r.path).sort()).toEqual([0, 1, 3].map((n) => `/v1/workspaces/${PROJECT}/sessions/${SESSION}/attachments/${id(n)}`).sort())
     for (const r of api.requests) expect(r.auth).toBe('Bearer sandbox-token')
+  })
+
+  test('a verified text is fetched once per restore and only used for listed matching references', async () => {
+    const api = fakeApi()
+    const answer = restoreAnswer()
+    const [thread] = answer.log.threads
+    const [blob] = answer.blobs
+    const [text] = FULL
+    assert(thread && blob && text)
+    const [message] = thread.messages
+    assert(message)
+    const duplicate = (name: string) => {
+      const copy = { ...structuredClone(message), message_id: name, seq: thread.messages.length + 1 }
+      thread.messages.push(copy)
+      return copy
+    }
+    const reused = duplicate('msg_repeat')
+    const unlisted = duplicate('msg_repeat_unlisted')
+    const mismatch = duplicate('msg_repeat_mismatch')
+    answer.blobs.push({ ...blob, message_id: reused.message_id }, { ...blob, message_id: mismatch.message_id, sha256: sha('different') })
+
+    const out = await sessionLogFromRestore(answer, apiTextReader(api.ctx))
+    expect(out.log.threads[0]?.messages.find((m) => m.message_id === reused.message_id)?.blocks[0]).toEqual({ type: 'text', id: 'b1', text })
+    expect(out.truncated.slice(-2)).toEqual([
+      { message_id: unlisted.message_id, block_id: 'b1', ref: ref(0), reason: 'not_listed' },
+      { message_id: mismatch.message_id, block_id: 'b1', ref: ref(0), reason: 'sha256_mismatch' },
+    ])
+    expect(api.requests.filter((r) => r.path.endsWith(`/${id(0)}`))).toHaveLength(2)
+    expect(reused.blocks[0]).toMatchObject({ ref: ref(0), text: preview(text) })
+  })
+
+  test('a failed text read is not reused for a later listed reference', async () => {
+    const answer = restoreAnswer()
+    const [thread] = answer.log.threads
+    const [blob] = answer.blobs
+    const [text] = FULL
+    assert(thread && blob && text)
+    const [first] = thread.messages
+    assert(first)
+    thread.messages.push({ ...structuredClone(first), message_id: 'msg_retry_text', seq: thread.messages.length + 1 })
+    answer.blobs.push({ ...blob, message_id: 'msg_retry_text' })
+    let attempts = 0
+    const out = await sessionLogFromRestore(answer, async (value) => {
+      if (value !== blob.ref || ++attempts === 1) return null
+      return text
+    })
+    expect(attempts).toBe(2)
+    expect(out.truncated[0]).toEqual({ message_id: first.message_id, block_id: 'b1', ref: ref(0), reason: 'unreadable' })
+    expect(out.log.threads[0]?.messages.at(-1)?.blocks[0]).toEqual({ type: 'text', id: 'b1', text })
   })
 
   test('a read that fails keeps the preview; a ref outside this session is never read', async () => {

@@ -16,6 +16,7 @@ import Hint from '../../../primitives/hint';
 import { Skeleton } from '../../../primitives/skeleton';
 import { SidebarMenuButton, SidebarMenuItem } from '../../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiRouter } from '../../../providers/ui-provider';
+import { AgentSessions } from '../../bots/agent-sessions';
 import { sidebarBotRows } from '../../bots/bot-nav-model';
 import { BotSidebarRow, botIdFromPath } from '../../bots/bot-sidebar-list';
 
@@ -78,7 +79,8 @@ function writeCollapsed(projectId: string, collapsed: boolean) {
  * a caret on hover that folds the list; All Bots and New Bot (+) at its right
  * edge on hover), then one row per Bot (`BotSidebarRow compact`: the mark, the name, and only
  * an unread dot or a working ring, never a count), My Kortix first. Past
- * `SIDEBAR_BOTS` a quiet "All Bots N" row links to the Bots page. A Bot page
+ * `SIDEBAR_BOTS` a quiet "All Bots N" row links to the Bots page. Under them,
+ * the open Agent's sessions (`AgentSessions`). A Bot page
  * then shows the chat alone (`sidebarListsBots`). The icon rail draws its own
  * Bots panel, so this block is only for the sidebar without a rail.
  *
@@ -221,6 +223,7 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
           ) : null}
         </>
       )}
+      {flag.enabled ? <AgentSessions projectId={projectId} botId={openBotId} /> : null}
       {flag.enabled && createMounted ? (
         <Suspense fallback={null}>
           <CreateBotDialog

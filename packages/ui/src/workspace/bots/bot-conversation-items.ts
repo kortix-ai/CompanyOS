@@ -5,6 +5,20 @@ import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, pa
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
 
+/** One thing the Agent has in progress in a chat: a thread, or a session it started. */
+export interface ChatTask {
+  key: string;
+  /** Plain text; '' when the message has neither text nor a file. */
+  title: string;
+  state: 'working' | 'waiting';
+  /** When the person last wrote in the thread, or the session started (ISO 8601). */
+  since: string;
+  /** The thread; null: a session the Agent started. */
+  rootId: string | null;
+  /** The session that works on it; null while it waits. */
+  sessionId: string | null;
+}
+
 /**
  * The Bot chat as a conversation: what the person typed and what the Bot
  * said, nothing else. The session behind it keeps every step; this view reads
@@ -36,6 +50,8 @@ export type ConversationItem =
       unsentNote?: string;
       /** The Kortix artifacts its text links to, as the URLs their cards open (`messageArtifactUrls`). */
       artifacts?: readonly string[];
+      /** A threaded 1:1: the message it answers, when that one is not right above (`chatTimeline`). */
+      answers?: AnswersMessage;
     }
   | {
       kind: 'bot';
@@ -53,6 +69,8 @@ export type ConversationItem =
       agentName?: string;
       /** The Kortix artifacts the post shows under its text, as the URLs their cards open (`messageArtifactUrls`). */
       artifacts?: readonly string[];
+      /** A threaded 1:1: the message it answers, when that one is not right above (`chatTimeline`). */
+      answers?: AnswersMessage;
     }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
   | {
@@ -74,38 +92,55 @@ export type ConversationItem =
    * Agent's side, behind the failure glyph.
    */
   | { kind: 'notice'; key: string; at: string; text: string; failure?: true }
-  /** A threaded chat: the link under a thread's first answer to the rest of the thread (`threadedTimeline`). */
+  /** A channel: the summary of a message's thread, under the message (`channelTimeline`). */
   | { kind: 'thread'; key: string; at: string; thread: ThreadSummary }
   /**
-   * A threaded chat: the Agent works on a thread with no answer yet. It stands where the answer will, and shows the
-   * worker's text as it streams in. `sessionId`: the thread's running worker; null before the chat lists it.
+   * A threaded 1:1: the Agent works on a thread now. It shows the worker's
+   * text as it streams in, and what the worker does. `rootId`: the thread; null
+   * for a session the Agent started, which works on its own. `sessionId`: the
+   * thread's running worker; null before the chat lists it. `about`: the
+   * title of that session.
    */
-  | { kind: 'working'; key: string; at: string; rootId: string; sessionId: string | null };
+  | {
+      kind: 'working';
+      key: string;
+      at: string;
+      rootId: string | null;
+      sessionId: string | null;
+      about?: string;
+      /** The thread has no worker yet and waits for one to start. */
+      waiting?: true;
+      /** Everything in progress, when it is more than one thing: the list draws in place of the line. */
+      tasks?: ChatTask[];
+    };
+
+/** The message another one answers: its thread, and one plain line of its text. */
+export interface AnswersMessage {
+  rootId: string;
+  text: string;
+}
 
 /**
- * The rest of a thread in a threaded Agent chat, past what the main timeline
- * shows of it (the root and the Agent's first answer): how many replies, when
- * the newest landed, and whether its worker runs now. Every field is a
- * primitive: rows compare items one level deep.
+ * A channel message's thread, as the one line under it says it: how many
+ * replies, when the newest landed, who wrote them, and whether its worker runs
+ * now. Every field is a primitive: rows compare items one level deep.
  */
 export interface ThreadSummary {
   /** The thread: its root's `message_id`. */
   rootId: string;
-  /** Replies the timeline does not show (a notice is not counted). */
+  /** Replies in the thread (a notice is not counted). */
   replies: number;
-  /** `replies` follow an answer the timeline shows: the link says "N more replies". False under an Agent's own post. */
-  more: boolean;
   /** The newest of those replies' time; null while there is none. */
   lastAt: string | null;
-  /** The worker answers a follow-up now (or the follow-up waits, `threadWaits`); the first answer's wait is a `working` row. */
+  /** The worker answers now, or a message waits for it (`threadWaits`). */
   working: boolean;
   /** The newest reply is a notice (the Agent could not start, or stopped) and nothing works: its text. Null otherwise. */
   failed: string | null;
   /** A reply of this view in the thread did not send. */
   unsent: boolean;
-  /** A collapsed timeline (`collapsedSummary`): who replied, first first, `a:<agent>` / `p:<user_id>` joined with commas. */
-  repliers?: string;
-  /** A collapsed timeline: the agent that answers the thread, named while it works. */
+  /** Who replied, first first, `a:<agent>` / `p:<user_id>` joined with commas. */
+  repliers: string;
+  /** The agent that answers the thread, named while it works. */
   agent?: string;
 }
 
@@ -729,37 +764,55 @@ export function parseReply(text: string): { quote: string | null; text: string }
 /**
  * The corners of one bubble in a run from the same side: the run's outer
  * corners are round (`rounded-2xl`), the joins between bubbles small
- * (`rounded-md`). A bubble on its own is round all over.
+ * (`rounded-md`). A bubble on its own is round all over. `edge`: a threaded
+ * 1:1 joins only the side the speaker is on (`start`: the Agent's left edge,
+ * `end`: the person's right edge), so bubbles of different widths keep their
+ * free side round. Pure.
  */
-export function bubbleCorners(index: number, count: number): string {
+export function bubbleCorners(index: number, count: number, edge: 'start' | 'end'): string {
   if (count <= 1) return 'rounded-2xl';
-  if (index === 0) return 'rounded-t-2xl rounded-b-md';
-  if (index === count - 1) return 'rounded-t-md rounded-b-2xl';
-  return 'rounded-md';
+  const first = index === 0;
+  const last = index === count - 1;
+  if (edge === 'start') return first ? 'rounded-2xl rounded-bl-md' : last ? 'rounded-2xl rounded-tl-md' : 'rounded-2xl rounded-l-md';
+  return first ? 'rounded-2xl rounded-br-md' : last ? 'rounded-2xl rounded-tr-md' : 'rounded-2xl rounded-r-md';
 }
 
 /** The kinds a Bot run draws as chips and captions, not bubbles or cards: they end a run of joined corners. */
 const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', 'reminder', 'remind', 'notice', 'thread', 'working']);
 
-/**
- * The corners of every item of one Bot run (`bubbleCorners`), counted per
- * stretch of touching bubbles and cards: a task chip, a reminder chip and a
- * reminder caption join nothing, so the bubble above one keeps its round
- * bottom and the bubble below its round top. Those items get ''. Pure.
- */
-export function runCorners(items: readonly ConversationItem[]): string[] {
-  const shapes: string[] = [];
-  let start = 0;
-  for (let i = 0; i <= items.length; i++) {
-    const item = items[i];
-    if (item && !UNJOINED_KINDS.has(item.kind)) continue;
-    for (let k = start; k < i; k++) shapes.push(bubbleCorners(k - start, i - start));
-    if (item) shapes.push('');
-    start = i + 1;
-  }
-  return shapes;
+/** How many parts an item stacks in a run: a post's text bubble and each card under it (artifacts, then files). */
+function partCount(item: ConversationItem): number {
+  if (item.kind === 'bot') return (item.text.trim() ? 1 : 0) + (item.artifacts?.length ?? 0) + new Set(item.files?.map((file) => file.path)).size;
+  return UNJOINED_KINDS.has(item.kind) ? 0 : 1;
 }
 
+/**
+ * The corners of every part of one run (`bubbleCorners` on
+ * `edge`): the text bubbles and the cards under them join as one stack. An
+ * item that names what it answers (a line above its bubble) starts a new
+ * stack, and so does what follows a chip or a caption. One list per item. Pure.
+ */
+export function runPartCorners(items: readonly ConversationItem[], edge: 'start' | 'end'): string[][] {
+  const stacks: number[] = [];
+  const place: { stack: number; from: number; count: number }[] = [];
+  let open = false;
+  for (const item of items) {
+    const count = partCount(item);
+    if (count === 0) {
+      open = false;
+      place.push({ stack: -1, from: 0, count: 0 });
+      continue;
+    }
+    const answers = (item.kind === 'bot' || item.kind === 'person') && item.answers;
+    // A message that did not send carries a line under its bubble.
+    if (!open || answers) stacks.push(0);
+    const stack = stacks.length - 1;
+    place.push({ stack, from: stacks[stack]!, count });
+    stacks[stack]! += count;
+    open = !(item.kind === 'person' && item.unsent !== undefined);
+  }
+  return place.map(({ stack, from, count }) => Array.from({ length: count }, (_, i) => bubbleCorners(from + i, stacks[stack]!, edge)));
+}
 
 // ── Tasks ───────────────────────────────────────────────────────────────────
 //

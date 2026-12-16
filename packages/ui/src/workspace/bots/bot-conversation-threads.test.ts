@@ -1,8 +1,8 @@
 import type { BotChatWorker, BotMessage } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
-import { conversationRows, runCorners, type ConversationItem } from './bot-conversation-items';
-import { anyThreadWaits, PENDING_WORK_MS, threadedTimeline, threadMessages, threadWorker } from './bot-conversation-threads';
+import { conversationRows, runPartCorners, type ConversationItem } from './bot-conversation-items';
+import { anyThreadWaits, channelTimeline, chatTimeline, PENDING_WORK_MS, threadMessages, threadWorker } from './bot-conversation-threads';
 
 const T0 = Date.parse('2026-12-14T10:00:00Z');
 const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
@@ -34,121 +34,156 @@ const worker = (root: string, status: BotChatWorker['status'], session = `w-${ro
   created_at: at(0),
 });
 
-describe('threadedTimeline', () => {
+describe('chatTimeline', () => {
   const later = T0 + PENDING_WORK_MS + 60_000;
   const kinds = (items: ConversationItem[]) => items.map((item) => `${item.kind}:${item.key}`);
+  const answers = (items: ConversationItem[], key: string) => {
+    const item = items.find((i) => i.key === `dm:${key}`);
+    return item?.kind === 'bot' || item?.kind === 'person' ? (item.answers ?? null) : null;
+  };
 
-  test('each thread reads root, then the Agent\'s first answer as its post, then one link to the rest', () => {
+  test('every message and every post shows, in the order they landed, whatever its thread', () => {
     const messages = [
       msg('a', 1, 'person'),
-      msg('r1', 2, 'agent', { thread_root_id: 'a', text: 'First answer', session_id: 'w-a' }),
-      msg('r2', 3, 'person', { thread_root_id: 'a' }),
-      msg('r3', 4, 'agent', { thread_root_id: 'a', text: '**Done**\nsecond line' }),
-      msg('b', 5, 'person'),
-      msg('b1', 6, 'agent', { thread_root_id: 'b', text: 'Red, yellow, blue' }),
+      msg('b', 2, 'person'),
+      msg('b1', 3, 'agent', { thread_root_id: 'b' }),
+      msg('a1', 4, 'agent', { thread_root_id: 'a', session_id: 'w-a' }),
+      msg('a2', 5, 'agent', { thread_root_id: 'a' }),
+      msg('p', 6, 'agent', { session_id: 'sess-9' }),
     ];
-    const items = threadedTimeline({ messages, now: later });
-    expect(kinds(items)).toEqual(['person:dm:a', 'bot:dm:r1', 'thread:thread:a', 'person:dm:b', 'bot:dm:b1']);
-    // The answer is the Agent's full post: its markdown, its session for View work.
-    expect(items[1]).toMatchObject({ kind: 'bot', text: 'First answer', workSessionId: 'w-a', streaming: false });
-    // The link counts what the timeline does not show, and keeps the answer's time (no time line inside a thread).
-    expect(items[2]).toEqual({
-      kind: 'thread',
-      key: 'thread:a',
-      at: at(2),
-      thread: { rootId: 'a', replies: 2, more: true, lastAt: at(4), working: false, failed: null, unsent: false },
-    });
-    // A root's own item carries no thread state: the link is a row of its own on the Agent's side.
-    expect(items[0]).not.toHaveProperty('thread');
+    const items = chatTimeline({ messages, now: later });
+    expect(kinds(items)).toEqual(['person:dm:a', 'person:dm:b', 'bot:dm:b1', 'bot:dm:a1', 'bot:dm:a2', 'bot:dm:p']);
+    expect(items[3]).toMatchObject({ workSessionId: 'w-a' });
+    expect(items[5]).toMatchObject({ workSessionId: 'sess-9' });
   });
 
-  test('a person reply before the Agent answers: the answer is still the first Agent post, and the link counts the reply', () => {
-    const messages = [msg('a', 1, 'person'), msg('p', 2, 'person', { thread_root_id: 'a' }), msg('r', 3, 'agent', { thread_root_id: 'a' })];
-    const items = threadedTimeline({ messages, now: later });
-    expect(kinds(items)).toEqual(['person:dm:a', 'bot:dm:r', 'thread:thread:a']);
-    expect(items[2]).toMatchObject({ at: at(3), thread: { replies: 1, lastAt: at(2) } });
+  test('an answer names its question only when another question came after it, and only once', () => {
+    const messages = [
+      msg('a', 1, 'person', { text: 'Build a **website**\nfor Acme Labs' }),
+      msg('b', 2, 'person', { text: 'What day is it?' }),
+      msg('b1', 3, 'agent', { thread_root_id: 'b' }),
+      msg('a1', 4, 'agent', { thread_root_id: 'a' }),
+      msg('c', 5, 'person'),
+      // The same work speaks again after a newer question: its first post already said what it is.
+      msg('a2', 6, 'agent', { thread_root_id: 'a' }),
+      msg('c1', 7, 'agent', { thread_root_id: 'c' }),
+    ];
+    const items = chatTimeline({ messages, now: later });
+    expect(answers(items, 'b1')).toBeNull();
+    expect(answers(items, 'a1')).toEqual({ rootId: 'a', text: 'Build a website for Acme Labs' });
+    expect(answers(items, 'a2')).toBeNull();
+    expect(answers(items, 'c1')).toBeNull();
   });
 
-  test('a running worker with no answer yet draws a working row where the answer will stand', () => {
-    const items = threadedTimeline({ messages: [msg('a', 1, 'person')], workers: [worker('a', 'running', 's-a')], now: later });
-    expect(items).toEqual([
-      expect.objectContaining({ kind: 'person', key: 'dm:a' }),
-      { kind: 'working', key: 'working:a', at: at(1), rootId: 'a', sessionId: 's-a' },
-    ]);
+  test('a person reply in a thread names the message it follows, unless that thread is right above', () => {
+    const messages = [
+      msg('a', 1, 'person'),
+      msg('a1', 2, 'agent', { thread_root_id: 'a', text: 'Draft ready' }),
+      msg('near', 3, 'person', { thread_root_id: 'a' }),
+      msg('b', 4, 'person'),
+      msg('far', 5, 'person', { thread_root_id: 'a' }),
+      msg('a2', 6, 'agent', { thread_root_id: 'a' }),
+    ];
+    const items = chatTimeline({ messages, now: later });
+    expect(answers(items, 'near')).toBeNull();
+    expect(answers(items, 'b')).toBeNull();
+    expect(answers(items, 'far')).toEqual({ rootId: 'a', text: 'near text' });
+    expect(answers(items, 'a2')).toBeNull();
   });
 
-  test('a person message with no answer works for PENDING_WORK_MS (120 s, as mobile), whoever sent it, after a reload too', () => {
+  test('the working row stays while the worker runs, after an answer too, and stands last', () => {
+    const messages = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' })];
+    const items = chatTimeline({ messages, workers: [worker('a', 'running', 's-a')], now: later });
+    expect(items.at(-1)).toEqual({ kind: 'working', key: 'working', at: at(2), rootId: 'a', sessionId: 's-a' });
+    expect(kinds(chatTimeline({ messages, workers: [worker('a', 'done')], now: later }))).toEqual(['person:dm:a', 'bot:dm:a1']);
+  });
+
+  test('a message with no answer yet works for PENDING_WORK_MS, a follow-up too, before its worker is listed', () => {
     expect(PENDING_WORK_MS).toBe(120_000);
     const messages = [msg('a', 1, 'person')];
-    const has = (now: number, kind: string, list = messages) => threadedTimeline({ messages: list, now }).some((item) => item.kind === kind);
-    expect(has(T0 + 1_000 + 110_000, 'working')).toBe(true);
-    // Before the chat lists the worker, the row has no session to stream from.
-    expect(threadedTimeline({ messages, now: T0 + 2_000 })[1]).toMatchObject({ kind: 'working', sessionId: null });
-    expect(has(T0 + 1_000 + PENDING_WORK_MS + 1, 'working')).toBe(false);
-    // A follow-up in an answered thread: the link carries the work, not a second working row.
+    expect(chatTimeline({ messages, now: T0 + 2_000 })[1]).toMatchObject({ kind: 'working', sessionId: null });
+    expect(chatTimeline({ messages, now: T0 + 1_000 + PENDING_WORK_MS + 1 })).toHaveLength(1);
     const followUp = [...messages, msg('r', 2, 'agent', { thread_root_id: 'a' }), msg('f', 30, 'person', { thread_root_id: 'a' })];
-    const items = threadedTimeline({ messages: followUp, now: T0 + 40_000 });
-    expect(kinds(items)).toEqual(['person:dm:a', 'bot:dm:r', 'thread:thread:a']);
-    expect(items[2]).toMatchObject({ thread: { replies: 1, working: true } });
-    const answered = [...messages, msg('r', 2, 'agent', { thread_root_id: 'a' })];
-    expect(kinds(threadedTimeline({ messages: answered, now: T0 + 3_000 }))).toEqual(['person:dm:a', 'bot:dm:r']);
+    expect(kinds(chatTimeline({ messages: followUp, now: T0 + 40_000 })).at(-1)).toBe('working:working');
     expect(anyThreadWaits(followUp, T0 + 40_000)).toBe(true);
-    expect(anyThreadWaits(answered, T0 + 3_000)).toBe(false);
+    expect(anyThreadWaits(followUp.slice(0, 2), T0 + 3_000)).toBe(false);
   });
 
-  test('a thread with no answer that ends on a notice draws that notice as the failure row, and no link', () => {
-    const messages = [msg('a', 1, 'person'), msg('n', 2, 'agent', { source: 'notice', thread_root_id: 'a', text: 'Could not start' })];
-    const items = threadedTimeline({ messages, now: later });
-    expect(items[1]).toEqual({ kind: 'notice', key: 'dm:n', at: at(2), text: 'Could not start', failure: true });
-    expect(items).toHaveLength(2);
-    // A later answer replaces it.
-    const retried = threadedTimeline({ messages: [...messages, msg('r', 3, 'agent', { thread_root_id: 'a' })], now: later });
-    expect(kinds(retried)).toEqual(['person:dm:a', 'bot:dm:r']);
-    // While a worker runs again, the notice is not the state.
-    const running = threadedTimeline({ messages, workers: [worker('a', 'running')], now: later });
-    expect(kinds(running)).toEqual(['person:dm:a', 'working:working:a']);
-  });
-
-  test('an answered thread that ends on a notice says so on its link', () => {
-    const messages = [msg('a', 1, 'person'), msg('r', 2, 'agent', { thread_root_id: 'a' }), msg('f', 3, 'person', { thread_root_id: 'a' }), msg('n', 4, 'agent', { source: 'notice', thread_root_id: 'a', text: 'Stopped' })];
-    const items = threadedTimeline({ messages, now: later });
-    expect(items[2]).toMatchObject({ kind: 'thread', thread: { replies: 1, failed: 'Stopped', working: false } });
-  });
-
-  test('a root with a reply of this view that did not send carries unsent on its link, even with no other reply', () => {
-    const messages = [msg('a', 1, 'person'), msg('r', 2, 'agent', { thread_root_id: 'a' })];
-    const items = threadedTimeline({ messages, unsentRoots: new Set(['a']), now: later });
-    expect(items[2]).toMatchObject({ kind: 'thread', thread: { rootId: 'a', replies: 0, unsent: true } });
-  });
-
-  test('a top-level notice is a quiet row; an Agent\'s own post names its session and links to all its replies', () => {
-    const messages = [
-      msg('n', 1, 'agent', { source: 'notice', text: 'Agent restarted' }),
-      msg('p', 2, 'agent', { session_id: 'sess-9' }),
-      msg('pr', 3, 'person', { thread_root_id: 'p' }),
-      msg('pn', 4, 'agent', { source: 'notice', thread_root_id: 'p' }),
-    ];
-    const items = threadedTimeline({ messages, now: later });
-    expect(items[0]).toEqual({ kind: 'notice', key: 'dm:n', at: at(1), text: 'Agent restarted' });
-    expect(items[1]).toMatchObject({ kind: 'bot', key: 'dm:p', workSessionId: 'sess-9' });
-    expect(items[2]).toMatchObject({ kind: 'thread', at: at(2), thread: { replies: 1, more: false, failed: 'pn text' } });
-  });
-
-  test('a reply whose root is on an older page waits for that page', () => {
-    const items = threadedTimeline({ messages: [msg('r', 5, 'agent', { thread_root_id: 'old' })], now: T0 });
-    expect(items).toEqual([]);
-  });
-
-  test('the answer and its link stay in one bot run: the link joins nothing, so the post keeps round corners', () => {
-    const messages = [msg('a', 1, 'person'), msg('r', 2, 'agent', { thread_root_id: 'a' }), msg('f', 3, 'person', { thread_root_id: 'a' })];
-    const rows = conversationRows(threadedTimeline({ messages, now: later }));
-    const groups = rows.filter((row) => row.type === 'group');
-    expect(groups.map((row) => (row.type === 'group' ? [row.side, row.items.map((item) => item.kind)] : null))).toEqual([
-      ['person', ['person']],
-      ['bot', ['bot', 'thread']],
+  test('many things at work are one working row: the running thread written to last, then one that waits, then a session', () => {
+    const messages = [msg('a', 1, 'person'), msg('b', 2, 'person'), msg('c', 3, 'person')];
+    const row = (input: Partial<Parameters<typeof chatTimeline>[0]>) => {
+      const items = chatTimeline({ messages, now: later, ...input }).filter((item) => item.kind === 'working');
+      expect(items.length).toBeLessThanOrEqual(1);
+      return items[0];
+    };
+    expect(row({ now: T0 + 4_000 })).toMatchObject({ rootId: 'c', sessionId: null });
+    // A running worker says what it does, so it wins over a message that still waits for one.
+    expect(row({ now: T0 + 4_000, workers: [worker('a', 'running', 's-a'), worker('b', 'running', 's-b')] })).toMatchObject({ rootId: 'b', sessionId: 's-b' });
+    const followUp = [...messages, msg('f', 9, 'person', { thread_root_id: 'a' })];
+    expect(row({ messages: followUp, workers: [worker('b', 'running', 's-b'), worker('a', 'running', 's-a')] })).toMatchObject({ rootId: 'a', sessionId: 's-a' });
+    const run = (id: string, title: string) => ({ run_id: id, session_id: `s-${id}`, title, created_at: at(4) });
+    expect(row({ background: [run('new', 'Build the launch page. It has three sections.')] })).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: null, sessionId: null, about: 'Build the launch page' });
+    // One thing is a line; more than one is the list: running threads, the Agent's sessions, then who waits, in the server's order.
+    expect(row({ workers: [worker('b', 'running', 's-b')] })).not.toHaveProperty('tasks');
+    const list = row({ workers: [worker('b', 'running', 's-b')], background: [run('new', 'Draft the post')], waitingRoots: ['c', 'a', 'b'] });
+    expect(list?.kind === 'working' && list.tasks).toEqual([
+      { key: 'b', title: 'b text', state: 'working', since: at(2), rootId: 'b', sessionId: 's-b' },
+      { key: 'new', title: 'Draft the post', state: 'working', since: at(4), rootId: null, sessionId: 's-new' },
+      { key: 'c', title: 'c text', state: 'waiting', since: at(3), rootId: 'c', sessionId: null },
+      { key: 'a', title: 'a text', state: 'waiting', since: at(1), rootId: 'a', sessionId: null },
     ]);
-    const bot = groups[1]!;
-    expect(bot.type === 'group' && runCorners(bot.items)).toEqual(['rounded-2xl', '']);
+    expect(row({})).toBeUndefined();
+  });
+
+  test('a thread the server still holds in line shows past PENDING_WORK_MS, and says it waits only once that takes long', () => {
+    const messages = [msg('a', 1, 'person')];
+    expect(chatTimeline({ messages, waitingRoots: ['a'], now: T0 + 3_000 })[1]).not.toHaveProperty('waiting');
+    expect(chatTimeline({ messages, waitingRoots: ['a'], now: T0 + PENDING_WORK_MS * 10 })[1]).toMatchObject({ kind: 'working', rootId: 'a', waiting: true });
+  });
+
+  test("a thread's notice is its failure row while it is the last word, and goes once the Agent works or answers", () => {
+    const messages = [msg('a', 1, 'person'), msg('n', 2, 'agent', { source: 'notice', thread_root_id: 'a', text: 'Could not start' })];
+    expect(chatTimeline({ messages, now: later })[1]).toEqual({ kind: 'notice', key: 'dm:n', at: at(2), text: 'Could not start', failure: true });
+    expect(kinds(chatTimeline({ messages: [...messages, msg('r', 3, 'agent', { thread_root_id: 'a' })], now: later }))).toEqual(['person:dm:a', 'bot:dm:r']);
+    expect(kinds(chatTimeline({ messages, workers: [worker('a', 'running')], now: later }))).toEqual(['person:dm:a', 'working:working']);
+  });
+
+  test('a top-level notice is a quiet centred row', () => {
+    const items = chatTimeline({ messages: [msg('n', 1, 'agent', { source: 'notice', text: 'Agent restarted' })], now: later });
+    expect(items).toEqual([{ kind: 'notice', key: 'dm:n', at: at(1), text: 'Agent restarted' }]);
+  });
+
+  test('a reply whose root is on an older page still shows, and its running thread works', () => {
+    const items = chatTimeline({ messages: [msg('r', 5, 'agent', { thread_root_id: 'old' })], workers: [worker('old', 'running', 's')], now: later });
+    expect(kinds(items)).toEqual(['bot:dm:r', 'working:working']);
+  });
+
+  test('two posts and the working row are one run of the Agent', () => {
+    const messages = [msg('a', 1, 'person'), msg('r', 2, 'agent', { thread_root_id: 'a' }), msg('r2', 3, 'agent', { thread_root_id: 'a' })];
+    const groups = conversationRows(chatTimeline({ messages, workers: [worker('a', 'running')], now: later })).filter((row) => row.type === 'group');
+    expect(groups.map((row) => (row.type === 'group' ? row.items.map((item) => item.kind) : null))).toEqual([['person'], ['bot', 'bot', 'working']]);
+  });
+});
+
+describe('runPartCorners', () => {
+  const post = (key: string, extra: Partial<Extract<ConversationItem, { kind: 'bot' }>> = {}): ConversationItem => ({ kind: 'bot', key, text: key, at: at(1), streaming: false, post: 'stored', ...extra });
+
+  test('text bubbles and the cards under them join as one stack, on the speaker side only', () => {
+    const files = [{ path: '/a/deck.pdf', kind: 'file' }, { path: '/a/deck.pptx', kind: 'file' }, { path: '/a/deck.pdf', kind: 'file' }];
+    expect(runPartCorners([post('one'), post('two', { files })], 'start')).toEqual([
+      ['rounded-2xl rounded-bl-md'],
+      // Its bubble, then one card per file: the repeated path is one card.
+      ['rounded-2xl rounded-l-md', 'rounded-2xl rounded-l-md', 'rounded-2xl rounded-tl-md'],
+    ]);
+    expect(runPartCorners([post('one')], 'start')).toEqual([['rounded-2xl']]);
+  });
+
+  test('a line above or below a bubble ends the stack: what it answers, a failed send, the working row', () => {
+    const named = post('two', { answers: { rootId: 'a', text: 'a text' } });
+    const working: ConversationItem = { kind: 'working', key: 'w', at: at(1), rootId: 'a', sessionId: null };
+    expect(runPartCorners([post('one'), named, working], 'start')).toEqual([['rounded-2xl'], ['rounded-2xl'], []]);
+    const person = (key: string, unsent?: null): ConversationItem => ({ kind: 'person', key, text: key, at: at(1), sender: null, ...(unsent === null ? { unsent } : {}) });
+    expect(runPartCorners([person('a'), person('b', null), person('c')], 'end')).toEqual([['rounded-2xl rounded-br-md'], ['rounded-2xl rounded-tr-md'], ['rounded-2xl']]);
   });
 });
 
@@ -175,9 +210,9 @@ describe('a channel (addressedOnly)', () => {
   const now = T0 + 30_000;
   const kinds = (items: ConversationItem[]) => items.map((item) => `${item.kind}:${item.key}`);
 
-  test('a message that addresses no agent waits on nobody: no working row', () => {
+  test('a message that addresses no agent waits on nobody: no summary', () => {
     const messages = [msg('r1', 1, 'person')];
-    expect(kinds(threadedTimeline({ messages, now, addressedOnly: true }))).toEqual(['person:dm:r1']);
+    expect(kinds(channelTimeline({ messages, now, addressedOnly: true }))).toEqual(['person:dm:r1']);
     expect(anyThreadWaits(messages, now, true)).toBe(false);
     // The 1:1 rule is unchanged: every message wakes its Agent.
     expect(anyThreadWaits(messages, now)).toBe(true);
@@ -185,7 +220,7 @@ describe('a channel (addressedOnly)', () => {
 
   test('a message that addresses an agent waits on it until it answers', () => {
     const messages = [msg('r1', 1, 'person', { agent_name: 'writer' })];
-    expect(kinds(threadedTimeline({ messages, now, addressedOnly: true }))).toEqual(['person:dm:r1', 'working:working:r1']);
+    expect(channelTimeline({ messages, now, addressedOnly: true })[1]).toMatchObject({ kind: 'thread', thread: { working: true } });
     expect(anyThreadWaits(messages, now, true)).toBe(true);
   });
 
@@ -202,14 +237,14 @@ describe('a channel (addressedOnly)', () => {
     const items: ConversationItem[] = [
       { kind: 'bot', key: 'dm:a1', text: 'a', at: at(1), streaming: false, post: 'stored', agentName: 'writer' },
       { kind: 'bot', key: 'dm:a2', text: 'b', at: at(2), streaming: false, post: 'stored', agentName: 'analyst' },
-      { kind: 'thread', key: 'thread:x', at: at(2), thread: { rootId: 'x', replies: 1, more: true, lastAt: null, working: false, failed: null, unsent: false } },
+      { kind: 'thread', key: 'thread:x', at: at(2), thread: { rootId: 'x', replies: 1, lastAt: null, working: false, failed: null, unsent: false, repliers: '' } },
     ];
     const groups = conversationRows(items).filter((row) => row.type === 'group');
     expect(groups.map((row) => (row.type === 'group' ? row.items.map((item) => item.key) : []))).toEqual([['dm:a1'], ['dm:a2', 'thread:x']]);
   });
 });
 
-describe('a channel drawn as Slack (collapsed)', () => {
+describe('channelTimeline', () => {
   const now = T0 + 30_000;
   const kinds = (items: ConversationItem[]) => items.map((item) => `${item.kind}:${item.key}`);
   const channelWorker = (root: string, status: BotChatWorker['status'], agent: string) => ({ ...worker(root, status), agent_name: agent });
@@ -222,36 +257,36 @@ describe('a channel drawn as Slack (collapsed)', () => {
       msg('a2', 4, 'agent', { thread_root_id: 'r1', agent_name: 'writer' }),
       msg('r2', 5, 'person'),
     ];
-    const items = threadedTimeline({ messages, now: T0 + PENDING_WORK_MS + 60_000, addressedOnly: true, collapsed: true });
+    const items = channelTimeline({ messages, now: T0 + PENDING_WORK_MS + 60_000, addressedOnly: true });
     expect(kinds(items)).toEqual(['person:dm:r1', 'thread:thread:r1', 'person:dm:r2']);
     expect(items[1]).toEqual({
       kind: 'thread',
       key: 'thread:r1',
       at: at(1),
-      thread: { rootId: 'r1', replies: 3, more: false, lastAt: at(4), working: false, failed: null, unsent: false, repliers: 'a:writer,p:user-2', agent: 'writer' },
+      thread: { rootId: 'r1', replies: 3, lastAt: at(4), working: false, failed: null, unsent: false, repliers: 'a:writer,p:user-2', agent: 'writer' },
     });
   });
 
   test('a plain post to the lead agent works at once: the summary names the agent, no working row', () => {
     const messages = [msg('r1', 1, 'person', { agent_name: 'writer' })];
-    const items = threadedTimeline({ messages, now, addressedOnly: true, collapsed: true });
+    const items = channelTimeline({ messages, now, addressedOnly: true });
     expect(kinds(items)).toEqual(['person:dm:r1', 'thread:thread:r1']);
     expect(items[1]).toMatchObject({ thread: { replies: 0, working: true, agent: 'writer', repliers: '' } });
   });
 
   test("the running worker's agent names the work, a follow-up included", () => {
     const messages = [msg('r1', 1, 'person', { agent_name: 'writer' }), msg('a1', 2, 'agent', { thread_root_id: 'r1', agent_name: 'writer' })];
-    const items = threadedTimeline({ messages, workers: [channelWorker('r1', 'running', 'analyst')], now, addressedOnly: true, collapsed: true });
+    const items = channelTimeline({ messages, workers: [channelWorker('r1', 'running', 'analyst')], now, addressedOnly: true });
     expect(items[1]).toMatchObject({ thread: { replies: 1, working: true, agent: 'analyst' } });
   });
 
   test('a thread that ended on a notice says so in its summary; the notice is no reply', () => {
     const messages = [msg('r1', 1, 'person', { agent_name: 'writer' }), msg('n', 2, 'agent', { thread_root_id: 'r1', source: 'notice', text: 'Could not start' })];
-    const items = threadedTimeline({ messages, now: T0 + PENDING_WORK_MS + 60_000, addressedOnly: true, collapsed: true });
+    const items = channelTimeline({ messages, now: T0 + PENDING_WORK_MS + 60_000, addressedOnly: true });
     expect(items[1]).toMatchObject({ thread: { replies: 0, working: false, failed: 'Could not start' } });
   });
 
   test('a message that woke nobody and has no reply has no summary', () => {
-    expect(kinds(threadedTimeline({ messages: [msg('r1', 1, 'person')], now, addressedOnly: true, collapsed: true }))).toEqual(['person:dm:r1']);
+    expect(kinds(channelTimeline({ messages: [msg('r1', 1, 'person')], now, addressedOnly: true }))).toEqual(['person:dm:r1']);
   });
 });

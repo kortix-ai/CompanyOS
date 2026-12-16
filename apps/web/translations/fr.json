@@ -29204,6 +29204,10 @@
     "cardGithubUser": "Compte GitHub",
     "cardGithubRepo": "Dépôt"
   },
+  "markdownSessionLinks": {
+    "working": "Au travail",
+    "untitled": "Nouvelle session"
+  },
   "subscriptionUsage": {
     "fiveHour": "5 heures",
     "weekly": "Hebdomadaire",
@@ -30438,6 +30442,12 @@
     "trigger": "Déclencheur"
   },
   "botPage": {
+    "sessions": {
+      "heading": "Sessions de {name}",
+      "done": "Terminées",
+      "showMore": "Afficher plus",
+      "untitled": "Session sans titre"
+    },
     "title": "Agents",
     "description": "Un agent travaille en arrière-plan et vous rapporte le résultat.",
     "newBot": "Nouvel agent",
@@ -30550,15 +30560,19 @@
       "reminderSet": "Rappel prévu à {time}",
       "reminderFailed": "Le rappel n’a pas été créé",
       "threadReplies": "{count, plural, one {# réponse} other {# réponses}}",
-      "threadMoreReplies": "{count, plural, one {# autre réponse} other {# autres réponses}}",
+      "answers": "En réponse à : {text}",
       "threadWorking": "En cours",
+      "waitingToStart": "En attente de démarrage",
+      "workingCount": "{count} en cours",
+      "waitingCount": "{count} en attente",
+      "showMore": "Afficher {count} de plus",
+      "showFewer": "Afficher moins",
       "openThread": "Ouvrir le fil",
       "threadTitle": "Fil",
       "closeThread": "Fermer le fil",
       "threadPlaceholder": "Répondre dans le fil",
       "viewWork": "Voir le travail",
       "threadLimit": "{name} travaille déjà sur 5 fils. Répondez dans l’un d’eux, ou réessayez quand l’un se termine.",
-      "threadsHint": "Chaque message ouvre un fil.",
       "driveFilesOnly": "Ce fichier ne peut pas être envoyé ici. Envoyez un fichier depuis votre appareil, votre dossier ou le dossier de l'Agent.",
       "uploadFailed": "Le fichier n'a pas été envoyé. Réessayez.",
       "threadLoadFailed": "Impossible de charger ce fil"
@@ -30731,6 +30745,13 @@
       "nameLabel": "Nom",
       "descriptionLabel": "Description",
       "nameRequired": "Le nom est obligatoire"
+    },
+    "files": {
+      "open": "Ouvrir",
+      "openFile": "Ouvrir {name}",
+      "copyLink": "Copier le lien",
+      "copied": "Copié",
+      "download": "Télécharger"
     },
     "media": {
       "empty": "{name} n’a encore rien partagé",

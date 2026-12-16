@@ -59,15 +59,6 @@ export function chatSidebarLayout(flags: { chat: boolean; kortixBot: boolean }):
   return flags.chat && !flags.kortixBot;
 }
 
-/**
- * Whether the sidebar lists sessions (Spaces, Pinned, Sessions). With
- * `kortix_v2_ux` on, or while that flag still loads, it does not: the sidebar
- * is Review, Agents and Channels, and New session stays its first row. Pure.
- */
-export function sidebarShowsSessionList(flags: { kortixBot: boolean; kortixBotLoading: boolean }): boolean {
-  return !flags.kortixBot && !flags.kortixBotLoading;
-}
-
 /** The Tasks row's count: the caller's open tasks that need them, plus the ones ready for their review. */
 export function tasksNavCount(counts: Pick<BotTaskCounts, 'needs_you' | 'ready'> | null | undefined): number {
   if (!counts) return 0;
@@ -179,6 +170,71 @@ export function groupRunsOfBots(runs: readonly BotRun[], bots: readonly Pick<Bot
 /** One Bot's sessions, running first, then the newest: for its card on the All bots page. */
 export function runsOfBot(runs: readonly BotRun[] | undefined, botId: string): BotRun[] {
   return groupRunsByBot((runs ?? []).filter((run) => run.bot_id === botId))[0]?.runs ?? [];
+}
+
+/** A folder of the sessions an Agent started (`groupAgentSessions`). */
+export interface AgentSessionFolder {
+  /** The name in lower case: one folder whatever the spelling, and the key its fold is kept under. */
+  key: string;
+  /** The spelling on the newest session. */
+  name: string;
+  /** Running first, then the newest. */
+  runs: BotRun[];
+}
+
+export interface AgentSessionGroups {
+  /** The folder with the newest activity first. */
+  folders: AgentSessionFolder[];
+  /** Running sessions in no folder, newest first. */
+  running: BotRun[];
+  /** Finished sessions (done or failed) in no folder, newest first. */
+  done: BotRun[];
+}
+
+const runAt = (run: Pick<BotRun, 'created_at' | 'finished_at'>) => Date.parse(run.finished_at ?? run.created_at) || 0;
+const byRecent = (a: BotRun, b: BotRun) =>
+  Number(b.status === 'running') - Number(a.status === 'running') || runAt(b) - runAt(a);
+
+/**
+ * The sessions one Agent started, as its chat's sidebar lists them. The
+ * chat's own runs are not sessions it started, and a session another listed
+ * session started is left out (its parent lists it). Then the folders (the
+ * same name in any case is one folder), the running sessions in no folder,
+ * and the finished ones. Pure.
+ */
+export function groupAgentSessions(runs: readonly BotRun[]): AgentSessionGroups {
+  const sessions = runs.filter((run) => run.trigger !== 'chat');
+  const ids = new Set(sessions.map((run) => run.session_id));
+  const folders = new Map<string, { name: string; at: number; runs: BotRun[] }>();
+  const running: BotRun[] = [];
+  const done: BotRun[] = [];
+  for (const run of sessions) {
+    if (run.parent_session_id && ids.has(run.parent_session_id)) continue;
+    const name = run.folder?.trim();
+    if (!name) {
+      (run.status === 'running' ? running : done).push(run);
+      continue;
+    }
+    const key = name.toLowerCase();
+    const at = Date.parse(run.created_at) || 0;
+    const folder = folders.get(key);
+    if (!folder) {
+      folders.set(key, { name, at, runs: [run] });
+      continue;
+    }
+    folder.runs.push(run);
+    if (at > folder.at) {
+      folder.name = name;
+      folder.at = at;
+    }
+  }
+  return {
+    folders: [...folders.entries()]
+      .map(([key, folder]) => ({ key, name: folder.name, runs: folder.runs.sort(byRecent) }))
+      .sort((a, b) => byRecent(a.runs[0]!, b.runs[0]!)),
+    running: running.sort(byRecent),
+    done: done.sort(byRecent),
+  };
 }
 
 /** Steps done out of all, for "2 of 5". Null when the session wrote no plan. */

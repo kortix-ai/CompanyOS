@@ -29204,6 +29204,10 @@
     "cardGithubUser": "Cuenta de GitHub",
     "cardGithubRepo": "Repositorio"
   },
+  "markdownSessionLinks": {
+    "working": "Trabajando",
+    "untitled": "Nueva sesión"
+  },
   "subscriptionUsage": {
     "fiveHour": "5 horas",
     "weekly": "Semanal",
@@ -30438,6 +30442,12 @@
     "trigger": "Disparador"
   },
   "botPage": {
+    "sessions": {
+      "heading": "Sesiones de {name}",
+      "done": "Hechas",
+      "showMore": "Mostrar más",
+      "untitled": "Sesión sin título"
+    },
     "title": "Agentes",
     "description": "Un agente trabaja en segundo plano y te trae el resultado.",
     "newBot": "Nuevo agente",
@@ -30550,15 +30560,19 @@
       "reminderSet": "Recordatorio para las {time}",
       "reminderFailed": "El recordatorio no se creó",
       "threadReplies": "{count, plural, one {# respuesta} other {# respuestas}}",
-      "threadMoreReplies": "{count, plural, one {# respuesta más} other {# respuestas más}}",
+      "answers": "En respuesta a: {text}",
       "threadWorking": "Trabajando",
+      "waitingToStart": "En espera de empezar",
+      "workingCount": "{count} en curso",
+      "waitingCount": "{count} en espera",
+      "showMore": "Mostrar {count} más",
+      "showFewer": "Mostrar menos",
       "openThread": "Abrir hilo",
       "threadTitle": "Hilo",
       "closeThread": "Cerrar hilo",
       "threadPlaceholder": "Responder en el hilo",
       "viewWork": "Ver trabajo",
       "threadLimit": "{name} ya está trabajando en 5 hilos. Responde en uno o vuelve a intentarlo cuando termine alguno.",
-      "threadsHint": "Cada mensaje inicia un hilo.",
       "driveFilesOnly": "Este archivo no se puede enviar aquí. Envía un archivo de tu dispositivo, de tu carpeta o de la carpeta del Agente.",
       "uploadFailed": "El archivo no se subió. Inténtalo de nuevo.",
       "threadLoadFailed": "No se pudo cargar este hilo"
@@ -30731,6 +30745,13 @@
       "nameLabel": "Nombre",
       "descriptionLabel": "Descripción",
       "nameRequired": "El nombre es obligatorio"
+    },
+    "files": {
+      "open": "Abrir",
+      "openFile": "Abrir {name}",
+      "copyLink": "Copiar enlace",
+      "copied": "Copiado",
+      "download": "Descargar"
     },
     "media": {
       "empty": "{name} aún no ha compartido nada",

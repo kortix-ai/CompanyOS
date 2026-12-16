@@ -69,6 +69,11 @@ Subcommands:
   suggest "<title>"         Suggest a task to the person. It shows in their
                             tasks; nothing runs until they start it. Add
                             --detail with why it matters now and where.
+  folder "<name>"           File this session in a folder of the chat, with
+                            the other sessions on its subject. A thread's
+                            session files its whole thread. folder (or folder
+                            ls) lists the chat's folders; folder --clear takes
+                            this session out of its folder.
 
 Options:
   <agent>                   history, outside a session: the agent's slug.
@@ -89,6 +94,7 @@ Options:
                             <tz> names its IANA timezone (default UTC).
   --detail <text>           suggest: one line: why it matters now and where
                             (assigned to you, due Friday, in the issue tracker).
+  --clear                   folder: take this session out of its folder.
   --workspace <id>          Workspace (default: the session's, or linked).
   --host <name>             Operate against a non-default Kortix host.
   --json                    Machine-readable output.
@@ -104,6 +110,7 @@ Examples:
   kortix board history ledger --limit 20
   kortix board remind "Remind them to call the vendor." --in 2h
   kortix board suggest "Review pull request 12" --detail "You are the reviewer; it is open since Monday."
+  kortix board folder "Launch plan"
 `;
 
 /** The workspace flag every route here exists behind. */
@@ -221,6 +228,10 @@ export async function runChat(argv: string[]): Promise<number> {
   // `kortix board suggest`: the agent suggests a task to the person (chat-suggest.ts).
   if (verb === 'suggest' && !rest.some((arg) => arg === '-h' || arg === '--help')) {
     return (await import('./chat-suggest.ts')).runBoardSuggest(rest);
+  }
+  // `kortix board folder`: the agent files its session in a folder of the chat (chat-folder.ts).
+  if (verb === 'folder' && !rest.some((arg) => arg === '-h' || arg === '--help')) {
+    return (await import('./chat-folder.ts')).runBoardFolder(rest);
   }
   // After `--` every word is text, a leading dash too.
   const separator = rest.indexOf('--');

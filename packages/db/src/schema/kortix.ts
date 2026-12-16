@@ -12073,10 +12073,13 @@ export const agentChatRuns = kortixSchema.table(
     outputs: jsonb('outputs').$type<{ path: string; kind: string }[]>().default(sql`'[]'::jsonb`).notNull(),
     /** Written by the plan write, the settle and the re-open. */
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    /** The folder the agent filed the session in (`kortix board folder`), 1-60 characters; null: none. Runs of one chat with the same name show together. */
+    folder: text('folder'),
   },
   (table) => [
     check('agent_chat_runs_trigger_check', sql`${table.trigger} in ('chat', 'child', 'thread')`),
     check('agent_chat_runs_status_check', sql`${table.status} in ('running', 'done', 'failed')`),
+    check('agent_chat_runs_folder_check', sql`${table.folder} is null or char_length(${table.folder}) between 1 and 60`),
     uniqueIndex('uniq_agent_chat_runs_session').on(table.sessionId),
     index('idx_agent_chat_runs_chat').on(table.chatId, table.createdAt.desc()),
     // The sweep reads only running runs, oldest first.

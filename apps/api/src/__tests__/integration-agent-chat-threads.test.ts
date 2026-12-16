@@ -13,8 +13,8 @@
  *   worker whose run is `thread` with the message as `thread_root_id`; a reply
  *   continues the live worker (no new session); a worker that failed is
  *   replaced and its successor reads the thread; a new top-level message is a
- *   second worker. Five running workers: a new thread is `429
- *   bot_thread_limit`, a reply still goes through.
+ *   second worker. Five running workers: a new thread is stored and waits, in
+ *   send order, until one finishes; a reply still goes through.
  * - The worker posts into its thread (`kortix board post`, and the turn-end
  *   auto-post). `settleThreadWorkerTurn` marks the run done or failed, and
  *   does nothing when a queued prompt runs next.
@@ -22,9 +22,8 @@
  *   workers, running first; without `threads=1` (an older client) the open
  *   keeps the chat's one session. `GET /bots/:botId/messages?thread_root_id=`
  *   reads one thread.
- * - The thread limit counts running workers and new threads whose job has
- *   not made a worker yet, under the chat row's lock: concurrent posts count
- *   each other. Settle skips a worker whose next prompt is queued or was
+ * - The thread limit (25 threads that work or wait, `429 bot_thread_limit`)
+ *   is counted under the chat row's lock: concurrent posts count each other. Settle skips a worker whose next prompt is queued or was
  *   delivered after the turn ended; a failed turn leaves a notice.
  * - A first prompt quotes the replies stored before the worker existed (and
  *   their jobs deliver nothing again) and the agent's last reply in the newest
@@ -36,6 +35,11 @@
  * - A create that fails on the job's last attempt, or for good, leaves a
  *   `notice` in the thread.
  * - Jobs of one thread run in send order; another thread is not held.
+ * - Session folders (`PUT|GET /sessions/:sid/chat-folder`): a thread's worker
+ *   names its whole thread, a child only itself; later work inherits; another
+ *   case takes the chat's spelling; null clears; only the session's own token.
+ *   The runs list shows a thread's worker filed in a folder while its thread
+ *   has no child run.
  *
  * Stubbed: the session create (the real one needs a model and a sandbox; the
  * fake records the run the way session create does), the drain kick, and the
@@ -86,11 +90,13 @@ const { agentChatMessages, agentChatRuns, agentChats } = await import('@kortix/d
 const { and, asc, eq, inArray, sql } = await import('drizzle-orm');
 const { app } = await import('../index');
 const { grantBotToPerson } = await import('../projects/lib/agent-bots/grants');
-const { recordAgentChatSessionRun } = await import('../projects/lib/agent-bots/runs');
+const { recordAgentChatChildRun, recordAgentChatSessionRun } = await import('../projects/lib/agent-bots/runs');
 const { autoPostMessageId, autoPostTurnReply } = await import('../projects/lib/agent-bots/messages');
-const { AGENT_CHAT_QUEUE, AGENT_CHAT_RUNNING_THREADS_MAX, routeAgentChatMessage, settleThreadWorkerTurn } = await import('../projects/lib/agent-bots/threads');
+const { AGENT_CHAT_BUSY_THREADS_MAX, AGENT_CHAT_QUEUE, AGENT_CHAT_RUNNING_THREADS_MAX, routeAgentChatMessage, settleThreadWorkerTurn } = await import('../projects/lib/agent-bots/threads');
 const { createAccountToken } = await import('../repositories/account-tokens');
-const { claimJobs } = await import('../shared/job-queue');
+const { claimJobs, JobDeferred } = await import('../shared/job-queue');
+
+const openChat = () => req('POST', '/bots/ledger/chat?threads=1', keys[A]!);
 const { db } = await import('../shared/db');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
@@ -418,29 +424,35 @@ describe('routing', () => {
     expect(second.title).toBe('Gone worker thread.');
   });
 
-  test(`${AGENT_CHAT_RUNNING_THREADS_MAX} running workers: a new thread is 429 bot_thread_limit and stores nothing; a reply still goes through`, async () => {
+  test(`${AGENT_CHAT_RUNNING_THREADS_MAX} running workers: a new thread is stored and waits, and the chat lists it; a reply still goes through`, async () => {
     const running = (await threadRuns()).filter((run) => run.status === 'running').length;
     const padding = Array.from({ length: Math.max(0, AGENT_CHAT_RUNNING_THREADS_MAX - running) }, () => crypto.randomUUID());
     if (padding.length > 0) {
       // Workers of threads of their own: the newest run of a thread is its worker, so they never stand in for rootA's.
       await db.insert(agentChatRuns).values(padding.map((sessionId) => ({ chatId, sessionId, trigger: 'thread', threadRootId: crypto.randomUUID(), status: 'running', requestedByUserId: A, title: 'busy' })));
     }
+    let waiting = '';
     try {
-      const before = (await messagesOf()).length;
-      const refused = await post('One more thing.');
-      expect([refused.status, refused.body.code]).toEqual([429, 'bot_thread_limit']);
-      expect(refused.body.error).toContain(`${AGENT_CHAT_RUNNING_THREADS_MAX} things`);
-      expect((await messagesOf()).length).toBe(before);
+      const stored = await post('One more thing.');
+      expect(stored.status).toBe(201);
+      waiting = stored.body.message.message_id;
+      const creates = createCalls.length;
+      await expect(route(waiting)).rejects.toBeInstanceOf(JobDeferred);
+      // Its last attempt waits too: a full chat is no failure, so the thread gets no notice.
+      await expect(route(waiting, 6)).rejects.toBeInstanceOf(JobDeferred);
+      expect(createCalls.length).toBe(creates);
+      expect((await openChat()).body.waiting_thread_root_ids).toEqual([waiting]);
       const reply = await post('And the May rate?', { threadRootId: rootA });
       expect(reply.status).toBe(201);
-      const creates = createCalls.length;
       await route(reply.body.message.message_id);
       expect(createCalls.length).toBe(creates);
       expect((await workerOf(rootA)).sessionId).toBe(workerA);
     } finally {
       if (padding.length > 0) await db.delete(agentChatRuns).where(inArray(agentChatRuns.sessionId, padding));
     }
-    expect((await post('After the limit.')).status).toBe(201);
+    await route(waiting);
+    expect((await workerOf(waiting)).status).toBe('running');
+    expect((await openChat()).body.waiting_thread_root_ids).toEqual([]);
   });
 });
 
@@ -700,25 +712,39 @@ describe('job order', () => {
 });
 
 describe('the thread limit under concurrent posts', () => {
-  test(`${AGENT_CHAT_RUNNING_THREADS_MAX + 2} new threads at once with no worker yet: ${AGENT_CHAT_RUNNING_THREADS_MAX} are stored, the rest are 429; a reply still goes through`, async () => {
+  test(`${AGENT_CHAT_RUNNING_THREADS_MAX + 2} new threads at once: all are stored, the first ${AGENT_CHAT_RUNNING_THREADS_MAX} in line may start, and a finished worker wakes the next`, async () => {
     await quietChat();
-    const n = AGENT_CHAT_RUNNING_THREADS_MAX + 2;
-    const results = await Promise.all(Array.from({ length: n }, (_, i) => post(`Concurrent thread ${i}.`)));
-    const statuses = results.map((res) => res.status).sort();
-    expect(statuses.filter((status) => status === 201)).toHaveLength(AGENT_CHAT_RUNNING_THREADS_MAX);
-    expect(results.filter((res) => res.status === 429).every((res) => res.body.code === 'bot_thread_limit')).toBe(true);
-    expect(statuses.filter((status) => status === 429)).toHaveLength(2);
-    // Their jobs have not run: no run exists, and the queued jobs count.
-    const stored = results.filter((res) => res.status === 201).map((res) => res.body.message.message_id as string);
-    expect((await threadRuns()).filter((run) => stored.includes(run.threadRootId!))).toHaveLength(0);
-    const reply = await post('A reply is no new thread.', { threadRootId: stored[0]! });
-    expect(reply.status).toBe(201);
-    // A routed thread whose worker finished frees its place.
-    await route(stored[0]!);
-    await db.update(agentChatRuns).set({ status: 'done' }).where(eq(agentChatRuns.threadRootId, stored[0]!));
-    await db.update(jobQueue).set({ status: 'done' }).where(eq(jobQueue.jobKey, `agent-chat-msg:${reply.body.message.message_id}`));
-    expect((await post('One place is free.')).status).toBe(201);
-    expect((await post('No place is free.')).status).toBe(429);
+    const results = await Promise.all(Array.from({ length: AGENT_CHAT_RUNNING_THREADS_MAX + 2 }, (_, i) => post(`Concurrent thread ${i}.`)));
+    expect(results.every((res) => res.status === 201)).toBe(true);
+    const line = results.map((res) => res.body.message as { message_id: string; seq: number }).sort((a, b) => a.seq - b.seq).map((message) => message.message_id);
+    expect((await openChat()).body.waiting_thread_root_ids).toEqual(line);
+    // The last in line finds no place although no worker runs yet: the places belong to the ones ahead.
+    await expect(route(line.at(-1)!)).rejects.toBeInstanceOf(JobDeferred);
+    for (const root of line.slice(0, AGENT_CHAT_RUNNING_THREADS_MAX)) await route(root);
+    const [next, last] = line.slice(AGENT_CHAT_RUNNING_THREADS_MAX) as [string, string];
+    await expect(route(next)).rejects.toBeInstanceOf(JobDeferred);
+    // Put back, as the queue does: no attempt counted, due later. A worker that finishes makes them due now.
+    const later = new Date(Date.now() + 3_600_000);
+    await db.update(jobQueue).set({ runAt: later, attempts: 0 }).where(inArray(jobQueue.jobKey, [next, last].map((id) => `agent-chat-msg:${id}`)));
+    const done = (await workerOf(line[0]!)).sessionId;
+    await settleCommands(done);
+    await settleThreadWorkerTurn(done, { promoted: false, failed: false, endedAt: new Date(Date.now() + 60_000) });
+    expect((await jobOf(next))!.runAt.getTime()).toBeLessThan(later.getTime());
+    await expect(route(last)).rejects.toBeInstanceOf(JobDeferred);
+    await route(next);
+    expect((await workerOf(next)).status).toBe('running');
+  });
+
+  test(`${AGENT_CHAT_BUSY_THREADS_MAX} threads that work or wait: a new one is 429 bot_thread_limit and stores nothing; a reply still goes through`, async () => {
+    await quietChat();
+    const roots: string[] = [];
+    for (let i = 0; i < AGENT_CHAT_BUSY_THREADS_MAX; i += 1) roots.push((await post(`Thread ${i}.`)).body.message.message_id);
+    const before = (await messagesOf()).length;
+    const refused = await post('One too many.');
+    expect([refused.status, refused.body.code]).toEqual([429, 'bot_thread_limit']);
+    expect((await messagesOf()).length).toBe(before);
+    expect((await post('A reply is no new thread.', { threadRootId: roots[0]! })).status).toBe(201);
+    await quietChat();
   });
 });
 
@@ -878,5 +904,102 @@ describe('notices', () => {
     const noticeOf = async (root: string) => (await messagesOf()).filter((row) => row.source === 'notice' && row.threadRootId === root).map((row) => row.text);
     expect(await noticeOf(coded)).toEqual(['Ledger could not start: the workspace is out of credits. Add credits, then send it again.']);
     expect(await noticeOf(bare)).toEqual(['Ledger could not start: something went wrong. Send it again.']);
+  });
+});
+
+describe('session folders', () => {
+  // OWNER's chat with the agent, seeded with two threads: X with background work, Y without.
+  const ROOT_X = crypto.randomUUID();
+  const ROOT_Y = crypto.randomUUID();
+  const [workerX, childX1, childX2, workerX2, workerY, childY] = Array.from({ length: 6 }, () => crypto.randomUUID());
+  const tokens: Record<string, string> = {};
+  let folderChat = '';
+
+  const folderOf = async (sessionId: string) => (await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, sessionId)))[0]?.folder;
+  const setFolder = (sessionId: string, name: string | null, key = tokens[sessionId]!) => req('PUT', `/sessions/${sessionId}/chat-folder`, key, { name });
+  const mine = new Set<string>([workerX, childX1, childX2, workerX2, workerY, childY]);
+  /** The seeded runs the runs list shows (an earlier test may have opened OWNER's chat). */
+  const listed = async () => {
+    const res = await req('GET', '/bots/ledger/runs', keys[OWNER]!);
+    expect(res.status).toBe(200);
+    return (res.body.runs as Array<{ session_id: string; trigger: string; folder: string | null }>).filter((run) => mine.has(run.session_id));
+  };
+
+  beforeAll(async () => {
+    await db.insert(agentChats).values({ projectId: PROJECT, agentName: 'ledger', userId: OWNER }).onConflictDoNothing();
+    const [chat] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'ledger'), eq(agentChats.userId, OWNER)));
+    folderChat = chat!.chatId;
+    await insertSession(workerX, OWNER);
+    await recordAgentChatSessionRun({ chatId: folderChat, sessionId: workerX, userId: OWNER, title: 'Plan the launch', threadRootId: ROOT_X });
+    await insertSession(childX1, OWNER);
+    await recordAgentChatChildRun({ projectMetadata: FLAGS, sessionId: childX1, parentSessionId: workerX, brief: 'Draft the launch post.' });
+    await insertSession(workerY, OWNER);
+    await recordAgentChatSessionRun({ chatId: folderChat, sessionId: workerY, userId: OWNER, title: 'Book the venue', threadRootId: ROOT_Y });
+    for (const sessionId of [workerX, childX1, workerY]) tokens[sessionId] = await sessionKey(sessionId);
+  });
+
+  test("a thread's worker names its whole thread; a later child and a new worker of the thread take the folder", async () => {
+    const res = await setFolder(workerX, '  Launch \n\t plan ');
+    // The thread has background work, so its worker's own session is not listed: one session.
+    expect([res.status, res.body]).toEqual([200, { folder: 'Launch plan', sessions: 1 }]);
+    expect([await folderOf(workerX), await folderOf(childX1), await folderOf(workerY)]).toEqual(['Launch plan', 'Launch plan', null]);
+    await insertSession(childX2, OWNER);
+    await recordAgentChatChildRun({ projectMetadata: FLAGS, sessionId: childX2, parentSessionId: workerX, brief: 'Size the launch budget.' });
+    expect(await folderOf(childX2)).toBe('Launch plan');
+    await insertSession(workerX2, OWNER);
+    await recordAgentChatSessionRun({ chatId: folderChat, sessionId: workerX2, userId: OWNER, title: 'Plan the launch', threadRootId: ROOT_X });
+    expect(await folderOf(workerX2)).toBe('Launch plan');
+  });
+
+  test("a child names only itself; a name the chat holds in another case takes the chat's spelling", async () => {
+    const child = await setFolder(childX1, 'Launch assets');
+    expect([child.status, child.body]).toEqual([200, { folder: 'Launch assets', sessions: 1 }]);
+    expect([await folderOf(childX1), await folderOf(workerX), await folderOf(childX2)]).toEqual(['Launch assets', 'Launch plan', 'Launch plan']);
+    const joined = await setFolder(workerY, 'LAUNCH PLAN');
+    // childX2 only: a worker's own session is never listed.
+    expect([joined.status, joined.body]).toEqual([200, { folder: 'Launch plan', sessions: 1 }]);
+    expect(await folderOf(workerY)).toBe('Launch plan');
+  });
+
+  test("GET lists the folders, newest first; a filed worker's own session is never listed, its background session is", async () => {
+    const res = await req('GET', `/sessions/${workerY}/chat-folder`, tokens[workerY]!);
+    expect([res.status, res.body]).toEqual([200, { folder: 'Launch plan', folders: [{ name: 'Launch plan', sessions: 1 }, { name: 'Launch assets', sessions: 1 }] }]);
+    const before = await listed();
+    expect(before.map((run) => run.session_id).sort()).toEqual([childX1, childX2].sort());
+    await insertSession(childY, OWNER);
+    await recordAgentChatChildRun({ projectMetadata: FLAGS, sessionId: childY, parentSessionId: workerY, brief: 'Compare three venues.' });
+    expect(await folderOf(childY)).toBe('Launch plan');
+    const after = await listed();
+    expect(after.map((run) => run.session_id).sort()).toEqual([childX1, childX2, childY].sort());
+  });
+
+  test("null takes the worker's whole thread out; another session's token is 403, a session in no chat 404, a bad name 400", async () => {
+    const cleared = await setFolder(workerY, null);
+    expect([cleared.status, cleared.body]).toEqual([200, { folder: null, sessions: 0 }]);
+    expect([await folderOf(workerY), await folderOf(childY), await folderOf(childX2)]).toEqual([null, null, 'Launch plan']);
+    const other = await setFolder(childX1, 'Launch plan', tokens[workerY]);
+    expect([other.status, other.body.code]).toEqual([403, 'bot_forbidden']);
+    const otherRead = await req('GET', `/sessions/${childX1}/chat-folder`, tokens[workerY]!);
+    expect([otherRead.status, otherRead.body.code]).toEqual([403, 'bot_forbidden']);
+    const person = await setFolder(workerY, 'Launch plan', keys[OWNER]);
+    expect([person.status, person.body.code]).toEqual([403, 'bot_forbidden']);
+    expect(await folderOf(childX1)).toBe('Launch assets');
+    const stray = crypto.randomUUID();
+    await insertSession(stray, OWNER);
+    const strayKey = await sessionKey(stray);
+    const none = await setFolder(stray, 'Launch plan', strayKey);
+    expect([none.status, none.body.code]).toEqual([404, 'bot_not_found']);
+    // The chat's session from before threads starts work on every subject, so it takes no folder.
+    const earlier = crypto.randomUUID();
+    await insertSession(earlier, OWNER);
+    await db.insert(agentChatRuns).values({ chatId: folderChat, sessionId: earlier, trigger: 'chat', requestedByUserId: OWNER, title: 'Earlier chat.' });
+    const refused = await setFolder(earlier, 'Launch plan', await sessionKey(earlier));
+    expect([refused.status, refused.body.code]).toEqual([404, 'bot_not_found']);
+    expect(await folderOf(earlier)).toBeNull();
+    for (const name of ['   ', 'x'.repeat(61)]) {
+      const bad = await setFolder(workerY, name);
+      expect([bad.status, bad.body.code]).toEqual([400, 'bot_invalid']);
+    }
+    expect(await folderOf(workerY)).toBeNull();
   });
 });

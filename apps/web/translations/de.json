@@ -29204,6 +29204,10 @@
     "cardGithubUser": "GitHub-Konto",
     "cardGithubRepo": "Repository"
   },
+  "markdownSessionLinks": {
+    "working": "Arbeitet",
+    "untitled": "Neue Sitzung"
+  },
   "subscriptionUsage": {
     "fiveHour": "5 Stunden",
     "weekly": "Wöchentlich",
@@ -30438,6 +30442,12 @@
     "trigger": "Trigger"
   },
   "botPage": {
+    "sessions": {
+      "heading": "Sitzungen von {name}",
+      "done": "Erledigt",
+      "showMore": "Mehr anzeigen",
+      "untitled": "Unbenannte Sitzung"
+    },
     "title": "Agenten",
     "description": "Ein Agent arbeitet im Hintergrund und bringt dir das Ergebnis.",
     "newBot": "Neuer Agent",
@@ -30550,15 +30560,19 @@
       "reminderSet": "Erinnerung für {time} gesetzt",
       "reminderFailed": "Die Erinnerung wurde nicht gesetzt",
       "threadReplies": "{count, plural, one {# Antwort} other {# Antworten}}",
-      "threadMoreReplies": "{count, plural, one {# weitere Antwort} other {# weitere Antworten}}",
+      "answers": "Antwort auf: {text}",
       "threadWorking": "Arbeitet",
+      "waitingToStart": "Wartet auf Start",
+      "workingCount": "{count} in Arbeit",
+      "waitingCount": "{count} wartend",
+      "showMore": "{count} weitere anzeigen",
+      "showFewer": "Weniger anzeigen",
       "openThread": "Thread öffnen",
       "threadTitle": "Thread",
       "closeThread": "Thread schließen",
       "threadPlaceholder": "Im Thread antworten",
       "viewWork": "Arbeit ansehen",
       "threadLimit": "{name} arbeitet bereits an 5 Threads. Antworte in einem davon oder versuche es erneut, wenn einer fertig ist.",
-      "threadsHint": "Jede Nachricht startet einen Thread.",
       "driveFilesOnly": "Diese Datei lässt sich hier nicht senden. Sende eine Datei von deinem Gerät, aus deinem Ordner oder aus dem Ordner des Agenten.",
       "uploadFailed": "Die Datei wurde nicht hochgeladen. Versuche es noch einmal.",
       "threadLoadFailed": "Dieser Thread konnte nicht geladen werden"
@@ -30731,6 +30745,13 @@
       "nameLabel": "Name",
       "descriptionLabel": "Beschreibung",
       "nameRequired": "Name ist erforderlich"
+    },
+    "files": {
+      "open": "Öffnen",
+      "openFile": "{name} öffnen",
+      "copyLink": "Link kopieren",
+      "copied": "Kopiert",
+      "download": "Herunterladen"
     },
     "media": {
       "empty": "{name} hat noch nichts geteilt",

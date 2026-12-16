@@ -81,6 +81,8 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'GET /v1/projects/:workspaceId/sessions/:sessionId/chat-messages': { action: 'bot.session_message.list', title: 'Read agent chat from session' },
   'POST /v1/projects/:workspaceId/sessions/:sessionId/chat-messages': { action: 'bot.session_message.create', title: 'Posted to agent chat' },
   'POST /v1/projects/:workspaceId/sessions/:sessionId/chat-suggestions': { action: 'bot.session_suggestion.create', title: 'Suggested agent task' },
+  'GET /v1/projects/:workspaceId/sessions/:sessionId/chat-folder': { action: 'bot.session_folder.list', title: 'Listed agent session folders' },
+  'PUT /v1/projects/:workspaceId/sessions/:sessionId/chat-folder': { action: 'bot.session_folder.set', title: 'Filed agent session in folder' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/chat-reminders': { action: 'bot.session_reminder.list', title: 'Listed agent chat reminders' },
   'POST /v1/projects/:workspaceId/sessions/:sessionId/chat-reminders': { action: 'bot.session_reminder.create', title: 'Set agent chat reminder' },
   'DELETE /v1/projects/:workspaceId/sessions/:sessionId/chat-reminders/:reminderId': { action: 'bot.session_reminder.delete', title: 'Cancelled agent chat reminder' },

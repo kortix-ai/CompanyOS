@@ -15,7 +15,21 @@
  * facts). A per-Bot action (chat, read, runs, the checks
  * of an update) reads the access facts only.
  */
-import type { Bot, BotChat, BotCreateInput, BotMessage, BotMessagesQuery, BotMessagesResponse, BotRun, BotRunStep, BotUpdateInput, PostPersonMessageBody } from '@kortix/api-contract';
+import type {
+  Bot,
+  BotChat,
+  BotChatFolderListResponse,
+  BotChatFolderSetResponse,
+  BotCreateInput,
+  BotMessage,
+  BotMessagesQuery,
+  BotMessagesResponse,
+  BotRun,
+  BotRunStep,
+  BotUpdateInput,
+  PostPersonMessageBody,
+} from '@kortix/api-contract';
+import { BOT_FOLDER_NAME_MAX } from '@kortix/api-contract';
 import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
@@ -45,7 +59,7 @@ import {
   type AgentProfile,
 } from './profiles';
 import { botPromptScope, botPrompts, loadBotRoster, type BotAgent, type BotRoster } from './roster';
-import { loadChildRunCounts, loadChildRuns, serializeAgentChatRun, setAgentChatRunPlan } from './runs';
+import { folderNameOf, listAgentChatRunFolders, loadChildRunCounts, loadChildRuns, serializeAgentChatRun, setAgentChatRunFolder, setAgentChatRunPlan } from './runs';
 import { botSlugFor } from './slug';
 import { AgentBotError, AgentBotPassthroughError, botForbidden, botInvalid, botNotFound, type BotActor } from './types';
 
@@ -613,4 +627,31 @@ export async function setAgentBotRunPlan(project: ProjectRow, actor: BotActor, s
   const updated = await setAgentChatRunPlan(project.projectId, sessionId, steps);
   if (!updated) throw new AgentBotError(404, 'bot_not_found', 'This session is not a task of an agent.');
   return serializeAgentChatRun(updated.run, updated.agentName);
+}
+
+/** The answer for a session that is no thread or background session of an agent chat in the workspace. */
+const notAChatRun = () => new AgentBotError(404, 'bot_not_found', 'This session is not a session of an agent chat.');
+
+/**
+ * File the calling session in a folder of its chat, or take it out (`name` null): `kortix board folder`.
+ * The rule of {@link setAgentBotRunPlan}: only the session's own token (403 `bot_forbidden`), 404
+ * `bot_not_found` when the session is no thread or background session of an agent chat in this workspace.
+ * A name is 1 to `BOT_FOLDER_NAME_MAX` characters once its whitespace collapses (400 `bot_invalid`).
+ */
+export async function setAgentBotRunFolder(project: ProjectRow, actor: BotActor, sessionId: string, name: string | null): Promise<BotChatFolderSetResponse> {
+  if (actor.sessionId !== sessionId) throw botForbidden("Only the session's own token files it in a folder.");
+  const folder = name === null ? null : folderNameOf(name);
+  // Characters, as the column check counts them.
+  if (folder !== null && (folder === '' || [...folder].length > BOT_FOLDER_NAME_MAX)) throw botInvalid(`A folder name is 1-${BOT_FOLDER_NAME_MAX} characters.`);
+  const set = await setAgentChatRunFolder(project.projectId, sessionId, folder);
+  if (!set) throw notAChatRun();
+  return set;
+}
+
+/** The calling session's folder and every folder of its chat, newest first. The rule of {@link setAgentBotRunFolder}. */
+export async function listAgentBotRunFolders(project: ProjectRow, actor: BotActor, sessionId: string): Promise<BotChatFolderListResponse> {
+  if (actor.sessionId !== sessionId) throw botForbidden("Only the session's own token reads its folders.");
+  const folders = await listAgentChatRunFolders(project.projectId, sessionId);
+  if (!folders) throw notAChatRun();
+  return folders;
 }

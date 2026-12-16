@@ -77,7 +77,7 @@ const { app } = await import('../index');
 const { grantBotToPerson } = await import('../projects/lib/agent-bots/grants');
 const { recordAgentChatSessionRun } = await import('../projects/lib/agent-bots/runs');
 const { agentChatSessionContext } = await import('../projects/lib/agent-bots/session-hooks');
-const { AGENT_CHAT_CHANNEL_QUEUE, AGENT_CHAT_RUNNING_THREADS_MAX, routeAgentChatMessage } = await import('../projects/lib/agent-bots/threads');
+const { AGENT_CHAT_BUSY_THREADS_MAX, AGENT_CHAT_CHANNEL_QUEUE, routeAgentChatMessage } = await import('../projects/lib/agent-bots/threads');
 const { isEarlierChatGeneration } = await import('../projects/lib/session-visibility');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { db } = await import('../shared/db');
@@ -355,9 +355,9 @@ describe('channels', () => {
     expect([missing.status, missing.body.code]).toEqual([404, 'board_channel_not_found']);
   });
 
-  test(`${AGENT_CHAT_RUNNING_THREADS_MAX} busy threads: a reply that wakes an agent in a thread with no worker is 429; a reply to a working thread goes through`, async () => {
+  test(`${AGENT_CHAT_BUSY_THREADS_MAX} busy threads: a reply that wakes an agent in a thread with no worker is 429; a reply to a working thread goes through`, async () => {
     const running = (await runsOf()).filter((run) => run.status === 'running').length;
-    const padding = Array.from({ length: Math.max(0, AGENT_CHAT_RUNNING_THREADS_MAX - running) }, () => crypto.randomUUID());
+    const padding = Array.from({ length: Math.max(0, AGENT_CHAT_BUSY_THREADS_MAX - running) }, () => crypto.randomUUID());
     // A thread with no agent: posted while the channel lists none, so no lead agent takes it.
     expect((await req('PATCH', `/board/channels/${channelId}`, keys[A]!, { agents: [] })).status).toBe(200);
     const quiet = await post({ text: 'Who has the receipts?' });

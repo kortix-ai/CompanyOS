@@ -10,7 +10,7 @@ import {
   useFeatureFlag,
   usePostBoardChannelMessage,
 } from '@kortix/sdk/react';
-import { useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 
 import { FeatureGateScreen } from '../../customize/shared/feature-gate-screen';
 import { useTranslations } from '../../i18n';
@@ -20,6 +20,7 @@ import { SessionDriveFilesScope } from '../../internal/files/session-drive-files
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { ProjectScope } from '../../internal/project-scope';
 import { useBillingAccountId } from '../../internal/stores/billing-account-context';
+import { closeChatSidePanel } from '../../internal/stores/chat-side-panel-store';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
@@ -46,7 +47,10 @@ import {
   type ThreadedSource,
 } from '../bots/bot-threaded-chat';
 import type { ChatAuthor, ChatAuthorRef } from '../bots/bot-flat-row-view';
+import { useChatSidePanel, usePanelFullScreen } from '../bots/use-chat-side-panel';
 import { channelLabel, leadAgent } from './board-mentions';
+
+const ChatSidePanel = lazy(() => import('../bots/chat-side-panel').then((m) => ({ default: m.ChatSidePanel })));
 
 const NO_WORKERS: BoardChannelWorker[] = [];
 /** The channel header's row: the Agent header's height, on the desktop title bar's row. */
@@ -107,6 +111,7 @@ function useOpenThread() {
   const threadId = params?.get('thread') || null;
   const openThread = useCallback(
     (rootId: string | null) => {
+      if (rootId) closeChatSidePanel();
       if ((params?.get('thread') || null) === rootId) return;
       const next = new URLSearchParams(params?.toString() ?? '');
       if (rootId) next.set('thread', rootId);
@@ -253,21 +258,38 @@ function ChannelChat({ projectId, channel }: { projectId: string; channel: Board
       onClose={() => openThread(null)}
     />
   ) : null;
+  // A file or an artifact a message opened takes the panel from the thread; closing it brings the thread back.
+  const opened = useChatSidePanel(channel.channel_id);
+  const fullScreen = usePanelFullScreen(!!opened);
   // A drive path resolves against a session's mounts: any worker of the channel has them.
   const mountSession = workerIds[0] ?? '';
   return (
     <ProjectScope projectId={projectId}>
       {mountSession ? <SessionDriveFilesScope projectId={projectId} sessionId={mountSession} /> : null}
       <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:channel-thread-split" className="relative min-h-0 flex-1 overflow-hidden">
-        <ResizablePanel id="channel-chat" order={1} minSize={35} defaultSize={65} className={cn('flex min-w-0 flex-col', thread && 'max-xl:hidden')}>
+        <ResizablePanel id="channel-chat" order={1} minSize={35} defaultSize={65} className={cn('flex min-w-0 flex-col', (opened || thread) && 'max-xl:hidden')} aria-hidden={fullScreen || undefined} inert={fullScreen || undefined}>
           <ChannelHeader channel={channel} botsByName={botsByName} />
           {main}
         </ResizablePanel>
-        {thread ? (
+        {opened || thread ? (
           <>
             <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
-            <ResizablePanel id="channel-thread" order={2} minSize={25} maxSize={50} defaultSize={35} className="bg-background flex min-w-0 flex-col">
-              {thread}
+            <ResizablePanel
+              key={opened ? 'file' : 'thread'}
+              id={opened ? 'channel-file' : 'channel-thread'}
+              order={2}
+              minSize={25}
+              maxSize={opened ? 65 : 50}
+              defaultSize={opened ? 50 : 35}
+              className={cn('bg-background flex min-w-0 flex-col', fullScreen && 'absolute inset-0 z-[35]')}
+            >
+              {opened ? (
+                <Suspense fallback={<ChannelLoading />}>
+                  <ChatSidePanel target={opened} />
+                </Suspense>
+              ) : (
+                thread
+              )}
             </ResizablePanel>
           </>
         ) : null}

@@ -11,7 +11,7 @@ const thread = (key: string, minutes: number): ConversationItem => ({
   kind: 'thread',
   key,
   at: at(minutes),
-  thread: { rootId: key, replies: 1, more: false, lastAt: null, working: false, failed: null, unsent: false },
+  thread: { rootId: key, replies: 1, lastAt: null, working: false, failed: null, unsent: false, repliers: '' },
 });
 const shape = (rows: ReturnType<typeof flatRows>) =>
   rows.map((row) => (row.type === 'item' ? `${row.key}${row.head ? '*' : ''}${row.thread ? `+${row.thread.rootId}` : ''}` : row.type));

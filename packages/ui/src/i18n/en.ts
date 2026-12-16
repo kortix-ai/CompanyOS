@@ -12297,6 +12297,10 @@ const catalog = {
     "cardGithubUser": "GitHub account",
     "cardGithubRepo": "Repository"
   },
+  "markdownSessionLinks": {
+    "working": "Working",
+    "untitled": "New session"
+  },
   "subscriptionUsage": {
     "fiveHour": "5-hour",
     "weekly": "Weekly",
@@ -13328,6 +13332,12 @@ const catalog = {
     "trigger": "Trigger"
   },
   "botPage": {
+    "sessions": {
+      "heading": "{name}’s sessions",
+      "done": "Done",
+      "showMore": "Show more",
+      "untitled": "Untitled session"
+    },
     "title": "Agents",
     "description": "An agent works in the background and brings you the result.",
     "newBot": "New agent",
@@ -13440,15 +13450,19 @@ const catalog = {
       "reminderSet": "Reminder set for {time}",
       "reminderFailed": "The reminder was not set",
       "threadReplies": "{count, plural, one {# reply} other {# replies}}",
-      "threadMoreReplies": "{count, plural, one {# more reply} other {# more replies}}",
+      "answers": "In reply to: {text}",
       "threadWorking": "Working",
+      "waitingToStart": "Waiting to start",
+      "workingCount": "{count} working",
+      "waitingCount": "{count} waiting",
+      "showMore": "Show {count} more",
+      "showFewer": "Show fewer",
       "openThread": "Open thread",
       "threadTitle": "Thread",
       "closeThread": "Close thread",
       "threadPlaceholder": "Reply in thread",
       "viewWork": "View work",
       "threadLimit": "{name} is already working on 5 threads. Reply in one, or try again when one finishes.",
-      "threadsHint": "Each message starts its own thread.",
       "driveFilesOnly": "This file can't be sent here. Send a file from your device, your folder, or the Agent's folder.",
       "uploadFailed": "The file did not upload. Try again.",
       "threadLoadFailed": "Could not load this thread"
@@ -13621,6 +13635,13 @@ const catalog = {
       "nameLabel": "Name",
       "descriptionLabel": "Description",
       "nameRequired": "Name is required"
+    },
+    "files": {
+      "open": "Open",
+      "openFile": "Open {name}",
+      "copyLink": "Copy link",
+      "copied": "Copied",
+      "download": "Download"
     },
     "media": {
       "empty": "{name} has not shared anything yet",

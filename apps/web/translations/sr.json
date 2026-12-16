@@ -29204,6 +29204,10 @@
     "cardGithubUser": "GitHub nalog",
     "cardGithubRepo": "Repozitorijum"
   },
+  "markdownSessionLinks": {
+    "working": "Ради",
+    "untitled": "Нова сесија"
+  },
   "subscriptionUsage": {
     "fiveHour": "5 sati",
     "weekly": "Nedeljno",
@@ -30438,6 +30442,12 @@
     "trigger": "Окидач"
   },
   "botPage": {
+    "sessions": {
+      "heading": "Сесије агента {name}",
+      "done": "Готово",
+      "showMore": "Прикажи више",
+      "untitled": "Сесија без наслова"
+    },
     "title": "Агенти",
     "description": "Агент ради у позадини и доноси вам резултат.",
     "newBot": "Нови агент",
@@ -30550,15 +30560,19 @@
       "reminderSet": "Подсетник постављен за {time}",
       "reminderFailed": "Подсетник није постављен",
       "threadReplies": "{count, plural, one {# одговор} few {# одговора} other {# одговора}}",
-      "threadMoreReplies": "{count, plural, one {још # одговор} few {још # одговора} other {још # одговора}}",
+      "answers": "Одговор на: {text}",
       "threadWorking": "Ради",
+      "waitingToStart": "Чека почетак",
+      "workingCount": "{count} у току",
+      "waitingCount": "{count} на чекању",
+      "showMore": "Прикажи још {count}",
+      "showFewer": "Прикажи мање",
       "openThread": "Отвори нит",
       "threadTitle": "Нит",
       "closeThread": "Затвори нит",
       "threadPlaceholder": "Одговори у нити",
       "viewWork": "Прикажи рад",
       "threadLimit": "{name} већ ради на 5 нити. Одговори у једној или покушај поново када се нека заврши.",
-      "threadsHint": "Свака порука започиње нит.",
       "driveFilesOnly": "Ова датотека се не може послати овде. Пошаљи датотеку са уређаја, из своје фасцикле или из фасцикле агента.",
       "uploadFailed": "Датотека није отпремљена. Покушај поново.",
       "threadLoadFailed": "Ова нит није учитана"
@@ -30731,6 +30745,13 @@
       "nameLabel": "Ime",
       "descriptionLabel": "Опис",
       "nameRequired": "Ime je obavezno"
+    },
+    "files": {
+      "open": "Otvori",
+      "openFile": "Otvori {name}",
+      "copyLink": "Kopiraj link",
+      "copied": "Kopirano",
+      "download": "Preuzmi"
     },
     "media": {
       "empty": "{name} još ništa nije podelio",

@@ -10,6 +10,11 @@
  * turn ends (`finishAgentChatRun`, from `subagent-notice.ts`) or by the
  * `bot-runs` sweep (`sweepStaleAgentChatRuns`).
  *
+ * Folders (`kortix board folder`, `setAgentChatRunFolder`): a run's `folder`
+ * names the folder its session is filed in. A thread's worker names its whole
+ * thread; any other session names only its own run. A child run takes its
+ * parent's folder, and a new worker of a thread takes the thread's.
+ *
  * Only the API writes these rows: a session's metadata, its runtime context or
  * a request body never make a session a Bot session.
  *
@@ -19,7 +24,7 @@
 import type { BotRun, BotRunStep } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
 import { agentChatRuns, agentChats, agentChatTasks } from '@kortix/db/schema';
-import { and, desc, eq, gte, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
@@ -68,6 +73,8 @@ export interface AgentChatOwner {
   trigger: string | null;
   /** The thread the run works on (a `thread` run, or work it started). */
   threadRootId: string | null;
+  /** The folder the run is filed in; null when none, or when only `currentSessionId` matched. */
+  folder: string | null;
 }
 
 const ownerColumns = {
@@ -92,6 +99,7 @@ export async function agentChatOwnerOfSession(sessionId: string): Promise<AgentC
       runAgentName: agentChatRuns.agentName,
       trigger: agentChatRuns.trigger,
       threadRootId: agentChatRuns.threadRootId,
+      folder: agentChatRuns.folder,
     })
     .from(agentChatRuns)
     .innerJoin(agentChats, eq(agentChats.chatId, agentChatRuns.chatId))
@@ -101,7 +109,7 @@ export async function agentChatOwnerOfSession(sessionId: string): Promise<AgentC
   const [chat] = await db.select(ownerColumns).from(agentChats).where(eq(agentChats.currentSessionId, sessionId)).limit(1);
   // Only a 1:1 has a session of its own.
   if (!chat?.agentName || !chat.userId) return null;
-  return { ...chat, agentName: chat.agentName, userId: chat.userId, trigger: null, threadRootId: null };
+  return { ...chat, agentName: chat.agentName, userId: chat.userId, trigger: null, threadRootId: null, folder: null };
 }
 
 /**
@@ -126,11 +134,21 @@ export async function agentChatPromptTarget(projectMetadata: unknown, sessionId:
 }
 
 /**
+ * The folder of a thread: its newest worker's. A new worker of the thread
+ * takes it (`recordAgentChatSessionRun`, `bindWorkerRun`).
+ */
+export function threadFolderSql(chatId: string, threadRootId: string) {
+  return sql`(select r.folder from ${agentChatRuns} r
+    where r.chat_id = ${chatId}::uuid and r.thread_root_id = ${threadRootId}::uuid and r.trigger = 'thread'
+    order by r.created_at desc limit 1)`;
+}
+
+/**
  * A new chat session was created (`ensureAgentChat`). Its `chat` run is
  * recorded in the create, before provisioning starts, so the box that boots
- * already counts as the Bot's (its Drive folder, its children). Best effort:
- * a failure is logged and never fails the create; `ensureAgentChat` writes the
- * same row again.
+ * already counts as the Bot's (its Drive folder, its children). A thread's
+ * new worker takes the thread's folder. Best effort: a failure is logged and
+ * never fails the create; `ensureAgentChat` writes the same row again.
  */
 export async function recordAgentChatSessionRun(input: {
   chatId: string;
@@ -152,6 +170,7 @@ export async function recordAgentChatSessionRun(input: {
       requestedByUserId: input.userId,
       agentName: input.agentName ?? null,
       title: input.title.slice(0, TITLE_MAX),
+      folder: input.threadRootId ? threadFolderSql(input.chatId, input.threadRootId) : null,
     })
     .onConflictDoNothing({ target: agentChatRuns.sessionId })
     .catch(warn('chat run not recorded at create', input.sessionId));
@@ -200,6 +219,8 @@ export async function recordAgentChatChildRun(input: {
           // Work a channel's worker starts runs for the same agent.
           agentName: owner.runAgentName ?? null,
           title: runTitleFromBrief(input.brief),
+          // Filed with its parent.
+          folder: owner.folder,
         })
         .onConflictDoNothing({ target: agentChatRuns.sessionId })
         .returning({ runId: agentChatRuns.runId });
@@ -494,6 +515,94 @@ export async function setAgentChatRunPlan(projectId: string, sessionId: string, 
   return { run, agentName: chat?.agentName ?? '' };
 }
 
+/** A folder name as stored: whitespace runs become one space, the ends are trimmed. Pure. */
+export function folderNameOf(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The run of `sessionId` in an agent chat of `projectId`, or null. Never a `chat` run: that session (from
+ * before threads) starts work on every subject, and a folder would pass to all of it.
+ */
+async function chatRunOf(projectId: string, sessionId: string) {
+  const [run] = await db
+    .select({ chatId: agentChatRuns.chatId, trigger: agentChatRuns.trigger, threadRootId: agentChatRuns.threadRootId, folder: agentChatRuns.folder })
+    .from(agentChatRuns)
+    .innerJoin(agentChats, eq(agentChats.chatId, agentChatRuns.chatId))
+    .where(and(eq(agentChatRuns.sessionId, sessionId), ne(agentChatRuns.trigger, 'chat'), eq(agentChats.projectId, projectId)))
+    .limit(1);
+  return run ?? null;
+}
+
+/** The background sessions of `chatId` filed in `folder` (any case). */
+async function folderSessionCount(executor: Pick<typeof db, 'select'>, chatId: string, folder: string): Promise<number> {
+  const [row] = await executor
+    .select({ n: sql<number>`count(*)::int` })
+    .from(agentChatRuns)
+    .where(and(eq(agentChatRuns.chatId, chatId), sql`lower(${agentChatRuns.folder}) = lower(${folder})`, eq(agentChatRuns.trigger, 'child')));
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * File the run of `sessionId` in `folder` (`PUT …/sessions/:id/chat-folder`), or take it out (null).
+ * A thread's worker names its whole thread: every run of its chat and thread. Any other run names
+ * only itself. A name equal, in another case, to a folder of another run of the chat takes that
+ * spelling, so two threads on one subject share one folder. `sessions`: the chat's
+ * background sessions in the folder now. Null when `sessionId` is no run of an agent chat in `projectId`.
+ */
+export async function setAgentChatRunFolder(
+  projectId: string,
+  sessionId: string,
+  folder: string | null,
+): Promise<{ folder: string | null; sessions: number } | null> {
+  const run = await chatRunOf(projectId, sessionId);
+  if (!run) return null;
+  const root = run.trigger === 'thread' ? run.threadRootId : null;
+  const targets = root ? and(eq(agentChatRuns.chatId, run.chatId), eq(agentChatRuns.threadRootId, root)) : eq(agentChatRuns.sessionId, sessionId);
+  const others = root ? or(isNull(agentChatRuns.threadRootId), ne(agentChatRuns.threadRootId, root)) : ne(agentChatRuns.sessionId, sessionId);
+  return db.transaction(async (tx) => {
+    // One folder write per chat at a time: two threads that name one subject in two cases get one spelling.
+    await tx.execute(sql`select 1 from ${agentChats} where chat_id = ${run.chatId}::uuid for update`);
+    let name = folder;
+    if (name !== null) {
+      const [same] = await tx
+        .select({ folder: agentChatRuns.folder })
+        .from(agentChatRuns)
+        .where(and(eq(agentChatRuns.chatId, run.chatId), sql`lower(${agentChatRuns.folder}) = lower(${name})`, others))
+        .orderBy(desc(agentChatRuns.updatedAt))
+        .limit(1);
+      name = same?.folder ?? name;
+    }
+    await tx.update(agentChatRuns).set({ folder: name, updatedAt: new Date() }).where(targets);
+    return { folder: name, sessions: name === null ? 0 : await folderSessionCount(tx, run.chatId, name) };
+  });
+}
+
+/**
+ * The folder of `sessionId`'s run and every folder of its chat (`GET …/sessions/:id/chat-folder`),
+ * each with its background sessions, the folder whose newest run is newest first, at most
+ * `BOT_LIMITS.list_max`. One name per folder (any case): its newest run's spelling. Null when
+ * `sessionId` is no run of an agent chat in `projectId`.
+ */
+export async function listAgentChatRunFolders(
+  projectId: string,
+  sessionId: string,
+): Promise<{ folder: string | null; folders: Array<{ name: string; sessions: number }> } | null> {
+  const run = await chatRunOf(projectId, sessionId);
+  if (!run) return null;
+  const rows = await db
+    .select({
+      name: sql<string>`(array_agg(${agentChatRuns.folder} order by ${agentChatRuns.createdAt} desc))[1]`,
+      sessions: sql<number>`count(*)::int`,
+    })
+    .from(agentChatRuns)
+    .where(and(eq(agentChatRuns.chatId, run.chatId), isNotNull(agentChatRuns.folder), eq(agentChatRuns.trigger, 'child')))
+    .groupBy(sql`lower(${agentChatRuns.folder})`)
+    .orderBy(sql`max(${agentChatRuns.createdAt}) desc`)
+    .limit(BOT_LIMITS.list_max);
+  return { folder: run.folder, folders: rows.map((row) => ({ name: row.name, sessions: Number(row.sessions) })) };
+}
+
 /** A run on the wire: `bot_id` is the agent slug, no channel. Pure. */
 export function serializeAgentChatRun(row: RunRow, botId: string): BotRun {
   return {
@@ -510,12 +619,14 @@ export function serializeAgentChatRun(row: RunRow, botId: string): BotRun {
     created_at: row.createdAt.toISOString(),
     finished_at: row.finishedAt?.toISOString() ?? null,
     steps: Array.isArray(row.steps) ? row.steps : [],
+    folder: row.folder ?? null,
   };
 }
 
 /**
- * The child runs of `chatIds`, newest first, at most `BOT_LIMITS.list_max`.
- * `recentOnly`: only runs created in the last {@link RECENT_RUN_DAYS} days.
+ * The child runs of `chatIds` (background work), newest first, at most
+ * `BOT_LIMITS.list_max`. `recentOnly`: only runs created in the last
+ * {@link RECENT_RUN_DAYS} days.
  */
 export async function loadChildRuns(chatIds: readonly string[], opts: { recentOnly: boolean; now?: Date } = { recentOnly: false }): Promise<RunRow[]> {
   if (chatIds.length === 0) return [];
@@ -523,13 +634,7 @@ export async function loadChildRuns(chatIds: readonly string[], opts: { recentOn
   return db
     .select()
     .from(agentChatRuns)
-    .where(
-      and(
-        inArray(agentChatRuns.chatId, [...chatIds]),
-        eq(agentChatRuns.trigger, 'child'),
-        opts.recentOnly ? gte(agentChatRuns.createdAt, since) : undefined,
-      ),
-    )
+    .where(and(inArray(agentChatRuns.chatId, [...chatIds]), eq(agentChatRuns.trigger, 'child'), opts.recentOnly ? gte(agentChatRuns.createdAt, since) : undefined))
     .orderBy(desc(agentChatRuns.createdAt))
     .limit(BOT_LIMITS.list_max);
 }

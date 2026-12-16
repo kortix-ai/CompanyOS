@@ -56,8 +56,7 @@ thread's worker), a reminder the worker set, and a report from background work i
 2. One transaction: upsert the chat row and bump its `seq` (this serializes the posts of one chat); check that
    `thread_root_id` names a top-level, non-notice message of this chat; for a post that starts a thread's
    first worker (a new thread, or a reply that wakes an agent in a thread with no run and no queued job),
-   check the cap (5 running workers, counting queued routing jobs of threads with no worker yet: `429
-   bot_thread_limit`); insert the person row; enqueue one job on the durable job queue
+   check the cap (25 threads that work or wait: `429 bot_thread_limit`); insert the person row; enqueue one job on the durable job queue
    (`agent-chat.messages`; a channel's on `agent-chat.channel-messages`, which a replica from before
    channels never claims), ordered by (chat, thread root).
 3. `201` with the stored message. A retry with the same `message_id` returns it (`200`) and enqueues nothing;
@@ -71,7 +70,11 @@ thread's worker), a reminder the worker set, and a report from background work i
 - The thread has a live worker: deliver the message to it with `enqueueContinueSessionCommand` (source `bot`,
   the person's identity bound to the turn, `delivery: 'steer'`, key `agent-chat:msg:<message_id>`). A running
   turn takes it as a steer; an idle worker starts the next turn.
-- No worker: create one (`createThreadWorker`): a private session of the agent, run as the person, with the
+- No worker, and no place: at most 5 workers of a chat run at once (`thread-queue.ts`). The job is put back
+  (`JobDeferred`: no attempt counted) and looks again every 15 s, or as soon as a worker of the chat
+  finishes. Threads start in send order. The chat read lists them in `waiting_thread_root_ids`, so the page
+  shows each one as "Waiting to start".
+- No worker, and a place: create one (`createThreadWorker`): a private session of the agent, run as the person, with the
   first prompt as its `deliver_prompt`. The prompt is the person's words, then one
   `<kortix_system type="session-context">` block with the platform note: the model reads it, and the
   transcript ("View work", web and mobile) strips it. A synthetic part would not do: pi joins a prompt's text
@@ -114,6 +117,31 @@ A reply hands over the deliverable itself, never a report about it. `BotMessage.
   message of the chat carries, at most 10 per message, one query each.
 - The worker note says: the reply is the result, its first line says what was made, an artifact goes with
   `--artifact` and shows as a live preview, a file with `--file`, and never a review, handoff or summary file.
+
+#### Session folders
+
+A worker files the sessions of one subject in a folder of the chat: `kortix board folder "<1-3 words>"`
+(`PUT …/sessions/:sid/chat-folder {name}`, `apps/cli/src/commands/chat-folder.ts`). Column
+`agent_chat_runs.folder` (nullable, 1-60 characters; migrations `20261215160114157_agent_chat_run_folder.sql` and
+`…160114257_validate_agent_chat_run_folder.sql`). Service: `setAgentChatRunFolder` in `runs.ts`.
+
+- A thread worker (`trigger: thread`) names its whole thread: every run of the chat with its `thread_root_id`.
+  Any other session names only its own run. `null` clears by the same rule.
+- A child run takes its parent's folder (`recordAgentChatChildRun`). A new worker of a thread takes the
+  thread's folder (`recordAgentChatSessionRun`, `bindWorkerRun`).
+- Whitespace runs collapse and the ends are trimmed. A name equal, in another case, to a folder the chat already
+  has takes that spelling (the chat row is locked for the write). `sessions` in the answer counts the
+  background sessions in the folder.
+- `GET …/sessions/:sid/chat-folder` answers `{folder, folders: [{name, sessions}]}`, the newest folder first.
+- Both routes answer only to the session's own token (`403 bot_forbidden`); `403 feature_disabled` with the flag
+  off; `404 bot_not_found` when the session is no run of an agent chat in the workspace, or a `chat` run (the
+  session from before threads, which starts work on every subject).
+- `BotRun.folder` carries it on the wire. The runs list (`loadChildRuns`) holds background sessions (`child`)
+  only: a worker's own session is never listed, so a folder shows once its thread starts a session.
+- The 1:1 note (revision 10) tells the worker to post "Starting it.", start one titled background session per
+  deliverable, file sessions of one subject with `kortix board folder`, post each result at once, and link a
+  finished session it started as `[<title>](<web address>/workspaces/<project_id>/sessions/<session_id>)`. The channel
+  note keeps the ban on session links.
 
 ### 3.4 The person reads
 

@@ -5,12 +5,12 @@ import {
   botIdForAgentChat,
   botRowSignal,
   chatSidebarLayout,
-  sidebarShowsSessionList,
   tasksNavCount,
   botRowPreview,
   botsInTab,
   botsTabOf,
   elapsedMinutes,
+  groupAgentSessions,
   groupRunsByBot,
   groupRunsOfBots,
   needsYouPath,
@@ -155,6 +155,67 @@ describe('Sessions', () => {
   });
 });
 
+describe('groupAgentSessions', () => {
+  const ids = (runs: readonly BotRun[]) => runs.map((r) => r.session_id);
+
+  test('one folder per name in any case, with the newest spelling; newest activity first', () => {
+    const out = groupAgentSessions([
+      run('a1', { folder: 'launch plan', created_at: '2026-12-09T08:00:00Z', finished_at: '2026-12-09T08:30:00Z' }),
+      run('a2', { folder: 'Launch Plan', created_at: '2026-12-09T09:00:00Z', finished_at: '2026-12-09T09:10:00Z' }),
+      run('b1', { folder: 'Acme Labs', created_at: '2026-12-09T07:00:00Z', finished_at: '2026-12-09T11:00:00Z' }),
+    ]);
+    expect(out.folders.map((f) => [f.key, f.name, ids(f.runs)])).toEqual([
+      ['acme labs', 'Acme Labs', ['b1']],
+      ['launch plan', 'Launch Plan', ['a2', 'a1']],
+    ]);
+    expect(out.running).toEqual([]);
+    expect(out.done).toEqual([]);
+  });
+
+  test('in a folder the running sessions come first, and a folder with one runs on top', () => {
+    const out = groupAgentSessions([
+      run('a1', { folder: 'Launch plan', created_at: '2026-12-09T10:00:00Z', finished_at: '2026-12-09T12:00:00Z' }),
+      run('a2', { folder: 'Launch plan', created_at: '2026-12-09T09:00:00Z', status: 'running' }),
+      run('b1', { folder: 'Acme Labs', created_at: '2026-12-09T11:00:00Z', finished_at: '2026-12-09T13:00:00Z' }),
+    ]);
+    expect(out.folders.map((f) => [f.name, ids(f.runs)])).toEqual([
+      ['Launch plan', ['a2', 'a1']],
+      ['Acme Labs', ['b1']],
+    ]);
+  });
+
+  test('a session another listed session started is left out; a task of the chat stays', () => {
+    const out = groupAgentSessions([
+      run('chat', { trigger: 'chat', parent_session_id: null, status: 'running' }),
+      run('worker', { parent_session_id: 'chat', status: 'running' }),
+      run('helper', { parent_session_id: 'worker', status: 'running' }),
+      run('elsewhere', { parent_session_id: 'unlisted' }),
+    ]);
+    expect(ids(out.running)).toEqual(['worker']);
+    expect(ids(out.done)).toEqual(['elsewhere']);
+    expect(out.folders).toEqual([]);
+  });
+
+  test('an absent, null or blank folder is none', () => {
+    const out = groupAgentSessions([run('x'), run('y', { folder: null }), run('z', { folder: '  ' })]);
+    expect(run('x').folder).toBeUndefined();
+    expect(out.folders).toEqual([]);
+    expect(ids(out.done).sort()).toEqual(['x', 'y', 'z']);
+  });
+
+  test('running and finished sessions in no folder split; each newest first; failed is finished', () => {
+    const out = groupAgentSessions([
+      run('r1', { status: 'running', created_at: '2026-12-09T08:00:00Z' }),
+      run('r2', { status: 'running', created_at: '2026-12-09T09:00:00Z' }),
+      run('d1', { created_at: '2026-12-09T07:00:00Z', finished_at: '2026-12-09T12:00:00Z' }),
+      run('f1', { status: 'failed', created_at: '2026-12-09T10:00:00Z', finished_at: '2026-12-09T10:30:00Z' }),
+      run('d2', { created_at: '2026-12-09T11:00:00Z', finished_at: null }),
+    ]);
+    expect(ids(out.running)).toEqual(['r2', 'r1']);
+    expect(ids(out.done)).toEqual(['d1', 'd2', 'f1']);
+  });
+});
+
 describe('ownBotCount', () => {
   test('a Personal Bot shared with the workspace still counts, so the first-Bot shortcuts stay away', () => {
     const shared = bot('notes', { personal: true, visibility: 'workspace' });
@@ -180,14 +241,6 @@ describe('sidebar layout by kortix_v2_ux', () => {
     expect(chatSidebarLayout({ chat: true, kortixBot: true })).toBe(false);
     expect(chatSidebarLayout({ chat: false, kortixBot: false })).toBe(false);
     expect(chatSidebarLayout({ chat: false, kortixBot: true })).toBe(false);
-  });
-});
-
-describe('sidebarShowsSessionList', () => {
-  test('flag off lists sessions; flag on or still loading does not', () => {
-    expect(sidebarShowsSessionList({ kortixBot: false, kortixBotLoading: false })).toBe(true);
-    expect(sidebarShowsSessionList({ kortixBot: true, kortixBotLoading: false })).toBe(false);
-    expect(sidebarShowsSessionList({ kortixBot: false, kortixBotLoading: true })).toBe(false);
   });
 });
 

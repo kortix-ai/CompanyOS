@@ -1,3 +1,4 @@
+import { openInChatSidePanel } from './chat-side-panel-store';
 import { getActivePanelSessionId, openFileInSessionPanel } from './session-browser-store';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useSessionIds } from '../../providers/session-ids';
@@ -80,6 +81,8 @@ export const useFilePreviewStore = create<FilePreviewState>((set) => ({
       openFileInSessionPanel(sessionId, filePath, lineNumber);
       return;
     }
+    // An Agent chat or a channel: the same file opens in that page's right panel.
+    if (!owner && openInChatSidePanel({ kind: 'file', path: filePath })) return;
     set({ isOpen: true, filePath, lineNumber, owner: owner ?? null });
   },
 

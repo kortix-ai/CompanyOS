@@ -12,7 +12,7 @@
  * (its routing and thread workers are proven against real Postgres in
  * `apps/api/src/__tests__/integration-agent-chat-threads.test.ts`). The runs and the task plan
  * are proven on a chat seeded with minted sessions (`agent_chats`,
- * `agent_chat_runs`), and so is the chat's DM (`agent_chat_messages`): a
+ * `agent_chat_runs`), and so are a task's folder and the chat's DM (`agent_chat_messages`): a
  * session posts and reads it with its own token, the person reads it at
  * `GET /bots/:botId/messages`. A person's prompt joining the DM and the
  * turn-end post need a delivered turn: proven against real Postgres in
@@ -26,6 +26,8 @@
  */
 import { createHmac } from 'node:crypto';
 import {
+  BotChatFolderListResponseSchema,
+  BotChatFolderSetResponseSchema,
   BotChatSchema,
   BotListResponseSchema,
   BotMessagesResponseSchema,
@@ -60,6 +62,8 @@ const ROUTES = [
   'GET /v1/projects/:projectId/bots/:botId/runs',
   'GET /v1/projects/:projectId/bot-runs',
   'PUT /v1/projects/:projectId/sessions/:sessionId/plan',
+  'PUT /v1/projects/:projectId/sessions/:sessionId/chat-folder',
+  'GET /v1/projects/:projectId/sessions/:sessionId/chat-folder',
   'POST /v1/projects/:projectId/bots/:botId/tasks',
   'GET /v1/projects/:projectId/bot-tasks',
   'GET /v1/projects/:projectId/bot-tasks/:taskId',
@@ -97,6 +101,7 @@ const BOTS = '/v1/workspaces/:projectId/bots';
 const BOT = `${BOTS}/:botId`;
 const ALL_RUNS = '/v1/workspaces/:projectId/bot-runs';
 const PLAN = '/v1/workspaces/:projectId/sessions/:sessionId/plan';
+const CHAT_FOLDER = '/v1/workspaces/:projectId/sessions/:sessionId/chat-folder';
 const TASKS = '/v1/workspaces/:projectId/bot-tasks';
 const TASK = `${TASKS}/:taskId`;
 const BOT_TASKS = `${BOT}/tasks`;
@@ -277,6 +282,22 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
 
     await ctx.step("task plan: the chat session's own token on its own path → 404 bot_not_found (a chat is no task)", async () => {
       (await chatSession.client.put(PLAN, { steps }, { params: { ...params, sessionId: chatSession.sessionId } })).status(404).body().has('$.code', 'bot_not_found');
+    });
+
+    await ctx.step("task folder: a person's token or another session's → 403 bot_forbidden; a blank name → 400; the task's own token → 200 filed, its run carries the folder, a GET lists it, null takes it out", async () => {
+      const tp = { ...params, sessionId: task.sessionId };
+      (await asMember.put(CHAT_FOLDER, { name: 'Launch plan' }, { params: tp })).status(403).body().has('$.code', 'bot_forbidden');
+      (await chatSession.client.put(CHAT_FOLDER, { name: 'Launch plan' }, { params: tp })).status(403).body().has('$.code', 'bot_forbidden');
+      (await chatSession.client.get(CHAT_FOLDER, { params: tp })).status(403).body().has('$.code', 'bot_forbidden');
+      (await task.client.put(CHAT_FOLDER, { name: '   ' }, { params: tp })).status(400).body().has('$.code', 'bot_invalid');
+      (await task.client.put(CHAT_FOLDER, { name: ' Launch \n plan ' }, { params: tp }))
+        .status(200).body().schema(BotChatFolderSetResponseSchema).has('$.folder', 'Launch plan').has('$.sessions', 1);
+      const runs = (await asMember.get(`${BOT}/runs`, { params: ledger })).status(200).json<BotRunListResponse>().runs;
+      if (runs[0]?.folder !== 'Launch plan') throw new Error(`runs ${JSON.stringify(runs)}`);
+      (await task.client.get(CHAT_FOLDER, { params: tp }))
+        .status(200).body().schema(BotChatFolderListResponseSchema).has('$.folder', 'Launch plan').has('$.folders', [{ name: 'Launch plan', sessions: 1 }]);
+      (await task.client.put(CHAT_FOLDER, { name: null }, { params: tp })).status(200).body().has('$.folder', null).has('$.sessions', 0);
+      (await task.client.get(CHAT_FOLDER, { params: tp })).status(200).body().has('$.folder', null).has('$.folders', []);
     });
 
     // The chat's DM (`kortix board post`, `kortix board history`).

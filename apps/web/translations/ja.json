@@ -29204,6 +29204,10 @@
     "cardGithubUser": "GitHub アカウント",
     "cardGithubRepo": "リポジトリ"
   },
+  "markdownSessionLinks": {
+    "working": "作業中",
+    "untitled": "新しいセッション"
+  },
   "subscriptionUsage": {
     "fiveHour": "5時間",
     "weekly": "週間",
@@ -30438,6 +30442,12 @@
     "trigger": "トリガー"
   },
   "botPage": {
+    "sessions": {
+      "heading": "{name}のセッション",
+      "done": "完了",
+      "showMore": "さらに表示",
+      "untitled": "無題のセッション"
+    },
     "title": "エージェント",
     "description": "エージェントはバックグラウンドで動き、結果を届けます。",
     "newBot": "新しいエージェント",
@@ -30550,15 +30560,19 @@
       "reminderSet": "{time} にリマインダーを設定しました",
       "reminderFailed": "リマインダーを設定できませんでした",
       "threadReplies": "{count, plural, other {# 件の返信}}",
-      "threadMoreReplies": "{count, plural, other {他 # 件の返信}}",
+      "answers": "返信先：{text}",
       "threadWorking": "作業中",
+      "waitingToStart": "開始待ち",
+      "workingCount": "進行中 {count} 件",
+      "waitingCount": "待機中 {count} 件",
+      "showMore": "さらに {count} 件を表示",
+      "showFewer": "表示を減らす",
       "openThread": "スレッドを開く",
       "threadTitle": "スレッド",
       "closeThread": "スレッドを閉じる",
       "threadPlaceholder": "スレッドで返信",
       "viewWork": "作業を見る",
       "threadLimit": "{name} はすでに 5 件のスレッドで作業中です。いずれかのスレッドで返信するか、どれかが終わってから再試行してください。",
-      "threadsHint": "メッセージごとにスレッドが始まります。",
       "driveFilesOnly": "このファイルはここでは送信できません。デバイス、自分のフォルダ、またはエージェントのフォルダのファイルを送信してください。",
       "uploadFailed": "ファイルをアップロードできませんでした。もう一度お試しください。",
       "threadLoadFailed": "このスレッドを読み込めませんでした"
@@ -30731,6 +30745,13 @@
       "nameLabel": "名前",
       "descriptionLabel": "説明",
       "nameRequired": "名前は必須です"
+    },
+    "files": {
+      "open": "開く",
+      "openFile": "{name} を開く",
+      "copyLink": "リンクをコピー",
+      "copied": "コピーしました",
+      "download": "ダウンロード"
     },
     "media": {
       "empty": "{name} はまだ何も共有していません",

@@ -17,7 +17,7 @@ import { botVisibilityOf } from './grants';
 import { DEFAULT_AGENT_PROFILE, capabilityListToStore } from './profiles';
 import { agentChatStamp } from './session-hooks';
 import { chatTailOf, chatUnread, visibleMessageText, type ChatLogRow } from './last-message';
-import { runTitleFromBrief, serializeAgentChatRun } from './runs';
+import { folderNameOf, runTitleFromBrief, serializeAgentChatRun } from './runs';
 import { botSlugFor } from './slug';
 
 describe('botSlugFor', () => {
@@ -52,8 +52,10 @@ describe('botSlugFor', () => {
 });
 
 describe('agentChatNote', () => {
+  const PROJECT_ID = '00000000-0000-4000-8000-0000000000aa';
+  const WEB_URL = 'https://app.example.test';
   test('DM style, the agent tool for long work, files, decisions, memory, the earlier log', () => {
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: true });
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true });
     expect(note.length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
     expect(note).toContain('You are Ledger.');
     expect(note).toContain('1-3 short sentences');
@@ -70,7 +72,7 @@ describe('agentChatNote', () => {
   });
 
   test('a DM: the last message of a turn is posted; earlier posts and the history go through kortix chat', () => {
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: true });
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true });
     expect(note).toContain('in a direct chat');
     expect(note).toContain('The last message of each of your turns is posted for you');
     expect(note).toContain('`kortix board post "<text>"`, with `--file <path>` for each file');
@@ -81,9 +83,9 @@ describe('agentChatNote', () => {
 
   test('a reminder: the Bot sets it itself with kortix board remind, answers in one line, and never promises a fire while triggers are paused', () => {
     for (const input of [
-      { name: 'Ledger', driveEnabled: true, driveAvailable: true },
-      { name: 'Ledger', driveEnabled: true, driveAvailable: false },
-      { name: 'Ledger', driveEnabled: false },
+      { projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true },
+      { projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: false },
+      { projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: false },
     ]) {
       const note = agentChatNote(input);
       expect(note).toContain("`kortix board remind '<the message they get then, for example: Call the vendor>' --in 30m`");
@@ -100,20 +102,20 @@ describe('agentChatNote', () => {
   });
 
   test('a question shows in this chat and in Needs you, never in a Review inbox', () => {
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: false });
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: false });
     expect(note).toContain('Your question shows in this chat and in the person\'s Needs you list.');
     expect(note).toContain('Never point them to a Review inbox.');
   });
 
   test('drive off: files stay in /workspace and the note says so; no memory folder', () => {
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: false });
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: false });
     expect(note).toContain('`/workspace/`');
     expect(note).toContain('Drive folder is turned off');
     expect(note).not.toContain('/drives/agent');
   });
 
   test('switch on but no Drive storage: the folder cannot mount, so the note names /workspace only', () => {
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: false });
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: false });
     expect(note).not.toContain('/drives/agent');
     expect(note).toContain('`/workspace/`');
     expect(note).toContain('no Drive storage');
@@ -137,7 +139,7 @@ describe('agentChatNote', () => {
 
   test('a thread worker posts its files: `show` draws only in its hidden session', () => {
     const root = '00000000-0000-4000-8000-000000000001';
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: true, threadRootId: root });
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true, threadRootId: root });
     expect(note).toContain('as `kortix board post "<one line>" --artifact <id>` (a live preview), a file with `--file <path>`');
     expect(note).not.toContain('`show`');
     expect(note).toContain(`--thread ${root}`);
@@ -149,9 +151,10 @@ describe('agentChatNote', () => {
   test('every note hands over the deliverable itself: an artifact with --artifact, never a report file', () => {
     const root = '00000000-0000-4000-8000-000000000001';
     const notes = [
-      agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: true }),
-      agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: true, threadRootId: root }),
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true }),
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true, threadRootId: root }),
       agentChatNote({
+        projectId: PROJECT_ID, webUrl: WEB_URL,
         name: 'Ledger',
         driveEnabled: true,
         driveAvailable: true,
@@ -175,7 +178,48 @@ describe('agentChatNote', () => {
   });
 
   test('a very long name keeps the note within the limit', () => {
-    expect(agentChatNote({ name: 'n'.repeat(10_000), driveEnabled: true }).length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
+    expect(agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'n'.repeat(10_000), driveEnabled: true }).length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
+  });
+
+  test("a thread worker's note for the longest name keeps 80 characters spare under the cap, and its last line", () => {
+    const root = '00000000-0000-4000-8000-000000000001';
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'n'.repeat(10_000), driveEnabled: true, driveAvailable: true, threadRootId: root });
+    expect(note.length).toBeLessThan(AGENT_CHAT_NOTE_MAX - 80);
+    expect(note.endsWith('`kortix sessions log <session_id> -n 50 --json`.')).toBe(true);
+  });
+
+  test('a 1:1 note: a line first, one titled background session per deliverable, a folder per subject, each result at once, a finished session as a link', () => {
+    const root = '00000000-0000-4000-8000-000000000001';
+    for (const note of [
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true }),
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: false, threadRootId: root }),
+    ]) {
+      expect(note).toContain('They see one chat; each post shows there at once.');
+      expect(note).toContain('post one short line ("Starting it.")');
+      expect(note).toContain('one background session per deliverable (a website and a deck are two)');
+      expect(note).toContain('a brief whose first sentence is a short title');
+      // Only a thread's session files: the session from before threads works on every subject.
+      expect(note.includes('Sessions on one subject share a folder: `kortix board folder "<1-3 words>"`.')).toBe(note.includes('ONE thread'));
+      expect(note).toContain('never wait for the others. Say in a few words what still runs.');
+      // The full address with the real workspace id, so the link opens the session on web and mobile.
+      expect(note).toContain(`ending with its link \`[<short title>](${WEB_URL}/workspaces/${PROJECT_ID}/sessions/<session_id>)\`; never a bare id.`);
+      expect(note).toContain('Asked something while work runs: answer at once; `kortix board history` says what is going on.');
+      expect(note).not.toContain('Never mention sessions');
+    }
+  });
+
+  test('a channel note keeps the ban on session links and names no folder', () => {
+    const note = agentChatNote({
+      projectId: PROJECT_ID, webUrl: WEB_URL,
+      name: 'Ledger',
+      driveEnabled: true,
+      driveAvailable: true,
+      threadRootId: '00000000-0000-4000-8000-000000000001',
+      channel: { name: 'launch', topic: 'Launch plan', askedBy: 'Alex' },
+    });
+    expect(note).toContain('Never mention sessions or paste a session link or id.');
+    expect(note).not.toContain('kortix board folder');
+    expect(note).not.toContain('/sessions/');
   });
 });
 
@@ -363,13 +407,11 @@ describe('runs', () => {
     expect(runTitleFromBrief('x'.repeat(400)).length).toBe(200);
   });
 
+  const now = new Date('2026-01-01T00:00:00Z');
+  const row = { runId: 'r', chatId: 'c', sessionId: 's', parentSessionId: 'p', trigger: 'child', threadRootId: null, requestedByUserId: 'u', agentName: null, title: 't', status: 'running', steps: [], createdAt: now, finishedAt: null, report: null, outputs: [], updatedAt: now, folder: null };
+
   test('a run on the wire: bot_id is the slug, no channel', () => {
-    const now = new Date('2026-01-01T00:00:00Z');
-    const run = serializeAgentChatRun(
-      { runId: 'r', chatId: 'c', sessionId: 's', parentSessionId: 'p', trigger: 'child', threadRootId: null, requestedByUserId: 'u', agentName: null, title: 't', status: 'running', steps: [], createdAt: now, finishedAt: null, report: null, outputs: [], updatedAt: now },
-      'ledger',
-    );
-    expect(run).toEqual({
+    expect(serializeAgentChatRun(row, 'ledger')).toEqual({
       run_id: 'r',
       bot_id: 'ledger',
       session_id: 's',
@@ -382,6 +424,17 @@ describe('runs', () => {
       created_at: now.toISOString(),
       finished_at: null,
       steps: [],
+      folder: null,
     });
+  });
+
+  test("a run on the wire carries its folder; a thread's worker is the chat's own session", () => {
+    expect(serializeAgentChatRun({ ...row, folder: 'Launch plan' }, 'ledger').folder).toBe('Launch plan');
+    expect(serializeAgentChatRun({ ...row, trigger: 'thread', parentSessionId: null, folder: 'Launch plan' }, 'ledger')).toMatchObject({ trigger: 'chat', folder: 'Launch plan' });
+  });
+
+  test('a folder name: whitespace runs collapse and the ends are trimmed', () => {
+    expect(folderNameOf('  Launch \n\t plan  ')).toBe('Launch plan');
+    expect(folderNameOf('   ')).toBe('');
   });
 });

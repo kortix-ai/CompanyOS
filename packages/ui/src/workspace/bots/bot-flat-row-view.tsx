@@ -191,7 +191,7 @@ function FlatMessage({
         ) : null}
         {agent && item.files?.length ? (
           <div className="mt-1.5">
-            <ResultItems items={postFiles(item.files, item.at)} shape="rounded-lg" entering={false} />
+            <ResultItems items={postFiles(item.files, item.at)} entering={false} />
           </div>
         ) : null}
         {item.kind === 'person' && item.unsent !== undefined ? (

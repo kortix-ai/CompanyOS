@@ -212,6 +212,7 @@
     "./internal/stores/billing-account-context",
     "./internal/stores/browser-recents-store",
     "./internal/stores/chat-send-store",
+    "./internal/stores/chat-side-panel-store",
     "./internal/stores/composer-prefill-store",
     "./internal/stores/connector-gate-store",
     "./internal/stores/current-account-store",

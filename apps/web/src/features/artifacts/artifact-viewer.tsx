@@ -207,6 +207,8 @@ type ArtifactViewerProps = {
   onClose?: () => void;
   /** The session whose panel shows it. In the session that made it, the chat is already beside it: no Chat here. */
   sessionId?: string;
+  /** The panel sits beside the chat that made it (an Agent chat, a channel): no Chat here either. */
+  besideChat?: boolean;
   /** The panel can fill the window (desktop): expand does that, and the full page moves into ⋯. */
   expandable?: boolean;
 };
@@ -215,7 +217,7 @@ export function ArtifactViewer(props: ArtifactViewerProps) {
   return <ArtifactViewerContent key={`${props.projectId}:${props.artifactId}`} {...props} />;
 }
 
-function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expandable = false }: ArtifactViewerProps) {
+function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besideChat = false, expandable = false }: ArtifactViewerProps) {
   const embedded = !!onClose;
   // The session panel's full screen: the chat column folds away and the artifact fills the window.
   const panelExpanded = useKortixComputerStore((s) => s.isExpanded);
@@ -371,7 +373,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const makingRunLive = inMakingSession && sessionPanel?.isSessionBusy === true;
   // Ask Kortix (and Make editable) start a session, and a session writes only what Files lets it:
   // a person who edits only through the artifact's share (`can_edit_files` false) gets neither.
-  const canAsk = canEdit && artifact?.can_edit_files !== false && !inMakingSession;
+  const canAsk = canEdit && artifact?.can_edit_files !== false && !inMakingSession && !besideChat;
   // A page of its own (not a panel in a session): the tab shows the artifact's kind.
   useKindFavicon(artifact && !embedded ? artifactKind(artifact) : null);
   // A real document (.pptx, .xlsx, .csv, .pdf, .docx): the Files viewer opens it.

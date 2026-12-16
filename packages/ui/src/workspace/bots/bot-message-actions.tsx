@@ -117,7 +117,6 @@ export function BotMessageActions({
   side = reply ? 'start' : 'end',
   workHref,
   remindSessionId,
-  toolbar = false,
 }: {
   text: string;
   /** A Bot reply (markdown): copy as plain text; its menu adds Copy as Markdown. */
@@ -136,26 +135,18 @@ export function BotMessageActions({
   workHref?: string;
   /** The session "Remind me" sets its reminder on. Absent: the scope's session. */
   remindSessionId?: string;
-  /**
-   * The buttons only, for a row's floating toolbar (`MessageRow`'s `toolbar`,
-   * a channel): the toolbar's `icon` size, and More on every message (its
-   * time and Copy for a person's). The toolbar shows and hides them.
-   */
-  toolbar?: boolean;
 }) {
   const t = useTranslations('botPage');
   // One copy state for the button and the menu: Copy as Markdown flips the same icon.
   const { copied, copy } = useCopy({ toast: false });
   const label = copied ? t('chat.copied') : t('chat.copy');
-  const size = toolbar ? 'icon' : 'icon-xs';
-  const action = toolbar ? 'text-muted-foreground hover:text-foreground' : ACTION;
 
   const copyButton = (
     <Hint key="copy" label={label} side="top">
       <Button
         variant="ghost"
-        size={size}
-        className={action}
+        size="icon-xs"
+        className={ACTION}
         aria-label={label}
         onClick={() => void copy(reply ? markdownToPlainText(text) : text)}
       >
@@ -167,7 +158,7 @@ export function BotMessageActions({
   );
   const replyButton = onReply ? (
     <Hint key="reply" label={t('chat.reply')} side="top">
-      <Button variant="ghost" size={size} className={action} aria-label={t('chat.reply')} onClick={onReply}>
+      <Button variant="ghost" size="icon-xs" className={ACTION} aria-label={t('chat.reply')} onClick={onReply}>
         <ArrowBendUpLeftIcon />
       </Button>
     </Hint>
@@ -176,12 +167,12 @@ export function BotMessageActions({
     <DropdownMenu key="more">
       <Hint label={t('chat.moreActions')} side="top">
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size={size} className={action} aria-label={t('chat.moreActions')}>
+          <Button variant="ghost" size="icon-xs" className={ACTION} aria-label={t('chat.moreActions')}>
             <DotsThreeIcon />
           </Button>
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent align={reply && !toolbar ? 'start' : 'end'} className="min-w-48">
+      <DropdownMenuContent align={reply ? 'start' : 'end'} className="min-w-48">
         {time ? (
           <>
             <DropdownMenuLabel className="text-muted-foreground font-normal tabular-nums">{time}</DropdownMenuLabel>
@@ -213,16 +204,7 @@ export function BotMessageActions({
   );
   // One order on both sides, so the eye finds the same control in the same place:
   // Copy, Reply, More. A person's message has no More menu.
-  const actions = reply || toolbar ? [copyButton, replyButton, moreMenu] : [copyButton, replyButton];
-  if (toolbar)
-    return (
-      <>
-        {actions}
-        <span role="status" aria-live="polite" className="sr-only">
-          {copied ? t('chat.copied') : ''}
-        </span>
-      </>
-    );
+  const actions = reply ? [copyButton, replyButton, moreMenu] : [copyButton, replyButton];
   return (
     <div
       data-slot="message-actions"

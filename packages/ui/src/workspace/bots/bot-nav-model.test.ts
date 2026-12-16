@@ -13,7 +13,6 @@ import {
   groupRunsByBot,
   groupRunsOfBots,
   needsYouPath,
-  ownBotCount,
   runProgress,
   runsOfBot,
   sidebarBotRows,
@@ -151,25 +150,6 @@ describe('Sessions', () => {
     expect(elapsedMinutes('2026-12-09T10:00:00Z', now)).toBe(3);
     expect(elapsedMinutes('2026-12-09T11:00:00Z', now)).toBe(0);
     expect(elapsedMinutes('not a date', now)).toBe(0);
-  });
-});
-
-describe('ownBotCount', () => {
-  test('a Personal Bot shared with the workspace still counts, so the first-Bot shortcuts stay away', () => {
-    const shared = bot('notes', { personal: true, visibility: 'workspace' });
-    expect(botsInTab([bot('mykortix'), shared], 'personal').length).toBe(1);
-    expect(ownBotCount([bot('mykortix'), shared], 'user-1')).toBe(1);
-  });
-
-  test('a Bot the viewer owns counts in either tab; My Kortix and other people\'s Bots never do', () => {
-    const bots = [
-      bot('mykortix', { owner_user_id: 'user-1' }),
-      bot('support', { owner_user_id: 'user-1', visibility: 'workspace' }),
-      bot('sales', { owner_user_id: 'user-2', visibility: 'workspace' }),
-    ];
-    expect(ownBotCount(bots, 'user-1')).toBe(1);
-    expect(ownBotCount(bots, 'user-2')).toBe(1);
-    expect(ownBotCount(bots, undefined)).toBe(0);
   });
 });
 

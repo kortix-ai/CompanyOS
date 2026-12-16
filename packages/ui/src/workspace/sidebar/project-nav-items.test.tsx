@@ -315,7 +315,7 @@ test('kortix_v2_ux on: a Bot row shows only an unread dot or nothing, never a ne
   expect(ledger.textContent).toBe('Ledger');
 });
 
-test('kortix_v2_ux on: the flag-off rows and their More menu, and no Tasks row even when tasks wait on the person', async () => {
+test('kortix_v2_ux on: every row shown, no More menu and no Customize sidebar, no Tasks row', async () => {
   botFlag = true;
   taskCounts = { needs_you: 2, ready: 1, working: 5, scheduled: 1 };
   artifacts = [doc];
@@ -323,15 +323,14 @@ test('kortix_v2_ux on: the flag-off rows and their More menu, and no Tasks row e
   const off = await mountNav();
   const hrefs = Array.from(host.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
   const offHrefs = Array.from(off.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
-  // Exactly the rows "Customize sidebar" draws with the flag off.
-  expect(hrefs).toEqual(offHrefs.filter((href) => !href?.startsWith('/workspaces/p1/bot')));
+  // Every row the flag-off sidebar draws is a visible row here.
+  for (const href of offHrefs.filter((h) => !h?.startsWith('/workspaces/p1/bot'))) expect(hrefs).toContain(href);
   // No Tasks row: an Agent's tasks open from its chat header.
   expect(host.querySelector('a[href^="/workspaces/p1/tasks"]')).toBeNull();
-  // More is the flag-off menu (rows moved under it, then "Customize sidebar"), not a fold.
+  // No More menu, so nothing hides behind it and "Customize sidebar" is gone.
   const mores = Array.from(host.querySelectorAll('button')).filter((button) => button.textContent?.includes('More'));
-  expect(mores).toHaveLength(1);
-  // A menu, or below 768px its drawer.
-  expect(mores[0]!.getAttribute('aria-haspopup')).toMatch(/^(menu|dialog)$/);
+  expect(mores).toHaveLength(0);
+  expect(host.textContent).not.toContain('Customize sidebar');
   // No Bots row among the nav rows: the Bots block has its own place after them.
   expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
 });

@@ -54,8 +54,6 @@ const under = (pathname: string, href: string | null) => !!href && (pathname ===
  */
 export function railPanelPageOf(projectId: string, pathname: string | null | undefined): RailPanelPage | null {
   if (!pathname) return null;
-  // The Bot template library lists the Bots beside it, as the Bots page does.
-  if (pathname === uiRoutes().botTemplates?.(projectId)) return 'bots';
   if (under(pathname, uiRoutes().artifacts(projectId))) return 'apps';
   return (
     RAIL_PANEL_PAGES.find((page) => {

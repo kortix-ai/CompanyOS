@@ -292,8 +292,8 @@ describe('with path_access on, each resource is declared in its own file', () =>
 
 describe('the re-split of a workspace switched before AD91', () => {
   /** A workspace whose flag was turned on before AD91: agents split, resources still in the root. */
-  async function switchedBefore() {
-    const w = await workspace('on', { volume: AGENTS_SPLIT });
+  async function switchedBefore(volume: Record<string, string> = AGENTS_SPLIT) {
+    const w = await workspace('on', { volume });
     await db.update(projects).set({ metadata: { experimental: { config_volume: true, path_access: true } } }).where(eq(projects.projectId, w.projectId));
     const [row] = await db.select().from(projects).where(eq(projects.projectId, w.projectId));
     return { w, row: row! };
@@ -330,6 +330,32 @@ describe('the re-split of a workspace switched before AD91', () => {
     const again = await resplitResourceFiles(row, { apply: true });
     expect(again).toMatchObject({ status: 'unchanged', grantCopies: 0 });
     expect(headOf(w)).toBe(head);
+  });
+
+  test('a trigger from an imported file (team.yaml) beside one from kortix.yaml: a person who read only kortix.yaml reads the one that came from it, not the other', async () => {
+    const { w, row } = await switchedBefore({
+      ...AGENTS_SPLIT,
+      'kortix.yaml': AGENTS_SPLIT['kortix.yaml']!.replace('  - agents/\n', '  - agents/\n  - team.yaml\n'),
+      'team.yaml': 'triggers:\n  - slug: side-team\n    type: cron\n    cron: "0 6 * * *"\n    prompt: synthetic team\n',
+    });
+    // No `project.file.read`: the role rule gives no read in /Config, so only config rows open a file.
+    const reader = await personWithId(w, { actions: ['project.read'] }, 'rootonly');
+    await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: reader.userId }, 'read');
+    const applied = await resplitResourceFiles(row, { apply: true });
+    expect(applied).toMatchObject({ status: 'split', moved: { connectors: 1, triggers: 3 } });
+    expect(filesAt(w).get('triggers/side-team.yaml')).toContain('  - slug: side-team\n');
+    const rows = await listConfigRows(w.projectId);
+    const readerRows = rows.grants.filter((g) => g.principalId === reader.userId).map((g) => `${g.path} ${g.level}`).sort();
+    expect(readerRows).not.toContain('/Config/triggers read');
+
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    const access = async (path: string) => {
+      const res = await app.request(`/v1/drives/${driveId}/access?path=${encodeURIComponent(path)}`, { headers: { Authorization: `Bearer ${reader.bearer}` } });
+      return [path, res.status, ((await res.json()) as { access?: string }).access];
+    };
+    expect(await access('/Config/triggers/side-cron.yaml')).toEqual(['/Config/triggers/side-cron.yaml', 200, 'read']);
+    // A path the reader cannot read answers 404 (the read scope hides it).
+    expect(await access('/Config/triggers/side-team.yaml')).toEqual(['/Config/triggers/side-team.yaml', 404, undefined]);
   });
 
   test('flag off: 409 path_access_off, nothing saved', async () => {

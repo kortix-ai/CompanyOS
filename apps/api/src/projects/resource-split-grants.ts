@@ -16,15 +16,18 @@
  *
  * Where the copies stand:
  * - a collection folder (`/Config/triggers`, `/Config/app-configs`, …) that
- *   held no file before the split takes every row that reached the root
- *   manifest: the folder stands where `kortix.yaml` stood for its entries,
- *   and an entry made there later takes that level, as it took
- *   `kortix.yaml`'s. Also with no entry to move: a workspace switched before
- *   AD91 then keeps that level for its first trigger, app, …;
- * - an entry moved from another file (`team.yaml`), or into a folder that
- *   already held files, takes the rows of its old file on its own path
- *   (`/Config/triggers/<slug>.yaml`, the folder `/Config/connectors/<slug>`),
- *   so the other files there gain nothing.
+ *   held no file before the split, and receives entries only from the root
+ *   manifest, takes every row that reached the root: the folder stands where
+ *   `kortix.yaml` stood for its entries, and an entry made there later takes
+ *   that level, as it took `kortix.yaml`'s. Also with no entry to move: a
+ *   workspace switched before AD91 then keeps that level for its first
+ *   trigger, app, …;
+ * - in any other folder (it already held files, or it also receives an entry
+ *   from another file such as `team.yaml`), each moved entry takes the rows
+ *   of its own old file on its own path (`/Config/triggers/<slug>.yaml`, the
+ *   folder `/Config/connectors/<slug>`), so no other file there gains a
+ *   read: a person who read only `kortix.yaml` does not read a trigger that
+ *   came from `team.yaml`.
 
  * Writes stay as they were: the new files are section files (decision AD29),
  * so a write in them asks the same section actions (`project.connector.write`,
@@ -118,12 +121,11 @@ export function planResourceGrantCopies(input: {
   };
   const rootTree = levelTreePath(root, root);
   for (const key of RESOURCE_COLLECTIONS) {
-    const fresh = folderFresh(key, root, held, moves);
+    const keyMoves = moves.filter((m) => m.key === key);
+    // The folder takes the root's rows only when every entry it receives comes from the root.
+    const fresh = folderFresh(key, root, held, moves) && keyMoves.every((m) => m.from === root);
     if (fresh) copy(rootTree, collectionTree(key, root));
-    for (const move of moves) {
-      if (move.key !== key || (fresh && move.from === root)) continue;
-      copy(levelTreePath(move.from, root), moveGrantPath(move, root, false));
-    }
+    else for (const move of keyMoves) copy(levelTreePath(move.from, root), moveGrantPath(move, root, false));
   }
   return [...out.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : keyOf(a.principal) < keyOf(b.principal) ? -1 : 1));
 }

@@ -280,6 +280,18 @@ describe('planResourceGrantCopies: nobody gains or loses a read (AD91)', () => {
     expect(copies).toEqual([{ path: '/Config/triggers/weekly.yaml', principal: { type: 'user', id: PERSON }, level: 'read' }]);
   });
 
+  test('a fresh folder that also receives an entry from an imported file: each entry takes only its own file\'s rows, on its own path; the folder takes none', () => {
+    const copies = planResourceGrantCopies({
+      projectId: PROJECT,
+      root: 'kortix.yaml',
+      moves: [moves[0]!, { key: 'triggers', id: 'weekly', from: 'team.yaml', to: 'triggers/weekly.yaml' }],
+      rows: { grants: [rows.grants[0]!], general: [] },
+      held: ['triggers/nightly.yaml', 'triggers/weekly.yaml'],
+    });
+    // The person who read only kortix.yaml reads the trigger that came from it, not the one from team.yaml.
+    expect(copies.filter((c) => c.path.startsWith('/Config/triggers'))).toEqual([{ path: '/Config/triggers/nightly.yaml', principal: { type: 'user', id: PERSON }, level: 'read' }]);
+  });
+
   test('a principal that already reaches the new path at that level gets no row', () => {
     const reach = { ...rows, grants: [...rows.grants, { path: '/Config', level: 'write' as const, principalType: 'user' as const, principalId: PERSON }] };
     const copies = planResourceGrantCopies({ projectId: PROJECT, root: 'kortix.yaml', moves: [moves[0]!], rows: reach, held: [moves[0]!.to] });

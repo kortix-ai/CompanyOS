@@ -40,7 +40,7 @@ defaults keep today's behavior, so a valid file stays valid.
 | `model`, `variant` | Model id and reasoning tier. Omitted: the workspace default. |
 | `temperature`, `top_p`, `steps` | Sampling, and the most model steps in one turn. |
 | `mode`, `hidden` | Deprecated. `mode: primary` reads as `primary: true`; `mode: all`, `mode: subagent` and `hidden` change nothing. `kortix validate --fix` rewrites them. (`color` and `options` validate; pi ignores them.) |
-| `permission` | Tool rules (`../pi.md` → Permissions): `allow`, `ask` or `deny`; `"*"` and `all` also mean `allow`. Omitted: `allow`. No `skill` or `task` key. |
+| `tool_permissions` | Tool rules (`../pi.md` → Permissions): `allow`, `ask` or `deny`; `"*"` and `all` also mean `allow`. Omitted: `allow`. No `skill` or `task` key. The old name `permission` reads the same, with a warning; `kortix validate --fix` renames it. |
 | `enabled` | `false`: no session can start with this agent. Default `true`. |
 | `codemode` | `on` (default), `only`, `off`. |
 | `tools` | `"*"`, `none`, a list, or `{ exclude: [names] }`. Set it on every agent: omitted is every tool, with a warning. |

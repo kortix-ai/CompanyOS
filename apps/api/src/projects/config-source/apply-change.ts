@@ -2075,19 +2075,34 @@ async function suggestionRequirements(
  * Flag on (AD29): the files that take section rights only: the manifest root
  * at either side, a file imported at both sides that is no agent file
  * (`/Config/agents/<n>.yaml`), and a resource's own file (AD91, {@link
- * ownResourceFiles}) the change creates or removes with its entry: one the
- * base imports and the change removes, or one the change imports where the
- * base holds no file. A file the base holds at that path and does not import
- * takes its path right, as any other file does: section rights never
- * overwrite it. An agent file takes its level (T4).
+ * ownResourceFiles}) the change creates or removes WITH its entry: one the
+ * base imports and the change removes while the entry goes, or one the
+ * change imports where the base holds no file while the entry is new. A file
+ * the base holds at that path and does not import, and a file that moves an
+ * entry that stays (`triggers/<slug>.yaml` renamed to `.yml`), takes its
+ * path right, as any other file does: section rights never overwrite or
+ * move it. A side that does not parse declares every entry (fails closed).
+ * An agent file takes its level (T4).
  */
 function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: string, planned: PlannedChange, atBase: Map<string, FileState | null>): Set<string> {
   const files = manifestFiles(before, after);
   const removed = new Set(planned.removes);
-  for (const path of ownResourceFiles(before, root)) if (removed.has(path)) files.add(path);
-  for (const path of ownResourceFiles(after, root)) if ((atBase.get(path) ?? null) === null) files.add(path);
+  const declares = (side: CompiledVersion) => {
+    const raw = parsedManifest(side);
+    return ({ key, id }: OwnResourceFile) => raw === null || entryIds(raw, key).includes(id);
+  };
+  const [had, has] = [declares(before), declares(after)];
+  for (const own of ownResourceFiles(before, root)) if (removed.has(own.path) && !has(own)) files.add(own.path);
+  for (const own of ownResourceFiles(after, root)) if ((atBase.get(own.path) ?? null) === null && !had(own)) files.add(own.path);
   for (const path of [...files]) if (agentOfTree(treePath(path, root)) !== null) files.delete(path);
   return files;
+}
+
+/** A resource's own file ({@link ownResourceFiles}): its path, and the one entry it declares. */
+interface OwnResourceFile {
+  path: string;
+  key: ResourceCollection;
+  id: string;
 }
 
 /**
@@ -2098,14 +2113,14 @@ function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: str
  * entry in `kortix.yaml` did: creating a trigger asks `project.trigger.create`,
  * not write on `/Config/triggers`. Nobody gains or loses a write.
  */
-function ownResourceFiles(side: CompiledVersion, root: string): string[] {
-  const out: string[] = [];
+function ownResourceFiles(side: CompiledVersion, root: string): OwnResourceFile[] {
+  const out: OwnResourceFile[] = [];
   for (const file of side.manifest?.imports?.files.slice(1) ?? []) {
     const keys = Object.keys(file.raw);
-    const key = keys.length === 1 ? (RESOURCE_COLLECTIONS as readonly string[]).find((k) => k === keys[0]) : undefined;
+    const key = keys.length === 1 ? (RESOURCE_COLLECTIONS as readonly string[]).find((k): k is ResourceCollection => k === keys[0]) : undefined;
     if (!key) continue;
-    const ids = entryIds(file.raw, key as ResourceCollection);
-    if (ids.length === 1 && isOwnResourceFile(root, key as ResourceCollection, ids[0]!, file.path)) out.push(file.path);
+    const ids = entryIds(file.raw, key);
+    if (ids.length === 1 && isOwnResourceFile(root, key, ids[0]!, file.path)) out.push({ path: file.path, key, id: ids[0]! });
   }
   return out;
 }

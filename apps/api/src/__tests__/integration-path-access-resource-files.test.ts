@@ -280,6 +280,27 @@ describe('with path_access on, each resource is declared in its own file', () =>
     expect(filesAt(w).get('connectors/side-dormant/connector.yaml')).toBe(KEPT);
   });
 
+  test('renaming a resource file between .yaml and .yml keeps its entry: it takes the path right at both files, never section rights', async () => {
+    const w = await switched();
+    const member = await personWithId(w, { actions: ['project.read', 'project.file.read', 'project.gitops.read', 'project.trigger.read', 'project.trigger.create', 'project.trigger.delete'] }, 'twinrename');
+    await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: member.userId }, 'read');
+    await storeGrant(w, 'config', '/Config/triggers', { type: 'user', id: member.userId }, 'read');
+    clearAuthorizeCaches();
+    const head = headOf(w);
+    const text = filesAt(w).get('triggers/side-cron.yaml')!;
+    const renamed = await call({ ...w, token: member.bearer }, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+      base: head,
+      message: 'synthetic: the same trigger under .yml',
+      files: [{ path: 'triggers/side-cron.yml', content: text }],
+      removes: ['triggers/side-cron.yaml'],
+    });
+    // Read, no write on /Config/triggers: their suggestion, nothing saved.
+    expect([renamed.status, renamed.body.status]).toEqual([202, 'held']);
+    expect(headOf(w)).toBe(head);
+    expect(filesAt(w).get('triggers/side-cron.yaml')).toBe(text);
+    expect(filesAt(w).has('triggers/side-cron.yml')).toBe(false);
+  });
+
   test('flag off: the same trigger create writes kortix.yaml, as before', async () => {
     const w = await workspace('on', { volume: AGENTS_SPLIT });
     const trigger = await call(w, 'POST', `/v1/projects/${w.projectId}/triggers`, { name: 'side-new', type: 'change_request', prompt_template: 'synthetic new' });

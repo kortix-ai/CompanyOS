@@ -23,14 +23,13 @@ import Loading from '../../primitives/loading';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
-import { UiLink as Link, useUiRouter, useUiViewerId } from '../../providers/ui-provider';
+import { UiLink as Link, useUiRouter } from '../../providers/ui-provider';
 import { BotHomeCard } from './bot-home-card';
 import { useTasksHref, useTasksNavCount } from '../sidebar/footer/project-tasks-nav';
 import {
   botMatches,
   botsInTab,
   groupRunsByBot,
-  ownBotCount,
   sidebarListsBots,
   type BotsTab,
 } from './bot-nav-model';
@@ -38,24 +37,15 @@ import { useMinuteClock } from './bot-sessions-section';
 import { BotRailActions, BotSidebarList } from './bot-sidebar-list';
 import { BotLoadingShell, BotView } from './bot-view';
 import { PixelMarkTile } from '../../internal/components/bot-mark';
-import { BOT_TEMPLATES, BOT_TEMPLATE_SHORTCUTS, botTemplateMarkSlug, findBotTemplate, type BotTemplate } from './bot-templates';
+import { BOT_TEMPLATES, botTemplateMarkSlug } from './bot-templates';
 
 const CreateBotDialog = lazy(() =>
   import('./create-bot-dialog').then((m) => ({ default: m.CreateBotDialog })),
 );
 
 const EMPTY_RUNS: BotRun[] = [];
-const SHORTCUT_TEMPLATES: BotTemplate[] = BOT_TEMPLATE_SHORTCUTS.map(findBotTemplate).filter(
-  (tpl): tpl is BotTemplate => tpl !== undefined,
-);
-
-/** The template library, from the same entry point (`@kortix/ui/workspace/bots/bots-page`). */
-export { BotTemplatesPage } from './bot-templates-page';
 /** The Tasks page (`/workspaces/<id>/tasks`), from the same entry point. */
 export { TasksPage } from './tasks/tasks-page';
-
-/** The one leading slot of every row and group header: all names start on one x. */
-const LEAD = 'flex w-5 shrink-0 justify-center';
 
 /**
  * `/workspaces/<id>/bot[/<botId>]` (flag `kortix_v2_ux`). A Bot is a primary
@@ -78,12 +68,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
   const bots = useBots(flag.enabled ? projectId : null, { archived: true });
   const router = useUiRouter();
   const [creating, setCreating] = useState(false);
-  // A template shortcut opens the dialog at its form, filled from that template.
-  const [startTemplateId, setStartTemplateId] = useState<string | null>(null);
-  const startCreating = useCallback((templateId: string | null = null) => {
-    setStartTemplateId(templateId);
-    setCreating(true);
-  }, []);
+  const startCreating = useCallback(() => setCreating(true), []);
   const activeBots = useMemo(
     () => (bots.data ?? []).filter((bot) => !bot.archived_at),
     [bots.data],
@@ -119,7 +104,6 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
         projectId={projectId}
         open={creating}
         onOpenChange={setCreating}
-        startTemplateId={startTemplateId}
         onCreated={(bot) => {
           const href = uiRoutes().bots?.(projectId, bot.bot_id);
           if (href) router.push(href);
@@ -204,17 +188,15 @@ function BotsColumnHeader({ projectId, onCreate }: { projectId: string; onCreate
 }
 
 /**
- * `/bot` with no Bot open: All bots. The header holds search, View templates
- * and New Bot (the one filled button). Under it, while any of the caller's
+ * `/bot` with no Bot open: All bots. The header holds search and New Bot
+ * (the one filled button). Under it, while any of the caller's
  * tasks needs them or is ready for review, one line: "N tasks need you ·
  * Open Tasks" (the Tasks page groups them). Then the Personal and Team tabs
  * with their counts (`botsTabOf`): Personal is My Kortix (each person has
  * their own chat with it) plus the caller's Personal Bots not shared with the
  * workspace; Team is every Bot shared with the workspace and every other Bot
  * they may use. Then one card per Bot with what it holds for the caller
- * (`BotHomeCard`). A caller with no Bot of their own sees the template
- * shortcuts: under the My Kortix card on Personal, under the empty state on an
- * empty Team. `live`: false while the flag loads, so no read starts before the
+ * (`BotHomeCard`). `live`: false while the flag loads, so no read starts before the
  * flag says yes.
  */
 function BotsHome({
@@ -232,7 +214,7 @@ function BotsHome({
   loading: boolean;
   error: boolean;
   onRetry: () => void;
-  onCreate: (templateId?: string | null) => void;
+  onCreate: () => void;
 }) {
   const t = useTranslations('botPage');
   const tHome = useTranslations('bots.home');
@@ -246,15 +228,11 @@ function BotsHome({
     [runs.data],
   );
   const now = useMinuteClock(hasRunningRuns);
-  const templatesHref = uiRoutes().botTemplates?.(projectId) ?? null;
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<BotsTab>('personal');
-  const viewerId = useUiViewerId();
 
   const personal = useMemo(() => botsInTab(bots, 'personal'), [bots]);
   const team = useMemo(() => botsInTab(bots, 'team'), [bots]);
-  // The caller's own Bots in both tabs decide the first-Bot shortcuts: a shared one still counts, My Kortix does not.
-  const ownCount = useMemo(() => ownBotCount(bots, viewerId), [bots, viewerId]);
   const needle = query.trim().toLowerCase();
   const shownPersonal = useMemo(
     () => (needle ? personal.filter((bot) => botMatches(bot, needle)) : personal),
@@ -327,28 +305,17 @@ function BotsHome({
             title={which === 'personal' ? tHome('emptyPersonalTitle') : tHome('emptyTeamTitle')}
             description={which === 'personal' ? tHome('emptyPersonalDescription') : tHome('emptyTeamDescription')}
           />
-          {/* A caller whose only Bot is shared to the team owns one already: no first-Bot shortcuts. */}
-          {which !== 'personal' || ownCount === 0 ? <TemplateShortcuts onPick={onCreate} /> : null}
         </div>
       );
     }
     if (shown.length === 0) return <CatalogNoMatch query={query} />;
-    // Personal with only My Kortix: its card, then the shortcuts to a first Bot of their own.
-    if (which === 'personal' && ownCount === 0 && !needle) {
-      return (
-        <div className="flex flex-col gap-6">
-          {grid(shown)}
-          <TemplateShortcuts onPick={onCreate} />
-        </div>
-      );
-    }
     return grid(shown);
   };
 
   return (
     <>
       <ProjectPageHeader title={tHome('title')}>
-        {/* While the list loads, Search and New Bot hold their place (hidden), so View templates does not move. */}
+        {/* While the list loads, Search and New Bot hold their place (hidden), so the header does not move. */}
         <div aria-hidden={!ready || undefined} className={cn('contents', !ready && 'invisible')}>
           <ExpandableSearch
             value={query}
@@ -359,13 +326,6 @@ function BotsHome({
             className="w-40 sm:w-56"
           />
         </div>
-        {templatesHref ? (
-          <Button asChild variant="outline">
-            <Link href={templatesHref} prefetch>
-              {t('viewTemplates')}
-            </Link>
-          </Button>
-        ) : null}
         <div aria-hidden={!ready || undefined} className={cn('contents', !ready && 'invisible')}>
           <Button className="gap-1.5" disabled={!ready} onClick={() => onCreate()}>
             <PlusIcon />
@@ -415,38 +375,6 @@ function BotsHome({
         </div>
       </div>
     </>
-  );
-}
-
-/** Under the first-Bot empty state, or under My Kortix when the caller has no Bot yet: a few templates that open "New bot" at its form, already filled in. */
-function TemplateShortcuts({ onPick }: { onPick: (templateId: string) => void }) {
-  const t = useTranslations('botPage');
-  return (
-    <section aria-labelledby="bot-template-shortcuts" className="w-full max-w-md space-y-2">
-      <h2 id="bot-template-shortcuts" className="text-muted-foreground px-3 text-xs font-medium">
-        {t('home.templates')}
-      </h2>
-      <ul className="divide-border border-border bg-background divide-y overflow-hidden rounded-lg border">
-        {SHORTCUT_TEMPLATES.map((template) => {
-          const TemplateIcon = template.icon;
-          return (
-            <li key={template.id}>
-              <button
-                type="button"
-                className="focus-visible:ring-ring duration-fast hover:bg-hover flex h-11 w-full items-center gap-3 px-3 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset"
-                onClick={() => onPick(template.id)}
-              >
-                <span className={LEAD}>
-                  <TemplateIcon className="text-muted-foreground size-4" />
-                </span>
-                <span className="text-foreground shrink-0 truncate text-sm">{template.name}</span>
-                <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">{template.tagline}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
   );
 }
 

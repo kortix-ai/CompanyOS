@@ -37,20 +37,6 @@ export function botsInTab<
 }
 
 /**
- * The caller's own Bots, in both tabs: one they created as Personal (shared
- * or not) or one they own. My Kortix never counts. They decide the first-Bot
- * shortcuts, so sharing the only Bot one has does not bring them back.
- */
-export function ownBotCount(
-  bots: readonly (Pick<Bot, 'bot_id'> & { builtin?: boolean; personal?: boolean; owner_user_id?: string })[],
-  viewerId: string | undefined,
-): number {
-  return bots.filter(
-    (bot) => !isMyKortixBot(bot) && (bot.personal === true || (!!viewerId && bot.owner_user_id === viewerId)),
-  ).length;
-}
-
-/**
  * Whether the sidebar draws the `chat` layout (the Spaces list). With
  * `kortix_v2_ux` on the sidebar has one layout, and `/chat` and `/dm/<agent>`
  * open the Bot instead, so `chat` no longer changes the sidebar.

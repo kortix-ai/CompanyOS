@@ -25,6 +25,7 @@ import {
   MessageArtifacts,
   NotSent,
   REPLY_CLASS,
+  PostedBy,
   ResultItems,
   WorkingLine,
   postFiles,
@@ -178,9 +179,11 @@ function FlatMessage({
           </div>
         ) : null}
         {agent ? (
-          <div className={REPLY_CLASS}>
-            <ThrottledMarkdown content={item.text} isStreaming={item.streaming} revealKey={item.streaming ? item.key : undefined} />
-          </div>
+          <PostedBy sessionId={item.workSessionId}>
+            <div className={REPLY_CLASS}>
+              <ThrottledMarkdown content={item.text} isStreaming={item.streaming} revealKey={item.streaming ? item.key : undefined} />
+            </div>
+          </PostedBy>
         ) : text ? (
           <p className={cn(MESSAGE_TEXT_CLASS, 'break-words whitespace-pre-wrap')}>{text}</p>
         ) : null}
@@ -191,7 +194,9 @@ function FlatMessage({
         ) : null}
         {agent && item.files?.length ? (
           <div className="mt-1.5">
-            <ResultItems items={postFiles(item.files, item.at)} entering={false} />
+            <PostedBy sessionId={item.workSessionId}>
+              <ResultItems items={postFiles(item.files, item.at)} entering={false} />
+            </PostedBy>
           </div>
         ) : null}
         {item.kind === 'person' && item.unsent !== undefined ? (

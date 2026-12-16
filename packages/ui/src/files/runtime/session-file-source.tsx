@@ -1,6 +1,6 @@
 'use client';
 
-import { getProjectSession, getSandboxUrlForExternalId, readBlob, readFile } from '@kortix/sdk';
+import { getProjectSession, getSandboxUrlForExternalId, isSandboxNotReadyError, readBlob, readFile, startWorkspaceSession } from '@kortix/sdk';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -21,8 +21,31 @@ export function sessionBlobKey(owner: FileOwner, path: string | null): readonly 
 /** No owner: `useSessionFileSource` still runs (hooks run every render) but a null path never reads. */
 export const NO_OWNER: FileOwner = { projectId: '', sessionId: '' };
 
-/** Read-only live bytes from an explicit session. Never starts or adopts its runtime. */
-export function useSessionFileSource(owner: FileOwner): FileSource {
+/** How long an opened file waits for its session's computer to wake. */
+const WAKE_TIMEOUT_MS = 90_000;
+
+/** Wake the session's computer, as opening the session does, and resolve once it answers. */
+async function wakeSession({ projectId, sessionId }: FileOwner): Promise<void> {
+  const deadline = Date.now() + WAKE_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const started = await startWorkspaceSession(projectId, sessionId, { waitMs: 20_000 });
+    if (started?.stage === 'ready') return;
+    if (started && !started.retriable) break;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+  throw new Error('This session has no available computer.');
+}
+
+/**
+ * What a read does when the session's computer sleeps:
+ *   report  hand on the runtime's own "not ready" error (an embedded session).
+ *   skip    the file is unreadable for now: a card that only previews it wakes nothing. Its Download does.
+ *   wake    wake the computer, then read: the person opened the file.
+ */
+export type AsleepPolicy = 'report' | 'skip' | 'wake';
+
+/** Read-only live bytes from an explicit session. Never adopts its runtime, and starts it only as `asleep` says. */
+export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'report'): FileSource {
   const { projectId, sessionId } = owner;
   return useMemo(() => {
     async function runtimeUrl() {
@@ -31,6 +54,16 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
       const externalId = row.sandbox_url.match(/\/p\/([^/]+)\//)?.[1];
       if (!externalId) throw new Error('This session has no available computer.');
       return getSandboxUrlForExternalId(externalId);
+    }
+    async function readFrom<T>(read: (url: string) => Promise<T>, policy: AsleepPolicy): Promise<T> {
+      try {
+        return await read(await runtimeUrl());
+      } catch (error) {
+        if (policy === 'report' || !isSandboxNotReadyError(error)) throw error;
+        if (policy === 'skip') throw new Error('This session has no available computer.');
+        await wakeSession({ projectId, sessionId });
+        return read(await runtimeUrl());
+      }
     }
     const scope = fileOwnerScope({ projectId, sessionId });
     const source: FileSource = {
@@ -42,7 +75,7 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
         queryKey: [...sessionFilesKey({ projectId, sessionId }), 'text', path],
         queryFn: async () => {
           if (!path) throw new Error('No file selected.');
-          return readFile(path, await runtimeUrl());
+          return readFrom((url) => readFile(path, url), asleep);
         },
         enabled: !!path,
         retry: false,
@@ -56,7 +89,7 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
             if (!path) throw new Error('No file selected.');
             // Same bytes keep the same Blob, so a refetch redraws nothing and a
             // digest check of these bytes runs once.
-            return keepBlobIfUnchanged(queryClient.getQueryData<Blob>(queryKey), await readBlob(path, await runtimeUrl()));
+            return keepBlobIfUnchanged(queryClient.getQueryData<Blob>(queryKey), await readFrom((url) => readBlob(path, url), asleep));
           },
           enabled: !!path,
           retry: false,
@@ -71,7 +104,7 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
         return { blobUrl, blob: query.data ?? null, isLoading: query.isLoading, error: query.error?.message ?? null };
       },
       download: async (path, name) => {
-        const url = URL.createObjectURL(await readBlob(path, await runtimeUrl()));
+        const url = URL.createObjectURL(await readFrom((url) => readBlob(path, url), asleep === 'report' ? 'report' : 'wake'));
         const link = document.createElement('a');
         link.href = url;
         link.download = name;
@@ -81,5 +114,5 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
       upload: async () => { throw new Error('Embedded session previews are read-only.'); },
     };
     return source;
-  }, [projectId, sessionId]);
+  }, [projectId, sessionId, asleep]);
 }

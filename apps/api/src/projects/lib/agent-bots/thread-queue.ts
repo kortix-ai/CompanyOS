@@ -59,7 +59,9 @@ export async function waitingThreadRoots(chatId: string): Promise<string[]> {
 
 /** Threads of a chat that hold a worker or wait for one. Read in the caller's transaction. */
 export async function busyThreadCount(tx: Tx, chatId: string): Promise<number> {
-  return (await runningThreads(tx, chatId)) + (await waitingThreads(tx, chatId)).length;
+  // The line first: a thread that starts between the two reads counts twice, never not at all.
+  const waiting = (await waitingThreads(tx, chatId)).length;
+  return waiting + (await runningThreads(tx, chatId));
 }
 
 /**

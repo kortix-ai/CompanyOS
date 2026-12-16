@@ -375,8 +375,9 @@ export function BotThreadedChat({
     // The chat's session from before threads still holds its history: it reads as the newest older session.
     return [...new Set([...(chat.session_id && !own.has(chat.session_id) ? [chat.session_id] : []), ...chat.previous_session_ids])];
   }, [workers, chat.session_id, chat.previous_session_ids]);
-  // The runs the header and the sidebar read already: no second request.
-  const runs = useBotRuns(projectId, bot.bot_id).data;
+  // The runs the header and the sidebar read already: no second request. `live`: the first session a worker starts shows while it works.
+  const { data: runs, refetch: refetchRuns } = useBotRuns(projectId, bot.bot_id, { live: busy });
+  useRefetchWhenDone(runningIds, refetchRuns);
   const background = useMemo(() => (runs ?? NO_RUNS).filter((run) => run.trigger === 'child' && run.status === 'running'), [runs]);
   const source = useMemo<ThreadedSource>(
     () => ({

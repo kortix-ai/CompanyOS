@@ -973,6 +973,18 @@ describe('session folders', () => {
     expect(after.map((run) => run.session_id).sort()).toEqual([childX1, childX2, childY].sort());
   });
 
+  test('a background session that runs another agent files itself but reads no folders of the chat', async () => {
+    const before = await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, childX1));
+    await db.update(projectSessions).set({ agentName: 'helper' }).where(eq(projectSessions.sessionId, childX1));
+    try {
+      const read = await req('GET', `/sessions/${childX1}/chat-folder`, tokens[childX1]!);
+      expect([read.status, read.body.code]).toEqual([403, 'bot_forbidden']);
+      expect((await setFolder(childX1, 'Launch assets')).status).toBe(200);
+    } finally {
+      await db.update(projectSessions).set({ agentName: before[0]!.agentName }).where(eq(projectSessions.sessionId, childX1));
+    }
+  });
+
   test("null takes the worker's whole thread out; another session's token is 403, a session in no chat 404, a bad name 400", async () => {
     const cleared = await setFolder(workerY, null);
     expect([cleared.status, cleared.body]).toEqual([200, { folder: null, sessions: 0 }]);

@@ -145,6 +145,8 @@ const RECENT_WORKERS_MAX = 10;
  */
 export async function openThreadedAgentChat(projectId: string, userId: string, agentName: string): Promise<BotChat> {
   const chat = await upsertAgentChat(projectId, agentName, userId);
+  // The line first: a thread that starts between the two reads is in both, never in neither.
+  const waitingRoots = await waitingThreadRoots(chat.chatId);
   const rows = await db
     .select({
       runId: agentChatRuns.runId,
@@ -176,7 +178,7 @@ export async function openThreadedAgentChat(projectId: string, userId: string, a
     previous_session_ids: legacy ? [...(newest ? [legacy] : []), ...(await earlierChatSessions(db, chat.chatId, legacy))] : [],
     chat_id: chat.chatId,
     workers,
-    waiting_thread_root_ids: await waitingThreadRoots(chat.chatId),
+    waiting_thread_root_ids: waitingRoots,
     member_count: 1,
   };
 }

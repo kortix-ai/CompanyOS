@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import { ArtifactPanelPreview } from '../../artifacts/artifact-session';
 import { useTranslations } from '../../i18n';
+import { fileOwnerScope } from '../../internal/stores/file-preview-store';
 import { closeChatSidePanel, type ChatSidePanelTarget } from '../../internal/stores/chat-side-panel-store';
 import { DetailLayer, type Detail } from '../../session/panel/easy/detail-view';
 import { FilePreview } from '../../session/panel/easy/file-preview';
@@ -41,7 +42,8 @@ export function ChatSidePanel({ target }: { target: ChatSidePanelTarget }) {
         body: <ArtifactPanelPreview url={target.url} onClose={closeChatSidePanel} besideChat expandable />,
       };
     const name = fileName(target.path);
-    return { ...shared, key: `file:${target.path}`, title: name, body: <FilePreview path={target.path} name={name} onClose={closeChatSidePanel} /> };
+    const key = `file:${target.owner ? `${fileOwnerScope(target.owner)}:` : ''}${target.path}`;
+    return { ...shared, key, title: name, body: <FilePreview key={key} path={target.path} name={name} owner={target.owner} onClose={closeChatSidePanel} /> };
   }, [target, t]);
   return (
     <div ref={panel} className="relative h-full w-full">

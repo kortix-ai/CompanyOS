@@ -30572,7 +30572,7 @@
       "closeThread": "Fermer le fil",
       "threadPlaceholder": "Répondre dans le fil",
       "viewWork": "Voir le travail",
-      "threadLimit": "{name} travaille déjà sur 5 fils. Répondez dans l’un d’eux, ou réessayez quand l’un se termine.",
+      "threadLimit": "{name} travaille déjà sur 25 fils. Répondez dans l’un d’eux, ou réessayez quand l’un se termine.",
       "driveFilesOnly": "Ce fichier ne peut pas être envoyé ici. Envoyez un fichier depuis votre appareil, votre dossier ou le dossier de l'Agent.",
       "uploadFailed": "Le fichier n'a pas été envoyé. Réessayez.",
       "threadLoadFailed": "Impossible de charger ce fil"

@@ -1,6 +1,7 @@
 import type { BotChatWorker, BotMessage, BotRun } from '@kortix/sdk';
 
 import { markdownToPlainText } from '../spaces/space-timeline';
+import { messageArtifactUrls } from './bot-artifacts';
 import { dmItem, dmKey } from './bot-conversation-dm';
 import { messageTime, parseReply, replyExcerpt, taskTitle, type ChatTask, type ConversationItem, type ThreadSummary } from './bot-conversation-items';
 
@@ -43,6 +44,28 @@ export function threadedItem(message: BotMessage): ConversationItem {
   const item = dmItem(message);
   if (item.kind === 'bot' && message.session_id) return { ...item, workSessionId: message.session_id };
   return item;
+}
+
+/**
+ * Messages as rows, oldest first, where an artifact link draws no second card:
+ * the Agent posts a document, then its closing reply links to it again. The
+ * link stays in the text. A person's message starts over, so an answer to a
+ * new ask shows its artifact, and one a post hands over always shows. Pure.
+ */
+export function threadedItems(messages: readonly BotMessage[]): ConversationItem[] {
+  const shownIn = new Map<string, Set<string>>();
+  return messages.map((message) => {
+    const item = threadedItem(message);
+    const thread = message.thread_root_id ?? message.message_id;
+    if (message.author === 'person') shownIn.delete(thread);
+    if (item.kind !== 'bot' || !item.artifacts?.length) return item;
+    const shown = shownIn.get(thread) ?? new Set<string>();
+    shownIn.set(thread, shown);
+    const handedOver = new Set(messageArtifactUrls({ text: '', artifacts: message.artifacts }));
+    const artifacts = item.artifacts.filter((url) => handedOver.has(url) || !shown.has(url));
+    for (const url of artifacts) shown.add(url);
+    return artifacts.length === item.artifacts.length ? item : { ...item, artifacts: artifacts.length > 0 ? artifacts : undefined };
+  });
 }
 
 /**
@@ -155,9 +178,10 @@ export function chatTimeline({ messages, workers, waitingRoots = [], now, backgr
   const newestOf = new Map<string, BotMessage>();
   let newestAsk: BotMessage | null = null;
   let above: BotMessage | null = null;
-  for (const message of messages) {
+  const items = threadedItems(messages);
+  for (const [index, message] of messages.entries()) {
     const thread = threadOf(message);
-    const item = threadedItem(message);
+    const item = items[index]!;
     if (item.kind === 'notice') {
       if (!message.thread_root_id) out.push(item);
       else if (!running.has(thread) && replies.get(thread)?.at(-1) === message) out.push({ ...item, failure: true });
@@ -297,5 +321,5 @@ export function threadMessages(rootId: string, ...reads: readonly (readonly BotM
 
 /** The thread's rows: the root, then each reply. Pure. */
 export function threadItems(messages: readonly BotMessage[]): ConversationItem[] {
-  return messages.map(threadedItem);
+  return threadedItems(messages);
 }

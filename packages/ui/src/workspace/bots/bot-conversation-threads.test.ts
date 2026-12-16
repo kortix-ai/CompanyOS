@@ -2,7 +2,7 @@ import type { BotChatWorker, BotMessage } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import { conversationRows, runPartCorners, type ConversationItem } from './bot-conversation-items';
-import { anyThreadWaits, channelTimeline, chatTimeline, PENDING_WORK_MS, threadMessages, threadWorker } from './bot-conversation-threads';
+import { anyThreadWaits, channelTimeline, chatTimeline, PENDING_WORK_MS, threadItems, threadMessages, threadWorker } from './bot-conversation-threads';
 
 const T0 = Date.parse('2026-12-14T10:00:00Z');
 const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
@@ -32,6 +32,30 @@ const worker = (root: string, status: BotChatWorker['status'], session = `w-${ro
   thread_root_id: root,
   status,
   created_at: at(0),
+});
+
+describe('threadItems', () => {
+  const ID = '11111111-1111-4111-8111-111111111111';
+  const url = `/workspaces/22222222-2222-4222-8222-222222222222/artifacts/${ID}`;
+  const post = { artifacts: [{ artifact_id: ID, url }] } as unknown as Partial<BotMessage>;
+  const shown = (items: ConversationItem[]) => items.map((item) => ((item.kind === 'bot' && item.artifacts) || []).length);
+
+  test('a closing reply that links to the document just posted draws no second card', () => {
+    const link = { thread_root_id: 'a', text: `Done: [the plan](${url})` };
+    expect(shown(threadItems([msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a', ...post }), msg('a2', 3, 'agent', link)]))).toEqual([0, 1, 0]);
+    // A new ask, another thread, or a document handed over again shows it again.
+    expect(
+      shown(
+        threadItems([
+          msg('a1', 2, 'agent', { thread_root_id: 'a', ...post }),
+          msg('b1', 3, 'agent', { ...link, thread_root_id: 'b' }),
+          msg('a2', 4, 'agent', { thread_root_id: 'a', ...post }),
+          msg('a3', 5, 'person', { thread_root_id: 'a' }),
+          msg('a4', 6, 'agent', link),
+        ]),
+      ),
+    ).toEqual([1, 1, 1, 0, 1]);
+  });
 });
 
 describe('chatTimeline', () => {

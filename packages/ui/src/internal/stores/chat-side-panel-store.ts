@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import type { FileOwner } from './file-preview-store';
 import { getActivePanelSessionId } from './session-browser-store';
 
 /**
@@ -13,7 +14,7 @@ import { getActivePanelSessionId } from './session-browser-store';
  * (`useChatSidePanel`), and the intents open in its right panel instead. A
  * mounted session panel always wins.
  */
-export type ChatSidePanelTarget = { kind: 'file'; path: string } | { kind: 'artifact'; url: string };
+export type ChatSidePanelTarget = { kind: 'file'; path: string; /** The session whose computer holds it. Absent: a Drive file. */ owner?: FileOwner } | { kind: 'artifact'; url: string };
 
 interface ChatSidePanelState {
   /** Mounted chats that own a right panel. Usually 0 or 1. */

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
 import { closeChatSidePanel, openInChatSidePanel, registerChatSidePanel, useChatSidePanelStore } from './chat-side-panel-store';
-import { useFilePreviewStore } from './file-preview-store';
+import { postedFileOwner, useFilePreviewStore } from './file-preview-store';
 import { useSessionBrowserStore } from './session-browser-store';
 
 const FILE = '/drives/agent/Files/notes.md';
@@ -34,11 +34,14 @@ describe('the right panel of a chat with no session on screen', () => {
     expect(target()).toBeNull();
   });
 
-  test('a file of another session keeps its own dialog', () => {
+  test('a file on the computer of the session that posted it opens in it with that session; a Drive file has none', () => {
+    const owner = { projectId: 'p1', sessionId: 's1' };
     registerChatSidePanel();
-    useFilePreviewStore.getState().openPreview(FILE, undefined, undefined, { projectId: 'p1', sessionId: 's1' });
-    expect(target()).toBeNull();
-    expect(useFilePreviewStore.getState().isOpen).toBe(true);
+    useFilePreviewStore.getState().openPreview('/workspace/page.html', undefined, undefined, owner);
+    expect(target()).toEqual({ kind: 'file', path: '/workspace/page.html', owner });
+    expect(useFilePreviewStore.getState().isOpen).toBe(false);
+    expect(postedFileOwner('/workspace/page.html', owner)).toEqual(owner);
+    expect(postedFileOwner(FILE, owner)).toBeUndefined();
   });
 
   test('closing it, or leaving the chat, clears it', () => {

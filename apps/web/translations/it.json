@@ -30572,7 +30572,7 @@
       "closeThread": "Chiudi thread",
       "threadPlaceholder": "Rispondi nel thread",
       "viewWork": "Vedi lavoro",
-      "threadLimit": "{name} sta già lavorando su 5 thread. Rispondi in uno, oppure riprova quando uno finisce.",
+      "threadLimit": "{name} sta già lavorando su 25 thread. Rispondi in uno, oppure riprova quando uno finisce.",
       "driveFilesOnly": "Questo file non si può inviare qui. Invia un file dal tuo dispositivo, dalla tua cartella o dalla cartella dell'Agente.",
       "uploadFailed": "Il file non è stato caricato. Riprova.",
       "threadLoadFailed": "Impossibile caricare questo thread"

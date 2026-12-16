@@ -30572,7 +30572,7 @@
       "closeThread": "Fechar conversa",
       "threadPlaceholder": "Responder na conversa",
       "viewWork": "Ver trabalho",
-      "threadLimit": "{name} já está trabalhando em 5 conversas. Responda em uma delas ou tente de novo quando uma terminar.",
+      "threadLimit": "{name} já está trabalhando em 25 conversas. Responda em uma delas ou tente de novo quando uma terminar.",
       "driveFilesOnly": "Este arquivo não pode ser enviado aqui. Envie um arquivo do seu dispositivo, da sua pasta ou da pasta do Agente.",
       "uploadFailed": "O arquivo não foi enviado. Tente novamente.",
       "threadLoadFailed": "Não foi possível carregar esta conversa"

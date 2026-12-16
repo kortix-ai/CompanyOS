@@ -5,14 +5,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { FileTypeIcon, fileTypeKind } from '../../icons/file-type-icon';
-import { downloadFile } from '../../internal/files/runtime-files';
 import { Download } from '../../internal/icons/download';
 import { track } from '../../lib/telemetry';
 import { FileAnnotationsProvider } from '../../files/viewer/file-annotations';
 import { HTML_PREVIEW_IFRAME_CLASS } from '../../files/viewer/html-preview';
 // The runtime binding: the live workspace's files, the same reads the panel's preview makes.
 import { FileContentRenderer } from '../../files/runtime/components/file-content-renderer';
-import { useFileContent } from '../../files/runtime/hooks/use-file-content';
+import { workspaceFileSource } from '../../files/runtime/file-source';
+import { NO_OWNER, useSessionFileSource } from '../../files/runtime/session-file-source';
+import type { FileSource } from '../../files/viewer/file-source';
+import { postedFileOwner, useFilePreview } from '../../internal/stores/file-preview-store';
 import { useNearViewport } from '../../hooks/use-near-viewport';
 import { inertHtmlPage, resultPreview, shownResultGlyph, type BotMediaItem, type ResultPreview } from './bot-media';
 import { ChatOutcomeAction, ChatOutcomeCard, ChatOutcomeTile, type ChatOutcomePageState } from '../../internal/components/chat-outcome-card';
@@ -33,18 +35,23 @@ const scaled = (scale: number) => ({ transform: `scale(${scale})`, width: `${100
  * a sheet, slides, an archive) is one row with its icon and name. Either opens
  * the file in the side panel on a click, and its one action is Download.
  */
-export function BotFileCard({ result, shape, onOpen }: { result: FileResult; shape?: string; onOpen: (path: string) => void }) {
+export function BotFileCard({ result, shape }: { result: FileResult; shape?: string }) {
   const t = useTranslations('botPage.files');
+  const { openPreview, owner: posted } = useFilePreview();
+  // A `/workspace` file is on the computer of the session that posted it; a Drive file is the page's own read.
+  const owner = postedFileOwner(result.path, posted);
+  const ownerSource = useSessionFileSource(owner ?? NO_OWNER, 'skip');
+  const source = owner ? ownerSource : workspaceFileSource;
   const preview = resultPreview(result.path);
-  const open = { label: t('openFile', { name: result.name }), title: result.name, onOpen: () => onOpen(result.path) };
-  if (preview !== 'tile') return <FilePreviewCard result={result} preview={preview} shape={shape} open={open} />;
+  const open = { label: t('openFile', { name: result.name }), title: result.name, onOpen: () => openPreview(result.path) };
+  if (preview !== 'tile') return <FilePreviewCard key={source.id} source={source} result={result} preview={preview} shape={shape} open={open} />;
   return (
     <ChatOutcomeTile
       shape={shape}
       open={open}
       glyph={<FileGlyph result={result} />}
       title={result.name}
-      action={<DownloadAction path={result.path} label={t('download')} />}
+      action={<DownloadAction source={source} path={result.path} label={t('download')} />}
     />
   );
 }
@@ -57,12 +64,12 @@ function FileGlyph({ result }: { result: FileResult }) {
 }
 
 /** Download: the bytes take a moment to arrive, so the button spins and takes no second click meanwhile. */
-function DownloadAction({ path, label }: { path: string; label: string }) {
+function DownloadAction({ source, path, label }: { source: FileSource; path: string; label: string }) {
   const [pending, setPending] = useState(false);
   const run = async () => {
     setPending(true);
     try {
-      await downloadFile(path, path.split('/').pop());
+      await source.download(path, path.split('/').pop() || path);
       track('deliverable_downloaded', { scope: 'one' });
     } catch {
       // The browser reports its own failure; the button recovers.
@@ -82,11 +89,14 @@ function DownloadAction({ path, label }: { path: string; label: string }) {
  * and SVG draw from the file's text, which the card reads once.
  */
 function FilePreviewCard({
+  source,
   result,
   preview,
   shape,
   open,
 }: {
+  /** Where the file's bytes come from. Fixed per mount (the card is keyed by it). */
+  source: FileSource;
   result: FileResult;
   preview: Exclude<ResultPreview, 'tile'>;
   shape?: string;
@@ -95,7 +105,7 @@ function FilePreviewCard({
   const t = useTranslations('botPage.files');
   const [pageRef, near] = useNearViewport<HTMLDivElement>();
   const fromText = preview === 'html' || preview === 'svg';
-  const content = useFileContent(near && fromText ? result.path : null);
+  const content = source.useFileContent(near && fromText ? result.path : null);
   const text = content.data?.type === 'text' ? content.data.content : null;
   const unreadable = (!!content.error && !isSandboxNotReadyError(content.error)) || (!!content.data && text === null);
   const [status, setStatus] = useState<ChatOutcomePageState>('loading');
@@ -112,7 +122,7 @@ function FilePreviewCard({
       glyph={<FileGlyph result={result} />}
       title={result.name}
       titleText={result.name}
-      action={<DownloadAction path={result.path} label={t('download')} />}
+      action={<DownloadAction source={source} path={result.path} label={t('download')} />}
       state={state}
       fallback={<FileTypeIcon name={result.path} className="size-8" />}
       pageRef={pageRef}
@@ -124,7 +134,7 @@ function FilePreviewCard({
           <SvgPage svg={text} onLoad={ready} onError={fail} />
         )
       ) : (
-        <RendererPage path={result.path} picture={preview === 'picture'} onStatus={onRendererStatus} onFail={fail} />
+        <RendererPage source={source} path={result.path} picture={preview === 'picture'} onStatus={onRendererStatus} onFail={fail} />
       )}
     </ChatOutcomeCard>
   );
@@ -132,11 +142,13 @@ function FilePreviewCard({
 
 /** The Files viewer's own renderer, zoomed out, with no toolbar. A picture keeps its size: it fits the page itself. */
 function RendererPage({
+  source,
   path,
   picture,
   onStatus,
   onFail,
 }: {
+  source: FileSource;
   path: string;
   picture: boolean;
   onStatus: (status: 'loading' | 'ready' | 'error') => void;
@@ -149,6 +161,7 @@ function RendererPage({
     >
       <FileAnnotationsProvider diagnosticsFor={noAnnotations}>
         <FileContentRenderer
+          source={source}
           filePath={path}
           readOnly
           showHeader={false}

@@ -30572,7 +30572,7 @@
       "closeThread": "Close thread",
       "threadPlaceholder": "Reply in thread",
       "viewWork": "View work",
-      "threadLimit": "{name} is already working on 5 threads. Reply in one, or try again when one finishes.",
+      "threadLimit": "{name} is already working on 25 threads. Reply in one, or try again when one finishes.",
       "driveFilesOnly": "This file can't be sent here. Send a file from your device, your folder, or the Agent's folder.",
       "uploadFailed": "The file did not upload. Try again.",
       "threadLoadFailed": "Could not load this thread"

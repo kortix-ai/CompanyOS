@@ -46,7 +46,7 @@ import { agentChatStamp } from './session-hooks';
 import { postPersonMessage } from './threads';
 import { botVisibilityOf, grantBotToPerson, grantBotToWorkspace, loadAgentGrants, setBotVisibility, type ObjectGrantPrincipal } from './grants';
 import { chatUnread, loadChatMessageTails, loadChatTails, type ChatTail } from './last-message';
-import { listChatMessages } from './messages';
+import { listChatMessages, ownSessionChat } from './messages';
 import {
   capabilityListToStore,
   finishBotProfile,
@@ -651,6 +651,8 @@ export async function setAgentBotRunFolder(project: ProjectRow, actor: BotActor,
 /** The calling session's folder and every folder of its chat, newest first. The rule of {@link setAgentBotRunFolder}. */
 export async function listAgentBotRunFolders(project: ProjectRow, actor: BotActor, sessionId: string): Promise<BotChatFolderListResponse> {
   if (actor.sessionId !== sessionId) throw botForbidden("Only the session's own token reads its folders.");
+  // The chat's rule: a run of another agent (a delegate) reads nothing of the chat.
+  await ownSessionChat(project, actor, sessionId);
   const folders = await listAgentChatRunFolders(project.projectId, sessionId);
   if (!folders) throw notAChatRun();
   return folders;

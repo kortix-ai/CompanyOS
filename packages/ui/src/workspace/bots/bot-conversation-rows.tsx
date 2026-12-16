@@ -8,7 +8,7 @@ import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, 
 import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { ChatOutcomeTile } from '../../internal/components/chat-outcome-card';
-import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
+import { PostedFileOwnerContext } from '../../internal/stores/file-preview-store';
 import { useSessionIds } from '../../providers/session-ids';
 import { useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { Bubble, BubbleContent } from '../../primitives/bubble';
@@ -358,17 +358,26 @@ function BotItem({
   ) : null;
   const artifacts = item.artifacts ?? [];
   const files = item.files?.length ? postFiles(item.files, item.at) : [];
-  if (artifacts.length === 0 && files.length === 0 && !item.answers) return message;
+  if (artifacts.length === 0 && files.length === 0 && !item.answers) return <PostedBy sessionId={item.workSessionId}>{message}</PostedBy>;
   // Under its text, what the post hands over: the artifacts (the outcome itself) first, then the files, one card each.
   const cards = shapes.slice(message ? 1 : 0);
   return (
-    <div className="flex w-full flex-col items-start gap-1">
-      {item.answers ? <AnswersLine answers={item.answers} onOpen={onOpenThread} align="start" /> : null}
-      {message}
-      {artifacts.length > 0 ? <MessageArtifacts urls={artifacts} shapes={cards} entering={entering} /> : null}
-      {files.length > 0 ? <ResultItems items={files} shapes={cards.slice(artifacts.length)} entering={entering} /> : null}
-    </div>
+    <PostedBy sessionId={item.workSessionId}>
+      <div className="flex w-full flex-col items-start gap-1">
+        {item.answers ? <AnswersLine answers={item.answers} onOpen={onOpenThread} align="start" /> : null}
+        {message}
+        {artifacts.length > 0 ? <MessageArtifacts urls={artifacts} shapes={cards} entering={entering} /> : null}
+        {files.length > 0 ? <ResultItems items={files} shapes={cards.slice(artifacts.length)} entering={entering} /> : null}
+      </div>
+    </PostedBy>
   );
+}
+
+/** A post and the session that wrote it: a `/workspace` file it names or hands over is read from that session's computer. */
+export function PostedBy({ sessionId, children }: { sessionId?: string; children: ReactNode }) {
+  const { projectId } = useSessionIds();
+  const owner = useMemo(() => (projectId && sessionId ? { projectId, sessionId } : undefined), [projectId, sessionId]);
+  return <PostedFileOwnerContext.Provider value={owner}>{children}</PostedFileOwnerContext.Provider>;
 }
 
 /**
@@ -634,13 +643,12 @@ export function ResultItems({
   entering: boolean;
 }) {
   const t = useTranslations('botPage.media');
-  const preview = (path: string) => useFilePreviewStore.getState().openPreview(path);
   const files = items.filter((item): item is Extract<BotMediaItem, { kind: 'file' }> => item.kind === 'file');
   const links = items.filter((item): item is Extract<BotMediaItem, { kind: 'link' }> => item.kind === 'link');
   return (
     <div className={cn('flex w-full min-w-0 flex-col gap-1', entering && ENTER)}>
       {files.map((result, index) => (
-        <BotFileCard key={result.key} result={result} shape={shapes?.[index]} onOpen={preview} />
+        <BotFileCard key={result.key} result={result} shape={shapes?.[index]} />
       ))}
       {links.map((result) => (
         <ChatOutcomeTile

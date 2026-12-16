@@ -279,7 +279,8 @@ const listedConfig = {
  * The answers stored general access changes on day one (Design B), by
  * principal; every other answer equals the live rule's.
  * - PLAIN: difference (c) only. It reads `/Config/agents` (everyone's
- *   read), and lists the rest of `/Config`.
+ *   read), and lists the rest of `/Config`, the folder of each resource
+ *   collection (`/Config/connectors`, AD91) included.
  * - OWNER, ADMIN: difference (b).
  * - BORROWED (OWNER's My Kortix): (b) in the tree it lists as its person;
  *   the access view, the saves and the shares do not change (it saves at
@@ -299,7 +300,7 @@ const DAY_ONE_DIFFERENCES: Partial<Record<Who, Difference[]>> = {
   PLAIN: [
     listedConfig.root,
     listedConfig.skillsTree,
-    { surface: 'tree /Config', live: [200, ['/Config/agents:read']], stored: [200, ['/Config/agents:read', '/Config/kortix.yaml:list', '/Config/skills:list', '/Config/workflows:list']] },
+    { surface: 'tree /Config', live: [200, ['/Config/agents:read']], stored: [200, ['/Config/agents:read', '/Config/connectors:list', '/Config/kortix.yaml:list', '/Config/skills:list', '/Config/workflows:list']] },
     listedConfig.readSkill,
     listedConfig.readRoot,
     listedConfig.save('skills'),
@@ -307,7 +308,7 @@ const DAY_ONE_DIFFERENCES: Partial<Record<Who, Difference[]>> = {
   WRITER: [
     listedConfig.root,
     { surface: 'tree /Config/skills', live: [404, []], stored: [200, ['/Config/skills/triage:write']] },
-    { surface: 'tree /Config', live: [200, ['/Config/agents:read']], stored: [200, ['/Config/agents:manage', '/Config/kortix.yaml:list', '/Config/skills:write', '/Config/workflows:list']] },
+    { surface: 'tree /Config', live: [200, ['/Config/agents:read']], stored: [200, ['/Config/agents:manage', '/Config/connectors:list', '/Config/kortix.yaml:list', '/Config/skills:write', '/Config/workflows:list']] },
     { surface: 'read /Config/skills/triage/SKILL.md', live: 404, stored: 200 },
     listedConfig.readRoot,
     { surface: 'save skills', live: [403, 403, 'project_role_insufficient'], stored: [200, 'applied', null] },

@@ -1,13 +1,16 @@
 'use client';
 
 /**
- * An agent's role: the most it can reach, set like a person's role. Members
- * lists it beside each person, and the agent page's Role view changes it.
+ * An agent's role: the most it can reach, set like a person's role (AD86).
+ * Members lists it beside each person, and the agent page's Kortix view
+ * changes it.
  *
- * Stored as one role assignment on the agent's service account at the
- * workspace's project. No row is the default for agents (every permission an
- * agent may hold). What an agent does within its role is decided by its
- * rules on each connector (Allow, Ask, Block); people-only actions always ask.
+ * Stored as one role assignment on the agent's service account: at the
+ * workspace's project, or on the account for an account role (`admin`, an
+ * account custom role). `agent-default` ("Default for agents") is the reach of
+ * an agent nobody gave a role, every permission an agent may hold; no row
+ * reads the same. What an agent does within its role is decided by its rules
+ * on each connector (Allow, Ask, Block); people-only actions always ask.
  * Enforcement is server-side (`apps/api/src/iam/agent-principal.ts`).
  */
 
@@ -16,6 +19,7 @@ import {
   revokeAssignment,
   type AgentIdentity,
   type AssignmentInput,
+  type IamRole,
   type ProjectRole,
   type RoleAssignment,
 } from '@kortix/sdk';
@@ -23,6 +27,7 @@ import { invalidatePermissionProbes } from '@kortix/sdk/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
+import type { UiTranslator } from '../../i18n';
 import {
   agentIdentitiesQueryKey,
   ceilingAssignments,
@@ -30,34 +35,106 @@ import {
   useAgentIdentities,
   useProjectAgentAssignments,
 } from './agent-principals';
-import { builtinRole, customRole, ROLE_NONE, roleValuesEqual, type RoleValue } from './role-select';
+import {
+  ACCOUNT_ROLE_DESCRIPTORS,
+  PROJECT_ROLE_DESCRIPTORS,
+  builtinRole,
+  builtinRoleLabel,
+  customRole,
+  ROLE_NONE,
+  roleValuesEqual,
+  useAccountRoles,
+  type RoleValue,
+} from './role-select';
 
-/** The role an agent's role rows give it: none = the default for agents. */
+/** The system role of an agent nobody gave a role (AD86): every permission an agent may hold. */
+export const AGENT_DEFAULT_ROLE_KEY = 'agent-default';
+
+/** System roles that only name an object grant (a folder, an agent), never a workspace role. */
+const isObjectGrantRole = (role: Pick<IamRole, 'key' | 'is_system'>) =>
+  role.is_system && (role.key === 'agent-user' || role.key.startsWith('folder-'));
+
+/**
+ * The roles an agent may hold (AD86), read from the account's role catalog in
+ * its order, never a fixed list: "Default for agents" first, then every
+ * workspace role a person may hold, custom roles included. Left out: the
+ * owner (an agent never owns a workspace), the roles that only name an object
+ * grant, and the account `member` row, which is membership: the workspace's
+ * `member` is the role.
+ */
+export function agentRoleOptions(roles: readonly IamRole[] | undefined): IamRole[] {
+  const usable = (roles ?? []).filter(
+    (role) =>
+      !isObjectGrantRole(role) &&
+      !(role.is_system && role.key === 'owner') &&
+      !(role.is_system && role.key === 'member' && role.resource_type === 'account'),
+  );
+  const fallback = usable.find((role) => role.is_system && role.key === AGENT_DEFAULT_ROLE_KEY);
+  return fallback ? [fallback, ...usable.filter((role) => role !== fallback)] : usable;
+}
+
+/** The catalog role a value names: a custom role by id, a built-in by key (the workspace scope first), the default by its key. */
+export function agentRoleOf(value: RoleValue, roles: readonly IamRole[] | undefined): IamRole | undefined {
+  const all = roles ?? [];
+  if (value.kind === 'custom') return all.find((role) => role.role_id === value.roleId);
+  const key = value.kind === 'builtin' ? value.role : AGENT_DEFAULT_ROLE_KEY;
+  const system = all.filter((role) => role.is_system && role.key === key);
+  return system.find((role) => role.resource_type === 'project') ?? system[0];
+}
+
+/** The role an agent's role rows give it: none (or the `agent-default` row) = the default for agents. */
 export function agentRoleValue(rows: readonly RoleAssignment[]): RoleValue {
-  const first = rows[0];
+  const first = rows.find((row) => !(row.role_is_system && row.role_key === AGENT_DEFAULT_ROLE_KEY)) ?? null;
   if (!first) return ROLE_NONE;
   return first.role_is_system ? builtinRole(first.role_key as ProjectRole) : customRole(first.role_id);
 }
 
-/** What changing an agent's role writes: revoke its role rows, then create one project row (none for the default). */
+/**
+ * The display name of an agent's role, or null for the default (the caller
+ * names it "Default for agents"). A built-in role reads as a person's does,
+ * any other role by its catalog name.
+ */
+export function agentRoleLabel(value: RoleValue, roles: readonly IamRole[] | undefined, t?: UiTranslator): string | null {
+  if (value.kind === 'none') return null;
+  if (value.kind === 'builtin') {
+    if (Object.hasOwn(PROJECT_ROLE_DESCRIPTORS, value.role)) return builtinRoleLabel('project', value.role, t);
+    if (Object.hasOwn(ACCOUNT_ROLE_DESCRIPTORS, value.role)) return builtinRoleLabel('account', value.role, t);
+    return agentRoleOf(value, roles)?.name ?? value.role;
+  }
+  return agentRoleOf(value, roles)?.name ?? null;
+}
+
+/**
+ * What changing an agent's role writes: revoke every role row it holds here
+ * (an account row too: an agent's service account belongs to one workspace),
+ * then create one row of the role, on the account for an account role, else
+ * at the project. The default writes the `agent-default` row when the
+ * catalog holds it (none otherwise: no row reads the same).
+ */
 export function agentRoleWrites(
   rows: readonly RoleAssignment[],
   next: RoleValue,
   serviceAccountId: string,
   projectId: string,
+  roles?: readonly IamRole[],
 ): { revoke: string[]; create: AssignmentInput | null } {
-  if (rows.length === 1 && roleValuesEqual(agentRoleValue(rows), next)) return { revoke: [], create: null };
-  if (rows.length === 0 && next.kind === 'none') return { revoke: [], create: null };
-  const base = { principal: { type: 'service_account' as const, id: serviceAccountId }, scope: { type: 'project' as const, id: projectId } };
-  return {
-    revoke: rows.map((r) => r.assignment_id),
-    create:
-      next.kind === 'builtin'
-        ? { ...base, roleKey: next.role }
-        : next.kind === 'custom'
-          ? { ...base, roleId: next.roleId }
-          : null,
-  };
+  const current = agentRoleValue(rows);
+  const onlyDefaultRows = rows.every((row) => row.role_is_system && row.role_key === AGENT_DEFAULT_ROLE_KEY);
+  if (next.kind === 'none' && onlyDefaultRows) return { revoke: [], create: null };
+  if (rows.length === 1 && roleValuesEqual(current, next)) return { revoke: [], create: null };
+  const principal = { type: 'service_account' as const, id: serviceAccountId };
+  const role = roles ? agentRoleOf(next, roles) : undefined;
+  const scope =
+    role?.resource_type === 'account' ? { type: 'account' as const } : { type: 'project' as const, id: projectId };
+  const create: AssignmentInput | null =
+    next.kind === 'builtin'
+      ? { principal, scope, roleKey: next.role }
+      : next.kind === 'custom'
+        ? { principal, scope, roleId: next.roleId }
+        : role
+          ? { principal, scope, roleKey: AGENT_DEFAULT_ROLE_KEY }
+          : null;
+  return { revoke: rows.map((r) => r.assignment_id), create };
 }
 
 export interface AgentRole {
@@ -77,6 +154,7 @@ export function useAgentRoles(accountId: string | undefined, projectId: string) 
   const queryClient = useQueryClient();
   const identities = useAgentIdentities(accountId);
   const assignments = useProjectAgentAssignments(accountId, projectId);
+  const catalog = useAccountRoles(accountId ?? '', Boolean(accountId));
   const roles = useMemo<AgentRole[]>(
     () =>
       (identities.data ?? [])
@@ -98,11 +176,9 @@ export function useAgentRoles(accountId: string | undefined, projectId: string) 
     mutationFn: async ({ agentName, next }: { agentName: string; next: RoleValue }) => {
       const identity = roles.find((r) => r.agentName === agentName)?.identity;
       if (!accountId || !identity) throw new Error(`No identity for agent ${agentName}`);
-      // Only rows at this project: an account-wide row covers every project and stays.
-      const rows = ceilingAssignments(assignments.data, identity.service_account_id, projectId).filter(
-        (r) => r.scope_type === 'project',
-      );
-      const writes = agentRoleWrites(rows, next, identity.service_account_id, projectId);
+      // Every role row of the agent, an account row too: its service account belongs to this workspace only.
+      const rows = ceilingAssignments(assignments.data, identity.service_account_id, projectId);
+      const writes = agentRoleWrites(rows, next, identity.service_account_id, projectId, catalog.data);
       for (const id of writes.revoke) await revokeAssignment(accountId, id);
       if (writes.create) await createAssignment(accountId, writes.create);
     },
@@ -116,6 +192,10 @@ export function useAgentRoles(accountId: string | undefined, projectId: string) 
 
   return {
     roles,
+    /** The account's role catalog: what an agent may hold (`agentRoleOptions`) and each role's name. */
+    catalog: catalog.data,
+    /** The catalog read ended, with roles or an error: a role it cannot name is never waited for. */
+    catalogSettled: catalog.isSuccess || catalog.isError,
     isLoading: identities.isLoading || assignments.isLoading,
     hidden: identities.isError || assignments.isError,
     setRole,

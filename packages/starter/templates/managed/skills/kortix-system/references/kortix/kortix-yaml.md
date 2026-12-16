@@ -48,8 +48,7 @@ defaults keep today's behavior, so a valid file stays valid.
 | `commands` | `"*"`, `none` (default) or registered names. |
 | `subagents` | Deprecated: grants nothing. Which agents an agent may call is a rule on its Kortix page (`@call`). `kortix validate --fix` deletes it. |
 | `connectors`, `secrets`, `apps` | `"*"`, `none` (default) or names. |
-| `policy_sets` | Connector slug → policy set name for this agent. |
-| `kortix_permissions` | `"*"`, `none` (default) or a list of `workspace.*` values (`project.*` names still validate). |
+| `policy_sets` | Connector slug → policy set name for this agent, or its own set inline. On `kortix`, rules on `workspace.*` names are its Kortix permissions (below). |
 | `environment` | The `environments` entry its sessions run in, or `default` (the Kortix image, open internet). Omitted: `default_environment`. A name `environments` does not declare is a sandbox template made in the dashboard (a warning). |
 | `space` | Work in progress: the space the agent works in. Grouping only, never a grant. |
 
@@ -87,27 +86,23 @@ agents:
 - A skill, command or extension reaches only the agents that grant it. A
   tool reaches every agent whose `tools` allows it.
 
-## kortix_permissions
+## Kortix permissions
 
-What an agent may do to the workspace through the CLI, the API and Git.
+What an agent may do to the workspace (CLI, API, Git). Its workspace role (Member, Manager,
+Admin or custom, as a person's; none: every permission an agent may hold) is the ceiling. Rules in its own `kortix` set narrow it:
+`policy_sets: { kortix: { policies: [{ match: workspace.gitops.read, action: always_run }] } }`.
 
-- `kortix validate --scopes` prints every grantable value. Write the
-  `workspace.*` names. `"*"` (alias `all`) is every grantable value. The older
-  `project.*` names still validate and grant the same action; `kortix validate
-  --fix` rewrites them to their `workspace.*` names and keeps `"*"`.
-- Every workspace action is grantable except the people-only ones: minting
-  credentials (`workspace.token.create`, `workspace.token.personal.create`,
-  `workspace.credentials.issue`, `workspace.gateway.keys.manage`) and moving
-  money (`workspace.billing.write`, `workspace.account.delete`,
-  `workspace.delete`). No agent session holds them, whatever its grant.
-- Your effective grant is your `kortix_permissions` within your ceiling role.
-  `workspace.read` in your own workspace is always granted.
-- You grant only what you hold, in the agent editor, a scope route or a
-  merged CR.
+- A `match` that starts with `workspace.` names permissions: `*` matches any
+  run (`workspace.*` is all, `workspace.session.*` a group). The first match
+  decides, `always_run` or `block`; no match is Block. `--scopes` lists names.
+- An old `kortix_permissions` list reads as the same rules (deprecated);
+  Kortix writes save rules. You grant only what you hold.
+- No agent session holds a people-only action (credentials, billing, deleting
+  the workspace). `workspace.read` in your own workspace is always granted.
 
 | `403` code | Meaning | Do |
 | --- | --- | --- |
-| `agent_scope_insufficient` | The action (`workspace_action` in the body) is not in your `kortix_permissions`. | Ask for it: `kortix access ask permission <action> --reason "…"`. |
+| `agent_scope_insufficient` | No Allow rule in your `policy_sets.kortix` covers the action (`workspace_action` in the body). | Ask for it: `kortix access ask permission <action> --reason "…"`. |
 | `agent_app_not_granted` | The App is not in your `apps`. | Ask for it: `kortix access ask app <slug> --reason "…"`. |
 | `connector_not_assigned` | The connector is not in your `connectors`. | Ask for it: the `ask` line in the body (`kortix access ask connector <slug>`). |
 | `connector_not_shared` | A shared account is narrowed to others. | Ask for it: the `ask` line in the body (`kortix access ask connector <connection id>`). |

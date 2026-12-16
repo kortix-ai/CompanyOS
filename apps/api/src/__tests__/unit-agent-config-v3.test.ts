@@ -83,7 +83,8 @@ describe('agentConfigViewV3', () => {
       codemode: 'only',
       connectors: ['github'],
       secrets: ['STRIPE_KEY'],
-      kortix_permissions: ['project.session.start'],
+      // The permissions are rules of its own set on `kortix` (AD95): served under the old key, workspace names.
+      kortix_permissions: ['workspace.session.start'],
       tools: 'all',
     });
   });
@@ -322,7 +323,7 @@ describe('synthesizeBlankManifest', () => {
       skills: '*',
       connectors: '*',
       secrets: '*',
-      kortix_permissions: '*',
+      policy_sets: { kortix: { policies: [{ match: 'workspace.*', action: 'always_run' }] } },
     });
     expect(serializeManifest(synthesized)).toContain('skills: "*"');
   });

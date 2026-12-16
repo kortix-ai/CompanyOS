@@ -70,6 +70,8 @@ const SYSTEM_ROLE_ORDER = [
   'account:owner',
   'account:admin',
   'account:member',
+  // AD86: the role of an agent nobody gave one.
+  'project:agent-default',
   'project:agent-user',
   'project:folder-reader',
   'project:folder-writer',

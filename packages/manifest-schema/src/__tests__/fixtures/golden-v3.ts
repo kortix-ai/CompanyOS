@@ -52,7 +52,11 @@ agents:
     codemode: on
     connectors: all
     secrets: [HELPDESK_TOKEN]
-    kortix_permissions: [project.session.start]
+    policy_sets:
+      kortix:
+        policies:
+          - { match: workspace.session.start, action: always_run }
+          - { match: workspace.*, action: block }
   researcher:
     description: Looks up an account's history.
     prompt: You research accounts. Never edit files.

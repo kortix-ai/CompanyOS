@@ -41,8 +41,10 @@ describe('kortix_permissions', () => {
 
   test('the old `kortix_cli` key reads as `kortix_permissions`: the agent stays on with its grant', () => {
     const applied = runtimeManifest(manifest('    tools: all\n    kortix_cli: [project.read]\n'));
-    // The reader already holds the latest shape; the warning is in the file's health, not here.
-    expect(applied.raw.agents).toEqual({ w: { tools: 'all', kortix_permissions: ['project.read'] } });
+    // The reader already holds the latest shape (the permissions as rules, AD95); the warning is in the file's health, not here.
+    expect(applied.raw.agents).toEqual({
+      w: { tools: 'all', policy_sets: { kortix: { policies: [{ match: 'workspace.read', action: 'always_run' }, { match: 'workspace.*', action: 'block' }] } } },
+    });
     expect(applied.issues.filter((issue) => issue.severity === 'error')).toEqual([]);
     const loaded = extractAgents(applied);
     expect(loaded.specs.find((spec) => spec.name === 'w')?.enabled).not.toBe(false);

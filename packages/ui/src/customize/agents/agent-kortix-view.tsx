@@ -4,36 +4,39 @@
  * The agent page's Kortix view: everything that decides what this agent may do
  * in Kortix, on one page.
  *
- *   Kortix API    on or off (`kortix_permissions`: `"*"` / none)
- *   Role          the most it can reach, like a person's role (the IAM ceiling)
+ *   Role          the most it can reach, like a person's role (AD86: the IAM
+ *                 ceiling, any role of the account's catalog but the owner)
+ *   Kortix API    the permission rule on every Kortix action (AD95: Allow is
+ *                 `workspace.*` always_run in its `kortix` set; no rule is
+ *                 Block, the default). A list from an old `kortix_permissions`
+ *                 shows as its rules, below.
  *   Rules         per topic and per action: Allow, Ask or Block, the agent's
  *                 own rule set on the `kortix` connector
  *
- * An action outside the role is locked in the rules: no rule can let it
- * through. People-only actions always ask. The rules save with the agent
- * page's Save bar, together with the switch.
+ * The role is the ceiling: an action outside it is locked in the rules, and
+ * no rule lets it through. People-only actions always ask. The rules save
+ * with the agent page's Save bar, together with the Kortix API rule.
  */
 
-import { getProjectDetail, getRolePermissions, listConnectors, listOperations, listRoles, type AgentGrantSetV2 } from '@kortix/sdk';
+import { getProjectDetail, getRolePermissions, listConnectors, listOperations, type AgentGrantSetV2 } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { KORTIX_CONNECTOR_SLUG } from '@kortix/shared/built-in-connectors';
 
-import { useAgentRoles } from '../../access/access/agent-role';
-import { RoleSelect, builtinRoleLabel, type RoleValue } from '../../access/access/role-select';
+import { agentRoleLabel, agentRoleOf, useAgentRoles } from '../../access/access/agent-role';
+import { AgentRoleSelect } from '../../access/access/agent-role-select';
 import { useTranslations as useI18nTranslations } from '../../i18n';
-import { Badge } from '../../primitives/badge';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
 import { Skeleton } from '../../primitives/skeleton';
-import { Switch } from '../../primitives/switch';
 import { errorToast, successToast } from '../../primitives/toast';
 import { agentDisplayName } from '../../internal/components/agent-mark';
 import { useAgentConnectorAccess } from '../access/use-connector-access';
 import { toArray } from '../shared/utils';
 import { ConnectorTools, type RulesDraftHost } from '../connectors/detail/connector-tools';
+import { ToolPolicyControl } from '../connectors/tools/tool-policy-control';
 import { ruleSetsForAgent } from '../connectors/tools/policy-sets';
 import { EditorSection, SettingBlock, SettingRow } from '../sections/view/agent-editor-primitives';
 
@@ -67,9 +70,9 @@ export function AgentKortixView({
   projectId: string;
   agentName: string;
   agentLabel: string;
-  /** The agent's `kortix_permissions`: the editor's draft, or the committed block when read-only. */
+  /** The agent's Kortix permissions as the API serves them (`kortix_permissions`, read from its `kortix` rules): the editor's draft, or the committed block when read-only. */
   kortixPermissions: AgentGrantSetV2 | undefined;
-  /** Turns Kortix on (`"*"`) or off. Absent when read-only. */
+  /** Sets the Kortix API rule: Allow every action (`"*"`), or none (Block, the default). Absent when read-only. */
   onKortixChange?: (on: boolean) => void;
   canManageRole: boolean;
   canEditRules: boolean;
@@ -77,11 +80,11 @@ export function AgentKortixView({
   onDraft?: (host: RulesDraftHost | null) => void;
   /**
    * `agents`: only what this agent may do to other agents (the Agents view).
-   * `operations`: the Kortix API switch, role and operation rules.
+   * `operations`: the role, the Kortix API rule and the operation rules.
    * `all`: both under one rules editor, so one draft holds them (the one
    * agent editor's In Kortix row). With the Kortix API off it still shows
    * what the agent may do to other agents.
-   * `access`: the Kortix API switch and the role, no rules (the editor's In
+   * `access`: the role and the Kortix API rule, no other rules (the editor's In
    * Kortix row). `rules`: the rules alone, as `all` holds them (its Rules row).
    */
   part?: 'agents' | 'operations' | 'all' | 'access' | 'rules';
@@ -90,26 +93,20 @@ export function AgentKortixView({
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const detail = useQuery({ queryKey: qk.project.detail(projectId), queryFn: () => getProjectDetail(projectId), ...contract('config') });
   const accountId = detail.data?.project?.account_id;
-  const { roles, isLoading, hidden, setRole } = useAgentRoles(accountId, projectId);
+  const { roles, catalog, catalogSettled, isLoading, hidden, setRole } = useAgentRoles(accountId, projectId);
   const mine = roles.find((r) => r.agentName === agentName);
   const legacyList = Array.isArray(kortixPermissions) && kortixPermissions.length > 0 ? kortixPermissions : null;
   const kortixOn = !(kortixPermissions === undefined || kortixPermissions === 'none' || (Array.isArray(kortixPermissions) && kortixPermissions.length === 0));
 
-  // The role's actions, read from the role itself: the ceiling the API checks.
-  const roleList = useQuery({
-    queryKey: ['iam-roles', accountId],
-    queryFn: () => listRoles(accountId!),
-    enabled: Boolean(accountId) && mine !== undefined && mine.value.kind !== 'none',
-    staleTime: 60_000,
-  });
-  const roleId = roleIdOf(mine?.value, roleList.data);
+  // The role's actions, read from the role itself: the ceiling the API checks. The default reaches every action.
+  const roleId = mine && mine.value.kind !== 'none' ? (agentRoleOf(mine.value, catalog)?.role_id ?? null) : null;
   const rolePermissions = useQuery({
     queryKey: ['iam-role-permissions', accountId, roleId],
     queryFn: () => getRolePermissions(accountId!, roleId!),
     enabled: Boolean(accountId && roleId),
     staleTime: 60_000,
   });
-  const roleLabel = roleLabelOf(mine?.value, roleList.data, tI18nComplete) ?? t('defaultRole');
+  const roleLabel = (mine ? agentRoleLabel(mine.value, catalog, tI18nComplete) : null) ?? t('defaultRole');
   const outsideRole = useMemo(
     () =>
       mine?.value.kind === 'none' || !rolePermissions.data
@@ -136,8 +133,7 @@ export function AgentKortixView({
       mine.value.kind === 'none' ||
       rolePermissions.isSuccess ||
       rolePermissions.isError ||
-      roleList.isError ||
-      (roleList.isSuccess && !roleId));
+      (catalogSettled && !roleId));
   // The rules are gated on the server (`project.connector.write`): a viewer
   // who may not edit them, or whose read answers 403, is told who sets them.
   // A 403 is an answer, not a load to wait for.
@@ -229,14 +225,6 @@ export function AgentKortixView({
   return (
     <div className="space-y-8" data-testid="agent-kortix">
       <EditorSection title={t('sectionTitle')} description={t('description', { agent: agentLabel })}>
-        <SettingRow label={t('kortixApi')} help={t('kortixApiHelp', { agent: agentLabel })}>
-          <Switch
-            aria-label={t('kortixApi')}
-            checked={kortixOn}
-            disabled={!onKortixChange}
-            onCheckedChange={(on) => onKortixChange?.(on)}
-          />
-        </SettingRow>
         <SettingRow label={t('role')} help={t('roleHelp')}>
           <div className="flex sm:justify-end" data-testid="agent-role-select">
             {isLoading || detail.isPending ? (
@@ -246,13 +234,10 @@ export function AgentKortixView({
             ) : !mine ? (
               <span className="text-muted-foreground text-sm">{t('noIdentity')}</span>
             ) : (
-              <RoleSelect
-                scope="project"
+              <AgentRoleSelect
                 accountId={accountId}
                 ariaLabel={t('role')}
                 value={mine.value}
-                allowNone
-                noneLabel={t('defaultRole')}
                 disabled={!canManageRole || setRole.isPending}
                 onChange={(next) =>
                   setRole.mutate(
@@ -267,17 +252,32 @@ export function AgentKortixView({
             )}
           </div>
         </SettingRow>
+        {/* AD95: no on/off field. The rule on every Kortix action: Allow, or Block (no rule, the default). */}
+        <SettingRow label={t('kortixApi')} help={t('kortixApiHelp', { agent: agentLabel })}>
+          <div className="flex sm:justify-end" data-testid="agent-kortix-api-rule">
+            <ToolPolicyControl
+              label={t('kortixApi')}
+              choices={['always_run', 'block']}
+              value={kortixOn ? 'always_run' : 'default'}
+              mixed={legacyList !== null}
+              defaultAction="block"
+              defaultNote={t('kortixOffShort')}
+              resetLabel={tI18nComplete.raw('textdaee7606b339')}
+              resetHint={tI18nComplete.raw('textbc5b45ae7b60')}
+              disabled={!onKortixChange}
+              onChange={(choice) => onKortixChange?.(choice === 'always_run')}
+            />
+          </div>
+        </SettingRow>
       </EditorSection>
 
       {legacyList ? (
         <EditorSection title={t('legacyTitle')} description={t('legacyDescription', { count: legacyList.length })}>
           <SettingBlock label={t('legacyListLabel')} help={t('legacyListHelp')}>
-            <ul className="flex flex-wrap gap-1" data-testid="agent-legacy-permissions">
+            <ul className="flex flex-wrap gap-x-3 gap-y-1" data-testid="agent-legacy-permissions">
               {legacyList.map((action) => (
-                <li key={action}>
-                  <Badge variant="outline" size="xs" className="font-mono">
-                    {action}
-                  </Badge>
+                <li key={action} className="text-muted-foreground font-mono text-xs [overflow-wrap:anywhere]">
+                  {action}
                 </li>
               ))}
             </ul>
@@ -296,20 +296,4 @@ export function AgentKortixView({
       )}
     </div>
   );
-}
-
-function roleIdOf(value: RoleValue | undefined, roles: ReadonlyArray<{ role_id: string; key: string; is_system: boolean }> | undefined): string | null {
-  if (!value || value.kind === 'none') return null;
-  if (value.kind === 'custom') return value.roleId;
-  return roles?.find((r) => r.is_system && r.key === value.role)?.role_id ?? null;
-}
-
-function roleLabelOf(
-  value: RoleValue | undefined,
-  roles: ReadonlyArray<{ role_id: string; name: string }> | undefined,
-  tI18nComplete: Parameters<typeof builtinRoleLabel>[2],
-): string | null {
-  if (!value || value.kind === 'none') return null;
-  if (value.kind === 'builtin') return builtinRoleLabel('project', value.role, tI18nComplete);
-  return roles?.find((r) => r.role_id === value.roleId)?.name ?? null;
 }

@@ -36,7 +36,7 @@ agents:
     run: pnpm tsx agents/janitor.ts
     timeout: 10m
     secrets: [GITHUB_TOKEN]
-    kortix_permissions: [workspace.gitops.read]
+    policy_sets: { kortix: { policies: [{ match: workspace.gitops.read, action: always_run }] } }
     environment: janitor
 
 triggers:

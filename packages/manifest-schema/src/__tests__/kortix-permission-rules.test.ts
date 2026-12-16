@@ -1,0 +1,176 @@
+/**
+ * AD95: an agent's `kortix_permissions` becomes permission rules of its own
+ * set on `kortix`, with exactly the same meaning. Each old shape reads as the
+ * same permissions; a shape the rules cannot say exactly keeps its key with a
+ * warning; a save writes the rules.
+ */
+import { describe, expect, test } from 'bun:test';
+import {
+  agentBlockKortixPermissions,
+  fixManifestText,
+  kortixPermissionRules,
+  kortixPermissionsFromGrant,
+  kortixPermissionsFromPolicySet,
+  kortixPermissionsFromRules,
+  kortixSetRunsAsRuleSet,
+  parseManifestText,
+  planKortixPermissionsRead,
+  planKortixPermissionsWrite,
+  validateManifest,
+} from '../index.ts';
+
+const agentOf = (text: string) => (parseManifestText(text).agents as Record<string, Record<string, unknown>>).a!;
+const file = (lines: string) => `agents:\n  a:\n    prompt: x\n    tools: all\n${lines}`;
+const ALLOW_ALL = { match: 'workspace.*', action: 'always_run' };
+const BLOCK_ALL = { match: 'workspace.*', action: 'block' };
+
+describe('the old value as permissions', () => {
+  test('"*" and all are every permission; none, [], an empty list and other strings are Off', () => {
+    expect(kortixPermissionsFromGrant('*')).toBe('all');
+    expect(kortixPermissionsFromGrant('all')).toBe('all');
+    expect(kortixPermissionsFromGrant(['*'])).toBe('all');
+    for (const off of ['none', [], ['  '], 'off', undefined, null]) expect(kortixPermissionsFromGrant(off)).toEqual([]);
+  });
+
+  test('a list resolves as the grant did: both spellings, groups, renamed and people-only actions; retired and unknown grant nothing', () => {
+    expect(kortixPermissionsFromGrant(['workspace.session.read', 'project.read'])).toEqual(['project.read', 'project.session.read']);
+    expect(new Set(kortixPermissionsFromGrant(['workspace.trigger.*']))).toEqual(new Set(['project.trigger.create', 'project.trigger.delete', 'project.trigger.fire', 'project.trigger.read', 'project.trigger.update']));
+    expect(kortixPermissionsFromGrant(['project.cr.open'])).toEqual(['project.gitops.push']);
+    expect(kortixPermissionsFromGrant(['workspace.billing.write'])).toEqual(['billing.write']);
+    expect(kortixPermissionsFromGrant(['project.room.read', 'nope', 'constructor'])).toEqual([]);
+  });
+});
+
+describe('rules as permissions (default deny, first match wins)', () => {
+  test('no permission rule is Off; Allow workspace.* is every permission', () => {
+    expect(kortixPermissionsFromRules([])).toEqual([]);
+    expect(kortixPermissionsFromRules([{ match: 'sessions.list', action: 'always_run' }])).toEqual([]);
+    expect(kortixPermissionsFromRules([ALLOW_ALL])).toBe('all');
+  });
+
+  test('the first matching rule decides; Ask and no match exclude', () => {
+    expect(kortixPermissionsFromRules([{ match: 'workspace.read', action: 'always_run' }, BLOCK_ALL])).toEqual(['project.read']);
+    expect(kortixPermissionsFromRules([{ match: 'workspace.read', action: 'block' }, { match: 'workspace.read', action: 'always_run' }])).toEqual([]);
+    expect(kortixPermissionsFromRules([{ match: 'workspace.read', action: 'require_approval' }])).toEqual([]);
+    expect(kortixPermissionsFromRules([{ match: 'WORKSPACE.Session.*', action: 'always_run' }])).toEqual(
+      expect.arrayContaining(['project.session.read', 'project.session.start', 'project.session.stop', 'project.session.list']),
+    );
+  });
+
+  test('every old value round-trips through its rules', () => {
+    for (const value of ['*', 'none', [], ['workspace.session.read', 'project.read'], ['workspace.trigger.*'], ['project.cr.open', 'workspace.billing.write']]) {
+      expect(kortixPermissionsFromRules(kortixPermissionRules(kortixPermissionsFromGrant(value)))).toEqual(kortixPermissionsFromGrant(value));
+    }
+  });
+
+  test('a block reads either shape; a shared set or no set is Off', () => {
+    expect(agentBlockKortixPermissions({ kortix_permissions: '*' })).toBe('all');
+    expect(agentBlockKortixPermissions({ kortix_cli: ['workspace.read'] })).toEqual(['project.read']);
+    expect(agentBlockKortixPermissions({ policy_sets: { kortix: { policies: [ALLOW_ALL] } } })).toBe('all');
+    expect(agentBlockKortixPermissions({ policy_sets: { kortix: 'shared' } })).toEqual([]);
+    expect(agentBlockKortixPermissions({})).toEqual([]);
+    expect(kortixPermissionsFromPolicySet({ policies: 'bad' })).toEqual([]);
+  });
+});
+
+describe('a reader rewrites the key exactly', () => {
+  test('"*" with no set: one Allow of workspace.*, where the key was, comments kept', () => {
+    const old = file('    connectors: "*"\n    # the Kortix API\n    kortix_permissions: "*"\n    secrets: "*"\n');
+    expect(agentOf(old)).toEqual({ prompt: 'x', tools: 'all', connectors: '*', policy_sets: { kortix: { policies: [ALLOW_ALL] } }, secrets: '*' });
+    const { text } = fixManifestText(old);
+    expect(text).toBe(file('    connectors: "*"\n    # the Kortix API\n    policy_sets:\n      kortix:\n        policies:\n          - match: workspace.*\n            action: always_run\n    secrets: "*"\n'));
+    expect(validateManifest(text).issues).toEqual([]);
+  });
+
+  test('a list: an Allow per permission, then Block workspace.*', () => {
+    expect(agentOf(file('    kortix_permissions: [workspace.read, workspace.session.read]\n')).policy_sets).toEqual({
+      kortix: { policies: [{ match: 'workspace.read', action: 'always_run' }, { match: 'workspace.session.read', action: 'always_run' }, BLOCK_ALL] },
+    });
+  });
+
+  test('Off with no set: the key goes, nothing is added (no set is Off)', () => {
+    for (const off of ['none', '[]', 'nothing']) {
+      const block = agentOf(file(`    kortix_permissions: ${off}\n`));
+      expect(block.kortix_permissions).toBeUndefined();
+      expect(block.policy_sets).toBeUndefined();
+    }
+  });
+
+  test('an own set with rules keeps them and gets the permission rules after them', () => {
+    const own = '    policy_sets:\n      kortix:\n        policies:\n          - match: "@agents"\n            action: always_run\n';
+    expect(agentOf(file(`${own}    kortix_permissions: [workspace.read]\n`)).policy_sets).toEqual({
+      kortix: { policies: [{ match: '@agents', action: 'always_run' }, { match: 'workspace.read', action: 'always_run' }, BLOCK_ALL] },
+    });
+    expect(agentOf(file(`${own}    kortix_permissions: "*"\n`)).policy_sets).toEqual({ kortix: { policies: [{ match: '@agents', action: 'always_run' }, ALLOW_ALL] } });
+    expect(agentOf(file(`${own}    kortix_permissions: none\n`)).policy_sets).toEqual({ kortix: { policies: [{ match: '@agents', action: 'always_run' }] } });
+  });
+
+  test('an empty own set: "*" and Off convert, a list keeps its key', () => {
+    const empty = '    policy_sets:\n      kortix: { policies: [] }\n';
+    expect(agentOf(file(`${empty}    kortix_permissions: "*"\n`)).policy_sets).toEqual({ kortix: { policies: [ALLOW_ALL] } });
+    expect(agentOf(file(`${empty}    kortix_permissions: none\n`))).toMatchObject({ policy_sets: { kortix: { policies: [] } } });
+    expect(agentOf(file(`${empty}    kortix_permissions: [workspace.read]\n`)).kortix_permissions).toEqual(['workspace.read']);
+    expect(planKortixPermissionsRead(['workspace.read'], { policies: [] })).toEqual({ kind: 'keep', reason: 'list_needs_rule_set' });
+  });
+
+  test('the key stays, with a warning, where rules cannot say it exactly', () => {
+    const keeps: Array<[string, string]> = [
+      ['    policy_sets:\n      kortix: shared\n    kortix_permissions: "*"\n', 'shared set'],
+      ['    policy_sets:\n      kortix:\n        policies: [{ match: workspace.read, action: block }]\n    kortix_permissions: "*"\n', 'twice'],
+      ['    kortix_permissions: [project.read, project.room.read]\n', 'grants nothing'],
+    ];
+    for (const [lines, says] of keeps) {
+      const text = file(lines);
+      expect(agentOf(text).kortix_permissions).toBeDefined();
+      const issue = validateManifest(text).issues.find((candidate) => candidate.path === 'agents.a.kortix_permissions' && candidate.message.includes(says));
+      expect(issue?.severity).toBe(says === 'twice' ? 'error' : 'warning');
+    }
+  });
+
+  test('beside the deprecated kortix_cli the conflict stays an error', () => {
+    const text = file('    kortix_cli: [project.file.read]\n    kortix_permissions: [project.read]\n');
+    expect(agentOf(text).kortix_permissions).toEqual(['project.read']);
+    expect(validateManifest(text).issues.filter((issue) => issue.severity === 'error').map((issue) => issue.path)).toContain('agents.a.kortix_cli');
+  });
+});
+
+describe('which inline sets run as a rule set (@<agent>)', () => {
+  test('a set of permission rules only does not; any other inline set does', () => {
+    expect(kortixSetRunsAsRuleSet({ policies: [ALLOW_ALL] })).toBe(false);
+    expect(kortixSetRunsAsRuleSet({ policies: [{ match: 'workspace.read', action: 'always_run' }, BLOCK_ALL] })).toBe(false);
+    expect(kortixSetRunsAsRuleSet({ policies: [] })).toBe(true);
+    expect(kortixSetRunsAsRuleSet({ policies: [{ match: 'sessions.list', action: 'block' }, ALLOW_ALL] })).toBe(true);
+  });
+});
+
+describe('a save writes the rules', () => {
+  test('the same meaning keeps the set as it is', () => {
+    const set = { policies: [{ match: 'sessions.list', action: 'block' }, ALLOW_ALL] };
+    expect(planKortixPermissionsWrite('all', set)).toEqual({ set });
+    expect(planKortixPermissionsWrite(undefined, undefined)).toEqual({ set: undefined });
+  });
+
+  test('a new value replaces the permission rules and keeps the others', () => {
+    const set = { description: 'mine', policies: [{ match: 'sessions.list', action: 'block' }, ALLOW_ALL] };
+    expect(planKortixPermissionsWrite(['workspace.read'], set)).toEqual({
+      set: { description: 'mine', policies: [{ match: 'sessions.list', action: 'block' }, { match: 'workspace.read', action: 'always_run' }, BLOCK_ALL] },
+    });
+    expect(planKortixPermissionsWrite('none', set)).toEqual({ set: { description: 'mine', policies: [{ match: 'sessions.list', action: 'block' }] } });
+    expect(planKortixPermissionsWrite('all', undefined)).toEqual({ set: { policies: [ALLOW_ALL] } });
+    expect(planKortixPermissionsWrite('none', undefined)).toEqual({ set: undefined });
+  });
+
+  test('a shared or malformed set cannot hold them: the key is written as before', () => {
+    expect(planKortixPermissionsWrite('all', 'shared')).toBeNull();
+    expect(planKortixPermissionsWrite('all', { policies: 'bad' })).toBeNull();
+  });
+});
+
+describe('validation of permission rules', () => {
+  test('Ask on a permission is an error; a match that names no permission is a warning', () => {
+    const text = file('    policy_sets:\n      kortix:\n        policies:\n          - { match: workspace.read, action: require_approval }\n          - { match: workspace.nope, action: block }\n');
+    const issues = validateManifest(text).issues;
+    expect(issues).toContainEqual(expect.objectContaining({ path: 'agents.a.policy_sets.kortix.policies[0].action', severity: 'error' }));
+    expect(issues).toContainEqual(expect.objectContaining({ path: 'agents.a.policy_sets.kortix.policies[1].match', severity: 'warning' }));
+  });
+});

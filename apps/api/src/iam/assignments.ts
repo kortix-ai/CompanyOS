@@ -310,7 +310,7 @@ export async function assignRole(writer: Writer, accountId: string, input: Assig
   }
 
   await assertPrincipalExists(accountId, input.principal);
-  assertAccountRoleHolder(writer, role, scopeType, input.principal);
+  await assertAccountRoleHolder(writer, role, scopeType, input.principal);
   await assertWriterMayAssign(writer, accountId, role, scopeType, scopeId, input.object?.type ?? null);
   await assertDelegable(role);
 
@@ -488,7 +488,7 @@ export async function updateAssignment(
     throw new HTTPException(400, { message: 'an assignment with scope type `project` must name its workspace in scope_id' });
   }
   if (scopeId) await assertProjectInAccount(accountId, scopeId);
-  assertAccountRoleHolder(writer, role, scopeType, {
+  await assertAccountRoleHolder(writer, role, scopeType, {
     type: existing.principalType as PrincipalRef['type'],
     id: existing.principalId,
   });
@@ -1063,18 +1063,32 @@ async function assertWriterMayAssign(
  * creating a role nobody can see. SYSTEM_ACTOR is exempt: internal writers
  * choose their own principals.
  */
-function assertAccountRoleHolder(
+async function assertAccountRoleHolder(
   writer: Writer,
   role: ResolvedRole,
   scopeType: ScopeType,
   principal: PrincipalRef,
-): void {
+): Promise<void> {
   if (writer === SYSTEM_ACTOR) return;
   if (!role.isSystem || scopeType !== 'account') return;
   if (principal.type === 'user' || principal.type === 'pending') return;
+  // AD86: an agent holds a workspace role like a person, admin included. The
+  // admin row is the agent's own (its service account), so no member gains a
+  // tier through it. No agent is an owner.
+  if (principal.type === 'service_account' && role.key === 'admin' && (await isAgentServiceAccount(principal.id))) return;
   throw new HTTPException(400, {
-    message: `an account role ("${role.key}") is held by a person, not a ${principal.type}; give the group a role with scope type "project" or a custom role instead`,
+    message: `an account role ("${role.key}") is held by a person or, for admin, an agent, not this ${principal.type}; give it a role with scope type "project" or a custom role instead`,
   });
+}
+
+/** Is this service account an agent's standing identity (a kortix.yaml agent)? */
+async function isAgentServiceAccount(serviceAccountId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ agentName: serviceAccounts.agentName })
+    .from(serviceAccounts)
+    .where(eq(serviceAccounts.serviceAccountId, serviceAccountId))
+    .limit(1);
+  return row?.agentName != null;
 }
 
 /**

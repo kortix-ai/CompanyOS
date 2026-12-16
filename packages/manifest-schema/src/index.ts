@@ -164,6 +164,28 @@ export { MAX_YAML_ANCHORS, parseYamlDocument, parseYamlText, YAML_ALIAS_MESSAGE,
 export { collectionLimitIssues, MANIFEST_COLLECTION_LIMITS } from './limits';
 export { type AppliedFix, CANONICAL_REWRITES, type Deprecation, DEPRECATIONS, applyDeprecations, fixManifestText, rewriteManifestText } from './deprecations';
 export {
+  KORTIX_ALL_PERMISSIONS_MATCH,
+  KORTIX_PERMISSION_CONNECTOR,
+  KORTIX_PERMISSION_RULE_PREFIX,
+  type KortixPermissionRule,
+  type KortixPermissions,
+  type KortixPermissionsPlan,
+  agentBlockKortixPermissions,
+  agentOwnRuleSet,
+  isKortixPermissionRule,
+  kortixPermissionRules,
+  kortixPermissionsFromGrant,
+  kortixPermissionsFromPolicySet,
+  kortixPermissionsFromRules,
+  kortixPermissionRulesIn,
+  kortixSetRunsAsRuleSet,
+  kortixSetWithoutPermissionRules,
+  planKortixPermissionsRead,
+  policySetsWithoutPermissionRules,
+  planKortixPermissionsWrite,
+  sameKortixPermissions,
+} from './kortix-permission-rules';
+export {
   declaredEnvironments,
   ENVIRONMENT_KEYS,
   type EnvironmentRepoV3,

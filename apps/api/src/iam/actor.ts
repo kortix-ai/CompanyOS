@@ -15,13 +15,14 @@
  * express: there is no `Actor` without a credential. It is built ONCE, in
  * `middleware/auth.ts`, from the branch that authenticated the request.
  */
-import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
-import { accountTokens, readStoredAgentGrant, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
+import { and, eq, gt, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { accountTokens, iamRoles, readStoredAgentGrant, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
 import { createHash } from 'node:crypto';
 import { db } from '../shared/db';
 import { ttlMemo } from '../shared/ttl-memo';
 import { registerPrincipalScopedMemo } from './cache-invalidation';
 import { agentPrincipalModeFor } from './agent-principal';
+import { AGENT_DEFAULT_ROLE_KEY } from './agent-default-role';
 import type { TokenBinding } from '../types';
 import { readKeyScopes, type KeyScopes } from './key-scope';
 
@@ -303,6 +304,7 @@ const loadServiceAccountActivation = ttlMemo({
     const [binding] = await db
       .select({ id: roleAssignments.assignmentId })
       .from(roleAssignments)
+      .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
       .where(
         and(
           eq(roleAssignments.principalType, 'service_account'),
@@ -313,6 +315,8 @@ const loadServiceAccountActivation = ttlMemo({
           // that never include object grants (authorize.ts step 5a).
           isNull(roleAssignments.objectType),
           or(isNull(roleAssignments.expiresAt), gt(roleAssignments.expiresAt, sql`now()`)),
+          // AD86: the `agent-default` system role names the default ceiling; holding it is holding no role.
+          or(isNotNull(iamRoles.accountId), ne(iamRoles.key, AGENT_DEFAULT_ROLE_KEY)),
         ),
       )
       .limit(1);

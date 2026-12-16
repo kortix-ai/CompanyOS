@@ -109,7 +109,18 @@
  */
 import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { iamRoles, roleAssignments, type AgentGrant } from '@kortix/db';
-import { AGENT_FILES_DIR, excludedNamesV3, grantedNamesV3, isEveryGrant, KORTIX_SKILL_PREFIX, KORTIX_TOOL_NAMES, kortixToolRef, parseManifestText } from '@kortix/manifest-schema';
+import {
+  AGENT_FILES_DIR,
+  agentBlockKortixPermissions,
+  excludedNamesV3,
+  grantedNamesV3,
+  isEveryGrant,
+  KORTIX_SKILL_PREFIX,
+  KORTIX_TOOL_NAMES,
+  kortixToolRef,
+  parseManifestText,
+  policySetsWithoutPermissionRules,
+} from '@kortix/manifest-schema';
 import { parse as parseYaml } from 'yaml';
 import {
   adminReaches,
@@ -1838,6 +1849,19 @@ export function agentPermissionLinesChanged(before: string | null, after: string
   return linesChanged(before, after, parseManifestText) || linesChanged(before, after, parseYaml);
 }
 
+/**
+ * An agent block with its Kortix permissions compared by meaning (AD95): the
+ * old `kortix_permissions` list (or `kortix_cli`) and the permission rules of
+ * its `kortix` set are one permission line, so a save that writes the same
+ * permissions in the other spelling (the reader's conversion) changes none.
+ * Any other change of either key still does.
+ */
+function withKortixPermissionsByMeaning(block: Record<string, unknown>): Record<string, unknown> {
+  const { kortix_permissions: _list, kortix_cli: _cli, policy_sets: sets, ...rest } = block;
+  const policySets = policySetsWithoutPermissionRules(sets);
+  return { ...rest, ...(policySets === undefined ? {} : { policy_sets: policySets }), kortix_permissions: agentBlockKortixPermissions(block) };
+}
+
 /** {@link agentPermissionLinesChanged} for one reading of the text (`agentBlocksOf`). */
 function linesChanged(before: string | null, after: string | null, read: (text: string) => unknown): boolean {
   const was = agentBlocksOf(before, read);
@@ -1846,9 +1870,10 @@ function linesChanged(before: string | null, after: string | null, read: (text: 
   for (const [name, block] of Object.entries(now)) {
     const old = Object.hasOwn(was, name) ? was[name] : undefined;
     if (!old || typeof old !== 'object' || !block || typeof block !== 'object') return true;
-    for (const key of new Set([...Object.keys(old), ...Object.keys(block)])) {
+    const [a, b] = [withKortixPermissionsByMeaning(old), withKortixPermissionsByMeaning(block)];
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
       if (AGENT_CONTENT_KEYS.has(key) || AGENT_WRITE_KEYS.has(key)) continue;
-      if (canonical((old as Record<string, unknown>)[key]) !== canonical((block as Record<string, unknown>)[key])) return true;
+      if (canonical(a[key]) !== canonical(b[key])) return true;
     }
   }
   return false;

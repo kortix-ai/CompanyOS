@@ -5,6 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
+  agentBlockKortixPermissions,
   convertLegacyManifest,
   convertLegacyManifestAsync,
   fixManifestText,
@@ -120,7 +121,7 @@ describe('a kortix_version 2 project', () => {
       codemode: 'only',
       connectors: '*',
       secrets: ['HELPDESK_TOKEN'],
-      kortix_permissions: '*',
+      policy_sets: { kortix: { policies: [{ match: 'workspace.*', action: 'always_run' }] } },
     });
     expect(agents.reviewer).toEqual({
       description: 'Reviews.',
@@ -223,14 +224,15 @@ describe('a kortix_version 2 project', () => {
       '',
     ].join('\n');
     const { raw } = convertLegacyManifest(parseManifestText(text), 2, 'kortix.yaml', repo({}));
-    const grant = (name: string) => (raw.agents as Record<string, Record<string, unknown>>)[name]!.kortix_permissions;
+    // Read from either shape: the written file holds the permissions as rules (AD95).
+    const grant = (name: string) => agentBlockKortixPermissions((raw.agents as Record<string, Record<string, unknown>>)[name]!);
     // Fail closed: an imported file's explicit `false` reaches the converter as omitted.
-    expect(grant('omitted')).toBe('none');
-    expect(grant('yes')).toEqual(['project.read', 'workspace.gitops.read']);
-    expect(grant('branch')).toEqual(['workspace.gitops.read']);
-    expect(grant('every')).toBe('*');
-    expect(grant('no')).toBeUndefined();
-    expect(grant('runtime')).toBeUndefined();
+    expect(grant('omitted')).toEqual([]);
+    expect(grant('yes')).toEqual(['project.read', 'project.gitops.read']);
+    expect(grant('branch')).toEqual(['project.gitops.read']);
+    expect(grant('every')).toBe('all');
+    expect(grant('no')).toEqual([]);
+    expect(grant('runtime')).toEqual([]);
   });
 
   test('an unknown agent key is an error that leaves the agent on; a runtime table is dropped with a note', () => {
@@ -276,8 +278,8 @@ describe('a kortix.toml (kortix_version = 1) project', () => {
     expect(validateManifest(raw).issues.filter((i) => i.severity === 'error')).toEqual([]);
     expect(raw.default_agent).toBe('ops');
     const agents = raw.agents as Record<string, Record<string, unknown>>;
-    expect(agents.ops).toMatchObject({ primary: true, description: 'Runs ops.', permission: { bash: 'ask' }, connectors: 'none', secrets: ['HELPDESK_TOKEN'], kortix_permissions: '*', skills: '*' });
-    expect(agents.helper).toMatchObject({ connectors: '*', secrets: '*', kortix_permissions: '*', skills: '*', tools: '*' });
+    expect(agents.ops).toMatchObject({ primary: true, description: 'Runs ops.', permission: { bash: 'ask' }, connectors: 'none', secrets: ['HELPDESK_TOKEN'], policy_sets: { kortix: { policies: [{ match: 'workspace.*', action: 'always_run' }] } }, skills: '*' });
+    expect(agents.helper).toMatchObject({ connectors: '*', secrets: '*', policy_sets: { kortix: { policies: [{ match: 'workspace.*', action: 'always_run' }] } }, skills: '*', tools: '*' });
     // The written kortix.yaml spells "every" as a double-quoted "*".
     const written = changes.find((c) => c.path === 'kortix.yaml')!.content!;
     expect(written).toContain('tools: "*"');

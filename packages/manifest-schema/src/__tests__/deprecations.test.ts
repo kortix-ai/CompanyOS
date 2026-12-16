@@ -5,7 +5,7 @@
  * without a case here fails the first test.
  */
 import { describe, expect, test } from 'bun:test';
-import { CANONICAL_REWRITES, CONNECTOR_PROVIDERS, DEPRECATIONS, fixManifestText, parseManifestText, rewriteManifestText, validateManifest } from '../index.ts';
+import { agentBlockKortixPermissions, CANONICAL_REWRITES, CONNECTOR_PROVIDERS, DEPRECATIONS, fixManifestText, parseManifestText, rewriteManifestText, validateManifest } from '../index.ts';
 
 /** id → [old file, path of the warning, the latest shape it reads as]. */
 const CASES: Record<string, [string, string, Record<string, unknown>]> = {
@@ -13,15 +13,15 @@ const CASES: Record<string, [string, string, Record<string, unknown>]> = {
   'tools-explicit': ['agents:\n  a:\n    prompt: x\n', 'agents.a.tools', { agents: { a: { prompt: 'x', tools: '*' } } }],
   'agent-disable': ['agents:\n  a:\n    prompt: x\n    tools: all\n    # keep me\n    disable: true\n', 'agents.a.disable', { agents: { a: { prompt: 'x', tools: 'all', enabled: false } } }],
   'agent-env': ['agents:\n  a:\n    prompt: x\n    tools: all\n    env: all\n', 'agents.a.env', { agents: { a: { prompt: 'x', tools: 'all', secrets: 'all' } } }],
-  'agent-kortix-cli': ['agents:\n  a:\n    prompt: x\n    tools: all\n    kortix_cli: [project.file.read]\n', 'agents.a.kortix_cli', { agents: { a: { prompt: 'x', tools: 'all', kortix_permissions: ['project.file.read'] } } }],
+  'agent-kortix-cli': ['agents:\n  a:\n    prompt: x\n    tools: all\n    kortix_cli: [project.file.read]\n', 'agents.a.kortix_cli', { agents: { a: { prompt: 'x', tools: 'all', ...{ policy_sets: { kortix: { policies: [{ match: 'workspace.file.read', action: 'always_run' }, { match: 'workspace.*', action: 'block' }] } } } } } }],
   'agent-connectors-personal': [
     'connectors:\n  - slug: gh\n    provider: mcp\n    url: https://mcp.example.test\nagents:\n  a:\n    prompt: x\n    tools: all\n    connectors: [gh]\n    connectors_personal: [gh]\n',
     'agents.a.connectors_personal',
     { connectors: [{ slug: 'gh', provider: 'mcp', url: 'https://mcp.example.test' }], agents: { a: { prompt: 'x', tools: 'all', connectors: ['gh'], connectors_required: ['gh'] } } },
   ],
-  'agent-repository-access': ['agents:\n  a:\n    prompt: x\n    tools: all\n    repository_access: true\n', 'agents.a.repository_access', { agents: { a: { prompt: 'x', tools: 'all', kortix_permissions: ['workspace.gitops.read'] } } }],
-  'agent-workspace-mode': ['agents:\n  a:\n    prompt: x\n    tools: all\n    workspace: branch\n', 'agents.a.workspace', { agents: { a: { prompt: 'x', tools: 'all', kortix_permissions: ['workspace.gitops.read'] } } }],
-  'agent-workspace': ['agents:\n  a:\n    prompt: x\n    tools: all\n    workspace: { project_repository: true }\n', 'agents.a.workspace', { agents: { a: { prompt: 'x', tools: 'all', kortix_permissions: ['workspace.gitops.read'] } } }],
+  'agent-repository-access': ['agents:\n  a:\n    prompt: x\n    tools: all\n    repository_access: true\n', 'agents.a.repository_access', { agents: { a: { prompt: 'x', tools: 'all', ...{ policy_sets: { kortix: { policies: [{ match: 'workspace.gitops.read', action: 'always_run' }, { match: 'workspace.*', action: 'block' }] } } } } } }],
+  'agent-workspace-mode': ['agents:\n  a:\n    prompt: x\n    tools: all\n    workspace: branch\n', 'agents.a.workspace', { agents: { a: { prompt: 'x', tools: 'all', ...{ policy_sets: { kortix: { policies: [{ match: 'workspace.gitops.read', action: 'always_run' }, { match: 'workspace.*', action: 'block' }] } } } } } }],
+  'agent-workspace': ['agents:\n  a:\n    prompt: x\n    tools: all\n    workspace: { project_repository: true }\n', 'agents.a.workspace', { agents: { a: { prompt: 'x', tools: 'all', ...{ policy_sets: { kortix: { policies: [{ match: 'workspace.gitops.read', action: 'always_run' }, { match: 'workspace.*', action: 'block' }] } } } } } }],
   'sandbox-templates': ['sandboxes:\n  - slug: py\n    image: python:3.12-slim\n', 'sandboxes', { environments: { py: { image: 'python:3.12-slim' } } }],
   'sandbox-singular': ['sandbox:\n  dockerfile: Dockerfile\n  context: .\n', 'sandbox', { environments: { project: { dockerfile: 'Dockerfile' } }, default_environment: 'project' }],
   environments: [
@@ -52,7 +52,7 @@ const CASES: Record<string, [string, string, Record<string, unknown>]> = {
     },
   ],
   'acp-runtimes': ['runtimes:\n  opencode:\n    harness: opencode\nagents:\n  a:\n    prompt: x\n    tools: all\n    runtime: opencode\n', 'runtimes', { agents: { a: { prompt: 'x', tools: 'all' } } }],
-  'permission-renamed': ['agents:\n  a:\n    prompt: x\n    tools: all\n    kortix_permissions: [project.cr.open]\n', 'agents.a.kortix_permissions', { agents: { a: { prompt: 'x', tools: 'all', kortix_permissions: ['project.gitops.push'] } } }],
+  'permission-renamed': ['agents:\n  a:\n    prompt: x\n    tools: all\n    kortix_permissions: [project.cr.open]\n', 'agents.a.kortix_permissions', { agents: { a: { prompt: 'x', tools: 'all', ...{ policy_sets: { kortix: { policies: [{ match: 'workspace.gitops.push', action: 'always_run' }, { match: 'workspace.*', action: 'block' }] } } } } } }],
   'agent-mode-primary': ['agents:\n  a:\n    prompt: x\n    tools: all\n    # keep me\n    mode: primary\n', 'agents.a.mode', { agents: { a: { prompt: 'x', tools: 'all', primary: true } } }],
   'agent-mode': ['agents:\n  a:\n    prompt: x\n    tools: all\n    # keep me\n    mode: subagent\n  b:\n    prompt: y\n    tools: all\n    mode: all\n', 'agents.a.mode', { agents: { a: { prompt: 'x', tools: 'all' }, b: { prompt: 'y', tools: 'all' } } }],
   'agent-hidden': ['agents:\n  a:\n    prompt: x\n    tools: all\n    hidden: true\n', 'agents.a.hidden', { agents: { a: { prompt: 'x', tools: 'all' } } }],
@@ -61,6 +61,11 @@ const CASES: Record<string, [string, string, Record<string, unknown>]> = {
     'connectors:\n  - slug: gh\n    provider: mcp\n    url: https://mcp.example.test\n  # keep me\n  - slug: gmail\n    provider: pipedream\n    app: gmail\n',
     'connectors[1]',
     { connectors: [{ slug: 'gh', provider: 'mcp', url: 'https://mcp.example.test' }] },
+  ],
+  'agent-kortix-permissions': [
+    'agents:\n  a:\n    prompt: x\n    tools: all\n    # keep me\n    kortix_permissions: [workspace.session.read]\n',
+    'agents.a.kortix_permissions',
+    { agents: { a: { prompt: 'x', tools: 'all', ...{ policy_sets: { kortix: { policies: [{ match: 'workspace.session.read', action: 'always_run' }, { match: 'workspace.*', action: 'block' }] } } } } } },
   ],
   'tool-retired': ['agents:\n  a:\n    prompt: x\n    tools: [web_search, kortix-connectors_call]\n', 'agents.a.tools', { agents: { a: { prompt: 'x', tools: ['web_search'] } } }],
 };
@@ -200,19 +205,20 @@ describe('every-grant-star', () => {
 });
 
 describe('agent-workspace keeps what project_repository: true meant: the agent may clone', () => {
+  // What the agent may do, read from either shape (`agent-kortix-permissions` moves the list into rules).
   const kortixPermissions = (block: string) =>
-    (parseManifestText(`agents:\n  a:\n    prompt: x\n${block}`).agents as Record<string, Record<string, unknown>>).a.kortix_permissions;
+    agentBlockKortixPermissions((parseManifestText(`agents:\n  a:\n    prompt: x\n${block}`).agents as Record<string, Record<string, unknown>>).a!);
   test('true adds workspace.gitops.read to every grant shape that lacks it', () => {
-    expect(kortixPermissions('    workspace: { project_repository: true }\n')).toEqual(['workspace.gitops.read']);
-    expect(kortixPermissions('    workspace: { project_repository: true }\n    kortix_permissions: none\n')).toEqual(['workspace.gitops.read']);
-    expect(kortixPermissions('    workspace: { project_repository: true }\n    kortix_permissions: [workspace.read]\n')).toEqual(['workspace.read', 'workspace.gitops.read']);
+    expect(kortixPermissions('    workspace: { project_repository: true }\n')).toEqual(['project.gitops.read']);
+    expect(kortixPermissions('    workspace: { project_repository: true }\n    kortix_permissions: none\n')).toEqual(['project.gitops.read']);
+    expect(kortixPermissions('    workspace: { project_repository: true }\n    kortix_permissions: [workspace.read]\n')).toEqual(['project.read', 'project.gitops.read']);
     expect(kortixPermissions('    workspace: { project_repository: true }\n    kortix_permissions: [project.gitops.read]\n')).toEqual(['project.gitops.read']);
-    expect(kortixPermissions('    workspace: { project_repository: true }\n    kortix_permissions: "*"\n')).toBe('*');
+    expect(kortixPermissions('    workspace: { project_repository: true }\n    kortix_permissions: "*"\n')).toBe('all');
   });
   test('false, read and an omitted value grant nothing', () => {
-    expect(kortixPermissions('    workspace: { project_repository: false }\n')).toBeUndefined();
-    expect(kortixPermissions('    workspace: read\n')).toBeUndefined();
-    expect(kortixPermissions('    workspace: runtime\n    kortix_permissions: [workspace.read]\n')).toEqual(['workspace.read']);
+    expect(kortixPermissions('    workspace: { project_repository: false }\n')).toEqual([]);
+    expect(kortixPermissions('    workspace: read\n')).toEqual([]);
+    expect(kortixPermissions('    workspace: runtime\n    kortix_permissions: [workspace.read]\n')).toEqual(['project.read']);
   });
 });
 
@@ -220,7 +226,7 @@ describe('agent-workspace leaves the repos and setup to the environments rewrite
   test('a map with project_repository loses only that key, and true still grants the clone', () => {
     const parsed = parseManifestText('agents:\n  a:\n    prompt: x\n    workspace:\n      project_repository: true\n      setup: [pnpm install]\n');
     expect(parsed.environments).toEqual({ a: { setup: ['pnpm install'] } });
-    expect((parsed.agents as Record<string, Record<string, unknown>>).a).toEqual({ prompt: 'x', tools: '*', kortix_permissions: ['workspace.gitops.read'], environment: 'a' });
+    expect((parsed.agents as Record<string, Record<string, unknown>>).a).toEqual({ prompt: 'x', tools: '*', policy_sets: { kortix: { policies: [{ match: 'workspace.gitops.read', action: 'always_run' }, { match: 'workspace.*', action: 'block' }] } }, environment: 'a' });
   });
   test('a repos-only map is not an agent-workspace fix', () => {
     const text = 'agents:\n  a:\n    prompt: x\n    workspace:\n      repos: [{ path: /workspace }]\n';

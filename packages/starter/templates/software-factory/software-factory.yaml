@@ -21,17 +21,21 @@ agents:
     secrets: "*"
     connectors: "*"
     tools: "*"
-    kortix_permissions:
-      - workspace.gitops.read
-      - workspace.read
-      - workspace.session.read
-      - workspace.session.start
-      - workspace.agent.read
-      - workspace.session.stop
-      - workspace.trigger.read
-      - workspace.trigger.fire
-      - workspace.usage.read
-      - workspace.gateway.spend.read
+    # Kortix permissions (AD95): rules on the `kortix` connector. Its role caps them.
+    policy_sets:
+      kortix:
+        policies:
+          - { match: workspace.gitops.read, action: always_run }
+          - { match: workspace.read, action: always_run }
+          - { match: workspace.session.read, action: always_run }
+          - { match: workspace.session.start, action: always_run }
+          - { match: workspace.agent.read, action: always_run }
+          - { match: workspace.session.stop, action: always_run }
+          - { match: workspace.trigger.read, action: always_run }
+          - { match: workspace.trigger.fire, action: always_run }
+          - { match: workspace.usage.read, action: always_run }
+          - { match: workspace.gateway.spend.read, action: always_run }
+          - { match: "workspace.*", action: block }
     environment: engineer
 
 skills:

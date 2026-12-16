@@ -1,7 +1,7 @@
-import type { RoleAssignment } from '@kortix/sdk';
+import type { IamRole, RoleAssignment } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
-import { agentRoleValue, agentRoleWrites } from './agent-role';
+import { agentRoleOptions, agentRoleValue, agentRoleWrites } from './agent-role';
 
 const PROJECT = 'p1';
 const SA = 'sa-worker';
@@ -27,9 +27,45 @@ const row = (over: Partial<RoleAssignment>): RoleAssignment =>
     ...over,
   }) as RoleAssignment;
 
+const role = (key: string, resource_type: 'account' | 'project', is_system = true): IamRole =>
+  ({ role_id: `r-${key}-${resource_type}`, key, name: key, description: null, resource_type, is_system }) as unknown as IamRole;
+
+// The catalog in the server's order (`SYSTEM_ROLE_ORDER`), plus a guest role another workstream adds and a custom role.
+const CATALOG = [
+  role('manager', 'project'),
+  role('member', 'project'),
+  role('guest', 'project'),
+  role('owner', 'account'),
+  role('admin', 'account'),
+  role('member', 'account'),
+  role('agent-default', 'project'),
+  role('agent-user', 'project'),
+  role('folder-reader', 'project'),
+  role('auditor', 'project', false),
+];
+
+describe('agentRoleOptions (AD86)', () => {
+  test('every role a person may hold but the owner, read from the catalog, the default first', () => {
+    expect(agentRoleOptions(CATALOG).map((r) => `${r.key}/${r.resource_type}`)).toEqual([
+      'agent-default/project',
+      'manager/project',
+      'member/project',
+      'guest/project',
+      'admin/account',
+      'auditor/project',
+    ]);
+  });
+  test('no catalog yet: no options', () => {
+    expect(agentRoleOptions(undefined)).toEqual([]);
+  });
+});
+
 describe('agentRoleValue', () => {
   test('no role row: the default for agents', () => {
     expect(agentRoleValue([])).toEqual({ kind: 'none' });
+  });
+  test('the agent-default row reads as the default too', () => {
+    expect(agentRoleValue([row({ role_key: 'agent-default' })])).toEqual({ kind: 'none' });
   });
   test('a built-in role row reads as that role, a custom one as its id', () => {
     expect(agentRoleValue([row({})])).toEqual({ kind: 'builtin', role: 'manager' });
@@ -58,5 +94,20 @@ describe('agentRoleWrites', () => {
   });
   test('the same role again writes nothing', () => {
     expect(agentRoleWrites([row({})], { kind: 'builtin', role: 'manager' }, SA, PROJECT)).toEqual({ revoke: [], create: null });
+  });
+  test('admin is an account role: it is written on the account, and every older row goes', () => {
+    const rows = [row({ assignment_id: 'p' }), row({ assignment_id: 'a', scope_type: 'account', scope_id: null, role_key: 'admin' })];
+    const writes = agentRoleWrites(rows, { kind: 'builtin', role: 'admin' }, SA, PROJECT, CATALOG);
+    expect(writes.revoke).toEqual(['p', 'a']);
+    expect(writes.create).toEqual({ principal: { type: 'service_account', id: SA }, scope: { type: 'account' }, roleKey: 'admin' });
+  });
+  test('the default with a catalog writes the agent-default row, and nothing when only that row is there', () => {
+    expect(agentRoleWrites([row({ assignment_id: 'old' })], { kind: 'none' }, SA, PROJECT, CATALOG).create).toEqual({
+      principal: { type: 'service_account', id: SA },
+      scope: { type: 'project', id: PROJECT },
+      roleKey: 'agent-default',
+    });
+    expect(agentRoleWrites([], { kind: 'none' }, SA, PROJECT, CATALOG)).toEqual({ revoke: [], create: null });
+    expect(agentRoleWrites([row({ role_key: 'agent-default' })], { kind: 'none' }, SA, PROJECT, CATALOG)).toEqual({ revoke: [], create: null });
   });
 });

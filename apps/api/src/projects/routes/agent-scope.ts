@@ -326,7 +326,7 @@ export function registerAgentScopeRoutes(): void {
       summary: 'Give an agent one App, connector, secret, Kortix permission, skill, command, extension or tool',
       description:
         'Adds `item` to the agent\'s `kind` list in its YAML (`apps`, `connectors`, `secrets`, `kortix_permissions`, `skills`, `commands`, `extensions` or `tools`). ' +
-        'An omitted `tools` list already means every tool. A people-only permission is refused (409 `agent_human_only_action`). ' +
+        '`kortix_permissions` saves an Allow rule in the agent\'s `policy_sets.kortix` (AD95). An omitted `tools` list already means every tool. A people-only permission is refused (409 `agent_human_only_action`). ' +
         'A list that is `all` or already holds the item is unchanged (`already_granted: true`). Needs project.agent.write; ' +
         'a Kortix permission also needs the writer to hold that permission. An agent\'s change may be held for a person (202).',
       ...auth,

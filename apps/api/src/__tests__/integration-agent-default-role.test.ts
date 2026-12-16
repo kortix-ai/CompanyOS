@@ -1,0 +1,260 @@
+/**
+ * Drive-style Access Plan AD86 against a real database: every agent holds a
+ * workspace role, like a person.
+ *
+ * - The `agent-default` system role holds exactly `AGENT_DEFAULT_CEILING`.
+ * - The backfill (`bindAgentDefaultRoles`, the `agent-role-backfill` job)
+ *   gives it to every agent with no role, and to nobody else, once.
+ * - Nothing changes: every agent decides every catalog action as before the
+ *   backfill (a governed list, a governed `all`, an ungoverned session a
+ *   person drives, an ungoverned run nobody drives), and stays unactivated.
+ * - With `path_access` on, a new agent file's agent starts as `member` (an
+ *   earlier role of its name goes), and a renamed agent keeps its role. With
+ *   it off, a new agent holds no role.
+ * - An agent may hold the account `admin` role; a bot and `owner` may not.
+ */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { sql } from 'drizzle-orm';
+import { MY_KORTIX_AGENT_NAME } from '@kortix/shared';
+import { db, hasDatabase } from '../shared/db';
+import { config } from '../config';
+import { authorize, clearAuthorizeCaches } from '../iam/authorize';
+import { actorForToken, actorForUser } from '../iam/actor';
+import { AGENT_DEFAULT_CEILING } from '../iam/agent-principal';
+import { AGENT_DEFAULT_ROLE_KEY, bindAgentDefaultRoles } from '../iam/agent-default-role';
+import { assignRole } from '../iam/assignments';
+import { loadPermissionCatalog } from '../iam/catalog';
+import { VALID_ACTIONS } from '../iam/actions';
+import { AgentGrantMap } from '../iam/agent-grant-map';
+import { keepConfigGrantsInLine } from '../projects/config-source/config-grant-upkeep';
+import { ensureAgentServiceAccount } from '../repositories/service-accounts';
+import { insertIntoView } from './helpers/compat-views';
+import { accountMembers, projectMembers } from '@kortix/db';
+
+const ACCOUNT = crypto.randomUUID();
+const PROJECT = crypto.randomUUID();
+const FLAG_PROJECT_ACCOUNT = crypto.randomUUID();
+const FLAG_PROJECT = crypto.randomUUID();
+const OWNER = crypto.randomUUID();
+const LAUNCHER = crypto.randomUUID();
+
+/** The agents of the workspace: each one's service account and session token. */
+const AGENTS = {
+  lister: { grant: { agent: 'lister', permissions: ['project.trigger.create', 'member.invite', 'project.file.read'], connectors: 'all' } },
+  everything: { grant: { agent: 'everything', permissions: 'all', connectors: 'all' } },
+  ungoverned: { grant: null },
+  unattended: { grant: null },
+} as const;
+type AgentName = keyof typeof AGENTS;
+const sa: Record<string, string> = {};
+const tokens: Record<string, { tokenId: string; userId: string; sessionId: string }> = {};
+
+async function raw(text: ReturnType<typeof sql>): Promise<Array<Record<string, unknown>>> {
+  const result = await db.execute(text);
+  return ((result as unknown as { rows?: unknown[] }).rows ?? (result as unknown as unknown[])) as Array<Record<string, unknown>>;
+}
+
+async function insertServiceAccount(accountId: string, projectId: string | null, agentName: string | null): Promise<string> {
+  const id = crypto.randomUUID();
+  await raw(sql`insert into kortix.service_accounts (service_account_id, account_id, name, secret_hash, public_prefix, project_id, agent_name)
+                values (${id}, ${accountId}, ${`sa-${id.slice(0, 8)}`}, ${`h-${id}`}, ${`kortix_sa_${id.slice(0, 6)}`}, ${projectId}, ${agentName})`);
+  return id;
+}
+
+async function rolesOf(serviceAccountId: string): Promise<string[]> {
+  const rows = await raw(sql`select r.key from kortix.role_assignments ra join kortix.roles r on r.role_id = ra.role_id
+                             where ra.principal_type = 'service_account' and ra.principal_id = ${serviceAccountId}::uuid and ra.object_type is null
+                             order by r.key`);
+  return rows.map((row) => String(row.key));
+}
+
+/** Every catalog action, decided for one agent's session token: `action → allowed`. */
+async function verdicts(name: AgentName): Promise<Record<string, boolean>> {
+  const catalog = await loadPermissionCatalog();
+  const token = tokens[name]!;
+  const actor = await actorForToken(token.userId, ACCOUNT, token.tokenId, { sessionId: token.sessionId });
+  const out: Record<string, boolean> = {};
+  for (const action of [...VALID_ACTIONS].sort()) {
+    const scope = catalog.byAction.get(action)?.scopeType ?? 'project';
+    const verdict = await authorize(actor, action, scope === 'account' ? { type: 'account' } : { type: 'project', id: PROJECT });
+    out[action] = verdict.allowed;
+  }
+  return out;
+}
+
+async function activated(name: AgentName): Promise<boolean> {
+  const token = tokens[name]!;
+  const actor = await actorForToken(token.userId, ACCOUNT, token.tokenId, { sessionId: token.sessionId });
+  return actor.credential.kind === 'agent_session' && actor.credential.activated;
+}
+
+/** A save's grant upkeep in `projectId`: `added`/`removed` agent files, the agents declared before and after. */
+async function saveAgents(projectId: string, accountId: string, on: boolean, change: { added: string[]; removed?: string[]; before: string[]; after: string[] }) {
+  const grants = (names: string[]) => new AgentGrantMap(names.map((agent) => [agent, { agent, permissions: 'all', connectors: 'all' }]), { governed: true, defaultGrant: null });
+  await keepConfigGrantsInLine({
+    project: { accountId, projectId, metadata: {} },
+    root: 'kortix.yaml',
+    added: change.added.map((name) => `agents/${name}.yaml`),
+    removed: (change.removed ?? []).map((name) => `agents/${name}.yaml`),
+    exists: async () => false,
+    topEntries: async () => [],
+    grantsBefore: grants(change.before),
+    grantsAfter: grants(change.after),
+    creator: null,
+    seeded: false,
+    on,
+    mayShare: null,
+    sharesAllFiles: null,
+  });
+}
+
+const saved = { platinum: config.PLATINUM_API_KEY, configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
+
+beforeAll(async () => {
+  if (!hasDatabase) return;
+  // `path_access` builds on `config_volume`, which is available with a Platinum key.
+  config.PLATINUM_API_KEY = 'pt_synthetic_agent_default_role';
+  config.KORTIX_CONFIG_VOLUMES = '';
+  config.KORTIX_PATH_ACCESS = '';
+  await raw(sql`insert into kortix.accounts (account_id, name) values (${ACCOUNT}, 'agent-default-role'), (${FLAG_PROJECT_ACCOUNT}, 'agent-default-role-flag')`);
+  await raw(sql`insert into kortix.projects (project_id, account_id, name, repo_url, metadata)
+                values (${PROJECT}, ${ACCOUNT}, 'p', 'https://example.invalid/p.git', '{}'::jsonb),
+                       (${FLAG_PROJECT}, ${FLAG_PROJECT_ACCOUNT}, 'f', 'https://example.invalid/f.git',
+                        '{"experimental":{"config_volume":true,"path_access":true}}'::jsonb)`);
+  await insertIntoView(db, accountMembers, [
+    { userId: OWNER, accountId: ACCOUNT, accountRole: 'owner', isSuperAdmin: false },
+    { userId: LAUNCHER, accountId: ACCOUNT, accountRole: 'member', isSuperAdmin: false },
+  ]);
+  await insertIntoView(db, projectMembers, [{ accountId: ACCOUNT, projectId: PROJECT, userId: LAUNCHER, projectRole: 'member' }]);
+  for (const name of Object.keys(AGENTS) as AgentName[]) {
+    sa[name] = await insertServiceAccount(ACCOUNT, PROJECT, name);
+    const tokenId = crypto.randomUUID();
+    const sessionId = `sess-${name}`;
+    // A person drives `ungoverned`; nobody drives `unattended` (its token's user is its service account).
+    const userId = name === 'unattended' ? sa[name]! : LAUNCHER;
+    const grant = AGENTS[name].grant;
+    await raw(sql`insert into kortix.account_tokens
+                    (token_id, account_id, user_id, name, public_key, secret_key_hash, project_id, session_id, agent_grant, service_account_id)
+                  values (${tokenId}, ${ACCOUNT}, ${userId}, ${name}, ${`pk-${tokenId}`}, ${`sk-${tokenId}`}, ${PROJECT}, ${sessionId},
+                          ${grant === null ? null : JSON.stringify(grant)}::jsonb, ${sa[name]!})`);
+    tokens[name] = { tokenId, userId, sessionId };
+  }
+  // Not agents with no role: My Kortix, a bot (no agent name), an agent already a member.
+  sa.myKortix = await insertServiceAccount(ACCOUNT, PROJECT, MY_KORTIX_AGENT_NAME);
+  sa.bot = await insertServiceAccount(ACCOUNT, null, null);
+  sa.member = await insertServiceAccount(ACCOUNT, PROJECT, 'member-agent');
+  await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                select ${ACCOUNT}, 'service_account', ${sa.member}, role_id, 'project', ${PROJECT}
+                  from kortix.roles where account_id is null and key = 'member' and scope_type = 'project'`);
+  clearAuthorizeCaches();
+});
+
+afterAll(async () => {
+  config.PLATINUM_API_KEY = saved.platinum;
+  config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
+  config.KORTIX_PATH_ACCESS = saved.pathAccess;
+  if (!hasDatabase) return;
+  await raw(sql`delete from kortix.role_assignments where account_id in (${ACCOUNT}, ${FLAG_PROJECT_ACCOUNT})`);
+  await raw(sql`delete from kortix.projects where account_id in (${ACCOUNT}, ${FLAG_PROJECT_ACCOUNT})`);
+  await raw(sql`delete from kortix.accounts where account_id in (${ACCOUNT}, ${FLAG_PROJECT_ACCOUNT})`);
+});
+
+describe.if(hasDatabase)('AD86: the agent-default role', () => {
+  test('the role is a project-scope system role that holds exactly AGENT_DEFAULT_CEILING', async () => {
+    const rows = await raw(sql`select r.name, r.scope_type, r.is_system, rp.action from kortix.roles r
+                               join kortix.role_permissions rp on rp.role_id = r.role_id
+                               where r.account_id is null and r.key = ${AGENT_DEFAULT_ROLE_KEY}`);
+    expect(new Set(rows.map((row) => row.name))).toEqual(new Set(['Agent default']));
+    expect(new Set(rows.map((row) => row.scope_type))).toEqual(new Set(['project']));
+    expect(rows.every((row) => row.is_system === true)).toBe(true);
+    expect(new Set(rows.map((row) => String(row.action)))).toEqual(new Set(AGENT_DEFAULT_CEILING));
+  });
+
+  test('the backfill gives every agent with no role the agent-default role, and nothing else changes', async () => {
+    const names = Object.keys(AGENTS) as AgentName[];
+    const before: Record<string, Record<string, boolean>> = {};
+    for (const name of names) {
+      expect(await rolesOf(sa[name]!)).toEqual([]);
+      expect(await activated(name)).toBe(false);
+      before[name] = await verdicts(name);
+    }
+    // The fixture tells the four agents apart: a list, all, a person's reach, the default ceiling.
+    expect(before.lister!['project.trigger.create']).toBe(true);
+    expect(before.lister!['project.secret.write']).toBe(false);
+    expect(before.everything!['project.secret.write']).toBe(true);
+    expect(before.ungoverned!['project.members.manage']).toBe(false);
+    expect(before.unattended!['project.members.manage']).toBe(true);
+
+    // At least the 4 agents here; the shared database may hold more with no role.
+    expect(await bindAgentDefaultRoles()).toBeGreaterThanOrEqual(4);
+    clearAuthorizeCaches();
+
+    for (const name of names) {
+      expect(await rolesOf(sa[name]!)).toEqual([AGENT_DEFAULT_ROLE_KEY]);
+      expect(await activated(name)).toBe(false);
+      expect(await verdicts(name)).toEqual(before[name]!);
+    }
+    expect(await rolesOf(sa.myKortix!)).toEqual([]);
+    expect(await rolesOf(sa.bot!)).toEqual([]);
+    expect(await rolesOf(sa.member!)).toEqual(['member']);
+  });
+
+  test('a second pass writes nothing for these agents', async () => {
+    await bindAgentDefaultRoles();
+    for (const name of Object.keys(AGENTS) as AgentName[]) expect(await rolesOf(sa[name]!)).toEqual([AGENT_DEFAULT_ROLE_KEY]);
+  });
+
+  test('path_access on: a new agent file starts its agent as member, and only member', async () => {
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['fresh'], before: [], after: ['fresh'] });
+    const fresh = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'fresh' });
+    expect(await rolesOf(fresh)).toEqual(['member']);
+    // A name used again: the service account of the name still holds an earlier agent's admin role. It goes.
+    const again = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'again' });
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${again}, role_id, 'account'
+                    from kortix.roles where account_id is null and key = 'admin' and scope_type = 'account'`);
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['again'], before: ['fresh'], after: ['fresh', 'again'] });
+    expect(await rolesOf(again)).toEqual(['member']);
+    // An agent the config declared before (it moved into its own file) is no new agent: its role stays.
+    const moved = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'moved' });
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['moved'], before: ['moved'], after: ['moved'] });
+    expect(await rolesOf(moved)).toEqual([]);
+  });
+
+  test('path_access on: a renamed agent keeps its role; the new name holds no earlier role', async () => {
+    const scout = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'scout' });
+    const ranger = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'ranger' });
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${scout}, role_id, 'project', ${FLAG_PROJECT}
+                    from kortix.roles where account_id is null and key = 'manager' and scope_type = 'project'`);
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${ranger}, role_id, 'account'
+                    from kortix.roles where account_id is null and key = 'admin' and scope_type = 'account'`);
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['ranger'], removed: ['scout'], before: ['scout'], after: ['ranger'] });
+    expect([await rolesOf(ranger), await rolesOf(scout)]).toEqual([['manager'], []]);
+  });
+
+  test('path_access off: a new agent holds no role, which reads as agent-default', async () => {
+    await saveAgents(PROJECT, ACCOUNT, false, { added: ['fresh'], before: [], after: ['fresh'] });
+    const fresh = await ensureAgentServiceAccount({ accountId: ACCOUNT, projectId: PROJECT, agentName: 'fresh' });
+    expect(await rolesOf(fresh)).toEqual([]);
+  });
+
+  test('an owner gives an agent the account admin role; a bot and the owner role are refused', async () => {
+    const owner = actorForUser(OWNER, ACCOUNT);
+    const admin = await assignRole(owner, ACCOUNT, { principal: { type: 'service_account', id: sa.lister! }, roleKey: 'admin', scope: { type: 'account' } });
+    expect(admin.roleKey).toBe('admin');
+    clearAuthorizeCaches();
+    // Bound: the admin role is its ceiling now, so an account administration action its list holds passes.
+    expect(await activated('lister')).toBe(true);
+    expect((await verdicts('lister'))['member.invite']).toBe(true);
+    // A member-role agent whose list holds everything is refused the same administration action.
+    await assignRole(owner, ACCOUNT, { principal: { type: 'service_account', id: sa.everything! }, roleKey: 'member', scope: { type: 'project', id: PROJECT } });
+    clearAuthorizeCaches();
+    const member = await verdicts('everything');
+    expect(member['member.invite']).toBe(false);
+    expect(member['project.session.start']).toBe(true);
+    await expect(assignRole(owner, ACCOUNT, { principal: { type: 'service_account', id: sa.bot! }, roleKey: 'admin', scope: { type: 'account' } })).rejects.toMatchObject({ status: 400 });
+    await expect(assignRole(owner, ACCOUNT, { principal: { type: 'service_account', id: sa.everything! }, roleKey: 'owner', scope: { type: 'account' } })).rejects.toMatchObject({ status: 400 });
+  });
+});

@@ -14,14 +14,23 @@
  * load/commit (mirrors `applyAgentScope` in `../agents.ts`).
  */
 import {
+  agentBlockKortixPermissions,
   defaultAgentFile,
   EVERY_GRANT,
   isEveryGrant,
+  KORTIX_PERMISSION_CONNECTOR,
+  kortixPermissionRulesIn,
+  kortixPermissionsFromGrant,
+  kortixSetWithoutPermissionRules,
   normalizePermissionConfig,
+  planKortixPermissionsWrite,
+  policySetsWithoutPermissionRules,
   resolveGrantSet,
+  sameKortixPermissions,
   SLUG_RE,
   type ManifestIssue,
 } from '@kortix/manifest-schema';
+import { toLegacyAction, toWorkspaceAction } from '@kortix/shared/workspace-actions';
 import { addedManifestErrors, type ParsedManifest } from '../triggers';
 import { listAdmits } from '../../secrets/strategy';
 
@@ -244,6 +253,61 @@ export type ApplyAgentBlockResult =
   | { ok: true; raw: Record<string, unknown> }
   | { ok: false; error: string; issues?: ManifestIssue[] };
 
+/**
+ * Save `value` (an agent's Kortix permissions as a client sends them: `all`,
+ * a list, or Off) as permission rules of its own set on `kortix` (AD95,
+ * `planKortixPermissionsWrite`): the set's permission rules become the ones
+ * for `value`, its other rules stay, and `kortix_permissions` leaves the block.
+ * Where the block cannot hold them (a shared set, a malformed set, too many
+ * rules), the key is written as before. In place.
+ */
+export function writeKortixPermissionRules(block: Record<string, unknown>, value: unknown): void {
+  delete block.kortix_cli;
+  const sets = block.policy_sets;
+  const table = sets !== null && typeof sets === 'object' && !Array.isArray(sets) ? (sets as Record<string, unknown>) : undefined;
+  const plan = sets === undefined || table ? planKortixPermissionsWrite(value, table?.[KORTIX_PERMISSION_CONNECTOR]) : null;
+  if (!plan) {
+    const off = value === undefined || value === null || value === 'none' || (Array.isArray(value) && value.length === 0);
+    if (off) delete block.kortix_permissions;
+    else if (isEveryGrant(value)) writeEveryGrant(block, 'kortix_permissions');
+    else block.kortix_permissions = value;
+    return;
+  }
+  delete block.kortix_permissions;
+  const next: Record<string, unknown> = { ...(table ?? {}) };
+  if (plan.set === undefined) delete next[KORTIX_PERMISSION_CONNECTOR];
+  else next[KORTIX_PERMISSION_CONNECTOR] = plan.set;
+  if (Object.keys(next).length > 0) block.policy_sets = next;
+  else delete block.policy_sets;
+}
+
+/**
+ * A save that sends the permissions `current` already grants leaves them as
+ * written: an old `kortix_permissions` key the reader kept stays (an empty
+ * list among them), and so do the permission rules of the `kortix` set, in
+ * their order. Only `next`'s other `kortix` rules are the ones it sent. So an
+ * edit of another field never rewrites, or needs the level of, a permission
+ * change (AD95). In place.
+ */
+function keepKortixPermissions(next: Record<string, unknown>, current: Record<string, unknown>): void {
+  delete next.kortix_permissions;
+  delete next.kortix_cli;
+  if (current.kortix_permissions !== undefined) next.kortix_permissions = structuredClone(current.kortix_permissions);
+  if (current.kortix_cli !== undefined) next.kortix_cli = structuredClone(current.kortix_cli);
+  const table = (value: unknown) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined);
+  // A copy: the manifest writer would write an object the old block also holds as a YAML alias.
+  const held = structuredClone(table(current.policy_sets)?.[KORTIX_PERMISSION_CONNECTOR]);
+  const rules = kortixPermissionRulesIn(held);
+  if (rules.length === 0) return;
+  const sets = { ...(table(next.policy_sets) ?? {}) };
+  const sent = sets[KORTIX_PERMISSION_CONNECTOR];
+  if (sent !== undefined && typeof sent !== 'object') return; // A shared set's name: it holds no rule to keep.
+  const without = kortixSetWithoutPermissionRules(held);
+  if (isDeepStrictEqual(without ?? undefined, sent)) sets[KORTIX_PERMISSION_CONNECTOR] = held;
+  else sets[KORTIX_PERMISSION_CONNECTOR] = { ...(table(sent) ?? {}), policies: [...((table(sent)?.policies as unknown[] | undefined) ?? []), ...rules] };
+  next.policy_sets = sets;
+}
+
 function applyAgentMapBlock(
   manifest: ParsedManifest,
   agentName: string,
@@ -260,6 +324,8 @@ function applyAgentMapBlock(
   const aliases = normalizeGovernanceAliases(block);
   if (!aliases.ok) return aliases;
   pruneRequiredConnectors(aliases.block);
+  // A writer that names `kortix_permissions` saves the rules instead (AD95).
+  if (aliases.block.kortix_permissions !== undefined) writeKortixPermissionRules(aliases.block, aliases.block.kortix_permissions);
   const nextAgents: Record<string, unknown> = { ...agents.map };
   const repository = normalizeRepositoryAccess(aliases.block);
   if (!repository.ok) return repository;
@@ -433,16 +499,25 @@ export function widenAgentGrantV2(
     block.kortix_permissions = block.kortix_cli;
     delete block.kortix_cli;
   }
-  const current = block[kind];
+  // The Kortix permissions may be rules now (AD95): widen what the block reads as.
+  const current = kind === 'kortix_permissions' && block.kortix_permissions === undefined ? kortixPermissionsAsGrant(block) : block[kind];
   // An omitted `tools` list is every tool (compile-agent-config.ts): writing one name would narrow it.
   if (kind === 'tools' && current === undefined) return { ok: true, raw: manifest.raw, alreadyGranted: true };
   if (current === 'all' || current === '*' || (Array.isArray(current) && current.includes('*'))) {
     return { ok: true, raw: manifest.raw, alreadyGranted: true };
   }
   const list = Array.isArray(current) ? (current as unknown[]).filter((v): v is string => typeof v === 'string') : [];
-  if (list.includes(item)) return { ok: true, raw: manifest.raw, alreadyGranted: true };
+  // A permission may be spelled by its workspace or its legacy name.
+  const same = (held: string) => held === item || (kind === 'kortix_permissions' && toLegacyAction(held) === toLegacyAction(item));
+  if (list.some(same)) return { ok: true, raw: manifest.raw, alreadyGranted: true };
   block[kind] = [...list, item];
   return applyAgentMapBlock(manifest, agentName, block);
+}
+
+/** An agent block's Kortix permissions as a grant value: `all`, or a list of workspace names (empty: Off). */
+function kortixPermissionsAsGrant(block: Record<string, unknown>): 'all' | string[] {
+  const permissions = agentBlockKortixPermissions(block);
+  return permissions === 'all' ? 'all' : permissions.map(toWorkspaceAction);
 }
 
 type GrantSecretToAgentResult =
@@ -634,6 +709,20 @@ export function agentConfigViewV3(
     else governance[key] = EVERY_GRANT_WIRE_KEYS.includes(key) && isEveryGrant(value) ? 'all' : value;
   }
   if (block.prompt_file !== undefined && promptText?.trim()) behavior.prompt = promptText;
+  // AD95: the permissions are rules of the agent's own set on `kortix`. The
+  // wire keeps serving them as `kortix_permissions` (`all`, a list of
+  // workspace names; Off omits it), read-only from the rules, so every
+  // client that reads or round-trips the key keeps working.
+  // `policy_sets` is served without them: a client sees the rule sets it
+  // always saw, and a PUT writes the permissions back as rules.
+  if (governance.kortix_permissions === undefined && governance.kortix_cli === undefined) {
+    const permissions = agentBlockKortixPermissions(block);
+    if (permissions === 'all') governance.kortix_permissions = 'all';
+    else if (permissions.length > 0) governance.kortix_permissions = permissions.map(toWorkspaceAction);
+    const sets = policySetsWithoutPermissionRules(governance.policy_sets);
+    if (sets === undefined) delete governance.policy_sets;
+    else governance.policy_sets = sets;
+  }
   // The deprecated `mode: primary` reads as `primary: true`.
   if (isPrimaryBlock(block)) behavior.primary = true;
   const repository = normalizeRepositoryAccess(governance, true);
@@ -699,6 +788,13 @@ export function applyAgentConfigV3(
     if (EVERY_GRANT_WIRE_KEYS.includes(key) && isEveryGrant(value)) writeEveryGrant(next, key, current[key]);
     else next[key] = value;
   }
+  // The editor owns the Kortix permissions: what it sends (none when it sends
+  // nothing, as before) becomes the permission rules of the agent's own set on
+  // `kortix` (AD95). The view serves them as `kortix_permissions`, so a GET →
+  // PUT round trip writes the same rules.
+  const sentPermissions = next.kortix_permissions ?? next.kortix_cli ?? 'none';
+  if (sameKortixPermissions(kortixPermissionsFromGrant(sentPermissions), agentBlockKortixPermissions(current))) keepKortixPermissions(next, current);
+  else writeKortixPermissionRules(next, sentPermissions);
 
   let promptWrite: { path: string; content: string } | null = null;
   let promptRemove: string | null = null;

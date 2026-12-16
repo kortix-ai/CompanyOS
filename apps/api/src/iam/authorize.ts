@@ -44,6 +44,7 @@ import { isHumanOnlyAction, toLegacyAction } from '@kortix/shared/workspace-acti
 import { ttlMemo } from '../shared/ttl-memo';
 import { keyScopeAllows } from './key-scope';
 import { AGENT_DEFAULT_CEILING, agentPrincipalDecision } from './agent-principal';
+import { isAgentDefaultRoleKey } from './agent-default-role';
 import { agentListAllows } from './agent-scope';
 import {
   loadPermissionCatalog,
@@ -1015,7 +1016,8 @@ async function resolvePrincipalUncached(
       continue;
     }
     if (row.roleScopeType === 'project' && scope === 'project' && row.scopeId) {
-      if (row.roleKey === 'agent-user') continue;
+      // AD86: `agent-default` names the default ceiling of an agent with no role; it is no project role.
+      if (row.roleKey === 'agent-user' || isAgentDefaultRoleKey(row.roleKey)) continue;
       const list = projectSystemRoleIds.get(row.scopeId);
       if (list) list.push(row.roleId);
       else projectSystemRoleIds.set(row.scopeId, [row.roleId]);

@@ -9,7 +9,7 @@
  * sanctioned way to move commits onto another branch and the merge writes that
  * branch SERVER-side, never passing through the proxy at all.
  */
-import { normalizeTriggerEntry, parseManifestText } from '@kortix/manifest-schema';
+import { normalizeTriggerEntry, parseManifestText, policySetsWithoutPermissionRules } from '@kortix/manifest-schema';
 import { isMap, isScalar, parseDocument } from 'yaml';
 import {
   CAPABILITY_EVENTS,
@@ -591,7 +591,10 @@ function agentFieldChanged(before: unknown, after: unknown, field: string): bool
     const out = new Map<string, string>();
     if (!agents || typeof agents !== 'object' || Array.isArray(agents)) return out;
     for (const [name, spec] of Object.entries(agents as Record<string, unknown>)) {
-      const value = spec && typeof spec === 'object' ? (spec as Record<string, unknown>)[field] : undefined;
+      const raw = spec && typeof spec === 'object' ? (spec as Record<string, unknown>)[field] : undefined;
+      // AD95: the permission rules on `kortix` are the agent's permissions (project.agent.write, as
+      // `kortix_permissions` was), not a rule set: only the set's other rules need project.connector.write.
+      const value = field === 'policy_sets' ? policySetsWithoutPermissionRules(raw) : raw;
       out.set(name, canonicalJson(value ?? null));
     }
     return out;

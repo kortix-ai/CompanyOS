@@ -35,6 +35,9 @@
  *   flag on (drives/agent-shares.ts): a deleted agent's shares end, a new
  *   agent starts with none, and a renamed one keeps them when its writer is
  *   an owner or admin, who may share every folder (AD18).
+ * - Roles (AD86), with the flag on: a new agent starts as `member`, its
+ *   name's earlier roles gone, and a renamed agent keeps its roles
+ *   (iam/agent-default-role.ts).
  * - A stored general access row (A2.12, AD40: everyone in the workspace, or
  *   a role's holders) stands on its path as a grant does, and goes when and
  *   as a grant there goes: on a removed path with the flag on, on a path the
@@ -68,6 +71,7 @@ import {
   withConfigGrantLock,
 } from '../../iam/path-access';
 import { activeAgentServiceAccountId, ensureAgentServiceAccount } from '../../repositories/service-accounts';
+import { moveAgentRoles, startNewAgentRole } from '../../iam/agent-default-role';
 import { type FolderPrincipalType, pathWithinFolder } from '../../drives/folders';
 import { agentFilesFolder } from '../agent-files';
 import type { ProjectRow } from '../lib/serializers';
@@ -174,9 +178,17 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
       // A new agent: declared after and not before. An agent that only moved into its own file keeps its grants.
       const created = grant !== null && !input.grantsBefore.has(name);
       const renamedTo = path === rename?.to;
-      return { tree: treePath(path, root), grant, created, renamedTo, serviceAccountId: renamedTo ? renamed!.to : grant ? await ensureAgentServiceAccount(ids(name)) : null };
+      return { name, tree: treePath(path, root), grant, created, renamedTo, serviceAccountId: renamedTo ? renamed!.to : grant ? await ensureAgentServiceAccount(ids(name)) : null };
     }),
   );
+  // AD86, with the flag on: a new agent starts as member (before its seed, which its role caps), and a renamed one keeps
+  // its role. With it off, roles stay as they are: a new agent holds none, which reads as `agent-default`.
+  if (input.on) {
+    for (const f of fresh) {
+      if (f.created && !f.renamedTo && f.serviceAccountId) await startNewAgentRole({ ...ids(f.name), serviceAccountId: f.serviceAccountId });
+    }
+    if (renamed) await moveAgentRoles({ accountId: project.accountId, projectId: project.projectId, from: renamed.from, to: renamed.to });
+  }
   const seedLevels =
     SEED_NEW_AGENTS_READ_ONLY && input.seeded
       ? await Promise.all(

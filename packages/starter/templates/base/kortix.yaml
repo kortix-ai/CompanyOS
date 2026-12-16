@@ -34,7 +34,11 @@ agents:
     skills: "*"
     connectors: "*"
     secrets: "*"
-    kortix_permissions: "*"
+    # Kortix permissions (AD95): rules on the `kortix` connector. Its role caps them.
+    policy_sets:
+      kortix:
+        policies:
+          - { match: "workspace.*", action: always_run }
 
 # More you can add here, each with an example in the reference:
 #   environments        the machine each agent works on: image, size, network, repos, setup

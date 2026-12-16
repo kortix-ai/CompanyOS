@@ -40,6 +40,8 @@ export interface ToolPolicyControlProps {
   alwaysAsksReason?: string;
   /** A group of tools that do not all decide the same: no segment is lit, and any press sets them all. */
   mixed?: boolean;
+  /** The decisions offered, in this order's subset; omitted: Allow, Ask and Block. A permission rule has no Ask (AD95). */
+  choices?: readonly PolicyChoice[];
 }
 
 /**
@@ -66,9 +68,12 @@ export function ToolPolicyControl({
   lockedReason,
   alwaysAsksReason,
   mixed = false,
+  choices,
 }: ToolPolicyControlProps) {
   // The three decisions; the default is a state of the row, not a fourth segment.
-  const policySegments = useLocalizedUiCatalog(POLICY_SEGMENTS).filter((segment) => segment.choice !== 'default');
+  const policySegments = useLocalizedUiCatalog(POLICY_SEGMENTS).filter(
+    (segment) => segment.choice !== 'default' && (!choices || choices.includes(segment.choice)),
+  );
   const locked = Boolean(lockedReason);
   const onDefault = value === 'default';
   const lit: PolicyChoice | null = mixed ? null : onDefault ? (defaultAction ?? null) : value;

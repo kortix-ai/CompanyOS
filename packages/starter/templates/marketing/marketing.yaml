@@ -22,11 +22,15 @@ agents:
     secrets: "*"
     connectors: "*"
     tools: "*"
-    kortix_permissions:
-      - workspace.gitops.read
-      - workspace.read
-      - workspace.session.read
-      - workspace.trigger.read
+    # Kortix permissions (AD95): rules on the `kortix` connector. Its role caps them.
+    policy_sets:
+      kortix:
+        policies:
+          - { match: workspace.gitops.read, action: always_run }
+          - { match: workspace.read, action: always_run }
+          - { match: workspace.session.read, action: always_run }
+          - { match: workspace.trigger.read, action: always_run }
+          - { match: "workspace.*", action: block }
     environment: marketing
 
 skills:

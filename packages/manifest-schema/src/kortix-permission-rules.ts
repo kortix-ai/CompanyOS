@@ -1,0 +1,336 @@
+/**
+ * An agent's Kortix permissions as rules of its own set on the `kortix`
+ * connector (Drive-style Access Plan, decision AD95).
+ *
+ * `kortix_permissions` leaves the agent file. The agent's workspace role is
+ * its ceiling (AD86); its rule set on `kortix` narrows it. A rule whose
+ * `match` starts with `workspace.` names permissions (`workspace.session.start`,
+ * `workspace.secret.*`), not operations: no operation id starts with
+ * `workspace.`, so the connector rule engine never matches one against a
+ * request. Only Allow (`always_run`) and Block (`block`) mean something on a
+ * permission; Ask is decided per operation.
+ *
+ * The permissions are default-deny, as an omitted `kortix_permissions` was:
+ *
+ *   no `policy_sets.kortix`, or a set with no permission rule   Off
+ *   `{ match: "workspace.*", action: always_run }`              every permission (was `"*"`)
+ *   Allow rules, then `{ match: "workspace.*", action: block }` those permissions (was a list)
+ *
+ * For each permission the first permission rule that matches it decides; no
+ * match is Block. Every permission allowed reads as `all`.
+ *
+ * Readers rewrite an old `kortix_permissions` into these rules
+ * (`agent-kortix-permissions` in `./deprecations.ts`); writers save them
+ * (`planKortixPermissionsWrite`). Both keep what the agent may do exactly.
+ * Pure, no I/O: the web app bundles it.
+ */
+import { isHumanOnlyAction, toLegacyAction, toWorkspaceAction, WORKSPACE_ACTION_BY_LEGACY } from '@kortix/shared/workspace-actions';
+import { DEPRECATED_KORTIX_PERMISSION_ALIASES, expandKortixPermissionGroup, isEveryGrant, isKortixPermissionGroup } from './constants';
+import type { ManifestIssue } from './index';
+import { MAX_RULES_PER_POLICY_SET } from './policy-sets';
+
+/** The connector slug the permission rules live on. */
+export const KORTIX_PERMISSION_CONNECTOR = 'kortix';
+/** A rule whose `match` starts with this names permissions, not operations. */
+export const KORTIX_PERMISSION_RULE_PREFIX = 'workspace.';
+/** The rule that covers every permission. */
+export const KORTIX_ALL_PERMISSIONS_MATCH = 'workspace.*';
+
+export type KortixPermissionRuleAction = 'always_run' | 'block';
+export interface KortixPermissionRule {
+  match: string;
+  action: KortixPermissionRuleAction;
+}
+
+/** What an agent's permissions resolve to: every permission, a list (legacy spelling), or none (`[]`, Off). */
+export type KortixPermissions = 'all' | string[];
+
+/** Every permission an agent may hold, legacy spelling, catalog order (the agent default ceiling). */
+const EVERY_PERMISSION: readonly string[] = Object.keys(WORKSPACE_ACTION_BY_LEGACY);
+
+const isTable = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** True for a rule that names permissions (`workspace.*`), false for an operation or boundary rule. */
+export function isKortixPermissionRule(rule: unknown): boolean {
+  return isTable(rule) && typeof rule.match === 'string' && rule.match.trim().toLowerCase().startsWith(KORTIX_PERMISSION_RULE_PREFIX);
+}
+
+/** `*` matches any run of characters, dots included; case is ignored. */
+function globMatches(glob: string, name: string): boolean {
+  const pattern = glob.trim().toLowerCase().split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+  return new RegExp(`^${pattern}$`).test(name);
+}
+
+/** The rules of an inline set (`{ policies: [...] }`), or [] for anything else. */
+function rulesOf(set: unknown): unknown[] {
+  return isTable(set) && Array.isArray(set.policies) ? set.policies : [];
+}
+
+/**
+ * The permissions the rules of an inline `kortix` set give: for each
+ * permission the first permission rule that matches it, Allow includes and
+ * anything else excludes; no match excludes. No permission rule is Off (`[]`).
+ * Every permission included is `all`.
+ */
+export function kortixPermissionsFromRules(policies: readonly unknown[]): KortixPermissions {
+  const rules = policies.filter(isKortixPermissionRule) as Array<{ match: string; action?: unknown }>;
+  if (rules.length === 0) return [];
+  const held = EVERY_PERMISSION.filter((legacy) => {
+    const name = toWorkspaceAction(legacy);
+    const rule = rules.find((candidate) => globMatches(candidate.match, name));
+    return typeof rule?.action === 'string' && rule.action.trim().toLowerCase() === 'always_run';
+  });
+  return held.length === EVERY_PERMISSION.length ? 'all' : held;
+}
+
+/**
+ * The permissions an agent block's `policy_sets.kortix` gives, when the block
+ * has no `kortix_permissions`: an inline set by its rules, anything else
+ * (no set, a shared set's name) Off. A shared set lives outside the file, and
+ * an omitted `kortix_permissions` was Off beside it.
+ */
+export function kortixPermissionsFromPolicySet(set: unknown): KortixPermissions {
+  return isTable(set) ? kortixPermissionsFromRules(rulesOf(set)) : [];
+}
+
+/**
+ * The permissions an old `kortix_permissions` value granted, legacy spelling:
+ * `all` for `"*"` / `all`; else each entry as the grant resolved it (a group
+ * expands, a renamed action becomes its leaves, a workspace name its legacy
+ * name), kept only when it is a permission. A retired or unknown entry grants
+ * nothing. Off (`none`, `[]`, absent) is `[]`.
+ */
+export function kortixPermissionsFromGrant(value: unknown): KortixPermissions {
+  if (isEveryGrant(value)) return 'all';
+  if (!Array.isArray(value)) return [];
+  const entries = value.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((item) => item.trim());
+  const held = new Set(
+    entries.flatMap((entry) =>
+      isKortixPermissionGroup(entry)
+        ? expandKortixPermissionGroup(entry)
+        : Object.hasOwn(DEPRECATED_KORTIX_PERMISSION_ALIASES, entry)
+          ? DEPRECATED_KORTIX_PERMISSION_ALIASES[entry]!
+          : [toLegacyAction(entry)],
+    ),
+  );
+  return EVERY_PERMISSION.filter((legacy) => held.has(legacy));
+}
+
+/** The permission rules that say `permissions`: `all` one Allow, a list one Allow each then Block the rest, Off none. */
+export function kortixPermissionRules(permissions: KortixPermissions): KortixPermissionRule[] {
+  if (permissions === 'all') return [{ match: KORTIX_ALL_PERMISSIONS_MATCH, action: 'always_run' }];
+  if (permissions.length === 0) return [];
+  return [
+    ...permissions.map((legacy) => ({ match: toWorkspaceAction(legacy), action: 'always_run' as const })),
+    { match: KORTIX_ALL_PERMISSIONS_MATCH, action: 'block' as const },
+  ];
+}
+
+/** Two permission values mean the same: both `all`, or the same set of permissions. */
+export function sameKortixPermissions(a: KortixPermissions, b: KortixPermissions): boolean {
+  if (a === 'all' || b === 'all') return a === b;
+  const left = new Set(a.map(toLegacyAction));
+  const right = new Set(b.map(toLegacyAction));
+  return left.size === right.size && [...left].every((item) => right.has(item));
+}
+
+/**
+ * The permissions an agent block reads as, old shape or new: its
+ * `kortix_permissions` when the key is there (or the deprecated `kortix_cli`),
+ * else its `policy_sets.kortix` rules.
+ */
+export function agentBlockKortixPermissions(block: Record<string, unknown>): KortixPermissions {
+  const key = block.kortix_permissions ?? block.kortix_cli;
+  if (key !== undefined && key !== null) return kortixPermissionsFromGrant(key);
+  return kortixPermissionsFromPolicySet(isTable(block.policy_sets) ? block.policy_sets[KORTIX_PERMISSION_CONNECTOR] : undefined);
+}
+
+/**
+ * Whether the agent runs under its inline `kortix` set as a named rule set
+ * (`@<agent>`). A set that holds permission rules and no other rule only
+ * carries the permissions: the gate reads no rule set for it, so an old
+ * `kortix_permissions` list keeps its exact meaning. Any other inline set
+ * runs as before.
+ */
+export function kortixSetRunsAsRuleSet(set: unknown): boolean {
+  if (!isTable(set)) return true;
+  const rules = rulesOf(set);
+  const permissionRules = rules.filter(isKortixPermissionRule).length;
+  return permissionRules === 0 || permissionRules < rules.length;
+}
+
+/** Why a planned rewrite keeps `kortix_permissions` in the file, or null. */
+export type KortixPermissionsKeep =
+  | 'shared_set'
+  | 'set_has_permission_rules'
+  | 'list_needs_rule_set'
+  | 'list_grants_nothing'
+  | 'list_is_every_permission'
+  | 'too_many_rules'
+  | 'malformed_set';
+
+/** What to do with `kortix_permissions`: keep it (and why), or delete it and write these rules. */
+export type KortixPermissionsPlan =
+  | { kind: 'keep'; reason: KortixPermissionsKeep }
+  | {
+      kind: 'rewrite';
+      /** The rules to append to the existing inline set, or the rules of a new set. */
+      append: KortixPermissionRule[];
+      /** True: write `policy_sets.kortix` as a new inline set. False: append to the existing one (or write nothing). */
+      createSet: boolean;
+    };
+
+/**
+ * The reader's rewrite of an old `kortix_permissions` (deprecation
+ * `agent-kortix-permissions`): exact, or keep the key. The key is kept where a
+ * rewrite would change what the agent may do or which rules it runs under:
+ *
+ * - `policy_sets.kortix` names a shared set: the rules cannot go there.
+ * - the inline set already has permission rules: the key still decides.
+ * - a list beside an inline set with no rule of its own: the set would stop
+ *   running as a rule set (`kortixSetRunsAsRuleSet`), and a listed
+ *   administration write would no longer ask.
+ * - a list with an entry that grants nothing (retired or unknown): the
+ *   validator names that entry, and a list of only such entries is not Off
+ *   for the gate. A list of every permission is not `"*"` for the gate.
+ * - more than {@link MAX_RULES_PER_POLICY_SET} rules.
+ */
+export function planKortixPermissionsRead(value: unknown, set: unknown): KortixPermissionsPlan {
+  if (set !== undefined && set !== null && !isTable(set)) return { kind: 'keep', reason: 'shared_set' };
+  if (isTable(set) && !Array.isArray(set.policies)) return { kind: 'keep', reason: 'malformed_set' };
+  const rules = rulesOf(set);
+  if (rules.some(isKortixPermissionRule)) return { kind: 'keep', reason: 'set_has_permission_rules' };
+  const permissions = kortixPermissionsFromGrant(value);
+  if (Array.isArray(permissions) && Array.isArray(value)) {
+    // A retired or unknown entry grants nothing, and the validator names it: the list stays until it is removed.
+    if (value.some((item) => typeof item === 'string' && item.trim() !== '' && kortixPermissionsFromGrant([item]).length === 0)) {
+      return { kind: 'keep', reason: 'list_grants_nothing' };
+    }
+    if (permissions.length === EVERY_PERMISSION.length) return { kind: 'keep', reason: 'list_is_every_permission' };
+    if (permissions.length > 0 && isTable(set) && rules.length === 0) return { kind: 'keep', reason: 'list_needs_rule_set' };
+  }
+  const append = kortixPermissionRules(permissions);
+  if (rules.length + append.length > MAX_RULES_PER_POLICY_SET) return { kind: 'keep', reason: 'too_many_rules' };
+  return { kind: 'rewrite', append, createSet: !isTable(set) && append.length > 0 };
+}
+
+/**
+ * The writer's rewrite (an API save that names `kortix_permissions`, the
+ * value the client wants): the inline set's permission rules become the ones
+ * for `value`, its other rules stay; a set that only carried permissions goes
+ * when `value` is Off. Null when the rules cannot say it: a shared or
+ * malformed set, an entry that grants nothing (the validator names it), a
+ * list of every permission, a list beside an own set with no rule, too many
+ * rules. The key is then written as before. Returns the new
+ * `policy_sets.kortix` value, `undefined` for none.
+ */
+export function planKortixPermissionsWrite(
+  value: unknown,
+  set: unknown,
+): { set: { description?: unknown; policies: unknown[] } | undefined } | null {
+  if (set !== undefined && set !== null && !isTable(set)) return null;
+  if (isTable(set) && !Array.isArray(set.policies)) return null;
+  if (Array.isArray(value) && value.some((item) => typeof item === 'string' && item.trim() !== '' && kortixPermissionsFromGrant([item]).length === 0)) return null;
+  const permissions = kortixPermissionsFromGrant(value);
+  if (Array.isArray(permissions) && permissions.length === EVERY_PERMISSION.length) return null;
+  // A list beside an own set with no rule at all: that empty set is a rule set the gate reads,
+  // and a list in it would make it permissions only (the reader's `list_needs_rule_set`).
+  if (Array.isArray(permissions) && permissions.length > 0 && isTable(set) && (set.policies as unknown[]).length === 0) return null;
+  if (isTable(set) && sameKortixPermissions(kortixPermissionsFromPolicySet(set), permissions)) return { set: set as { policies: unknown[] } };
+  // The set apart from its permission rules: null when it only carried them.
+  const rest = kortixSetWithoutPermissionRules(set);
+  const base = isTable(rest) ? rest : undefined;
+  const policies = [...rulesOf(base), ...kortixPermissionRules(permissions)];
+  if (policies.length > MAX_RULES_PER_POLICY_SET) return null;
+  if (!base && policies.length === 0) return { set: undefined };
+  return { set: { ...(base ?? {}), policies } };
+}
+
+/**
+ * `agents.<a>.policy_sets.kortix` permission rules (AD95): each is Allow or
+ * Block (Ask is set per operation, on the operation's rule), and its `match`
+ * names at least one permission. An old `kortix_permissions` the reader could
+ * not rewrite (`planKortixPermissionsRead` kept it) is a warning that says why.
+ */
+export function validateKortixPermissionRules(agents: unknown, path: string, issues: ManifestIssue[]): void {
+  if (!isTable(agents)) return;
+  for (const [agent, block] of Object.entries(agents)) {
+    if (!isTable(block)) continue;
+    const set = isTable(block.policy_sets) ? block.policy_sets[KORTIX_PERMISSION_CONNECTOR] : undefined;
+    rulesOf(set).forEach((rule, index) => {
+      if (!isKortixPermissionRule(rule)) return;
+      const where = `${path}.${agent}.policy_sets.${KORTIX_PERMISSION_CONNECTOR}.policies[${index}]`;
+      const { match, action } = rule as { match: string; action?: unknown };
+      const verb = typeof action === 'string' ? action.trim().toLowerCase() : '';
+      if (verb === 'require_approval') {
+        issues.push({ path: `${where}.action`, message: 'a permission rule (`workspace.…`) is always_run or block: Ask is set on an operation\'s rule.', severity: 'error' });
+      }
+      const named = EVERY_PERMISSION.filter((legacy) => globMatches(match, toWorkspaceAction(legacy)));
+      if (named.length === 0) {
+        issues.push({ path: `${where}.match`, message: `"${match}" names no permission; the rule does nothing (see kortix validate --scopes).`, severity: 'warning' });
+      } else if (verb === 'always_run' && named.every((legacy) => isHumanOnlyAction(legacy))) {
+        issues.push({ path: `${where}.match`, message: `"${match}" is an action only a person takes (a credential, a payment, deleting the workspace): allowing it grants nothing, the agent always asks.`, severity: 'warning' });
+      }
+    });
+    if (block.kortix_permissions === undefined || block.kortix_cli !== undefined) continue;
+    const plan = planKortixPermissionsRead(block.kortix_permissions, set);
+    if (plan.kind === 'keep') {
+      // Two answers to one question is an error; every other kept key is only deprecated.
+      const severity = plan.reason === 'set_has_permission_rules' ? 'error' : 'warning';
+      issues.push({ path: `${path}.${agent}.kortix_permissions`, message: KEEP_MESSAGES[plan.reason], severity });
+    }
+  }
+}
+
+const KEEP_MESSAGES: Record<KortixPermissionsKeep, string> = {
+  shared_set: '`kortix_permissions` is deprecated, and it stays because `policy_sets.kortix` names a shared set: write the agent\'s own set inline to move its permissions into rules.',
+  set_has_permission_rules: '`kortix_permissions` and the permission rules in `policy_sets.kortix` say the same thing twice: delete `kortix_permissions` (the rules are the current shape).',
+  list_needs_rule_set: '`kortix_permissions` is deprecated, and it stays because the agent\'s `policy_sets.kortix` has no rule of its own: add a rule there, or move the list into permission rules by hand.',
+  list_grants_nothing: '`kortix_permissions` is deprecated, and it stays while it lists an entry that grants nothing (retired or unknown): remove that entry, and the list moves into rules.',
+  list_is_every_permission: '`kortix_permissions` is deprecated, and this list names every permission: write `{ match: "workspace.*", action: always_run }` in `policy_sets.kortix` instead.',
+  too_many_rules: `\`kortix_permissions\` is deprecated, and as rules it would pass ${MAX_RULES_PER_POLICY_SET} rules in \`policy_sets.kortix\`: use permission groups (\`workspace.session.*\`).`,
+  malformed_set: '`kortix_permissions` is deprecated, and it stays because `policy_sets.kortix` is not a set of `policies`.',
+};
+
+/**
+ * An inline `kortix` set without its permission rules: the rule set the agent
+ * runs under, apart from its permissions. Null when the set held permission
+ * rules and nothing else (no other rule, no description): it only carries
+ * the permissions, which a grant compares as `permissions`. A set with no
+ * permission rule, and anything that is not an inline set, is returned as is.
+ */
+export function kortixSetWithoutPermissionRules(set: unknown): unknown {
+  if (!isTable(set) || !Array.isArray(set.policies)) return set;
+  const policies = set.policies.filter((rule) => !isKortixPermissionRule(rule));
+  if (policies.length === set.policies.length) return set;
+  return policies.length > 0 || set.description !== undefined ? { ...set, policies } : null;
+}
+
+/** `agents.<a>.policy_sets` with the `kortix` set's permission rules left out (`kortixSetWithoutPermissionRules`). */
+export function policySetsWithoutPermissionRules(policySets: unknown): unknown {
+  if (!isTable(policySets) || !(KORTIX_PERMISSION_CONNECTOR in policySets)) return policySets;
+  const kortix = kortixSetWithoutPermissionRules(policySets[KORTIX_PERMISSION_CONNECTOR]);
+  const { [KORTIX_PERMISSION_CONNECTOR]: _old, ...rest } = policySets;
+  if (kortix !== null) return { ...rest, [KORTIX_PERMISSION_CONNECTOR]: kortix };
+  return Object.keys(rest).length > 0 ? rest : undefined;
+}
+
+/**
+ * Agent `<a>`'s own inline set on connector `slug` as the rule set it runs
+ * under (AD41), or null when it runs under none. On `kortix` the permission
+ * rules are left out (AD95), and a set of permission rules only is no rule
+ * set (`kortixSetRunsAsRuleSet`): the access rows, the stored `@<a>` set and
+ * the rules page read it as the grant does.
+ */
+export function agentOwnRuleSet(slug: string, set: unknown): Record<string, unknown> | null {
+  if (!isTable(set)) return null;
+  if (slug !== KORTIX_PERMISSION_CONNECTOR || !Array.isArray(set.policies)) return set;
+  if (!kortixSetRunsAsRuleSet(set)) return null;
+  return { ...set, policies: set.policies.filter((rule) => !isKortixPermissionRule(rule)) };
+}
+
+/** The permission rules of an inline `kortix` set, in order (empty for anything else): a write of its other rules keeps them. */
+export function kortixPermissionRulesIn(set: unknown): Record<string, unknown>[] {
+  if (!isTable(set) || !Array.isArray(set.policies)) return [];
+  return set.policies.filter((rule): rule is Record<string, unknown> => isKortixPermissionRule(rule));
+}

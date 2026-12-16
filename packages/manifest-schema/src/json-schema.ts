@@ -476,7 +476,7 @@ function sandboxTemplateSchema(): JsonSchemaFragment {
 function reposSchema(): JsonSchemaFragment {
   return {
     type: 'array',
-    description: 'Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent\'s `kortix_permissions`. None by default.',
+    description: 'Explicit clones of the workspace repository, on the session branch. Needs an Allow rule for `workspace.gitops.read` in the agent\'s `policy_sets.kortix`. None by default.',
     items: {
       type: 'object',
       properties: {
@@ -1346,7 +1346,7 @@ function agentBlockV3Schema(): JsonSchemaFragment {
       connectors_required: { type: 'array', items: NON_BLANK_STRING, description: 'Connector slugs, a subset of `connectors`. Sessions do not check it.' },
       policy_sets: {
         type: 'object',
-        description: `Connector slug → the name of a policy set on that connector, or this agent's own set inline: \`{ description, policies }\`, at most ${MAX_RULES_PER_POLICY_SET} rules. A built-in connector (\`kortix\`, \`kortix_toolbox\`) takes an inline set with no declaration. Default: the base rules.`,
+        description: `Connector slug → the name of a policy set on that connector, or this agent's own set inline: \`{ description, policies }\`, at most ${MAX_RULES_PER_POLICY_SET} rules. A built-in connector (\`kortix\`, \`kortix_toolbox\`) takes an inline set with no declaration. On \`kortix\`, a rule whose \`match\` starts with \`workspace.\` names Kortix permissions (\`workspace.session.start\`, \`workspace.*\`): Allow grants them, the first matching rule decides, and no rule is Block. The agent's role caps them; \`kortix validate --scopes\` prints every name. Default: the base rules.`,
         additionalProperties: {
           oneOf: [
             { type: 'string', pattern: POLICY_SET_NAME_RE.source },
@@ -1388,10 +1388,14 @@ function agentBlockV3Schema(): JsonSchemaFragment {
       },
       secrets: namedGrantSchema("Secret names the agent's sandbox receives.", grantSetSchema()),
       apps: namedGrantSchema("App slugs the agent may open when the App's access is restricted or private.", grantSetSchema({ type: 'string', pattern: APP_GRANT_ENTRY_PATTERN })),
-      kortix_permissions: namedGrantSchema(
-        'Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions.',
-        kortixPermissionsGrantSetSchema(),
-      ),
+      // AD95: the permissions are rules of the agent's own `kortix` set. Readers rewrite this key (deprecation `agent-kortix-permissions`).
+      kortix_permissions: {
+        ...namedGrantSchema(
+          'Deprecated: the agent\'s Kortix permissions are Allow rules in its `policy_sets.kortix` (a `match` that starts with `workspace.`). Readers rewrite this list into those rules; every Kortix write saves them.',
+          kortixPermissionsGrantSetSchema(),
+        ),
+        deprecated: true,
+      },
       environment: { type: 'string', pattern: SLUG_SCHEMA.pattern, description: `The \`environments\` entry this agent's sessions run in, or \`${RESERVED_SANDBOX_SLUG}\` (the Kortix image, open internet). Default: \`default_environment\`.` },
       sandbox: { ...SLUG_SCHEMA, deprecated: true, description: 'Deprecated: use `environment` (same value).' },
       space: {

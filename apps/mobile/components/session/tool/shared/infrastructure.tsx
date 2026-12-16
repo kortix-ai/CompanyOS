@@ -519,7 +519,7 @@ function JsonFailureOutputCard({ failure }: { failure: ParsedJsonFailure; toolNa
   const palette = useTurnPalette();
   const summary = cleanErrorMessage(failure.errorSummary);
   const detail = failure.nestedMessage ? cleanErrorMessage(failure.nestedMessage) : undefined;
-  // `font-roobert` as a style: the iOS native text view reads no `className`.
+  // The font `font-roobert` gave the old `Text`: iOS's native text view reads no `className`.
   const body = [TURN_TYPE.xsRelaxed, { fontFamily: FONT_FAMILY.regular }];
 
   return (

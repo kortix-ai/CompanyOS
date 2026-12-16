@@ -132,7 +132,6 @@ function ToolErrorImpl({
   return (
     // Same seam as `ValidationErrorCard` above: kept on the detail surfaces.
     <ToolResultCard style={{ marginTop: TURN_SPACE.gap1_5 }}>
-      {/* Margin, not padding: iOS's native text view draws over its padding. */}
       <MarkdownText
         selectable
         style={[
@@ -140,8 +139,8 @@ function ToolErrorImpl({
           {
             fontFamily: monoFont,
             color: palette.muted80,
-            marginHorizontal: TURN_SPACE.errorPadX,
-            marginVertical: TURN_SPACE.errorPadY,
+            paddingHorizontal: TURN_SPACE.errorPadX,
+            paddingVertical: TURN_SPACE.errorPadY,
           },
         ]}
       >
@@ -176,8 +175,8 @@ function ToolErrorImpl({
                 {
                   fontFamily: monoFont,
                   color: palette.muted50,
-                  marginHorizontal: TURN_SPACE.errorPadX,
-                  marginBottom: TURN_SPACE.errorPadY,
+                  paddingHorizontal: TURN_SPACE.errorPadX,
+                  paddingBottom: TURN_SPACE.errorPadY,
                 },
               ]}
             >

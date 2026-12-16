@@ -69,14 +69,13 @@ export function PtyReadTool({ call, defaultOpen, forceOpen, locked }: ToolProps)
               </MarkdownText>
             </FoldedSection>
           ) : null}
-          {/* Margin, not padding: iOS's native text view draws over its padding. */}
           <MarkdownText
             selectable
             style={[
               TURN_TYPE.xsRelaxed,
               {
-                marginHorizontal: webSpace(2),
-                marginVertical: webSpace(1.5),
+                paddingHorizontal: webSpace(2),
+                paddingVertical: webSpace(1.5),
                 fontFamily: monoFont,
                 color: palette.foreground80,
               },

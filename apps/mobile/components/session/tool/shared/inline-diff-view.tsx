@@ -113,8 +113,7 @@ const DiffLine = memo(function DiffLine({
       <RNText selectable={false} style={[text, { width: webSpace(4), color: signColor }]}>
         {row.type === 'add' ? '+' : row.type === 'del' ? '−' : ' '}
       </RNText>
-      {/* Margin, not padding: iOS's native text view draws over its padding. */}
-      <MarkdownText selectable style={[text, { marginRight: webSpace(3), color: palette.foreground }]}>
+      <MarkdownText selectable style={[text, { paddingRight: webSpace(3), color: palette.foreground }]}>
         {tokens && tokens.length > 0
           ? tokens.map((token, i) => (
               <MarkdownText key={i} style={{ color: token.color }}>

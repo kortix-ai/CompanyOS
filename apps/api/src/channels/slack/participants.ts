@@ -10,7 +10,7 @@ import { loadSlackTokenForProject } from '../install-store';
 import { postEphemeral } from '../slack-api';
 import { escapeMrkdwn, sessionWebUrl } from './util';
 import { lookupEmailsByUserIds } from '../../projects/lib/access';
-import { KEEPS_TO_OWNER_DECISION, KEEPS_TO_OWNER_NOTICE, sessionKeepsToItsOwner } from '../core/person-only-secrets';
+import { KEEPS_TO_OWNER_DECISION, KEEPS_TO_OWNER_NOTICE, markMemberAdmitted, sessionKeepsToItsOwner } from '../core/person-only-secrets';
 import { chatUser, lookupChatIdentity, lookupChatUserForKortixUser, resolveProjectChatActor } from '../core/identity';
 
 const PLATFORM = 'slack';
@@ -36,6 +36,8 @@ function policyFromMetadata(metadata: Record<string, unknown> | null | undefined
 }
 
 async function grantSessionMember(sessionId: string, userId: string): Promise<void> {
+  // The mark first: no value only the owner may use enters the session once the member can reach it.
+  await markMemberAdmitted(sessionId);
   await db
     .insert(projectSessionGrants)
     .values({ sessionId, principalType: 'member', principalId: userId })

@@ -1,6 +1,7 @@
-import { and, eq } from 'drizzle-orm';
-import { projectSessionGrants, projectSessions } from '@kortix/db';
+import { eq } from 'drizzle-orm';
+import { projectSessions } from '@kortix/db';
 import { db } from '../../shared/db';
+import { markSessionAndStartedReached } from '../../drives/session-reach';
 
 /**
  * Whether a chat thread member stays out of the thread's session: the
@@ -8,21 +9,13 @@ import { db } from '../../shared/db';
  * (projects/lib/secret-audience.ts `sessionHoldingPersonOnlySecretsIn`).
  * Joining it through its thread is refused as sharing it is
  * (`PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`): an env var cannot be taken
- * back out of a running box. A member who already joined is not asked again:
- * their turn marked the session reached by others, and no such value enters
- * it since. A session that is gone keeps everyone out.
+ * back out of a running box. Asked on every admission, a member's earlier
+ * grant included: admitting a member marks the session reached
+ * ({@link markMemberAdmitted}), and from then on no such value enters it, so
+ * the answer stays no for a member admitted since. A session that is gone
+ * keeps everyone out.
  */
 export async function sessionKeepsToItsOwner(input: { projectId: string; sessionId: string; userId: string }): Promise<boolean> {
-  const [joined] = await db
-    .select({ grantId: projectSessionGrants.grantId })
-    .from(projectSessionGrants)
-    .where(and(
-      eq(projectSessionGrants.sessionId, input.sessionId),
-      eq(projectSessionGrants.principalType, 'member'),
-      eq(projectSessionGrants.principalId, input.userId),
-    ))
-    .limit(1);
-  if (joined) return false;
   const [session] = await db
     .select({ accountId: projectSessions.accountId })
     .from(projectSessions)
@@ -37,6 +30,15 @@ export async function sessionKeepsToItsOwner(input: { projectId: string; session
     scope: { sessionAndStarted: input.sessionId, projectId: input.projectId },
   });
   return held !== null;
+}
+
+/**
+ * A chat thread member was granted session `sessionId`: another person
+ * reaches it from now on, so it and the sessions it started carry the reach
+ * mark before any later value could enter them (drives/session-reach.ts).
+ */
+export async function markMemberAdmitted(sessionId: string): Promise<void> {
+  await markSessionAndStartedReached(db, sessionId);
 }
 
 /** What a member who stays out is told, on every channel. */

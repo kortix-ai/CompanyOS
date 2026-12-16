@@ -23,6 +23,7 @@ import {
   projectSecrets,
   projectSessionGrants,
   projectSessionGroups,
+  projectSessionSecretHandles,
   projectSessions,
   projects,
   roleAssignments,
@@ -43,6 +44,7 @@ import {
   writeSharedProjectSecret,
 } from '../projects/secrets';
 import { ensureSlackThreadParticipant } from '../channels/slack/participants';
+import { authorizeSecretRelay } from '../secrets/relay-authorize';
 import { resolveGrantedSecretSelection } from '../projects/secrets/grant-policy';
 import {
   clearSecretAudience,
@@ -441,6 +443,11 @@ describe('a value only the person may use stays in a session that is theirs alon
   const SPACE = crypto.randomUUID();
   const ANA_PRIVATE = crypto.randomUUID();
   const ANA_IN_SPACE = crypto.randomUUID();
+  const ANA_MYKORTIX = crypto.randomUUID();
+  const BOT_CHAT = crypto.randomUUID();
+  const BOT_CHILD = crypto.randomUUID();
+  const QUIET = crypto.randomUUID();
+  const QUIET_OWNER = crypto.randomUUID();
 
   beforeAll(async () => {
     // A person with an auth user, so her sessions' tokens can name her (`on_behalf_of`).
@@ -455,15 +462,48 @@ describe('a value only the person may use stays in a session that is theirs alon
     await onlyFor('ANA_ENV_KEY', [{ principal_type: 'user', principal_id: ANA }]);
     // Her private session, and one in a Space the whole workspace sees.
     await db.insert(projectSessionGroups).values({ groupId: SPACE, accountId: ACCOUNT, projectId: PROJECT, name: 'Team space', visibility: 'project', position: 0, createdBy: OWNER });
-    for (const [sessionId, groupId] of [[ANA_PRIVATE, null], [ANA_IN_SPACE, SPACE]] as const) {
+    // Her sessions: private, in that Space, her My Kortix, a Bot's chat she owns, and a session that chat started.
+    const hers: Array<{ sessionId: string; groupId?: string; agentName?: string; metadata?: Record<string, unknown> }> = [
+      { sessionId: ANA_PRIVATE },
+      { sessionId: ANA_IN_SPACE, groupId: SPACE },
+      { sessionId: ANA_MYKORTIX, agentName: 'mykortix' },
+      { sessionId: BOT_CHAT, metadata: { source: 'bot' } },
+      { sessionId: BOT_CHILD, metadata: { spawned_by_session: BOT_CHAT } },
+    ];
+    for (const { sessionId, groupId, agentName, metadata } of hers) {
       await db.insert(projectSessions).values({
-        sessionId, accountId: ACCOUNT, projectId: PROJECT, branchName: sessionId, createdBy: ANA, visibility: 'private', origin: 'user', groupId,
+        sessionId, accountId: ACCOUNT, projectId: PROJECT, branchName: sessionId, createdBy: ANA, visibility: 'private', origin: 'user',
+        groupId: groupId ?? null, ...(agentName ? { agentName } : {}), ...(metadata ? { metadata } : {}),
       });
       await db.insert(accountTokens).values({
         accountId: ACCOUNT, userId: ANA, name: 'agent session', projectId: PROJECT, sessionId,
         serviceAccountId: AGENT_SA, onBehalfOfUserId: ANA,
         publicKey: `pk_${sessionId.slice(0, 12)}`, secretKeyHash: `h_${sessionId}`,
-        agentGrant: { agent: 'kortix', permissions: 'all', connectors: 'all', env: 'all' },
+        agentGrant: { agent: agentName ?? 'kortix', permissions: 'all', connectors: 'all', env: 'all' },
+      });
+    }
+    // A private session of a person with no value of their own: it holds no value only a person may use.
+    await db.insert(projectSessions).values({ sessionId: QUIET, accountId: ACCOUNT, projectId: PROJECT, branchName: QUIET, createdBy: QUIET_OWNER, visibility: 'private', origin: 'user' });
+    await db.insert(accountTokens).values({
+      accountId: ACCOUNT, userId: OWNER, name: 'agent session', projectId: PROJECT, sessionId: QUIET,
+      serviceAccountId: AGENT_SA, onBehalfOfUserId: null,
+      publicKey: `pk_${QUIET.slice(0, 12)}`, secretKeyHash: `h_${QUIET}`,
+      agentGrant: { agent: 'kortix', permissions: 'all', connectors: 'all', env: 'all' },
+    });
+    // A brokered secret: the team's value, and her own; a live handle in two of her sessions.
+    const policy = { backend: 'kortix_fetch' as const, rules: [{ host: 'api.example.test', methods: ['POST'], path: '/v1/*' }] };
+    const [relayTeam] = await db.insert(projectSecrets).values({
+      projectId: PROJECT, identifier: 'RELAY_KEY', name: 'RELAY_KEY', valueEnc: encryptProjectSecret(PROJECT, 'relay-team'),
+      active: true, createdBy: OWNER, strategy: 'broker', egressPolicy: policy,
+    }).returning({ secretId: projectSecrets.secretId });
+    await db.insert(projectSecrets).values({
+      projectId: PROJECT, identifier: 'RELAY_KEY', name: 'RELAY_KEY', valueEnc: encryptProjectSecret(PROJECT, 'relay-ana'),
+      ownerUserId: ANA, active: true, createdBy: ANA, strategy: 'broker', egressPolicy: policy,
+    });
+    for (const sessionId of [ANA_PRIVATE, ANA_IN_SPACE]) {
+      await db.insert(projectSessionSecretHandles).values({
+        projectId: PROJECT, sessionId, secretId: relayTeam!.secretId, identifier: 'RELAY_KEY', envName: 'RELAY_KEY',
+        lookupId: sessionId.replaceAll('-', '').slice(0, 20), handleHash: 'f'.repeat(64), policySnapshot: policy,
       });
     }
     clearAuthorizeCaches();
@@ -509,5 +549,48 @@ describe('a value only the person may use stays in a session that is theirs alon
   test('a Slack thread member joins a session that holds none: the grant is written', async () => {
     expect(await joinThread(AGENT_TRIGGER)).toBe(true);
     expect(await teammateGranted(AGENT_TRIGGER)).toBe(true);
+  });
+
+  test('a member granted before her value arrived is still refused: a grant alone admits no one', async () => {
+    await db.insert(projectSessionGrants).values({ sessionId: ANA_PRIVATE, principalType: 'member', principalId: TEAMMATE });
+    try {
+      expect(await joinThread(ANA_PRIVATE)).toBe(false);
+    } finally {
+      await db.delete(projectSessionGrants).where(and(eq(projectSessionGrants.sessionId, ANA_PRIVATE), eq(projectSessionGrants.principalId, TEAMMATE)));
+    }
+  });
+
+  test('admitting a member marks the session reached: from then on no value only its person may use enters it', async () => {
+    const reachedAt = async () =>
+      (await db.select({ at: projectSessions.reachedByOthersAt }).from(projectSessions).where(eq(projectSessions.sessionId, QUIET)))[0]?.at ?? null;
+    expect(await reachedAt()).toBeNull();
+    expect(await joinThread(QUIET)).toBe(true);
+    expect(await reachedAt()).not.toBeNull();
+  });
+
+  test("a Bot's chat, and a session it started, have no person: neither receives her value (a Bot chat is shared at any time)", async () => {
+    for (const sessionId of [BOT_CHAT, BOT_CHILD]) {
+      expect([sessionId, (await secretAudienceSubject({ projectId: PROJECT, sessionId })).personId]).toEqual([sessionId, null]);
+      const { env } = await listProjectSecretsSnapshotForUser(PROJECT, ANA, 'all', sessionId);
+      expect([sessionId, env.MAPS_KEY, 'ANA_ENV_KEY' in env]).toEqual([sessionId, 'maps-team', false]);
+    }
+  });
+
+  test('her private My Kortix session holds her values: the share guard sees them', async () => {
+    const held = await sessionPersonOnlyPlaintextSecrets({ accountId: ACCOUNT, projectId: PROJECT, sessionId: ANA_MYKORTIX });
+    expect(held).toContain('MAPS_KEY');
+    expect(held).toContain('ANA_ENV_KEY');
+  });
+
+  test('the relay spends her own value only in her session that is hers alone', async () => {
+    const spend = (sessionId: string) =>
+      authorizeSecretRelay({
+        projectId: PROJECT, identifier: 'RELAY_KEY', userId: ANA, accountId: ACCOUNT, sessionId,
+        agentGrantEnv: ['RELAY_KEY'], agentName: 'kortix', shape: { host: 'api.example.test', method: 'POST', path: '/v1/send' },
+      });
+    const mine = await spend(ANA_PRIVATE);
+    expect(mine.ok && mine.secret).toBe('relay-ana');
+    const inSpace = await spend(ANA_IN_SPACE);
+    expect(inSpace.ok && inSpace.secret).toBe('relay-team');
   });
 });

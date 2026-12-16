@@ -83,6 +83,7 @@ mock.module('../channels/core/person-only-secrets', () => ({
     keepsToOwnerAsked.push(input);
     return keepsToOwner;
   },
+  markMemberAdmitted: async () => undefined,
   KEEPS_TO_OWNER_NOTICE: 'This Kortix session holds secrets only its owner may use.',
   KEEPS_TO_OWNER_DECISION: 'This session holds secrets only you may use, so no one else can join it.',
 }));

@@ -19,22 +19,24 @@ async function loadSessionSecretRows(
   sessionId: string,
   subject: SecretAudienceSubject | (() => Promise<SecretAudienceSubject>),
   requestedAgent?: string | null,
-  /** `assume_all`: an unreadable grant counts as admitting every secret — the
-   *  share guard's fail-closed reading. Default: the error propagates. */
-  onGrantError: 'throw' | 'assume_all' = 'throw',
+  /** `boundary`: the network boundary's bindings; My Kortix has none, and an
+   *  unreadable grant fails the read. `share_guard`: what the box holds, My
+   *  Kortix's too, and an unreadable grant counts as admitting every secret
+   *  (fail closed). */
+  purpose: 'boundary' | 'share_guard' = 'boundary',
   /** The session's secret context, when the caller already started the read. */
   context: Promise<SessionSecretContext> = loadSessionSecretContext(projectId, sessionId, requestedAgent),
 ) {
   const { session, project, grantEnv, personalUserId: personalOwner } = await context;
   if (!session || !project) return null;
   const sessionAgent = session.agentName ?? DEFAULT_AGENT_SENTINEL;
-  if (isMyKortixAgentName(sessionAgent)) return null;
+  if (purpose === 'boundary' && isMyKortixAgentName(sessionAgent)) return null;
 
   // The owner read needs nothing from the grant: it starts beside it.
   const ownerRead = personalOwner();
   let grantUnreadable = false;
   const agentGrantEnv = await grantEnv().catch((error: unknown) => {
-    if (onGrantError !== 'assume_all') throw error;
+    if (purpose !== 'share_guard') throw error;
     grantUnreadable = true;
     return 'all' as const;
   });
@@ -58,7 +60,7 @@ export async function resolveSessionNetworkBoundary(
     sessionId,
     () => secretAudienceSubject({ projectId, sessionId }),
     requestedAgent,
-    'throw',
+    'boundary',
     context,
   );
   if (!loaded) return [];
@@ -80,7 +82,7 @@ export async function listSessionDeliveredSecretRows(
   sessionId: string,
   subject: SecretAudienceSubject,
 ) {
-  const loaded = await loadSessionSecretRows(projectId, sessionId, subject, null, 'assume_all');
+  const loaded = await loadSessionSecretRows(projectId, sessionId, subject, null, 'share_guard');
   if (!loaded) return [];
   // The person's own value of a secret, and their own secret added on top of
   // the agent's grant (AD97), reach the session only through its person.

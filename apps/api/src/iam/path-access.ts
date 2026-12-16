@@ -136,6 +136,7 @@ import { resolveFeatureFlag } from '../feature-flags/registry';
 import { findGrantEscalation } from './grant-escalation';
 import { type KeyScopes, keyScopeAllows } from './key-scope';
 import { objectGrantScoped } from './workspace-scope';
+import { sessionIsPersonsAlone } from '../drives/session-reach';
 
 export type PathLevel = 'none' | 'read' | 'write' | 'manage';
 
@@ -350,6 +351,8 @@ export async function loadConfigWriteFacts(
  *   person's rule at the person's own level (decision AD85, which
  *   superseded AD26's cap at read: write saves, read suggests), and no
  *   config grant to them or their teams (AD12, {@link loadConfigPrincipal}).
+ *   While another person reaches the session, it keeps AD26's cap
+ *   ({@link REACHED_BORROWED_LEVEL_CAP}).
  */
 export type ConfigPrincipalKind = 'person' | 'service_account' | 'agent' | 'borrowed';
 
@@ -616,6 +619,15 @@ export interface ConfigAccessFacts {
    * ({@link rootLevel}). Absent: false.
    */
   ownerOrAdmin?: boolean;
+  /**
+   * A borrowed session that is not its person's alone: another person
+   * reaches it (shared, in a Space they see, the reach mark, a Bot's chat:
+   * drives/session-reach.ts `sessionIsPersonsAlone`). It acts for no one
+   * person, so its level is capped at {@link REACHED_BORROWED_LEVEL_CAP} and
+   * it reads nothing at its person's level ({@link configLevelReads}).
+   * Absent: false.
+   */
+  othersReach?: boolean;
 }
 
 /**
@@ -944,9 +956,11 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
       : null;
   // A workspace key's scope caps every level its grants give (`grantWithinScope`).
   const scoped = binding?.scopes ? { keyScopes: binding.scopes } : {};
-  if (opts.general && GENERAL_ACCESS_KINDS.has(kind)) return withGeneralAccess(actor, projectId, kind, agentId, scoped);
+  // A borrowed session another person reaches acts for no one person (AD85 holds only in the person's own).
+  const reach = kind === 'borrowed' && (await borrowedSessionReached(actor, binding)) ? { othersReach: true } : {};
+  if (opts.general && GENERAL_ACCESS_KINDS.has(kind)) return { ...(await withGeneralAccess(actor, projectId, kind, agentId, scoped)), ...reach };
   // A session that acts for its person (`borrowed`) and is no activated agent: the live rule only.
-  if (kind === 'borrowed' && agentId === null) return { kind, grants: [] };
+  if (kind === 'borrowed' && agentId === null) return { kind, grants: [], ...reach };
   const rows = await listConfigRows(projectId);
   const grants = rows.grants;
   // An agent or a service account keeps its live rule (AD43), but its removal of a path a general row names still needs manage.
@@ -960,6 +974,19 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
     subject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };
   }
   return { kind, grants: grants.filter((g) => grantReaches(g, subject)), projectGrants: grants, ...projectGeneral, ...scoped };
+}
+
+/**
+ * Whether the session a borrowed principal acts in is not its person's alone
+ * (drives/session-reach.ts `sessionIsPersonsAlone`): its token may still name
+ * its creator while another member drives it (a question answer, a reaction),
+ * so it acts for no one person. A borrowed key bound to no session: no.
+ */
+async function borrowedSessionReached(actor: Actor, binding: Pick<TokenBinding, 'sessionId'> | null): Promise<boolean> {
+  const credential = actor.credential;
+  const sessionId = credential.kind === 'agent_session' ? credential.sessionId : (binding?.sessionId ?? null);
+  if (!sessionId) return false;
+  return !(await sessionIsPersonsAlone(db, sessionId, actor.userId));
 }
 
 /**
@@ -1056,9 +1083,10 @@ export interface ConfigReadRequest {
  */
 export async function configLevelReads(actor: Actor, projectId: string, root: string, request: ConfigReadRequest & { general?: boolean }): Promise<boolean> {
   const access = await loadConfigPrincipal(actor, projectId, request.general ? { general: true } : {});
-  const { kind, grants, keyScopes } = access;
+  const { kind, grants, keyScopes, othersReach } = access;
   // A workspace key with a scope acts inside that scope only: neither the rule nor a grant to its person stands for a right it left out.
-  if (!GENERAL_ACCESS_KINDS.has(kind) || keyScopes || request.paths.length === 0) return false;
+  // A borrowed session another person reaches reads nothing at its person's level.
+  if (!GENERAL_ACCESS_KINDS.has(kind) || othersReach || keyScopes || request.paths.length === 0) return false;
   const general = generalOf(access) ?? undefined;
   if (request.under) return request.paths.every((folder) => gateReadsUnder(folder, root, grants, general));
   return request.paths.every((path) => pathLevelAtLeast(gateReadLevel(path, root, grants, general), 'read'));
@@ -1659,6 +1687,15 @@ export function configTreeSource(tree: string, root: string): string | null {
 // ─── The write decision with path_access on (Drive-style Access Plan PR4) ─────
 
 /**
+ * Decision AD85 holds in a borrowed session (My Kortix) that is its person's
+ * alone. One another person reaches ({@link ConfigAccessFacts.othersReach})
+ * acts for no one person: its token may still name its creator while another
+ * member drives it. It keeps AD26's cap: at `read`, its config saves always
+ * become suggestions.
+ */
+export const REACHED_BORROWED_LEVEL_CAP: Exclude<PathLevel, 'none'> = 'read';
+
+/**
  * Decision AD28 (decided 2026-12-11: the recommended answer). AD20 also compares
  * path grants: agent X writes agent B's file only when X holds at least B's
  * level on each config path B has a config grant on. False: only the action
@@ -1721,7 +1758,8 @@ export function mayAcceptSuggestion(caller: { person: boolean; session: boolean 
  * decide); an agent's live rule writes only when it may automerge (T3:
  * without it, every agent held today would save a root section directly);
  * a borrowed session's is its person's, write (AD85: My Kortix acts as its
- * person; AD26's cap at read is gone). Another answer: the path's
+ * person), and read while another person reaches it
+ * ({@link REACHED_BORROWED_LEVEL_CAP}). Another answer: the path's
  * {@link writeLevel} here.
  *
  * A seeded agent (`path_access` on, A3.3): its level at the file, from its
@@ -1729,7 +1767,8 @@ export function mayAcceptSuggestion(caller: { person: boolean; session: boolean 
  * saves a section directly; read holds the change for a person (write =
  * direct, read = change request). The seed gave write where automerge did.
  */
-export function sectionFileLevel(kind: ConfigPrincipalKind, automerge: boolean, seededLevel: PathLevel | null = null): PathLevel {
+export function sectionFileLevel(kind: ConfigPrincipalKind, automerge: boolean, seededLevel: PathLevel | null = null, othersReach = false): PathLevel {
+  if (kind === 'borrowed' && othersReach) return REACHED_BORROWED_LEVEL_CAP;
   if (kind === 'agent') return seededLevel ?? (automerge ? 'write' : 'read');
   return 'write';
 }
@@ -2130,6 +2169,8 @@ export interface WriteLevelFacts {
   ungoverned?: boolean;
   /** Stored general access ({@link ConfigAccessFacts.general}): a person's or a borrowed session's rule. */
   general?: GeneralAccess;
+  /** A borrowed session another person reaches ({@link ConfigAccessFacts.othersReach}): capped at read. */
+  othersReach?: boolean;
 }
 
 /**
@@ -2192,11 +2233,13 @@ export function opensNothing(path: string, f: Pick<WriteLevelFacts, 'kind' | 'gr
  * agent's prompt takes its agent file's level, a `/Config` grant never opens
  * it), and read for an agent's write of another agent's file or prompt it
  * does not hold (AD20). A borrowed session (My Kortix) has its person's
- * level: no cap (AD85).
+ * level (AD85), capped at read while another person reaches it
+ * ({@link REACHED_BORROWED_LEVEL_CAP}).
  */
 export function writeLevel(path: string, f: WriteLevelFacts): PathLevel {
   const tree = levelTreePath(path, f.root);
-  const level = treeLevel(tree, f);
+  let level = treeLevel(tree, f);
+  if (f.kind === 'borrowed' && f.othersReach) level = minLevel(level, REACHED_BORROWED_LEVEL_CAP);
   if (f.kind === 'agent' && pathLevelAtLeast(level, 'write') && fileAgents(path, tree, f).some((target) => target !== f.agent && !f.holds(target))) return 'read';
   return level;
 }

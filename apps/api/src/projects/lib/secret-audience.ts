@@ -17,10 +17,10 @@
  *   - its PERSON, the session's `on_behalf_of` human, and only while the
  *     session is `private` and no other person reaches it
  *     ({@link sessionReachedByOthers}: a Space another person sees, a
- *     starter that is not private, the reach mark). A shared session, a
- *     trigger, cron, a webhook, an email or Telegram message, a foreign
- *     prompt (which clears `on_behalf_of`), a session in a team Space — none
- *     of them has a person.
+ *     starter that is not private, the reach mark, a Bot's chat). A shared
+ *     session, a trigger, cron, a webhook, an email or Telegram message, a
+ *     foreign prompt (which clears `on_behalf_of`), a session in a team
+ *     Space, a Bot's chat — none of them has a person.
  *
  * No session: the acting principal is both subjects (a person's id never
  * matches an agent grant, and an agent's never matches a user grant). No actor
@@ -111,17 +111,19 @@ export async function secretAudienceSubject(input: {
 
 /**
  * Whether a person other than the session's creator reaches session
- * `sessionId`, or did once: the reach mark, a Space another person sees, or a
- * starter that is not private or is reached (drives/session-reach.ts
- * `REACHED_BY_OTHERS`, the rule that keeps a person's folders out of such a
- * session). Such a session has no person for its secrets: a value only its
- * person may use never enters it. A read failure answers yes.
+ * `sessionId`, or did once, or may at any time: the reach mark, a Space
+ * another person sees, a starter that is not private or is reached
+ * (drives/session-reach.ts `REACHED_BY_OTHERS`, the rule that keeps a
+ * person's folders out of such a session), or a Bot's chat (`IN_A_BOT_CHAT`:
+ * shared with the Bot's members at any time). Such a session has no person
+ * for its secrets: a value only its person may use never enters it, and the
+ * relay never spends one there. A read failure answers yes.
  */
 export async function sessionReachedByOthers(sessionId: string): Promise<boolean> {
   try {
-    const { REACHED_BY_OTHERS } = await import('../../drives/session-reach');
+    const { IN_A_BOT_CHAT, REACHED_BY_OTHERS } = await import('../../drives/session-reach');
     const result = await db.execute(sql`
-      select (s.reached_by_others_at is not null or ${REACHED_BY_OTHERS}) as "reached"
+      select (s.reached_by_others_at is not null or ${REACHED_BY_OTHERS} or ${IN_A_BOT_CHAT}) as "reached"
         from kortix.project_sessions s
        where s.session_id = ${sessionId}
        limit 1`);

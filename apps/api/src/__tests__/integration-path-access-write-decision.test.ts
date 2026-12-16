@@ -192,6 +192,22 @@ describe('path_access on: the level decides between a save and a suggestion (A3.
     expect((await heldRequest(w, held.body)).headRef).toBe(`held:${readers.sessionId}`);
   });
 
+  test("AD85 holds only in the person's own session: once another person reaches the owner's My Kortix session, its saves are suggestions (202)", async () => {
+    const w = await workspace();
+    const reach = {
+      shared: { visibility: 'project' as const, reachedByOthersAt: new Date() },
+      marked: { reachedByOthersAt: new Date() },
+    };
+    for (const [label, change_] of Object.entries(reach)) {
+      const session = await fx.myKortixSession(w, w.owner);
+      await db.update(projectSessions).set(change_).where(eq(projectSessions.sessionId, session.sessionId));
+      const held = await change(w, session.bearer.token, [edit('alpha', `Suggested by a ${label} My Kortix.`)]);
+      expect([label, held.status]).toEqual([label, 202]);
+      expect(held.body).toMatchObject({ reason: { code: 'config_level_insufficient' } });
+      expect(fx.fileAtHead(w, 'agents/alpha.yaml')).not.toContain(`Suggested by a ${label} My Kortix.`);
+    }
+  });
+
   test('AD29: a root section edit by a member with only that section right: 200; the /Config level does not gate the root', async () => {
     const w = await workspace();
     const settings = await personWithId(w, { actions: [...READS, 'project.settings.write'] }, 'settings');

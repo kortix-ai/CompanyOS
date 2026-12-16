@@ -1243,14 +1243,19 @@ drivesApp.openapi(
     const spaceNames = path === SESSION_GROUPS_DIR ? await sessionGroupFolderNames(drive.projectId!) : null;
     const listed = entries
       .filter((e) => folderVisible(e.path, grants, subject) || folderListed(e.path, caller.listRows, subject))
-      .map((e) => ({
-        ...e,
-        ...(channelNames?.has(e.path) ? { name: channelNames.get(e.path)! } : {}),
-        ...(spaceNames?.has(e.path) ? { name: spaceNames.get(e.path)! } : {}),
-        ...(personNames?.has(e.path) ? { name: personNames.get(e.path)! } : {}),
-        access: listedAt(caller, e.path),
-        ...(e.type === 'dir' && sharedPaths.has(e.path) ? { shared: true } : {}),
-      }));
+      .map((e) => {
+        const access = listedAt(caller, e.path);
+        return {
+          ...e,
+          // AD82: an entry at "Can list" shows its name only, no size and no time, as the config tree lists one.
+          ...(access === 'list' ? { size: 0, mtime: 0 } : {}),
+          ...(channelNames?.has(e.path) ? { name: channelNames.get(e.path)! } : {}),
+          ...(spaceNames?.has(e.path) ? { name: spaceNames.get(e.path)! } : {}),
+          ...(personNames?.has(e.path) ? { name: personNames.get(e.path)! } : {}),
+          access,
+          ...(e.type === 'dir' && sharedPaths.has(e.path) ? { shared: true } : {}),
+        };
+      });
     return c.json({
       access: listedAt(caller, path),
       // `/Config` takes its name in the root: every route sends it to the config.

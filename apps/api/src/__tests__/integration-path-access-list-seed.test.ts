@@ -14,6 +14,9 @@
  *   not written again by a later seed, and a higher general level on
  *   `/Config` stays as it is.
  *
+ * - A listing at "Can list" names an entry and nothing of its content: no
+ *   size, no time.
+ *
  * The Drive's top level is a stub (the fake serves config volumes only).
  * Every fixture is synthetic.
  */
@@ -21,6 +24,8 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
 
 const { pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
+const { call } = await import('./helpers/config-volume-write-refusal');
+const { personWithId } = await import('./helpers/path-access-fixtures');
 const { sql, eq } = await import('drizzle-orm');
 const { projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
@@ -31,18 +36,21 @@ const { loadProjectRow } = await import('../projects/lib/project-access');
 const { pathAccessListOf, setConfigGrant } = await import('../iam/path-access');
 
 const world = pathAccessSeedWorld('kortix-list-seed-');
-const { workspaceAt, metadataOf, generalRows } = world;
+const { fx, workspaceAt, metadataOf, generalRows } = world;
 
 /** The Drive's top level, as storage lists it: two ordinary folders, a file and the folders that take no general access row. */
-const TOP = ['/Sales', '/Research', '/Users', '/Project', '/Spaces', '/Agents', '/Bots', '/Channels'].map((path) => ({ path, type: 'dir' as const, size: 0, mtime: 0 }));
-const ENTRIES = [...TOP, { path: '/notes.md', type: 'file' as const, size: 4, mtime: 0 }];
+const STAMP = 1_765_000_000;
+const TOP = ['/Sales', '/Research', '/Users', '/Project', '/Spaces', '/Agents', '/Bots', '/Channels'].map((path) => ({ path, type: 'dir' as const, size: 4096, mtime: STAMP }));
+const ENTRIES = [...TOP, { path: '/notes.md', type: 'file' as const, size: 4, mtime: STAMP }];
+/** What `/Sales` holds. */
+const SALES = [{ path: '/Sales/plan.md', type: 'file' as const, size: 120, mtime: STAMP }];
 
 const spies: Array<{ mockRestore(): void }> = [];
 beforeAll(async () => {
   await world.setup('integration-path-access-list-seed');
   // A Drive with a volume whose top level is ENTRIES: the seed lists it once per workspace.
   spies.push(spyOn(driveService, 'readDriveVolume').mockImplementation(async (_drive, op) => op({} as never)));
-  spies.push(spyOn(volumes, 'listVolumeFiles').mockImplementation(async () => ENTRIES as never));
+  spies.push(spyOn(volumes, 'listVolumeFiles').mockImplementation(async (_volume, path) => (path === '/Sales' ? SALES : ENTRIES) as never));
 });
 afterAll(async () => {
   for (const s of spies) s.mockRestore();
@@ -123,5 +131,24 @@ describe('the default "Can list" rows (AD82)', () => {
     const kept = await seedListAccess(await rowOf(v));
     expect(kept.config).toBe('kept');
     expect((await generalRows(v)).filter((r) => r.who === 'workspace' && r.path === '/Config')).toEqual(before);
+  });
+
+  test('a listing at "Can list" names each entry and nothing of its content: no size, no time; a reader sees both', async () => {
+    const w = await workspaceAt('seeded');
+    const drive = await driveService.ensureProjectDrive(w.accountId, w.projectId);
+    await beforeListLevel(w);
+    await seedListAccess(await rowOf(w));
+    const member = await personWithId(w, { actions: ['project.read'] }, 'lister');
+    const ls = async (as: Workspace, path: string) => {
+      const r = await call(as, 'GET', `/v1/drives/${drive.driveId}/files?path=${encodeURIComponent(path)}`);
+      expect(r.status).toBe(200);
+      return (r.body.entries as Array<{ path: string; access: string; size: number; mtime: number }>)
+        .filter((e) => ['/Sales', '/Sales/plan.md'].includes(e.path))
+        .map(({ path, access, size, mtime }) => ({ path, access, size, mtime }));
+    };
+    const as = fx.as(w, member.bearer);
+    expect(await ls(as, '/')).toEqual([{ path: '/Sales', access: 'list', size: 0, mtime: 0 }]);
+    expect(await ls(as, '/Sales')).toEqual([{ path: '/Sales/plan.md', access: 'list', size: 0, mtime: 0 }]);
+    expect(await ls(w, '/Sales')).toEqual([{ path: '/Sales/plan.md', access: 'manage', size: 120, mtime: STAMP }]);
   });
 });

@@ -170,6 +170,30 @@ describe('a workspace that started closed (AD55)', () => {
     expect(catalogOf(await get(w, '/capabilities'))).toEqual({ skills: ['triage', 'vault'], tools: ['ledger'] });
   });
 
+  test("a config path shared with an agent: RUNNER reads it through the agent only while the agent's own rules read files (AD77, AD83)", async () => {
+    const shareTriage = async (w: Workspace) => {
+      const id = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'reader' });
+      await storeGrant(w, 'config', '/Config/skills/triage', { type: 'service_account', id }, 'read');
+      clearAuthorizeCaches();
+    };
+    const read = async (as: Workspace, path: string) => {
+      const r = await get(as, `/files/content?path=${path}`);
+      return [r.status, r.body.code];
+    };
+    // `reader`'s rules leave project.file.read out (LISTS.reader): the share gives the agent nothing outside
+    // /Config/agents, so it gives RUNNER nothing either. The agent's own file stays theirs.
+    const closed = await closedWorkspace();
+    await shareTriage(closed.w);
+    expect(await read(closed.as, 'skills/triage/SKILL.md')).toEqual([403, 'list_only']);
+    expect((await read(closed.as, 'agents/reader.yaml'))[0]).toBe(200);
+    // The same share, to a `reader` whose rules read files: RUNNER reads the skill, at read.
+    const reads = { ...FILES, 'agents/reader.yaml': FILES['agents/reader.yaml']!.replace('[project.read]', '[project.read, project.file.read]') };
+    expect(reads['agents/reader.yaml']).toContain('project.file.read');
+    const open = await closedWorkspace(reads);
+    await shareTriage(open.w);
+    expect((await read(open.as, 'skills/triage/SKILL.md'))[0]).toBe(200);
+  });
+
   test('the connector access views list the agent a person reads through running it (AD83), never one they may not run; the owner sees both', async () => {
     const { w, as } = await closedWorkspace();
     const listed = async (who: Workspace) => ((await access(who, '/access')).body.agents as Array<{ agent: string }>).map((row) => row.agent).sort();

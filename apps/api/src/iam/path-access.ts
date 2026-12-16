@@ -1059,23 +1059,35 @@ async function withGeneralAccess(
  * use (IAM's agent object rule, `objectRuleFor`): read on each such agent's
  * file (`/Config/agents/<name>.yaml`; its folder takes the file's level,
  * {@link levelTreePath}), and read on every config path a config grant
- * gives that agent's service account. Write and manage never pass through
- * an agent: each grant is capped at read. Synthetic rows (`source =
- * 'via_agent'`, no grant id): they never show in a share dialog's list of
- * grants, never count as a share, and nobody removes them; they follow the
- * agent's access live, per request.
+ * gives that agent's service account and the agent itself reads: an agent
+ * whose own rules leave `project.file.read` out reads no path outside
+ * `/Config/agents` (AD77, {@link grantWithinAgentRules}), so nobody reads
+ * one through it. Write and manage never pass through an agent: each grant
+ * is capped at read. Synthetic rows (`source = 'via_agent'`, no grant id):
+ * they never show in a share dialog's list of grants, never count as a
+ * share, and nobody removes them; they follow the agent's access live, per
+ * request.
  */
 async function agentReadGrants(actor: Actor, projectId: string, grants: readonly FolderGrant[]): Promise<FolderGrant[]> {
   const [rule, agents] = await Promise.all([objectRuleFor(actor, projectId, 'agent'), projectAgentAccounts(projectId)]);
   const out: FolderGrant[] = [];
   for (const { serviceAccountId, agentName } of agents) {
     if (!rule.usable(agentName)) continue;
-    out.push({ path: `${CONFIG_TREE.agents}/${agentName}.yaml`, level: 'read', principalType: 'agent', principalId: serviceAccountId, source: VIA_AGENT_SOURCE });
-    for (const g of grants) {
-      if (g.principalType === 'agent' && g.principalId === serviceAccountId) out.push({ path: g.path, level: 'read', principalType: 'agent', principalId: serviceAccountId, source: VIA_AGENT_SOURCE });
-    }
+    const via = (path: string): FolderGrant => ({ path, level: 'read', principalType: 'agent', principalId: serviceAccountId, source: VIA_AGENT_SOURCE });
+    out.push(via(`${CONFIG_TREE.agents}/${agentName}.yaml`));
+    const shared = grants.filter((g) => g.principalType === 'agent' && g.principalId === serviceAccountId);
+    // IAM is asked only when a grant reaches outside /Config/agents, where the agent's own read decides.
+    const fileRead = shared.some((g) => !pathWithinFolder(g.path, CONFIG_TREE.agents)) ? await agentReadsFiles(projectId, agentName, serviceAccountId) : true;
+    for (const g of shared) if (grantWithinAgentRules('read', g.path, 'agent', fileRead) !== 'none') out.push(via(g.path));
   }
   return out;
+}
+
+/** IAM's `project.file.read` for agent `agentName` (config-releases/view.ts `agentMayReadFiles`); false when it cannot be read (fails closed). */
+async function agentReadsFiles(projectId: string, agentName: string, serviceAccountId: string): Promise<boolean> {
+  // Loaded here: config-releases/view.ts imports this module.
+  const { agentMayReadFiles } = await import('../config-releases/view');
+  return agentMayReadFiles(projectId, agentName, serviceAccountId).catch(() => false);
 }
 
 /** The source of a read grant a person gets through an agent they may use (AD83, {@link agentReadGrants}): never stored. */

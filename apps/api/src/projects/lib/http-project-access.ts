@@ -128,8 +128,11 @@ async function configReadVerdict(actor: Actor, projectId: string, request: Confi
  * path) with 403 `list_only` and the access request to send, when the
  * caller sees the path by name only: stored general access is on, a "Can
  * list" row reaches the caller there (iam/path-access.ts `listedTreePath`),
- * the read scope does not hide it (AD45: its agent or skill, wherever the
- * config declares it), and the head holds a file there. Returns otherwise:
+ * a config listing shows the path (a config path, `levelOpensPath`, or
+ * workspace content: the Files tree's own test, projects/config-tree.ts
+ * `configTreeListed`), the read scope does not hide it (AD45: its agent or
+ * skill, wherever the config declares it), and the head holds a file there.
+ * Returns otherwise:
  * the caller answers as before (404 or its own refusal), so a hidden name
  * and a free name answer alike. The
  * request names the path whose access decides it (`levelTreeOf`) at read,
@@ -150,6 +153,9 @@ export async function refuseConfigListed(actor: Actor, projectId: string, row: C
   // AD45: a file the read scope hides wherever the config declares it (an agent's prompt, a skill folder outside `skills/`).
   const project = 'accountId' in row ? row : await loadProjectRow(projectId);
   if (!project) return;
+  // A file of the volume no config level opens (`docs/open.md`): no listing shows it, so it answers as a free name.
+  const [{ isContentPath, levelOpensPath }, { levelReadRules }] = await Promise.all([import('../config-source/config-paths'), import('./config-volume-head')]);
+  if (!isContentPath(configPath) && !levelOpensPath(configPath, await levelReadRules(project))) return;
   const { scopeHidesAtHead } = await import('./project-resources');
   if (await scopeHidesAtHead({ actor, projectId, row: project }, configPath)) return;
   // A name the head holds no file at answers as before: a free name and a hidden one answer alike (AD45).

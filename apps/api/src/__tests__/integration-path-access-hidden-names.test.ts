@@ -668,3 +668,53 @@ describe("who merges an agent's held change (finding 11)", () => {
     expect((await merge(bot.bearer, crId)).status).toBe(200);
   });
 });
+
+describe('"Can list" (AD82) names nothing the read scope hides (AD45)', () => {
+  test('a skill IAM closes to a person is not listed in /Config/skills; its folder and its file answer as a free name', async () => {
+    const w = await closedWorkspace();
+    const holder = await personWithId(w, { actions: ['project.read', 'project.skill.read'] }, 'vault-holder');
+    const person = await personWithId(w, { actions: ['project.read', 'project.skill.read'] }, 'lister');
+    // `triage` is theirs to use, `vault` another person's: IAM closes it to them.
+    for (const [skill, userId] of [['triage', person.userId], ['vault', holder.userId]] as const) {
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'skill', resourceId: skill, principalType: 'member', principalId: userId, grantedBy: w.owner });
+    }
+    clearAuthorizeCaches();
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    const ls = async (as: Workspace, path: string) => {
+      const r = await call(as, 'GET', `/v1/drives/${driveId}/files?path=${encodeURIComponent(path)}`);
+      return [r.status, ((r.body.entries ?? []) as Array<{ path: string; access?: string }>).map((e) => `${e.path}:${e.access}`).sort()];
+    };
+    const read = async (as: Workspace, path: string) => {
+      const r = await call(as, 'GET', `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(path)}`);
+      return [r.status, r.body.code];
+    };
+    const as = fx.as(w, person.bearer);
+    expect(await ls(as, '/Config/skills')).toEqual([200, ['/Config/skills/triage:list']]);
+    expect(await read(as, '/Config/skills/triage/SKILL.md')).toEqual([403, 'list_only']);
+    expect(await read(as, '/Config/skills/vault/SKILL.md')).toEqual(await read(as, '/Config/skills/synthetic-free/SKILL.md'));
+    expect(await ls(as, '/Config/skills/vault')).toEqual(await ls(as, '/Config/skills/synthetic-free'));
+    // The holder lists `vault`, not `triage`.
+    expect(await ls(fx.as(w, holder.bearer), '/Config/skills')).toEqual([200, ['/Config/skills/vault:list']]);
+  });
+
+  test('a file of the volume that no config level opens (no config path) answers as a free name: on the raw config route and in Files', async () => {
+    const w = await closedWorkspace({ ...FILES, 'docs/open.md': 'Synthetic notes.\n' });
+    const person = await personWithId(w, { actions: ['project.read'] }, 'lister');
+    const as = fx.as(w, person.bearer);
+    const raw = async (path: string) => {
+      const r = await call(as, 'GET', `/v1/projects/${w.projectId}/files/content?path=${encodeURIComponent(path)}`);
+      return [r.status, r.body.code];
+    };
+    // A config file the head holds: seen by name.
+    expect(await raw('kortix.yaml')).toEqual([403, 'list_only']);
+    expect(await raw('docs/open.md')).toEqual(await raw('docs/synthetic-free.md'));
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    const files = async (path: string) => {
+      const r = await call(as, 'GET', `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(path)}`);
+      return [r.status, r.body.code];
+    };
+    expect(await files('/Config/docs/open.md')).toEqual(await files('/Config/docs/synthetic-free.md'));
+    // The owner reads it on the raw route.
+    expect((await call(w, 'GET', `/v1/projects/${w.projectId}/files/content?path=docs/open.md`)).status).toBe(200);
+  });
+});

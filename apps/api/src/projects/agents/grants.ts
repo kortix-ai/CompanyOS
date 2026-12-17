@@ -170,7 +170,12 @@ export function grantsByAgent(loaded: LoadedAgents): AgentGrantMap {
   return new AgentGrantMap(out, {
     governed: loaded.specs.length > 0 || loaded.errors.length > 0,
     defaultAgent: loaded.defaultAgent ?? null,
-    defaultGrant: grantFromLoadedAgents(DEFAULT_AGENT_SENTINEL, loaded),
+    // A default session runs the `default_agent`. My Kortix is no spec: one that names it runs My Kortix's platform
+    // grant (the disabled one when `builtin_agents.my_kortix` is off), and the ceiling compares that.
+    defaultGrant:
+      loaded.defaultAgent && isMyKortixAgentName(loaded.defaultAgent)
+        ? grantFromLoadedAgents(MY_KORTIX_AGENT_NAME, loaded)
+        : grantFromLoadedAgents(DEFAULT_AGENT_SENTINEL, loaded),
   });
 }
 

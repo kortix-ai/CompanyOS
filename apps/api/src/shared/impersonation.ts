@@ -186,6 +186,8 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   { re: /^\/v1\/projects\/[^/]+\/group-grants(\/|$)/ },
   // Approving an access request adds a member to the workspace.
   { re: /^\/v1\/projects\/[^/]+\/access-requests\/[^/]+\/approve$/ },
+  // Deciding a grant request runs the granting route in-process, past this list: a durable grant.
+  { re: /^\/v1\/projects\/[^/]+\/grant-requests\/[^/]+\/decide$/ },
   // Shared provider credentials: a stored value, its access and its grants
   // outlive the hour. Both mounts (the canonical `/v1/workspaces/:id/…` too).
   { re: /^\/v1\/(accounts|projects)\/[^/]+\/secret-resources(\/|$)/ },
@@ -264,6 +266,8 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/sharing$/ },
   { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/turns\/[^/]+\/share$/ },
   { re: /^\/v1\/projects\/[^/]+\/session-groups\/[^/]+\/sharing$/ },
+  // Filing a session into a Space shares it, and every session it started, with whoever the Space reaches.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/group$/ },
   // Tunnels: the whole management surface. Creating a connection, rotating a
   // token, or APPROVING a device-auth code (`device-auth/:code/approve`, the
   // CLI's real tunnel-creation path) all mint a long-lived credential to a

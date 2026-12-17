@@ -172,6 +172,12 @@ const DURABLE_ACCESS_PATHS = [
   '/v1/workspaces/p1/sessions/s1/sharing',
   '/v1/projects/p1/sessions/s1/turns/t1/share',
   '/v1/projects/p1/session-groups/g1/sharing',
+  // Filing a session into a Space shares it and every session it started with the Space.
+  '/v1/projects/p1/sessions/s1/group',
+  '/v1/workspaces/p1/sessions/s1/group',
+  // Deciding a grant request runs the granting route in-process.
+  '/v1/projects/p1/grant-requests/r1/decide',
+  '/v1/workspaces/p1/grant-requests/r1/decide',
   // Drive access: Files shares with agents and config shares with people, teams and agents.
   '/v1/drives/d1/access',
   '/v1/drives/d1/access/g1',

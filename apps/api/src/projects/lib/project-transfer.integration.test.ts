@@ -44,6 +44,7 @@ import {
   projectTriggerEventPolls,
   projects,
   roleAssignments,
+  serviceAccounts,
   usageEvents,
 } from '@kortix/db';
 import { and, eq, getTableName, getTableColumns, is, isNull, sql } from 'drizzle-orm';
@@ -513,6 +514,47 @@ withDb('project transfer', () => {
     const [moved] = await db.select({ accountId: projects.accountId }).from(projects).where(eq(projects.projectId, PROJECT_ID));
     expect(moved?.accountId).toBe(TARGET_ACCOUNT);
     expect(await db.select().from(roleAssignments).where(eq(roleAssignments.roleId, role.roleId))).toEqual([]);
+  });
+
+  test("path_access on in a marked workspace: an agent left with no role is a member, so the transfer asks only about My Kortix, which never falls back", async () => {
+    const { ensureAgentServiceAccount } = await import('../../repositories/service-accounts');
+    const { MY_KORTIX_AGENT_NAME } = await import('@kortix/shared');
+    const { config } = await import('../../config');
+    // `path_access` builds on `config_volume`, which is available with a Platinum key.
+    const saved = { platinum: config.PLATINUM_API_KEY, configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
+    config.PLATINUM_API_KEY = 'pt_synthetic_transfer';
+    config.KORTIX_CONFIG_VOLUMES = '';
+    config.KORTIX_PATH_ACCESS = '';
+    try {
+      await db
+        .update(projects)
+        .set({ metadata: { experimental: { config_volume: true, path_access: true }, agent_roles_backfilled_at: '2026-12-01T00:00:00Z' } })
+        .where(eq(projects.projectId, PROJECT_ID));
+      const [role] = await db.insert(iamRoles).values({
+        accountId: SOURCE_ACCOUNT, key: 'transfer_agent_custom_on', name: 'Transfer agent custom (on)', scopeType: 'project',
+      }).returning();
+      if (!role) throw new Error('custom role fixture missing');
+      const scribe = await ensureAgentServiceAccount({ accountId: SOURCE_ACCOUNT, projectId: PROJECT_ID, agentName: 'scribe' });
+      const [myKortix] = await db
+        .insert(serviceAccounts)
+        .values({ accountId: SOURCE_ACCOUNT, name: 'sa-my-kortix', secretHash: `h-${crypto.randomUUID()}`, publicPrefix: 'kortix_sa_mk', projectId: PROJECT_ID, agentName: MY_KORTIX_AGENT_NAME })
+        .returning({ id: serviceAccounts.serviceAccountId });
+      const row = (principalId: string) => ({ accountId: SOURCE_ACCOUNT, principalType: 'service_account', principalId, roleId: role.roleId, scopeType: 'project', scopeId: PROJECT_ID });
+      await db.insert(roleAssignments).values([row(scribe), row(myKortix!.id)]);
+      const asked: string[][] = [];
+      const refusal = new Error('refused: a caller without every agent action');
+      await expect(
+        transferProjectOwnership(
+          { projectId: PROJECT_ID, fromAccountId: SOURCE_ACCOUNT, toAccountId: TARGET_ACCOUNT },
+          { mayEndAgentRoles: async (agents) => { asked.push(agents.map((a) => a.agentName).sort()); throw refusal; } },
+        ),
+      ).rejects.toBe(refusal);
+      expect(asked).toEqual([[MY_KORTIX_AGENT_NAME]]);
+    } finally {
+      config.PLATINUM_API_KEY = saved.platinum;
+      config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
+      config.KORTIX_PATH_ACCESS = saved.pathAccess;
+    }
   });
 
   test('a caller who is not a member of the target account cannot trigger the transfer', async () => {

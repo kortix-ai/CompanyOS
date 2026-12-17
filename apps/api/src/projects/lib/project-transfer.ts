@@ -27,7 +27,8 @@ import { and, eq, getTableName, inArray, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { accessGrantRequests, artifacts, evalJobs, projectGoals, sessionSandboxIdentities, projectSessionGroups, projectSpaces, rooms, sessionIdleWatches, accountModelPreferences, accountSecretResources, accountSecretGrants, accountTokens, appArtifacts, appDomains, apps, browserAccountRuns, browserAccounts, changeRequests, connectorAttachments, connectorCalls, connectorHeldCalls, connectorConnections, connectionOAuthApplications, connectionOAuthSessions, connectors, drives, gatewayApiKeys, projectAccessRequests, projectGitConnections, projectGitCredentials, projectMonitorBoxes, projectSessionConnectorBindings, projectSessionPublicShares, projectSessions, projectSnapshotBuilds, projectTriggerEventSubscriptions, projectTriggerEventPolls, iamRoles, promptAttachments, providerTransitions, reviewItems, roleAssignments, sandboxTemplates, serviceAccounts, sessionColleagueAccess, sessionContentPurges, sessionLifecycleCommands, sessionLogs, sessionPendingPermissions, sessionMessageReactions, sessionPendingQuestions, sessionRuntimeProjections, sessionSandboxes, sessionTurns } from '@kortix/db';
 import { db } from '../../shared/db';
-import { AGENT_DEFAULT_ROLE_KEY, agentRoleLock, projectPathAccessOn } from '../../iam/agent-default-role';
+import { AGENT_DEFAULT_ROLE_KEY, agentMemberFallbackOn, agentRoleLock } from '../../iam/agent-default-role';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { logger } from '../../lib/logger';
 import { decryptAccountSecret, encryptAccountSecret } from '../../secrets/account-resource';
 import { workspaceHasProjectDenial } from '../../workspaces/surface';
@@ -290,9 +291,10 @@ async function checkAgentRolesEnd(
   options: Pick<TransferProjectOwnershipOptions, 'split' | 'mayEndAgentRoles'>,
 ): Promise<void> {
   if (options.split || !options.mayEndAgentRoles) return;
-  // With `path_access` on an agent left with no role is a member (iam/agent-default-role.ts `agentMemberFallback`): the move only narrows it.
-  if (await projectPathAccessOn(input.projectId)) return;
-  const agents = await agentsATransferUnbinds(runner, input.fromAccountId, input.projectId);
+  // With `path_access` on in a marked workspace an agent left with no role is a member (iam/agent-default-role.ts
+  // `agentMemberFallback`): the move only narrows it. My Kortix never falls back, so its roles are still asked.
+  const fallback = await agentMemberFallbackOn(input.projectId);
+  const agents = (await agentsATransferUnbinds(runner, input.fromAccountId, input.projectId)).filter((a) => !fallback || isMyKortixAgentName(a.agentName));
   if (agents.length > 0) await options.mayEndAgentRoles(agents);
 }
 

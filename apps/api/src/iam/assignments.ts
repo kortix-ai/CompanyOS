@@ -19,6 +19,7 @@
 import { and, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { accountGroups, accountMembers, accountMemberships, iamRoleActions, iamRoles, roleAssignments, serviceAccounts } from '@kortix/db';
 import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { HTTPException } from 'hono/http-exception';
 import { db } from '../shared/db';
 // A namespace import with an optional call: unit tests that mock `../shared/db` without `afterDbCommit` still load this module (as cache-invalidation.ts).
@@ -33,7 +34,7 @@ import {
   invalidateIamCacheForProjectResources,
 } from './cache-invalidation';
 import { actingPrincipal, pendingPrincipalId, type Actor, type PrincipalRef } from './actor';
-import { AGENT_DEFAULT_ROLE_KEY, projectPathAccessOn, withAgentRoleLock } from './agent-default-role';
+import { AGENT_DEFAULT_ROLE_KEY, agentMemberFallbackOn, withAgentRoleLock } from './agent-default-role';
 import { callerMayGive } from './agent-grant-ceiling';
 import { AGENT_DEFAULT_CEILING } from './agent-principal';
 import { buildDenialError } from './denial-message';
@@ -537,6 +538,7 @@ export async function updateAssignment(
   // An expiry, or a move to `agent-default`, ends the row as a role: when it is the agent's last one, the agent then holds none.
   const endsRole = Boolean(input.expiresAt) || (role.isSystem && role.key === AGENT_DEFAULT_ROLE_KEY);
   const raw = await agentRoleWrite(accountId, existing, async () => {
+    await assertStillInAccount(accountId, assignmentId);
     await assertAgentRoleWrite(writer, accountId, existing, endsRole ? [existing.assignmentId] : [], role.isSystem && role.key === AGENT_DEFAULT_ROLE_KEY);
     await assertDelegable(role);
 
@@ -629,6 +631,7 @@ export async function revokeAssignment(
     );
   }
   await agentRoleWrite(accountId, existing, async () => {
+    await assertStillInAccount(accountId, assignmentId);
     await assertAgentRoleWrite(writer, accountId, existing, [existing.assignmentId]);
     await assertNotLastOwner(accountId, existing);
     await assertNotLastMembership(accountId, existing);
@@ -639,7 +642,7 @@ export async function revokeAssignment(
     // revoked. `project_members`, `project_group_grants`, `iam_policies` and
     // `iam_resource_grants` are VIEWS over this table now, so deleting the row
     // deletes the legacy row: they are the same row.
-    await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, assignmentId));
+    await db.delete(roleAssignments).where(and(eq(roleAssignments.assignmentId, assignmentId), eq(roleAssignments.accountId, accountId)));
   });
 
   await bustCachesFor(
@@ -1189,9 +1192,11 @@ async function assertAgentRoleWrite(
     );
   }
   if (givesDefault) await assertMayLeaveAgentWithoutRole(writer, agent.projectId, agent.agentName, 'give');
-  // With `path_access` on, an agent left with no role is a member (agent-default-role.ts `agentMemberFallback`):
-  // ending a role only narrows it. Off, no role is the default reach, so the last one ends only for a writer who holds it.
-  if (ending.length === 0 || (await projectPathAccessOn(agent.projectId))) return;
+  if (ending.length === 0) return;
+  // With `path_access` on in a marked workspace, an agent left with no role is a member (agent-default-role.ts
+  // `agentMemberFallback`): ending a role only narrows it. My Kortix never falls back, and off (or not marked yet) no
+  // role is the default reach: there the last role ends only for a writer who holds that reach.
+  if (!isMyKortixAgentName(agent.agentName) && (await agentMemberFallbackOn(agent.projectId))) return;
   const roles = await db
     .select({ assignmentId: roleAssignments.assignmentId, expiresAt: roleAssignments.expiresAt })
     .from(roleAssignments)
@@ -1562,6 +1567,20 @@ export async function deleteProjectScopeAssignments(accountId: string, userId: s
       ),
     );
   invalidateIamCacheForUser(userId);
+}
+
+/**
+ * 404 when assignment `assignmentId` is no longer a row of `accountId`. Run first under the agent-role lock: a
+ * project transfer holds that lock while it moves the project's rows to another account, so a revoke or an edit
+ * that read the row before the move never checks or writes the row the other account now holds.
+ */
+async function assertStillInAccount(accountId: string, assignmentId: string): Promise<void> {
+  const [row] = await db
+    .select({ assignmentId: roleAssignments.assignmentId })
+    .from(roleAssignments)
+    .where(and(eq(roleAssignments.assignmentId, assignmentId), eq(roleAssignments.accountId, accountId)))
+    .limit(1);
+  if (!row) throw new HTTPException(404, { message: 'assignment not found' });
 }
 
 async function listAssignmentsById(accountId: string, assignmentId: string): Promise<AssignmentRow[]> {

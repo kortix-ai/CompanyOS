@@ -97,12 +97,16 @@ async function verdicts(name: AgentName): Promise<Record<string, boolean>> {
 }
 
 /** What the agent `agentName` (service account `serviceAccountId`) of the flagged workspace may: its grant is `all`, so its role decides. */
-async function flagAgentMay(serviceAccountId: string, agentName: string): Promise<(action: string) => boolean> {
+async function flagAgentMay(
+  serviceAccountId: string,
+  agentName: string,
+  where: { accountId: string; projectId: string } = { accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT },
+): Promise<(action: string) => boolean> {
   invalidateIamCacheForUsers([serviceAccountId]);
   clearAuthorizeCaches();
   return agentPrincipalMay({
-    accountId: FLAG_PROJECT_ACCOUNT,
-    projectId: FLAG_PROJECT,
+    accountId: where.accountId,
+    projectId: where.projectId,
     serviceAccountId,
     grant: { agent: agentName, permissions: 'all', connectors: 'all' },
   });
@@ -167,7 +171,7 @@ beforeAll(async () => {
   await raw(sql`insert into kortix.projects (project_id, account_id, name, repo_url, metadata)
                 values (${PROJECT}, ${ACCOUNT}, 'p', 'https://example.invalid/p.git', '{}'::jsonb),
                        (${FLAG_PROJECT}, ${FLAG_PROJECT_ACCOUNT}, 'f', 'https://example.invalid/f.git',
-                        '{"experimental":{"config_volume":true,"path_access":true}}'::jsonb)`);
+                        '{"experimental":{"config_volume":true,"path_access":true},"agent_roles_backfilled_at":"2026-12-01T00:00:00Z"}'::jsonb)`);
   await insertIntoView(db, accountMembers, [
     { userId: OWNER, accountId: ACCOUNT, accountRole: 'owner', isSuperAdmin: false },
     { userId: LAUNCHER, accountId: ACCOUNT, accountRole: 'member', isSuperAdmin: false },
@@ -554,6 +558,122 @@ describe.if(hasDatabase)('AD86: the agent-default role', () => {
       await raw(sql`delete from kortix.role_assignments where account_id = ${account}`);
       await raw(sql`delete from kortix.projects where account_id = ${account}`);
       await raw(sql`delete from kortix.accounts where account_id = ${account}`);
+    }
+  });
+
+  test('path_access on, the workspace not marked yet (switched before the switch backfilled): no row keeps the default reach and ending the last role needs every agent action until the job marks it; the job marks an empty one too', async () => {
+    const { both, defaultOnly } = await memberAndDefaultOnlyActions();
+    const account = crypto.randomUUID();
+    const project = crypto.randomUUID();
+    const emptyAccount = crypto.randomUUID();
+    const empty = crypto.randomUUID();
+    const manager = crypto.randomUUID();
+    await raw(sql`insert into kortix.accounts (account_id, name) values (${account}, 'unmarked'), (${emptyAccount}, 'unmarked-empty')`);
+    await raw(sql`insert into kortix.projects (project_id, account_id, name, repo_url, metadata)
+                  values (${project}, ${account}, 'u', 'https://example.invalid/u.git', '{"experimental":{"config_volume":true,"path_access":true}}'::jsonb),
+                         (${empty}, ${emptyAccount}, 'v', 'https://example.invalid/v.git', '{"experimental":{"config_volume":true,"path_access":true}}'::jsonb)`);
+    await insertIntoView(db, accountMembers, [{ userId: manager, accountId: account, accountRole: 'member', isSuperAdmin: false }]);
+    await insertIntoView(db, projectMembers, [{ accountId: account, projectId: project, userId: manager, projectRole: 'manager' }]);
+    try {
+      const where = { accountId: account, projectId: project };
+      const bare = await ensureAgentServiceAccount({ accountId: account, projectId: project, agentName: 'bare' });
+      let may = await flagAgentMay(bare, 'bare', where);
+      expect([may(both), may(defaultOnly)]).toEqual([true, true]);
+      const held = await ensureAgentServiceAccount({ accountId: account, projectId: project, agentName: 'held' });
+      const [row] = await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                                  select ${account}, 'service_account', ${held}, role_id, 'project', ${project}
+                                    from kortix.roles where account_id is null and key = 'member' and scope_type = 'project'
+                                  returning assignment_id`);
+      await expect(revokeAssignment(actorForUser(manager, account), account, String(row!.assignment_id))).rejects.toMatchObject({ status: 403 });
+      expect(await rolesOf(held)).toEqual(['member']);
+      // The job gives the agents with no role their explicit row and marks both workspaces, the empty one too.
+      await bindAgentDefaultRoles();
+      expect([await rolesOf(bare), await rolesOf(held)]).toEqual([[AGENT_DEFAULT_ROLE_KEY], ['member']]);
+      const marks = await raw(sql`select metadata ->> ${AGENT_ROLES_BACKFILLED_KEY} as at from kortix.projects where account_id in (${account}, ${emptyAccount})`);
+      expect(marks.map((m) => Boolean(m.at))).toEqual([true, true]);
+      // Marked: the revoke of the last role leaves a member, for any writer.
+      await revokeAssignment(actorForUser(manager, account), account, String(row!.assignment_id));
+      may = await flagAgentMay(held, 'held', where);
+      expect([may(both), may(defaultOnly)]).toEqual([true, false]);
+      // A backfill that finds the workspace marked once it holds the lock gives nothing.
+      expect(await bindAgentDefaultRolesFor(project, { onlyUnmarked: true })).toBe(0);
+      expect(await rolesOf(held)).toEqual([]);
+    } finally {
+      await raw(sql`delete from kortix.role_assignments where account_id = ${account}`);
+      await raw(sql`delete from kortix.projects where account_id in (${account}, ${emptyAccount})`);
+      await raw(sql`delete from kortix.accounts where account_id in (${account}, ${emptyAccount})`);
+    }
+  });
+
+  test("path_access on: My Kortix never falls back to member, so ending its last role still needs every agent action (a project manager: 403, the row stays; the owner: it goes)", async () => {
+    const myKortix = await insertServiceAccount(FLAG_PROJECT_ACCOUNT, FLAG_PROJECT, MY_KORTIX_AGENT_NAME);
+    const principal = { type: 'service_account' as const, id: myKortix };
+    const scope = { type: 'project' as const, id: FLAG_PROJECT };
+    const given = await assignRole(actorForUser(FLAG_OWNER, FLAG_PROJECT_ACCOUNT), FLAG_PROJECT_ACCOUNT, { principal, roleKey: 'member', scope });
+    await expect(revokeAssignment(actorForUser(FLAG_MANAGER, FLAG_PROJECT_ACCOUNT), FLAG_PROJECT_ACCOUNT, given.assignmentId)).rejects.toMatchObject({
+      status: 403,
+      message: expect.stringContaining('cannot leave agent "mykortix" with no role'),
+    });
+    expect(await rolesOf(myKortix)).toEqual(['member']);
+    await revokeAssignment(actorForUser(FLAG_OWNER, FLAG_PROJECT_ACCOUNT), FLAG_PROJECT_ACCOUNT, given.assignmentId);
+    expect(await rolesOf(myKortix)).toEqual([]);
+  });
+
+  test("a revoke that waits on the agent-role lock while a transfer moves the row to another account: 404, and the moved row stays", async () => {
+    const source = crypto.randomUUID();
+    const target = crypto.randomUUID();
+    const project = crypto.randomUUID();
+    const owner = crypto.randomUUID();
+    await raw(sql`insert into kortix.accounts (account_id, name) values (${source}, 'transfer-source'), (${target}, 'transfer-target')`);
+    await raw(sql`insert into kortix.projects (project_id, account_id, name, repo_url, metadata)
+                  values (${project}, ${source}, 't', 'https://example.invalid/t.git', '{}'::jsonb)`);
+    await insertIntoView(db, accountMembers, [{ userId: owner, accountId: source, accountRole: 'owner', isSuperAdmin: false }]);
+    // The transfer on a client of its own (the pool's connections stay free for the revoke): the source account's
+    // agent-role lock (iam/agent-default-role.ts `agentRoleLock`), the project, the row and its service account moved.
+    const side = (await import('postgres')).default(config.DATABASE_URL!, { max: 2 });
+    try {
+      const mover = await ensureAgentServiceAccount({ accountId: source, projectId: project, agentName: 'mover' });
+      const [row] = await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                                  select ${source}, 'service_account', ${mover}, role_id, 'project', ${project}
+                                    from kortix.roles where account_id is null and key = 'member' and scope_type = 'project'
+                                  returning assignment_id`);
+      const id = String(row!.assignment_id);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let locked!: () => void;
+      const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+      const moving = side.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtextextended(${`agent-roles:${source}`}, 0))`;
+        await tx`update kortix.projects set account_id = ${target} where project_id = ${project}`;
+        await tx`update kortix.role_assignments set account_id = ${target} where assignment_id = ${id}`;
+        await tx`update kortix.service_accounts set account_id = ${target} where service_account_id = ${mover}`;
+        locked();
+        await held;
+      });
+      let outcome: Promise<unknown> = Promise.resolve(null);
+      try {
+        await lockTaken;
+        const revoke = revokeAssignment(actorForUser(owner, source), source, id);
+        outcome = revoke.then(() => 'revoked', (error: { status?: number }) => error.status ?? 'error');
+        // The revoke read the row before the move committed, and now waits on the lock.
+        for (let i = 0; i < 300; i++) {
+          const [waiting] = await side`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`;
+          if (Number(waiting?.n) > 0) break;
+          await Bun.sleep(10);
+        }
+      } finally {
+        release();
+        await moving;
+      }
+      expect(await outcome).toBe(404);
+      const [moved] = await raw(sql`select account_id from kortix.role_assignments where assignment_id = ${id}::uuid`);
+      expect(moved?.account_id).toBe(target);
+    } finally {
+      await side.end();
+      await raw(sql`delete from kortix.role_assignments where account_id in (${source}, ${target})`);
+      await raw(sql`delete from kortix.service_accounts where account_id in (${source}, ${target})`);
+      await raw(sql`delete from kortix.projects where account_id in (${source}, ${target})`);
+      await raw(sql`delete from kortix.accounts where account_id in (${source}, ${target})`);
     }
   });
 

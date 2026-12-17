@@ -96,7 +96,14 @@ export async function readProjectRecord(c: Context<AppEnv>, projectId: string) {
 
 /** A ref made only of hex characters: git reads it as a commit id when no branch has that name. */
 const COMMIT_ID_SHAPE = /^[0-9a-f]{4,64}$/i;
-const DEFAULT_BRANCH_REFUSAL = 'default_branch must name a branch: a session branch or a commit id cannot be the default branch.';
+const DEFAULT_BRANCH_REFUSAL =
+  'default_branch must name a branch by its name: a session branch, a commit id, HEAD or a full ref name (refs/, heads/, tags/, remotes/) cannot be the default branch.';
+/**
+ * A name git reads as another ref (`rev-parse` tries `refs/<name>`, `refs/tags/<name>`, `refs/remotes/<name>/HEAD`):
+ * `refs/heads/main` or `heads/main` names `main` again, `HEAD` and `<remote>/HEAD` a symbolic ref, `tags/`, `remotes/` no
+ * branch. A save on the plain name would not match it, and would skip the checks a default branch takes.
+ */
+const REF_ALIAS_SHAPE = /^(refs|heads|tags|remotes)\/|(^|\/)HEAD$/;
 
 /** `projects.secret_default_strategy`: how a secret with no strategy of its own is delivered. */
 const SECRET_STRATEGIES = ['runtime', 'egress', 'broker', 'denied'] as const satisfies readonly NonNullable<
@@ -201,7 +208,7 @@ export function registerProjectDetailRoutes(): void {
         params: z.object({ workspaceId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
             name: z.string().optional().openapi({ description: 'New project name.' }),
-            default_branch: z.string().optional().openapi({ description: 'New default branch: a branch name. A session branch or a commit id answers 400 DEFAULT_BRANCH_INVALID. A manifest there that gives an agent a Kortix permission the caller does not hold answers 403 grant_exceeds_own_access; a branch that moves during the switch answers 409 served_root_moved.' }),
+            default_branch: z.string().optional().openapi({ description: 'New default branch: a branch name. A session branch, a commit id, HEAD or a full ref name (refs/, heads/, tags/, remotes/) answers 400 DEFAULT_BRANCH_INVALID. A manifest there that gives an agent a Kortix permission the caller does not hold answers 403 grant_exceeds_own_access; a branch that moves during the switch answers 409 served_root_moved.' }),
             manifest_path: z.string().optional().openapi({ description: 'New manifest path. A path that starts with "/", holds "\\", a control character or "..", ends with "/", has an empty or "." segment, or is inside a config folder (agents/, skills/, …) answers 400 manifest_path_invalid. With path_access on, a path in any folder (one with "/") answers the same 400: the root manifest stays at the top of the repository, where Files shows it at /Config/<file>. Changing it needs every manifest write permission: the first one missing answers 403 with that action.' }),
             icon: z.string().optional().openapi({ description: 'Project icon name. null clears it.' }),
             icon_glyph: z.string().optional().openapi({ description: 'Project icon glyph. null clears it.' }),
@@ -265,7 +272,7 @@ export async function patchProjectRecord(c: Context<AppEnv>): Promise<Response> 
     // session. So it is never a session branch (a name with a UUID in it), even one the caller may open, and
     // never a commit id (only hex characters, as `validateSha` takes). The rule needs no session lookup, so the
     // answer does not tell whether a UUID is a session.
-    if (uuidsIn(updates.defaultBranch).length > 0 || COMMIT_ID_SHAPE.test(updates.defaultBranch)) {
+    if (uuidsIn(updates.defaultBranch).length > 0 || COMMIT_ID_SHAPE.test(updates.defaultBranch) || REF_ALIAS_SHAPE.test(updates.defaultBranch)) {
       return c.json({ error: DEFAULT_BRANCH_REFUSAL, code: 'DEFAULT_BRANCH_INVALID' }, 400);
     }
   }

@@ -493,7 +493,14 @@ export function registerAgentConfigRoutes(): void {
       // rule and the same default-session target), which holds an agent's
       // escalation for a person (202, Config Volume Plan P4.4).
       if (!isVolumeVersion(manifest.commit)) {
-        await assertNoGrantEscalation(c, loaded.actor, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })));
+        // With `builtin_agents` read: a `default_agent` that names My Kortix runs its platform grant.
+        await assertNoGrantEscalation(
+          c,
+          loaded.actor,
+          projectId,
+          grantsByAgent({ ...extractAgents(manifest), builtinAgents: projectBuiltinAgents(manifest.raw) }),
+          grantsByAgent({ ...extractAgents({ ...manifest, raw: applied.raw }), builtinAgents: projectBuiltinAgents(applied.raw) }),
+        );
       }
 
       manifest.raw = applied.raw;

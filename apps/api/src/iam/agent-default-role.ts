@@ -11,9 +11,11 @@
  * it decides every action as an agent with no role: the launcher cap of an
  * ungoverned session and the account-scope reach stay. With `path_access` off,
  * no row and this row mean the same; the row makes the role explicit and
- * shows it in the picker. With it on, the row is the only way to that reach:
- * an agent with no live row is a `member` ({@link agentMemberFallback}, fail
- * closed), so removing rows can only narrow an agent. `agent-default` is
+ * shows it in the picker. With it on, once the workspace is marked (its
+ * agents hold explicit roles), the row is the only way to that reach: an
+ * agent with no live row is a `member` ({@link agentMemberFallback}, fail
+ * closed), so removing rows can only narrow an agent. My Kortix never falls
+ * back: ending its last role asks what the flag off asks. `agent-default` is
  * exclusive: giving it replaces the agent's other roles and needs a writer
  * who holds every agent action, and giving a role drops it
  * (iam/assignments.ts).
@@ -29,8 +31,9 @@
  *   of the workspace that holds no role (`bindAgentDefaultRolesFor`) and
  *   marks it, so nothing changes at the switch. `bindAgentDefaultRoles` (the
  *   `agent-role-backfill` worker job) does the same once for a workspace
- *   switched before that, and writes the row for every agent with no role in
- *   a workspace not marked. It runs from new code, an hour after the worker
+ *   switched before that (until then the workspace reads as with the flag
+ *   off: no row is the default reach, so the row it writes widens no agent),
+ *   and writes the row for every agent with no role in a workspace not marked. It runs from new code, an hour after the worker
  *   starts, not from the migration: an older API replica reads any role row
  *   as a bound role (activated), and would have changed what those agents
  *   may do for the rollout minutes.
@@ -56,16 +59,29 @@ export const AGENT_DEFAULT_ROLE_KEY = 'agent-default';
  */
 export const AGENT_ROLES_BACKFILLED_KEY = 'agent_roles_backfilled_at';
 
-/** Whether `path_access` resolves on for project `projectId` (false for a project that is gone). */
-export async function projectPathAccessOn(projectId: string): Promise<boolean> {
-  const rows = (await db.execute(sql`select metadata from kortix.projects where project_id = ${projectId}`)) as unknown as Array<{ metadata: unknown }>;
-  return rows.length > 0 && resolveFeatureFlag(rows[0]!.metadata, 'path_access');
+/** Whether `metadata` (a project's) carries the backfill marker ({@link AGENT_ROLES_BACKFILLED_KEY}). */
+function agentRolesBackfilled(metadata: unknown): boolean {
+  return metadata !== null && typeof metadata === 'object' && Boolean((metadata as Record<string, unknown>)[AGENT_ROLES_BACKFILLED_KEY]);
 }
 
 /**
- * AD86, fail closed. With `path_access` on, an agent that holds no live role
- * row (none, only expired ones, only object grants) acts as `member` of its
- * workspace, never with the default reach. Only an explicit `agent-default`
+ * Whether an agent of a workspace with no role row is a `member` there
+ * ({@link agentMemberFallback}): `path_access` resolves on and the workspace
+ * is marked, so its agents hold explicit roles (the switch, or the backfill
+ * job for a workspace switched before it). Until then an agent with no row
+ * keeps the default reach, and ending its last role needs a writer who holds
+ * every agent action, as with the flag off. False for a project that is gone.
+ */
+export async function agentMemberFallbackOn(projectId: string): Promise<boolean> {
+  const rows = (await db.execute(sql`select metadata from kortix.projects where project_id = ${projectId}`)) as unknown as Array<{ metadata: unknown }>;
+  return rows.length > 0 && resolveFeatureFlag(rows[0]!.metadata, 'path_access') && agentRolesBackfilled(rows[0]!.metadata);
+}
+
+/**
+ * AD86, fail closed. With `path_access` on, once the workspace is marked
+ * ({@link agentMemberFallbackOn}), an agent that holds no live role row (none,
+ * only expired ones, only object grants) acts as `member` of its workspace,
+ * never with the default reach. Only an explicit `agent-default`
  * row gives that reach, and giving one needs a writer who holds every agent
  * action (iam/assignments.ts). So a revoke, an expiry, a role delete, a
  * transfer, a rename or two writes at once can only narrow an agent to
@@ -91,7 +107,7 @@ export async function agentMemberFallback(serviceAccountId: string, accountId: s
             and ra.object_type is null
             and (ra.expires_at is null or ra.expires_at > now()))`)) as unknown as Array<{ project_id: string; agent_name: string; metadata: unknown }>;
   const row = rows[0];
-  if (!row || isMyKortixAgentName(row.agent_name) || !resolveFeatureFlag(row.metadata, 'path_access')) return null;
+  if (!row || isMyKortixAgentName(row.agent_name) || !resolveFeatureFlag(row.metadata, 'path_access') || !agentRolesBackfilled(row.metadata)) return null;
   return row.project_id;
 }
 
@@ -259,10 +275,16 @@ const holdsNoRole = sql`sa.agent_name is not null
  * marked ({@link AGENT_ROLES_BACKFILLED_KEY}). Under the account's agent-role
  * lock. Returns the number of agents given agent-default.
  */
-export async function bindAgentDefaultRolesFor(projectId: string): Promise<number> {
+export async function bindAgentDefaultRolesFor(projectId: string, opts: { onlyUnmarked?: boolean } = {}): Promise<number> {
   const [project] = (await db.execute(sql`select account_id from kortix.projects where project_id = ${projectId}`)) as unknown as Array<{ account_id: string }>;
   if (!project) return 0;
   const { given, dropped } = await withAgentRoleLock(project.account_id, async () => {
+    // The job's call: a workspace marked since it was listed (the switch ran) is left alone, read under the lock every
+    // role write takes, so a role a person ended after the mark is never given back.
+    if (opts.onlyUnmarked) {
+      const [now] = (await db.execute(sql`select metadata from kortix.projects where project_id = ${projectId}`)) as unknown as Array<{ metadata: unknown }>;
+      if (!now || agentRolesBackfilled(now.metadata)) return { given: [] as Array<{ principal_id: string }>, dropped: [] as Array<{ principal_id: string }> };
+    }
     const dropped = (await db.execute(sql`
       delete from kortix.role_assignments d
        using kortix.roles dr, kortix.service_accounts sa
@@ -298,8 +320,9 @@ export async function bindAgentDefaultRolesFor(projectId: string): Promise<numbe
 /**
  * One pass of the AD86 backfill (the `agent-role-backfill` worker job).
  * First each workspace with `path_access` on that is not marked yet (one
- * switched before the switch backfilled) gets {@link bindAgentDefaultRolesFor},
- * once. Then every other agent that holds no role, in a workspace not marked,
+ * switched before the switch backfilled, or an empty one) gets
+ * {@link bindAgentDefaultRolesFor} once, which reads the mark again under the
+ * agent-role lock. Then every other agent that holds no role, in a workspace not marked,
  * gets the `agent-default` row: with the flag off no row reads the same, the
  * row makes the role explicit and shows it in the picker. A marked workspace
  * is left alone: there an agent with no row was left with none (a revoke, an
@@ -308,13 +331,19 @@ export async function bindAgentDefaultRolesFor(projectId: string): Promise<numbe
  */
 export async function bindAgentDefaultRoles(): Promise<number> {
   let written = 0;
+  // Every workspace not marked that has an agent or stores `path_access` on (an empty one too: marked now, its agents
+  // made later start as member).
   const unmarked = (await db.execute(sql`
     select p.project_id, p.metadata
       from kortix.projects p
      where p.metadata ->> ${AGENT_ROLES_BACKFILLED_KEY} is null
-       and exists (select 1 from kortix.service_accounts sa where sa.project_id = p.project_id and sa.agent_name is not null)`)) as unknown as Array<{ project_id: string; metadata: unknown }>;
+       and (p.metadata -> 'experimental' ->> 'path_access' = 'true'
+            or exists (select 1 from kortix.service_accounts sa where sa.project_id = p.project_id and sa.agent_name is not null))`)) as unknown as Array<{
+    project_id: string;
+    metadata: unknown;
+  }>;
   for (const project of unmarked) {
-    if (resolveFeatureFlag(project.metadata, 'path_access')) written += await bindAgentDefaultRolesFor(project.project_id);
+    if (resolveFeatureFlag(project.metadata, 'path_access')) written += await bindAgentDefaultRolesFor(project.project_id, { onlyUnmarked: true });
   }
   for (;;) {
     const rows = (await db.execute(sql`

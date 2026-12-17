@@ -230,4 +230,15 @@ describe('findPermissionBeyond: a person gives an agent, or the default session,
   test('maps that do not come from the builder carry no governance: only the agents are compared', async () => {
     expect(await beyond(new Map([['n', narrow]]), new Map())).toBeNull();
   });
+
+  test('default_agent pointed at My Kortix (on): a default session runs its platform grant (all), so the writer must hold every action; left so, nothing is asked', async () => {
+    const { grantsOfManifestText } = await import('../projects/agents/grants');
+    // A governed workspace with no default_agent: a default session there is non-binding (null), as before.
+    const base = 'builtin_agents:\n  my_kortix: true\nagents:\n  n:\n    kortix_permissions: [project.read]\n';
+    const before = grantsOfManifestText(base);
+    const after = grantsOfManifestText(`default_agent: mykortix\n${base}`);
+    expect(await beyond(before, after)).toEqual({ target: 'default', action: 'project.delete', governance: false });
+    expect(await beyond(before, after, () => true)).toBeNull();
+    expect(await beyond(after, after)).toBeNull();
+  });
 });

@@ -96,8 +96,10 @@ export async function loadConnectionAudience(input: {
     const { sessionGuestVerdict } = await import('./secret-audience');
     const verdict = await sessionGuestVerdict(input.projectId, input.accountId, input.session.sessionId, input.agentId ?? null, input.session.callerIds);
     alone = verdict.alone;
-    // A guest in the chain: the audience resolves as that guest, never as the session's creator.
+    // A guest in the chain: the audience resolves as that guest, never as the session's creator. A chain a guest
+    // reached that holds no guest now (Strix review 12): as nobody, so no grant of the creator's reaches.
     if (verdict.guest) userId = verdict.guest;
+    else if (verdict.alone) userId = null;
   }
   const [grants, guest] = await Promise.all([
     iamAuthorize.loadObjectGrants(input.projectId, 'connection'),

@@ -3,6 +3,7 @@ import { appAccessGrants, appAgentAccessGrants, apps, serviceAccounts, type Agen
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { resolveShareSubject, type SecretGrant, type ShareSubject } from '../connectors/share';
 import { config } from '../config';
+import { logger } from '../lib/logger';
 import { requestMemo } from '../lib/request-context';
 import { authorize, PROJECT_ACTIONS } from '../iam';
 import { actingPrincipal, actorForToken, type Actor } from '../iam/actor';
@@ -333,7 +334,7 @@ export async function loadAppAgentGrants(appId: string): Promise<string[]> {
 export async function removeAgentsFromAppAllowLists(projectId: string, serviceAccountIds: readonly string[]): Promise<void> {
   const ids = [...new Set(serviceAccountIds)];
   if (ids.length === 0) return;
-  await db.transaction(async (tx) => {
+  const appIds = await db.transaction(async (tx) => {
     const removed = await tx
       .delete(appAgentAccessGrants)
       .where(and(
@@ -341,10 +342,20 @@ export async function removeAgentsFromAppAllowLists(projectId: string, serviceAc
         inArray(appAgentAccessGrants.appId, tx.select({ appId: apps.appId }).from(apps).where(eq(apps.projectId, projectId))),
       ))
       .returning({ appId: appAgentAccessGrants.appId });
-    const appIds = [...new Set(removed.map((row) => row.appId))];
-    if (appIds.length === 0) return;
-    await tx.update(apps).set({ accessRevision: sql`${apps.accessRevision} + 1`, updatedAt: new Date() }).where(inArray(apps.appId, appIds));
+    const lost = [...new Set(removed.map((row) => row.appId))];
+    if (lost.length === 0) return lost;
+    await tx.update(apps).set({ accessRevision: sql`${apps.accessRevision} + 1`, updatedAt: new Date() }).where(inArray(apps.appId, lost));
+    return lost;
   });
+  // Strix review 12: as an access-policy save, every viewer token these Apps hold dies now (the cookie is
+  // revision-checked; a minted token is not). After the commit; a failed revoke is logged, the removal stands.
+  if (appIds.length === 0) return;
+  const { revokeAppViewerTokens } = await import('./viewer');
+  for (const appId of appIds) {
+    await revokeAppViewerTokens(appId).catch((error: unknown) => {
+      logger.warn(`[apps] viewer-token revoke failed for ${appId} after an agent left its allow-list`, { error: String(error) });
+    });
+  }
 }
 
 /**

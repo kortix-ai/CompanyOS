@@ -66,6 +66,7 @@ import {
   isAgentSessionToken,
   type Actor,
   type PrincipalRef,
+  type TokenBinding,
 } from './actor';
 import { accountsView, accountKeyOfWorkspace } from '../workspaces/rows';
 
@@ -322,13 +323,17 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
   // never be able to lock an account out permanently.
   if (rec.isSuperAdmin) return allow('super_admin');
 
-  // AD88 (Strix reviews 9 to 11): while a guest stands in an agent session's request chain, the session acts under
+  // AD88 (Strix reviews 9 to 12): while a guest stands in a session token's request chain, the session acts under
   // the guest allow-list, whatever its agent's grant, ceiling or bound roles: it reads what is shared, chats, and uses
-  // shared agents and Apps. Every agent-session credential, governed (step 5a) or an activated ungoverned one that
-  // steps 7/8 decide as its service account. The chain is read only for an action outside the list.
-  if (actor.credential.kind === 'agent_session' && binding && !GUEST_CHAIN_ALLOWED.has(toLegacyAction(action))) {
+  // shared agents and Apps. Every session credential: governed (step 5a), an activated ungoverned one that steps 7/8
+  // decide as its service account, and one with no service account (a `pat` bound to a session, which steps 7/8
+  // decide as its user). The chain is read for every such request, an allowed action too: the read marks a session
+  // a guest reaches (`guestChainOf`), so the mark stays after the guest's reach ends.
+  if (binding && isAgentSessionToken(actor, binding)) {
     const projectId = (obj.type === 'project' ? obj.id : null) ?? binding.projectId;
-    if (projectId && (await guestInChain(actorChain(actor, binding.sessionId ?? null, projectId)))) return deny('guest_boundary');
+    if (projectId && (await guestInChain(actorChain(actor, binding.sessionId ?? null, projectId, binding))) && !GUEST_CHAIN_ALLOWED.has(toLegacyAction(action))) {
+      return deny('guest_boundary');
+    }
   }
 
   // 5a. AGENT PRINCIPAL (every governed grant, and every token that names its
@@ -1369,9 +1374,10 @@ export interface ChainInput {
 }
 
 /** The chain of `actor`, a session credential, in session `sessionId` of `projectId`. */
-export function actorChain(actor: Actor, sessionId: string | null, projectId: string): ChainInput {
+export function actorChain(actor: Actor, sessionId: string | null, projectId: string, binding?: TokenBinding | null): ChainInput {
   const onBehalfOf = actor.credential.kind === 'agent_session' ? (actor.credential.onBehalfOfUserId ?? null) : null;
-  return { accountId: actor.accountId, projectId, sessionId, callerIds: [actor.userId, onBehalfOf] };
+  // A session token with no service account (`pat`) carries its `on_behalf_of` on the binding (Strix review 12).
+  return { accountId: actor.accountId, projectId, sessionId, callerIds: [actor.userId, onBehalfOf, binding?.onBehalfOfUserId ?? null] };
 }
 
 /** The guests of a request chain ({@link guestChainOf}). */
@@ -1398,9 +1404,12 @@ export async function guestChainOf(input: ChainInput): Promise<GuestChain> {
   const callers = [...new Set(input.callerIds.filter((id): id is string => !!id))];
   const key = `guest-chain:${input.projectId}:${input.sessionId ?? ''}:${callers.join(',')}`;
   return requestMemo(key, async () => {
-    const chain = input.sessionId ? await sessionChainPeople(input.projectId, input.sessionId) : { people: [], marked: false };
+    const chain = input.sessionId
+      ? await sessionChainPeople(input.accountId, input.projectId, input.sessionId)
+      : { people: [], marked: false, anyGuest: true };
     const people = [...new Set([...callers, ...chain.people])];
-    const verdicts = await Promise.all(people.map((id) => userIsGuestIn(id, input.accountId, input.projectId)));
+    // An account that holds no guest role has no guest to find: no person is read.
+    const verdicts = chain.anyGuest ? await Promise.all(people.map((id) => userIsGuestIn(id, input.accountId, input.projectId))) : people.map(() => false);
     const guests = people.filter((_, i) => verdicts[i]);
     if (input.sessionId && guests.length > 0 && !chain.marked) await markGuestReached(input.projectId, input.sessionId);
     return { guests, marked: chain.marked || guests.length > 0 };
@@ -1439,7 +1448,7 @@ export async function guestInChain(input: ChainInput): Promise<boolean> {
  * starters, and whether one of them carries the guest mark. Raw SQL: suites
  * stub `@kortix/db` with explicit export lists.
  */
-async function sessionChainPeople(projectId: string, sessionId: string): Promise<{ people: string[]; marked: boolean }> {
+async function sessionChainPeople(accountId: string, projectId: string, sessionId: string): Promise<{ people: string[]; marked: boolean; anyGuest: boolean }> {
   const starter = (a: string) => sql.raw(`coalesce(${a}.parent_session_id, ${a}.metadata->>'spawned_by_session')`);
   const result = await db.execute(sql`
     with recursive chain(session_id, starter, created_by, group_id, space_id, marked, depth) as (
@@ -1467,16 +1476,55 @@ async function sessionChainPeople(projectId: string, sessionId: string): Promise
              union
              select cm.user_id::text from kortix.project_space_members cm
               where cm.space_id in (select c6.space_id from chain c6 where c6.space_id is not null)
-           ) as "people"
+             union
+             -- Strix review 12: the person who made the Space, and who made the channel or holds the DM, has no member row.
+             select g.created_by::text from kortix.project_session_groups g
+              where g.group_id in (select c7.group_id from chain c7 where c7.group_id is not null) and g.created_by is not null
+             union
+             select sp.created_by::text from kortix.project_spaces sp
+              where sp.space_id in (select c8.space_id from chain c8 where c8.space_id is not null) and sp.created_by is not null
+             union
+             select sp.dm_user_id::text from kortix.project_spaces sp
+              where sp.space_id in (select c9.space_id from chain c9 where c9.space_id is not null) and sp.dm_user_id is not null
+           ) as "people",
+           exists (select 1 from kortix.role_assignments ra
+                     join kortix.roles r on r.role_id = ra.role_id
+                    where ra.account_id = ${accountId}::uuid and r.account_id is null and r.key = 'guest') as "anyGuest"
       from chain c`);
-  const rows = (result as unknown as { rows?: Array<{ marked: boolean; people: string[] | null }> }).rows ?? (result as unknown as Array<{ marked: boolean; people: string[] | null }>);
-  return { people: rows[0]?.people ?? [], marked: rows[0]?.marked === true };
+  type Row = { marked: boolean; people: string[] | null; anyGuest: boolean };
+  const rows = (result as unknown as { rows?: Row[] }).rows ?? (result as unknown as Row[]);
+  // No session row: no people, and the callers are still read.
+  return { people: rows[0]?.people ?? [], marked: rows[0]?.marked === true, anyGuest: rows[0]?.anyGuest !== false };
 }
 
 /** How far up the chain of starters {@link sessionChainPeople} reads (drives/session-reach.ts `STARTER_DEPTH`). */
 const GUEST_CHAIN_DEPTH = 32;
 
 /** Sets the guest mark of session `sessionId` once. A write failure leaves the read's verdict standing. */
+/**
+ * AD88 (Strix review 12): the guest mark of a turn, before the box gets it.
+ * A turn that a guest sends (`people`: the prompter and the delivery's
+ * person), or that a session a guest reached wrote (`viaSessionIds`: a peer
+ * message, a subagent's report), marks session `sessionId`, as does a guest
+ * in its chain now. A guest's prompt reads no audience and may ask no
+ * action outside the allow-list, so without this the guest leaves no mark.
+ */
+export async function markSessionGuestReachedByTurn(input: {
+  sessionId: string;
+  people: readonly (string | null | undefined)[];
+  viaSessionIds?: readonly string[];
+}): Promise<void> {
+  const via = [...new Set(input.viaSessionIds ?? [])].filter((id) => id && id !== input.sessionId);
+  const [row] = (await db.execute<{ account_id: string; project_id: string; via_marked: boolean }>(sql`
+    select s.account_id::text as account_id, s.project_id::text as project_id,
+           ${via.length === 0 ? sql`false` : sql`exists (select 1 from kortix.project_sessions v
+              where v.session_id in (${sql.join(via.map((id) => sql`${id}`), sql`, `)}) and v.guest_reached_at is not null)`} as via_marked
+      from kortix.project_sessions s where s.session_id = ${input.sessionId}`)) as unknown as Array<{ account_id: string; project_id: string; via_marked: boolean }>;
+  if (!row) return;
+  if (row.via_marked) return markGuestReached(row.project_id, input.sessionId);
+  await guestChainOf({ accountId: row.account_id, projectId: row.project_id, sessionId: input.sessionId, callerIds: input.people });
+}
+
 async function markGuestReached(projectId: string, sessionId: string): Promise<void> {
   await db
     .execute(sql`

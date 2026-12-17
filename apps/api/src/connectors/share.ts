@@ -120,10 +120,17 @@ export async function resolveCallSubject(
   session: { sessionId: string | null; agentName: string | null },
 ): Promise<ShareSubject & { sessionStandsIn?: boolean }> {
   const subject = await resolveShareSubject(userId, scope);
-  if (!subject.guest || !session.sessionId) return subject;
+  if (!session.sessionId) return subject;
+  // AD88 (Strix review 12): the one guest predicate, as the secrets and the connection audience read it. A guest in
+  // the session's chain (the caller, or anyone who reaches the session): the call resolves as that guest, and the
+  // agent stands in only while it does for every guest of the chain.
+  const { guestChainOf, guestVerdictOf } = await import('../iam/authorize');
+  const chain = await guestChainOf({ ...scope, sessionId: session.sessionId, callerIds: [userId] });
+  if (!chain.marked) return subject;
   const name = session.agentName ?? (await sessionAgentName(session.sessionId));
-  const { sessionStandsInFor } = await import('../iam/authorize');
-  return { ...subject, sessionStandsIn: await sessionStandsInFor(userId, scope.accountId, scope.projectId, { name }) };
+  const verdict = await guestVerdictOf(chain, scope.accountId, scope.projectId, { name });
+  const as = verdict.guest && verdict.guest !== userId ? await resolveShareSubject(verdict.guest, scope) : subject;
+  return { ...as, guest: true, sessionStandsIn: !verdict.alone };
 }
 
 async function sessionAgentName(sessionId: string): Promise<string | null> {

@@ -144,7 +144,7 @@ export async function secretAudienceSubject(input: {
   const { resolveSessionPersonalOwner } = await import('./personal-resources');
   const agentRead = sessionAgentId(input.sessionId);
   agentRead.catch(() => undefined);
-  const [owner, agentId, alone] = await Promise.all([
+  const [owner, agentId, verdict] = await Promise.all([
     resolveSessionPersonalOwner({
       projectId: input.projectId,
       sessionId: input.sessionId,
@@ -154,14 +154,16 @@ export async function secretAudienceSubject(input: {
     }),
     agentRead,
     // Strix review 9: the guest verdict asks about the agent whose grants the audience uses.
-    agentRead.then((id) => sessionActsForGuestAlone(input.projectId, input.accountId ?? null, input.sessionId!, id)),
+    agentRead.then((id) => sessionGuestVerdict(input.projectId, input.accountId ?? null, input.sessionId!, id)),
   ]);
   const personId = owner && !(await sessionReachedByOthers(input.sessionId)) ? owner : null;
   // AD88 (Strix reviews 7 and 8): the agent stands in for a guest only while
   // they may still run it, whatever the session's visibility. A member demoted
   // to guest, or a guest whose share of the agent was taken back, is the guest
   // alone: no agent, and no value open to everyone.
-  if (alone) return { personId, agentId: null, guest: true };
+  // The subject is the chain's guest, or nobody when a chain a guest reached holds none now (Strix review 12):
+  // never the creator, whose grants and manager reach would match.
+  if (verdict.alone) return { personId: verdict.guest, agentId: null, guest: true };
   return { personId, agentId };
 }
 
@@ -284,7 +286,8 @@ export async function loadSecretReach(input: {
     accountId && input.subject.personId
       ? await iamAuthorize.resolvePrincipal({ type: 'user', id: input.subject.personId }, accountId)
       : null;
-  const personIsManager = record?.kind === 'member' && iamAuthorize.isImplicitManager(record.accountRoleKey ?? null);
+  // A guest's subject never holds the manager reach (Strix review 12).
+  const personIsManager = !personIsGuest && record?.kind === 'member' && iamAuthorize.isImplicitManager(record.accountRoleKey ?? null);
   const subject = { ...input.subject, groupIds: new Set(record?.groupIds ?? []), personIsManager, personIsGuest };
   return (secretId) => secretReachOf(grants.get(secretId), subject);
 }

@@ -432,6 +432,8 @@ export async function bindSessionTurnIdentity(input: {
   `);
   const tokens = rows.filter((row) => row.token_id !== null);
   for (const row of tokens) loadTokenBinding.invalidate(row.token_id!);
+  // AD88 (Strix review 12): a guest's prompt marks the session before the box gets it.
+  await markSessionGuestReachedByTurn({ sessionId: input.sessionId, people: [input.prompterUserId] });
   // Every turn of another person, and every turn on a marked session, drops
   // the creator's personal folders first, not only the turn that sets the
   // mark: an earlier turn's drop may have failed, or come before this rule.
@@ -513,8 +515,16 @@ function turnMarksSql(alias: 'n' | 's', author: SQL | null): SQL {
  * prompt routes mark in `bindSessionTurnIdentity`. Returns true when it set
  * the mark now.
  */
+/** iam/authorize.ts `markSessionGuestReachedByTurn`, loaded on use: suites that stub `iam/authorize` link this module. */
+async function markSessionGuestReachedByTurn(input: { sessionId: string; people: readonly (string | null)[]; viaSessionIds?: readonly string[] }): Promise<void> {
+  const { markSessionGuestReachedByTurn: mark } = await import('../../iam/authorize');
+  await mark(input);
+}
+
 export async function markSessionReachedByTurn(input: { sessionId: string; author: string | null; viaSessionIds?: readonly string[] }): Promise<boolean> {
   const via = [...new Set(input.viaSessionIds ?? [])].filter((id) => id && id !== input.sessionId);
+  // AD88 (Strix review 12): a turn a guest sends, or a session a guest reached writes, marks the session first.
+  await markSessionGuestReachedByTurn({ sessionId: input.sessionId, people: [input.author], viaSessionIds: via });
   const rows = await db.execute<{ marked: boolean }>(
     markReachedByTurnSql(input.sessionId, input.author === null ? null : sql`${input.author}::uuid`, via),
   );

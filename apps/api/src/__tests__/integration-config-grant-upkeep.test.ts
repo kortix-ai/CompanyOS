@@ -458,6 +458,17 @@ describe('an App allow-list names an agent by the service account kept for its n
     expect(await listed()).toEqual([]);
   });
 
+  test('Strix review 12: a deleted agent leaves the allow-list and every viewer token the App holds dies at once, not when it expires', async () => {
+    const { w, appId, listed } = await appWorld('drafter');
+    const { mintAppViewerToken } = await import('../apps/viewer');
+    const { validateOAuthAccessToken } = await import('../oauth/access-token');
+    const minted = await mintAppViewerToken({ appId, accountId: w.accountId, name: 'Synthetic app', viewerTokenScope: 'api' }, w.owner);
+    expect((await validateOAuthAccessToken(minted!.accessToken)).isValid).toBe(true);
+    await save(w, [], ['agents/drafter.yaml']);
+    expect(await listed()).toEqual([]);
+    expect((await validateOAuthAccessToken(minted!.accessToken)).isValid).toBe(false);
+  });
+
   test('a new agent whose name is still on an allow-list (an entry a failed cleanup left) starts on none', async () => {
     const { w, listed } = await appWorld('scribe');
     await save(w, [{ path: 'agents/scribe.yaml', content: agentFile('scribe', LISTS.reader!) }]);

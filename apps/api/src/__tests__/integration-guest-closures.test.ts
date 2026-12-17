@@ -80,7 +80,7 @@ import { app } from '../index';
 import { actorForToken, actorForUser } from '../iam/actor';
 import { ACCOUNT_ACTIONS, PROJECT_ACTIONS } from '../iam/actions';
 import { config } from '../config';
-import { authorize, clearAuthorizeCaches, GUEST_CHAIN_ALLOWED, guestInChain, listAccessible, userIsGuestIn, workspaceRoleFor } from '../iam/authorize';
+import { authorize, clearAuthorizeCaches, GUEST_CHAIN_ALLOWED, guestChainOf, guestInChain, listAccessible, userIsGuestIn, workspaceRoleFor } from '../iam/authorize';
 import { listAssignments } from '../iam/assignments';
 import { filterSessionRecipients, loadSessionAccessRows, mayPromptSessions, maySeeSessions } from '../notifications/access';
 import { auditSearchOpenToSql } from '../projects/lib/private-work';
@@ -100,6 +100,9 @@ import { approvalPreviewCaller } from '../connectors/approval-enrich-pending';
 import { kortixAgentMcpUrl } from '../connectors/kortix-agent/host';
 import { resolveSessionConnectorConnectionOutcome } from '../projects/lib/session-connector-bindings';
 import { principalMayUseConnector } from '../connectors/principal-access';
+import { resolveCallSubject } from '../connectors/share';
+import { reachBeforeTurn } from '../projects/session-lifecycle/turn-reach';
+import { bindSessionTurnIdentity } from '../projects/lib/on-behalf-of';
 import { flushAuditEvents, recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
 import { ensureProjectDrive, planSessionDrives, sessionGroupOf, sessionSpaceFolder, setFolderGrant } from '../drives/service';
@@ -1128,6 +1131,136 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
       await db.delete(projectSessionGrants).where(inArray(projectSessionGrants.sessionId, Object.values(ids)));
       await db.delete(projectSessions).where(inArray(projectSessions.sessionId, Object.values(ids)));
       await db.delete(roleAssignments).where(inArray(roleAssignments.assignmentId, grantIds));
+    }
+  });
+
+  test('Strix review 12: a session token with no service account (a PAT credential) acts under the guest allow-list too; the same token in a session no guest reaches does not', async () => {
+    const ids = { shared: crypto.randomUUID(), alone: crypto.randomUUID() };
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted' as const, metadata: {}, createdBy: MEMBER, agentName: 'worker' };
+    await db.insert(projectSessions).values(Object.values(ids).map((sessionId) => ({ ...base, sessionId, branchName: sessionId })));
+    await db.insert(sessionSandboxes).values(Object.values(ids).map((sessionId) => ({ sandboxId: crypto.randomUUID(), sessionId, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${sessionId.slice(0, 8)}`, status: 'active' as const })));
+    await db.insert(projectSessionGrants).values({ sessionId: ids.shared, principalType: 'member', principalId: GUEST });
+    const project = { type: 'project', id: sole.project_id } as const;
+    const tokenIn = async (sessionId: string) => {
+      const minted = await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId, onBehalfOfUserId: MEMBER, name: 'guest-closures-pat' });
+      return actorForToken(MEMBER, sole.account_id, minted.tokenId, { sessionId });
+    };
+    try {
+      const shared = await tokenIn(ids.shared);
+      expect(shared.credential.kind).toBe('pat');
+      expect((await authorize(shared, 'project.trigger.create', project)).reason).toBe('guest_boundary');
+      expect((await authorize(await tokenIn(ids.alone), 'project.trigger.create', project)).reason).not.toBe('guest_boundary');
+    } finally {
+      await db.delete(projectSessionGrants).where(inArray(projectSessionGrants.sessionId, Object.values(ids)));
+    }
+  });
+
+  test('Strix review 12: the guest who made a Space, a channel or a DM is in the chain of every session in it, with no member row', async () => {
+    const SPACE = crypto.randomUUID();
+    const CHANNEL = crypto.randomUUID();
+    const DM = crypto.randomUUID();
+    await db.insert(projectSessionGroups).values({ groupId: SPACE, accountId: sole.account_id, projectId: sole.project_id, name: 'Synthetic guest-made space', position: 7, visibility: 'private', createdBy: GUEST });
+    await db.insert(projectSpaces).values([
+      { spaceId: CHANNEL, accountId: sole.account_id, projectId: sole.project_id, kind: 'channel', slug: `r12-${CHANNEL.slice(0, 6)}`, name: 'r12', createdBy: GUEST, visibility: 'public' },
+      { spaceId: DM, accountId: sole.account_id, projectId: sole.project_id, kind: 'dm', slug: null, name: 'r12 dm', createdBy: MEMBER, dmUserId: GUEST, dmAgentName: 'worker' },
+    ]);
+    const ids = { space: crypto.randomUUID(), channel: crypto.randomUUID(), dm: crypto.randomUUID() };
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'private' as const, metadata: {}, createdBy: MEMBER, agentName: 'worker' };
+    await db.insert(projectSessions).values([
+      { ...base, sessionId: ids.space, branchName: ids.space, groupId: SPACE },
+      { ...base, sessionId: ids.channel, branchName: ids.channel, spaceId: CHANNEL },
+      { ...base, sessionId: ids.dm, branchName: ids.dm, spaceId: DM },
+    ]);
+    try {
+      for (const [way, sessionId] of Object.entries(ids)) {
+        const chain = await guestChainOf({ accountId: sole.account_id, projectId: sole.project_id, sessionId, callerIds: [MEMBER] });
+        expect({ way, guests: chain.guests, marked: chain.marked }).toEqual({ way, guests: [GUEST], marked: true });
+      }
+    } finally {
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, Object.values(ids)));
+      await db.delete(projectSpaces).where(inArray(projectSpaces.spaceId, [CHANNEL, DM]));
+      await db.delete(projectSessionGroups).where(eq(projectSessionGroups.groupId, SPACE));
+    }
+  });
+
+  test('Strix review 12: a connector call of a member in a session a guest reaches resolves as the guest alone; in the member\'s own session it does not', async () => {
+    const ids = { shared: crypto.randomUUID(), alone: crypto.randomUUID() };
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted' as const, metadata: {}, createdBy: MEMBER, agentName: 'worker' };
+    await db.insert(projectSessions).values(Object.values(ids).map((sessionId) => ({ ...base, sessionId, branchName: sessionId })));
+    await db.insert(projectSessionGrants).values({ sessionId: ids.shared, principalType: 'member', principalId: GUEST });
+    const scope = { accountId: sole.account_id, projectId: sole.project_id };
+    try {
+      const shared = await resolveCallSubject(MEMBER, scope, { sessionId: ids.shared, agentName: 'worker' });
+      expect({ guest: shared.guest, sessionStandsIn: shared.sessionStandsIn }).toEqual({ guest: true, sessionStandsIn: false });
+      expect(principalMayUseConnector({ subject: shared, sessionId: ids.shared } as never, 'example-tool')).toBe(false);
+      const alone = await resolveCallSubject(MEMBER, scope, { sessionId: ids.alone, agentName: 'worker' });
+      expect(alone.guest).toBe(false);
+    } finally {
+      await db.delete(projectSessionGrants).where(inArray(projectSessionGrants.sessionId, Object.values(ids)));
+    }
+  });
+
+  test("Strix review 12: a guest's turn marks the session before the box gets it; the mark stays after the share is taken back", async () => {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted', metadata: {}, createdBy: MEMBER, agentName: 'worker', sessionId, branchName: sessionId });
+    await db.insert(projectSessionGrants).values({ sessionId, principalType: 'member', principalId: GUEST });
+    const markOf = async () => (await db.select({ at: projectSessions.guestReachedAt }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.at ?? null;
+    try {
+      expect(await markOf()).toBeNull();
+      // The prompt route binds the turn to the guest who sends it.
+      await bindSessionTurnIdentity({ accountId: sole.account_id, sessionId, prompterUserId: GUEST });
+      expect(await markOf()).toBeInstanceOf(Date);
+      // A steer of the guest into a running turn, on a session not marked yet.
+      await db.update(projectSessions).set({ guestReachedAt: null }).where(eq(projectSessions.sessionId, sessionId));
+      await reachBeforeTurn({ sessionId, source: 'ui', userId: GUEST, prompter: GUEST, fromSessions: [], steer: true });
+      expect(await markOf()).toBeInstanceOf(Date);
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
+    }
+  });
+
+  test('Strix review 12: an allowed call of a session a guest reaches marks it too; after the share is taken back the session stays under the allow-list', async () => {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted', metadata: {}, createdBy: MEMBER, agentName: 'scout', sessionId, branchName: sessionId });
+    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${sessionId.slice(0, 8)}`, status: 'active' });
+    await db.insert(projectSessionGrants).values({ sessionId, principalType: 'member', principalId: GUEST });
+    const minted = await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId, serviceAccountId: SCOUT_SA, onBehalfOfUserId: MEMBER, name: 'guest-closures-allowed', agentGrant: { agent: 'scout', permissions: 'all', connectors: [], env: 'all' } as never });
+    const project = { type: 'project', id: sole.project_id } as const;
+    try {
+      const actor = await actorForToken(MEMBER, sole.account_id, minted.tokenId, { sessionId });
+      expect((await authorize(actor, 'project.session.read', project)).reason).not.toBe('guest_boundary');
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
+      clearAuthorizeCaches();
+      expect((await authorize(await actorForToken(MEMBER, sole.account_id, minted.tokenId, { sessionId }), 'project.trigger.create', project)).reason).toBe('guest_boundary');
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
+    }
+  });
+
+  test('Strix review 12: a session a guest reached and no guest reaches now resolves with no person: no account granted to its creator, no manager reach', async () => {
+    const connectorId = crypto.randomUUID();
+    const connectionId = crypto.randomUUID();
+    const ids = { marked: crypto.randomUUID(), plain: crypto.randomUUID(), owners: crypto.randomUUID() };
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'private' as const, metadata: {}, agentName: 'worker' };
+    await db.insert(projectSessions).values([
+      { ...base, sessionId: ids.marked, branchName: ids.marked, createdBy: MEMBER, guestReachedAt: new Date() },
+      { ...base, sessionId: ids.plain, branchName: ids.plain, createdBy: MEMBER },
+      { ...base, sessionId: ids.owners, branchName: ids.owners, createdBy: OWNER, guestReachedAt: new Date() },
+    ]);
+    await db.insert(connectors).values({ connectorId, accountId: sole.account_id, projectId: sole.project_id, slug: 'r12-crm', name: 'CRM', providerType: 'mcp', config: { url: 'https://example.test/mcp', auth: { type: 'none' } } });
+    await db.insert(connectorConnections).values({ connectionId, accountId: sole.account_id, projectId: sole.project_id, connectorId, label: 'CRM (crm@example.test)', status: 'active', ownerType: 'project', isDefault: true });
+    await assignRole(SYSTEM_ACTOR, sole.account_id, { principal: { type: 'user', id: MEMBER }, roleKey: 'agent-user', scope: { type: 'project', id: sole.project_id }, object: { type: 'connection', id: connectionId } });
+    clearAuthorizeCaches();
+    const reach = async (sessionId: string) =>
+      (await loadConnectionAudience({ projectId: sole.project_id, accountId: sole.account_id, userId: MEMBER, agentId: WORKER_SA, session: { sessionId, callerIds: [MEMBER] } }))(connectionId);
+    try {
+      expect(await reach(ids.plain)).toBe('in');
+      expect(await reach(ids.marked)).toBe('out');
+      const subject = await secretAudienceSubject({ projectId: sole.project_id, accountId: sole.account_id, sessionId: ids.owners });
+      expect(subject).toEqual({ personId: null, agentId: null, guest: true });
+    } finally {
+      await db.delete(connectorConnections).where(eq(connectorConnections.connectorId, connectorId));
+      await db.delete(connectors).where(eq(connectors.connectorId, connectorId));
     }
   });
 

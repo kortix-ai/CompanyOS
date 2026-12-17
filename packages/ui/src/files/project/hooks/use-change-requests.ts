@@ -155,7 +155,7 @@ export function usePrefetchChangeRequest() {
   const qc = useQueryClient();
   const ctx = useProjectContext();
   const projectId = ctx?.projectId ?? '';
-  return (crId: string, options?: { mergePreview?: boolean }) => {
+  return (crId: string, options?: { mergePreview?: boolean; headRef?: string }) => {
     if (!projectId || !crId) return;
     void qc.prefetchQuery({
       queryKey: changeRequestKeys.detail(projectId, crId),
@@ -164,7 +164,7 @@ export function usePrefetchChangeRequest() {
     });
     void qc.prefetchQuery({
       queryKey: changeRequestKeys.diff(projectId, crId),
-      queryFn: () => readDiffWithRevision(qc, projectId, crId),
+      queryFn: () => readDiffWithRevision(qc, projectId, crId, options?.headRef),
       staleTime: DIFF_STALE_MS,
     });
     // Review's Merge waits on this check: an open change asks for it too.
@@ -285,18 +285,20 @@ const DIFF_STALE_MS = 10_000;
  *
  * A cached record (a detail, or a list row of any age) gives the `head_ref`:
  * a git change request never becomes held, so its diff reads alone and pairs
- * no revision. A held change, or one with no cached record, reads its record
- * first. A refetch of this query reads both again, as one pair.
+ * no revision. With no cached record, `headRef` (the caller's Review item
+ * carries it) gives it instead. A held change, or one with neither, reads its
+ * record first. A refetch of this query reads both again, as one pair.
  */
 async function readDiffWithRevision(
   qc: QueryClient,
   projectId: string,
   crId: string,
+  headRef?: string,
 ): Promise<ChangeRequestDiffWithRevision> {
   const cached =
     qc.getQueryData<ChangeRequestDetailResponse>(changeRequestKeys.detail(projectId, crId))?.change_request ??
     cachedChangeRequest(qc, projectId, crId)?.data.change_request;
-  return fetchChangeRequestDiffWithRevision(projectId, crId, cached?.head_ref);
+  return fetchChangeRequestDiffWithRevision(projectId, crId, cached ? cached.head_ref : headRef);
 }
 
 /**
@@ -356,8 +358,10 @@ export function useChangeRequest(crId: string | null, options?: { enabled?: bool
 /**
  * The diff of `crId`. Its cache entry also holds the revision an accept names
  * (`readDiffWithRevision`); `useMergeChangeRequest` reads it from there.
+ * `headRef`: the change request's `head_ref` when the caller already knows it
+ * (a Review item); a git one lets a cold diff skip reading the record first.
  */
-export function useChangeRequestDiff(crId: string | null) {
+export function useChangeRequestDiff(crId: string | null, headRef?: string) {
   const ctx = useProjectContext();
   const qc = useQueryClient();
   const projectId = ctx?.projectId ?? '';
@@ -365,7 +369,7 @@ export function useChangeRequestDiff(crId: string | null) {
     queryKey: crId
       ? changeRequestKeys.diff(projectId, crId)
       : ['project-files', 'change-requests', 'diff', 'idle'],
-    queryFn: () => readDiffWithRevision(qc, projectId, crId as string),
+    queryFn: () => readDiffWithRevision(qc, projectId, crId as string, headRef),
     enabled: Boolean(projectId && crId),
     staleTime: DIFF_STALE_MS,
     select: selectDiff,

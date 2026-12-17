@@ -1,0 +1,275 @@
+/**
+ * KRTX-5823: a cold Review pane for a git change reads its diff right away.
+ * The Review item already carries the change's `head_ref`; the pane passes it
+ * to the diff read, so the diff does not wait on a second read of the change
+ * request. The pane's own detail read and merge check still run.
+ *
+ * Runs the real pane and the real data hooks against `happy-dom`; only the
+ * network is fake. Every change request read is held open until the test
+ * releases it, so "the diff started before any record answered" is observable.
+ */
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+
+Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
+
+const win = new Window({ width: 1440, height: 900 });
+const globals = globalThis as Record<string, unknown>;
+globals.window = win;
+globals.document = win.document;
+globals.navigator = win.navigator;
+globals.location = win.location;
+globals.history = win.history;
+globals.localStorage = win.localStorage;
+globals.customElements = win.customElements;
+globals.getComputedStyle = win.getComputedStyle.bind(win);
+globals.requestAnimationFrame = (cb: () => void) => setTimeout(cb, 0);
+globals.cancelAnimationFrame = (id: number) => clearTimeout(id);
+for (const key of Object.getOwnPropertyNames(win)) {
+  if (/^[A-Z]/.test(key) && !(key in globals)) globals[key] = Reflect.get(win, key);
+}
+for (const key of ['Event', 'CustomEvent', 'FocusEvent', 'KeyboardEvent', 'MouseEvent', 'PointerEvent']) {
+  globals[key] = Reflect.get(win, key);
+}
+
+const { configureKortix } = await import('@kortix/sdk');
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+const { ProjectFilesProvider } = await import('../../files/project/context');
+const { changeRequestKeys } = await import('../../files/project/hooks/use-change-requests');
+const { MOCK_ITEMS } = await import('./mock-data');
+const { ReviewDetail } = await import('./review-detail');
+type ReviewItem = (typeof MOCK_ITEMS)[number];
+type QueryClientT = InstanceType<typeof QueryClient>;
+
+const PERSON = '33333333-2222-4333-8444-555555555555';
+const recordOf = (headRef: string, revision?: number) => ({
+  cr_id: 'cr-1',
+  account_id: 'a1',
+  project_id: 'p1',
+  number: 7,
+  title: 'Tidy the footer',
+  description: '',
+  base_ref: 'main',
+  head_ref: headRef,
+  status: 'open',
+  origin_session_id: null,
+  created_by: PERSON,
+  metadata:
+    revision === undefined
+      ? {}
+      : {
+          held_change: {
+            base: 'vc_base1',
+            author: { kind: 'person', id: PERSON, label: 'member@example.test' },
+            reason: 'config_level_insufficient',
+            detail: null,
+            revision,
+          },
+        },
+  created_at: '2026-12-04T08:00:00.000Z',
+  updated_at: '2026-12-04T08:00:00.000Z',
+});
+const DIFF = {
+  cr_id: 'cr-1',
+  base_ref: 'main',
+  head_ref: 'session/footer',
+  base_sha: 'b'.repeat(40),
+  head_sha: 'c'.repeat(40),
+  merge_base: 'b'.repeat(40),
+  files: [{ path: 'site/footer-links.tsx', status: 'modified', additions: 2, deletions: 1 }],
+  files_changed: 1,
+  additions: 2,
+  deletions: 1,
+  patch:
+    'diff --git a/site/footer-links.tsx b/site/footer-links.tsx\n--- a/site/footer-links.tsx\n+++ b/site/footer-links.tsx\n@@ -1 +1,2 @@\n-old footer\n+new footer\n+second line\n',
+};
+const PREVIEW = { can_merge: true, is_up_to_date: false, conflicts: [], files_changed: 1 };
+
+/** Every request the pane made, in order, as `<last two path segments>`. */
+const calls: string[] = [];
+/** What a read of the change request answers. */
+let record = recordOf('session/footer');
+/** What the diff route answers. */
+let diffStatus = 200;
+/** Change request reads wait on this until the test calls `release()`. */
+let release: () => void = () => {};
+let held: Promise<void> = Promise.resolve();
+
+configureKortix({
+  backendUrl: 'http://api.example.test/v1',
+  getToken: async () => 'synthetic',
+  fetch: async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const path = url.pathname.split('/').slice(-2).join('/');
+    calls.push(`${method} ${path}`);
+    if (method !== 'GET') throw new Error(`unexpected ${method} ${url.pathname}`);
+    if (path === 'cr-1/diff') {
+      return diffStatus === 200
+        ? Response.json(DIFF)
+        : Response.json({ error: 'Branch not found' }, { status: diffStatus });
+    }
+    if (path === 'cr-1/merge-preview') return Response.json(PREVIEW);
+    if (path === 'change-requests/cr-1') {
+      await held;
+      return Response.json({ change_request: record });
+    }
+    return Response.json({});
+  },
+});
+
+const base = MOCK_ITEMS.find((item) => item.id === 'rv-change-1') as Extract<ReviewItem, { kind: 'change' }>;
+const itemWith = (headRef: string) =>
+  ({
+    ...base,
+    id: 'cr:cr-1',
+    status: 'needs_you',
+    detail: {
+      ...base.detail,
+      crId: 'cr-1',
+      number: 7,
+      filesChanged: 1,
+      advanced: { ...base.detail.advanced, headRef, headSha: '', files: [], additions: 0, deletions: 0 },
+    },
+  }) as ReviewItem;
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+let client: QueryClientT;
+
+beforeEach(() => {
+  calls.length = 0;
+  record = recordOf('session/footer');
+  diffStatus = 200;
+  held = new Promise((resolve) => {
+    release = resolve;
+  });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+});
+
+afterEach(async () => {
+  release();
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+  client.clear();
+  document.body.innerHTML = '';
+});
+
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
+async function mount(headRef: string) {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => {
+    root!.render(
+      <QueryClientProvider client={client}>
+        <ProjectFilesProvider value={{ projectId: 'p1', ref: '', defaultBranch: 'main' }}>
+          <ReviewDetail
+            item={itemWith(headRef)}
+            actions={{ resolve() {}, decideAction() {}, connected: true, allows: () => true }}
+            onBack={() => {}}
+            onResolved={() => {}}
+          />
+        </ProjectFilesProvider>
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+}
+
+const count = (path: string) => calls.filter((c) => c === `GET ${path}`).length;
+const text = () => host?.textContent ?? '';
+const diffEntry = () =>
+  client.getQueryData<{ diff: unknown; revision?: number }>(changeRequestKeys.diff('p1', 'cr-1'));
+
+describe('a cold Review pane for a change', () => {
+  test('a git change: the diff starts while the one detail read is still open', async () => {
+    await mount('session/footer');
+    // The pane's own detail read is in flight; the diff did not wait for a second one.
+    expect(count('change-requests/cr-1')).toBe(1);
+    expect(count('cr-1/diff')).toBe(1);
+    expect(count('cr-1/merge-preview')).toBe(1);
+    expect(text()).toContain('footer-links.tsx');
+
+    release();
+    await settle();
+    expect(count('change-requests/cr-1')).toBe(1);
+    // Body, counts and file list share one diff read.
+    expect(count('cr-1/diff')).toBe(1);
+    // The file list and the counts both come from that diff (the item itself reports no files).
+    expect(text()).toContain('footer-links.tsx');
+    expect(text()).toContain('1 file+2−1');
+    expect(diffEntry()).toEqual({ diff: DIFF });
+  });
+
+  test('a suggestion: its record is read before the diff, and the diff pairs that revision', async () => {
+    record = recordOf('held:person', 4);
+    await mount('held:person');
+    expect(count('cr-1/diff')).toBe(0);
+    expect(count('change-requests/cr-1')).toBe(2);
+
+    release();
+    await settle();
+    expect(calls.indexOf('GET cr-1/diff')).toBeGreaterThan(calls.indexOf('GET change-requests/cr-1'));
+    expect(count('cr-1/diff')).toBe(1);
+    expect(diffEntry()?.revision).toBe(4);
+  });
+
+  test('a suggestion whose revision moved since the item loaded pairs the newer revision', async () => {
+    record = recordOf('held:person', 9);
+    await mount('held:person');
+    release();
+    await settle();
+    expect(diffEntry()?.revision).toBe(9);
+  });
+
+  test('an unknown head ref: the record is read before the diff', async () => {
+    await mount('');
+    expect(count('cr-1/diff')).toBe(0);
+    expect(count('change-requests/cr-1')).toBe(2);
+
+    release();
+    await settle();
+    expect(count('cr-1/diff')).toBe(1);
+    expect(text()).toContain('footer-links.tsx');
+  });
+
+  test('a cached record keeps its precedence: a cached git detail reads the diff alone', async () => {
+    client.setQueryData(changeRequestKeys.detail('p1', 'cr-1'), { change_request: recordOf('session/footer') });
+    await mount('session/footer');
+    expect(count('change-requests/cr-1')).toBe(0);
+    expect(count('cr-1/diff')).toBe(1);
+    expect(text()).toContain('footer-links.tsx');
+  });
+
+  test('a cached held record beats a git head ref on the item: the record is read first', async () => {
+    record = recordOf('held:person', 6);
+    client.setQueryData(changeRequestKeys.detail('p1', 'cr-1'), { change_request: recordOf('held:person', 5) });
+    await mount('session/footer');
+    expect(count('cr-1/diff')).toBe(0);
+
+    release();
+    await settle();
+    expect(count('cr-1/diff')).toBe(1);
+    expect(diffEntry()?.revision).toBe(6);
+  });
+
+  test('a missing branch: the diff read fails once, the pane shows no files and still offers Merge', async () => {
+    diffStatus = 404;
+    await mount('session/gone');
+    release();
+    await settle();
+    expect(count('cr-1/diff')).toBe(1);
+    expect(client.getQueryState(changeRequestKeys.diff('p1', 'cr-1'))?.status).toBe('error');
+    expect(text()).not.toContain('footer-links.tsx');
+    expect(text()).toContain('Merge it');
+  });
+});

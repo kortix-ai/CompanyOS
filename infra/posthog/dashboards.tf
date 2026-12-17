@@ -55,6 +55,18 @@ locals {
       { key = "paid", value = ["false"], operator = "exact", type = "event" },
     ]
   }
+  # A trial's first charge the bank declined. attempt = 1 counts each trial once; Stripe retries up to 3 more times.
+  trial_charge_declined = {
+    kind        = "EventsNode"
+    event       = "payment_failed"
+    name        = "payment_failed"
+    custom_name = "First charge declined"
+    math        = "total"
+    properties = [
+      { key = "trial_charge", value = ["true"], operator = "exact", type = "event" },
+      { key = "attempt", value = ["1"], operator = "exact", type = "event" },
+    ]
+  }
   tags = ["kortix", "terraform"]
   # The steps of reply_started and session_started, in the order they happen (apps/api/src/projects/speed/session-timings.ts).
   prompt_steps = ["client_send_ms", "queue_ms", "sandbox_wait_ms", "handoff_ms", "box_queue_ms", "box_prep_ms", "gateway_prep_ms", "model_first_byte_ms", "box_model_wait_ms", "first_output_ms", "network_and_render_ms"]
@@ -1978,7 +1990,7 @@ locals {
     conversion = {
       name        = "Kortix · Conversion"
       description = "Cards connected on the signup trial, the trial's first charge, conversion goals (signed up, activated, card connected, subscribed, topped up, paid) and the funnels between them."
-      intro       = "## Conversion\n**Card connected** is the number to move: a new person puts a card in on the signup trial's Checkout (`subscription_activated` with `signup_trial = true`, from the Stripe webhook). No money yet. Seven days later the trial's first charge is `trial_converted`; a trial that ends unpaid is `subscription_cancelled` with `signup_trial = true, paid = false`.\nGoals are PostHog actions (Data → Actions, also selectable as Web analytics conversion goals): **Signed up**, **Activated** (first prompt), **Card connected**, **Subscribed** (a paid checkout or a trial's first charge, never the card alone), **Topped up**, **Paid** (money in: Subscribed, plan_raised or credits_topped_up). Since 2026-11-09 one-off top-ups exist only for Enterprise. Funnels count unique people unless the tile says by workspace; the window is stated per tile."
+      intro       = "## Conversion\n**Card connected** is the number to move: a new person puts a card in on the signup trial's Checkout (`subscription_activated` with `signup_trial = true`, from the Stripe webhook). No money yet. Seven days later the trial's first charge is `trial_converted`; a declined charge is `payment_failed` (`trial_charge = true`, `decline_code` = the bank's reason, one event per Stripe attempt); a trial that ends unpaid is `subscription_cancelled` with `signup_trial = true, paid = false`.\nGoals are PostHog actions (Data → Actions, also selectable as Web analytics conversion goals): **Signed up**, **Activated** (first prompt), **Card connected**, **Subscribed** (a paid checkout or a trial's first charge, never the card alone), **Topped up**, **Paid** (money in: Subscribed, plan_raised or credits_topped_up). Since 2026-11-09 one-off top-ups exist only for Enterprise. Funnels count unique people unless the tile says by workspace; the window is stated per tile."
       insights = [
         {
           key         = "cards_7d"
@@ -2029,8 +2041,8 @@ locals {
         },
         {
           key         = "trial_outcomes"
-          name        = "Trials per day: card in, first charge, ended unpaid"
-          description = "Cards connected, first charges after the trial (trial_converted) and trials that ended without a payment (subscription_cancelled, signup_trial = true, paid = false: cancelled, or the card declined)."
+          name        = "Trials per day: card in, first charge, declined, ended unpaid"
+          description = "Cards connected, first charges after the trial (trial_converted), first charges the bank declined (payment_failed, trial_charge = true, attempt 1: Stripe retries, a later retry can still pay) and trials that ended without a payment (subscription_cancelled, signup_trial = true, paid = false: cancelled, or every retry declined)."
           query = {
             kind = "InsightVizNode"
             source = {
@@ -2038,7 +2050,7 @@ locals {
               filterTestAccounts = true
               dateRange          = local.last_30d
               interval           = "day"
-              series             = [local.card_connected, local.trial_converted, local.trial_lost]
+              series             = [local.card_connected, local.trial_converted, local.trial_charge_declined, local.trial_lost]
               trendsFilter       = { display = "ActionsBar" }
             }
           }

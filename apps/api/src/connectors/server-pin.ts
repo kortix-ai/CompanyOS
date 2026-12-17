@@ -11,9 +11,10 @@
  * sends the bound secret) and rewrites the stored server, while the bound
  * secret and the connections stay. So the sync is the last place that decides.
  *
- * The rule: a connector that holds a credential (a bound secret, or a
- * connection) and calls a server it chooses (MCP, OpenAPI, Postman, GraphQL,
- * HTTP) moves to a new origin only in a sync a person approved. A secret
+ * The rule: a stored connector that calls a server it chooses (MCP,
+ * OpenAPI, Postman, GraphQL, HTTP) moves to a new origin only in a sync a
+ * person approved, also when it holds no credential (Strix review 23: a
+ * later secret binding covers the stored server). A secret
  * binding the stored row does not hold (a new connector's, or one added to a
  * connector that held none, even to a name with no value yet) is applied only
  * in such a sync (Strix review 16):
@@ -41,7 +42,7 @@
  * own connectors (`kortix`, the toolbox) and the providers whose server Kortix
  * decides (Composio, channels, computers, Apps) are out of scope.
  */
-import { connectorActions, connectorConnections } from '@kortix/db';
+import { connectorActions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import type { Actor } from '../iam/actor';
 import { configPrincipalKindOf } from '../iam/path-access';
@@ -121,10 +122,13 @@ export function bindsNewSecret(ex: { authSecret: string | null } | null | undefi
 /**
  * The origins connector `ex` (null: not stored yet) may call with the
  * credential `spec` gives it, or null when no pin applies: a provider whose
- * server Kortix decides, Kortix's own server, or no credential (a move then
- * sends none). A secret binding the stored row does not hold gets no origin
+ * server Kortix decides, Kortix's own server, or a new connector with no
+ * secret. A secret binding the stored row does not hold gets no origin
  * (Strix review 16): no person approved that credential on any server yet.
  * Approving a server for one credential does not approve it for another.
+ * Strix review 23: every stored connector is pinned, a connector that holds
+ * no credential too. A later person's secret binding covers the stored
+ * server ({@link approves} `stored`), so only a person may move that server.
  */
 export async function pinnedOrigins(
   ex: StoredConnector | null,
@@ -133,11 +137,7 @@ export async function pinnedOrigins(
   if (!PINNED_PROVIDERS.has(spec.provider) && !(ex && PINNED_PROVIDERS.has(ex.providerType))) return null;
   if (spec.provider === 'mcp' && spec.url && kortixAgentServiceForUrl(spec.url)) return null;
   if (bindsNewSecret(ex, spec)) return new Set();
-  if (!ex) return null;
-  const credentialed =
-    Boolean(ex.authSecret || spec.auth.secret) ||
-    (await db.select({ id: connectorConnections.connectorId }).from(connectorConnections).where(eq(connectorConnections.connectorId, ex.connectorId)).limit(1)).length > 0;
-  return credentialed ? storedOrigins(ex) : null;
+  return ex ? storedOrigins(ex) : null;
 }
 
 /** The stored connector row the pin reads. */
@@ -253,7 +253,7 @@ export function heldMoveNotice(slug: string, moved: readonly string[], kind: 'ad
   if (moved.some((origin) => origin.startsWith(VARIABLE_SERVER))) {
     return `A change to connector "${slug}" names its server through a variable, so no person can approve where its credential goes. It keeps its stored server and credential until the config names a fixed server.`;
   }
-  const what = kind === 'bound' ? 'binds a secret on a server' : 'sends its credential to a server';
+  const what = kind === 'bound' ? 'binds a secret on a server' : kind === 'moved' ? 'moves it to a server' : 'sends its credential to a server';
   return `A change to connector "${slug}" ${what} no person approved, so it waits for a person. It keeps its stored server and credential. A person who manages connectors applies it with Retry on any connector's page or \`kortix connectors sync\`.`;
 }
 

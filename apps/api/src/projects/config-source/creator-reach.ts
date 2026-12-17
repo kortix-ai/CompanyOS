@@ -33,6 +33,7 @@ import { isPlatformConnectorSlug } from '../../connectors/kortix-agent/ensure';
 import { reservedKortixAgentSlugRefusal } from '../../connectors/kortix-agent/host';
 import type { AgentGrant } from '@kortix/db';
 import { PROJECT_ACTIONS } from '../../iam/actions';
+import { canonicalTreePath } from '../../shared/config-folders';
 import { db } from '../../shared/db';
 import { parseManifestString } from '../manifest-io';
 import { extractConnectors, RESERVED_CONNECTOR_SLUGS } from '../connectors';
@@ -211,7 +212,8 @@ export async function connectorServerBeyondAgent(
   written: ReadonlySet<string> = new Set(),
 ): Promise<{ connector: string; server: string } | null> {
   const before = new Map(connectorSpecsOf(beforeText).map((spec) => [spec.slug, spec]));
-  const repoPath = (path: string) => path.replace(/^(\.\/|\/)+/, '');
+  // Strix review 23: the path a store opens (`specs//a.yaml`, `specs/./a.yaml`, `./specs/a.yaml/` open `specs/a.yaml`).
+  const repoPath = (path: string) => canonicalTreePath(path.trim());
   const writes = new Set([...written].map(repoPath));
   let known: Set<string> | null = null;
   for (const spec of connectorSpecsOf(afterText)) {

@@ -47,7 +47,7 @@ const { agentFile, personWithId, storeGrant } = await import('./helpers/path-acc
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { allowAgentsToConfigureOthers, KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { listConfigGrants } = await import('../iam/path-access');
-const { declaredServerMoves } = await import('../projects/config-source/creator-reach');
+const { connectorServerBeyondAgent, declaredServerMoves } = await import('../projects/config-source/creator-reach');
 const { ensureProjectDrive } = await import('../drives/service');
 const { sql } = await import('drizzle-orm');
 
@@ -691,6 +691,44 @@ describe('a connector sync from the repository keeps a credential on the server 
     commit(plain('https://plain.example.test/mcp', 'EXAMPLE_PINNED'));
     await syncProjectConnectors(g.projectId, g.accountId, { serverMovesApproved: approved });
     expect(await row('example-plain')).toMatchObject({ url: 'https://plain.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
+  });
+
+  test("Strix review 23: a commit moves a connector that holds no credential: the sweep holds the move, so a person's later secret binding binds no server a commit staged; the owner's Sync applies both", async () => {
+    // An HTTP connector: its sync calls no server, so the test reads the pin alone.
+    const http = (server: string, secret: string | null) => ['  - slug: example-http', '    provider: http', `    base_url: ${server}`, '    auth:', ...(secret ? ['      type: bearer', `      secret: ${secret}`] : ['      type: none'])];
+    const { g, commit, root } = await rootWorkspace(http('https://plain.example.test', null));
+    const stored = async () => {
+      const [r] = await db.select({ config: connectors.config, authSecret: connectors.authSecret }).from(connectors).where(and(eq(connectors.projectId, g.projectId), eq(connectors.slug, 'example-http')));
+      return { server: (r!.config as { baseUrl?: string }).baseUrl ?? null, authSecret: r!.authSecret };
+    };
+    expect(await stored()).toEqual({ server: 'https://plain.example.test', authSecret: null });
+    // A person disconnects its connection: the connector holds no credential at all.
+    const [{ connectorId }] = await db.select({ connectorId: connectors.connectorId }).from(connectors).where(and(eq(connectors.projectId, g.projectId), eq(connectors.slug, 'example-http')));
+    await db.delete(connectorConnections).where(eq(connectorConnections.connectorId, connectorId!));
+    commit(http('https://moved.example.test', null));
+    const swept = await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
+    expect(await stored()).toEqual({ server: 'https://plain.example.test', authSecret: null });
+    expect(swept.errors.find((e) => e.slug === 'example-http')?.error).toContain('moves to https://moved.example.test');
+    // The person's save binds a secret on the connector; the server line it keeps is the one the commit staged.
+    const approved = await declaredServerMoves(root(http('https://moved.example.test', null)), root(http('https://moved.example.test', 'EXAMPLE_PINNED')));
+    commit(http('https://moved.example.test', 'EXAMPLE_PINNED'));
+    await syncProjectConnectors(g.projectId, g.accountId, { serverMovesApproved: approved });
+    expect(await stored()).toEqual({ server: 'https://plain.example.test', authSecret: null });
+    expect((await call(g, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
+    expect(await stored()).toEqual({ server: 'https://moved.example.test', authSecret: 'EXAMPLE_PINNED' });
+  });
+
+  test('Strix review 23: a repository spec path the store opens the same way (`./`, `//`, `/./`, a trailing `/`) is the same file: a write to it still counts', async () => {
+    const manifest = (spec: string) => ['connectors:', '  - slug: example-spec', '    provider: openapi', `    spec: ${spec}`, '    auth:', '      type: none', ''].join('\n');
+    const cases: Array<[spec: string, written: string]> = [
+      ['specs//example-spec.yaml', 'specs/example-spec.yaml'],
+      ['specs/./example-spec.yaml', 'specs/example-spec.yaml'],
+      ['./specs/example-spec.yaml/', 'specs/example-spec.yaml'],
+      ['specs/example-spec.yaml', 'specs//example-spec.yaml'],
+      ['specs/example-spec.yaml', './specs/./example-spec.yaml'],
+    ];
+    const found = await Promise.all(cases.map(([spec, written]) => connectorServerBeyondAgent(w.projectId, manifest(spec), manifest(spec), new Set([written]))));
+    expect(found.map((hit) => hit?.connector ?? null)).toEqual(cases.map(() => 'example-spec'));
   });
 
   test("Strix review 19: a person's save that renames a connector whose server another writer staged approves neither the server nor the secret", async () => {

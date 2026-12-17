@@ -32,7 +32,7 @@ const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
 const { eq } = await import('drizzle-orm');
-const { changeRequests, connectorConnections, connectors, projects } = await import('@kortix/db');
+const { accountGroupMembers, accountGroups, changeRequests, connectorConnections, connectors, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
@@ -227,6 +227,47 @@ describe("the creator's manage stays a creation's, whatever its source (Strix re
   });
 });
 
+describe("a creator's own share to a team or to the workspace counts for nothing beyond reach (Strix review 15)", () => {
+  test("the creator shares their new agent with their team at manage: their secrets all is held, and the file keeps no secret", async () => {
+    const made = await personWithId(w, { actions: READS }, 'team-sharer');
+    expect(await save(made.bearer, 'agents/teamed.yaml', agentFile('teamed', 'Made by a member.'))).toMatchObject(APPLIED);
+    const team = crypto.randomUUID();
+    await db.insert(accountGroups).values({ groupId: team, accountId: w.accountId, name: 'Synthetic creator team' });
+    await db.insert(accountGroupMembers).values({ groupId: team, userId: made.userId });
+    const drive = await ensureProjectDrive(w.accountId, w.projectId);
+    const shared = await call({ ...w, token: made.bearer }, 'PUT', `/v1/drives/${drive.driveId}/access`, { path: '/Config/agents/teamed.yaml', principalType: 'group', principalId: team, level: 'manage' });
+    expect(shared.status).toBe(200);
+    const held = await save(made.bearer, 'agents/teamed.yaml', agentWith('teamed', { secrets: 'all' }));
+    expect(held).toMatchObject(HELD);
+    expect(fx.fileAtHead(w, 'agents/teamed.yaml')).toContain('secrets: []');
+    expect((await call({ ...w, token: made.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${held.crId}/close`, {})).status).toBe(200);
+  });
+
+  test("with stored general access, the creator gives the workspace manage on their new agent: their secrets all is held", async () => {
+    const made = await personWithId(w, { actions: READS }, 'general-sharer');
+    expect(await save(made.bearer, 'agents/opened.yaml', agentFile('opened', 'Made by a member.'))).toMatchObject(APPLIED);
+    const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId));
+    const before = row!.metadata as Record<string, unknown>;
+    await db
+      .update(projects)
+      .set({ metadata: { ...before, path_access_seed: { version: 'synthetic', at: new Date().toISOString(), general: true } } })
+      .where(eq(projects.projectId, w.projectId));
+    try {
+      // The row a creator's general access at manage stores (AD40), made by the creator.
+      await db.execute(sql`
+        insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source, granted_by)
+        select ${w.accountId}, 'project', ${w.projectId}, r.role_id, 'project', ${w.projectId}, 'config', '/Config/agents/opened.yaml', 'manual', ${made.userId}
+          from kortix.roles r where r.account_id is null and r.key = 'folder-manager'`);
+      const held = await save(made.bearer, 'agents/opened.yaml', agentWith('opened', { secrets: 'all' }));
+      expect(held).toMatchObject(HELD);
+      expect(fx.fileAtHead(w, 'agents/opened.yaml')).toContain('secrets: []');
+      expect((await call({ ...w, token: made.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${held.crId}/close`, {})).status).toBe(200);
+    } finally {
+      await db.update(projects).set({ metadata: before }).where(eq(projects.projectId, w.projectId));
+    }
+  });
+});
+
 describe('an agent a manager widened is beyond its creator (Strix review 7)', () => {
   test("a manager gives a member's agent a secret the member may not read; the member's description edit is held; the file keeps the manager's text", async () => {
     const maker = (await personWithId(w, { actions: READS }, 'widened-maker')).bearer;
@@ -281,6 +322,21 @@ describe('a new connector binds only a secret its creator may read (finding 7)',
   test("CREATOR binds EXAMPLE_TOKEN on a later save of their own connector file → held; the file keeps no secret", async () => {
     expect(await save(creator, own('example-made'), connectorFile('example-made', 'EXAMPLE_TOKEN'))).toMatchObject(HELD);
     expect(fx.fileAtHead(w, own('example-made'))).not.toContain('EXAMPLE_TOKEN');
+  });
+
+  test("Strix review 15: a creator shares their own connector file with their team at manage; binding EXAMPLE_TOKEN is still held; the file keeps no secret", async () => {
+    const made = await personWithId(w, { actions: READS }, 'connector-team-sharer');
+    expect(await addConnector(made.bearer, 'example-teamed', connectorFile('example-teamed', null))).toMatchObject(APPLIED);
+    const team = crypto.randomUUID();
+    await db.insert(accountGroups).values({ groupId: team, accountId: w.accountId, name: 'Synthetic connector team' });
+    await db.insert(accountGroupMembers).values({ groupId: team, userId: made.userId });
+    const drive = await ensureProjectDrive(w.accountId, w.projectId);
+    const shared = await call({ ...w, token: made.bearer }, 'PUT', `/v1/drives/${drive.driveId}/access`, { path: `/Config/${own('example-teamed')}`, principalType: 'group', principalId: team, level: 'manage' });
+    expect(shared.status).toBe(200);
+    const held = await save(made.bearer, own('example-teamed'), connectorFile('example-teamed', 'EXAMPLE_TOKEN'));
+    expect(held).toMatchObject(HELD);
+    expect(fx.fileAtHead(w, own('example-teamed'))).not.toContain('EXAMPLE_TOKEN');
+    expect((await call({ ...w, token: made.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${held.crId}/close`, {})).status).toBe(200);
   });
 
   test('a creator through POST /connectors (create-only): the route binds no secret; a binding asks the binding route (project.connector.write)', async () => {

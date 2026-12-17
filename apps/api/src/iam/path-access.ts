@@ -800,7 +800,8 @@ export const LIST_ROLE = 'folder-lister';
  */
 export interface GeneralAccess {
   ownerOrAdmin: boolean;
-  rows: readonly Pick<FolderGrant, 'path' | 'level'>[];
+  /** A stored row carries its id and source (AD89: who made it decides if it counts beyond a creator's reach). */
+  rows: readonly (Pick<FolderGrant, 'path' | 'level'> & Pick<FolderGrant, 'grantId' | 'source'>)[];
 }
 
 /**

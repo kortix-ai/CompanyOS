@@ -1806,21 +1806,21 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   // accepts their own line beyond reach with the manage their creation gave.
   const written = new Set(needs.flatMap(({ path }) => fileAgents(path, levelTreePath(path, root), facts)));
   const beyond = await beyondCreatorReach(input, grantsBefore, grantsAfter, allowed, written);
-  const levelFacts = beyond ? { ...facts, grants: principal.grants.filter((grant) => !isCreatorGrant(grant, actor.userId)) } : facts;
+  // AD89 (Strix reviews 11 and 15): beyond its author's reach, a change is decided on the grants and general access
+  // rows that count beyond that reach ({@link countedBeyondReach}): the manage a creation gave counts for nothing, and
+  // a write or manage nobody who may write every such file gave reads as read, on every path of the change.
+  const levelFacts = beyond ? { ...facts, ...(await countedBeyondReach(input, principal, beyond)) } : facts;
   // A seeded agent's root sections follow its level at the file, not the automerge flag (A3.3).
   const sectionLevel = (path: string) =>
     sectionFileLevel(principal.kind, automerge, principal.kind === 'agent' && facts.seeded ? writeLevel(path, facts) : null, principal.othersReach === true);
-  // AD89 (Strix review 11): on the file of an agent the change gives beyond its author's reach, only the grants
-  // that count beyond that reach give write ({@link grantsCountedBeyondReach}); else the author reads it there.
+  // On the file of an agent the change gives beyond its author's reach, the author reads it unless a counted grant gives write.
   const beyondAgent = beyond?.agent?.target ?? null;
   const capped = (path: string) => beyondAgent !== null && fileAgents(path, levelTreePath(path, root), facts).includes(beyondAgent);
-  const countedFacts = beyondAgent === null ? facts : { ...facts, grants: await grantsCountedBeyondReach(input, principal.grants) };
   const levelOf = (path: string) => {
     if (sections.has(path)) return sectionLevel(path);
     const level = writeLevel(path, levelFacts);
     if (!capped(path) || level === 'none') return level;
-    const counted = writeLevel(path, countedFacts);
-    return counted === 'write' || counted === 'manage' ? counted : 'read';
+    return level === 'write' || level === 'manage' ? level : 'read';
   };
   const created = input.accept || beyond ? new Set<string>() : await createdByPermission(input, root, needs, allowed);
   const short = decideWrite(needs.filter((n) => !created.has(n.path)), levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
@@ -1871,32 +1871,46 @@ async function serverRefusal(input: AccessInput): Promise<ConfigChangeRefused | 
 }
 
 /**
- * AD89 (Strix review 11): the grants of `grants` that count on the file of an
- * agent a change gives beyond its author's reach. A grant that does not name
- * the author counts: a general row, a team, a role a manager gave (AD85). A
- * grant that names the author counts only when no person made it (a seed, an
- * operator) or a person who may write every agent did (`project.agent.write`).
- * The manage a creation gave (`system`), the author's own share, and a share
- * by a person who may not write every agent (a creator who passes their
- * creation's manage on to another person) do not count.
+ * AD89 (Strix reviews 11, 14 and 15): the grants and general access rows of
+ * `principal` as they count for a change beyond its author's reach. The
+ * manage a creation gave its creator (`isCreatorGrant`) goes. A row at write
+ * or manage, of any principal (the author, a team, a role, the workspace),
+ * keeps its level only when a person who may write what the change gives
+ * beyond reach made it (`project.agent.write` for an agent's lines,
+ * `project.connector.write` for a connector's), or the path access seed did
+ * (`seed`, no granter). Any other such row reads as read: one the author made
+ * (a share to their own team, general access), one Kortix made (`system`),
+ * one a person who may not write it made (a creator who passes their
+ * creation's manage on), and one whose granter is not known (fail closed). A
+ * read row stays as it is: read never writes.
  */
-async function grantsCountedBeyondReach(input: AccessInput, grants: ConfigAccessFacts['grants']): Promise<ConfigAccessFacts['grants']> {
+async function countedBeyondReach(
+  input: AccessInput,
+  principal: Pick<ConfigAccessFacts, 'grants' | 'general'>,
+  beyond: CreatorReachExcess,
+): Promise<Pick<ConfigAccessFacts, 'grants' | 'general'>> {
   const author = input.actor.userId;
-  const named = (grant: ConfigAccessFacts['grants'][number]) => grant.principalType === 'user' && grant.principalId === author;
-  const ids = grants.filter((grant) => named(grant) && grant.source !== 'system' && grant.grantId).map((grant) => grant.grantId!);
+  const writes = (row: { level: string }) => row.level === 'write' || row.level === 'manage';
+  const grants = principal.grants.filter((grant) => !isCreatorGrant(grant, author));
+  const general = principal.general ?? null;
+  const rows = [...grants, ...(general?.rows ?? [])];
+  const ids = rows.filter((row) => writes(row) && row.grantId && row.source !== 'system').map((row) => row.grantId!);
   const granters = await configGrantGranters(ids);
+  const needs = [...(beyond.agent ? [CREATOR_WRITE_ACTION.agent] : []), ...(beyond.binding || beyond.provider ? [CREATOR_WRITE_ACTION.connector] : [])];
   const project = { type: 'project' as const, id: input.project.projectId };
-  const writes = new Map<string, boolean>();
+  const trusted = new Map<string, boolean>();
   for (const granter of new Set(granters.values())) {
     if (granter === null || granter === author) continue;
-    writes.set(granter, (await authorize(actorForUser(granter, input.actor.accountId), CREATOR_WRITE_ACTION.agent, project)).allowed);
+    const actor = actorForUser(granter, input.actor.accountId);
+    trusted.set(granter, (await Promise.all(needs.map(async (action) => (await authorize(actor, action, project)).allowed))).every(Boolean));
   }
-  return grants.filter((grant) => {
-    if (!named(grant)) return true;
-    if (grant.source === 'system' || !grant.grantId || !granters.has(grant.grantId)) return false;
-    const granter = granters.get(grant.grantId)!;
-    return granter === null || (granter !== author && writes.get(granter) === true);
-  });
+  const counts = (row: { grantId?: string; source?: string }) => {
+    if (row.source === 'system' || !row.grantId || !granters.has(row.grantId)) return false;
+    const granter = granters.get(row.grantId)!;
+    return granter === null ? row.source === 'seed' : granter !== author && trusted.get(granter) === true;
+  };
+  const counted = <T extends { level: string; grantId?: string; source?: string }>(row: T): T => (!writes(row) || counts(row) ? row : { ...row, level: 'read' });
+  return { grants: grants.map(counted), ...(general ? { general: { ...general, rows: general.rows.map(counted) } } : {}) };
 }
 
 /**

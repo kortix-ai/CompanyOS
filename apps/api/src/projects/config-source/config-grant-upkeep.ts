@@ -58,6 +58,7 @@ import {
   CONFIG_TREE,
   type ConfigGeneralPrincipalType,
   type ConfigGrantRow,
+  configGrantGranters,
   configGrantsOf,
   type GeneralAccessRow,
   createdKindOf,
@@ -277,6 +278,11 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
     const general = generalRows.filter((r) => !stale(r));
     if (rename) {
       const { fromTree: from, toTree: to } = rename;
+      // AD89 (Strix review 15): a moved row keeps who made it. A row no person made would count beyond a creator's
+      // reach, so a rename must never turn a creator's own share into one.
+      const onFile = await configGrantsOf(project.projectId, { paths: [from] });
+      const granters = await configGrantGranters([...onFile.map((g) => g.grantId), ...general.filter((r) => pathWithinFolder(r.path, from)).map((r) => r.grantId)]);
+      const granterOf = (grantId: string) => granters.get(grantId) ?? null;
       // T16: the new name's service account (kept for the name) may still hold grants from an earlier use of it. The
       // renamed agent holds exactly what it moves: those go first, whatever their source.
       if (renamed && renamed.from !== renamed.to) {
@@ -284,23 +290,25 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
       }
       // The grants on its file: those the writer may share move to the new file. The old agent's own goes with it;
       // another principal's goes with the flag on, and stays with it off (G2).
-      for (const g of await configGrantsOf(project.projectId, { paths: [from] })) {
+      for (const g of onFile) {
         const own = g.principalType === 'agent' && g.principalId === renamed?.from;
-        if (moves(g.path)) await set(`${to}${g.path.slice(from.length)}`, { type: g.principalType, id: g.principalId }, g.level, sourceOf(g));
+        if (moves(g.path)) await set(`${to}${g.path.slice(from.length)}`, { type: g.principalType, id: g.principalId }, g.level, sourceOf(g), granterOf(g.grantId));
         if (moves(g.path) || own || input.on) await remove(g);
       }
       // A general access row on its file: as another principal's grant there, it moves where the writer may share, and
       // goes with the flag on.
       for (const r of general.filter((r) => pathWithinFolder(r.path, from))) {
-        if (moves(r.path)) await set(`${to}${r.path.slice(from.length)}`, generalPrincipal(r, project.projectId), r.level, sourceOf(r));
+        if (moves(r.path)) await set(`${to}${r.path.slice(from.length)}`, generalPrincipal(r, project.projectId), r.level, sourceOf(r), granterOf(r.grantId));
         if (moves(r.path) || input.on) await removeConfigGrant(project.accountId, r.grantId);
       }
       // Its own grants: those on a path the writer may share move to the new agent; the others go.
       if (renamed?.from && renamed.from !== renamed.to) {
-        for (const g of await configGrantsOf(project.projectId, { principals: [renamed.from] })) {
+        const held = await configGrantsOf(project.projectId, { principals: [renamed.from] });
+        const heldGranters = await configGrantGranters(held.map((g) => g.grantId));
+        for (const g of held) {
           // A grant the move above made on the new file stands on a path the writer was asked for, as the old file.
           const asked = g.path.startsWith(to) ? `${from}${g.path.slice(to.length)}` : g.path;
-          if (moves(asked)) await set(g.path, { type: 'agent', id: renamed.to }, g.level, sourceOf(g));
+          if (moves(asked)) await set(g.path, { type: 'agent', id: renamed.to }, g.level, sourceOf(g), heldGranters.get(g.grantId) ?? null);
           await remove(g);
         }
       }

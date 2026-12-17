@@ -243,6 +243,11 @@ describe('a renamed agent (T16)', () => {
     expect(rowsOf(rows, 'scribe')).toEqual([
       ['/Config/agents/scribe.yaml', 'read'],
     ]);
+    // AD89 (Strix review 15): the moved share keeps who made it, so a rename never turns a creator's share into one no person made.
+    const moved = (await db.execute(sql`
+      select granted_by from kortix.role_assignments
+       where scope_id = ${w.projectId} and object_type = 'config' and object_id = '/Config/agents/scribe.yaml' and principal_id = ${someone}`)) as unknown as Array<{ granted_by: string | null }>;
+    expect(moved.map((r) => r.granted_by)).toEqual([w.owner]);
   });
 });
 

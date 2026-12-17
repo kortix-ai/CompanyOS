@@ -2,7 +2,7 @@
 
 import { isDesktop } from '@kortix/ui/internal/lib/desktop';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 
 import {
   LEADFEEDER_SCRIPT_ID,
@@ -39,6 +39,17 @@ function syncLeadfeeder() {
   }
 }
 
+/** The gate for this page now; false while rendering on the server. */
+function mayLoadHere(): boolean {
+  if (typeof window === 'undefined') return false;
+  return visitorIdentificationMayLoad({
+    hostname: window.location.hostname,
+    desktop: isDesktop(),
+    cookie: document.cookie,
+    localOptIn: process.env.NEXT_PUBLIC_VISITOR_ID_LOCAL === 'true',
+  });
+}
+
 /**
  * Loads the visitor identification scripts on a marketing page, once the
  * visitor's CookieYes answer allows it (`visitorIdentificationMayLoad`):
@@ -47,27 +58,22 @@ function syncLeadfeeder() {
  *
  * One run of the RB2B script sends one page view, about 3 s after it loads.
  * A client-side route change therefore replaces its script element, as
- * RB2B's Next.js guide does. Leadfeeder loads once and counts route changes
- * by itself.
+ * RB2B's Next.js guide does. Leaving the marketing pages cancels an RB2B send
+ * the script has not made yet.
  *
- * Leaving the marketing pages unmounts it: it cancels an RB2B send the script
- * has not made yet and opts Leadfeeder out, so the URL of the next page
- * (/auth, a workspace) never reaches either vendor.
+ * Leadfeeder loads once and counts every URL change by itself, in a timer
+ * after the `pushState` of the navigation. Leaving the marketing pages opts it
+ * out in a microtask after the commit that unmounts this, so before that timer:
+ * the URL of the next page (/auth, a workspace) never reaches it. A marketing
+ * page that mounts in the same commit (another layout) keeps it on, so the
+ * visitor keeps its Leadfeeder id.
  */
 export function VisitorIdentification() {
   const pathname = usePathname();
-  const [allowed, setAllowed] = useState(false);
+  const [allowed, setAllowed] = useState(mayLoadHere);
 
   useEffect(() => {
-    const decide = () =>
-      setAllowed(
-        visitorIdentificationMayLoad({
-          hostname: window.location.hostname,
-          desktop: isDesktop(),
-          cookie: document.cookie,
-          localOptIn: process.env.NEXT_PUBLIC_VISITOR_ID_LOCAL === 'true',
-        }),
-      );
+    const decide = () => setAllowed(mayLoadHere());
     decide();
     // CookieYes (loaded by GTM) writes its cookie when the banner loads (the
     // region default) and again when the visitor answers.
@@ -89,7 +95,15 @@ export function VisitorIdentification() {
     document.head.appendChild(script);
   }, [allowed, pathname]);
 
-  useEffect(() => {
+  useEffect(
+    () => () => {
+      window._rb2bCleanup?.();
+      document.getElementById(RB2B_SCRIPT_ID)?.remove();
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
     if (!LEADFEEDER_TRACKER_ID) return;
     leadfeederWanted = allowed;
     if (document.getElementById(LEADFEEDER_SCRIPT_ID)) {
@@ -105,12 +119,10 @@ export function VisitorIdentification() {
     document.head.appendChild(script);
   }, [allowed]);
 
-  useEffect(
+  useLayoutEffect(
     () => () => {
-      window._rb2bCleanup?.();
-      document.getElementById(RB2B_SCRIPT_ID)?.remove();
       leadfeederWanted = false;
-      syncLeadfeeder();
+      queueMicrotask(syncLeadfeeder);
     },
     [],
   );

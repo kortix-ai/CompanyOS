@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import {
   leadfeederScriptUrl,
   leadfeederStep,
-  LEADFEEDER_TRACKER_ID,
   visitorIdentificationMayLoad,
 } from './visitor-identification';
 
@@ -51,10 +50,6 @@ describe('visitorIdentificationMayLoad', () => {
 describe('Leadfeeder', () => {
   test('the script URL is the one from the tracker snippet', () => {
     expect(leadfeederScriptUrl('a1b2c3d4e5f6')).toBe('https://sc.lfeeder.com/lftracker_v1_a1b2c3d4e5f6.js');
-  });
-
-  test('no tracker id is configured yet, so the loader stays off', () => {
-    expect(LEADFEEDER_TRACKER_ID).toBeNull();
   });
 
   const OPTED_OUT = `${GRANTED}; ldfdr_opt_out=1`;

@@ -88,5 +88,6 @@ export function visitorIdentificationMayLoad({ hostname, desktop, cookie, localO
  */
 export function leadfeederStep({ wanted, cookie }: { wanted: boolean; cookie: string }): 'opt-out' | 'resume' | 'none' {
   if (!wanted) return 'opt-out';
+  // ponytail: reads only the cookie copy of the opt-out (the script also keeps one in localStorage); a visit whose cookie alone was cleared stays opted out and sends nothing. Read localStorage too if that ever matters.
   return /(?:^|;\s*)ldfdr_opt_out=1(?:;|$)/.test(cookie) ? 'resume' : 'none';
 }

@@ -81,8 +81,21 @@ describe('resolveAppCaller', () => {
 
   test('My Kortix names its person only when that person may open the App', async () => {
     const credential = { userId: LAUNCHER, sessionId: 's-9', onBehalfOfUserId: PERSON };
-    expect((await resolveAppCaller(APP, credential, { personMayOpenApp: async () => true })).subjectUserId).toBe(PERSON);
-    expect((await resolveAppCaller(APP, credential, { personMayOpenApp: async () => false })).subjectUserId).toBe('session:s-9');
-    expect((await resolveAppCaller(APP, credential, { personMayOpenApp: async () => { throw new Error('db down'); } })).personUserId).toBeNull();
+    const own = { sessionReader: async (_app: unknown, userId: string) => ({ userId, guest: false }) };
+    expect((await resolveAppCaller(APP, credential, { ...own, personMayOpenApp: async () => true })).subjectUserId).toBe(PERSON);
+    expect((await resolveAppCaller(APP, credential, { ...own, personMayOpenApp: async () => false })).subjectUserId).toBe('session:s-9');
+    expect((await resolveAppCaller(APP, credential, { ...own, personMayOpenApp: async () => { throw new Error('db down'); } })).personUserId).toBeNull();
+  });
+
+  test('My Kortix a guest reached names the guest while the guest may open the App, else its session; never its person (AD88)', async () => {
+    const GUEST = '00000000-0000-4000-8000-0000000000aa';
+    const credential = { userId: LAUNCHER, sessionId: 's-10', onBehalfOfUserId: PERSON };
+    const reached = { sessionReader: async () => ({ userId: GUEST, guest: true }) };
+    const opens = (who: string) => async (_app: unknown, userId: string) => userId === who;
+    expect((await resolveAppCaller(APP, credential, { ...reached, personMayOpenApp: opens(GUEST) })).personUserId).toBe(GUEST);
+    expect((await resolveAppCaller(APP, credential, { ...reached, personMayOpenApp: opens(PERSON) })).subjectUserId).toBe('session:s-10');
+    // A failed read names the session.
+    const failed = await resolveAppCaller(APP, credential, { sessionReader: async () => { throw new Error('db down'); }, personMayOpenApp: async () => true });
+    expect(failed.subjectUserId).toBe('session:s-10');
   });
 });

@@ -18,6 +18,7 @@ import type { AppAccessMode } from './access';
 import { type AppHostingType, appCapabilities } from './capabilities';
 import { activeDomainsByApp } from './domains';
 import { type AppLinkSlugs, appLinkSlugs } from './links';
+import type { AppViewer } from './space-apps';
 import { appIconUrl } from './site-icon';
 import { projectIssuer } from './tokens';
 
@@ -187,14 +188,14 @@ function serializeApp(
 export type AppJson = ReturnType<typeof serializeApp>;
 
 /**
- * Many Apps of one project as JSON, for `viewerId`, in two queries. `uses` / `used_by` list
+ * Many Apps of one project as JSON, for `viewer`, in two queries. `uses` / `used_by` list
  * only the linked Apps the viewer can see. `openable`: the App ids the viewer
  * may open; absent = all.
  */
-export async function appsJson(rows: AppRow[], viewerId: string, openable?: Set<string>): Promise<AppJson[]> {
+export async function appsJson(rows: AppRow[], viewer: AppViewer, openable?: Set<string>): Promise<AppJson[]> {
   const [releases, links, fleet, domains] = await Promise.all([
     activeReleases(rows),
-    appLinkSlugs(rows.map((row) => row.appId), viewerId),
+    appLinkSlugs(rows.map((row) => row.appId), viewer),
     fleets(rows),
     activeDomainsByApp(rows.map((row) => row.appId)),
   ]);
@@ -210,7 +211,7 @@ export async function appsJson(rows: AppRow[], viewerId: string, openable?: Set<
   );
 }
 
-/** One App as JSON, for `viewerId`. */
-export async function appJson(row: AppRow, viewerId: string): Promise<AppJson> {
-  return (await appsJson([row], viewerId))[0]!;
+/** One App as JSON, for `viewer`. */
+export async function appJson(row: AppRow, viewer: AppViewer): Promise<AppJson> {
+  return (await appsJson([row], viewer))[0]!;
 }

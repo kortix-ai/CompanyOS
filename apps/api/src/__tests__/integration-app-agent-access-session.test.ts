@@ -21,7 +21,7 @@
  *     gives one.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
-import { accountMembers, appAccessGrants, appAgentAccessGrants, appDeployments, apps, projects, projectSessionGrants, projectSessions, projectSpaceMembers, projectSpaces, sessionSandboxes, type AgentGrant } from '@kortix/db';
+import { accountMembers, appAccessGrants, appAgentAccessGrants, appDeployments, appLinks, apps, projects, projectSessionGrants, projectSessions, projectSpaceMembers, projectSpaces, sessionSandboxes, type AgentGrant } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { createAccountToken } from '../repositories/account-tokens';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
@@ -301,6 +301,64 @@ describe('Strix review 13: a person-driven session token (a pat bound to a sessi
     expect((await call('POST', `/v1/projects/${workspace.project_id}/apps/${appIds.persons!}/token`, minted.secretKey)).status).toBe(404);
     expect(await appAccessibleToUser(await row(wideAppId), PERSON, minted.tokenId)).toBe(false);
     expect(await appAccessibleToUser(await row(appIds.persons!), PERSON, minted.tokenId)).toBe(false);
+  });
+});
+
+describe("Strix review 15: an App link from a member's My Kortix session a guest reaches", () => {
+  test('names the guest, never the member, on an App both may open', async () => {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({
+      sessionId, accountId: workspace.account_id, projectId: workspace.project_id, branchName: sessionId, createdBy: PERSON, status: 'running', agentName: 'fixture-agent',
+    });
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: workspace.account_id, projectId: workspace.project_id, status: 'active' });
+    const minted = await createAccountToken({
+      accountId: workspace.account_id, projectId: workspace.project_id, userId: PERSON, sessionId, onBehalfOfUserId: PERSON, name: 'person session r15',
+    });
+    const both = await seedApp(`r15-${crypto.randomUUID().slice(0, 8)}`, 'restricted', crypto.randomUUID());
+    await db.insert(appAccessGrants).values([
+      { appId: both, principalType: 'member', principalId: PERSON },
+      { appId: both, principalType: 'member', principalId: GUEST },
+    ]);
+    const linkUser = async () => {
+      const res = await call('POST', `/v1/projects/${workspace.project_id}/apps/${both}/access-session`, minted.secretKey);
+      expect(res.status).toBe(200);
+      return accessPayload((await res.json()).url).userId;
+    };
+    // The member's own session: the link names the member.
+    expect(await linkUser()).toBe(PERSON);
+    await db.insert(projectSessionGrants).values({ sessionId, principalType: 'member', principalId: GUEST });
+    clearAuthorizeCaches();
+    // A guest reached it: the link names the guest (who may open the App), never the member.
+    expect(await linkUser()).toBe(GUEST);
+  });
+
+  test("the uses list of an App the guest may open names none of the member's private Apps once a guest reaches the session", async () => {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({
+      sessionId, accountId: workspace.account_id, projectId: workspace.project_id, branchName: sessionId, createdBy: PERSON, status: 'running', agentName: 'fixture-agent',
+    });
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: workspace.account_id, projectId: workspace.project_id, status: 'active' });
+    const minted = await createAccountToken({
+      accountId: workspace.account_id, projectId: workspace.project_id, userId: PERSON, sessionId, onBehalfOfUserId: PERSON, name: 'person session r15 links',
+    });
+    const both = await seedApp(`r15l-${crypto.randomUUID().slice(0, 8)}`, 'restricted', crypto.randomUUID());
+    await db.insert(appAccessGrants).values([
+      { appId: both, principalType: 'member', principalId: PERSON },
+      { appId: both, principalType: 'member', principalId: GUEST },
+    ]);
+    const hiddenSlug = `r15h-${crypto.randomUUID().slice(0, 8)}`;
+    const hidden = await seedApp(hiddenSlug, 'private', PERSON);
+    await db.insert(appLinks).values({ appId: both, usesAppId: hidden });
+    const uses = async () => {
+      const res = await call('GET', `/v1/projects/${workspace.project_id}/apps/${both}`, minted.secretKey);
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { uses: string[] }).uses;
+    };
+    // The member's own session: the member's private App is named.
+    expect(await uses()).toContain(hiddenSlug);
+    await db.insert(projectSessionGrants).values({ sessionId, principalType: 'member', principalId: GUEST });
+    clearAuthorizeCaches();
+    expect(await uses()).not.toContain(hiddenSlug);
   });
 });
 

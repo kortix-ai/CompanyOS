@@ -394,9 +394,23 @@ describe('a Space shared with the workspace shares nothing with a guest (Strix r
   });
 
   test('the sandbox, channel and delivery gate (sessionSharedThroughSpace) refuses the guest the open Space session', async () => {
-    expect(await sessionSharedThroughSpace(sole.project_id, MEMBER, inSpace.open)).toBe(true);
-    expect(await sessionSharedThroughSpace(sole.project_id, GUEST, inSpace.open)).toBe(false);
-    expect(await sessionSharedThroughSpace(sole.project_id, GUEST, inSpace.named)).toBe(true);
+    expect(await sessionSharedThroughSpace(sole.project_id, MEMBER, inSpace.open, null)).toBe(true);
+    expect(await sessionSharedThroughSpace(sole.project_id, GUEST, inSpace.open, null)).toBe(false);
+    expect(await sessionSharedThroughSpace(sole.project_id, GUEST, inSpace.named, null)).toBe(true);
+  });
+
+  test("Strix review 15: a member's session token a guest reached opens no session of the open Space through the same gate", async () => {
+    const reached = crypto.randomUUID();
+    await db.insert(projectSessions).values({ sessionId: reached, branchName: reached, accountId: sole.account_id, projectId: sole.project_id, metadata: {}, createdBy: MEMBER, agentName: 'worker', visibility: 'restricted' as const });
+    await db.insert(projectSessionGrants).values({ sessionId: reached, principalType: 'member', principalId: GUEST });
+    try {
+      // The member's own credential: the open Space shares the session. Bound to the session the guest reached: no.
+      expect(await sessionSharedThroughSpace(sole.project_id, MEMBER, inSpace.open, null)).toBe(true);
+      expect(await sessionSharedThroughSpace(sole.project_id, MEMBER, inSpace.open, reached)).toBe(false);
+      expect(await sessionSharedThroughSpace(sole.project_id, MEMBER, inSpace.named, reached)).toBe(true);
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, reached));
+    }
   });
 
   test('the Space list and a Space edit: the guest sees only the Space that names them, and edits no other', async () => {
@@ -838,6 +852,31 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
       }
     } finally {
       await db.delete(projectSessions).where(inArray(projectSessions.sessionId, Object.values(ids)));
+      await db.delete(projectSpaceMembers).where(eq(projectSpaceMembers.spaceId, CHANNEL));
+      await db.delete(projectSpaces).where(eq(projectSpaces.spaceId, CHANNEL));
+    }
+  });
+
+  test("Strix review 15: a member's scout session a guest reaches (scout is shared with them) resolves its secrets as the guest, never as the member", async () => {
+    const CHANNEL = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const MEMBERS_OWN = crypto.randomUUID(); // a value narrowed to the member
+    await db.insert(projectSpaces).values({ spaceId: CHANNEL, accountId: sole.account_id, projectId: sole.project_id, kind: 'channel', slug: `r15-${CHANNEL.slice(0, 6)}`, name: 'r15', createdBy: MEMBER, visibility: 'private' });
+    await db.insert(projectSpaceMembers).values([
+      { spaceId: CHANNEL, userId: MEMBER, addedBy: MEMBER },
+      { spaceId: CHANNEL, userId: GUEST, addedBy: MEMBER },
+    ]);
+    await db.insert(projectSessions).values({ sessionId, branchName: sessionId, accountId: sole.account_id, projectId: sole.project_id, visibility: 'private' as const, metadata: {}, createdBy: MEMBER, agentName: 'scout', spaceId: CHANNEL });
+    await setSecretAudience({ accountId: sole.account_id, projectId: sole.project_id, secretId: MEMBERS_OWN, principals: [{ principal_type: 'user', principal_id: MEMBER }], grantedBy: OWNER, pending: true });
+    try {
+      const subject = await secretAudienceSubject({ projectId: sole.project_id, accountId: sole.account_id, sessionId });
+      // scout stands in for the guest: the agent keeps its reach, and the person is the guest.
+      expect(subject.personId).toBe(GUEST);
+      const reachOf = await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject });
+      expect(reachOf(MEMBERS_OWN)).toBe('out');
+    } finally {
+      await db.delete(roleAssignments).where(and(eq(roleAssignments.objectType, 'secret'), eq(roleAssignments.objectId, MEMBERS_OWN)));
+      await db.delete(projectSessions).where(eq(projectSessions.sessionId, sessionId));
       await db.delete(projectSpaceMembers).where(eq(projectSpaceMembers.spaceId, CHANNEL));
       await db.delete(projectSpaces).where(eq(projectSpaces.spaceId, CHANNEL));
     }

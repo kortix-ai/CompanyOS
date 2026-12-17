@@ -164,6 +164,9 @@ export async function secretAudienceSubject(input: {
   // The subject is the chain's guest, or nobody when a chain a guest reached holds none now (Strix review 12):
   // never the creator, whose grants and manager reach would match.
   if (verdict.alone) return { personId: verdict.guest, agentId: null, guest: true };
+  // Strix review 15: the agent stands in for the chain's guest. It keeps its own reach; the person is that guest,
+  // never the creator, whose own values and manager reach would match.
+  if (verdict.guest !== null) return { personId: verdict.guest, agentId };
   return { personId, agentId };
 }
 
@@ -217,7 +220,7 @@ export async function sessionGuestVerdict(
  * another person sees, a starter that is not private or is reached
  * (drives/session-reach.ts `REACHED_BY_OTHERS`, the rule that keeps a
  * person's folders out of such a session), or a Bot's chat (`IN_A_BOT_CHAT`:
- * shared with the Bot's members at any time). Such a session has no person
+ * shared with the Bot's members at any time), or a guest (`guest_reached_at`, AD88). Such a session has no person
  * for its secrets: a value only its person may use never enters it, and the
  * relay never spends one there. A read failure answers yes.
  */
@@ -225,7 +228,7 @@ export async function sessionReachedByOthers(sessionId: string): Promise<boolean
   try {
     const { IN_A_BOT_CHAT, REACHED_BY_OTHERS } = await import('../../drives/session-reach');
     const result = await db.execute(sql`
-      select (s.reached_by_others_at is not null or ${REACHED_BY_OTHERS} or ${IN_A_BOT_CHAT}) as "reached"
+      select (s.reached_by_others_at is not null or s.guest_reached_at is not null or ${REACHED_BY_OTHERS} or ${IN_A_BOT_CHAT}) as "reached"
         from kortix.project_sessions s
        where s.session_id = ${sessionId}
        limit 1`);

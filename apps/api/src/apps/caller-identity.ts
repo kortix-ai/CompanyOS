@@ -108,6 +108,11 @@ export interface AppCallerDependencies {
   /** The project's active service account of agent `agentName`, or null. */
   agentAccountOf(accountId: string, projectId: string, agentName: string): Promise<string | null>;
   personMayOpenApp(app: AppCallerApp, userId: string): Promise<boolean>;
+  /**
+   * Who session `sessionId` reads as for its person `userId` (iam/authorize.ts
+   * `readerOf`): that person, or the guest of a chain a guest reached (AD88).
+   */
+  sessionReader(app: AppCallerApp, userId: string, sessionId: string): Promise<{ userId: string; guest: boolean }>;
 }
 
 const DEFAULT_DEPENDENCIES: AppCallerDependencies = {
@@ -122,6 +127,10 @@ const DEFAULT_DEPENDENCIES: AppCallerDependencies = {
     return activeAgentServiceAccountId({ accountId, projectId, agentName });
   },
   personMayOpenApp: (app, userId) => appAccessibleToUser(app, userId),
+  sessionReader: async (app, userId, sessionId) => {
+    const { readerOf } = await import('../iam/authorize');
+    return readerOf({ userId, accountId: app.accountId, projectId: app.projectId, bound: sessionId });
+  },
 };
 
 /**
@@ -147,6 +156,15 @@ export async function resolveAppCaller(
   }
   const caller = decideAppCaller(credential, agentName);
   if (!caller.agent || !caller.personUserId) return caller;
+  // AD88 (Strix review 15): a session a guest reached names its guest, while that guest may open the App, and else
+  // its session; never the person who started it. A failed read names the session.
+  if (caller.agent.sessionId) {
+    const reader = await deps.sessionReader(app, caller.personUserId, caller.agent.sessionId).catch(() => null);
+    if (!reader || (reader.guest && reader.userId !== caller.personUserId)) {
+      const guest = reader && (await deps.personMayOpenApp(app, reader.userId).catch(() => false)) ? reader.userId : null;
+      return decideAppCaller({ ...credential, onBehalfOfUserId: guest }, agentName);
+    }
+  }
   if (await deps.personMayOpenApp(app, caller.personUserId).catch(() => false)) return caller;
   return decideAppCaller({ ...credential, onBehalfOfUserId: null }, agentName);
 }

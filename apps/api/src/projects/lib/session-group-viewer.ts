@@ -41,8 +41,12 @@ export async function sharedGroupIdsWhileOn(projectId: string, userId: string, g
   return sharedGroupIdsFor(projectId, userId, guest);
 }
 
-/** The session is in a Space this person sees (or is a child of a session in one), with `session_groups` on. */
-export async function sessionSharedThroughSpace(projectId: string, userId: string, sessionId: string): Promise<boolean> {
+/**
+ * The session is in a Space this person sees (or is a child of a session in one), with `session_groups` on.
+ * `bound`: the credential's session (`boundCredentialSessionId`), null for a person's own credential. A session
+ * token a guest reached reads as that guest (AD88, Strix review 15; `readerOf`).
+ */
+export async function sessionSharedThroughSpace(projectId: string, userId: string, sessionId: string, bound: string | null): Promise<boolean> {
   if (!(await projectFeatureFlagEnabled(projectId, 'session_groups'))) return false;
   const [row] = await db
     .select({ accountId: projectSessions.accountId, groupId: projectSessions.groupId, parentSessionId: projectSessions.parentSessionId, metadata: projectSessions.metadata })
@@ -51,7 +55,9 @@ export async function sessionSharedThroughSpace(projectId: string, userId: strin
     .limit(1);
   if (!row) return false;
   // AD88: the guest verdict is read here, so no caller of the session paths can leave it out.
-  return sessionSharedThroughGroup(projectId, userId, row, await guestOf(userId, row.accountId, projectId));
+  const { readerOf } = await import('../../iam/authorize');
+  const reader = await readerOf({ userId, accountId: row.accountId, projectId, bound });
+  return sessionSharedThroughGroup(projectId, reader.userId, row, reader.guest);
 }
 
 /**

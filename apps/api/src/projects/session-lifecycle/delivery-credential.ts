@@ -68,7 +68,7 @@ async function personReachesTarget(input: DeliveryCredentialInput): Promise<bool
     ...access,
     projectId: input.projectId,
     accountId: input.accountId,
-    sharedThroughSpace: () => sessionSharedThroughSpace(input.projectId, input.userId, input.sessionId),
+    sharedThroughSpace: () => sessionSharedThroughSpace(input.projectId, input.userId, input.sessionId, null),
   });
   // No request was refused: drop the recorded reason instead of leaving it for the next refusal's log.
   if (!allowed) takeSessionAccessRefusal(access);

@@ -95,7 +95,7 @@ export async function resolvePreviewWsUpstream(opts: {
       userId,
       callerSessionId: callerSessionId ?? null,
       boundCredentialSessionId,
-      sharedThroughSpace: () => sessionSharedThroughSpace(spaceProjectId, userId, spaceSessionId),
+      sharedThroughSpace: () => sessionSharedThroughSpace(spaceProjectId, userId, spaceSessionId, boundCredentialSessionId),
     }))
   ) {
     return {
@@ -159,7 +159,7 @@ export async function resolvePreviewWsUpstream(opts: {
       userId,
       callerSessionId: callerSessionId ?? null,
       boundCredentialSessionId,
-      sharedThroughSpace: () => sessionSharedThroughSpace(record.projectId, userId, record.sessionId),
+      sharedThroughSpace: () => sessionSharedThroughSpace(record.projectId, userId, record.sessionId, boundCredentialSessionId),
     }),
   );
   // A person typing in the terminal keeps the box, as a person using its

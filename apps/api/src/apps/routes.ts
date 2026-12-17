@@ -343,7 +343,7 @@ export function registerAppsRoutes(): void {
       // Only the Apps the caller may see AND open: no card that is listed and
       // then refuses to open. An App left out answers 404 on GET, never 403.
       const accessible = await accessibleApps(rows, loaded);
-      return c.json({ apps: await appsJson(accessible.rows, loaded.userId, accessible.openable) });
+      return c.json({ apps: await appsJson(accessible.rows, loaded, accessible.openable) });
     },
   );
 
@@ -645,7 +645,7 @@ export function registerAppsRoutes(): void {
         return linked;
       }
       const warnings = externalUrl ? framingWarnings(externalUrl, externalFrameable) : [];
-      return c.json({ ...(await appJson(row, loaded.userId)), warnings }, 201);
+      return c.json({ ...(await appJson(row, loaded)), warnings }, 201);
     },
   );
 
@@ -757,7 +757,7 @@ export function registerAppsRoutes(): void {
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
       const row = await visibleApp(projectId, appId, loaded, 'open');
-      return row ? c.json(await appJson(row, loaded.userId)) : c.json({ error: 'Not found' }, 404);
+      return row ? c.json(await appJson(row, loaded)) : c.json({ error: 'Not found' }, 404);
     },
   );
 
@@ -856,7 +856,7 @@ export function registerAppsRoutes(): void {
       if (row === FOLDER_NOT_FOUND) return c.json({ error: 'Folder not found', code: 'folder_not_found' }, 404);
       if (!row) return c.json({ error: 'Not found' }, 404);
       const warnings = body.external_url !== undefined ? framingWarnings(body.external_url, externalFrameable!) : [];
-      return c.json({ ...(await appJson(row, loaded.userId)), warnings });
+      return c.json({ ...(await appJson(row, loaded)), warnings });
     },
   );
 
@@ -1353,7 +1353,7 @@ export function registerAppsRoutes(): void {
             }, 503);
           }
         }
-        return c.json(await appJson(row!, loaded.userId));
+        return c.json(await appJson(row!, loaded));
       },
     );
   }
@@ -1421,7 +1421,7 @@ export function registerAppsRoutes(): void {
       });
       triggerAppDeploymentWorker();
       const [row] = await db.select().from(apps).where(eq(apps.appId, appId)).limit(1);
-      return c.json({ ...(await appJson(row!, loaded.userId)), deployment: serializeDeployment(release) }, 202);
+      return c.json({ ...(await appJson(row!, loaded)), deployment: serializeDeployment(release) }, 202);
     },
   );
 }

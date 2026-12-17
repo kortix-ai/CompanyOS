@@ -1587,11 +1587,13 @@ export interface SessionFacts {
   reachedByOthers?: boolean;
   /** When another person could first reach the session (`reached_by_others_at`, ./session-reach.ts). Set: never personal again. Absent: not marked. */
   reachedByOthersAt?: Date | string | null;
+  /** A guest stood in its chain once (AD88, `project_sessions.guest_reached_at`). */
+  guestReachedAt?: Date | string | null;
 }
 
 /** A session row aliased `s`, as {@link SessionFacts}. */
 const SESSION_FACT_COLUMNS = sql.raw(
-  `s.project_id as "projectId", s.created_by as "createdBy", s.visibility, s.origin, s.agent_name as "agentName", s.metadata, s.reached_by_others_at as "reachedByOthersAt"`,
+  `s.project_id as "projectId", s.created_by as "createdBy", s.visibility, s.origin, s.agent_name as "agentName", s.metadata, s.reached_by_others_at as "reachedByOthersAt", s.guest_reached_at as "guestReachedAt"`,
 );
 
 /**
@@ -1648,6 +1650,8 @@ export function isPersonalSession(session: SessionFacts | null, bootingUserId: s
   // Another person could reach it once: their turn may have left code and files in its box.
   if (session.reachedByOthersAt) return false;
   if (session.reachedByOthers) return false;
+  // AD88 (Strix review 15): a guest stood in its chain; the guest's turns may have left files in its box.
+  if (session.guestReachedAt) return false;
   const source = (session.metadata as Record<string, unknown> | null)?.source;
   if (typeof source === 'string' && CHAT_SOURCES.has(source)) return false;
   return session.createdBy === bootingUserId;

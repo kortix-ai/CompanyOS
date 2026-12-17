@@ -5773,6 +5773,7 @@ const catalog = {
       "textd9d0b4384a58": "Set all",
       "textd9d167d882e5": "General knowledge worker — full tool access; codes, researches, writes and runs ops end-to-end in an isolated sandbox.",
       "textd9fa05c93112": "The record",
+      "textda2e5dc515b1": "Everyone",
       "textda39954e705a": "{value0} {value1} its own review — open {value2} to ship.",
       "textda3e4af8062b": "Could not load connector surfaces",
       "textda404deb110f": "Denied",
@@ -9252,6 +9253,8 @@ const catalog = {
       "workingNoWake": "In progress."
     },
     "updated": "updated {time}",
+    "activity": "Activity",
+    "properties": "Properties",
     "blocked": {
       "credits": "It ran out of credits, so no wake can start.",
       "wake_cap": "It used all {max} wakes for today.",

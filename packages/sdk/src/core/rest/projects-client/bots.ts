@@ -521,8 +521,9 @@ export interface BotMessageSendInput {
   /** Reply in this thread: the `message_id` of a top-level message of the same chat. Absent: a new thread, or with `continue_thread` the chat's last thread. */
   thread_root_id?: string;
   /**
-   * True, with no `thread_root_id`: the message continues the chat's last thread when that thread can take it,
-   * and starts a new thread otherwise. The stored message's `thread_root_id` says where it went.
+   * True, with no `thread_root_id`: the server picks the thread. The message continues the chat's last thread
+   * when that thread can take it, or a recent thread it follows up on, and starts a new thread otherwise.
+   * The stored message's `thread_root_id` says where it went.
    * Absent: a message with no `thread_root_id` always starts a new thread.
    */
   continue_thread?: boolean;

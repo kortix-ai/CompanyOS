@@ -1,19 +1,21 @@
 'use client';
 
 import type { Bot, BotRun } from '@kortix/sdk';
-import { useAllBotRuns, useBots, useFeatureFlag } from '@kortix/sdk/react';
+import { useAllBotRuns, useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
 import { PlusIcon } from '@phosphor-icons/react';
 import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 
 import { projectAdminHref } from '../../customize/project-settings/project-admin-sections';
 import { CatalogNoMatch } from '../../customize/shared/catalog/catalog-empty-state';
 import { FeatureGateScreen } from '../../customize/shared/feature-gate-screen';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { useIsMobile } from '../../internal/hooks';
+import { relativeTime } from '../../internal/lib/relative-time';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
+import { CountBadge } from '../../primitives/count-badge';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import { ExpandableSearch } from '../../primitives/expandable-search';
@@ -21,7 +23,9 @@ import { useLoadReveal } from '../../primitives/load-reveal';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiRouter } from '../../providers/ui-provider';
+import { SessionStatusMark } from '../../session/list/session-status-mark';
 import { BotHomeCard } from './bot-home-card';
+import { needsYouHref } from './bot-needs-you-section';
 import { BOTS_HOME_GRID, BOTS_HOME_PAGE as HOME_PAGE, BotsGridSkeleton } from './bots-home-skeleton';
 import { useTasksHref, useTasksNavCount } from '../sidebar/footer/project-tasks-nav';
 import {
@@ -306,9 +310,77 @@ function BotsHome({
         {/* One element from the first load on: a search or a refetch keeps it, so the fade runs once. */}
         <div className={cn(HOME_PAGE, '@container/agents pt-6 pb-20')}>
           <div className={reveal}>{body}</div>
+          {/* Under the Agents: what waits on the caller. Hidden while a search narrows the grid. */}
+          {ready && !needle ? <BotsNeedsYou projectId={projectId} bots={all} /> : null}
         </div>
       </div>
     </div>
+  );
+}
+
+/** Needs you rows shown before "Show more". */
+const NEEDS_YOU_ROWS = 5;
+
+/**
+ * What waits on the caller, across every Agent, under the grid: the session
+ * list's row (the status mark and a one-line title), then the Agent and the
+ * age. A row opens the place that answers it. Nothing waiting: no section.
+ */
+function BotsNeedsYou({ projectId, bots }: { projectId: string; bots: Bot[] }) {
+  const tText = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
+  const feed = useNeedsYou(projectId);
+  const [expanded, setExpanded] = useState(false);
+  const names = useMemo(() => new Map(bots.map((bot) => [bot.bot_id, bot.name])), [bots]);
+  const items = feed.data?.items ?? [];
+  if (items.length === 0) return null;
+  const shown = expanded ? items : items.slice(0, NEEDS_YOU_ROWS);
+  return (
+    <section className="mt-12">
+      <h2 className="text-muted-foreground flex items-center gap-1.5 text-sm font-normal">
+        {tText.raw('text74b6abdf5969')}
+        <CountBadge count={items.length} />
+      </h2>
+      {/* `-mx-2`: the row's hover fill bleeds, so its mark sits on the grid's left edge. */}
+      <ul className="-mx-2 mt-2 flex flex-col gap-px">
+        {shown.map((item) => {
+          const href = needsYouHref(projectId, item);
+          const from = (item.bot_id ? names.get(item.bot_id) : null) ?? item.agent_name;
+          const body = (
+            <>
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                <SessionStatusMark status="needs-you" waitingOn={/^(review|cr):/.test(item.id) ? 'review' : 'answer'} />
+              </span>
+              <span className="text-foreground min-w-0 flex-1 truncate">{item.title}</span>
+              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                {[from, relativeTime(item.created_at, locale)].filter(Boolean).join(' · ')}
+              </span>
+            </>
+          );
+          const row = 'flex h-9 items-center gap-2 rounded-lg px-2 text-sm';
+          return (
+            <li key={item.id}>
+              {href ? (
+                <Link
+                  href={href}
+                  title={item.title}
+                  className={cn(row, 'hover:bg-hover focus-visible:ring-ring duration-fast transition-colors outline-none focus-visible:ring-2')}
+                >
+                  {body}
+                </Link>
+              ) : (
+                <div className={row}>{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {items.length > NEEDS_YOU_ROWS ? (
+        <Button variant="ghost" className="text-muted-foreground mt-1 -ml-2" onClick={() => setExpanded((value) => !value)}>
+          {tText.raw(expanded ? 'text94ea9b1d33a0' : 'textf5c9bd131486')}
+        </Button>
+      ) : null}
+    </section>
   );
 }
 

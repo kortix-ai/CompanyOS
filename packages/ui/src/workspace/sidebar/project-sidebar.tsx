@@ -34,6 +34,7 @@ import { AgentSwitcher } from './agent-switcher';
 import { SidebarSpaces } from './sidebar-spaces';
 import { useUrlToggle } from '../../hooks/use-url-toggle';
 import { SIDEBAR_PEEK_CLOSE_DELAY_MS, SIDEBAR_PEEK_OPEN_DELAY_MS } from '../../primitives/sidebar-peek';
+import { BotRailTabs } from '../bots/bot-rail-panel';
 import { isRailPanelPage, RailPageActions, RailPagePanel, railPanelPageOf, type RailPanelPage } from './rail-page-panel';
 import { SidebarMoreGroup } from './sidebar-more-group';
 import { useIsCreatingProjectSession } from '../../internal/hooks/projects/new-session-guard';
@@ -911,7 +912,8 @@ function RailedProjectSidebar({
         <SidebarHeader className="kx-project-sidebar-header space-y-2 pr-3" data-peek={peek ? '' : undefined}>
           <div
             className={cn(
-              'flex w-full items-center gap-1 px-2',
+              // `min-h-8`: the row is as tall as the rail's mark whatever it holds.
+              'flex min-h-8 w-full items-center gap-1 px-2',
               !peek && 'kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar',
             )}
           >
@@ -933,6 +935,8 @@ function RailedProjectSidebar({
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
+            ) : showingPage === 'bots' ? (
+              <BotRailTabs />
             ) : (
               <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
                 {/* Customize: no title, its search field leads the panel. */}
@@ -940,7 +944,7 @@ function RailedProjectSidebar({
               </span>
             )}
             {agentRail || showingSettings ? null : showingPage ? (
-              <RailPageActions projectId={projectId} page={showingPage} label={pageLabel} />
+              <RailPageActions projectId={projectId} page={showingPage} label={pageLabel} filterSlotRef={setSessionsFilterSlot} />
             ) : showingSpaces ? (
               <div className="-mr-1.75 flex shrink-0 items-center gap-0.5">
                 {spacesHref ? (
@@ -1012,6 +1016,11 @@ function RailedProjectSidebar({
               ) : null
             ) : (
               <>
+                {/*
+                  The rail grid: every panel's first row starts right under the header, on the rail's Home
+                  line. The New session group mounts only with its row: empty, it would add the content gap.
+                */}
+                {chat || showingSpaces || showingPage ? null : (
                 <SidebarGroup className="py-0">
                   <SidebarMenu>
                     {chat || showingSpaces || showingPage ? null : (
@@ -1038,10 +1047,11 @@ function RailedProjectSidebar({
                     )}
                   </SidebarMenu>
                 </SidebarGroup>
+                )}
 
                 <SidebarGroup className="min-h-0 flex-1 flex-col py-0" ref={sessionsGroupRef}>
                   {showingPage ? (
-                    <RailPagePanel projectId={projectId} page={showingPage} />
+                    <RailPagePanel projectId={projectId} page={showingPage} filterSlot={sessionsFilterSlot} />
                   ) : chat ? (
                     chatTab === 'sessions' ? (
                       <ProjectSessionList projectId={projectId} hideSpaces filterSlot={sessionsFilterSlot} />

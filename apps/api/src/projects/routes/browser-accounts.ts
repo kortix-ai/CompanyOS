@@ -189,8 +189,9 @@ async function ownerFilter(c: Context, loaded: Loaded): Promise<(owner: BrowserA
     session: callerSessionId ? { sessionId: callerSessionId, callerIds: [actor.agentPrincipal?.onBehalfOfUserId, loaded.userId] } : null,
   });
   return (owner, intent) => {
-    // Your own account is yours alone; nobody else signs it in.
-    if (owner.ownerType === 'member') return owner.ownerId === loaded.userId;
+    // Your own account is yours alone; nobody else signs it in. AD88 (Strix review 16): in a session a guest
+    // reached, the account answers to the person the chain resolves as, never the token's own person.
+    if (owner.ownerType === 'member') return owner.ownerId === (audienceOf.chainPerson !== undefined ? audienceOf.chainPerson : loaded.userId);
     if (owner.ownerType !== 'project') return false;
     if (manages) return true;
     // A workspace account: its managers sign it in and remove it; whoever it is

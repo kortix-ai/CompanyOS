@@ -64,6 +64,7 @@ import {
   connectorConnections,
   connectors,
   projectSecrets,
+  projectSessionConnectorBindings,
   projectSessionGrants,
   roleAssignments,
   projectSessionGroupMembers,
@@ -77,7 +78,7 @@ import {
 } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { app } from '../index';
-import { actorForToken, actorForUser } from '../iam/actor';
+import { actorForToken, actorForUser, pendingPrincipalId } from '../iam/actor';
 import { ACCOUNT_ACTIONS, PROJECT_ACTIONS } from '../iam/actions';
 import { config } from '../config';
 import { canSeeSpace } from '../shared/space-access';
@@ -99,7 +100,7 @@ import { ownSecretIdentifiers } from '../projects/lib/session-own-secrets';
 import { ensureSlackThreadParticipant } from '../channels/slack/participants';
 import { userMayLaunchAgent } from '../channels/scoped-agents';
 import { createAccountToken } from '../repositories/account-tokens';
-import { assignRole, SYSTEM_ACTOR } from '../iam/assignments';
+import { assignRole, convertPendingAssignments, SYSTEM_ACTOR } from '../iam/assignments';
 import { loadConnectionAudience } from '../projects/lib/connection-audience';
 import { loadSecretReach, secretAudienceSubject, setSecretAudience } from '../projects/lib/secret-audience';
 import { resolveTokenPrincipal } from '../connectors/db-deps-principal';
@@ -425,6 +426,36 @@ describe('a Space shared with the workspace shares nothing with a guest (Strix r
       body: JSON.stringify({ name: 'Renamed by a guest' }),
     });
     expect(rename.status).toBe(404);
+  });
+
+  test('Strix review 16: a guest creates no Space and changes none that names them: create, rename, tabs, order, filing → 403 guest_read_only; a member renames', async () => {
+    const send = async (key: string, method: string, path: string, body: unknown) => {
+      const res = await app.request(`/v1/projects/${sole.project_id}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: (await res.json().catch(() => null)) as { code?: string } | null };
+    };
+    const before = (await db.select({ name: projectSessionGroups.name }).from(projectSessionGroups).where(eq(projectSessionGroups.groupId, SPACE_NAMED)))[0]!.name;
+    const created = await send(guestKey, 'POST', '/session-groups', { name: 'Made by a guest' });
+    expect({ status: created.status, code: created.body?.code }).toEqual({ status: 403, code: 'guest_read_only' });
+    expect((await db.select().from(projectSessionGroups).where(and(eq(projectSessionGroups.projectId, sole.project_id), eq(projectSessionGroups.name, 'Made by a guest')))).length).toBe(0);
+    const renamed = await send(guestKey, 'PATCH', `/session-groups/${SPACE_NAMED}`, { name: 'Renamed by a guest' });
+    expect({ status: renamed.status, code: renamed.body?.code }).toEqual({ status: 403, code: 'guest_read_only' });
+    const tabs = await send(guestKey, 'PUT', `/session-groups/${SPACE_NAMED}/tabs`, { tabs: [] });
+    expect({ status: tabs.status, code: tabs.body?.code }).toEqual({ status: 403, code: 'guest_read_only' });
+    const order = await send(guestKey, 'PUT', '/session-groups/order', { group_ids: [SPACE_NAMED] });
+    expect({ status: order.status, code: order.body?.code }).toEqual({ status: 403, code: 'guest_read_only' });
+    // Their own private session filed into the Space that names them: also a change to the Space.
+    const filed = await send(guestKey, 'PUT', `/sessions/${ids.own}/group`, { group_id: SPACE_NAMED });
+    expect({ status: filed.status, code: filed.body?.code }).toEqual({ status: 403, code: 'guest_read_only' });
+    expect((await db.select({ groupId: projectSessions.groupId }).from(projectSessions).where(eq(projectSessions.sessionId, ids.own)))[0]!.groupId).toBeNull();
+    expect((await db.select({ name: projectSessionGroups.name }).from(projectSessionGroups).where(eq(projectSessionGroups.groupId, SPACE_NAMED)))[0]!.name).toBe(before);
+    // A member who sees a Space still renames it, and puts the name back.
+    const open = (await db.select({ name: projectSessionGroups.name }).from(projectSessionGroups).where(eq(projectSessionGroups.groupId, SPACE_OPEN)))[0]!.name;
+    expect((await send(memberKey, 'PATCH', `/session-groups/${SPACE_OPEN}`, { name: 'Renamed by a member' })).status).toBe(200);
+    expect((await send(memberKey, 'PATCH', `/session-groups/${SPACE_OPEN}`, { name: open })).status).toBe(200);
   });
 });
 
@@ -1354,6 +1385,41 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     }
   });
 
+  test("Strix review 16: a member's own account bound to their private session answers to no one once a guest reaches the session: no call resolves it, the session's list omits it", async () => {
+    const connectorId = crypto.randomUUID();
+    const connectionId = crypto.randomUUID();
+    await db.insert(connectors).values({ connectorId, accountId: sole.account_id, projectId: sole.project_id, slug: 'example-mail', name: 'Example Mail', providerType: 'mcp', config: { url: 'https://mail.example.test/mcp', auth: { type: 'none' } } });
+    await db.insert(connectorConnections).values({ connectionId, accountId: sole.account_id, projectId: sole.project_id, connectorId, label: 'Member (member@example.test)', status: 'active', ownerType: 'member', ownerId: MEMBER, isDefault: true });
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'private', metadata: {}, createdBy: MEMBER, agentName: 'worker', sessionId, branchName: sessionId });
+    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${sessionId.slice(0, 8)}`, status: 'active' });
+    await db.insert(projectSessionConnectorBindings).values({ sessionId, accountId: sole.account_id, projectId: sole.project_id, connectorAlias: 'example-mail', connectorId, connectionId, createdBy: MEMBER });
+    const patKey = (await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId, onBehalfOfUserId: MEMBER, name: 'guest-closures-own-account' })).secretKey;
+    const resolved = async (caller: string) =>
+      (await resolveSessionConnectorConnectionOutcome({ accountId: sole.account_id, projectId: sole.project_id, sessionId, alias: 'example-mail', actingUserId: caller })).kind;
+    const listed = async () => {
+      const res = await app.request(`/v1/projects/${sole.project_id}/connections`, { headers: { Authorization: `Bearer ${patKey}` } });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { connections: Array<{ connection_id: string }> }).connections.map((row) => row.connection_id);
+    };
+    try {
+      // The member's own private session: their own account resolves and is listed.
+      expect(await resolved(MEMBER)).toBe('ok');
+      expect(await listed()).toContain(connectionId);
+      await db.insert(projectSessionGrants).values({ sessionId, principalType: 'member', principalId: GUEST });
+      clearAuthorizeCaches();
+      // A guest reaches it: the account answers to the person the chain resolves as (the guest), never the creator.
+      expect(await resolved(GUEST)).toBe('none');
+      expect(await resolved(MEMBER)).toBe('none');
+      expect(await listed()).not.toContain(connectionId);
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
+      await db.delete(projectSessionConnectorBindings).where(eq(projectSessionConnectorBindings.sessionId, sessionId));
+      await db.delete(connectorConnections).where(eq(connectorConnections.connectorId, connectorId));
+      await db.delete(connectors).where(eq(connectors.connectorId, connectorId));
+    }
+  });
+
   test("Strix review 13: a session a guest reaches lists only the agents the guest may use, and no general config row reaches it", async () => {
     const sessionId = crypto.randomUUID();
     await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted', metadata: {}, createdBy: MEMBER, agentName: 'scout', sessionId, branchName: sessionId });
@@ -1405,6 +1471,43 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
       await db.execute(sql`delete from kortix.role_assignments where principal_id = ${OUTSIDER}::uuid`);
       await db.execute(sql`delete from kortix.project_secrets where project_id = ${sole.project_id}::uuid and name = 'EXAMPLE_OUTSIDER_KEY'`);
       await db.execute(sql`delete from auth.users where id = ${OUTSIDER}::uuid`);
+    }
+  });
+
+  test('Strix review 16: no person stages a grant for an invited email; a grant planted on a pending principal never converts on accept', async () => {
+    const email = `guest-closures-pending-${crypto.randomUUID().slice(0, 8)}@example.test`;
+    const pending = pendingPrincipalId(email);
+    const created = await app.request(`/v1/projects/${sole.project_id}/secrets`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'EXAMPLE_PENDING_KEY', value: 'synthetic-value' }),
+    });
+    expect(created.status).toBeLessThan(300);
+    const [secret] = await db.execute<{ secret_id: string }>(sql`select secret_id from kortix.project_secrets where project_id = ${sole.project_id}::uuid and name = 'EXAMPLE_PENDING_KEY'`);
+    const INVITEE = crypto.randomUUID();
+    await db.execute(sql`
+      insert into auth.users (id, email, instance_id, aud, role)
+      values (${INVITEE}::uuid, ${email}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+    const rowsOf = async (principal: string) => (await db.execute(sql`select 1 from kortix.role_assignments where principal_id = ${principal}::uuid and object_type is not null`)).length;
+    try {
+      // The route: an owner names a pending principal on an object grant → 400, nothing staged.
+      const res = await app.request(`/v1/accounts/${sole.account_id}/iam/assignments`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ principal_type: 'pending', principal_id: pending, role_key: 'agent-user', scope_type: 'project', scope_id: sole.project_id, object_type: 'secret', object_id: secret!.secret_id }),
+      });
+      expect(res.status).toBe(400);
+      expect(await rowsOf(pending)).toBe(0);
+      // A row planted before (no route writes one now): the accept converts no object grant, guest invite or not.
+      await assignRole(SYSTEM_ACTOR, sole.account_id, { principal: { type: 'pending', id: pending }, roleKey: 'agent-user', scope: { type: 'project', id: sole.project_id }, object: { type: 'secret', id: secret!.secret_id }, source: 'invite' });
+      expect(await rowsOf(pending)).toBe(1);
+      await convertPendingAssignments(sole.account_id, email, INVITEE, { guest: true });
+      expect(await rowsOf(INVITEE)).toBe(0);
+      expect(await rowsOf(pending)).toBe(0);
+    } finally {
+      await db.execute(sql`delete from kortix.role_assignments where principal_id in (${pending}::uuid, ${INVITEE}::uuid)`);
+      await db.execute(sql`delete from kortix.project_secrets where project_id = ${sole.project_id}::uuid and name = 'EXAMPLE_PENDING_KEY'`);
+      await db.execute(sql`delete from auth.users where id = ${INVITEE}::uuid`);
     }
   });
 

@@ -102,6 +102,13 @@ export function connectionIsReachable(input: {
    * `'open'` and keeps its own manage-capability gate.
    */
   audience: ConnectionAudienceReach;
+  /**
+   * AD88 (Strix review 16): in a session a guest reached, the person the
+   * chain resolves as (`ConnectionAudienceOf.chainPerson`): the guest, or null
+   * (nobody). A member's own account answers only to that person. Absent: no
+   * guest in the chain.
+   */
+  chainPerson?: string | null;
 }): boolean {
   if (input.ownerType === 'project') {
     if (input.audience === 'open') return true;
@@ -120,6 +127,7 @@ export function connectionIsReachable(input: {
     return !input.actingPrincipalIsServiceAccount && input.audience === 'in';
   }
   if (input.ownerType !== 'member') return false;
+  if (input.chainPerson !== undefined && (input.chainPerson === null || input.ownerId !== input.chainPerson)) return false;
   if (input.agentPrincipal) {
     const human = input.agentPrincipal.onBehalfOfUserId;
     return (
@@ -156,6 +164,8 @@ export interface ConnectionReachabilityActor {
   isServiceAccount: boolean;
   /** Agent-principal reach (spec 2026-09-22 §2.3); null = legacy rule. */
   agentPrincipal: ConnectionAgentPrincipalReach | null;
+  /** See `connectionIsReachable`: set only in a session a guest reached. */
+  chainPerson?: string | null;
 }
 
 /**
@@ -177,6 +187,7 @@ export function connectionRowIsReachable(
     actingPrincipalIsServiceAccount: actor.isServiceAccount,
     agentPrincipal: actor.agentPrincipal,
     audience,
+    ...(actor.chainPerson !== undefined ? { chainPerson: actor.chainPerson } : {}),
   });
 }
 

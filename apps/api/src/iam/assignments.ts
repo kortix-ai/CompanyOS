@@ -323,6 +323,11 @@ export async function assignRole(writer: Writer, accountId: string, input: Assig
 
   await assertPrincipalExists(accountId, input.principal);
   if (writer !== SYSTEM_ACTOR && scopeType === 'project' && input.principal.type === 'user') await assertAccountMember(accountId, input.principal.id);
+  // AD88 (Strix review 16): only an invitation stages a grant for an email (`assignPendingProjectRole`). A person
+  // who names a pending principal would hand a grant to someone outside the workspace the day they accept.
+  if (writer !== SYSTEM_ACTOR && input.principal.type === 'pending') {
+    throw new HTTPException(400, { message: 'a pending principal is staged only by an invitation: invite the person, then grant them access' });
+  }
   assertAccountRoleHolder(writer, role, scopeType, input.principal);
   await assertWriterMayAssign(writer, accountId, role, scopeType, scopeId, input.object?.type ?? null);
   // The check and the write commit as one: an agent's role row is written under the account's agent-role lock.
@@ -1840,6 +1845,9 @@ export async function convertPendingAssignments(
     }
   }
   for (const row of staged) {
+    // AD88 (Strix review 16): an invitation stages project roles only. An object grant on a pending principal was
+    // planted by another path; it never becomes the person's grant.
+    if (row.objectType !== null) continue;
     const lifts = opts.guest && row.roleIsSystem && row.objectType === null && row.scopeType === 'project' && (row.roleKey === 'member' || row.roleKey === 'manager');
     await assignRole(SYSTEM_ACTOR, accountId, {
       principal: { type: 'user', id: userId },

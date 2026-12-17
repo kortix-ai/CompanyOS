@@ -88,9 +88,10 @@ export async function loadConnectionAudience(input: {
    * account open to everyone, only a grant that names the guest.
    */
   session?: { sessionId: string; callerIds: readonly (string | null | undefined)[] } | null;
-}): Promise<(connectionId: string) => ConnectionAudienceReach> {
+}): Promise<ConnectionAudienceOf> {
   let userId = input.userId ? input.userId : null;
   let alone = false;
+  let chainPerson: string | null | undefined;
   if (input.session) {
     // Loaded on use: suites that stub `iam/authorize` link this module with no session read.
     const { sessionGuestVerdict } = await import('./secret-audience');
@@ -100,7 +101,11 @@ export async function loadConnectionAudience(input: {
     // reached that holds no guest now (Strix review 12): as nobody, so no grant of the creator's reaches.
     if (verdict.guest) userId = verdict.guest;
     else if (verdict.alone) userId = null;
+    // AD88 (Strix review 16): a member's own account answers to the same person (connectionIsReachable).
+    if (verdict.guest || verdict.alone) chainPerson = verdict.guest ?? null;
   }
+  const withChain = (reach: (connectionId: string) => ConnectionAudienceReach): ConnectionAudienceOf =>
+    chainPerson === undefined ? reach : Object.assign(reach, { chainPerson });
   const [grants, guest] = await Promise.all([
     iamAuthorize.loadObjectGrants(input.projectId, 'connection'),
     // AD88: only a person can be closed out as a guest.
@@ -112,7 +117,7 @@ export async function loadConnectionAudience(input: {
     alone || (input.agentId && guest && userId && !(await iamAuthorize.sessionStandsInFor(userId, input.accountId, input.projectId, { serviceAccountId: input.agentId })))
       ? null
       : (input.agentId ?? null);
-  if (grants.size === 0 && !guest) return () => 'open';
+  if (grants.size === 0 && !guest) return withChain(() => 'open');
   const record = userId
     ? await iamAuthorize.resolvePrincipal({ type: 'user', id: userId }, input.accountId)
     : null;
@@ -120,5 +125,13 @@ export async function loadConnectionAudience(input: {
   // An owner or admin holds `*`: as a person (never through an agent) they reach every shared account.
   // Not in a session that acts for a guest alone: there only a grant that names the caller reaches.
   const manager = !alone && record?.kind === 'member' && iamAuthorize.isImplicitManager(record.accountRoleKey ?? null);
-  return (objectId) => audienceReachOf(grants.get(objectId), userId, groupIds, agentId, manager, guest);
+  return withChain((objectId) => audienceReachOf(grants.get(objectId), userId, groupIds, agentId, manager, guest));
 }
+
+/**
+ * A row's audience (`loadConnectionAudience`). `chainPerson` is set only in a
+ * session a guest reached (AD88, Strix review 16): the person the chain
+ * resolves as, the guest, or null (nobody). A member's own account then
+ * answers to that person only, never to the session's creator.
+ */
+export type ConnectionAudienceOf = ((connectionId: string) => ConnectionAudienceReach) & { readonly chainPerson?: string | null };

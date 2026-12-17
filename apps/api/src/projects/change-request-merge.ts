@@ -22,7 +22,7 @@ import { PROJECT_ACTIONS } from '../iam/actions';
 import type { Actor } from '../iam/actor';
 import { authorize } from '../iam/authorize';
 import { buildDenialError } from '../iam/denial-message';
-import { assertNoGrantEscalationBy } from '../iam/agent-grant-ceiling';
+import { assertNoGrantEscalationBy, callerBeyondMessage, kortixPermissionsBeyondCaller } from '../iam/agent-grant-ceiling';
 import { decideAgentBoundaryFor } from '../connectors/project-policies';
 import { actsAsFullIdentity } from '../iam/person-credential';
 import { logger } from '../lib/logger';
@@ -539,6 +539,14 @@ export async function checkChange(
     // Its one denial code (iam/agent-grant-ceiling.ts).
     if (error instanceof HTTPException && error.status === 403) return denialRefusal(error, 'agent_grant_escalation', null);
     throw error;
+  }
+  // Any other merger, a person included, gives an agent only the Kortix permissions it holds.
+  if (!governed) {
+    const beyond = await kortixPermissionsBeyondCaller(caller.actor, projectId, change.grantsBefore, change.grantsAfter);
+    if (beyond) {
+      const error = buildDenialError(beyond.action, 'grant_exceeds_own_access', callerBeyondMessage(beyond));
+      return denialRefusal(error, 'grant_exceeds_own_access', beyond.action);
+    }
   }
 
   // Secret check: a key the change's commits add would reach the base branch

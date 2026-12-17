@@ -13,7 +13,8 @@ import { json, errors, auth } from '../../openapi';
 import { db } from '../../shared/db';
 import { accountCustomRoles, roleActionRows, systemRoleDescriptionRows } from '../../iam/role-read';
 import { ACCOUNT_ACTIONS, VALID_ACTIONS, assertAuthorized } from '../../iam';
-import { FOLDER_ROLE_KEYS } from '../../iam/assignments';
+import { FOLDER_ROLE_KEYS, assertRoleChangeKeepsAgentRoles } from '../../iam/assignments';
+import { withAgentRoleLock } from '../../iam/agent-default-role';
 import { countRoleBindings } from '../../iam/read-models';
 import { actorOf } from '../../iam/actor';
 import { invalidateIamCacheForRole } from '../../iam/cache-invalidation';
@@ -70,6 +71,8 @@ const SYSTEM_ROLE_ORDER = [
   'account:owner',
   'account:admin',
   'account:member',
+  // AD86: the role of an agent nobody gave one.
+  'project:agent-default',
   'project:agent-user',
   'project:folder-lister',
   'project:folder-reader',
@@ -450,17 +453,23 @@ export function registerIamCustomRolesRoutes(): void {
     async (c) => {
       const accountId = accountIdParam(c);
       const roleId = c.req.param('roleId');
-      await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ROLE_DELETE);
+      const actor = await actorOf(c, accountId);
+      await assertAuthorized(actor, ACCOUNT_ACTIONS.ROLE_DELETE);
       // No entitlement gate: deleting a role is cleanup — a downgraded account
       // must always be able to remove custom roles it can no longer manage.
       if (await isSystemRoleId(roleId)) return c.json({ error: 'built-in roles cannot be deleted' }, 400);
       const role = await loadCustomRole(accountId, roleId);
       if (!role) return c.json({ error: 'role not found' }, 404);
+      // The cascade ends the role's rows: an agent it leaves with no role reaches every agent action. The check and the
+      // cascade commit as one, under the account's agent-role lock: a concurrent revoke of an agent's other role waits.
+      await withAgentRoleLock(accountId, async () => {
+        await assertRoleChangeKeepsAgentRoles(actor, accountId, roleId, 'delete');
 
-      // Bust caches for everyone holding this role BEFORE the cascade removes the
-      // policies we'd look them up from.
-      await invalidateIamCacheForRole(roleId);
-      await db.delete(iamRoles).where(and(eq(iamRoles.roleId, roleId), eq(iamRoles.accountId, accountId)));
+        // Bust caches for everyone holding this role BEFORE the cascade removes the
+        // policies we'd look them up from.
+        await invalidateIamCacheForRole(roleId);
+        await db.delete(iamRoles).where(and(eq(iamRoles.roleId, roleId), eq(iamRoles.accountId, accountId)));
+      });
       // Its holders lost what it gave: their boxes' project folder follows now.
       await import('../../drives/service').then(({ followAccessChange }) => followAccessChange({ accountId }));
       await auditIam(c, {
@@ -532,12 +541,15 @@ export function registerIamCustomRolesRoutes(): void {
     async (c) => {
       const accountId = accountIdParam(c);
       const roleId = c.req.param('roleId');
-      await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ROLE_UPDATE);
+      const actor = await actorOf(c, accountId);
+      await assertAuthorized(actor, ACCOUNT_ACTIONS.ROLE_UPDATE);
       const denied = await requireEntitlement(c, accountId, 'rbac');
       if (denied) return denied as never;
       if (await isSystemRoleId(roleId)) return c.json({ error: 'built-in role permissions are fixed' }, 400);
       const role = await loadCustomRole(accountId, roleId);
       if (!role) return c.json({ error: 'role not found' }, 404);
+      // New actions change the role of every agent that holds it: a person's step.
+      await assertRoleChangeKeepsAgentRoles(actor, accountId, roleId, 'edit');
 
       const body = await readJsonObject(c);
       const v = await validateActions(body.actions ?? [], role.scopeType === 'account' ? 'account' : 'project');

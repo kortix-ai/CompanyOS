@@ -25,7 +25,7 @@ import {
   resolveShareSubject,
   isSessionTargetVisibleToCaller,
 } from '../connectors/share';
-import { authorize } from '../iam';
+import { authorize, readerOf } from '../iam';
 import { actorForServiceAccount, actorForUser } from '../iam/actor';
 import { accountMembers, projectSessions, serviceAccounts, sessionSandboxes } from '@kortix/db';
 import { and, eq, or, sql } from 'drizzle-orm';
@@ -227,6 +227,26 @@ async function readSandboxSessionAccess(
     ) {
       allowed = true;
     }
+    // Strix review 19 (AD88): a session token a guest reached reads as that guest (`readerOf`), as the REST reads do
+    // (`loadVisibleSession`): another session's box opens only when the guest's own rules open it, with no token
+    // widening. The token's own box and the boxes of the sessions it spawned stay open.
+    const bound = input.boundCredentialSessionId;
+    if (allowed && bound !== null && input.sessionId !== bound && (row.metadata as { spawned_by_session?: unknown } | null)?.spawned_by_session !== bound) {
+      const reader = await readerOf({ userId: input.userId, accountId: input.accountId, projectId: input.projectId, bound });
+      if (reader.userId !== input.userId) {
+        const [guestSubject, guestHidden] = await Promise.all([
+          resolveShareSubject(reader.userId, { accountId: input.accountId, projectId: input.projectId }),
+          hiddenSpaceIds(input.projectId, reader.userId, bound),
+        ]);
+        allowed = isProjectSessionVisibleTo(visibility, row.createdBy, grants, { ...guestSubject, guest: true }, ownership, {
+          metadata: row.metadata,
+          initiatorType: row.initiatorType,
+          canManageProject: false,
+          spaceVisible: spaceVisibleFor(guestHidden, row.spaceId),
+        });
+        if (!allowed) refusal = { ...refusal, guestReader: true };
+      }
+    }
   }
   sessionVisibilityCache.set(key, { allowed, expiresAt: Date.now() + SESSION_VISIBILITY_TTL_MS });
   if (!allowed && refusal) refusalContexts.set(key, refusal);
@@ -256,6 +276,8 @@ async function readSandboxSessionAccess(
 export interface SessionAccessRefusal {
   /** The session is in a private channel the caller is not in (branch `space_hidden`). */
   spaceHidden: boolean;
+  /** Strix review 19: the token's session reads as a guest it reached, and the guest's own rules refused. */
+  guestReader?: boolean;
   sessionId: string;
   projectId: string;
   visibility: string;

@@ -749,7 +749,7 @@ export async function loadVisibleSession(
     loaded, row, sessionId, subject, grants, callerSessionId, boundCredentialSessionId, hidden, opts,
   );
   if (!access) return null;
-  if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants, callerSessionId, boundCredentialSessionId, opts))) return null;
+  if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants, callerSessionId, boundCredentialSessionId))) return null;
   return finalizeVisibleAccess(loaded, row, subject, grants, access);
 }
 
@@ -772,7 +772,6 @@ async function readerAlsoSees(
   grants: SecretGrant[],
   callerSessionId: string | null,
   bound: string | null,
-  opts: SessionReadOptions,
 ): Promise<boolean> {
   if (reader.userId === loaded.userId || (bound !== null && sessionId === bound)) return true;
   // The sessions it spawned stay open too, as the session list reads them (`sessionListViewerSql` own).
@@ -782,7 +781,9 @@ async function readerAlsoSees(
     resolveShareSubject(reader.userId, { accountId: loaded.row.accountId, projectId: loaded.row.projectId }),
     hiddenSpaceIds(loaded.row.projectId, reader.userId, bound),
   ]);
-  const access = await sessionReadAccess(asReader, row, sessionId, { ...subject, guest: true }, grants, callerSessionId, bound, hidden, opts);
+  // Strix review 19: the guest's own rules only. The route's token widenings (`spawnAncestorRead`, `peerRead`,
+  // `triggerReaderRead`, `personRead`, `oversight`) would open a session to the token that no grant opens to the guest.
+  const access = await sessionReadAccess(asReader, row, sessionId, { ...subject, guest: true }, grants, callerSessionId, bound, hidden, {});
   return access !== null;
 }
 
@@ -937,7 +938,7 @@ export async function loadVisibleSessionsForList(
       loaded, row, sessionId, subject, grants.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId, hidden, { ...opts, readerPrincipal, readerSpaceKinds, myKortixPerson },
     );
     if (!access) continue;
-    if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId, opts))) continue;
+    if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId))) continue;
     out.set(sessionId, await finalizeVisibleAccess(loaded, row, subject, grants.get(sessionId) ?? [], access));
   }
   return out;

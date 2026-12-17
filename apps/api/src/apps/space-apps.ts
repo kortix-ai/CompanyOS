@@ -7,7 +7,7 @@
 import { appDeployments, apps, projectSessions } from '@kortix/db';
 import { and, desc, eq, exists, isNull, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
-import { appsListingSessionAgent, appsOpenableByUser, filterAppsVisibleToUser, guestMayReachApp, sessionAgentServiceAccount, sessionGuestOf } from './access';
+import { appsListingSessionAgent, appsOpenableByUser, filterAppsVisibleToUser, guestMayReachApp, personSessionMayReachApp, sessionAgentServiceAccount, sessionGuestOf } from './access';
 import { actingAgentOf } from '../iam/acting-writer';
 import type { Actor } from '../iam/actor';
 import { agentMayOpenApp } from '../iam/agent-scope';
@@ -28,12 +28,17 @@ export async function accessibleApps(rows: AppRow[], viewer: string | { userId: 
   // switched to another agent keeps its token's account (Strix review 11, as the App gate). The rows are of one project.
   const runs = !agent?.grant || !rows[0] || (await sessionAgentServiceAccount(rows[0], agent.grant.agent, acting!)) !== null;
   const userId = typeof viewer === 'string' ? viewer : agent ? (runs ? agent.serviceAccountId : null) : viewer.userId;
-  // AD88 (Strix review 10): a guest's agent session lists only what the App gate opens for it.
+  // AD88 (Strix reviews 10 and 13): a session a guest reaches lists only what the App gate opens for it, a session
+  // token that acts as its person included.
   const guest =
-    agent && typeof viewer !== 'string' && rows[0]
-      ? await sessionGuestOf(viewer.actor!, rows[0], agent.grant?.agent ?? { serviceAccountId: agent.serviceAccountId })
+    typeof viewer !== 'string' && viewer.actor && rows[0]
+      ? await sessionGuestOf(viewer.actor, rows[0], agent ? (agent.grant?.agent ?? { serviceAccountId: agent.serviceAccountId }) : null)
       : null;
-  const reachable = guest ? rows.filter((row) => guestMayReachApp(row.accessMode, guest)) : rows;
+  const reachable = !guest
+    ? rows
+    : agent
+      ? rows.filter((row) => guestMayReachApp(row.accessMode, guest))
+      : (await Promise.all(rows.map(async (row) => ((await personSessionMayReachApp(row, guest)) ? row : null)))).filter((row) => row !== null);
   const openable = userId ? await appsOpenableByUser(await filterAppsVisibleToUser(reachable, userId), userId) : new Set<string>();
   if (agent?.grant) {
     for (const row of reachable) if (agentMayOpenApp(agent.grant, row.slug)) openable.add(row.appId);

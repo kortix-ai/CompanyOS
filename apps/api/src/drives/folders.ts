@@ -646,6 +646,8 @@ export function sessionMountCandidates(
      * read-write at /drives/bot: the Bot reads and writes its own memory there.
      */
     botFolder?: string | null;
+    /** The Bot folder's level: `write` unless a guest reaches the session (AD88, drives/service.ts `guestsBotFolderLevel`). */
+    botFolderLevel?: FolderLevel;
     /**
      * With `kortix_v2_ux` on, the session's agent's own folder (`/Agents/<agent>`,
      * {@link agentFolderOwner}), mounted read-write at /drives/agent: every
@@ -691,7 +693,7 @@ export function sessionMountCandidates(
   else if (who.spaceFolder) candidates.push({ path: who.spaceFolder, level: 'write', priority: 0 });
   // Read-only in a private channel's thread, like every folder but the channel's.
   if (who.projectFolder) candidates.push({ path: who.projectFolder.path, level: level(who.projectFolder.level), priority: who.projectFolder.priority });
-  if (who.botFolder) candidates.push({ path: who.botFolder, level: level('write'), priority: 0 });
+  if (who.botFolder) candidates.push({ path: who.botFolder, level: level(who.botFolderLevel ?? 'write'), priority: 0 });
   if (who.agentFolder) candidates.push({ path: who.agentFolder, level: level('write'), priority: 0, agentOwn: true });
   return candidates;
 }

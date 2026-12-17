@@ -698,6 +698,17 @@ const NO_OBJECT: ObjectRule = { usable: () => false, everyUsable: false };
  * asks `usable` per object, and skips the objects when `everyUsable`.
  */
 export async function objectRuleFor(actor: Actor, projectId: string, objectType: ObjectType): Promise<ObjectRule> {
+  const own = await objectRuleOf(actor, projectId, objectType);
+  // AD88 (Strix review 13): a session token a guest reaches reads only the objects each guest of its chain may use, and
+  // never more than its own rule. A chain with no guest in it now: none. The guests' rules are of persons: no recursion.
+  const token = await sessionTokenChain(actor, projectId);
+  if (!token?.chain.marked) return own;
+  if (token.chain.guests.length === 0) return NO_OBJECT;
+  const rules = [own, ...(await Promise.all(token.chain.guests.map((guest) => objectRuleOf(actorForUser(guest, actor.accountId), projectId, objectType))))];
+  return { usable: (id) => rules.every((rule) => rule.usable(id)), everyUsable: rules.every((rule) => rule.everyUsable) };
+}
+
+async function objectRuleOf(actor: Actor, projectId: string, objectType: ObjectType): Promise<ObjectRule> {
   const gate = await objectAccessGate(actor);
   if (gate.kind === 'all') return EVERY_OBJECT;
   if (gate.kind === 'none') return NO_OBJECT;
@@ -1449,6 +1460,20 @@ export async function guestVerdictOf(
   return { alone: chain.guests.length === 0, guest: chain.guests[0] ?? null };
 }
 
+/**
+ * The guest chain of a request's session token (AD88, Strix review 13): an `agent_session` credential, or a `pat`
+ * bound to a session (`isAgentSessionToken`), with its session, its `on_behalf_of` and the agent it runs (the grant's,
+ * else the session row's). Null for a request that is no session token: a person's own credential.
+ */
+export async function sessionTokenChain(actor: Actor, projectId: string): Promise<{ chain: GuestChain; agentName: string | null } | null> {
+  const { binding } = await actingTokenBinding(actor);
+  if (!isAgentSessionToken(actor, binding)) return null;
+  const sessionId = actor.credential.kind === 'agent_session' ? (actor.credential.sessionId ?? binding?.sessionId ?? null) : (binding?.sessionId ?? null);
+  const chain = await guestChainOf(actorChain(actor, sessionId, projectId, binding));
+  const grantAgent = actor.credential.kind === 'agent_session' ? actor.credential.agentGrant?.agent : binding?.agentGrant?.agent;
+  return { chain, agentName: grantAgent ?? chain.agentName ?? null };
+}
+
 /** Whether a guest stands in the request chain, now or before ({@link guestChainOf}). */
 export async function guestInChain(input: ChainInput): Promise<boolean> {
   return (await guestChainOf(input)).marked;
@@ -1785,6 +1810,9 @@ async function guestIn(principal: PrincipalRef, accountId: string, projectId: st
 export async function configAudienceOf(actor: Actor, projectId: string): Promise<ConfigAudience> {
   const reach = await authorize(actor, 'project.read', { type: 'project', id: projectId });
   if (!reach.allowed) return NO_CONFIG_AUDIENCE;
+  // AD88 (Strix review 13): a session token a guest reaches is a guest's, whoever its person is (a super-admin too):
+  // no general row, no role's row, no owner or admin manage.
+  if ((await sessionTokenChain(actor, projectId))?.chain.marked) return { reaches: true, ownerOrAdmin: false, roleIds: new Set(), guest: true };
   if (reach.reason === 'super_admin' || reach.reason === 'impersonation') return { reaches: true, ownerOrAdmin: true, roleIds: new Set(), guest: false };
   const rec = await resolvePrincipal(actingPrincipal(actor), actor.accountId);
   if (!rec) return NO_CONFIG_AUDIENCE;

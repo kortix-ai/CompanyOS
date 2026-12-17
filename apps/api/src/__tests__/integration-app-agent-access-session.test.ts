@@ -21,7 +21,7 @@
  *     gives one.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
-import { accountMembers, appAccessGrants, appAgentAccessGrants, apps, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
+import { accountMembers, appAccessGrants, appAgentAccessGrants, apps, projectSessionGrants, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { createAccountToken } from '../repositories/account-tokens';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
@@ -39,6 +39,7 @@ mock.module('../projects/lib/session-token-grant', () => ({
 // eslint-disable-next-line kortix-api/layers -- Integration test drives the assembled application over HTTP.
 const { app } = await import('../app');
 const { authorizeAppRequest } = await import('../apps/public-proxy-access');
+const { appAccessibleToUser } = await import('../apps/access');
 const assignments = await import('../iam/assignments');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 
@@ -267,5 +268,38 @@ describe('the sign-in token route judges the agent the session runs (Strix revie
     const listed = await call('GET', `/v1/projects/${workspace.project_id}/apps`, other);
     expect(listed.status).toBe(200);
     expect(((await listed.json()) as { apps: Array<{ app_id: string }> }).apps.map((a) => a.app_id)).toContain(listedAppId);
+  });
+});
+
+describe('Strix review 13: a person-driven session token (a pat bound to a session, no service account) a guest reaches', () => {
+  test("lists, reads, signs in to and opens none of the member's Apps", async () => {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({
+      sessionId, accountId: workspace.account_id, projectId: workspace.project_id, branchName: sessionId, createdBy: PERSON, status: 'running', agentName: 'fixture-agent',
+    });
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: workspace.account_id, projectId: workspace.project_id, status: 'active' });
+    const minted = await createAccountToken({
+      accountId: workspace.account_id, projectId: workspace.project_id, userId: PERSON, sessionId, onBehalfOfUserId: PERSON, name: 'person session',
+    });
+    const wideAppId = await seedApp(`pwide-${crypto.randomUUID().slice(0, 8)}`, 'project', crypto.randomUUID());
+    const listed = async () => {
+      const res = await call('GET', `/v1/projects/${workspace.project_id}/apps`, minted.secretKey);
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { apps: Array<{ app_id: string }> }).apps.map((a) => a.app_id);
+    };
+    const row = async (appId: string) => (await db.select().from(apps).where(eq(apps.appId, appId)))[0]!;
+    // The member's own session: the workspace App and the App shared with the member.
+    expect(await listed()).toEqual(expect.arrayContaining([wideAppId, appIds.persons!]));
+    expect(await appAccessibleToUser(await row(wideAppId), PERSON, minted.tokenId)).toBe(true);
+    // Shared with a guest by name: the session acts under the guest's limits.
+    await db.insert(projectSessionGrants).values({ sessionId, principalType: 'member', principalId: GUEST });
+    clearAuthorizeCaches();
+    const after = await listed();
+    expect(after).not.toContain(wideAppId);
+    expect(after).not.toContain(appIds.persons!);
+    expect((await call('GET', `/v1/projects/${workspace.project_id}/apps/${wideAppId}`, minted.secretKey)).status).toBe(404);
+    expect((await call('POST', `/v1/projects/${workspace.project_id}/apps/${appIds.persons!}/token`, minted.secretKey)).status).toBe(404);
+    expect(await appAccessibleToUser(await row(wideAppId), PERSON, minted.tokenId)).toBe(false);
+    expect(await appAccessibleToUser(await row(appIds.persons!), PERSON, minted.tokenId)).toBe(false);
   });
 });

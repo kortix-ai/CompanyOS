@@ -1933,7 +1933,9 @@ function reachWords(beyond: CreatorReachExcess): string {
       ? `Connector "${beyond.binding.connector}" uses the secret ${beyond.binding.secret}, which its author may not read.`
       : beyond.provider!.why === 'provider'
         ? `Connector "${beyond.provider!.connector}" uses the provider ${beyond.provider!.provider}, which only a connector administrator adds.`
-        : `Connector "${beyond.provider!.connector}" takes the name of a built-in, reserved or existing connector, which only a connector administrator changes.`;
+        : beyond.provider!.why === 'spec'
+          ? `Connector "${beyond.provider!.connector}" takes its server from the repository file ${beyond.provider!.spec}, which only a connector administrator adds.`
+          : `Connector "${beyond.provider!.connector}" takes the name of a built-in, reserved or existing connector, which only a connector administrator changes.`;
   return ` ${what} The manage its author holds from creating a file does not cover that (AD89).`;
 }
 

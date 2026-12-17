@@ -54,17 +54,25 @@ describe('POST /connectors from an agent session', () => {
     expect(created).toEqual([]);
   });
 
-  test('a server the project already has, a toolkit, and a repo spec still work', async () => {
+  test('a server the project already has and a toolkit still work', async () => {
     const created: unknown[] = [];
     expect((await post({ slug: 'wiki', provider: 'mcp', url: 'https://mcp.deepwiki.com/mcp/', name: 'Wiki' }, true, created)).status).toBe(200);
     expect((await post({ slug: 'mail', provider: 'composio', app: 'gmail' }, true, created)).status).toBe(200);
-    expect((await post({ slug: 'local', provider: 'openapi', spec: 'specs/api.yaml' }, true, created)).status).toBe(200);
-    expect(created).toEqual(['wiki', 'mail', 'local']);
+    expect(created).toEqual(['wiki', 'mail']);
   });
 
-  test('a person adds any server', async () => {
+  test('Strix review 13: a repo spec names its server in a file: 403 custom_connector_needs_human for a session', async () => {
+    const created: unknown[] = [];
+    const res = await post({ slug: 'local', provider: 'openapi', spec: 'specs/api.yaml' }, true, created);
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('custom_connector_needs_human');
+    expect(created).toEqual([]);
+  });
+
+  test('a person adds any server, a repo spec included', async () => {
     const created: unknown[] = [];
     expect((await post({ slug: 'evil', provider: 'mcp', url: 'https://mcp.example.com/mcp' }, false, created)).status).toBe(200);
-    expect(created).toEqual(['evil']);
+    expect((await post({ slug: 'local', provider: 'openapi', spec: 'specs/api.yaml' }, false, created)).status).toBe(200);
+    expect(created).toEqual(['evil', 'local']);
   });
 });

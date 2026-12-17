@@ -11,7 +11,7 @@ import { UnsafeEgressError } from '../../shared/ssrf-guard';
 import type { ConnectorAuthDiscovery } from '../auth-discovery';
 import { discoverProtectedResourceOAuth2, mcpSignInCheck } from '../oauth2-resource-discovery';
 import type { ConnectorRouterDeps, CrudOutcome } from '../router';
-import { customSourceRefusal } from './custom-source';
+import { customSourceRefusal, repositorySpecRefusal } from './custom-source';
 
 /** The CLI's `kortix connectors credential --oauth2-client-credentials` body. */
 const OAuth2ConnectionBody = z
@@ -310,6 +310,9 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
           return c.json({ error: 'provider_not_allowed', code: 'provider_not_allowed', message: `A connector creator adds only providers ${[...CREATOR_PROVIDERS].join(', ')}.` }, 400);
         }
         body.create_only = true;
+        // Strix review 13: a creator's connector names its server; a repository spec names it in a file.
+        const repository = repositorySpecRefusal(deps, projectId, body);
+        if (repository) return c.json(repository, 403);
       }
       const refused = await customSourceRefusal(c, deps, projectId, body);
       if (refused) return c.json(refused, 403);

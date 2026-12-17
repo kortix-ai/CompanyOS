@@ -121,17 +121,22 @@ export async function resolveCallSubject(
 ): Promise<ShareSubject & { sessionStandsIn?: boolean }> {
   const subject = await resolveShareSubject(userId, scope);
   if (!session.sessionId) return subject;
-  // AD88 (Strix review 12): the one guest predicate, as the secrets and the connection audience read it. A guest in
-  // the session's chain (the caller, or anyone who reaches the session): the call resolves as that guest, and the
-  // agent stands in only while it does for every guest of the chain.
+  // AD88 (Strix reviews 12 and 13): the one guest predicate, as the secrets and the connection audience read it. A guest
+  // in the session's chain: the agent stands in only while it does for every guest of the chain. The call keeps its own
+  // person only when that person is a guest of the chain; anyone else (the session's member, a chain whose guest is
+  // gone) calls as nobody. Never another person's identity: per-person gates (Slack private reads, approvals,
+  // browser tokens, audit) read `userId`.
   const { guestChainOf, guestVerdictOf } = await import('../iam/authorize');
   const chain = await guestChainOf({ ...scope, sessionId: session.sessionId, callerIds: [userId] });
   if (!chain.marked) return subject;
   const name = session.agentName ?? (await sessionAgentName(session.sessionId));
   const verdict = await guestVerdictOf(chain, scope.accountId, scope.projectId, { name });
-  const as = verdict.guest && verdict.guest !== userId ? await resolveShareSubject(verdict.guest, scope) : subject;
-  return { ...as, guest: true, sessionStandsIn: !verdict.alone };
+  if (chain.guests.includes(userId)) return { ...subject, guest: true, sessionStandsIn: !verdict.alone };
+  return { userId: NO_PERSON_ID, groupIds: [], guest: true, sessionStandsIn: !verdict.alone };
 }
+
+/** The subject id of a call no person makes (AD88, {@link resolveCallSubject}): a uuid no person, grant or approval names. */
+export const NO_PERSON_ID = '00000000-0000-0000-0000-000000000000';
 
 async function sessionAgentName(sessionId: string): Promise<string | null> {
   const [row] = await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);

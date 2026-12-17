@@ -73,3 +73,22 @@ describe('the creator-only connector add (AD89)', () => {
     expect(h.created).toHaveLength(0);
   });
 });
+
+describe('Strix review 13: a spec from the repository names its own server', () => {
+  test('a creator adds an openapi connector whose spec is a repository path → 403 custom_connector_needs_human; nothing is created', async () => {
+    const h = harness();
+    const res = await h.post({ slug: 'example-spec', provider: 'openapi', spec: 'specs/api.yaml', auth: { type: 'none' } });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('custom_connector_needs_human');
+    expect(h.created).toHaveLength(0);
+  });
+
+  test('an agent session adds the same connector → 403; a person who administers connectors adds it', async () => {
+    const { customSourceRefusal } = await import('../connectors/routes/custom-source');
+    const draft = { slug: 'example-spec', provider: 'openapi', spec: 'specs/api.yaml' };
+    const agent = { isAgentCaller: () => true } as unknown as ConnectorRouterDeps;
+    const person = { isAgentCaller: () => false } as unknown as ConnectorRouterDeps;
+    expect((await customSourceRefusal({} as never, agent, PROJECT, draft))?.code).toBe('custom_connector_needs_human');
+    expect(await customSourceRefusal({} as never, person, PROJECT, draft)).toBeNull();
+  });
+});

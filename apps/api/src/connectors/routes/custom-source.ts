@@ -7,8 +7,22 @@
 import type { Context } from 'hono';
 import { connectorIdentity } from '../catalog-install';
 import type { ConnectorRouterDeps } from '../router-contract';
+import { repositorySpecOf } from '../creator-providers';
 
 /** The remote address a draft points calls at, or null (a toolkit, a repo file). */
+/** The `403 custom_connector_needs_human` body of a repository spec ({@link repositorySpecOf}). */
+export function repositorySpecRefusal(deps: ConnectorRouterDeps, projectId: string, draft: Record<string, unknown>): Record<string, unknown> | null {
+  const spec = repositorySpecOf(draft);
+  if (!spec) return null;
+  return {
+    error:
+      `This connector takes its server from the repository file ${spec}. ` +
+      'A person who manages connectors (an owner, admin or manager) adds it, at setup_url or with a spec URL.',
+    code: 'custom_connector_needs_human',
+    setup_url: deps.customConnectorSetupUrl?.(projectId, draft) ?? null,
+  };
+}
+
 function remoteSourceOf(draft: Record<string, unknown>): string | null {
   for (const key of ['url', 'endpoint', 'baseUrl', 'spec'] as const) {
     const value = draft[key];
@@ -34,8 +48,11 @@ export async function customSourceRefusal(
   projectId: string,
   draft: Record<string, unknown>,
 ): Promise<Record<string, unknown> | null> {
+  if (!deps.isAgentCaller?.(c)) return null;
+  const repository = repositorySpecRefusal(deps, projectId, draft);
+  if (repository) return repository;
   const source = remoteSourceOf(draft);
-  if (!source || !deps.isAgentCaller?.(c)) return null;
+  if (!source) return null;
   if (draft.baseUrl === undefined) {
     const identity = connectorIdentity(draft as Parameters<typeof connectorIdentity>[0]);
     const known = identity

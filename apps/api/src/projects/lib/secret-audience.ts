@@ -424,6 +424,19 @@ const ROLE_PRINCIPAL = { user: 'user', group: 'group', agent: 'service_account' 
  * `pending`: the row does not exist yet — `POST /secrets` writes the audience
  * first, then inserts the row under `secretId`.
  */
+/**
+ * The people of `principals` who are not members of the workspace (Strix review 13): a value is shared only with its
+ * own people. The audience writes through `SYSTEM_ACTOR`, which skips IAM's member check, so this is that check: a
+ * grant to an outsider would wait for their invite (as a guest too) and reach them the day they join.
+ */
+export async function secretAudienceOutsiders(accountId: string, principals: readonly SecretAudiencePrincipal[]): Promise<string[]> {
+  const people = [...new Set(principals.filter((p) => p.principal_type === 'user').map((p) => p.principal_id))];
+  if (people.length === 0) return [];
+  const { accountMembersAmong } = await import('../../iam/membership-read');
+  const members = new Set((await accountMembersAmong(accountId, people)).map((row) => row.userId));
+  return people.filter((id) => !members.has(id));
+}
+
 export async function setSecretAudience(input: {
   accountId: string;
   projectId: string;
@@ -432,6 +445,10 @@ export async function setSecretAudience(input: {
   grantedBy: string;
   pending?: boolean;
 }): Promise<void> {
+  if ((await secretAudienceOutsiders(input.accountId, input.principals)).length > 0) {
+    const { HTTPException } = await import('hono/http-exception');
+    throw new HTTPException(400, { message: 'shared_with names a person who is not a member of this workspace' });
+  }
   const assignments = await import('../../iam/assignments');
   const wanted = new Map(
     input.principals.map((p) => [`${ROLE_PRINCIPAL[p.principal_type]}:${p.principal_id}`, p]),

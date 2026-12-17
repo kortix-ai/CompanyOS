@@ -80,7 +80,7 @@ import { app } from '../index';
 import { actorForToken, actorForUser } from '../iam/actor';
 import { ACCOUNT_ACTIONS, PROJECT_ACTIONS } from '../iam/actions';
 import { config } from '../config';
-import { authorize, clearAuthorizeCaches, GUEST_CHAIN_ALLOWED, guestChainOf, guestInChain, listAccessible, userIsGuestIn, workspaceRoleFor } from '../iam/authorize';
+import { authorize, clearAuthorizeCaches, configAudienceOf, GUEST_CHAIN_ALLOWED, guestChainOf, guestInChain, listAccessible, objectRuleFor, userIsGuestIn, workspaceRoleFor } from '../iam/authorize';
 import { listAssignments } from '../iam/assignments';
 import { filterSessionRecipients, loadSessionAccessRows, mayPromptSessions, maySeeSessions } from '../notifications/access';
 import { auditSearchOpenToSql } from '../projects/lib/private-work';
@@ -93,7 +93,7 @@ import { userMayLaunchAgent } from '../channels/scoped-agents';
 import { createAccountToken } from '../repositories/account-tokens';
 import { assignRole, SYSTEM_ACTOR } from '../iam/assignments';
 import { loadConnectionAudience } from '../projects/lib/connection-audience';
-import { loadSecretReach, secretAudienceSubject } from '../projects/lib/secret-audience';
+import { loadSecretReach, secretAudienceSubject, setSecretAudience } from '../projects/lib/secret-audience';
 import { resolveTokenPrincipal } from '../connectors/db-deps-principal';
 import { resolveActiveConnectorConnection } from '../connectors/db-deps-rows';
 import { approvalPreviewCaller } from '../connectors/approval-enrich-pending';
@@ -1197,6 +1197,121 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
       expect(alone.guest).toBe(false);
     } finally {
       await db.delete(projectSessionGrants).where(inArray(projectSessionGrants.sessionId, Object.values(ids)));
+    }
+  });
+
+  test("Strix review 13: a connector call never takes another person's identity: a guest calls as themself, anyone else in a guest's chain as nobody", async () => {
+    const SECOND = crypto.randomUUID();
+    await db.execute(sql`
+      insert into auth.users (id, email, instance_id, aud, role)
+      values (${SECOND}::uuid, ${`guest-closures-${SECOND.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+    await insertIntoView(db, accountMembers, { userId: SECOND, accountId: sole.account_id, accountRole: 'guest' as const });
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted', metadata: {}, createdBy: MEMBER, agentName: 'worker', sessionId, branchName: sessionId });
+    await db.insert(projectSessionGrants).values([
+      { sessionId, principalType: 'member', principalId: SECOND },
+      { sessionId, principalType: 'member', principalId: GUEST },
+    ]);
+    const scope = { accountId: sole.account_id, projectId: sole.project_id };
+    const NOBODY = '00000000-0000-0000-0000-000000000000';
+    try {
+      const asGuest = await resolveCallSubject(GUEST, scope, { sessionId, agentName: 'worker' });
+      expect({ userId: asGuest.userId, guest: asGuest.guest }).toEqual({ userId: GUEST, guest: true });
+      const asMember = await resolveCallSubject(MEMBER, scope, { sessionId, agentName: 'worker' });
+      expect({ userId: asMember.userId, groupIds: asMember.groupIds, guest: asMember.guest }).toEqual({ userId: NOBODY, groupIds: [], guest: true });
+      // No guest in the chain now, the mark stays: still nobody, never the member.
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
+      clearAuthorizeCaches();
+      const marked = await resolveCallSubject(MEMBER, scope, { sessionId, agentName: 'worker' });
+      expect({ userId: marked.userId, guest: marked.guest }).toEqual({ userId: NOBODY, guest: true });
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
+      await db.execute(sql`delete from kortix.account_memberships where user_id = ${SECOND}::uuid`);
+      await db.execute(sql`delete from auth.users where id = ${SECOND}::uuid`);
+    }
+  });
+
+  test("Strix review 13: the connections list of a session a guest reaches resolves the guest's audience: a workspace account open to members is not listed", async () => {
+    const connectorId = crypto.randomUUID();
+    const connectionId = crypto.randomUUID();
+    await db.insert(connectors).values({ connectorId, accountId: sole.account_id, projectId: sole.project_id, slug: 'example-crm', name: 'Example CRM', providerType: 'mcp', config: { url: 'https://crm.example.test/mcp', auth: { type: 'bearer' } } });
+    await db.insert(connectorConnections).values({ connectionId, accountId: sole.account_id, projectId: sole.project_id, connectorId, label: 'Sales (sales@example.test)', status: 'active', ownerType: 'project', isDefault: true });
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'private', metadata: {}, createdBy: MEMBER, agentName: 'worker', sessionId, branchName: sessionId });
+    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${sessionId.slice(0, 8)}`, status: 'active' });
+    // An agent token whose turn has no on_behalf_of (a private session its prompter did not make), and a pat bound to the session.
+    const agentKey = (await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId, serviceAccountId: WORKER_SA, onBehalfOfUserId: null, name: 'guest-closures-conn-agent', agentGrant: { agent: 'worker', permissions: 'all', connectors: 'all', env: 'all' } as never })).secretKey;
+    const patKey = (await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId, onBehalfOfUserId: MEMBER, name: 'guest-closures-conn-pat' })).secretKey;
+    const listed = async (key: string) => {
+      const res = await app.request(`/v1/projects/${sole.project_id}/connections`, { headers: { Authorization: `Bearer ${key}` } });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { connections: Array<{ connection_id: string }> }).connections.map((row) => row.connection_id);
+    };
+    try {
+      expect(await listed(agentKey)).toContain(connectionId);
+      expect(await listed(patKey)).toContain(connectionId);
+      await db.insert(projectSessionGrants).values({ sessionId, principalType: 'member', principalId: GUEST });
+      clearAuthorizeCaches();
+      expect(await listed(agentKey)).not.toContain(connectionId);
+      expect(await listed(patKey)).not.toContain(connectionId);
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
+      await db.delete(connectorConnections).where(eq(connectorConnections.connectorId, connectorId));
+      await db.delete(connectors).where(eq(connectors.connectorId, connectorId));
+    }
+  });
+
+  test("Strix review 13: a session a guest reaches lists only the agents the guest may use, and no general config row reaches it", async () => {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted', metadata: {}, createdBy: MEMBER, agentName: 'scout', sessionId, branchName: sessionId });
+    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${sessionId.slice(0, 8)}`, status: 'active' });
+    const governed = await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId, serviceAccountId: SCOUT_SA, onBehalfOfUserId: MEMBER, name: 'guest-closures-objects-agent', agentGrant: { agent: 'scout', permissions: 'all', connectors: [], env: 'all' } as never });
+    const borrowed = await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId, onBehalfOfUserId: MEMBER, name: 'guest-closures-objects-pat' });
+    const actors = async () => [
+      await actorForToken(MEMBER, sole.account_id, governed.tokenId, { sessionId }),
+      await actorForToken(MEMBER, sole.account_id, borrowed.tokenId, { sessionId }),
+    ];
+    const guestRule = await objectRuleFor(actorForUser(GUEST, sole.account_id), sole.project_id, 'agent');
+    expect({ scout: guestRule.usable('scout'), worker: guestRule.usable('worker') }).toEqual({ scout: true, worker: false });
+    try {
+      // Before the share: the governed session reads every agent (its service account is no member).
+      expect((await objectRuleFor((await actors())[0]!, sole.project_id, 'agent')).everyUsable).toBe(true);
+      await db.insert(projectSessionGrants).values({ sessionId, principalType: 'member', principalId: GUEST });
+      clearAuthorizeCaches();
+      for (const actor of await actors()) {
+        const rule = await objectRuleFor(actor, sole.project_id, 'agent');
+        // Never more than its own rule: the member's pat does not use scout, the guest's agent, either.
+        const scout = actor.credential.kind === 'agent_session';
+        expect({ kind: actor.credential.kind, scout: rule.usable('scout'), worker: rule.usable('worker'), every: rule.everyUsable }).toEqual({ kind: actor.credential.kind, scout, worker: false, every: false });
+        expect((await configAudienceOf(actor, sole.project_id)).guest).toBe(true);
+      }
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
+    }
+  });
+
+  test('Strix review 13: a secret is never shared with a person outside the workspace: 400, and no grant waits for their invite', async () => {
+    const OUTSIDER = crypto.randomUUID();
+    await db.execute(sql`
+      insert into auth.users (id, email, instance_id, aud, role)
+      values (${OUTSIDER}::uuid, ${`guest-closures-${OUTSIDER.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+    const grantsOf = async () => (await db.execute(sql`select 1 from kortix.role_assignments where principal_id = ${OUTSIDER}::uuid`)).length;
+    try {
+      const res = await app.request(`/v1/projects/${sole.project_id}/secrets`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'EXAMPLE_OUTSIDER_KEY', value: 'synthetic-value', shared_with: [{ principal_type: 'user', principal_id: OUTSIDER }] }),
+      });
+      expect(res.status).toBe(400);
+      expect(await grantsOf()).toBe(0);
+      await expect(
+        setSecretAudience({ accountId: sole.account_id, projectId: sole.project_id, secretId: crypto.randomUUID(), principals: [{ principal_type: 'user', principal_id: OUTSIDER }], grantedBy: OWNER, pending: true }),
+      ).rejects.toThrow();
+      expect(await grantsOf()).toBe(0);
+    } finally {
+      await db.execute(sql`delete from kortix.role_assignments where principal_id = ${OUTSIDER}::uuid`);
+      await db.execute(sql`delete from kortix.project_secrets where project_id = ${sole.project_id}::uuid and name = 'EXAMPLE_OUTSIDER_KEY'`);
+      await db.execute(sql`delete from auth.users where id = ${OUTSIDER}::uuid`);
     }
   });
 

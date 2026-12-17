@@ -50,6 +50,7 @@ import { BROWSER_COUNTRIES } from '../../connectors/kortix-agent/browser/site';
 import { requireFeatureFlag } from '../../feature-flags/http-gate';
 import { PROJECT_ACTIONS } from '../../iam';
 import { isProjectSessionPrincipal } from '../../middleware/agent-scope';
+import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
 import { getImpersonationContext } from '../../shared/impersonation';
@@ -179,10 +180,13 @@ async function ownerFilter(c: Context, loaded: Loaded): Promise<(owner: BrowserA
     isServiceAccount: false,
     agentPrincipal: await requestAgentPrincipalReach(c as never, loaded.actor),
   };
+  const callerSessionId = callerKortixSessionId(c as never);
   const audienceOf = await loadConnectionAudience({
     projectId: loaded.row.projectId,
     accountId: loaded.row.accountId,
     userId: audiencePersonId({ actingUserId: actor.userId, actingPrincipalIsServiceAccount: false, agentPrincipal: actor.agentPrincipal }),
+    // AD88 (Strix review 13): a session token resolves the session's guest verdict, as the connections list does.
+    session: callerSessionId ? { sessionId: callerSessionId, callerIds: [actor.agentPrincipal?.onBehalfOfUserId, loaded.userId] } : null,
   });
   return (owner, intent) => {
     // Your own account is yours alone; nobody else signs it in.

@@ -251,6 +251,8 @@ export function registerConnectionsRoutes(): void {
           agentPrincipal: actor.agentPrincipal,
         }),
         agentId: actor.agentPrincipal?.agentId ?? null,
+        // AD88 (Strix review 13): a session token's list resolves the session's guest verdict, as its calls do.
+        session: callerSessionId ? { sessionId: callerSessionId, callerIds: [actor.agentPrincipal?.onBehalfOfUserId, loaded.userId] } : null,
       });
       // An account of a retired provider's leftover connector is not listed.
       const listed = rows.filter((row) => !isRetiredProvider(row.providerType)).map((connection) => {

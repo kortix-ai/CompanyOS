@@ -73,6 +73,7 @@ import {
   clearSecretAudience,
   loadSecretReach,
   secretAudienceSubject,
+  secretAudienceOutsiders,
   setSecretAudience,
   type SecretAudiencePrincipal,
 } from '../lib/secret-audience';
@@ -402,6 +403,10 @@ export function registerSecretsRoutes(): void {
       resolved.input;
     const sharedWith = parseSecretSharedWith(body.shared_with);
     if (!sharedWith.ok) return c.json({ error: sharedWith.error }, 400);
+    // Strix review 13: before any write, a value is shared only with the workspace's own people.
+    if (sharedWith.value && (await secretAudienceOutsiders(loaded.row.accountId, sharedWith.value)).length > 0) {
+      return c.json({ error: 'shared_with names a person who is not a member of this workspace', code: 'secret_audience_outsider' }, 400);
+    }
 
     // An LLM provider key lives in one store: the named accounts the Models
     // panel lists (secrets/llm-credential-move.ts). This route still accepts

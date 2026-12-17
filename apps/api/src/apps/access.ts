@@ -286,14 +286,29 @@ export async function appsListingSessionAgent(
 export async function sessionGuestOf(
   actor: Actor,
   app: { accountId: string; projectId: string },
-  agent: string | { serviceAccountId: string },
-): Promise<{ standsIn: boolean } | null> {
+  agent: string | { serviceAccountId: string } | null = null,
+): Promise<{ standsIn: boolean; guest: string | null } | null> {
   const iam = await import('../iam/authorize');
-  const sessionId = actor.credential.kind === 'agent_session' ? (actor.credential.sessionId ?? null) : null;
-  const chain = await iam.guestChainOf({ ...iam.actorChain(actor, sessionId, app.projectId), accountId: app.accountId });
-  if (!chain.marked) return null;
-  const which = typeof agent === 'string' ? { name: agent } : agent;
-  return { standsIn: !(await iam.guestVerdictOf(chain, app.accountId, app.projectId, which)).alone };
+  // Every session token, a `pat` bound to a session included (Strix review 13), with its binding's session.
+  const token = await iam.sessionTokenChain(actor, app.projectId);
+  if (!token?.chain.marked) return null;
+  const which = agent === null ? { name: token.agentName } : typeof agent === 'string' ? { name: agent } : agent;
+  const verdict = await iam.guestVerdictOf(token.chain, app.accountId, app.projectId, which);
+  return { standsIn: !verdict.alone, guest: verdict.guest };
+}
+
+/**
+ * AD88 (Strix review 13): what a session token that acts as its person (no agent identity: a `pat` bound to a
+ * session) opens while a guest reaches the session: the guest lines, and only an App that guest sees too. The
+ * person's own view never passes to the guest. A chain with no guest in it now opens only a `public` App.
+ */
+export async function personSessionMayReachApp(
+  row: Parameters<typeof appVisibleToUser>[0],
+  guest: { standsIn: boolean; guest: string | null } | null,
+): Promise<boolean> {
+  if (!guestMayReachApp(row.accessMode, guest)) return false;
+  if (!guest || row.accessMode === 'public') return true;
+  return guest.guest !== null && (await appVisibleToUser(row, guest.guest));
 }
 
 /**
@@ -671,6 +686,8 @@ export async function appAccessibleToUser(
     { type: 'project', id: app.projectId },
   );
   if (!projectAccess.allowed) return false;
+  // AD88 (Strix review 13): a session token a guest reaches opens only what the guest lines open, a person's included.
+  if (actingTokenId && !(await personSessionMayReachApp(app, await sessionGuestOf(await appCheckActor(userId, app.accountId, actingTokenId), app)))) return false;
   const subject = await resolveShareSubject(userId, { accountId: app.accountId, projectId: app.projectId });
   if (appAccessDecision({
     mode: app.accessMode as AppAccessMode,

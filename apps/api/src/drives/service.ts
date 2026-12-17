@@ -1688,6 +1688,23 @@ function botFolderOfSession(projectId: string, sessionId: string): Promise<strin
   return import('../projects/surface').then(({ botSessionFolder }) => botSessionFolder(projectId, sessionId));
 }
 
+/**
+ * The level the Bot's folder mounts at in a session a guest reaches (AD88, Strix review 13): the lowest the Bot gives
+ * any guest of the chain (`botFolderGrantsFor`: `read` to use, `write` to configure). Null when one of them may not
+ * use the Bot, or when the chain holds no guest now: who reached it is not kept.
+ */
+async function guestsBotFolderLevel(projectId: string, accountId: string, folder: string, guests: readonly string[]): Promise<FolderLevel | null> {
+  if (guests.length === 0) return null;
+  const { botFolderGrantsFor } = await import('../projects/surface');
+  let level: FolderLevel = 'write';
+  for (const guest of guests) {
+    const grant = (await botFolderGrantsFor(projectId, accountId, guest, false)).find((g) => g.path === folder);
+    if (!grant) return null;
+    if (grant.level === 'read') level = 'read';
+  }
+  return level;
+}
+
 /** A session of a Bot (flag `kortix_v2_ux`): never one person's own, whoever created it. */
 async function isBotSession(projectId: string, sessionId: string): Promise<boolean> {
   return (await botFolderOfSession(projectId, sessionId)) !== null;
@@ -1781,6 +1798,8 @@ export async function planSessionDrives(input: {
   const guestAlone = chain.marked && (await guestVerdictOf(chain, accountId, projectId, { name: agentName })).alone;
   // A Bot session (its chat or a child it started) mounts the Bot's folder and never a person's own.
   const botFolder = await botFolderOfSession(projectId, sessionId);
+  // AD88 (Strix review 13): a Bot's folder in a session a guest reaches follows the Bot's own rights for each guest.
+  const botLevel = botFolder && chain.marked ? await guestsBotFolderLevel(projectId, accountId, botFolder, chain.guests) : 'write';
   const personal = !botFolder && !chain.marked && isPersonalSession(session, input.bootingUserId);
   // Someone who left the account takes nothing of it into a session.
   const owner = personal && (await inAccount(session!.createdBy!, accountId)) ? session!.createdBy! : null;
@@ -1825,7 +1844,7 @@ export async function planSessionDrives(input: {
   const { projectFolderMade, pathAccess } = state;
   const candidates = sessionMountCandidates(grants, {
     agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, spaceFolder, projectFolder,
-    botFolder: guestAlone ? null : botFolder, agentFolder,
+    botFolder: guestAlone || !botLevel ? null : botFolder, botFolderLevel: botLevel ?? undefined, agentFolder,
     ...(picks ? { ownPicks: picks.folders } : {}),
   });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);

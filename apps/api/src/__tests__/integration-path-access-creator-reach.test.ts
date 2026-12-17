@@ -32,7 +32,7 @@ const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
 const { eq } = await import('drizzle-orm');
-const { changeRequests, connectors, projects } = await import('@kortix/db');
+const { changeRequests, connectorConnections, connectors, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
@@ -302,6 +302,30 @@ describe('a new connector binds only a secret its creator may read (finding 7)',
     expect(await addConnector(creator, 'example-desk', connectorFile('example-desk', null))).toMatchObject(HELD);
     expect(fx.fileAtHead(w, own('kortix_toolbox'))).toBeNull();
     expect(fx.fileAtHead(w, own('example-desk'))).toBeNull();
+  });
+
+  test("Strix review 13: CREATOR moves their own connector to another server, with or without an account bound → held for connector administration (AD91 section rights); the file keeps the old server", async () => {
+    const moved = connectorFile('example-made', null).replace('https://tools.example.test/mcp', 'https://elsewhere.example.test/mcp');
+    const connectorId = (await db.insert(connectors).values({ projectId: w.projectId, accountId: w.accountId, slug: 'example-moved', name: 'example-moved', providerType: 'mcp', config: {} }).returning({ connectorId: connectors.connectorId }))[0]!.connectorId;
+    await db.insert(connectorConnections).values({ accountId: w.accountId, projectId: w.projectId, connectorId, label: 'Workspace (ops@example.test)', status: 'active', ownerType: 'project', isDefault: true });
+    try {
+      const held = await save(creator, own('example-made'), moved);
+      expect(held).toMatchObject(HELD);
+      expect(held.reason).toContain('connector.write');
+      expect(fx.fileAtHead(w, own('example-made'))).toContain('https://tools.example.test/mcp');
+      if (held.crId) expect((await call({ ...w, token: creator }, 'POST', `/v1/projects/${w.projectId}/change-requests/${held.crId}/close`, {})).status).toBe(200);
+    } finally {
+      await db.delete(connectorConnections).where(eq(connectorConnections.connectorId, connectorId));
+      await db.delete(connectors).where(eq(connectors.connectorId, connectorId));
+    }
+  });
+
+  test('Strix review 13: CREATOR adds an openapi connector whose spec is a repository path → held: its server is the spec file\'s', async () => {
+    const spec = ['connectors:', '  - slug: example-repo-spec', '    provider: openapi', '    spec: specs/api.yaml', '    auth:', '      type: none', ''].join('\n');
+    const held = await addConnector(creator, 'example-repo-spec', spec);
+    expect(held).toMatchObject(HELD);
+    expect(held.reason).toContain('Connector "example-repo-spec" takes its server from the repository file specs/api.yaml, which only a connector administrator adds.');
+    expect(fx.fileAtHead(w, own('example-repo-spec'))).toBeFalsy();
   });
 
   test('READER (project.secret.read, the value open to them): the same binding saves', async () => {

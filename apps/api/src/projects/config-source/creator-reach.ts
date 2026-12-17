@@ -28,7 +28,7 @@
  */
 import { apps, connectors, projectSecrets } from '@kortix/db';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { CREATOR_PROVIDERS } from '../../connectors/creator-providers';
+import { CREATOR_PROVIDERS, repositorySpecOf } from '../../connectors/creator-providers';
 import { isPlatformConnectorSlug } from '../../connectors/kortix-agent/ensure';
 import { reservedKortixAgentSlugRefusal } from '../../connectors/kortix-agent/host';
 import type { AgentGrant } from '@kortix/db';
@@ -129,8 +129,13 @@ export function boundSecretsOf(manifestText: string | null): Map<string, string>
 export interface ConnectorBeyondReach {
   connector: string;
   provider: string;
-  /** `provider`: only an administrator adds it. `taken`: the slug names a built-in, reserved or existing connector. */
-  why: 'provider' | 'taken';
+  /**
+   * `provider`: only an administrator adds it. `taken`: the slug names a built-in, reserved or existing connector.
+   * `spec`: its server comes from a repository file (`spec`, Strix review 13).
+   */
+  why: 'provider' | 'taken' | 'spec';
+  /** `spec`: the repository path. */
+  spec?: string;
 }
 
 /** A slug Kortix keeps for its own connectors: the platform connectors, the channel names, Git hosting, the Kortix services. */
@@ -156,9 +161,14 @@ function reservedForKortix(slug: string): boolean {
  * Null: every new connector is a creator's.
  */
 export async function connectorBeyondCreatorReach(projectId: string, beforeText: string | null, afterText: string | null): Promise<ConnectorBeyondReach | null> {
-  const before = new Map(connectorSpecsOf(beforeText).map((spec) => [spec.slug, spec.provider]));
+  const beforeSpecs = connectorSpecsOf(beforeText);
+  const before = new Map(beforeSpecs.map((spec) => [spec.slug, spec.provider]));
+  const beforeSpec = new Map(beforeSpecs.map((spec) => [spec.slug, spec.spec]));
   const added: ConnectorBeyondReach[] = [];
   for (const spec of connectorSpecsOf(afterText)) {
+    // Strix review 13: a spec the change sets to a repository path, as the connector route refuses it.
+    const repository = spec.spec !== beforeSpec.get(spec.slug) ? repositorySpecOf({ spec: spec.spec }) : null;
+    if (repository) return { connector: spec.slug, provider: spec.provider, why: 'spec', spec: repository };
     if (before.get(spec.slug) === spec.provider) continue;
     if (!CREATOR_PROVIDERS.has(spec.provider)) return { connector: spec.slug, provider: spec.provider, why: 'provider' };
     if (before.has(spec.slug)) continue;

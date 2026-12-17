@@ -258,6 +258,21 @@ function shownAccess(tree: ConfigTree, path: string): PathLevel | 'list' {
   return access === 'none' && configTreeListed(tree, path) ? 'list' : access;
 }
 
+/**
+ * The level a listing shows at folder `folder` below a top folder, which holds
+ * a file the listing shows: {@link shownAccess}, else `list` where a "Can
+ * list" row covers it (`listedTreePath`) and the read scope does not hide it
+ * (AD45), the level the folder's sharing shows (AD82). A level opens no such
+ * folder by itself (`levelOpensPath`) when the root imports its files one by
+ * one: a resource collection's own folder (`app-configs`, AD91).
+ */
+function shownFolderAccess(tree: ConfigTree, folder: string): PathLevel | 'list' {
+  const access = shownAccess(tree, folder);
+  if (access !== 'none' || !listedTreePath(folder, tree.access)) return access;
+  const configPath = configPathOf(folder, tree.access.root);
+  return configPath && !tree.level.hidden(configPath) ? 'list' : access;
+}
+
 /** The config path of Files path `path`, or null: it names no config file (an area folder, `/Config/agents/notes.md`, workspace content). */
 function configFileOf(tree: ConfigTree, path: string): string | null {
   const configPath = configPathOf(path, tree.access.root);
@@ -346,10 +361,10 @@ export async function listConfigTreeFolder(tree: ConfigTree, folder: string): Pr
   const files = await filesUnder(tree, folder);
   const top = CONFIG_TREE_FOLDERS.includes(folder);
   if (!top && files.length === 0) return null;
-  const access = shownAccess(tree, folder);
   // AD82: an entry at "Can list" shows by name ({@link configTreeListed}).
   const visible = files.filter((f) => (shownFile(tree, f.path) && configTreeAccess(tree, f.tree) !== 'none') || configTreeListed(tree, f.tree));
   if (!top && visible.length === 0) return null;
+  const access = top ? shownAccess(tree, folder) : shownFolderAccess(tree, folder);
   const granted = tree.access.grants.some((g) => pathWithinFolder(g.path, folder));
   // `/Config` shows each area folder the caller reaches, empty or not (AD81), as the root shows `/Config` for it.
   const areas = folder === CONFIG_TREE.config ? reachedAreas(tree) : [];
@@ -366,7 +381,7 @@ export async function listConfigTreeFolder(tree: ConfigTree, folder: string): Pr
       continue;
     }
     const dir = `${folder}/${rest.slice(0, slash)}`;
-    if (!entries.has(dir)) entries.set(dir, { path: dir, name: rest.slice(0, slash), type: 'dir', size: 0, mtime: 0, access: shownAccess(tree, dir) });
+    if (!entries.has(dir)) entries.set(dir, { path: dir, name: rest.slice(0, slash), type: 'dir', size: 0, mtime: 0, access: shownFolderAccess(tree, dir) });
   }
   return { access, entries: [...entries.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) };
 }

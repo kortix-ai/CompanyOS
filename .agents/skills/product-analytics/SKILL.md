@@ -456,39 +456,67 @@ sent to Google. The sign-up is the web event, not `user_signed_up`: the API
 cannot read the banner cookie. GTM cannot fire these conversions because it
 never loads on signed-in pages.
 
-### Website visitor identification (RB2B, decision 2026-12-11)
+### Website visitor identification (RB2B for the US, Leadfeeder for the EU)
 
-RB2B (Retention.com, US) names the company behind a kortix.com visit, and for
-a US visitor the person's business profile. It posts each visit to the team's
-Slack channel; the RB2B dashboard (app.rb2b.com) lists them too. It is not a
-PostHog event and not a DPA subprocessor: it never sees a signed-in page.
+RB2B (Retention.com, US; decision 2026-12-11) names the company behind a
+kortix.com visit, and for a US visitor the person's business profile. It posts
+each visit to the team's Slack channel; the RB2B dashboard (app.rb2b.com) lists
+them too. Leadfeeder (Dealfront, EU) covers Europe: it names only the company
+behind a visit, from its IP address, never the person. Its Web Visitors app
+(app.leadfeeder.com) lists the companies and their pages. A person found at
+such a company later is a research lead, never the visitor: never record or
+present one as the person who visited. Neither is a PostHog event nor a DPA
+subprocessor: neither sees a signed-in page.
 
-- The loader is `components/analytics/rb2b-tracker.tsx`. `ConsentGate` mounts
-  it, so it runs only on marketing pages where the CookieYes banner shows.
-  Never on a signed-in page, /auth or in the desktop app.
-- `rb2bMayLoad` in `lib/analytics/rb2b.ts` decides: host `kortix.com` or
-  `www.kortix.com`, and the CookieYes `advertisement` category granted. GTM's
-  consent defaults grant it in the US and deny it elsewhere until the visitor
-  accepts. Dev, staging and previews never load it.
+- The loader is `components/analytics/visitor-identification.tsx`.
+  `ConsentGate` mounts it, so it runs only on marketing pages where the
+  CookieYes banner shows. Never on a signed-in page, /auth or in the desktop
+  app.
+- `visitorIdentificationMayLoad` in `lib/analytics/visitor-identification.ts`
+  decides for both: host `kortix.com` or `www.kortix.com`, and the CookieYes
+  `advertisement` category granted. GTM's consent defaults grant it in the US
+  and deny it elsewhere until the visitor accepts. Dev, staging and previews
+  never load them.
 - One run of the RB2B script sends one page view, ~3 s after it loads. A
   client-side route change replaces the script element. Leaving the marketing
   pages calls `window._rb2bCleanup()`, so an unsent visit never carries the
   next page's URL.
-- The CSP `script-src` lists `ddwl4m2hdecbv.cloudfront.net` (the script) and
-  `b-code.liadm.com` (LiveIntent, which it loads). Its other calls are
-  `fetch`, which the CSP does not restrict. A blocked host shows as a
-  `[csp-report]` warning in the web logs.
+- Leadfeeder loads once and counts every URL change by itself (its SPA
+  tracking). Leaving the marketing pages, or withdrawing consent, calls
+  `ldfdr.optOut()`: it sends nothing while its `ldfdr_opt_out=1` cookie is
+  set. Back on a marketing page with consent, the loader calls `optIn()` and
+  `pageview()` (`leadfeederStep`).
+- `LEADFEEDER_TRACKER_ID` holds the tracker id of the Leadfeeder account
+  (created 2026-12-17 with Google sign-in, website `kortix.com`; a 14-day
+  trial, then the free plan: 100 companies, 7 days of history). `null` turns
+  Leadfeeder off. The id is the argument at the end of its tracker snippet.
+  "Track form submissions" stays OFF: it names the person who sends a form,
+  and the privacy policy says Leadfeeder never learns who you are. Under
+  Traffic filtering, the hostname rules list `kortix.com` and
+  `www.kortix.com`. Leave its consent mode off: the script loads only after
+  consent anyway. Its
+  Slack integration posts new companies to a channel; its API
+  (api.leadfeeder.com, an `X-Api-Key`) lists them for a later research step.
+  The key is a secret: never in this repository.
+- The CSP `script-src` lists `ddwl4m2hdecbv.cloudfront.net` (RB2B),
+  `b-code.liadm.com` (LiveIntent, which RB2B loads) and `sc.lfeeder.com`
+  (Leadfeeder). Their other calls are `fetch` and images, which the CSP does
+  not restrict. A blocked host shows as a `[csp-report]` warning in the web
+  logs.
 - The privacy policy (`/legal?tab=privacy`, section Cookies and analytics)
-  names RB2B and its opt-out link. Change both together.
-- Test the loader locally with `NEXT_PUBLIC_RB2B_LOCAL=true` in
+  names RB2B with its opt-out link and Leadfeeder. Change both together.
+- Test the loaders locally with `NEXT_PUBLIC_VISITOR_ID_LOCAL=true` in
   `apps/web/.env.local`, then set the banner cookie by hand:
   `document.cookie = 'cookieyes-consent=' + encodeURIComponent('consent:yes,action:yes,advertisement:yes')`
-  and dispatch `cookieyes_consent_update`. The script counts only hosts that
-  contain kortix.com, so a local visit never reaches RB2B.
+  and dispatch `cookieyes_consent_update`. RB2B counts only hosts that
+  contain kortix.com and Leadfeeder only the hosts of its hostname rules, so
+  a local visit reaches neither account.
 - In production, "Test script on website" on RB2B's Script page opens
   kortix.com with `?verifyge=true`; the script reports back and closes the
   popup. Outside the US, accept advertising cookies on kortix.com in that
-  browser first, or the script never loads and the test fails.
+  browser first, or the script never loads and the test fails. Leadfeeder's
+  tracker settings show "Receiving data" within an hour of the first visits
+  (the next day on the Lite plan).
 
 Tag every link we publish. Lowercase, `_` between words, no spaces:
 

@@ -176,6 +176,29 @@ describe('the default "Can list" (AD82) names each resource file', () => {
       expect([path, files.status, ((await files.json()) as { code?: string }).code, raw.status, ((await raw.json()) as { code?: string }).code]).toEqual([path, 403, 'list_only', 403, 'list_only']);
     }
   });
+
+  test('a collection folder that is no fixed config folder (app-configs, environments, extensions) lists at "Can list" in /Config and in its own listing, the level its sharing shows', async () => {
+    const collections = 'apps:\n  web:\n    path: apps/web\nenvironments:\n  local:\n    name: Local fixture\n    repos: []\n    setup: []\nextensions:\n  pkg:\n    pi: npm:synthetic-pkg@1.0.0\n';
+    const w = await switched({ ...AGENTS_SPLIT, 'kortix.yaml': `${AGENTS_SPLIT['kortix.yaml']}${collections}` });
+    expect([...filesAt(w).keys()]).toEqual(expect.arrayContaining(['app-configs/web.yaml', 'environments/local.yaml', 'extensions/pkg.yaml']));
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    // The owner's sharing view: everyone in the workspace at "Can list", from /Config.
+    const sharing = await call(w, 'GET', `/v1/drives/${driveId}/access?path=${encodeURIComponent('/Config/app-configs')}`);
+    expect((sharing.body.general as Array<{ principalType: string; path: string; level: string }>).filter((r) => r.principalType === 'workspace').map((r) => `${r.path}:${r.level}`)).toEqual(['/Config:list']);
+    // A member who reads no file, and one whose role reads files (the `member` role): the same level everywhere.
+    for (const actions of [['project.read'], ['project.read', 'project.file.read']]) {
+      const member = await personWithId(w, { actions }, `collector${actions.length}`);
+      const listing = async (folder: string) => {
+        const res = await app.request(`/v1/drives/${driveId}/files?path=${encodeURIComponent(folder)}`, { headers: { Authorization: `Bearer ${member.bearer}` } });
+        const body = (await res.json()) as { access?: string; entries?: Array<{ path: string; access?: string }> };
+        return { status: res.status, access: body.access, entries: body.entries?.map((e) => `${e.path}:${e.access}`).sort() ?? [] };
+      };
+      const root = await listing('/Config');
+      expect([actions, root.entries]).toEqual([actions, expect.arrayContaining(['/Config/app-configs:list', '/Config/environments:list', '/Config/extensions:list'])]);
+      expect([actions, await listing('/Config/app-configs')]).toEqual([actions, { status: 200, access: 'list', entries: ['/Config/app-configs/web.yaml:list'] }]);
+      expect([actions, await listing('/Config/environments')]).toEqual([actions, { status: 200, access: 'list', entries: ['/Config/environments/local.yaml:list'] }]);
+    }
+  });
 });
 
 describe('with path_access on, each resource is declared in its own file', () => {

@@ -152,9 +152,9 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
   listConnectors,
   // The manual "Sync" button re-pulls catalogs unconditionally (force) — the
   // user is explicitly asking to refresh, e.g. an MCP server gained new tools.
-  syncConnectors: (projectId, accountId) => {
+  syncConnectors: (projectId, accountId, opts) => {
     invalidateProjectMirror(projectId);
-    return syncProjectConnectors(projectId, accountId, { force: true });
+    return syncProjectConnectors(projectId, accountId, { force: true, ...(opts?.approveServerMoves ? { serverMovesApproved: 'all' as const } : {}) });
   },
   createConnector: async (projectId, accountId, draft, _actorUserId, writer) =>
     (await createComputerConnector(projectId, accountId, draft)) ??

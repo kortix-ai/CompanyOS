@@ -28,6 +28,7 @@ import { resolveFeatureFlag } from '../feature-flags/registry';
 import { defaultConnectionIdForConnector, upsertCredential, upsertOAuth2Credential } from './credentials';
 import { readableSync } from './readable-sync';
 import { rematerializeCatalogAfterCredentialUpdate, syncProjectConnectors } from './sync';
+import { routeApproval } from './server-pin';
 import {
   type CrudResult,
   type EditableManifest,
@@ -246,7 +247,9 @@ export async function upsertConnectorInManifest(
   if (!result.ok) return result;
   await options.beforeSync?.();
 
-  const sync = await syncProjectConnectors(projectId, accountId, { onlySlugs: new Set([draft.slug]) });
+  // Strix review 15: a person's add or edit of this connector approves its server move (server-pin.ts).
+  const approved = await routeApproval(options.writer, draft.slug);
+  const sync = await syncProjectConnectors(projectId, accountId, { onlySlugs: new Set([draft.slug]), ...(approved ? { serverMovesApproved: approved } : {}) });
   return { ok: true, sync: await readableSync(sync, projectId, async () => (await options.writer?.())?.actor) };
 }
 

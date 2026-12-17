@@ -20,7 +20,7 @@ import { connectorConnections, connectorActions, connectorPolicies, connectorPol
  * a connector that can't be reached is stored with status='error' + 0 actions,
  * never failing the whole sweep.
  */
-import { and, eq, inArray, isNotNull, notExists, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, notExists, or, sql } from 'drizzle-orm';
 import { getImpersonationContext } from '../shared/impersonation';
 import { POLICY_SETS_UNSUPPORTED_PROVIDERS, parseYamlText } from '@kortix/manifest-schema';
 import { hasEmailInboxes, loadSlackInstall, purgeLegacyEmailState } from '../channels/install-store';
@@ -96,6 +96,7 @@ import {
   mergeAuthDiscoveries,
 } from './auth-discovery';
 import type { HttpRouteSpec, NormalizedAction } from './types';
+import { approves, catalogOrigins, declaredOrigins, heldMoveMessage, movedOrigins, pinnedOrigins, type ServerMoveApproval } from './server-pin';
 import { projectsView, updateProjectRows, updateProjectRowsReturning } from '../workspaces/rows';
 
 export interface SyncResult {
@@ -517,6 +518,12 @@ export interface SyncOptions {
   reuseManifestAtTip?: boolean;
   /** Called by the periodic sweep: an access reconcile that changes rows logs `[agent-access-sync] drift repaired`. */
   sweep?: boolean;
+  /**
+   * Strix review 15: the server moves a person approved in this sync
+   * (server-pin.ts). Absent: a connector that holds a credential keeps its
+   * server, whatever the repository says.
+   */
+  serverMovesApproved?: ServerMoveApproval;
 }
 
 /** Connectors whose catalogs load at once: a project with many MCP servers
@@ -736,6 +743,7 @@ async function syncProjectConnectorsFenced(
       status: connectors.status,
       providerType: connectors.providerType,
       authSecret: connectors.authSecret,
+      config: connectors.config,
     })
     .from(connectors)
     .where(eq(connectors.projectId, projectId));
@@ -810,6 +818,24 @@ async function syncProjectConnectorsFenced(
         mcpHasActions: ex ? connectorsWithActions.has(ex.connectorId) : false,
         manifestMatches: ex?.manifestHash === storedManifestHash(spec),
       });
+      // Strix review 15: a connector with a credential moves to a new origin only when a person approved it, and is
+      // held before its catalog fetch (an MCP `tools/list` sends the bound secret).
+      const pinned = ex && !catalogUnchanged && !kortixNotReady ? await pinnedOrigins(ex, spec) : null;
+      const holdMove = async (next: readonly string[]) => {
+        const moved = pinned ? movedOrigins(pinned, next) : [];
+        if (!pinned || moved.length === 0 || approves(opts.serverMovesApproved, spec.slug, moved)) return false;
+        const message = heldMoveMessage(spec.slug, moved, pinned);
+        // Not fenced: a hold never claims the slug, so an approved sync that started earlier (a person's route edit
+        // beside the save's own background sync) still lands. It writes only on the row this sync read.
+        await db
+          .update(connectors)
+          .set({ lastError: message, lastSyncedAt: new Date() })
+          .where(and(eq(connectors.connectorId, ex!.connectorId), ex!.manifestHash === null ? isNull(connectors.manifestHash) : eq(connectors.manifestHash, ex!.manifestHash)));
+        errors.push({ slug: spec.slug, error: message });
+        if (!machinelessSlugs.has(spec.slug) && visibleSpecSlugs.has(spec.slug)) synced++;
+        return true;
+      };
+      if (await holdMove(declaredOrigins(spec))) return;
       let catalogCredential: string | null = null;
       let memberPublished = false;
       let catalogCredentialError: string | null = null;
@@ -845,6 +871,7 @@ async function syncProjectConnectorsFenced(
               ...(await resolveCatalog(gitProject, spec, { credential: catalogCredential })),
               memberPublished,
             };
+      if (catalog && (await holdMove(catalogOrigins(catalog)))) return;
       await upsertConnector(projectId, accountId, spec, catalog, ex?.connectorId ?? null, fence);
       if (catalog?.error) errors.push({ slug: spec.slug, error: catalog.error });
       if (!machinelessSlugs.has(spec.slug) && visibleSpecSlugs.has(spec.slug)) synced++;

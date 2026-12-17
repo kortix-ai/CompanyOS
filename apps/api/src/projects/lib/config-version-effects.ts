@@ -135,7 +135,14 @@ function canonicalJson(value: unknown): string {
  * for agent files). Never throws, never waits: each failure is a log line
  * that names the step, never a path or a value.
  */
-export function afterConfigVersionSaved(projectId: string, versionId: string, paths: readonly string[], texts?: ChangedFileText): void {
+export function afterConfigVersionSaved(
+  projectId: string,
+  versionId: string,
+  paths: readonly string[],
+  texts?: ChangedFileText,
+  /** Strix review 15: the connector server moves a person's save approved (connectors/server-pin.ts); null: none. */
+  approvedServers: ReadonlyMap<string, ReadonlySet<string>> | null = null,
+): void {
   if (!changeFeedsVersionSteps(paths, texts)) return;
   const warn = (step: string) => (error: unknown) =>
     logger.warn(`[config-change] ${step} after config version ${versionId} failed`, {
@@ -164,7 +171,7 @@ export function afterConfigVersionSaved(projectId: string, versionId: string, pa
     } else {
       logger.info('[config-change] a config version starts no build: the project started builds for its limit of versions this hour', { projectId, versionId });
     }
-    const synced = await syncProjectConnectors(projectId, project.accountId);
+    const synced = await syncProjectConnectors(projectId, project.accountId, approvedServers?.size ? { serverMovesApproved: approvedServers } : {});
     if (synced.errors.length) logger.warn('[config-change] connector reconcile had errors', { projectId, versionId, count: synced.errors.length });
   })().catch(warn('a step'));
 }

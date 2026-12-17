@@ -26,6 +26,7 @@ import { agentOfOwnSet, deleteAgentOwnPolicySet, setAgentOwnPolicies, upsertAgen
 import { assertAgentFileManager } from '../http-principal';
 import { loadRow } from '../manifest-mutation';
 import { actorOf } from '../../iam/actor';
+import { actsAsPerson } from '../server-pin';
 import { readableSync } from '../readable-sync';
 import { policySetInUseBody, readableRows, unreadAgentRefusal, unreadAgentsOf, unreadOwnSet } from '../unread-agents';
 
@@ -51,7 +52,9 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       const projectId = workspaceIdParam(c);
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
-      const result = await deps.syncConnectors(projectId, admin.accountId);
+      // Strix review 15: a person who manages connectors applies the server moves a sync held; an agent does not.
+      const person = !deps.isAgentCaller?.(c) && (await actsAsPerson(await actorOf(c, admin.accountId)));
+      const result = await deps.syncConnectors(projectId, admin.accountId, { approveServerMoves: person });
       return c.json(await readableSync(result, projectId, () => actorOf(c, admin.accountId)));
     },
   );

@@ -4,6 +4,7 @@ import { projectsView } from '../workspaces/rows';
 import { readableSync } from './readable-sync';
 import type { ReadableSync } from './router-contract';
 import { syncProjectConnectors } from './sync';
+import { routeApproval } from './server-pin';
 import { commitManifest, loadManifestForEdit } from '../projects/lib/triggers';
 import { manifestReadRefusal, rethrowConfigVolumeUnavailable, routeRefusalOf, type ConfigWriterRef } from '../projects/surface';
 import { rethrowDatabaseError } from '../shared/database-errors';
@@ -151,6 +152,8 @@ export async function mutateProjectConnectorManifest(
   if (!row) return { ok: false, error: 'project not found', status: 404 };
   const result = await mutateManifestWithRetry(row, operation, mutate, writer, savedVersion);
   if (!result.ok) return result;
-  const sync = await syncProjectConnectors(projectId, accountId, onlySlug ? { onlySlugs: new Set([onlySlug]) } : {});
+  // Strix review 15: a person's edit of this connector approves its server move (server-pin.ts).
+  const approved = await routeApproval(writer, onlySlug);
+  const sync = await syncProjectConnectors(projectId, accountId, onlySlug ? { onlySlugs: new Set([onlySlug]), ...(approved ? { serverMovesApproved: approved } : {}) } : {});
   return { ok: true, sync: await readableSync(sync, projectId, async () => (await writer?.())?.actor) };
 }

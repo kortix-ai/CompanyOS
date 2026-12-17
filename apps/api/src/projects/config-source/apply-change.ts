@@ -1077,7 +1077,13 @@ async function applyToVolume(
       // `noop`: Platinum kept the head, which equals the change; nothing new to record.
       if (result.version.id !== on.id) {
         // The texts before the save are the base's only when the save landed on the base.
-        await afterSave(cv, result, record, planned, manifestPath, opts, on.id === base.id ? atBase : null);
+        // Strix review 15: a person's own save approves the connector servers it declares (connectors/server-pin.ts).
+        const owner = ownerCaller(actor, opts);
+        const approved =
+          owner !== null && owner !== 'system'
+            ? await (await import('./creator-reach')).declaredServerMoves(before.manifest?.content ?? null, compiled.manifest?.content ?? null)
+            : null;
+        await afterSave(cv, result, record, planned, manifestPath, opts, on.id === base.id ? atBase : null, approved);
         // `path_access` on, or a seeded workspace with it off: the config grants follow what the change added, removed or renamed (A2.3, AD19, T16).
         if (loadPrincipal && access) await keepGrantsAfterSave(cv, result.version.id, project, actor, opts, loadPrincipal, access, { planned, atBase, before, compiled, manifestPath });
         // AD90 (Strix review 9): off on a workspace never seeded, no grant upkeep runs, but an App allow-list still
@@ -2978,6 +2984,8 @@ async function afterSave(
   opts: ApplyConfigChangeOptions,
   /** Each changed path's state in the version the save landed on; null when that is not the change's base (unknown). */
   atBase: Map<string, FileState | null> | null,
+  /** The connector server moves a person's save approved (`declaredServerMoves`); null: none. */
+  approvedServers: ReadonlyMap<string, ReadonlySet<string>> | null = null,
 ): Promise<void> {
   const projectId = cv.projectId!;
   const version = result.version;
@@ -3001,7 +3009,7 @@ async function afterSave(
     return { before: state === null ? null : (state[0] ?? undefined), after: planned.files.find((f) => f.path === path)?.content ?? null };
   };
   void import('../lib/config-version-effects')
-    .then(({ afterConfigVersionSaved }) => afterConfigVersionSaved(projectId, version.id, changedPaths(planned), texts))
+    .then(({ afterConfigVersionSaved }) => afterConfigVersionSaved(projectId, version.id, changedPaths(planned), texts, approvedServers))
     .catch(log('starting the after-version steps'));
 }
 

@@ -263,7 +263,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     actingUserId?: string | null,
     options?: { includeSchemas?: boolean },
   ): Promise<AdminConnectorView[]>;
-  syncConnectors(projectId: string, accountId: string): Promise<SyncResult>;
+  /** `approveServerMoves`: a person asks the Sync, which applies every connector's server move a sync held (server-pin.ts). */
+  syncConnectors(projectId: string, accountId: string, opts?: { approveServerMoves?: boolean }): Promise<SyncResult>;
   /** Create/update a connector in kortix.yaml + materialize. */
   createConnector?(
     projectId: string,

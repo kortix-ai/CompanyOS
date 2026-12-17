@@ -240,6 +240,25 @@ export async function connectorServerBeyondAgent(
 }
 
 /**
+ * Strix review 15: the origins a person's config save declares for each
+ * connector it points at a new one (an MCP `url`, a GraphQL `endpoint`, an
+ * HTTP `base_url`): the connector sync after the save applies those moves
+ * (connectors/server-pin.ts). A spec document's servers are not declared
+ * here: a person applies those with Sync.
+ */
+export async function declaredServerMoves(beforeText: string | null, afterText: string | null): Promise<Map<string, ReadonlySet<string>>> {
+  const { declaredOrigins } = await import('../../connectors/server-pin');
+  const before = new Map(connectorSpecsOf(beforeText).map((spec) => [spec.slug, declaredOrigins(spec)]));
+  const out = new Map<string, ReadonlySet<string>>();
+  for (const spec of connectorSpecsOf(afterText)) {
+    const next = declaredOrigins(spec);
+    const was = before.get(spec.slug) ?? [];
+    if (next.some((origin) => !was.includes(origin))) out.set(spec.slug, new Set(next));
+  }
+  return out;
+}
+
+/**
  * The first connector binding the change adds that the reach does not hold:
  * a slug whose `auth.secret` is new or changed, to a name outside
  * `secretNames`. Null: every new binding is in reach.

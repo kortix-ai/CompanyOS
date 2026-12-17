@@ -27,11 +27,16 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
 
-const { call } = await import('./helpers/config-volume-write-refusal');
+const { call, git } = await import('./helpers/config-volume-write-refusal');
+const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+const { join } = await import('node:path');
+const { tmpdir } = await import('node:os');
+const { syncProjectConnectors } = await import('../connectors/sync');
+const { invalidateProjectMirror } = await import('../projects/git/mirror');
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
-const { eq } = await import('drizzle-orm');
+const { and, eq } = await import('drizzle-orm');
 const { accountGroupMembers, accountGroups, changeRequests, connectorConnections, connectors, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
@@ -477,5 +482,48 @@ describe('a new connector binds only a secret its creator may read (finding 7)',
 
   test('READER (project.secret.read, the value open to them): the same binding saves', async () => {
     expect(await addConnector(reader, 'example-read', connectorFile('example-read', 'EXAMPLE_TOKEN'))).toMatchObject(APPLIED);
+  });
+});
+
+describe('a connector sync from the repository keeps a credential on the server a person approved (Strix review 15)', () => {
+  test("a commit moves a connector with a bound secret to another server: the sweep's sync keeps the old server and says why; an agent session's Sync keeps it; the owner's Sync moves it", async () => {
+    const pinned = (url: string) =>
+      ['connectors:', '  - slug: example-pinned', '    provider: mcp', `    url: ${url}`, '    auth:', '      type: bearer', '      secret: EXAMPLE_PINNED', ''].join('\n');
+    // A git-served workspace: a commit lands on main with no config save, as a push or an outside merge does.
+    const g = await fx.workspace('off', { main: { 'kortix.yaml': ['default_agent: worker', 'agents:', '  worker:', '    tools: "*"', 'imports:', `  - ${own('example-pinned')}`, ''].join('\n'), [own('example-pinned')]: pinned('https://pinned.example.test/mcp') } });
+    const secret = await call(g, 'POST', `/v1/projects/${g.projectId}/secrets`, { name: 'EXAMPLE_PINNED', value: 'synthetic-pinned', strategy: 'broker', consumer: 'connector' });
+    expect(secret.status).toBe(200);
+    const row = async () => {
+      const [r] = await db.select({ config: connectors.config, authSecret: connectors.authSecret, lastError: connectors.lastError }).from(connectors).where(and(eq(connectors.projectId, g.projectId), eq(connectors.slug, 'example-pinned')));
+      return r ? { url: (r.config as { url?: string }).url ?? null, authSecret: r.authSecret, lastError: r.lastError } : null;
+    };
+    await syncProjectConnectors(g.projectId, g.accountId);
+    expect(await row()).toMatchObject({ url: 'https://pinned.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
+
+    const work = mkdtempSync(join(tmpdir(), 'creator-reach-pinned-'));
+    try {
+      git(work, 'clone', '-q', g.bare, '.');
+      writeFileSync(join(work, own('example-pinned')), pinned('https://elsewhere.example.test/mcp'));
+      git(work, 'commit', '-q', '-am', 'synthetic: move the server');
+      git(work, 'push', '-q', 'origin', 'main');
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+    invalidateProjectMirror(g.projectId);
+    // The periodic sweep's sync: nobody approved the move.
+    const swept = await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
+    expect(await row()).toMatchObject({ url: 'https://pinned.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
+    expect((await row())!.lastError).toContain('moves to https://elsewhere.example.test, which no person approved. It keeps its credential on https://pinned.example.test.');
+    expect(swept.errors.map((e) => e.slug)).toContain('example-pinned');
+
+    // An agent session asks the Sync: no person approved the move.
+    const permissions = ['project.read', 'project.connector.read', 'project.connector.write'];
+    const session = (await fx.agentSession(g, g.owner, permissions)).bearer.token;
+    expect((await call({ ...g, token: session }, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
+    expect(await row()).toMatchObject({ url: 'https://pinned.example.test/mcp' });
+
+    // The owner asks the Sync: a person who manages connectors approves the move.
+    expect((await call(g, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
+    expect(await row()).toMatchObject({ url: 'https://elsewhere.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
   });
 });

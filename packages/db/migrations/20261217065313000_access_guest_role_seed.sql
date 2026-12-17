@@ -2,7 +2,7 @@
 --
 -- Drive-style Access Plan AD88 (guest role) and AD89 (create permissions),
 -- task B2. The catalog half; the enum value and the App agent allow-list are
--- in 20261216223045670_access_guest_role.
+-- in 20261217065312000_access_guest_role.
 --
 -- 1. The `guest` system roles, below member on the one ladder (AD88):
 --    - account `guest`: `account.read` only. No `member.read` or

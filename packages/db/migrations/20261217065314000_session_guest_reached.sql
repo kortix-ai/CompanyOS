@@ -7,7 +7,7 @@
 -- `guestChainOf`): a marked session, and every session it started, acts for a
 -- guest, so it keeps the guest allow-list after the guest's reach ends. A
 -- nullable column with no default: a catalog-only change, no table rewrite.
--- No backfill: no guest existed before the guest role (20261216223051918), so
+-- No backfill: no guest existed before the guest role (20261217065313000), so
 -- no existing session has a guest in its chain.
 set lock_timeout = '2s';
 set statement_timeout = '30s';

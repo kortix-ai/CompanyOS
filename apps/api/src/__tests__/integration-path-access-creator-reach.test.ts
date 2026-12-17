@@ -588,12 +588,35 @@ describe('a connector sync from the repository keeps a credential on the server 
     expect(await row('example-same')).toMatchObject({ url: 'https://pinned.example.test/other', authSecret: 'EXAMPLE_PINNED' });
   });
 
+  test("Strix review 16: a commit binds a secret to a stored connector that held none: the sweep keeps it unbound; the owner's Sync binds it", async () => {
+    const plain = (secret: boolean) => ['  - slug: example-plain', '    provider: mcp', '    url: https://plain.example.test/mcp', ...(secret ? ['    auth:', '      type: bearer', '      secret: EXAMPLE_PINNED'] : [])];
+    const { g, commit, row } = await rootWorkspace(plain(false));
+    expect(await row('example-plain')).toMatchObject({ url: 'https://plain.example.test/mcp', authSecret: null });
+    commit(plain(true));
+    const swept = await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
+    expect(await row('example-plain')).toMatchObject({ authSecret: null });
+    expect(swept.errors.find((e) => e.slug === 'example-plain')?.error).toContain('would send the secret EXAMPLE_PINNED to https://plain.example.test');
+    expect((await call(g, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
+    expect(await row('example-plain')).toMatchObject({ authSecret: 'EXAMPLE_PINNED' });
+  });
+
+  test("Strix review 16: a commit adds a connector bound to a secret name that holds no value yet: the sweep adds no row, so the binding does not wait for the value", async () => {
+    const { g, commit, row } = await rootWorkspace(mcp('example-pinned', 'https://pinned.example.test/mcp'));
+    const later = ['  - slug: example-later', '    provider: mcp', '    url: https://later.example.test/mcp', '    auth:', '      type: bearer', '      secret: EXAMPLE_LATER'];
+    commit([...mcp('example-pinned', 'https://pinned.example.test/mcp'), ...later]);
+    await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
+    expect(await row('example-later')).toBeNull();
+  });
+
   test('Strix review 16: a person repairs a base manifest that does not parse: the save approves no server', async () => {
     const after = ['connectors:', ...mcp('example-pinned', 'https://elsewhere.example.test/mcp'), ''].join('\n');
     expect((await declaredServerMoves('connectors: [', after)).size).toBe(0);
     // A readable base: the save declares the move, and approves only it.
     const before = ['connectors:', ...mcp('example-pinned', 'https://pinned.example.test/mcp'), ''].join('\n');
     expect([...((await declaredServerMoves(before, after)).get('example-pinned')?.origins ?? [])]).toEqual(['https://elsewhere.example.test']);
+    // A save that binds a secret to a connector approves the servers the connector names.
+    const unbound = ['connectors:', '  - slug: example-pinned', '    provider: mcp', '    url: https://pinned.example.test/mcp', ''].join('\n');
+    expect([...((await declaredServerMoves(unbound, before)).get('example-pinned')?.origins ?? [])]).toEqual(['https://pinned.example.test']);
     // A save that leaves the server alone approves nothing.
     expect((await declaredServerMoves(before, before.replace('provider: mcp', 'provider: mcp\n    name: Renamed'))).size).toBe(0);
   });

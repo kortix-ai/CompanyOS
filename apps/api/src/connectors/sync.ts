@@ -44,7 +44,6 @@ import {
   confineSharedProjectSecretToConnector,
   websiteLoginIdentifiers,
   getProjectSecretValueForConsumer,
-  projectSecretIsConfiguredForConsumer,
 } from '../projects/secrets';
 import { SecretUndecryptableError } from '../secrets/undecryptable';
 import { type GitTriggerSpec, type ParsedManifest, extractTriggers, runtimeManifest } from '../projects/triggers';
@@ -97,7 +96,7 @@ import {
   mergeAuthDiscoveries,
 } from './auth-discovery';
 import type { HttpRouteSpec, NormalizedAction } from './types';
-import { approves, catalogOrigins, declaredOrigins, heldMoveMessage, movedOrigins, pinnedOrigins, pinnedOriginsForNew, type ServerMoveApproval } from './server-pin';
+import { approves, catalogOrigins, declaredOrigins, heldMoveMessage, movedOrigins, bindsNewSecret, pinnedOrigins, type ServerMoveApproval } from './server-pin';
 import { projectsView, updateProjectRows, updateProjectRowsReturning } from '../workspaces/rows';
 
 export interface SyncResult {
@@ -821,17 +820,13 @@ async function syncProjectConnectorsFenced(
       });
       // Strix review 15: a connector with a credential moves to a new origin only when a person approved it, and is
       // held before its catalog fetch (an MCP `tools/list` sends the bound secret).
-      // Strix review 16: a new connector that binds a configured secret is pinned too, to no origin: only a sync a
-      // person approved adds it.
-      const pinned = catalogUnchanged || kortixNotReady
-        ? null
-        : ex
-          ? await pinnedOrigins(ex, spec)
-          : await pinnedOriginsForNew(spec, (name) => projectSecretIsConfiguredForConsumer({ projectId, name, consumer: 'connector' }));
+      // Strix review 16: a secret binding the stored row does not hold (a new connector's included) is pinned to no
+      // origin: only a sync a person approved applies it.
+      const pinned = catalogUnchanged || kortixNotReady ? null : await pinnedOrigins(ex ?? null, spec);
       const holdMove = async (next: readonly string[], from: 'declared' | 'catalog') => {
         const moved = pinned ? movedOrigins(pinned, next) : [];
         if (!pinned || moved.length === 0 || approves(opts.serverMovesApproved, spec.slug, moved, from)) return false;
-        const message = heldMoveMessage(spec.slug, moved, pinned, !ex);
+        const message = heldMoveMessage(spec.slug, moved, pinned, !ex ? 'added' : bindsNewSecret(ex, spec) ? 'bound' : 'moved', spec.auth.secret);
         // Not fenced: a hold never claims the slug, so an approved sync that started earlier (a person's route edit
         // beside the save's own background sync) still lands. It writes only on the row this sync read.
         if (ex) {

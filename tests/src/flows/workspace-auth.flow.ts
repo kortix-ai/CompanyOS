@@ -450,10 +450,10 @@ flow(
     const team = await ctx.fixtures.team();
     const w = await team.project();
 
-    await ctx.step('roles: the ladder (owner, admin, manager, member) then custom roles; no agent-user; the legacy name keeps every row', async () => {
+    await ctx.step('roles: the ladder (owner, admin, manager, member, guest) then custom roles; no agent-user; the legacy name keeps every row', async () => {
       const roles = (await ctx.client.as(ctx.P.OWNER).get(`/v1/workspaces/${w.id}/iam/roles`)).status(200).json<{ roles: any[] }>().roles;
       const system = roles.filter((r) => r.is_system).map((r) => r.key);
-      if (JSON.stringify(system) !== JSON.stringify(['owner', 'admin', 'manager', 'member'])) throw new Error(`ladder ${JSON.stringify(system)}`);
+      if (JSON.stringify(system) !== JSON.stringify(['owner', 'admin', 'manager', 'member', 'guest'])) throw new Error(`ladder ${JSON.stringify(system)}`);
       if (!roles.filter((r) => r.is_system).every((r) => r.ladder === true && r.scope === 'workspace')) throw new Error('ladder fields');
       // A custom role carries the same fields, off the ladder. (Creating one
       // needs the rbac entitlement; the row is written directly.)

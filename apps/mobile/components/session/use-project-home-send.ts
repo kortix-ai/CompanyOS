@@ -117,12 +117,15 @@ export function useProjectHomeSend(
           firstPromptRef.current[sessionId] = { text: text.trim(), files };
         }
         // Enter the connecting state — the effect drives provisioning and opens
-        // the server-created session once ready.
-        navigateToSession(null);
+        // the server-created session once ready. Set connecting BEFORE clearing
+        // the active session (a send from a thread's Agent tab `+` runs while
+        // `view` is mounted): `isHome` must never momentarily flip true and pop
+        // `ProjectViewRoute`.
         setConnectError(null);
         erroredSessionRef.current = null;
         freshSessionIdRef.current = sessionId;
         setConnectingProjectSessionId(sessionId);
+        navigateToSession(null);
         // The session holds the prompt now: drop the home's saved draft
         // (COR-143). Cancel hands the text back through `initialDraft`.
         // The saved draft is the typed text only: compare it without the paste tiles.

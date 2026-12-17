@@ -89,6 +89,7 @@ function UsageLimitCard({ errorText, style }: { errorText: string; style?: Style
         <RowActions>
           <Button
             size="sm"
+            className="rounded-full"
             onPress={() => openUpgradeSheet({ reason: 'subscription_required', message: errorText })}
           >
             <Icon as={LightningIcon} size={webSpace(3.5)} className="text-primary-foreground" />
@@ -119,7 +120,7 @@ function InsufficientCreditsCard({ errorText, style }: { errorText: string; styl
       </ItemContent>
       {BILLING_ACTIONS_ENABLED && canPurchase ? (
         <RowActions>
-          <Button size="sm" onPress={openBilling}>
+          <Button size="sm" className="rounded-full" onPress={openBilling}>
             <Icon as={LightningIcon} size={webSpace(3.5)} className="text-primary-foreground" />
             <Text>Buy credits</Text>
           </Button>

@@ -47,6 +47,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BackHandler, Platform, Pressable, RefreshControl, ScrollView, View, type ListRenderItem } from 'react-native';
+import { useFocusEffect } from 'expo-router/react-navigation';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
@@ -69,7 +70,7 @@ import { TopFade, useScrollFade } from '@/components/kortix/scroll-fade';
 import { SearchListHeader } from '@/components/kortix/search-list-header';
 import { BottomSearchBar, useBottomSearchInset, usesBottomSearch } from '@/components/kortix/bottom-search-bar';
 import { SettingsGroup, SettingsGroupItem, SettingsRow } from '@/components/kortix/settings-list';
-import { CopyContentButton, KortixBottomSheetModal, SheetTitleRow, useContentSheetBottomInset } from '@/components/kortix/sheet';
+import { CopyContentButton, KortixBottomSheetModal, useContentSheetBottomInset } from '@/components/kortix/sheet';
 import { NATIVE_MENU_AVAILABLE, NativeMenuButton } from '@/components/kortix/native-menu-button';
 import { POP_IN, PUSH_IN, SheetBackButton } from '@/components/kortix/sheet-push';
 import { useToast } from '@/components/kortix/toast-provider';
@@ -155,7 +156,6 @@ const EMPTY_ITEMS: FilesListItem<FileRow>[] = [];
 
 /** The pinned bar's controls are 40pt `icon` buttons. */
 const BAR_CONTROL_HEIGHT = 40;
-const SHEET_SNAP_POINTS = ['100%'];
 
 /** Stable while a query loads: a new `[]` each render re-runs every memo below. */
 const NO_ENTRIES: TreeSearchEntry[] = [];
@@ -276,11 +276,17 @@ function FileSheetBody({
   projectId,
   ref_,
   file,
+  view,
+  returning,
+  onNavigate,
   onCopyTextChange,
 }: {
   projectId: string;
   ref_: string;
   file: { name: string; path: string };
+  view: FileSheetView;
+  returning: boolean;
+  onNavigate: (next: FileSheetView, back: boolean) => void;
   /** The file's text once it has loaded, else ''. */
   onCopyTextChange: (text: string) => void;
 }) {
@@ -289,8 +295,6 @@ function FileSheetBody({
   const pageBackground = THEME[isDark ? 'dark' : 'light'].background;
   const contentInset = usePinnedBarInset(BAR_CONTROL_HEIGHT);
   const toast = useToast();
-  const [view, setView] = useState<FileSheetView>({ kind: 'preview' });
-  const [returning, setReturning] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
   const content = useProjectFileContent(projectId, file.path, ref_);
@@ -299,12 +303,6 @@ function FileSheetBody({
     onCopyTextChange(copyText);
   }, [copyText, onCopyTextChange]);
   const history = useProjectFileHistory(projectId, view.kind === 'preview' ? null : file.path, ref_);
-
-  const goTo = useCallback((next: FileSheetView, back: boolean) => {
-    haptics.tap();
-    setReturning(back);
-    setView(next);
-  }, []);
 
   const download = async () => {
     if (downloading) return;
@@ -327,7 +325,6 @@ function FileSheetBody({
   if (view.kind === 'commit') {
     return (
       <Animated.View key={view.commit.hash} entering={PUSH_IN} style={{ flex: 1 }}>
-        <SheetTitleRow title={view.commit.short_hash} leading={<SheetBackButton onPress={() => goTo({ kind: 'history' }, true)} />} />
         <SheetScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: contentInset, gap: 12 }}
@@ -348,7 +345,6 @@ function FileSheetBody({
     const commits = history.data?.commits ?? [];
     return (
       <Animated.View key="history" entering={returning ? POP_IN : PUSH_IN} style={{ flex: 1 }}>
-        <SheetTitleRow title="History" leading={<SheetBackButton onPress={() => goTo({ kind: 'preview' }, true)} />} />
         <SheetScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: contentInset }}
@@ -375,7 +371,7 @@ function FileSheetBody({
                   icon={GitCommitIcon}
                   label={c.subject || '(no message)'}
                   value={relativeTime(c.committed_at || c.authored_at)}
-                  onPress={() => goTo({ kind: 'commit', commit: c }, false)}
+                  onPress={() => onNavigate({ kind: 'commit', commit: c }, false)}
                 />
               ))}
             </SettingsGroup>
@@ -417,7 +413,7 @@ function FileSheetBody({
           <Icon as={DownloadSimpleIcon} size={18} className="text-foreground" />
           <Text>{downloading ? 'Downloading…' : 'Download'}</Text>
         </Button>
-        <Button variant="secondary" className="flex-1 rounded-full" onPress={() => goTo({ kind: 'history' }, false)}>
+        <Button variant="secondary" className="flex-1 rounded-full" onPress={() => onNavigate({ kind: 'history' }, false)}>
           <Icon as={ClockCounterClockwiseIcon} size={18} className="text-foreground" />
           <Text>History</Text>
         </Button>
@@ -509,11 +505,19 @@ export function FilesNavPage({
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
   const [viewMode, setViewMode] = useState<ViewMode>('grid'); // the grid is the default (Jay, 2026-09-22)
   const [openFile, setOpenFile] = useState<{ name: string; path: string } | null>(null);
+  const [fileSheetView, setFileSheetView] = useState<FileSheetView>({ kind: 'preview' });
+  const [fileSheetReturning, setFileSheetReturning] = useState(false);
   const [copyText, setCopyText] = useState('');
   const [downloadingDir, setDownloadingDir] = useState(false);
   const versionSheetRef = React.useRef<BottomSheetModal>(null);
   const fileSheetRef = React.useRef<BottomSheetModal>(null);
   const optionsSheetRef = React.useRef<BottomSheetModal>(null);
+
+  const navigateFileSheet = useCallback((next: FileSheetView, back: boolean) => {
+    haptics.tap();
+    setFileSheetReturning(back);
+    setFileSheetView(next);
+  }, []);
 
   const branchesQuery = useProjectBranches(projectId);
   const defaultBranch = branchesQuery.data?.default_branch ?? '';
@@ -600,20 +604,23 @@ export function FilesNavPage({
   const nextPageFailed = !searching && dirQuery.isFetchNextPageError;
 
   // Back inside a folder goes up one folder, not to project home (Jay,
-  // 2026-09-22). Registered after ProjectScreen's handler, so it runs first.
+  // 2026-09-22). Active only while this screen is focused and no file preview
+  // sheet is open, so the sheet closes before the folder navigates up.
   const goUp = useCallback(() => {
     haptics.tap();
     setPath((current) => current.split('/').filter(Boolean).slice(0, -1).join('/'));
     setSearch('');
   }, []);
-  useEffect(() => {
-    if (Platform.OS !== 'android' || !path) return undefined;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      goUp();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [path, goUp]);
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android' || !path || openFile != null) return undefined;
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        goUp();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [path, openFile, goUp]),
+  );
 
   const onRowPress = useCallback((file: SandboxFile) => {
     haptics.tap();
@@ -622,6 +629,8 @@ export function FilesNavPage({
       setSearch('');
       return;
     }
+    setFileSheetView({ kind: 'preview' });
+    setFileSheetReturning(false);
     setOpenFile({ name: file.name, path: file.path });
     fileSheetRef.current?.present();
   }, []);
@@ -823,6 +832,9 @@ export function FilesNavPage({
                 haptics.tap();
                 setPath('');
               }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Files"
               className="flex-row items-center gap-1.5 rounded-full px-2 py-1.5 active:bg-accent">
               <Text variant="muted">Files</Text>
             </Pressable>
@@ -831,13 +843,17 @@ export function FilesNavPage({
               const last = i === segments.length - 1;
               return (
                 <React.Fragment key={segPath}>
-                  <Icon as={CaretRightIcon} size={14} className="text-muted-foreground/60" />
+                  <Icon as={CaretRightIcon} size={14} className="text-muted-foreground" />
                   <Pressable
                     disabled={last}
                     onPress={() => {
                       haptics.tap();
                       setPath(segPath);
                     }}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={seg}
+                    accessibilityState={last ? { disabled: true } : undefined}
                     className="rounded-full px-2 py-1.5 active:bg-accent">
                     <Text variant={last ? 'default' : 'muted'} numberOfLines={1}>
                       {seg}
@@ -862,7 +878,7 @@ export function FilesNavPage({
             contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: contentInset }}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            keyboardDismissMode={bottomSearch ? 'on-drag' : undefined}
+            keyboardDismissMode="on-drag"
             refreshControl={
               <RefreshControl
                 refreshing={pulling}
@@ -1017,22 +1033,45 @@ export function FilesNavPage({
         />
       </KortixBottomSheetModal>
 
-      {/* File: preview, history, checkpoint diff. The recent-files sheet's layout. */}
+      {/* File: preview, history, checkpoint diff. Single header driven from the active view. */}
       <KortixBottomSheetModal
         ref={fileSheetRef}
-        title={openFile?.name}
-        titleTrailing={copyText ? <CopyContentButton text={copyText} /> : undefined}
-        snapPoints={SHEET_SNAP_POINTS}
+        title={
+          fileSheetView.kind === 'commit'
+            ? fileSheetView.commit.short_hash
+            : fileSheetView.kind === 'history'
+              ? 'History'
+              : openFile?.name
+        }
+        titleLeading={
+          fileSheetView.kind === 'commit' ? (
+            <SheetBackButton onPress={() => navigateFileSheet({ kind: 'history' }, true)} />
+          ) : fileSheetView.kind === 'history' ? (
+            <SheetBackButton onPress={() => navigateFileSheet({ kind: 'preview' }, true)} />
+          ) : undefined
+        }
+        titleTrailing={fileSheetView.kind === 'preview' && copyText ? <CopyContentButton text={copyText} /> : undefined}
         enableDynamicSizing={false}
-        topInset={insets.top}
         enablePanDownToClose
         enableContentPanningGesture={false}
         backgroundStyle={{ backgroundColor: pageBackground }}
         onDismiss={() => {
           setOpenFile(null);
+          setFileSheetView({ kind: 'preview' });
+          setFileSheetReturning(false);
           setCopyText('');
         }}>
-        {openFile ? <FileSheetBody projectId={projectId} ref_={ref_} file={openFile} onCopyTextChange={setCopyText} /> : null}
+        {openFile ? (
+          <FileSheetBody
+            projectId={projectId}
+            ref_={ref_}
+            file={openFile}
+            view={fileSheetView}
+            returning={fileSheetReturning}
+            onNavigate={navigateFileSheet}
+            onCopyTextChange={setCopyText}
+          />
+        ) : null}
       </KortixBottomSheetModal>
     </View>
   );

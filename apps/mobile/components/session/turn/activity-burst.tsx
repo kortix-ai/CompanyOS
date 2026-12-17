@@ -85,6 +85,7 @@ function ActivityBurstImpl({
     <Pressable
       accessibilityRole="button"
       accessibilityHint="Opens the activity"
+      hitSlop={BURST_HIT_SLOP}
       onPress={openSheet}
       style={{ flexDirection: 'row', alignItems: 'center', gap: TURN_SPACE.gap2 }}
     >
@@ -103,6 +104,8 @@ function ActivityBurstImpl({
 }
 
 const TABULAR = { fontVariant: ['tabular-nums' as const] };
+/** Expands the 20pt summary row to a >=44pt vertical touch target. */
+const BURST_HIT_SLOP = { top: 12, bottom: 12 } as const;
 
 /** `segment.blocks` is a fresh array per frame while a turn streams — compare element-wise. */
 export const ActivityBurst = memo(

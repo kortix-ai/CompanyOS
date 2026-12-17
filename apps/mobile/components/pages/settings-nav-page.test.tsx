@@ -44,7 +44,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     KortixBottomSheetModal: host('Sheet'),
     useCloseThen: require('../kortix/use-close-then').useCloseThen,
   },
-  '@/components/kortix/sheet-parts': { SheetView: host('SheetView') },
+  '@/components/kortix/sheet-parts': { SheetView: host('SheetView'), SheetScrollView: host('SheetScrollView') },
   '@/components/kortix/confirm-dialog': {
     useConfirmDialog: () => ({ confirm: (request: (typeof confirms)[number]) => confirms.push(request), dialog: null }),
   },

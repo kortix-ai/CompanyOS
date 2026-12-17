@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
 import { WifiSlashIcon as WifiOff, WifiHighIcon as Wifi } from '@/lib/icons';
@@ -21,6 +22,7 @@ export function OfflineBanner() {
   const insets = useSafeAreaInsets();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const reduceMotion = useReducedMotion();
 
   const [mode, setMode] = useState<Mode>('hidden');
   const wasOffline = useRef(false);
@@ -39,16 +41,21 @@ export function OfflineBanner() {
     }
   }, [online]);
 
-  // Slide in/out.
+  // Slide in/out (snap immediately under OS Reduce Motion).
   useEffect(() => {
+    const toValue = mode === 'hidden' ? -160 : 0;
+    if (reduceMotion) {
+      translateY.setValue(toValue);
+      return;
+    }
     Animated.spring(translateY, {
-      toValue: mode === 'hidden' ? -160 : 0,
+      toValue,
       useNativeDriver: true,
       damping: 19,
       stiffness: 190,
       mass: 0.75,
     }).start();
-  }, [mode, translateY]);
+  }, [mode, translateY, reduceMotion]);
 
   const offline = mode === 'offline';
 
@@ -56,16 +63,13 @@ export function OfflineBanner() {
   // opaque: an opaque theme background carries the tint layer below.
   const base = isDark ? THEME.dark.background : THEME.light.background;
   const accent = THEME.accent[isDark ? 'dark' : 'light'];
-  // Tint = the state's accent at a low alpha over that base. The composite lands
-  // within ~1-4pp lightness of the literals it replaces, so the dark banner stays
-  // dark and the light banner stays light.
+  // Standard /15 status tint over the opaque page surface.
   const tint = offline
-    ? withAlpha(isDark ? THEME.dark.destructive : THEME.light.destructive, isDark ? 0.18 : 0.14)
-    : withAlpha(accent.green, isDark ? 0.18 : 0.14);
+    ? withAlpha(isDark ? THEME.dark.destructive : THEME.light.destructive, 0.15)
+    : withAlpha(accent.green, 0.15);
   // Foreground: the state's accent in both themes. `destructive` and
-  // `accent.green` both have a per-theme value (J-7). Measured WCAG contrast of
-  // the green on its own tint is 4.98:1 in light and 4.14:1 in dark. Keep the
-  // success signal in the text, not only in the low-alpha tint.
+  // `accent.green` both have a per-theme value (J-7). Keep the status signal
+  // in the text, not only in the low-alpha tint.
   const fg = offline
     ? (isDark ? THEME.dark.destructive : THEME.light.destructive)
     : accent.green;
@@ -79,7 +83,7 @@ export function OfflineBanner() {
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tint }]} />
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
           {offline ? <WifiOff size={14} color={fg} /> : <Wifi size={14} color={fg} />}
-          <Text style={{ fontSize: 13, fontFamily: 'Roobert-Medium', color: fg }}>
+          <Text variant="small" className="leading-5" style={{ color: fg }}>
             {offline ? 'No internet connection' : 'Back online'}
           </Text>
         </View>

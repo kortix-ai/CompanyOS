@@ -94,10 +94,10 @@ export {
 } from '@/lib/session/project-stack';
 
 export interface ProjectRouteValue {
-  /** Project home content. */
-  home: React.ReactNode;
-  /** The open page, thread, or connecting session. Null on project home. */
-  view: React.ReactNode;
+  /** Project home content (legacy fallback; ProjectScreen provides it via ProjectHomeContentProvider). */
+  home?: React.ReactNode;
+  /** The open page, thread, or connecting session (legacy fallback; ProjectScreen provides it via ProjectViewContentProvider). */
+  view?: React.ReactNode;
   /** True when no page, thread, or connecting session is open. */
   isHome: boolean;
   /**
@@ -106,8 +106,9 @@ export interface ProjectRouteValue {
    */
   viewKey: string | null;
   /**
-   * Increments each time the view finishes covering project home. The home
-   * route remounts on it, so a sent prompt does not wait in the composer.
+   * Kept for callers/tests referencing `ProjectRouteValue`. ProjectHome no
+   * longer remounts on `homeKey`; composer resets flow through a lightweight
+   * prop instead.
    */
   homeKey: number;
   /** Return the project to its home state. Stable. */
@@ -172,6 +173,18 @@ const ProjectRouteContext = React.createContext<ProjectRouteValue | null>(null);
 
 export const ProjectRouteProvider = ProjectRouteContext.Provider;
 
+/**
+ * Separate content contexts for `home` and `view` so updates to home chrome
+ * (e.g. inbox unread count) never re-render `view`, and view updates never
+ * re-render `home` or other covering routes.
+ */
+const UNSET_CONTENT = Symbol('unset');
+const ProjectHomeContentContext = React.createContext<React.ReactNode | typeof UNSET_CONTENT>(UNSET_CONTENT);
+const ProjectViewContentContext = React.createContext<React.ReactNode | typeof UNSET_CONTENT>(UNSET_CONTENT);
+
+export const ProjectHomeContentProvider = ProjectHomeContentContext.Provider;
+export const ProjectViewContentProvider = ProjectViewContentContext.Provider;
+
 /** The project stack's shared content and callbacks. Throws outside ProjectScreen. */
 export function useProjectRoute(): ProjectRouteValue {
   const value = React.useContext(ProjectRouteContext);
@@ -199,7 +212,9 @@ type ProjectStackNavigation = NativeStackNavigationProp<ParamListBase>;
 
 /** `/projects/[id]` — project home. */
 export function ProjectHomeRoute() {
-  const { home, isHome, homeKey, takeDrawerSwap } = useProjectRoute();
+  const { home: legacyHome, isHome, takeDrawerSwap } = useProjectRoute();
+  const splitHome = React.useContext(ProjectHomeContentContext);
+  const home = splitHome === UNSET_CONTENT ? legacyHome : splitHome;
   const navigation = useNavigation<ProjectStackNavigation>();
   const isFocused = useIsFocused();
 
@@ -211,12 +226,14 @@ export function ProjectHomeRoute() {
     navigation.dispatch(StackActions.push(PROJECT_VIEW_ROUTE, takeDrawerSwap() ? DRAWER_SWAP_PARAMS : undefined));
   }, [isHome, isFocused, navigation, takeDrawerSwap]);
 
-  return <React.Fragment key={homeKey}>{home}</React.Fragment>;
+  return <>{home}</>;
 }
 
 /** `/projects/[id]/view` — the open page, thread, or connecting session. */
 export function ProjectViewRoute() {
-  const { view, isHome, goHome, onViewCovered } = useProjectRoute();
+  const { view: legacyView, isHome, goHome, onViewCovered } = useProjectRoute();
+  const splitView = React.useContext(ProjectViewContentContext);
+  const view = splitView === UNSET_CONTENT ? legacyView : splitView;
   const navigation = useNavigation<ProjectStackNavigation>();
   const routeKey = useRoute().key;
   const isFocused = useIsFocused();

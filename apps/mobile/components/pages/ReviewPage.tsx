@@ -373,8 +373,8 @@ export function ReviewPage({
                 setSelectedId(item.id);
                 sheetRef.current?.openSendBack();
               }}
-              // No segment bar under the deck: only the home indicator.
-              bottomInset={Math.max(insets.bottom, 12)}
+              // Keeps the swipe deck above the pinned segment bar.
+              bottomInset={contentInset}
               onShowDone={() => {
                 // Off Needs you the page is the list, with its segment bar.
                 haptics.selection();
@@ -390,9 +390,9 @@ export function ReviewPage({
             {/* A failed background refetch keeps the list: the error shows only with no data. */}
             {isLoading ? (
               <View className="gap-3 px-4 pt-3">
-                <Skeleton className="h-14 w-full rounded-xl" />
-                <Skeleton className="h-14 w-full rounded-xl" />
-                <Skeleton className="h-14 w-full rounded-xl" />
+                <Skeleton className="h-14 w-full rounded-2xl" />
+                <Skeleton className="h-14 w-full rounded-2xl" />
+                <Skeleton className="h-14 w-full rounded-2xl" />
               </View>
             ) : isError && !data ? (
               <View className="items-center gap-4 px-6 pt-16">
@@ -434,8 +434,7 @@ export function ReviewPage({
           )}
 
           {/* Pinned bottom bar: the floating capsule, over a fade of
-              the page — the same bar as the switcher sheet's. */}
-          {cards ? null : (
+              the page — accessible in both list and card modes. */}
           <PinnedBar controlHeight={FLOATING_BAR_HEIGHT} background={pageBackground} className="justify-center px-4">
             <FloatingTabCapsule
               glass
@@ -444,7 +443,6 @@ export function ReviewPage({
               onSelect={handleSelectSegment}
             />
           </PinnedBar>
-          )}
         </View>
       </PageContent>
 
@@ -484,8 +482,8 @@ export function ReviewPage({
           contentContainerStyle={{ paddingTop: 4, paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
           {branchesQuery.isLoading ? (
             <View className="gap-3 px-4 pt-2">
-              <Skeleton className="h-12 w-full rounded-xl" />
-              <Skeleton className="h-12 w-full rounded-xl" />
+              <Skeleton className="h-12 w-full rounded-2xl" />
+              <Skeleton className="h-12 w-full rounded-2xl" />
             </View>
           ) : branchesQuery.isError ? (
             <Text variant="muted" className="px-6 py-6">

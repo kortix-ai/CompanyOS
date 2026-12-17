@@ -42,8 +42,8 @@ import { haptics } from '@/lib/haptics';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { FLOATING_BAR_HEIGHT } from '@/components/navigation/tab-bar-layout';
 import {
-  LIQUID_GLASS_AVAILABLE,
   LiquidGlass,
+  useLiquidGlassAvailable,
 } from '@/components/kortix/liquid-glass';
 
 // House motion tokens: the house ease-out-quint family, shortened for a
@@ -150,6 +150,7 @@ export function FloatingTabCapsule({
   const reduced = useReducedMotion();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const glassAvailable = useLiquidGlassAvailable();
 
   const [segmentWidth, setSegmentWidth] = React.useState(0);
   const thumbX = useSharedValue(0);
@@ -227,7 +228,7 @@ export function FloatingTabCapsule({
     transform: [{ translateX: thumbX.value }, { scale: 1 + (LIFT_SCALE - 1) * lift.value }],
   }));
 
-  const glassy = glass && LIQUID_GLASS_AVAILABLE;
+  const glassy = glass && glassAvailable;
   const surface = glassy ? '' : isDark ? 'border border-border bg-card' : 'bg-background';
   const capsule = (
     <View
@@ -243,7 +244,11 @@ export function FloatingTabCapsule({
           {segmentWidth > 0 ? (
             <Reanimated.View
               style={[thumbStyle, { width: segmentWidth }]}
-              className="absolute bottom-0 left-0 top-0 rounded-full bg-secondary"
+              className={
+                glassy
+                  ? 'absolute bottom-0 left-0 top-0 rounded-full bg-foreground/[0.09] dark:bg-foreground/[0.16]'
+                  : 'absolute bottom-0 left-0 top-0 rounded-full bg-secondary'
+              }
             />
           ) : null}
           {items.map((item, index) => (
@@ -261,5 +266,11 @@ export function FloatingTabCapsule({
       </GestureDetector>
     </View>
   );
-  return glassy ? <LiquidGlass>{capsule}</LiquidGlass> : capsule;
+  return glassy ? (
+    <LiquidGlass radius={FLOATING_BAR_HEIGHT / 2} interactive={false}>
+      {capsule}
+    </LiquidGlass>
+  ) : (
+    capsule
+  );
 }

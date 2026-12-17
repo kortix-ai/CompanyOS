@@ -144,6 +144,23 @@
     "typescript": "~6.0.3"
   },
   "private": true,
+  "expo": {
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "@expo/ui",
+          "@expensify/react-native-live-markdown",
+          "react-native-uitextview",
+          "expo-glass-effect",
+          "expo-blur",
+          "lottie-react-native",
+          "expo-apple-authentication",
+          "expo-tracking-transparency",
+          "expo-localization"
+        ]
+      }
+    }
+  },
   "overrides": {
     "html-entities": "2.5.3"
   }

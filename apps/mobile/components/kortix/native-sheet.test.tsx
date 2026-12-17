@@ -30,6 +30,7 @@ const host = (name: string) => ({ children, ...props }: HostProps) => React.crea
 
 let keyboardDismisses = 0;
 const layoutAnimations: unknown[] = [];
+let hookCalls = { windowDimensions: 0, safeAreaInsets: 0, colorScheme: 0, sharedValue: 0 };
 mock.module('react-native', () => ({
   Keyboard: { dismiss: () => void keyboardDismisses++ },
   LayoutAnimation: { configureNext: (config: unknown) => void layoutAnimations.push(config) },
@@ -38,17 +39,34 @@ mock.module('react-native', () => ({
   View: host('view'),
   FlatList: host('rn-flat-list'),
   TextInput: host('rn-text-input'),
-  useWindowDimensions: () => ({ width: 400, height: 800 }),
+  useWindowDimensions: () => {
+    hookCalls.windowDimensions += 1;
+    return { width: 400, height: 800 };
+  },
 }));
 mock.module('react-native-screens/experimental', () => ({ FormSheet: host('form-sheet') }));
 const motion = { reduced: false };
-mock.module('react-native-reanimated', () => ({ useSharedValue: (value: number) => ({ value }), useReducedMotion: () => motion.reduced }));
+mock.module('react-native-reanimated', () => ({
+  useSharedValue: (value: number) => {
+    hookCalls.sharedValue += 1;
+    return { value };
+  },
+  useReducedMotion: () => motion.reduced,
+}));
 const SafeAreaInsetsContext = React.createContext<{ top: number; bottom: number } | null>(null);
 mock.module('react-native-safe-area-context', () => ({
   SafeAreaInsetsContext,
-  useSafeAreaInsets: () => React.useContext(SafeAreaInsetsContext) ?? { top: 50, bottom: 34 },
+  useSafeAreaInsets: () => {
+    hookCalls.safeAreaInsets += 1;
+    return React.useContext(SafeAreaInsetsContext) ?? { top: 50, bottom: 34 };
+  },
 }));
-mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'dark' }) }));
+mock.module('nativewind', () => ({
+  useColorScheme: () => {
+    hookCalls.colorScheme += 1;
+    return { colorScheme: 'dark' };
+  },
+}));
 mock.module('@/lib/theme-colors', () => ({ getSheetBg: (dark: boolean) => (dark ? 'sheet-dark' : 'sheet-light') }));
 mock.module('@/components/kortix/pinned-bar', () => ({ PinnedBarShiftContext: React.createContext(null) }));
 mock.module('react-native-keyboard-controller', () => ({ useKeyboardState: (select: (s: { height: number }) => number) => select({ height: 300 }), KeyboardAwareScrollView: host('keyboard-aware-scroll'), KeyboardAvoidingView: host('keyboard-avoiding') }));
@@ -128,6 +146,8 @@ beforeEach(() => {
   changes = [];
   dismisses = 0;
   keyboardDismisses = 0;
+  layoutAnimations.length = 0;
+  hookCalls = { windowDimensions: 0, safeAreaInsets: 0, colorScheme: 0, sharedValue: 0 };
 });
 
 describe('NATIVE_SHEET_AVAILABLE', () => {
@@ -140,6 +160,8 @@ describe('NativeSheet', () => {
   test('nothing is mounted until present(); present opens it and closes the keyboard', () => {
     mount({ snapPoints: ['40%', '100%'], enableDynamicSizing: false, index: 1 });
     expect(tree.root.findAll((node) => node.type === 'form-sheet')).toHaveLength(0);
+    // Closed shell skips heavy layout/theme/Reanimated hooks entirely.
+    expect(hookCalls).toEqual({ windowDimensions: 0, safeAreaInsets: 0, colorScheme: 0, sharedValue: 0 });
     call((r) => r.present());
     expect(keyboardDismisses).toBe(1);
     expect(sheet().props.isOpen).toBe(true);
@@ -147,6 +169,10 @@ describe('NativeSheet', () => {
     expect(sheet().props.initialDetentIndex).toBe(1);
     expect(sheet().props.prefersGrabberVisible).toBe(false);
     expect(sheet().props.preventNativeDismiss).toBe(false);
+    expect(hookCalls.windowDimensions).toBeGreaterThan(0);
+    expect(hookCalls.safeAreaInsets).toBeGreaterThan(0);
+    expect(hookCalls.colorScheme).toBeGreaterThan(0);
+    expect(hookCalls.sharedValue).toBeGreaterThan(0);
   });
 
   test('settled and onChange follow the native appear', () => {
@@ -484,51 +510,20 @@ describe('the content ends at the visible edge', () => {
     expect(margin()).toBe(0);
   });
 
-  test('a detent change eases the content end instead of jumping', () => {
+  test('detent changes, expand() and collapse() never invoke global LayoutAnimation.configureNext', () => {
     mount({ snapPoints: ['85%'], enableDynamicSizing: false });
     call((r) => r.present());
+    layout(734);
     layoutAnimations.length = 0;
     fire('onDetentChanged', { index: 1 });
-    expect(layoutAnimations).toEqual([{ duration: 200, update: { type: 'easeOut' } }]);
-  });
-
-  test('expand() and collapse() from code ease it too; a content-sized sheet never animates', () => {
-    mount({ snapPoints: ['85%'], enableDynamicSizing: false });
-    call((r) => r.present());
-    layoutAnimations.length = 0;
-    call((r) => r.expand());
-    call((r) => r.collapse());
-    expect(layoutAnimations).toHaveLength(2);
-    act(() => tree.unmount());
-    mount();
-    call((r) => r.present());
-    layoutAnimations.length = 0;
-    call((r) => r.expand());
-    expect(layoutAnimations).toHaveLength(0);
-  });
-
-  test('no animation when the detent does not change: a repeated collapse(), the same detent reported again', () => {
-    mount({ snapPoints: ['85%'], enableDynamicSizing: false });
-    call((r) => r.present());
-    layoutAnimations.length = 0;
-    call((r) => r.collapse());
+    expect(margin()).toBe(0);
     fire('onDetentChanged', { index: 0 });
-    call((r) => r.snapToIndex(0));
+    expect(margin()).toBe(105);
+    call((r) => r.expand());
+    expect(margin()).toBe(0);
+    call((r) => r.collapse());
+    expect(margin()).toBe(105);
     expect(layoutAnimations).toHaveLength(0);
-  });
-
-  test('Reduce Motion moves the content end at once', () => {
-    motion.reduced = true;
-    try {
-      mount({ snapPoints: ['85%'], enableDynamicSizing: false });
-      call((r) => r.present());
-      layoutAnimations.length = 0;
-      fire('onDetentChanged', { index: 1 });
-      call((r) => r.expand());
-      expect(layoutAnimations).toHaveLength(0);
-    } finally {
-      motion.reduced = false;
-    }
   });
 });
 
@@ -611,6 +606,25 @@ describe('the measured box replaces the estimate once the sheet rests', () => {
     fire('onDidAppear');
     flush();
     expect(measures).toBe(0);
+  });
+
+  test('polling caps at 12 frames when the window position keeps shifting', () => {
+    let dynamicY = 400;
+    viewNode = {
+      measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => {
+        measures += 1;
+        dynamicY -= 10;
+        cb(0, dynamicY, 400, 800);
+      },
+    };
+    mount({ snapPoints: ['85%'], enableDynamicSizing: false });
+    call((r) => r.present());
+    layout(800);
+    fire('onDidAppear');
+    flush();
+    expect(measures).toBe(12);
+    expect(margin()).toBe(dynamicY);
+    expect(layoutAnimations).toHaveLength(0);
   });
 });
 

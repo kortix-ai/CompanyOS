@@ -34,8 +34,7 @@ import {
   type TextInputInstance
 } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
-import { BlurView } from 'expo-blur';
-import { LIQUID_GLASS_AVAILABLE, LiquidGlass } from '@/components/kortix/liquid-glass';
+import { LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { useColorScheme } from 'nativewind';
 import Animated, { Easing, FadeIn, FadeOut, LayoutAnimationConfig } from 'react-native-reanimated';
 import {
@@ -57,6 +56,7 @@ import type { AttachedFile } from '@/lib/session/attachments';
 import type { ComposerChip } from '@/lib/session/composer-config';
 import { BUTTON_LABEL_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
 import { THEME, withAlpha } from '@/lib/utils/theme';
+import { cn } from '@/lib/utils/utils';
 import { StopIcon } from './StopIcon';
 import { ComposerAttachmentTiles } from '@/components/session/composer-attachment-tiles';
 import { type ComposerAttachmentUpload } from '@/lib/session/composer-uploads';
@@ -78,24 +78,39 @@ export const COMPOSER_CONTROL_HIT_SLOP = 4;
 export { COMPOSER_CARD_CLASS } from './composer-card';
 
 /** The composer's 36pt round icon controls: `icon-md`, round, 44pt touch target. */
-function ControlButton(props: React.ComponentProps<typeof Button>) {
-  return <Button size="icon-md" className="rounded-full" hitSlop={COMPOSER_CONTROL_HIT_SLOP} {...props} />;
+function ControlButton({ className, ...props }: React.ComponentProps<typeof Button>) {
+  return <Button size="icon-md" className={cn('rounded-full', className)} hitSlop={COMPOSER_CONTROL_HIT_SLOP} {...props} />;
 }
+
+// Translucent button fill inside a Liquid Glass composer card: replaces opaque
+// `bg-secondary` + `shadow-sm` so inner controls refract harmoniously.
+const GLASS_SECONDARY_FILL = 'bg-foreground/[0.08] dark:bg-foreground/12 shadow-none';
 
 // The frosted card (web `backdrop-blur-sm`): a blur of what scrolls under the
 // floating composer, under a page-colour tint that keeps the text legible.
-// iOS blurs natively (`UIVisualEffectView`). Android draws the tint only:
-// expo-blur's Android blur needs a `blurTarget` view to sample, which the
-// composer does not have.
+// iOS blurs natively (`UIVisualEffectView`). Android never loads `expo-blur`
+// and draws the tint only.
 const FROSTED_CARD_CLASS = 'overflow-hidden rounded-3xl border border-border p-2';
 // The Liquid Glass card: same corners and inset, no border (the glass has its
 // own rim). 24pt = `rounded-3xl` (1.5rem, NativeWind `inlineRem: 16`).
 const GLASS_CARD_CLASS = 'rounded-3xl p-2';
 const CARD_RADIUS = 24;
-// A binary built before `expo-blur` has no native blur view: it draws the tint
-// only. Rebuild the native app (`pod install`, then build) to get the blur.
-const BLUR_AVAILABLE = requireOptionalNativeModule('ExpoBlur') != null;
-if (__DEV__ && !BLUR_AVAILABLE) {
+
+type BlurViewType = typeof import('expo-blur').BlurView;
+
+// Lazy-require `expo-blur` on iOS only: zero `BlurView` mounted on Android,
+// and OTA-safe when an older iOS binary lacks `ExpoBlur`.
+const BlurView: BlurViewType | null = (() => {
+  if (Platform.OS !== 'ios') return null;
+  try {
+    if (requireOptionalNativeModule('ExpoBlur') == null) return null;
+    return (require('expo-blur') as typeof import('expo-blur')).BlurView;
+  } catch {
+    return null;
+  }
+})();
+const BLUR_AVAILABLE = BlurView != null;
+if (__DEV__ && Platform.OS === 'ios' && !BLUR_AVAILABLE) {
   console.warn('[composer] ExpoBlur is not in this native build: rebuild the app to see the frosted composer.');
 }
 
@@ -212,6 +227,7 @@ export const Composer = React.memo(function Composer({
 }: ComposerProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const glass = useLiquidGlassAvailable();
   const colors = THEME[isDark ? 'dark' : 'light'];
   const canSend = !disabled && (allowEmptySend || value.trim().length > 0 || attachments.length > 0 || pastes.length > 0);
   const handleRemoveAttachment = React.useCallback(
@@ -240,20 +256,19 @@ export const Composer = React.memo(function Composer({
   };
 
   return (
-    // iOS 26+: the system glass wraps the card, so a touch anywhere on it
-    // gets the system press response. Elsewhere `LiquidGlass` is a no-op.
-    <LiquidGlass radius={CARD_RADIUS}>
-      <View className={LIQUID_GLASS_AVAILABLE ? GLASS_CARD_CLASS : FROSTED_CARD_CLASS}>
-        {!LIQUID_GLASS_AVAILABLE && BLUR_AVAILABLE ? (
+    // iOS 26+: the system glass wraps the card with `interactive={false}` so
+    // tapping inside the text input to place the cursor does not bounce the
+    // whole card. Elsewhere `LiquidGlass` is a no-op.
+    <LiquidGlass radius={CARD_RADIUS} interactive={false}>
+      <View className={glass ? GLASS_CARD_CLASS : FROSTED_CARD_CLASS}>
+        {Platform.OS === 'ios' && !glass && BLUR_AVAILABLE && BlurView ? (
           <BlurView
             intensity={FROSTED[isDark ? 'dark' : 'light'].intensity}
             tint={isDark ? 'dark' : 'light'}
-            // Without a `blurTarget` expo-blur falls back to "none" anyway, and warns.
-          blurMethod="none"
             style={StyleSheet.absoluteFill}
           />
         ) : null}
-        {LIQUID_GLASS_AVAILABLE ? null : (
+        {glass ? null : (
           <View
             pointerEvents="none"
             style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(colors.background, FROSTED[isDark ? 'dark' : 'light'].tintAlpha) }]}
@@ -287,9 +302,9 @@ export const Composer = React.memo(function Composer({
               <Text>Discard</Text>
             </Button>
             <Button
-              variant="secondary"
+              variant={glass ? 'ghost' : 'secondary'}
               size="sm"
-              className="rounded-full"
+              className={glass ? cn('rounded-full', GLASS_SECONDARY_FILL) : 'rounded-full'}
               hitSlop={COMPOSER_CONTROL_HIT_SLOP}
               onPress={() => dictation.retry(keptClip)}
               disabled={disabled}
@@ -352,7 +367,8 @@ export const Composer = React.memo(function Composer({
                 style={ROW_LAYER}
                 className="flex-row items-center gap-2">
                 <ControlButton
-                  variant="secondary"
+                  variant={glass ? 'ghost' : 'secondary'}
+                  className={glass ? GLASS_SECONDARY_FILL : undefined}
                   onPress={dictation.cancel}
                   accessibilityLabel="Cancel dictation">
                   <Icon as={X} size={18} />
@@ -382,7 +398,8 @@ export const Composer = React.memo(function Composer({
                 className="flex-row items-center gap-2">
                 {onAttach ? (
                   <ControlButton
-                    variant="secondary"
+                    variant={glass ? 'ghost' : 'secondary'}
+                    className={glass ? GLASS_SECONDARY_FILL : undefined}
                     onPress={onAttach}
                     disabled={disabled}
                     accessibilityLabel={attachLabel}>
@@ -391,9 +408,9 @@ export const Composer = React.memo(function Composer({
                 ) : null}
                 {chip ? (
                   <Button
-                    variant={chip.variant}
+                    variant={glass && chip.variant === 'secondary' ? 'ghost' : chip.variant}
                     size="sm"
-                    className="shrink rounded-full"
+                    className={cn('shrink rounded-full', glass && chip.variant === 'secondary' && GLASS_SECONDARY_FILL)}
                     hitSlop={COMPOSER_CONTROL_HIT_SLOP}
                     onPress={onChipPress}
                     disabled={disabled}
@@ -420,7 +437,8 @@ export const Composer = React.memo(function Composer({
                 ) : null}
                 {busy && onStop ? (
                   <ControlButton
-                    variant="secondary"
+                    variant={glass ? 'ghost' : 'secondary'}
+                    className={glass ? GLASS_SECONDARY_FILL : undefined}
                     onPress={() => {
                       haptics.medium();
                       onStop();
@@ -433,7 +451,8 @@ export const Composer = React.memo(function Composer({
                     A send being prepared keeps its spinner beside Stop. */}
                 {busy && onStop && !canSend && !sending ? null : (
                   <ControlButton
-                    variant={canSend ? 'default' : 'secondary'}
+                    variant={canSend ? 'default' : glass ? 'ghost' : 'secondary'}
+                    className={!canSend && glass ? GLASS_SECONDARY_FILL : undefined}
                     onPress={() => {
                       haptics.tap();
                       onSubmit();

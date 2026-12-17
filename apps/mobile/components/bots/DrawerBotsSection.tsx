@@ -64,8 +64,10 @@ export const DrawerBotsSection = React.memo(function DrawerBotsSection({
   onOpenSession,
 }: DrawerBotsSectionProps) {
   const { t } = useTranslation();
-  const flag = useFeatureFlag(projectId, 'kortix_bot');
-  const botsProject = flag.enabled ? projectId : null;
+  const v2Flag = useFeatureFlag(projectId, 'kortix_v2_ux');
+  const legacyFlag = useFeatureFlag(projectId, 'kortix_bot');
+  const botsEnabled = v2Flag.enabled || legacyFlag.enabled;
+  const botsProject = botsEnabled ? projectId : null;
   const bots = useBots(botsProject);
   const feed = useNeedsYou(botsProject);
   const prefetchBot = usePrefetchBot(botsProject);
@@ -77,7 +79,7 @@ export const DrawerBotsSection = React.memo(function DrawerBotsSection({
     haptics.selection();
     setChoice(openKey, !open);
   }, [setChoice, openKey, open]);
-  if (!flag.enabled || rows.length === 0) return null;
+  if (!botsEnabled || rows.length === 0) return null;
   const byBot = feed.data?.by_bot;
 
   return (

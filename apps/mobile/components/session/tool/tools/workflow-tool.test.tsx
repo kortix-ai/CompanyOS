@@ -13,9 +13,16 @@ const none = () => null;
 const openSession = mock((_id: string) => {});
 
 mock.module('react-native', () => ({
+  Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios },
+  StyleSheet: { flatten: (s: unknown) => s, create: (s: unknown) => s },
   View: host('view'),
   Pressable: ({ children, style, ...props }: HostProps & { style?: unknown }) =>
     React.createElement('pressable', props, typeof children === 'function' ? (children as (s: { pressed: boolean }) => React.ReactNode)({ pressed: false }) : children),
+}));
+mock.module('react-native-reanimated', () => ({
+  default: { createAnimatedComponent: (c: unknown) => c, View: host('animated-view') },
+  useAnimatedStyle: (fn: () => Record<string, unknown>) => fn(),
+  useSharedValue: (v: number) => ({ value: v }),
 }));
 mock.module('react-native-svg', () => ({ default: host('svg'), Circle: host('circle'), Path: host('path'), Rect: host('rect') }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));

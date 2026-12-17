@@ -14,18 +14,22 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { z } from 'zod';
 
-const savedViewers = z.object({
-  byUser: z.record(
-    z.string(),
-    z.object({
-      projectId: z.string().min(1),
-      artifactId: z.string().min(1),
-      title: z.string().optional(),
-    })
-  ),
-});
+function parseSavedViewers(persisted: unknown): Record<string, ArtifactViewerTarget> {
+  if (!persisted || typeof persisted !== 'object') return {};
+  const byUser = (persisted as { byUser?: unknown }).byUser;
+  if (!byUser || typeof byUser !== 'object' || Array.isArray(byUser)) return {};
+  const parsed: Record<string, ArtifactViewerTarget> = {};
+  for (const [userId, raw] of Object.entries(byUser)) {
+    if (!raw || typeof raw !== 'object') return {};
+    const { projectId, artifactId, title } = raw as Record<string, unknown>;
+    if (typeof projectId !== 'string' || projectId.length === 0) return {};
+    if (typeof artifactId !== 'string' || artifactId.length === 0) return {};
+    if (title !== undefined && typeof title !== 'string') return {};
+    parsed[userId] = title === undefined ? { projectId, artifactId } : { projectId, artifactId, title };
+  }
+  return parsed;
+}
 
 export interface ArtifactViewerTarget {
   projectId: string;
@@ -84,10 +88,10 @@ export const useArtifactViewerStore = create<ArtifactViewerState>()(
       name: 'kortix.artifactViewer',
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (state) => ({ byUser: state.byUser }),
-      merge: (persisted, current) => {
-        const saved = savedViewers.safeParse(persisted);
-        return { ...current, byUser: saved.success ? saved.data.byUser : {} };
-      },
+      merge: (persisted, current) => ({
+        ...current,
+        byUser: parseSavedViewers(persisted),
+      }),
     }
   )
 );

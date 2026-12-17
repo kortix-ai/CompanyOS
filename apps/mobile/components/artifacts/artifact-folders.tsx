@@ -36,7 +36,7 @@ export function ArtifactFolderGlyph({ folder }: { folder: ArtifactFolder }) {
       </Text>
     );
   }
-  return <Icon as={FolderIcon} size={SIZE} className="text-foreground/80" />;
+  return <Icon as={FolderIcon} size={SIZE} className="text-muted-foreground" />;
 }
 
 /** The folders directly inside `parentId` (null: the gallery root), in the API's name order. */

@@ -22,7 +22,6 @@ import * as React from 'react';
 import { View } from 'react-native';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useColorScheme } from 'nativewind';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { SandboxFile } from '@/api/types';
 import { FilePreview } from '@/components/files/FilePreviewRenderers';
@@ -59,7 +58,6 @@ export interface PreviewFile {
   caption?: FileCaption;
 }
 
-const SNAP_POINTS = ['100%'];
 /** `Button` default height: the pinned bar's row. */
 const BAR_CONTROL_HEIGHT = 40;
 /** kortix-brand motion: a disclosure enters at `moderate` and leaves faster at `normal`, ease-out. */
@@ -95,7 +93,6 @@ interface FilePreviewSheetProps {
 export const FilePreviewSheet = React.forwardRef<SheetRef, FilePreviewSheetProps>(
   ({ file, sandboxUrl, onAdd, onDismiss, pushed = false }, ref) => {
     const modalRef = React.useRef<BottomSheetModal>(null);
-    const insets = useSafeAreaInsets();
     const { colorScheme } = useColorScheme();
     const pageBackground = THEME[colorScheme === 'dark' ? 'dark' : 'light'].background;
     // The previewed file's text, once it has loaded: what the title row's Copy copies.
@@ -112,9 +109,7 @@ export const FilePreviewSheet = React.forwardRef<SheetRef, FilePreviewSheetProps
         title={file?.name}
         titleTrailing={copyText ? <CopyContentButton text={copyText} /> : undefined}
         {...(pushed ? { stackBehavior: 'push' as const } : null)}
-        snapPoints={SNAP_POINTS}
         enableDynamicSizing={false}
-        topInset={insets.top}
         enablePanDownToClose
         enableContentPanningGesture={false}
         backgroundStyle={{ backgroundColor: pageBackground }}

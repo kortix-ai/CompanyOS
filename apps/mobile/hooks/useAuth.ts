@@ -30,6 +30,7 @@ import { KORTIX_WEB_URL } from '@/lib/kortix-web';
 import { applyProfileLocale } from '@/lib/utils/i18n';
 import { withDeadline } from '@/lib/utils/with-deadline';
 import { unregisterPushOnSignOut } from '@/lib/notifications/registration';
+import { useArtifactChatStore } from '@/stores/artifact-chat-store';
 import { useArtifactViewerStore } from '@/stores/artifact-viewer-store';
 import { useTabStore } from '@/stores/tab-store';
 import { useMessageQueueStore } from '@/stores/message-queue-store';
@@ -37,6 +38,11 @@ import { useCurrentAccountStore } from '@/stores/current-account-store';
 import { useLastProjectStore } from '@/stores/last-project-store';
 import { useSelectedProjectStore } from '@/stores/selected-project-store';
 import { useComposerDraftStore } from '@/stores/composer-draft-store';
+import { usePastedTextStore } from '@/stores/pasted-text-store';
+import { useSessionPromptRequestStore } from '@/stores/session-prompt-request-store';
+import { useToolFilePreviewStore } from '@/stores/tool-file-preview-store';
+import { useToolPreviewStore } from '@/stores/tool-preview-store';
+import { skippedInvites } from '@/lib/invites/invite-landing';
 import { useFailedSendStore } from '@/lib/session/failed-sends';
 import { Image } from 'expo-image';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -69,6 +75,7 @@ import { removeAllClips } from '@/lib/session/dictation-clips';
  * (theme, sounds, notifications) are not reset.
  */
 function resetUserStores() {
+  useArtifactChatStore.setState({ attached: null });
   useArtifactViewerStore.getState().reset();
   useTabStore.getState().reset();
   useMessageQueueStore.getState().reset();
@@ -79,6 +86,12 @@ function resetUserStores() {
   useComposerDraftStore.getState().reset();
   // Unsent messages are the user's text too.
   useFailedSendStore.getState().reset();
+  // In-memory sheets, pending prompts, and skipped invites belong to this user.
+  usePastedTextStore.getState().close();
+  useSessionPromptRequestStore.setState({ request: null });
+  useToolFilePreviewStore.setState({ path: null, line: undefined, caption: null, addToChat: null });
+  useToolPreviewStore.getState().closePreview();
+  skippedInvites.clear();
   // Cached images (search results, generated images, avatars) were the user's.
   void Image.clearDiskCache().catch(() => {});
   void Image.clearMemoryCache().catch(() => {});
@@ -200,12 +213,21 @@ export function useAuth() {
   const [oauthRejection, setOauthRejection] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const oauthSessionActiveRef = useRef<boolean>(false);
+  const androidOAuthCleanupRef = useRef<(() => void) | null>(null);
   // True once a real auth answer (restore or auth event) has set the state, so
   // the stalled-restore fallback never overwrites it.
   const authResolvedRef = useRef<boolean>(false);
   // Bumped by every auth state write. A write that awaited a storage read
   // drops its result when a newer write happened meanwhile.
   const authSeqRef = useRef<number>(0);
+
+  // Tear down any pending Android OAuth AppState listener/timeout on unmount.
+  useEffect(() => {
+    return () => {
+      androidOAuthCleanupRef.current?.();
+      androidOAuthCleanupRef.current = null;
+    };
+  }, []);
 
   // Initialize session once on mount
   useEffect(() => {
@@ -278,47 +300,51 @@ export function useAuth() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(
       async (_event: AuthChangeEvent, session: Session | null) => {
-        // Only log significant auth events, not every state change
-        if (_event === 'SIGNED_IN' || _event === 'SIGNED_OUT' || _event === 'TOKEN_REFRESHED') {
-          log.log('🔄 Auth state changed:', _event);
-        }
-
-        // Bumped before any await: a restore that is still reading storage must
-        // not write its (possibly signed-in) result after this event, including
-        // while the OAuth admission check below runs.
-        const seq = ++authSeqRef.current;
-
-        // Login-only gate for direct mobile OAuth sign-up only. Password and magic
-        // link sign-in, plus session hydration, must not consult the new-user window
-        // — a user who registered separately on the web can sign in immediately.
-        if (_event === 'SIGNED_IN' && takeOAuthAdmission()) {
-          if (!(await admitMobileOAuthSession(session))) {
-            log.warn(
-              '🚫 New direct OAuth user on mobile — signing out (register on the web first)'
-            );
-            setOauthRejection('No account found. Create an account on the web first.');
-            analytics.authRejected();
-            sessionExpiry.disarm();
-            await unregisterPushOnSignOut();
-            await signOutThisDevice(supabase.auth);
-            return;
+        try {
+          // Only log significant auth events, not every state change
+          if (_event === 'SIGNED_IN' || _event === 'SIGNED_OUT' || _event === 'TOKEN_REFRESHED') {
+            log.log('🔄 Auth state changed:', _event);
           }
+
+          // Bumped before any await: a restore that is still reading storage must
+          // not write its (possibly signed-in) result after this event, including
+          // while the OAuth admission check below runs.
+          const seq = ++authSeqRef.current;
+
+          // Login-only gate for direct mobile OAuth sign-up only. Password and magic
+          // link sign-in, plus session hydration, must not consult the new-user window
+          // — a user who registered separately on the web can sign in immediately.
+          if (_event === 'SIGNED_IN' && takeOAuthAdmission()) {
+            if (!(await admitMobileOAuthSession(session))) {
+              log.warn(
+                '🚫 New direct OAuth user on mobile — signing out (register on the web first)'
+              );
+              setOauthRejection('No account found. Create an account on the web first.');
+              analytics.authRejected();
+              sessionExpiry.disarm();
+              await unregisterPushOnSignOut();
+              await signOutThisDevice(supabase.auth);
+              return;
+            }
+          }
+
+          if (!session && _event !== 'SIGNED_OUT') {
+            // INITIAL_SESSION is null after a retryable refresh failure while the
+            // refresh token is still stored: the user stays signed in.
+            session = sessionForNullAuthResult(_event, await readStoredSessionRaw());
+            if (seq !== authSeqRef.current) return;
+          }
+
+          // Update logger with user ID
+          setLoggerUserId(session?.user?.id || null);
+          analytics.setUser(session?.user ?? null, _event === 'SIGNED_IN');
+
+          authResolvedRef.current = true;
+          setAuthState((prev) => nextAuthState(prev, session));
+          void applyProfileLocale(session?.user);
+        } catch (err) {
+          log.error('❌ Auth state change handler failed:', err);
         }
-
-        if (!session && _event !== 'SIGNED_OUT') {
-          // INITIAL_SESSION is null after a retryable refresh failure while the
-          // refresh token is still stored: the user stays signed in.
-          session = sessionForNullAuthResult(_event, await readStoredSessionRaw());
-          if (seq !== authSeqRef.current) return;
-        }
-
-        // Update logger with user ID
-        setLoggerUserId(session?.user?.id || null);
-        analytics.setUser(session?.user ?? null, _event === 'SIGNED_IN');
-
-        authResolvedRef.current = true;
-        setAuthState((prev) => nextAuthState(prev, session));
-        void applyProfileLocale(session?.user);
       }
     );
 
@@ -601,85 +627,117 @@ export function useAuth() {
 
           return new Promise((resolve) => {
             let hasResolved = false;
-            let appStateSubscription: any = null;
+            let checkingActive = false;
+            let appStateSubscription: ReturnType<typeof AppState.addEventListener> | null = null;
+
+            const cleanup = () => {
+              clearTimeout(timeout);
+              appStateSubscription?.remove();
+              appStateSubscription = null;
+              androidOAuthCleanupRef.current = null;
+              oauthSessionActiveRef.current = false;
+            };
+
+            const finish = (
+              result:
+                | { success: true; data: Session }
+                | { success: false; error: { message: string } }
+            ) => {
+              if (hasResolved) return;
+              hasResolved = true;
+              cleanup();
+              setAuthState((prev) => ({ ...prev, isLoading: false }));
+              resolve(result);
+            };
 
             // Timeout after 2 minutes
             const timeout = setTimeout(() => {
               if (!hasResolved) {
-                hasResolved = true;
-                appStateSubscription?.remove();
                 log.log('❌ Android: OAuth timeout');
-                setAuthState((prev) => ({ ...prev, isLoading: false }));
-                oauthSessionActiveRef.current = false;
                 disarmOAuthAdmission();
-                resolve({
+                finish({
                   success: false,
                   error: { message: 'Authentication timed out. Please try again.' },
                 });
               }
             }, 120000);
 
-            const handleAppStateChange = async (nextAppState: AppStateStatus) => {
-              log.log('📱 Android: AppState changed to:', nextAppState);
+            androidOAuthCleanupRef.current = () => {
+              if (!hasResolved) {
+                hasResolved = true;
+                cleanup();
+                disarmOAuthAdmission();
+                resolve({
+                  success: false,
+                  error: { message: 'Authentication was cancelled.' },
+                });
+              }
+            };
 
-              // When app comes back to foreground
-              if (nextAppState === 'active' && !hasResolved) {
-                // Give deep link handler time to process the callback
-                await new Promise((r) => setTimeout(r, 1500));
-
-                // Check if session was set by deep link handler in _layout.tsx
+            const readSessionSafe = async (): Promise<Session | null> => {
+              try {
                 const {
                   data: { session },
                 } = await supabase.auth.getSession();
+                return session;
+              } catch (sessionErr) {
+                log.warn('⚠️ Android: getSession failed during OAuth return:', sessionErr);
+                return null;
+              }
+            };
+
+            const handleAppStateChange = async (nextAppState: AppStateStatus) => {
+              log.log('📱 Android: AppState changed to:', nextAppState);
+
+              // When app comes back to foreground, guard against concurrent active transitions.
+              if (nextAppState !== 'active' || hasResolved || checkingActive) return;
+              checkingActive = true;
+              try {
+                // Give deep link handler time to process the callback
+                await new Promise((r) => setTimeout(r, 1500));
+                if (hasResolved) return;
+
+                // Check if session was set by deep link handler in _layout.tsx
+                const session = await readSessionSafe();
+                if (hasResolved) return;
 
                 if (session) {
-                  hasResolved = true;
-                  clearTimeout(timeout);
-                  appStateSubscription?.remove();
                   log.log('✅ Android: Session found - OAuth successful:', session.user?.email);
 
                   // Immediately invalidate React Query cache to fetch fresh account state
                   log.log('🔄 Invalidating cache to fetch fresh account state');
                   queryClient.invalidateQueries({ queryKey: ['account-state'] });
 
-                  setAuthState((prev) => ({ ...prev, isLoading: false }));
-                  oauthSessionActiveRef.current = false;
-                  resolve({ success: true, data: session });
-                } else {
-                  // User might have returned without completing auth
-                  // Wait a bit more in case deep link is still processing
-                  await new Promise((r) => setTimeout(r, 1000));
-                  const {
-                    data: { session: retrySession },
-                  } = await supabase.auth.getSession();
-
-                  if (retrySession) {
-                    hasResolved = true;
-                    clearTimeout(timeout);
-                    appStateSubscription?.remove();
-                    log.log('✅ Android: Session found on retry - OAuth successful');
-
-                    // Immediately invalidate React Query cache to fetch fresh account state
-                    log.log('🔄 Invalidating cache to fetch fresh account state');
-                    queryClient.invalidateQueries({ queryKey: ['account-state'] });
-
-                    setAuthState((prev) => ({ ...prev, isLoading: false }));
-                    oauthSessionActiveRef.current = false;
-                    resolve({ success: true, data: retrySession });
-                  } else {
-                    hasResolved = true;
-                    clearTimeout(timeout);
-                    appStateSubscription?.remove();
-                    log.log('❌ Android: No session after returning from browser');
-                    setAuthState((prev) => ({ ...prev, isLoading: false }));
-                    oauthSessionActiveRef.current = false;
-                    disarmOAuthAdmission();
-                    resolve({
-                      success: false,
-                      error: { message: 'Authentication was not completed. Please try again.' },
-                    });
-                  }
+                  finish({ success: true, data: session });
+                  return;
                 }
+
+                // User might have returned without completing auth
+                // Wait a bit more in case deep link is still processing
+                await new Promise((r) => setTimeout(r, 1000));
+                if (hasResolved) return;
+
+                const retrySession = await readSessionSafe();
+                if (hasResolved) return;
+
+                if (retrySession) {
+                  log.log('✅ Android: Session found on retry - OAuth successful');
+
+                  // Immediately invalidate React Query cache to fetch fresh account state
+                  log.log('🔄 Invalidating cache to fetch fresh account state');
+                  queryClient.invalidateQueries({ queryKey: ['account-state'] });
+
+                  finish({ success: true, data: retrySession });
+                } else {
+                  log.log('❌ Android: No session after returning from browser');
+                  disarmOAuthAdmission();
+                  finish({
+                    success: false,
+                    error: { message: 'Authentication was not completed. Please try again.' },
+                  });
+                }
+              } finally {
+                checkingActive = false;
               }
             };
 
@@ -764,10 +822,17 @@ export function useAuth() {
           if (code) {
             log.log('✅ OAuth code received, exchanging for session');
 
+            // A verified web handoff may admit a newly created account
+            // (mirrors the implicit branch above and app/_layout.tsx).
+            if (isMobileRegistrationHandoffUrl(url)) {
+              await grantWebRegistrationHandoff();
+            }
+
             const { data: sessionData, error: sessionError } =
               await supabase.auth.exchangeCodeForSession(code);
 
             if (sessionError) {
+              await clearWebRegistrationHandoff();
               log.error('❌ Session exchange error:', sessionError.message);
               setError({ message: sessionError.message });
               setAuthState((prev) => ({ ...prev, isLoading: false }));
@@ -828,7 +893,7 @@ export function useAuth() {
       setAuthState((prev) => ({ ...prev, isLoading: false }));
       return { success: false, error };
     }
-  }, []);
+  }, [queryClient]);
 
   /**
    * Sign in with magic link (passwordless)
@@ -900,8 +965,13 @@ export function useAuth() {
       log.log('🎯 Password reset request:', email);
       setError(null);
 
+      const redirectTo = await createAuthCallbackRedirect(
+        { type: 'recovery' },
+        { ttlMs: EMAIL_LINK_STATE_TTL_MS },
+      );
+
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: 'kortix://auth/reset-password',
+        redirectTo,
       });
 
       if (resetError) {

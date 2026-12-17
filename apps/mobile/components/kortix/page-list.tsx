@@ -24,9 +24,11 @@
  * - `children`: a plain `ScrollView`, for a short fixed page (project Settings).
  */
 import * as React from 'react';
-import { RefreshControl, View, type FlatListProps, type ListRenderItem } from 'react-native';
+import { Platform, View, type FlatListProps, type ListRenderItem } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { AppRefreshControl } from '@/components/kortix/refresh-control';
 
 import {
   BOTTOM_FADE_HEIGHT,
@@ -90,11 +92,11 @@ export function PageList<T = unknown>({
   }, [onRefresh]);
 
   const refreshControl = onRefresh ? (
-    <RefreshControl refreshing={pulling} onRefresh={handlePull} />
+    <AppRefreshControl refreshing={pulling} onRefresh={handlePull} />
   ) : undefined;
   const underBar = bottomInset != null;
   const contentContainerStyle = { paddingBottom: underBar ? bottomInset : BOTTOM_FADE_HEIGHT + insets.bottom };
-  const keyboardDismissMode = underBar ? ('on-drag' as const) : undefined;
+  const keyboardDismissMode = Platform.OS === 'android' || underBar ? ('on-drag' as const) : undefined;
   const state = isLoading ? 'loading' : errorMessage ? 'error' : emptyLabel ? 'empty' : 'rows';
 
   const flatRenderItem = React.useCallback<ListRenderItem<T>>(

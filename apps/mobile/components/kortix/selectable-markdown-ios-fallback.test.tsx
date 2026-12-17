@@ -25,6 +25,10 @@ mock.module('react-native', () => ({
   StyleSheet: { flatten, create: (s: unknown) => s, absoluteFill: {} },
   View: host('view'),
   Text: host('rntext'),
+  TextInput: (props: Record<string, unknown>) => {
+    markdownInputs.push(props);
+    return React.createElement('markdown-input', { value: props.value, editable: props.editable });
+  },
   Pressable: ({ onPress, ...props }: HostProps & { onPress?: unknown }) => {
     pressables.push({ onPress });
     return React.createElement('pressable', props);
@@ -48,18 +52,16 @@ mock.module('@/components/kortix/sheet', () => ({
   KortixBottomSheetModal: ({ children, ...props }: HostProps & { ref?: unknown }) =>
     React.createElement('sheet-modal', props, children),
 }));
-mock.module('@expensify/react-native-live-markdown/src/MarkdownTextInput', () => ({
-  default: (props: Record<string, unknown>) => {
-    markdownInputs.push(props);
-    return React.createElement('markdown-input', { value: props.value, editable: props.editable });
-  },
+mock.module('@/components/kortix/sheet-parts', () => ({
+  SheetView: host('sheet-view'),
+  SheetScrollView: host('sheet-scroll'),
+  SheetTouchableOpacity: host('bs-touchable'),
 }));
 mock.module('expo-haptics', () => ({ impactAsync: noop, notificationAsync: noop, ImpactFeedbackStyle: { Medium: 'medium' }, NotificationFeedbackType: { Success: 'success' } }));
 mock.module('expo-clipboard', () => ({ setStringAsync: async (text: string) => void copied.push(text) }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 mock.module('@/lib/icons', () => ({ CopyIcon: none }));
-mock.module('@/lib/utils/live-markdown-config', () => ({ markdownParser: noop, lightMarkdownStyle: {}, darkMarkdownStyle: {} }));
 // Any theme token path resolves; this test reads no colour value.
 const tokens = (): unknown => new Proxy(() => '#000', { get: (_t, key) => (key === Symbol.toPrimitive ? () => '#000' : tokens()) });
 mock.module('@/lib/utils/theme', () => ({ MOTION: { easing: { out: [0, 0, 1, 1] }, duration: { moderate: 200 } }, THEME: tokens(), withAlpha: (c: string) => c }));
@@ -162,7 +164,6 @@ describe('the iOS selection fallback (no RNUITextView in the binary)', () => {
     expect(input.value).toBe('hello **world**');
     expect(input.editable).toBe(false);
     expect(input.multiline).toBe(true);
-    expect(input.scrollEnabled).toBe(true);
     expect(input.allowFontScaling).not.toBe(false);
     expect(flatten(input.style)).toMatchObject({ fontSize: 16, lineHeight: 24 });
   });

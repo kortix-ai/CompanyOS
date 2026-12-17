@@ -36,7 +36,7 @@ import { KortixBottomSheetModal } from '@/components/kortix/sheet';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { artifactDownloadUrl, artifactHttpErrorAction } from '@/lib/artifacts/artifacts';
+import { artifactDownloadUrl, artifactHttpErrorAction, artifactKind } from '@/lib/artifacts/artifacts';
 import { openLink } from '@/lib/utils/open-link';
 import { resolveLocalUrl } from '@/lib/utils/resolve-local-url';
 import { haptics } from '@/lib/haptics';
@@ -145,9 +145,7 @@ export function ArtifactViewerSheet({
             </Button>
           ) : undefined
         }
-        snapPoints={['100%']}
         enableDynamicSizing={false}
-        topInset={insets.top}
         // The page scrolls inside the WebView. A content pan would take the drag
         // on Android, so only the handle and title row drag the sheet.
         enablePanDownToClose
@@ -257,13 +255,43 @@ function ArtifactBody({
   }
   // iOS's WebView draws a .pptx, .xlsx, .docx or .pdf itself; Android's draws none of them.
   const download = query.data ? artifactDownloadUrl({ ...query.data, view_url: viewUrl }) : null;
-  if (Platform.OS === 'android' && download) {
+  const androidUnsupportedPreview =
+    Platform.OS === 'android' &&
+    (download != null || (query.data != null && artifactKind(query.data) === 'pdf'));
+  if (androidUnsupportedPreview) {
+    const fileLabel = query.data?.entry || query.data?.title || t('artifacts.title');
     return (
-      <ViewerStatus
-        title={t('artifacts.fileNoPreview')}
-        retryLabel={t('artifacts.download')}
-        onRetry={() => void openLink(resolveLocalUrl(download)).catch(() => setPageError(true))}
-      />
+      <View className="flex-1 items-center justify-center gap-3 px-8">
+        <Text variant="large" className="text-center" numberOfLines={2}>
+          {fileLabel}
+        </Text>
+        <Text variant="muted" className="text-center" accessibilityLiveRegion="polite">
+          {t('artifacts.fileNoPreview')}
+        </Text>
+        <View className="mt-2 w-full max-w-[260px] gap-2">
+          <Button
+            size="lg"
+            className="rounded-full"
+            onPress={() => {
+              haptics.tap();
+              void openLink(resolveLocalUrl(viewUrl)).catch(() => setPageError(true));
+            }}>
+            <Text>{t('artifacts.openInBrowser', 'Open in browser')}</Text>
+          </Button>
+          {download ? (
+            <Button
+              variant="secondary"
+              size="lg"
+              className="rounded-full"
+              onPress={() => {
+                haptics.tap();
+                void openLink(resolveLocalUrl(download)).catch(() => setPageError(true));
+              }}>
+              <Text>{t('artifacts.download')}</Text>
+            </Button>
+          ) : null}
+        </View>
+      </View>
     );
   }
   return (

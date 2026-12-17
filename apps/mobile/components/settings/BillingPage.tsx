@@ -26,10 +26,8 @@ import { IN_APP_BROWSER_OPTIONS } from '@/lib/utils/link-target';
 import { useQueryClient } from '@tanstack/react-query';
 import { useColorScheme } from 'nativewind';
 import {
-  WarningCircleIcon as AlertCircle,
   ArrowUpRightIcon as ArrowUpRight,
   CaretRightIcon as ChevronRight,
-  ArrowCounterClockwiseIcon as RotateCcw,
 } from '@/lib/icons';
 import { formatUsdAsCredits } from '@kortix/shared';
 
@@ -145,23 +143,21 @@ export function BillingPage({ visible, accountId, onChangePlan }: BillingPagePro
     return (
       <View className="flex-1 bg-background">
         <SettingsHeader title={title} />
-        <SettingsPage>
-          <SettingsGroup>
-            <SettingsRow
-              icon={AlertCircle}
-              label={t('billing.error', 'Failed to load billing information')}
-              destructive
-            />
-            <SettingsRow
-              icon={RotateCcw}
-              label={t('common.retry', 'Try again')}
-              onPress={() => {
-                haptics.tap();
-                void refetch();
-              }}
-            />
-          </SettingsGroup>
-        </SettingsPage>
+        <View className="flex-1 items-center justify-center gap-4 px-6">
+          <Text variant="muted" className="text-center">
+            {t('billing.loadError', 'Could not load billing information.')}
+          </Text>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="rounded-full"
+            onPress={() => {
+              haptics.tap();
+              void refetch();
+            }}>
+            <Text>{t('common.retry', 'Try again')}</Text>
+          </Button>
+        </View>
       </View>
     );
   }

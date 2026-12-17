@@ -31,6 +31,18 @@ import { useTone } from '@/lib/utils/tone';
 import { SessionTurnMeta, TURN_ACTION_HIT_SLOP, TURN_ACTION_ICON_SIZE } from './session-turn-meta';
 import { TurnSources } from './turn-sources';
 
+// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
+// test harnesses that stub `react-native-reanimated` without it still link.
+const useSafeReducedMotion: () => boolean = (() => {
+  try {
+    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
+    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
+  } catch {
+    // Minimal test stub without react-native-reanimated.
+  }
+  return () => false;
+})();
+
 const NO_SOURCES: readonly TurnSource[] = [];
 
 /** How long the check stays before it swaps back to Copy (web: 2000ms). */
@@ -67,14 +79,16 @@ export function TurnActions({ response, turn, costInfo, sources = NO_SOURCES }: 
 function CopyResponseButton({ response }: { response: string }) {
   const tone = useTone();
   const color = THEME[tone].mutedForeground;
+  const reduceMotion = useSafeReducedMotion();
   const [copied, setCopied] = React.useState(false);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   // 0 = Copy showing, 1 = Check showing. Starts settled: web `initial={false}`.
   const progress = useSharedValue(0);
 
   React.useEffect(() => {
-    progress.value = withSpring(copied ? 1 : 0, SWAP_SPRING);
-  }, [copied, progress]);
+    const target = copied ? 1 : 0;
+    progress.value = reduceMotion ? target : withSpring(target, SWAP_SPRING);
+  }, [copied, progress, reduceMotion]);
 
   React.useEffect(
     () => () => {

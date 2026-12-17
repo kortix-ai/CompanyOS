@@ -482,16 +482,30 @@ export function useDictation({
     [recorder]
   );
 
-  return {
-    available: !!projectId && !!userId && info.data?.available === true,
-    state,
-    active: state !== 'idle',
-    levels,
-    pending,
-    start: () => void start(),
-    finish: () => void finish(),
-    cancel,
-    retry,
-    discard,
-  };
+  const startPress = React.useCallback(() => {
+    void start();
+  }, [start]);
+
+  const finishPress = React.useCallback(() => {
+    void finish();
+  }, [finish]);
+
+  const available = !!projectId && !!userId && info.data?.available === true;
+  const active = state !== 'idle';
+
+  return React.useMemo<Dictation>(
+    () => ({
+      available,
+      state,
+      active,
+      levels,
+      pending,
+      start: startPress,
+      finish: finishPress,
+      cancel,
+      retry,
+      discard,
+    }),
+    [available, state, active, levels, pending, startPress, finishPress, cancel, retry, discard],
+  );
 }

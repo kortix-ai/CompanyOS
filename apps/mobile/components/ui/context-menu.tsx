@@ -3,6 +3,7 @@ import { Text, TextClassContext } from '@/components/ui/text';
 import { cn } from '@/lib/utils/index';
 import * as ContextMenuPrimitive from '@rn-primitives/context-menu';
 import * as React from 'react';
+import * as RN from 'react-native';
 import {
   Platform,
   type StyleProp,
@@ -26,6 +27,19 @@ function ContextMenuContent({
     overlayClassName?: string;
     portalHost?: string;
   }) {
+  const { open, onOpenChange, setPressPosition, setContentLayout } = ContextMenuPrimitive.useRootContext();
+
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || !open) return;
+    const subscription = RN.BackHandler?.addEventListener?.('hardwareBackPress', () => {
+      setPressPosition(null);
+      setContentLayout(null);
+      onOpenChange(false);
+      return true;
+    });
+    return () => subscription?.remove();
+  }, [open, onOpenChange, setPressPosition, setContentLayout]);
+
   return (
     <ContextMenuPrimitive.Portal hostName={portalHost}>
       <FullWindowOverlay>

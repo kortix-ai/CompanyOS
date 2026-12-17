@@ -506,18 +506,26 @@ function SessionChatInputImpl({
     const trackedMentions = mention.mentions.length > 0 ? [...mention.mentions] : undefined;
 
     if (plan === 'queue' && onEnqueue) {
-      // Keep the draft on a refused write; server acceptance is the durability boundary.
+      // Clear synchronously so characters typed while `onEnqueue` is in flight
+      // are never wiped on resolve; restore the unsent draft on failure only
+      // when the input is still empty.
+      const savedText = text;
+      const savedDraft = pastes.length > 0 ? outgoing : savedText;
+      inFlightTextRef.current = savedText;
+      textRef.current = '';
+      setText('');
+      pasted.clear();
+      mention.reset();
+      skill.reset();
       try {
-        inFlightTextRef.current = text;
         await onEnqueue(outgoing, options, trackedMentions);
         settleLeftSend(draftKey, true);
-        setText('');
-        pasted.clear();
-        mention.reset();
-        skill.reset();
       } catch {
         // The queue handler reports the refusal.
         settleLeftSend(draftKey, false);
+        if (textRef.current.length === 0) {
+          setText(savedDraft);
+        }
       } finally {
         inFlightTextRef.current = null;
       }

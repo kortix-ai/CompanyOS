@@ -48,6 +48,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
   '@/components/kortix/sheet-parts': { SheetScrollView: host('SheetScroll'), SheetRawTextInput: host('SheetInput') },
+  '@/components/kortix/SheetInput': { SheetTextInput: host('SheetInput') },
   '@kortix/sdk/react': {
     useCans: (target: unknown, actions: readonly string[]) => {
       probes.push({ target, actions });

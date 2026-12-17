@@ -35,6 +35,7 @@ import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
+import { GlassGroup, LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { MenuButton } from '@/components/kortix/menu-button';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 
@@ -67,6 +68,7 @@ interface FloatingMenuButtonProps {
 export function FloatingMenuButton({ onPress, fade = false, title, children }: FloatingMenuButtonProps) {
   const insets = useSafeAreaInsets();
   const { colorScheme } = useColorScheme();
+  const glassy = useLiquidGlassAvailable();
   const background = colorScheme === 'dark' ? THEME.dark.background : THEME.light.background;
   const fadeHeight = insets.top + FLOATING_MENU_CLEARANCE;
   // The widths of the row's two ends. Seeded at one button each, so the title
@@ -87,13 +89,47 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
     <View style={{ flexBasis: balance, flexShrink: 1000 }} pointerEvents="none" />
   );
 
+  const statusClearStop = Math.min(0.54, Math.max(0.24, (insets.top - 6) / Math.max(fadeHeight, 1)));
+  const pillTopStop = Math.min(0.72, Math.max(statusClearStop + 0.12, (insets.top + 14) / Math.max(fadeHeight, 1)));
+  const pillBottomStop = Math.min(0.92, Math.max(pillTopStop + 0.14, (insets.top + 48) / Math.max(fadeHeight, 1)));
+  const titleNode =
+    title && glassy && fade ? (
+      <LiquidGlass
+        radius={HEADER_BUTTON_PT / 2}
+        interactive={false}
+        style={{
+          height: HEADER_BUTTON_PT,
+          paddingHorizontal: 14,
+          justifyContent: 'center',
+          alignItems: 'center',
+        }}>
+        {title}
+      </LiquidGlass>
+    ) : (
+      title
+    );
+
   return (
     <>
       {fade ? (
         <View pointerEvents="none" className="absolute inset-x-0 top-0 z-10" style={{ height: fadeHeight }}>
           <LinearGradient
-            colors={[withAlpha(background, 1), withAlpha(background, 1), withAlpha(background, 0)]}
-            locations={[0, (fadeHeight - FADE_HEIGHT) / fadeHeight, 1]}
+            colors={
+              glassy
+                ? [
+                    withAlpha(background, 1),
+                    withAlpha(background, 0.99),
+                    withAlpha(background, 0.56),
+                    withAlpha(background, 0.12),
+                    withAlpha(background, 0),
+                  ]
+                : [withAlpha(background, 1), withAlpha(background, 1), withAlpha(background, 0)]
+            }
+            locations={
+              glassy
+                ? [0, statusClearStop, pillTopStop, pillBottomStop, 1]
+                : [0, (fadeHeight - FADE_HEIGHT) / fadeHeight, 1]
+            }
             style={StyleSheet.absoluteFill}
           />
         </View>
@@ -115,7 +151,7 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
             {trailing > leading ? balanceSpacer : null}
             <View style={{ flexGrow: 1, flexBasis: 0 }} pointerEvents="none" />
             <View style={{ flexShrink: 1, minWidth: 0 }} pointerEvents="box-none">
-              {title}
+              {titleNode}
             </View>
             <View style={{ flexGrow: 1, flexBasis: 0 }} pointerEvents="none" />
             {leading > trailing ? balanceSpacer : null}
@@ -127,7 +163,11 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
         {/* Pushes `children` to the row's trailing edge. */}
         <View className="flex-1" pointerEvents="none" />
         <View onLayout={onTrailingLayout} className="flex-row items-center">
-          {children}
+          {children ? (
+            <GlassGroup spacing={8} style={{ flexDirection: 'row', alignItems: 'center', gap: glassy ? 8 : 0 }}>
+              {children}
+            </GlassGroup>
+          ) : null}
         </View>
       </View>
     </>

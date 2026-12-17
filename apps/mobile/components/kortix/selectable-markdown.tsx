@@ -590,6 +590,10 @@ const MarkdownBlock = memo(function MarkdownBlock({
   marginTop: number;
   animate: boolean;
 }) {
+  const prepared = useMemo(
+    () => (isMarkdownSeparatorBlock(text) ? text : prepareMarkdownForMath(text)),
+    [text],
+  );
   const content = isMarkdownSeparatorBlock(text) ? (
     <MarkdownRule palette={markdownPalette(isDark)} />
   ) : (
@@ -605,7 +609,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
           allowedImageHandlers={ALLOWED_IMAGE_HANDLERS}
           defaultImageHandler={DEFAULT_IMAGE_HANDLER}
         >
-          {text}
+          {prepared}
         </MarkdownRenderer>
       </OpenFenceContext.Provider>
     </StreamingBlockContext.Provider>
@@ -628,7 +632,10 @@ function blockKinds(block: string): BlockKinds {
 }
 
 function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: boolean; isStreaming?: boolean }) {
-  const { blocks, endsInOpenFence } = useMemo(() => splitMarkdown(prepareMarkdownForMath(text)), [text]);
+  // Split raw text first so `splitMarkdown`'s prefix cache stays O(delta) while
+  // streaming; math normalization runs inside each memoized `MarkdownBlock` so
+  // settled prefix blocks are never re-scanned from byte 0 on every tick.
+  const { blocks, endsInOpenFence } = useMemo(() => splitMarkdown(text), [text]);
   const fenceGrowing = useFenceStillGrowing(text, endsInOpenFence, isStreaming);
 
   // Blocks present on the first render (history, a remount, a recycled row)

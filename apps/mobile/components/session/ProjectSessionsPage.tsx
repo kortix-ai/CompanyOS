@@ -81,7 +81,7 @@ import { directSubsessions } from '@kortix/sdk';
 import { useSessionsNeedingInput } from '@kortix/sdk/react';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
-import { ArchiveIcon, FunnelIcon as Funnel, NavigationArrowIcon, PlusIcon, XIcon } from '@/lib/icons';
+import { ArchiveIcon, FunnelIcon as Funnel, PlusIcon, XIcon } from '@/lib/icons';
 import { BUTTON_LABEL_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
 
 import { Button } from '@/components/ui/button';
@@ -849,8 +849,7 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
           background={pageBackground}
           className="justify-end px-5">
           <Button size="lg" className="rounded-full" onPress={handleNewSession}>
-            {/* Web's New session glyph, flipped horizontally: tip up-right (the drawer's). */}
-            <Icon as={NavigationArrowIcon} size={20} style={{ transform: [{ scaleX: -1 }] }} />
+            <Icon as={PlusIcon} size={20} className="text-primary-foreground" />
             <Text>New session</Text>
           </Button>
         </PinnedBar>

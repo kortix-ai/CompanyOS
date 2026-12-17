@@ -14,10 +14,30 @@
  * `size` replaces web's `className` size override (`size-4` default).
  */
 
-import { useEffect, useId } from 'react';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, cancelAnimation } from 'react-native-reanimated';
+import { useContext, useEffect, useId } from 'react';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+  cancelAnimation,
+} from 'react-native-reanimated';
 import Svg, { Circle, Defs, Mask, Path } from 'react-native-svg';
+import { LoopMotionContext, ToolMotionContext } from '@/components/kortix/text-shimmer';
 import { TURN_SPACE, useTurnPalette } from './styles';
+
+// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
+// test harnesses that stub `react-native-reanimated` without it still link.
+const useSafeReducedMotion: () => boolean = (() => {
+  try {
+    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
+    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
+  } catch {
+    // Minimal test stub without react-native-reanimated.
+  }
+  return () => false;
+})();
 
 export { parseTodos, type TodoItem } from '@/lib/session/tool-output-parsers';
 import type { TodoItem } from '@/lib/session/tool-output-parsers';
@@ -49,11 +69,21 @@ function KnockoutDisc({ path, transform, color, size, maskId }: { path: string; 
 }
 
 function OrbitRing({ color, size }: { color: string; size: number }) {
+  const reduceMotion = useSafeReducedMotion();
+  const loopMotion = useContext(LoopMotionContext);
+  const toolMotion = useContext(ToolMotionContext);
+  const animate = !reduceMotion && loopMotion && toolMotion;
   const rotation = useSharedValue(0);
   useEffect(() => {
+    if (!animate) {
+      cancelAnimation(rotation);
+      rotation.value = 0;
+      return;
+    }
+    rotation.value = 0;
     rotation.value = withRepeat(withTiming(360, { duration: ORBIT_MS, easing: Easing.linear }), -1, false);
     return () => cancelAnimation(rotation);
-  }, [rotation]);
+  }, [animate, rotation]);
   const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
   const circumference = 2 * Math.PI * STATUS_RING.RADIUS;
   return (

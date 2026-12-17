@@ -12,7 +12,8 @@
  * (the query client's `focusManager` follows `AppState`).
  */
 
-import { Platform, StyleSheet, View } from 'react-native';
+import { useEffect } from 'react';
+import { BackHandler, Platform, StyleSheet, View } from 'react-native';
 import Constants from 'expo-constants';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -38,7 +39,16 @@ export function UpdateRequiredGate() {
   const appVersion = Constants.nativeAppVersion ?? Constants.expoConfig?.version;
   const below =
     !!appVersion && !!policy?.minimum_version && compareSemver(appVersion, policy.minimum_version) === -1;
-  if (!policy || !below) return null;
+  const blocking = !!policy && below;
+
+  // Trap the Android hardware/gesture back button while the update gate is active.
+  useEffect(() => {
+    if (!blocking || Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => subscription.remove();
+  }, [blocking]);
+
+  if (!blocking) return null;
 
   const storeUrl = Platform.OS === 'ios' ? policy.store_url_ios : Platform.OS === 'android' ? policy.store_url_android : null;
 

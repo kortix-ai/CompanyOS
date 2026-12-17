@@ -1,5 +1,6 @@
 // apps/mobile/components/kortix/sheet.tsx
 import * as React from 'react';
+import * as RN from 'react-native';
 import { Keyboard, Platform, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import {
   ANIMATION_STATUS,
@@ -466,6 +467,25 @@ const GorhomSheetModal = React.forwardRef<
   // expands any sheet. Keyed by value: most call sites pass an inline array.
   const key = detentsKey(snapPoints);
   const detents = React.useMemo(() => withFullDetent(snapPoints), [key]);
+  // False from mount (gorhom mounts the body on present) until the open
+  // animation first comes to rest; reset once the body is gone. Never reset
+  // on the way down: that would re-render a long list during the close.
+  const [settled, setSettled] = React.useState(false);
+  const [presented, setPresented] = React.useState(false);
+
+  // Android hardware/gesture Back dismisses the top-most presented sheet
+  // cleanly (LIFO) before navigation behind it handles Back. Registered in a
+  // child effect so a parent sheet with pushed sub-views (e.g.
+  // ArtifactActionsSheet) registers after this and still runs first in LIFO.
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || !presented) return;
+    const subscription = RN.BackHandler?.addEventListener?.('hardwareBackPress', () => {
+      innerRef.current?.dismiss(SHEET_MOTION.close);
+      return true;
+    });
+    return () => subscription?.remove();
+  }, [presented]);
+
   // Opening a sheet closes the keyboard. A sheet is a new context: a keyboard
   // left up from the screen behind covers the sheet's lower half, and its field
   // keeps the focus. Set HERE so no call site has to remember it. A sheet's own
@@ -479,6 +499,7 @@ const GorhomSheetModal = React.forwardRef<
       ...(innerRef.current as BottomSheetModal),
       present: (...args: Parameters<BottomSheetModal['present']>) => {
         Keyboard.dismiss();
+        setPresented(true);
         innerRef.current?.present(...args);
       },
       dismiss: (config?: Parameters<BottomSheetModal['dismiss']>[0]) =>
@@ -488,18 +509,18 @@ const GorhomSheetModal = React.forwardRef<
     }),
     []
   );
-  // False from mount (gorhom mounts the body on present) until the open
-  // animation first comes to rest; reset once the body is gone. Never reset
-  // on the way down: that would re-render a long list during the close.
-  const [settled, setSettled] = React.useState(false);
   const handleChange = React.useCallback<NonNullable<BottomSheetModalProps['onChange']>>(
     (index, position, type) => {
-      if (index >= 0) setSettled(true);
+      if (index >= 0) {
+        setPresented(true);
+        setSettled(true);
+      }
       onChange?.(index, position, type);
     },
     [onChange]
   );
   const handleDismiss = React.useCallback(() => {
+    setPresented(false);
     setSettled(false);
     onDismiss?.();
   }, [onDismiss]);
@@ -672,8 +693,10 @@ function visibleFill(layout: { containerHeight: number; handleHeight: number }, 
  * - An animation lays out once at `max(visible, its target)` when that is
  *   taller than `previous` (the open, a snap up, the keyboard lift), and keeps
  *   `previous` otherwise (the close, a snap down, the keyboard drop).
- * - A drag keeps `previous` going down, and grows with the drag past it going
- *   up, so no empty band shows between the content's end and the bar.
+ * - A drag keeps `previous` going down, and jumps once to the max-detent
+ *   height (`visibleFill(layout, 0)`) when dragged past `previous` going up so
+ *   Yoga height never mutates per frame during an upward drag while
+ *   `sheetFillShift` drives `PinnedBar` smoothly via UI-thread `translateY`.
  */
 export function sheetFillHeight(
   layout: { containerHeight: number; handleHeight: number },
@@ -690,6 +713,9 @@ export function sheetFillHeight(
   let wanted = visible;
   if (running && animation.nextPosition !== undefined) {
     wanted = Math.max(visible, visibleFill(layout, animation.nextPosition));
+  }
+  if (dragging && (previous === null || wanted > previous)) {
+    wanted = Math.max(wanted, visibleFill(layout, 0));
   }
   return previous === null || wanted > previous ? wanted : previous;
 }

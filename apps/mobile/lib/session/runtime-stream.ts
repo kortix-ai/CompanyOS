@@ -28,8 +28,25 @@ const deferToNextTick = (run: () => void) => {
   return () => clearTimeout(timer);
 };
 
+export type BridgeStreamSignal = RuntimeStreamSignal | { type: 'auth-failed' };
+
+/**
+ * Forward a terminal unauthorized stream end (`useSessionStreamEnded`) into
+ * stream health so the UI surfaces the auth pause instead of stalling silently.
+ */
+export function dispatchStreamEndToHealth(
+  end: { reason: string; at?: number } | null | undefined,
+  dispatch: (event: StreamHealthEvent) => void,
+  lastEventAt: number | null,
+  now: () => number = Date.now,
+): boolean {
+  if (!end || end.reason !== 'unauthorized') return false;
+  dispatch({ type: 'auth-failed', at: end.at ?? now(), lastEventAt });
+  return true;
+}
+
 /** Turns the SDK's stream signals into cues and stream-health events. */
-export function createStreamSignalBridge(deps: StreamSignalBridgeDeps): (signal: RuntimeStreamSignal) => void {
+export function createStreamSignalBridge(deps: StreamSignalBridgeDeps): (signal: BridgeStreamSignal) => void {
   const now = deps.now ?? Date.now;
   const defer = deps.defer ?? deferToNextTick;
   let tracker = createCueTracker();
@@ -66,6 +83,11 @@ export function createStreamSignalBridge(deps: StreamSignalBridgeDeps): (signal:
         return;
       case 'parked':
         deps.dispatch({ type: 'parked', at, lastEventAt });
+        return;
+      case 'auth-failed':
+        cancelStop?.();
+        cancelStop = null;
+        deps.dispatch({ type: 'auth-failed', at, lastEventAt });
         return;
       case 'closed':
         cancelStop?.();

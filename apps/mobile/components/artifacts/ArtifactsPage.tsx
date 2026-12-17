@@ -71,6 +71,7 @@ import {
   BrowserIcon,
   HashIcon,
   CaretDownIcon,
+  CaretUpDownIcon,
   DotsThreeIcon,
   FilePdfIcon,
   FileTextIcon,
@@ -129,8 +130,23 @@ function artifactIcon(artifact: Artifact): IconType {
 /** One row of the Library: an artifact or an App. */
 type LibraryItem = { type: 'artifact'; artifact: Artifact } | { type: 'app'; app: App };
 
+type LibrarySort = 'updated' | 'name' | 'created';
+const LIBRARY_SORTS: readonly LibrarySort[] = ['updated', 'name', 'created'];
+const SORT_LABELS: Record<LibrarySort, string> = {
+  updated: 'Updated',
+  name: 'Name',
+  created: 'Created',
+};
+const SORT_SYMBOLS = {
+  updated: 'clock',
+  name: 'textformat',
+  created: 'calendar',
+} as const satisfies Record<LibrarySort, string>;
+
 const itemKey = (item: LibraryItem) => (item.type === 'app' ? `app:${item.app.app_id}` : item.artifact.artifact_id);
+const itemName = (item: LibraryItem) => (item.type === 'app' ? item.app.name : item.artifact.title);
 const itemUpdatedAt = (item: LibraryItem) => (item.type === 'app' ? item.app.updated_at : item.artifact.updated_at);
+const itemCreatedAt = (item: LibraryItem) => (item.type === 'app' ? item.app.created_at : item.artifact.created_at);
 
 interface ArtifactsPageProps {
   projectId: string;
@@ -151,6 +167,7 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
   const [query, setQuery] = React.useState('');
   const [kind, setKind] = React.useState<LibraryKind>('all');
   const [scope, setScope] = React.useState<ArtifactListScope>('all');
+  const [sort, setSort] = React.useState<LibrarySort>('updated');
   const debouncedQuery = useDebouncedValue(query.trim(), SEARCH_DEBOUNCE_MS);
 
   // Fails closed while the project row loads: no request before the answer.
@@ -199,8 +216,16 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
           (app) => [app.name, app.slug],
         ).map((app) => ({ type: 'app', app }))
       : [];
-    return [...artifactRows, ...appRows].sort((a, b) => itemUpdatedAt(b).localeCompare(itemUpdatedAt(a)));
-  }, [apps.data, artifacts.data, available, debouncedQuery, folderId, kind, wantsApps, wantsArtifacts]);
+    return [...artifactRows, ...appRows].sort((a, b) => {
+      if (sort === 'name') {
+        return itemName(a).localeCompare(itemName(b), undefined, { sensitivity: 'base' });
+      }
+      if (sort === 'created') {
+        return itemCreatedAt(b).localeCompare(itemCreatedAt(a));
+      }
+      return itemUpdatedAt(b).localeCompare(itemUpdatedAt(a));
+    });
+  }, [apps.data, artifacts.data, available, debouncedQuery, folderId, kind, sort, wantsApps, wantsArtifacts]);
   const childFolders = browsing && available ? folderChildren(allFolders, folderId) : [];
 
   const openFolder = React.useCallback((id: string) => {
@@ -359,6 +384,39 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
     />
   );
 
+  // Sort: Updated · Name · Created.
+  const sortLabel = t(`library.sort.${sort}`, SORT_LABELS[sort]);
+  const sortSelect = (
+    <NativeSelect
+      value={sort}
+      options={LIBRARY_SORTS.map((value) => ({
+        value,
+        label: t(`library.sort.${value}`, SORT_LABELS[value]),
+        systemImage: SORT_SYMBOLS[value],
+      }))}
+      onChange={(value) => {
+        haptics.selection();
+        setSort(value);
+      }}
+      accessibilityLabel={`${t('library.sortSection', 'Sort')}, ${sortLabel}`}
+      ios={{ kind: 'icon', systemImage: 'arrow.up.arrow.down' }}
+      renderTrigger={(open) => (
+        <Button
+          variant="ghost"
+          size={HEADER_BUTTON_SIZE}
+          className="rounded-full"
+          onPress={() => {
+            haptics.tap();
+            open();
+          }}
+          accessibilityLabel={`${t('library.sortSection', 'Sort')}, ${sortLabel}`}
+          hitSlop={{ top: 10, bottom: 10 }}>
+          <Icon as={CaretUpDownIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
+        </Button>
+      )}
+    />
+  );
+
   // Show: the header's ···. Only where there are artifacts to scope.
   const scopeSelect =
     available && kind !== 'app' ? (
@@ -410,7 +468,12 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
         title={currentFolder?.name ?? t('library.title')}
         onOpenDrawer={onOpenDrawer}
         onBack={folderId ? goUp : undefined}
-        rightActions={scopeSelect}
+        rightActions={
+          <>
+            {sortSelect}
+            {scopeSelect}
+          </>
+        }
       />
 
       <PageContent>
@@ -473,6 +536,7 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
                 {item.type === 'app' ? (
                   <LibraryAppRow
                     app={item.app}
+                    timestamp={sort === 'created' ? item.app.created_at : item.app.updated_at}
                     opening={openingApps.has(item.app.app_id)}
                     onOpen={openOneApp}
                     accessibilityLabel={`${item.app.name}, ${t('library.kind.app')}`}
@@ -491,6 +555,7 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
                 ) : (
                   <LibraryArtifactRow
                     artifact={item.artifact}
+                    timestamp={sort === 'created' ? item.artifact.created_at : item.artifact.updated_at}
                     onOpen={openArtifact}
                     onActions={openActions}
                     longPressLabel={t('artifacts.more')}
@@ -537,6 +602,7 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
 
 const LibraryArtifactRow = React.memo(function LibraryArtifactRow({
   artifact,
+  timestamp,
   leading,
   onOpen,
   onActions,
@@ -544,6 +610,7 @@ const LibraryArtifactRow = React.memo(function LibraryArtifactRow({
   accessibilityLabel,
 }: {
   artifact: Artifact;
+  timestamp: string;
   leading: React.ReactNode;
   onOpen: (artifact: Artifact) => void;
   onActions: (artifact: Artifact) => void;
@@ -556,7 +623,7 @@ const LibraryArtifactRow = React.memo(function LibraryArtifactRow({
     <SettingsRow
       leading={leading}
       label={artifact.title}
-      value={formatRelativeTime(artifact.updated_at)}
+      value={formatRelativeTime(timestamp)}
       onPress={handlePress}
       onLongPress={handleLongPress}
       longPressLabel={longPressLabel}
@@ -573,12 +640,14 @@ const LibraryArtifactRow = React.memo(function LibraryArtifactRow({
  */
 const LibraryAppRow = React.memo(function LibraryAppRow({
   app,
+  timestamp,
   leading,
   opening,
   onOpen,
   accessibilityLabel,
 }: {
   app: App;
+  timestamp: string;
   leading: React.ReactNode;
   opening: boolean;
   onOpen: (app: App) => void;
@@ -589,7 +658,7 @@ const LibraryAppRow = React.memo(function LibraryAppRow({
   const value = denied
     ? 'No access'
     : status === 'Running' || app.external_url
-      ? formatRelativeTime(app.updated_at)
+      ? formatRelativeTime(timestamp)
       : status;
   const handlePress = React.useCallback(() => onOpen(app), [onOpen, app]);
   return (

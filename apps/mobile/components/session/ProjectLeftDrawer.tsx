@@ -95,6 +95,7 @@ import { useColorScheme } from 'nativewind';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   BooksRegularIcon,
+  CheckCircleIcon,
   FoldersIcon,
   CaretDownIcon,
   CaretRightIcon,
@@ -121,7 +122,7 @@ import { PixelDeadFlower } from '@/components/kortix/PixelDeadFlower';
 import { DrawerSessionNode, NESTED_SESSION_INDENT, useSessionStarterOf } from './DrawerSessionRows';
 import { SubsessionTreeMemory } from '@/components/session/SessionSubsessionTree';
 import { CountBadge } from '@/components/kortix/count-badge';
-import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
+import { GlassButtons, GlassGroup, LIQUID_GLASS_AVAILABLE, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
 import { NavPill, SwitcherRow } from './DrawerNavRows';
 import { SessionChildren, type SessionChildrenProps } from '@/components/session/SessionTreeParts';
@@ -199,6 +200,16 @@ const SECTION_HEADER_HIT_SLOP = { top: 4, bottom: 4 } as const;
 const ACTIVE_ROW_VIEW_POSITION = 0.3;
 /** Drawer progress at or below this counts as closed (fully off screen). */
 const DRAWER_CLOSED_PROGRESS = 0.01;
+/** Safe reactive Liquid Glass check (handles test mocks where the hook is stubbed). */
+const useGlass =
+  typeof useLiquidGlassAvailable === 'function' ? useLiquidGlassAvailable : () => LIQUID_GLASS_AVAILABLE;
+/** Layout style for the drawer bottom bar's shared `GlassGroup`. */
+const BOTTOM_BAR_GROUP_STYLE = {
+  flex: 1,
+  flexDirection: 'row',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+} as const;
 
 /**
  * The empty session list's art. The petal loop runs only while the drawer is
@@ -218,11 +229,61 @@ function DrawerEmptyFlower({ color }: { color: string }) {
 }
 
 /**
- * The drawer's `open`, for the children blocks' loaders. A context, not a
- * `renderItem` dependency: a drawer open or close then re-renders those
- * blocks only, not every list cell.
+ * The drawer's `open`, for the children blocks' and list header's loaders. A
+ * context, not a `renderItem`/`listHeader` dependency: a drawer open or close
+ * then re-renders those loader nodes only, not every list cell or header row.
  */
 const DrawerOpenContext = React.createContext(false);
+
+interface DrawerMoreContextValue {
+  loading: Readonly<Record<SideSection, boolean>>;
+  onShowMore: (section: SideSection) => void;
+}
+const DrawerMoreContext = React.createContext<DrawerMoreContextValue | null>(null);
+
+function DrawerListLoader() {
+  const open = React.useContext(DrawerOpenContext);
+  return <View className="items-center py-8">{open ? <KortixLoader size="small" /> : null}</View>;
+}
+
+const DrawerSectionHeaderCell = React.memo(function DrawerSectionHeaderCell({
+  section,
+  title,
+  open,
+  onToggle,
+}: {
+  section: DrawerSectionId;
+  title: string;
+  open: boolean;
+  onToggle: (section: DrawerSectionId, nextOpen: boolean) => void;
+}) {
+  const handlePress = useCallback(() => onToggle(section, !open), [onToggle, section, open]);
+  return (
+    <Pressable
+      onPress={handlePress}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, ${open ? 'collapse' : 'expand'}`}
+      accessibilityState={{ expanded: open }}
+      // The 36pt row reaches the 44pt target without a layout change.
+      hitSlop={SECTION_HEADER_HIT_SLOP}
+      className={`flex-row items-center gap-1 ${ROW_COLUMN} pb-1 pt-3`}>
+      <Text variant="muted" className="pl-4">
+        {title}
+      </Text>
+      <Icon as={open ? CaretDownIcon : CaretRightIcon} size={12} className="text-muted-foreground" />
+    </Pressable>
+  );
+});
+
+const DrawerShowMoreCell = React.memo(function DrawerShowMoreCell({ section }: { section: SideSection }) {
+  const more = React.useContext(DrawerMoreContext);
+  const loading = more ? more.loading[section] : false;
+  const onShowMore = more?.onShowMore;
+  const handlePress = useCallback(() => {
+    onShowMore?.(section);
+  }, [onShowMore, section]);
+  return <ShowMoreRow loading={loading} onPress={handlePress} />;
+});
 
 /**
  * `open`, turned on one frame later. The open's render only starts the slide
@@ -395,7 +456,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const showApps = appsRowVisible(navCans, appsQuery.data?.length);
   // Artifacts: the platform stores a Drive, and the caller may read artifacts.
   const artifactsFlag = useFeatureFlag(projectId, 'artifacts');
+  const goalsFlag = useFeatureFlag(projectId, 'goals');
   const showArtifacts = artifactsRowVisible(navCans, artifactsFlag.enabled);
+  const showGoals = goalsFlag.enabled;
   // One Library row (web's /apps): the project's artifacts and its Apps.
   const showLibrary = showArtifacts || showApps;
 
@@ -813,6 +876,11 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     [navigateOnce, onOpenPage]
   );
 
+  const goToGoals = useCallback(
+    () => navigateOnce(() => onOpenPage('page:goals')),
+    [navigateOnce, onOpenPage]
+  );
+
   const handleOpenProjectSession = useCallback(
     (session: ProjectSession) => navigateOnce(() => onOpenProjectSession(session), false),
     [navigateOnce, onOpenProjectSession]
@@ -834,10 +902,39 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     [navigateOnce, onOpenSubsession]
   );
 
+  const activeParentSessionIdRef = useRef(activeParentSessionId);
+  activeParentSessionIdRef.current = activeParentSessionId;
   const toggleParent = useCallback(
-    (session: ProjectSession) =>
-      setChoice(parentKey(projectId, session.session_id), !isExpanded(session)),
-    [setChoice, projectId, isExpanded]
+    (session: ProjectSession) => {
+      const currentChoices = useSessionTreeStore.getState().choices;
+      const expanded = isParentExpanded({
+        explicit: currentChoices[parentKey(projectId, session.session_id)],
+        isActiveParent: session.session_id === activeParentSessionIdRef.current,
+        searchMatch: undefined,
+      });
+      setChoice(parentKey(projectId, session.session_id), !expanded);
+    },
+    [setChoice, projectId]
+  );
+
+  const toggleSection = useCallback(
+    (section: DrawerSectionId, nextOpen: boolean) => {
+      haptics.selection();
+      setChoice(sectionKey(projectId, section), nextOpen);
+    },
+    [projectId, setChoice]
+  );
+
+  const moreContextValue = useMemo<DrawerMoreContextValue>(
+    () => ({
+      loading: {
+        pinned: Boolean(readingMore.pinned) || pinnedFetchingNext,
+        shared: Boolean(readingMore.shared) || sharedFetchingNext,
+        automated: Boolean(readingMore.automated) || automatedFetchingNext,
+      },
+      onShowMore: showMoreIn,
+    }),
+    [readingMore, pinnedFetchingNext, sharedFetchingNext, automatedFetchingNext, showMoreIn]
   );
 
   const renderChild = useCallback(
@@ -861,30 +958,17 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     ({ item }: { item: DrawerItem }) => {
       if (item.kind === 'header') {
         return (
-          <Pressable
-            onPress={() => {
-              haptics.selection();
-              setChoice(sectionKey(projectId, item.section), !item.open);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`${item.title}, ${item.open ? 'collapse' : 'expand'}`}
-            accessibilityState={{ expanded: item.open }}
-            // The 36pt row reaches the 44pt target without a layout change.
-            hitSlop={SECTION_HEADER_HIT_SLOP}
-            className={`flex-row items-center gap-1 ${ROW_COLUMN} pb-1 pt-3`}>
-            <Text variant="muted" className="pl-4">
-              {item.title}
-            </Text>
-            <Icon as={item.open ? CaretDownIcon : CaretRightIcon} size={12} className="text-muted-foreground" />
-          </Pressable>
+          <DrawerSectionHeaderCell
+            section={item.section}
+            title={item.title}
+            open={item.open}
+            onToggle={toggleSection}
+          />
         );
       }
       if (item.kind === 'more') {
-        const section = item.section === 'pinned' || item.section === 'shared' ? item.section : 'automated';
-        const fetchingNext =
-          Boolean(readingMore[section]) ||
-          (section === 'pinned' ? pinnedFetchingNext : section === 'shared' ? sharedFetchingNext : automatedFetchingNext);
-        return <ShowMoreRow loading={fetchingNext} onPress={() => showMoreIn(section)} />;
+        const section: SideSection = item.section === 'pinned' || item.section === 'shared' ? item.section : 'automated';
+        return <DrawerShowMoreCell section={section} />;
       }
       if (item.kind === 'children') {
         return (
@@ -917,12 +1001,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     },
     [
       projectId,
-      pinnedFetchingNext,
-      sharedFetchingNext,
-      automatedFetchingNext,
-      showMoreIn,
-      readingMore,
-      setChoice,
+      toggleSection,
       renderChild,
       starterOf,
       isExpanded,
@@ -940,37 +1019,40 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // be reached. The loading / error / empty state of the viewer's own list
   // sits under it.
   const mutedColor = isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground;
-  const stateBlock = (
-    <View className={ROW_COLUMN}>
-      {sessionsListState === 'loading' ? (
-        <View className="items-center py-8">{open ? <KortixLoader size="small" /> : null}</View>
-      ) : sessionsListState === 'error' ? (
-        // The query failed and nothing survived to show — never read this as
-        // "No sessions yet" (COR-146).
-        <View className="items-center gap-2 px-3 py-6">
-          <Text variant="small" className="leading-5">
-            Couldn&apos;t load sessions
-          </Text>
-          <Text variant="muted" className="text-center">
-            Kortix didn&apos;t respond. Your sessions are safe.
-          </Text>
-          <View className="mt-1">
-            <Button variant="secondary" size="sm" className="rounded-full" onPress={handleRetrySessions}>
-              <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}>Try again</Text>
-            </Button>
+  const stateBlock = useMemo(
+    () => (
+      <View className={ROW_COLUMN}>
+        {sessionsListState === 'loading' ? (
+          <DrawerListLoader />
+        ) : sessionsListState === 'error' ? (
+          // The query failed and nothing survived to show — never read this as
+          // "No sessions yet" (COR-146).
+          <View className="items-center gap-2 px-3 py-6">
+            <Text variant="small" className="leading-5">
+              Couldn&apos;t load sessions
+            </Text>
+            <Text variant="muted" className="text-center">
+              Kortix didn&apos;t respond. Your sessions are safe.
+            </Text>
+            <View className="mt-1">
+              <Button variant="secondary" size="sm" className="rounded-full" onPress={handleRetrySessions}>
+                <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}>Try again</Text>
+              </Button>
+            </View>
           </View>
-        </View>
-      ) : sessionsListState === 'empty' && sidesSettled ? (
-        <View className="items-center py-8" accessible accessibilityRole="image" accessibilityLabel="No sessions yet">
-          <DrawerEmptyFlower color={mutedColor} />
-        </View>
-      ) : sessionsListState === 'more' && !mineLoadingMore ? (
-        // No row on the pages read so far, and the viewer's own list has a
-        // next page (KRTX-1727): offer it. While it loads, the footer loader
-        // shows. A Shared or Automated next page has its section's Show more.
-        <ShowMoreRow onPress={handleShowMoreSessions} />
-      ) : null}
-    </View>
+        ) : sessionsListState === 'empty' && sidesSettled ? (
+          <View className="items-center py-8" accessible accessibilityRole="image" accessibilityLabel="No sessions yet">
+            <DrawerEmptyFlower color={mutedColor} />
+          </View>
+        ) : sessionsListState === 'more' && !mineLoadingMore ? (
+          // No row on the pages read so far, and the viewer's own list has a
+          // next page (KRTX-1727): offer it. While it loads, the footer loader
+          // shows. A Shared or Automated next page has its section's Show more.
+          <ShowMoreRow onPress={handleShowMoreSessions} />
+        ) : null}
+      </View>
+    ),
+    [sessionsListState, sidesSettled, mineLoadingMore, mutedColor, handleRetrySessions, handleShowMoreSessions]
   );
   // Where each Needs you row sits in the list header (they are not list
   // items), so opening the drawer can scroll the open thread's row into view.
@@ -1003,6 +1085,13 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               accessibilityLabel={reviewNeedsYouCount > 0 ? `Review, ${reviewNeedsYouCount} pending` : 'Review'}
               onPress={goToReview}
               trailing={<CountBadge count={reviewNeedsYouCount} tone="waiting" />}
+            />
+          ) : null}
+          {showGoals ? (
+            <NavPill
+              icon={CheckCircleIcon}
+              label="Goals"
+              onPress={goToGoals}
             />
           ) : null}
         </View>
@@ -1065,7 +1154,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
         {sessionsListState === 'rows' ? null : stateBlock}
       </View>
     ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- stateBlock is derived from the deps below
     [
       onNeedsYouGroupLayout,
       onNeedsYouRowLayout,
@@ -1074,7 +1162,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       goToArtifacts,
       t,
       goToReview,
+      goToGoals,
       showReview,
+      showGoals,
       showLibrary,
       reviewNeedsYouCount,
       needsYouSessions,
@@ -1088,12 +1178,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       onOpenSessionById,
       toggleNeedsYou,
       sessionsListState,
-      sidesSettled,
-      mineLoadingMore,
-      handleShowMoreSessions,
-      open,
-      mutedColor,
-      handleRetrySessions,
+      stateBlock,
       activeProjectSessionId,
       activeRuntimeSessionId,
       handleOpenProjectSession,
@@ -1276,10 +1361,19 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // The drawer surface (bg-chrome-background): the bottom bar's fade ends on
   // it, and the top fade (rows scrolling up under the switcher row) starts on it.
   const chrome = isDark ? THEME.dark.chromeBackground : THEME.light.chromeBackground;
-  const topFadeColors = [withAlpha(chrome, 1), withAlpha(chrome, 0)] as const;
-  const glassy = LIQUID_GLASS_AVAILABLE;
-  // New session's glass tint: the primary fill, near-black in light mode and white in dark.
+  const topFadeColors = useMemo(() => [withAlpha(chrome, 1), withAlpha(chrome, 0)] as const, [chrome]);
+  const listContentContainerStyle = useMemo(() => ({ paddingBottom: listBottomPadding }), [listBottomPadding]);
+  const refreshControl = useMemo(
+    () => <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={mutedColor} />,
+    [refreshing, handleRefresh, mutedColor]
+  );
+  const glassy = useGlass();
+  // New session's glass tint: translucent primary fill so iOS 26 Liquid Glass refracts cleanly.
   const primaryFill = isDark ? THEME.dark.primary : THEME.light.primary;
+  const primaryTint =
+    typeof withAlpha === 'function' && typeof primaryFill === 'string' && primaryFill.startsWith('hsl(')
+      ? withAlpha(primaryFill, 0.78)
+      : primaryFill;
 
   return (
     // One icon column: nav icons and session status marks each sit in a 20pt
@@ -1299,6 +1393,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
 
       <View className="flex-1">
         <DrawerOpenContext.Provider value={open}>
+          <DrawerMoreContext.Provider value={moreContextValue}>
           {/* Expanded sub-session trees survive virtualisation; the drawer stays
               mounted, so they stay expanded while the project is open. */}
           <SubsessionTreeMemory>
@@ -1311,12 +1406,15 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               showsVerticalScrollIndicator={false}
               onScroll={onListScroll}
               scrollEventThrottle={16}
-              contentContainerStyle={{ paddingBottom: listBottomPadding }}
+              windowSize={5}
+              maxToRenderPerBatch={8}
+              removeClippedSubviews={Platform.OS === 'android'}
+              contentContainerStyle={listContentContainerStyle}
               ListHeaderComponent={listHeader}
               // Load the next page about one screen before the end of the list.
               onEndReached={handleEndReached}
               onEndReachedThreshold={0.6}
-              refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={mutedColor} />}
+              refreshControl={refreshControl}
               ListFooterComponent={listFooter}
               onViewableItemsChanged={onViewableItemsChanged}
               onScrollToIndexFailed={onScrollToIndexFailed}
@@ -1328,6 +1426,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 8 }}
             />
           </SubsessionTreeMemory>
+          </DrawerMoreContext.Provider>
         </DrawerOpenContext.Provider>
         {/* Top fade: rows fade out under the switcher row instead of a hard edge. */}
         <Animated.View
@@ -1338,45 +1437,50 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       </View>
 
       {/* Avatar left, New session right (Jay, 2026-09-23), over the drawer
-          surface's fade. On iOS 26 each is a Liquid Glass button (the Button
-          draws inside the glass). New session is the primary pill: black
-          with white text in light mode, inverted in dark (Jay, 2026-11-11);
-          on iOS 26 that is glass tinted in the primary colour, elsewhere the
-          solid primary fill. */}
-      <PinnedBar controlHeight={BAR_CONTROL_HEIGHT} background={chrome} blur dark={isDark} bottomGap={DRAWER_BAR_BOTTOM_GAP} className="justify-between px-5">
-        <GlassButtons>
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            className="rounded-full"
-            onPress={goToAccount}
-            accessibilityLabel={planName ? `Account, ${planName} plan` : 'Account'}
-            hitSlop={2}>
-            {/* The avatar wears its plan's gradient ring. */}
-            <View pointerEvents="none">
-              <PlanRingAvatar
-                imageUrl={profile.avatarUrl}
-                fallbackText={profile.displayName}
-                email={profile.email}
-                planName={planName}
-                size={glassy ? AVATAR_ON_GLASS : BAR_CONTROL_HEIGHT}
-                gapColor={chrome}
-              />
-            </View>
-          </Button>
-        </GlassButtons>
-        <GlassButtons tintColor={primaryFill}>
-          <Button
-            size="lg"
-            variant="default"
-            // On glass the tint is the fill: the solid primary would hide the glass.
-            className={glassy ? 'rounded-full bg-transparent dark:bg-transparent' : 'rounded-full'}
-            onPress={handleNewSession}>
-            {/* A plus, as the Claude iOS sidebar's New session (Jay, 2026-11-11). */}
-            <Icon as={PlusIcon} size={20} />
-            <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.lg}>New session</Text>
-          </Button>
-        </GlassButtons>
+          surface's fade. On iOS 26 both share a `GlassGroup` (`GlassContainer`)
+          with no blur backdrop underneath so list rows refract cleanly. */}
+      <PinnedBar
+        controlHeight={BAR_CONTROL_HEIGHT}
+        background={chrome}
+        blur={!glassy}
+        dark={isDark}
+        bottomGap={DRAWER_BAR_BOTTOM_GAP}
+        className="justify-between px-5">
+        <GlassGroup spacing={12} style={BOTTOM_BAR_GROUP_STYLE}>
+          <GlassButtons>
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              className="rounded-full"
+              onPress={goToAccount}
+              accessibilityLabel={planName ? `Account, ${planName} plan` : 'Account'}
+              hitSlop={2}>
+              {/* The avatar wears its plan's gradient ring. */}
+              <View pointerEvents="none">
+                <PlanRingAvatar
+                  imageUrl={profile.avatarUrl}
+                  fallbackText={profile.displayName}
+                  email={profile.email}
+                  planName={planName}
+                  size={glassy ? AVATAR_ON_GLASS : BAR_CONTROL_HEIGHT}
+                  gapColor={chrome}
+                />
+              </View>
+            </Button>
+          </GlassButtons>
+          <GlassButtons tintColor={primaryTint}>
+            <Button
+              size="lg"
+              variant="default"
+              // On glass the translucent tint is the fill: strip solid primary and shadow.
+              className={glassy ? 'rounded-full bg-transparent shadow-none' : 'rounded-full'}
+              onPress={handleNewSession}>
+              {/* A plus, as the Claude iOS sidebar's New session (Jay, 2026-11-11). */}
+              <Icon as={PlusIcon} size={20} />
+              <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.lg}>New session</Text>
+            </Button>
+          </GlassButtons>
+        </GlassGroup>
       </PinnedBar>
     </View>
   );

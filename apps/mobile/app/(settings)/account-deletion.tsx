@@ -9,7 +9,7 @@
  * The pill opens ONE AlertDialog with two steps (lib/account-deletion/
  * confirm-flow.ts), for both timings:
  * 1. Type the confirm word (DELETE) → Continue.
- * 2. "Are you sure? Everything will be deleted." → Delete, which arms one
+ * 2. "Delete account?" + consequence line → Delete, which arms one
  *    second after the step appears.
  * Taps alone never delete. The steps swap inside one dialog, so two overlays
  * never stack. A failed request stays in step 2, shown in its description.
@@ -70,7 +70,7 @@ export default function AccountDeletionScreen() {
   const router = useRouter();
   const toast = useToast();
   const { width: windowWidth } = useWindowDimensions();
-  const { data: status, isLoading } = useAccountDeletionStatus();
+  const { data: status, isLoading, isError, refetch } = useAccountDeletionStatus();
   const requestDeletion = useRequestAccountDeletion();
   const cancelDeletion = useCancelAccountDeletion();
   const deleteImmediately = useDeleteAccountImmediately();
@@ -177,7 +177,29 @@ export default function AccountDeletionScreen() {
     );
   }
 
-  if (!status?.supported) {
+  if (isError || !status) {
+    return (
+      <SettingsPage>
+        <View className="items-center gap-4 px-6 pt-16">
+          <Text variant="muted" className="text-center">
+            {t('accountDeletion.loadError', 'Could not load account deletion status.')}
+          </Text>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="rounded-full"
+            onPress={() => {
+              haptics.tap();
+              void refetch();
+            }}>
+            <Text>{t('common.retry', 'Try again')}</Text>
+          </Button>
+        </View>
+      </SettingsPage>
+    );
+  }
+
+  if (!status.supported) {
     return (
       <SettingsPage>
         <SettingsGroup>
@@ -324,7 +346,7 @@ export default function AccountDeletionScreen() {
             <>
               {/* Step 2: the second, separate question. */}
               <AlertDialogHeader>
-                <AlertDialogTitle>{t('accountDeletion.finalTitle', 'Are you sure?')}</AlertDialogTitle>
+                <AlertDialogTitle>{t('accountDeletion.deleteTitle', 'Delete account?')}</AlertDialogTitle>
                 <AlertDialogDescription className={failure ? 'text-destructive' : undefined}>
                   {failure ??
                     (immediate

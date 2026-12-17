@@ -322,17 +322,17 @@ function ProfileTile({
           <ProfilePicture imageUrl={avatarUrl} size={11.5} fallbackText={name} email={email} />
         </View>
         <View className="min-w-0 flex-1">
-          <Text className="text-[18px] leading-6" numberOfLines={1}>
+          <Text variant="large" numberOfLines={1}>
             {name}
           </Text>
           {email ? (
-            <Text variant="muted" className="text-[15px] leading-5" numberOfLines={1}>
+            <Text variant="muted" numberOfLines={1}>
               {email}
             </Text>
           ) : null}
         </View>
         <View className="ml-2.5">
-          <Icon as={ChevronRight} size={14} className="text-muted-foreground/70" />
+          <Icon as={ChevronRight} size={16} className="text-muted-foreground" />
         </View>
       </View>
     </Pressable>

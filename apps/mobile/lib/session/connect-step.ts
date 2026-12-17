@@ -35,6 +35,9 @@ const LOST_MESSAGE =
 /** Failed `/start` requests in a row before the loop gives up. */
 export const MAX_START_REQUEST_FAILURES = 3;
 
+/** How long a resumable hibernated `stopped` sandbox may keep polling `/start` before failing. */
+export const STOPPED_RESUME_WAIT_MS = 90_000;
+
 type StartAnswer = Pick<SessionStartResult, 'stage' | 'retriable' | 'failure' | 'reason'> & {
   sandbox: { status: string; external_id: string | null } | null;
 };
@@ -52,6 +55,12 @@ export function connectStepFromStart(start: StartAnswer): ConnectStep {
   }
   if (start.sandbox?.status === 'active' && start.sandbox.external_id) {
     return { kind: 'open' };
+  }
+  // A hibernated sandbox that is resuming reports `stage: 'stopped'` with
+  // `retriable: true`: let the connect loop retry within STOPPED_RESUME_WAIT_MS
+  // instead of failing immediately on the first answer.
+  if (start.stage === 'stopped' && start.retriable === true) {
+    return { kind: 'poll' };
   }
   if (start.stage === 'stopped' || start.retriable === false) {
     return fail(
@@ -94,17 +103,56 @@ function fail(title: string, message: string, detail?: string): ConnectStep {
   return { kind: 'fail', failure: detail ? { title, message, detail } : { title, message } };
 }
 
+/** Maximum cooldown pause respected from `failure.evidence.next_retry_at`. */
+const MAX_RETRY_COOLDOWN_MS = 60_000;
+
 /**
  * The wait before `/start` poll `attempt + 1` while the runtime is not ready
  * (COR-185): 300 ms after the first answer, 700 ms after the second, then
- * 1.5 s. A warm or fast box is usually ready on the 2nd or 3rd answer, so a
- * flat 1.5 s wait cost up to ~2 s before the thread opened. A failed request
- * keeps its own flat 1.5 s wait in `ensureAndOpen`.
+ * 1.5 s. When the server names a cooldown retry time
+ * (`failure.evidence.next_retry_at`), honor it (clamped to `[base, 60s]`) so
+ * the client does not hammer `/start` before the server will re-attempt.
  */
-export function startPollDelayMs(attempt: number): number {
-  if (attempt <= 1) return 300;
-  if (attempt === 2) return 700;
-  return 1_500;
+export function startPollDelayMs(
+  attempt: number,
+  start?: Pick<SessionStartResult, 'failure'> | null,
+  now: number = Date.now(),
+): number {
+  const base = attempt <= 1 ? 300 : attempt === 2 ? 700 : 1_500;
+  const nextRetryAt = start?.failure?.evidence?.next_retry_at;
+  if (nextRetryAt) {
+    const atMs = Date.parse(nextRetryAt);
+    if (Number.isFinite(atMs)) {
+      return Math.max(base, Math.min(atMs - now + 1_000, MAX_RETRY_COOLDOWN_MS));
+    }
+  }
+  return base;
+}
+
+/**
+ * Fingerprint of observable wake progress in a `/start` answer. When this key
+ * changes between polls, the sandbox moved forward (stage, boot phase, image
+ * step, sandbox status, or provider/runtime observation) so the connect loop
+ * extends its wall-clock deadline instead of timing out a healthy slow boot.
+ */
+export function wakeProgressKey(
+  start: Pick<SessionStartResult, 'stage' | 'action' | 'reason' | 'boot' | 'sandbox' | 'observation'>,
+): string {
+  const runtimeObs = start.observation?.runtime as { boot_phase?: string | null; status?: string | null } | undefined;
+  return [
+    start.stage ?? '',
+    start.action ?? '',
+    start.reason ?? '',
+    start.boot?.phase ?? '',
+    start.boot?.since ?? '',
+    start.boot?.image?.state ?? '',
+    start.boot?.image?.since ?? '',
+    start.sandbox?.status ?? '',
+    start.sandbox?.external_id ?? '',
+    start.observation?.provider?.status ?? '',
+    runtimeObs?.boot_phase ?? '',
+    runtimeObs?.status ?? '',
+  ].join('|');
 }
 
 /**
@@ -139,15 +187,25 @@ export function sessionImageStep(
 
 /**
  * How long `ensureAndOpen` waits for the session before it fails it. A first
- * image build takes minutes, so every answer that reports an image step moves
- * the deadline to `MAX_START_WAIT_MS` after that answer: the loop gives up only
- * when the server has said nothing about an image for that long. A failed
- * build still ends the loop at once (`stage: failed`).
+ * image build takes minutes, and real wake progress (`runtimeWakeProgressAt`)
+ * proves the server is advancing, so either moves the deadline forward to
+ * `MAX_START_WAIT_MS` after that observation: the loop gives up only when
+ * nothing moved for that long. A failed build still ends the loop at once
+ * (`stage: failed`).
  */
 export const MAX_START_WAIT_MS = 4 * 60_000;
 
-export function startWaitDeadline(deadline: number, now: number, image: SessionImageStep | null): number {
-  return image ? Math.max(deadline, now + MAX_START_WAIT_MS) : deadline;
+export function startWaitDeadline(
+  deadline: number,
+  now: number,
+  image: SessionImageStep | null,
+  runtimeWakeProgressAt?: number | null,
+): number {
+  let next = image ? Math.max(deadline, now + MAX_START_WAIT_MS) : deadline;
+  if (typeof runtimeWakeProgressAt === 'number' && Number.isFinite(runtimeWakeProgressAt)) {
+    next = Math.max(next, runtimeWakeProgressAt + MAX_START_WAIT_MS);
+  }
+  return next;
 }
 
 /** `m:ss` from `since` to `now`. A `since` ahead of this clock reads `0:00`. */

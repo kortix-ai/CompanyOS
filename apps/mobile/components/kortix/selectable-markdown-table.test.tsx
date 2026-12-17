@@ -24,6 +24,7 @@ mock.module('react-native', () => ({
   StyleSheet: { flatten, create: (s: unknown) => s },
   View: host('view'),
   Text: host('rntext'),
+  TextInput: host('text-input'),
   Pressable: host('pressable'),
   LogBox: { ignoreLogs: noop },
   Platform: { OS: 'ios', select: (o: Record<string, unknown>) => o.ios },
@@ -70,9 +71,6 @@ mock.module('react-native-markdown-display', () => ({
   },
   MarkdownIt: () => ({ use: () => ({}) }),
 }));
-mock.module('@expensify/react-native-live-markdown/src/MarkdownTextInput', () => ({
-  default: none,
-}));
 mock.module('expo-haptics', () => ({}));
 mock.module('expo-clipboard', () => ({}));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
@@ -80,11 +78,6 @@ mock.module('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
 }));
 mock.module('@/lib/icons', () => ({ CopyIcon: none }));
-mock.module('@/lib/utils/live-markdown-config', () => ({
-  markdownParser: noop,
-  lightMarkdownStyle: {},
-  darkMarkdownStyle: {},
-}));
 // Any theme token path resolves; the table test reads no colour value.
 const tokens = (): unknown =>
   new Proxy(() => '#000', {

@@ -247,6 +247,7 @@ export default function StartScreen() {
           () => fetchAccounts(queryClient),
           () => queryClient.getQueryData<KortixAccount[]>(projectKeys.accounts)
         );
+        if (cancelled) return;
         // Invites after accounts: the account list claims workspace invites,
         // so the pending list holds only what still needs an answer.
         const [resolution, invites] = await Promise.all([
@@ -285,10 +286,12 @@ export default function StartScreen() {
         }
         // No workspace: the upgrade screen shows the plan of the account the
         // user already holds (none for a new user: `/new` at once).
+        const createVerdicts = await fetchCreateVerdicts(queryClient, accounts, userId);
+        if (cancelled) return;
         const accountId = onboardingAccountId(
           accounts,
           useCurrentAccountStore.getState().selectedAccountId,
-          await fetchCreateVerdicts(queryClient, accounts, userId)
+          createVerdicts
         );
         useCurrentAccountStore.getState().setSelectedAccountId(accountId);
         if (destination.kind === 'welcome') {

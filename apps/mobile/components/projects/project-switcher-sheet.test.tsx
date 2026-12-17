@@ -223,7 +223,8 @@ describe('ProjectSwitcherSheet', () => {
     expect(sheetCalls).toContain('present');
     const labels = rows().map((r: any) => r.label);
     // No account headings, no account names as rows, no New account.
-    expect(labels).toEqual(['Acme', 'Globex', 'Globex Labs', 'Create workspace']);
+    // Workspace settings and Create workspace live once in the header controls.
+    expect(labels).toEqual(['Acme', 'Globex', 'Globex Labs']);
     expect(rows()[0].checked).toBe(true);
     expect(rows()[1].checked).toBe(false);
     // Every row presses; tapping the open workspace closes instead of re-navigating.
@@ -231,13 +232,15 @@ describe('ProjectSwitcherSheet', () => {
     expect(texts()).not.toContain('New account');
   });
 
-  test('inside a workspace: "Workspace settings" closes the sheet and opens the settings page', async () => {
+  test('inside a workspace: header "Workspace settings" closes the sheet and opens the settings page', async () => {
     workspaceRows = [ROW('p-1', 'Acme')];
     let opened = 0;
     await openAs({ currentProjectId: 'p-1', onOpenWorkspaceSettings: () => (opened += 1) });
-    const settings = rows().find((r: any) => r.label === 'Workspace settings');
-    expect(settings).toBeTruthy();
-    act(() => settings.onPress());
+    const settings = tree.root.findAll(
+      (n: any) => n.type === 'Button' && n.props.accessibilityLabel === 'Workspace settings',
+    );
+    expect(settings).toHaveLength(1);
+    act(() => settings[0].props.onPress());
     expect(sheetCalls).toContain('dismiss');
     expect(opened).toBe(1);
   });
@@ -249,10 +252,14 @@ describe('ProjectSwitcherSheet', () => {
     expect(texts()).not.toContain('No workspaces yet');
   });
 
-  test('no workspace: the empty line, and Create workspace stays', async () => {
+  test('no workspace: the empty line, and header Create workspace stays', async () => {
     await openAs();
     expect(texts()).toContain('No workspaces yet');
-    expect(rows().map((r: any) => r.label)).toEqual(['Create workspace']);
+    expect(rows()).toEqual([]);
+    const add = tree.root.findAll(
+      (n: any) => n.type === 'Button' && n.props.accessibilityLabel === 'Create workspace',
+    );
+    expect(add).toHaveLength(1);
   });
 
   test('every list failed: the error line with a retry', async () => {
@@ -267,7 +274,7 @@ describe('ProjectSwitcherSheet', () => {
     // Search shows always in the switcher (ux.md §3).
     expect(typeof searchInput).toBe('function');
     act(() => searchInput!('zzz'));
-    expect(rows().map((r: any) => r.label)).toEqual(['Create workspace']);
+    expect(rows()).toEqual([]);
     expect(texts()).toContain('No matches for "zzz"');
   });
 

@@ -100,42 +100,32 @@ export function SettingsHeader({
     else router.replace('/'); // the last project (app/index.tsx), never the list
   };
 
-  if (onClose) {
-    return (
-      <View
-        className="flex-row items-center gap-3 bg-background px-4 pb-3"
-        style={{ paddingTop: topPadding, minHeight: 56, zIndex: 1 }}>
-        <View style={{ width: HEADER_BUTTON_PT }}>
-          <CloseButton onPress={onClose} />
-        </View>
-        <Text
-          accessibilityRole="header"
-          className="flex-1 text-center text-[17px] leading-[22px] font-roobert-semibold text-foreground"
-          numberOfLines={1}>
-          {title}
-        </Text>
-        <View className="items-end" style={{ width: HEADER_BUTTON_PT }}>
-          {right ?? null}
-        </View>
-      </View>
-    );
-  }
+  const leftControl = onClose ? (
+    <CloseButton onPress={onClose} />
+  ) : onOpenMenu ? (
+    <MenuButton onPress={onOpenMenu} />
+  ) : (
+    <BackButton onPress={handleBack} />
+  );
 
   return (
     <View
-      className={cn('flex-row items-center gap-3 pb-3 px-4 bg-background')}
+      className="flex-row items-center gap-3 bg-background px-4 pb-3"
       // Above the page below: a pressed glass button grows past the row (the
       // system press response), and the list would draw over it.
       style={{ paddingTop: topPadding, minHeight: 56, zIndex: 1 }}>
-      {onOpenMenu ? <MenuButton onPress={onOpenMenu} /> : (
-        <BackButton onPress={handleBack} />
-      )}
+      <View className="items-start" style={{ minWidth: HEADER_BUTTON_PT }}>
+        {leftControl}
+      </View>
       <Text
-        className="flex-1 text-xl leading-6 font-roobert-medium text-foreground tracking-tight"
+        accessibilityRole="header"
+        className="flex-1 text-center text-[17px] leading-[22px] font-roobert-semibold text-foreground"
         numberOfLines={1}>
         {title}
       </Text>
-      {right ?? null}
+      <View className="items-end" style={{ minWidth: HEADER_BUTTON_PT }}>
+        {right ?? null}
+      </View>
     </View>
   );
 }
@@ -455,7 +445,7 @@ export function SettingsRow({
     ) : onPress && !destructive ? (
       <Icon
         as={external ? ArrowUpRight : ChevronRight}
-        className="text-muted-foreground/70"
+        className="text-muted-foreground"
         size={TRAILING_ICON_SIZE}
       />
     ) : null;
@@ -533,7 +523,9 @@ export function SettingsRow({
           </View>
         ) : null}
 
-        <View className="flex-1" onLayout={separated && measuresLabel ? onLabelLayout : undefined}>
+        <View
+          className={cn('flex-1', value && 'min-w-[96px]')}
+          onLayout={separated && measuresLabel ? onLabelLayout : undefined}>
           <View className="flex-row items-center">
             <Text
               className={cn(
@@ -549,7 +541,7 @@ export function SettingsRow({
             {labelAccessory != null ? <View className="ml-2 shrink-0">{labelAccessory}</View> : null}
             {badge ? (
               <View className="ml-2 rounded-full bg-destructive/15 px-2 py-0.5">
-                <Text className="font-roobert-medium text-[10px] text-destructive">{badge}</Text>
+                <Text className="font-roobert-medium text-xs text-destructive">{badge}</Text>
               </View>
             ) : null}
           </View>
@@ -563,7 +555,8 @@ export function SettingsRow({
         {value ? (
           <Text
             variant="muted"
-            className={cn('ml-3 max-w-[60%]', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
+            className={cn('ml-3 max-w-[48%] shrink', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
+            ellipsizeMode="tail"
             numberOfLines={1}>
             {value}
           </Text>
@@ -682,7 +675,7 @@ export function SettingsSelectRow<T extends string>({
                 <Text variant="muted" className={ROW_TEXT} numberOfLines={1}>
                   {chosen}
                 </Text>
-                <Icon as={CaretUpDown} size={TRAILING_ICON_SIZE} className="text-muted-foreground/70" />
+                <Icon as={CaretUpDown} size={TRAILING_ICON_SIZE} className="text-muted-foreground" />
               </Pressable>
             )}
           />

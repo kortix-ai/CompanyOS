@@ -78,18 +78,27 @@ const measure = () =>
 const types = () => tree!.root.findAll(() => true).map((node: { type: unknown }) => String(node.type));
 
 describe('TextShimmer while motion is on', () => {
-  for (const os of ['android', 'ios']) {
-    test(`${os}: draws the masked gradient sweep once the label is measured`, () => {
-      platform.OS = os;
-      act(() => {
-        tree = create(render('Working'));
-      });
-      expect(types()).not.toContain('masked-view');
-      measure();
-      expect(types()).toContain('masked-view');
-      expect(types()).toContain('linear-gradient');
+  test('ios: draws the masked gradient sweep once the label is measured', () => {
+    platform.OS = 'ios';
+    act(() => {
+      tree = create(render('Working'));
     });
-  }
+    expect(types()).not.toContain('masked-view');
+    measure();
+    expect(types()).toContain('masked-view');
+    expect(types()).toContain('linear-gradient');
+  });
+
+  test('android: pulses opacity on UI thread with no RNCMaskedView offscreen bitmap', () => {
+    platform.OS = 'android';
+    act(() => {
+      tree = create(render('Working'));
+    });
+    measure();
+    expect(types()).not.toContain('masked-view');
+    expect(types()).not.toContain('linear-gradient');
+    expect(repeats.length).toBeGreaterThan(0);
+  });
 
   test('OS reduce motion (live hook) draws the base text with no mask or gradient', () => {
     reduceMotion = true;
@@ -121,6 +130,7 @@ describe('a mounted shimmer whose contexts flip', () => {
     React.createElement(LoopMotionContext.Provider, { value }, render('Running command'));
 
   test('loop motion true -> false -> true switches sweep and still without a hook-count crash', () => {
+    platform.OS = 'ios';
     act(() => {
       tree = create(withLoop(true));
     });

@@ -71,10 +71,9 @@ export function DictationGlow({
     const history = levels.value;
     const latest = history[history.length - 1] ?? 0;
     return withTiming(latest, { duration: FOLLOW_MS, easing: Easing.out(Easing.quad) });
-  }, [reduceMotion]);
+  });
   const presence = useDerivedValue(
     () => withTiming(active ? 1 : 0, { duration: FADE_MS, easing: Easing.out(Easing.cubic) }),
-    [active],
   );
 
   const { width, height } = size;
@@ -84,8 +83,8 @@ export function DictationGlow({
   const reach = height * MAX_REACH;
   const center = vec(width / 2, height);
   const stretch = reach > 0 ? (width * 0.5) / reach : 1;
-  const wideRadius = useDerivedValue(() => reach * (0.7 + 0.3 * level.value), [reach]);
-  const coreRadius = useDerivedValue(() => reach * (0.4 + 0.45 * level.value), [reach]);
+  const wideRadius = useDerivedValue(() => reach * (0.7 + 0.3 * level.value));
+  const coreRadius = useDerivedValue(() => reach * (0.4 + 0.45 * level.value));
   const wideOpacity = useDerivedValue(() => presence.value * (0.55 + 0.45 * level.value));
   const coreOpacity = useDerivedValue(() => presence.value * (0.3 + 0.6 * level.value));
 

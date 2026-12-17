@@ -269,6 +269,24 @@ describe("an agent's key and a bot's key act inside their scope too: their confi
     expect(await save(wide.as, w, { 'workflows/x.md': 'X3\n' })).toMatchObject({ status: 200, body: { status: 'applied' } });
   });
 
+  test('an agent key whose scope leaves project.file.read out takes no "Can list" row in /Config (AD82); the agent\'s own key does', async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const { loadConfigPrincipal } = await import('../iam/path-access');
+    const { tokenCredential } = await import('../iam/actor');
+    /** The config rows the newest synthetic key's principal sees by name. */
+    const listedFor = async (serviceAccountId: string) => {
+      const [row] = await db.execute<{ token_id: string }>(sql`
+        select t.token_id::text from kortix.account_tokens t
+         where t.account_id = ${w.accountId} and t.name = 'synthetic-principal-key' order by t.created_at desc limit 1`);
+      const actor = { userId: serviceAccountId, accountId: w.accountId, credential: await tokenCredential(row!.token_id, w.accountId, null, undefined, serviceAccountId), ctx: {} };
+      return (await loadConfigPrincipal(actor, w.projectId, { general: true })).listed ?? [];
+    };
+    const open = await principalKey(w, { acts_as: 'agent', agent: 'writer' });
+    expect(await listedFor(open.serviceAccountId)).toEqual(['/Config']);
+    const narrow = await principalKey(w, { acts_as: 'agent', agent: 'writer' }, ['project.read']);
+    expect(await listedFor(narrow.serviceAccountId)).toEqual([]);
+  });
+
   test("a bot key: its creator grant (manage on /Config/agents/writer-edit.yaml) saves the agent's prompt with no key scope, and not with a scope that leaves project.agent.write out", async () => {
     const w = await workspaceAt('seeded', FILES);
     const open = await principalKey(w, { acts_as: 'bot', bot: 'synthetic-bot' });

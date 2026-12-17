@@ -41,6 +41,7 @@ export {
   FileExplorerSourceProvider,
   type ExplorerQueryResult,
   type FileExplorerSource,
+  type ListedAccessRequest,
 } from './project/explorer-source';
 export { gitRefExplorerSource } from './project/git-ref-explorer-source';
 export { useChangeRequestRecovery } from './project/hooks/use-change-request-recovery';

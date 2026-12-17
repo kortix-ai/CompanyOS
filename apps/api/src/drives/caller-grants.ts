@@ -19,7 +19,7 @@
 // module filters grants for a session itself.
 
 import type { Actor } from '../iam/actor';
-import { configPrincipalKind } from '../iam/path-access';
+import { configPrincipalKind, configPrincipalKindOf } from '../iam/path-access';
 import { type FolderGrant, grantReachesSessions, pathWithinFolder } from './folders';
 import { fileScopeOfSession } from './own-file-defaults';
 import { narrowOwnFolderGrants } from './own-files';
@@ -75,4 +75,16 @@ export async function callerGrants(stored: readonly FolderGrant[], caller: Grant
 export function adminRuleReaches(caller: { actor: Actor | null; bound: string | null; pathAccess: boolean }): boolean {
   if (!caller.pathAccess || !caller.bound || !caller.actor) return true;
   return configPrincipalKind(caller.actor.credential, null) !== 'agent';
+}
+
+/**
+ * A token that acts for an agent grant with no session to scope it (a
+ * personal token whose row carries an agent grant and no session id, as
+ * iam/path-access.ts `configPrincipalKindOf` reads it): it is not its person
+ * and no session plans its folders, so Files and its search give it nothing.
+ * A session-bound credential (`bound`) answers false: its session decides.
+ */
+export async function agentGrantWithoutSession(actor: Actor | null, bound: string | null): Promise<boolean> {
+  if (bound !== null || !actor || actor.credential.kind !== 'pat') return false;
+  return (await configPrincipalKindOf(actor)) === 'borrowed';
 }

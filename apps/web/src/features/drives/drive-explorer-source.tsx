@@ -12,7 +12,7 @@
 
 import type { FileNode } from '@kortix/ui/internal/files/types';
 import { FILE_SAVE_SUGGESTED, type FileContentResult, type FileSource } from '@kortix/ui/file-viewer';
-import type { ExplorerQueryResult, FileExplorerSource } from '@kortix/ui/files';
+import type { ExplorerQueryResult, FileExplorerSource, ListedAccessRequest } from '@kortix/ui/files';
 import { saveDriveFile, useDriveLimitMessage, useFolderAccess } from '@kortix/ui/files';
 import { useHeldWriteToast } from '@kortix/ui/internal/lib/held-write-toast';
 import { blobToFileContent, typedDriveBlob } from '@kortix/ui/internal/files/session-drive-files';
@@ -30,7 +30,7 @@ import {
 } from '@kortix/sdk';
 import { changeRequestsKey, driveFolderQueryOptions, qk, useFeatureFlag, useWorkspaceSearch } from '@kortix/sdk/react';
 import { useTranslations } from '@/i18n/use-translations';
-import { CONFIG_TREE_ROOT, isConfigTreePath } from './folder-audience';
+import { CONFIG_TREE_ROOT, isConfigTreePath, listedDecidingPath } from './folder-audience';
 import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { ScopedCache } from '@kortix/ui/internal/lib/storage/managed-storage';
 import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -223,6 +223,8 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
           absolute: e.path,
           type: e.type === 'dir' ? 'directory' : 'file',
           ignored: false,
+          // "Can list" (AD82): the name shows, and opening it asks for access.
+          ...(e.access === 'list' ? { listOnly: true } : {}),
         })),
     [entries, personalFolder, t],
   );
@@ -428,6 +430,25 @@ function useDriveMutation<TArgs>(
 
 const parentOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
 
+/**
+ * An item at "Can list" (AD82) asks for read on the path that decides it,
+ * the same request the API's 403 `list_only` carries; a person who manages
+ * it decides.
+ */
+function useDriveListedAccess(): ListedAccessRequest | null {
+  const { driveId, projectId } = useDriveFilesContext();
+  return useMemo(
+    () =>
+      projectId
+        ? {
+            workspaceId: projectId,
+            requestFor: (node: FileNode) => ({ resourceType: 'folder', resourceId: `${driveId}:${listedDecidingPath(toDrivePath(node.path))}`, level: 'read' }),
+          }
+        : null,
+    [driveId, projectId],
+  );
+}
+
 export const driveExplorerSource: FileExplorerSource = {
   capabilities: {
     write: true,
@@ -449,6 +470,7 @@ export const driveExplorerSource: FileExplorerSource = {
   },
   useFileViewerSource: useDriveFileViewerSource,
   useFileList: useDriveFileList,
+  useListedAccessRequest: useDriveListedAccess,
   // Files has no compute behind it to park.
   useReadinessParked: () => false,
   useGitStatus: () => ({ data: undefined }),

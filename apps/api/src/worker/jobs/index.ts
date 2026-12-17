@@ -70,6 +70,7 @@ import { startTunnelForwardExpiry, stopTunnelForwardExpiry } from './tunnel-forw
 import { startWorkspaceIdFillWorker, stopWorkspaceIdFillWorker } from './workspace-id-fill';
 import { startWorkspaceSplitWorker, stopWorkspaceSplitWorker } from './workspace-split';
 import { startLegacyCredentialBackfillWorker, stopLegacyCredentialBackfillWorker } from './legacy-credential-backfill';
+import { startAgentRoleBackfillWorker, stopAgentRoleBackfillWorker } from './agent-role-backfill';
 
 import { startSalesOutbox, stopSalesOutbox } from './sales-outbox';
 
@@ -95,6 +96,9 @@ export const JOBS: readonly Job[] = [
   // Move legacy LLM keys and connector rows to their canonical stores: at
   // boot, then daily. On by default on self-host, off on Kortix cloud.
   { ticks: { 'legacy-credential-backfill': 26 * HOUR }, start: startLegacyCredentialBackfillWorker, stop: stopLegacyCredentialBackfillWorker },
+  // AD86: every agent with no role gets the agent-default role: an hour after
+  // the term starts (the old replicas have drained), then daily.
+  { ticks: { 'agent-role-backfill': 26 * HOUR }, start: startAgentRoleBackfillWorker, stop: stopAgentRoleBackfillWorker },
   // Resume durable sandbox-provider migrations a stop left mid-flight.
   { ticks: { 'provider-transition': 30 * MIN }, start: startProviderTransitionWorker, stop: stopProviderTransitionWorker },
   { ticks: { 'app-deployments': 60 * MIN }, start: startAppDeploymentWorker, stop: stopAppDeploymentWorker },

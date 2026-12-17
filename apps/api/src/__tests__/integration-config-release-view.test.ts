@@ -45,6 +45,7 @@ const { app } = await import('../index');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { agentDefaultLikeTheSwitch } = await import('./helpers/agent-default-like-the-switch');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const commits = await import('../projects/git/commits');
 const { buildConfigRelease, CONFIG_RELEASE_FORMAT_V3, __clearConfigReleaseCachesForTests } = await import('../config-releases/builder');
@@ -206,8 +207,9 @@ async function setUp(label: string, metadata: Record<string, unknown>, projectRo
   await insertIntoView(db, accountMembers, [{ userId: person, accountId, accountRole: 'member' as const, isSuperAdmin: false }]);
   await insertIntoView(db, projectMembers, [{ accountId, projectId: w.projectId, userId: person, projectRole }]);
   const sa = {
-    alpha: await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'alpha' }),
-    beta: await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'beta' }),
+    // The role the path_access switch gives an agent with no role: this workspace stores the flag without it.
+    alpha: await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'alpha' })),
+    beta: await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'beta' })),
   };
   const session = async (agent: 'alpha' | 'beta' | 'default') => {
     const sessionId = crypto.randomUUID();

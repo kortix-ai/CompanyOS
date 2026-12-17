@@ -45,6 +45,7 @@ import { isHumanOnlyAction, toLegacyAction } from '@kortix/shared/workspace-acti
 import { ttlMemo } from '../shared/ttl-memo';
 import { keyScopeAllows } from './key-scope';
 import { AGENT_DEFAULT_CEILING, agentPrincipalDecision } from './agent-principal';
+import { agentMemberFallback, isAgentDefaultRoleKey } from './agent-default-role';
 import { agentListAllows } from './agent-scope';
 import {
   loadPermissionCatalog,
@@ -1070,6 +1071,9 @@ async function resolvePrincipalUncached(
     if (row.objectType !== null) continue;
     // The workspace form (R2b) reads as its role's scope (`workspace-scope.ts`).
     if (row.roleScopeType !== 'account' || grantScopeOf(row) !== 'account') continue;
+    // An account role makes a person a member. A service account never is one (IAM refuses it the role, 400): a row
+    // written anyway grants nothing, so no session that runs as a service account reaches account administration.
+    if (row.principalType === 'service_account') continue;
     const role = systemRoles.byId.get(row.roleId);
     if (role && accountRoleRank(role.key) > accountRoleRank(accountRoleKey)) {
       accountRoleKey = role.key;
@@ -1083,7 +1087,8 @@ async function resolvePrincipalUncached(
   const guestRoleId = accountRoleKey === 'guest' ? systemRoles.byKey.get('project:guest')?.roleId : undefined;
   for (const row of assignmentRows) {
     if (row.objectType !== null || row.roleScopeType !== 'project' || grantScopeOf(row) !== 'project' || !row.scopeId) continue;
-    if (row.roleKey === 'agent-user') continue;
+    // AD86: `agent-default` names the default ceiling of an agent with no role; it is no project role.
+    if (row.roleKey === 'agent-user' || isAgentDefaultRoleKey(row.roleKey)) continue;
     const teamLift = guestRoleId && row.principalType === 'group' && (row.roleKey === 'member' || row.roleKey === 'manager');
     const roleId = teamLift ? guestRoleId : row.roleId;
     const list = projectSystemRoleIds.get(row.scopeId);
@@ -1137,6 +1142,14 @@ async function resolvePrincipalUncached(
     )
     .limit(1);
   if (!sa) return null;
+
+  // AD86, fail closed: an agent that holds no live role row is a `member` of its workspace where `path_access` is on
+  // (agent-default-role.ts `agentMemberFallback`). An `agent-default` row is a row: the default reach stays.
+  if (customRows.length === 0 && assignmentRows.every((row) => row.objectType !== null || row.principalType !== 'service_account')) {
+    const workspace = await agentMemberFallback(pid, accountId);
+    const member = workspace ? systemRoles.byKey.get('project:member') : undefined;
+    if (workspace && member) projectSystemRoleIds.set(workspace, [member.roleId]);
+  }
 
   return {
     kind: 'service_account',

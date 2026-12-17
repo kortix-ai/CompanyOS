@@ -1318,11 +1318,11 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `extensions` | grant or map | — | Registered extensions that a session of the agent loads. `{ exclude: [...] }` grants every one but those. "*" (every name; alias `all`), "none" (default), a list of names, or `{ exclude: [names] }` for every name but those. |
 | `connectors` | grant | `none` | Connector slugs the agent may call. |
 | `connectors_required` | list | — | Connector slugs, a subset of `connectors`. Sessions do not check it. |
-| `policy_sets` | map | the base rules | Connector slug → the name of a policy set on that connector, or this agent's own set inline: `{ description, policies }`, at most 200 rules. A built-in connector (`kortix`, `kortix_toolbox`) takes an inline set with no declaration. See [Connector rules and approvals](#connector-rules-and-approvals). |
+| `policy_sets` | map | the base rules | Connector slug → the name of a policy set on that connector, or this agent's own set inline: `{ description, policies }`, at most 200 rules. A built-in connector (`kortix`, `kortix_toolbox`) takes an inline set with no declaration. On `kortix`, a rule whose `match` starts with `workspace.` names Kortix permissions (`workspace.session.start`, `workspace.*`): Allow grants them, the first matching rule decides, and no rule is Block. The agent's role caps them; `kortix validate --scopes` prints every name. See [Connector rules and approvals](#connector-rules-and-approvals). |
 | `accounts` | map | — | Connector slug → the accounts the agent runs as on that connector, 1 to 50, each `{ account, owner, policy_set, default }`. `account` is the account's label. `owner` is the user id of a private account's owner; leave it out for a shared account. `policy_set` is a set the connector declares, or `own` for this agent's inline set; leave it out for the base rules. `default: true` marks at most one. Not on the built-in connectors. With `path_access` on, it is what the agent runs as: turning it on writes each agent's accounts here, and every change applies. Only a private account's owner can add it, change its `policy_set` or make it the default; anyone who may edit the file can remove it. With it off, Kortix checks and keeps it, and the accounts an agent runs as are set on its Connectors page. |
 | `secrets` | grant | `none` | Secret names the agent's sandbox receives. |
 | `apps` | grant | `none` | App slugs the agent may open when the App's access is restricted or private. |
-| `kortix_permissions` | grant | `none` | Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions. See [Agents](/docs/guide#agents). |
+| `kortix_permissions` | grant | `none` | Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions. The older form: a workspace with Drive-style access writes the agent's Kortix permissions as rules in `policy_sets.kortix` (the switch converts this key), and every reader takes either form. See [Agents](/docs/guide#agents). |
 | `environment` | string | `default_environment` | The `environments` entry this agent's sessions run in, or `default` (the Kortix image, open internet). |
 | `space` | string | — | The space the agent works in (a key of the top-level `spaces` map, or a bare slug). Grouping only. |
 
@@ -1392,7 +1392,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `environments.<name>.network.allow` | list | — | Only these destinations, at most 56. `[]`: no internet. |
 | `environments.<name>.network.deny` | list | — | Open internet except these IPv4 addresses and CIDR ranges (each /8 or narrower). |
 | `environments.<name>.network.residential_proxy` | boolean or map | — | `true`, or `{ country: us }`: the sandbox's web traffic leaves through a residential IP address, billed per GB from credits. Kortix hosts and package registries connect directly. Sessions start only where the deployment offers it. Not part of the image. |
-| `environments.<name>.repos` | list | — | Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent's `kortix_permissions`. None by default. |
+| `environments.<name>.repos` | list | — | Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent's Kortix permissions (`kortix_permissions`, or an Allow rule in `policy_sets.kortix`). None by default. |
 | `environments.<name>.setup` | list | — | Steps run in order after the clones, each in its own login shell with the agent's secrets, in the first clone's folder (or `/workspace`). A `cd` does not carry to the next step. A failure stops the rest; the session keeps running. |
 
 #### triggers keys
@@ -9274,11 +9274,11 @@ An assignment is the one grant record: one principal (`user`, `group`, `service_
 | Method | What it does |
 | --- | --- |
 | `assignments.list(accountId, filter?)` | Live assignments. Filters: `principalType` with `principalId`, `scopeType`, `scopeId`, `objectType`, `objectId`, `roleId`, `includeExpired`. |
-| `assignments.create(accountId, { principal, scope, object?, expiresAt?, roleId \| roleKey })` · `assignments.revoke(accountId, assignmentId)` | Grant · revoke. `roleKey` names a built-in role: `owner`, `admin`, `member`, `guest`, `manager`, `agent-user`. A share of an agent with a person below the agent's role answers `201` with `warning` (`code: agent_role_above_person`, `agent_role`, `person_role`): they can act through the agent. An agent with no role counts as `owner`. `createWorkspaceResourceGrant` answers the same `warning`. |
+| `assignments.create(accountId, { principal, scope, object?, expiresAt?, roleId \| roleKey })` · `assignments.revoke(accountId, assignmentId)` | Grant · revoke. `roleKey` names a built-in role: `owner`, `admin`, `member`, `guest`, `manager`, `agent-default`, `agent-user`. A share of an agent with a person below the agent's role answers `201` with `warning` (`code: agent_role_above_person`, `agent_role`, `person_role`): they can act through the agent. An agent with no role counts as `owner`. `createWorkspaceResourceGrant` answers the same `warning`. |
 | `permissions.list(accountId)` · `permissions.forRole(…)` | The permission catalog (`action`, `scope_type`, `resource_type`, `delegable`, `description`, `area`, `level`, `implies`) · one role's permissions. |
 | `roles.list` · `.create` · `.update` · `.setPermissions` · `.remove` · `.usage` | Custom roles. Without the account's `rbac` entitlement the API returns `402 entitlement_required`. |
 | `groups.list` · `.get` · `.create` · `.update` · `.remove` · `groups.members.list` · `.add` · `.remove` | Groups and their members. |
-| `agentIdentities(accountId)` | Agent principals, to bind a role to an agent. |
+| `agentIdentities(accountId)` | Agent principals, to bind a role to an agent. An agent holds a workspace role, as a person does: a project role (`manager`, `member`) or a custom role. It never holds an account role (`owner`, `admin`): 400. `agent-default` ("Default for agents") is every permission an agent may hold. Giving it needs a writer who holds all of them (`403 grant_exceeds_own_access`). It replaces the agent's other roles, and any other role given later replaces it. It goes only to an agent's service account: `400 agent_default_agents_only` for a person, a team or a service account that is no agent. A transfer makes the workspace the target account's one workspace, and its agents act on that account: the caller must hold there every account action an agent may hold (of the built-in roles, `owner`), else `403 grant_exceeds_own_access`. With `path_access` on, an agent that holds no live role row is a `member`: a revoke, an expiry, a role delete or a workspace transfer can only narrow an agent. The switch to `path_access` gives each agent with no role the `agent-default` row first, so nothing changes at the switch. A workspace switched before that rule existed keeps the rule below until the daily `agent-role-backfill` job gives its agents the row. My Kortix never falls back to `member`: it keeps the rule below. With `path_access` off, no role reads as `agent-default`: a revoke, an expiry (on the row, or by granting the same role again with `expires_at`), the delete of a custom role or a transfer to another account (`POST /v1/workspaces/:id/transfer`) that leaves an agent with a role holding none needs a writer who holds every agent action (`403 grant_exceeds_own_access`). Give the new role first, then revoke the old one. Only a person changes an agent's role: a session that acts as an agent gets `403 agent_role_person_only`. A save by an agent session gives a new agent `member` and changes no other agent role. A renamed agent gets a copy of its role under the new name; the old name keeps its own. |
 | `oauthClients.list` · `.get` · `.create` · `.update` · `.rotateSecret` · `.remove` | Sign in with Kortix clients. The API returns the secret once, on `create` and on `rotateSecret`. |
 | `can(accountId, userId, { action, resourceType?, resourceId? })` · `canBatch(accountId, userId, probes)` | Whether a principal may do one action · many actions in one request, answers in input order. An unknown action returns `400`. |
 
@@ -10126,7 +10126,7 @@ agents:
     kortix_permissions: [session.list]
 ```
 
-`project.session.list` and `workspace.session.list` name the same permission. The agent's IAM ceiling must also allow it when a custom role is bound. The permission does not cross the credential's project/workspace or account boundary.
+`project.session.list` and `workspace.session.list` name the same permission. The agent's role must also hold it. The permission does not cross the credential's project/workspace or account boundary.
 
 Use `kortix sessions ls` or `GET /v1/projects/<workspace_id>/sessions`. Follow the response's `X-Next-Cursor` header as `cursor` to read subsequent pages. Existing filters still apply. Unrelated sessions are inventory entries only: `can_access` is false and conversation names, prompts, labels and metadata stay redacted. This grant does not permit transcript reads, session prompts, lifecycle changes, sharing changes, deleted-session recovery, or access to another workspace. Those operations retain their existing permissions and session visibility checks. Agents without this grant retain their existing enumeration behavior.
 
@@ -10153,3 +10153,52 @@ scalar `"*"` and `"all"` keep their existing global meaning. Exact entries can b
 Groups resolve against the current permission registry when the grant is loaded. Future grantable leaves
 under that prefix are included on the next grant resolution; already minted credentials retain their resolved list.
 Existing explicit lists do not change. Role ceilings, human-only exclusions and workspace boundaries still apply.
+
+### Kortix permissions as rules (Drive-style access)
+
+In a workspace with Drive-style access, an agent's Kortix permissions are rules of its own set on the `kortix`
+connector, and the agent's workspace role is their ceiling. Turning Drive-style access on converts every agent's
+`kortix_permissions` in the same version, and every Kortix write there (the agent page, the API, the CLI, a change
+request built by Kortix) saves the rules. Every other workspace keeps `kortix_permissions`. Every reader takes both
+forms; an agent block that holds both is an error.
+
+```yaml
+agents:
+  worker:
+    prompt: Help with sessions.
+    policy_sets:
+      kortix:
+        policies:
+          - { match: workspace.session.*, action: always_run }
+          - { match: workspace.gitops.read, action: always_run }
+          - { match: workspace.*, action: block }
+```
+
+A rule whose `match` starts with `workspace.` names permissions, not operations. `*` matches any run of characters,
+dots included: `workspace.*` matches every permission an agent may hold, and `workspace.session.*` the session
+permissions and their nested groups. The first rule that matches a permission decides it: Allow (`always_run`) or
+Block (`block`). A permission no rule matches is blocked, and no permission rule is Off. Ask (`require_approval`) on
+a permission rule is an error: Ask is set on an operation's rule. A `match` holds at most 200 characters and a set at
+most 300 permission rules; past either bound validation errs, and a file that skipped it fails closed (that Allow
+matches nothing, that Block matches every permission, more rules grant nothing). The conversion is exact: `"*"` becomes
+`{ match: "workspace.*", action: always_run }`, and a list becomes one Allow rule per permission it grants, then
+`{ match: "workspace.*", action: block }`. A key the rules cannot say exactly (beside a shared `kortix` set, with an
+entry that grants nothing) stays, and `POST /v1/workspaces/<workspace_id>/manifest/validate` says why.
+
+In either form you give an agent only the Kortix permissions you hold yourself, an action only a person takes
+included. Every save of an agent file through Kortix checks it: `PUT
+/v1/workspaces/<workspace_id>/agents/<name>/config`, `PUT .../default-agent`, `POST .../config/changes` (the CLI), `PUT
+.../files/content` (the file editor) and a change request's merge. A save that adds a permission you do not hold
+answers `403 grant_exceeds_own_access` naming it, as `POST .../agents/<name>/grants` does. Two saves widen more than
+one agent. A save that removes every agent from the `agents` map runs every agent with no restriction, so it needs a
+writer who holds every action an agent may hold. A save that names `default_agent`, where none was or another agent
+was, gives a `default` session that agent's grant; a save that removes it runs a `default` session with no
+restriction. `workspace.session.list` is an agent's action: no role a person holds carries it. A person who lists
+every session of the workspace (`workspace.members.manage`) may give it. My Kortix counts as an agent: turning it on
+(`builtin_agents.my_kortix: true`) gives it every action an agent may hold, so it needs a writer who holds them all. A
+change of the workspace's default branch or manifest path makes another manifest the one every session runs, so
+`PATCH /v1/workspaces/<workspace_id>` compares that manifest with the one served now, with the same rule. It reads
+the new branch's tip before the comparison and after the update: a branch that moved in between keeps the old default
+branch and manifest path and answers `409 served_root_moved`. The file
+editor reads both manifests at the branch tip and commits on that tip only: a branch that moved in between answers
+`409`.

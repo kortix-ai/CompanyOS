@@ -258,6 +258,19 @@ describe('the sign-in token route judges the agent the session runs (Strix revie
     expect(await read(switched)).toBe(404);
   });
 
+  test('Strix review 24: a switched session manages none of the Apps its old agent made: reading or changing the access policy answers 404; the session of that agent manages it', async () => {
+    const madeAppId = await seedApp(`made-${crypto.randomUUID().slice(0, 8)}`, 'private', makerSa);
+    const access = `/v1/projects/${workspace.project_id}/apps/${madeAppId}/access`;
+    const change = (secret: string) =>
+      app.request(access, { method: 'PATCH', headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'project' }) });
+    expect((await call('GET', access, await mintFor(makerSa, 'maker'))).status).toBe(200);
+    const switched = await mintFor(makerSa, 'other');
+    const read = (await call('GET', access, switched)).status;
+    const changed = (await change(switched)).status;
+    const [stored] = await db.select({ accessMode: apps.accessMode }).from(apps).where(eq(apps.appId, madeAppId));
+    expect({ read, changed, mode: stored?.accessMode }).toEqual({ read: 404, changed: 404, mode: 'private' });
+  });
+
   test('a restricted App whose allow-list names the running agent gives its session a token (AD90)', async () => {
     const listedAppId = await seedApp(`listed-${crypto.randomUUID().slice(0, 8)}`, 'restricted', crypto.randomUUID());
     await db.insert(appAgentAccessGrants).values({ appId: listedAppId, serviceAccountId: otherSa });

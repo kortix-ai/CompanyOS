@@ -88,13 +88,13 @@ describe('file preview modal header', () => {
 });
 
 describe('file preview modal at "Can list" (AD82)', () => {
-  const render = (listed: FileSource['useListedRefusal']) =>
+  const render = (listed: FileSource['useListedRefusal'], path = '/Config/kortix.yaml') =>
     renderToStaticMarkup(
       <QueryClientProvider client={new QueryClient()}>
         <FilePreviewModal
-          selectedFilePath="/Config/kortix.yaml"
+          selectedFilePath={path}
           panelMode="viewer"
-          filePathList={['/Config/kortix.yaml']}
+          filePathList={[path]}
           currentFileIndex={0}
           onClose={() => {}}
           onNext={() => {}}
@@ -116,6 +116,14 @@ describe('file preview modal at "Can list" (AD82)', () => {
     expect(html).not.toContain('Failed to load file');
     expect(html).not.toContain('aria-label="Download"');
     expect(html).not.toContain('aria-label="Version history"');
+  });
+
+  test('a Markdown file seen by name only offers no source toggle: there is no content to show', () => {
+    const refusal = () => ({ workspaceId: 'synthetic-workspace', request: { resourceType: 'folder' as const, resourceId: 'synthetic-drive:/Handbook/notes.md', level: 'read' as const } });
+    const html = render(refusal, '/Handbook/notes.md');
+    expect(html).toContain('Request access to notes.md');
+    expect(html).not.toContain('aria-label="View source"');
+    expect(html).not.toContain('aria-label="Preview"');
   });
 
   test('any other file keeps its content, Download and Version history', () => {

@@ -444,7 +444,7 @@ export function FilePreviewModal({
       <div className="flex shrink-0 items-center gap-1">
         {/* The editor's unsaved state, Save and Discard (FileContentRenderer portals them here). */}
         <div ref={editSlotRef} className="flex items-center empty:hidden" />
-        {isMarkdownFile && (
+        {isMarkdownFile && !listed && (
           <Hint
             label={
               markdownPreview

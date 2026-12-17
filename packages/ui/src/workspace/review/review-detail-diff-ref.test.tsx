@@ -167,9 +167,10 @@ const settle = () =>
 async function mount(headRef: string) {
   host = document.createElement('div');
   document.body.appendChild(host);
-  root = createRoot(host);
+  const mounted = createRoot(host);
+  root = mounted;
   await act(async () => {
-    root!.render(
+    mounted.render(
       <QueryClientProvider client={client}>
         <ProjectFilesProvider value={{ projectId: 'p1', ref: '', defaultBranch: 'main' }}>
           <ReviewDetail
@@ -207,6 +208,8 @@ describe('a cold Review pane for a change', () => {
     // The file list and the counts both come from that diff (the item itself reports no files).
     expect(text()).toContain('footer-links.tsx');
     expect(text()).toContain('1 file+2−1');
+    // The merge control stays; the patch the preview renders is the one read.
+    expect(text()).toContain('Merge it');
     expect(diffEntry()).toEqual({ diff: DIFF });
   });
 

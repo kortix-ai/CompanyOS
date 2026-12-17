@@ -1248,8 +1248,12 @@ export async function syncPrivateChannelGrants(drive: DriveRow): Promise<number>
   return removed;
 }
 
-/** The private channel folder of the session's channel (`/Channels/<space_id>`); null for a session in any other space or none. */
-export async function sessionPrivateChannelFolder(sessionId: string): Promise<string | null> {
+/**
+ * The private channel folder of the session's channel (`/Channels/<space_id>`); null for a session in any other space or none.
+ * With `guests` (the mount, `planSessionDrives`): AD88 (Strix review 13), a session a guest reaches mounts it only when
+ * each guest of its chain is a named member of the channel; null for a chain a guest reached with none in it now.
+ */
+export async function sessionPrivateChannelFolder(sessionId: string, guests?: { marked: boolean; guests: readonly string[] }): Promise<string | null> {
   const [row] = await db
     .select({ spaceId: projectSpaces.spaceId, kind: projectSpaces.kind, visibility: projectSpaces.visibility })
     .from(projectSessions)
@@ -1257,6 +1261,7 @@ export async function sessionPrivateChannelFolder(sessionId: string): Promise<st
     .where(eq(projectSessions.sessionId, sessionId))
     .limit(1);
   if (row?.kind !== 'channel' || row.visibility !== 'private') return null;
+  if (guests?.marked && !(await allNamedMembers(projectSpaceMembers, row.spaceId, guests.guests))) return null;
   return privateFolderOfSpace(row.spaceId);
 }
 
@@ -1789,7 +1794,7 @@ export async function planSessionDrives(input: {
   const [{ state, agentId }, groupIds, channelFolder, privateChannelFolders, channelSpaceFolder, groupFolder] = await Promise.all([
     projectDriveState(projectId).then(async (s) => ({ state: s, agentId: s.sharedDrives && !guestAlone ? await agentServiceAccountId(accountId, projectId, agentName) : null })),
     owner ? groupIdsOf(owner, accountId) : Promise.resolve(new Set<string>()),
-    sessionPrivateChannelFolder(sessionId),
+    sessionPrivateChannelFolder(sessionId, chain),
     projectPrivateChannelFolders(projectId),
     sessionSpaceFolder(accountId, projectId, sessionId, grants),
     sessionGroupFolder(projectId, sessionId),

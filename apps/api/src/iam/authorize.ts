@@ -319,11 +319,7 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
   // which lifts enforcement.
   if (rec.accountSsoRequired) return deny('sso_required');
 
-  // 5. Super-admin. Above the MFA gate on purpose: flipping account MFA must
-  // never be able to lock an account out permanently.
-  if (rec.isSuperAdmin) return allow('super_admin');
-
-  // AD88 (Strix reviews 9 to 12): while a guest stands in a session token's request chain, the session acts under
+  // AD88 (Strix reviews 9 to 13): while a guest stands in a session token's request chain, the session acts under
   // the guest allow-list, whatever its agent's grant, ceiling or bound roles: it reads what is shared, chats, and uses
   // shared agents and Apps. Every session credential: governed (step 5a), an activated ungoverned one that steps 7/8
   // decide as its service account, and one with no service account (a `pat` bound to a session, which steps 7/8
@@ -343,6 +339,11 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
       }
     }
   }
+  // Above the super-admin bypass, as HUMAN_ONLY: the creator's bypass must not pass to a session a guest steers.
+
+  // 5. Super-admin. Above the MFA gate on purpose: flipping account MFA must
+  // never be able to lock an account out permanently.
+  if (rec.isSuperAdmin) return allow('super_admin');
 
   // 5a. AGENT PRINCIPAL (every governed grant, and every token that names its
   // own agent: a run nobody drives). The

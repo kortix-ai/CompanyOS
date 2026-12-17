@@ -105,7 +105,7 @@ import { reachBeforeTurn } from '../projects/session-lifecycle/turn-reach';
 import { bindSessionTurnIdentity } from '../projects/lib/on-behalf-of';
 import { flushAuditEvents, recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
-import { ensureProjectDrive, planSessionDrives, sessionGroupOf, sessionSpaceFolder, setFolderGrant } from '../drives/service';
+import { ensureProjectDrive, planSessionDrives, sessionGroupOf, sessionPrivateChannelFolder, sessionSpaceFolder, setFolderGrant } from '../drives/service';
 import { insertIntoView } from './helpers/compat-views';
 import { removeSeeded, seedProject, type SeededProject } from './helpers/integration-fixtures';
 
@@ -1287,6 +1287,64 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
       expect((await authorize(scout, 'project.file.read', project)).allowed).toBe(true);
     } finally {
       await db.delete(projectSessionGrants).where(inArray(projectSessionGrants.sessionId, Object.values(ids)));
+    }
+  });
+
+  test("Strix review 13: the account's super admin's session a guest reaches acts under the allow-list too: the bypass does not pass to it", async () => {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted', metadata: {}, createdBy: OWNER, agentName: 'worker', sessionId, branchName: sessionId });
+    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${sessionId.slice(0, 8)}`, status: 'active' });
+    await db.insert(projectSessionGrants).values({ sessionId, principalType: 'member', principalId: GUEST });
+    await db.execute(sql`update kortix.account_memberships set is_super_admin = true where account_id = ${sole.account_id}::uuid and user_id = ${OWNER}::uuid`);
+    clearAuthorizeCaches();
+    const project = { type: 'project', id: sole.project_id } as const;
+    try {
+      const minted = await createAccountToken({ accountId: sole.account_id, userId: OWNER, projectId: sole.project_id, sessionId, onBehalfOfUserId: OWNER, name: 'guest-closures-super' });
+      const actor = await actorForToken(OWNER, sole.account_id, minted.tokenId, { sessionId });
+      expect((await authorize(actor, 'project.trigger.create', project)).reason).toBe('guest_boundary');
+      expect((await authorize(actor, 'member.invite', { type: 'account' })).allowed).toBe(false);
+    } finally {
+      await db.execute(sql`update kortix.account_memberships set is_super_admin = false where account_id = ${sole.account_id}::uuid and user_id = ${OWNER}::uuid`);
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
+      clearAuthorizeCaches();
+    }
+  });
+
+  test('Strix review 13: a private channel folder mounts in a session a guest reaches only when the channel names that guest', async () => {
+    const PRIVATE = crypto.randomUUID();
+    const NAMING = crypto.randomUUID();
+    await db.insert(projectSpaces).values([
+      { spaceId: PRIVATE, accountId: sole.account_id, projectId: sole.project_id, kind: 'channel', slug: `r13-${PRIVATE.slice(0, 6)}`, name: 'r13', createdBy: MEMBER, visibility: 'private' },
+      { spaceId: NAMING, accountId: sole.account_id, projectId: sole.project_id, kind: 'channel', slug: `r13n-${NAMING.slice(0, 6)}`, name: 'r13n', createdBy: MEMBER, visibility: 'private' },
+    ]);
+    await db.insert(projectSpaceMembers).values([
+      { spaceId: PRIVATE, userId: MEMBER, addedBy: MEMBER },
+      { spaceId: NAMING, userId: MEMBER, addedBy: MEMBER },
+      { spaceId: NAMING, userId: GUEST, addedBy: MEMBER },
+    ]);
+    const ids = { plain: crypto.randomUUID(), shared: crypto.randomUUID(), naming: crypto.randomUUID() };
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'private' as const, metadata: {}, createdBy: MEMBER, agentName: 'worker' };
+    await db.insert(projectSessions).values([
+      { ...base, sessionId: ids.plain, branchName: ids.plain, spaceId: PRIVATE },
+      { ...base, sessionId: ids.shared, branchName: ids.shared, spaceId: PRIVATE },
+      { ...base, sessionId: ids.naming, branchName: ids.naming, spaceId: NAMING },
+    ]);
+    await db.insert(projectSessionGrants).values({ sessionId: ids.shared, principalType: 'member', principalId: GUEST });
+    const mounted = async (sessionId: string) =>
+      (await planSessionDrives({ accountId: sole.account_id, projectId: sole.project_id, sessionId, bootingUserId: MEMBER, agentName: 'worker', slots: 16 })).mounts.map((m) => m.path);
+    try {
+      const privateFolder = await sessionPrivateChannelFolder(ids.plain);
+      expect(privateFolder).not.toBeNull();
+      expect(await mounted(ids.plain)).toContain(privateFolder!);
+      // Shared with a guest the channel does not name: its folder stays out.
+      expect(await mounted(ids.shared)).not.toContain(privateFolder!);
+      // The guest is a named member of this channel: its folder mounts.
+      expect(await mounted(ids.naming)).toContain((await sessionPrivateChannelFolder(ids.naming))!);
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, ids.shared));
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, Object.values(ids)));
+      await db.delete(projectSpaceMembers).where(inArray(projectSpaceMembers.spaceId, [PRIVATE, NAMING]));
+      await db.delete(projectSpaces).where(inArray(projectSpaces.spaceId, [PRIVATE, NAMING]));
     }
   });
 

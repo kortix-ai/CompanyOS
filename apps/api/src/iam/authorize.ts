@@ -329,10 +329,18 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
   // decide as its service account, and one with no service account (a `pat` bound to a session, which steps 7/8
   // decide as its user). The chain is read for every such request, an allowed action too: the read marks a session
   // a guest reaches (`guestChainOf`), so the mark stays after the guest's reach ends.
+  // An allowed action of a session whose agent stands in for no guest of the chain (`guestVerdictOf` alone: the
+  // agent is not shared with the guest) reads only what the guest reads: the guest's own verdict too. A chain a
+  // guest reached that holds no guest now keeps the list alone: nobody it could leak to reaches the session.
   if (binding && isAgentSessionToken(actor, binding)) {
     const projectId = (obj.type === 'project' ? obj.id : null) ?? binding.projectId;
-    if (projectId && (await guestInChain(actorChain(actor, binding.sessionId ?? null, projectId, binding))) && !GUEST_CHAIN_ALLOWED.has(toLegacyAction(action))) {
-      return deny('guest_boundary');
+    const chain = projectId ? await guestChainOf(actorChain(actor, binding.sessionId ?? null, projectId, binding)) : null;
+    if (projectId && chain?.marked) {
+      if (!GUEST_CHAIN_ALLOWED.has(toLegacyAction(action))) return deny('guest_boundary');
+      const verdict = await guestVerdictOf(chain, actor.accountId, projectId, { name: binding.agentGrant?.agent ?? chain.agentName ?? null });
+      if (verdict.alone && verdict.guest && !(await authorizeDecision(actorForUser(verdict.guest, actor.accountId), action, obj)).allowed) {
+        return deny('guest_boundary');
+      }
     }
   }
 
@@ -1386,6 +1394,8 @@ export interface GuestChain {
   guests: string[];
   /** A guest stood in the chain before (`project_sessions.guest_reached_at`, sticky), up the starters. */
   marked: boolean;
+  /** The session's agent by name (its row), when the chain has a session. */
+  agentName?: string | null;
 }
 
 /**
@@ -1406,13 +1416,13 @@ export async function guestChainOf(input: ChainInput): Promise<GuestChain> {
   return requestMemo(key, async () => {
     const chain = input.sessionId
       ? await sessionChainPeople(input.accountId, input.projectId, input.sessionId)
-      : { people: [], marked: false, anyGuest: true };
+      : { people: [], marked: false, anyGuest: true, agentName: null };
     const people = [...new Set([...callers, ...chain.people])];
     // An account that holds no guest role has no guest to find: no person is read.
     const verdicts = chain.anyGuest ? await Promise.all(people.map((id) => userIsGuestIn(id, input.accountId, input.projectId))) : people.map(() => false);
     const guests = people.filter((_, i) => verdicts[i]);
     if (input.sessionId && guests.length > 0 && !chain.marked) await markGuestReached(input.projectId, input.sessionId);
-    return { guests, marked: chain.marked || guests.length > 0 };
+    return { guests, marked: chain.marked || guests.length > 0, agentName: chain.agentName };
   });
 }
 
@@ -1448,7 +1458,11 @@ export async function guestInChain(input: ChainInput): Promise<boolean> {
  * starters, and whether one of them carries the guest mark. Raw SQL: suites
  * stub `@kortix/db` with explicit export lists.
  */
-async function sessionChainPeople(accountId: string, projectId: string, sessionId: string): Promise<{ people: string[]; marked: boolean; anyGuest: boolean }> {
+async function sessionChainPeople(
+  accountId: string,
+  projectId: string,
+  sessionId: string,
+): Promise<{ people: string[]; marked: boolean; anyGuest: boolean; agentName: string | null }> {
   const starter = (a: string) => sql.raw(`coalesce(${a}.parent_session_id, ${a}.metadata->>'spawned_by_session')`);
   const result = await db.execute(sql`
     with recursive chain(session_id, starter, created_by, group_id, space_id, marked, depth) as (
@@ -1489,12 +1503,14 @@ async function sessionChainPeople(accountId: string, projectId: string, sessionI
            ) as "people",
            exists (select 1 from kortix.role_assignments ra
                      join kortix.roles r on r.role_id = ra.role_id
-                    where ra.account_id = ${accountId}::uuid and r.account_id is null and r.key = 'guest') as "anyGuest"
+                    where ra.account_id = ${accountId}::uuid and r.account_id is null and r.key = 'guest') as "anyGuest",
+           (select s0.agent_name from kortix.project_sessions s0
+             where s0.session_id = ${sessionId} and s0.project_id = ${projectId}::uuid) as "agentName"
       from chain c`);
-  type Row = { marked: boolean; people: string[] | null; anyGuest: boolean };
+  type Row = { marked: boolean; people: string[] | null; anyGuest: boolean; agentName: string | null };
   const rows = (result as unknown as { rows?: Row[] }).rows ?? (result as unknown as Row[]);
   // No session row: no people, and the callers are still read.
-  return { people: rows[0]?.people ?? [], marked: rows[0]?.marked === true, anyGuest: rows[0]?.anyGuest !== false };
+  return { people: rows[0]?.people ?? [], marked: rows[0]?.marked === true, anyGuest: rows[0]?.anyGuest !== false, agentName: rows[0]?.agentName ?? null };
 }
 
 /** How far up the chain of starters {@link sessionChainPeople} reads (drives/session-reach.ts `STARTER_DEPTH`). */

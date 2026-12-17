@@ -1264,6 +1264,32 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     }
   });
 
+  test("an allowed read of a member's worker session a guest reaches is the guest's read: worker is not shared with the guest, so the repository stays closed; scout, shared with them, keeps it", async () => {
+    const ids = { worker: crypto.randomUUID(), scout: crypto.randomUUID() };
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted' as const, metadata: {}, createdBy: MEMBER };
+    await db.insert(projectSessions).values([
+      { ...base, sessionId: ids.worker, branchName: ids.worker, agentName: 'worker' },
+      { ...base, sessionId: ids.scout, branchName: ids.scout, agentName: 'scout' },
+    ]);
+    await db.insert(sessionSandboxes).values(Object.values(ids).map((sessionId) => ({ sandboxId: crypto.randomUUID(), sessionId, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${sessionId.slice(0, 8)}`, status: 'active' as const })));
+    await db.insert(projectSessionGrants).values(Object.values(ids).map((sessionId) => ({ sessionId, principalType: 'member' as const, principalId: GUEST })));
+    const project = { type: 'project', id: sole.project_id } as const;
+    const tokenOf = async (sessionId: string, agent: string, serviceAccountId: string) => {
+      const minted = await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId, serviceAccountId, onBehalfOfUserId: MEMBER, name: 'guest-closures-reads', agentGrant: { agent, permissions: 'all', connectors: [], env: 'all' } as never });
+      return actorForToken(MEMBER, sole.account_id, minted.tokenId, { sessionId });
+    };
+    try {
+      const worker = await tokenOf(ids.worker, 'worker', WORKER_SA);
+      expect((await authorize(worker, 'project.file.read', project)).reason).toBe('guest_boundary');
+      expect((await authorize(worker, 'project.gitops.read', project)).reason).toBe('guest_boundary');
+      expect((await authorize(worker, 'project.read', project)).allowed).toBe(true);
+      const scout = await tokenOf(ids.scout, 'scout', SCOUT_SA);
+      expect((await authorize(scout, 'project.file.read', project)).allowed).toBe(true);
+    } finally {
+      await db.delete(projectSessionGrants).where(inArray(projectSessionGrants.sessionId, Object.values(ids)));
+    }
+  });
+
   test("Strix review 10: a guest's session of an activated, ungoverned agent administers nothing with the agent's bound roles", async () => {
     const OPS_SA = crypto.randomUUID();
     const opsSession = crypto.randomUUID();
@@ -1296,6 +1322,8 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     expect((await authorize(guest, 'account.read', { type: 'account' })).allowed).toBe(true);
     // Writes are absent from the guest allow-list (Strix review 11): the repository write too.
     expect((await authorize(guest, 'project.file.write', project)).reason).toBe('guest_boundary');
-    expect((await authorize(guest, 'project.file.read', project)).allowed).toBe(true);
+    // ops is not shared with the guest: its reads are the guest's, and a guest reads no repository.
+    expect((await authorize(guest, 'project.file.read', project)).reason).toBe('guest_boundary');
+    expect((await authorize(guest, 'project.read', project)).allowed).toBe(true);
   });
 });

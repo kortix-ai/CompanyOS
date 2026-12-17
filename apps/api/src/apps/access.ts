@@ -203,21 +203,44 @@ export async function appAccessibleToAgentSession(
     sessionId: principal.sessionId,
   });
   const verdict = await authorize(actor, PROJECT_ACTIONS.PROJECT_APP_READ, { type: 'project', id: app.projectId });
-  // Only the agent's own service account made it. A session that acts as its
-  // person does not open every App that person made.
-  const acting = actingPrincipal(actor);
-  // AD90: the allow-list names an agent by its service account, the identity a session of it acts as.
-  const agentId = await sessionAgentServiceAccount(app, principal.agentGrant.agent, acting);
+  return agentSessionMayOpenApp(app, { acting: actingPrincipal(actor), grant: principal.agentGrant, userId: principal.userId, appReadAllowed: verdict.allowed });
+}
+
+type AgentSessionApp = { appId: string; accountId: string; projectId: string; accessMode: string; slug?: string | null; createdBy?: string | null };
+
+/**
+ * {@link agentAppAccessDecision} for an agent session, with its inputs read
+ * one way: the App gate ({@link appAccessibleToAgentSession}) and the sign-in
+ * token route (./capability-routes.ts) both call it (Strix review 9).
+ * - `madeByAgent`: the running agent's own service account made the App, never
+ *   the one a switched session was minted for (Strix review 7). A session that
+ *   acts as its person does not open every App that person made.
+ * - `sharedWithAgent`: a restricted App's allow-list names the running agent (AD90).
+ * - `guest`: the launcher's guest verdict (AD88, {@link sessionGuestOf}).
+ * `acting`: the principal the session's token acts as (`actingPrincipal`).
+ */
+export async function agentSessionMayOpenApp(
+  app: AgentSessionApp,
+  session: { acting: { type: string; id: string }; grant: AgentGrant; userId: string; appReadAllowed: boolean },
+): Promise<boolean> {
+  const mode = app.accessMode as AppAccessMode;
+  const agentId = await sessionAgentServiceAccount(app, session.grant.agent, session.acting);
   return agentAppAccessDecision({
-    // Strix review 7: the running agent's own account, never the one a switched session was minted for.
-    madeByAgent: acting.type === 'service_account' && agentId !== null && agentId === app.createdBy,
+    madeByAgent: session.acting.type === 'service_account' && agentId !== null && agentId === app.createdBy,
     sharedWithAgent: mode === 'restricted' && agentId !== null && (await loadAppAgentGrants(app.appId)).includes(agentId),
     mode,
     slug: app.slug,
-    grant: principal.agentGrant,
-    appReadAllowed: verdict.allowed,
-    guest: await sessionGuestOf(principal.userId, app, principal.agentGrant.agent),
+    grant: session.grant,
+    appReadAllowed: session.appReadAllowed,
+    guest: await sessionGuestOf(session.userId, app, session.grant.agent),
   });
+}
+
+/** AD90: a restricted App's allow-list names the agent an agent session runs, so the session sees the App (./route-access.ts). */
+export async function agentSessionListedOnApp(app: AgentSessionApp, grant: AgentGrant, acting: { type: string; id: string }): Promise<boolean> {
+  if (app.accessMode !== 'restricted') return false;
+  const agentId = await sessionAgentServiceAccount(app, grant.agent, acting);
+  return agentId !== null && (await loadAppAgentGrants(app.appId)).includes(agentId);
 }
 
 /**

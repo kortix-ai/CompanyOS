@@ -73,7 +73,7 @@ import {
 } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { app } from '../index';
-import { actorForUser } from '../iam/actor';
+import { actorForToken, actorForUser } from '../iam/actor';
 import { authorize, clearAuthorizeCaches, listAccessible, userIsGuestIn, workspaceRoleFor } from '../iam/authorize';
 import { listAssignments } from '../iam/assignments';
 import { filterSessionRecipients, loadSessionAccessRows, mayPromptSessions, maySeeSessions } from '../notifications/access';
@@ -95,6 +95,7 @@ import { kortixAgentMcpUrl } from '../connectors/kortix-agent/host';
 import { principalMayUseConnector } from '../connectors/principal-access';
 import { flushAuditEvents, recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
+import { sessionGroupOf } from '../drives/service';
 import { insertIntoView } from './helpers/compat-views';
 import { removeSeeded, seedProject, type SeededProject } from './helpers/integration-fixtures';
 
@@ -565,6 +566,34 @@ describe('a role change leaves no row above the new rung (finding 4)', () => {
   });
 });
 
+describe('Strix review 9: a session in a workspace Space that reaches a guest mounts no Space folder', () => {
+  const GUEST_TEAM = crypto.randomUUID();
+  const sessions = { guest: crypto.randomUUID(), team: crypto.randomUUID(), member: crypto.randomUUID() };
+
+  beforeAll(async () => {
+    await db.insert(accountGroups).values({ groupId: GUEST_TEAM, accountId: sole.account_id, name: 'Synthetic guest team' });
+    await db.insert(accountGroupMembers).values({ groupId: GUEST_TEAM, userId: GUEST });
+    const base = { accountId: sole.account_id, projectId: sole.project_id, createdBy: CREATOR, visibility: 'restricted' as const, groupId: SPACE_OPEN };
+    await db.insert(projectSessions).values(Object.values(sessions).map((sessionId) => ({ ...base, sessionId, branchName: sessionId })));
+    await db.insert(projectSessionGrants).values([
+      { sessionId: sessions.guest, principalType: 'member', principalId: GUEST },
+      { sessionId: sessions.team, principalType: 'group', principalId: GUEST_TEAM },
+      { sessionId: sessions.member, principalType: 'member', principalId: MEMBER },
+    ]);
+  });
+
+  afterAll(async () => {
+    await db.delete(accountGroupMembers).where(eq(accountGroupMembers.groupId, GUEST_TEAM));
+    await db.delete(accountGroups).where(eq(accountGroups.groupId, GUEST_TEAM));
+  });
+
+  test('shared with a guest by name or through a team: no Space folder; shared with a member: the Space folder', async () => {
+    expect(await sessionGroupOf(sole.project_id, sessions.guest)).toBeNull();
+    expect(await sessionGroupOf(sole.project_id, sessions.team)).toBeNull();
+    expect((await sessionGroupOf(sole.project_id, sessions.member))?.groupId).toBe(SPACE_OPEN);
+  });
+});
+
 describe('Strix review 7: a member demoted to guest keeps nothing through a session they started as a member', () => {
   const WORKER_SA = crypto.randomUUID();
   const SCOUT_SA = crypto.randomUUID();
@@ -724,5 +753,39 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     const subject = await secretAudienceSubject({ projectId: sole.project_id, accountId: sole.account_id, sessionId: staleShared });
     expect(subject.agentId).toBeNull();
     expect((await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject }))(UNGRANTED)).toBe('out');
+  });
+
+  test('Strix review 9: a session switched to an agent shared with the guest, whose token still acts as worker, gets no agent and no open value', async () => {
+    const switched = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'private', metadata: {}, sessionId: switched, branchName: switched, createdBy: GUEST, agentName: 'scout' });
+    // Minted for worker; `PUT /sessions/:id/agent` re-points the session at scout and leaves the token's service account.
+    await createAccountToken({ accountId: sole.account_id, userId: GUEST, projectId: sole.project_id, sessionId: switched, serviceAccountId: WORKER_SA, name: 'guest-closures-switched', agentGrant: grantOf('scout') as never });
+    const subject = await secretAudienceSubject({ projectId: sole.project_id, accountId: sole.account_id, sessionId: switched });
+    expect(subject).toEqual({ personId: GUEST, agentId: null, guest: true });
+    expect((await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject }))(UNGRANTED)).toBe('out');
+  });
+
+  test("Strix review 9: a guest's agent session administers nothing (no invite, no role change, no members list); its ordinary work stays", async () => {
+    const memberScout = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'private', metadata: {}, sessionId: memberScout, branchName: memberScout, createdBy: MEMBER, agentName: 'scout' });
+    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId: memberScout, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${memberScout.slice(0, 8)}`, status: 'active' });
+    const actorOf = async (userId: string, sessionId: string) => {
+      const minted = await createAccountToken({ accountId: sole.account_id, userId, projectId: sole.project_id, sessionId, serviceAccountId: SCOUT_SA, onBehalfOfUserId: userId, name: 'guest-closures-admin', agentGrant: { agent: 'scout', permissions: 'all', connectors: [], env: 'all' } as never });
+      return actorForToken(userId, sole.account_id, minted.tokenId, { sessionId });
+    };
+    const [guest, member] = [await actorOf(GUEST, scoutSession), await actorOf(MEMBER, memberScout)];
+    expect(guest.credential.kind === 'agent_session' && guest.credential.agentPrincipal).toBe(true);
+    const project = { type: 'project', id: sole.project_id } as const;
+    // The same agent, launched by a member: its grant and the default ceiling decide, as before.
+    expect((await authorize(member, 'member.invite', { type: 'account' })).allowed).toBe(true);
+    expect((await authorize(member, 'project.members.manage', project)).allowed).toBe(true);
+    for (const action of ['member.invite', 'member.update', 'member.read', 'group.members.manage', 'role.create']) {
+      expect({ action, allowed: (await authorize(guest, action, { type: 'account' })).allowed }).toEqual({ action, allowed: false });
+    }
+    for (const action of ['project.members.manage', 'project.members.read', 'project.settings.write']) {
+      expect({ action, allowed: (await authorize(guest, action, project)).allowed }).toEqual({ action, allowed: false });
+    }
+    expect((await authorize(guest, 'account.read', { type: 'account' })).allowed).toBe(true);
+    expect((await authorize(guest, 'project.file.write', project)).allowed).toBe(true);
   });
 });

@@ -847,16 +847,20 @@ async function applyToGit(
     author: { ...gitAuthorKind(actor, opts), label: 'Kortix' },
     message: change.message,
   });
-  if (result.status === 'applied' && unlisted.length > 0) {
-    try {
-      await (await import('../../apps/access')).removeAgentsFromAppAllowLists(project.projectId, unlisted);
-    } catch (err) {
-      logger.warn(`[config-change] removing changed agents from the App allow-lists of project ${project.projectId} failed`, {
-        error: err instanceof Error ? err.name : typeof err,
-      });
-    }
-  }
+  if (result.status === 'applied') await unlistChangedAgents(project, unlisted);
   return result;
+}
+
+/** Take `unlisted` (service accounts) off every App allow-list of the project (AD90); a failure is logged, the save stands. */
+async function unlistChangedAgents(project: ConfigStoreProject, unlisted: readonly string[]): Promise<void> {
+  if (unlisted.length === 0) return;
+  try {
+    await (await import('../../apps/access')).removeAgentsFromAppAllowLists(project.projectId, [...unlisted]);
+  } catch (err) {
+    logger.warn(`[config-change] removing changed agents from the App allow-lists of project ${project.projectId} failed`, {
+      error: err instanceof Error ? err.name : typeof err,
+    });
+  }
 }
 
 /**
@@ -1071,6 +1075,9 @@ async function applyToVolume(
         await afterSave(cv, result, record, planned, manifestPath, opts, on.id === base.id ? atBase : null);
         // `path_access` on, or a seeded workspace with it off: the config grants follow what the change added, removed or renamed (A2.3, AD19, T16).
         if (loadPrincipal && access) await keepGrantsAfterSave(cv, result.version.id, project, actor, opts, loadPrincipal, access, { planned, atBase, before, compiled, manifestPath });
+        // AD90 (Strix review 9): off on a workspace never seeded, no grant upkeep runs, but an App allow-list still
+        // drops each agent the change removes or declares new, as on a git-served workspace.
+        else await unlistChangedAgents(project, await changedAgentAccounts(project, before, compiled));
         // After the grants (trap T36): the fan-out reads each box's view, so one notice carries the version and its grants.
         notifyConfigVersionSaved(cv.projectId!, result.version.id, 'config-change');
       }

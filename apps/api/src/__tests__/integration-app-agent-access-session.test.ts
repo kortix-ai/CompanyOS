@@ -13,9 +13,14 @@
  *   - A session a guest launched (AD88, Strix review 8): an App shared with the
  *     whole workspace stays closed through it, and an App shared with the agent
  *     opens only while the agent is shared with the guest by name.
+ *   - The sign-in token route (`POST .../apps/:appId/token`, Strix review 9)
+ *     judges the agent the session runs, as the App gate does: a session
+ *     switched away from the agent that made a private App gets no token for
+ *     it, and a restricted App whose allow-list names the running agent (AD90)
+ *     gives one.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
-import { accountMembers, appAccessGrants, apps, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
+import { accountMembers, appAccessGrants, appAgentAccessGrants, apps, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { createAccountToken } from '../repositories/account-tokens';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
@@ -176,5 +181,47 @@ describe('a session a guest launched (AD88, Strix review 8)', () => {
     expect(granted.status).toBe(200);
     expect(accessPayload((await granted.json()).url)).toMatchObject({ userId: agentSa });
     expect((await link(wideAppId)).status).toBe(403);
+  });
+});
+
+describe('the sign-in token route judges the agent the session runs (Strix review 9)', () => {
+  let makerSa = '';
+  let otherSa = '';
+  const mintFor = async (serviceAccountId: string, agent: string) => {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({
+      sessionId, accountId: workspace.account_id, projectId: workspace.project_id, branchName: sessionId, createdBy: PERSON, status: 'running', agentName: agent,
+    });
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: workspace.account_id, projectId: workspace.project_id, status: 'active' });
+    return (
+      await createAccountToken({
+        accountId: workspace.account_id, projectId: workspace.project_id, userId: PERSON, sessionId, serviceAccountId,
+        onBehalfOfUserId: PERSON, name: 'token route session',
+        agentGrant: { agent, permissions: 'all', connectors: 'all', apps: [] },
+      })
+    ).secretKey;
+  };
+  const token = (appId: string, secret: string) => call('POST', `/v1/projects/${workspace.project_id}/apps/${appId}/token`, secret);
+
+  beforeAll(async () => {
+    makerSa = await ensureAgentServiceAccount({ accountId: workspace.account_id, projectId: workspace.project_id, agentName: 'maker' });
+    otherSa = await ensureAgentServiceAccount({ accountId: workspace.account_id, projectId: workspace.project_id, agentName: 'other' });
+  });
+
+  test("a session switched from the agent that made a private App to another agent gets no token for it (403), as at the App gate", async () => {
+    const madeAppId = await seedApp(`made-${crypto.randomUUID().slice(0, 8)}`, 'private', makerSa);
+    expect((await token(madeAppId, await mintFor(makerSa, 'maker'))).status).toBe(200);
+    // Minted for maker; the session now runs `other` (its grant names `other`), the token keeps maker's service account.
+    const switched = await mintFor(makerSa, 'other');
+    expect((await call('POST', `/v1/projects/${workspace.project_id}/apps/${madeAppId}/access-session`, switched)).status).toBe(403);
+    expect((await token(madeAppId, switched)).status).toBe(403);
+  });
+
+  test('a restricted App whose allow-list names the running agent gives its session a token (AD90)', async () => {
+    const listedAppId = await seedApp(`listed-${crypto.randomUUID().slice(0, 8)}`, 'restricted', crypto.randomUUID());
+    await db.insert(appAgentAccessGrants).values({ appId: listedAppId, serviceAccountId: otherSa });
+    const other = await mintFor(otherSa, 'other');
+    expect((await call('POST', `/v1/projects/${workspace.project_id}/apps/${listedAppId}/access-session`, other)).status).toBe(200);
+    expect((await token(listedAppId, other)).status).toBe(200);
   });
 });

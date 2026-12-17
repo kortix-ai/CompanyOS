@@ -1228,7 +1228,9 @@ export async function sessionSpaceFolder(accountId: string, projectId: string, s
  * from a private space keeps their sessions, but their boxes no longer mount
  * its folder. Also null for a session of a private space that reaches people
  * beyond its owner (`spaceFolderMountable`: shared with the project or named
- * people). Read when the box's mounts are planned (`planSessionDrives`).
+ * people), and for a session shared with a guest (AD88). Read when the box's
+ * mounts are planned (`planSessionDrives`) and on each Files call of the
+ * session (`sessionCallerOn`).
  */
 export async function sessionGroupOf(projectId: string, sessionId: string): Promise<{ groupId: string; name: string; description: string | null } | null> {
   if (!(await projectFeatureFlagEnabled(projectId, 'session_groups'))) return null;
@@ -1238,7 +1240,16 @@ export async function sessionGroupOf(projectId: string, sessionId: string): Prom
            s.visibility::text AS session_visibility, p.visibility::text AS parent_visibility,
            (s.created_by IS NOT NULL AND EXISTS (
               SELECT 1 FROM kortix.project_session_group_members m WHERE m.group_id = g.group_id AND m.user_id = s.created_by
-           )) AS owner_is_member
+           )) AS owner_is_member,
+           -- AD88 (Strix review 9): the people a share of the session or its starter names, a team's members included.
+           ARRAY(
+             SELECT sg.principal_id::text FROM kortix.project_session_grants sg
+              WHERE sg.session_id IN (s.session_id, p.session_id) AND sg.principal_type = 'member'
+             UNION
+             SELECT gm.user_id::text FROM kortix.project_session_grants sg
+               JOIN kortix.account_group_members gm ON gm.group_id = sg.principal_id
+              WHERE sg.session_id IN (s.session_id, p.session_id) AND sg.principal_type = 'group'
+           ) AS grantees
       FROM kortix.project_sessions s
       LEFT JOIN kortix.project_sessions p
         ON p.project_id = s.project_id
@@ -1259,11 +1270,20 @@ export async function sessionGroupOf(projectId: string, sessionId: string): Prom
     owner_is_member: boolean;
     session_visibility: string | null;
     parent_visibility: string | null;
+    grantees: string[] | null;
   }>;
   const row = rows[0];
   if (!row) return null;
   const audience = { groupVisibility: row.visibility, sessionVisibility: row.session_visibility, parentVisibility: row.parent_visibility };
   if (!spaceFolderMountable(audience)) return null;
+  // AD88 (Strix review 9): a `project` Space is closed to a guest. A session shared with a guest (by name or through a
+  // team) would hand them the Space's folder through its box, so it mounts none.
+  if (row.grantees && row.grantees.length > 0) {
+    const { userIsGuestIn } = await import('../iam/authorize');
+    for (const userId of new Set(row.grantees)) {
+      if (await userIsGuestIn(userId, row.account_id, projectId)) return null;
+    }
+  }
   const seen = await ownerSeesGroup(
     { visibility: row.visibility, createdBy: row.group_created_by },
     row.owner_id,

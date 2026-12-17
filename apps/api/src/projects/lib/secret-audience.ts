@@ -142,6 +142,8 @@ export async function secretAudienceSubject(input: {
     return { personId: actor, agentId: actor };
   }
   const { resolveSessionPersonalOwner } = await import('./personal-resources');
+  const agentRead = sessionAgentId(input.sessionId);
+  agentRead.catch(() => undefined);
   const [owner, agentId, alone] = await Promise.all([
     resolveSessionPersonalOwner({
       projectId: input.projectId,
@@ -150,8 +152,9 @@ export async function secretAudienceSubject(input: {
       legacyUserId: null,
       strict: true,
     }),
-    sessionAgentId(input.sessionId),
-    guestAloneInSession(input.projectId, input.accountId ?? null, input.sessionId),
+    agentRead,
+    // Strix review 9: the guest verdict asks about the agent whose grants the audience uses.
+    agentRead.then((id) => guestAloneInSession(input.projectId, input.accountId ?? null, input.sessionId!, id)),
   ]);
   const personId = owner && !(await sessionReachedByOthers(input.sessionId)) ? owner : null;
   // AD88 (Strix reviews 7 and 8): the agent stands in for a guest only while
@@ -165,9 +168,14 @@ export async function secretAudienceSubject(input: {
 /**
  * Whether session `sessionId` acts for a guest its agent no longer stands in
  * for: its creator is a guest who may not run its agent now
- * (`sessionStandsInFor`). One read; the guest verdict is memoized.
+ * (`sessionStandsInFor`). The agent is `agentId`, the service account whose
+ * grants the audience uses ({@link sessionAgentId}): a session switched to
+ * another agent (`PUT /sessions/:id/agent`) keeps the token's service account,
+ * so the verdict and the grants name one agent (Strix review 9). With no
+ * service account, the session's agent by name. One read; the guest verdict
+ * is memoized.
  */
-async function guestAloneInSession(projectId: string, accountId: string | null, sessionId: string): Promise<boolean> {
+async function guestAloneInSession(projectId: string, accountId: string | null, sessionId: string, agentId: string | null): Promise<boolean> {
   const result = await db.execute(sql`
     select s.created_by as "createdBy", s.account_id as "accountId", s.agent_name as "agentName"
       from kortix.project_sessions s
@@ -177,7 +185,7 @@ async function guestAloneInSession(projectId: string, accountId: string | null, 
   const account = accountId ?? row?.accountId ?? null;
   if (!row?.createdBy || !account) return false;
   const { sessionStandsInFor } = await import('../../iam/authorize');
-  return !(await sessionStandsInFor(row.createdBy, account, projectId, { name: row.agentName }));
+  return !(await sessionStandsInFor(row.createdBy, account, projectId, agentId ? { serviceAccountId: agentId } : { name: row.agentName }));
 }
 
 /**

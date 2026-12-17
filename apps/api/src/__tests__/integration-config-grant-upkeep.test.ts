@@ -430,8 +430,9 @@ describe('the Files folders shared with an agent follow its name (T16, A8.3)', (
 
 describe('an App allow-list names an agent by the service account kept for its name (AD90, Strix review 3)', () => {
   /** A restricted App of `w` whose allow-list names `agent`; returns the list and the App's access revision. */
-  async function appWorld(agent: string, flag: 'on' | 'off' = 'on') {
-    const w = await workspaceAt('seeded', FILES);
+  async function appWorld(agent: string, flag: 'on' | 'off' | 'never-seeded' = 'on') {
+    // `never-seeded`: `path_access` off on a workspace the switch never seeded (no grant upkeep runs).
+    const w = await workspaceAt(flag === 'never-seeded' ? 'off' : 'seeded', FILES);
     if (flag === 'off') expect(await operatorPut(w.projectId, 'path_access', false)).toMatchObject({ status: 200 });
     const id = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: agent });
     const appId = crypto.randomUUID();
@@ -466,6 +467,17 @@ describe('an App allow-list names an agent by the service account kept for its n
   test('flag off on a seeded workspace: a deleted agent leaves the allow-list too', async () => {
     const { w, listed } = await appWorld('drafter', 'off');
     await save(w, [], ['agents/drafter.yaml']);
+    expect(await listed()).toEqual([]);
+  });
+
+  test('Strix review 9: flag off on a workspace never seeded: a deleted agent leaves the allow-list, and one made again under its name starts on none', async () => {
+    const { w, id, appId, listed } = await appWorld('drafter', 'never-seeded');
+    expect((await metadataOf(w)).path_access_seed).toBeUndefined();
+    await save(w, [], ['agents/drafter.yaml']);
+    expect(await listed()).toEqual([]);
+    // An entry a failed cleanup left: the agent made again under the name starts on none.
+    await db.insert(appAgentAccessGrants).values({ appId, serviceAccountId: id });
+    await save(w, [{ path: 'agents/drafter.yaml', content: agentFile('drafter', LISTS.writer!) }]);
     expect(await listed()).toEqual([]);
   });
 

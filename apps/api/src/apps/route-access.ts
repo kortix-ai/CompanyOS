@@ -14,7 +14,7 @@ import type { Actor } from '../iam/actor';
 import { assertProjectCapability, loadProjectForUser } from '../projects/surface';
 import type { AppEnv } from '../types';
 import { db } from '../shared/db';
-import { appVisibleToUser } from './access';
+import { agentSessionListedOnApp, appVisibleToUser } from './access';
 import { type AppCapability, type AppHostingType, appCapabilities, capabilityUnsupportedBody } from './capabilities';
 
 /**
@@ -137,6 +137,8 @@ export async function appVisibleToViewer(
   if (use === 'manage') return appVisibleToUser(row, agent.serviceAccountId);
   if (agent.grant && agentMayOpenApp(agent.grant, row.slug)) return true;
   if (await appVisibleToUser(row, agent.serviceAccountId)) return true;
+  // AD90: a restricted App whose allow-list names the agent the session runs.
+  if (agent.grant && (await agentSessionListedOnApp(row, agent.grant, { type: 'service_account', id: agent.serviceAccountId }))) return true;
   if (viewer.userId === agent.serviceAccountId || !(await appVisibleToUser(row, viewer.userId))) return false;
   // Only a person who still reads the project lends the App's existence.
   return (await authorize(actorForUser(viewer.userId, row.accountId), PROJECT_ACTIONS.PROJECT_READ, { type: 'project', id: row.projectId })).allowed;

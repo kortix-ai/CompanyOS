@@ -310,6 +310,7 @@ export async function assignRole(writer: Writer, accountId: string, input: Assig
   }
 
   await assertPrincipalExists(accountId, input.principal);
+  if (writer !== SYSTEM_ACTOR && scopeType === 'project' && input.principal.type === 'user') await assertAccountMember(accountId, input.principal.id);
   assertAccountRoleHolder(writer, role, scopeType, input.principal);
   await assertWriterMayAssign(writer, accountId, role, scopeType, scopeId, input.object?.type ?? null);
   await assertDelegable(role);
@@ -793,6 +794,22 @@ function canonicalRoleKey(scopeType: ScopeType, key: string): string {
  * launched. `pending` is the one kind with nothing to check — its id is
  * `uuid5(lower(email))`, derived rather than stored.
  */
+/**
+ * AD88 (Strix review 9): a project role or share names a person of the
+ * workspace. A row for a user outside it waits for them, and a later guest
+ * invite would join them above the guest tier. Only an account-scope grant
+ * makes a person a member; Kortix's own writes (`SYSTEM_ACTOR`: an invite's
+ * staged rows as they convert) do not ask.
+ */
+async function assertAccountMember(accountId: string, userId: string): Promise<void> {
+  const [row] = await db
+    .select({ id: accountMembers.userId })
+    .from(accountMembers)
+    .where(and(eq(accountMembers.userId, userId), eq(accountMembers.accountId, accountId)))
+    .limit(1);
+  if (!row) throw new HTTPException(404, { message: 'principal_id is not a member of this workspace' });
+}
+
 async function assertPrincipalExists(accountId: string, principal: PrincipalRef): Promise<void> {
   if (principal.type === 'pending') return;
   // `project` names the assignment's own scope, which `assertProjectInAccount`
@@ -1447,7 +1464,8 @@ export async function convertPendingAssignments(
   /**
    * AD88 (Strix review 4): the invitee joins as a guest. A staged project
    * member or manager role converts at the guest tier: the project stays
-   * theirs, under the guest rules, as a demotion settles it.
+   * theirs, under the guest rules, as a demotion settles it. So does a
+   * direct project row of theirs above guest (Strix review 9).
    */
   opts: { guest: boolean } = { guest: false },
 ): Promise<void> {
@@ -1457,6 +1475,21 @@ export async function convertPendingAssignments(
     principal: { type: 'pending', id: principalId },
     liveOnly: true,
   });
+  // AD88 (Strix review 9): a direct system project row above guest that waited for the person (written before they
+  // joined) converts at the guest tier too, as a demotion settles it (accounts/core/members.ts `settleProjectTier`).
+  if (opts.guest) {
+    const direct = await listAssignments({ accountId, principal: { type: 'user', id: userId }, scopeType: 'project', liveOnly: false });
+    for (const row of direct) {
+      if (!row.roleIsSystem || row.objectType !== null || !row.scopeId || row.roleKey === 'guest') continue;
+      await assignRole(SYSTEM_ACTOR, accountId, {
+        principal: { type: 'user', id: userId },
+        roleKey: 'guest',
+        scope: { type: 'project', id: row.scopeId },
+        source: 'invite',
+        exclusive: true,
+      });
+    }
+  }
   for (const row of staged) {
     const lifts = opts.guest && row.roleIsSystem && row.objectType === null && row.scopeType === 'project' && (row.roleKey === 'member' || row.roleKey === 'manager');
     await assignRole(SYSTEM_ACTOR, accountId, {

@@ -82,8 +82,16 @@ describe('the gateway connector gate (AD88)', () => {
     expect(principalMayUseConnector(guestDirect, 'kortix_slack')).toBe(false);
   });
 
-  test("a guest's direct call keeps the platform connector (its own rules decide)", () => {
+  test("a guest's direct call keeps the Kortix API (IAM's guest tier decides each call)", () => {
     expect(principalMayUseConnector(guestDirect, 'kortix')).toBe(true);
+  });
+
+  test("Strix review 9: Kortix Toolbox (workspace-billed, no person rule) is closed to a guest alone, open to a guest's shared agent", () => {
+    expect(principalMayUseConnector(guestDirect, 'kortix_toolbox')).toBe(false);
+    expect(principalMayUseConnector({ ...guestDirect, subject: { ...guestDirect.subject, sessionStandsIn: false }, sessionId: 'sess-1' }, 'kortix_toolbox')).toBe(false);
+    const standsIn = { ...guestDirect.subject, sessionStandsIn: true };
+    expect(principalMayUseConnector({ ...guestDirect, subject: standsIn, sessionId: 'sess-1', agentGrant: { agent: 'worker', connectors: [] } as never }, 'kortix_toolbox')).toBe(true);
+    expect(principalMayUseConnector({ ...guestDirect, subject: { ...guestDirect.subject, guest: false } }, 'kortix_toolbox')).toBe(true);
   });
 
   test("a guest's session of a shared agent keeps the agent's connectors", () => {

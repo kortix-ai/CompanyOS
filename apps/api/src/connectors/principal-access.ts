@@ -83,14 +83,17 @@ export function principalMayUseConnector(
   principal: ConnectorAccessPrincipal,
   slug: string,
 ): boolean {
-  // The platform connectors (the Kortix API, Kortix Toolbox): their own rules decide, never the connector list.
-  if (slug === KORTIX_CONNECTOR_SLUG || slug === TOOLBOX_CONNECTOR_SLUG) return true;
+  // The Kortix API: each call runs in-process under the caller's IAM, where the guest tier applies.
+  if (slug === KORTIX_CONNECTOR_SLUG) return true;
   // AD88: a guest uses a workspace connector only through the session of an
   // agent shared with them. A direct call, or a session of an agent they may
   // no longer run (Strix review 7: a member demoted to guest), reaches none:
-  // no account, `auth.secret` or channel install of the workspace. Kortix
-  // Vault keeps its per-caller sharing.
+  // no account, `auth.secret` or channel install of the workspace, and no
+  // Kortix Toolbox (Strix review 9: its tools spend the workspace's credits
+  // and it has no person rule). Kortix Vault keeps its per-caller sharing.
   if (guestActsAlone(principal)) return isPerCallerConnectorSlug(slug);
+  // Kortix Toolbox: its own rules decide, never the connector list.
+  if (slug === TOOLBOX_CONNECTOR_SLUG) return true;
   // A capability the caller's agent does not hold is closed to it before any other rule.
   const capability = capabilityOfConnectorSlug(slug);
   if (capability && principal.withheldCapabilities?.includes(capability)) return false;

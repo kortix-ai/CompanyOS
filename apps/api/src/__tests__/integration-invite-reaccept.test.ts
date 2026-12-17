@@ -124,6 +124,25 @@ describe('a guest invite accept keeps the guest a guest (AD88, Strix review 4)',
     expect(direct.filter((r) => r.roleIsSystem && r.objectType === null).map((r) => r.roleKey)).not.toContain('member');
     expect(await userIsGuestIn(user.id, ACCOUNT, projectId)).toBe(true);
   });
+
+  test('Strix review 9: a direct project:manager row written before the person joined converts at the guest tier on a guest accept', async () => {
+    const address = email();
+    const user = await invitee(address);
+    // A row planted for a user outside the account (no route writes one now): the guest accept must not keep it.
+    await db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+      select ${ACCOUNT}::uuid, 'user', ${user.id}::uuid, role_id, 'project', ${PROJECT}::uuid
+        from kortix.roles where account_id is null and scope_type = 'project' and key = 'manager'`);
+    const [row] = await db
+      .insert(accountInvitations)
+      .values({ accountId: ACCOUNT, email: address, invitedBy: OWNER, initialRole: 'guest', expiresAt: new Date(Date.now() + 86_400_000) })
+      .returning({ inviteId: accountInvitations.inviteId });
+    expect((await user.accept(row!.inviteId)).status).toBe(200);
+    clearAuthorizeCaches();
+    const direct = await listAssignments({ accountId: ACCOUNT, principal: { type: 'user', id: user.id }, scopeType: 'project' });
+    expect(direct.filter((r) => r.roleIsSystem && r.objectType === null).map((r) => r.roleKey)).toEqual(['guest']);
+    expect(await userIsGuestIn(user.id, ACCOUNT, PROJECT)).toBe(true);
+  });
 });
 
 /** Makes `userId` a guest of ACCOUNT directly, as the owner's later decision, while an older invite stays pending. */

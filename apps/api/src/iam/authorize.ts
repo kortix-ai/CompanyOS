@@ -45,6 +45,7 @@ import { ttlMemo } from '../shared/ttl-memo';
 import { keyScopeAllows } from './key-scope';
 import { AGENT_DEFAULT_CEILING, agentPrincipalDecision } from './agent-principal';
 import { agentListAllows } from './agent-scope';
+import { isAdministrationAction } from './kortix-rules';
 import {
   loadPermissionCatalog,
   loadSystemRoles,
@@ -338,6 +339,9 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
     // launched (a trigger, a channel) names no person.
     const launcher = !grant || isMyKortixAgentName(grant.agent) ? await sessionLauncherOf(binding.sessionId) : null;
     const launcherAllows = launcher ? (await authorize(actorForUser(launcher, actor.accountId), action, obj)).allowed : true;
+    // AD88 (Strix review 9): a guest's session administers nothing, whatever its agent's grant or ceiling. Its agent
+    // does the guest's work; inviting people, changing roles and reading the members list are not that work.
+    if (await guestSessionBoundaryDenies(actor, binding, action, scope, target)) return deny('agent_ceiling_insufficient');
     const verdict = agentPrincipalDecision({
       action,
       scope,
@@ -1313,6 +1317,38 @@ interface ObjectGrantPrincipal {
  */
 function projectAccountMatches(projectId: string) {
   return sql`${qualifiedColumn(roleAssignments.accountId)} = (select p.account_id from kortix.projects p where p.project_id = ${projectId}::uuid)`;
+}
+
+/**
+ * AD88 (Strix review 9): an agent session that a guest launched, or that runs
+ * a turn on a guest's behalf, holds no account action beyond the account
+ * guest role (`account.read`), no workspace administration action
+ * (kortix-rules `isAdministrationAction`: the writes an agent asks a person
+ * for by default) and no members list. The guest could otherwise approve the
+ * held call themself as the session's launcher. Every other action stays the
+ * agent's own (AD88: a guest uses the agents shared with them). Read only for
+ * such an action, so an ordinary call costs no read.
+ */
+async function guestSessionBoundaryDenies(
+  actor: Actor,
+  binding: { sessionId?: string | null; projectId: string | null },
+  action: string,
+  scope: ScopeType,
+  target: string | null,
+): Promise<boolean> {
+  const projectId = target ?? binding.projectId;
+  if (!projectId) return false;
+  if (scope === 'account') {
+    if ((await loadSystemRoles()).byKey.get('account:guest')?.actions.has(action)) return false;
+  } else if (!isAdministrationAction(action) && action !== 'project.members.read') {
+    return false;
+  }
+  const onBehalfOf = actor.credential.kind === 'agent_session' ? (actor.credential.onBehalfOfUserId ?? null) : null;
+  const people = new Set([await sessionLauncherOf(binding.sessionId), onBehalfOf].filter((id): id is string => !!id));
+  for (const person of people) {
+    if (await userIsGuestIn(person, actor.accountId, projectId)) return true;
+  }
+  return false;
 }
 
 /**

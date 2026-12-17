@@ -13,7 +13,8 @@
  *
  * Strix review 8: a guest changes no channel, also one they made while a
  * member: no rename, no tabs (by their token or a session filed in it), no
- * member removed, no link added or pinned. They still leave a channel that
+ * member removed, no link added or pinned, and (Strix review 9) no link
+ * removed, also one they added while a member. They still leave a channel that
  * names them. (The Proactive edit rule refuses a guest too; its routes answer
  * 403 `feature_disabled` to everyone while `spaces_proactive` is withdrawn.)
  *
@@ -21,7 +22,7 @@
  * fixture is synthetic (`example.test`).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accountMembers, accounts, projectSessions, projectSpaceMembers, projectSpaces, projects, sessionSandboxes } from '@kortix/db';
+import { accountMembers, accounts, projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces, projects, sessionSandboxes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { app } from '../index';
 import { clearAuthorizeCaches } from '../iam/authorize';
@@ -206,6 +207,17 @@ describe('a guest changes no channel (AD88, Strix review 8)', () => {
     const kept = links.find((link) => (link.link_id ?? link.id) === linkId);
     expect(kept?.title).toBe('Member link');
     expect(kept?.pinned).toBe(false);
+  });
+
+  test('Strix review 9: the guest removes no link, also one they added while a member (403); the link stays', async () => {
+    const [own] = await db
+      .insert(projectSpaceLinks)
+      .values({ projectId: PROJECT, spaceId: MADE, url: 'https://example.test/added-as-member', title: 'Added as member', createdBy: GUEST, pinned: false })
+      .returning({ linkId: projectSpaceLinks.linkId });
+    const res = await req('DELETE', `/spaces/${MADE}/links/${own!.linkId}`, keys.guest);
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('forbidden');
+    expect((await db.select().from(projectSpaceLinks).where(eq(projectSpaceLinks.linkId, own!.linkId))).length).toBe(1);
   });
 
   test('the guest still leaves a channel that names them (200)', async () => {

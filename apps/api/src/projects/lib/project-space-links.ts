@@ -29,7 +29,15 @@ export const SPACE_ADDED_LINKS_MAX = 200;
 const SPACE_SHARED_LINKS_MAX = 500;
 
 /** Who asks: their id, and whether they manage the project (they may delete any link). */
-export type LinkViewer = { userId: string; manager: boolean };
+/**
+ * `access.guestChannels` (shared/space-access.ts): set for a guest only, to
+ * the channels that name them (AD88). A guest adds, pins and removes no link
+ * (Strix reviews 8 and 9): each write below answers `guest`, so no route can
+ * leave the rule out.
+ */
+export type LinkViewer = { userId: string; manager: boolean; access?: { guestChannels?: ReadonlySet<string> | null } };
+
+const isGuest = (viewer: LinkViewer): boolean => !!viewer.access?.guestChannels;
 
 function serializeLink(row: LinkRow, viewer: LinkViewer, names: Map<string, { name: string | null }>): SpaceLink {
   // A link "Add link" made before pinned_by existed was pinned by its creator.
@@ -108,7 +116,8 @@ export async function addSpaceLink(
   accountId: string,
   viewer: LinkViewer,
   input: SpaceLinkCreateInput,
-): Promise<SpaceLink | 'link_limit'> {
+): Promise<SpaceLink | 'link_limit' | 'guest'> {
+  if (isGuest(viewer)) return 'guest';
   // ponytail: count-then-insert, so two concurrent adds can pass 200 by one each; a per-space lock if that matters.
   if ((await countAddedLinks(spaceId)) >= SPACE_ADDED_LINKS_MAX) return 'link_limit';
   const url = new URL(input.url).href;
@@ -138,7 +147,8 @@ export async function pinSpaceLink(
   accountId: string,
   viewer: LinkViewer,
   pinned: boolean,
-): Promise<SpaceLink | 'not_found' | 'link_limit'> {
+): Promise<SpaceLink | 'not_found' | 'link_limit' | 'guest'> {
+  if (isGuest(viewer)) return 'guest';
   const where = and(eq(projectSpaceLinks.spaceId, spaceId), eq(projectSpaceLinks.linkId, linkId));
   const [row] = await db.select().from(projectSpaceLinks).where(where).limit(1);
   if (!row) return 'not_found';
@@ -161,12 +171,13 @@ export async function pinSpaceLink(
   return link!;
 }
 
-/** `not_found` when the channel has no such link; `forbidden` unless the caller added it or manages the project. */
+/** `not_found` when the channel has no such link; `forbidden` unless the caller added it or manages the project; `guest` for a guest. */
 export async function deleteSpaceLink(
   spaceId: string,
   linkId: string,
   viewer: LinkViewer,
-): Promise<'deleted' | 'not_found' | 'forbidden'> {
+): Promise<'deleted' | 'not_found' | 'forbidden' | 'guest'> {
+  if (isGuest(viewer)) return 'guest';
   const where = and(eq(projectSpaceLinks.spaceId, spaceId), eq(projectSpaceLinks.linkId, linkId));
   const [row] = await db.select({ createdBy: projectSpaceLinks.createdBy }).from(projectSpaceLinks).where(where).limit(1);
   if (!row) return 'not_found';

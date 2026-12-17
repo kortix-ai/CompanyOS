@@ -346,6 +346,26 @@ describe.if(hasDatabase)('GET/POST/DELETE /v1/accounts/:accountId/iam/assignment
     expect(JSON.stringify(await ghostSa.json())).toContain('service account');
   });
 
+  test('Strix review 9: a real user outside the workspace gets no project role, so none waits for a later guest invite (404)', async () => {
+    const outsider = uid();
+    await raw(`insert into auth.users (id, email) values ('${outsider}', 'outsider-${outsider.slice(0, 8)}@example.test')`);
+    try {
+      const res = await req('POST', `/v1/accounts/${ACCOUNT}/iam/assignments`, ownerToken, {
+        principal_type: 'user',
+        principal_id: outsider,
+        role_key: 'manager',
+        scope_type: 'project',
+        scope_id: PROJECT,
+      });
+      expect(res.status).toBe(404);
+      expect(JSON.stringify(await res.json())).toContain('not a member of this workspace');
+      const rows = await db.execute(sql`select 1 from kortix.role_assignments where principal_id = ${outsider}::uuid`);
+      expect(((rows as unknown as { rows?: unknown[] }).rows ?? (rows as unknown as unknown[])).length).toBe(0);
+    } finally {
+      await raw(`delete from auth.users where id = '${outsider}'`);
+    }
+  });
+
   test('a revoke is visible under the legacy name, because it is the same row', async () => {
     const created = (await (
       await req('POST', `/v1/accounts/${ACCOUNT}/iam/assignments`, ownerToken, {

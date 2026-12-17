@@ -13,6 +13,7 @@
  *   - A session a guest launched (AD88, Strix review 8): an App shared with the
  *     whole workspace stays closed through it, and an App shared with the agent
  *     opens only while the agent is shared with the guest by name.
+ *     The App list and one App read hide what the gate refuses (Strix review 10).
  *   - The sign-in token route (`POST .../apps/:appId/token`, Strix review 9)
  *     judges the agent the session runs, as the App gate does: a session
  *     switched away from the agent that made a private App gets no token for
@@ -164,9 +165,25 @@ describe('a session a guest launched (AD88, Strix review 8)', () => {
     wideAppId = await seedApp(`wide-${crypto.randomUUID().slice(0, 8)}`, 'project', crypto.randomUUID());
   });
 
+  const read = (appId: string) => call('GET', `/v1/projects/${workspace.project_id}/apps/${appId}`, guestAgentToken);
+  const listed = async () => {
+    const res = await call('GET', `/v1/projects/${workspace.project_id}/apps`, guestAgentToken);
+    expect(res.status).toBe(200);
+    return new Set(((await res.json()) as { apps: Array<{ app_id: string }> }).apps.map((a) => a.app_id));
+  };
+
   test('the agent is not shared with the guest: its session opens no App, the one in its grant included', async () => {
-    expect((await link(appIds.granted!)).status).toBe(403);
-    expect((await link(wideAppId)).status).toBe(403);
+    // 404, not 403 (Strix review 10): no grant change would open these Apps to the session, so it has no request to make.
+    expect((await link(appIds.granted!)).status).toBe(404);
+    expect((await link(wideAppId)).status).toBe(404);
+  });
+
+  test('Strix review 10: before the share, the App list and one App read hide what the gate refuses (404, not listed)', async () => {
+    expect((await read(wideAppId)).status).toBe(404);
+    expect((await read(appIds.granted!)).status).toBe(404);
+    const apps = await listed();
+    expect(apps.has(wideAppId)).toBe(false);
+    expect(apps.has(appIds.granted!)).toBe(false);
   });
 
   test('the agent shared with the guest by name: the App in its grant opens; the App shared with the workspace stays closed', async () => {
@@ -180,7 +197,13 @@ describe('a session a guest launched (AD88, Strix review 8)', () => {
     const granted = await link(appIds.granted!);
     expect(granted.status).toBe(200);
     expect(accessPayload((await granted.json()).url)).toMatchObject({ userId: agentSa });
-    expect((await link(wideAppId)).status).toBe(403);
+    expect((await link(wideAppId)).status).toBe(404);
+    // Strix review 10: the list and one App read follow the gate.
+    expect((await read(appIds.granted!)).status).toBe(200);
+    expect((await read(wideAppId)).status).toBe(404);
+    const apps = await listed();
+    expect(apps.has(appIds.granted!)).toBe(true);
+    expect(apps.has(wideAppId)).toBe(false);
   });
 });
 
@@ -223,5 +246,9 @@ describe('the sign-in token route judges the agent the session runs (Strix revie
     const other = await mintFor(otherSa, 'other');
     expect((await call('POST', `/v1/projects/${workspace.project_id}/apps/${listedAppId}/access-session`, other)).status).toBe(200);
     expect((await token(listedAppId, other)).status).toBe(200);
+    // The App list shows what one App read and the gate admit (Strix review 10: no list that disagrees with the gate).
+    const listed = await call('GET', `/v1/projects/${workspace.project_id}/apps`, other);
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { apps: Array<{ app_id: string }> }).apps.map((a) => a.app_id)).toContain(listedAppId);
   });
 });

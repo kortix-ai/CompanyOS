@@ -7,7 +7,7 @@
 import { appDeployments, apps, projectSessions } from '@kortix/db';
 import { and, desc, eq, exists, isNull, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
-import { appsOpenableByUser, filterAppsVisibleToUser } from './access';
+import { appsListingSessionAgent, appsOpenableByUser, filterAppsVisibleToUser, guestMayReachApp, sessionGuestOf } from './access';
 import { actingAgentOf } from '../iam/acting-writer';
 import type { Actor } from '../iam/actor';
 import { agentMayOpenApp } from '../iam/agent-scope';
@@ -24,12 +24,21 @@ export async function accessibleApps(rows: AppRow[], viewer: string | { userId: 
   // `apps` grant names, and what the policy gives its service account.
   const agent = typeof viewer === 'string' ? null : actingAgentOf(viewer.actor);
   const userId = typeof viewer === 'string' ? viewer : agent?.serviceAccountId ?? viewer.userId;
-  const visible = await filterAppsVisibleToUser(rows, userId);
+  // AD88 (Strix review 10): a guest's agent session lists only what the App gate opens for it. The rows are of one project.
+  const guest =
+    agent && typeof viewer !== 'string' && rows[0]
+      ? await sessionGuestOf(viewer.userId, rows[0], agent.grant?.agent ?? { serviceAccountId: agent.serviceAccountId })
+      : null;
+  const reachable = guest ? rows.filter((row) => guestMayReachApp(row.accessMode, guest)) : rows;
+  const visible = await filterAppsVisibleToUser(reachable, userId);
   const openable = await appsOpenableByUser(visible, userId);
   if (agent?.grant) {
-    for (const row of rows) if (agentMayOpenApp(agent.grant, row.slug)) openable.add(row.appId);
+    for (const row of reachable) if (agentMayOpenApp(agent.grant, row.slug)) openable.add(row.appId);
+    // AD90: a restricted App whose allow-list names the agent the session runs, as one App read shows it.
+    const acting = { type: 'service_account', id: agent.serviceAccountId };
+    for (const appId of await appsListingSessionAgent(reachable, agent.grant, acting)) openable.add(appId);
   }
-  return { rows: rows.filter((row) => openable.has(row.appId)), openable };
+  return { rows: reachable.filter((row) => openable.has(row.appId)), openable };
 }
 
 /** The channel's Apps the caller may open, newest first. */

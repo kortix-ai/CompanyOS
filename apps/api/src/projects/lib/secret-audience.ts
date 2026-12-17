@@ -166,26 +166,45 @@ export async function secretAudienceSubject(input: {
 }
 
 /**
- * Whether session `sessionId` acts for a guest its agent no longer stands in
- * for: its creator is a guest who may not run its agent now
- * (`sessionStandsInFor`). The agent is `agentId`, the service account whose
- * grants the audience uses ({@link sessionAgentId}): a session switched to
- * another agent (`PUT /sessions/:id/agent`) keeps the token's service account,
- * so the verdict and the grants name one agent (Strix review 9). With no
- * service account, the session's agent by name. One read; the guest verdict
- * is memoized.
+ * Whether session `sessionId` acts for a guest its agent does not stand in
+ * for: a person who prompts it is a guest who may not run its agent now
+ * (`sessionStandsInFor`). Those people are its creator and every person a
+ * share of the session or its starter names, a team's members included
+ * (Strix review 10: a member's session shared with a guest). The agent is
+ * `agentId`, the service account whose grants the audience uses
+ * ({@link sessionAgentId}): a session switched to another agent
+ * (`PUT /sessions/:id/agent`) keeps the token's service account, so the
+ * verdict and the grants name one agent (Strix review 9). With no service
+ * account, the session's agent by name. One read; the guest verdict is
+ * memoized.
  */
 async function guestAloneInSession(projectId: string, accountId: string | null, sessionId: string, agentId: string | null): Promise<boolean> {
   const result = await db.execute(sql`
-    select s.created_by as "createdBy", s.account_id as "accountId", s.agent_name as "agentName"
+    select s.created_by as "createdBy", s.account_id as "accountId", s.agent_name as "agentName",
+           array(
+             select sg.principal_id::text from kortix.project_session_grants sg
+              where sg.session_id in (s.session_id, p.session_id) and sg.principal_type = 'member'
+             union
+             select gm.user_id::text from kortix.project_session_grants sg
+               join kortix.account_group_members gm on gm.group_id = sg.principal_id
+              where sg.session_id in (s.session_id, p.session_id) and sg.principal_type = 'group'
+           ) as "grantees"
       from kortix.project_sessions s
+      left join kortix.project_sessions p
+        on p.project_id = s.project_id
+       and p.session_id = coalesce(s.parent_session_id, s.metadata->>'spawned_by_session')
      where s.session_id = ${sessionId} and s.project_id = ${projectId}
      limit 1`);
-  const [row] = rowsOf<{ createdBy: string | null; accountId: string | null; agentName: string | null }>(result);
+  const [row] = rowsOf<{ createdBy: string | null; accountId: string | null; agentName: string | null; grantees: string[] | null }>(result);
   const account = accountId ?? row?.accountId ?? null;
-  if (!row?.createdBy || !account) return false;
+  if (!row || !account) return false;
+  const people = new Set([row.createdBy, ...(row.grantees ?? [])].filter((id): id is string => !!id));
   const { sessionStandsInFor } = await import('../../iam/authorize');
-  return !(await sessionStandsInFor(row.createdBy, account, projectId, agentId ? { serviceAccountId: agentId } : { name: row.agentName }));
+  const agent = agentId ? { serviceAccountId: agentId } : { name: row.agentName };
+  for (const person of people) {
+    if (!(await sessionStandsInFor(person, account, projectId, agent))) return true;
+  }
+  return false;
 }
 
 /**

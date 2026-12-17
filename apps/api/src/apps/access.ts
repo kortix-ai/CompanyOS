@@ -159,10 +159,10 @@ export function agentAppAccessDecision(input: {
   guest?: { standsIn: boolean } | null;
 }): boolean {
   if (input.mode === 'public') return true;
-  if (input.guest && !input.guest.standsIn) return false;
+  if (!guestMayReachApp(input.mode, input.guest ?? null)) return false;
   switch (input.mode) {
     case 'project':
-      return input.appReadAllowed && !input.guest;
+      return input.appReadAllowed;
     case 'restricted':
       return input.appReadAllowed && (input.madeByAgent === true || input.sharedWithAgent === true || agentMayOpenApp(input.grant, input.slug));
     case 'private':
@@ -170,6 +170,17 @@ export function agentAppAccessDecision(input: {
     default:
       return false;
   }
+}
+
+/**
+ * The guest lines of {@link agentAppAccessDecision} alone (AD88): a guest's
+ * agent session reaches a `public` App, and a `restricted` or `private` App
+ * only while its agent stands in for the guest; never a `project` App. The
+ * App list and one App read apply them as the gate does (Strix review 10).
+ */
+export function guestMayReachApp(mode: string, guest: { standsIn: boolean } | null): boolean {
+  if (!guest || mode === 'public') return true;
+  return guest.standsIn && mode !== 'project';
 }
 
 /** The agent-session credential the App gate resolved. */
@@ -238,24 +249,45 @@ export async function agentSessionMayOpenApp(
 
 /** AD90: a restricted App's allow-list names the agent an agent session runs, so the session sees the App (./route-access.ts). */
 export async function agentSessionListedOnApp(app: AgentSessionApp, grant: AgentGrant, acting: { type: string; id: string }): Promise<boolean> {
-  if (app.accessMode !== 'restricted') return false;
-  const agentId = await sessionAgentServiceAccount(app, grant.agent, acting);
-  return agentId !== null && (await loadAppAgentGrants(app.appId)).includes(agentId);
+  return (await appsListingSessionAgent([app], grant, acting)).has(app.appId);
 }
 
 /**
- * The guest verdict of the person who launched a session of agent
- * `agentName` (AD88, Strix review 8): null when they are no guest, else
- * whether the agent stands in for them (it is shared with them by name).
+ * AD90: of these Apps of ONE project, the restricted ones whose allow-list
+ * names the agent an agent session runs. One read for the whole App list
+ * (./space-apps.ts), so the list shows what one App read shows.
+ */
+export async function appsListingSessionAgent(
+  rows: ReadonlyArray<{ appId: string; accountId: string; projectId: string; accessMode: string }>,
+  grant: AgentGrant,
+  acting: { type: string; id: string },
+): Promise<Set<string>> {
+  const restricted = rows.filter((row) => row.accessMode === 'restricted');
+  if (!restricted[0]) return new Set();
+  const agentId = await sessionAgentServiceAccount(restricted[0], grant.agent, acting);
+  if (!agentId) return new Set();
+  const listed = await db
+    .select({ appId: appAgentAccessGrants.appId })
+    .from(appAgentAccessGrants)
+    .where(and(eq(appAgentAccessGrants.serviceAccountId, agentId), inArray(appAgentAccessGrants.appId, restricted.map((row) => row.appId))));
+  return new Set(listed.map((row) => row.appId));
+}
+
+/**
+ * The guest verdict of the person who launched a session of an agent (AD88,
+ * Strix review 8): null when they are no guest, else whether the agent stands
+ * in for them (it is shared with them by name). The agent is its name, or the
+ * service account of an ungoverned session that has no grant to name it.
  */
 export async function sessionGuestOf(
   userId: string,
   app: { accountId: string; projectId: string },
-  agentName: string,
+  agent: string | { serviceAccountId: string },
 ): Promise<{ standsIn: boolean } | null> {
   const iam = await import('../iam/authorize');
   if (!(await iam.userIsGuestIn(userId, app.accountId, app.projectId))) return null;
-  return { standsIn: await iam.sessionStandsInFor(userId, app.accountId, app.projectId, { name: agentName }) };
+  const which = typeof agent === 'string' ? { name: agent } : agent;
+  return { standsIn: await iam.sessionStandsInFor(userId, app.accountId, app.projectId, which) };
 }
 
 /**

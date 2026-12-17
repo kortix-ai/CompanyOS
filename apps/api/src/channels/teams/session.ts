@@ -667,7 +667,9 @@ export async function createOrJoinTeamsConversationSession(input: {
     requestingPrincipalType: 'human',
     body: {
       base_ref: project.defaultBranch,
-      agent_name: selection?.agentName || 'default',
+      // Strix review 10: the agent the check above named, as Slack sends it: never the `default` sentinel, which
+      // session create resolves from the manifest and a lagging mirror can name another agent than the check did.
+      agent_name: launchAgent,
       ...(createModel ? { model: createModel } : {}),
       ...(start.pools ? { provider_secret_pools: start.pools } : {}),
       initial_prompt: renderAgentPrompt(activity, revived),

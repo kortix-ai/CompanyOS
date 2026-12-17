@@ -14,7 +14,7 @@ import type { Actor } from '../iam/actor';
 import { assertProjectCapability, loadProjectForUser } from '../projects/surface';
 import type { AppEnv } from '../types';
 import { db } from '../shared/db';
-import { agentSessionListedOnApp, appVisibleToUser } from './access';
+import { agentSessionListedOnApp, appVisibleToUser, guestMayReachApp, sessionGuestOf } from './access';
 import { type AppCapability, type AppHostingType, appCapabilities, capabilityUnsupportedBody } from './capabilities';
 
 /**
@@ -133,6 +133,9 @@ export async function appVisibleToViewer(
   if (typeof viewer === 'string') return appVisibleToUser(row, viewer);
   const agent = actingAgentOf(viewer.actor);
   if (!agent) return appVisibleToUser(row, viewer.userId);
+  // AD88 (Strix review 10): a guest's agent session sees only what the App gate opens for it. 404, as for a missing App.
+  const guest = await sessionGuestOf(viewer.userId, row, agent.grant?.agent ?? { serviceAccountId: agent.serviceAccountId });
+  if (!guestMayReachApp(row.accessMode, guest)) return false;
   // Managing: the App policy for the agent itself (its own Apps, the project's). Never its grant, never its person's view.
   if (use === 'manage') return appVisibleToUser(row, agent.serviceAccountId);
   if (agent.grant && agentMayOpenApp(agent.grant, row.slug)) return true;

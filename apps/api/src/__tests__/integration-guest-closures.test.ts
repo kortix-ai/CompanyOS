@@ -671,6 +671,40 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     expect((await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject: scout }))(UNGRANTED)).toBe('open');
   });
 
+  test("Strix review 10: a member's worker session shared with the guest, by name or through a team, is the guest alone for its secrets", async () => {
+    const TEAM = crypto.randomUUID();
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted' as const, metadata: {}, createdBy: MEMBER, agentName: 'worker' };
+    const ids = { alone: crypto.randomUUID(), named: crypto.randomUUID(), team: crypto.randomUUID(), member: crypto.randomUUID() };
+    await db.insert(accountGroups).values({ groupId: TEAM, accountId: sole.account_id, name: 'Synthetic guest team r10' });
+    await db.insert(accountGroupMembers).values({ groupId: TEAM, userId: GUEST });
+    await db.insert(projectSessions).values(Object.values(ids).map((sessionId) => ({ ...base, sessionId, branchName: sessionId })));
+    await db.insert(projectSessionGrants).values([
+      { sessionId: ids.named, principalType: 'member', principalId: GUEST },
+      { sessionId: ids.team, principalType: 'group', principalId: TEAM },
+      { sessionId: ids.member, principalType: 'member', principalId: OWNER },
+    ]);
+    try {
+      const reachOf = async (sessionId: string) => {
+        const subject = await secretAudienceSubject({ projectId: sole.project_id, accountId: sole.account_id, sessionId });
+        return { subject, ungranted: (await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject }))(UNGRANTED) };
+      };
+      // Worker is shared with no guest. The member's own session, and one shared with a member, keep the agent and the open value.
+      for (const sessionId of [ids.alone, ids.member]) {
+        const { subject, ungranted } = await reachOf(sessionId);
+        expect({ agentId: subject.agentId, guest: subject.guest, ungranted }).toEqual({ agentId: WORKER_SA, guest: undefined, ungranted: 'open' });
+      }
+      // The guest prompts these sessions: no agent, and no value open to everyone.
+      for (const sessionId of [ids.named, ids.team]) {
+        const { subject, ungranted } = await reachOf(sessionId);
+        expect({ agentId: subject.agentId, guest: subject.guest, ungranted }).toEqual({ agentId: null, guest: true, ungranted: 'out' });
+      }
+    } finally {
+      await db.delete(projectSessionGrants).where(inArray(projectSessionGrants.sessionId, Object.values(ids)));
+      await db.delete(accountGroupMembers).where(eq(accountGroupMembers.groupId, TEAM));
+      await db.delete(accountGroups).where(eq(accountGroups.groupId, TEAM));
+    }
+  });
+
   test('Strix review 8: an account given to worker is out of reach of the old worker session; scout reaches the account given to it', async () => {
     const connectorId = crypto.randomUUID();
     const connectionId = crypto.randomUUID();
@@ -780,6 +814,39 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     expect((await authorize(member, 'member.invite', { type: 'account' })).allowed).toBe(true);
     expect((await authorize(member, 'project.members.manage', project)).allowed).toBe(true);
     for (const action of ['member.invite', 'member.update', 'member.read', 'group.members.manage', 'role.create']) {
+      expect({ action, allowed: (await authorize(guest, action, { type: 'account' })).allowed }).toEqual({ action, allowed: false });
+    }
+    for (const action of ['project.members.manage', 'project.members.read', 'project.settings.write']) {
+      expect({ action, allowed: (await authorize(guest, action, project)).allowed }).toEqual({ action, allowed: false });
+    }
+    expect((await authorize(guest, 'account.read', { type: 'account' })).allowed).toBe(true);
+    expect((await authorize(guest, 'project.file.write', project)).allowed).toBe(true);
+  });
+
+  test("Strix review 10: a guest's session of an activated, ungoverned agent administers nothing with the agent's bound roles", async () => {
+    const OPS_SA = crypto.randomUUID();
+    const opsSession = crypto.randomUUID();
+    await db.insert(serviceAccounts).values({
+      serviceAccountId: OPS_SA,
+      accountId: sole.account_id,
+      projectId: sole.project_id,
+      agentName: 'ops',
+      name: 'ops',
+      secretHash: `guest-closures-${OPS_SA}`,
+      publicPrefix: `kortix_sa_${OPS_SA.slice(0, 6)}`,
+    });
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'private', metadata: {}, sessionId: opsSession, branchName: opsSession, createdBy: GUEST, agentName: 'ops' });
+    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId: opsSession, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${opsSession.slice(0, 8)}`, status: 'active' });
+    // An admin binds roles to the agent's service account: it is activated, and its bound roles decide for it.
+    await assignRole(SYSTEM_ACTOR, sole.account_id, { principal: { type: 'service_account', id: OPS_SA }, roleKey: 'admin', scope: { type: 'account' }, source: 'seed' });
+    await assignRole(SYSTEM_ACTOR, sole.account_id, { principal: { type: 'service_account', id: OPS_SA }, roleKey: 'manager', scope: { type: 'project', id: sole.project_id }, source: 'seed' });
+    clearAuthorizeCaches();
+    // No grant: an ungoverned agent, so the token does not authorize as the agent principal (step 5a).
+    const minted = await createAccountToken({ accountId: sole.account_id, userId: GUEST, projectId: sole.project_id, sessionId: opsSession, serviceAccountId: OPS_SA, onBehalfOfUserId: GUEST, name: 'guest-closures-ops', agentGrant: null as never });
+    const guest = await actorForToken(GUEST, sole.account_id, minted.tokenId, { sessionId: opsSession });
+    expect(guest.credential.kind === 'agent_session' && guest.credential.activated && !guest.credential.agentPrincipal).toBe(true);
+    const project = { type: 'project', id: sole.project_id } as const;
+    for (const action of ['member.invite', 'member.update', 'member.read', 'role.create']) {
       expect({ action, allowed: (await authorize(guest, action, { type: 'account' })).allowed }).toEqual({ action, allowed: false });
     }
     for (const action of ['project.members.manage', 'project.members.read', 'project.settings.write']) {

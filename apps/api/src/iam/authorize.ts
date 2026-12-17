@@ -318,6 +318,15 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
   // never be able to lock an account out permanently.
   if (rec.isSuperAdmin) return allow('super_admin');
 
+  // AD88 (Strix reviews 9 and 10): a guest's session administers nothing, whatever its agent's grant, ceiling or
+  // bound roles. Its agent does the guest's work; inviting people, changing roles and reading the members list are
+  // not that work. Every agent-session credential, governed (step 5a) or an activated ungoverned one that steps 7/8
+  // decide as its service account.
+  if (actor.credential.kind === 'agent_session' && binding) {
+    const target = obj.type === 'project' ? obj.id : null;
+    if (await guestSessionBoundaryDenies(actor, binding, action, scope, target)) return deny('agent_ceiling_insufficient');
+  }
+
   // 5a. AGENT PRINCIPAL (every governed grant, and every token that names its
   // own agent: a run nobody drives). The
   // session IS the agent: grant ∩ ceiling − HUMAN_ONLY. The launcher's role and
@@ -339,9 +348,6 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
     // launched (a trigger, a channel) names no person.
     const launcher = !grant || isMyKortixAgentName(grant.agent) ? await sessionLauncherOf(binding.sessionId) : null;
     const launcherAllows = launcher ? (await authorize(actorForUser(launcher, actor.accountId), action, obj)).allowed : true;
-    // AD88 (Strix review 9): a guest's session administers nothing, whatever its agent's grant or ceiling. Its agent
-    // does the guest's work; inviting people, changing roles and reading the members list are not that work.
-    if (await guestSessionBoundaryDenies(actor, binding, action, scope, target)) return deny('agent_ceiling_insufficient');
     const verdict = agentPrincipalDecision({
       action,
       scope,
@@ -1320,8 +1326,9 @@ function projectAccountMatches(projectId: string) {
 }
 
 /**
- * AD88 (Strix review 9): an agent session that a guest launched, or that runs
- * a turn on a guest's behalf, holds no account action beyond the account
+ * AD88 (Strix reviews 9 and 10): an agent session that a guest launched, or
+ * that runs a turn on a guest's behalf, governed or not, holds no account
+ * action beyond the account
  * guest role (`account.read`), no workspace administration action
  * (kortix-rules `isAdministrationAction`: the writes an agent asks a person
  * for by default) and no members list. The guest could otherwise approve the

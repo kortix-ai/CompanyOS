@@ -329,26 +329,26 @@ flow(
       let driveId = '';
       const read = (as: Client, path: string) => as.get(DRIVE_FILE, { params: { driveId }, query: { path } });
 
-      await ctx.step('a member (project role member) reaches the drive and reads neither connector file → 404 each', async () => {
+      await ctx.step('a member (project role member) reaches the drive and opens neither connector file: each is named by the default "Can list" (AD82) → 403 list_only each', async () => {
         driveId = (await w.owner.get('/v1/drives', { query: { projectId: w.projectId } })).status(200).json<{ drives: Array<{ driveId: string }> }>().drives[0]!.driveId;
         // Each API process caches membership for up to 15 s.
         await waitForStatus(() => asMember.get('/v1/drives', { query: { projectId: w.projectId } }), 200);
-        (await read(asMember, '/Config/connectors/crm/connector.yaml')).status(404);
-        (await read(asMember, '/Config/connectors/tickets/connector.yaml')).status(404);
+        (await read(asMember, '/Config/connectors/crm/connector.yaml')).status(403).body().has('$.code', 'list_only');
+        (await read(asMember, '/Config/connectors/tickets/connector.yaml')).status(403).body().has('$.code', 'list_only');
       });
 
       await ctx.step("OWNER shares the folder /Config/connectors/crm with the member at read → 200", async () => {
         (await w.owner.put(ACCESS, { path: '/Config/connectors/crm', principalType: 'user', principalId: member.userId!, level: 'read' }, { params: { driveId } })).status(200);
       });
 
-      await ctx.step("the member reads /Config/connectors/crm/connector.yaml → 200 (the crm connector); tickets' file → 404; the folder lists crm alone", async () => {
+      await ctx.step("the member reads /Config/connectors/crm/connector.yaml → 200 (the crm connector); tickets' file → 403 list_only; the folder lists crm at read, tickets by name only", async () => {
         await waitForStatus(() => read(asMember, '/Config/connectors/crm/connector.yaml'), 200);
         const text = (await read(asMember, '/Config/connectors/crm/connector.yaml')).status(200).text();
         check(text.includes('slug: crm'), 'the crm connector', text);
-        (await read(asMember, '/Config/connectors/tickets/connector.yaml')).status(404);
-        const listed = (await asMember.get(DRIVE_FILES, { params: { driveId }, query: { path: '/Config/connectors' } })).status(200).json<{ entries: Array<{ path: string }> }>();
-        const paths = listed.entries.map((e) => e.path);
-        check(JSON.stringify(paths) === JSON.stringify(['/Config/connectors/crm']), 'crm alone', paths);
+        (await read(asMember, '/Config/connectors/tickets/connector.yaml')).status(403).body().has('$.code', 'list_only');
+        const listed = (await asMember.get(DRIVE_FILES, { params: { driveId }, query: { path: '/Config/connectors' } })).status(200).json<{ entries: Array<{ path: string; access?: string }> }>();
+        const paths = listed.entries.map((e) => `${e.path}:${e.access}`).sort();
+        check(JSON.stringify(paths) === JSON.stringify(['/Config/connectors/crm:read', '/Config/connectors/tickets:list']), 'crm at read, tickets by name', paths);
         const access = (await asMember.get(ACCESS, { params: { driveId }, query: { path: '/Config/connectors/crm/connector.yaml' } })).status(200).json<{ access: string }>();
         check(access.access === 'read', 'read on the file, from the folder', access);
       });

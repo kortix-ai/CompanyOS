@@ -16,7 +16,7 @@ import {
   type DriveConflict,
   type DriveUsage,
   type DriveEntry,
-  type FolderAccess,
+  type FolderListedAccess,
   type AgentMountPlan,
   type DriveAdminReads,
   type FolderAccessView,
@@ -63,7 +63,7 @@ export const projectDriveQueryOptions = workspaceDriveQueryOptions;
 export function driveFolderQueryOptions(driveId: string | null, path: string) {
   return {
     queryKey: qk.drives.files(driveId ?? '', path),
-    queryFn: (): Promise<{ entries: DriveEntry[]; access: FolderAccess }> => listDriveFolder(driveId!, path),
+    queryFn: (): Promise<{ entries: DriveEntry[]; access: FolderListedAccess }> => listDriveFolder(driveId!, path),
     enabled: !!driveId,
     // A failed refresh must not freeze a folder until the page reloads.
     refetchInterval: LIVE_POLL_MS,

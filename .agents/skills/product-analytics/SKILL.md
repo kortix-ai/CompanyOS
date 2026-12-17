@@ -351,7 +351,7 @@ README section "Experiments" lists them and holds the launch steps.
 
 | Flag | Since | Question | Primary metric |
 |---|---|---|---|
-| `signup-workspace-name-step` | 2026-12-16 | Does a "Name your workspace" step right before the trial card change how many people add the card? Browser event `onboarding_workspace_named` (`named`) says whether the person typed a name or skipped | `subscription_activated`, `signup_trial = true` |
+| `signup-workspace-name-step` | 2026-12-17 | Does a "Name your workspace" step right before the trial card change how many people add the card? Browser event `onboarding_workspace_named` (`named`) says whether the person typed a name or skipped | `subscription_activated`, `signup_trial = true` |
 
 ## Activation funnels
 

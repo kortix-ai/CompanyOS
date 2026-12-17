@@ -1021,7 +1021,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
           onNewGroup={groupsEnabled ? () => setGroupCreate({ fileSessionId: null }) : undefined}
           secondary={secondary}
           filterSlot={filterSlot}
-          filtered={agentFilter !== null}
+          filtered={agentFilter !== null || statusFilters.length > 0 || sourceFilters.length > 0 || labelFilters.length > 0}
         />
         <DisclosureContent className="flex min-h-0 flex-1 flex-col" contentClassName="flex min-h-0 flex-1 flex-col overflow-hidden">
           {renderBody()}
@@ -1097,7 +1097,7 @@ function SessionListHeader({
 }: {
   projectId: string;
   filterSlot?: HTMLElement | null;
-  /** A filter that can leave the list empty is on (the Agent facet): the view options stay, so the person can clear it. */
+  /** A filter narrows the list: the button shows a dot, and the view options stay when the list is empty, so the person can clear it. */
   filtered?: boolean;
   sessions: ProjectSession[];
   reviewCountBySession: Record<string, number>;
@@ -1147,13 +1147,15 @@ function SessionListHeader({
           className={
             filterSlot
               ? cn(
-                  'text-muted-foreground hover:text-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground',
+                  'text-muted-foreground hover:text-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground relative',
                   filtered && 'text-foreground',
                 )
-              : cn(controlClass, filtered && 'text-foreground opacity-100')
+              : cn(controlClass, 'relative', filtered && 'text-foreground opacity-100')
           }
         >
           <FunnelSimpleIcon className="size-4" />
+          {/* A filter narrows the list: the button says so while the menu is closed. */}
+          {filtered && <span aria-hidden className="bg-kortix-blue absolute end-0.5 top-0.5 size-1.5 rounded-full" />}
         </Button>
       </DropdownMenuTrigger>
     </DropdownMenu>

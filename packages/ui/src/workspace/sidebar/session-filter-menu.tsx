@@ -260,7 +260,7 @@ export const SESSION_ACCESS_ICONS: Record<
 /** `size-1.5` filled dot — marks a facet's trigger row when that facet's own
  *  array is non-empty, so the collapsed submenu still signals "filtered". */
 function FacetActiveDot() {
-  return <span aria-hidden className="bg-foreground/60 mr-1 size-1.5 shrink-0 rounded-full" />;
+  return <span aria-hidden className="bg-kortix-blue mr-1 size-1.5 shrink-0 rounded-full" />;
 }
 
 export interface SessionFilterMenuProps {

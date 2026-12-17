@@ -31,7 +31,6 @@ import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
-import { CountBadge } from '../../primitives/count-badge';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import {
   DropdownMenu,
@@ -380,11 +379,9 @@ function AgentsView({ projectId, openBotId, loading }: { projectId: string; open
   }
 
   return (
-    // `-mt-2`: an Agent row is taller than a plain row, so the list starts one step higher and its
-    // first row sits on the rail's Home line, as every panel's first row does.
     // `-mx-2` with `px-2` inside: the scroller is as wide as the panel, so the rule under the Agents
     // reaches both of its edges while the rows keep the panel's inset.
-    <FadedScrollArea fadeColor="from-sidebar" rootClassName="-mx-2 -mt-2 min-h-0 flex-1" className="h-full min-h-0">
+    <FadedScrollArea fadeColor="from-sidebar" rootClassName="-mx-2 min-h-0 flex-1" className="h-full min-h-0">
       {/* One small gap between the blocks: the rule and each section heading already separate them. */}
       <div className="flex flex-col gap-2 px-2 pb-4">
         <SidebarMenu aria-label={t('title')} className="gap-px">
@@ -416,6 +413,16 @@ function RowGlyph({ children }: { children: ReactNode }) {
   return <span className="flex size-4 shrink-0 items-center justify-center">{children}</span>;
 }
 
+/** A count after a label: a bullet, then the number, with one even gap on each side of the bullet. */
+function BulletCount({ count }: { count: number }) {
+  return (
+    <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs tabular-nums">
+      <span aria-hidden>&bull;</span>
+      {count}
+    </span>
+  );
+}
+
 /** A section's heading and its fold: a click shows or hides the rows under it. The caret shows on hover. */
 function SectionHeading({ children, count, open, onToggle }: { children: ReactNode; count?: number; open: boolean; onToggle: () => void }) {
   return (
@@ -424,10 +431,10 @@ function SectionHeading({ children, count, open, onToggle }: { children: ReactNo
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="group/heading text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 transition-colors outline-none focus-visible:ring-2"
+        className="group/heading text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast flex h-7 w-full cursor-pointer items-center gap-2 rounded-lg px-2 transition-colors outline-none focus-visible:ring-2"
       >
         <span className="truncate">{children}</span>
-        {count ? <CountBadge count={count} /> : null}
+        {count ? <BulletCount count={count} /> : null}
         <CaretRightSolidIcon
           aria-hidden
           className={cn('size-3.5 shrink-0 opacity-0 group-hover/heading:opacity-100 group-focus-visible/heading:opacity-100', open && 'rotate-90')}
@@ -612,10 +619,7 @@ function SessionsSection({ projectId, botId }: { projectId: string; botId: strin
               >
                 <RowGlyph>{closed.includes(folder.topic) ? <FolderSimpleIcon className="size-4" /> : <FolderOpenIcon className="size-4" />}</RowGlyph>
                 <span className="min-w-0 truncate">{folder.topic}</span>
-                <span className="shrink-0 text-xs tabular-nums">
-                  <span aria-hidden>&bull; </span>
-                  {folder.sessions.length}
-                </span>
+                <BulletCount count={folder.sessions.length} />
               </button>
               {closed.includes(folder.topic) ? null : <ul className="flex flex-col gap-px ps-6">{folder.sessions.map(row)}</ul>}
             </li>

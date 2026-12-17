@@ -2,7 +2,7 @@
 
 Terraform definitions for the Kortix product-analytics dashboards and A/B
 experiments in PostHog EU Cloud, project `334925` ("Kortix"). Applying this
-folder creates or updates 11 dashboards, their insights, 5 conversion-goal
+folder creates or updates 11 dashboards, their insights, 6 conversion-goal
 actions, and each experiment with its feature flag. Definitions live
 here; data lives in PostHog. The event contract and the privacy rules are in
 the `product-analytics` skill (`.agents/skills/product-analytics/SKILL.md`).
@@ -15,7 +15,7 @@ the `product-analytics` skill (`.agents/skills/product-analytics/SKILL.md`).
 | Kortix · Sessions | Session starts by provider, boot latency, active time by stop reason, turn outcomes and error rate |
 | Kortix · Setup & adoption | Workspaces that use and have set up triggers, connectors, apps and artifacts (from the daily `*_usage_daily` summaries); trigger runs by outcome and kind, refusals for credits or model; connector calls by outcome and app, adds by app, added → connected funnel; app deploys by agent or person, live vs failed; artifacts by who and kind, shares and readers; secrets, feature flags, billing gates and the checkout funnel |
 | Kortix · Acquisition | Visitors, referrers, UTM source and campaign, landing pages and bounce, first-touch source of signups, visitor → signup |
-| Kortix · Conversion | Goals per day (Signed up, Activated, Subscribed, Topped up), visitor → paid funnel, signup → paid rate, checkout by tier, billing gate → paid by workspace, billing modal shown → clicked → paid by trigger, time to paid |
+| Kortix · Conversion | Cards connected on the signup trial (7 days against the 7 before, per day, by sign-up source), card connected → first charge (`trial_converted`), trials per day (card in, first charge, ended unpaid), goals per day (Signed up, Activated, Card connected, Subscribed, Topped up), visitor → paid funnel, signup → paid rate, checkout by tier, billing gate → paid by workspace, billing modal shown → clicked → paid by trigger, time to paid |
 | Kortix · Setup | The setup prompt: prompt copies and setups started (two numbers, never joined), runs started → template → onboard green → ready (per `setup_id`, and by coding agent), setup started → first real run per person, copies by template, the homepage and docs prompt (clicks and copies by source, unique visitors), minutes to ready, where onboard stops |
 | Kortix · Stories | Each scroll story (`/stories/<slug>`): visitors, how far they scroll (`story_progress`, all and phone vs desktop), which button they press and where (`source`), demo opened → requested → booked, story visitor → signup, signups whose first page was a story, UTM source and campaign |
 | Kortix · Speed | Page load and in-app navigation to data shown (`screen_ready`), p75 by continent, country and screen; API reads per screen |
@@ -35,7 +35,11 @@ skill, "Kortix staff are out of every chart".
   it: `posthog_dashboard`, `posthog_insight`, `posthog_dashboard_layout`
   (intro text tile, then insights two per row). `locals.goals` defines the
   conversion goals as `posthog_action` resources; the Conversion dashboard
-  references them, and they are selectable as Web analytics goals.
+  references them, and they are selectable as Web analytics goals. A goal
+  matches any one of its steps. **Card connected** is the signup trial's card
+  (`subscription_activated`, `signup_trial = true`); **Subscribed** and **Paid**
+  count money only: a paid checkout or the trial's first charge
+  (`trial_converted`), never the card alone.
 - `experiments.tf`: one multivariate `posthog_feature_flag` and one
   `posthog_experiment` per A/B test. See "Experiments" below.
 - `.terraform.lock.hcl`: committed, pins the provider build.

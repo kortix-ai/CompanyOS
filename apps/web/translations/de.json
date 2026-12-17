@@ -31194,6 +31194,8 @@
     "pendingDescription": "Das kann eine Minute dauern. Versuche es erneut.",
     "canceledTitle": "Ihre Testphase hat nicht begonnen",
     "canceledDescription": "Es wurde nichts abgebucht. Starten Sie die 7-tägige kostenlose Testphase, wann immer Sie bereit sind.",
+    "resumingTitle": "Deine kostenlose Testphase wird geöffnet",
+    "resumingDescription": "Heute wird nichts berechnet.",
     "startAction": "Kostenlos testen",
     "retryAction": "Erneut versuchen",
     "offerTitle": "Starte deine {days}-tägige kostenlose Testphase",

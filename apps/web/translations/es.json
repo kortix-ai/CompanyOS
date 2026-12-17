@@ -31194,6 +31194,8 @@
     "pendingDescription": "Puede tardar un minuto. Vuelve a intentarlo.",
     "canceledTitle": "Tu prueba no ha empezado",
     "canceledDescription": "No se ha cobrado nada. Empieza la prueba gratis de 7 días cuando quieras.",
+    "resumingTitle": "Abriendo tu prueba gratis",
+    "resumingDescription": "Hoy no se cobra nada.",
     "startAction": "Empezar prueba gratis",
     "retryAction": "Reintentar",
     "offerTitle": "Empieza tu prueba gratis de {days} días",

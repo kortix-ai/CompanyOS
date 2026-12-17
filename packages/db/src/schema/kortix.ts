@@ -7169,6 +7169,39 @@ export const freeCreditClaims = kortixSchema.table('free_credit_claims', {
   claimedAt: timestamp('claimed_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }).enableRLS();
 
+/**
+ * The reminder emails of a signup trial Checkout left without a card
+ * (2026-12-17). One row per account: the trial is once per account. The
+ * Checkout writes `last_checkout_at` each time it opens; the leader job
+ * `signup-trial-reminders` sends reminder 1 an hour after it and reminder 2 a
+ * day after reminder 1, then never again. `closed_at` stops it: the card went
+ * in (`closed_reason` 'card', with `reminders_sent` as it was then) or the
+ * account can no longer start the trial ('ineligible'). `user_id` is the auth
+ * user who opened the Checkout; the email address is read at send time.
+ */
+export const signupTrialReminders = kortixSchema.table(
+  'signup_trial_reminders',
+  {
+    accountId: uuid('account_id')
+      .primaryKey()
+      .notNull()
+      .references(() => accounts.accountId, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull(),
+    lastCheckoutAt: timestamp('last_checkout_at', { withTimezone: true, mode: 'string' }).notNull(),
+    remindersSent: integer('reminders_sent').default(0).notNull(),
+    lastReminderAt: timestamp('last_reminder_at', { withTimezone: true, mode: 'string' }),
+    closedAt: timestamp('closed_at', { withTimezone: true, mode: 'string' }),
+    closedReason: text('closed_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_signup_trial_reminders_open')
+      .using('btree', table.remindersSent.asc().nullsLast().op('int4_ops'), table.lastCheckoutAt.asc().nullsLast().op('timestamptz_ops'))
+      .where(sql`(closed_at IS NULL)`),
+    check('signup_trial_reminders_closed_reason_check', sql`closed_reason IS NULL OR closed_reason IN ('card', 'ineligible')`),
+  ],
+).enableRLS();
+
 export const accountDeletionRequests = kortixSchema.table(
   'account_deletion_requests',
   {

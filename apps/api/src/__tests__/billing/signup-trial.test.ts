@@ -37,6 +37,19 @@ mock.module('../../llm-gateway/models/managed-models', () => ({
   getRuntimeManagedModel: (id: string) => (id === 'ergo-1.0' ? { id } : undefined),
 }));
 
+// The product events the webhooks send. PostHog is the boundary: the test
+// reads what would leave for it.
+type SentEvent = { accountId: string; event: string; dedupeKey?: string; properties?: Record<string, unknown> };
+const sentEvents: SentEvent[] = [];
+const sent = (event: string) => sentEvents.filter((row) => row.event === event);
+const analytics = await import('../../iam/account-analytics');
+mock.module('../../iam/account-analytics', () => ({
+  ...analytics,
+  captureAccountProductEvent: (input: SentEvent) => {
+    sentEvents.push(input);
+  },
+}));
+
 // The account lock: a pass-through, or (serializeLocks) one holder per account
 // at a time like the real advisory lock, for the concurrent-request test.
 let serializeLocks = false;
@@ -90,6 +103,7 @@ beforeEach(() => {
   fakeWallet.calls.grant.length = 0;
   fakeWallet.calls.reset.length = 0;
   modelPreferences.length = 0;
+  sentEvents.length = 0;
   resetMockRegistry();
   mockRegistry.stripeClient = createMockStripeClient();
   mockRegistry.getCreditAccount = async () => freshFreeAccount();
@@ -122,6 +136,13 @@ describe('signup trial webhooks', () => {
       key: { event: 'subscription_activation:sub_trial_1' },
     });
     expect(modelPreferences).toEqual([{ accountId: ACCOUNT, scope: 'account', model: 'ergo-1.0', onlyIfAbsent: true }]);
+    // The card went in: the "card connected" event, once per subscription.
+    expect(sent('subscription_activated')).toEqual([expect.objectContaining({
+      accountId: ACCOUNT,
+      dedupeKey: 'sub_trial_1',
+      properties: expect.objectContaining({ signup_trial: true, tier: 'credits', store: 'stripe' }),
+    })]);
+    expect(sent('trial_converted')).toHaveLength(0);
   });
 
   test('subscription.created for the trial grants the same keyed 500 credits, never the plan allowance', async () => {
@@ -144,6 +165,7 @@ describe('signup trial webhooks', () => {
 
     expect(fakeWallet.calls.grant).toHaveLength(0);
     expect(fakeWallet.calls.reset.map((row) => [row.amount, row.key.event])).toEqual([[5, 'subscription_activation:sub_trial_1']]);
+    expect(sent('trial_converted')).toHaveLength(0);
   });
 
   test('the first paid renewal after the trial grants the plan: 5,000 credits', async () => {
@@ -168,6 +190,119 @@ describe('signup trial webhooks', () => {
     // 5,000 plan credits plus at most the trial's leftover (the mock wallet's 80-credit expiring bucket is capped at $50).
     expect(fakeWallet.calls.reset[0].amount).toBeGreaterThanOrEqual(50);
     expect(modelPreferences).toHaveLength(0);
+  });
+
+  /** The invoice Stripe bills when the trial runs out: dated by the trial that ended. */
+  const trialEndInvoice = () => createMockStripeInvoice({
+    id: 'in_trial_end',
+    subscription: 'sub_trial_1',
+    billing_reason: 'subscription_cycle',
+    amount_paid: 5000,
+    period_start: NOW,
+    period_end: TRIAL_END,
+  });
+  const convertedAtTrialEnd = () =>
+    trialSubscription({ status: 'active', current_period_start: TRIAL_END, current_period_end: TRIAL_END + 30 * 86400 });
+
+  test('the first charge when the trial runs out sends trial_converted, keyed on the subscription', async () => {
+    mockRegistry.getCreditAccount = async () => createMockCreditAccount({
+      tier: 'credits', planMonthlyUsd: '50', stripeSubscriptionId: 'sub_trial_1', lastRenewalPeriodStart: NOW,
+    });
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => convertedAtTrialEnd();
+
+    await deliver('invoice.paid', trialEndInvoice());
+    // Stripe redelivers: the same key, so PostHog keeps one event.
+    await deliver('invoice.paid', trialEndInvoice());
+
+    const converted = sent('trial_converted');
+    expect(converted.length).toBeGreaterThanOrEqual(1);
+    for (const row of converted) {
+      expect(row).toEqual({
+        accountId: ACCOUNT,
+        event: 'trial_converted',
+        dedupeKey: 'sub_trial_1',
+        properties: { store: 'stripe', via: 'trial_end', tier: 'credits', amount_usd: 50, monthly_usd: 50, signup_trial: true },
+      });
+    }
+  });
+
+  test('the renewal a month after the trial is no conversion', async () => {
+    mockRegistry.getCreditAccount = async () => createMockCreditAccount({
+      tier: 'credits', planMonthlyUsd: '50', stripeSubscriptionId: 'sub_trial_1', lastRenewalPeriodStart: TRIAL_END,
+    });
+    mockRegistry.stripeClient.subscriptions.retrieve = async () =>
+      trialSubscription({ status: 'active', current_period_start: TRIAL_END + 30 * 86400, current_period_end: TRIAL_END + 60 * 86400 });
+
+    await deliver('invoice.paid', createMockStripeInvoice({
+      id: 'in_month_2',
+      subscription: 'sub_trial_1',
+      billing_reason: 'subscription_cycle',
+      amount_paid: 5000,
+      period_start: TRIAL_END,
+      period_end: TRIAL_END + 30 * 86400,
+    }));
+
+    expect(fakeWallet.calls.reset.map((row) => row.key.event)).toEqual(['in_month_2']);
+    expect(sent('trial_converted')).toHaveLength(0);
+  });
+
+  test('a paid plan that never had a trial sends no trial_converted on its renewals', async () => {
+    mockRegistry.getCreditAccount = async () => createMockCreditAccount({
+      tier: 'credits', planMonthlyUsd: '50', stripeSubscriptionId: 'sub_trial_1', lastRenewalPeriodStart: NOW - 30 * 86400,
+    });
+    mockRegistry.stripeClient.subscriptions.retrieve = async () =>
+      trialSubscription({ status: 'active', trial_end: null, metadata: { account_id: ACCOUNT, tier_key: 'credits' } });
+
+    await deliver('invoice.paid', createMockStripeInvoice({
+      id: 'in_paid_renewal',
+      subscription: 'sub_trial_1',
+      billing_reason: 'subscription_cycle',
+      amount_paid: 5000,
+      period_start: NOW - 30 * 86400,
+      period_end: NOW,
+    }));
+
+    expect(fakeWallet.calls.reset).toHaveLength(1);
+    expect(sent('trial_converted')).toHaveLength(0);
+  });
+
+  test('a trial that ends without a payment is cancelled as signup_trial, paid: false', async () => {
+    mockRegistry.getCreditAccount = async () => createMockCreditAccount({
+      tier: 'credits', planMonthlyUsd: '50', stripeSubscriptionId: 'sub_trial_1', stripeSubscriptionStatus: 'trialing', lastRenewalPeriodStart: NOW,
+    });
+
+    await deliver('customer.subscription.deleted', trialSubscription({ status: 'canceled', ended_at: TRIAL_END }));
+
+    expect(sent('subscription_cancelled')).toEqual([expect.objectContaining({
+      dedupeKey: 'sub_trial_1',
+      properties: expect.objectContaining({ previous_tier: 'credits', signup_trial: true, paid: false }),
+    })]);
+  });
+
+  test('a converted trial that ends later is cancelled as signup_trial, paid: true', async () => {
+    mockRegistry.getCreditAccount = async () => createMockCreditAccount({
+      tier: 'credits', planMonthlyUsd: '50', stripeSubscriptionId: 'sub_trial_1', stripeSubscriptionStatus: 'active', lastRenewalPeriodStart: TRIAL_END,
+    });
+
+    await deliver('customer.subscription.deleted', convertedAtTrialEnd());
+
+    expect(sent('subscription_cancelled')).toEqual([expect.objectContaining({
+      properties: expect.objectContaining({ signup_trial: true, paid: true }),
+    })]);
+  });
+
+  test('a paid plan without a trial is cancelled as paid: true, signup_trial: false', async () => {
+    mockRegistry.getCreditAccount = async () => createMockCreditAccount({
+      tier: 'credits', planMonthlyUsd: '50', stripeSubscriptionId: 'sub_trial_1', stripeSubscriptionStatus: 'active', lastRenewalPeriodStart: NOW,
+    });
+
+    await deliver('customer.subscription.deleted', trialSubscription({
+      status: 'canceled', trial_end: null, metadata: { account_id: ACCOUNT, tier_key: 'credits' },
+    }));
+
+    expect(sent('subscription_cancelled')).toEqual([expect.objectContaining({
+      properties: expect.objectContaining({ signup_trial: false, paid: true }),
+    })]);
   });
 
   test('every activation path keeps the account trialing with auto top-up off, so Billing shows the first charge', async () => {
@@ -532,6 +667,13 @@ describe('converting the trial to the paid plan before it ends (KRTX-5730)', () 
     await deliver('invoice.paid', conversionInvoice());
 
     expect(fakeWallet.calls.reset.map((row) => [row.amount, row.key.event])).toEqual([[50, 'in_convert_1']]);
+    expect(sent('trial_converted').length).toBeGreaterThanOrEqual(1);
+    for (const row of sent('trial_converted')) {
+      expect(row).toMatchObject({
+        dedupeKey: 'sub_trial_1',
+        properties: { via: 'plan_pick', amount_usd: 50, monthly_usd: 50, signup_trial: true },
+      });
+    }
   });
 
   test('a $0 update invoice while the trial still runs grants nothing: only the end of the trial opens a paid period', async () => {
@@ -552,6 +694,7 @@ describe('converting the trial to the paid plan before it ends (KRTX-5730)', () 
 
     expect(fakeWallet.calls.reset).toHaveLength(0);
     expect(fakeWallet.calls.grant).toHaveLength(0);
+    expect(sent('trial_converted')).toHaveLength(0);
   });
 
   test('a conversion in the second the trial activated still grants the paid period, once', async () => {

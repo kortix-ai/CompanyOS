@@ -18,6 +18,7 @@ export type {
   FilePatch,
   FilePatchHunk,
   FileSource,
+  ListedRefusal,
 } from './file-source';
 export { HTML_PREVIEW_IFRAME_CLASS, HtmlPreview } from './html-preview';
 export { PreviewFitProvider, isUsableIntrinsicSize } from './preview-fit';

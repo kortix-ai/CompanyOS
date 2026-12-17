@@ -9,10 +9,13 @@ const RETRY_MS = 15 * 60_000;
 
 // Leader only: Drive-style Access Plan AD86. Every agent with no role gets
 // the `agent-default` role (iam/agent-default-role.ts), the reach it already
-// has. First run one hour after the leadership term starts, not from the
-// migration: an API replica of the release before reads any role row as a
-// bound role, and a deploy drains the old replicas well inside that hour.
-// Then daily, for the agents created with no role since.
+// has, in each workspace the `path_access` switch did not go through (the
+// switch writes the same rows itself and marks the workspace). A workspace
+// switched before that gets them once; until then an agent there with no
+// role is a member (fail closed). First run one hour after the leadership
+// term starts, not from the migration: an API replica of the release before
+// reads any role row as a bound role, and a deploy drains the old replicas
+// well inside that hour. Then daily, for the agents created with no role since.
 const worker = leaderTimer(async () => {
   try {
     await runWorkerTick('agent-role-backfill', async () => {

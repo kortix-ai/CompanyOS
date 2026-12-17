@@ -14,6 +14,7 @@ import { db } from '../../shared/db';
 import { accountCustomRoles, roleActionRows, systemRoleDescriptionRows } from '../../iam/role-read';
 import { ACCOUNT_ACTIONS, VALID_ACTIONS, assertAuthorized } from '../../iam';
 import { FOLDER_ROLE_KEYS, assertRoleChangeKeepsAgentRoles } from '../../iam/assignments';
+import { withAgentRoleLock } from '../../iam/agent-default-role';
 import { countRoleBindings } from '../../iam/read-models';
 import { actorOf } from '../../iam/actor';
 import { invalidateIamCacheForRole } from '../../iam/cache-invalidation';
@@ -458,13 +459,16 @@ export function registerIamCustomRolesRoutes(): void {
       if (await isSystemRoleId(roleId)) return c.json({ error: 'built-in roles cannot be deleted' }, 400);
       const role = await loadCustomRole(accountId, roleId);
       if (!role) return c.json({ error: 'role not found' }, 404);
-      // The cascade ends the role's rows: an agent it leaves with no role reaches every agent action.
-      await assertRoleChangeKeepsAgentRoles(actor, accountId, roleId, 'delete');
+      // The cascade ends the role's rows: an agent it leaves with no role reaches every agent action. The check and the
+      // cascade commit as one, under the account's agent-role lock: a concurrent revoke of an agent's other role waits.
+      await withAgentRoleLock(accountId, async () => {
+        await assertRoleChangeKeepsAgentRoles(actor, accountId, roleId, 'delete');
 
-      // Bust caches for everyone holding this role BEFORE the cascade removes the
-      // policies we'd look them up from.
-      await invalidateIamCacheForRole(roleId);
-      await db.delete(iamRoles).where(and(eq(iamRoles.roleId, roleId), eq(iamRoles.accountId, accountId)));
+        // Bust caches for everyone holding this role BEFORE the cascade removes the
+        // policies we'd look them up from.
+        await invalidateIamCacheForRole(roleId);
+        await db.delete(iamRoles).where(and(eq(iamRoles.roleId, roleId), eq(iamRoles.accountId, accountId)));
+      });
       // Its holders lost what it gave: their boxes' project folder follows now.
       await import('../../drives/service').then(({ followAccessChange }) => followAccessChange({ accountId }));
       await auditIam(c, {

@@ -7,9 +7,10 @@
  *
  * Stored as one role assignment on the agent's service account: at the
  * workspace's project, or on the account for an account custom role. No
- * agent holds a built-in account role (owner, admin). `agent-default` ("Default for agents") is the reach of
- * an agent nobody gave a role, every permission an agent may hold; no row
- * reads the same. What an agent does within its role is decided by its rules
+ * agent holds a built-in account role (owner, admin). `agent-default`
+ * ("Default for agents") is every permission an agent may hold. Without
+ * `path_access` no row reads the same; with it on, an agent with no row is a
+ * member (the server fails closed). What an agent does within its role is decided by its rules
  * on each connector (Allow, Ask, Block); people-only actions always ask.
  * Enforcement is server-side (`apps/api/src/iam/agent-principal.ts`).
  */
@@ -23,7 +24,7 @@ import {
   type ProjectRole,
   type RoleAssignment,
 } from '@kortix/sdk';
-import { invalidatePermissionProbes } from '@kortix/sdk/react';
+import { invalidatePermissionProbes, useFeatureFlag } from '@kortix/sdk/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
@@ -79,10 +80,14 @@ export function agentRoleOf(value: RoleValue, roles: readonly IamRole[] | undefi
   return system.find((role) => role.resource_type === 'project') ?? system[0];
 }
 
-/** The role an agent's role rows give it: none (or the `agent-default` row) = the default for agents. */
-export function agentRoleValue(rows: readonly RoleAssignment[]): RoleValue {
+/**
+ * The role an agent's role rows give it: the `agent-default` row = the
+ * default for agents. No row: the default too, but with `path_access` on a
+ * member (the server reads an agent with no role so, fail closed).
+ */
+export function agentRoleValue(rows: readonly RoleAssignment[], opts: { pathAccess?: boolean } = {}): RoleValue {
   const first = rows.find((row) => !(row.role_is_system && row.role_key === AGENT_DEFAULT_ROLE_KEY)) ?? null;
-  if (!first) return ROLE_NONE;
+  if (!first) return opts.pathAccess && rows.length === 0 ? builtinRole('member') : ROLE_NONE;
   return first.role_is_system ? builtinRole(first.role_key as ProjectRole) : customRole(first.role_id);
 }
 
@@ -107,9 +112,11 @@ export function agentRoleLabel(value: RoleValue, roles: readonly IamRole[] | und
  * it holds here (an account row too: an agent's service account belongs to
  * one workspace). A row that already holds the role stays, and nothing is
  * created. The default writes the `agent-default` row when the catalog holds
- * it (none otherwise: no row reads the same). The caller creates before it
- * revokes: an agent with a role never holds none in between, which only a
- * writer who holds every agent action may leave it with (403).
+ * it (none otherwise). The caller creates before it revokes: an agent with a
+ * role never holds none in between. `agent-default` is exclusive on the
+ * server: creating it ends every other role row, and creating another role
+ * ends the `agent-default` rows, so neither is revoked here (a second revoke
+ * would answer 404).
  */
 export function agentRoleWrites(
   rows: readonly RoleAssignment[],
@@ -119,7 +126,8 @@ export function agentRoleWrites(
   roles?: readonly IamRole[],
 ): { revoke: string[]; create: AssignmentInput | null } {
   const current = agentRoleValue(rows);
-  const onlyDefaultRows = rows.every((row) => row.role_is_system && row.role_key === AGENT_DEFAULT_ROLE_KEY);
+  // The agent-default row is there already. With no row, the default writes it: with `path_access` on, no row is member.
+  const onlyDefaultRows = rows.length > 0 && rows.every((row) => row.role_is_system && row.role_key === AGENT_DEFAULT_ROLE_KEY);
   if (next.kind === 'none' && onlyDefaultRows) return { revoke: [], create: null };
   if (rows.length === 1 && roleValuesEqual(current, next)) return { revoke: [], create: null };
   const principal = { type: 'service_account' as const, id: serviceAccountId };
@@ -136,7 +144,11 @@ export function agentRoleWrites(
           : null;
   // A second row of one role at one scope is refused (409): the row already there stays.
   const kept = rows.find((r) => r.scope_type === scope.type && roleValuesEqual(agentRoleValue([r]), next) && (next.kind !== 'none' || create !== null));
-  return { revoke: rows.filter((r) => r !== kept).map((r) => r.assignment_id), create: kept ? null : create };
+  const created = kept ? null : create;
+  const isDefaultRow = (r: RoleAssignment) => r.role_is_system && r.role_key === AGENT_DEFAULT_ROLE_KEY;
+  // The server ends what a created row makes exclusive: every other row for agent-default, the agent-default rows for a role.
+  const endedByCreate = (r: RoleAssignment) => created !== null && (created.roleKey === AGENT_DEFAULT_ROLE_KEY || isDefaultRow(r));
+  return { revoke: rows.filter((r) => r !== kept && !endedByCreate(r)).map((r) => r.assignment_id), create: created };
 }
 
 export interface AgentRole {
@@ -157,6 +169,7 @@ export function useAgentRoles(accountId: string | undefined, projectId: string) 
   const identities = useAgentIdentities(accountId);
   const assignments = useProjectAgentAssignments(accountId, projectId);
   const catalog = useAccountRoles(accountId ?? '', Boolean(accountId));
+  const pathAccess = useFeatureFlag(projectId, 'path_access').enabled;
   const roles = useMemo<AgentRole[]>(
     () =>
       (identities.data ?? [])
@@ -166,12 +179,12 @@ export function useAgentRoles(accountId: string | undefined, projectId: string) 
           return {
             agentName: identity.agent_name as string,
             identity,
-            value: agentRoleValue(rows),
+            value: agentRoleValue(rows, { pathAccess }),
             expiresAt: rows[0]?.expires_at ?? null,
           };
         })
         .sort((a, b) => a.agentName.localeCompare(b.agentName)),
-    [identities.data, assignments.data, projectId],
+    [identities.data, assignments.data, projectId, pathAccess],
   );
 
   const setRole = useMutation({

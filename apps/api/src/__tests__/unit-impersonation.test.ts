@@ -148,6 +148,17 @@ const DURABLE_ACCESS_PATHS = [
   // Who may use an agent: durable object role rows.
   '/v1/projects/p1/resource-grants',
   '/v1/projects/p1/resource-grants/g1',
+  // A team's workspace role, an access request's approval (a new member),
+  // shared provider credentials on both mounts, and OAuth consent (a 30-day token).
+  '/v1/projects/p1/group-grants',
+  '/v1/projects/p1/group-grants/g1',
+  '/v1/workspaces/p1/group-grants/g1',
+  '/v1/projects/p1/access-requests/r1/approve',
+  '/v1/workspaces/p1/access-requests/r1/approve',
+  '/v1/accounts/33333333-3333-4333-8333-333333333333/secret-resources',
+  '/v1/accounts/33333333-3333-4333-8333-333333333333/secret-resources/s1/value',
+  '/v1/workspaces/p1/secret-resources/s1/grants/u1',
+  '/v1/oauth/authorize/consent',
   // Drive access: Files shares with agents and config shares with people, teams and agents.
   '/v1/drives/d1/access',
   '/v1/drives/d1/access/g1',

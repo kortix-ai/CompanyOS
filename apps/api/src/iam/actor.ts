@@ -22,7 +22,7 @@ import { db } from '../shared/db';
 import { ttlMemo } from '../shared/ttl-memo';
 import { registerPrincipalScopedMemo } from './cache-invalidation';
 import { agentPrincipalModeFor } from './agent-principal';
-import { AGENT_DEFAULT_ROLE_KEY } from './agent-default-role';
+import { AGENT_DEFAULT_ROLE_KEY, agentMemberFallback } from './agent-default-role';
 import type { TokenBinding } from '../types';
 import { readKeyScopes, type KeyScopes } from './key-scope';
 
@@ -301,8 +301,8 @@ const loadServiceAccountActivation = ttlMemo({
       )
       .limit(1);
     if (!sa) return false;
-    const [binding] = await db
-      .select({ id: roleAssignments.assignmentId })
+    const rows = await db
+      .select({ roleAccountId: iamRoles.accountId, key: iamRoles.key })
       .from(roleAssignments)
       .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
       .where(
@@ -315,12 +315,13 @@ const loadServiceAccountActivation = ttlMemo({
           // that never include object grants (authorize.ts step 5a).
           isNull(roleAssignments.objectType),
           or(isNull(roleAssignments.expiresAt), gt(roleAssignments.expiresAt, sql`now()`)),
-          // AD86: the `agent-default` system role names the default ceiling; holding it is holding no role.
-          or(isNotNull(iamRoles.accountId), ne(iamRoles.key, AGENT_DEFAULT_ROLE_KEY)),
         ),
-      )
-      .limit(1);
-    return binding != null;
+      );
+    // AD86: the `agent-default` system role names the default ceiling; holding it is holding no role.
+    if (rows.some((row) => row.roleAccountId !== null || row.key !== AGENT_DEFAULT_ROLE_KEY)) return true;
+    if (rows.length > 0) return false;
+    // No live role row at all: with `path_access` on the agent is a `member` (fail closed), bound like one.
+    return (await agentMemberFallback(serviceAccountId, accountId)) !== null;
   },
   // Never cache "not activated": assigning an agent its first role must take
   // effect on the next request, exactly like granting a member access does.

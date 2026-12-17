@@ -60,6 +60,10 @@ describe('agentRoleOptions (AD86)', () => {
 });
 
 describe('agentRoleValue', () => {
+  test('no role row with path_access on: member (the server fails closed); the agent-default row stays the default', () => {
+    expect(agentRoleValue([], { pathAccess: true })).toEqual({ kind: 'builtin', role: 'member' });
+    expect(agentRoleValue([row({ role_key: 'agent-default' })], { pathAccess: true })).toEqual({ kind: 'none' });
+  });
   test('no role row: the default for agents', () => {
     expect(agentRoleValue([])).toEqual({ kind: 'none' });
   });
@@ -97,6 +101,13 @@ describe('agentRoleWrites', () => {
     const withDefault = [row({ assignment_id: 'm' }), row({ assignment_id: 'd', role_key: 'agent-default' })];
     expect(agentRoleWrites(withDefault, { kind: 'none' }, SA, PROJECT, CATALOG)).toEqual({ revoke: ['m'], create: null });
   });
+  test('a role given to an agent that holds agent-default: the server ends the agent-default row, so it is not revoked here', () => {
+    const rows = [row({ assignment_id: 'd', role_key: 'agent-default' }), row({ assignment_id: 'm' })];
+    expect(agentRoleWrites(rows, { kind: 'builtin', role: 'member' }, SA, PROJECT, CATALOG)).toEqual({
+      revoke: ['m'],
+      create: { principal: { type: 'service_account', id: SA }, scope: { type: 'project', id: PROJECT }, roleKey: 'member' },
+    });
+  });
   test('the same role again writes nothing', () => {
     expect(agentRoleWrites([row({})], { kind: 'builtin', role: 'manager' }, SA, PROJECT)).toEqual({ revoke: [], create: null });
   });
@@ -108,12 +119,20 @@ describe('agentRoleWrites', () => {
     expect(writes.create).toEqual({ principal: { type: 'service_account', id: SA }, scope: { type: 'account' }, roleId: 'r-reviewer-account' });
   });
   test('the default with a catalog writes the agent-default row, and nothing when only that row is there', () => {
-    expect(agentRoleWrites([row({ assignment_id: 'old' })], { kind: 'none' }, SA, PROJECT, CATALOG).create).toEqual({
-      principal: { type: 'service_account', id: SA },
-      scope: { type: 'project', id: PROJECT },
-      roleKey: 'agent-default',
+    // The server ends every other role row when it writes agent-default: none is revoked here.
+    expect(agentRoleWrites([row({ assignment_id: 'old' })], { kind: 'none' }, SA, PROJECT, CATALOG)).toEqual({
+      revoke: [],
+      create: {
+        principal: { type: 'service_account', id: SA },
+        scope: { type: 'project', id: PROJECT },
+        roleKey: 'agent-default',
+      },
     });
-    expect(agentRoleWrites([], { kind: 'none' }, SA, PROJECT, CATALOG)).toEqual({ revoke: [], create: null });
+    // No row: the default writes its row (with path_access on, no row is member).
+    expect(agentRoleWrites([], { kind: 'none' }, SA, PROJECT, CATALOG)).toEqual({
+      revoke: [],
+      create: { principal: { type: 'service_account', id: SA }, scope: { type: 'project', id: PROJECT }, roleKey: 'agent-default' },
+    });
     expect(agentRoleWrites([row({ role_key: 'agent-default' })], { kind: 'none' }, SA, PROJECT, CATALOG)).toEqual({ revoke: [], create: null });
   });
 });

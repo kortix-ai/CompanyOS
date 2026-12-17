@@ -20,17 +20,21 @@ import { sql } from 'drizzle-orm';
 import { MY_KORTIX_AGENT_NAME } from '@kortix/shared';
 import { db, hasDatabase } from '../shared/db';
 import { config } from '../config';
-import { authorize, clearAuthorizeCaches } from '../iam/authorize';
-import { actorForToken, actorForUser } from '../iam/actor';
+import { agentPrincipalMay, authorize, clearAuthorizeCaches } from '../iam/authorize';
+import { actorForToken, actorForUser, loadServiceAccountActivation } from '../iam/actor';
 import { AGENT_DEFAULT_CEILING } from '../iam/agent-principal';
-import { AGENT_DEFAULT_ROLE_KEY, bindAgentDefaultRoles } from '../iam/agent-default-role';
-import { assignRole, writerMayChangeRolesOf } from '../iam/assignments';
+import { AGENT_DEFAULT_ROLE_KEY, AGENT_ROLES_BACKFILLED_KEY, bindAgentDefaultRoles, bindAgentDefaultRolesFor } from '../iam/agent-default-role';
+import { assignRole, revokeAssignment, writerMayChangeRolesOf } from '../iam/assignments';
+import { invalidateIamCacheForUsers } from '../iam/cache-invalidation';
+import { HUMAN_ONLY_ACTIONS } from '../iam/agent-principal';
 import type { Actor } from '../iam/actor';
-import { loadPermissionCatalog } from '../iam/catalog';
+import { loadPermissionCatalog, loadSystemRoles } from '../iam/catalog';
 import { VALID_ACTIONS } from '../iam/actions';
 import { AgentGrantMap } from '../iam/agent-grant-map';
 import { keepConfigGrantsInLine } from '../projects/config-source/config-grant-upkeep';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
+import { runWithContext } from '../lib/request-context';
+import { setImpersonationContext } from '../shared/impersonation';
 import { insertIntoView } from './helpers/compat-views';
 import { accountMembers, projectMembers } from '@kortix/db';
 
@@ -43,6 +47,10 @@ const LAUNCHER = crypto.randomUUID();
 /** The owner and a project manager of the flagged workspace's account. */
 const FLAG_OWNER = crypto.randomUUID();
 const FLAG_MANAGER = crypto.randomUUID();
+/** A project member of the flagged workspace: writes config, holds no members.manage. */
+const FLAG_EDITOR = crypto.randomUUID();
+/** A project manager of the workspace without `path_access`. */
+const MANAGER = crypto.randomUUID();
 
 /** The agents of the workspace: each one's service account and session token. */
 const AGENTS = {
@@ -86,6 +94,27 @@ async function verdicts(name: AgentName): Promise<Record<string, boolean>> {
     out[action] = verdict.allowed;
   }
   return out;
+}
+
+/** What the agent `agentName` (service account `serviceAccountId`) of the flagged workspace may: its grant is `all`, so its role decides. */
+async function flagAgentMay(serviceAccountId: string, agentName: string): Promise<(action: string) => boolean> {
+  invalidateIamCacheForUsers([serviceAccountId]);
+  clearAuthorizeCaches();
+  return agentPrincipalMay({
+    accountId: FLAG_PROJECT_ACCOUNT,
+    projectId: FLAG_PROJECT,
+    serviceAccountId,
+    grant: { agent: agentName, permissions: 'all', connectors: 'all' },
+  });
+}
+
+/** An action the project `member` role holds, and one only the default reach holds (neither people-only). */
+async function memberAndDefaultOnlyActions(): Promise<{ both: string; defaultOnly: string }> {
+  const member = (await loadSystemRoles()).byKey.get('project:member')!.actions;
+  const agentActions = [...AGENT_DEFAULT_CEILING].filter((a) => !HUMAN_ONLY_ACTIONS.has(a)).sort();
+  const both = agentActions.find((a) => member.has(a) && a.startsWith('project.'))!;
+  const defaultOnly = agentActions.find((a) => !member.has(a) && a.startsWith('project.'))!;
+  return { both, defaultOnly };
 }
 
 async function activated(name: AgentName): Promise<boolean> {
@@ -142,14 +171,18 @@ beforeAll(async () => {
   await insertIntoView(db, accountMembers, [
     { userId: OWNER, accountId: ACCOUNT, accountRole: 'owner', isSuperAdmin: false },
     { userId: LAUNCHER, accountId: ACCOUNT, accountRole: 'member', isSuperAdmin: false },
+    { userId: MANAGER, accountId: ACCOUNT, accountRole: 'member', isSuperAdmin: false },
   ]);
   await insertIntoView(db, accountMembers, [
     { userId: FLAG_OWNER, accountId: FLAG_PROJECT_ACCOUNT, accountRole: 'owner', isSuperAdmin: false },
     { userId: FLAG_MANAGER, accountId: FLAG_PROJECT_ACCOUNT, accountRole: 'member', isSuperAdmin: false },
+    { userId: FLAG_EDITOR, accountId: FLAG_PROJECT_ACCOUNT, accountRole: 'member', isSuperAdmin: false },
   ]);
   await insertIntoView(db, projectMembers, [
     { accountId: ACCOUNT, projectId: PROJECT, userId: LAUNCHER, projectRole: 'member' },
+    { accountId: ACCOUNT, projectId: PROJECT, userId: MANAGER, projectRole: 'manager' },
     { accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, userId: FLAG_MANAGER, projectRole: 'manager' },
+    { accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, userId: FLAG_EDITOR, projectRole: 'member' },
   ]);
   for (const name of Object.keys(AGENTS) as AgentName[]) {
     sa[name] = await insertServiceAccount(ACCOUNT, PROJECT, name);
@@ -246,7 +279,7 @@ describe.if(hasDatabase)('AD86: the agent-default role', () => {
     expect(await rolesOf(moved)).toEqual([]);
   });
 
-  test('path_access on: a renamed agent keeps its role; the new name holds no earlier role', async () => {
+  test('path_access on: a renamed agent keeps its role, and so does its old identity; the new name holds no earlier role', async () => {
     const scout = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'scout' });
     const ranger = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'ranger' });
     await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
@@ -256,7 +289,8 @@ describe.if(hasDatabase)('AD86: the agent-default role', () => {
                   select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${ranger}, role_id, 'account'
                     from kortix.roles where account_id is null and key = 'admin' and scope_type = 'account'`);
     await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['ranger'], removed: ['scout'], before: ['scout'], after: ['ranger'] });
-    expect([await rolesOf(ranger), await rolesOf(scout)]).toEqual([['manager'], []]);
+    // The old identity keeps its own row: a session that still runs as it keeps its role, never the wider default.
+    expect([await rolesOf(ranger), await rolesOf(scout)]).toEqual([['manager'], ['manager']]);
   });
 
   test('path_access on: an agent the base declares disabled is no new agent, so its own file keeps its role', async () => {
@@ -290,7 +324,7 @@ describe.if(hasDatabase)('AD86: the agent-default role', () => {
     await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, {
       added: ['major'], removed: ['captain'], before: ['captain'], after: ['major'], writer: actorForUser(FLAG_OWNER, FLAG_PROJECT_ACCOUNT),
     });
-    expect([await rolesOf(major), await rolesOf(captain)]).toEqual([['admin'], []]);
+    expect([await rolesOf(major), await rolesOf(captain)]).toEqual([['admin'], ['admin']]);
   });
 
   test('path_access on: a role a writer may not change never moves or goes, on a new name or on a rename target', async () => {
@@ -358,6 +392,196 @@ describe.if(hasDatabase)('AD86: the agent-default role', () => {
     await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['crier'], removed: ['herald'], before: ['herald'], after: ['crier'], writer: agentWriter });
     const crier = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'crier' });
     expect([await rolesOf(crier), await rolesOf(before)]).toEqual([['member'], ['manager']]);
+  });
+
+  test('path_access on: an expired row or agent-default is no role, for a person writer too: a config writer without members.manage starts the agent as member', async () => {
+    const editor = actorForUser(FLAG_EDITOR, FLAG_PROJECT_ACCOUNT);
+    const lapsed = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'lapsed' });
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, expires_at)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${lapsed}, role_id, 'project', ${FLAG_PROJECT}, now() - interval '1 hour'
+                    from kortix.roles where account_id is null and key = 'manager' and scope_type = 'project'`);
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${lapsed}, role_id, 'project', ${FLAG_PROJECT}
+                    from kortix.roles where account_id is null and key = ${AGENT_DEFAULT_ROLE_KEY} and scope_type = 'project'`);
+    expect(await writerMayChangeRolesOf(editor, FLAG_PROJECT_ACCOUNT, [lapsed])).toBe(true);
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['lapsed'], before: [], after: ['lapsed'], writer: editor });
+    expect(await rolesOf(lapsed)).toEqual(['member']);
+    // A live role the editor may not assign: it stays.
+    const holder = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'holder' });
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${holder}, role_id, 'project', ${FLAG_PROJECT}
+                    from kortix.roles where account_id is null and key = 'manager' and scope_type = 'project'`);
+    expect(await writerMayChangeRolesOf(editor, FLAG_PROJECT_ACCOUNT, [holder])).toBe(false);
+  });
+
+  test("path_access off: two concurrent revokes of an agent's two roles by a writer without every agent action: one runs, the other is refused", async () => {
+    // Without path_access an agent with no role reaches every agent action, so its last role ends only for a writer who holds them all.
+    const manager = actorForUser(MANAGER, ACCOUNT);
+    const twin = await ensureAgentServiceAccount({ accountId: ACCOUNT, projectId: PROJECT, agentName: 'twin' });
+    // Two roles the project manager may revoke one at a time.
+    const rows = await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                  select ${ACCOUNT}, 'service_account', ${twin}, role_id, 'project', ${PROJECT}
+                    from kortix.roles where account_id is null and key in ('member', 'manager') and scope_type = 'project'
+                  returning assignment_id`);
+    expect(rows.length).toBe(2);
+    // Each delete of the agent's rows takes 300 ms: without one lock over the check and the write, both checks read
+    // two rows before either delete commits, and both revokes run.
+    await raw(sql.raw(`create function kortix.slow_twin_delete() returns trigger language plpgsql as $$
+                       begin if old.principal_id = '${twin}'::uuid then perform pg_sleep(0.3); end if; return old; end $$`));
+    await raw(sql`create trigger slow_twin_delete before delete on kortix.role_assignments for each row execute function kortix.slow_twin_delete()`);
+    let results: PromiseSettledResult<unknown>[];
+    try {
+      results = await Promise.allSettled(rows.map((row) => revokeAssignment(manager, ACCOUNT, String(row.assignment_id))));
+    } finally {
+      await raw(sql`drop trigger slow_twin_delete on kortix.role_assignments`);
+      await raw(sql`drop function kortix.slow_twin_delete()`);
+    }
+    // Under the account's agent-role lock the second check reads the first revoke: the agent's last role is not revoked.
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const refused = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+    expect(refused.reason).toMatchObject({ status: 403 });
+    expect(await (refused.reason as { getResponse(): Response }).getResponse().json()).toMatchObject({ code: 'grant_exceeds_own_access' });
+    expect((await rolesOf(twin)).length).toBe(1);
+  });
+
+  test('path_access on, fail closed: an agent with no live role row acts as member; only an agent-default row gives the default reach; revoking it leaves member', async () => {
+    const { both, defaultOnly } = await memberAndDefaultOnlyActions();
+    const owner = actorForUser(FLAG_OWNER, FLAG_PROJECT_ACCOUNT);
+    const plain = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'plain' });
+    expect(await rolesOf(plain)).toEqual([]);
+    // No row: member, never the default reach.
+    let may = await flagAgentMay(plain, 'plain');
+    expect([may(both), may(defaultOnly)]).toEqual([true, false]);
+    expect(await loadServiceAccountActivation(plain, FLAG_PROJECT_ACCOUNT)).toBe(true);
+    // An explicit agent-default row: the default reach, as before.
+    const given = await assignRole(owner, FLAG_PROJECT_ACCOUNT, { principal: { type: 'service_account', id: plain }, roleKey: AGENT_DEFAULT_ROLE_KEY, scope: { type: 'project', id: FLAG_PROJECT } });
+    may = await flagAgentMay(plain, 'plain');
+    expect([may(both), may(defaultOnly)]).toEqual([true, true]);
+    expect(await loadServiceAccountActivation(plain, FLAG_PROJECT_ACCOUNT)).toBe(false);
+    // Revoked: no row again, so member. A manager may: it narrows.
+    await revokeAssignment(actorForUser(FLAG_MANAGER, FLAG_PROJECT_ACCOUNT), FLAG_PROJECT_ACCOUNT, given.assignmentId);
+    expect(await rolesOf(plain)).toEqual([]);
+    may = await flagAgentMay(plain, 'plain');
+    expect([may(both), may(defaultOnly)]).toEqual([true, false]);
+    // A role that expired is no row either: member.
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, expires_at)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${plain}, role_id, 'project', ${FLAG_PROJECT}, now() - interval '1 minute'
+                    from kortix.roles where account_id is null and key = ${AGENT_DEFAULT_ROLE_KEY} and scope_type = 'project'`);
+    may = await flagAgentMay(plain, 'plain');
+    expect([may(both), may(defaultOnly)]).toEqual([true, false]);
+  });
+
+  test("path_access on: two concurrent revokes of an agent's two roles both run, and the agent is left a member", async () => {
+    const { both, defaultOnly } = await memberAndDefaultOnlyActions();
+    const manager = actorForUser(FLAG_MANAGER, FLAG_PROJECT_ACCOUNT);
+    const pair = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'pair' });
+    const rows = await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${pair}, role_id, 'project', ${FLAG_PROJECT}
+                    from kortix.roles where account_id is null and key in ('member', 'manager') and scope_type = 'project'
+                  returning assignment_id`);
+    const results = await Promise.allSettled(rows.map((row) => revokeAssignment(manager, FLAG_PROJECT_ACCOUNT, String(row.assignment_id))));
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect(await rolesOf(pair)).toEqual([]);
+    const may = await flagAgentMay(pair, 'pair');
+    expect([may(both), may(defaultOnly)]).toEqual([true, false]);
+  });
+
+  test('agent-default is exclusive: giving it needs every agent action and replaces the other roles; giving a role drops it', async () => {
+    const solo = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'solo' });
+    const principal = { type: 'service_account' as const, id: solo };
+    const scope = { type: 'project' as const, id: FLAG_PROJECT };
+    await assignRole(actorForUser(FLAG_OWNER, FLAG_PROJECT_ACCOUNT), FLAG_PROJECT_ACCOUNT, { principal, roleKey: 'member', scope });
+    // A project manager does not hold every agent action: the default reach is not theirs to give.
+    await expect(
+      assignRole(actorForUser(FLAG_MANAGER, FLAG_PROJECT_ACCOUNT), FLAG_PROJECT_ACCOUNT, { principal, roleKey: AGENT_DEFAULT_ROLE_KEY, scope }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(await rolesOf(solo)).toEqual(['member']);
+    // The owner gives it: it replaces member, so no later revoke of member can reveal it.
+    await assignRole(actorForUser(FLAG_OWNER, FLAG_PROJECT_ACCOUNT), FLAG_PROJECT_ACCOUNT, { principal, roleKey: AGENT_DEFAULT_ROLE_KEY, scope });
+    expect(await rolesOf(solo)).toEqual([AGENT_DEFAULT_ROLE_KEY]);
+    // A role given later drops agent-default.
+    await assignRole(actorForUser(FLAG_MANAGER, FLAG_PROJECT_ACCOUNT), FLAG_PROJECT_ACCOUNT, { principal, roleKey: 'manager', scope });
+    expect(await rolesOf(solo)).toEqual(['manager']);
+  });
+
+  test("the path_access switch's backfill: every agent with no role gets agent-default, an agent-default row beside a role goes, the workspace is marked; the job then leaves it alone", async () => {
+    const account = crypto.randomUUID();
+    const project = crypto.randomUUID();
+    await raw(sql`insert into kortix.accounts (account_id, name) values (${account}, 'switch')`);
+    await raw(sql`insert into kortix.projects (project_id, account_id, name, repo_url, metadata)
+                  values (${project}, ${account}, 's', 'https://example.invalid/s.git', '{"experimental":{"config_volume":true,"path_access":true}}'::jsonb)`);
+    try {
+      const agent = (agentName: string) => ensureAgentServiceAccount({ accountId: account, projectId: project, agentName });
+      const [bare, both, kept] = [await agent('bare'), await agent('both'), await agent('kept')];
+      const myKortix = await agent(MY_KORTIX_AGENT_NAME);
+      const row = (id: string, key: string) => raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                    select ${account}, 'service_account', ${id}, role_id, 'project', ${project}
+                      from kortix.roles where account_id is null and key = ${key} and scope_type = 'project'`);
+      await row(both, 'member');
+      await row(both, AGENT_DEFAULT_ROLE_KEY);
+      await row(kept, 'manager');
+      await bindAgentDefaultRolesFor(project);
+      expect([await rolesOf(bare), await rolesOf(both), await rolesOf(kept), await rolesOf(myKortix)]).toEqual([[AGENT_DEFAULT_ROLE_KEY], ['member'], ['manager'], []]);
+      const [marked] = await raw(sql`select metadata ->> ${AGENT_ROLES_BACKFILLED_KEY} as at from kortix.projects where project_id = ${project}`);
+      expect(marked?.at).toBeTruthy();
+      // Revoked after the switch: no row is member, and the job does not give agent-default back.
+      await raw(sql`delete from kortix.role_assignments where principal_id = ${bare}`);
+      await bindAgentDefaultRoles();
+      expect(await rolesOf(bare)).toEqual([]);
+    } finally {
+      await raw(sql`delete from kortix.role_assignments where account_id = ${account}`);
+      await raw(sql`delete from kortix.projects where account_id = ${account}`);
+      await raw(sql`delete from kortix.accounts where account_id = ${account}`);
+    }
+  });
+
+  test('a workspace switched before the switch backfilled: the job gives its agents with no role agent-default once, and marks it', async () => {
+    const account = crypto.randomUUID();
+    const project = crypto.randomUUID();
+    await raw(sql`insert into kortix.accounts (account_id, name) values (${account}, 'early')`);
+    await raw(sql`insert into kortix.projects (project_id, account_id, name, repo_url, metadata)
+                  values (${project}, ${account}, 'e', 'https://example.invalid/e.git', '{"experimental":{"config_volume":true,"path_access":true}}'::jsonb)`);
+    try {
+      const early = await ensureAgentServiceAccount({ accountId: account, projectId: project, agentName: 'early' });
+      await bindAgentDefaultRoles();
+      expect(await rolesOf(early)).toEqual([AGENT_DEFAULT_ROLE_KEY]);
+      const [marked] = await raw(sql`select metadata ->> ${AGENT_ROLES_BACKFILLED_KEY} as at from kortix.projects where project_id = ${project}`);
+      expect(marked?.at).toBeTruthy();
+      await raw(sql`delete from kortix.role_assignments where principal_id = ${early}`);
+      await bindAgentDefaultRoles();
+      expect(await rolesOf(early)).toEqual([]);
+    } finally {
+      await raw(sql`delete from kortix.role_assignments where account_id = ${account}`);
+      await raw(sql`delete from kortix.projects where account_id = ${account}`);
+      await raw(sql`delete from kortix.accounts where account_id = ${account}`);
+    }
+  });
+
+  test("an operator acting as the account neither revokes nor edits an agent's role row: 403 impersonation_invalid, the row stays", async () => {
+    const operator = crypto.randomUUID();
+    const watched = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'watched' });
+    const [row] = await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${watched}, role_id, 'project', ${FLAG_PROJECT}
+                    from kortix.roles where account_id is null and key = 'member' and scope_type = 'project'
+                  returning assignment_id, role_id`);
+    const { updateAssignment } = await import('../iam/assignments');
+    const acting = <T>(fn: () => Promise<T>) =>
+      runWithContext('DELETE', '/v1/accounts/x/iam/assignments/y', () => {
+        setImpersonationContext({ grantId: crypto.randomUUID(), targetAccountId: FLAG_PROJECT_ACCOUNT, impersonatorUserId: operator });
+        return fn();
+      });
+    const writer = actorForUser(operator, FLAG_PROJECT_ACCOUNT);
+    for (const attempt of [
+      () => revokeAssignment(writer, FLAG_PROJECT_ACCOUNT, String(row!.assignment_id)),
+      () => updateAssignment(writer, FLAG_PROJECT_ACCOUNT, String(row!.assignment_id), { roleId: String(row!.role_id), scope: { type: 'project', id: FLAG_PROJECT }, expiresAt: new Date(Date.now() + 60_000) }),
+    ]) {
+      const refused = await acting(attempt).then(() => null, (err: unknown) => err as { status: number; getResponse(): Response });
+      expect(refused?.status).toBe(403);
+      expect(await refused!.getResponse().json()).toMatchObject({ code: 'impersonation_invalid' });
+    }
+    expect(await rolesOf(watched)).toEqual(['member']);
+    const [kept] = await raw(sql`select expires_at from kortix.role_assignments where assignment_id = ${String(row!.assignment_id)}`);
+    expect(kept?.expires_at).toBeNull();
   });
 
   test('path_access off: a new agent holds no role, which reads as agent-default', async () => {

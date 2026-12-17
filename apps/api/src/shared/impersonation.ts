@@ -182,6 +182,19 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // written as Kortix past the assignment writer's own refusal of act-as.
   // Reading the grants stays open.
   { re: /^\/v1\/projects\/[^/]+\/resource-grants(\/|$)/ },
+  // A team's role on the workspace: a durable role row, written as Kortix.
+  { re: /^\/v1\/projects\/[^/]+\/group-grants(\/|$)/ },
+  // Approving an access request adds a member to the workspace.
+  { re: /^\/v1\/projects\/[^/]+\/access-requests\/[^/]+\/approve$/ },
+  // Shared provider credentials: a stored value, its access and its grants
+  // outlive the hour. Both mounts (the canonical `/v1/workspaces/:id/…` too).
+  { re: /^\/v1\/(accounts|projects)\/[^/]+\/secret-resources(\/|$)/ },
+  // OAuth consent mints a 30-day token for a client the operator picks.
+  { re: /^\/v1\/oauth\/authorize\/consent$/ },
+  // A public artifact link needs no sign-in and outlives the hour: the
+  // artifact routes refuse `visibility: public` under act-as
+  // (projects/routes/artifacts.ts `refusePublic`); a private or project share
+  // stays open, like any other workspace write.
   // Drive access: a share of a Files folder with an agent, and (`path_access`
   // on) a share of a config path with a person, a team or an agent. Each is a
   // durable grant row that outlives the hour and reaches every later session.

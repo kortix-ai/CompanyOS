@@ -1201,6 +1201,10 @@ flow(
       "POST /v1/workspaces/:workspaceId/agents/:agentName/grants",
       "POST /v1/workspaces/:workspaceId/resource-grants",
       "DELETE /v1/workspaces/:workspaceId/resource-grants/:grantId",
+      "POST /v1/workspaces/:workspaceId/group-grants",
+      "POST /v1/workspaces/:workspaceId/access-requests/:requestId/approve",
+      "PUT /v1/workspaces/:workspaceId/secret-resources/:secretId/value",
+      "POST /v1/oauth/authorize/consent",
       "POST /v1/account/request-deletion",
       "POST /v1/account/cancel-deletion",
       "DELETE /v1/account/delete-immediately",
@@ -1359,6 +1363,19 @@ flow(
       add.status(403).body().has("$.code", "impersonation_invalid");
       const remove = await admin.del("/v1/workspaces/:workspaceId/resource-grants/:grantId", { params: { workspaceId, grantId: crypto.randomUUID() }, ...acting() });
       remove.status(403).body().has("$.code", "impersonation_invalid");
+    });
+
+    // A team's workspace role, an approved access request (a new member), a shared
+    // provider credential and an OAuth consent (a 30-day token) all outlive the hour.
+    await ctx.step("acting-as CANNOT grant a team a role, approve an access request, write a shared credential or consent to an OAuth client → 403 each", async () => {
+      const workspaceId = crypto.randomUUID();
+      const refusals = [
+        await admin.post("/v1/workspaces/:workspaceId/group-grants", { group_id: crypto.randomUUID(), role: "manager" }, { params: { workspaceId }, ...acting() }),
+        await admin.post("/v1/workspaces/:workspaceId/access-requests/:requestId/approve", {}, { params: { workspaceId, requestId: crypto.randomUUID() }, ...acting() }),
+        await admin.put("/v1/workspaces/:workspaceId/secret-resources/:secretId/value", { value: "imp1-not-stored" }, { params: { workspaceId: victim.id, secretId: crypto.randomUUID() }, ...acting() }),
+        await admin.post("/v1/oauth/authorize/consent", { client_id: "imp1-client", approve: true }, acting()),
+      ];
+      for (const r of refusals) r.status(403).body().has("$.code", "impersonation_invalid");
     });
 
     // Account deletion runs as the REAL caller. Inside the customer's account
@@ -1536,6 +1553,7 @@ flow(
       "GET /v1/workspaces/:projectId/sessions/:sessionId",
       "GET /v1/workspaces/:projectId/apps",
       "GET /v1/accounts/:accountId",
+      "POST /v1/workspaces/:projectId/artifacts",
     ],
   },
   async (ctx) => {
@@ -1598,6 +1616,15 @@ flow(
         ...asActing(),
       });
       r.status(200).body().has("$.session_id", sessionId);
+    });
+    // A public link needs no sign-in and outlives the hour.
+    await ctx.step("acting-as CANNOT publish an artifact with a public link → 403 impersonation_invalid", async () => {
+      const r = await admin.post(
+        "/v1/workspaces/:projectId/artifacts",
+        { title: "imp2 public", visibility: "public", files: { "index.md": { content: "# imp2\n" } } },
+        { params: { projectId }, ...asActing() },
+      );
+      r.status(403).body().has("$.code", "impersonation_invalid");
     });
     await ctx.step("without the header, the same admin still sees nothing → 403 workspace_access_denied", async () => {
       (await admin.get("/v1/workspaces/:projectId/sessions", { params: { projectId } })).status(403).body().has("$.code", "workspace_access_denied");

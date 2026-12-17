@@ -33,7 +33,7 @@ import {
   invalidateIamCacheForProjectResources,
 } from './cache-invalidation';
 import { actingPrincipal, pendingPrincipalId, type Actor, type PrincipalRef } from './actor';
-import { AGENT_DEFAULT_ROLE_KEY } from './agent-default-role';
+import { AGENT_DEFAULT_ROLE_KEY, projectPathAccessOn, withAgentRoleLock } from './agent-default-role';
 import { callerMayGive } from './agent-grant-ceiling';
 import { AGENT_DEFAULT_CEILING } from './agent-principal';
 import { buildDenialError } from './denial-message';
@@ -271,23 +271,29 @@ export async function listAssignments(filter: AssignmentFilter): Promise<Assignm
  * than creating a duplicate, which is the hole `iam_policies` has today (no
  * unique constraint at all, and `:bulk-import` happily creates duplicates).
  */
+/**
+ * An operator acting as a customer never writes a grant: a role assignment
+ * outlives the one-hour act-as grant (finding 14), and a revoke or an edit can
+ * take a role away. The route list in shared/impersonation.ts refuses the IAM
+ * subtree, the group and resource grants too; this is the floor any future
+ * route that reaches role_assignments stands on.
+ */
+function refuseImpersonatedWriter(writer: Writer, accountId: string): void {
+  if (writer === SYSTEM_ACTOR || !isImpersonatingAccount(writer.userId, accountId)) return;
+  throw new HTTPException(403, {
+    message: 'Impersonated requests cannot change role assignments',
+    res: new Response(
+      JSON.stringify({
+        error: 'Impersonated requests cannot change role assignments',
+        code: IMPERSONATION_INVALID_CODE,
+      }),
+      { status: 403, headers: { 'content-type': 'application/json' } },
+    ),
+  });
+}
+
 export async function assignRole(writer: Writer, accountId: string, input: AssignRoleInput): Promise<AssignmentRow> {
-  // An operator acting as a customer never writes a grant: a role assignment
-  // outlives the one-hour act-as grant (finding 14). The route list in
-  // shared/impersonation.ts refuses the IAM subtree too; this is the floor any
-  // future route that reaches role_assignments stands on.
-  if (writer !== SYSTEM_ACTOR && isImpersonatingAccount(writer.userId, accountId)) {
-    throw new HTTPException(403, {
-      message: 'Impersonated requests cannot change role assignments',
-      res: new Response(
-        JSON.stringify({
-          error: 'Impersonated requests cannot change role assignments',
-          code: IMPERSONATION_INVALID_CODE,
-        }),
-        { status: 403, headers: { 'content-type': 'application/json' } },
-      ),
-    });
-  }
+  refuseImpersonatedWriter(writer, accountId);
   const role = await resolveRole(accountId, input);
   const scopeType = input.scope.type;
   const scopeId = scopeType === 'project' ? (input.scope.id ?? null) : null;
@@ -317,69 +323,76 @@ export async function assignRole(writer: Writer, accountId: string, input: Assig
   await assertPrincipalExists(accountId, input.principal);
   assertAccountRoleHolder(writer, role, scopeType, input.principal);
   await assertWriterMayAssign(writer, accountId, role, scopeType, scopeId, input.object?.type ?? null);
-  await assertAgentRoleWrite(
-    writer,
-    accountId,
-    { principalType: input.principal.type, principalId: input.principal.id, objectType: input.object?.type ?? null },
-    input.object ? [] : await rolesAGrantEnds(accountId, input, role, scopeType, scopeId),
-  );
-  await assertDelegable(role);
+  // The check and the write commit as one: an agent's role row is written under the account's agent-role lock.
+  const { row, replaced } = await agentRoleWrite(accountId, { principalType: input.principal.type, objectType: input.object?.type ?? null }, async () => {
+    await assertAgentRoleWrite(
+      writer,
+      accountId,
+      { principalType: input.principal.type, principalId: input.principal.id, objectType: input.object?.type ?? null },
+      input.object ? [] : await rolesAGrantEnds(accountId, input, role, scopeType, scopeId),
+      !input.object && role.isSystem && role.key === AGENT_DEFAULT_ROLE_KEY,
+    );
+    await assertDelegable(role);
 
-  // Raw SQL, not the query builder: the identity index is on EXPRESSIONS
-  // (coalesced NULLs, because a plain unique index treats NULLs as distinct and
-  // would let two byte-identical account-scope rows both exist), and drizzle's
-  // `onConflictDoUpdate` target only accepts bare columns. Upserting rather
-  // than inserting is what makes a re-grant idempotent instead of a duplicate —
-  // the hole `iam_policies` has today with no unique constraint at all.
-  const source = input.source ?? 'manual';
-  const grantedBy = input.grantedBy !== undefined ? input.grantedBy : writerUserId(writer);
-  // ISO string, not a Date: postgres.js binds template parameters positionally
-  // and rejects a Date in a `::timestamptz` cast slot.
-  const expiresAt = input.expiresAt ? input.expiresAt.toISOString() : null;
-  const inserted = await db.execute(sql`
-    insert into kortix.role_assignments
-      (account_id, principal_type, principal_id, role_id, scope_type, scope_id,
-       object_type, object_id, expires_at, granted_by, source)
-    values
-      (${accountId}::uuid, ${input.principal.type}, ${input.principal.id}::uuid, ${role.roleId}::uuid,
-       ${scopeType}, ${scopeId}::uuid, ${input.object?.type ?? null}, ${input.object?.id ?? null},
-       ${expiresAt}::timestamptz, ${grantedBy}::uuid, ${source})
-    on conflict (account_id, principal_type, principal_id, role_id, scope_type,
-                 coalesce(scope_id, '00000000-0000-0000-0000-000000000000'::uuid),
-                 coalesce(object_type, ''), coalesce(object_id, ''))
-    do update set expires_at = excluded.expires_at,
-                  source     = excluded.source,
-                  -- COALESCE, exactly as kortix.rbac_mirror_upsert does: a
-                  -- re-grant by a real writer records the new granter, but a
-                  -- system re-grant (SCIM, SSO JIT, self-join) has no granter
-                  -- to record and must not erase the one already there.
-                  granted_by = coalesce(excluded.granted_by, kortix.role_assignments.granted_by),
-                  updated_at = now()
-    returning assignment_id, account_id, principal_type, principal_id, role_id,
-              scope_type, scope_id, object_type, object_id, expires_at,
-              granted_by, source, created_at, updated_at
-  `);
-  const raw = (inserted as unknown as Record<string, unknown>[])[0];
-  const row: AssignmentRow = {
-    assignmentId: String(raw.assignment_id),
-    accountId: String(raw.account_id),
-    principalType: String(raw.principal_type),
-    principalId: String(raw.principal_id),
-    roleId: String(raw.role_id),
-    roleKey: role.key,
-    roleIsSystem: role.isSystem,
-    scopeType: String(raw.scope_type),
-    scopeId: (raw.scope_id as string | null) ?? null,
-    objectType: (raw.object_type as string | null) ?? null,
-    objectId: (raw.object_id as string | null) ?? null,
-    expiresAt: raw.expires_at ? new Date(raw.expires_at as string) : null,
-    grantedBy: (raw.granted_by as string | null) ?? null,
-    source: String(raw.source),
-    createdAt: new Date(raw.created_at as string),
-    updatedAt: new Date(raw.updated_at as string),
-  };
+    // Raw SQL, not the query builder: the identity index is on EXPRESSIONS
+    // (coalesced NULLs, because a plain unique index treats NULLs as distinct and
+    // would let two byte-identical account-scope rows both exist), and drizzle's
+    // `onConflictDoUpdate` target only accepts bare columns. Upserting rather
+    // than inserting is what makes a re-grant idempotent instead of a duplicate —
+    // the hole `iam_policies` has today with no unique constraint at all.
+    const source = input.source ?? 'manual';
+    const grantedBy = input.grantedBy !== undefined ? input.grantedBy : writerUserId(writer);
+    // ISO string, not a Date: postgres.js binds template parameters positionally
+    // and rejects a Date in a `::timestamptz` cast slot.
+    const expiresAt = input.expiresAt ? input.expiresAt.toISOString() : null;
+    const inserted = await db.execute(sql`
+      insert into kortix.role_assignments
+        (account_id, principal_type, principal_id, role_id, scope_type, scope_id,
+         object_type, object_id, expires_at, granted_by, source)
+      values
+        (${accountId}::uuid, ${input.principal.type}, ${input.principal.id}::uuid, ${role.roleId}::uuid,
+         ${scopeType}, ${scopeId}::uuid, ${input.object?.type ?? null}, ${input.object?.id ?? null},
+         ${expiresAt}::timestamptz, ${grantedBy}::uuid, ${source})
+      on conflict (account_id, principal_type, principal_id, role_id, scope_type,
+                   coalesce(scope_id, '00000000-0000-0000-0000-000000000000'::uuid),
+                   coalesce(object_type, ''), coalesce(object_id, ''))
+      do update set expires_at = excluded.expires_at,
+                    source     = excluded.source,
+                    -- COALESCE, exactly as kortix.rbac_mirror_upsert does: a
+                    -- re-grant by a real writer records the new granter, but a
+                    -- system re-grant (SCIM, SSO JIT, self-join) has no granter
+                    -- to record and must not erase the one already there.
+                    granted_by = coalesce(excluded.granted_by, kortix.role_assignments.granted_by),
+                    updated_at = now()
+      returning assignment_id, account_id, principal_type, principal_id, role_id,
+                scope_type, scope_id, object_type, object_id, expires_at,
+                granted_by, source, created_at, updated_at
+    `);
+    const raw = (inserted as unknown as Record<string, unknown>[])[0];
+    const row: AssignmentRow = {
+      assignmentId: String(raw.assignment_id),
+      accountId: String(raw.account_id),
+      principalType: String(raw.principal_type),
+      principalId: String(raw.principal_id),
+      roleId: String(raw.role_id),
+      roleKey: role.key,
+      roleIsSystem: role.isSystem,
+      scopeType: String(raw.scope_type),
+      scopeId: (raw.scope_id as string | null) ?? null,
+      objectType: (raw.object_type as string | null) ?? null,
+      objectId: (raw.object_id as string | null) ?? null,
+      expiresAt: raw.expires_at ? new Date(raw.expires_at as string) : null,
+      grantedBy: (raw.granted_by as string | null) ?? null,
+      source: String(raw.source),
+      createdAt: new Date(raw.created_at as string),
+      updatedAt: new Date(raw.updated_at as string),
+    };
 
-  const replaced = input.exclusive && role.isSystem ? await retractSiblingSystemRoles(writer, accountId, row) : 0;
+    const replaced =
+      (input.exclusive && role.isSystem ? await retractSiblingSystemRoles(writer, accountId, row) : 0) +
+      (await keepAgentDefaultExclusive(writer, accountId, row));
+    return { row, replaced };
+  });
 
   // An account-scope role makes a person a member of the workspace. Write the
   // membership too, so the holder shows in Members and can be removed there:
@@ -489,6 +502,7 @@ export async function updateAssignment(
   assignmentId: string,
   input: { roleId: string; scope: AssignmentScope; expiresAt?: Date | null },
 ): Promise<AssignmentRow> {
+  refuseImpersonatedWriter(writer, accountId);
   const [existing] = await listAssignmentsById(accountId, assignmentId);
   if (!existing) throw new HTTPException(404, { message: 'assignment not found' });
 
@@ -522,34 +536,38 @@ export async function updateAssignment(
   await assertWriterMayAssign(writer, accountId, role, scopeType, scopeId, null);
   // An expiry, or a move to `agent-default`, ends the row as a role: when it is the agent's last one, the agent then holds none.
   const endsRole = Boolean(input.expiresAt) || (role.isSystem && role.key === AGENT_DEFAULT_ROLE_KEY);
-  await assertAgentRoleWrite(writer, accountId, existing, endsRole ? [existing.assignmentId] : []);
-  await assertDelegable(role);
+  const raw = await agentRoleWrite(accountId, existing, async () => {
+    await assertAgentRoleWrite(writer, accountId, existing, endsRole ? [existing.assignmentId] : [], role.isSystem && role.key === AGENT_DEFAULT_ROLE_KEY);
+    await assertDelegable(role);
 
-  const expiresAt = input.expiresAt ? input.expiresAt.toISOString() : null;
-  let updated;
-  try {
-    updated = await db.execute(sql`
-      update kortix.role_assignments
-         set role_id = ${role.roleId}::uuid,
-             scope_type = ${scopeType},
-             scope_id = ${scopeId}::uuid,
-             expires_at = ${expiresAt}::timestamptz,
-             updated_at = now()
-       where assignment_id = ${assignmentId}::uuid and account_id = ${accountId}::uuid
-      returning assignment_id, created_at, updated_at, granted_by, source
-    `);
-  } catch (err) {
-    // The identity index: this edit would collide with an assignment the
-    // principal already holds. Revoke one of them instead of merging silently.
-    if ((err as { code?: string })?.code === '23505') {
-      throw new HTTPException(409, {
-        message: 'this principal already holds that role at that scope',
-      });
+    const expiresAt = input.expiresAt ? input.expiresAt.toISOString() : null;
+    let updated;
+    try {
+      updated = await db.execute(sql`
+        update kortix.role_assignments
+           set role_id = ${role.roleId}::uuid,
+               scope_type = ${scopeType},
+               scope_id = ${scopeId}::uuid,
+               expires_at = ${expiresAt}::timestamptz,
+               updated_at = now()
+         where assignment_id = ${assignmentId}::uuid and account_id = ${accountId}::uuid
+        returning assignment_id, created_at, updated_at, granted_by, source
+      `);
+    } catch (err) {
+      // The identity index: this edit would collide with an assignment the
+      // principal already holds. Revoke one of them instead of merging silently.
+      if ((err as { code?: string })?.code === '23505') {
+        throw new HTTPException(409, {
+          message: 'this principal already holds that role at that scope',
+        });
+      }
+      throw err;
     }
-    throw err;
-  }
-  const raw = (updated as unknown as Record<string, unknown>[])[0];
-  if (!raw) throw new HTTPException(404, { message: 'assignment not found' });
+    const raw = (updated as unknown as Record<string, unknown>[])[0];
+    if (!raw) throw new HTTPException(404, { message: 'assignment not found' });
+    await keepAgentDefaultExclusive(writer, accountId, { ...existing, roleId: role.roleId, roleKey: role.key, roleIsSystem: role.isSystem });
+    return raw;
+  });
 
   const row: AssignmentRow = {
     ...existing,
@@ -590,6 +608,7 @@ export async function revokeAssignment(
    */
   opts: { skipWriterAuthz?: boolean } = {},
 ): Promise<AssignmentRow> {
+  refuseImpersonatedWriter(writer, accountId);
   const [existing] = await listAssignmentsById(accountId, assignmentId);
   if (!existing) throw new HTTPException(404, { message: 'assignment not found' });
 
@@ -609,17 +628,19 @@ export async function revokeAssignment(
       existing.objectType,
     );
   }
-  await assertAgentRoleWrite(writer, accountId, existing, [existing.assignmentId]);
-  await assertNotLastOwner(accountId, existing);
-  await assertNotLastMembership(accountId, existing);
+  await agentRoleWrite(accountId, existing, async () => {
+    await assertAgentRoleWrite(writer, accountId, existing, [existing.assignmentId]);
+    await assertNotLastOwner(accountId, existing);
+    await assertNotLastMembership(accountId, existing);
 
-  // ONE row, in ONE store. Until the cutover this had to delete a legacy mirror
-  // row as well, or a later UPDATE of it — from a pre-cutover replica or a
-  // support script — would have re-derived the assignment this call just
-  // revoked. `project_members`, `project_group_grants`, `iam_policies` and
-  // `iam_resource_grants` are VIEWS over this table now, so deleting the row
-  // deletes the legacy row: they are the same row.
-  await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, assignmentId));
+    // ONE row, in ONE store. Until the cutover this had to delete a legacy mirror
+    // row as well, or a later UPDATE of it — from a pre-cutover replica or a
+    // support script — would have re-derived the assignment this call just
+    // revoked. `project_members`, `project_group_grants`, `iam_policies` and
+    // `iam_resource_grants` are VIEWS over this table now, so deleting the row
+    // deletes the legacy row: they are the same row.
+    await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, assignmentId));
+  });
 
   await bustCachesFor(
     { type: existing.principalType as PrincipalRef['type'], id: existing.principalId },
@@ -1033,13 +1054,12 @@ export async function writerMayChangeRolesOf(writer: Writer, accountId: string, 
         isNull(roleAssignments.objectType),
       ),
     );
-  // Only a person changes an agent's role ({@link assertAgentRoleWrite}). Any writer gives `member` to an identity that
-  // holds none (no row, an expired one, or `agent-default`): a narrower reach than none.
-  if (actsAsServiceAccount(writer)) {
-    const now = Date.now();
-    return rows.every((row) => (row.expiresAt !== null && row.expiresAt.getTime() <= now) || (row.roleAccountId === null && row.key === AGENT_DEFAULT_ROLE_KEY));
-  }
-  for (const row of rows) {
+  // An identity that holds no role (no row, an expired one, or `agent-default`) gets `member` from any writer: a
+  // narrower reach than none. Only a person changes a role it holds ({@link assertAgentRoleWrite}).
+  const now = Date.now();
+  const held = rows.filter((row) => !(row.expiresAt !== null && row.expiresAt.getTime() <= now) && !(row.roleAccountId === null && row.key === AGENT_DEFAULT_ROLE_KEY));
+  if (actsAsServiceAccount(writer)) return held.length === 0;
+  for (const row of held) {
     const role: ResolvedRole = { roleId: row.roleId, key: row.key, scopeType: row.roleScopeType as ScopeType, isSystem: row.roleAccountId === null };
     try {
       await assertWriterMayAssign(writer, accountId, role, row.scopeType as ScopeType, row.scopeId, null);
@@ -1123,6 +1143,15 @@ function actsAsServiceAccount(writer: Actor): boolean {
 }
 
 /**
+ * `write` under the account's agent-role lock ({@link withAgentRoleLock}) when
+ * it writes an agent's role row: the check in it ({@link assertAgentRoleWrite})
+ * and the write commit as one. A person's row and an object grant take none.
+ */
+function agentRoleWrite<T>(accountId: string, row: { principalType: string; objectType: string | null }, write: () => Promise<T>): Promise<T> {
+  return row.principalType === 'service_account' && row.objectType === null ? withAgentRoleLock(accountId, write) : write();
+}
+
+/**
  * The rules of an agent's role (AD86): the roles its service account holds
  * with no object. A role is the agent's ceiling, and an agent that holds none
  * reaches the default ceiling, every action an agent may hold (`authorize`
@@ -1143,6 +1172,8 @@ async function assertAgentRoleWrite(
   accountId: string,
   row: { principalType: string; principalId: string; objectType: string | null },
   ending: readonly string[] = [],
+  /** The write gives the agent `agent-default`, the default reach: only a writer who holds every agent action may. */
+  givesDefault = false,
 ): Promise<void> {
   if (writer === SYSTEM_ACTOR || row.objectType !== null || row.principalType !== 'service_account') return;
   const [agent] = await db
@@ -1157,7 +1188,10 @@ async function assertAgentRoleWrite(
       `Changing the role of agent "${agent.agentName}" is a person's step: an agent's role is its ceiling. Ask a person who holds workspace.members.manage to change it on the agent's page, or with POST and DELETE /v1/accounts/:accountId/iam/assignments.`,
     );
   }
-  if (ending.length === 0) return;
+  if (givesDefault) await assertMayLeaveAgentWithoutRole(writer, agent.projectId, agent.agentName, 'give');
+  // With `path_access` on, an agent left with no role is a member (agent-default-role.ts `agentMemberFallback`):
+  // ending a role only narrows it. Off, no role is the default reach, so the last one ends only for a writer who holds it.
+  if (ending.length === 0 || (await projectPathAccessOn(agent.projectId))) return;
   const roles = await db
     .select({ assignmentId: roleAssignments.assignmentId, expiresAt: roleAssignments.expiresAt })
     .from(roleAssignments)
@@ -1173,14 +1207,52 @@ async function assertAgentRoleWrite(
       ),
     );
   if (roles.length === 0 || roles.some((r) => !ending.includes(r.assignmentId) && r.expiresAt === null)) return;
+  await assertMayLeaveAgentWithoutRole(writer, agent.projectId, agent.agentName);
+}
+
+/**
+ * A change that gives agent `agentName` of `projectId` the default reach
+ * ({@link AGENT_DEFAULT_CEILING}) needs a writer who holds every action of it.
+ * `give`: the `agent-default` role. `leave`: with `path_access` off, a change
+ * that leaves the agent with no role (a revoke, an expiry, a role delete, a
+ * project transfer that drops a custom role), which reads as that reach.
+ * Otherwise 403 `grant_exceeds_own_access`.
+ */
+export async function assertMayLeaveAgentWithoutRole(writer: Writer, projectId: string, agentName: string, why: 'leave' | 'give' = 'leave'): Promise<void> {
+  if (writer === SYSTEM_ACTOR) return;
   for (const action of AGENT_DEFAULT_CEILING) {
-    if (await callerMayGive(writer, agent.projectId, action)) continue;
+    if (await callerMayGive(writer, projectId, action)) continue;
     throw buildDenialError(
       action,
       'grant_exceeds_own_access',
-      `You do not hold ${toWorkspaceAction(action)} yourself, so you cannot leave agent "${agent.agentName}" with no role: an agent with no role reaches every action an agent may hold. Give it another role first. Only a writer that holds every agent action may.`,
+      why === 'give'
+        ? `You do not hold ${toWorkspaceAction(action)} yourself, so you cannot give agent "${agentName}" the role Default for agents: it reaches every action an agent may hold. Only a writer that holds every agent action may.`
+        : `You do not hold ${toWorkspaceAction(action)} yourself, so you cannot leave agent "${agentName}" with no role: an agent with no role reaches every action an agent may hold. Give it another role first. Only a writer that holds every agent action may.`,
     );
   }
+}
+
+/**
+ * `agent-default` is exclusive on an agent (AD86): after `kept` (an
+ * objectless row of an agent's service account) is written, a `kept` of
+ * `agent-default` ends the agent's other role rows, and any other `kept`
+ * ends its `agent-default` rows. So no revoke of a role reveals the default
+ * reach behind it. Each row that goes is audited. Returns the number removed.
+ */
+async function keepAgentDefaultExclusive(writer: Writer, accountId: string, kept: AssignmentRow): Promise<number> {
+  if (kept.principalType !== 'service_account' || kept.objectType !== null) return 0;
+  const keptIsDefault = kept.roleIsSystem && kept.roleKey === AGENT_DEFAULT_ROLE_KEY;
+  const rows = await listAssignments({ accountId, principal: { type: 'service_account', id: kept.principalId }, liveOnly: false });
+  const gone = rows.filter(
+    (row) =>
+      row.assignmentId !== kept.assignmentId &&
+      row.objectType === null &&
+      (keptIsDefault || (row.roleIsSystem && row.roleKey === AGENT_DEFAULT_ROLE_KEY)),
+  );
+  if (gone.length === 0) return 0;
+  await db.delete(roleAssignments).where(inArray(roleAssignments.assignmentId, gone.map((row) => row.assignmentId)));
+  for (const row of gone) await audit(writer, accountId, 'iam.assignment.revoked', row.assignmentId, describe(row, row.roleKey), null);
+  return gone.length;
 }
 
 /**

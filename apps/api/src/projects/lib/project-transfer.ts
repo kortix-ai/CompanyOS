@@ -27,6 +27,7 @@ import { and, eq, getTableName, inArray, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { accessGrantRequests, artifacts, evalJobs, projectGoals, sessionSandboxIdentities, projectSessionGroups, projectSpaces, rooms, sessionIdleWatches, accountModelPreferences, accountSecretResources, accountSecretGrants, accountTokens, appArtifacts, appDomains, apps, browserAccountRuns, browserAccounts, changeRequests, connectorAttachments, connectorCalls, connectorHeldCalls, connectorConnections, connectionOAuthApplications, connectionOAuthSessions, connectors, drives, gatewayApiKeys, projectAccessRequests, projectGitConnections, projectGitCredentials, projectMonitorBoxes, projectSessionConnectorBindings, projectSessionPublicShares, projectSessions, projectSnapshotBuilds, projectTriggerEventSubscriptions, projectTriggerEventPolls, iamRoles, promptAttachments, providerTransitions, reviewItems, roleAssignments, sandboxTemplates, serviceAccounts, sessionColleagueAccess, sessionContentPurges, sessionLifecycleCommands, sessionLogs, sessionPendingPermissions, sessionMessageReactions, sessionPendingQuestions, sessionRuntimeProjections, sessionSandboxes, sessionTurns } from '@kortix/db';
 import { db } from '../../shared/db';
+import { AGENT_DEFAULT_ROLE_KEY, agentRoleLock, projectPathAccessOn } from '../../iam/agent-default-role';
 import { logger } from '../../lib/logger';
 import { decryptAccountSecret, encryptAccountSecret } from '../../secrets/account-resource';
 import { workspaceHasProjectDenial } from '../../workspaces/surface';
@@ -239,6 +240,60 @@ export interface TransferProjectOwnershipOptions {
   split?: SplitDirectoryMap;
   /** Where static App blobs live. Default: the `app-sites` bucket. */
   siteStorage?: SiteStorage;
+  /**
+   * A plain transfer drops the project's custom-role rows (roles of the
+   * source account). Without `path_access`, an agent they leave with no role
+   * would reach every agent action in the target (Drive-style Access Plan
+   * AD86; with it on, such an agent is a member). This check gets those
+   * agents, before the copy and again inside the move under the account's
+   * agent-role lock, and refuses by throwing. Absent: Kortix itself moves
+   * the project, which may.
+   */
+  mayEndAgentRoles?: (agents: readonly UnboundAgent[]) => Promise<void>;
+}
+
+/** An agent of the project that a plain transfer would leave with no role. */
+export interface UnboundAgent {
+  serviceAccountId: string;
+  agentName: string;
+}
+
+/**
+ * The agents of `projectId` that hold a role in `fromAccountId` now (a live
+ * row, not `agent-default`) and none that a plain transfer keeps: no
+ * permanent project-scope row of a system role ({@link moveOwnedRows} moves
+ * only those; custom-role rows go, account-scope rows stay behind).
+ */
+async function agentsATransferUnbinds(runner: Pick<TransferTx, 'execute'>, fromAccountId: string, projectId: string): Promise<UnboundAgent[]> {
+  const rows = (await runner.execute(sql`
+    select sa.service_account_id, sa.agent_name
+      from kortix.service_accounts sa
+     where sa.account_id = ${fromAccountId} and sa.project_id = ${projectId} and sa.agent_name is not null
+       and exists (
+         select 1 from kortix.role_assignments ra join kortix.roles r on r.role_id = ra.role_id
+          where ra.account_id = ${fromAccountId} and ra.principal_type = 'service_account' and ra.principal_id = sa.service_account_id
+            and ra.object_type is null and (ra.expires_at is null or ra.expires_at > now())
+            and not (r.account_id is null and r.key = ${AGENT_DEFAULT_ROLE_KEY}))
+       and not exists (
+         select 1 from kortix.role_assignments ra join kortix.roles r on r.role_id = ra.role_id
+          where ra.account_id = ${fromAccountId} and ra.principal_type = 'service_account' and ra.principal_id = sa.service_account_id
+            and ra.object_type is null and ra.expires_at is null
+            and ra.scope_type = 'project' and ra.scope_id = ${projectId}
+            and r.account_id is null and r.key <> ${AGENT_DEFAULT_ROLE_KEY})`)) as unknown as Array<{ service_account_id: string; agent_name: string }>;
+  return rows.map((r) => ({ serviceAccountId: r.service_account_id, agentName: r.agent_name }));
+}
+
+/** Runs {@link TransferProjectOwnershipOptions.mayEndAgentRoles} on the agents a plain transfer would unbind, if any. */
+async function checkAgentRolesEnd(
+  runner: Pick<TransferTx, 'execute'>,
+  input: { projectId: string; fromAccountId: string },
+  options: Pick<TransferProjectOwnershipOptions, 'split' | 'mayEndAgentRoles'>,
+): Promise<void> {
+  if (options.split || !options.mayEndAgentRoles) return;
+  // With `path_access` on an agent left with no role is a member (iam/agent-default-role.ts `agentMemberFallback`): the move only narrows it.
+  if (await projectPathAccessOn(input.projectId)) return;
+  const agents = await agentsATransferUnbinds(runner, input.fromAccountId, input.projectId);
+  if (agents.length > 0) await options.mayEndAgentRoles(agents);
 }
 
 /** The distinct blobs (hash, content type) the project's static App deployments name. */
@@ -302,6 +357,8 @@ export async function transferProjectOwnership(
   if (input.fromAccountId === input.toAccountId) {
     throw new ProjectTransferError('same_account', 'Project is already in that account');
   }
+  // Refused before anything is copied; checked again inside the move, under the lock.
+  await checkAgentRolesEnd(db, input, options);
   await copyProjectSiteBlobs(input, options.siteStorage);
   const moved = await db.transaction((tx) => moveProjectInTransaction(tx, input, options));
   await afterProjectMoved(input);
@@ -340,13 +397,17 @@ export async function afterProjectMoved(input: { projectId: string; fromAccountI
 export async function moveProjectInTransaction(
   tx: TransferTx,
   input: TransferProjectOwnershipInput,
-  options: Pick<TransferProjectOwnershipOptions, 'split'> = {},
+  options: Pick<TransferProjectOwnershipOptions, 'split' | 'mayEndAgentRoles'> = {},
 ): Promise<{ projectId: string; accountId: string; undecryptableSecrets: string[] }> {
   const { projectId, fromAccountId, toAccountId } = input;
   const split = options.split;
   if (fromAccountId === toAccountId) {
     throw new ProjectTransferError('same_account', 'Project is already in that account');
   }
+  // A plain transfer can end an agent's role (its custom-role rows go): the
+  // source account's agent-role lock first, before any row lock, as every
+  // role write takes it (iam/agent-default-role.ts `withAgentRoleLock`).
+  if (!split) await tx.execute(agentRoleLock(fromAccountId));
   // Lock the row: the CAS against a concurrent move happens under this lock.
   const [row] = await tx.select({ account_id: projectsView.accountId, status: projectsView.status })
     .from(projectsView).where(eq(projectsView.projectId, projectId)).for('update');
@@ -376,6 +437,7 @@ export async function moveProjectInTransaction(
 
 
   if (!split) {
+    await checkAgentRolesEnd(tx, input, options);
     // Source directory objects and invitation activation remain account-scoped.
     // Custom roles must not let source admins retain control after the move.
     await tx.execute(sql`DELETE FROM ${roleAssignments}

@@ -279,7 +279,7 @@ flow(
         if (clerkRoles.length !== 1 || clerkRoles[0]!.role_key !== 'member') fail('clerk still holds only member', clerkRoles);
       });
 
-      await ctx.step('an agent with no role reaches every agent action, so a project manager (who lacks some) cannot leave boss with none: revoking its only row, or granting the same role again with an expiry → 403 grant_exceeds_own_access each, and the row stays without one; giving boss member first (201), then revoking manager → 200; boss holds member', async () => {
+      await ctx.step('without path_access an agent with no role reaches every agent action, so a project manager (who lacks some) cannot leave boss with none: revoking its only row, or granting the same role again with an expiry → 403 grant_exceeds_own_access each, and the row stays without one; giving boss member first (201), then revoking manager → 200; boss holds member', async () => {
         const manager = await team.addMember('member');
         await team.grantProjectRole(p, manager.userId!, 'manager');
         const managerRow = given[0]!;
@@ -343,12 +343,15 @@ flow(
       `POST ${IMPORT}`,
       `PUT ${FEATURES}`,
       `GET ${ASSIGNMENTS}`,
+      `POST ${ASSIGNMENTS}`,
+      `DELETE ${ASSIGNMENT}`,
       'GET /v1/accounts/:accountId/iam/agent-identities',
       'POST /v1/workspaces/:projectId/config/changes',
+      'GET /v1/workspaces/:projectId/secrets',
     ],
   },
   async (ctx) => {
-    const { project, world } = await openWorld(ctx);
+    const { team, project, world } = await openWorld(ctx);
     const operator = asPlatformAdmin(ctx);
     const cli = new CliSandbox('iam72-owner');
     const at = ['--workspace', project.id];
@@ -381,13 +384,36 @@ flow(
         await push('ranger');
       });
 
-      await ctx.step("ranger holds one role row: `member` at the workspace, source system; worker, declared before, holds none (it reads as Default for agents)", async () => {
+      await ctx.step("ranger holds one role row: `member` at the workspace, source system; worker, declared before, holds `agent-default`: the switch gave every agent with no role its explicit row", async () => {
         const ranger = await rolesOf(world, 'ranger');
         if (ranger.length !== 1 || ranger[0]!.role_key !== 'member' || ranger[0]!.scope_type !== 'project' || ranger[0]!.source !== 'system') {
           fail('ranger holds member at the workspace, set by Kortix', ranger);
         }
         const worker = await rolesOf(world, 'worker');
-        if (worker.length !== 0) fail('worker holds no role row', worker);
+        if (worker.length !== 1 || worker[0]!.role_key !== 'agent-default' || worker[0]!.source !== 'system') fail('worker holds agent-default, set by Kortix', worker);
+      });
+
+      await ctx.step('fail closed: a project manager revokes worker\'s agent-default → 200 (it only narrows); worker holds no row, and a worker session lists secrets → 403 agent_ceiling_insufficient naming project.secret.read: no role is member; the manager gives worker agent-default → 403 grant_exceeds_own_access; the owner gives it → 201, and the session lists secrets → 200', async () => {
+        const manager = await team.addMember('member');
+        await team.grantProjectRole(project.id, manager.userId!, 'manager');
+        const session = await world.mintAgentSession({ agent: 'worker', launcher: ctx.P.OWNER });
+        const [row] = await rolesOf(world, 'worker');
+        (await ctx.client.as(manager).del(ASSIGNMENT, { params: { accountId: world.accountId, assignmentId: row!.assignment_id } })).status([200, 204]);
+        const left = await rolesOf(world, 'worker');
+        if (left.length !== 0) fail('worker holds no role row', left);
+        await eventually('worker is capped by member', async () => {
+          const r = await secretsOf(session, project.id);
+          return { ok: r.statusCode === 403 && r.json<{ code?: string }>().code === 'agent_ceiling_insufficient', detail: `${r.statusCode} ${r.text().slice(0, 200)}` };
+        });
+        assertDenial(await secretsOf(session, project.id), 'agent_ceiling_insufficient', 'project.secret.read');
+        const serviceAccountId = await world.serviceAccountId('worker');
+        const body = { principal_type: 'service_account', principal_id: serviceAccountId, role_key: 'agent-default', scope_type: 'project', scope_id: project.id };
+        (await ctx.client.as(manager).post(ASSIGNMENTS, body, { params: { accountId: world.accountId } })).status(403).body().has('$.code', 'grant_exceeds_own_access');
+        await giveRole(ctx, world, ctx.P.OWNER, 'worker', 'agent-default');
+        await eventually('worker has the default reach again', async () => {
+          const r = await secretsOf(session, project.id);
+          return { ok: r.statusCode === 200, detail: `${r.statusCode} ${r.text().slice(0, 200)}` };
+        });
       });
 
       await ctx.step('path_access off: the operator resets it → 200; agents/scout.yaml and kortix config push → exit 0; scout holds no role row, as every new agent did before', async () => {

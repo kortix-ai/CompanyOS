@@ -464,6 +464,57 @@ withDb('project transfer', () => {
     expect(retained).toEqual([]);
   });
 
+  test("an agent whose only permanent role is a custom one: the transfer asks mayEndAgentRoles first, and moves nothing when it refuses", async () => {
+    const { ensureAgentServiceAccount } = await import('../../repositories/service-accounts');
+    const [role] = await db.insert(iamRoles).values({
+      accountId: SOURCE_ACCOUNT, key: 'transfer_agent_custom', name: 'Transfer agent custom', scopeType: 'project',
+    }).returning();
+    if (!role) throw new Error('custom role fixture missing');
+    const agent = (agentName: string) => ensureAgentServiceAccount({ accountId: SOURCE_ACCOUNT, projectId: PROJECT_ID, agentName });
+    const [scribe, keeper, temp, idle] = [await agent('scribe'), await agent('keeper'), await agent('temp'), await agent('idle')];
+    const memberProject = await systemRoleId('member', 'project');
+    const agentDefault = await systemRoleId('agent-default', 'project');
+    const row = (principalId: string, roleId: string, expiresAt: Date | null = null) => ({
+      accountId: SOURCE_ACCOUNT, principalType: 'service_account', principalId, roleId, scopeType: 'project', scopeId: PROJECT_ID, expiresAt,
+    });
+    await db.insert(roleAssignments).values([
+      // Only the custom role: the move leaves it with none.
+      row(scribe, role.roleId),
+      // A permanent system role moves with the project: it keeps a role.
+      row(keeper, role.roleId),
+      row(keeper, memberProject),
+      // A system role that lapses in an hour keeps none for long.
+      row(temp, role.roleId),
+      row(temp, memberProject, new Date(Date.now() + 3_600_000)),
+      // `agent-default` is no role: nothing ends.
+      row(idle, agentDefault),
+    ]);
+    const asked: string[][] = [];
+    const refusal = new Error('refused: a caller without every agent action');
+    await expect(
+      transferProjectOwnership(
+        { projectId: PROJECT_ID, fromAccountId: SOURCE_ACCOUNT, toAccountId: TARGET_ACCOUNT },
+        { mayEndAgentRoles: async (agents) => { asked.push(agents.map((a) => a.agentName).sort()); throw refusal; } },
+      ),
+    ).rejects.toBe(refusal);
+    expect(asked).toEqual([['scribe', 'temp']]);
+    // Nothing moved: the project and the custom-role rows stay in the source.
+    const [kept] = await db.select({ accountId: projects.accountId }).from(projects).where(eq(projects.projectId, PROJECT_ID));
+    expect(kept?.accountId).toBe(SOURCE_ACCOUNT);
+    expect((await db.select().from(roleAssignments).where(eq(roleAssignments.roleId, role.roleId))).length).toBe(3);
+
+    // A check that lets it pass runs before the copy and again inside the move, under the lock; then the rows go.
+    asked.length = 0;
+    await transferProjectOwnership(
+      { projectId: PROJECT_ID, fromAccountId: SOURCE_ACCOUNT, toAccountId: TARGET_ACCOUNT },
+      { mayEndAgentRoles: async (agents) => { asked.push(agents.map((a) => a.agentName).sort()); } },
+    );
+    expect(asked).toEqual([['scribe', 'temp'], ['scribe', 'temp']]);
+    const [moved] = await db.select({ accountId: projects.accountId }).from(projects).where(eq(projects.projectId, PROJECT_ID));
+    expect(moved?.accountId).toBe(TARGET_ACCOUNT);
+    expect(await db.select().from(roleAssignments).where(eq(roleAssignments.roleId, role.roleId))).toEqual([]);
+  });
+
   test('a caller who is not a member of the target account cannot trigger the transfer', async () => {
     // The real engine, the real accounts: OWNER_A owns the source and is NOT
     // a member of the target. The route gates the transfer on `project.create`

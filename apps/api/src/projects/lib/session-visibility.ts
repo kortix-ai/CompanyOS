@@ -750,8 +750,18 @@ export async function loadVisibleSession(
   );
   if (!access) return null;
   if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants, callerSessionId, boundCredentialSessionId))) return null;
-  return finalizeVisibleAccess(loaded, row, subject, grants, access);
+  return finalizeVisibleAccess(loaded, row, subject, grants, standsInForGuest(reader, loaded) ? NO_STANDING : access);
 }
+
+/**
+ * AD88 (Strix review 20): a session token whose reader is a guest it reached stands in for that guest, who neither
+ * owns another person's session nor manages the project. No owner or manager capability (sharing, lifecycle, a
+ * public link) comes from the token's person or its agent's standing.
+ */
+function standsInForGuest(reader: { userId: string; guest: boolean }, loaded: { userId: string }): boolean {
+  return reader.guest && reader.userId !== loaded.userId;
+}
+const NO_STANDING = { canManageProject: false, isOwner: false } as const;
 
 /** AD88 (Strix review 14): who a session read resolves as (`readerOf`): a session token a guest reached reads as a guest. */
 async function sessionReaderOf(loaded: VisibleSessionRequest, bound: string | null): Promise<{ userId: string; guest: boolean }> {
@@ -773,7 +783,9 @@ async function readerAlsoSees(
   callerSessionId: string | null,
   bound: string | null,
 ): Promise<boolean> {
-  if (reader.userId === loaded.userId || (bound !== null && sessionId === bound)) return true;
+  // Strix review 20: also when the token's own person is the guest (`reader.userId === loaded.userId`): the route's
+  // widenings ran for the token before this check, so a guest's session token is checked again without them.
+  if (!reader.guest || bound === null || sessionId === bound) return true;
   // The sessions it spawned stay open too, as the session list reads them (`sessionListViewerSql` own).
   if (bound !== null && (row.metadata as { spawned_by_session?: unknown } | null)?.spawned_by_session === bound) return true;
   const asReader = { ...loaded, userId: reader.userId };
@@ -939,7 +951,7 @@ export async function loadVisibleSessionsForList(
     );
     if (!access) continue;
     if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId))) continue;
-    out.set(sessionId, await finalizeVisibleAccess(loaded, row, subject, grants.get(sessionId) ?? [], access));
+    out.set(sessionId, await finalizeVisibleAccess(loaded, row, subject, grants.get(sessionId) ?? [], standsInForGuest(reader, loaded) ? NO_STANDING : access));
   }
   return out;
 }
@@ -1018,7 +1030,12 @@ export async function loadSessionForSharing(
   }
   // Same standing rule as loadVisibleSession: a session-bound credential acts
   // for one session and does not carry the launching user's manage role.
-  const canManageProject = await callerHasManagerStanding(loaded, boundCredentialSessionId);
+  let canManageProject = await callerHasManagerStanding(loaded, boundCredentialSessionId);
+  // Strix review 20 (AD88): a token a guest reached stands in for the guest, who mints and revokes no link here.
+  if (boundCredentialSessionId !== null && standsInForGuest(await sessionReaderOf(loaded, boundCredentialSessionId), loaded)) {
+    isOwner = false;
+    canManageProject = false;
+  }
   const ownerIsMachine = ownerIsMachineCanMatter(isOwner, canManageProject)
     ? await sessionOwnerIsMachine(loaded.row.accountId, row.createdBy)
     : false;

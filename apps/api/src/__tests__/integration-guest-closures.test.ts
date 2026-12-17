@@ -85,7 +85,7 @@ import { canSeeSpace } from '../shared/space-access';
 import { spaceAccessFor } from '../projects/lib/space-viewer-access';
 import { authorize, clearAuthorizeCaches, configAudienceOf, GUEST_CHAIN_ALLOWED, guestChainOf, guestInChain, listAccessible, markSessionGuestReachedByTurn, objectRuleFor, userIsGuestIn, workspaceRoleFor } from '../iam/authorize';
 import { loadProjectSessionInventory } from '../projects/lib/session-list';
-import { loadVisibleSession } from '../projects/lib/session-visibility';
+import { loadSessionForSharing, loadVisibleSession } from '../projects/lib/session-visibility';
 import { canAccessSandboxSession } from '../shared/preview-ownership';
 import type { ProjectRow } from '../projects/lib/serializers';
 import { sessionIsPersonsAlone } from '../drives/session-reach';
@@ -1747,6 +1747,49 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     } finally {
       await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, reached));
       await db.delete(projectSessions).where(inArray(projectSessions.sessionId, [reached, own, child]));
+    }
+  });
+
+  test("Strix review 20: a member's session token a guest reached gets no owner or manager capability on any session, its own included: no sharing, no lifecycle, no public link", async () => {
+    const reached = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'worker', sessionId: reached, branchName: reached, visibility: 'restricted', metadata: {} });
+    await db.insert(projectSessionGrants).values({ sessionId: reached, principalType: 'member', principalId: GUEST });
+    const [projectRow] = (await db.select().from(projects).where(eq(projects.projectId, sole.project_id))) as ProjectRow[];
+    try {
+      const minted = await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId: reached, serviceAccountId: WORKER_SA, onBehalfOfUserId: MEMBER, name: 'guest-closures-r20-caps', agentGrant: { agent: 'worker', permissions: 'all', connectors: [], env: 'all' } as never });
+      const actor = await actorForToken(MEMBER, sole.account_id, minted.tokenId, { sessionId: reached });
+      const loadedAs = { row: projectRow!, userId: MEMBER, actor };
+      const visible = await loadVisibleSession(loadedAs, reached, reached, reached);
+      expect(visible).not.toBeNull();
+      expect({ isOwner: visible!.isOwner, lifecycle: visible!.canManageLifecycle, sharing: visible!.canManageSharing }).toEqual({ isOwner: false, lifecycle: false, sharing: false });
+      const sharing = await loadSessionForSharing(loadedAs, reached, reached);
+      expect({ isOwner: sharing?.isOwner, lifecycle: sharing?.canManageLifecycle, sharing: sharing?.canManageSharing }).toEqual({ isOwner: false, lifecycle: false, sharing: false });
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, reached));
+      await db.delete(projectSessions).where(eq(projectSessions.sessionId, reached));
+    }
+  });
+
+  test("Strix review 20: a guest's own session token does not open the member's private session that spawned it, by REST read or through the box", async () => {
+    const parent = crypto.randomUUID();
+    const child = crypto.randomUUID();
+    await db.insert(projectSessions).values([
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'worker', sessionId: parent, branchName: parent, visibility: 'private' as const, metadata: {} },
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: GUEST, agentName: 'worker', sessionId: child, branchName: child, visibility: 'private' as const, metadata: { spawned_by_session: parent } },
+    ]);
+    const [projectRow] = (await db.select().from(projects).where(eq(projects.projectId, sole.project_id))) as ProjectRow[];
+    try {
+      const minted = await createAccountToken({ accountId: sole.account_id, userId: GUEST, projectId: sole.project_id, sessionId: child, name: 'guest-closures-r20-own' });
+      const actor = await actorForToken(GUEST, sole.account_id, minted.tokenId, { sessionId: child });
+      const read = (target: string) => loadVisibleSession({ row: projectRow!, userId: GUEST, actor }, target, child, child, { spawnAncestorRead: true });
+      expect(await read(child)).not.toBeNull();
+      expect(await read(parent)).toBeNull();
+      const box = (target: string) =>
+        canAccessSandboxSession({ sessionId: target, projectId: sole.project_id, accountId: sole.account_id, userId: GUEST, callerSessionId: child, boundCredentialSessionId: child, spawnAncestorRead: async () => true, sharedThroughSpace: async () => true });
+      expect(await box(child)).toBe(true);
+      expect(await box(parent)).toBe(false);
+    } finally {
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, [parent, child]));
     }
   });
 

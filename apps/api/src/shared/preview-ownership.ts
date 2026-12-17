@@ -227,13 +227,14 @@ async function readSandboxSessionAccess(
     ) {
       allowed = true;
     }
-    // Strix review 19 (AD88): a session token a guest reached reads as that guest (`readerOf`), as the REST reads do
+    // Strix reviews 19 and 20 (AD88): a session token a guest reached reads as that guest (`readerOf`), as the REST reads do
     // (`loadVisibleSession`): another session's box opens only when the guest's own rules open it, with no token
     // widening. The token's own box and the boxes of the sessions it spawned stay open.
     const bound = input.boundCredentialSessionId;
     if (allowed && bound !== null && input.sessionId !== bound && (row.metadata as { spawned_by_session?: unknown } | null)?.spawned_by_session !== bound) {
       const reader = await readerOf({ userId: input.userId, accountId: input.accountId, projectId: input.projectId, bound });
-      if (reader.userId !== input.userId) {
+      // Strix review 20: also a guest's own session token: the widenings above (spawn ancestors, a Space) are undone.
+      if (reader.guest) {
         const [guestSubject, guestHidden] = await Promise.all([
           resolveShareSubject(reader.userId, { accountId: input.accountId, projectId: input.projectId }),
           hiddenSpaceIds(input.projectId, reader.userId, bound),

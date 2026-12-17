@@ -222,6 +222,10 @@ export async function createChannel(
   viewer: SpaceViewer,
   input: SpaceCreateInput,
 ): Promise<SpaceResult> {
+  // AD88: a guest creates nothing. A member adds them to a channel by name.
+  if (viewer.access.guestChannels) {
+    return { error: { status: 403, body: { error: 'A guest creates no channel. Ask a member to add you to one.', code: 'forbidden' } } };
+  }
   const slug = spaceSlug(input.name);
   if (!slug) return invalidName();
   const outsiders = await nonProjectMembers({ projectId, accountId }, input.member_ids ?? []);

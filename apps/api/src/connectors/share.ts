@@ -107,6 +107,30 @@ export async function resolveShareSubject(userId: string, scope: { accountId: st
   });
 }
 
+/**
+ * The subject of a connector call (`ConnectorPrincipal.subject`): the share
+ * subject, and for a guest who calls through a session whether its agent
+ * still stands in for them (AD88, Strix review 7: `sessionStandsInFor`).
+ * `agentName`: the session's agent, from its grant; null reads the session
+ * row.
+ */
+export async function resolveCallSubject(
+  userId: string,
+  scope: { accountId: string; projectId: string },
+  session: { sessionId: string | null; agentName: string | null },
+): Promise<ShareSubject & { sessionStandsIn?: boolean }> {
+  const subject = await resolveShareSubject(userId, scope);
+  if (!subject.guest || !session.sessionId) return subject;
+  const name = session.agentName ?? (await sessionAgentName(session.sessionId));
+  const { sessionStandsInFor } = await import('../iam/authorize');
+  return { ...subject, sessionStandsIn: await sessionStandsInFor(userId, scope.accountId, scope.projectId, { name }) };
+}
+
+async function sessionAgentName(sessionId: string): Promise<string | null> {
+  const [row] = await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
+  return row?.agentName ?? null;
+}
+
 /* ─── Session sharing — default private; team-wide or select-members ───────────
  *
  * Same allow-list mechanism as secrets, but sessions have a first-class

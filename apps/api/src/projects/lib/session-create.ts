@@ -114,7 +114,7 @@ import { SUBAGENT_NOTIFY_PARENT_KEY } from '@kortix/api-contract/runtime-relay';
 import { agentChatChildContext, agentChatSessionContext } from './agent-bots/session-hooks';
 import { recordAgentChatChildRun, recordAgentChatSessionRun } from './agent-bots/runs';
 import { resolveMyKortixSandbox } from './my-kortix-agent';
-import { spaceAccessFor } from '../../shared/space-access';
+import { spaceAccessFor } from './space-viewer-access';
 import { FIRST_PROMPT_MAX_CHARS, SPACE_NOT_FOUND, ensureDefaultSpace, findForkSourceSpace, forkSourceVisibility, findLiveChannel, findSessionSpace, inheritedPrivateSpace, spaceSessionVisibility } from './project-spaces';
 import { liveTriggerSpace, triggerRunSpace } from './trigger-space';
 import { findSessionGroup } from './session-groups';

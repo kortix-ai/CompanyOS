@@ -203,7 +203,8 @@ export async function appAccessibleToAgentSession(
   // AD90: the allow-list names an agent by its service account, the identity a session of it acts as.
   const agentId = await sessionAgentServiceAccount(app, principal.agentGrant.agent, acting);
   return agentAppAccessDecision({
-    madeByAgent: acting.type === 'service_account' && acting.id === app.createdBy,
+    // Strix review 7: the running agent's own account, never the one a switched session was minted for.
+    madeByAgent: acting.type === 'service_account' && agentId !== null && agentId === app.createdBy,
     sharedWithAgent: mode === 'restricted' && agentId !== null && (await loadAppAgentGrants(app.appId)).includes(agentId),
     mode,
     slug: app.slug,
@@ -213,19 +214,22 @@ export async function appAccessibleToAgentSession(
 }
 
 /**
- * The service account of the agent a session runs (AD90): the acting
- * service account when the session authorizes as its agent, else the
- * project's active identity of the agent its grant names. Null for My
- * Kortix and an agent with no identity: no allow-list row can name them.
+ * The service account of the agent a session runs (AD90): the project's
+ * active identity of the agent its grant names. A session that authorizes as
+ * its agent counts only while its token's service account is that identity:
+ * the token's account is fixed when it is minted, and an agent switch
+ * rewrites only the grant (Strix review 7). Null for My Kortix, an agent with
+ * no identity and a switched session: no allow-list row can name them.
  */
-async function sessionAgentServiceAccount(
+export async function sessionAgentServiceAccount(
   app: { accountId: string; projectId: string },
   agentName: string,
   acting: { type: string; id: string },
 ): Promise<string | null> {
-  if (acting.type === 'service_account') return acting.id;
   const { activeAgentServiceAccountId } = await import('../repositories/service-accounts');
-  return activeAgentServiceAccountId({ accountId: app.accountId, projectId: app.projectId, agentName });
+  const running = await activeAgentServiceAccountId({ accountId: app.accountId, projectId: app.projectId, agentName });
+  if (acting.type === 'service_account') return acting.id === running ? acting.id : null;
+  return running;
 }
 
 /** The agents (service account ids) on an App's restricted allow-list (AD90). */

@@ -58,6 +58,8 @@ mock.module('../repositories/account-tokens', () => ({
 }));
 mock.module('../repositories/service-accounts', () => ({
   validateServiceAccountToken: async () => ({ isValid: false, error: 'Invalid service account' }),
+  // AD90: no agent in this suite has a service account, so no App allow-list row names one.
+  activeAgentServiceAccountId: async () => null,
 }));
 
 /** Every `authorize` call, and the verdict it returns for `project.app.read`. */

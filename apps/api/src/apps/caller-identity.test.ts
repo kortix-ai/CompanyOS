@@ -61,6 +61,24 @@ describe('resolveAppCaller', () => {
     expect(checked).toBe(0);
   });
 
+  test('Strix review 7: a session switched to another agent names the agent it runs, never the one its token was minted for', async () => {
+    const accounts: Record<string, string> = { outreach: SA, researcher: 'sa-researcher' };
+    const deps = {
+      agentNameOf: async (_account: string, id: string) => Object.entries(accounts).find(([, sa]) => sa === id)?.[0] ?? null,
+      agentAccountOf: async (_account: string, _project: string, name: string) => accounts[name] ?? null,
+    };
+    const minted = { userId: LAUNCHER, serviceAccountId: SA, sessionId: 's-1', onBehalfOfUserId: PERSON };
+    const switched = await resolveAppCaller(APP, { ...minted, runningAgent: 'researcher' }, deps);
+    expect(switched.subjectUserId).toBe('sa-researcher');
+    expect(switched.agent?.name).toBe('researcher');
+    // The running agent has no identity: the session is named, never the minted agent.
+    const bare = await resolveAppCaller(APP, { ...minted, runningAgent: 'scratch' }, { ...deps, personMayOpenApp: async () => false });
+    expect(bare.agent?.serviceAccountId).toBeNull();
+    expect(bare.subjectUserId).toBe('session:s-1');
+    // The agent it was minted for: unchanged.
+    expect((await resolveAppCaller(APP, { ...minted, runningAgent: 'outreach' }, deps)).subjectUserId).toBe(SA);
+  });
+
   test('My Kortix names its person only when that person may open the App', async () => {
     const credential = { userId: LAUNCHER, sessionId: 's-9', onBehalfOfUserId: PERSON };
     expect((await resolveAppCaller(APP, credential, { personMayOpenApp: async () => true })).subjectUserId).toBe(PERSON);

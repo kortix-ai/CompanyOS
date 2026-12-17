@@ -148,7 +148,17 @@ export async function secretAudienceSubject(input: {
     sessionAgentId(input.sessionId),
   ]);
   if (personId && (await sessionReachedByOthers(input.sessionId))) return { personId: null, agentId };
+  // AD88 (Strix review 7): the agent stands in for a guest only while they may
+  // still run it. A member demoted to guest is the guest alone (`directPerson`).
+  if (personId && agentId && !(await agentStandsInFor(input.projectId, input.accountId ?? null, personId, agentId))) return { personId, agentId: null };
   return { personId, agentId };
+}
+
+async function agentStandsInFor(projectId: string, accountId: string | null, personId: string, serviceAccountId: string): Promise<boolean> {
+  const account = accountId ?? (await projectAccountId(projectId));
+  if (!account) return false;
+  const { sessionStandsInFor } = await import('../../iam/authorize');
+  return sessionStandsInFor(personId, account, projectId, { serviceAccountId });
 }
 
 /**

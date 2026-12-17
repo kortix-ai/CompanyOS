@@ -13,12 +13,16 @@ import { db } from '../shared/db';
 import { createAccountToken } from '../repositories/account-tokens';
 import { assignPendingProjectRole, assignRole, listAssignments, SYSTEM_ACTOR } from '../iam/assignments';
 import { clearAuthorizeCaches, userIsGuestIn } from '../iam/authorize';
+import { accountRoleFor } from '../iam/read-models';
+import { autoClaimPendingInvites } from '../accounts/core/app';
 import { interleave } from './helpers/interleave';
 
 const { app } = await import('../index');
 
 const ACCOUNT = crypto.randomUUID();
 const OWNER = crypto.randomUUID();
+/** The account's one workspace. */
+const PROJECT = crypto.randomUUID();
 const users: string[] = [];
 
 const email = () => `reaccept-${crypto.randomUUID()}@example.test`;
@@ -93,6 +97,7 @@ beforeAll(async () => {
     scope: { type: 'account' },
     exclusive: true,
   });
+  await db.insert(projects).values({ projectId: PROJECT, accountId: ACCOUNT, name: 'reaccept-workspace', repoUrl: 'https://example.test/workspace.git' });
 });
 
 afterAll(async () => {
@@ -104,8 +109,7 @@ afterAll(async () => {
 
 describe('a guest invite accept keeps the guest a guest (AD88, Strix review 4)', () => {
   test('a staged project:member row converts at the guest tier: the invitee is a guest, with no member row', async () => {
-    const projectId = crypto.randomUUID();
-    await db.insert(projects).values({ projectId, accountId: ACCOUNT, name: 'reaccept-guest', repoUrl: 'https://example.test/guest.git' });
+    const projectId = PROJECT;
     const address = email();
     // An earlier project invite staged member on the workspace; the account invite is then sent as guest.
     await assignPendingProjectRole(ACCOUNT, address, { projectId, roleKey: 'member' });
@@ -119,6 +123,78 @@ describe('a guest invite accept keeps the guest a guest (AD88, Strix review 4)',
     const direct = await listAssignments({ accountId: ACCOUNT, principal: { type: 'user', id: user.id }, scopeType: 'project' });
     expect(direct.filter((r) => r.roleIsSystem && r.objectType === null).map((r) => r.roleKey)).not.toContain('member');
     expect(await userIsGuestIn(user.id, ACCOUNT, projectId)).toBe(true);
+  });
+});
+
+/** Makes `userId` a guest of ACCOUNT directly, as the owner's later decision, while an older invite stays pending. */
+async function makeGuest(userId: string) {
+  await db.insert(accountMemberships).values({ accountId: ACCOUNT, userId }).onConflictDoNothing();
+  await assignRole(SYSTEM_ACTOR, ACCOUNT, { principal: { type: 'user', id: userId }, roleKey: 'guest', scope: { type: 'account' }, exclusive: true });
+  clearAuthorizeCaches();
+}
+
+async function pendingInvite(address: string, initialRole: 'member' | 'admin', bootstrapGrants: Array<Record<string, string>> = []): Promise<string> {
+  const [row] = await db
+    .insert(accountInvitations)
+    .values({ accountId: ACCOUNT, email: address, invitedBy: OWNER, initialRole, bootstrapGrants: bootstrapGrants as never, expiresAt: new Date(Date.now() + 86_400_000) })
+    .returning({ inviteId: accountInvitations.inviteId });
+  return row!.inviteId;
+}
+
+describe('a stale invite never lifts a person who joined since (AD88, Strix review 7)', () => {
+  test('accepting an older member invite keeps a guest a guest: no role, no bootstrap group, staged rows at the guest tier', async () => {
+    const projectId = PROJECT;
+    const address = email();
+    const user = await invitee(address);
+    const groupId = await newGroup();
+    const inviteId = await pendingInvite(address, 'member', [{ group_id: groupId }]);
+    await assignPendingProjectRole(ACCOUNT, address, { projectId, roleKey: 'member' });
+    await makeGuest(user.id);
+
+    const res = await user.accept(inviteId);
+    expect(res.status).toBe(200);
+    expect(res.body.account_role).toBe('guest');
+    expect(res.body.bootstrap_grants_applied).toEqual([]);
+    clearAuthorizeCaches();
+    expect(await accountRoleFor(ACCOUNT, user.id)).toBe('guest');
+    expect(await inGroup(groupId, user.id)).toBe(false);
+    expect(await userIsGuestIn(user.id, ACCOUNT, projectId)).toBe(true);
+    const direct = await listAssignments({ accountId: ACCOUNT, principal: { type: 'user', id: user.id }, scopeType: 'project' });
+    expect(direct.filter((r) => r.roleIsSystem && r.objectType === null).map((r) => r.roleKey)).not.toContain('member');
+  });
+
+  test('auto-claim of an older manager invite keeps a guest a guest', async () => {
+    const address = email();
+    const user = await invitee(address);
+    await pendingInvite(address, 'admin');
+    await makeGuest(user.id);
+
+    expect(await autoClaimPendingInvites(user.id, address)).toBe(1);
+    clearAuthorizeCaches();
+    expect(await accountRoleFor(ACCOUNT, user.id)).toBe('guest');
+  });
+
+  test('the owner adding a person directly retires their pending invite: the old link no longer opens; what it staged converts at the tier set', async () => {
+    const address = email();
+    const user = await invitee(address);
+    const inviteId = await pendingInvite(address, 'admin');
+    await assignPendingProjectRole(ACCOUNT, address, { projectId: PROJECT, roleKey: 'member' });
+    const { secretKey } = await createAccountToken({ accountId: ACCOUNT, userId: OWNER, name: 'reaccept-owner' });
+
+    const added = await app.request(`/v1/accounts/${ACCOUNT}/members`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${secretKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ email: address, role: 'guest' }),
+    });
+    expect(added.status).toBe(201);
+    const left = await db.select({ inviteId: accountInvitations.inviteId }).from(accountInvitations).where(eq(accountInvitations.inviteId, inviteId));
+    expect(left).toEqual([]);
+    expect((await user.accept(inviteId)).status).toBe(404);
+    clearAuthorizeCaches();
+    expect(await accountRoleFor(ACCOUNT, user.id)).toBe('guest');
+    expect(await userIsGuestIn(user.id, ACCOUNT, PROJECT)).toBe(true);
+    const direct = await listAssignments({ accountId: ACCOUNT, principal: { type: 'user', id: user.id }, scopeType: 'project' });
+    expect(direct.filter((r) => r.roleIsSystem && r.objectType === null).map((r) => r.roleKey)).toEqual(['guest']);
   });
 });
 

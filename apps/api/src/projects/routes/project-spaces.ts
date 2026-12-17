@@ -78,7 +78,8 @@ import {
   type SpaceViewer,
   updateChannel,
 } from '../lib/project-spaces';
-import { canSeeSpace, PRIVATE_CHANNELS_UNAVAILABLE, privateChannelsAvailable, spaceAccessFor } from '../../shared/space-access';
+import { canSeeSpace, PRIVATE_CHANNELS_UNAVAILABLE, privateChannelsAvailable } from '../../shared/space-access';
+import { spaceAccessFor } from '../lib/space-viewer-access';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
 import { sessionPerson } from '../lib/chat-threads';

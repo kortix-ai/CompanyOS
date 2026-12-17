@@ -81,12 +81,17 @@ export async function loadConnectionAudience(input: {
   agentId?: string | null;
 }): Promise<(connectionId: string) => ConnectionAudienceReach> {
   const userId = input.userId ? input.userId : null;
-  const agentId = input.agentId ?? null;
   const [grants, guest] = await Promise.all([
     iamAuthorize.loadObjectGrants(input.projectId, 'connection'),
-    // AD88: only a person with no agent that stands in can be closed out as a guest.
-    userId && !agentId ? iamAuthorize.userIsGuestIn(userId, input.accountId, input.projectId) : false,
+    // AD88: only a person can be closed out as a guest.
+    userId ? iamAuthorize.userIsGuestIn(userId, input.accountId, input.projectId) : false,
   ]);
+  // AD88 (Strix review 7): the session's agent stands in for a guest only while
+  // they may still run it. A member demoted to guest is the guest alone.
+  const agentId =
+    input.agentId && guest && userId && !(await iamAuthorize.sessionStandsInFor(userId, input.accountId, input.projectId, { serviceAccountId: input.agentId }))
+      ? null
+      : (input.agentId ?? null);
   if (grants.size === 0 && !guest) return () => 'open';
   const record = userId
     ? await iamAuthorize.resolvePrincipal({ type: 'user', id: userId }, input.accountId)

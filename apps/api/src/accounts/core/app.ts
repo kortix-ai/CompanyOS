@@ -367,11 +367,13 @@ export async function autoClaimPendingInvites(userId: string, email: string): Pr
       if (invite.email.trim().toLowerCase() !== normalized) continue;
       try {
         // THE membership write: identity row + account role. Membership is
-        // access, so no project grant follows.
+        // access, so no project grant follows. A person who joined since the
+        // invite keeps the role an owner set since (AD88, Strix review 7).
         await addWorkspaceMember(invite.accountId, userId, inviteAcceptRole(invite.initialRole), [], {
           writer: SYSTEM_ACTOR,
           source: 'invite',
           grantedBy: invite.invitedBy,
+          keepExistingRole: true,
         });
         await db
           .update(accountInvitations)

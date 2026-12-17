@@ -37,6 +37,12 @@
  * - A chat thread whose policy admits every workspace member who posts
  *   (`project_open`) admits no guest: the owner approves a guest by name.
  *
+ * Strix review 7 of the same PR:
+ * - A member demoted to guest keeps nothing through a session they started as
+ *   a member: its agent stands in for a guest only while the guest may still
+ *   run that agent (shared with them by name). The connector gate, the
+ *   connection audience and the session's secret subject all ask.
+ *
  * Every fixture is synthetic (`example.test`).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -52,6 +58,8 @@ import {
   projectSessionGroupMembers,
   projectSessionGroups,
   projectSessions,
+  serviceAccounts,
+  sessionSandboxes,
 } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { app } from '../index';
@@ -66,6 +74,11 @@ import { encryptProjectSecret, listResolvedProjectSecrets, writeSharedProjectSec
 import { ownSecretIdentifiers } from '../projects/lib/session-own-secrets';
 import { ensureSlackThreadParticipant } from '../channels/slack/participants';
 import { createAccountToken } from '../repositories/account-tokens';
+import { assignRole, SYSTEM_ACTOR } from '../iam/assignments';
+import { loadConnectionAudience } from '../projects/lib/connection-audience';
+import { loadSecretReach, secretAudienceSubject } from '../projects/lib/secret-audience';
+import { resolveTokenPrincipal } from '../connectors/db-deps-principal';
+import { principalMayUseConnector } from '../connectors/principal-access';
 import { flushAuditEvents, recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
@@ -83,7 +96,8 @@ const LEGACY_GROUPED = crypto.randomUUID(); // member of the split_pending accou
 const CUSTOMED = crypto.randomUUID(); // member with a custom project role that manages members and creates
 const LEGACY_WIDE = crypto.randomUUID(); // member of the split_pending account, project:member on project A, holds ACCOUNT_WIDE_ROLE
 const LEGACY_PROJECT_GUEST = crypto.randomUUID(); // member of the split_pending account, project:guest on project B, holds ACCOUNT_WIDE_ROLE
-const USERS = [OWNER, CREATOR, MEMBER, GUEST, DEMOTED, LEGACY_OWNER, LEGACY_DEMOTED, GROUPED, LEGACY_GROUPED, CUSTOMED, LEGACY_WIDE, LEGACY_PROJECT_GUEST];
+const STALE = crypto.randomUUID(); // member who starts a worker session, then is demoted to guest (Strix review 7)
+const USERS = [OWNER, CREATOR, MEMBER, GUEST, DEMOTED, LEGACY_OWNER, LEGACY_DEMOTED, GROUPED, LEGACY_GROUPED, CUSTOMED, LEGACY_WIDE, LEGACY_PROJECT_GUEST, STALE];
 const CUSTOM_ROLE = crypto.randomUUID();
 const ACCOUNT_WIDE_ROLE = crypto.randomUUID(); // an account-scoped custom role with project.read and project.trigger.update, on the split_pending account
 const CUSTOM_ACTIONS = ['project.members.manage', 'project.agent.create', 'project.connector.create', 'project.read'];
@@ -163,6 +177,7 @@ beforeAll(async () => {
     { userId: MEMBER, accountId: sole.account_id, accountRole: 'member' as const },
     { userId: GUEST, accountId: sole.account_id, accountRole: 'guest' as const },
     { userId: DEMOTED, accountId: sole.account_id, accountRole: 'member' as const },
+    { userId: STALE, accountId: sole.account_id, accountRole: 'member' as const },
     { userId: LEGACY_OWNER, accountId: legacyA.account_id, accountRole: 'owner' as const },
     { userId: LEGACY_DEMOTED, accountId: legacyA.account_id, accountRole: 'member' as const },
     { userId: GROUPED, accountId: sole.account_id, accountRole: 'member' as const },
@@ -257,6 +272,7 @@ afterAll(async () => {
   await db.execute(sql`delete from kortix.roles where role_id = ${ACCOUNT_WIDE_ROLE}::uuid`);
   await db.delete(accountGroupMembers).where(inArray(accountGroupMembers.groupId, [TEAM, LEGACY_TEAM]));
   await db.delete(accountGroups).where(inArray(accountGroups.groupId, [TEAM, LEGACY_TEAM]));
+  await db.delete(serviceAccounts).where(eq(serviceAccounts.projectId, sole.project_id));
   await removeSeeded([sole, legacyB, legacyA]);
   await db.execute(sql`delete from auth.users where id in (${sql.join(USERS.map((id) => sql`${id}::uuid`), sql`, `)})`);
 });
@@ -532,5 +548,81 @@ describe('a role change leaves no row above the new rung (finding 4)', () => {
     expect(await userIsGuestIn(LEGACY_DEMOTED, legacyA.account_id, legacyA.project_id)).toBe(true);
     expect(await setRole(legacyOwnerKey, legacyA.account_id, LEGACY_DEMOTED, 'member')).toBe(200);
     expect(await directProjectRoles(legacyA.account_id, LEGACY_DEMOTED)).toEqual({ [legacyA.project_id]: ['member'] });
+  });
+});
+
+describe('Strix review 7: a member demoted to guest keeps nothing through a session they started as a member', () => {
+  const WORKER_SA = crypto.randomUUID();
+  const SCOUT_SA = crypto.randomUUID();
+  const staleSession = crypto.randomUUID();
+  const scoutSession = crypto.randomUUID();
+  const UNGRANTED = crypto.randomUUID(); // a connection account and a secret value with no grant: open to every member
+  const tokens = { stale: '', scout: '' };
+  const grantOf = (agent: string) => ({ agent, permissions: [], connectors: ['example-tool'], env: 'all' as const });
+
+  beforeAll(async () => {
+    const sa = (serviceAccountId: string, agentName: string) => ({
+      serviceAccountId,
+      accountId: sole.account_id,
+      projectId: sole.project_id,
+      agentName,
+      name: agentName,
+      secretHash: `guest-closures-${serviceAccountId}`,
+      publicPrefix: `kortix_sa_${serviceAccountId.slice(0, 6)}`,
+    });
+    await db.insert(serviceAccounts).values([sa(WORKER_SA, 'worker'), sa(SCOUT_SA, 'scout')]);
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'private' as const, metadata: {} };
+    await db.insert(projectSessions).values([
+      { ...base, sessionId: staleSession, branchName: staleSession, createdBy: STALE, agentName: 'worker' },
+      { ...base, sessionId: scoutSession, branchName: scoutSession, createdBy: GUEST, agentName: 'scout' },
+    ]);
+    // A session credential is valid only while its sandbox is live.
+    await db.insert(sessionSandboxes).values(
+      [staleSession, scoutSession].map((sessionId) => ({
+        sandboxId: crypto.randomUUID(),
+        sessionId,
+        accountId: sole.account_id,
+        projectId: sole.project_id,
+        externalId: `gc-${sessionId.slice(0, 8)}`,
+        status: 'active' as const,
+      })),
+    );
+    // scout is shared with the guest by name; worker with nobody.
+    await assignRole(SYSTEM_ACTOR, sole.account_id, {
+      principal: { type: 'user', id: GUEST },
+      roleKey: 'agent-user',
+      scope: { type: 'project', id: sole.project_id },
+      object: { type: 'agent', id: 'scout' },
+    });
+    const mint = async (userId: string, sessionId: string, agent: string) =>
+      (await createAccountToken({ accountId: sole.account_id, userId, projectId: sole.project_id, sessionId, name: 'guest-closures-session', agentGrant: grantOf(agent) as never })).secretKey;
+    tokens.stale = await mint(STALE, staleSession, 'worker');
+    tokens.scout = await mint(GUEST, scoutSession, 'scout');
+    // The session was started as a member. The owner then makes them a guest.
+    expect(await setRole(ownerKey, sole.account_id, STALE, 'guest')).toBe(200);
+  });
+
+  test("the connector gate: the old worker session reaches no workspace connector; the guest's scout session keeps scout's", async () => {
+    const stale = await resolveTokenPrincipal(tokens.stale, null);
+    expect(stale?.sessionId).toBe(staleSession);
+    expect(principalMayUseConnector(stale!, 'example-tool')).toBe(false);
+    const scout = await resolveTokenPrincipal(tokens.scout, null);
+    expect(principalMayUseConnector(scout!, 'example-tool')).toBe(true);
+  });
+
+  test('the connection audience: worker no longer stands in for the demoted guest; scout stands in for the guest it is shared with', async () => {
+    const stale = await loadConnectionAudience({ projectId: sole.project_id, accountId: sole.account_id, userId: STALE, agentId: WORKER_SA });
+    expect(stale(UNGRANTED)).toBe('out');
+    const scout = await loadConnectionAudience({ projectId: sole.project_id, accountId: sole.account_id, userId: GUEST, agentId: SCOUT_SA });
+    expect(scout(UNGRANTED)).toBe('open');
+  });
+
+  test("the session's secrets: the old worker session is the guest alone and reaches no open value; the scout session keeps its agent", async () => {
+    const stale = await secretAudienceSubject({ projectId: sole.project_id, accountId: sole.account_id, sessionId: staleSession });
+    expect(stale).toEqual({ personId: STALE, agentId: null });
+    expect((await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject: stale }))(UNGRANTED)).toBe('out');
+    const scout = await secretAudienceSubject({ projectId: sole.project_id, accountId: sole.account_id, sessionId: scoutSession });
+    expect(scout).toEqual({ personId: GUEST, agentId: SCOUT_SA });
+    expect((await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject: scout }))(UNGRANTED)).toBe('open');
   });
 });

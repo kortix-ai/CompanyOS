@@ -1485,6 +1485,37 @@ export function userIsGuestIn(userId: string, accountId: string, projectId: stri
   return guestIn({ type: 'user', id: userId }, accountId, projectId);
 }
 
+/**
+ * AD88 (Strix review 7): whether a session of an agent stands in for person
+ * `userId`, so its agent's connectors, connection accounts and secrets reach
+ * them. Anyone who is no guest: yes. A guest: only while they may run the
+ * agent now, the agent gate's rule (it is shared with them by name). A member
+ * demoted to guest after starting the session, or a guest whose share of the
+ * agent was taken back, keeps none of its agent's reach through it.
+ * `agent`: the agent's name, or its service account in the project.
+ */
+export async function sessionStandsInFor(
+  userId: string,
+  accountId: string,
+  projectId: string,
+  agent: { name: string | null } | { serviceAccountId: string },
+): Promise<boolean> {
+  if (!(await userIsGuestIn(userId, accountId, projectId))) return true;
+  const name = 'name' in agent ? agent.name : await agentNameOfServiceAccount(accountId, projectId, agent.serviceAccountId);
+  if (!name) return false;
+  return (await filterAccessibleObjects(actorForUser(userId, accountId), projectId, 'agent', [name])).length > 0;
+}
+
+async function agentNameOfServiceAccount(accountId: string, projectId: string, serviceAccountId: string): Promise<string | null> {
+  if (!isUuid(serviceAccountId)) return null;
+  const [row] = await db
+    .select({ agentName: serviceAccounts.agentName })
+    .from(serviceAccounts)
+    .where(and(eq(serviceAccounts.serviceAccountId, serviceAccountId), eq(serviceAccounts.accountId, accountId), eq(serviceAccounts.projectId, projectId)))
+    .limit(1);
+  return row?.agentName ?? null;
+}
+
 async function guestIn(principal: PrincipalRef, accountId: string, projectId: string): Promise<boolean> {
   const [rec, facts] = await Promise.all([resolvePrincipal(principal, accountId), workspaceFactsOf(accountId)]);
   if (!rec || rec.kind !== 'member' || rec.isSuperAdmin) return false;

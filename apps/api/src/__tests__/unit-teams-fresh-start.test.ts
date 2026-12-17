@@ -85,6 +85,10 @@ mock.module('../channels/teams/turn', () => ({
   },
 }));
 
+// AD88: whether the sender is a guest, who joins only when the owner approves them by name (channels/core/guest-admission.ts).
+let guest = false;
+mock.module('../channels/core/guest-admission', () => ({ joinsOnlyByName: async () => guest }));
+
 const { messageAfterFreshStart, startFreshTeamsConversation } = await import('../channels/teams/fresh-start');
 
 const fresh = (over: Partial<Parameters<typeof startFreshTeamsConversation>[0]> = {}) =>
@@ -107,6 +111,7 @@ beforeEach(() => {
   deleted.length = 0;
   closed.length = 0;
   turnDeletes.length = 0;
+  guest = false;
 });
 
 afterAll(() => {
@@ -199,6 +204,15 @@ describe('who may start fresh in a group chat', () => {
     threadRow = { sessionId: 'sess-old', projectId: 'proj-1', status: 'running', metadata: { teams: { conversation_policy: 'project_open' } } };
     expect((await fresh({ scope: 'groupChat', teamsUserId: 'aad-anyone' })).reset).toBe(true);
     expect(actorChecks).toEqual([{ user: 'aad-anyone', projectId: 'proj-1', action: 'project.session.start' }]);
+  });
+
+  test('under project_open a guest (AD88, Strix review 7) may only when approved on this session, as under owner_approval', async () => {
+    threadRow = { sessionId: 'sess-old', projectId: 'proj-1', status: 'running', metadata: { teams: { conversation_policy: 'project_open' } } };
+    guest = true;
+    expect((await fresh({ scope: 'groupChat', teamsUserId: 'aad-guest' })).reset).toBe(false);
+    expect(deleted).toEqual([]);
+    participantRow = { status: 'approved' };
+    expect((await fresh({ scope: 'groupChat', teamsUserId: 'aad-guest' })).reset).toBe(true);
   });
 
   test('under project_open someone unlinked or without project access may not', async () => {

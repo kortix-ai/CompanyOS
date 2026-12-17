@@ -273,6 +273,7 @@ import { boundedIssues } from '../../openapi';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { grantNewlyHolds } from '../agents/automerge-grant';
 import { grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
+import { AgentGrantMap } from '../../iam/agent-grant-map';
 import { agentFilePath, entryIds } from '../agent-files';
 import { bytesOutsideSectionsChanged, CREATE_SATISFIED_BY, ownFileAgents, requiredManifestActions } from '../change-request-policy';
 import {
@@ -1781,7 +1782,8 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   // them counts for nothing and nothing is created: the change is held. The
   // person who accepts a suggestion is asked the same: an author never
   // accepts their own line beyond reach with the manage their creation gave.
-  const beyond = await beyondCreatorReach(input, grantsBefore, grantsAfter, allowed);
+  const written = new Set(needs.flatMap(({ path }) => fileAgents(path, levelTreePath(path, root), facts)));
+  const beyond = await beyondCreatorReach(input, grantsBefore, grantsAfter, allowed, written);
   const levelFacts = beyond ? { ...facts, grants: principal.grants.filter((grant) => !isCreatorGrant(grant, actor.userId)) } : facts;
   // A seeded agent's root sections follow its level at the file, not the automerge flag (A3.3).
   const sectionLevel = (path: string) =>
@@ -1832,12 +1834,18 @@ function isCreatorGrant(grant: ConfigAccessFacts['grants'][number], userId: stri
  * person and a session that acts as its person are asked; an agent writer
  * keeps its own rule. The reach is read only when the change adds a line or a
  * binding at all.
+ *
+ * `written`: the agents whose files the change writes. Each one's whole grant
+ * is compared, not only the lines the change adds (Strix review 7): a line a
+ * manager gave the agent since its creation is beyond its creator too, so the
+ * manage creating it gave them no longer edits it.
  */
 async function beyondCreatorReach(
   input: AccessInput,
   grantsBefore: ReturnType<typeof grantsOf>,
   grantsAfter: ReturnType<typeof grantsOf>,
   allowed: (action: string) => Promise<boolean>,
+  written: ReadonlySet<string>,
 ): Promise<CreatorReachExcess | null> {
   if (input.principal.kind !== 'person' && input.principal.kind !== 'borrowed') return null;
   const agentWriter = await allowed(CREATOR_WRITE_ACTION.agent);
@@ -1848,8 +1856,9 @@ async function beyondCreatorReach(
     import('../../iam/agent-principal'),
     import('./creator-reach'),
   ]);
+  const base = written.size === 0 ? grantsBefore : new AgentGrantMap([...grantsBefore].filter(([agent]) => !written.has(agent)), grantsBefore.governance);
   const escalationWith = (writer: AgentGrant) =>
-    findGrantEscalation({ writer, writerMayPerform: allowed, allPermissions: AGENT_DEFAULT_CEILING, before: grantsBefore, after: grantsAfter });
+    findGrantEscalation({ writer, writerMayPerform: allowed, allPermissions: AGENT_DEFAULT_CEILING, before: base, after: grantsAfter });
   const boundBefore = boundSecretsOf(input.before.manifest?.content ?? null);
   const boundAfter = boundSecretsOf(input.after.manifest?.content ?? null);
   // With nothing in reach: a change that adds no line and binds nothing new is within every reach.

@@ -195,6 +195,7 @@ function bearerCallerCredential(principal: AppBearerPrincipal): AppCallerCredent
     serviceAccountId: principal.serviceAccountId ?? null,
     sessionId: principal.sessionId ?? null,
     onBehalfOfUserId: principal.onBehalfOfUserId ?? null,
+    runningAgent: principal.sessionId ? (principal.agentGrant?.agent ?? null) : null,
   };
 }
 

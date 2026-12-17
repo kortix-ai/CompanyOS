@@ -20,7 +20,7 @@ import { isUuid } from '../shared/validate';
 import { getRequestOnBehalfOf } from '../projects/lib/on-behalf-of';
 import { tokenAgentPrincipalScope } from '../projects/lib/personal-resources';
 import type { ConnectorPrincipal } from './router-contract';
-import { resolveShareSubject } from './share';
+import { resolveCallSubject } from './share';
 import {
   projectSessionIdForProjectPrincipal,
   resolveTokenBoundSessionId,
@@ -217,7 +217,7 @@ export async function resolveProjectPrincipal(
     projectId,
     sessionId: sessionIdentity.sessionId,
     tokenId,
-    subject: await resolveShareSubject(userId, { accountId, projectId }),
+    subject: await resolveCallSubject(userId, { accountId, projectId }, { sessionId: sessionIdentity.sessionId, agentName: agentGrant?.agent ?? null }),
     agentGrant,
     requestOnBehalfOfUserId: getRequestOnBehalfOf(c),
     channelConnectorSlugs: lineage.channelSlugs,

@@ -21,7 +21,7 @@ import type { CallPolicySet } from './gateway';
 import type { HeldCallInput } from './held-call-store';
 import { callPolicySetOf, principalMayUseConnector } from './principal-access';
 import type { ConnectorPrincipal } from './router-contract';
-import { resolveShareSubject } from './share';
+import { resolveCallSubject } from './share';
 import { channelPlatform } from './db-deps-rows';
 import { accountKeyOfWorkspace } from '../workspaces/rows';
 
@@ -226,7 +226,7 @@ export async function resolveTokenPrincipal(
     projectId: result.projectId,
     sessionId: sessionIdentity.sessionId,
     tokenId: result.tokenId ?? null,
-    subject: await resolveShareSubject(result.userId, { accountId: result.accountId, projectId: result.projectId }),
+    subject: await resolveCallSubject(result.userId, { accountId: result.accountId, projectId: result.projectId }, { sessionId: sessionIdentity.sessionId, agentName: agentGrant?.agent ?? null }),
     agentGrant,
     channelConnectorSlugs: lineage.channelSlugs,
     inheritedGrants: ancestorGrants,
@@ -305,11 +305,10 @@ export async function rebuildHeldCallPrincipal(held: HeldCallInput): Promise<Hel
     sessionConnectorLineage(projectId, sessionId),
     sessionId ? sessionWithheldCapabilities(projectId, sessionId) : Promise.resolve([]),
   ]);
-  const [{ agentGrant, ancestorGrants }, subject] = await Promise.all([
-    joinAgentConnectorAccess(projectId, reconciled, lineage.ancestorGrants),
-    // AD88 (Strix review 2): the guest verdict at run time. A caller demoted to guest since the hold reaches what a guest reaches.
-    resolveShareSubject(userId, { accountId, projectId }),
-  ]);
+  const { agentGrant, ancestorGrants } = await joinAgentConnectorAccess(projectId, reconciled, lineage.ancestorGrants);
+  // AD88 (Strix reviews 2 and 7): the guest verdict at run time. A caller demoted to guest since the hold reaches what a
+  // guest reaches, through this session only while they may still run its agent.
+  const subject = await resolveCallSubject(userId, { accountId, projectId }, { sessionId, agentName: agentGrant?.agent ?? null });
   const slug = canonicalConnectorAlias(held.connector_slug);
   const gate = { channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: ancestorGrants, withheldCapabilities, subject, sessionId };
   if (!principalMayUseConnector({ ...gate, agentGrant: held.agent_grant }, slug) || !principalMayUseConnector({ ...gate, agentGrant }, slug)) {

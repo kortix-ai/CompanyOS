@@ -88,6 +88,14 @@ describe('the gateway connector gate (AD88)', () => {
 
   test("a guest's session of a shared agent keeps the agent's connectors", () => {
     const grant = { agent: 'worker', connectors: ['example-crm'] } as never;
-    expect(principalMayUseConnector({ ...guestDirect, sessionId: 'sess-1', agentGrant: grant }, 'example-crm')).toBe(true);
+    const standsIn = { ...guestDirect.subject, sessionStandsIn: true };
+    expect(principalMayUseConnector({ ...guestDirect, subject: standsIn, sessionId: 'sess-1', agentGrant: grant }, 'example-crm')).toBe(true);
+  });
+
+  test("Strix review 7: a guest's session of an agent they may no longer run (or with no verdict) reaches no workspace connector", () => {
+    const grant = { agent: 'worker', connectors: ['example-crm'] } as never;
+    for (const subject of [{ ...guestDirect.subject, sessionStandsIn: false }, guestDirect.subject]) {
+      expect(principalMayUseConnector({ ...guestDirect, subject, sessionId: 'sess-1', agentGrant: grant }, 'example-crm')).toBe(false);
+    }
   });
 });

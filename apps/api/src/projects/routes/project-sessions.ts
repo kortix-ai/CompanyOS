@@ -47,7 +47,7 @@ import { sessionRestoreUntil } from '../session-log-purge';
 import { readSessionConversationModels } from '../session-log-read';
 import { validateProviderSecretPool } from './provider-secret-pools';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
-import { spaceAccessFor } from '../../shared/space-access';
+import { spaceAccessFor } from '../lib/space-viewer-access';
 import { findForkSourceSpace, findSessionSpace } from '../lib/project-spaces';
 import { accountMayUseManagedModels } from '../../billing/services/entitlements';
 import { DEFAULT_AGENT_SENTINEL } from '../agents';

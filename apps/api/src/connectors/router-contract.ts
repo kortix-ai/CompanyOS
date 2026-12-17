@@ -35,8 +35,12 @@ export interface ConnectorPrincipal {
   /** The presented account token's id, when the caller used one. With
    *  `sessionId`, identifies the agent session a Kortix App assertion names. */
   tokenId?: string | null;
-  /** The acting identity resolved to its group memberships and its guest verdict (AD88). */
-  subject: ShareSubject;
+  /**
+   * The acting identity resolved to its group memberships and its guest
+   * verdict (AD88), and for a guest's session whether its agent stands in for
+   * them (`resolveCallSubject`, Strix review 7).
+   */
+  subject: ShareSubject & { sessionStandsIn?: boolean };
   /** Per-agent grant from the session token — restricts which connectors this
    *  agent may call. Null = no restriction (non-agent token). */
   agentGrant?: AgentGrant | null;

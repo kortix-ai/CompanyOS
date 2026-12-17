@@ -17,7 +17,8 @@ import {
   validateTriggerSessionAccessPrincipals,
 } from '../trigger-session-access';
 import { SPACE_NOT_FOUND } from './project-spaces';
-import { canSeeSpace, spaceAccessFor } from '../../shared/space-access';
+import { canSeeSpace } from '../../shared/space-access';
+import { spaceAccessFor } from './space-viewer-access';
 
 type SpaceRow = typeof projectSpaces.$inferSelect;
 

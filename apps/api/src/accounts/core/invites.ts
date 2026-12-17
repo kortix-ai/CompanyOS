@@ -2,7 +2,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { accountInvitations, accountMemberships } from '@kortix/db';
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { ACCOUNT_ACTIONS, PROJECT_ACTIONS, addWorkspaceMember, assertAuthorized, authorize, workspaceFactsOf } from '../../iam';
-import { SYSTEM_ACTOR } from '../../iam/assignments';
+import { SYSTEM_ACTOR, convertPendingAssignments } from '../../iam/assignments';
 import { resolveAccountIdentityByEmail } from '../../iam/account-identity';
 import { actorOf } from '../../iam/actor';
 import {
@@ -225,6 +225,16 @@ export function registerMemberInviteRoute(): void {
           role,
           role === 'manager' ? [] : projectGrants.map((g) => ({ projectId: g.project_id, role: g.role })),
           { writer: SYSTEM_ACTOR, source: 'invite', grantedBy: userId, expiresAt: membershipExpiresAt },
+        );
+        // The person's older pending invite is retired: its link would
+        // otherwise re-apply its role over the one set here (AD88, Strix
+        // review 7). What it staged converts now, at the tier set here, as an
+        // accept converts it.
+        await db
+          .delete(accountInvitations)
+          .where(and(eq(accountInvitations.accountId, accountId), sql`lower(${accountInvitations.email}) = ${email.toLowerCase()}`, isNull(accountInvitations.acceptedAt)));
+        await convertPendingAssignments(accountId, email, targetUserId, { guest: role === 'guest' }).catch((err) =>
+          logger.warn('[account-invites] converting pending assignments on a direct add failed', { err }),
         );
         // An account admin explicitly re-adding the same account-scoped person
         // clears the manual-removal tombstone. Future SAML logins may now sync

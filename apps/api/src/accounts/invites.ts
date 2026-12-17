@@ -560,11 +560,15 @@ accountInvitesRouter.openapi(
     // workspace with no second grant. Members are unlimited and free: there
     // is no seat check. `SYSTEM_ACTOR`: the writer is the INVITEE, who holds
     // no permission here yet — the invitation is the authorization.
+    // An invite is never sent to a member (`409 Already a member`), so one
+    // that finds a membership is older than it: the role an owner set since
+    // stands (AD88, Strix review 7: an old member invite never lifts a guest).
     await addWorkspaceMember(invite.accountId, userId, inviteAcceptRole(invite.initialRole), [], {
       writer: SYSTEM_ACTOR,
       source: 'invite',
       grantedBy: invite.invitedBy,
       expiresAt: inviteMembershipExpiry(invite),
+      keepExistingRole: existingMembership !== null,
     });
     return true;
   });
@@ -574,12 +578,13 @@ accountInvitesRouter.openapi(
   // Only the accept that won the stamp applies the grants. They are
   // best-effort per grant (a project may be gone), so they run after the
   // commit: a failed statement inside the transaction would abort it.
-  const appliedGrants = await applyBootstrapGrants(invite, userId);
+  const appliedGrants = existingMembership ? [] : await applyBootstrapGrants(invite, userId);
+  const roleInForce = existingMembership?.accountRole ?? inviteAcceptRole(invite.initialRole);
 
   // Staged `pending` assignments become this user's own. They are the
   // account's current staging (SCIM, an admin), not a replay of the invite.
   try {
-    await convertPendingAssignments(invite.accountId, invite.email, userId, { guest: inviteAcceptRole(invite.initialRole) === 'guest' });
+    await convertPendingAssignments(invite.accountId, invite.email, userId, { guest: roleInForce === 'guest' });
   } catch (err) {
     console.warn('[accept-invite] converting pending assignments failed', err);
   }
@@ -597,7 +602,7 @@ accountInvitesRouter.openapi(
   return c.json(
     {
       account_id: invite.accountId,
-      account_role: invite.initialRole,
+      account_role: existingMembership?.accountRole ?? invite.initialRole,
       already_accepted: false,
       bootstrap_grants_applied: appliedGrants,
     },

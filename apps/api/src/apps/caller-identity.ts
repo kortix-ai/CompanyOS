@@ -58,6 +58,12 @@ export interface AppCallerCredential {
   onBehalfOfUserId?: string | null;
   /** A direct `kortix_sa_` bearer: `userId` is that service account. */
   serviceAccount?: boolean;
+  /**
+   * The agent the session runs now (its grant's `agent`). An agent switch
+   * rewrites the grant, never the token's service account (Strix review 7):
+   * when the two differ, the running agent is named.
+   */
+  runningAgent?: string | null;
 }
 
 /**
@@ -99,6 +105,8 @@ export interface AppCallerApp {
 
 export interface AppCallerDependencies {
   agentNameOf(accountId: string, serviceAccountId: string): Promise<string | null>;
+  /** The project's active service account of agent `agentName`, or null. */
+  agentAccountOf(accountId: string, projectId: string, agentName: string): Promise<string | null>;
   personMayOpenApp(app: AppCallerApp, userId: string): Promise<boolean>;
 }
 
@@ -108,6 +116,10 @@ const DEFAULT_DEPENDENCIES: AppCallerDependencies = {
   agentNameOf: async (accountId, serviceAccountId) => {
     const { getServiceAccount } = await import('../repositories/service-accounts');
     return (await getServiceAccount(accountId, serviceAccountId))?.agentName ?? null;
+  },
+  agentAccountOf: async (accountId, projectId, agentName) => {
+    const { activeAgentServiceAccountId } = await import('../repositories/service-accounts');
+    return activeAgentServiceAccountId({ accountId, projectId, agentName });
   },
   personMayOpenApp: (app, userId) => appAccessibleToUser(app, userId),
 };
@@ -122,9 +134,17 @@ export async function resolveAppCaller(
   overrides: Partial<AppCallerDependencies> = {},
 ): Promise<AppCaller> {
   const deps = { ...DEFAULT_DEPENDENCIES, ...overrides };
-  const agentName = credential.serviceAccountId && !credential.serviceAccount
+  let agentName = credential.serviceAccountId && !credential.serviceAccount
     ? await deps.agentNameOf(app.accountId, credential.serviceAccountId).catch(() => null)
     : null;
+  // A session switched to another agent: the agent it runs is named, by its
+  // own service account, or by its session when it has none (Strix review 7).
+  const running = credential.runningAgent ?? null;
+  if (credential.serviceAccountId && !credential.serviceAccount && running && running !== agentName) {
+    const serviceAccountId = await deps.agentAccountOf(app.accountId, app.projectId, running).catch(() => null);
+    credential = { ...credential, serviceAccountId };
+    agentName = serviceAccountId ? running : null;
+  }
   const caller = decideAppCaller(credential, agentName);
   if (!caller.agent || !caller.personUserId) return caller;
   if (await deps.personMayOpenApp(app, caller.personUserId).catch(() => false)) return caller;
@@ -160,6 +180,7 @@ export async function callerCredentialOf(actor: Actor, onBehalfOfUserId: string 
       serviceAccountId: c.serviceAccountId,
       sessionId: c.serviceAccountKey ? null : c.sessionId,
       onBehalfOfUserId,
+      runningAgent: c.serviceAccountKey ? null : (c.agentGrant?.agent ?? null),
     };
   }
   if (c.kind === 'pat') {

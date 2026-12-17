@@ -181,6 +181,17 @@ describe('a new agent declares lines within its creator\'s reach (finding 6)', (
   });
 });
 
+describe('an agent a manager widened is beyond its creator (Strix review 7)', () => {
+  test("a manager gives a member's agent a secret the member may not read; the member's description edit is held; the file keeps the manager's text", async () => {
+    const maker = (await personWithId(w, { actions: READS }, 'widened-maker')).bearer;
+    expect(await save(maker, 'agents/widened.yaml', agentFile('widened', 'Made by a member.'))).toMatchObject(APPLIED);
+    const widened = agentWith('widened', { secrets: '[EXAMPLE_TOKEN]' }, 'Widened by the owner.');
+    expect(await save(w.token, 'agents/widened.yaml', widened)).toMatchObject(APPLIED);
+    expect(await save(maker, 'agents/widened.yaml', agentWith('widened', { secrets: '[EXAMPLE_TOKEN]' }, 'Edited by the member.'))).toMatchObject(HELD);
+    expect(fx.fileAtHead(w, 'agents/widened.yaml')).toBe(widened);
+  });
+});
+
 describe('the author of a suggestion beyond their reach does not accept it with their creator manage', () => {
   test('a creator holds secrets all on their own agent, then merges their own suggestion: refused; the file keeps no secret', async () => {
     const solo = (await personWithId(w, { actions: READS }, 'solo')).bearer;

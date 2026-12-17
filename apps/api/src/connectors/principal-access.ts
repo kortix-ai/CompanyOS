@@ -58,11 +58,13 @@ export interface ConnectorAccessPrincipal {
   withheldCapabilities?: readonly BotCapability[];
   /**
    * The caller's share subject. `guest` (AD88) closes every workspace
-   * connector to a call with no session. Required, so no caller omits the
-   * guest rule (Strix review 2): null only where no person calls (an agent's
-   * own rule matrix).
+   * connector to a call that no session stands in for. Required, so no caller
+   * omits the guest rule (Strix review 2): null only where no person calls (an
+   * agent's own rule matrix). `sessionStandsIn` (Strix review 7): the
+   * session's agent stands in for the guest, who may still run it
+   * (`resolveCallSubject`). Absent: it does not.
    */
-  subject: { guest: boolean } | null;
+  subject: { guest: boolean; sessionStandsIn?: boolean } | null;
   /** The caller's session. Null: a direct call (a person's token), or no caller. */
   sessionId: string | null;
 }
@@ -74,10 +76,12 @@ export function principalMayUseConnector(
 ): boolean {
   // The platform connectors (the Kortix API, Kortix Toolbox): their own rules decide, never the connector list.
   if (slug === KORTIX_CONNECTOR_SLUG || slug === TOOLBOX_CONNECTOR_SLUG) return true;
-  // AD88: a guest uses a workspace connector only through a shared agent's
-  // session. A direct call reaches none: no account, `auth.secret` or channel
-  // install of the workspace. Kortix Vault keeps its per-caller sharing.
-  if (principal.subject?.guest === true && !principal.sessionId) return isPerCallerConnectorSlug(slug);
+  // AD88: a guest uses a workspace connector only through the session of an
+  // agent shared with them. A direct call, or a session of an agent they may
+  // no longer run (Strix review 7: a member demoted to guest), reaches none:
+  // no account, `auth.secret` or channel install of the workspace. Kortix
+  // Vault keeps its per-caller sharing.
+  if (principal.subject?.guest === true && !(principal.sessionId && principal.subject.sessionStandsIn === true)) return isPerCallerConnectorSlug(slug);
   // A capability the caller's agent does not hold is closed to it before any other rule.
   const capability = capabilityOfConnectorSlug(slug);
   if (capability && principal.withheldCapabilities?.includes(capability)) return false;

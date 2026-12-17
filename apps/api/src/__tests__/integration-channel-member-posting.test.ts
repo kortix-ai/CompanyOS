@@ -24,7 +24,7 @@ import { app } from '../index';
 import { actorForUser } from '../iam/actor';
 import { resolveAndAuthorizeAgentAs } from '../projects/lib/agent-access';
 import { updateChannel } from '../projects/lib/project-spaces';
-import { spaceAccessFor } from '../shared/space-access';
+import { spaceAccessFor } from '../projects/lib/space-viewer-access';
 import { invalidateSessionOversight } from '../iam/session-oversight';
 import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';

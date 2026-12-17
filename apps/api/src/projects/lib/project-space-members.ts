@@ -23,9 +23,17 @@ type ProjectRef = { accountId: string; projectId: string };
 
 export type MembersError = { status: 400 | 403; body: { error: string; code: string; user_ids?: string[] } };
 
-/** A member of the channel, its creator or a project manager adds people. Nobody in `#general`. */
-export function canAddSpaceMembers(space: ChannelFacts, viewer: Pick<SpaceViewer, 'userId' | 'manager'>, viewerIsMember: boolean): boolean {
-  if (space.isDefault) return false;
+/**
+ * A member of the channel, its creator or a project manager adds people.
+ * Nobody in `#general`. A guest adds nobody (AD88): a channel that names them
+ * is shared with them, not by them.
+ */
+export function canAddSpaceMembers(
+  space: ChannelFacts,
+  viewer: Pick<SpaceViewer, 'userId' | 'manager'> & { access?: Pick<SpaceViewer['access'], 'guestChannels'> },
+  viewerIsMember: boolean,
+): boolean {
+  if (space.isDefault || viewer.access?.guestChannels) return false;
   return viewerIsMember || viewer.manager || space.createdBy === viewer.userId;
 }
 

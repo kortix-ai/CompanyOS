@@ -58,6 +58,8 @@ mock.module('../../../iam/authorize', () => ({
     if (action === 'project.members.manage' || action === 'project.trigger.update') return { allowed: managerAllowed };
     throw new Error(`authorize(${action}) must not run for non-trigger list fixtures`);
   },
+  // AD88: no fixture here is a guest.
+  userIsGuestIn: async () => false,
 }));
 
 // Under `bun test` ttlMemo bypasses caching unless a memoizer opts in with

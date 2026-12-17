@@ -38,6 +38,12 @@ export const PROJECT_ACTIONS = {
   // (prefix = 'project') via resourceTypeForAction.
   PROJECT_AGENT_READ: 'project.agent.read',
   PROJECT_AGENT_WRITE: 'project.agent.write',
+  /**
+   * Create a new agent (Drive-style Access Plan AD89). With Drive-style access
+   * on, it opens a new agent file without manage on its folder, and the creator
+   * manages that file only. Members hold it; guests do not.
+   */
+  PROJECT_AGENT_CREATE: 'project.agent.create',
   PROJECT_SKILL_READ: 'project.skill.read',
   PROJECT_SKILL_WRITE: 'project.skill.write',
   PROJECT_COMMAND_READ: 'project.command.read',
@@ -82,6 +88,12 @@ export const PROJECT_ACTIONS = {
   PROJECT_CONNECTOR_READ: 'project.connector.read',
   PROJECT_CONNECTOR_CONNECTIONS_MANAGE: 'project.connector.connections.manage',
   PROJECT_CONNECTOR_WRITE: 'project.connector.write',
+  /**
+   * Create a new connector (Drive-style Access Plan AD89). With Drive-style
+   * access on, it opens a new connector file without manage on its folder, and
+   * the creator manages that file only. Members hold it; guests do not.
+   */
+  PROJECT_CONNECTOR_CREATE: 'project.connector.create',
 
   // Kortix Apps, every kind. Apps used to borrow project.customize.write /
   // project.gitops.read, so a custom role could not grant or revoke Apps on its
@@ -186,6 +198,7 @@ export const WORKSPACE_ACTION_BY_LEGACY = {
   'project.gateway.keys.manage': 'workspace.gateway.keys.manage',
   'project.agent.read': 'workspace.agent.read',
   'project.agent.write': 'workspace.agent.write',
+  'project.agent.create': 'workspace.agent.create',
   'project.skill.read': 'workspace.skill.read',
   'project.skill.write': 'workspace.skill.write',
   'project.command.read': 'workspace.command.read',
@@ -207,6 +220,7 @@ export const WORKSPACE_ACTION_BY_LEGACY = {
   'project.connector.read': 'workspace.connector.read',
   'project.connector.connections.manage': 'workspace.connector.connections.manage',
   'project.connector.write': 'workspace.connector.write',
+  'project.connector.create': 'workspace.connector.create',
   'project.app.read': 'workspace.app.read',
   'project.app.write': 'workspace.app.write',
   'project.app.deploy': 'workspace.app.deploy',

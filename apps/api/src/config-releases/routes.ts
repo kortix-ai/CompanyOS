@@ -336,6 +336,7 @@ export function registerConfigReleaseRoutes(): void {
           baseRef,
           sessionAgent: session.agentName,
           sessionOwner: session.createdBy,
+          session: { sessionId, accountId: project.accountId, agentName: session.agentName },
           repositoryAccess,
           // Only the daemon's own request is an assignment. A human read is not.
           recordAssignment: isDaemon,
@@ -416,7 +417,8 @@ export function registerConfigReleaseRoutes(): void {
           if (!fromVolume || c.req.query('scope') !== undefined || c.req.query('agent') !== undefined) {
             return c.json({ error: "not this session's view" }, 403);
           }
-          const own = await sessionViewRelease(gitProject(project), resolved.value.session, version!).catch((error: unknown) => {
+          const viewSession = { sessionId: resolved.value.sessionId, accountId: project.accountId, agentName: resolved.value.session.agentName };
+          const own = await sessionViewRelease(gitProject(project), { ...resolved.value.session, viewSession }, version!).catch((error: unknown) => {
             // A config volume outage is no refusal: it answers 503, which the box retries.
             rethrowConfigVolumeUnavailable(error);
             return null;

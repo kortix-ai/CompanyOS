@@ -105,7 +105,7 @@ function deps(opts: {
 const call = (actionPath: string, args: Record<string, unknown>): CallInput => ({
   projectId: MINE,
   accountId: 'acct-1',
-  subject: { userId: 'user-1', groupIds: [] },
+  subject: { userId: 'user-1', groupIds: [], guest: false },
   sessionId: 'sess-1',
   connectorSlug: SLACK_CHANNEL_CONNECTOR_SLUG,
   actionPath,
@@ -211,7 +211,7 @@ describe('POST /call — the denial body', () => {
       accountId: 'acct-1',
       projectId: MINE,
       sessionId: null,
-      subject: { userId: 'user-1', groupIds: [] },
+      subject: { userId: 'user-1', groupIds: [], guest: false },
     } as ConnectorPrincipal;
     const routerDeps = {
       featureFlagEnabled: async () => true,

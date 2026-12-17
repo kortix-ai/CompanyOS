@@ -37,6 +37,14 @@ export interface SecretGrant {
 export interface ShareSubject {
   userId: string;
   groupIds: string[];
+  /**
+   * The subject reaches the project as a guest (Drive-style Access Plan AD88):
+   * what is shared with everyone in the workspace (a `project` session, a
+   * `project` App) does not reach them; only an owner, a member grant or a
+   * group grant does. REQUIRED: every builder decides it for the subject's
+   * project ({@link resolveShareSubject}); no default can let a guest in.
+   */
+  guest: boolean;
 }
 
 /** The dashboard's three sharing options, before persistence. */
@@ -67,7 +75,8 @@ export function parseSharingIntent(body: any, fallbackOwner: string): SharingInt
 
 /* ─── DB helpers (used by the gateway + CRUD) ─────────────────────────────── */
 
-/** Resolve a user's group memberships → the subject the gateway authorizes with.
+/** Resolve a user's group memberships and their guest verdict in one project
+ *  (Drive-style Access Plan AD88) → the subject the gateway authorizes with.
  *
  *  Read fresh on every REQUEST: a membership added between two connector calls
  *  must authorize (or deny) the second one, and no TTL can honor that without
@@ -86,11 +95,52 @@ export function parseSharingIntent(body: any, fallbackOwner: string): SharingInt
  *  memberships and does not re-resolve). If one appears, it must call
  *  `invalidateRequestMemo('share-subject:' + userId)` after its write, like
  *  `git.ts` and `session-connector-bindings.ts` do for their memos. */
-export async function resolveShareSubject(userId: string): Promise<ShareSubject> {
-  return requestMemo(`share-subject:${userId}`, async () => {
-    const rows = await groupIdsOfUser(userId);
-    return { userId, groupIds: rows.map((r) => r.groupId) };
+export async function resolveShareSubject(userId: string, scope: { accountId: string; projectId: string }): Promise<ShareSubject> {
+  return requestMemo(`share-subject:${userId}:${scope.projectId}`, async () => {
+    const [groupIds, guest] = await Promise.all([
+      requestMemo(`share-subject:${userId}`, async () => (await groupIdsOfUser(userId)).map((r) => r.groupId)),
+      // AD88: the guest verdict is per project, so the scope is required. Read
+      // from IAM's principal memo: no query for a request that authorized already.
+      import('../iam/authorize').then(({ userIsGuestIn }) => userIsGuestIn(userId, scope.accountId, scope.projectId)),
+    ]);
+    return { userId, groupIds, guest };
   });
+}
+
+/**
+ * The subject of a connector call (`ConnectorPrincipal.subject`): the share
+ * subject, and for a guest who calls through a session whether its agent
+ * still stands in for them (AD88, Strix review 7: `sessionStandsInFor`).
+ * `agentName`: the session's agent, from its grant; null reads the session
+ * row.
+ */
+export async function resolveCallSubject(
+  userId: string,
+  scope: { accountId: string; projectId: string },
+  session: { sessionId: string | null; agentName: string | null },
+): Promise<ShareSubject & { sessionStandsIn?: boolean }> {
+  const subject = await resolveShareSubject(userId, scope);
+  if (!session.sessionId) return subject;
+  // AD88 (Strix reviews 12 and 13): the one guest predicate, as the secrets and the connection audience read it. A guest
+  // in the session's chain: the agent stands in only while it does for every guest of the chain. The call keeps its own
+  // person only when that person is a guest of the chain; anyone else (the session's member, a chain whose guest is
+  // gone) calls as nobody. Never another person's identity: per-person gates (Slack private reads, approvals,
+  // browser tokens, audit) read `userId`.
+  const { guestChainOf, guestVerdictOf } = await import('../iam/authorize');
+  const chain = await guestChainOf({ ...scope, sessionId: session.sessionId, callerIds: [userId] });
+  if (!chain.marked) return subject;
+  const name = session.agentName ?? (await sessionAgentName(session.sessionId));
+  const verdict = await guestVerdictOf(chain, scope.accountId, scope.projectId, { name });
+  if (chain.guests.includes(userId)) return { ...subject, guest: true, sessionStandsIn: !verdict.alone };
+  return { userId: NO_PERSON_ID, groupIds: [], guest: true, sessionStandsIn: !verdict.alone };
+}
+
+/** The subject id of a call no person makes (AD88, {@link resolveCallSubject}): a uuid no person, grant or approval names. */
+export const NO_PERSON_ID = '00000000-0000-0000-0000-000000000000';
+
+async function sessionAgentName(sessionId: string): Promise<string | null> {
+  const [row] = await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
+  return row?.agentName ?? null;
 }
 
 /* ─── Session sharing — default private; team-wide or select-members ───────────
@@ -220,7 +270,8 @@ export function isSessionVisibleTo(
   if (!isSessionTargetVisibleToCaller(ownership)) return false;
 
   if (ownerId && ownerId === subject.userId) return true;
-  if (visibility === 'project') return true;
+  // AD88: a session shared with the whole workspace does not reach its guests.
+  if (visibility === 'project') return !subject.guest;
   if (visibility === 'restricted') {
     for (const g of grants) {
       if (g.principalType === 'member' && g.principalId === subject.userId) return true;

@@ -19,7 +19,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { logger } from '../lib/logger';
-import { accountMembers, driveConflicts, driveMountRevocations, drives, iamRoles, projectSessionGroups, projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces, roleAssignments, serviceAccounts, sessionSandboxes } from '@kortix/db';
+import { accountMembers, driveConflicts, driveMountRevocations, drives, iamRoles, projectSessionGroupMembers, projectSessionGroups, projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces, roleAssignments, serviceAccounts, sessionSandboxes } from '@kortix/db';
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_MEMORY_DIR, SESSION_GROUPS_DIR, sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
 import { groupFolderAccess, ownerSeesGroup, spaceFolderMountable } from '../shared/session-group-access';
 import { privateChannelAccess } from '../shared/space-access';
@@ -1159,7 +1159,14 @@ function privateFolderOfSpace(spaceId: string): string | null {
 export async function privateChannelFoldersFor(projectId: string, userId: string, bound: string | null): Promise<PrivateChannelFolderAccess> {
   const [{ all, hidden }, spaces] = await Promise.all([
     privateChannelAccess(projectId, userId, bound),
-    groupFolderAccess(projectId, userId, bound, (accountId) => hasAccountSessionOversight(userId, accountId)),
+    groupFolderAccess(
+      projectId,
+      userId,
+      bound,
+      (accountId) => hasAccountSessionOversight(userId, accountId),
+      // AD88: a `project` Space's folder is closed to a guest. Loaded on use: IAM reads the config store.
+      async (accountId) => (await import('../iam/authorize')).userIsGuestIn(userId, accountId, projectId),
+    ),
   ]);
   // A Space's folder (`/Spaces/<group_id>`) is reserved the same way: only the people who see the space reach it.
   const allFolders = new Set<string>(spaces.all);
@@ -1241,8 +1248,12 @@ export async function syncPrivateChannelGrants(drive: DriveRow): Promise<number>
   return removed;
 }
 
-/** The private channel folder of the session's channel (`/Channels/<space_id>`); null for a session in any other space or none. */
-export async function sessionPrivateChannelFolder(sessionId: string): Promise<string | null> {
+/**
+ * The private channel folder of the session's channel (`/Channels/<space_id>`); null for a session in any other space or none.
+ * With `guests` (the mount, `planSessionDrives`): AD88 (Strix review 13), a session a guest reaches mounts it only when
+ * each guest of its chain is a named member of the channel; null for a chain a guest reached with none in it now.
+ */
+export async function sessionPrivateChannelFolder(sessionId: string, guests?: { marked: boolean; guests: readonly string[] }): Promise<string | null> {
   const [row] = await db
     .select({ spaceId: projectSpaces.spaceId, kind: projectSpaces.kind, visibility: projectSpaces.visibility })
     .from(projectSessions)
@@ -1250,6 +1261,7 @@ export async function sessionPrivateChannelFolder(sessionId: string): Promise<st
     .where(eq(projectSessions.sessionId, sessionId))
     .limit(1);
   if (row?.kind !== 'channel' || row.visibility !== 'private') return null;
+  if (guests?.marked && !(await allNamedMembers(projectSpaceMembers, row.spaceId, guests.guests))) return null;
   return privateFolderOfSpace(row.spaceId);
 }
 
@@ -1263,6 +1275,7 @@ export async function sessionPrivateChannelFolder(sessionId: string): Promise<st
 export async function sessionSpaceFolder(accountId: string, projectId: string, sessionId: string, grants: readonly FolderGrant[]): Promise<string | null> {
   const [row] = await db
     .select({
+      spaceId: projectSpaces.spaceId,
       kind: projectSpaces.kind,
       slug: projectSpaces.slug,
       visibility: projectSpaces.visibility,
@@ -1276,11 +1289,40 @@ export async function sessionSpaceFolder(accountId: string, projectId: string, s
     .limit(1);
   if (!row || (row.kind === 'channel' && row.visibility === 'private')) return null;
   if (!(await projectFeatureFlagEnabled(projectId, 'chat'))) return null;
-  if (row.kind === 'channel') return row.slug ? (spaceDriveFolders('channel', row.slug, null)?.files ?? null) : null;
+  // AD88 (Strix review 11): resolved as the guests of the session's chain (iam/authorize.ts `guestChainOf`). A channel
+  // folder mounts only when each of them joined the channel; a DM's, which lies in its owner's own folder, for none.
+  // A chain a guest stood in before, with none in it now, mounts neither: who it was is not kept.
+  const { guestChainOf } = await import('../iam/authorize');
+  const chain = await guestChainOf({ accountId, projectId, sessionId, callerIds: [] });
+  if (row.kind === 'channel') {
+    if (chain.marked && !(await allNamedMembers(projectSpaceMembers, row.spaceId, chain.guests))) return null;
+    return row.slug ? (spaceDriveFolders('channel', row.slug, null)?.files ?? null) : null;
+  }
+  if (chain.marked && (chain.guests.length === 0 || chain.guests.some((userId) => userId !== row.dmUserId))) return null;
   if (!row.dmUserId || !row.dmAgentName || row.createdBy !== row.dmUserId) return null;
   // A person who left takes nothing into a session, a DM's folder inside theirs included.
   const personal = await memberPersonalFolder({ accountId }, grants, row.dmUserId);
   return personal ? (spaceDriveFolders('dm', row.dmAgentName, personal)?.files ?? null) : null;
+}
+
+/**
+ * Whether each of `userIds` is a named member of Space or channel `id`
+ * (`project_session_group_members` or `project_space_members`). None: no.
+ */
+async function allNamedMembers(
+  table: typeof projectSpaceMembers | typeof projectSessionGroupMembers,
+  id: string,
+  userIds: readonly string[],
+): Promise<boolean> {
+  if (userIds.length === 0) return false;
+  const rows =
+    table === projectSpaceMembers
+      ? await db.select({ userId: projectSpaceMembers.userId }).from(projectSpaceMembers).where(and(eq(projectSpaceMembers.spaceId, id), inArray(projectSpaceMembers.userId, [...userIds])))
+      : await db
+          .select({ userId: projectSessionGroupMembers.userId })
+          .from(projectSessionGroupMembers)
+          .where(and(eq(projectSessionGroupMembers.groupId, id), inArray(projectSessionGroupMembers.userId, [...userIds])));
+  return new Set(rows.map((r) => r.userId)).size === new Set(userIds).size;
 }
 
 /**
@@ -1291,7 +1333,9 @@ export async function sessionSpaceFolder(accountId: string, projectId: string, s
  * from a private space keeps their sessions, but their boxes no longer mount
  * its folder. Also null for a session of a private space that reaches people
  * beyond its owner (`spaceFolderMountable`: shared with the project or named
- * people). Read when the box's mounts are planned (`planSessionDrives`).
+ * people), and for a session shared with a guest (AD88). Read when the box's
+ * mounts are planned (`planSessionDrives`) and on each Files call of the
+ * session (`sessionCallerOn`).
  */
 export async function sessionGroupOf(projectId: string, sessionId: string): Promise<{ groupId: string; name: string; description: string | null } | null> {
   if (!(await projectFeatureFlagEnabled(projectId, 'session_groups'))) return null;
@@ -1327,8 +1371,19 @@ export async function sessionGroupOf(projectId: string, sessionId: string): Prom
   if (!row) return null;
   const audience = { groupVisibility: row.visibility, sessionVisibility: row.session_visibility, parentVisibility: row.parent_visibility };
   if (!spaceFolderMountable(audience)) return null;
-  const seen = await ownerSeesGroup({ visibility: row.visibility, createdBy: row.group_created_by }, row.owner_id, !!row.owner_is_member, () =>
-    hasAccountSessionOversight(row.owner_id!, row.account_id).catch(() => false),
+  // AD88 (Strix reviews 9 and 11): resolved as the guests of the session's chain (iam/authorize.ts `guestChainOf`). A
+  // `project` Space is closed to a guest: the folder mounts only when each of them is a named member of the Space. A
+  // chain a guest stood in before, with none in it now, mounts none: who it was is not kept.
+  const { guestChainOf } = await import('../iam/authorize');
+  const chain = await guestChainOf({ accountId: row.account_id, projectId, sessionId, callerIds: [] });
+  if (chain.marked && !(await allNamedMembers(projectSessionGroupMembers, row.group_id, chain.guests))) return null;
+  const seen = await ownerSeesGroup(
+    { visibility: row.visibility, createdBy: row.group_created_by },
+    row.owner_id,
+    !!row.owner_is_member,
+    () => hasAccountSessionOversight(row.owner_id!, row.account_id).catch(() => false),
+    // AD88: a guest owner's session does not keep a `project` Space.
+    async () => (await import('../iam/authorize')).userIsGuestIn(row.owner_id!, row.account_id, projectId),
   );
   if (!seen) return null;
   return { groupId: row.group_id, name: row.name, description: row.description };
@@ -1532,11 +1587,13 @@ export interface SessionFacts {
   reachedByOthers?: boolean;
   /** When another person could first reach the session (`reached_by_others_at`, ./session-reach.ts). Set: never personal again. Absent: not marked. */
   reachedByOthersAt?: Date | string | null;
+  /** A guest stood in its chain once (AD88, `project_sessions.guest_reached_at`). */
+  guestReachedAt?: Date | string | null;
 }
 
 /** A session row aliased `s`, as {@link SessionFacts}. */
 const SESSION_FACT_COLUMNS = sql.raw(
-  `s.project_id as "projectId", s.created_by as "createdBy", s.visibility, s.origin, s.agent_name as "agentName", s.metadata, s.reached_by_others_at as "reachedByOthersAt"`,
+  `s.project_id as "projectId", s.created_by as "createdBy", s.visibility, s.origin, s.agent_name as "agentName", s.metadata, s.reached_by_others_at as "reachedByOthersAt", s.guest_reached_at as "guestReachedAt"`,
 );
 
 /**
@@ -1593,6 +1650,8 @@ export function isPersonalSession(session: SessionFacts | null, bootingUserId: s
   // Another person could reach it once: their turn may have left code and files in its box.
   if (session.reachedByOthersAt) return false;
   if (session.reachedByOthers) return false;
+  // AD88 (Strix review 15): a guest stood in its chain; the guest's turns may have left files in its box.
+  if (session.guestReachedAt) return false;
   const source = (session.metadata as Record<string, unknown> | null)?.source;
   if (typeof source === 'string' && CHAT_SOURCES.has(source)) return false;
   return session.createdBy === bootingUserId;
@@ -1631,6 +1690,23 @@ export async function isCallersPersonalSession(sessionId: string, callerId: stri
 /** The Bot folder of a Bot session (its chat, or a child it started), or null. Loaded on use: the Bot module reaches this file through its own imports. */
 function botFolderOfSession(projectId: string, sessionId: string): Promise<string | null> {
   return import('../projects/surface').then(({ botSessionFolder }) => botSessionFolder(projectId, sessionId));
+}
+
+/**
+ * The level the Bot's folder mounts at in a session a guest reaches (AD88, Strix review 13): the lowest the Bot gives
+ * any guest of the chain (`botFolderGrantsFor`: `read` to use, `write` to configure). Null when one of them may not
+ * use the Bot, or when the chain holds no guest now: who reached it is not kept.
+ */
+async function guestsBotFolderLevel(projectId: string, accountId: string, folder: string, guests: readonly string[]): Promise<FolderLevel | null> {
+  if (guests.length === 0) return null;
+  const { botFolderGrantsFor } = await import('../projects/surface');
+  let level: FolderLevel = 'write';
+  for (const guest of guests) {
+    const grant = (await botFolderGrantsFor(projectId, accountId, guest, false)).find((g) => g.path === folder);
+    if (!grant) return null;
+    if (grant.level === 'read') level = 'read';
+  }
+  return level;
 }
 
 /** A session of a Bot (flag `kortix_v2_ux`): never one person's own, whoever created it. */
@@ -1718,9 +1794,17 @@ export async function planSessionDrives(input: {
   const { accountId, projectId, sessionId, agentName } = input;
   const drive = await ensureProjectDrive(accountId, projectId);
   const session = await sessionFacts(sessionId, input.lock === true);
+  // AD88 (Strix review 11): a session a guest reaches resolves as the guest (iam/authorize.ts `guestChainOf`). It is
+  // nobody's personal session, and what its agent was given (the agent's folders, its own folder, its Bot's folder,
+  // the project folder) mounts only while that agent stands in for every guest of the chain.
+  const { guestChainOf, guestVerdictOf } = await import('../iam/authorize');
+  const chain = await guestChainOf({ accountId, projectId, sessionId, callerIds: [input.bootingUserId] });
+  const guestAlone = chain.marked && (await guestVerdictOf(chain, accountId, projectId, { name: agentName })).alone;
   // A Bot session (its chat or a child it started) mounts the Bot's folder and never a person's own.
   const botFolder = await botFolderOfSession(projectId, sessionId);
-  const personal = !botFolder && isPersonalSession(session, input.bootingUserId);
+  // AD88 (Strix review 13): a Bot's folder in a session a guest reaches follows the Bot's own rights for each guest.
+  const botLevel = botFolder && chain.marked ? await guestsBotFolderLevel(projectId, accountId, botFolder, chain.guests) : 'write';
+  const personal = !botFolder && !chain.marked && isPersonalSession(session, input.bootingUserId);
   // Someone who left the account takes nothing of it into a session.
   const owner = personal && (await inAccount(session!.createdBy!, accountId)) ? session!.createdBy! : null;
   let grants = await listFolderGrants(drive);
@@ -1731,9 +1815,9 @@ export async function planSessionDrives(input: {
   // `shared_drives` off: no folder mounts through the agent, only the person's own (and a private channel's).
   // The one read of the project row answers both flags: with `config_volume` off it is the statement the plan always ran.
   const [{ state, agentId }, groupIds, channelFolder, privateChannelFolders, channelSpaceFolder, groupFolder] = await Promise.all([
-    projectDriveState(projectId).then(async (s) => ({ state: s, agentId: s.sharedDrives ? await agentServiceAccountId(accountId, projectId, agentName) : null })),
+    projectDriveState(projectId).then(async (s) => ({ state: s, agentId: s.sharedDrives && !guestAlone ? await agentServiceAccountId(accountId, projectId, agentName) : null })),
     owner ? groupIdsOf(owner, accountId) : Promise.resolve(new Set<string>()),
-    sessionPrivateChannelFolder(sessionId),
+    sessionPrivateChannelFolder(sessionId, chain),
     projectPrivateChannelFolders(projectId),
     sessionSpaceFolder(accountId, projectId, sessionId, grants),
     sessionGroupFolder(projectId, sessionId),
@@ -1742,10 +1826,10 @@ export async function planSessionDrives(input: {
   const spaceFolder = channelSpaceFolder ?? groupFolder;
   // With `kortix_v2_ux` on, the agent's own folder (`/Agents/<agent>`): its Bot chat's agent, else the
   // nearest primary agent on its spawn chain, unless its switch is off (drives/agent-folder.ts).
-  const agentFolder = state.kortixBot ? await sessionAgentFolder(projectId, sessionId) : null;
+  const agentFolder = state.kortixBot && !guestAlone ? await sessionAgentFolder(projectId, sessionId) : null;
   const own = owner ? personalFolderFor(grants, owner) : null;
   // The project folder: by path, at the level the session's repository access gives it (drives/project-folder.ts).
-  const projectLevel = session && projectFolderLive(state) ? await sessionProjectFolderLevel({ accountId, projectId, sessionId, session }) : null;
+  const projectLevel = session && !guestAlone && projectFolderLive(state) ? await sessionProjectFolderLevel({ accountId, projectId, sessionId, session }) : null;
   const projectFolder = projectLevel ? { path: PROJECT_FOLDER_DIR, level: projectLevel, priority: PROJECT_FOLDER_MOUNT_PRIORITY } : null;
   // `path_access` on: the person narrowed their own folder for this session (AD24, drives/own-files.ts); their memory
   // folder stays (`withOwnMemory`), and so does the goal's folder for a session of that goal (`withGoalFolder`).
@@ -1763,7 +1847,8 @@ export async function planSessionDrives(input: {
   // no grant anyone made in it is a candidate: it mounts only as `projectFolder`.
   const { projectFolderMade, pathAccess } = state;
   const candidates = sessionMountCandidates(grants, {
-    agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, spaceFolder, projectFolder, botFolder, agentFolder,
+    agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, spaceFolder, projectFolder,
+    botFolder: guestAlone || !botLevel ? null : botFolder, botFolderLevel: botLevel ?? undefined, agentFolder,
     ...(picks ? { ownPicks: picks.folders } : {}),
   });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);

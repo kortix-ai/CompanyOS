@@ -322,6 +322,12 @@ export async function assignRole(writer: Writer, accountId: string, input: Assig
   }
 
   await assertPrincipalExists(accountId, input.principal);
+  if (writer !== SYSTEM_ACTOR && scopeType === 'project' && input.principal.type === 'user') await assertAccountMember(accountId, input.principal.id);
+  // AD88 (Strix review 16): only an invitation stages a grant for an email (`assignPendingProjectRole`). A person
+  // who names a pending principal would hand a grant to someone outside the workspace the day they accept.
+  if (writer !== SYSTEM_ACTOR && input.principal.type === 'pending') {
+    throw new HTTPException(400, { message: 'a pending principal is staged only by an invitation: invite the person, then grant them access' });
+  }
   assertAccountRoleHolder(writer, role, scopeType, input.principal);
   await assertWriterMayAssign(writer, accountId, role, scopeType, scopeId, input.object?.type ?? null);
   // The check and the write commit as one: an agent's role row is written under the account's agent-role lock.
@@ -832,6 +838,22 @@ function canonicalRoleKey(scopeType: ScopeType, key: string): string {
  * launched. `pending` is the one kind with nothing to check — its id is
  * `uuid5(lower(email))`, derived rather than stored.
  */
+/**
+ * AD88 (Strix review 9): a project role or share names a person of the
+ * workspace. A row for a user outside it waits for them, and a later guest
+ * invite would join them above the guest tier. Only an account-scope grant
+ * makes a person a member; Kortix's own writes (`SYSTEM_ACTOR`: an invite's
+ * staged rows as they convert) do not ask.
+ */
+async function assertAccountMember(accountId: string, userId: string): Promise<void> {
+  const [row] = await db
+    .select({ id: accountMembers.userId })
+    .from(accountMembers)
+    .where(and(eq(accountMembers.userId, userId), eq(accountMembers.accountId, accountId)))
+    .limit(1);
+  if (!row) throw new HTTPException(404, { message: 'principal_id is not a member of this workspace' });
+}
+
 async function assertPrincipalExists(accountId: string, principal: PrincipalRef): Promise<void> {
   if (principal.type === 'pending') return;
   // `project` names the assignment's own scope, which `assertProjectInAccount`
@@ -1789,10 +1811,24 @@ export async function revokePendingAssignments(
  * Called on EVERY accept, not only the first: acceptance is self-healing, and a
  * re-accept must re-assert grants a partial earlier run left behind.
  */
+/** The earlier of two ends of a grant. Null: no end, so the other end wins. */
+function earlierEnd(a: Date | null, b: Date | null): Date | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return a < b ? a : b;
+}
+
 export async function convertPendingAssignments(
   accountId: string,
   email: string,
   userId: string,
+  /**
+   * AD88 (Strix review 4): the invitee joins as a guest. A staged project
+   * member or manager role converts at the guest tier: the project stays
+   * theirs, under the guest rules, as a demotion settles it. So does a
+   * direct project row of theirs above guest (Strix review 9).
+   */
+  opts: { guest: boolean } = { guest: false },
 ): Promise<void> {
   const principalId = pendingPrincipalId(email);
   const staged = await listAssignments({
@@ -1800,14 +1836,46 @@ export async function convertPendingAssignments(
     principal: { type: 'pending', id: principalId },
     liveOnly: true,
   });
+  // AD88 (Strix review 4): a staged project member or manager role converts at the guest tier.
+  const lifts = (row: AssignmentRow) =>
+    opts.guest && row.roleIsSystem && row.objectType === null && row.scopeType === 'project' && !!row.scopeId && (row.roleKey === 'member' || row.roleKey === 'manager');
+  if (opts.guest) {
+    // AD88 (Strix review 9): a direct system project row above guest that waited for the person (written before they
+    // joined) converts at the guest tier too, as a demotion settles it (accounts/core/members.ts `settleProjectTier`).
+    // Live rows only (Strix review 22): a lapsed grant stays lapsed, and a live time box keeps its end as a guest row.
+    // Strix review 23: one guest row per project, written once, with the earliest end of every row it stands for. A
+    // staged role with no end never lifts the end of a live direct grant.
+    const guestRows = new Map<string, { end: Date | null; write: boolean }>();
+    const take = (projectId: string, end: Date | null, write: boolean) => {
+      const seen = guestRows.get(projectId);
+      guestRows.set(projectId, { end: seen ? earlierEnd(seen.end, end) : end, write: write || (seen?.write ?? false) });
+    };
+    const direct = await listAssignments({ accountId, principal: { type: 'user', id: userId }, scopeType: 'project' });
+    for (const row of direct) {
+      if (!row.roleIsSystem || row.objectType !== null || !row.scopeId) continue;
+      take(row.scopeId, row.expiresAt, row.roleKey !== 'guest');
+    }
+    for (const row of staged) if (lifts(row)) take(row.scopeId!, row.expiresAt, true);
+    for (const [projectId, { end, write }] of guestRows) {
+      if (!write) continue;
+      await assignRole(SYSTEM_ACTOR, accountId, {
+        principal: { type: 'user', id: userId },
+        roleKey: 'guest',
+        scope: { type: 'project', id: projectId },
+        source: 'invite',
+        exclusive: true,
+        expiresAt: end,
+      });
+    }
+  }
   for (const row of staged) {
+    // AD88 (Strix review 16): an invitation stages project roles only. An object grant on a pending principal was
+    // planted by another path; it never becomes the person's grant.
+    if (row.objectType !== null || lifts(row)) continue;
     await assignRole(SYSTEM_ACTOR, accountId, {
       principal: { type: 'user', id: userId },
       roleId: row.roleId,
       scope: { type: row.scopeType as ScopeType, id: row.scopeId },
-      ...(row.objectType && row.objectId
-        ? { object: { type: row.objectType as ObjectType, id: row.objectId } }
-        : {}),
       expiresAt: row.expiresAt,
       source: 'invite',
     });

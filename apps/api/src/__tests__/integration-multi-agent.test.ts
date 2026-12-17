@@ -42,7 +42,7 @@ const PROJECT_ID = crypto.randomUUID();
 const PERSON = crypto.randomUUID();
 const LEAD = crypto.randomUUID();
 const actor = { userId: PERSON, accountId: ACCOUNT_ID, credential: { kind: 'jwt' as const }, ctx: {} };
-const caller = { actor, userId: PERSON, agentMayPrompt: true };
+const caller = { actor, userId: PERSON, readerUserId: PERSON, readerIsGuest: false, agentMayPrompt: true };
 
 type CommandRow = { command_id: string; source: string; status: string; idempotency_key: string; actor_user_id: string | null; available_at: Date; payload: Record<string, any> };
 

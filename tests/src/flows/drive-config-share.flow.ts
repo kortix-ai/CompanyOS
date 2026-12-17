@@ -10,15 +10,16 @@
  * DRIVE-10 (A2.12): the switch stores general access per top folder; the
  * owner sets everyone in the workspace to write on `/Config/agents` with the real
  * CLI, a member saves an edit with `kortix config push`, a new agent from
- * them is a suggestion until everyone manages `/Config/agents` (decided: AD44), and
- * then it saves and pulls back. General access reaches only the agents the
- * member may use (decided: AD45). Every fixture is synthetic.
+ * them saves directly (decided: AD89, which refines AD44: `project.agent.create`
+ * creates, manage on the folder is no longer needed), and it pulls back.
+ * General access reaches only the agents the member may use (decided: AD45).
+ * Every fixture is synthetic.
  *
  * DRIVE-12 (A8.1, AD12): what an agent's session reaches in Files is what is
  * shared with the agent, whoever started the session, and it saves config in
  * Files under the rule that `kortix config push` follows.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { flow } from '../core/flow';
 import { waitForStatus } from '../core/poll';
@@ -248,12 +249,11 @@ flow(
         if (saved === before) fail('the head moved', saved);
       });
 
-      await ctx.step("the member adds agents/helper.yaml and runs kortix config push → exit 3: decided (AD44), creating an agent needs manage, so with write it is a suggestion a manager accepts; the head is unchanged", async () => {
+      await ctx.step("the member adds agents/helper.yaml and runs kortix config push → exit 0: decided (AD89, refines AD44), a member holds project.agent.create, so the new agent saves without manage on the folder", async () => {
         writeFileSync(join(memberCli.cwd, 'cfg', 'agents', 'helper.yaml'), newAgent('helper'));
         const r = await memberCli.run(['config', 'push', 'cfg', ...at]);
-        if (r.exitCode !== 3 || !r.stdout.includes('Nothing was saved yet')) fail('held as a suggestion', r.all);
-        if ((await head()) !== saved) fail('the head is unchanged', await head());
-        rmSync(join(memberCli.cwd, 'cfg', 'agents', 'helper.yaml'));
+        if (r.exitCode !== 0 || !r.stdout.includes('Saved version')) fail('the new agent saves', r.all);
+        if ((await head()) === saved) fail('the head moved', saved);
       });
 
       await ctx.step("OWNER's kortix drive share /Config/agents --everyone --level manage → exit 0; the member's new agents/maker.yaml and kortix config push → exit 0, saved", async () => {

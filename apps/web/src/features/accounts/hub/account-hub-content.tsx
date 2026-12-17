@@ -889,12 +889,13 @@ function GitHubConnectionCard({
 // ============================== MEMBERS ==============================
 
 type MemberFilter = 'all' | AccountRole | 'invited' | 'agents';
-const MEMBER_FILTERS: readonly MemberFilter[] = ['all', 'owner', 'admin', 'member', 'agents', 'invited'];
+const MEMBER_FILTERS: readonly MemberFilter[] = ['all', 'owner', 'admin', 'member', 'guest', 'agents', 'invited'];
 /** "Owner" / "Admin" / "Member" — the short role names. */
 const ACCOUNT_ROLE_KEY: Record<AccountRole, string> = {
   owner: 'text4b1b8aa3608a',
   admin: 'textc1c224b03cd9',
   member: 'text7c968fb71f50',
+  guest: 'text5ed8944a85a9',
 };
 
 /** Badge variant by rank (`ROLE_TONE`). An invite reads like a member. */
@@ -1034,7 +1035,7 @@ function MembersCard({
   const viewerIsOwner = members.some((m) => m.user_id === currentUserId && m.account_role === 'owner');
 
   const sorted = useMemo(() => {
-    const rank: Record<AccountRole, number> = { owner: 0, admin: 1, member: 2 };
+    const rank: Record<AccountRole, number> = { owner: 0, admin: 1, member: 2, guest: 3 };
     const q = search.trim().toLowerCase();
     const filtered = q
       ? members.filter((m) => {
@@ -1241,6 +1242,7 @@ function MembersCard({
     owner: tI18nComplete.raw(ACCOUNT_ROLE_KEY.owner),
     admin: tI18nComplete.raw(ACCOUNT_ROLE_KEY.admin),
     member: tI18nComplete.raw(ACCOUNT_ROLE_KEY.member),
+    guest: tI18nComplete.raw(ACCOUNT_ROLE_KEY.guest),
     invited: tI18nComplete.raw('text63b17becd812'),
     agents: tAgentRole('filterAgents'),
   };

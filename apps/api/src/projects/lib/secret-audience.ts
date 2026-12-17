@@ -46,6 +46,12 @@ export interface SecretAudienceSubject {
   personId: string | null;
   /** The agent's service-account id. */
   agentId: string | null;
+  /**
+   * The session acts for a guest its agent no longer stands in for (AD88,
+   * Strix reviews 7 and 8): no value open to everyone reaches it, and its
+   * agent's grants do not either.
+   */
+  guest?: boolean;
 }
 
 export const NO_SUBJECT: SecretAudienceSubject = { personId: null, agentId: null };
@@ -58,10 +64,23 @@ interface AudienceGrant {
 /** One value's grants, resolved for one subject. Pure. */
 export function secretReachOf(
   grants: readonly AudienceGrant[] | undefined,
-  subject: { personId: string | null; groupIds: ReadonlySet<string>; agentId: string | null; personIsManager?: boolean },
+  subject: {
+    personId: string | null;
+    groupIds: ReadonlySet<string>;
+    agentId: string | null;
+    personIsManager?: boolean;
+    /** The person calls directly (no session) and is a guest (AD88, `userIsGuestIn`). */
+    personIsGuest?: boolean;
+  },
 ): SecretReach | 'out' {
-  if (!grants || grants.length === 0) return 'open';
-  if (grants.some((grant) => grant.principalType === 'project')) return 'open';
+  // AD88: a guest is never "everyone in the workspace". A guest who calls with
+  // no session (no agent stands in) reaches only a value shared with them or
+  // their team.
+  if (!subject.personIsGuest) {
+    if (!grants || grants.length === 0) return 'open';
+    if (grants.some((grant) => grant.principalType === 'project')) return 'open';
+  }
+  if (!grants) return 'out';
   // An owner or admin holds `*`: as a person (never through an agent) they reach every shared value.
   if (subject.personId && subject.personIsManager) return 'person';
   if (
@@ -83,6 +102,34 @@ export function secretReachOf(
   return 'out';
 }
 
+/**
+ * A person no agent stands in for: one who calls with no session is both
+ * subjects ({@link secretAudienceSubject}), and a person-only subject has no
+ * agent (`agentId: null`, the colleague access check). Only such a caller is
+ * closed out as a guest (AD88, Strix review 3).
+ */
+function directPerson(subject: SecretAudienceSubject): string | null {
+  if (subject.personId === null) return null;
+  return subject.agentId === null || subject.agentId === subject.personId ? subject.personId : null;
+}
+
+/**
+ * {@link secretAudienceSubject}, lazy only when a session must be looked up:
+ * a direct caller resolves with no read.
+ */
+export function secretSubjectOf(input: {
+  projectId: string;
+  accountId?: string | null;
+  sessionId?: string | null;
+  actorUserId?: string | null;
+}): SecretAudienceSubject | (() => Promise<SecretAudienceSubject>) {
+  if (!input.sessionId) {
+    const actor = input.actorUserId ?? null;
+    return { personId: actor, agentId: actor };
+  }
+  return () => secretAudienceSubject(input);
+}
+
 /** Who a session — or, without one, the direct caller — acts as. */
 export async function secretAudienceSubject(input: {
   projectId: string;
@@ -95,7 +142,9 @@ export async function secretAudienceSubject(input: {
     return { personId: actor, agentId: actor };
   }
   const { resolveSessionPersonalOwner } = await import('./personal-resources');
-  const [personId, agentId] = await Promise.all([
+  const agentRead = sessionAgentId(input.sessionId);
+  agentRead.catch(() => undefined);
+  const [owner, agentId, verdict] = await Promise.all([
     resolveSessionPersonalOwner({
       projectId: input.projectId,
       sessionId: input.sessionId,
@@ -103,10 +152,66 @@ export async function secretAudienceSubject(input: {
       legacyUserId: null,
       strict: true,
     }),
-    sessionAgentId(input.sessionId),
+    agentRead,
+    // Strix review 9: the guest verdict asks about the agent whose grants the audience uses.
+    agentRead.then((id) => sessionGuestVerdict(input.projectId, input.accountId ?? null, input.sessionId!, id)),
   ]);
-  if (personId && (await sessionReachedByOthers(input.sessionId))) return { personId: null, agentId };
+  const personId = owner && !(await sessionReachedByOthers(input.sessionId)) ? owner : null;
+  // AD88 (Strix reviews 7 and 8): the agent stands in for a guest only while
+  // they may still run it, whatever the session's visibility. A member demoted
+  // to guest, or a guest whose share of the agent was taken back, is the guest
+  // alone: no agent, and no value open to everyone.
+  // The subject is the chain's guest, or nobody when a chain a guest reached holds none now (Strix review 12):
+  // never the creator, whose grants and manager reach would match.
+  if (verdict.alone) return { personId: verdict.guest, agentId: null, guest: true };
+  // Strix review 15: the agent stands in for the chain's guest. It keeps its own reach; the person is that guest,
+  // never the creator, whose own values and manager reach would match.
+  if (verdict.guest !== null) return { personId: verdict.guest, agentId };
   return { personId, agentId };
+}
+
+/**
+ * Whether session `sessionId` acts for a guest alone (AD88, Strix reviews 7
+ * to 11): the one guest predicate (iam/authorize.ts `guestChainOf`) finds a
+ * guest in its chain whom its agent does not stand in for, or a chain a
+ * guest stood in before (`guestVerdictOf`). The chain's people: `callerIds`
+ * (a call's token: its user and `on_behalf_of`), and for the session and each
+ * session up its starters, its creator, the people a share names, the named
+ * members of its Space and its channel. The agent is `agentId`, the service
+ * account whose grants the audience uses ({@link sessionAgentId}): a session
+ * switched to another agent keeps the token's service account, so the
+ * verdict and the grants name one agent (Strix review 9). With no service
+ * account, the session's agent by name.
+ */
+export async function sessionActsForGuestAlone(
+  projectId: string,
+  accountId: string | null,
+  sessionId: string,
+  agentId: string | null,
+  callerIds: readonly (string | null | undefined)[] = [],
+): Promise<boolean> {
+  return (await sessionGuestVerdict(projectId, accountId, sessionId, agentId, callerIds)).alone;
+}
+
+/** {@link sessionActsForGuestAlone}, with the guest the session's audiences resolve as (`guestVerdictOf`). */
+export async function sessionGuestVerdict(
+  projectId: string,
+  accountId: string | null,
+  sessionId: string,
+  agentId: string | null,
+  callerIds: readonly (string | null | undefined)[] = [],
+): Promise<{ alone: boolean; guest: string | null }> {
+  const result = await db.execute(sql`
+    select s.account_id as "accountId", s.agent_name as "agentName"
+      from kortix.project_sessions s
+     where s.session_id = ${sessionId} and s.project_id = ${projectId}
+     limit 1`);
+  const [row] = rowsOf<{ accountId: string | null; agentName: string | null }>(result);
+  const account = accountId ?? row?.accountId ?? null;
+  if (!row || !account) return { alone: false, guest: null };
+  const { guestChainOf, guestVerdictOf } = await import('../../iam/authorize');
+  const chain = await guestChainOf({ accountId: account, projectId, sessionId, callerIds });
+  return guestVerdictOf(chain, account, projectId, agentId ? { serviceAccountId: agentId } : { name: row.agentName });
 }
 
 /**
@@ -115,7 +220,7 @@ export async function secretAudienceSubject(input: {
  * another person sees, a starter that is not private or is reached
  * (drives/session-reach.ts `REACHED_BY_OTHERS`, the rule that keeps a
  * person's folders out of such a session), or a Bot's chat (`IN_A_BOT_CHAT`:
- * shared with the Bot's members at any time). Such a session has no person
+ * shared with the Bot's members at any time), or a guest (`guest_reached_at`, AD88). Such a session has no person
  * for its secrets: a value only its person may use never enters it, and the
  * relay never spends one there. A read failure answers yes.
  */
@@ -123,7 +228,7 @@ export async function sessionReachedByOthers(sessionId: string): Promise<boolean
   try {
     const { IN_A_BOT_CHAT, REACHED_BY_OTHERS } = await import('../../drives/session-reach');
     const result = await db.execute(sql`
-      select (s.reached_by_others_at is not null or ${REACHED_BY_OTHERS} or ${IN_A_BOT_CHAT}) as "reached"
+      select (s.reached_by_others_at is not null or s.guest_reached_at is not null or ${REACHED_BY_OTHERS} or ${IN_A_BOT_CHAT}) as "reached"
         from kortix.project_sessions s
        where s.session_id = ${sessionId}
        limit 1`);
@@ -136,25 +241,25 @@ export async function sessionReachedByOthers(sessionId: string): Promise<boolean
 
 /**
  * Keep the values the subject may use; each kept row carries its reach. A
- * project with no `secret` grant answers from one grant read and never looks
- * up the account, the session, or the person's groups.
+ * project with no `secret` grant answers from one grant read and the subject:
+ * a session's subject is resolved first, because a session that acts for a
+ * guest alone reaches no open value (AD88, Strix review 8).
  */
 export async function filterSecretRowsByAudience<T extends { secretId: string }>(input: {
   projectId: string;
   accountId?: string | null;
-  /** A function is called only when the project has a `secret` grant. */
   subject: SecretAudienceSubject | (() => Promise<SecretAudienceSubject>);
   rows: readonly T[];
 }): Promise<Array<T & { audience: SecretReach }>> {
   if (input.rows.length === 0) return [];
   const { loadObjectGrants } = await import('../../iam/authorize');
   const grants = await loadObjectGrants(input.projectId, 'secret');
-  if (grants.size === 0) return input.rows.map((row) => ({ ...row, audience: 'open' as const }));
-  const reachOf = await loadSecretReach({
-    projectId: input.projectId,
-    accountId: input.accountId ?? null,
-    subject: typeof input.subject === 'function' ? await input.subject() : input.subject,
-  });
+  const subject = typeof input.subject === 'function' ? await input.subject() : input.subject;
+  // A direct caller may be a guest, and a session may act for one (AD88): `loadSecretReach` decides.
+  if (grants.size === 0 && directPerson(subject) === null && subject.guest !== true) {
+    return input.rows.map((row) => ({ ...row, audience: 'open' as const }));
+  }
+  const reachOf = await loadSecretReach({ projectId: input.projectId, accountId: input.accountId ?? null, subject });
   const kept: Array<T & { audience: SecretReach }> = [];
   for (const row of input.rows) {
     const audience = reachOf(row.secretId);
@@ -171,15 +276,22 @@ export async function loadSecretReach(input: {
 }): Promise<(secretId: string) => SecretReach | 'out'> {
   const iamAuthorize = await import('../../iam/authorize');
   const grants = await iamAuthorize.loadObjectGrants(input.projectId, 'secret');
-  if (grants.size === 0) return () => 'open';
+  const direct = directPerson(input.subject);
+  const sessionGuest = input.subject.guest === true;
+  if (grants.size === 0 && direct === null && !sessionGuest) return () => 'open';
   const accountId = input.accountId ?? (await projectAccountId(input.projectId));
+  // AD88: a guest no agent stands in for reaches only values shared with them.
+  const personIsGuest =
+    sessionGuest || (direct !== null && accountId !== null && (await iamAuthorize.userIsGuestIn(direct, accountId, input.projectId)));
+  if (grants.size === 0 && !personIsGuest) return () => 'open';
   // No account = no way to resolve groups: a group grant then reaches nobody.
   const record =
     accountId && input.subject.personId
       ? await iamAuthorize.resolvePrincipal({ type: 'user', id: input.subject.personId }, accountId)
       : null;
-  const personIsManager = record?.kind === 'member' && iamAuthorize.isImplicitManager(record.accountRoleKey ?? null);
-  const subject = { ...input.subject, groupIds: new Set(record?.groupIds ?? []), personIsManager };
+  // A guest's subject never holds the manager reach (Strix review 12).
+  const personIsManager = !personIsGuest && record?.kind === 'member' && iamAuthorize.isImplicitManager(record.accountRoleKey ?? null);
+  const subject = { ...input.subject, groupIds: new Set(record?.groupIds ?? []), personIsManager, personIsGuest };
   return (secretId) => secretReachOf(grants.get(secretId), subject);
 }
 
@@ -315,6 +427,19 @@ const ROLE_PRINCIPAL = { user: 'user', group: 'group', agent: 'service_account' 
  * `pending`: the row does not exist yet — `POST /secrets` writes the audience
  * first, then inserts the row under `secretId`.
  */
+/**
+ * The people of `principals` who are not members of the workspace (Strix review 13): a value is shared only with its
+ * own people. The audience writes through `SYSTEM_ACTOR`, which skips IAM's member check, so this is that check: a
+ * grant to an outsider would wait for their invite (as a guest too) and reach them the day they join.
+ */
+export async function secretAudienceOutsiders(accountId: string, principals: readonly SecretAudiencePrincipal[]): Promise<string[]> {
+  const people = [...new Set(principals.filter((p) => p.principal_type === 'user').map((p) => p.principal_id))];
+  if (people.length === 0) return [];
+  const { accountMembersAmong } = await import('../../iam/membership-read');
+  const members = new Set((await accountMembersAmong(accountId, people)).map((row) => row.userId));
+  return people.filter((id) => !members.has(id));
+}
+
 export async function setSecretAudience(input: {
   accountId: string;
   projectId: string;
@@ -323,6 +448,10 @@ export async function setSecretAudience(input: {
   grantedBy: string;
   pending?: boolean;
 }): Promise<void> {
+  if ((await secretAudienceOutsiders(input.accountId, input.principals)).length > 0) {
+    const { HTTPException } = await import('hono/http-exception');
+    throw new HTTPException(400, { message: 'shared_with names a person who is not a member of this workspace' });
+  }
   const assignments = await import('../../iam/assignments');
   const wanted = new Map(
     input.principals.map((p) => [`${ROLE_PRINCIPAL[p.principal_type]}:${p.principal_id}`, p]),

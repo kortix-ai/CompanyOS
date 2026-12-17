@@ -78,7 +78,8 @@ import {
   type SpaceViewer,
   updateChannel,
 } from '../lib/project-spaces';
-import { canSeeSpace, PRIVATE_CHANNELS_UNAVAILABLE, privateChannelsAvailable, spaceAccessFor } from '../../shared/space-access';
+import { canSeeSpace, PRIVATE_CHANNELS_UNAVAILABLE, privateChannelsAvailable } from '../../shared/space-access';
+import { spaceAccessFor } from '../lib/space-viewer-access';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
 import { sessionPerson } from '../lib/chat-threads';
@@ -483,11 +484,15 @@ function registerSpaceRoutes(): void {
       const { loaded, space } = channel;
       const { userId, row } = loaded;
       await assertProjectCapability(c, userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_APP_READ);
-      const found = await spaceApps(row.projectId, space.spaceId, userId);
-      return c.json({ apps: await appsJson(found.rows, userId, found.openable) }, 200);
+      const viewer = { userId, actor: loaded.actor ?? null };
+      const found = await spaceApps(row.projectId, space.spaceId, viewer);
+      return c.json({ apps: await appsJson(found.rows, viewer, found.openable) }, 200);
     },
   );
 }
+
+/** AD88 (Strix review 8): a guest reads a channel's links and changes none. */
+const GUEST_LINK_REFUSAL = { error: 'A guest adds, pins and removes no link. Ask a member of the channel.', code: 'forbidden' } as const;
 
 /** A channel's links: list, add, pin and remove. */
 function registerSpaceLinkRoutes(): void {
@@ -543,6 +548,7 @@ function registerSpaceLinkRoutes(): void {
       if (channel instanceof Response) return channel;
       const { loaded, space, viewer } = channel;
       const link = await addSpaceLink(loaded.row.projectId, space.spaceId, loaded.row.accountId, viewer, c.req.valid('json'));
+      if (link === 'guest') return c.json(GUEST_LINK_REFUSAL, 403);
       if (link === 'link_limit') {
         return c.json({ error: `A channel holds at most ${SPACE_ADDED_LINKS_MAX} added links. Remove one first.`, code: 'link_limit' }, 409);
       }
@@ -580,6 +586,7 @@ function registerSpaceLinkRoutes(): void {
       const result = isUuid(linkId)
         ? await pinSpaceLink(space.spaceId, linkId, loaded.row.accountId, viewer, c.req.valid('json').pinned)
         : 'not_found';
+      if (result === 'guest') return c.json(GUEST_LINK_REFUSAL, 403);
       if (result === 'not_found') return c.json({ error: 'Link not found', code: 'link_not_found' }, 404);
       if (result === 'link_limit') {
         return c.json({ error: `A channel pins at most ${SPACE_LINKS_MAX} links. Unpin one first.`, code: 'link_limit' }, 409);
@@ -609,6 +616,7 @@ function registerSpaceLinkRoutes(): void {
       const { loaded, space, viewer } = channel;
       const linkId = c.req.param('linkId');
       const result = isUuid(linkId) ? await deleteSpaceLink(space.spaceId, linkId, viewer) : 'not_found';
+      if (result === 'guest') return c.json(GUEST_LINK_REFUSAL, 403);
       if (result === 'not_found') return c.json({ error: 'Link not found', code: 'link_not_found' }, 404);
       if (result === 'forbidden') {
         return c.json({ error: 'Only the person who added the link or a workspace manager can remove it.', code: 'forbidden' }, 403);

@@ -20,7 +20,7 @@ import { isUuid } from '../shared/validate';
 import { getRequestOnBehalfOf } from '../projects/lib/on-behalf-of';
 import { tokenAgentPrincipalScope } from '../projects/lib/personal-resources';
 import type { ConnectorPrincipal } from './router-contract';
-import { resolveShareSubject } from './share';
+import { resolveCallSubject } from './share';
 import {
   projectSessionIdForProjectPrincipal,
   resolveTokenBoundSessionId,
@@ -45,6 +45,11 @@ export interface ConnectorRouterAuth {
   isAgentCaller?(c: Context): boolean;
   /** Admin auth: resolve user + verify project access, or null for 401/403. */
   resolveAdmin(
+    c: Context,
+    projectId: string,
+  ): Promise<{ accountId: string; userId: string } | null>;
+  /** AD89: a new connector's creator when `resolveAdmin` refused (`resolveConnectorCreator`). Absent: administration only. */
+  resolveConnectorCreator?(
     c: Context,
     projectId: string,
   ): Promise<{ accountId: string; userId: string } | null>;
@@ -212,7 +217,7 @@ export async function resolveProjectPrincipal(
     projectId,
     sessionId: sessionIdentity.sessionId,
     tokenId,
-    subject: await resolveShareSubject(userId),
+    subject: await resolveCallSubject(userId, { accountId, projectId }, { sessionId: sessionIdentity.sessionId, agentName: agentGrant?.agent ?? null }),
     agentGrant,
     requestOnBehalfOfUserId: getRequestOnBehalfOf(c),
     channelConnectorSlugs: lineage.channelSlugs,
@@ -338,6 +343,26 @@ export async function resolveAdmin(
   projectId: string,
 ): Promise<{ accountId: string; userId: string } | null> {
   return assertProjectUserWith(c, projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE);
+}
+
+/**
+ * Drive-style Access Plan AD89: with `path_access` on, a person who holds
+ * `project.connector.create` (a member) adds a new connector without
+ * connector administration. The route then refuses to update an existing
+ * slug, and the config write decides the rest. Null: the flag is off, or no
+ * such workspace or caller. Throws IAM's 403 (a guest holds no create).
+ */
+export async function resolveConnectorCreator(
+  c: Context,
+  projectId: string,
+): Promise<{ accountId: string; userId: string } | null> {
+  if (!isUuid(projectId)) return null;
+  const userId = c.get('userId') as string | undefined;
+  if (!userId) return null;
+  const row = await loadProjectRow(projectId);
+  if (!row || !resolveFeatureFlag(row.metadata, 'path_access')) return null;
+  await assertAuthorized(await actorOf(c, row.accountId), PROJECT_ACTIONS.PROJECT_CONNECTOR_CREATE, { type: 'project', id: projectId });
+  return { accountId: row.accountId, userId };
 }
 
 // Connecting an account the whole project can use is administration, and this

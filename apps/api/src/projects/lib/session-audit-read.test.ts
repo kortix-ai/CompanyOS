@@ -374,4 +374,29 @@ describe('readSessionAuditActions', () => {
     expect(result.actions[0]?.connector).toBeNull();
     expect(result.actions[0]?.connector_id).toBeNull();
   });
+
+  test("Strix review 17: content read from the provider for an approver (resolved_preview) reaches only a caller who may resolve; the session's own agent gets the arguments without it", async () => {
+    const summary = { args_preview: { draft_id: 'synthetic-draft' }, resolved_preview: { subject: 'Synthetic subject' }, resolved_digest: 'sha256:synthetic' };
+    const row = (executionId: string, status: string) => ({
+      executionId,
+      connectorId: CONNECTOR_ID,
+      actionPath: 'gmail.send_draft',
+      actingUserId: USER_ID,
+      status,
+      risk: 'write',
+      resultSummary: summary,
+      approvedBy: null,
+      createdAt: new Date('2026-09-27T10:00:00.000Z'),
+      resolvedAt: status === 'pending_approval' ? null : new Date('2026-09-27T10:01:00.000Z'),
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    rows = [row('exec-pending', 'pending_approval'), row('exec-denied', 'denied')];
+    connectorRows = [{ connectorId: CONNECTOR_ID, slug: 'gmail' }];
+    const read = (canResolve: boolean) =>
+      readSessionAuditActions({ projectId: PROJECT_ID, sessionId: SESSION_ID, agentName: 'kortix', audited: true, limit: 100, canResolve: async () => canResolve, resolvers: 'managers_and_launcher' });
+    for (const action of (await read(false)).actions) {
+      expect(action.result_summary).toEqual({ args_preview: { draft_id: 'synthetic-draft' }, resolved_digest: 'sha256:synthetic' });
+    }
+    for (const action of (await read(true)).actions) expect(action.result_summary).toEqual(summary);
+  });
 });

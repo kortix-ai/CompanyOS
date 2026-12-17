@@ -30,7 +30,7 @@ import { invalidateSessionOversight } from '../iam/session-oversight';
 import { loadSessionAccessRows, mayPromptSessions, maySeeSessions } from '../notifications/access';
 import { markInboxRead } from '../notifications/inbox-read';
 import { findForkSourceSpace, findSessionSpace, inheritedPrivateSpace, updateChannel } from '../projects/lib/project-spaces';
-import { spaceAccessFor } from '../shared/space-access';
+import { spaceAccessFor } from '../projects/lib/space-viewer-access';
 import { resolveTriggerSpace } from '../projects/lib/trigger-space';
 import { createAccountToken } from '../repositories/account-tokens';
 import { applyAdminOverride } from '../billing/services/account-write-owner';

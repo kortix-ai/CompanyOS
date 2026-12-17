@@ -187,7 +187,7 @@ export async function refuseSessionOrControlAccess(input: {
       callerSessionId: callerSessionId ?? null,
       boundCredentialSessionId,
       spawnAncestorRead,
-      sharedThroughSpace: () => sessionSharedThroughSpace(record.projectId, userId, record.sessionId),
+      sharedThroughSpace: () => sessionSharedThroughSpace(record.projectId, userId, record.sessionId, boundCredentialSessionId),
     }))
   ) {
     // Name the branch. See `takeSessionAccessRefusal`: six branches can refuse

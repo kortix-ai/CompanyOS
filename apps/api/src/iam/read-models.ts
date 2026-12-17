@@ -37,13 +37,14 @@ import { accountScoped, grantScopeIdOf, grantScopeOf, objectGrantScoped, project
 
 // ─── Vocabulary ─────────────────────────────────────────────────────────────
 
-export type AccountRoleKey = 'owner' | 'admin' | 'member';
+/** The account-scope system roles; `guest` (AD88) ranks below `member`. */
+export type AccountRoleKey = 'owner' | 'admin' | 'member' | 'guest';
 export type ProjectRoleKey = 'manager' | 'member';
 
 /** The legacy wire name for a principal kind. */
 export type LegacyPrincipalType = 'member' | 'group' | 'token';
 
-const ACCOUNT_ROLE_RANK: Record<AccountRoleKey, number> = { owner: 3, admin: 2, member: 1 };
+const ACCOUNT_ROLE_RANK: Record<AccountRoleKey, number> = { owner: 4, admin: 3, member: 2, guest: 1 };
 const PROJECT_ROLE_RANK: Record<ProjectRoleKey, number> = { manager: 2, member: 1 };
 
 /** The object-grant marker role. It carries no permissions; it exists so an
@@ -575,8 +576,8 @@ export interface FoldedProjectAccess {
   /** `null` = this principal reaches the project through none of the three
    *  channels. The legacy fold emitted null here and the UI renders "No access"
    *  from it, so the nullability is part of the wire contract, not an oversight. */
-  effective_project_role: ProjectRoleKey | null;
-  /** `membership` = an account member of a 1:1 workspace: membership is access (design.md C3). */
+  effective_project_role: ProjectRoleKey | 'guest' | null;
+  /** `membership` = an account member (or guest, AD88) of a 1:1 workspace: membership is access (design.md C3). */
   effective_source: 'implicit' | 'membership' | 'direct' | 'group' | null;
   group_sources: GroupSourceLabel[];
 }
@@ -597,24 +598,26 @@ export function foldProjectAccess(input: {
    *  account member reaches it at the member tier, as the engine decides. */
   membershipIsAccess?: boolean;
 }): FoldedProjectAccess {
-  let effective: ProjectRoleKey | null = null;
+  let effective: ProjectRoleKey | 'guest' | null = null;
   let source: FoldedProjectAccess['effective_source'] = null;
+  // A guest's tier (AD88) ranks below every project role.
+  const rank = (role: ProjectRoleKey | 'guest') => (role === 'guest' ? 0 : PROJECT_ROLE_RANK[role]);
 
   if (isAccountManagerRole(input.accountRole)) {
     effective = 'manager';
     source = 'implicit';
-  } else if (input.membershipIsAccess && input.accountRole === 'member') {
-    effective = 'member';
+  } else if (input.membershipIsAccess && (input.accountRole === 'member' || input.accountRole === 'guest')) {
+    effective = input.accountRole;
     source = 'membership';
   }
   if (input.directRole) {
-    if (!effective || PROJECT_ROLE_RANK[input.directRole] > PROJECT_ROLE_RANK[effective]) {
+    if (!effective || PROJECT_ROLE_RANK[input.directRole] > rank(effective)) {
       effective = input.directRole;
       source = 'direct';
     }
   }
   for (const g of input.groupSources) {
-    if (!effective || PROJECT_ROLE_RANK[g.role] > PROJECT_ROLE_RANK[effective]) {
+    if (!effective || PROJECT_ROLE_RANK[g.role] > rank(effective)) {
       effective = g.role;
       source = 'group';
     }

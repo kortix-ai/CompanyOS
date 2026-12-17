@@ -42,7 +42,7 @@ function buildRouter(opts: {
             accountId: 'acct-1',
             projectId: PROJECT,
             sessionId: null,
-            subject: { userId: u, groupIds: [] },
+            subject: { userId: u, groupIds: [], guest: false },
           } as ConnectorPrincipal)
         : null;
     },
@@ -54,7 +54,7 @@ function buildRouter(opts: {
             accountId: 'acct-1',
             projectId: PROJECT,
             sessionId: null,
-            subject: { userId: u, groupIds: [] },
+            subject: { userId: u, groupIds: [], guest: false },
           } as ConnectorPrincipal)
         : null;
     },

@@ -10,7 +10,7 @@ import { isMyKortixAgentName, sessionGroupDriveFolder } from '@kortix/shared';
 import { sql } from 'drizzle-orm';
 import { MEMORY_DIR_NAME } from '../../drives/folders';
 import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
-import { turnSeesGroup } from './session-group-viewer';
+import { guestCheckIn, turnSeesGroup } from './session-group-viewer';
 import { spaceFolderMountable } from '../../shared/session-group-access';
 import { isUuid } from '../../shared/validate';
 import { logger } from '../../lib/logger';
@@ -406,7 +406,7 @@ export async function sessionWhereTurn(
       prompterId: prompter,
       prompterIsMember: !!found.prompter_is_member,
       accountId: found.account_id ?? null,
-    }));
+    }, guestCheckIn(projectId)));
   const row = withSpaceIfAllowed(found, grouped);
   // The memory folder is listed only when the box mounts the space's folder: the agent can open nothing else.
   const memoryFiles = row.group_id && spaceMountPath(row) ? await spaceMemoryFilesForTurn(projectId, row.group_id) : null;

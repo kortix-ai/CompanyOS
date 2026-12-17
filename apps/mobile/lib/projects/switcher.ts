@@ -23,8 +23,8 @@ export interface WorkspaceRow {
   state?: 'active' | 'setup_required' | 'deleting';
   /** When a `deleting` workspace is erased. */
   deletionScheduledFor?: string | null;
-  /** The caller's one role in the workspace (owner > admin > manager > member). */
-  role?: 'owner' | 'admin' | 'manager' | 'member';
+  /** The caller's one role in the workspace (owner > admin > manager > member > guest). */
+  role?: 'owner' | 'admin' | 'manager' | 'member' | 'guest';
 }
 
 /** The served list (`GET /v1/workspaces`, every state) as rows; `accounts` names each owner account. */

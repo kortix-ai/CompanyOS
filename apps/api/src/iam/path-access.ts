@@ -107,7 +107,7 @@
  * the read scope's `hidden` narrows them, and a config grant still opens a
  * hidden path. Without the marker every answer is the live rule's, as above.
  */
-import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { iamRoles, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
 import {
   AGENT_FILES_DIR,
@@ -124,6 +124,7 @@ import {
   policySetsWithoutPermissionRules,
   RESOURCE_COLLECTIONS,
   RESOURCE_FILE_FOLDERS,
+  resourceFileEntry,
   RETIRED_KORTIX_PERMISSIONS,
 } from '@kortix/manifest-schema';
 import { parse as parseYaml } from 'yaml';
@@ -143,11 +144,11 @@ import {
 import { type ConfigFolder, configFolderOf, configRelativePath } from '../shared/config-folders';
 import { db, withDbTransaction } from '../shared/db';
 import type { TokenBinding } from '../types';
-import { PROJECT_ACTIONS } from './actions';
+import { CREATE_SATISFIED_BY, PROJECT_ACTIONS } from './actions';
 import { actingTokenBinding, type Actor, type Credential } from './actor';
 import { AGENT_DEFAULT_CEILING } from './agent-principal';
 import { assignRole, revokeAssignment, SYSTEM_ACTOR } from './assignments';
-import { authorize, type ConfigAudience, configAudienceOf, objectRuleFor, resolvePrincipal, workspaceRoleFor, type ObjectRule, type Verdict } from './authorize';
+import { authorize, type ConfigAudience, configAudienceOf, objectRuleFor, resolvePrincipal, sessionActsForGuest, workspaceRoleFor, type ObjectRule, type Verdict } from './authorize';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { findGrantEscalation } from './grant-escalation';
 import { type KeyScopes, keyScopeAllows } from './key-scope';
@@ -799,7 +800,8 @@ export const LIST_ROLE = 'folder-lister';
  */
 export interface GeneralAccess {
   ownerOrAdmin: boolean;
-  rows: readonly Pick<FolderGrant, 'path' | 'level'>[];
+  /** A stored row carries its id and source (AD89: who made it decides if it counts beyond a creator's reach). */
+  rows: readonly (Pick<FolderGrant, 'path' | 'level'> & Pick<FolderGrant, 'grantId' | 'source'>)[];
 }
 
 /**
@@ -828,12 +830,14 @@ export function personRule(tree: string, general: GeneralAccess): PathLevel {
 /**
  * The general access of a person (`audience`, IAM's `configAudienceOf`) from
  * the general rows of the workspace `rows`: the workspace's row and the rows
- * of each role they hold; none when they do not reach the workspace.
+ * of each role they hold; none when they do not reach the workspace or reach
+ * it as a guest (AD88).
  */
 export function generalAccessFor(audience: ConfigAudience, rows: readonly Pick<GeneralAccessRow, 'audience' | 'roleId' | 'path' | 'level'>[]): GeneralAccess {
   return {
     ownerOrAdmin: audience.ownerOrAdmin,
-    rows: audience.reaches ? rows.filter((r) => r.audience === 'workspace' || (r.roleId !== null && audience.roleIds.has(r.roleId))) : [],
+    // AD88: a guest never gets general access; only the grants that name them reach them.
+    rows: audience.reaches && !audience.guest ? rows.filter((r) => r.audience === 'workspace' || (r.roleId !== null && audience.roleIds.has(r.roleId))) : [],
   };
 }
 
@@ -1018,6 +1022,20 @@ export async function listConfigRows(projectId: string): Promise<{ grants: Folde
 }
 
 /**
+ * Who made each stored config grant in `grantIds` (`role_assignments.granted_by`):
+ * a person's id, or null when no person did (Kortix, a seed, an operator). A
+ * share through the access routes stamps its caller. Ids not found are absent.
+ */
+export async function configGrantGranters(grantIds: readonly string[]): Promise<Map<string, string | null>> {
+  if (grantIds.length === 0) return new Map();
+  const rows = await db
+    .select({ assignmentId: roleAssignments.assignmentId, grantedBy: roleAssignments.grantedBy })
+    .from(roleAssignments)
+    .where(and(inArray(roleAssignments.assignmentId, [...grantIds]), eq(roleAssignments.objectType, 'config')));
+  return new Map(rows.map((r) => [r.assignmentId, r.grantedBy]));
+}
+
+/**
  * The principal of `actor` with `path_access` on, and the config grants of
  * `projectId` that reach it: a person's to them and to their teams, an
  * agent's or a service account's to its service account. A session never
@@ -1058,7 +1076,12 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
   // An agent or a service account keeps its live rule (AD43), but its removal of a path a general row names still needs manage.
   // AD82: an agent sees the names the workspace's "Can list" rows show, so it can ask for one (`kortix access ask`); its
   // workspace key only where it may read files ({@link keyListsFiles}).
-  const listed = opts.general && kind === 'agent' && (await keyListsFiles(actor, projectId, scoped)) ? rows.listed.filter((r) => r.audience === 'workspace').map((r) => r.path) : [];
+  // AD88: not in a session a guest started or drives; a guest sees no name at "Can list".
+  const sessionId = credential.kind === 'agent_session' ? credential.sessionId : (binding?.sessionId ?? null);
+  const listed =
+    opts.general && kind === 'agent' && !(await sessionActsForGuest(actor, sessionId, projectId)) && (await keyListsFiles(actor, projectId, scoped))
+      ? rows.listed.filter((r) => r.audience === 'workspace').map((r) => r.path)
+      : [];
   const projectGeneral = opts.general ? { projectGeneral: [...rows.general, ...rows.listed], ...(listed.length ? { listed } : {}) } : {};
   if (grants.length === 0) return { kind, grants, projectGrants: grants, ...projectGeneral, ...scoped };
   let subject: FolderSubject;
@@ -1114,7 +1137,8 @@ async function withGeneralAccess(
   const [rows, personAudience] = await Promise.all([listConfigRows(projectId), configAudienceOf(actor, projectId)]);
   // A borrowed session another person reaches acts for no one person and reads nothing at its person's level (AD85):
   // the workspace's rows reach it, as they reach an agent; its person's roles and owner or admin manage do not.
-  const audience: ConfigAudience = othersReach ? { reaches: personAudience.reaches, ownerOrAdmin: false, roleIds: new Set() } : personAudience;
+  // AD88: a guest's session stays a guest's: no general row, no "Can list" row reaches it.
+  const audience: ConfigAudience = othersReach ? { reaches: personAudience.reaches, ownerOrAdmin: false, roleIds: new Set(), guest: personAudience.guest } : personAudience;
   const general = generalAccessFor(audience, rows.general);
   // AD82: the "Can list" rows that reach the caller, by the same audience as a general row ({@link keyListsFiles}).
   const listedPaths = (await keyListsFiles(actor, projectId, scoped)) ? generalAccessFor(audience, rows.listed.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path) : [];
@@ -2474,6 +2498,31 @@ export function fileAgents(path: string, tree: string, f: Pick<WriteLevelFacts, 
   return [...new Set([...(own === null ? [] : [own]), ...(f.promptOwners?.(path) ?? [])])];
 }
 
+/**
+ * AD89 (Strix findings 6 and 7): the write action of each kind a person may
+ * create. A person who holds it is out of the creator reach rule
+ * (config-source/creator-reach.ts): they may give an agent any line and bind
+ * any secret their level lets them save.
+ */
+export const CREATOR_WRITE_ACTION: Readonly<Record<'agent' | 'connector', string>> = {
+  agent: PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+  connector: PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+};
+
+/**
+ * Drive-style Access Plan AD89: what creating config path `path` makes, for
+ * the create permissions. `agent`: an agent file, or a file whose level is an
+ * agent file's (its prompt, {@link levelTreePath}). `connector`: a
+ * connector's own file beside root manifest `root`
+ * (`connectors/<slug>/connector.yaml`, AD91: manifest-schema
+ * `resourceFileEntry`); any other file in the `connectors` folder is no
+ * connector. Null: no create permission covers it.
+ */
+export function createdKindOf(path: string, root: string): 'agent' | 'connector' | null {
+  if (agentOfTree(levelTreePath(path, root)) !== null) return 'agent';
+  return resourceFileEntry(root, 'connectors', path) !== null ? 'connector' : null;
+}
+
 /** One path of a change and the level its change needs: write, or manage (AD13: an agent file whose permission lines change). */
 export interface WriteNeed {
   path: string;
@@ -2765,7 +2814,13 @@ export async function requirementShortfall(req: SuggestionRequirements, f: Sugge
     ...(f.general ? { general: f.general } : {}),
   });
   if (unread) return { tree: unread.tree, need: 'read', level: unread.level };
-  for (const action of req.actions) if (!(await f.may(action))) return { action };
+  for (const action of req.actions) {
+    if (await f.may(action)) continue;
+    // AD89: a create the accepter's write also makes (`CREATE_SATISFIED_BY`).
+    const writer = CREATE_SATISFIED_BY.get(action);
+    if (writer && (await f.may(writer))) continue;
+    return { action };
+  }
   return null;
 }
 

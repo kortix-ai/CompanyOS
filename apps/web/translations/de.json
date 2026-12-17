@@ -16160,7 +16160,7 @@
       "text999f23fcd7be": "Identität",
       "text99a52df3ff3d": "Schlüssel",
       "text99a7026172d4": "hell",
-      "text99ad9cd03506": "Ausgewählte Mitglieder und Gruppen",
+      "text541a702a733c": "Ausgewählte Mitglieder, Gruppen und Agenten",
       "text99b7920a96a2": "max(calc(var(--spacing) * 2), env(safe-area-inset-top, 0px))",
       "text99b8d444065d": "96.200",
       "text99c40ab40592": "Datum",
@@ -21777,6 +21777,9 @@
       "text77148a20ce2e": "Alles, was ein Inhaber kann, außer den Workspace zu löschen oder die Inhaberschaft zu übertragen.",
       "text378393bbfa9f": "Arbeitet in Sitzungen mit den Agenten, die ihm freigegeben sind.",
       "texte82608318c7f": "Die Grundrolle. Arbeitet in Sitzungen mit den Agenten, die ihm direkt oder über eine Gruppe freigegeben sind. Kein Anpassen.",
+      "text5ed8944a85a9": "Gast",
+      "texta0ee6de44c13": "Nutzt nur die Agenten, Ordner und Apps, die mit ihm geteilt sind. Erstellt nichts.",
+      "textdb53cc18f53c": "Nutzt nur die Agenten, Ordner, Konfigurationspfade und Apps, die mit ihm geteilt sind. Erhält keinen allgemeinen Zugriff und erstellt nichts.",
       "text7788f20533ea": "Anpassen und alles darin: jeder Agent, jede Fähigkeit, jeder Konnektor, jedes Geheimnis und jeder Trigger.",
       "text1a836dc94f41": "Definiere eigene Rollen: Lege genau fest, was ein Mitglied sehen und ändern darf, und vergib sie dann unter Mitglieder wie die integrierten.",
       "textb2c26ac6527b": "Weise einer Person oder Gruppe eine eigene Rolle zu",
@@ -23018,7 +23021,7 @@
     "removeCeilingTitle": "Rolle von {agent} entfernen?",
     "removeCeilingDescription": "Der Agent fällt auf {project} auf die Standard-Obergrenze für Agents zurück. Seine Kortix-Berechtigungen in kortix.yaml ändern sich nicht.",
     "appAgentsTitle": "Agents mit Zugriff",
-    "appAgentsEmpty": "Kein Agent listet diese App. Füge ihren Slug zu agents.<name>.apps in kortix.yaml hinzu.",
+    "appAgentsEmpty": "Kein Agent listet diese App. Füge ihren Slug zu agents.{agent}.apps in kortix.yaml hinzu.",
     "appAgentsDeclared": "Deklariert in {file} (agents.{agent}.apps)",
     "appAgentsGrantAll": "Alle Apps"
   },
@@ -23124,6 +23127,7 @@
     "specificPeople": "Bestimmte Personen, Gruppen oder Agenten",
     "specificPeopleDescription": "Nur die ausgewählten Personen, Gruppen und Agenten. Personen nutzen es in ihren privaten Sitzungen, ein Agent in allen seinen Sitzungen.",
     "agentShareHint": "Ein Agent nutzt es in allen seinen Sitzungen, auch in Triggern. Wer diesen Agenten ausführen darf, kann es über den Agenten nutzen.",
+    "agentRoleAbove": "Du teilst {agent} mit Personen unter seiner Rolle. Sie können über den Agenten mit dessen Rechten handeln.",
     "shareRequiresManage": "Zum Teilen eines Kontos benötigen Sie die Berechtigung, die Verbindungen des Workspace zu verwalten.",
     "nameTaken": "Ein Konto namens {label} gibt es bereits.",
     "noAccountsTitle": "Noch kein Konto",
@@ -29546,6 +29550,10 @@
       "member": {
         "label": "Mitglied",
         "blurb": "Arbeitet in Sitzungen mit den Agenten, die ihm freigegeben sind."
+      },
+      "guest": {
+        "label": "Gast",
+        "blurb": "Nutzt nur die Agenten, Ordner und Apps, die mit ihm geteilt sind. Erstellt nichts."
       }
     },
     "invite": {

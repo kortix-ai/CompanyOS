@@ -7,7 +7,8 @@ import { requireFeatureFlag } from '../../feature-flags/gate';
 import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json } from '../../openapi';
-import { canSeeSpace, spaceAccessFor } from '../../shared/space-access';
+import { canSeeSpace } from '../../shared/space-access';
+import { spaceAccessFor } from '../lib/space-viewer-access';
 import { isUuid } from '../../shared/validate';
 import type { AppEnv } from '../../types';
 import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
@@ -57,14 +58,16 @@ async function loadSpace(c: Context<AppEnv>) {
   const space = isUuid(spaceId) ? await findLiveSpace(loaded.row.projectId, spaceId) : null;
   const bound = callerKortixSessionId(c);
   if (!space || (space.kind === 'dm' && space.dmUserId !== loaded.userId)) return c.json(SPACE_NOT_FOUND, 404);
-  if (!canSeeSpace(space, await spaceAccessFor(loaded.row.projectId, loaded.userId, bound))) return c.json(SPACE_NOT_FOUND, 404);
-  // A person decides it, never a session token: turning a watcher on spends model calls.
+  const access = await spaceAccessFor(loaded.row.projectId, loaded.userId, bound);
+  if (!canSeeSpace(space, access)) return c.json(SPACE_NOT_FOUND, 404);
+  // A person decides it, never a session token: turning a watcher on spends model calls. A guest changes no channel (AD88).
   const canEdit =
     bound === null &&
     (space.kind === 'dm'
       ? space.dmUserId === loaded.userId
-      : space.createdBy === loaded.userId ||
-        (await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE)));
+      : !access.guestChannels &&
+        (space.createdBy === loaded.userId ||
+          (await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE))));
   return { loaded, space, canEdit, bound };
 }
 

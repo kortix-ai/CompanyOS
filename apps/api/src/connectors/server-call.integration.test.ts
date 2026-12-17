@@ -57,13 +57,13 @@ afterAll(async () => {
 });
 
 function principal(owner: string, account?: string | null) {
-  return { userId: owner, accountId: ACCOUNT, projectId: PROJECT, sessionId: null, subject: { userId: owner, groupIds: [] }, agentGrant: null, requestedConnectorAccount: account ?? CONNECTION };
+  return { userId: owner, accountId: ACCOUNT, projectId: PROJECT, sessionId: null, subject: { userId: owner, groupIds: [], guest: false }, agentGrant: null, requestedConnectorAccount: account ?? CONNECTION };
 }
 
 test('a sessionless call as the project account runs a read tool on the MCP server', async () => {
   const owner = ACCOUNT;
   const result = await handleCall(makeDbGatewayDeps(principal(owner)), {
-    projectId: PROJECT, accountId: ACCOUNT, subject: { userId: owner, groupIds: [] }, sessionId: null,
+    projectId: PROJECT, accountId: ACCOUNT, subject: { userId: owner, groupIds: [], guest: false }, sessionId: null,
     connectorSlug: 'fake', actionPath: 'list_items', args: { pageSize: 5 },
   });
   expect(result).toMatchObject({ status: 'ok', binding: 'mcp', account: { connection_id: CONNECTION } });
@@ -99,7 +99,7 @@ test('a catalog (openapi) action denies an empty path argument before any upstre
     });
     const owner = ACCOUNT;
     const empty = await handleCall(makeDbGatewayDeps(principal(owner, 'Solog')), {
-      projectId: PROJECT, accountId: ACCOUNT, subject: { userId: owner, groupIds: [] }, sessionId: null,
+      projectId: PROJECT, accountId: ACCOUNT, subject: { userId: owner, groupIds: [], guest: false }, sessionId: null,
       connectorSlug: 'ogfake', actionPath: 'get_intent', args: { intentId: '' },
     });
     expect(empty).toMatchObject({ status: 'denied', reason: 'invalid_args' });
@@ -109,13 +109,13 @@ test('a catalog (openapi) action denies an empty path argument before any upstre
     // String([]) renders the same empty segment (review of KRTX-4539's fix).
     // The configured credential needs no connection row: the deny fires before it.
     const emptyArray = await handleCall(makeDbGatewayDeps(principal(owner, 'Solog')),
-      { projectId: PROJECT, accountId: ACCOUNT, subject: { userId: owner, groupIds: [] }, sessionId: null,
+      { projectId: PROJECT, accountId: ACCOUNT, subject: { userId: owner, groupIds: [], guest: false }, sessionId: null,
         connectorSlug: 'ogfake', actionPath: 'get_intent', args: { intentId: [] } });
     expect(emptyArray).toMatchObject({ status: 'denied', reason: 'invalid_args' });
     if (emptyArray.status !== 'denied') return;
     expect(emptyArray.message).toContain('intentId');
     const filled = await handleCall(makeDbGatewayDeps(principal(owner, 'Solog')), {
-      projectId: PROJECT, accountId: ACCOUNT, subject: { userId: owner, groupIds: [] }, sessionId: null,
+      projectId: PROJECT, accountId: ACCOUNT, subject: { userId: owner, groupIds: [], guest: false }, sessionId: null,
       connectorSlug: 'ogfake', actionPath: 'get_intent', args: { intentId: 'pi_1' },
     });
     expect(filled).toMatchObject({ status: 'ok', binding: 'openapi' });

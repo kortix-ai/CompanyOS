@@ -244,7 +244,7 @@ function principal(overrides: Partial<ConnectorPrincipal> = {}): ConnectorPrinci
     accountId: ACCOUNT,
     projectId: PROJECT,
     sessionId: null,
-    subject: { userId, groupIds: [] },
+    subject: { userId, groupIds: [], guest: false },
     agentGrant: null,
     ...overrides,
   };

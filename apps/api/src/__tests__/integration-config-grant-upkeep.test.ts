@@ -35,7 +35,7 @@ const { CONFIG, LISTS, agentFile, pathAccessSeedWorld } = await import('./helper
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, projects } = await import('@kortix/db');
+const { accountMembers, appAgentAccessGrants, apps, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { setConfigGrant, withConfigGrantLock } = await import('../iam/path-access');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
@@ -243,6 +243,11 @@ describe('a renamed agent (T16)', () => {
     expect(rowsOf(rows, 'scribe')).toEqual([
       ['/Config/agents/scribe.yaml', 'read'],
     ]);
+    // AD89 (Strix review 15): the moved share keeps who made it, so a rename never turns a creator's share into one no person made.
+    const moved = (await db.execute(sql`
+      select granted_by from kortix.role_assignments
+       where scope_id = ${w.projectId} and object_type = 'config' and object_id = '/Config/agents/scribe.yaml' and principal_id = ${someone}`)) as unknown as Array<{ granted_by: string | null }>;
+    expect(moved.map((r) => r.granted_by)).toEqual([w.owner]);
   });
 });
 
@@ -420,6 +425,105 @@ describe('the Files folders shared with an agent follow its name (T16, A8.3)', (
     await save(w, [], ['agents/drafter.yaml']);
     await save(w, [{ path: 'agents/drafter.yaml', content: agentFile('drafter', LISTS.writer!) }]);
     expect(await held('drafter')).toEqual(BOTH);
+  });
+});
+
+describe('an App allow-list names an agent by the service account kept for its name (AD90, Strix review 3)', () => {
+  /** A restricted App of `w` whose allow-list names `agent`; returns the list and the App's access revision. */
+  async function appWorld(agent: string, flag: 'on' | 'off' | 'never-seeded' = 'on') {
+    // `never-seeded`: `path_access` off on a workspace the switch never seeded (no grant upkeep runs).
+    const w = await workspaceAt(flag === 'never-seeded' ? 'off' : 'seeded', FILES);
+    if (flag === 'off') expect(await operatorPut(w.projectId, 'path_access', false)).toMatchObject({ status: 200 });
+    const id = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: agent });
+    const appId = crypto.randomUUID();
+    await db.insert(apps).values({
+      appId, accountId: w.accountId, projectId: w.projectId, slug: `synthetic-${appId.slice(0, 8)}`, name: 'Synthetic app',
+      routeKey: appId.replaceAll('-', '').slice(0, 16), accessMode: 'restricted', createdBy: w.owner,
+    });
+    await db.insert(appAgentAccessGrants).values({ appId, serviceAccountId: id });
+    const listed = async () => (await db.select({ id: appAgentAccessGrants.serviceAccountId }).from(appAgentAccessGrants).where(eq(appAgentAccessGrants.appId, appId))).map((r) => r.id);
+    const revision = async () => (await db.select({ r: apps.accessRevision }).from(apps).where(eq(apps.appId, appId)))[0]!.r;
+    return { w, id, appId, listed, revision };
+  }
+
+  test('a deleted agent leaves the allow-list, so an agent made later under its name opens nothing; the App signs its viewers out', async () => {
+    const { w, id, listed, revision } = await appWorld('drafter');
+    expect(await listed()).toEqual([id]);
+    const before = await revision();
+    await save(w, [], ['agents/drafter.yaml']);
+    expect(await listed()).toEqual([]);
+    expect(await revision()).toBe(before + 1);
+    await save(w, [{ path: 'agents/drafter.yaml', content: agentFile('drafter', LISTS.writer!) }]);
+    expect(await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'drafter' })).toBe(id);
+    expect(await listed()).toEqual([]);
+  });
+
+  test('Strix review 12: a deleted agent leaves the allow-list and every viewer token the App holds dies at once, not when it expires', async () => {
+    const { w, appId, listed } = await appWorld('drafter');
+    const { mintAppViewerToken } = await import('../apps/viewer');
+    const { validateOAuthAccessToken } = await import('../oauth/access-token');
+    const minted = await mintAppViewerToken({ appId, accountId: w.accountId, name: 'Synthetic app', viewerTokenScope: 'api' }, w.owner);
+    expect((await validateOAuthAccessToken(minted!.accessToken)).isValid).toBe(true);
+    await save(w, [], ['agents/drafter.yaml']);
+    expect(await listed()).toEqual([]);
+    expect((await validateOAuthAccessToken(minted!.accessToken)).isValid).toBe(false);
+  });
+
+  test('a new agent whose name is still on an allow-list (an entry a failed cleanup left) starts on none', async () => {
+    const { w, listed } = await appWorld('scribe');
+    await save(w, [{ path: 'agents/scribe.yaml', content: agentFile('scribe', LISTS.reader!) }]);
+    expect(await listed()).toEqual([]);
+  });
+
+  test('flag off on a seeded workspace: a deleted agent leaves the allow-list too', async () => {
+    const { w, listed } = await appWorld('drafter', 'off');
+    await save(w, [], ['agents/drafter.yaml']);
+    expect(await listed()).toEqual([]);
+  });
+
+  test('Strix review 9: flag off on a workspace never seeded: a deleted agent leaves the allow-list, and one made again under its name starts on none', async () => {
+    const { w, id, appId, listed } = await appWorld('drafter', 'never-seeded');
+    expect((await metadataOf(w)).path_access_seed).toBeUndefined();
+    await save(w, [], ['agents/drafter.yaml']);
+    expect(await listed()).toEqual([]);
+    // An entry a failed cleanup left: the agent made again under the name starts on none.
+    await db.insert(appAgentAccessGrants).values({ appId, serviceAccountId: id });
+    await save(w, [{ path: 'agents/drafter.yaml', content: agentFile('drafter', LISTS.writer!) }]);
+    expect(await listed()).toEqual([]);
+  });
+
+  test('an edit of an agent that stays keeps its allow-list entry', async () => {
+    const { w, id, listed } = await appWorld('drafter');
+    await save(w, [{ path: 'agents/drafter.yaml', content: agentFile('drafter', LISTS.reader!) }]);
+    expect(await listed()).toEqual([id]);
+  });
+
+  /** The root with one more agent declared in it (no agent file). */
+  const rootWithInline = (name: string) => `${CONFIG['kortix.yaml']}${agentFile(name, [])}`;
+
+  // Flag on refuses an agent outside its own file (AD14); flag off, a seeded workspace declares one in kortix.yaml.
+  test('Strix review 4: flag off, an inline agent (declared in kortix.yaml) leaves the allow-list when removed, and a re-created one starts on none', async () => {
+    const { w, id, appId, listed } = await appWorld('inline-helper', 'off');
+    // A re-used name declared inline starts on none.
+    await save(w, [{ path: 'kortix.yaml', content: rootWithInline('inline-helper') }]);
+    expect(await listed()).toEqual([]);
+    // Listed again by its owner, then removed from kortix.yaml: it leaves the list.
+    await db.insert(appAgentAccessGrants).values({ appId, serviceAccountId: id });
+    expect(await listed()).toEqual([id]);
+    await save(w, [{ path: 'kortix.yaml', content: CONFIG['kortix.yaml']! }]);
+    expect(await listed()).toEqual([]);
+  });
+
+  test('Strix reviews 4 and 5: every save path (the connector sync after a git push or a save) drops an allow-list entry of an agent the config does not declare, a runtime agent name included; a declared agent and My Kortix keep theirs', async () => {
+    const { w, id: gone, appId, listed } = await appWorld('long-gone');
+    const declared = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'writer' });
+    const runtime = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'plan' });
+    const myKortix = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'mykortix' });
+    await db.insert(appAgentAccessGrants).values([{ appId, serviceAccountId: declared }, { appId, serviceAccountId: runtime }, { appId, serviceAccountId: myKortix }]);
+    expect((await listed()).sort()).toEqual([gone, declared, runtime, myKortix].sort());
+    const { syncProjectConnectors } = await import('../connectors/sync');
+    await syncProjectConnectors(w.projectId, w.accountId);
+    expect((await listed()).sort()).toEqual([declared, myKortix].sort());
   });
 });
 

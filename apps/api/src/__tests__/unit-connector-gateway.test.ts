@@ -109,7 +109,7 @@ function makeDeps(o: FakeOpts = {}) {
 const baseInput: CallInput = {
   projectId: 'proj-1',
   accountId: 'acct-1',
-  subject: { userId: ALICE, groupIds: [] },
+  subject: { userId: ALICE, groupIds: [], guest: false },
   sessionId: 'sess-1',
   connectorSlug: 'stripe',
   actionPath: 'charges.create',
@@ -850,7 +850,7 @@ const MISFIRE: ChannelWriteMisfire = {
 const slackInput: CallInput = {
   projectId: 'proj-1',
   accountId: 'acct-1',
-  subject: { userId: ALICE, groupIds: [] },
+  subject: { userId: ALICE, groupIds: [], guest: false },
   sessionId: 'sess-1',
   connectorSlug: 'slack',
   actionPath: 'send_message',

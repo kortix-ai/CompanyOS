@@ -122,6 +122,21 @@ export async function listAssignments(accountId: string, filter?: ListAssignment
 }
 
 /**
+ * Sharing an agent with a person whose workspace role is below the agent's:
+ * they can act through the agent. The share is made; the answer carries this.
+ * An agent with no role of its own counts as `owner`.
+ */
+export interface AgentShareWarning {
+  code: 'agent_role_above_person';
+  message: string;
+  /** The agent's name. */
+  agent: string;
+  agent_role: string;
+  /** Null: the person holds no role in the workspace. */
+  person_role: string | null;
+}
+
+/**
  * Grant one role, to one principal, at one scope — as ONE row.
  *
  * The route asserts nothing itself: the server picks the required permission
@@ -132,7 +147,7 @@ export async function listAssignments(accountId: string, filter?: ListAssignment
  */
 export async function createAssignment(accountId: string, input: AssignmentInput) {
   return unwrap(
-    await backendApi.post<RoleAssignment>(`/accounts/${accountId}/iam/assignments`, assignmentBody(input)),
+    await backendApi.post<RoleAssignment & { warning?: AgentShareWarning }>(`/accounts/${accountId}/iam/assignments`, assignmentBody(input)),
   );
 }
 

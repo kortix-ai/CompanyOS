@@ -206,7 +206,7 @@ async function tokenTargetVerdict(input: {
   const row = (await loadSessionAccessRows([input.sessionId])).get(input.sessionId) as TokenTargetRow | undefined;
   if (!row || row.projectId !== input.projectId || row.accountId !== input.accountId || sessionIsTombstoned(row)) return null;
   const [subject, grants, hidden] = await Promise.all([
-    resolveShareSubject(input.userId),
+    resolveShareSubject(input.userId, { accountId: input.accountId, projectId: input.projectId }),
     loadSessionGrants([input.sessionId]),
     hiddenSpaceIds(input.projectId, input.userId, input.boundCredentialSessionId),
   ]);
@@ -247,8 +247,12 @@ export async function sessionTokenMayMessage(input: {
   if (!input.agentMayPrompt || !input.boundCredentialSessionId) return false;
   const verdict = await tokenTargetVerdict({ ...input, boundCredentialSessionId: input.boundCredentialSessionId });
   if (!verdict?.token) return false;
+  // AD88: the prompt rights are the reader's (`readerOf`): a token whose chain a guest reached prompts as that guest,
+  // or as nobody, as the peer-message routes do.
+  const { readerOf } = await import('../../iam/authorize');
+  const reader = await readerOf({ userId: input.userId, accountId: input.accountId, projectId: input.projectId, bound: input.boundCredentialSessionId });
   const { mayPromptSessions } = await import('../../notifications/access');
-  return (await mayPromptSessions(input.userId, input.accountId, [input.sessionId])).has(input.sessionId);
+  return (await mayPromptSessions(reader.userId, input.accountId, [input.sessionId])).has(input.sessionId);
 }
 
 /** Does the actor's agent grant hold `project.session.start`? No grant: yes, as for messages. */
@@ -461,7 +465,7 @@ async function sessionReadPrefetch(
   // id, not on anything the row returns, so all four reads go out together.
   // Every session-scoped route pays this path, and one behind the other is
   // four round trips.
-  const subjectRead = resolveShareSubject(loaded.userId);
+  const subjectRead = resolveShareSubject(loaded.userId, { accountId: loaded.row.accountId, projectId: loaded.row.projectId });
   const grantsRead = loadSessionGrants([sessionId]);
   const hiddenRead = hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId);
   subjectRead.catch(() => undefined);
@@ -606,7 +610,7 @@ async function sessionReadAccess(
     !(loaded.actor && isAgentPrincipalActor(loaded.actor)) &&
     isSessionTargetVisibleToCaller(ownership) &&
     resolveFeatureFlag(loaded.row.metadata, 'session_groups') &&
-    (await sessionSharedThroughGroup(loaded.row.projectId, loaded.userId, row))
+    (await sessionSharedThroughGroup(loaded.row.projectId, loaded.userId, row, subject.guest))
   ) {
     visible = true;
   }
@@ -685,6 +689,12 @@ type VisibleSessionAccess = {
   canManageLifecycle: boolean;
   canManageSharing: boolean;
   ownerIsMachine: boolean;
+  /**
+   * AD88 (Strix review 21): the request reads as a guest (`readerOf`): a guest's own credential, a guest's session
+   * token, or a token that stands in for the guest who reached its session. A guest shares nothing, and a token
+   * that stands in for one manages no session, its own included (`guardSession`).
+   */
+  guestReader: boolean;
 };
 
 async function finalizeVisibleAccess(
@@ -693,8 +703,9 @@ async function finalizeVisibleAccess(
   subject: ShareSubject,
   grants: SecretGrant[],
   access: { canManageProject: boolean; isOwner: boolean },
+  reader: { userId: string; guest: boolean },
 ): Promise<VisibleSessionAccess> {
-  const { canManageProject, isOwner } = access;
+  const { canManageProject, isOwner } = standsInForGuest(reader, loaded) ? NO_STANDING : access;
   const ownerIsMachine = ownerIsMachineCanMatter(isOwner, canManageProject)
     ? await sessionOwnerIsMachine(loaded.row.accountId, row.createdBy)
     : false;
@@ -705,8 +716,10 @@ async function finalizeVisibleAccess(
     isOwner,
     canManageProject,
     canManageLifecycle: isOwner || canManageProject,
-    canManageSharing: mayManageSessionSharing({ isOwner, canManageProject, ownerIsMachine }),
+    // AD88 (Strix review 21): a guest changes no session's sharing and mints no public link, on their own session too.
+    canManageSharing: !reader.guest && mayManageSessionSharing({ isOwner, canManageProject, ownerIsMachine }),
     ownerIsMachine,
+    guestReader: reader.guest,
   };
 }
 
@@ -742,12 +755,61 @@ export async function loadVisibleSession(
 ): Promise<VisibleSessionAccess | null> {
   const prefetch = await sessionReadPrefetch(loaded, sessionId, boundCredentialSessionId);
   if (!prefetch) return null;
-  const { row, subject, grants, hidden } = prefetch;
+  const { row, grants, hidden } = prefetch;
+  const reader = await sessionReaderOf(loaded, boundCredentialSessionId);
+  const subject = reader.guest ? { ...prefetch.subject, guest: true } : prefetch.subject;
   const access = await sessionReadAccess(
     loaded, row, sessionId, subject, grants, callerSessionId, boundCredentialSessionId, hidden, opts,
   );
   if (!access) return null;
-  return finalizeVisibleAccess(loaded, row, subject, grants, access);
+  if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants, callerSessionId, boundCredentialSessionId))) return null;
+  return finalizeVisibleAccess(loaded, row, subject, grants, access, reader);
+}
+
+/**
+ * AD88 (Strix review 20): a session token whose reader is a guest it reached stands in for that guest, who neither
+ * owns another person's session nor manages the project. No owner or manager capability (sharing, lifecycle, a
+ * public link) comes from the token's person or its agent's standing.
+ */
+function standsInForGuest(reader: { userId: string; guest: boolean }, loaded: { userId: string }): boolean {
+  return reader.guest && reader.userId !== loaded.userId;
+}
+const NO_STANDING = { canManageProject: false, isOwner: false } as const;
+
+/** AD88 (Strix review 14): who a session read resolves as (`readerOf`): a session token a guest reached reads as a guest. */
+async function sessionReaderOf(loaded: VisibleSessionRequest, bound: string | null): Promise<{ userId: string; guest: boolean }> {
+  const { readerOf } = await import('../../iam/authorize');
+  return readerOf({ userId: loaded.userId, accountId: loaded.row.accountId, projectId: loaded.row.projectId, bound });
+}
+
+/**
+ * AD88 (Strix review 14): a session token whose agent stands in for no guest of its chain reads as that guest
+ * (`readerOf`), so it opens another session only when the guest's own read opens it too. The token's own
+ * session and the sessions it spawned stay open: the session keeps running after a guest reaches it.
+ */
+async function readerAlsoSees(
+  loaded: VisibleSessionRequest,
+  reader: { userId: string; guest: boolean },
+  row: ProjectSessionRow,
+  sessionId: string,
+  grants: SecretGrant[],
+  callerSessionId: string | null,
+  bound: string | null,
+): Promise<boolean> {
+  // Strix review 20: also when the token's own person is the guest (`reader.userId === loaded.userId`): the route's
+  // widenings ran for the token before this check, so a guest's session token is checked again without them.
+  if (!reader.guest || bound === null || sessionId === bound) return true;
+  // The sessions it spawned stay open too, as the session list reads them (`sessionListViewerSql` own).
+  if (bound !== null && (row.metadata as { spawned_by_session?: unknown } | null)?.spawned_by_session === bound) return true;
+  const asReader = { ...loaded, userId: reader.userId };
+  const [subject, hidden] = await Promise.all([
+    resolveShareSubject(reader.userId, { accountId: loaded.row.accountId, projectId: loaded.row.projectId }),
+    hiddenSpaceIds(loaded.row.projectId, reader.userId, bound),
+  ]);
+  // Strix review 19: the guest's own rules only. The route's token widenings (`spawnAncestorRead`, `peerRead`,
+  // `triggerReaderRead`, `personRead`, `oversight`) would open a session to the token that no grant opens to the guest.
+  const access = await sessionReadAccess(asReader, row, sessionId, { ...subject, guest: true }, grants, callerSessionId, bound, hidden, {});
+  return access !== null;
 }
 
 /** The refusal text of a route that oversight does not open; the code is `session_read_only`. */
@@ -806,6 +868,9 @@ export async function agentSessionReadRefusal(
   boundCredentialSessionId: string | null,
 ): Promise<{ error: string; code: 'session_not_readable_by_agent' } | null> {
   if (!loaded.actor || !isAgentPrincipalActor(loaded.actor) || !boundCredentialSessionId) return null;
+  // AD88 (Strix review 21): the reason speaks for the token's person. A token that reads as a guest gets the 404 the
+  // guest gets: the reason would name a session the guest does not see.
+  if ((await sessionReaderOf(loaded, boundCredentialSessionId)).guest) return null;
   const verdict = await tokenTargetVerdict({
     userId: loaded.userId,
     accountId: loaded.row.accountId,
@@ -865,7 +930,7 @@ export async function loadVisibleSessionsForList(
   // One batched read for the rows, and the two per-caller reads — subject and
   // grants — issued together with it, exactly like the single-session prefetch
   // but once for the whole list instead of once per row.
-  const subjectRead = resolveShareSubject(loaded.userId);
+  const subjectRead = resolveShareSubject(loaded.userId, { accountId: loaded.row.accountId, projectId: loaded.row.projectId });
   const grantsRead = loadSessionGrants(ids);
   const hiddenRead = hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId);
   subjectRead.catch(() => undefined);
@@ -881,7 +946,8 @@ export async function loadVisibleSessionsForList(
     ));
   const byId = new Map(rows.map((row) => [row.sessionId, row]));
   if (byId.size === 0) return out;
-  const subject = await subjectRead;
+  const reader = await sessionReaderOf(loaded, boundCredentialSessionId);
+  const subject = reader.guest ? { ...(await subjectRead), guest: true } : await subjectRead;
   const grants = await grantsRead;
   const hidden = await hiddenRead;
   const readerPrincipal = opts.triggerReaderRead
@@ -900,7 +966,8 @@ export async function loadVisibleSessionsForList(
       loaded, row, sessionId, subject, grants.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId, hidden, { ...opts, readerPrincipal, readerSpaceKinds, myKortixPerson },
     );
     if (!access) continue;
-    out.set(sessionId, await finalizeVisibleAccess(loaded, row, subject, grants.get(sessionId) ?? [], access));
+    if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId))) continue;
+    out.set(sessionId, await finalizeVisibleAccess(loaded, row, subject, grants.get(sessionId) ?? [], access, reader));
   }
   return out;
 }
@@ -979,7 +1046,14 @@ export async function loadSessionForSharing(
   }
   // Same standing rule as loadVisibleSession: a session-bound credential acts
   // for one session and does not carry the launching user's manage role.
-  const canManageProject = await callerHasManagerStanding(loaded, boundCredentialSessionId);
+  let canManageProject = await callerHasManagerStanding(loaded, boundCredentialSessionId);
+  // AD88 (Strix reviews 20 and 21): a token a guest reached stands in for the guest, who lists and revokes no link
+  // here; and no guest mints one, on their own session too (their own credential or their session's token).
+  const reader = await sessionReaderOf(loaded, boundCredentialSessionId);
+  if (standsInForGuest(reader, loaded)) {
+    isOwner = false;
+    canManageProject = false;
+  }
   const ownerIsMachine = ownerIsMachineCanMatter(isOwner, canManageProject)
     ? await sessionOwnerIsMachine(loaded.row.accountId, row.createdBy)
     : false;
@@ -988,7 +1062,7 @@ export async function loadSessionForSharing(
     isOwner,
     canManageProject,
     canManageLifecycle: isOwner || canManageProject,
-    canManageSharing: mayManageSessionSharing({ isOwner, canManageProject, ownerIsMachine }),
+    canManageSharing: !reader.guest && mayManageSessionSharing({ isOwner, canManageProject, ownerIsMachine }),
     ownerIsMachine,
   };
 }

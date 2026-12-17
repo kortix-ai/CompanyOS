@@ -58,6 +58,8 @@ mock.module('../repositories/account-tokens', () => ({
 }));
 mock.module('../repositories/service-accounts', () => ({
   validateServiceAccountToken: async () => ({ isValid: false, error: 'Invalid service account' }),
+  // AD90: no agent in this suite has a service account, so no App allow-list row names one.
+  activeAgentServiceAccountId: async () => null,
 }));
 
 /** Every `authorize` call, and the verdict it returns for `project.app.read`. */
@@ -91,6 +93,10 @@ mock.module('../iam', () => ({
     return action === 'project.app.read' && appReadAllowed ? { allowed: true } : { allowed: false, reason: 'denied' };
   },
 }));
+
+// AD88: the person behind these sessions is no guest (`sessionGuestOf`, ./access.ts).
+const realAuthorize = await import('../iam/authorize');
+mock.module('../iam/authorize', () => ({ ...realAuthorize, userIsGuestIn: async () => false, readerOf: async (input: { userId: string }) => ({ userId: input.userId, guest: false }) }));
 
 let minted: string[] = [];
 const realViewer = await import('./viewer');

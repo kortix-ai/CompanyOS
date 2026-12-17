@@ -58,8 +58,10 @@ import {
   CONFIG_TREE,
   type ConfigGeneralPrincipalType,
   type ConfigGrantRow,
+  configGrantGranters,
   configGrantsOf,
   type GeneralAccessRow,
+  createdKindOf,
   type GeneralListRow,
   levelTreeSources,
   listConfigGrants,
@@ -71,7 +73,7 @@ import {
   treePath,
   withConfigGrantLock,
 } from '../../iam/path-access';
-import { activeAgentServiceAccountId, ensureAgentServiceAccount } from '../../repositories/service-accounts';
+import { activeAgentServiceAccountId, activeAgentServiceAccountIdsByName, ensureAgentServiceAccount } from '../../repositories/service-accounts';
 import { agentHoldsRole, moveAgentRoles, startNewAgentRole } from '../../iam/agent-default-role';
 import { type FolderPrincipalType, pathWithinFolder } from '../../drives/folders';
 import { agentFilesFolder } from '../agent-files';
@@ -103,6 +105,8 @@ export interface ConfigGrantUpkeepInput {
   /** The agents declared at the base and in the saved version. */
   grantsBefore: AgentGrantMap;
   grantsAfter: AgentGrantMap;
+  /** False: a side did not compile, so its agents are unknown and no declared-name difference counts. */
+  agentsRead?: boolean;
   /** Who saved it; null for Kortix itself and for a session that acts as its person (My Kortix). */
   creator: ConfigCreator | null;
   /** The workspace is seeded (`path_access_seed`). */
@@ -138,6 +142,17 @@ const sourceOf = (g: { source: string }): 'manual' | 'system' | 'seed' => (g.sou
 /** The principal a general access row names in the grant store (AD40): the workspace (`project`, its id the project's) or a role. */
 const generalPrincipal = (r: GeneralAccessRow | GeneralListRow, projectId: string): { type: ConfigGeneralPrincipalType; id: string } =>
   r.audience === 'workspace' ? { type: 'project', id: projectId } : { type: 'role', id: r.roleId! };
+
+/**
+ * AD90 (Strix reviews 4 and 5): the service accounts of the agents a saved
+ * change declares at one side only (removed, or new, file and inline agents
+ * alike). Their App allow-list entries go: an agent made under a kept name
+ * starts on none. Makes no service account. Both sides must have compiled.
+ */
+export async function declarationChangedAccounts(projectId: string, before: ReadonlyMap<string, unknown>, after: ReadonlyMap<string, unknown>): Promise<string[]> {
+  const names = [...new Set([...before.keys(), ...after.keys()])].filter((name) => before.has(name) !== after.has(name));
+  return activeAgentServiceAccountIdsByName(projectId, names);
+}
 
 /** Keep the config grants in line with a saved change (module doc). */
 export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Promise<void> {
@@ -176,6 +191,10 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
   const goneAgents = removedAgents.map((p) => stemOf(p)!).filter((name) => !input.grantsAfter.has(name) && (!rename || name !== stemOf(rename.from)));
   const ids = (agentName: string) => ({ accountId: project.accountId, projectId: project.projectId, agentName });
   const goneAccounts = (await Promise.all(goneAgents.map((name) => activeAgentServiceAccountId(ids(name))))).filter((id): id is string => id !== null);
+  // AD90 (Strix review 4): an agent declared outside its own file (flag off, in kortix.yaml) leaves or joins the
+  // config with no agent file in the change. The declared names at both sides say which: an App allow-list drops it.
+  // Only when both sides read (an unread side declares nothing): the connector sync prunes by the declared names too.
+  const declarationChanged = input.agentsRead === false ? [] : await declarationChangedAccounts(project.projectId, input.grantsBefore, input.grantsAfter);
   const renamed = rename
     ? { from: await activeAgentServiceAccountId(ids(stemOf(rename.from)!)), to: await ensureAgentServiceAccount(ids(stemOf(rename.to)!)) }
     : null;
@@ -259,6 +278,11 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
     const general = generalRows.filter((r) => !stale(r));
     if (rename) {
       const { fromTree: from, toTree: to } = rename;
+      // AD89 (Strix review 15): a moved row keeps who made it. A row no person made would count beyond a creator's
+      // reach, so a rename must never turn a creator's own share into one.
+      const onFile = await configGrantsOf(project.projectId, { paths: [from] });
+      const granters = await configGrantGranters([...onFile.map((g) => g.grantId), ...general.filter((r) => pathWithinFolder(r.path, from)).map((r) => r.grantId)]);
+      const granterOf = (grantId: string) => granters.get(grantId) ?? null;
       // T16: the new name's service account (kept for the name) may still hold grants from an earlier use of it. The
       // renamed agent holds exactly what it moves: those go first, whatever their source.
       if (renamed && renamed.from !== renamed.to) {
@@ -266,23 +290,25 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
       }
       // The grants on its file: those the writer may share move to the new file. The old agent's own goes with it;
       // another principal's goes with the flag on, and stays with it off (G2).
-      for (const g of await configGrantsOf(project.projectId, { paths: [from] })) {
+      for (const g of onFile) {
         const own = g.principalType === 'agent' && g.principalId === renamed?.from;
-        if (moves(g.path)) await set(`${to}${g.path.slice(from.length)}`, { type: g.principalType, id: g.principalId }, g.level, sourceOf(g));
+        if (moves(g.path)) await set(`${to}${g.path.slice(from.length)}`, { type: g.principalType, id: g.principalId }, g.level, sourceOf(g), granterOf(g.grantId));
         if (moves(g.path) || own || input.on) await remove(g);
       }
       // A general access row on its file: as another principal's grant there, it moves where the writer may share, and
       // goes with the flag on.
       for (const r of general.filter((r) => pathWithinFolder(r.path, from))) {
-        if (moves(r.path)) await set(`${to}${r.path.slice(from.length)}`, generalPrincipal(r, project.projectId), r.level, sourceOf(r));
+        if (moves(r.path)) await set(`${to}${r.path.slice(from.length)}`, generalPrincipal(r, project.projectId), r.level, sourceOf(r), granterOf(r.grantId));
         if (moves(r.path) || input.on) await removeConfigGrant(project.accountId, r.grantId);
       }
       // Its own grants: those on a path the writer may share move to the new agent; the others go.
       if (renamed?.from && renamed.from !== renamed.to) {
-        for (const g of await configGrantsOf(project.projectId, { principals: [renamed.from] })) {
+        const held = await configGrantsOf(project.projectId, { principals: [renamed.from] });
+        const heldGranters = await configGrantGranters(held.map((g) => g.grantId));
+        for (const g of held) {
           // A grant the move above made on the new file stands on a path the writer was asked for, as the old file.
           const asked = g.path.startsWith(to) ? `${from}${g.path.slice(to.length)}` : g.path;
-          if (moves(asked)) await set(g.path, { type: 'agent', id: renamed.to }, g.level, sourceOf(g));
+          if (moves(asked)) await set(g.path, { type: 'agent', id: renamed.to }, g.level, sourceOf(g), heldGranters.get(g.grantId) ?? null);
           await remove(g);
         }
       }
@@ -291,6 +317,11 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
     // (kept for it) may still hold grants: a remove whose cleanup failed, or one made before the workspace was seeded.
     const created = fresh.flatMap((f) => (f.created && !f.renamedTo && f.serviceAccountId ? [f.serviceAccountId] : []));
     if (created.length > 0) for (const g of await configGrantsOf(project.projectId, { principals: created })) await remove(g);
+    // AD90 (Strix review 3): an App allow-list names the same kept service account. A removed agent leaves every
+    // allow-list, and a new agent of a re-used name (or the new name of a rename) starts on none. Both flag states:
+    // the allow-list is new, so no earlier behavior keeps it. Loaded on use, as the drive shares below.
+    const unlisted = [...goneAccounts, ...created, ...(renamed && renamed.from !== renamed.to ? [renamed.to] : []), ...declarationChanged];
+    if (unlisted.length > 0) await (await import('../../apps/access')).removeAgentsFromAppAllowLists(project.projectId, unlisted);
     const held = await listConfigGrants(project.projectId);
     const holds = (principal: { type: FolderPrincipalType; id: string }, path: string, level: 'read' | 'manage') =>
       held.some((g) => g.principalType === principal.type && g.principalId === principal.id && g.path === path && pathLevelAtLeast(g.level, level));
@@ -308,6 +339,13 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
         if (row.path === f.tree) continue;
         if (held.some((g) => g.principalType === 'agent' && g.principalId === f.serviceAccountId && g.path === row.path)) continue;
         await set(row.path, { type: 'agent', id: f.serviceAccountId }, row.level, 'seed');
+      }
+    }
+    // AD89 with AD19: whoever adds a connector file manages that file, never its folder. Flag off: no grant, as before.
+    if (input.on && input.creator) {
+      for (const path of input.added) {
+        if (createdKindOf(path, root) !== 'connector' || holds(input.creator, treePath(path, root), 'manage')) continue;
+        await set(treePath(path, root), input.creator, 'manage', 'system', input.creator.type === 'user' ? input.creator.id : null);
       }
     }
   });

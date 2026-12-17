@@ -44,14 +44,15 @@ export type GrantPrincipal = { type: 'user' | 'group' | 'service_account'; id: s
 
 /**
  * Store one grant of `level` on tree path `path` of `w` for `principal`, as a
- * share would: `config` (the config tree) or `folder` (Files). The `config`
- * object type needs {@link allowConfigGrants} first.
+ * share by the workspace owner would: `config` (the config tree) or `folder`
+ * (Files). A share records who made it (`granted_by`). The `config` object
+ * type needs {@link allowConfigGrants} first.
  */
 export async function storeGrant(w: Workspace, objectType: 'config' | 'folder', path: string, principal: GrantPrincipal, level: 'read' | 'write' | 'manage') {
   const key = { read: 'folder-reader', write: 'folder-writer', manage: 'folder-manager' }[level];
   await db.execute(sql`
-    insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
-    select ${w.accountId}, ${principal.type}, ${principal.id}, r.role_id, 'project', ${w.projectId}, ${objectType}, ${path}, 'manual'
+    insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source, granted_by)
+    select ${w.accountId}, ${principal.type}, ${principal.id}, r.role_id, 'project', ${w.projectId}, ${objectType}, ${path}, 'manual', ${w.owner}
       from kortix.roles r where r.account_id is null and r.key = ${key}`);
   clearAuthorizeCaches();
 }

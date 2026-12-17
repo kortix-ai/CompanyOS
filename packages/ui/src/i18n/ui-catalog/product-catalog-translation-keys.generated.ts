@@ -20,7 +20,7 @@ export const PRODUCT_CATALOG_TRANSLATION_KEYS: Readonly<Record<string, string>> 
   'Whole team': 'textb2ac0da7c543',
   'Every member of this workspace': 'text7b9908a3c44a',
   'Select members': 'text5fc96c2deb9a',
-  'Chosen members and groups': 'text99ad9cd03506',
+  'Chosen members, groups and agents': 'text541a702a733c',
   Public: 'text591935b15b1c',
   'Anyone with the URL': 'text32a614577f09',
   Password: 'texte7cf3ef4f17c',

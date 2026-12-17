@@ -26,6 +26,8 @@ import {
   type ProjectAccessMember,
   type ProjectResourceGrant,
 } from './access';
+import type { AgentShareWarning } from './assignments';
+import type { WorkspaceRole } from './workspaces';
 
 let calls: { url: string; method: string; body: unknown }[] = [];
 let nextResponse: { status: number; body: unknown } = { status: 200, body: {} };
@@ -406,4 +408,20 @@ test('resolveApproval sends no scope, so nothing can widen a decision', async ()
   await resolveApproval('P1', 'ex1', 'deny');
   expect(last().body).toEqual({ decision: 'deny' });
   expect(Object.keys(last().body as object)).not.toContain('scope');
+});
+
+test('sharing an agent with a person below its role keeps the grant and returns the warning (Drive-style Access Plan AD87)', async () => {
+  const warning: AgentShareWarning = {
+    code: 'agent_role_above_person',
+    message: "This agent's role (owner) is above guest: they can act through the agent with its rights.",
+    agent: 'research',
+    agent_role: 'owner',
+    person_role: 'guest',
+  };
+  globalThis.fetch = mock(async () => new Response(JSON.stringify({ grant_id: 'g-1', warning }), { status: 201, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+  const grant = await createWorkspaceResourceGrant('project-1', { resourceType: 'agent', resourceId: 'research', principalType: 'member', principalId: 'user-1' });
+  expect(grant.grant_id).toBe('g-1');
+  expect(grant.warning?.person_role).toBe('guest');
+  const role: WorkspaceRole = 'guest';
+  expect(role).toBe('guest');
 });

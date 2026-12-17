@@ -172,7 +172,7 @@ describe('approval expiry', () => {
       accountId: seeded.account_id,
       projectId: seeded.project_id,
       sessionId,
-      subject: { userId: humanUserId, groupIds: [] },
+      subject: { userId: humanUserId, groupIds: [], guest: false },
     } as Parameters<typeof makeDbGatewayDeps>[0]);
     const url = await deps.mintApprovalLink!({ projectId: seeded.project_id, executionId: liveId, sessionId });
     const resolved = resolveSetupLink(url!.split('/approve/')[1]);
@@ -190,7 +190,7 @@ describe('approval expiry', () => {
       accountId: seeded.account_id,
       projectId: seeded.project_id,
       sessionId,
-      subject: { userId: humanUserId, groupIds: [] },
+      subject: { userId: humanUserId, groupIds: [], guest: false },
     } as Parameters<typeof makeDbGatewayDeps>[0]);
     const record = () =>
       deps.recordExecution({

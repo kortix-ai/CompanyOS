@@ -78,7 +78,7 @@ async function gate(args: Record<string, unknown>, gateDeps: GatewayDeps = deps,
   const result = await handleCall(gateDeps, {
     projectId: seeded.project_id,
     accountId: seeded.account_id,
-    subject: { userId: humanUserId, groupIds: [] },
+    subject: { userId: humanUserId, groupIds: [], guest: false },
     sessionId,
     actingTokenId,
     connectorSlug: 'billing',
@@ -140,7 +140,7 @@ beforeAll(async () => {
     projectId: seeded.project_id,
     sessionId,
     tokenId,
-    subject: { userId: humanUserId, groupIds: [] },
+    subject: { userId: humanUserId, groupIds: [], guest: false },
     agentGrant: null,
     agentPrincipal: null,
   };
@@ -251,7 +251,7 @@ describe('held call input', () => {
     const result = await handleCall(emailDeps, {
       projectId: seeded.project_id,
       accountId: seeded.account_id,
-      subject: { userId: humanUserId, groupIds: [] },
+      subject: { userId: humanUserId, groupIds: [], guest: false },
       sessionId,
       actingTokenId: tokenId,
       connectorSlug: 'email',

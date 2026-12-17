@@ -2276,6 +2276,20 @@
       "when": 1797445177330,
       "tag": "20261216181937_agent_file_defaults_all",
       "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1797490392000,
+      "tag": "20261217065312_access_guest_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 326,
+      "version": "7",
+      "when": 1797490394000,
+      "tag": "20261217065314_session_guest_reached",
+      "breakpoints": true
     }
   ]
 }

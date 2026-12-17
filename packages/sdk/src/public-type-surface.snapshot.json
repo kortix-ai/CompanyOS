@@ -96,6 +96,7 @@
     "AgentPart",
     "AgentPartInput",
     "AgentRelation",
+    "AgentShareWarning",
     "AgentWorkspaceConfig",
     "AgentWorkspaceRepo",
     "AllVersionsResponse",

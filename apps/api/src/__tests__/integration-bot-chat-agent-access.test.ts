@@ -37,7 +37,8 @@ const FLAG_OFF_PROJECT = crypto.randomUUID();
 const OWNER = crypto.randomUUID();
 const MEMBER = crypto.randomUUID();
 const OUTSIDER = crypto.randomUUID();
-const USERS = [OWNER, MEMBER, OUTSIDER];
+const GUEST = crypto.randomUUID(); // account guest, project:guest on PROJECT, named on BOT (Strix review 5)
+const USERS = [OWNER, MEMBER, OUTSIDER, GUEST];
 const BOT = crypto.randomUUID();
 const FLAG_OFF_BOT = crypto.randomUUID();
 /** Bot B: private, no grant for MEMBER. Its chat is shared project-wide here so MEMBER sees it and the gate alone decides. */
@@ -113,7 +114,12 @@ beforeAll(async () => {
   await insertIntoView(db, accountMembers, [
     { userId: OWNER, accountId: ACCOUNT, accountRole: 'owner' as const, isSuperAdmin: false },
     ...[MEMBER, OUTSIDER].map((userId) => ({ userId, accountId: ACCOUNT, accountRole: 'member' as const, isSuperAdmin: false })),
+    { userId: GUEST, accountId: ACCOUNT, accountRole: 'guest' as const, isSuperAdmin: false },
   ]);
+  await db.execute(sql`
+    insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+    select ${ACCOUNT}::uuid, 'user', ${GUEST}::uuid, role_id, 'project', ${PROJECT}::uuid
+      from kortix.roles where account_id is null and scope_type = 'project' and key = 'guest'`);
   await insertIntoView(db, projectMembers, [
     { accountId: ACCOUNT, projectId: PROJECT, userId: MEMBER, projectRole: 'member' },
     { accountId: ACCOUNT, projectId: PROJECT, userId: OUTSIDER, projectRole: 'member' },
@@ -141,6 +147,7 @@ beforeAll(async () => {
   ]);
   await db.insert(botMembers).values([
     { botId: BOT, principalType: 'member', principalId: MEMBER, addedByUserId: OWNER },
+    { botId: BOT, principalType: 'member', principalId: GUEST, addedByUserId: OWNER },
     { botId: FLAG_OFF_BOT, principalType: 'member', principalId: MEMBER, addedByUserId: OWNER },
   ]);
   await db.insert(botRuns).values([
@@ -230,6 +237,13 @@ describe('nothing widens beyond the Bot chat agent', () => {
   });
 });
 
+describe('a guest named on the Bot (AD88, Strix review 5)', () => {
+  test('the Bot chat opens no agent to a guest: the gate refuses (403), a member named the same way passes', async () => {
+    expect(await gateStatus(MEMBER, S.chat)).toBe('ok');
+    expect(await gateStatus(GUEST, S.chat)).toBe(403);
+  });
+});
+
 describe('a person who may not use the Bot', () => {
   test('a workspace member with no Bot grant is refused by the gate (403) and cannot see the chat (404)', async () => {
     expect(await gateStatus(OUTSIDER, S.chat)).toBe(403);
@@ -258,7 +272,7 @@ describe('a Bot runs its agent only while its owner may run it', () => {
 
   test('a Bot session cannot create a Bot, even in the name of an owner who may (403)', async () => {
     const [row] = await db.select().from(projects).where(eq(projects.projectId, PROJECT));
-    const actor = { userId: OWNER, isAdmin: true, groupIds: [], sessionId: null, sessionBound: true };
+    const actor = { userId: OWNER, isAdmin: true, groupIds: [], guest: false, sessionId: null, sessionBound: true };
     await expect(createBot(row!, actor, { name: 'From a session' } as never)).rejects.toMatchObject({ status: 403 });
   });
 });

@@ -15,7 +15,7 @@
 // a request body and a route parameter — `role: 'manager' | 'member'` — and a
 // route has to reject a bad value with a 400 before any store is consulted.
 
-export type AccountRole = 'owner' | 'admin' | 'member';
+export type AccountRole = 'owner' | 'admin' | 'member' | 'guest';
 export type ProjectRole = 'manager' | 'member';
 
 /**
@@ -70,13 +70,29 @@ export function isAccountManager(role: AccountRole | string | null): boolean {
 
 /**
  * The ONE role ladder of a workspace (design.md §3.2 C3), strongest first:
- * owner > admin > manager > member. Storage keeps the two scopes in R1:
- * owner/admin = the account-scope system role; manager = account `member` +
+ * owner > admin > manager > member > guest. Storage keeps the two scopes in
+ * R1: owner/admin = the account-scope system role; manager = account `member` +
  * project `manager` on the workspace's project; member = account `member`
- * (membership is access).
+ * (membership is access); guest = account `guest` (Drive-style Access Plan
+ * AD88), which reaches the workspace at the project `guest` tier: only what is
+ * shared with them, no general access, nothing created.
  */
-export type WorkspaceRole = 'owner' | 'admin' | 'manager' | 'member';
-export const WORKSPACE_ROLES: readonly WorkspaceRole[] = ['owner', 'admin', 'manager', 'member'];
+export type WorkspaceRole = 'owner' | 'admin' | 'manager' | 'member' | 'guest';
+export const WORKSPACE_ROLES: readonly WorkspaceRole[] = ['owner', 'admin', 'manager', 'member', 'guest'];
+
+/** The rank of a ladder role, strongest highest: guest 1 … owner 5. */
+export function workspaceRoleRank(role: WorkspaceRole): number {
+  return WORKSPACE_ROLES.length - WORKSPACE_ROLES.indexOf(role);
+}
+
+/**
+ * The ladder role an invitation's stored `initial_role` makes at accept:
+ * `admin` and `guest` (AD88) as stored, anything else `member`. A manager
+ * invite stores `member` and its manager row in `bootstrap_grants`.
+ */
+export function inviteAcceptRole(initialRole: string): 'admin' | 'member' | 'guest' {
+  return initialRole === 'admin' || initialRole === 'guest' ? initialRole : 'member';
+}
 
 /** Parse a ladder role from a request body; null for anything else. */
 export function parseWorkspaceRole(raw: unknown): WorkspaceRole | null {
@@ -87,18 +103,20 @@ export function parseWorkspaceRole(raw: unknown): WorkspaceRole | null {
 
 /** The account-scope system role that stores a ladder role. */
 export function accountRoleForWorkspaceRole(role: WorkspaceRole): AccountRole {
-  return role === 'owner' || role === 'admin' ? role : 'member';
+  return role === 'owner' || role === 'admin' || role === 'guest' ? role : 'member';
 }
 
 /**
  * A member's ladder role from the two stored rows: the account-scope system
  * role, and the system project role held on the workspace's project (null when
  * none). The pure half of `workspaceRoleFor`, for a list that already holds
- * every member's rows (the Members table).
+ * every member's rows (the Members table). A guest who also holds a project
+ * role on the workspace (a split_pending account's grant) reads at that role.
  */
 export function workspaceRoleFromRows(accountRole: string | null, projectRoleOnWorkspace: string | null): WorkspaceRole | null {
   if (accountRole === 'owner' || accountRole === 'admin') return accountRole;
   if (projectRoleOnWorkspace === 'manager') return 'manager';
   if (accountRole === 'member' || projectRoleOnWorkspace === 'member') return 'member';
+  if (accountRole === 'guest') return 'guest';
   return null;
 }

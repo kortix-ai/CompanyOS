@@ -54,6 +54,8 @@ function chain(result: unknown[]): any {
 const { chatEventDedup: chatEventDedupTable } = await import('@kortix/db');
 
 let selectCount = 0;
+/** The project row's metadata (`default_agent` is the manifest mirror). */
+let projectMetadata: Record<string, unknown> | null = null;
 mock.module('../shared/db', () => ({
   afterDbCommit: () => false,
   withDbTransaction: <T,>(action: () => Promise<T>): Promise<T> => action(),
@@ -63,7 +65,7 @@ mock.module('../shared/db', () => ({
       selectCount += 1;
       // 1st select: the project row; later selects: chat_threads lookup.
       return selectCount === 1
-        ? chain([{ projectId: PROJECT_ID, accountId: 'acct-1', defaultBranch: 'main' }])
+        ? chain([{ projectId: PROJECT_ID, accountId: 'acct-1', defaultBranch: 'main', metadata: projectMetadata }])
         : chain(existingThread);
     },
     insert: () => {
@@ -423,6 +425,28 @@ describe('createOrJoinTeamsConversationSession — in a channel or group chat th
     expect(privateReplies.map((r) => r.recipient)).toEqual(['29:abc']);
     expect(privateText()).toContain("don't have access to the `reviewer` agent");
     expect(created).toEqual([]);
+  });
+
+  test('Strix review 8: with no agent picked, the check names the agent the session runs (`default`), as Slack\'s launch does', async () => {
+    channelSelection = null;
+    agentAllowed = false;
+    await start('groupChat');
+    expect(agentChecks.at(-1)?.agentName).toBe('default');
+    expect(privateText()).toContain("don't have access to the `default` agent");
+    expect(created).toEqual([]);
+  });
+
+  test('Strix review 10: the session starts on the agent the check named (the project default), never on the `default` sentinel', async () => {
+    channelSelection = null;
+    projectMetadata = { default_agent: 'scout' };
+    try {
+      await start('groupChat');
+      expect(agentChecks.at(-1)?.agentName).toBe('scout');
+      expect(created).toHaveLength(1);
+      expect((created[0].body as { agent_name: string }).agent_name).toBe('scout');
+    } finally {
+      projectMetadata = null;
+    }
   });
 
   test('a deleted session (revive): the one card posted after the gate carries the new session', async () => {

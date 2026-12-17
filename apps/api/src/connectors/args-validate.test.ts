@@ -106,7 +106,7 @@ describe('the gateway answers invalid_args before any upstream call', () => {
     handleCall(deps, {
       projectId: 'project-fake',
       accountId: 'account-fake',
-      subject: { userId: 'user-fake', groupIds: [] },
+      subject: { userId: 'user-fake', groupIds: [], guest: false },
       connectorSlug: 'bank',
       actionPath: 'balances_list',
       args,
@@ -169,7 +169,7 @@ describe('a Kortix agent-identity tool takes only its declared arguments', () =>
     handleCall(deps, {
       projectId: 'project-fake',
       accountId: 'account-fake',
-      subject: { userId: 'user-fake', groupIds: [] },
+      subject: { userId: 'user-fake', groupIds: [], guest: false },
       connectorSlug: 'kortix-vault',
       actionPath: 'add_key',
       args,

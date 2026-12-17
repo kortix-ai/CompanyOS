@@ -5,6 +5,7 @@ import { db } from '../../shared/db';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { chatUser, resolveProjectChatActor } from '../core/identity';
 import { normalizeConversationPolicy, policyFromMetadata } from './participants';
+import { joinsOnlyByName } from '../core/guest-admission';
 import { closeAbandonedTurn, deleteTurn, loadTurn } from './turn';
 import { teamsMessageText, type TeamsConversationScope } from './util';
 
@@ -149,7 +150,8 @@ export async function startFreshTeamsConversation(input: {
 /**
  * Who may start a new session in a chat. The same bar as continuing one: a
  * linked Kortix account that may run sessions in the project, and under
- * `owner_only` / `owner_approval` someone approved on this session.
+ * `owner_only` / `owner_approval` someone approved on this session. Under
+ * `project_open` a guest also needs that approval (AD88).
  * Detaching an owner-only session and becoming the owner of the next is
  * otherwise a way around the policy, and under `project_open` anyone in the
  * group chat, linked or not, could detach the team's session.
@@ -171,7 +173,9 @@ async function mayStartFresh(
     );
     if (!('userId' in actor)) return false;
     const policy = policyFromMetadata(current.metadata) ?? normalizeConversationPolicy(input.channelPolicy);
-    if (policy === 'project_open') return true;
+    // AD88 (Strix review 7): `project_open` lets any member who posts continue, and so start fresh; a guest only
+    // continues once the owner approved them by name, so only then starts fresh.
+    if (policy === 'project_open' && !(await joinsOnlyByName(current.projectId, actor.userId))) return true;
     const [row] = await db
       .select({ status: chatThreadParticipants.status })
       .from(chatThreadParticipants)

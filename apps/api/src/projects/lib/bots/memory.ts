@@ -19,7 +19,7 @@ import { db } from '../../../shared/db';
 import { botAccess, type BotMemberGrant, botVisible } from './access';
 import { personalFolderOf } from './context';
 import { BOT_CONTEXT_KEYS, botFolder, botMemoryFolder, botPersonalMemoryFolder } from './keys';
-import { botActorGroupIds, loadBotMembers, loadBotMembersOf } from './members';
+import { botActorReach, loadBotMembers, loadBotMembersOf } from './members';
 import { recordedBotSession } from './recorded';
 
 export type BotMemoryScope = 'bot' | 'mine';
@@ -64,12 +64,12 @@ export async function botMemoryLayer(
     .where(and(eq(bots.botId, parsed.botId), eq(bots.projectId, projectId)))
     .limit(1);
   if (!row) return null;
-  const [isAdmin, members, groupIds] = await Promise.all([
+  const [isAdmin, members, reach] = await Promise.all([
     row.ownerUserId === viewer.userId ? false : viewer.isAdmin(),
     loadBotMembers(row.botId),
-    botActorGroupIds(viewer.userId, viewer.accountId),
+    botActorReach(viewer.userId, viewer.accountId, projectId),
   ]);
-  const actor = { userId: viewer.userId, isAdmin, groupIds };
+  const actor = { userId: viewer.userId, isAdmin, ...reach };
   if (!botVisible(row, actor, members)) return null;
   const readOnly = row.archivedAt !== null;
   if (parsed.scope === 'bot') {
@@ -213,8 +213,9 @@ export async function botFolderGrantsFor(
     .from(bots)
     .where(eq(bots.projectId, projectId));
   if (rows.length === 0) return [];
-  const [groupIds, members] = await Promise.all([botActorGroupIds(userId, accountId), loadBotMembersOf(rows.map((row) => row.botId))]);
-  const actor = { userId, isAdmin: false, groupIds };
+  const [reach, members] = await Promise.all([botActorReach(userId, accountId, projectId), loadBotMembersOf(rows.map((row) => row.botId))]);
+  // AD88 (Strix review 4): a guest opens a `workspace` Bot's folder only through a grant that names them.
+  const actor = { userId, isAdmin: false, ...reach };
   const grants: Array<{ path: string; level: 'read' | 'write' }> = [];
   for (const row of rows) {
     const access = botAccess(row, actor, members.get(row.botId) ?? []);

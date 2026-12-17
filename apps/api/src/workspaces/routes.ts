@@ -32,10 +32,10 @@ import { HELD_CHANGE_RESPONSE } from '../projects/surface';
 import type { AppEnv } from '../types';
 
 export const WorkspaceRoleSchema = z
-  .enum(['owner', 'admin', 'manager', 'member'])
+  .enum(['owner', 'admin', 'manager', 'member', 'guest'])
   .openapi('WorkspaceRole', {
     description:
-      'The caller’s role in the workspace. `owner` and `admin` administer it (members, billing, SSO, keys); `manager` manages its agents, skills and sessions; `member` reads and runs.',
+      'The caller’s role in the workspace. `owner` and `admin` administer it (members, billing, SSO, keys); `manager` manages its agents, skills and sessions; `member` reads and runs; `guest` uses only the agents, folders, config paths and Apps shared with them, gets no general access and creates nothing.',
   });
 
 export const WorkspaceStateSchema = z.enum(['active', 'setup_required', 'deleting']).openapi('WorkspaceState', {

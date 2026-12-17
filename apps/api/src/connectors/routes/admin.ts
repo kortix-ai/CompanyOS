@@ -1,4 +1,5 @@
 /** Admin routes: list, create, delete a connector and set or bind its credential. */
+import { CREATOR_PROVIDERS } from '../creator-providers';
 import { type OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { OAuth2ClientCredentialsSchema, UpdateConnectionCredentialInputSchema } from '@kortix/api-contract';
 import type { Context } from 'hono';
@@ -10,7 +11,7 @@ import { UnsafeEgressError } from '../../shared/ssrf-guard';
 import type { ConnectorAuthDiscovery } from '../auth-discovery';
 import { discoverProtectedResourceOAuth2, mcpSignInCheck } from '../oauth2-resource-discovery';
 import type { ConnectorRouterDeps, CrudOutcome } from '../router';
-import { customSourceRefusal } from './custom-source';
+import { customSourceRefusal, repositorySpecRefusal } from './custom-source';
 
 /** The CLI's `kortix connectors credential --oauth2-client-credentials` body. */
 const OAuth2ConnectionBody = z
@@ -88,6 +89,7 @@ export function allowedSourceValidationResponse(c: Context, err: unknown): Respo
   }
   return null;
 }
+
 
 export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRouterDeps): void {
   // ── Admin: list connectors for the dashboard ─────────────────────────────
@@ -247,7 +249,7 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
       tags: ['connector'],
       summary: 'Create or update a connector in kortix.yaml',
       description:
-        'Add or update a connector. It is committed to kortix.yaml. Fields depend on provider.',
+        'Add or update a connector. It is committed to kortix.yaml. Fields depend on provider. With the `path_access` flag on, a caller who holds `project.connector.create` but not `project.connector.write` (a member) adds a new connector only: the call behaves as `create_only: true`, and `provider` must be composio, mcp, openapi, postman, graphql or http (else 400 `provider_not_allowed`).',
       ...auth,
       request: {
         params: ProjectParam,
@@ -277,7 +279,17 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
     // downstream; original returns `invalid_json` / `not supported` envelopes.
     async (c: any) => {
       const projectId = workspaceIdParam(c);
-      const admin = await deps.resolveAdmin(c, projectId);
+      // AD89: with `path_access` on, a member who may create adds a NEW connector; administration keeps the update.
+      let creatorOnly = false;
+      let admin: { accountId: string; userId: string } | null;
+      try {
+        admin = await deps.resolveAdmin(c, projectId);
+      } catch (error) {
+        const creator = deps.resolveConnectorCreator ? await deps.resolveConnectorCreator(c, projectId).catch(() => null) : null;
+        if (!creator) throw error;
+        admin = creator;
+        creatorOnly = true;
+      }
       if (!admin) return c.json({ error: 'forbidden' }, 403);
       if (!deps.createConnector) return featureNotSupportedResponse(c, 'connector_create');
       let body: any;
@@ -288,6 +300,19 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
       }
       if (body?.create_only !== undefined && typeof body.create_only !== 'boolean') {
         return c.json({ error: 'create_only must be a boolean' }, 400);
+      }
+      if (creatorOnly && body && typeof body === 'object') {
+        // AD89: a creator adds a connector that brings its own credential.
+        // `computer` writes a row outside kortix.yaml and its reserved-slug
+        // checks; `channel` and `app` carry the workspace's channel install
+        // or an App's authority. Those stay administration.
+        if (typeof body.provider !== 'string' || !CREATOR_PROVIDERS.has(body.provider)) {
+          return c.json({ error: 'provider_not_allowed', code: 'provider_not_allowed', message: `A connector creator adds only providers ${[...CREATOR_PROVIDERS].join(', ')}.` }, 400);
+        }
+        body.create_only = true;
+        // Strix review 13: a creator's connector names its server; a repository spec names it in a file.
+        const repository = repositorySpecRefusal(deps, projectId, body);
+        if (repository) return c.json(repository, 403);
       }
       const refused = await customSourceRefusal(c, deps, projectId, body);
       if (refused) return c.json(refused, 403);

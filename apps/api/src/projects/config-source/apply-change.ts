@@ -216,8 +216,9 @@ import { projectMetadataOf } from '../../feature-flags/for-project';
 import { featureFlagDef, resolveFeatureFlag } from '../../feature-flags/registry';
 import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
-import { actingPrincipal, type Actor } from '../../iam/actor';
+import { actingPrincipal, actorForUser, type Actor } from '../../iam/actor';
 import { assertNoGrantEscalationBy, callerBeyondMessage, kortixPermissionsBeyondCaller } from '../../iam/agent-grant-ceiling';
+import type { GrantEscalation } from '../../iam/grant-escalation';
 import { authorize, objectRuleFor, workspaceRoleFor, type Verdict } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import {
@@ -225,6 +226,7 @@ import {
   agentFileDeclarationIssue,
   agentHoldsAgent,
   agentOfTree,
+  createdKindOf,
   agentTreePath,
   fileAgents,
   agentPermissionLinesChanged,
@@ -259,6 +261,11 @@ import {
   unreadTree,
   writeLevel,
   type ConfigAccessFacts,
+  type ConfigPrincipalKind,
+  CONFIG_TREE_ROOT,
+  configGrantGranters,
+  configPrincipalKindOf,
+  CREATOR_WRITE_ACTION,
   type ReadAdded,
   type SuggestionRequirements,
   type WriteLevelFacts,
@@ -271,8 +278,9 @@ import { boundedIssues } from '../../openapi';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { grantNewlyHolds } from '../agents/automerge-grant';
 import { declaredAgentNamesOfManifestText, grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
+import { AgentGrantMap } from '../../iam/agent-grant-map';
 import { agentFilePath, entryIds } from '../agent-files';
-import { bytesOutsideSectionsChanged, ownFileAgents, requiredManifestActions } from '../change-request-policy';
+import { bytesOutsideSectionsChanged, CREATE_SATISFIED_BY, ownFileAgents, requiredManifestActions } from '../change-request-policy';
 import {
   CONFIG_FILE_MAX_BYTES,
   CONFIG_LIST_MAX_PAGES,
@@ -742,7 +750,7 @@ async function checkAt(
     return { denied: person.refused, needsPerson: null, accessOnly: false, record: after.record, before, compiled };
   }
   // `path_access` on: what accepting the held change asks (AD17), whoever wrote it.
-  const requires = principal && !pathRefusal ? await suggestionRequirements(before, compiled, planned, atBase, manifestPath, baseFiles) : undefined;
+  const requires = principal && !pathRefusal ? await suggestionRequirements(project.projectId, before, compiled, planned, atBase, manifestPath, baseFiles) : undefined;
   return {
     denied: pathRefusal ?? (await invalid()),
     needsPerson: person?.refused ?? null,
@@ -831,15 +839,53 @@ async function applyToGit(
   if (!base) return refused(400, 'config_base_unknown', `The config has no version "${change.base}".`, { base: change.base });
   const atBase = await statesAt(base, changedPaths(planned));
   // A git-served workspace holds nothing (P4.4): every check refuses as before.
-  const denied = missingRemoves(planned, atBase, change.base) ?? (await checkAt(actor, project, change, planned, atBase, base, { ...opts, hold: undefined }, true, null)).denied;
-  if (denied) return denied;
-  return configWriterFor(git).applyChange({
+  const missing = missingRemoves(planned, atBase, change.base);
+  if (missing) return missing;
+  const checked = await checkAt(actor, project, change, planned, atBase, base, { ...opts, hold: undefined }, true, null);
+  if (checked.denied) return checked.denied;
+  // Read before the commit, so a save that changes no listed agent does no work after it.
+  const unlisted = await changedAgentAccounts(project, checked.before, checked.compiled);
+  const result = await configWriterFor(git).applyChange({
     files: planned.files.map(({ path, content }) => ({ path, content })),
     removes: planned.removes,
     base: change.base,
     author: { ...gitAuthorKind(actor, opts), label: 'Kortix' },
     message: change.message,
   });
+  if (result.status === 'applied') await unlistChangedAgents(project, unlisted);
+  return result;
+}
+
+/** Take `unlisted` (service accounts) off every App allow-list of the project (AD90); a failure is logged, the save stands. */
+async function unlistChangedAgents(project: ConfigStoreProject, unlisted: readonly string[]): Promise<void> {
+  if (unlisted.length === 0) return;
+  try {
+    await (await import('../../apps/access')).removeAgentsFromAppAllowLists(project.projectId, [...unlisted]);
+  } catch (err) {
+    logger.warn(`[config-change] removing changed agents from the App allow-lists of project ${project.projectId} failed`, {
+      error: err instanceof Error ? err.name : typeof err,
+    });
+  }
+}
+
+/**
+ * AD90 (Strix review 5): on a git-served workspace, the agents the change
+ * removes or declares new leave every App allow-list once it is saved, as
+ * `keepConfigGrantsInLine` does on the config volume: their kept service
+ * accounts. Both sides must have compiled (an unread side declares nothing).
+ * A failed read lists none: the connector sync prunes by the declared names.
+ */
+async function changedAgentAccounts(project: ConfigStoreProject, before: CompiledVersion, after: CompiledVersion): Promise<string[]> {
+  if (!before.valid || !after.valid) return [];
+  const grantsBefore = grantsOf(before);
+  const grantsAfter = grantsOf(after);
+  if ([...grantsBefore.keys(), ...grantsAfter.keys()].every((name) => grantsBefore.has(name) === grantsAfter.has(name))) return [];
+  try {
+    return await (await import('./config-grant-upkeep')).declarationChangedAccounts(project.projectId, grantsBefore, grantsAfter);
+  } catch (err) {
+    logger.warn(`[config-change] reading the changed agents of project ${project.projectId} failed`, { error: err instanceof Error ? err.name : typeof err });
+    return [];
+  }
 }
 
 /**
@@ -1031,9 +1077,18 @@ async function applyToVolume(
       // `noop`: Platinum kept the head, which equals the change; nothing new to record.
       if (result.version.id !== on.id) {
         // The texts before the save are the base's only when the save landed on the base.
-        await afterSave(cv, result, record, planned, manifestPath, opts, on.id === base.id ? atBase : null);
+        // Strix review 15: a person's own save approves the connector servers it declares (connectors/server-pin.ts).
+        const owner = ownerCaller(actor, opts);
+        const approved =
+          owner !== null && owner !== 'system'
+            ? await (await import('./creator-reach')).declaredServerMoves(before.manifest?.content ?? null, compiled.manifest?.content ?? null, before.valid)
+            : null;
+        await afterSave(cv, result, record, planned, manifestPath, opts, on.id === base.id ? atBase : null, approved);
         // `path_access` on, or a seeded workspace with it off: the config grants follow what the change added, removed or renamed (A2.3, AD19, T16).
         if (loadPrincipal && access) await keepGrantsAfterSave(cv, result.version.id, project, actor, opts, loadPrincipal, access, { planned, atBase, before, compiled, manifestPath });
+        // AD90 (Strix review 9): off on a workspace never seeded, no grant upkeep runs, but an App allow-list still
+        // drops each agent the change removes or declares new, as on a git-served workspace.
+        else await unlistChangedAgents(project, await changedAgentAccounts(project, before, compiled));
         // After the grants (trap T36): the fan-out reads each box's view, so one notice carries the version and its grants.
         notifyConfigVersionSaved(cv.projectId!, result.version.id, 'config-change');
       }
@@ -1521,6 +1576,10 @@ async function checkChange(
     ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal(), remains, callerText, named, baseFiles }, grantsBefore, grantsAfter)
     : await todaysAccessRefusal(before, after, planned, ask, grantsBefore, grantsAfter, manifestPath);
   if (access) return access;
+  // Strix reviews 14 and 15: a session points no connector at a server no person approved, as on the connector route.
+  // Here, so every save path asks it: `path_access` on or off, the config volume or git.
+  const server = await serverRefusal(await configPrincipalKindOf(actor), projectId, before, after, new Set(changedPaths(planned)));
+  if (server) return { refused: server, access: true, holdable: true };
   // Check 4, `path_access` on: a private account an agent's `accounts` gains needs its owner (account-owner.ts).
   // Before the ceiling, which refuses every agent's change of `accounts`: a held change names who must accept it.
   if (principal && owner !== 'system') {
@@ -1626,10 +1685,19 @@ async function sectionRefusal(
   grantsBefore: ReturnType<typeof grantsOf>,
   grantsAfter: ReturnType<typeof grantsOf>,
   ownFile: { before: ReadonlySet<string>; after: ReadonlySet<string> } | undefined,
+  /** Create actions this change does not satisfy (AD89, a binding beyond reach): only their writer counts. */
+  writeOnly?: ReadonlySet<string>,
 ): Promise<PersonRefusal | null> {
   for (const action of sectionActionsOf(before, after, grantsBefore, grantsAfter, ownFile)) {
-    const verdict = verdicts.get(action) ?? (await ask(action));
-    if (!verdict.allowed) return ownFile && TOKEN_SCOPE_REASONS.has(verdict.reason) ? scopeDenied(deny(action, verdict)) : accessDenied(deny(action, verdict));
+    const writer = CREATE_SATISFIED_BY.get(action);
+    const asked = writeOnly?.has(action) && writer ? writer : action;
+    let verdict = verdicts.get(asked) ?? (await ask(asked));
+    // AD89: a create a writer also makes (`CREATE_SATISFIED_BY`).
+    if (!verdict.allowed && writer && asked === action) {
+      const write = verdicts.get(writer) ?? (await ask(writer));
+      if (write.allowed) verdict = write;
+    }
+    if (!verdict.allowed) return ownFile && TOKEN_SCOPE_REASONS.has(verdict.reason) ? scopeDenied(deny(asked, verdict)) : accessDenied(deny(asked, verdict));
   }
   return null;
 }
@@ -1743,20 +1811,269 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   };
   const unseen = await unseenDeclaration(input, root, moved, allowed);
   if (unseen) return { refused: unseen, access: true, holdable: false };
+  // AD89: a person who creates but may not write stays within their own reach
+  // ({@link beyondCreatorReach}). Beyond it, the manage their creations gave
+  // them counts for nothing and nothing is created: the change is held. The
+  // person who accepts a suggestion is asked the same: an author never
+  // accepts their own line beyond reach with the manage their creation gave.
+  const written = new Set(needs.flatMap(({ path }) => fileAgents(path, levelTreePath(path, root), facts)));
+  const beyond = await beyondCreatorReach(input, grantsBefore, grantsAfter, allowed, written);
+  // AD89 (Strix reviews 11 and 15): beyond its author's reach, a change is decided on the grants and general access
+  // rows that count beyond that reach ({@link countedBeyondReach}): the manage a creation gave counts for nothing, and
+  // a write or manage nobody who may write every such file gave reads as read, on every path of the change.
+  const levelFacts = beyond ? { ...facts, ...(await countedBeyondReach(input, principal, beyond)) } : facts;
   // A seeded agent's root sections follow its level at the file, not the automerge flag (A3.3).
   const sectionLevel = (path: string) =>
     sectionFileLevel(principal.kind, automerge, principal.kind === 'agent' && facts.seeded ? writeLevel(path, facts) : null, principal.othersReach === true);
-  const levelOf = (path: string) => (sections.has(path) ? sectionLevel(path) : writeLevel(path, facts));
-  const short = decideWrite(needs, levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
+  // On the file of an agent the change gives beyond its author's reach, the author reads it unless a counted grant gives write.
+  const beyondAgent = beyond?.agent?.target ?? null;
+  const capped = (path: string) => beyondAgent !== null && fileAgents(path, levelTreePath(path, root), facts).includes(beyondAgent);
+  const levelOf = (path: string) => {
+    if (sections.has(path)) return sectionLevel(path);
+    const level = writeLevel(path, levelFacts);
+    if (!capped(path) || level === 'none') return level;
+    return level === 'write' || level === 'manage' ? level : 'read';
+  };
+  const created = input.accept || beyond ? new Set<string>() : await createdByPermission(input, root, needs, allowed);
+  const short = decideWrite(needs.filter((n) => !created.has(n.path)), levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
   if (short) {
     const unseen = !input.named(short.path) && !(await readsPath(input, root)(short.path));
-    const refusal = unseen ? unsharedFileRefusal() : levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after));
+    const refusal = unseen ? unsharedFileRefusal() : levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after), beyond ? reachWords(beyond) : '');
     return { refused: refusal, access: true, holdable: short.level !== 'none', blind: planned.files.some((f) => opensNothing(f.path, facts)) };
   }
   // AD39: read on each skill and file the change gives an agent, at any level the writer has. Held like a level refusal.
   const unread = await readRefusal(input, root, allowed);
   if (unread) return { refused: unread, access: true, holdable: true };
-  return sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFileOf(before, after, root));
+  // A connector that binds a secret beyond the writer's reach, or uses a provider only an administrator adds, is no
+  // create: it asks `project.connector.write`.
+  // AD91: a new connector's own file takes section rights, so this is where its creator is held: the refusal says why.
+  const writeOnly = beyond?.binding || beyond?.provider ? new Set([PROJECT_ACTIONS.PROJECT_CONNECTOR_CREATE]) : undefined;
+  const held = await sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFileOf(before, after, root), writeOnly);
+  return held && writeOnly && beyond && held.refused.action === PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE
+    ? { ...held, refused: { ...held.refused, error: `${held.refused.error}${reachWords(beyond)}` } }
+    : held;
+}
+
+/**
+ * Strix reviews 14 and 15: a session's save (an agent's, or one that acts as
+ * its person: `kind`) that points a connector at a server no person approved
+ * (creator-reach.ts `connectorServerBeyondAgent`), the repository spec file
+ * a connector reads its server from included (`written`), is held for a
+ * person who manages connectors, as the connector route refuses an agent
+ * caller (`custom_connector_needs_human`). A person's own save, an accepted
+ * suggestion included, is that approval.
+ */
+async function serverRefusal(
+  kind: ConfigPrincipalKind,
+  projectId: string,
+  before: CompiledVersion,
+  after: CompiledVersion,
+  written: ReadonlySet<string>,
+): Promise<ConfigChangeRefused | null> {
+  if (kind !== 'agent' && kind !== 'borrowed') return null;
+  const beforeText = before.manifest?.content ?? null;
+  const afterText = after.manifest?.content ?? null;
+  if (beforeText === afterText && written.size === 0) return null;
+  const { connectorServerBeyondAgent } = await import('./creator-reach');
+  const beyond = await connectorServerBeyondAgent(projectId, beforeText, afterText, written);
+  if (!beyond) return null;
+  return refused(
+    403,
+    'custom_connector_needs_human',
+    `Connector "${beyond.connector}" takes its server from ${beyond.server}, which no person in this workspace approved yet. ` +
+      'A person who manages connectors (an owner, admin or manager) accepts this change.',
+    { action: PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE },
+  );
+}
+
+/**
+ * AD89 (Strix reviews 11, 14 and 15): the grants and general access rows of
+ * `principal` as they count for a change beyond its author's reach. The
+ * manage a creation gave its creator (`isCreatorGrant`) goes. A row at write
+ * or manage, of any principal (the author, a team, a role, the workspace),
+ * keeps its level only when a person who may write what the change gives
+ * beyond reach made it (`project.agent.write` for an agent's lines,
+ * `project.connector.write` for a connector's), or the path access seed did
+ * (`seed`, no granter). Any other such row reads as read: one the author made
+ * (a share to their own team, general access), one Kortix made (`system`),
+ * one a person who may not write it made (a creator who passes their
+ * creation's manage on), and one whose granter is not known (fail closed). A
+ * read row stays as it is: read never writes.
+ */
+async function countedBeyondReach(
+  input: AccessInput,
+  principal: Pick<ConfigAccessFacts, 'grants' | 'general'>,
+  beyond: CreatorReachExcess,
+): Promise<Pick<ConfigAccessFacts, 'grants' | 'general'>> {
+  const author = input.actor.userId;
+  const writes = (row: { level: string }) => row.level === 'write' || row.level === 'manage';
+  const grants = principal.grants.filter((grant) => !isCreatorGrant(grant, author));
+  const general = principal.general ?? null;
+  const rows = [...grants, ...(general?.rows ?? [])];
+  const ids = rows.filter((row) => writes(row) && row.grantId && row.source !== 'system').map((row) => row.grantId!);
+  const granters = await configGrantGranters(ids);
+  const needs = [...(beyond.agent ? [CREATOR_WRITE_ACTION.agent] : []), ...(beyond.binding || beyond.provider ? [CREATOR_WRITE_ACTION.connector] : [])];
+  const project = { type: 'project' as const, id: input.project.projectId };
+  const trusted = new Map<string, boolean>();
+  for (const granter of new Set(granters.values())) {
+    if (granter === null || granter === author) continue;
+    const actor = actorForUser(granter, input.actor.accountId);
+    trusted.set(granter, (await Promise.all(needs.map(async (action) => (await authorize(actor, action, project)).allowed))).every(Boolean));
+  }
+  const counts = (row: { grantId?: string; source?: string }) => {
+    if (row.source === 'system' || !row.grantId || !granters.has(row.grantId)) return false;
+    const granter = granters.get(row.grantId)!;
+    return granter === null ? row.source === 'seed' : granter !== author && trusted.get(granter) === true;
+  };
+  const counted = <T extends { level: string; grantId?: string; source?: string }>(row: T): T => (!writes(row) || counts(row) ? row : { ...row, level: 'read' });
+  return { grants: grants.map(counted), ...(general ? { general: { ...general, rows: general.rows.map(counted) } } : {}) };
+}
+
+/**
+ * A config grant an AD89 creation gave its creator (`keepConfigGrantsInLine`):
+ * Kortix made it (`system`), it is the person's own, at manage, on one file.
+ * The workspace creator's `/Config` grant (`startPathAccess`) is not one.
+ */
+function isCreatorGrant(grant: ConfigAccessFacts['grants'][number], userId: string): boolean {
+  return grant.principalType === 'user' && grant.principalId === userId && grant.source === 'system' && grant.level === 'manage' && grant.path !== CONFIG_TREE_ROOT;
+}
+
+/**
+ * Drive-style Access Plan AD89, Strix findings 6 and 7: what a person who
+ * creates through a create permission, but may not write, gives beyond their
+ * own reach ({@link loadCreatorReach}, creator-reach.ts):
+ * - `agent`: without `project.agent.write`, the first agent line the change
+ *   adds that the person does not hold (`findGrantEscalation`, AD20/AD28).
+ *   `secrets: all`, `connectors: all` and `apps: all` are always beyond.
+ * - `binding`: without `project.connector.write`, the first connector whose
+ *   `auth.secret` the change sets to a secret the person may not read.
+ * - `provider`: without `project.connector.write`, the first connector the
+ *   change adds with a provider only an administrator adds (`channel`, `app`,
+ *   `computer`; connectors/creator-providers.ts), as the connector route.
+ * Null: the change is within reach, or the writer may write both. Only a
+ * person and a session that acts as its person are asked; an agent writer
+ * keeps its own rule. The reach is read only when the change adds a line or a
+ * binding at all.
+ *
+ * `written`: the agents whose files the change writes. Each one's whole grant
+ * is compared, not only the lines the change adds (Strix review 7): a line a
+ * manager gave the agent since its creation is beyond its creator too, so the
+ * manage creating it gave them no longer edits it.
+ */
+async function beyondCreatorReach(
+  input: AccessInput,
+  grantsBefore: ReturnType<typeof grantsOf>,
+  grantsAfter: ReturnType<typeof grantsOf>,
+  allowed: (action: string) => Promise<boolean>,
+  written: ReadonlySet<string>,
+): Promise<CreatorReachExcess | null> {
+  if (input.principal.kind !== 'person' && input.principal.kind !== 'borrowed') return null;
+  const agentWriter = await allowed(CREATOR_WRITE_ACTION.agent);
+  const connectorWriter = await allowed(CREATOR_WRITE_ACTION.connector);
+  if (agentWriter && connectorWriter) return null;
+  const [{ findGrantEscalation }, { AGENT_DEFAULT_CEILING }, { loadCreatorReach, boundSecretsOf, bindingBeyondReach, connectorBeyondCreatorReach }] = await Promise.all([
+    import('../../iam/grant-escalation'),
+    import('../../iam/agent-principal'),
+    import('./creator-reach'),
+  ]);
+  const base = written.size === 0 ? grantsBefore : new AgentGrantMap([...grantsBefore].filter(([agent]) => !written.has(agent)), grantsBefore.governance);
+  const escalationWith = (writer: AgentGrant) =>
+    findGrantEscalation({ writer, writerMayPerform: allowed, allPermissions: AGENT_DEFAULT_CEILING, before: base, after: grantsAfter });
+  const boundBefore = boundSecretsOf(input.before.manifest?.content ?? null);
+  const boundAfter = boundSecretsOf(input.after.manifest?.content ?? null);
+  // With nothing in reach: a change that adds no line and binds nothing new is within every reach.
+  const nothing: AgentGrant = { agent: 'creator', permissions: 'all', connectors: [], env: [], apps: [] };
+  const mayEscalate = !agentWriter && (await escalationWith(nothing)) !== null;
+  const mayBind = !connectorWriter && bindingBeyondReach(boundBefore, boundAfter, new Set()) !== null;
+  // Strix reviews 4 and 5: a provider only an administrator adds, or the slug of a built-in, reserved or existing
+  // connector, is beyond every creator's reach, as on the connector route.
+  const provider = connectorWriter
+    ? null
+    : await connectorBeyondCreatorReach(input.project.projectId, input.before.manifest?.content ?? null, input.after.manifest?.content ?? null);
+  if (!mayEscalate && !mayBind) return provider ? { agent: null, binding: null, provider } : null;
+  const reach = await loadCreatorReach({
+    projectId: input.project.projectId,
+    accountId: input.actor.accountId,
+    userId: input.actor.userId,
+    allowed,
+    afterManifest: input.after.manifest?.content ?? null,
+  });
+  const agent = mayEscalate ? await escalationWith(reach.writer) : null;
+  const binding = mayBind ? bindingBeyondReach(boundBefore, boundAfter, reach.secretNames) : null;
+  return agent || binding || provider ? { agent, binding, provider } : null;
+}
+
+/** What a creator's change gives beyond their reach ({@link beyondCreatorReach}): each part null when in reach. */
+interface CreatorReachExcess {
+  agent: GrantEscalation | null;
+  binding: { connector: string; secret: string } | null;
+  provider: import('./creator-reach').ConnectorBeyondReach | null;
+}
+
+/**
+ * The sentence a change beyond its creator's reach ends with (AD89): what it
+ * gives, and that the manage the person holds from creating a file does not
+ * count for it.
+ */
+function reachWords(beyond: CreatorReachExcess): string {
+  const noun: Record<string, [string, string]> = {
+    permissions: ['the permission', 'every permission'],
+    connectors: ['the connector', 'every connector'],
+    secrets: ['the secret', 'every secret'],
+    apps: ['the App', 'every App'],
+  };
+  const gives = (e: GrantEscalation) => {
+    const words = noun[e.dimension];
+    if (!words) return e.dimension === 'governance' ? 'more than the default agent grant' : 'a policy set change';
+    return e.item === 'all' ? words[1] : `${words[0]} ${e.item}`;
+  };
+  const what = beyond.agent
+    ? `It gives agent "${beyond.agent.target}" ${gives(beyond.agent)}, which its author may not use.`
+    : beyond.binding
+      ? `Connector "${beyond.binding.connector}" uses the secret ${beyond.binding.secret}, which its author may not read.`
+      : beyond.provider!.why === 'provider'
+        ? `Connector "${beyond.provider!.connector}" uses the provider ${beyond.provider!.provider}, which only a connector administrator adds.`
+        : beyond.provider!.why === 'spec'
+          ? `Connector "${beyond.provider!.connector}" takes its server from the repository file ${beyond.provider!.spec}, which only a connector administrator adds.`
+          : `Connector "${beyond.provider!.connector}" takes the name of a built-in, reserved or existing connector, which only a connector administrator changes.`;
+  return ` ${what} The manage its author holds from creating a file does not cover that (AD89).`;
+}
+
+/**
+ * Drive-style Access Plan AD89 (refines AD44): the paths of a change that a
+ * person creates through a create permission, so their level asks nothing.
+ * A path counts when the base holds no file there (`statesAt` reads null), it is
+ * a new agent's file or prompt ({@link createdKindOf}), and the writer holds
+ * `project.agent.create`. A new connector is no path here (AD91): its own
+ * file, written with its import entry, takes section rights
+ * ({@link sectionFiles}), where its entry asks `project.connector.create`; any
+ * other new file in the `connectors` folder is no connector and asks its
+ * level. The caller asks this only for a change within
+ * the writer's own reach ({@link beyondCreatorReach}): one beyond it creates
+ * nothing and keeps every need. Only a person and a session that acts as
+ * its person create this way; an agent writer keeps its own rule (B5). The
+ * creator then manages the new file only (AD19, `keepConfigGrantsInLine`).
+ */
+async function createdByPermission(
+  input: AccessInput,
+  root: string,
+  needs: readonly WriteNeed[],
+  allowed: (action: string) => Promise<boolean>,
+): Promise<Set<string>> {
+  const created = new Set<string>();
+  if (input.principal.kind !== 'person' && input.principal.kind !== 'borrowed') return created;
+  // AD85 (Strix review 17): a My Kortix session another person reaches is capped at read, so it creates nothing directly.
+  if (input.principal.kind === 'borrowed' && input.principal.othersReach) return created;
+  // `statesAt`: a path the base does not hold reads null; a file too large to read is `[null, null, mode]` and exists.
+  const isNew = (path: string) => input.atBase.has(path) && input.atBase.get(path) === null;
+  // A new agent: its agent file is new. Its prompt file is new with it; a prompt added to an existing agent is no create.
+  const newAgents = new Set(
+    input.planned.files.filter((f) => agentOfTree(treePath(f.path, root)) !== null && isNew(f.path)).map((f) => levelTreePath(f.path, root)),
+  );
+  const candidates = needs.filter((n) => !n.shared && !n.declares && isNew(n.path) && createdKindOf(n.path, root) === 'agent' && newAgents.has(levelTreePath(n.path, root)));
+  if (candidates.length === 0 || !(await allowed(PROJECT_ACTIONS.PROJECT_AGENT_CREATE))) return created;
+  for (const c of candidates) created.add(c.path);
+  return created;
 }
 
 /** The agents and skills each side of a change declares, with their files, as the read scope hides them; null when a side cannot decide them. */
@@ -2201,6 +2518,7 @@ function misplacedResourceRefusal(before: CompiledVersion, after: CompiledVersio
  * the skill folders and files it gives an agent (`reads`, {@link readsGiven}).
  */
 async function suggestionRequirements(
+  projectId: string,
   before: CompiledVersion,
   after: CompiledVersion,
   planned: PlannedChange,
@@ -2214,7 +2532,14 @@ async function suggestionRequirements(
   const paths = withRedeclared(writeNeeds(planned, sections, root, atBase), moved)
     .filter((n) => !sections.has(n.path))
     .map((n) => ({ tree: treePath(n.path, root), need: n.need }));
-  const actions = sectionActionsOf(before, after, grantsOf(before), grantsOf(after), ownFileOf(before, after, root));
+  const sectionActions = sectionActionsOf(before, after, grantsOf(before), grantsOf(after), ownFileOf(before, after, root));
+  // AD89: a change that binds a secret to a connector is no create; accepting it asks the connector write.
+  // Strix reviews 4 and 5: so does a connector no creator may add (its provider, or a built-in or taken slug).
+  const { boundSecretsOf, bindingBeyondReach, connectorBeyondCreatorReach } = await import('./creator-reach');
+  const binds =
+    bindingBeyondReach(boundSecretsOf(before.manifest?.content ?? null), boundSecretsOf(after.manifest?.content ?? null), new Set()) !== null ||
+    (await connectorBeyondCreatorReach(projectId, before.manifest?.content ?? null, after.manifest?.content ?? null)) !== null;
+  const actions = binds ? [...new Set(sectionActions.map((action) => (CREATE_SATISFIED_BY.get(action) ?? action)))] : sectionActions;
   const [{ resourcesWritten }, declared] = await Promise.all([import('../lib/project-resources'), declaredBySides(before, after)]);
   const resources = declared ? resourcesWritten(declared, [...changedPaths(planned), ...moved.map(({ path }) => path)], root) : { agents: ['*'], skills: ['*'] };
   // AD39: read on each skill and file the change gives an agent.
@@ -2481,7 +2806,15 @@ function levelWords(level: string): string {
  * 403 `config_level_insufficient` (or {@link REMOVAL_NEEDS_MANAGE} for AD37): the first path below its need, the level
  * it needs and the level the writer has, and why.
  */
-function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: boolean, needs: readonly WriteNeed[], manifest: ReadonlySet<string>): ConfigChangeRefused {
+function levelRefusal(
+  short: WriteShortfall,
+  facts: WriteLevelFacts,
+  section: boolean,
+  needs: readonly WriteNeed[],
+  manifest: ReadonlySet<string>,
+  /** AD89: why a creator's manage did not count ({@link reachWords}); empty for any other change. */
+  reach = '',
+): ConfigChangeRefused {
   // The tree path the level was asked at (`writeLevel`): an agent's prompt at its agent file.
   const at = levelTreePath(short.path, facts.root);
   // The agent the path belongs to: the one the writer does not hold first (a `prompt_file` may name several).
@@ -2514,7 +2847,7 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
   const what = section ? `${short.tree} (its sections)` : short.tree;
   // AD37: `sharedRemovalNeeds` marks a need it raised to manage `shared`; a need of manage of its own (AD13) is not marked.
   const removal = short.need === 'manage' && needs.some((n) => n.path === short.path && n.shared);
-  return refused(403, removal ? REMOVAL_NEEDS_MANAGE : 'config_level_insufficient', `Saving this change needs ${short.need} on ${what}. Its author has ${levelWords(short.level)} there.${why}`, {
+  return refused(403, removal ? REMOVAL_NEEDS_MANAGE : 'config_level_insufficient', `Saving this change needs ${short.need} on ${what}. Its author has ${levelWords(short.level)} there.${why}${reach}`, {
     action: treeWriteAction(short.tree, facts.root),
     paths: [short.path],
   });
@@ -2653,6 +2986,8 @@ async function afterSave(
   opts: ApplyConfigChangeOptions,
   /** Each changed path's state in the version the save landed on; null when that is not the change's base (unknown). */
   atBase: Map<string, FileState | null> | null,
+  /** The connector server moves a person's save approved (`declaredServerMoves`); null: none. */
+  approvedServers: ReadonlyMap<string, import('../../connectors/server-pin').SlugApproval> | null = null,
 ): Promise<void> {
   const projectId = cv.projectId!;
   const version = result.version;
@@ -2676,7 +3011,7 @@ async function afterSave(
     return { before: state === null ? null : (state[0] ?? undefined), after: planned.files.find((f) => f.path === path)?.content ?? null };
   };
   void import('../lib/config-version-effects')
-    .then(({ afterConfigVersionSaved }) => afterConfigVersionSaved(projectId, version.id, changedPaths(planned), texts))
+    .then(({ afterConfigVersionSaved }) => afterConfigVersionSaved(projectId, version.id, changedPaths(planned), texts, approvedServers))
     .catch(log('starting the after-version steps'));
 }
 
@@ -2715,7 +3050,8 @@ async function keepGrantsAfterSave(
       topEntries: () => listConfigTopEntries(cv, version),
       grantsBefore: grantsOf(before),
       grantsAfter,
-      creator: await creatorOf(actor, opts, principal),
+      agentsRead: before.valid && compiled.valid,
+      creator: await creatorOf(actor, opts, principal, access.on),
       seeded: access.seeded,
       on: access.on,
       // A renamed agent's grants move only where the writer may share (AD18); Kortix itself moves every grant.
@@ -2751,12 +3087,20 @@ async function keepGrantsAfterSave(
 }
 
 /** Who a new agent file's manage grant goes to (AD19): a person, an agent or a service account; none for Kortix or My Kortix. */
-async function creatorOf(actor: Actor, opts: ApplyConfigChangeOptions, principal: NonNullable<ConfigPrincipalLoader>): Promise<ConfigCreator | null> {
+async function creatorOf(
+  actor: Actor,
+  opts: ApplyConfigChangeOptions,
+  principal: NonNullable<ConfigPrincipalLoader>,
+  on = false,
+): Promise<ConfigCreator | null> {
   const c = actor.credential;
   if (opts.system || c.kind === 'sandbox') return null;
-  const { kind } = await principal();
+  const { kind, othersReach } = await principal();
   if (kind === 'person') return { type: 'user', id: actor.userId };
-  if (kind === 'borrowed') return null;
+  // AD89 with `path_access` on: a My Kortix session creates a new agent or connector file for the person who started
+  // it (`createdByPermission`), so that person manages the new file. Flag off: no creator, as before.
+  // AD85 (Strix review 17): a session another person reaches creates nothing directly, so it names no creator.
+  if (kind === 'borrowed') return on && othersReach !== true ? { type: 'user', id: actor.userId } : null;
   const serviceAccountId = c.kind === 'agent_session' || c.kind === 'service_account' ? c.serviceAccountId : null;
   return serviceAccountId ? { type: 'agent', id: serviceAccountId } : null;
 }

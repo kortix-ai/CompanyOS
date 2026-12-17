@@ -1,6 +1,7 @@
 import { projectSpaces, serviceAccounts } from '@kortix/db';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Actor } from '../iam/actor';
+import { readerOf, userIsGuestIn } from '../iam/authorize';
 import { accountMemberRow } from '../iam/membership-read';
 import { db } from '../shared/db';
 import { isHumanCaller } from '../connectors/share';
@@ -14,10 +15,15 @@ export async function triggerReaderPrincipal(
 ): Promise<TriggerReaderPrincipal> {
   if (!actor) return { kind: 'none' };
   if (isHumanCaller({ credentialKind: actor.credential.kind, boundSessionId: bound })) {
-    return { kind: 'human', member: (await accountMemberRow(actor.accountId, actor.userId)).length > 0 };
+    const [rows, guest] = await Promise.all([accountMemberRow(actor.accountId, actor.userId), userIsGuestIn(actor.userId, actor.accountId, projectId)]);
+    // AD88 (Strix review 3): `humans: members` is everyone in the workspace, which a guest is not part of.
+    return { kind: 'human', member: rows.length > 0 && !guest };
   }
   const credential = actor.credential;
   if (credential.kind !== 'agent_session' && credential.kind !== 'service_account') return { kind: 'none' };
+  // AD88 (Strix review 22): a credential that reads as a guest (`readerOf`: a guest's session, or a token whose chain a
+  // guest reached) carries no reader standing of its agent: the guest reads only what is shared with them by name.
+  if ((await readerOf({ userId: actor.userId, accountId: actor.accountId, projectId, bound })).guest) return { kind: 'none' };
   const [identity] = await db.select({ name: serviceAccounts.agentName }).from(serviceAccounts).where(and(
     eq(serviceAccounts.serviceAccountId, credential.serviceAccountId),
     eq(serviceAccounts.accountId, actor.accountId),

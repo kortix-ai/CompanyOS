@@ -162,12 +162,12 @@ describe('the connector reach a session inherits down its spawn line', () => {
     expect(lineage.channelSlugs).toEqual(['kortix_slack']);
     expect(lineage.ancestorGrants).toEqual([GRANT('mykortix', ['github'])]);
     // The walk reads the line; the predicate uses only the caller's own agent's entries.
-    const named = { agentGrant: GRANT('compliance-officer', []), channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: lineage.ancestorGrants };
+    const named = { subject: null, sessionId: null, agentGrant: GRANT('compliance-officer', []), channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: lineage.ancestorGrants };
     expect(principalMayUseConnector(named, 'kortix_slack')).toBe(true);
     expect(principalMayUseConnector(named, 'github')).toBe(false);
     // A same-agent child (a built-in, a fork) still reaches the line's grant.
     const colleague = await sessionConnectorLineage(PROJECT, COLLEAGUE);
-    expect(principalMayUseConnector({ agentGrant: GRANT('mykortix', []), inheritedGrants: colleague.ancestorGrants }, 'github')).toBe(true);
+    expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: GRANT('mykortix', []), inheritedGrants: colleague.ancestorGrants }, 'github')).toBe(true);
     // The inheritance is transitive: the named child's own child reaches it too.
     const below = await sessionConnectorLineage(PROJECT, BELOW_NAMED);
     expect(below.channelSlugs).toEqual(['kortix_slack']);

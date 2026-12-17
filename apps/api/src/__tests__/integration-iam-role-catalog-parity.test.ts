@@ -108,7 +108,9 @@ describe.if(hasDatabase)('canonical RBAC seed == the code it replaces', () => {
     // Session inventory enumeration is independent of transcript access (#13254).
     // Then `project.config.automerge` (20261202140515082), seeded into every role
     // that held `project.gitops.merge` when it ran (see the test below).
-    expect(seeded).toHaveLength(89);
+    // Then `project.agent.create` and `project.connector.create`
+    // (20261217065313000, AD89).
+    expect(seeded).toHaveLength(91);
     expect(seeded).toContain('project.session.list');
     for (const key of ['member', 'manager']) {
       expect(await systemRoleActions(key, 'project')).not.toContain('project.session.list');
@@ -178,7 +180,8 @@ describe.if(hasDatabase)('canonical RBAC seed == the code it replaces', () => {
     // (20261020130102200). Manager +4, member +3 project.artifact.* (manage is
     // the manager's alone) (20261024055005000).
     // Manager +1: project.config.automerge, beside project.gitops.merge (20261202140515082).
-    expect([manager.length, member.length]).toEqual([57, 21]);
+    // Both +2: project.agent.create, project.connector.create (20261217065313000, AD89).
+    expect([manager.length, member.length]).toEqual([59, 23]);
     expect(member.filter((a) => !manager.includes(a))).toEqual([]);
     // The floor role is read + RUN: it starts sessions and fires triggers, and
     // holds project.agent.read (a grant cannot ADD a permission, so without this

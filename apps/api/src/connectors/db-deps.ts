@@ -105,6 +105,7 @@ import { makeDbGatewayDeps } from './db-deps-gateway';
 import {
   resolveAccountHolder,
   resolveAdmin,
+  resolveConnectorCreator,
   resolveConnectionsManager,
   resolvePrincipal,
   resolveProjectPrincipal,
@@ -142,6 +143,7 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
   featureFlagEnabled: projectFeatureFlagEnabled,
   discordAvailable: discordConfigured,
   resolveAdmin,
+  resolveConnectorCreator,
   resolveConnectionsManager,
   resolveAccountHolder,
   sessionVisibleTo,
@@ -150,9 +152,9 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
   listConnectors,
   // The manual "Sync" button re-pulls catalogs unconditionally (force) — the
   // user is explicitly asking to refresh, e.g. an MCP server gained new tools.
-  syncConnectors: (projectId, accountId) => {
+  syncConnectors: (projectId, accountId, opts) => {
     invalidateProjectMirror(projectId);
-    return syncProjectConnectors(projectId, accountId, { force: true });
+    return syncProjectConnectors(projectId, accountId, { force: true, ...(opts?.approveServerMoves ? { serverMovesApproved: 'all' as const } : {}) });
   },
   createConnector: async (projectId, accountId, draft, _actorUserId, writer) =>
     (await createComputerConnector(projectId, accountId, draft)) ??
@@ -313,6 +315,8 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
       visibility: session?.visibility ?? (agentPrincipal ? 'project' : 'private'),
       agentPrincipal: agentPrincipal ?? null,
       includeNotConnected: true,
+      // AD88 (Strix review 11): a session that acts for a guest alone lists what its calls reach.
+      audienceSession: sessionId ? { sessionId, callerIds: [agentPrincipal?.onBehalfOfUserId, userId] } : null,
     });
     if (entitled.length === 0) return [];
     // The listing rule is Settings → Connectors' (`listedConnectorAccounts` in

@@ -2,6 +2,7 @@
 
 import { backendApi, type ApiClientOptions } from '../../http/api-client';
 import { unwrap, type AccountRole, type ProjectRole } from './shared';
+import type { AgentShareWarning } from './assignments';
 
 /** @deprecated Use `WorkspaceGroupAccessSource`. Kept permanently. */
 export interface ProjectGroupAccessSource {
@@ -503,7 +504,7 @@ export async function createWorkspaceResourceGrant(
   },
 ) {
   return unwrap(
-    await backendApi.post<{ grant_id: string }>(`/workspaces/${projectId}/resource-grants`, {
+    await backendApi.post<{ grant_id: string; warning?: AgentShareWarning }>(`/workspaces/${projectId}/resource-grants`, {
       resource_type: input.resourceType,
       resource_id: input.resourceId,
       principal_type: input.principalType,

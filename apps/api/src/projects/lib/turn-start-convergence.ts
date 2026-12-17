@@ -170,6 +170,7 @@ async function resolveDesiredReleaseFor(target: SessionTarget, sessionId: string
     baseRef: target.baseRef,
     sessionAgent: target.agentName,
     sessionOwner: target.createdBy,
+    session: { sessionId, accountId: target.accountId, agentName: target.agentName },
     repositoryAccess: repositoryAccessFromSessionMetadata(target.sessionMetadata),
     // A gate read is not an assignment. The daemon's own descriptor request
     // records it, and only that request persists a re-point.
@@ -179,8 +180,14 @@ async function resolveDesiredReleaseFor(target: SessionTarget, sessionId: string
 }
 
 /** The views a session's desired release depends on, with `path_access` on; null (no query) with it off. */
-function desiredViewsKey(target: SessionTarget): Promise<string | null> {
-  return sessionViewsKey({ projectId: target.projectId, manifestPath: target.manifestPath, metadata: target.projectMetadata }, target.agentName, target.createdBy);
+function desiredViewsKey(target: SessionTarget, sessionId: string): Promise<string | null> {
+  // AD88 (Strix review 14): a session a guest reached keys the guest's view (`guestReachedView`).
+  return sessionViewsKey(
+    { projectId: target.projectId, manifestPath: target.manifestPath, metadata: target.projectMetadata },
+    target.agentName,
+    target.createdBy,
+    { sessionId, accountId: target.accountId, agentName: target.agentName },
+  );
 }
 
 /** One api process's memo of the desired release per `(project, base ref, agent, access, owner)` (and views, `path_access` on). */
@@ -222,7 +229,7 @@ export function createDesiredReleaseCache(
     enableInTests: opts.enableInTests,
   });
   return {
-    get: async (target, sessionId) => memo(target, sessionId, await desiredViewsKey(target)),
+    get: async (target, sessionId) => memo(target, sessionId, await desiredViewsKey(target, sessionId)),
     invalidate: (projectId) => memo.invalidateByPrefix(`${projectId}\0`),
     clear: () => memo.clear(),
   };

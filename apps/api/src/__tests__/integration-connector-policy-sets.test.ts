@@ -178,7 +178,9 @@ describe('connector policy sets', () => {
       projectId: PROJECT, match: `${SLUG}.send_email`, action: 'require_approval',
       conditions: [{ arg: 'to', match: '*@example.test' }],
     });
-    await db.update(connectors).set({ config: { sensitive: true } }).where(eq(connectors.connectorId, id));
+    // The Sensitive toggle patches its one key (connectors/sync.ts `sensitivePatch`): the stored server stays, so a
+    // later sync reads the server a person approved (connectors/server-pin.ts).
+    await db.update(connectors).set({ config: sql`coalesce(${connectors.config}, '{}'::jsonb) || '{"sensitive": true}'::jsonb` }).where(eq(connectors.connectorId, id));
     const view = await getConnectorPolicies(PROJECT, SLUG, 'read_only');
     expect(view).toMatchObject({ sensitive: true, default_mode: 'allow_all' });
     if (!view || 'error' in view) throw new Error('expected policy view');

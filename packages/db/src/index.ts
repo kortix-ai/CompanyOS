@@ -254,6 +254,7 @@ export {
   sandboxComputeSessions,
   apps,
   appAccessGrants,
+  appAgentAccessGrants,
   appDomains,
   appDomainEdgeBudgets,
   appDomainEdgeReleases,

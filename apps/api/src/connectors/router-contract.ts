@@ -8,6 +8,7 @@ import type { CatalogTools } from './catalog-tools';
 import type { ConnectorCatalogKind, ConnectorSurfaceVariant } from './connector-catalog';
 import type { UpdateConnectionCredentialInput } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
+import type { ShareSubject } from './share';
 import type { ConnectorRouterAuth } from './http-principal';
 import type { FeatureFlagKey } from '../feature-flags/registry';
 import type { ConnectorConnectOwner } from '../projects/lib/connection-access';
@@ -34,8 +35,12 @@ export interface ConnectorPrincipal {
   /** The presented account token's id, when the caller used one. With
    *  `sessionId`, identifies the agent session a Kortix App assertion names. */
   tokenId?: string | null;
-  /** The acting identity resolved to its group memberships. */
-  subject: { userId: string; groupIds: string[] };
+  /**
+   * The acting identity resolved to its group memberships and its guest
+   * verdict (AD88), and for a guest's session whether its agent stands in for
+   * them (`resolveCallSubject`, Strix review 7).
+   */
+  subject: ShareSubject & { sessionStandsIn?: boolean };
   /** Per-agent grant from the session token — restricts which connectors this
    *  agent may call. Null = no restriction (non-agent token). */
   agentGrant?: AgentGrant | null;
@@ -258,7 +263,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     actingUserId?: string | null,
     options?: { includeSchemas?: boolean },
   ): Promise<AdminConnectorView[]>;
-  syncConnectors(projectId: string, accountId: string): Promise<SyncResult>;
+  /** `approveServerMoves`: a person asks the Sync, which applies every connector's server move a sync held (server-pin.ts). */
+  syncConnectors(projectId: string, accountId: string, opts?: { approveServerMoves?: boolean }): Promise<SyncResult>;
   /** Create/update a connector in kortix.yaml + materialize. */
   createConnector?(
     projectId: string,

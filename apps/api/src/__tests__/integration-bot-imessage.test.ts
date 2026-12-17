@@ -74,8 +74,8 @@ const saved = {
   lineId: config.IMESSAGE_LINE_ID,
 };
 
-const ownerActor: BotActor = { userId: OWNER, isAdmin: false, groupIds: [], sessionId: null };
-const memberActor: BotActor = { userId: MEMBER, isAdmin: false, groupIds: [], sessionId: null };
+const ownerActor: BotActor = { userId: OWNER, isAdmin: false, groupIds: [], guest: false, sessionId: null };
+const memberActor: BotActor = { userId: MEMBER, isAdmin: false, groupIds: [], guest: false, sessionId: null };
 
 /** An inbound text on the line, as a provider adapter parses it. */
 function inbound(from: string, text: string, service: InboundImessage['service'] = 'imessage'): InboundImessage {

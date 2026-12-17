@@ -42,6 +42,16 @@ describe('canSeeSpace', () => {
     });
   }
 
+  test('a guest (AD88) sees a channel only when it names them: never #general or another public channel; their DMs stay', () => {
+    const guest = (named: string[]): SpaceAccess => ({ ...person(named), guestChannels: new Set(named) });
+    expect(canSeeSpace(spaces.general, guest([]))).toBe(false);
+    expect(canSeeSpace(spaces.public, guest([]))).toBe(false);
+    expect(canSeeSpace(spaces.public, guest([spaces.public.spaceId]))).toBe(true);
+    expect(canSeeSpace(spaces.private, guest([P]))).toBe(true);
+    expect(canSeeSpace(spaces.private, guest([]))).toBe(false);
+    expect(canSeeSpace(spaces.dm, guest([]))).toBe(true);
+  });
+
   test('a private flag on #general or a DM never hides it (the DB check forbids the row)', () => {
     expect(canSeeSpace({ ...spaces.general, visibility: 'private' }, person([]))).toBe(true);
     expect(canSeeSpace({ ...spaces.dm, visibility: 'private' }, person([]))).toBe(true);

@@ -116,16 +116,18 @@ function isCanonicalWorkspacePath(path: string): boolean {
 }
 
 /**
- * The four ladder rows, built from the stored system roles. Each keeps the
+ * The five ladder rows, built from the stored system roles. Each keeps the
  * wire id and `resource_type` of the stored role a client resolves an
  * assignment against (`member` = the project floor role an agent is bound to);
- * `storage_role_ids` names every stored role behind the rung.
+ * `storage_role_ids` names every stored role behind the rung. `guest`
+ * (Drive-style Access Plan AD88) is the rung below member.
  */
-const LADDER: ReadonlyArray<{ key: 'owner' | 'admin' | 'manager' | 'member'; name: string; storage: string[] }> = [
+const LADDER: ReadonlyArray<{ key: 'owner' | 'admin' | 'manager' | 'member' | 'guest'; name: string; storage: string[] }> = [
   { key: 'owner', name: 'Owner', storage: ['account:owner'] },
   { key: 'admin', name: 'Admin', storage: ['account:admin'] },
   { key: 'manager', name: 'Manager', storage: ['project:manager'] },
   { key: 'member', name: 'Member', storage: ['project:member', 'account:member'] },
+  { key: 'guest', name: 'Guest', storage: ['project:guest', 'account:guest'] },
 ];
 
 function workspaceLadderRoles(system: ReadonlyArray<{ key: string; name: string; description: string | null; scopeType: string }>) {

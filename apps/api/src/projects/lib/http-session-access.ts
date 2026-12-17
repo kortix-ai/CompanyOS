@@ -75,7 +75,8 @@ export async function guardSession(
       ? { ok: false, status: 403, error: OVERSIGHT_CHAT_ONLY_ERROR, code: 'session_read_only' }
       : NOT_FOUND;
   }
-  if (need === 'lifecycle' && !session.canManageLifecycle && binding !== sessionId) {
+  // A token manages its own session, unless it stands in for a guest (AD88, Strix review 21: `guestReader`).
+  if (need === 'lifecycle' && !session.canManageLifecycle && (binding !== sessionId || session.guestReader)) {
     return {
       ok: false,
       status: 403,
@@ -121,11 +122,13 @@ function requestIsHuman(c: Context, loaded: LoadedProject): boolean {
  */
 export async function turnPublishVerdict(c: Context, loaded: LoadedProject, session: VisibleSession | null) {
   const readable = session !== null && !sessionIsTombstoned(session.row);
+  // AD88 (Strix review 21): a guest publishes no response, on their own session too.
+  const standing = readable && !session.guestReader;
   return mayPublishTurn({
     canRead: readable,
     isHuman: requestIsHuman(c, loaded),
-    isOwner: readable && session.isOwner,
-    isManager: readable && (await callerHasManagerStanding(loaded, callerKortixSessionId(c))),
+    isOwner: standing && session.isOwner,
+    isManager: standing && (await callerHasManagerStanding(loaded, callerKortixSessionId(c))),
   });
 }
 

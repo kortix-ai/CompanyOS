@@ -14,7 +14,7 @@ import type { Actor } from '../iam/actor';
 import { assertProjectCapability, loadProjectForUser } from '../projects/surface';
 import type { AppEnv } from '../types';
 import { db } from '../shared/db';
-import { appVisibleToUser } from './access';
+import { agentSessionListedOnApp, appVisibleToUser, guestMayReachApp, personSessionMayReachApp, sessionAgentServiceAccount, sessionGuestOf } from './access';
 import { type AppCapability, type AppHostingType, appCapabilities, capabilityUnsupportedBody } from './capabilities';
 
 /**
@@ -132,11 +132,24 @@ export async function appVisibleToViewer(
 ): Promise<boolean> {
   if (typeof viewer === 'string') return appVisibleToUser(row, viewer);
   const agent = actingAgentOf(viewer.actor);
-  if (!agent) return appVisibleToUser(row, viewer.userId);
-  // Managing: the App policy for the agent itself (its own Apps, the project's). Never its grant, never its person's view.
-  if (use === 'manage') return appVisibleToUser(row, agent.serviceAccountId);
+  // AD88 (Strix reviews 10 and 13): a session a guest reaches sees only what the App gate opens for it, a session
+  // token that acts as its person (a `pat` bound to a session) included. 404, as for a missing App.
+  const guest = viewer.actor ? await sessionGuestOf(viewer.actor, row, agent ? (agent.grant?.agent ?? { serviceAccountId: agent.serviceAccountId }) : null) : null;
+  if (!guestMayReachApp(row.accessMode, guest)) return false;
+  if (!agent) return (await personSessionMayReachApp(row, guest)) && (await appVisibleToUser(row, viewer.userId));
+  // What the agent's own identity sees, while the token's service account is the agent the session runs: a session
+  // switched to another agent keeps its token's account and sees nothing by it (Strix review 11, as the App gate).
+  const acting = { type: 'service_account', id: agent.serviceAccountId };
+  const runs = !agent.grant || (await sessionAgentServiceAccount(row, agent.grant.agent, acting)) !== null;
+  // Managing: the App policy for the agent itself (its own Apps, the project's). Never its grant, never its person's
+  // view, and only while the token's service account is the agent the session runs (Strix review 24).
+  if (use === 'manage') return runs && (await appVisibleToUser(row, agent.serviceAccountId));
   if (agent.grant && agentMayOpenApp(agent.grant, row.slug)) return true;
-  if (await appVisibleToUser(row, agent.serviceAccountId)) return true;
+  if (runs && (await appVisibleToUser(row, agent.serviceAccountId))) return true;
+  // AD90: a restricted App whose allow-list names the agent the session runs.
+  if (agent.grant && (await agentSessionListedOnApp(row, agent.grant, acting))) return true;
+  // AD88 (Strix review 14): in a session a guest reached, the person the agent lends sight from is the guest too.
+  if (guest && !(await personSessionMayReachApp(row, guest))) return false;
   if (viewer.userId === agent.serviceAccountId || !(await appVisibleToUser(row, viewer.userId))) return false;
   // Only a person who still reads the project lends the App's existence.
   return (await authorize(actorForUser(viewer.userId, row.accountId), PROJECT_ACTIONS.PROJECT_READ, { type: 'project', id: row.projectId })).allowed;

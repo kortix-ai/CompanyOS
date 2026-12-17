@@ -20,6 +20,7 @@ import {
 } from './events/capability-events';
 import { configPathClass, configReferences, isContentPath } from './config-source/config-paths';
 import { agentFilesFolder } from './agent-files';
+import { CREATE_SATISFIED_BY } from '../iam/actions';
 import { describeSecretFindings, type SecretFinding, type SecretScan } from './secret-scan';
 
 // The git proxy reads the capability events through this module
@@ -203,11 +204,13 @@ function onlyAgentFolderImport(before: unknown, after: unknown, entry: string): 
 /**
  * The section action of one one-file import entry (AD91) added or removed:
  * what creating or deleting an entry of its collection asks. Triggers ask
- * create to add the folder and delete to drop it, as their entries do.
+ * create to add the folder and delete to drop it, as their entries do. Agents
+ * and connectors ask their create permission to add (AD89, the write also
+ * makes it: {@link CREATE_SATISFIED_BY}) and their write to remove.
  */
 const ONE_FILE_IMPORT_ACTION: Readonly<Record<OneFileCollection, { add: string; remove: string }>> = {
-  agents: { add: 'project.agent.write', remove: 'project.agent.write' },
-  connectors: { add: 'project.connector.write', remove: 'project.connector.write' },
+  agents: { add: 'project.agent.create', remove: 'project.agent.write' },
+  connectors: { add: 'project.connector.create', remove: 'project.connector.write' },
   triggers: { add: 'project.trigger.create', remove: 'project.trigger.delete' },
   apps: { add: 'project.app.write', remove: 'project.app.write' },
   environments: { add: 'project.sandbox.write', remove: 'project.sandbox.write' },
@@ -301,6 +304,9 @@ export function requiredManifestActions(
   const after = read(headText);
   if (before === null || after === null) return [...MANIFEST_WRITE_ACTIONS];
   const required = new Set<string>();
+  // AD89: create actions are no MANIFEST_WRITE_ACTIONS member; each is asked unless the change asks its write too.
+  const creates = new Set<string>();
+  const ask = (action: string) => (CREATE_SATISFIED_BY.has(action) ? creates : required).add(action);
   const agentFolderEntry = `${agentFilesFolder(manifestPath || 'kortix.yaml')}/`;
   for (const section of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (section === 'triggers') continue;
@@ -309,13 +315,22 @@ export function requiredManifestActions(
       continue;
     }
     if (canonicalJson(before[section]) === canonicalJson(after[section])) continue;
+    // AD89 (`ownFile`: `path_access` on): a `connectors` section that only gains connectors asks the create permission.
+    if (section === 'connectors' && ownFile && onlyKeysAdded(before.connectors, after.connectors)) {
+      creates.add('project.connector.create');
+      continue;
+    }
     if (section === 'imports' && onlyAgentFolderImport(before.imports, after.imports, agentFolderEntry)) {
-      required.add(SECTION_ACTION.get('agents')!);
+      // AD89 (`path_access` on): the first agent a member creates adds the folder entry. The agents it starts
+      // declaring take their own file's rights (apply-change.ts `redeclared`). Removing it stays a write.
+      const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
+      const adds = count(after.imports) > count(before.imports);
+      ask(ownFile && adds ? 'project.agent.create' : SECTION_ACTION.get('agents')!);
       continue;
     }
     const oneFile = section === 'imports' && ownFile ? oneFileImportActions(before.imports, after.imports, manifestPath || 'kortix.yaml') : null;
     if (oneFile) {
-      for (const action of oneFile) required.add(action);
+      for (const action of oneFile) ask(action);
       continue;
     }
     required.add(SECTION_ACTION.get(section) ?? UNLISTED_SECTION_ACTION);
@@ -340,7 +355,34 @@ export function requiredManifestActions(
     for (const action of source ? capabilitiesSourceNeeds(source) : Object.values(CAPABILITY_EVENTS)) required.add(action);
   }
   for (const key of was.keys()) if (!now.has(key)) required.add('project.trigger.delete');
-  return MANIFEST_WRITE_ACTIONS.filter((action) => required.has(action));
+  const actions: string[] = MANIFEST_WRITE_ACTIONS.filter((action) => required.has(action));
+  // A create the change's write also makes asks nothing more (`CREATE_SATISFIED_BY`).
+  for (const action of creates) if (!required.has(CREATE_SATISFIED_BY.get(action)!)) actions.push(action);
+  return actions;
+}
+
+/** AD89: the write action that also makes each create action (iam/actions.ts). */
+export { CREATE_SATISFIED_BY };
+
+/** Whether `after` holds every entry of `before` (a map, or a list keyed by `slug`), each unchanged, and at least one more. Anything else: false. */
+function onlyKeysAdded(before: unknown, after: unknown): boolean {
+  // `connectors` is a map, or a list of entries keyed by `slug` (what the connector route writes): a list with an
+  // entry that has no slug, or two entries of one slug, counts as no map.
+  const bySlug = (list: unknown[]): Record<string, unknown> | null => {
+    const out: Record<string, unknown> = {};
+    for (const entry of list) {
+      const slug = entry && typeof entry === 'object' ? (entry as Record<string, unknown>).slug : undefined;
+      if (typeof slug !== 'string' || Object.hasOwn(out, slug)) return null;
+      out[slug] = entry;
+    }
+    return out;
+  };
+  const map = (value: unknown): Record<string, unknown> | null =>
+    value === undefined || value === null ? {} : Array.isArray(value) ? bySlug(value) : typeof value === 'object' ? (value as Record<string, unknown>) : null;
+  const [was, now] = [map(before), map(after)];
+  if (!was || !now) return false;
+  const kept = Object.keys(was).every((key) => Object.hasOwn(now, key) && canonicalJson(was[key]) === canonicalJson(now[key]));
+  return kept && Object.keys(now).length > Object.keys(was).length;
 }
 
 /**

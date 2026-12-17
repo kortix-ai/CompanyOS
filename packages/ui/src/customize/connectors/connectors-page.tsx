@@ -8,7 +8,7 @@ import {
 } from '../use-configure-thread';
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import { listConnectors, type AdminConnector } from '@kortix/sdk';
-import { contract, FRESHNESS, qk, useProjectAccountId } from '@kortix/sdk/react';
+import { contract, FRESHNESS, qk, useFeatureFlag, useProjectAccountId } from '@kortix/sdk/react';
 import { CaretDownIcon, MagnifyingGlassIcon, PlugsConnectedIcon, PlusIcon, ShieldIcon } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazyClient } from '../../lib/lazy-client';
@@ -336,6 +336,12 @@ export function ConnectorsPage({
   const canWrite =
     useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE, { accountId }).allowed ===
     true;
+  // AD89 (`path_access` on): `project.connector.create` (members and up, never a guest) also adds a new connector;
+  // the API saves it create-only and the creator manages the new file. Flag off: adding stays a manager action.
+  const pathAccess = useFeatureFlag(projectId, 'path_access').enabled === true;
+  const mayCreate =
+    useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_CREATE, { accountId }).allowed === true;
+  const canCreate = canWrite || (pathAccess && mayCreate);
   const queryClient = useQueryClient();
 
   const { search, router, pathname, replaceParams, setScope, rulesOpen, setRulesOpen } =
@@ -395,7 +401,7 @@ export function ConnectorsPage({
       // `connectors` is `[]` until the list loads, and an install run against
       // that creates a second connector for an app the project already has.
       ready: connectorsQuery.isSuccess,
-      canWrite,
+      canWrite: canCreate,
       pendingKey,
       onInstall: (entry: CatalogEntry) => installEntry(entry, connectors),
       ...(forAgent
@@ -414,7 +420,7 @@ export function ConnectorsPage({
           }
         : {}),
     }),
-    [canWrite, connectors, connectorsQuery.isSuccess, installEntry, pendingKey, forAgent],
+    [canCreate, connectors, connectorsQuery.isSuccess, installEntry, pendingKey, forAgent],
   );
 
   // What the card actually shows, handed to the search so typing a word the
@@ -761,7 +767,7 @@ export function ConnectorsPage({
   );
 
   const addMenu =
-    canWrite && !channelsActive ? (
+    canCreate && !channelsActive ? (
       <>
         <NewEntityMenu
           label={railLayout ? tTabs('addConnector') : catalogOnly ? tTable('otherWays') : tI18nComplete.raw('text18fdd549b2ed')}
@@ -825,7 +831,7 @@ export function ConnectorsPage({
               ? undefined
               : catalogOnly || agentScoped || channelsActive
                 ? addMenu
-                : canWrite
+                : canCreate
                   ? (
                       <Button className="gap-1.5" onClick={() => setAdding(true)} data-testid="add-connector">
                         <PlusIcon className="size-4 shrink-0" />

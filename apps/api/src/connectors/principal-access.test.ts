@@ -12,26 +12,26 @@ const narrow: AgentGrant = {
 };
 
 test('a null grant is unrestricted', () => {
-  expect(principalMayUseConnector({ agentGrant: null }, 'stripe')).toBe(true);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: null }, 'stripe')).toBe(true);
 });
 
 test('a narrow grant denies everything it does not list', () => {
-  expect(principalMayUseConnector({ agentGrant: narrow }, 'github')).toBe(true);
-  expect(principalMayUseConnector({ agentGrant: narrow }, 'stripe')).toBe(false);
-  expect(principalMayUseConnector({ agentGrant: { ...narrow, connectors: [] } }, 'github')).toBe(false);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: narrow }, 'github')).toBe(true);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: narrow }, 'stripe')).toBe(false);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: { ...narrow, connectors: [] } }, 'github')).toBe(false);
 });
 
 test("the session's originating channel connector is reachable under ANY grant, and only that one", () => {
-  const p = { agentGrant: { ...narrow, connectors: [] as string[] }, channelConnectorSlugs: ['kortix_slack'] };
+  const p = { subject: null, sessionId: null, agentGrant: { ...narrow, connectors: [] as string[] }, channelConnectorSlugs: ['kortix_slack'] };
   expect(principalMayUseConnector(p, 'kortix_slack')).toBe(true);
   expect(principalMayUseConnector(p, 'kortix_email')).toBe(false);
   expect(principalMayUseConnector(p, 'stripe')).toBe(false);
-  expect(principalMayUseConnector({ agentGrant: narrow, channelConnectorSlugs: [] }, 'kortix_slack')).toBe(false);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: narrow, channelConnectorSlugs: [] }, 'kortix_slack')).toBe(false);
 });
 
 test('a built-in, fork or inline child (same agent) inherits a connector its parent holds (KRTX-4643)', () => {
   const parent: AgentGrant = { ...narrow, connectors: ['kortix_slack'] };
-  const child = { agentGrant: { ...narrow, connectors: [] as string[] }, inheritedGrants: [parent] };
+  const child = { subject: null, sessionId: null, agentGrant: { ...narrow, connectors: [] as string[] }, inheritedGrants: [parent] };
   expect(principalMayUseConnector(child, 'kortix_slack')).toBe(true);
   expect(principalMayUseConnector(child, 'github')).toBe(false);
   expect(principalMayUseConnector(child, 'stripe')).toBe(false);
@@ -39,7 +39,7 @@ test('a built-in, fork or inline child (same agent) inherits a connector its par
 
 test('a child that runs as a different named agent uses only its own grant, never the parent', () => {
   const parent: AgentGrant = { ...narrow, agent: 'coordinator', connectors: ['kortix_slack', 'stripe'], policySets: { stripe: 'writes' } };
-  const child = { agentGrant: { ...narrow, connectors: [] as string[] }, inheritedGrants: [parent] };
+  const child = { subject: null, sessionId: null, agentGrant: { ...narrow, connectors: [] as string[] }, inheritedGrants: [parent] };
   expect(principalMayUseConnector(child, 'kortix_slack')).toBe(false);
   expect(principalMayUseConnector(child, 'stripe')).toBe(false);
   expect(callPolicySetOf(child, 'stripe')).toBeNull();
@@ -52,14 +52,14 @@ test('a child that runs as a different named agent uses only its own grant, neve
 // session deleted): it hands nothing down — the inverse of the caller's own
 // null grant, which means an ungoverned project. Fail closed.
 test('an unreadable ancestor grant hands nothing down', () => {
-  expect(principalMayUseConnector({ agentGrant: narrow, inheritedGrants: [null] }, 'stripe')).toBe(false);
-  expect(principalMayUseConnector({ agentGrant: { ...narrow, connectors: [] as string[] }, inheritedGrants: [null] }, 'kortix_slack')).toBe(false);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: narrow, inheritedGrants: [null] }, 'stripe')).toBe(false);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: { ...narrow, connectors: [] as string[] }, inheritedGrants: [null] }, 'kortix_slack')).toBe(false);
   expect(callPolicySetOf({ agentGrant: { ...narrow, connectors: [] as string[] }, inheritedGrants: [null] }, 'stripe')).toBeNull();
 });
 
 test('a null entry is skipped, not a stop: a farther ancestor still hands its grant down', () => {
   const parent: AgentGrant = { ...narrow, connectors: ['kortix_slack'] };
-  expect(principalMayUseConnector({ agentGrant: { ...narrow, connectors: [] as string[] }, inheritedGrants: [null, parent] }, 'kortix_slack')).toBe(true);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: { ...narrow, connectors: [] as string[] }, inheritedGrants: [null, parent] }, 'kortix_slack')).toBe(true);
 });
 
 test('an inherited call answers to the nearest ancestor that reaches the connector, null entries skipped', () => {
@@ -73,7 +73,7 @@ test('an inherited call answers to the nearest ancestor that reaches the connect
 
 test('inherited grants alone do not widen a caller whose own grant already reaches a connector', () => {
   const parent: AgentGrant = { ...narrow, connectors: ['github'] };
-  expect(principalMayUseConnector({ agentGrant: narrow, inheritedGrants: [parent] }, 'github')).toBe(true);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: narrow, inheritedGrants: [parent] }, 'github')).toBe(true);
 });
 
 test('an inherited call runs under the nearest ancestor policy set that reaches the connector', () => {
@@ -86,7 +86,7 @@ test('an inherited call runs under the nearest ancestor policy set that reaches 
     manifestCommit: 'b'.repeat(40),
   });
   // The child's own grant does not reach it: the nearest ancestor that does names the set.
-  const child = { agentGrant: { ...narrow, connectors: [] as string[] }, inheritedGrants: [near, far] };
+  const child = { subject: null, sessionId: null, agentGrant: { ...narrow, connectors: [] as string[] }, inheritedGrants: [near, far] };
   expect(callPolicySetOf(child, 'kortix_slack')).toEqual({ name: 'read_only', agent: 'release-bot', manifestCommit: 'b'.repeat(40) });
   // A nearer ancestor that reaches the connector without a set stops the walk: base rules, exactly its own calls.
   const bare: AgentGrant = { ...narrow, connectors: ['kortix_slack'] };
@@ -95,14 +95,14 @@ test('an inherited call runs under the nearest ancestor policy set that reaches 
 
 test('a channel call still runs the base rules when no inherited grant carries a set', () => {
   const parent: AgentGrant = { ...narrow, agent: 'coordinator', connectors: [] };
-  const p = { agentGrant: { ...narrow, connectors: [] as string[] }, channelConnectorSlugs: ['kortix_slack'], inheritedGrants: [parent] };
+  const p = { subject: null, sessionId: null, agentGrant: { ...narrow, connectors: [] as string[] }, channelConnectorSlugs: ['kortix_slack'], inheritedGrants: [parent] };
   expect(principalMayUseConnector(p, 'kortix_slack')).toBe(true);
   expect(callPolicySetOf(p, 'kortix_slack')).toBeNull();
 });
 
 test('connector_not_assigned tells the agent never to retry through another spawn (KRTX-4643)', () => {
   const body = connectorDenialBody('connector_not_assigned', {
-    principal: { agentGrant: narrow },
+    principal: { subject: null, sessionId: null, agentGrant: narrow },
     connector: 'stripe',
   });
   expect(String(body.hint)).toContain('Do not start another agent');
@@ -110,7 +110,7 @@ test('connector_not_assigned tells the agent never to retry through another spaw
 
 test('connector_not_assigned names the agent, what it holds, and the manifest it came from', () => {
   const body = connectorDenialBody('connector_not_assigned', {
-    principal: { agentGrant: narrow },
+    principal: { subject: null, sessionId: null, agentGrant: narrow },
     connector: 'stripe',
     action: 'list_customers',
   });
@@ -191,7 +191,7 @@ test('account_required with no available accounts still carries a usable hint', 
  */
 test('connector_not_shared names the agent, the remedy, and never a sign-in link', () => {
   const body = connectorDenialBody('connector_not_shared', {
-    principal: { agentGrant: { ...narrow, agent: 'support' } },
+    principal: { subject: null, sessionId: null, agentGrant: { ...narrow, agent: 'support' } },
     connector: 'gmail',
     action: 'send_message',
     connectUrl: 'https://example.test/connect/should-not-appear',
@@ -215,34 +215,34 @@ test('connector_not_shared names the agent, the remedy, and never a sign-in link
 
 test('Kortix Vault is reachable by every agent without a grant: each caller reaches only its own vault', () => {
   for (const slug of ['kortix-vault', 'kortix_vault', 'kortix-agent-authenticator']) {
-    expect(principalMayUseConnector({ agentGrant: { ...narrow, connectors: [] } }, slug)).toBe(true);
+    expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: { ...narrow, connectors: [] } }, slug)).toBe(true);
   }
-  expect(principalMayUseConnector({ agentGrant: { ...narrow, connectors: [] } }, 'kortix-vault-2')).toBe(false);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: { ...narrow, connectors: [] } }, 'kortix-vault-2')).toBe(false);
 });
 
 test('a capability the caller agent lacks closes its Kortix agent connector, whatever grant, channel or spawn line say', () => {
-  const open = { agentGrant: { ...narrow, connectors: '*' as unknown as string[] }, channelConnectorSlugs: ['kortix_vault'], inheritedGrants: [null] };
+  const open = { subject: null, sessionId: null, agentGrant: { ...narrow, connectors: '*' as unknown as string[] }, channelConnectorSlugs: ['kortix_vault'], inheritedGrants: [null] };
   // No per-agent limit: today's rule (every agent reaches the per-caller connectors).
-  expect(principalMayUseConnector({ agentGrant: narrow }, 'kortix_vault')).toBe(true);
-  expect(principalMayUseConnector({ agentGrant: narrow, withheldCapabilities: [] }, 'kortix_browser')).toBe(true);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: narrow }, 'kortix_vault')).toBe(true);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: narrow, withheldCapabilities: [] }, 'kortix_browser')).toBe(true);
   // Withheld: refused under every allowance, both slug spellings.
   for (const slug of ['kortix_vault', 'kortix-vault', 'kortix_agent_authenticator']) {
     expect(principalMayUseConnector({ ...open, withheldCapabilities: ['vault'] }, slug)).toBe(false);
   }
-  expect(principalMayUseConnector({ agentGrant: null, withheldCapabilities: ['payments', 'browser'] }, 'kortix_payments')).toBe(false);
-  expect(principalMayUseConnector({ agentGrant: null, withheldCapabilities: ['payments', 'browser'] }, 'kortix_browser')).toBe(false);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: null, withheldCapabilities: ['payments', 'browser'] }, 'kortix_payments')).toBe(false);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: null, withheldCapabilities: ['payments', 'browser'] }, 'kortix_browser')).toBe(false);
   // Only the withheld one: the others stay open.
-  expect(principalMayUseConnector({ agentGrant: narrow, withheldCapabilities: ['payments'] }, 'kortix_vault')).toBe(true);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: narrow, withheldCapabilities: ['payments'] }, 'kortix_vault')).toBe(true);
   // A channel connector is no capability: an inbound channel session keeps it with every capability withheld.
-  expect(principalMayUseConnector({ agentGrant: narrow, channelConnectorSlugs: ['kortix_email'], withheldCapabilities: ['vault', 'payments', 'browser'] }, 'kortix_email')).toBe(true);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: narrow, channelConnectorSlugs: ['kortix_email'], withheldCapabilities: ['vault', 'payments', 'browser'] }, 'kortix_email')).toBe(true);
   // The platform connectors are never a capability.
-  expect(principalMayUseConnector({ agentGrant: narrow, withheldCapabilities: ['vault', 'payments', 'browser'] }, 'kortix')).toBe(true);
+  expect(principalMayUseConnector({ subject: null, sessionId: null, agentGrant: narrow, withheldCapabilities: ['vault', 'payments', 'browser'] }, 'kortix')).toBe(true);
 });
 
 test('connector_not_shared with the account id asks to be added to that account', () => {
   const connectionId = '00000000-0000-4000-8000-000000000001';
   const body = connectorDenialBody('connector_not_shared', {
-    principal: { agentGrant: { ...narrow, agent: 'support' } },
+    principal: { subject: null, sessionId: null, agentGrant: { ...narrow, agent: 'support' } },
     connector: 'gmail',
     connectionId,
   });
@@ -256,7 +256,7 @@ test('connector_not_shared with the account id asks to be added to that account'
 
 test('a withheld capability is its own refusal: no grant fixes it, so no ask', () => {
   const body = connectorDenialBody('connector_not_assigned', {
-    principal: { agentGrant: { ...narrow, connectors: '*' as unknown as string[] }, withheldCapabilities: ['vault'] },
+    principal: { subject: null, sessionId: null, agentGrant: { ...narrow, connectors: '*' as unknown as string[] }, withheldCapabilities: ['vault'] },
     connector: 'kortix_vault',
   });
   expect(body).toMatchObject({ reason: 'connector_capability_withheld', code: 'connector_capability_withheld', capability: 'vault' });

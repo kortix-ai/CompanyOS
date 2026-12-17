@@ -39,7 +39,7 @@ function toolbox(catalog: string[], policies: { match: string; action: 'always_r
     handleCall(deps, {
       projectId: 'project-fake',
       accountId: 'account-fake',
-      subject: { userId: 'user-fake', groupIds: [] },
+      subject: { userId: 'user-fake', groupIds: [], guest: false },
       connectorSlug: 'kortix_toolbox',
       actionPath,
       args: {},

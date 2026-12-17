@@ -37,6 +37,7 @@ import {
   type DeleteAppDeploymentResult,
   type AppAccessMode,
   type AppHostingProvider,
+  type AppAccessConfig,
   type UpdateAppAccessInput,
   type AppAuth,
   type AppCapability,
@@ -636,4 +637,22 @@ test('getAppEventCredentials reads the URL and token an App posts with', async (
     token: 'a'.repeat(64),
   });
   expect(last()).toMatchObject({ method: 'GET', url: 'http://backend.test/v1/workspaces/project-1/apps/app-1/events/credentials' });
+});
+
+test('an App restricted to an agent: agent_ids goes out and comes back (Drive-style Access Plan AD90)', async () => {
+  const AGENT = '00000000-0000-4000-a000-0000000000c1';
+  const policy: AppAccessConfig = {
+    mode: 'restricted',
+    revision: 2,
+    member_ids: [],
+    group_ids: [],
+    agent_ids: [AGENT],
+    password_configured: false,
+    viewer_token_scope: 'identity',
+  };
+  responses.push({ body: policy });
+  const input: UpdateAppAccessInput = { mode: 'restricted', agent_ids: [AGENT] };
+  const saved = await updateAppAccess('project-1', 'app-1', input);
+  expect(saved.agent_ids).toEqual([AGENT]);
+  expect(last()).toMatchObject({ method: 'PATCH', body: { mode: 'restricted', agent_ids: [AGENT] } });
 });

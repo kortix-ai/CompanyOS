@@ -144,8 +144,8 @@ describe('kortix enums', () => {
     expect(apiKeyTypeEnum.enumValues).toEqual(['user', 'sandbox']);
   });
 
-  test('account_role enum is ordered owner, admin, member', () => {
-    expect(accountRoleEnum.enumValues).toEqual(['owner', 'admin', 'member']);
+  test('account_role enum is ordered owner, admin, member, guest (AD88)', () => {
+    expect(accountRoleEnum.enumValues).toEqual(['owner', 'admin', 'member', 'guest']);
   });
 
   test('platform_role enum is non-empty and named', () => {

@@ -14,6 +14,7 @@ export {
   filterUnreservedObjects,
   objectRuleFor,
   workspaceRoleFor,
+  readerOf,
   type ObjectRule,
   type Obj,
   type Verdict,

@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { accounts, connectionCredentials, connectorConnections, connectors, projects } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { dbConnectorRouterDeps } from '../connectors/db-deps';
+import { userIsGuestIn } from '../iam/authorize';
 import { ensureProjectComputer } from '../connectors/sync';
 import { runWithContext } from '../lib/request-context';
 import { stageSnapshot } from '../lib/server-timing';
@@ -121,8 +122,15 @@ describe('listConnectors issues a bounded number of queries, not O(connector cou
     // creates it once. Measure the steady state.
     await ensureProjectComputer(PROJECT, null);
     const { list: listed, dbQueryCount } = await runWithContext('GET', '/test/connectors', async () => {
+      // The list reads the caller's guest verdict once (AD88, `userIsGuestIn`). In production the route's own
+      // authorization already loaded that IAM principal into its memo; under NODE_ENV=test the TTL memos are off
+      // (shared/ttl-memo.ts), so the verdict re-reads it here. Count the list's queries without that one read.
+      const verdictStart = stageSnapshot().db?.count ?? 0;
+      await userIsGuestIn(USER_A, ACCOUNT, PROJECT);
+      const verdictQueries = (stageSnapshot().db?.count ?? 0) - verdictStart;
+      const before = stageSnapshot().db?.count ?? 0;
       const result = await dbConnectorRouterDeps.listConnectors(PROJECT, USER_A);
-      return { list: result, dbQueryCount: stageSnapshot().db?.count ?? 0 };
+      return { list: result, dbQueryCount: (stageSnapshot().db?.count ?? 0) - before - verdictQueries };
     });
 
     // The fixture pairs no machine, so the built-in computer connector stays

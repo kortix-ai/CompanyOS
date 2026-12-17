@@ -23,7 +23,8 @@ import { isMyKortixAgentName, SPACE_POST_SUMMARY } from '@kortix/shared';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Actor } from '../../iam/actor';
 import { db } from '../../shared/db';
-import { canSeeSpace, spaceAccessFor } from '../../shared/space-access';
+import { canSeeSpace } from '../../shared/space-access';
+import { spaceAccessFor } from './space-viewer-access';
 import { isUuid } from '../../shared/validate';
 import { loadProjectAgents } from '../agents';
 import { loadPeerSession, PeerMessageError, sendPeerMessage } from '../peer-messages/service';
@@ -252,12 +253,20 @@ export async function postIntoSpace(input: {
   const thread = await sessionThread(projectId, callerSessionId);
   if (!thread) return { status: 409, body: { error: 'This session works for no person', code: 'no_person' } };
   const person = thread.personId;
+  // AD88 (Strix reviews 21, 22 and 23): a session whose chain a guest reached reads as that guest, or as nobody
+  // (`readerOf`). A guest reader, a guest's own session included, writes into no DM, starts no thread, and replies with
+  // the reader's prompt rights and agents (`sendPeerMessage`).
+  const reader = await (await import('../../iam/authorize')).readerOf({ userId: person, accountId: project.accountId, projectId, bound: callerSessionId });
+  const standsIn = reader.userId !== person;
   const space = isUuid(input.spaceId) ? await findLiveSpace(projectId, input.spaceId) : null;
   // Another person's DM, or a channel this session cannot see, does not exist for it.
-  if (!space || (space.kind === 'dm' && space.dmUserId !== person)) return notFound;
+  if (!space || (space.kind === 'dm' && (space.dmUserId !== person || standsIn))) return notFound;
   // The space's own watcher (`spaces_proactive`) is filed in no space: it sees its space as its person does.
   const bound = (await isWatcherOfSpace(callerSessionId, space.spaceId)) ? null : callerSessionId;
-  if (!canSeeSpace(space, await spaceAccessFor(projectId, person, bound))) return notFound;
+  if (!canSeeSpace(space, await spaceAccessFor(projectId, reader.userId, bound))) return notFound;
+  if (reader.guest && (space.kind === 'dm' || !input.threadId)) {
+    return { status: 403, body: { error: 'This session works for a guest, so it starts no thread and writes into no private space: reply in a thread the guest may prompt.', code: 'guest_read_only' } };
+  }
   // A DM is the person's own: only a session whose prompts come from them alone writes there.
   if (space.kind === 'dm' && !(await threadWorksOnlyForPerson(projectId, thread))) {
     return { status: 403, body: { error: 'Only a private session that works only for this person posts into their private space', code: 'not_the_persons_chat' } };
@@ -290,6 +299,8 @@ export async function postIntoSpace(input: {
         caller: {
           actor: input.actor ?? { userId: person, accountId: project.accountId, credential: { kind: 'jwt' }, ctx: {} },
           userId: person,
+          readerUserId: reader.userId,
+          readerIsGuest: reader.guest,
           agentMayPrompt: input.agentMayPrompt,
         },
         noReply: !input.ask,

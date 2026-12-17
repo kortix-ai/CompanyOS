@@ -315,6 +315,7 @@ describe('scenario B: 1,500 tombstones newer than the owner’s live sessions', 
             canManageProject: false,
             accountSessionOversight: false,
             hiddenSpaceIds: new Set(),
+            guest: false,
           }),
         ),
       )
@@ -381,7 +382,7 @@ describe('the page WHERE agrees with the JS fold on every rule', () => {
     const grantsBySession = await loadSessionGrants(rows.map((row) => row.sessionId));
     let compared = 0;
     for (const viewerId of viewers) {
-      const subject = await resolveShareSubject(viewerId);
+      const subject = await resolveShareSubject(viewerId, { accountId: ACCOUNT, projectId: PROJECT_RULES });
       for (const scope of ['visible', 'project'] as const) {
         for (const bound of bindings) {
           for (const agentPrincipal of [false, true]) {
@@ -391,7 +392,7 @@ describe('the page WHERE agrees with the JS fold on every rule', () => {
               for (const accountSessionOversight of [false, true]) {
                for (const deleted of [false, true]) {
                 for (const hiddenSpaceIds of hiddenSets) {
-                const viewer = { scope, viewerId, boundCredentialSessionId: bound, agentPrincipal, canManageProject, accountSessionOversight, deleted, hiddenSpaceIds };
+                const viewer = { scope, viewerId, boundCredentialSessionId: bound, agentPrincipal, canManageProject, accountSessionOversight, deleted, hiddenSpaceIds, guest: subject.guest };
                 const fromSql = await db
                   .select({ sessionId: projectSessions.sessionId })
                   .from(projectSessions)
@@ -441,12 +442,12 @@ describe('the page WHERE agrees with the JS fold on every rule', () => {
     const grantsBySession = await loadSessionGrants(rows.map((row) => row.sessionId));
     let compared = 0;
     for (const viewerId of viewers) {
-      const subject = await resolveShareSubject(viewerId);
+      const subject = await resolveShareSubject(viewerId, { accountId: ACCOUNT, projectId: PROJECT_RULES });
       for (const bound of [...bindings, sid('deleted-project-a')]) {
         for (const agentPrincipal of [false, true]) {
           for (const accountSessionOversight of [false, true]) {
            for (const hiddenSpaceIds of hiddenSets) {
-            const viewer = { scope: 'project' as const, allowDeleted: true, viewerId, boundCredentialSessionId: bound, agentPrincipal, canManageProject: false, accountSessionOversight, hiddenSpaceIds };
+            const viewer = { scope: 'project' as const, allowDeleted: true, viewerId, boundCredentialSessionId: bound, agentPrincipal, canManageProject: false, accountSessionOversight, hiddenSpaceIds, guest: subject.guest };
             const fromSql = await db
               .select({ sessionId: projectSessions.sessionId })
               .from(projectSessions)
@@ -491,7 +492,7 @@ describe('the page WHERE agrees with the JS fold on every rule', () => {
         .from(projectSessions)
         .where(and(eq(projectSessions.projectId, PROJECT_RULES), sessionListViewerSql({
           scope: 'project', allowDeleted: true, viewerId, boundCredentialSessionId: null, agentPrincipal: false, canManageProject: false, accountSessionOversight: false,
-          hiddenSpaceIds: new Set(),
+          hiddenSpaceIds: new Set(), guest: false,
         })))).map((row) => short(row.sessionId));
     const memberA = await readIds(MEMBER_A);
     expect(memberA).toContain('deleted-project-a');

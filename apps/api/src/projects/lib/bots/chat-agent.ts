@@ -16,7 +16,7 @@ import { bots } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../../../shared/db';
 import { botAccess } from './access';
-import { botActorGroupIds, loadBotMembers } from './members';
+import { botActorReach, loadBotMembers } from './members';
 
 export interface BotChatAgent {
   botId: string;
@@ -38,8 +38,8 @@ export async function botChatAgentFor(input: { projectId: string; accountId: str
     .where(and(eq(bots.projectId, input.projectId), eq(bots.currentSessionId, input.sessionId)))
     .limit(1);
   if (!row) return null;
-  const [members, groupIds] = await Promise.all([loadBotMembers(row.botId), botActorGroupIds(input.userId, input.accountId)]);
+  const [members, reach] = await Promise.all([loadBotMembers(row.botId), botActorReach(input.userId, input.accountId, input.projectId)]);
   // `use` does not depend on `isAdmin`: an admin uses a private Bot only with a grant.
-  const access = botAccess(row, { userId: input.userId, isAdmin: false, groupIds }, members);
+  const access = botAccess(row, { userId: input.userId, isAdmin: false, ...reach }, members);
   return access.use ? { botId: row.botId, agentName: row.agentName, ownerUserId: row.ownerUserId } : null;
 }

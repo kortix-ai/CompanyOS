@@ -70,18 +70,22 @@ export async function chatAgents(projectId: string): Promise<ProjectAgent[]> {
 /**
  * May `userId` start a session on `agentName`? The per-resource agent gate
  * the web session create and Slack apply, so a person scoped out of an agent
- * cannot launch it from a chat either. The non-binding `default` agent runs
- * with the least-privileged grant, so it is anyone's.
+ * cannot launch it from a chat either. No name is the `default` agent. The
+ * non-binding `default` agent runs with the least-privileged grant, so it is
+ * every member's. A guest runs only an agent shared with them by name,
+ * `default` included (AD88, Strix review 8).
  */
 export async function userMayLaunchAgent(
   project: { projectId: string; accountId: string },
   userId: string,
   agentName: string | null | undefined,
 ): Promise<boolean> {
-  if (!agentName || agentName === 'default') return true;
-  const allowed = await filterAccessibleObjects(actorForUser(userId, project.accountId), project.projectId, 'agent', [
-    agentName,
-  ]);
+  const name = agentName || 'default';
+  if (name === 'default') {
+    const { userIsGuestIn } = await import('../iam/authorize');
+    if (!(await userIsGuestIn(userId, project.accountId, project.projectId))) return true;
+  }
+  const allowed = await filterAccessibleObjects(actorForUser(userId, project.accountId), project.projectId, 'agent', [name]);
   return allowed.length > 0;
 }
 

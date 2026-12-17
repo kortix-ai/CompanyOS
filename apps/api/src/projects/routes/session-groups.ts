@@ -207,6 +207,18 @@ const SESSION_BOUND_INSTRUCTIONS = {
   code: 'session_bound_caller',
 } as const;
 
+/** AD88 (Strix review 16): a guest uses what is shared with them and changes no Space, as in a channel. */
+const GUEST_READ_ONLY = {
+  error: 'A guest creates and changes no space. Ask a member of the workspace.',
+  code: 'guest_read_only',
+} as const;
+
+/** The 403 for a guest (or a session token a guest reached, `readerOf`), or null. */
+async function guestSpaceWriteRefusal(c: Context<AppEnv>, loaded: Exclude<Awaited<ReturnType<typeof loadGroupsProject>>, Response>) {
+  const viewer = await groupViewerFor(loaded.userId, loaded.row.accountId, loaded.row.projectId, callerKortixSessionId(c));
+  return viewer.guest ? c.json(GUEST_READ_ONLY, 403) : null;
+}
+
 /** The groups this person sees, in order, with each one's members. */
 async function visibleGroups(projectId: string, viewer: GroupViewer) {
   const rows = await listSessionGroups(projectId);
@@ -218,19 +230,21 @@ async function visibleGroups(projectId: string, viewer: GroupViewer) {
 /**
  * One group the caller sees (404 `group_not_found` otherwise, so a private
  * group's id says nothing), and with `manage` one they may share or delete
- * (403 `group_manage_forbidden`).
+ * (403 `group_manage_forbidden`). With `write` or `manage`, a guest gets 403
+ * `guest_read_only` (AD88, Strix review 16).
  */
 async function loadGroup(
   c: Context<AppEnv>,
   loaded: Exclude<Awaited<ReturnType<typeof loadGroupsProject>>, Response>,
-  need: 'see' | 'manage',
+  need: 'see' | 'write' | 'manage',
 ) {
   const groupId = c.req.param('groupId')!;
   if (!isUuid(groupId)) return c.json(GROUP_NOT_FOUND, 404);
-  const viewer = await groupViewerFor(loaded.userId, loaded.row.accountId);
+  const viewer = await groupViewerFor(loaded.userId, loaded.row.accountId, loaded.row.projectId, callerKortixSessionId(c));
   const group = await findSessionGroup(loaded.row.projectId, groupId);
   const memberIds = group ? ((await groupMemberIds([group.groupId])).get(group.groupId) ?? []) : [];
   if (!group || !canSeeGroup(group, memberIds, viewer)) return c.json(GROUP_NOT_FOUND, 404);
+  if (need !== 'see' && viewer.guest) return c.json(GUEST_READ_ONLY, 403);
   if (need === 'manage' && !canManageGroup(group, viewer)) return c.json(FORBIDDEN_MANAGE, 403);
   return { group, memberIds, viewer };
 }
@@ -254,7 +268,7 @@ export function registerSessionGroupsRoutes(): void {
     async (c) => {
       const loaded = await loadGroupsProject(c, 'read');
       if (loaded instanceof Response) return loaded;
-      const viewer = await groupViewerFor(loaded.userId, loaded.row.accountId);
+      const viewer = await groupViewerFor(loaded.userId, loaded.row.accountId, loaded.row.projectId, callerKortixSessionId(c));
       const { rows, members } = await visibleGroups(loaded.row.projectId, viewer);
       const activity = await sessionGroupActivity(loaded.row.projectId, rows.map((row) => row.groupId));
       const profiles = await profilesOf(rows.map((row) => [row, members.get(row.groupId) ?? []] as const));
@@ -294,6 +308,8 @@ export function registerSessionGroupsRoutes(): void {
     async (c) => {
       const loaded = await loadGroupsProject(c, 'session');
       if (loaded instanceof Response) return loaded;
+      const guest = await guestSpaceWriteRefusal(c, loaded);
+      if (guest) return guest;
       const body = c.req.valid('json');
       if (body.instructions?.trim() && callerKortixSessionId(c) !== null) return c.json(SESSION_BOUND_INSTRUCTIONS, 403);
       const icon = body.icon === undefined ? undefined : normalizeSessionGroupIcon(body.icon);
@@ -315,7 +331,7 @@ export function registerSessionGroupsRoutes(): void {
       // Its Files folder, best effort and off the response path.
       void makeSessionGroupFolder(loaded.row.accountId, loaded.row.projectId, result.group.groupId);
       return c.json(
-        serializeGroup(result.group, [], await groupViewerFor(loaded.userId, loaded.row.accountId), await profilesOf([[result.group, []]])),
+        serializeGroup(result.group, [], await groupViewerFor(loaded.userId, loaded.row.accountId, loaded.row.projectId, callerKortixSessionId(c)), await profilesOf([[result.group, []]])),
         201,
       );
     },
@@ -342,7 +358,8 @@ export function registerSessionGroupsRoutes(): void {
     async (c) => {
       const loaded = await loadGroupsProject(c, 'session');
       if (loaded instanceof Response) return loaded;
-      const viewer = await groupViewerFor(loaded.userId, loaded.row.accountId);
+      const viewer = await groupViewerFor(loaded.userId, loaded.row.accountId, loaded.row.projectId, callerKortixSessionId(c));
+      if (viewer.guest) return c.json(GUEST_READ_ONLY, 403);
       const { rows } = await visibleGroups(loaded.row.projectId, viewer);
       const seen = new Set(rows.map((row) => row.groupId));
       const result = await reorderSessionGroups(loaded.row.projectId, c.req.valid('json').group_ids, (id) => seen.has(id));
@@ -375,7 +392,7 @@ export function registerSessionGroupsRoutes(): void {
     async (c) => {
       const loaded = await loadGroupsProject(c, 'session');
       if (loaded instanceof Response) return loaded;
-      const found = await loadGroup(c, loaded, 'see');
+      const found = await loadGroup(c, loaded, 'write');
       if (found instanceof Response) return found;
       const body = c.req.valid('json');
       if (body.instructions !== undefined && callerKortixSessionId(c) !== null) return c.json(SESSION_BOUND_INSTRUCTIONS, 403);
@@ -409,7 +426,7 @@ export function registerSessionGroupsRoutes(): void {
       const loaded = await loadGroupsProject(c, 'session');
       if (loaded instanceof Response) return loaded;
       if (callerKortixSessionId(c) !== null) return c.json(SESSION_BOUND_MEMORY, 403);
-      const found = await loadGroup(c, loaded, 'see');
+      const found = await loadGroup(c, loaded, 'write');
       if (found instanceof Response) return found;
       const outcome = await updateSpaceMemory({ projectId: loaded.row.projectId, groupId: found.group.groupId, manual: true, actorUserId: loaded.userId });
       if (!outcome.ok) {
@@ -525,7 +542,7 @@ export function registerSessionGroupsRoutes(): void {
     async (c) => {
       const loaded = await loadGroupsProject(c, 'session');
       if (loaded instanceof Response) return loaded;
-      const found = await loadGroup(c, loaded, 'see');
+      const found = await loadGroup(c, loaded, 'write');
       if (found instanceof Response) return found;
       const updated = await setSessionGroupTabs(loaded.row.projectId, found.group, c.req.valid('json').tabs);
       if (!updated) return c.json(GROUP_NOT_FOUND, 404);
@@ -553,6 +570,8 @@ export function registerSessionGroupsRoutes(): void {
     async (c) => {
       const loaded = await loadGroupsProject(c, 'session');
       if (loaded instanceof Response) return loaded;
+      const guest = await guestSpaceWriteRefusal(c, loaded);
+      if (guest) return guest;
       const sessionId = c.req.param('sessionId')!;
       const guard = await guardSession(c, loaded, sessionId, 'read');
       if (!guard.ok) return c.json({ error: guard.error }, guard.status);
@@ -564,7 +583,7 @@ export function registerSessionGroupsRoutes(): void {
         return c.json(SHARE_FORBIDDEN, 403);
       }
       if (target !== null) {
-        const viewer = await groupViewerFor(loaded.userId, loaded.row.accountId);
+        const viewer = await groupViewerFor(loaded.userId, loaded.row.accountId, loaded.row.projectId, callerKortixSessionId(c));
         const group = isUuid(target) ? await findSessionGroup(loaded.row.projectId, target) : null;
         const memberIds = group ? ((await groupMemberIds([group.groupId])).get(group.groupId) ?? []) : [];
         if (!group || !canSeeGroup(group, memberIds, viewer)) return c.json(GROUP_NOT_FOUND, 404);

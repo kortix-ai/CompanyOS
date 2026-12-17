@@ -63,7 +63,7 @@ describe('an App connector action runs on the App, with the account credential f
     ...(withApp ? { callAppAction: async (input) => { calls.push(input); return { status: 200, ok: true, data: { deal: { id: 'd-1', stage: 'won' } } }; } } : {}),
   });
   const call = (d: GatewayDeps) => handleCall(d, {
-    projectId: 'project-synthetic', accountId: 'account-synthetic', subject: { userId: 'user-synthetic', groupIds: [] },
+    projectId: 'project-synthetic', accountId: 'account-synthetic', subject: { userId: 'user-synthetic', groupIds: [], guest: false },
     connectorSlug: 'crm', actionPath: 'deals.get', args: { id: 'd-1' },
   });
 

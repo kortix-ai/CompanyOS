@@ -2,7 +2,7 @@
 
 /**
  * "Invite people to {workspace}" (design.md §3.1 finding 19, C3): email
- * chips, ONE role from the workspace ladder (Member, Manager, Admin; Owner is
+ * chips, ONE role from the workspace ladder (Guest, Member, Manager, Admin; Owner is
  * a transfer, never an invite), and an optional expiry. It sends
  * `POST /v1/workspaces/:id/members {email, role, expires_at}` once per email.
  * The server writes the storage the role needs, so the dialog never asks for
@@ -27,9 +27,9 @@ import { endOfLocalDayIso } from './access-shared';
 import { isInviteEmail } from './principal-picker';
 import { ShareAddField, ShareSection, type ShareCandidate } from '../share-dialog';
 
-/** The roles an invite can carry, lowest first. */
+/** The roles an invite can carry, lowest first. Guest (AD88) uses only what is shared with them. */
 export type InviteRole = Exclude<WorkspaceRole, 'owner'>;
-export const INVITE_ROLES: readonly InviteRole[] = ['member', 'manager', 'admin'];
+export const INVITE_ROLES: readonly InviteRole[] = ['guest', 'member', 'manager', 'admin'];
 
 /**
  * Split typed text into emails: commas, semicolons, spaces and new lines

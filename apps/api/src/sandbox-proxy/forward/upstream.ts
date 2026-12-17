@@ -409,7 +409,7 @@ export async function respondFromUpstream(
                 userId: access.userId,
                 callerSessionId: access.callerSessionId ?? null,
                 boundCredentialSessionId: access.boundCredentialSessionId,
-                sharedThroughSpace: () => sessionSharedThroughSpace(record.projectId, access.userId, record.sessionId),
+                sharedThroughSpace: () => sessionSharedThroughSpace(record.projectId, access.userId, record.sessionId, access.boundCredentialSessionId),
               }),
             ),
           )

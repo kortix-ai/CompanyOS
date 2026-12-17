@@ -28,7 +28,7 @@ import { getImpersonationContext } from '../shared/impersonation';
 import { auth, defaultHook, errors, json, makeOpenApiApp } from '../openapi';
 import { actorOf } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
-import { listAccessible } from '../iam/authorize';
+import { guestInChain, listAccessible, sessionActsForGuest, userIsGuestIn } from '../iam/authorize';
 import { visibleDirectory } from '../iam/directory-visibility';
 import {
   agentSessionWorkspaceAllowsRepository,
@@ -66,7 +66,7 @@ import {
   type ConfigTreeWriter,
   whileIndexPending,
 } from '../projects/surface';
-import { CONFIG_TREE, CONFIG_TREE_FOLDERS, CONFIG_TREE_TOP_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, isGeneralRoleTree, levelTreeOf, mayWriteConfigPath, pathLevel } from '../iam/path-access';
+import { CONFIG_TREE, CONFIG_TREE_FOLDERS, CONFIG_TREE_TOP_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, isGeneralRoleTree, levelTreeOf, listConfigGrants, mayWriteConfigPath, pathLevel } from '../iam/path-access';
 import {
   FILES_RESERVED_NAME_CODE,
   reservedDriveName,
@@ -411,10 +411,12 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   // A session that acts as its agent has no admin reach while `path_access` is on (AD12).
   const pathAccess = resolveFeatureFlag(project.row.metadata, 'path_access');
   const adminRule = adminRuleReaches({ actor: actor ?? null, bound, pathAccess });
+  // AD88: a guest, and a session a guest drives, sees no name at "Can list".
+  const guest = pathAccess && ((await userIsGuestIn(userId, drive.accountId, projectId)) || (!!actor && (await sessionActsForGuest(actor, bound, projectId))));
   return {
     drive,
     project,
-    listRows: pathAccess ? await listFolderListRows(drive) : [],
+    listRows: pathAccess && !guest ? await listFolderListRows(drive) : [],
     ...(await driveSubjectFor(
       drive,
       userId,
@@ -451,8 +453,9 @@ async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: 
     }),
     listFolderGrants(drive),
     projectPrivateChannelFolders(projectId),
-    // A session sees listed names too (AD82), so its agent can ask for one; it never mounts them.
-    resolveFeatureFlag(project.row.metadata, 'path_access') ? listFolderListRows(drive) : Promise.resolve([]),
+    // A session sees listed names too (AD82), so its agent can ask for one; it never mounts them. AD88: never a session
+    // with a guest in its request chain (`guestInChain`: the token's person, its creator, a share, its Space, its channel).
+    resolveFeatureFlag(project.row.metadata, 'path_access') ? sessionListRows(drive, sessionId, [userId]) : Promise.resolve([]),
   ]);
   const principalId = `session:${sessionId}`;
   const reach: FolderGrant[] = plan.mounts.map((m) => ({
@@ -497,6 +500,12 @@ async function loadDrive(c: DriveContext): Promise<Caller> {
   const tokenProjectId = c.get('tokenProjectId');
   if (tokenProjectId && tokenProjectId !== drive.projectId) fail(404, 'Files not found');
   return callerOn(c, drive);
+}
+
+/** The "Can list" rows of `drive` (AD82) for session `sessionId`, or none when a guest stands in its request chain (AD88, `guestInChain`). */
+async function sessionListRows(drive: DriveRow, sessionId: string, callerIds: ReadonlyArray<string | null>): Promise<FolderListRow[]> {
+  if (await guestInChain({ accountId: drive.accountId, projectId: drive.projectId!, sessionId, callerIds })) return [];
+  return listFolderListRows(drive);
 }
 
 /** The caller's access at `path`; 404 for a path they may not see, 403 when they see it but need more. */
@@ -1892,6 +1901,12 @@ async function shareConfig(c: DriveContext, caller: Caller, path: string, body: 
     principal = { type: 'agent', id: serviceAccountId };
   } else {
     principal = await granteeInWorkspace(drive, { type: body.principalType, id });
+  }
+  // AD89 (Strix review 11): the manage a creation gave its creator stays Kortix's (`system`). Shared again to
+  // themselves it would be stored as `manual`, and so would no longer read as the creation's.
+  if (principal.type === 'user' && principal.id === caller.userId) {
+    const own = (await listConfigGrants(projectId)).some((g) => g.principalType === 'user' && g.principalId === caller.userId && g.path === path && g.source === 'system');
+    if (own) fail(400, 'Your access to this path comes from creating it. It cannot be shared to you again.', 'config_creator_grant');
   }
   const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: contentLevel(body.level), grantedBy: caller.userId });
   return { grantId };

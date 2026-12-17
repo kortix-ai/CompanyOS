@@ -22,6 +22,8 @@
  *      parent first (`inheritedGrants`). A child that runs as a different
  *      named agent uses only its own grant (`inheritableGrants`): every
  *      principal holds its own access and asks for what it lacks.
+ *   5. A GUEST (Drive-style Access Plan AD88) with no session reaches no
+ *      workspace connector: a guest acts through the agents shared with them.
  *
  * The channel allowance is deliberately narrow: only the channel connector(s)
  * for the platform that created THIS session or an ancestor, resolved
@@ -54,6 +56,26 @@ export interface ConnectorAccessPrincipal {
    * kortix-agent/agent-capabilities-db.ts). Absent or empty: no per-agent limit.
    */
   withheldCapabilities?: readonly BotCapability[];
+  /**
+   * The caller's share subject. `guest` (AD88) closes every workspace
+   * connector to a call that no session stands in for. Required, so no caller
+   * omits the guest rule (Strix review 2): null only where no person calls (an
+   * agent's own rule matrix). `sessionStandsIn` (Strix review 7): the
+   * session's agent stands in for the guest, who may still run it
+   * (`resolveCallSubject`). Absent: it does not.
+   */
+  subject: { guest: boolean; sessionStandsIn?: boolean } | null;
+  /** The caller's session. Null: a direct call (a person's token), or no caller. */
+  sessionId: string | null;
+}
+
+/**
+ * AD88: a guest no session stands in for: a direct call, or a session of an
+ * agent they may no longer run (Strix review 7: a member demoted to guest).
+ * Its agent's grant and the accounts given to that agent reach them not at all.
+ */
+export function guestActsAlone(principal: Pick<ConnectorAccessPrincipal, 'subject' | 'sessionId'>): boolean {
+  return principal.subject?.guest === true && !(principal.sessionId && principal.subject.sessionStandsIn === true);
 }
 
 /** `slug` MUST be canonical (`canonicalConnectorAlias`). */
@@ -61,8 +83,17 @@ export function principalMayUseConnector(
   principal: ConnectorAccessPrincipal,
   slug: string,
 ): boolean {
-  // The platform connectors (the Kortix API, Kortix Toolbox): their own rules decide, never the connector list.
-  if (slug === KORTIX_CONNECTOR_SLUG || slug === TOOLBOX_CONNECTOR_SLUG) return true;
+  // The Kortix API: each call runs in-process under the caller's IAM, where the guest tier applies.
+  if (slug === KORTIX_CONNECTOR_SLUG) return true;
+  // AD88: a guest uses a workspace connector only through the session of an
+  // agent shared with them. A direct call, or a session of an agent they may
+  // no longer run (Strix review 7: a member demoted to guest), reaches none:
+  // no account, `auth.secret` or channel install of the workspace, and no
+  // Kortix Toolbox (Strix review 9: its tools spend the workspace's credits
+  // and it has no person rule). Kortix Vault keeps its per-caller sharing.
+  if (guestActsAlone(principal)) return isPerCallerConnectorSlug(slug);
+  // Kortix Toolbox: its own rules decide, never the connector list.
+  if (slug === TOOLBOX_CONNECTOR_SLUG) return true;
   // A capability the caller's agent does not hold is closed to it before any other rule.
   const capability = capabilityOfConnectorSlug(slug);
   if (capability && principal.withheldCapabilities?.includes(capability)) return false;

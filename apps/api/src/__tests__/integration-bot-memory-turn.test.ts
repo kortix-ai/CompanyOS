@@ -7,7 +7,7 @@
  * nothing new.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accounts, botMembers, botRuns, bots, projectSessionRuntimeContexts, projectSessions, projects, sessionSandboxes } from '@kortix/db';
+import { accountMembers, accounts, botMembers, botRuns, bots, projectSessionGrants, projectSessionRuntimeContexts, projectSessions, projects, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { ensurePersonalFolder, ensureProjectDrive, isCallersPersonalSession, isPersonalSession, planSessionDrives, sessionFilesScopeFor } from '../drives/service';
 import { memoryTurnContext } from '../memory/turn-context';
@@ -16,6 +16,9 @@ import { setVolumeOpsForTests } from '../memory/volume-ops';
 import { config } from '../config';
 import { db } from '../shared/db';
 import { FakeVolume } from './helpers/memory-fake-volume';
+import { insertIntoView } from './helpers/compat-views';
+import { SYSTEM_ACTOR, assignRole } from '../iam/assignments';
+import { clearAuthorizeCaches } from '../iam/authorize';
 
 // This lane has no Platinum key; the fake volume stands in for the Drive, which needs one.
 (config as { PLATINUM_API_KEY?: string }).PLATINUM_API_KEY ||= 'test-key';
@@ -242,5 +245,30 @@ describe('other sessions are unchanged', () => {
 
   test('a Bot session in a project with `kortix_v2_ux` off gets no memory list', async () => {
     expect(await memoryTurnContext(OFF_PROJECT, OFF_CHAT, OWNER)).toBeNull();
+  });
+});
+
+describe('Strix review 13: a Bot session a guest reaches', () => {
+  test("mounts the Bot's folder only for a guest the Bot names, and read-only when the guest only uses the Bot", async () => {
+    const GUEST = crypto.randomUUID();
+    await db.execute(sql`INSERT INTO auth.users (id, email, instance_id, aud, role) VALUES (${GUEST}::uuid, ${`bot-memory-${GUEST.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+    await insertIntoView(db, accountMembers, { accountId: ACCOUNT, userId: GUEST, accountRole: 'guest' });
+    // The guest may run the chat's agent: it stands in for them, so only the Bot's own rights decide its folder.
+    await assignRole(SYSTEM_ACTOR, ACCOUNT, { principal: { type: 'user', id: GUEST }, roleKey: 'agent-user', scope: { type: 'project', id: PROJECT }, object: { type: 'agent', id: 'kortix' } });
+    await db.insert(projectSessionGrants).values({ sessionId: CHAT, principalType: 'member', principalId: GUEST });
+    clearAuthorizeCaches();
+    try {
+      expect((await planned(PROJECT, ACCOUNT, CHAT)).some((m) => m.startsWith(`/Bots/${BOT}`))).toBe(false);
+      await db.insert(botMembers).values({ botId: BOT, principalType: 'member', principalId: GUEST, addedByUserId: OWNER });
+      expect(await planned(PROJECT, ACCOUNT, CHAT)).toContain(`/Bots/${BOT}@/drives/bot:ro`);
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, CHAT));
+      await db.execute(sql`DELETE FROM kortix.bot_members WHERE principal_id = ${GUEST}::uuid`);
+      await db.update(projectSessions).set({ guestReachedAt: null }).where(eq(projectSessions.projectId, PROJECT));
+      await db.execute(sql`DELETE FROM kortix.role_assignments WHERE principal_id = ${GUEST}::uuid`);
+      await db.execute(sql`DELETE FROM kortix.account_memberships WHERE user_id = ${GUEST}::uuid`);
+      await db.execute(sql`DELETE FROM auth.users WHERE id = ${GUEST}::uuid`);
+      clearAuthorizeCaches();
+    }
   });
 });

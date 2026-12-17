@@ -99,7 +99,7 @@ describe('listCatalog issues a bounded number of queries, not O(connector count)
     const { list: listed, dbQueryCount } = await runWithContext('GET', '/test/connectors', async () => {
       const result = await dbConnectorRouterDeps.listCatalog({
         userId: USER_A, accountId: ACCOUNT, projectId: PROJECT, sessionId: null,
-        subject: { userId: USER_A, groupIds: [] },
+        subject: { userId: USER_A, groupIds: [], guest: false },
       });
       return { list: result, dbQueryCount: stageSnapshot().db?.count ?? 0 };
     });

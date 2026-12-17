@@ -10,7 +10,7 @@ import { actingPrincipal } from '../iam/actor';
 import { createRoute, z } from '@hono/zod-openapi';
 import { auth, errors, json } from '../openapi';
 import { actorOf } from '../middleware/actor';
-import { agentAppAccessDecision, type AppAccessMode } from './access';
+import { agentSessionMayOpenApp } from './access';
 import { getRequestOnBehalfOf } from '../middleware/on-behalf-of';
 import { projectsApp } from '../projects/surface';
 import { appCallerTokenSubject, callerCredentialOf, resolveAppCaller } from './caller-identity';
@@ -61,13 +61,8 @@ export function registerAppCapabilityRoutes(): void {
         credential.kind === 'agent_session' &&
         credential.agentPrincipal &&
         credential.agentGrant &&
-        !agentAppAccessDecision({
-          mode: app.accessMode as AppAccessMode,
-          slug: app.slug,
-          grant: credential.agentGrant,
-          appReadAllowed: true,
-          madeByAgent: !!app.createdBy && actingPrincipal(actor).id === app.createdBy,
-        })
+        // Strix review 9: the App gate's reading of the running agent (its account, the allow-list, the guest verdict).
+        !(await agentSessionMayOpenApp(app, { acting: actingPrincipal(actor), grant: credential.agentGrant, actor, appReadAllowed: true }))
       ) {
         const ask = requestAccessFields('app', app.slug);
         return c.json(

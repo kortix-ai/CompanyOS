@@ -16,7 +16,7 @@ const { registerAuthorizationMatrix } = await import('./helpers/authorization-ht
 const reads: Record<string, (appId: string) => object> = {
   'apps.list': appId => ({ apps: [expect.objectContaining({ app_id: appId, access_mode: 'project' })] }),
   'apps.get': appId => ({ app_id: appId, access_mode: 'project', external_url: 'https://fixture.example.test' }),
-  'apps.access.get': () => ({ mode: 'project', revision: 1, member_ids: [], group_ids: [], password_configured: false }),
+  'apps.access.get': () => ({ mode: 'project', revision: 1, member_ids: [], group_ids: [], agent_ids: [], password_configured: false }),
   'apps.domains.list': () => ({ domains: [] }),
   'apps.deployments.list': () => ({ deployments: [] }),
   'apps.events.list': () => ({ events: [], next_cursor: null }),

@@ -301,7 +301,7 @@ describe('KRTX-5245: a shared account allowlisted to one agent — migrated Post
         accountId: project.account_id,
         projectId: project.project_id,
         sessionId: null,
-        subject: { userId, groupIds: [] },
+        subject: { userId, groupIds: [], guest: false },
         agentGrant: null,
         requestedConnectorAccount: account.A,
         agentPrincipal,
@@ -309,7 +309,7 @@ describe('KRTX-5245: a shared account allowlisted to one agent — migrated Post
       const looked: Array<string | null> = [];
       const result = await handleCall(
         { ...base, resolveCredential: (connector, userId) => (looked.push(connector.connectionId ?? null), base.resolveCredential(connector, userId)) },
-        { projectId: project.project_id, accountId: project.account_id, subject: { userId, groupIds: [] }, sessionId: null, connectorSlug: SLUG, actionPath: ACTION, args: {} },
+        { projectId: project.project_id, accountId: project.account_id, subject: { userId, groupIds: [], guest: false }, sessionId: null, connectorSlug: SLUG, actionPath: ACTION, args: {} },
       );
       return { status: result.status, looked };
     };

@@ -996,6 +996,19 @@ describe('PR4 with PR6b: the write decision takes the level tree path, the seed 
   });
 });
 
+describe('accepting a suggestion that creates (AD89)', () => {
+  test('a stored create action is met by the create, or by the write of its collection; nothing else meets it', async () => {
+    const req = (action: string): SuggestionRequirements => ({ paths: [], actions: [action], agents: [], skills: [] });
+    const holding = (...actions: string[]): SuggestionAccepter => ({ grants: [], may: async (a) => actions.includes(a) });
+    expect(await requirementShortfall(req('project.connector.create'), holding('project.connector.create'), 'kortix.yaml')).toBeNull();
+    expect(await requirementShortfall(req('project.connector.create'), holding('project.connector.write'), 'kortix.yaml')).toBeNull();
+    expect(await requirementShortfall(req('project.agent.create'), holding('project.agent.write'), 'kortix.yaml')).toBeNull();
+    expect(await requirementShortfall(req('project.connector.create'), holding('project.agent.write'), 'kortix.yaml')).toEqual({ action: 'project.connector.create' });
+    // A write is never met by a create.
+    expect(await requirementShortfall(req('project.connector.write'), holding('project.connector.create'), 'kortix.yaml')).toEqual({ action: 'project.connector.write' });
+  });
+});
+
 describe('PR4 writeLevel: AD85 borrowed at its person\'s level and AD20 agent-on-agent', () => {
   test("AD85: a borrowed session (My Kortix) saves at its person's own level, with no cap at read", () => {
     const rule = { may: holds(AGENT, SKILL, FILE), grants: [{ path: '/Config', level: 'manage' as const }] };

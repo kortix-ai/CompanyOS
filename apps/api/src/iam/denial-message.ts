@@ -24,6 +24,7 @@ const MFA_DENIAL_MESSAGE =
  * caller that polls instead of stepping up receives the same refusal forever.
  */
 const AGENT_GRANT_DENIAL_REASONS = new Set([
+  'guest_boundary',
   'agent_scope_insufficient',
   'agent_ceiling_insufficient',
   'agent_grant_escalation',
@@ -86,6 +87,9 @@ export function denialReasonMessage(rawAction: string, reason?: string): string 
       // The token's own workspace, but its legacy account still holds other
       // workspaces: the account rows are theirs too. No grant or flag lifts it.
       return `"${action}" reads or changes account-wide data that this workspace still shares with other workspaces of the same legacy account, so a workspace key or session token cannot use it. Use a personal key: run \`kortix login\` on your own machine, or open the web app.`;
+    case 'guest_boundary':
+      // AD88: a guest stands in the session's request chain. No grant or role lifts it.
+      return `This session acts for a guest of the workspace, so it does not take "${action}". A guest's session reads what is shared with the guest, chats, and uses the agents and Apps shared with them.`;
     case 'workspace_closed':
       return 'This workspace is being deleted. Only its owners can open it, to restore it.';
     case 'resource_scope_insufficient':

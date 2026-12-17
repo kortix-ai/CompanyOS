@@ -208,7 +208,7 @@ export const ACCESS_COPY: Record<AppAccessMode, { label: string; desc: string }>
   // reason about access, is worse than a longer label.
   private: { label: 'Just you', desc: 'You, and anyone who can manage this workspace' },
   project: { label: 'Whole team', desc: 'Every member of this workspace' },
-  restricted: { label: 'Select members', desc: 'Chosen members and groups' },
+  restricted: { label: 'Select members', desc: 'Chosen members, groups and agents' },
   // These two describe PUBLIC traffic only. Both are still team-visible: a
   // password protects the App's hostname from the internet, it never hides the
   // App from the teammates who operate it. Read as "only people with the

@@ -54,7 +54,7 @@ import { loadProjectRow } from '../project-access';
 import type { ProjectRow } from '../serializers';
 import { sessionAttachmentStore } from '../session-attachments';
 import { botAccess } from './access';
-import { botActorGroupIds, loadBotMembers, loadBotMembersOf } from './members';
+import { botActorReach, loadBotMembers, loadBotMembersOf } from './members';
 import { BotChatCreateError, BotError, ensureBotChat, usableBot, visibleBot, type BotActor } from './service';
 import { checkUploadType, UPLOAD_SNIFF_BYTES } from '../../../shared/upload-type-policy';
 
@@ -74,8 +74,8 @@ export type ImessageBotGate =
   | { ok: false; reason: 'not_found' | 'archived' | 'forbidden' | 'flag_off' };
 
 /** A person acting from their phone: never an admin here, never session-bound. */
-async function phoneActor(userId: string, accountId: string): Promise<BotActor> {
-  return { userId, isAdmin: false, groupIds: await botActorGroupIds(userId, accountId), sessionId: null };
+async function phoneActor(userId: string, accountId: string, projectId: string): Promise<BotActor> {
+  return { userId, isAdmin: false, ...(await botActorReach(userId, accountId, projectId)), sessionId: null };
 }
 
 async function maySessionStart(userId: string, accountId: string, projectId: string): Promise<boolean> {
@@ -104,7 +104,7 @@ async function gateWithProject(botId: string, userId: string): Promise<{ gate: I
   if (!project) return refuse('not_found');
   if (!resolveFeatureFlag(project.metadata, 'kortix_v2_ux') || !imessageConfigured()) return refuse('flag_off');
   if (!(await maySessionStart(userId, project.accountId, project.projectId))) return refuse('forbidden');
-  const [actor, members] = await Promise.all([phoneActor(userId, project.accountId), loadBotMembers(bot.botId)]);
+  const [actor, members] = await Promise.all([phoneActor(userId, project.accountId, project.projectId), loadBotMembers(bot.botId)]);
   if (!botAccess(bot, actor, members).use) return refuse('forbidden');
   return { gate: { ok: true, projectId: project.projectId, accountId: project.accountId, botId: bot.botId, botName: bot.name }, project };
 }
@@ -120,7 +120,7 @@ export async function imessageSwitchBots(projectId: string, userId: string): Pro
     .where(and(eq(bots.projectId, project.projectId), isNull(bots.archivedAt)))
     .orderBy(asc(sql`lower(${bots.name})`), asc(bots.createdAt));
   if (rows.length === 0) return [];
-  const [actor, members] = await Promise.all([phoneActor(userId, project.accountId), loadBotMembersOf(rows.map((row) => row.botId))]);
+  const [actor, members] = await Promise.all([phoneActor(userId, project.accountId, project.projectId), loadBotMembersOf(rows.map((row) => row.botId))]);
   return rows
     .filter((row) => botAccess(row, actor, members.get(row.botId) ?? []).use)
     .slice(0, SWITCH_BOTS_MAX)
@@ -170,7 +170,7 @@ function cleanFilename(raw: string): string {
 export async function promptBotChatFromImessage(input: ImessagePromptInput): Promise<ImessagePromptResult> {
   const { gate, project } = await gateWithProject(input.botId, input.userId);
   if (!gate.ok || !project) return { ok: false, reason: 'forbidden', message: 'This agent is not available to you.' };
-  const actor = await phoneActor(input.userId, project.accountId);
+  const actor = await phoneActor(input.userId, project.accountId, project.projectId);
 
   let sessionId: string;
   try {

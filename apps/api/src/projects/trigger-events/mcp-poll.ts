@@ -246,7 +246,8 @@ async function checkDeps(
     accountId: stream.accountId,
     projectId: stream.projectId,
     sessionId: null,
-    subject: { userId: owner, groupIds: [] },
+    // The account's automation actor (an owner): never a guest (AD88).
+    subject: { userId: owner, groupIds: [], guest: false },
     agentGrant: null,
     requestedConnectorAccount: stream.connectionId,
     // The agent with no human behind it: no member account is ever reachable.
@@ -313,7 +314,7 @@ async function check(claimed: PollStream, now: number): Promise<void> {
     const result = await handleCall(deps, {
       projectId: stream.projectId,
       accountId: stream.accountId,
-      subject: { userId: owner, groupIds: [] },
+      subject: { userId: owner, groupIds: [], guest: false },
       sessionId: null,
       connectorSlug: stream.connectorSlug,
       actionPath: def.tool,

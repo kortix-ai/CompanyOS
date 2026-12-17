@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { chatThreadParticipants, chatThreads, projectSessionGrants, projectSessions } from '@kortix/db';
 import { db } from '../../shared/db';
 import { KEEPS_TO_OWNER_DECISION, KEEPS_TO_OWNER_NOTICE, markMemberAdmitted, sessionKeepsToItsOwner } from '../core/person-only-secrets';
+import { joinsOnlyByName } from '../core/guest-admission';
 import { config } from '../../config';
 import { lookupEmailsByUserIds } from '../../projects/lib/access';
 import { sessionWebUrl } from '../slack/util';
@@ -134,7 +135,8 @@ export async function ensureTeamsThreadParticipant(input: {
     return { allowed: true };
   };
 
-  if (policy === 'project_open') return admit();
+  // AD88: `project_open` admits every member who posts; a guest waits for the owner to approve them by name.
+  if (policy === 'project_open' && !(await joinsOnlyByName(input.projectId, input.actorUserId))) return admit();
 
   if (policy === 'owner_only') {
     return {

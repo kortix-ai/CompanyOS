@@ -43,7 +43,7 @@ function buildRouter(caller: Caller) {
     accountId: 'acct-1',
     projectId: PROJECT,
     sessionId: null,
-    subject: { userId: ALICE, groupIds: [] },
+    subject: { userId: ALICE, groupIds: [], guest: false },
   } as ConnectorPrincipal;
   const allow = (yes: boolean) => async () => (yes ? { accountId: 'acct-1', userId: ALICE } : null);
   const deps: ConnectorRouterDeps = {

@@ -64,10 +64,19 @@ export type SpaceAccess = {
   boundAutomation: boolean;
   /** The private channels of the project the person (a bound token's launcher) is in. */
   memberOf: ReadonlySet<string>;
+  /**
+   * Set when the person (a bound token's launcher) is a guest (AD88): the
+   * channels that name them (`project_space_members`). A guest sees no other
+   * channel: not `#general`, which names nobody, and no public channel they
+   * were not added to. Absent for a member. Filled by `spaceAccessFor`
+   * (projects/lib/space-viewer-access.ts).
+   */
+  guestChannels?: ReadonlySet<string> | null;
 };
 
 /** The one rule. */
 export function canSeeSpace(space: SpaceFacts, access: SpaceAccess): boolean {
+  if (access.guestChannels && space.kind === 'channel' && (space.isDefault || !access.guestChannels.has(space.spaceId))) return false;
   if (space.visibility !== 'private' || space.kind !== 'channel' || space.isDefault) return true;
   if (access.bound !== null) {
     return access.boundSpaceId === space.spaceId && (access.boundAutomation || access.memberOf.has(space.spaceId));
@@ -117,8 +126,13 @@ const loadProjectSpaceAccess = ttlMemo({
   },
 });
 
-/** The caller's access facts in a project. `bound`: `callerKortixSessionId(c)`. */
-export async function spaceAccessFor(projectId: string, userId: string, bound: string | null): Promise<SpaceAccess> {
+/**
+ * The caller's access facts in a project for a workspace member, without the
+ * guest rule. `bound`: `callerKortixSessionId(c)`. A caller that may be a
+ * guest reads `spaceAccessFor` (projects/lib/space-viewer-access.ts), which
+ * adds it (AD88).
+ */
+export async function memberSpaceAccess(projectId: string, userId: string, bound: string | null): Promise<SpaceAccess> {
   return (await loadProjectSpaceAccess(projectId, userId, bound)).access;
 }
 

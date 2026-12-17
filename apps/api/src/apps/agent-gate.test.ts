@@ -215,3 +215,40 @@ describe('header carriage', () => {
     expect(appUpstreamHeaders(request, {}, host).get('x-kortix-app-authorization')).toBeNull();
   });
 });
+
+describe('an App restricted to an agent (Drive-style Access Plan AD90)', () => {
+  const decide = (mode: string, sharedWithAgent: boolean, appReadAllowed = true) =>
+    agentAppAccessDecision({ mode: mode as never, slug: 'dashboards', grant: grant(undefined), appReadAllowed, sharedWithAgent });
+
+  test('restricted → the allow-list naming the agent opens it with no apps line', () => {
+    expect(decide('restricted', true)).toBe(true);
+    expect(decide('restricted', false)).toBe(false);
+  });
+  test('the allow-list still needs project.app.read', () => {
+    expect(decide('restricted', true, false)).toBe(false);
+  });
+  test('private and password ignore the allow-list', () => {
+    expect(decide('private', true)).toBe(false);
+    expect(decide('password', true)).toBe(false);
+  });
+});
+
+describe('a session a guest launched (AD88, Strix review 8)', () => {
+  const decide = (mode: string, guest: { standsIn: boolean } | null) =>
+    agentAppAccessDecision({ mode: mode as never, slug: 'dashboards', grant: grant(['dashboards']), appReadAllowed: true, sharedWithAgent: true, guest });
+
+  test('an App shared with the whole workspace stays closed, even through an agent shared with the guest', () => {
+    expect(decide('project', null)).toBe(true);
+    expect(decide('project', { standsIn: true })).toBe(false);
+    expect(decide('project', { standsIn: false })).toBe(false);
+  });
+  test('an App shared with the agent opens while the agent stands in for the guest, and only then', () => {
+    for (const mode of ['restricted', 'private']) {
+      expect(decide(mode, { standsIn: true })).toBe(true);
+      expect(decide(mode, { standsIn: false })).toBe(false);
+    }
+  });
+  test('a public App stays open', () => {
+    expect(decide('public', { standsIn: false })).toBe(true);
+  });
+});

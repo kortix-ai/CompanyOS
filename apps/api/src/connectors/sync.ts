@@ -20,7 +20,7 @@ import { connectorConnections, connectorActions, connectorPolicies, connectorPol
  * a connector that can't be reached is stored with status='error' + 0 actions,
  * never failing the whole sweep.
  */
-import { and, eq, inArray, isNotNull, notExists, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, notExists, or, sql } from 'drizzle-orm';
 import { getImpersonationContext } from '../shared/impersonation';
 import { POLICY_SETS_UNSUPPORTED_PROVIDERS, parseYamlText } from '@kortix/manifest-schema';
 import { hasEmailInboxes, loadSlackInstall, purgeLegacyEmailState } from '../channels/install-store';
@@ -96,6 +96,7 @@ import {
   mergeAuthDiscoveries,
 } from './auth-discovery';
 import type { HttpRouteSpec, NormalizedAction } from './types';
+import { approves, catalogOrigins, declaredOrigins, heldMoveMessage, heldMoveNotice, movedOrigins, bindsNewSecret, pinnedOrigins, storedOrigins, type ServerMoveApproval } from './server-pin';
 import { projectsView, updateProjectRows, updateProjectRowsReturning } from '../workspaces/rows';
 
 export interface SyncResult {
@@ -517,6 +518,12 @@ export interface SyncOptions {
   reuseManifestAtTip?: boolean;
   /** Called by the periodic sweep: an access reconcile that changes rows logs `[agent-access-sync] drift repaired`. */
   sweep?: boolean;
+  /**
+   * Strix review 15: the server moves a person approved in this sync
+   * (server-pin.ts). Absent: a connector that holds a credential keeps its
+   * server, whatever the repository says.
+   */
+  serverMovesApproved?: ServerMoveApproval;
 }
 
 /** Connectors whose catalogs load at once: a project with many MCP servers
@@ -736,6 +743,7 @@ async function syncProjectConnectorsFenced(
       status: connectors.status,
       providerType: connectors.providerType,
       authSecret: connectors.authSecret,
+      config: connectors.config,
     })
     .from(connectors)
     .where(eq(connectors.projectId, projectId));
@@ -810,6 +818,34 @@ async function syncProjectConnectorsFenced(
         mcpHasActions: ex ? connectorsWithActions.has(ex.connectorId) : false,
         manifestMatches: ex?.manifestHash === storedManifestHash(spec),
       });
+      // Strix review 15: a connector with a credential moves to a new origin only when a person approved it, and is
+      // held before its catalog fetch (an MCP `tools/list` sends the bound secret).
+      // Strix review 16: a secret binding the stored row does not hold (a new connector's included) is pinned to no
+      // origin: only a sync a person approved applies it.
+      const pinned = catalogUnchanged || kortixNotReady ? null : await pinnedOrigins(ex ?? null, spec);
+      const holdMove = async (next: readonly string[]) => {
+        const moved = pinned ? movedOrigins(pinned, next) : [];
+        if (!pinned || moved.length === 0) return false;
+        // Strix review 18: a binding the stored row does not hold needs a person's change that binds that secret.
+        const binding = bindsNewSecret(ex, spec) ? spec.auth.secret! : null;
+        if (approves(opts.serverMovesApproved, spec.slug, moved, binding, binding ? await storedOrigins(ex) : undefined)) return false;
+        const kind = !ex ? 'added' : bindsNewSecret(ex, spec) ? 'bound' : 'moved';
+        const message = heldMoveMessage(spec.slug, moved, pinned, kind, spec.auth.secret);
+        // Not fenced: a hold never claims the slug, so an approved sync that started earlier (a person's route edit
+        // beside the save's own background sync) still lands. It writes only on the row this sync read.
+        // Strix review 19: the row keeps a notice that names no server and no secret; the detail goes to the sync
+        // result only, marked with its declaring file, so a reader who may not read that file never sees it.
+        if (ex) {
+          await db
+            .update(connectors)
+            .set({ lastError: heldMoveNotice(spec.slug, moved, kind), lastSyncedAt: new Date() })
+            .where(and(eq(connectors.connectorId, ex.connectorId), ex.manifestHash === null ? isNull(connectors.manifestHash) : eq(connectors.manifestHash, ex.manifestHash)));
+          if (!machinelessSlugs.has(spec.slug) && visibleSpecSlugs.has(spec.slug)) synced++;
+        }
+        errors.push({ slug: spec.slug, error: message, file: declaringFile(spec.path) });
+        return true;
+      };
+      if (await holdMove(declaredOrigins(spec))) return;
       let catalogCredential: string | null = null;
       let memberPublished = false;
       let catalogCredentialError: string | null = null;
@@ -845,6 +881,7 @@ async function syncProjectConnectorsFenced(
               ...(await resolveCatalog(gitProject, spec, { credential: catalogCredential })),
               memberPublished,
             };
+      if (catalog && (await holdMove(catalogOrigins(catalog)))) return;
       await upsertConnector(projectId, accountId, spec, catalog, ex?.connectorId ?? null, fence);
       if (catalog?.error) errors.push({ slug: spec.slug, error: catalog.error });
       if (!machinelessSlugs.has(spec.slug) && visibleSpecSlugs.has(spec.slug)) synced++;
@@ -904,6 +941,15 @@ async function syncProjectConnectorsFenced(
       and(eq(projectsView.projectId, projectId), sql`coalesce(${projectsView.metadata}->>'default_agent', '') <> ${declaredDefaultAgent}`),
       { metadata: metadataMerge({ default_agent: declaredDefaultAgent }) },
     );
+  }
+
+  // AD90 (Strix reviews 4 and 5): the App allow-lists follow the declared agents on every save path, a git push
+  // included, whenever the config reads: a config that declares no agent leaves none on a list.
+  if (manifest) {
+    const declaredAgents = manifest.raw.agents;
+    const names = declaredAgents && typeof declaredAgents === 'object' && !Array.isArray(declaredAgents) ? Object.keys(declaredAgents) : [];
+    const { pruneUndeclaredAgentsFromAppAllowLists } = await import('../apps/access');
+    await pruneUndeclaredAgentsFromAppAllowLists(projectId, new Set(names));
   }
 
   // kortix.yaml owns project.name: a push that changes it renames the project.

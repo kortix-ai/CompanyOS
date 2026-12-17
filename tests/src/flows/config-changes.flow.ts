@@ -943,6 +943,10 @@ const SPLIT_START: Record<string, string> = {
 const withoutPromptFile = (read: Record<string, unknown>): string => {
   const block = { ...(read.block as Record<string, unknown>) };
   delete block.file;
+  // AD95 (B5): permission rules read back in workspace names; `workspace.read` and `project.read` are one action.
+  if (Array.isArray(block.kortix_permissions)) {
+    block.kortix_permissions = (block.kortix_permissions as string[]).map((action) => action.replace(/^workspace\./, "project."));
+  }
   const { access: _access, ...rest } = read;
   return JSON.stringify({ ...rest, block });
 };
@@ -1019,7 +1023,9 @@ flow(
         const alpha = (await w.content("agents/alpha.yaml")) ?? "";
         check(alpha.startsWith("agents:\n  alpha:\n"), "agents/alpha.yaml declares alpha", alpha);
         check(alpha.includes("prompt: |") && alpha.includes("      You are alpha.\n") && alpha.includes("      Answer in one line.\n"), "the prompt is a literal block", alpha);
-        check(!alpha.includes("prompt_file") && alpha.includes("kortix_permissions: all"), "no prompt_file, the permissions kept", alpha);
+        // AD95 (B5): the split writes `kortix_permissions: all` as the agent's own rule set on `kortix`.
+        const rules = /policy_sets:\n\s+kortix:\n\s+policies:\n\s+- match: workspace\.\*\n\s+action: always_run\n/;
+        check(!alpha.includes("prompt_file") && !alpha.includes("kortix_permissions") && rules.test(alpha), "no prompt_file; the permissions kept as the rule workspace.* always_run on kortix", alpha);
         const beta = (await w.content("agents/beta.yaml")) ?? "";
         check(beta.startsWith("agents:\n  beta:\n") && beta.includes("      You are beta.\n") && !beta.includes("prompt_file"), "agents/beta.yaml declares beta, prompt inline", beta);
         const root = (await w.content("kortix.yaml")) ?? "";

@@ -47,7 +47,7 @@ import { sessionRestoreUntil } from '../session-log-purge';
 import { readSessionConversationModels } from '../session-log-read';
 import { validateProviderSecretPool } from './provider-secret-pools';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
-import { spaceAccessFor } from '../../shared/space-access';
+import { spaceAccessFor } from '../lib/space-viewer-access';
 import { findForkSourceSpace, findSessionSpace } from '../lib/project-spaces';
 import { accountMayUseManagedModels } from '../../billing/services/entitlements';
 import { DEFAULT_AGENT_SENTINEL } from '../agents';
@@ -1081,7 +1081,8 @@ export function registerProjectSessionsRoutes(): void {
     // `isOwner` is an agent's own standing (its session and the ones it started),
     // never its person's: another agent's session of the same person is not its own.
     const ownerKey = metadata && OWNER_MANAGED_SESSION_METADATA_KEYS.find((key) => hasOwn(metadata, key));
-    if (ownerKey && !visible.isOwner && callerKortixSessionId(c) !== sessionId) {
+    // AD88 (Strix review 22): the session's own token is its owner, unless it stands in for a guest (`guestReader`).
+    if (ownerKey && !visible.isOwner && (callerKortixSessionId(c) !== sessionId || visible.guestReader)) {
       return c.json({ error: `metadata key ${ownerKey} can be set only by the session's owner or the session itself` }, 403);
     }
 

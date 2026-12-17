@@ -55,7 +55,8 @@ const OVERRIDE_RANK: Record<AccountRole | 'super_admin' | 'unknown', number> = {
   owner: 1,
   admin: 2,
   member: 3,
-  unknown: 4,
+  guest: 4,
+  unknown: 5,
 };
 
 function overrideRank(meta: AccountMeta | undefined): number {

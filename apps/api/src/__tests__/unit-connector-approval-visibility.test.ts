@@ -72,7 +72,7 @@ function input(args: Record<string, unknown>): CallInput {
   return {
     projectId: 'proj-1',
     accountId: 'acct-1',
-    subject: { userId: 'user-1', groupIds: [] },
+    subject: { userId: 'user-1', groupIds: [], guest: false },
     // No sessionId: skips the in-session HOLD so the call returns the pending
     // result immediately instead of waiting on a decision.
     sessionId: null,

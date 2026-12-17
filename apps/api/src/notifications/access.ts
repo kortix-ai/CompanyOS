@@ -19,11 +19,11 @@
 import { projectSessions } from '@kortix/db';
 import { and, eq, inArray } from 'drizzle-orm';
 import { PROJECT_ACTIONS } from '../iam/actions';
-import { listAccessible, type Accessible } from '../iam/authorize';
+import { listAccessible, userIsGuestIn, type Accessible } from '../iam/authorize';
 import { groupIdsOfUser } from '../iam/group-read';
 import { accountMembersAmong } from '../iam/membership-read';
 import { hasAccountSessionOversight } from '../iam/session-oversight';
-import { isProjectSessionVisibleTo, loadSessionGrants, type SecretGrant, type SessionVisibility } from '../connectors/share';
+import { isProjectSessionVisibleTo, loadSessionGrants, type SecretGrant, type SessionVisibility, type ShareSubject } from '../connectors/share';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
@@ -121,15 +121,21 @@ export async function maySeeSessions(
     const inProject = live.filter((row) => allows(read.get(row.accountId)!, row.projectId));
     if (inProject.length === 0) return visible;
     const projectIds = [...new Set(inProject.map((row) => row.projectId))];
-    const [groupRows, grants, hiddenByProject] = await Promise.all([
+    const accountOf = new Map(inProject.map((row) => [row.projectId, row.accountId]));
+    const [groupRows, grants, hiddenByProject, guestByProject] = await Promise.all([
       groupIdsOfUser(userId),
       loadSessionGrants(inProject.map((row) => row.sessionId)),
       Promise.all(projectIds.map((projectId) => hiddenSpaceIds(projectId, userId, null))).then(
         (sets) => new Map(projectIds.map((projectId, i) => [projectId, sets[i]!])),
       ),
+      // AD88: the guest verdict is per project. A session shared with the whole workspace never reaches its guests.
+      Promise.all(projectIds.map((projectId) => userIsGuestIn(userId, accountOf.get(projectId)!, projectId))).then(
+        (verdicts) => new Map(projectIds.map((projectId, i) => [projectId, verdicts[i]!])),
+      ),
     ]);
-    const subject = { userId, groupIds: groupRows.map((g) => g.groupId) };
+    const groupIds = groupRows.map((g) => g.groupId);
     for (const row of inProject) {
+      const subject: ShareSubject = { userId, groupIds, guest: guestByProject.get(row.projectId)! };
       const ok = isProjectSessionVisibleTo(
         row.visibility as SessionVisibility,
         row.createdBy,

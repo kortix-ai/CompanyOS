@@ -17,7 +17,7 @@ import { requestAuditContext } from '../lib/serializers';
 import { SESSION_CREATE_ERROR_STATUSES, sendSessionCreateError } from '../lib/sessions';
 import { createSession } from '../session-lifecycle';
 import { agentListAllows, getAgentGrant } from '../../iam/agent-scope';
-import { PROJECT_ACTIONS } from '../../iam';
+import { PROJECT_ACTIONS, readerOf } from '../../iam';
 import { postIntoSpace } from '../lib/space-posts';
 import { workspaceIdParam } from '../../shared/route-params';
 
@@ -79,6 +79,11 @@ export function registerChatThreadRoutes(): void {
       );
     }
     const person = thread.personId;
+    // AD88 (Strix review 23): a session whose chain a guest reached, or a guest's own session, starts no thread in a
+    // person's chat (`readerOf`). Checked before the DM is made.
+    if ((await readerOf({ userId: person, accountId: loaded.row.accountId, projectId, bound: caller })).guest) {
+      return c.json({ error: 'This session works for a guest, so it starts no thread in a person’s chat.', code: 'guest_read_only' }, 403);
+    }
     const space = await getOrCreateDm(projectId, loaded.row.accountId, person, CHAT_AGENT);
     const result = await createSession({
       source: 'system:chat-post',

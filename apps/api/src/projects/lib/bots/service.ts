@@ -46,7 +46,8 @@ import { workspaceFactsOf } from '../../../iam/workspace-facts';
 import { setSessionSharing } from '../../../connectors/share';
 import { db } from '../../../shared/db';
 import { isUuid } from '../../../shared/validate';
-import { canSeeSpace, spaceAccessFor } from '../../../shared/space-access';
+import { canSeeSpace } from '../../../shared/space-access';
+import { spaceAccessFor } from '../space-viewer-access';
 import { logger } from '../../../lib/logger';
 import { trackDetached } from '../../../shared/drain';
 import { loadProjectAgents } from '../../agents';
@@ -79,6 +80,8 @@ export interface BotActor {
   isAdmin: boolean;
   /** The caller's IAM groups, matched against the Bot's group grants. */
   groupIds: readonly string[];
+  /** AD88: the caller is a guest of the workspace (`BotAccessActor.guest`). */
+  guest: boolean;
   sessionId: string | null;
   /** Any session-bound credential: such a caller never configures or shares a Bot (`botAccess`). */
   sessionBound?: boolean;

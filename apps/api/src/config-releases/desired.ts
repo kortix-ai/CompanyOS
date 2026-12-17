@@ -28,7 +28,7 @@ import {
 import { loadAgentRosterAtCommit } from './agent-roster';
 import { releaseVariantFor, resolveSessionReleaseAgent, viewSessionAgent, viewVariantFor, type DeclaredAgentRoster } from './session-agent';
 import { isViewVariant } from './release-tree';
-import { loadConfigView, viewModeOn, type ConfigView } from './view';
+import { guestReachedView, loadConfigView, viewModeOn, type ConfigView, type ViewSession } from './view';
 import { dbConfigReleaseLedger, PROJECT_QUARANTINE_SESSIONS, type ConfigReleaseLedger } from './quarantine';
 import { ConfigVolumeUnavailableError, servedConfigVolumeHead, VOLUME_VERSION_ID } from '../projects/surface';
 
@@ -52,6 +52,11 @@ export interface DesiredReleaseInput {
    * Omitted: that view reads nothing.
    */
   sessionOwner?: string | null;
+  /**
+   * The session, in view mode: a session a guest reached gets the guest's view (AD88, Strix review 14:
+   * `guestReachedView`). Omitted: the owner's or the agent's view, as the roster decides.
+   */
+  session?: ViewSession | null;
   /** The descriptor carries an archive only with repository access. In view mode, the session's view carries its files either way. */
   repositoryAccess: boolean;
   /** Record the assignment. Only the daemon's own request records it. */
@@ -292,8 +297,14 @@ export async function resolveDesiredRelease(
   let view: ConfigView | null = null;
   if (viewMode && deps.loadView) {
     // The stored agent decides (`viewSessionAgent`): a `default` binding never follows the project default.
-    const own = viewVariantFor(viewSessionAgent(input.sessionAgent, roster), roster);
-    view = isViewVariant(own) ? await deps.loadView(input.project, own, input.sessionOwner ?? null) : null;
+    const seen = await guestReachedView(
+      input.project,
+      input.session,
+      viewVariantFor(viewSessionAgent(input.sessionAgent, roster), roster),
+      input.sessionOwner ?? null,
+    );
+    const own = seen.variant;
+    view = isViewVariant(own) ? await deps.loadView(input.project, own, seen.owner) : null;
     // A view variant whose view did not load ships nothing rather than a whole tree.
     variant = isViewVariant(own) && !view ? 'none' : own;
   }

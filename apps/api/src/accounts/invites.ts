@@ -10,10 +10,12 @@ import { getSupabase } from '../shared/supabase';
 import { createInviteAcceptRateLimitMiddleware } from '../middleware/rate-limit';
 import { getMembership } from './core/app';
 import { makeOpenApiApp, json, errors, auth, ErrorSchema } from '../openapi';
-import { normalizeProjectRole } from '../iam/roles';
+import { inviteAcceptRole, normalizeProjectRole } from '../iam/roles';
 import { assignRole, convertPendingAssignments, SYSTEM_ACTOR } from '../iam/assignments';
 import { addWorkspaceMember } from '../iam/workspace-members';
 import { trustedEmailForUser } from '../iam/email-trust';
+import { accountRoleFor } from '../iam/read-models';
+import { membershipRow } from '../iam/membership-read';
 import { getSsoProvider } from '../repositories/sso';
 import { isUuid } from '../shared/validate';
 import { logger } from '../lib/logger';
@@ -522,6 +524,9 @@ accountInvitesRouter.openapi(
   }
 
   const existingMembership = await getMembership(userId, invite.accountId);
+  // AD88 (Strix reviews 7 and 24): a person who holds a membership row joined already, whatever role holds now (a
+  // custom account role, a lapsed time box). The role and grants set since stand, as on the auto-claim path.
+  const joinedBefore = existingMembership !== null || (await membershipRow(invite.accountId, userId)).length > 0;
   // After removal or leave an accepted invite must not re-create the
   // membership: the owner sends a new invite.
   if (alreadyAccepted && !existingMembership) {
@@ -560,11 +565,15 @@ accountInvitesRouter.openapi(
     // workspace with no second grant. Members are unlimited and free: there
     // is no seat check. `SYSTEM_ACTOR`: the writer is the INVITEE, who holds
     // no permission here yet — the invitation is the authorization.
-    await addWorkspaceMember(invite.accountId, userId, invite.initialRole === 'admin' ? 'admin' : 'member', [], {
+    // An invite is never sent to a member (`409 Already a member`), so one
+    // that finds a membership is older than it: the role an owner set since
+    // stands (AD88, Strix review 7: an old member invite never lifts a guest).
+    await addWorkspaceMember(invite.accountId, userId, inviteAcceptRole(invite.initialRole), [], {
       writer: SYSTEM_ACTOR,
       source: 'invite',
       grantedBy: invite.invitedBy,
       expiresAt: inviteMembershipExpiry(invite),
+      keepExistingRole: joinedBefore,
     });
     return true;
   });
@@ -574,12 +583,15 @@ accountInvitesRouter.openapi(
   // Only the accept that won the stamp applies the grants. They are
   // best-effort per grant (a project may be gone), so they run after the
   // commit: a failed statement inside the transaction would abort it.
-  const appliedGrants = await applyBootstrapGrants(invite, userId);
+  const appliedGrants = joinedBefore ? [] : await applyBootstrapGrants(invite, userId);
+  // Strix review 18: the stored role after the write (`accountRoleFor`), never `getMembership`, which answers owner
+  // while the person acts as this account (act-as).
+  const roleInForce = (await accountRoleFor(invite.accountId, userId)) ?? inviteAcceptRole(invite.initialRole);
 
   // Staged `pending` assignments become this user's own. They are the
   // account's current staging (SCIM, an admin), not a replay of the invite.
   try {
-    await convertPendingAssignments(invite.accountId, invite.email, userId);
+    await convertPendingAssignments(invite.accountId, invite.email, userId, { guest: roleInForce === 'guest' });
   } catch (err) {
     console.warn('[accept-invite] converting pending assignments failed', err);
   }
@@ -597,7 +609,7 @@ accountInvitesRouter.openapi(
   return c.json(
     {
       account_id: invite.accountId,
-      account_role: invite.initialRole,
+      account_role: existingMembership?.accountRole ?? invite.initialRole,
       already_accepted: false,
       bootstrap_grants_applied: appliedGrants,
     },

@@ -172,14 +172,14 @@ async function call(sessionId: string | null, actionPath: string, args: Record<s
     accountId: ACCOUNT,
     projectId: PROJECT,
     sessionId,
-    subject: { userId: OWNER, groupIds: [] },
+    subject: { userId: OWNER, groupIds: [], guest: false },
     agentGrant: null,
     requestedConnectorAccount: account,
   };
   return handleCall(makeDbGatewayDeps(principal as never), {
     projectId: PROJECT,
     accountId: ACCOUNT,
-    subject: { userId: OWNER, groupIds: [] },
+    subject: { userId: OWNER, groupIds: [], guest: false },
     sessionId,
     connectorSlug: 'kortix-browser',
     actionPath,
@@ -680,8 +680,8 @@ test('a create that finishes after its lease moved on is not bound; its browser 
   await addAccount(id, 'Raced create (demo@example.test)', 'connected', 'bpf_raced');
   const call2 = (sessionId: string) =>
     handleCall(
-      makeDbGatewayDeps({ userId: OWNER, accountId: ACCOUNT, projectId: PROJECT, sessionId, subject: { userId: OWNER, groupIds: [] }, agentGrant: null, requestedConnectorAccount: id } as never),
-      { projectId: PROJECT, accountId: ACCOUNT, subject: { userId: OWNER, groupIds: [] }, sessionId, connectorSlug: 'kortix-browser', actionPath: 'open', args: {} },
+      makeDbGatewayDeps({ userId: OWNER, accountId: ACCOUNT, projectId: PROJECT, sessionId, subject: { userId: OWNER, groupIds: [], guest: false }, agentGrant: null, requestedConnectorAccount: id } as never),
+      { projectId: PROJECT, accountId: ACCOUNT, subject: { userId: OWNER, groupIds: [], guest: false }, sessionId, connectorSlug: 'kortix-browser', actionPath: 'open', args: {} },
     );
   const created = browsers;
   // While Platinum creates A's browser, the lease ends and session B takes the account.
@@ -974,7 +974,7 @@ function callInEmpty(actionPath: string, args: Record<string, unknown>, opts: { 
     accountId: EMPTY_ACCOUNT,
     projectId: EMPTY_PROJECT,
     sessionId,
-    subject: { userId: OWNER, groupIds: [] },
+    subject: { userId: OWNER, groupIds: [], guest: false },
     agentGrant: null,
     agentPrincipal: { onBehalfOfUserId: OWNER },
     ...(opts.account ? { requestedConnectorAccount: opts.account } : {}),
@@ -982,7 +982,7 @@ function callInEmpty(actionPath: string, args: Record<string, unknown>, opts: { 
   return handleCall(makeDbGatewayDeps(principal as never), {
     projectId: EMPTY_PROJECT,
     accountId: EMPTY_ACCOUNT,
-    subject: { userId: OWNER, groupIds: [] },
+    subject: { userId: OWNER, groupIds: [], guest: false },
     sessionId,
     connectorSlug: 'kortix-browser',
     actionPath,

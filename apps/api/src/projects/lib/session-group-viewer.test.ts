@@ -9,27 +9,29 @@ const privateSpace = { visibility: 'private', createdBy: CREATOR };
 const never = async () => {
   throw new Error('oversight must not be read');
 };
+const member = async () => false;
+const guest = async () => true;
 
 describe('sessionOwnerSeesGroup: a session keeps its Space only while its owner sees it', () => {
   test('a member of a private Space sees it, without reading oversight', async () => {
-    expect(await sessionOwnerSeesGroup(privateSpace, OWNER, true, ACCOUNT, never)).toBe(true);
+    expect(await sessionOwnerSeesGroup(privateSpace, OWNER, true, ACCOUNT, member, never)).toBe(true);
   });
 
   test('the Space creator and a project-wide Space are seen without reading oversight', async () => {
-    expect(await sessionOwnerSeesGroup(privateSpace, CREATOR, false, ACCOUNT, never)).toBe(true);
-    expect(await sessionOwnerSeesGroup({ visibility: 'project', createdBy: CREATOR }, OWNER, false, ACCOUNT, never)).toBe(true);
+    expect(await sessionOwnerSeesGroup(privateSpace, CREATOR, false, ACCOUNT, member, never)).toBe(true);
+    expect(await sessionOwnerSeesGroup({ visibility: 'project', createdBy: CREATOR }, OWNER, false, ACCOUNT, member, never)).toBe(true);
   });
 
   test('an owner removed from a private Space no longer sees it', async () => {
-    expect(await sessionOwnerSeesGroup(privateSpace, OWNER, false, ACCOUNT, async () => false)).toBe(false);
+    expect(await sessionOwnerSeesGroup(privateSpace, OWNER, false, ACCOUNT, member, async () => false)).toBe(false);
   });
 
   test('an owner or admin under session oversight still sees it', async () => {
-    expect(await sessionOwnerSeesGroup(privateSpace, OWNER, false, ACCOUNT, async () => true)).toBe(true);
+    expect(await sessionOwnerSeesGroup(privateSpace, OWNER, false, ACCOUNT, member, async () => true)).toBe(true);
   });
 
   test('a session no person started keeps its Space', async () => {
-    expect(await sessionOwnerSeesGroup(privateSpace, null, false, ACCOUNT, never)).toBe(true);
+    expect(await sessionOwnerSeesGroup(privateSpace, null, false, ACCOUNT, member, never)).toBe(true);
   });
 });
 
@@ -40,25 +42,35 @@ describe('turnSeesGroup: the person prompting the turn must see the Space too', 
   });
 
   test('a member outside a private Space prompting a session filed in it: no Space for that turn', async () => {
-    expect(await turnSeesGroup(privateSpace, who({ prompterId: PROMPTER }), async () => false)).toBe(false);
+    expect(await turnSeesGroup(privateSpace, who({ prompterId: PROMPTER }), member, async () => false)).toBe(false);
   });
 
   test('a prompter who is a member, or the owner prompting their own session: the Space shows, oversight never read', async () => {
-    expect(await turnSeesGroup(privateSpace, who({ prompterId: PROMPTER, prompterIsMember: true }), never)).toBe(true);
-    expect(await turnSeesGroup(privateSpace, who({ prompterId: OWNER }), never)).toBe(true);
+    expect(await turnSeesGroup(privateSpace, who({ prompterId: PROMPTER, prompterIsMember: true }), member, never)).toBe(true);
+    expect(await turnSeesGroup(privateSpace, who({ prompterId: OWNER }), member, never)).toBe(true);
   });
 
   test('no person behind the turn (sandbox-authored, automation): the owner rule alone', async () => {
-    expect(await turnSeesGroup(privateSpace, who({}), never)).toBe(true);
-    expect(await turnSeesGroup(privateSpace, who({ ownerIsMember: false }), async () => false)).toBe(false);
+    expect(await turnSeesGroup(privateSpace, who({}), member, never)).toBe(true);
+    expect(await turnSeesGroup(privateSpace, who({ ownerIsMember: false }), member, async () => false)).toBe(false);
   });
 
   test('a removed owner hides the Space even from a prompter who sees it', async () => {
-    expect(await turnSeesGroup(privateSpace, who({ ownerIsMember: false, prompterId: PROMPTER, prompterIsMember: true }), async () => false)).toBe(false);
+    expect(await turnSeesGroup(privateSpace, who({ ownerIsMember: false, prompterId: PROMPTER, prompterIsMember: true }), member, async () => false)).toBe(false);
   });
 
   test('a project-wide Space shows to any prompter', async () => {
-    expect(await turnSeesGroup({ visibility: 'project', createdBy: CREATOR }, who({ prompterId: PROMPTER }), never)).toBe(true);
+    expect(await turnSeesGroup({ visibility: 'project', createdBy: CREATOR }, who({ prompterId: PROMPTER }), member, never)).toBe(true);
+  });
+
+  test('AD88: a project-wide Space shows to no guest: not a guest prompter, not a guest owner', async () => {
+    const projectSpace = { visibility: 'project', createdBy: CREATOR };
+    const guestIs = (id: string) => async (userId: string) => userId === id;
+    expect(await turnSeesGroup(projectSpace, who({ prompterId: PROMPTER }), guestIs(PROMPTER), async () => false)).toBe(false);
+    expect(await turnSeesGroup(projectSpace, who({ ownerIsMember: false }), guestIs(OWNER), async () => false)).toBe(false);
+    // A guest named in the Space, or its creator, still sees it.
+    expect(await turnSeesGroup(projectSpace, who({ prompterId: PROMPTER, prompterIsMember: true }), guestIs(PROMPTER), never)).toBe(true);
+    expect(await sessionOwnerSeesGroup(projectSpace, CREATOR, false, ACCOUNT, guest, never)).toBe(true);
   });
 });
 

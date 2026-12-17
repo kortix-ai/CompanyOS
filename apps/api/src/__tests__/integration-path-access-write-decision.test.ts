@@ -208,6 +208,16 @@ describe('path_access on: the level decides between a save and a suggestion (A3.
     }
   });
 
+  test("AD85 (Strix review 17): a My Kortix session another person reaches creates no agent directly: a new agent file is a suggestion (202)", async () => {
+    const w = await workspace();
+    const session = await fx.myKortixSession(w, w.owner);
+    await db.update(projectSessions).set({ visibility: 'project', reachedByOthersAt: new Date() }).where(eq(projectSessions.sessionId, session.sessionId));
+    const made = { path: 'agents/made-in-shared.yaml', content: agentFile('made-in-shared', 'Made in a shared My Kortix.').replace('secrets: []', 'secrets: all') };
+    const held = await change(w, session.bearer.token, [made]);
+    expect(held.status).toBe(202);
+    expect(fx.fileAtHead(w, 'agents/made-in-shared.yaml')).toBeFalsy();
+  });
+
   test('AD29: a root section edit by a member with only that section right: 200; the /Config level does not gate the root', async () => {
     const w = await workspace();
     const settings = await personWithId(w, { actions: [...READS, 'project.settings.write'] }, 'settings');
@@ -228,7 +238,8 @@ describe('A7.1 (AD13): an agent\'s permission lines need manage on its file', ()
     const lines = await change(w, writer.bearer, [withSecret]);
     expect(lines.status).toBe(202);
     expect(String((lines.body.reason as { text: string }).text)).toContain('needs manage on /Config/agents/alpha.yaml. Its author has write there.');
-    expect((await change(w, writer.bearer, [edit('beta', 'x')])).status).toBe(202);
+    // Another agent's existing file (a new one is a create, AD89).
+    expect((await change(w, writer.bearer, [edit('narrow', 'x')])).status).toBe(202);
     const prompt = await personWithId(w, { actions: READS }, 'prompt');
     await storeGrant(w, 'config', '/Config/agents/alpha.yaml', { type: 'user', id: prompt.userId }, 'write');
     expect((await change(w, prompt.bearer, [edit('alpha', 'Only the description.')])).status).toBe(200);
@@ -505,9 +516,10 @@ describe('security review 3 (AD17): a suggestion is read by who meets the requir
   test('a new connector in its own file: a /Config writer without project.connector.write: 404; a section-only accepter reads and merges it', async () => {
     const w = await workspace();
     const suggester = await personWithId(w, { actions: GIT_READ }, 'rootsuggester');
-    // AD91: the connector in its own file, imported by its path; the import entry asks project.connector.write too.
+    // AD91: the connector in its own file, imported by its path. A member creates a plain connector (AD89); one that
+    // binds a secret beyond their reach asks project.connector.write, at the import entry and at the file.
     const root = fx.fileAtHead(w, 'kortix.yaml')!.replace('  - agents/\n', '  - agents/\n  - connectors/synthetic-crm/connector.yaml\n');
-    const own = 'connectors:\n  - slug: synthetic-crm\n    provider: mcp\n    url: https://crm.example.test/mcp\n';
+    const own = 'connectors:\n  - slug: synthetic-crm\n    provider: mcp\n    url: https://crm.example.test/mcp\n    auth:\n      type: bearer\n      secret: SYNTHETIC_TOKEN\n';
     const held = await change(w, suggester.bearer, [{ path: 'kortix.yaml', content: root }, { path: 'connectors/synthetic-crm/connector.yaml', content: own }]);
     expect(held.status).toBe(202);
     const cr = await heldRequest(w, held.body);

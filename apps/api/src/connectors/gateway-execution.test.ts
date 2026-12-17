@@ -3,7 +3,7 @@ import { runComposioAction, type CallInput, type GatewayConnector, type GatewayD
 
 const input: CallInput = {
   projectId: 'synthetic-project', accountId: 'synthetic-account',
-  subject: { userId: 'synthetic-user', groupIds: [] },
+  subject: { userId: 'synthetic-user', groupIds: [], guest: false },
   connectorSlug: 'synthetic-mail', actionPath: 'send', sessionId: 'caller-session',
 };
 const connector: GatewayConnector = {

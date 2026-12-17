@@ -11,7 +11,7 @@ import { storedAction } from './workspace-scope';
 /** `{ roleAccountId }` of a role the account may bind: a system role or its own. */
 export function bindableRoleRow(roleId: string, accountId: string) {
   return db
-    .select({ roleAccountId: iamRoles.accountId })
+    .select({ roleAccountId: iamRoles.accountId, key: iamRoles.key })
     .from(iamRoles)
     .where(
       and(eq(iamRoles.roleId, roleId), or(isNull(iamRoles.accountId), eq(iamRoles.accountId, accountId))),

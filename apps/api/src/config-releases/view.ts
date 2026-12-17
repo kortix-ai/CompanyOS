@@ -549,6 +549,40 @@ export async function loadConfigView(project: ViewProject, variant: ConfigReleas
   return viewOf({ root: project.manifestPath ?? 'kortix.yaml', principal, ...facts });
 }
 
+/** The session a view is for: its guest mark decides whose view it gets ({@link guestReachedView}). */
+export interface ViewSession {
+  sessionId: string;
+  accountId: string;
+  agentName: string | null;
+}
+
+/**
+ * AD88 (Strix review 14): the view a session a guest reached gets. A
+ * session's view is its owner's (`view:*`; My Kortix's is the person's too)
+ * or its agent's (`view:<agent>`). Once a guest stands in its chain
+ * (`guestChainOf` marked), an owner's view becomes the guest's, and so does
+ * an agent's view when its agent does not stand in for the guest
+ * (`guestVerdictOf` alone: the agent is not shared with them). The box then
+ * carries no config file the guest may not read: the descriptor, the
+ * archive and the compiled config all follow it. A chain whose guest left
+ * reads as nobody. A session no guest reached keeps its view.
+ */
+export async function guestReachedView(
+  project: { projectId: string },
+  session: ViewSession | null | undefined,
+  variant: ConfigReleaseVariant,
+  owner: string | null,
+): Promise<{ variant: ConfigReleaseVariant; owner: string | null }> {
+  if (!session || !(variant === 'mykortix' || variant.startsWith('view:'))) return { variant, owner };
+  // Loaded on use: suites that stub `iam/authorize` with an explicit export list import this module.
+  const iam = await import('../iam/authorize');
+  const chain = await iam.guestChainOf({ accountId: session.accountId, projectId: project.projectId, sessionId: session.sessionId, callerIds: [] });
+  if (!chain.marked) return { variant, owner };
+  const verdict = await iam.guestVerdictOf(chain, session.accountId, project.projectId, { name: session.agentName });
+  if (variant !== VIEW_OF_OWNER && variant !== 'mykortix' && !verdict.alone) return { variant, owner };
+  return { variant: VIEW_OF_OWNER, owner: verdict.guest ?? iam.NOBODY_ID };
+}
+
 /**
  * A key that moves whenever a view a session of agent `agentName` and owner
  * `owner` may get moves: its agent's view (none for `default`) and its
@@ -557,11 +591,21 @@ export async function loadConfigView(project: ViewProject, variant: ConfigReleas
  * mode: no query with the flag off or the workspace unseeded, and no view
  * read when its config volume no longer serves it ({@link viewVersion}).
  */
-export async function sessionViewsKey(project: ViewProject, agentName: string | null, owner: string | null): Promise<string | null> {
+export async function sessionViewsKey(
+  project: ViewProject,
+  agentName: string | null,
+  owner: string | null,
+  session?: ViewSession | null,
+): Promise<string | null> {
   if (!(await viewVersion(project))) return null;
   // A session bound to `default` gets no agent's view (`viewSessionAgent`): only its owner's can apply.
   const agent = namedAgent(agentName);
-  const views = await Promise.all([agent ? loadConfigView(project, `view:${agent}`, owner) : null, loadConfigView(project, VIEW_OF_OWNER, owner)]);
+  // AD88 (Strix review 14): a session a guest reached gets the guest's view (`guestReachedView`).
+  const asViewed = async (variant: ConfigReleaseVariant) => {
+    const seen = await guestReachedView(project, session, variant, owner);
+    return loadConfigView(project, seen.variant, seen.owner);
+  };
+  const views = await Promise.all([agent ? asViewed(`view:${agent}`) : null, asViewed(VIEW_OF_OWNER)]);
   return views.map((view) => view?.key ?? '-').join(':');
 }
 

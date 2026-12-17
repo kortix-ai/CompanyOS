@@ -332,6 +332,13 @@ export interface SessionListViewer {
    * whatever its own sharing. Absent: none (a group then widens nothing).
    */
   sharedGroupIds?: ReadonlySet<string>;
+  /**
+   * The viewer reaches the project as a guest (Drive-style Access Plan AD88,
+   * `ShareSubject.guest`): a session shared with the whole workspace
+   * (`visibility = 'project'`) does not list for them. REQUIRED: a builder
+   * that omits it would list those sessions to a guest.
+   */
+  guest: boolean;
 }
 
 /**
@@ -399,7 +406,9 @@ export function sessionListViewerSql(viewer: SessionListViewer): SQL {
     : sql`(${t.groupId} in (${sharedList})
       or ${t.parentSessionId} in (select p.session_id from ${projectSessions} as p where p.group_id in (${sharedList}))
       or ${t.metadata} ->> 'spawned_by_session' in (select p.session_id from ${projectSessions} as p where p.group_id in (${sharedList})))`;
-  const byRules = sql`(${t.createdBy} = ${viewer.viewerId} or ${t.visibility} = 'project'
+  // AD88: `visibility = 'project'` names everyone in the workspace but its guests.
+  const everyone = viewer.guest ? sql`` : sql` or ${t.visibility} = 'project'`;
+  const byRules = sql`(${t.createdBy} = ${viewer.viewerId}${everyone}
     or (${t.visibility} = 'restricted' and ${granted})${throughGroup ? sql` or ${throughGroup}` : sql``})`;
   // Oversight and the trigger-run manager override are a human's powers only.
   const canAccess =
@@ -731,6 +740,19 @@ export async function loadProjectSessionInventory(input: {
   orderByActivity?: boolean;
   filter?: SessionListFilter;
 }): Promise<ProjectSessionInventory> {
+  // AD88: who the viewer reads as, and its guest verdict. A session token whose chain a guest reached reads as a
+  // guest (Strix review 14: `readerOf`), and as that guest when its agent does not stand in for them. IAM memoizes it.
+  const reader = await (await import('../../iam/authorize')).readerOf({
+    userId: input.userId,
+    accountId: input.accountId,
+    projectId: input.projectId,
+    bound: input.boundCredentialSessionId,
+  });
+  if (reader.userId !== input.userId) input = { ...input, userId: reader.userId };
+  const guestRead = Promise.resolve(reader.guest);
+  // AD88 (Strix review 8): `project.session.list` lists every session, never to
+  // a guest. A guest's agent session lists what the guest sees, by the rules.
+  if (input.canListSessions && (await guestRead)) input = { ...input, canListSessions: false };
   const asked = input.filter ?? {};
   // The v1 Bot chat predicates apply only while `kortix_v2_ux` is on: one read, only for the root list.
   const [readerPrincipal, kortixBot] = await Promise.all([
@@ -857,8 +879,16 @@ export async function loadProjectSessionInventory(input: {
     on ? foreignDmSpaceIds(input.projectId, input.userId) : new Set<string>(),
   );
   myKortixForeignDmsRead.catch(() => undefined);
-  // The Spaces this viewer sees: the page WHERE and the fold both list their sessions. An agent principal never widens.
-  const sharedRead = input.agentPrincipal === true ? Promise.resolve(new Set<string>()) : sharedGroupIdsWhileOn(input.projectId, input.userId);
+  // AD88: a guest's page WHERE drops the sessions shared with everyone in the workspace, as the fold does. The fold
+  // takes the reader's guest verdict (Strix review 21): read as nobody (a marked chain with no guest left), the
+  // subject alone would not say guest, and the ancestor backfill would admit a session shared with the workspace.
+  const subjectRead = resolveShareSubject(input.userId, { accountId: input.accountId, projectId: input.projectId })
+    .then((subject) => (reader.guest ? { ...subject, guest: true } : subject));
+  subjectRead.catch(() => undefined);
+  const guest = (await guestRead) === true;
+  // The Spaces this viewer sees: the page WHERE and the fold both list their sessions. An agent principal never
+  // widens; a `project` Space widens nothing for a guest (AD88).
+  const sharedRead = input.agentPrincipal === true ? Promise.resolve(new Set<string>()) : sharedGroupIdsWhileOn(input.projectId, input.userId, guest);
   sharedRead.catch(() => undefined);
   const sharedGroupIds = await sharedRead;
   const viewerSql = (canManageProject: boolean, accountSessionOversight: boolean, hidden: ReadonlySet<string>, myKortixTriggerRuns: boolean) =>
@@ -875,6 +905,7 @@ export async function loadProjectSessionInventory(input: {
       deleted: filter.deleted === true,
       hiddenSpaceIds: hidden,
       sharedGroupIds,
+      guest,
     });
   // The page WHERE needs the manager standing and the oversight verdict, so
   // the first chunk starts once both are in. It does not wait for the share
@@ -888,7 +919,7 @@ export async function loadProjectSessionInventory(input: {
   firstChunkRead.catch(() => undefined);
   oversightRead.catch(() => undefined);
   const [subject, canManageProject] = await Promise.all([
-    resolveShareSubject(input.userId),
+    subjectRead,
     standingRead,
   ]);
 

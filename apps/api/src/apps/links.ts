@@ -13,14 +13,19 @@ import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { isUuid } from '../shared/validate';
 import { filterAppsVisibleToUser } from './access';
+import { type AppViewer, guestReachableApps } from './space-apps';
 
 export interface AppLinkSlugs {
   uses: string[];
   usedBy: string[];
 }
 
-/** The live linked Apps of each App that `viewerId` can see, by slug. `appIds` belong to one project. */
-export async function appLinkSlugs(appIds: string[], viewerId: string): Promise<Map<string, AppLinkSlugs>> {
+/**
+ * The live linked Apps of each App that `viewer` can see, by slug. `appIds` belong to one project. A session a guest
+ * reached sees a linked App only under the guest lines (AD88, Strix review 15), as the App rows themselves.
+ */
+export async function appLinkSlugs(appIds: string[], viewer: AppViewer): Promise<Map<string, AppLinkSlugs>> {
+  const viewerId = typeof viewer === 'string' ? viewer : viewer.userId;
   const out = new Map<string, AppLinkSlugs>(appIds.map((id) => [id, { uses: [], usedBy: [] }]));
   if (appIds.length === 0) return out;
   const rows = await db
@@ -38,7 +43,7 @@ export async function appLinkSlugs(appIds: string[], viewerId: string): Promise<
     .innerJoin(apps, or(eq(apps.appId, appLinks.appId), eq(apps.appId, appLinks.usesAppId)))
     .where(and(or(inArray(appLinks.appId, appIds), inArray(appLinks.usesAppId, appIds)), isNull(apps.deletedAt)));
   const others = [...new Map(rows.map((row) => [row.otherId, { ...row, appId: row.otherId }])).values()];
-  const visible = new Set((await filterAppsVisibleToUser(others, viewerId)).map((row) => row.appId));
+  const visible = new Set((await filterAppsVisibleToUser(await guestReachableApps(others, viewer), viewerId)).map((row) => row.appId));
   for (const row of rows) {
     if (!visible.has(row.otherId)) continue;
     // Each link joins twice (once per end); keep the end that is the OTHER App.

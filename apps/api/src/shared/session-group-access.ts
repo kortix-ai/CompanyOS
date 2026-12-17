@@ -1,7 +1,8 @@
 /**
  * Who may see and change a Space (a session group, flag `session_groups`).
  *
- * - See: a `project` group, everyone in the project; a `private` group, its
+ * - See: a `project` group, everyone in the project but a guest (AD88: a
+ *   guest sees only what is shared with them by name); a `private` group, its
  *   creator and its members (`project_session_group_members`). An owner or
  *   admin under account session oversight sees every group.
  * - Edit (name, description, tabs, filing sessions): everyone who sees it.
@@ -24,6 +25,8 @@ export interface GroupViewer {
   userId: string;
   /** Account session oversight resolved for this person (owner or admin, policy on). */
   oversight: boolean;
+  /** AD88: the person is a guest of the workspace; a `project` group is closed to them. Required: no viewer omits it. */
+  guest: boolean;
 }
 
 interface GroupAccessRow {
@@ -32,7 +35,7 @@ interface GroupAccessRow {
 }
 
 export function canSeeGroup(row: GroupAccessRow, memberIds: readonly string[], viewer: GroupViewer): boolean {
-  return row.visibility === 'project' || viewer.oversight || row.createdBy === viewer.userId || memberIds.includes(viewer.userId);
+  return (row.visibility === 'project' && !viewer.guest) || viewer.oversight || row.createdBy === viewer.userId || memberIds.includes(viewer.userId);
 }
 
 export function canManageGroup(row: GroupAccessRow, viewer: GroupViewer): boolean {
@@ -61,11 +64,14 @@ export async function ownerSeesGroup(
   ownerId: string | null,
   ownerIsMember: boolean,
   oversight: () => Promise<boolean>,
+  /** AD88: whether the owner is a guest of the workspace; asked only for a `project` group they did not create and are no member of. */
+  guest: () => Promise<boolean>,
 ): Promise<boolean> {
   if (!ownerId) return true;
   const members = ownerIsMember ? [ownerId] : [];
-  if (canSeeGroup(group, members, { userId: ownerId, oversight: false })) return true;
-  return canSeeGroup(group, members, { userId: ownerId, oversight: await oversight() });
+  if (canSeeGroup(group, members, { userId: ownerId, oversight: false, guest: true })) return true;
+  if (group.visibility === 'project' && !(await guest())) return true;
+  return canSeeGroup(group, members, { userId: ownerId, oversight: await oversight(), guest: true });
 }
 
 /**
@@ -115,18 +121,21 @@ export async function groupMemberAddedAt(groupIds: readonly string[]): Promise<M
 
 /**
  * The project's groups whose sessions this person sees through the group: a
- * `project` group, one they created, or one shared with them. The caller
+ * `project` group (never for a guest, AD88), one they created, or one shared
+ * with them. The caller
  * checks the `session_groups` flag first (a group shares nothing while off):
  * `shared/` cannot read flags.
  */
-export async function sharedGroupIdsFor(projectId: string, userId: string): Promise<Set<string>> {
+export async function sharedGroupIdsFor(projectId: string, userId: string, guest: boolean): Promise<Set<string>> {
+  // AD88: a `project` group shares nothing with a guest.
+  const everyone = guest ? sql`false` : sql`${qualifiedColumn(projectSessionGroups.visibility)} = 'project'`;
   const rows = await db
     .select({ groupId: projectSessionGroups.groupId })
     .from(projectSessionGroups)
     .where(
       and(
         eq(projectSessionGroups.projectId, projectId),
-        sql`(${qualifiedColumn(projectSessionGroups.visibility)} = 'project'
+        sql`(${everyone}
           or ${qualifiedColumn(projectSessionGroups.createdBy)} = ${userId}::uuid
           or exists (select 1 from ${projectSessionGroupMembers} m
                       where m.group_id = ${qualifiedColumn(projectSessionGroups.groupId)} and m.user_id = ${userId}::uuid))`,
@@ -159,11 +168,13 @@ export async function sessionSharedThroughGroup(
   projectId: string,
   userId: string | null,
   row: { groupId: string | null; parentSessionId: string | null; metadata: unknown },
+  /** AD88: the person is a guest of the workspace. */
+  guest: boolean,
 ): Promise<boolean> {
   if (!userId) return false;
   const groupId = await sessionGroupIdOf(row);
   if (!groupId) return false;
-  return (await sharedGroupIdsFor(projectId, userId)).has(groupId);
+  return (await sharedGroupIdsFor(projectId, userId, guest)).has(groupId);
 }
 
 /**
@@ -178,6 +189,8 @@ export async function groupFolderAccess(
   bound: string | null,
   /** Account session oversight for this person, asked only when the project has a group. */
   oversight: (accountId: string) => Promise<boolean>,
+  /** AD88: whether this person is a guest of the workspace, asked only when the project has a group. */
+  guest: (accountId: string) => Promise<boolean>,
 ): Promise<{ all: Set<string>; visible: Set<string> }> {
   const rows = await db
     .select({ groupId: projectSessionGroups.groupId, visibility: projectSessionGroups.visibility, createdBy: projectSessionGroups.createdBy, accountId: projectSessionGroups.accountId })
@@ -187,7 +200,8 @@ export async function groupFolderAccess(
   const visible = new Set<string>();
   if (rows.length === 0) return { all, visible };
   const members = await groupMemberIds(rows.map((row) => row.groupId));
-  const viewer: GroupViewer = { userId, oversight: bound === null && (await oversight(rows[0]!.accountId).catch(() => false)) };
+  const [seesAll, isGuest] = await Promise.all([bound === null ? oversight(rows[0]!.accountId).catch(() => false) : false, guest(rows[0]!.accountId)]);
+  const viewer: GroupViewer = { userId, oversight: seesAll, guest: isGuest };
   const own = bound
     ? await sessionGroupIdOf(
         ((await db.execute(

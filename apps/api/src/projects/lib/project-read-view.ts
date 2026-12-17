@@ -25,6 +25,7 @@ import { projectSessions } from '@kortix/db';
 import { type AnyColumn, type SQL, and, eq, exists, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { isAgentPrincipalActor } from '../../iam/actor';
+import { readerOf } from '../../iam/authorize';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../../shared/db';
@@ -134,7 +135,12 @@ export async function spawnAncestorIds(projectId: string, sessionId: string, hid
 
 export async function projectReadView(c: Context, loaded: LoadedProject): Promise<ProjectReadView> {
   const bound = callerKortixSessionId(c);
-  const hidden = [...(await hiddenSpaceIds(loaded.row.projectId, loaded.userId, bound))];
+  // AD88: a guest opens no session shared with the whole workspace. A session token a guest reached reads as a
+  // guest, as that guest when its agent does not stand in for them (Strix review 14: `readerOf`).
+  const reader = await readerOf({ userId: loaded.userId, accountId: loaded.row.accountId, projectId: loaded.row.projectId, bound });
+  const viewerId = reader.userId;
+  const guest = reader.guest;
+  const hidden = [...(await hiddenSpaceIds(loaded.row.projectId, viewerId, bound))];
   // The sessions this caller may open, by the session list's SQL rules
   // (`sessionListViewerSql`, the twin of `isProjectSessionVisibleTo`).
   // Deleted sessions stay in: their work is still the caller's.
@@ -144,12 +150,13 @@ export async function projectReadView(c: Context, loaded: LoadedProject): Promis
     sessionListViewerSql({
       scope: 'project',
       allowDeleted: true,
-      viewerId: loaded.userId,
+      viewerId,
       boundCredentialSessionId: bound,
       agentPrincipal: loaded.actor ? isAgentPrincipalActor(loaded.actor) : false,
       canManageProject: false,
       accountSessionOversight: false,
       hiddenSpaceIds: new Set(hidden),
+      guest,
     }),
   );
   const visibleSessionIdsSql = db
@@ -259,7 +266,7 @@ export async function projectReadView(c: Context, loaded: LoadedProject): Promis
         throw new Error('projectReadView.where needs the outer table\'s session column, not project_sessions.session_id');
       }
       // A session-bound caller's own rows count only when they name no session.
-      const mine = createdByColumn ? eq(createdByColumn, loaded.userId) : undefined;
+      const mine = createdByColumn ? eq(createdByColumn, viewerId) : undefined;
       return or(
         exists(
           db
@@ -271,7 +278,7 @@ export async function projectReadView(c: Context, loaded: LoadedProject): Promis
       );
     },
     allows: async (row) => {
-      const mine = Boolean(row.createdBy) && row.createdBy === loaded.userId;
+      const mine = Boolean(row.createdBy) && row.createdBy === viewerId;
       if (!row.sessionId) return mine;
       // A session-bound caller reads a session's row only through the session.
       if (mine && bound === null) return true;

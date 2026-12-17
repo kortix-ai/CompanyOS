@@ -68,7 +68,7 @@ function gatewayDeps(respond: Respond, overrides: Partial<GatewayDeps> = {}): Ga
 const INPUT = {
   projectId: 'proj-1',
   accountId: 'acct-1',
-  subject: { userId: 'user-1', groupIds: [] },
+  subject: { userId: 'user-1', groupIds: [], guest: false },
   sessionId: null,
   connectorSlug: 'crm',
   actionPath: 'contacts.list',
@@ -381,7 +381,7 @@ describe('POST /call wire contract', () => {
       accountId: 'acct-1',
       projectId: 'proj-1',
       sessionId: null,
-      subject: { userId: 'user-1', groupIds: [] },
+      subject: { userId: 'user-1', groupIds: [], guest: false },
     };
     return {
       resolvePrincipal: async () => principal,

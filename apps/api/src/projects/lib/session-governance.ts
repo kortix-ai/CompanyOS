@@ -35,11 +35,15 @@ export interface GovernedSession {
   repositoryAccess: boolean;
 }
 
-/** `project_sessions.created_by` of `sessionId`. */
-async function sessionOwner(sessionId: string | null): Promise<string | null> {
+/** `project_sessions.created_by` and `account_id` of `sessionId`. */
+async function sessionFacts(sessionId: string | null): Promise<{ createdBy: string | null; accountId: string } | null> {
   if (!sessionId) return null;
-  const [row] = await db.select({ createdBy: projectSessions.createdBy }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
-  return row?.createdBy ?? null;
+  const [row] = await db
+    .select({ createdBy: projectSessions.createdBy, accountId: projectSessions.accountId })
+    .from(projectSessions)
+    .where(eq(projectSessions.sessionId, sessionId))
+    .limit(1);
+  return row ?? null;
 }
 
 /** The compiled config the box of `session` carries, compiled at `ref`. */
@@ -55,7 +59,10 @@ export async function sessionGovernance(
   if (viewModeOn(project)) {
     // Loaded on use: the config release modules reach back into projects/ (the cycle desired.ts names).
     const { viewSessionGovernance } = await import('../../config-releases/view-governance');
-    const own = await viewSessionGovernance(project, { agentName: session.agentName, owner: () => sessionOwner(session.sessionId) }, ref, read);
+    const facts = await sessionFacts(session.sessionId);
+    // AD88 (Strix review 14): a session a guest reached compiles the guest's view (`guestReachedView`).
+    const viewSession = facts && session.sessionId ? { sessionId: session.sessionId, accountId: facts.accountId, agentName: session.agentName } : null;
+    const own = await viewSessionGovernance(project, { agentName: session.agentName, owner: async () => facts?.createdBy ?? null, viewSession }, ref, read);
     if (own !== undefined) return own;
   }
   return !session.repositoryAccess && session.agentName !== null

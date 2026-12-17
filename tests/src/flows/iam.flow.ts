@@ -1732,7 +1732,7 @@ flow(
     const member = await team.addMember('member');
     const project = await team.project();
 
-    await ctx.step('system roles come from the seeded DB rows, all six of them', async () => {
+    await ctx.step('system roles come from the seeded DB rows, all nine of them (the two guest roles of AD88 and the agent-default role of AD86 included)', async () => {
       const r = await ctx.client
         .as(ctx.P.OWNER)
         .get('/v1/accounts/:accountId/iam/roles', { params: { accountId: team.id } });
@@ -1741,9 +1741,12 @@ flow(
       const seen = system.map((role) => `${role.resource_type}:${role.key}`).sort().join(',');
       const want = [
         'account:admin',
+        'account:guest',
         'account:member',
         'account:owner',
+        'project:agent-default',
         'project:agent-user',
+        'project:guest',
         'project:manager',
         'project:member',
       ].join(',');

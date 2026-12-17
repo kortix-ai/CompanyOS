@@ -24,6 +24,7 @@ import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { connectorCalls, connectors } from '@kortix/db';
 import { db } from '../../shared/db';
 import { approvalNotExpired, isApprovalExpired } from '../../connectors/approval-expiry';
+import { summaryForCaller } from '../../connectors/args-preview';
 import { approvalPageUrl } from '../../setup-links/token';
 import { lookupEmailsByUserIds } from '../lib/access';
 
@@ -131,7 +132,8 @@ export async function readSessionAuditActions(
   // has nothing left to resolve, so it never offers a decision.
   const isPending = (r: (typeof rows)[number]) =>
     r.status === 'pending_approval' && !r.approvedBy && !r.resolvedAt && !isApprovalExpired(r);
-  const callerMayResolve = rows.some(isPending) ? await canResolve() : false;
+  const previewed = (r: (typeof rows)[number]) => summaryForCaller(r.resultSummary, false) !== r.resultSummary;
+  const callerMayResolve = rows.some((r) => isPending(r) || previewed(r)) ? await canResolve() : false;
 
   return {
     session_id: sessionId,
@@ -150,7 +152,8 @@ export async function readSessionAuditActions(
       acted_by_email: r.actingUserId ? (emailByUser.get(r.actingUserId) ?? null) : null,
       resolved_by: r.approvedBy,
       resolved_by_email: r.approvedBy ? (emailByUser.get(r.approvedBy) ?? null) : null,
-      result_summary: r.resultSummary ?? null,
+      // Strix review 17: `resolved_preview` only for a caller who may resolve (`summaryForCaller`).
+      result_summary: (summaryForCaller(r.resultSummary, callerMayResolve) ?? null) as typeof r.resultSummary,
       at: r.createdAt.toISOString(),
       resolved_at: r.resolvedAt?.toISOString() ?? null,
       // For an UNRESOLVED row, the standalone page where a human reviews the

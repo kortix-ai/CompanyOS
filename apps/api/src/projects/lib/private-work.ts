@@ -12,6 +12,7 @@
 import { auditEventsAll, projectSessions } from '@kortix/db';
 import { type SQL, and, eq, inArray, or, sql } from 'drizzle-orm';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
+import { readerOf } from '../../iam/authorize';
 import { db } from '../../shared/db';
 import { hiddenSpaceIds } from '../../shared/space-access';
 import { projectsView } from '../../workspaces/rows';
@@ -43,8 +44,11 @@ export async function sessionsClosedTo(input: {
   const ids = [...new Set(input.sessionIds.filter((id): id is string => !!id))];
   const closed = new Set<string>();
   if (ids.length === 0) return closed;
-  const { userId, bound } = input.reader;
-  if (bound === null && (await hasAccountSessionOversight(userId, input.accountId))) return closed;
+  const { bound } = input.reader;
+  if (bound === null && (await hasAccountSessionOversight(input.reader.userId, input.accountId))) return closed;
+  // AD88 (Strix review 14): a session token a guest reached reads as a guest (`readerOf`).
+  const reader = await readerOf({ userId: input.reader.userId, accountId: input.accountId, projectId: input.projectId, bound });
+  const userId = reader.userId;
   const open = sessionListViewerSql({
     scope: 'project',
     allowDeleted: true,
@@ -54,6 +58,8 @@ export async function sessionsClosedTo(input: {
     canManageProject: bound === null && input.canManageProject,
     accountSessionOversight: false,
     hiddenSpaceIds: await hiddenSpaceIds(input.projectId, userId, bound),
+    // AD88: a session shared with the whole workspace is private work to a guest.
+    guest: reader.guest,
   });
   // Far below the 65,535 bind-parameter limit per statement.
   for (let i = 0; i < ids.length; i += 5_000) {
@@ -102,31 +108,36 @@ export async function auditSearchOpenToSql(input: {
     ?? (await db.select({ projectId: projectsView.projectId }).from(projectsView).where(eq(projectsView.accountId, input.accountId))).map((row) => row.projectId);
   // A session's private channel belongs to its project, so one union serves every project.
   const hidden = new Set<string>();
-  const managed: string[] = [];
-  const unmanaged: string[] = [];
+  // Projects bucketed by the two per-project facts of the rule: manager standing, and the guest verdict (AD88).
+  const buckets = new Map<string, { canManageProject: boolean; guest: boolean; ids: string[] }>();
   // One project at a time: the IAM memos the first check fills serve the next ones.
   for (const projectId of projectIds) {
     for (const id of await hiddenSpaceIds(projectId, userId, bound)) hidden.add(id);
-    (bound === null && (await input.managesProject(projectId)) ? managed : unmanaged).push(projectId);
+    const canManageProject = bound === null && (await input.managesProject(projectId));
+    // Strix review 14: a session token a guest reached reads as a guest (`readerOf`).
+    const guest = (await readerOf({ userId, accountId: input.accountId, projectId, bound })).guest;
+    const key = `${canManageProject}:${guest}`;
+    const bucket = buckets.get(key) ?? { canManageProject, guest, ids: [] };
+    bucket.ids.push(projectId);
+    buckets.set(key, bucket);
   }
   const s = projectSessions;
-  const inProjects = (ids: string[], canManageProject: boolean) =>
-    ids.length === 0
-      ? undefined
-      : and(
-          inArray(s.projectId, ids),
-          sessionListViewerSql({
-            scope: 'project',
-            allowDeleted: true,
-            viewerId: userId,
-            boundCredentialSessionId: bound,
-            agentPrincipal: input.reader.agentPrincipal,
-            canManageProject,
-            accountSessionOversight: false,
-            hiddenSpaceIds: hidden,
-          }),
-        );
-  const open = or(inProjects(managed, true), inProjects(unmanaged, false)) ?? sql`false`;
+  const inProjects = ({ ids, canManageProject, guest }: { canManageProject: boolean; guest: boolean; ids: string[] }) =>
+    and(
+      inArray(s.projectId, ids),
+      sessionListViewerSql({
+        scope: 'project',
+        allowDeleted: true,
+        viewerId: userId,
+        boundCredentialSessionId: bound,
+        agentPrincipal: input.reader.agentPrincipal,
+        canManageProject,
+        accountSessionOversight: false,
+        hiddenSpaceIds: hidden,
+        guest,
+      }),
+    );
+  const open = or(...[...buckets.values()].map(inProjects)) ?? sql`false`;
   // NULL is not "open" (see `sessionsClosedTo`). The lookup is one primary-key probe per candidate row.
   return sql`(${auditEventsAll.sessionId} is null or not exists (
     select 1 from ${projectSessions}

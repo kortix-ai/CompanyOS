@@ -16160,7 +16160,7 @@
       "text999f23fcd7be": "Identité",
       "text99a52df3ff3d": "Clé",
       "text99a7026172d4": "clair",
-      "text99ad9cd03506": "Membres et groupes sélectionnés",
+      "text541a702a733c": "Membres, groupes et agents sélectionnés",
       "text99b7920a96a2": "max(calc(var(--spacing) * 2), env(safe-area-inset-top, 0px))",
       "text99b8d444065d": "96 200",
       "text99c40ab40592": "Date",
@@ -21777,6 +21777,9 @@
       "text77148a20ce2e": "Tout ce qu'un propriétaire peut faire, sauf supprimer l'espace de travail ou transférer la propriété.",
       "text378393bbfa9f": "Travaille dans des sessions avec les agents qui lui sont accordés.",
       "texte82608318c7f": "Le rôle de base. Travaille dans des sessions avec les agents accordés, directement ou via un groupe. Pas de personnalisation.",
+      "text5ed8944a85a9": "Invité",
+      "texta0ee6de44c13": "Utilise uniquement les agents, dossiers et Apps partagés avec lui. Ne crée rien.",
+      "textdb53cc18f53c": "Utilise uniquement les agents, dossiers, chemins de configuration et Apps partagés avec lui. N'a aucun accès général et ne crée rien.",
       "text7788f20533ea": "Personnaliser et tout ce qu'il contient : chaque agent, compétence, connecteur, secret et déclencheur.",
       "text1a836dc94f41": "Définissez vos propres rôles : choisissez exactement ce qu'un membre peut voir et modifier, puis attribuez-les depuis Membres comme les rôles intégrés.",
       "textb2c26ac6527b": "Attribuez un rôle personnalisé à une personne ou à un groupe",
@@ -23018,7 +23021,7 @@
     "removeCeilingTitle": "Retirer le rôle de {agent} ?",
     "removeCeilingDescription": "L'agent revient au plafond d'agent par défaut sur {project}. Ses permissions Kortix dans kortix.yaml ne changent pas.",
     "appAgentsTitle": "Agents ayant accès",
-    "appAgentsEmpty": "Aucun agent ne liste cette App. Ajoutez son slug à agents.<name>.apps dans kortix.yaml.",
+    "appAgentsEmpty": "Aucun agent ne liste cette App. Ajoutez son slug à agents.{agent}.apps dans kortix.yaml.",
     "appAgentsDeclared": "Déclaré dans {file} (agents.{agent}.apps)",
     "appAgentsGrantAll": "Toutes les Apps"
   },
@@ -23124,6 +23127,7 @@
     "specificPeople": "Personnes, groupes ou agents précis",
     "specificPeopleDescription": "Uniquement les personnes, groupes et agents choisis. Les personnes l’utilisent dans leurs sessions privées ; un agent dans toutes ses sessions.",
     "agentShareHint": "Un agent l’utilise dans toutes ses sessions, déclencheurs compris. Toute personne autorisée à lancer cet agent peut l’utiliser à travers lui.",
+    "agentRoleAbove": "Vous partagez {agent} avec des personnes sous son rôle. Elles peuvent agir via l'agent avec ses droits.",
     "shareRequiresManage": "Partager un compte nécessite l’autorisation de gérer les connexions de l’espace de travail.",
     "nameTaken": "Un compte nommé {label} existe déjà.",
     "noAccountsTitle": "Aucun compte pour l’instant",
@@ -29546,6 +29550,10 @@
       "member": {
         "label": "Membre",
         "blurb": "Travaille dans des sessions avec les agents qui lui sont accordés."
+      },
+      "guest": {
+        "label": "Invité",
+        "blurb": "Utilise uniquement les agents, dossiers et Apps partagés avec lui. Ne crée rien."
       }
     },
     "invite": {

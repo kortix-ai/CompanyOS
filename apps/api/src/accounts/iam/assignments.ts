@@ -23,6 +23,7 @@ import { onAgentGrantChange } from '../../drives/agent-folder';
 import { propagateProjectSecretsToActiveSandboxes } from '../../projects/lib/sandbox-env-sync';
 import { createRoute, z } from '@hono/zod-openapi';
 import { bindableRoleRow } from '../../iam/role-read';
+import { GUEST_NEEDS_PATH_ACCESS, guestRoleAvailable } from '../../iam/guest-role';
 import { json, errors, auth } from '../../openapi';
 import { ACCOUNT_ACTIONS, assertAuthorized, toWorkspaceAction, workspaceFactsOf } from '../../iam';
 import { actorOf } from '../../iam/actor';
@@ -40,6 +41,7 @@ import { requireEntitlement } from './http-helpers';
 import { readJsonObject } from '../../shared/http-body';
 import { isUuid } from '../../shared/validate';
 import { accountIdParam } from '../../shared/route-params';
+import { agentShareWarning } from '../../iam/agent-share-warning';
 
 const PRINCIPAL_TYPES = ['user', 'group', 'service_account', 'pending', 'project'] as const;
 const SCOPE_TYPES = ['account', 'project'] as const;
@@ -237,7 +239,17 @@ export function registerIamAssignmentsRoutes(): void {
         body: { content: { 'application/json': { schema: z.record(z.string(), z.any()) } } },
       },
       responses: {
-        201: json(AssignmentSchema, 'Created assignment'),
+        201: json(AssignmentSchema.extend({
+          warning: z.object({
+            code: z.literal('agent_role_above_person'),
+            message: z.string(),
+            agent: z.string(),
+            agent_role: z.string(),
+            person_role: z.string().nullable(),
+          }).optional().openapi({
+            description: 'An agent (`object_type: agent`) shared with a person or everyone in the workspace whose role is below the agent\'s (an agent with no role of its own counts as `owner`): they can act through the agent. The grant is made.',
+          }),
+        }), 'Created assignment'),
         ...errors(400, 401, 402, 403, 404, 409),
       },
     }),
@@ -307,6 +319,7 @@ export function registerIamAssignmentsRoutes(): void {
       // Assigning a CUSTOM role is the `rbac` entitlement's surface, exactly as it
       // is on POST /iam/policies. Without this check the new endpoint would be a
       // way to buy nothing and still bind custom roles.
+      let guestRole = typeof roleId !== 'string' && roleKey === 'guest';
       if (typeof roleId === 'string') {
         const [role] = await bindableRoleRow(roleId, accountId);
         if (!role) return c.json({ error: 'role not found in this account' }, 404);
@@ -314,6 +327,11 @@ export function registerIamAssignmentsRoutes(): void {
           const denied = await requireEntitlement(c, accountId, 'rbac');
           if (denied) return denied as never;
         }
+        guestRole = role.roleAccountId === null && role.key === 'guest';
+      }
+      // AD88: the guest role (account or project) only where `path_access` is on.
+      if (guestRole && !(await guestRoleAvailable(accountId, scopeType === 'project' ? scopeId : null))) {
+        return c.json(GUEST_NEEDS_PATH_ACCESS, 400);
       }
 
       // No assertAuthorized here on purpose — see the module note.
@@ -330,7 +348,12 @@ export function registerIamAssignmentsRoutes(): void {
       });
       resyncSecretAudience(row);
       resyncAgentFolderMounts(row);
-      return c.json(serialize(row, (await workspaceFactsOf(accountId)).soleProjectId), 201);
+      // AD87: an agent shared with a person below its role warns; the grant stands.
+      const warning =
+        objectType === 'agent' && typeof objectId === 'string' && scopeType === 'project' && scopeId
+          ? await agentShareWarning({ accountId, projectId: scopeId, agentName: objectId, principal: { type: principalType, id: principalId } })
+          : null;
+      return c.json({ ...serialize(row, (await workspaceFactsOf(accountId)).soleProjectId), ...(warning ? { warning } : {}) }, 201);
     },
   );
 

@@ -104,8 +104,16 @@ type PeerTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** What the route resolved about the caller. */
 export interface PeerCaller {
   actor: Actor;
-  /** The person the caller acts for: the one whose prompt rights a message borrows. */
+  /** The person the caller acts for. */
   userId: string;
+  /**
+   * Whom the caller sees and prompts as: the person whose visibility and prompt rights a message borrows. A
+   * session token whose chain a guest reached reads as that guest, or as nobody (`readerOf`, AD88, Strix review
+   * 21); else `userId`.
+   */
+  readerUserId: string;
+  /** Whether the reader is a guest (`readerOf`): a guest's own key or session included (AD88, Strix review 23). */
+  readerIsGuest: boolean;
   /** False when the caller's agent grant lacks `project.session.start`. */
   agentMayPrompt: boolean;
 }
@@ -114,6 +122,19 @@ const isLive = (row: Pick<SessionRow, 'metadata'>) =>
   typeof ((row.metadata ?? {}) as Record<string, unknown>).deletedAt !== 'string';
 
 const liveSql = sql`coalesce(${projectSessions.metadata}->>'deletedAt', '') = ''`;
+
+/**
+ * AD88 (Strix reviews 23 and 24): whether a message from `readerUserId` may run the receiver's agent. A guest runs
+ * only an agent shared with them by name, as the prompt route asks (`userMayLaunchAgent`). The guest verdict is the
+ * receiver's workspace's (a message may name another workspace of the account, `project_id`), or `readerIsGuest`: the
+ * caller reads as a guest, or as nobody, where it was resolved.
+ */
+async function readerMayRunReceiverAgent(readerUserId: string, readerIsGuest: boolean, receiver: SessionRow): Promise<boolean> {
+  const { userIsGuestIn } = await import('../../iam/authorize');
+  if (!readerIsGuest && !(await userIsGuestIn(readerUserId, receiver.accountId, receiver.projectId))) return true;
+  const { userMayLaunchAgent } = await import('../../channels/scoped-agents');
+  return userMayLaunchAgent({ projectId: receiver.projectId, accountId: receiver.accountId }, readerUserId, receiver.agentName);
+}
 
 /** How `other` relates to `self`. */
 export function relationOf(self: SessionRow, other: SessionRow): AgentRelation {
@@ -164,7 +185,7 @@ async function describe(self: SessionRow, rows: SessionRow[], caller: PeerCaller
   const working = await readSessionsWorking(ids);
   const [boards, promptable] = await Promise.all([
     readSessionBoards(rows, working),
-    caller.agentMayPrompt ? mayPromptSessions(caller.userId, self.accountId, ids) : Promise.resolve(new Set<string>()),
+    caller.agentMayPrompt ? mayPromptSessions(caller.readerUserId, self.accountId, ids) : Promise.resolve(new Set<string>()),
   ]);
   return rows.map((row) => {
     const inbound = sessionInbound(row.metadata);
@@ -203,7 +224,7 @@ export async function reachableAgents(input: {
   }
   const candidates = input.scope === 'project' ? await projectSessionsOf(otherProject ?? self.projectId) : await circleOf(self);
   const others = candidates.filter((row) => row.sessionId !== self.sessionId);
-  const visible = await maySeeSessions(caller.userId, [...(await loadSessionAccessRows(others.map((row) => row.sessionId))).values()]);
+  const visible = await maySeeSessions(caller.readerUserId, [...(await loadSessionAccessRows(others.map((row) => row.sessionId))).values()]);
   const described = await describe(self, [self, ...others.filter((row) => visible.has(row.sessionId))], caller);
   const order: AgentRelation[] = ['lead', 'parent', 'teammate', 'child', 'session'];
   return {
@@ -409,6 +430,15 @@ export async function sendPeerMessage(input: {
   if (body.approve !== undefined && type !== 'shutdown_response') {
     throw new PeerMessageError(400, 'approve is only for a shutdown_response', 'approve_needs_shutdown_response');
   }
+  // AD88 (Strix review 22): approving a shutdown stops the sending session. A caller that reads as a guest it stands in
+  // for (or as nobody) manages no session (`guardSession`), so it stops none here either. Strix review 23: a guest's
+  // own key or session stops only a session the guest started, as the lifecycle routes allow.
+  if (
+    type === 'shutdown_response' && body.approve === true &&
+    (caller.readerUserId !== caller.userId || (caller.readerIsGuest && sender.createdBy !== caller.userId))
+  ) {
+    throw new PeerMessageError(403, 'This session acts for a guest, so it does not stop itself: a person who manages it stops it.', 'guest_cannot_stop');
+  }
   const projectId = body.project_id ?? sender.projectId;
   if (projectId !== sender.projectId) {
     await requireAccountProject(projectId, sender.accountId);
@@ -416,7 +446,7 @@ export async function sendPeerMessage(input: {
   const found = await resolveRecipient(sender, body.to, projectId);
   // A session the caller's person may not see does not exist for this send:
   // not as a recipient, not as a candidate, not in a note.
-  const resolved = await visibleOnly(found, caller.userId);
+  const resolved = await visibleOnly(found, caller.readerUserId);
   if (resolved.kind === 'none') {
     throw new PeerMessageError(404, `No session "${body.to}" to send to. Call list_agents to see who you can reach.`, 'recipient_not_found');
   }
@@ -459,7 +489,8 @@ export async function sendPeerMessage(input: {
     message: body.message,
     summary: body.summary?.trim() || null,
     notifyWhenIdle: body.notify_when_idle === true,
-    actorUserId: caller.userId,
+    // The approval of a held message re-checks these prompt rights (`decideHeldMessage`).
+    actorUserId: caller.readerUserId,
   };
   const refuse = async (note: string): Promise<SendOutcome> => {
     const row = await storeMessage({ ...base, status: 'refused', decidedAt: new Date() }, receiver);
@@ -468,6 +499,11 @@ export async function sendPeerMessage(input: {
   if (!caller.agentMayPrompt) return refuse(`Not sent: this agent may not prompt other sessions, so it cannot message ${to!.handle}.`);
   if (to!.inbound === 'refuse') return refuse(`Not sent: ${to!.handle} refuses messages.`);
   if (!to!.can_receive) return refuse(`Not sent: the person you work for may not prompt ${to!.handle}.`);
+  // AD88 (Strix reviews 23 and 24): a message that can start a turn runs the receiver's agent. A silent post that the
+  // receiver holds can too: its person's approval delivers it with a turn.
+  if ((!noReply || to!.inbound === 'hold') && !(await readerMayRunReceiverAgent(caller.readerUserId, caller.readerIsGuest, receiver))) {
+    return refuse(`Not sent: the guest you work for may not use the agent of ${to!.handle}.`);
+  }
 
   let row: PeerRow;
   let note: string;
@@ -527,6 +563,8 @@ export async function decideHeldMessage(input: { receiver: SessionRow; messageId
   if (input.approve && !(await mayPromptSessions(row.actorUserId, receiver.accountId, [receiver.sessionId])).has(receiver.sessionId)) {
     status = 'refused';
   }
+  // AD88 (Strix review 24): the approval re-checks the agent too. A guest whose share of it ended since runs it no more.
+  if (status === 'delivered' && !(await readerMayRunReceiverAgent(row.actorUserId, false, receiver))) status = 'refused';
   let key: string | null = null;
   const decided = await db.transaction(async (tx) => {
     const [updated] = await tx.update(sessionPeerMessages)

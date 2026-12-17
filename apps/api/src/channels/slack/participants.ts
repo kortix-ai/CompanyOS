@@ -11,6 +11,7 @@ import { postEphemeral } from '../slack-api';
 import { escapeMrkdwn, sessionWebUrl } from './util';
 import { lookupEmailsByUserIds } from '../../projects/lib/access';
 import { KEEPS_TO_OWNER_DECISION, KEEPS_TO_OWNER_NOTICE, markMemberAdmitted, sessionKeepsToItsOwner } from '../core/person-only-secrets';
+import { joinsOnlyByName } from '../core/guest-admission';
 import { chatUser, lookupChatIdentity, lookupChatUserForKortixUser, resolveProjectChatActor } from '../core/identity';
 
 const PLATFORM = 'slack';
@@ -247,7 +248,8 @@ export async function ensureSlackThreadParticipant(input: {
     return true;
   };
 
-  if (policy === 'project_open') return admit();
+  // AD88: `project_open` admits every member who posts; a guest waits for the owner to approve them by name.
+  if (policy === 'project_open' && !(await joinsOnlyByName(input.projectId, input.actorUserId))) return admit();
 
   const token = input.channel ? await loadSlackTokenForProject(input.projectId) : null;
   if (policy === 'owner_only') {

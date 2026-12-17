@@ -53,6 +53,16 @@ const workspaceFactsMemo = ttlMemo({
 });
 registerProjectScopedMemo(workspaceFactsMemo);
 
+/**
+ * The account's active project ids, read fresh. Only the project listing
+ * reads it, for a person on the guest tier of some project who holds an
+ * account-wide custom role (Strix review 5): every project but those.
+ */
+export async function activeProjectIdsOf(accountId: string): Promise<string[]> {
+  if (!isUuid(accountId)) return [];
+  return (await readAccountEngineFacts(accountId)).activeProjects.map((row) => row.projectId);
+}
+
 /** The workspace facts of one account (memoized; see `WorkspaceFacts`). */
 export function workspaceFactsOf(accountId: string): Promise<WorkspaceFacts> {
   if (!accountId) return Promise.resolve(NO_WORKSPACE);

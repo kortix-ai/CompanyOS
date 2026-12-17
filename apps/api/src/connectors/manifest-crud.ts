@@ -1,5 +1,6 @@
 import { assertGitHostingConnectionsUnreferenced } from '../shared/git-hosting-dependency';
 import { kortixAgentServiceForUrl, reservedKortixAgentSlugRefusal } from './kortix-agent/host';
+import { isPlatformConnectorSlug } from './kortix-agent/ensure';
 import type { UpdateConnectionCredentialInput } from '@kortix/api-contract';
 import { connectorConnections, connectors, projectSessionConnectorBindings } from '@kortix/db';
 /**
@@ -27,9 +28,11 @@ import { resolveFeatureFlag } from '../feature-flags/registry';
 import { defaultConnectionIdForConnector, upsertCredential, upsertOAuth2Credential } from './credentials';
 import { readableSync } from './readable-sync';
 import { rematerializeCatalogAfterCredentialUpdate, syncProjectConnectors } from './sync';
+import { recordingServerChange, routeApproval, storedVariableServers, type SlugApproval } from './server-pin';
 import {
   type CrudResult,
   type EditableManifest,
+  type ManifestMutationResult,
   loadRow,
   mutateProjectConnectorManifest,
   mutateManifestWithRetry,
@@ -179,9 +182,20 @@ export interface ConnectorWriteOptions {
 export async function upsertConnectorInManifest(
   projectId: string,
   accountId: string,
-  draft: ConnectorDraft,
+  rawDraft: ConnectorDraft,
   options: ConnectorWriteOptions = {},
 ): Promise<CrudResult> {
+  // Strix review 5: the manifest parser trims the slug. Every check below, the
+  // existing-entry match and the saved entry read the same trimmed value, so a
+  // slug padded with spaces cannot pass the reserved-name checks as another.
+  const draft: ConnectorDraft = { ...rawDraft, slug: typeof rawDraft.slug === 'string' ? rawDraft.slug.trim() : rawDraft.slug };
+  // Strix review 5: create-only adds a NEW connector. A slug that a connector
+  // row already holds (a built-in platform connector such as Kortix Toolbox has
+  // a row and no kortix.yaml entry) or that names a platform connector exists
+  // already: a create never replaces its rules.
+  if (draft.create_only === true && (isPlatformConnectorSlug(draft.slug) || (await connectorIdFor(projectId, draft.slug)) !== null)) {
+    return { ok: false, error: `Connector slug "${draft.slug}" already exists`, status: 409 };
+  }
   // Slack is a first-class channel connector — reserve its namespace so a new
   // Composio/OpenAPI app can't take the `slack` name (and shadow the built-in
   // Slack CLI). Connect Slack in the Channels tab; it appears as a connector
@@ -230,11 +244,14 @@ export async function upsertConnectorInManifest(
     }
   }
 
-  const result = await upsertConnectorInManifestWithRetry(gitProject, draft, options.alsoMutate, options.writer);
+  const changed: { approval?: Map<string, SlugApproval> } = {};
+  const result = await upsertConnectorInManifestWithRetry(gitProject, draft, options.alsoMutate, options.writer, changed);
   if (!result.ok) return result;
   await options.beforeSync?.();
 
-  const sync = await syncProjectConnectors(projectId, accountId, { onlySlugs: new Set([draft.slug]) });
+  // Strix reviews 15 and 16: a person's add or edit approves the servers it sets for this connector, and nothing else (server-pin.ts).
+  const approved = await routeApproval(options.writer, changed.approval);
+  const sync = await syncProjectConnectors(projectId, accountId, { onlySlugs: new Set([draft.slug]), ...(approved ? { serverMovesApproved: approved } : {}) });
   return { ok: true, sync: await readableSync(sync, projectId, async () => (await options.writer?.())?.actor) };
 }
 
@@ -243,11 +260,13 @@ async function upsertConnectorInManifestWithRetry(
   draft: ConnectorDraft,
   alsoMutate?: ConnectorWriteOptions['alsoMutate'],
   writer?: ConfigWriterRef,
+  /** Filled with what the edit changes about the connector's server (`recordingServerChange`). */
+  changed: { approval?: Map<string, SlugApproval> } = {},
 ): Promise<CrudResult> {
   return mutateManifestWithRetry(
     project,
     `the connector ${draft.slug} was being updated`,
-    (manifest) => {
+    recordingServerChange((manifest: EditableManifest): ManifestMutationResult => {
       const current = Array.isArray(manifest.raw.connectors)
         ? (manifest.raw.connectors as Record<string, unknown>[])
         : [];
@@ -274,7 +293,7 @@ async function upsertConnectorInManifestWithRetry(
         ok: true,
         commitMessage: `chore: ${idx >= 0 ? 'update' : 'add'} connector ${draft.slug}`,
       };
-    },
+    }, changed),
     writer,
   );
 }
@@ -370,6 +389,11 @@ export async function setConnectorCredentialShared(
       error: 'Clear the workspace secret binding before storing a connector credential',
       status: 409,
     };
+  }
+  // Strix review 19: no credential is stored for a connector whose server a call chooses (`server-pin.ts`).
+  const variable = await storedVariableServers(connector);
+  if (variable.length > 0) {
+    return { ok: false, error: `This connector names its server through a variable (${variable.join(', ')}), so it stores no credential. Write the server out first.`, status: 409 };
   }
   let oauth2ExpiresAt: number | undefined;
   if ('oauth2' in input) {

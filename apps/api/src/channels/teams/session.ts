@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { chatEventDedup, chatThreads, projectSessions } from '@kortix/db';
 import { db } from '../../shared/db';
+import { chooseEffectiveAgent } from '../../llm-gateway/resolution/effective';
 import { config } from '../../config';
 import {
   deliverThroughQueue,
@@ -626,10 +627,14 @@ export async function createOrJoinTeamsConversationSession(input: {
   const selection = await currentChannelSelection(teamsChannelCtx(tenantId, conversationId));
 
   // Per-resource scoping, as the web and Slack apply it: a person scoped out
-  // of the conversation's agent cannot start a session on it from Teams.
-  if (!(await userMayLaunchAgent({ projectId, accountId: project.accountId }, userId, selection?.agentName))) {
+  // of the conversation's agent cannot start a session on it from Teams. The
+  // agent is the one the session runs: the conversation's pick, else the
+  // project default, else `default` (`planSlackLaunch`; Strix review 8: a
+  // guest starts only an agent shared with them by name).
+  const launchAgent = chooseEffectiveAgent({ explicit: selection?.agentName ?? null, projectDefault: projectDefaultAgentOf(project.metadata) }).agent;
+  if (!(await userMayLaunchAgent({ projectId, accountId: project.accountId }, userId, launchAgent))) {
     if (claimKey) await releaseThreadCreate(claimKey);
-    const refusal = `You don't have access to the \`${selection?.agentName}\` agent in this Kortix workspace. Ask a workspace manager to grant it, or pick another agent with /agents.`;
+    const refusal = `You don't have access to the \`${launchAgent}\` agent in this Kortix workspace. Ask a workspace manager to grant it, or pick another agent with /agents.`;
     if (handle) await finalizeTurn(handle, { error: refusal });
     else if (shared) await tellSender(activity, tenantId, conversationId, projectId, refusal);
     return;
@@ -662,7 +667,9 @@ export async function createOrJoinTeamsConversationSession(input: {
     requestingPrincipalType: 'human',
     body: {
       base_ref: project.defaultBranch,
-      agent_name: selection?.agentName || 'default',
+      // Strix review 10: the agent the check above named, as Slack sends it: never the `default` sentinel, which
+      // session create resolves from the manifest and a lagging mirror can name another agent than the check did.
+      agent_name: launchAgent,
       ...(createModel ? { model: createModel } : {}),
       ...(start.pools ? { provider_secret_pools: start.pools } : {}),
       initial_prompt: renderAgentPrompt(activity, revived),

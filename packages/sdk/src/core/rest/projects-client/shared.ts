@@ -3,7 +3,8 @@
 import { withWorkspaceRouteFallback } from '../../http/workspace-routes';
 import type { ConfigChangeHeld } from './config-versions';
 
-export type AccountRole = 'owner' | 'admin' | 'member';
+/** `guest`: sees only what is shared with them ({@link WorkspaceRole}). */
+export type AccountRole = 'owner' | 'admin' | 'member' | 'guest';
 /**
  * The two built-in project roles. `member` is read + run; `manager` is
  * everything (including members, delete, and every Customize surface).

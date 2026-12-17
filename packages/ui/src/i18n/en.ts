@@ -4939,7 +4939,7 @@ const catalog = {
       "text9993673dd585": "Memory Search",
       "text99953938d987": "You'll authorize the account in the next step.",
       "text999f23fcd7be": "Identity",
-      "text99ad9cd03506": "Chosen members and groups",
+      "text541a702a733c": "Chosen members, groups and agents",
       "text99c62879ad37": "Admin consoles",
       "text99dd86336467": "No tools yet",
       "text99fbfee11e96": "This key signs requests locally; egress enforcement cannot apply.",
@@ -6604,6 +6604,9 @@ const catalog = {
       "text77148a20ce2e": "Everything an owner can do except deleting the workspace or transferring ownership.",
       "text378393bbfa9f": "Works in sessions with the agents they are granted.",
       "texte82608318c7f": "The floor role. Works in sessions with the agents they are granted, directly or through a group. No Customize.",
+      "text5ed8944a85a9": "Guest",
+      "texta0ee6de44c13": "Uses only the agents, folders and Apps shared with them. Creates nothing.",
+      "textdb53cc18f53c": "Uses only the agents, folders, config paths and Apps shared with them. Gets no general access and creates nothing.",
       "text7788f20533ea": "Agents, skills, connectors, secrets and triggers.",
       "text1a836dc94f41": "Define roles of your own: pick exactly what a member may view and change, then give them out from Members like the built-in ones.",
       "textb2c26ac6527b": "Give a custom role to a person or a group",
@@ -7729,7 +7732,7 @@ const catalog = {
     "removeCeilingTitle": "Remove the role of {agent}?",
     "removeCeilingDescription": "The agent falls back to the default maximum for agents on {project}. What kortix.yaml grants it does not change.",
     "appAgentsTitle": "Agents with access",
-    "appAgentsEmpty": "No agent lists this App. Add its slug to agents.<name>.apps in kortix.yaml.",
+    "appAgentsEmpty": "No agent lists this App. Add its slug to agents.{agent}.apps in kortix.yaml.",
     "appAgentsDeclared": "Declared in {file} (agents.{agent}.apps)",
     "appAgentsGrantAll": "All Apps"
   },
@@ -7776,6 +7779,7 @@ const catalog = {
     "specificPeople": "Specific people, groups, or agents",
     "specificPeopleDescription": "Only the people, groups, and agents you pick. People use it in their private sessions; an agent in all its sessions.",
     "agentShareHint": "An agent uses it in all its sessions, triggers included. Anyone who can run that agent can use it through the agent.",
+    "agentRoleAbove": "You share {agent} with people below its role. They can act through it with its rights.",
     "shareRequiresManage": "Sharing an account needs permission to manage the workspace's connections.",
     "nameTaken": "An account named {label} already exists.",
     "noAccountsTitle": "No account yet",
@@ -12614,6 +12618,10 @@ const catalog = {
       "member": {
         "label": "Member",
         "blurb": "Works in sessions with the agents they are granted."
+      },
+      "guest": {
+        "label": "Guest",
+        "blurb": "Uses only the agents, folders and Apps shared with them. Creates nothing."
       }
     },
     "invite": {

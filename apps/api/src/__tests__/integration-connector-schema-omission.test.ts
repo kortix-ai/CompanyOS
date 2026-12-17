@@ -101,7 +101,7 @@ describe('listCatalog keeps inputSchema unless a caller opts out, and slug filte
     projectId: PROJECT,
     userId: USER_A,
     sessionId: null,
-    subject: { userId: USER_A, groupIds: [] },
+    subject: { userId: USER_A, groupIds: [], guest: false },
     agentPrincipal: null,
   };
 

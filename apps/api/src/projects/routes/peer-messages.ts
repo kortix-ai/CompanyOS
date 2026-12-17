@@ -23,7 +23,7 @@ import {
 } from '@kortix/api-contract/multi-agent';
 import type { Context } from 'hono';
 import { checkBillingAdmission } from '../../billing/services/billing-gate';
-import { PROJECT_ACTIONS } from '../../iam';
+import { PROJECT_ACTIONS, readerOf } from '../../iam';
 import { agentListAllows, getAgentGrant, isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { mayPromptSessions } from '../../notifications/access';
@@ -66,13 +66,17 @@ async function authorize(c: Context, projectId: string, sessionId: string, mode:
   if (principal && callerSessionId !== sessionId) {
     return fail(403, 'A session speaks only for itself here', 'not_this_session');
   }
+  // AD88 (Strix review 21): a session token whose chain a guest reached sees and prompts as that guest, or as nobody.
+  const reader = await readerOf({ userId: loaded.userId, accountId: loaded.row.accountId, projectId, bound: callerSessionId });
   if (!principal && mode !== 'read' &&
-    !(await mayPromptSessions(loaded.userId, loaded.row.accountId, [sessionId])).has(sessionId)) {
+    !(await mayPromptSessions(reader.userId, loaded.row.accountId, [sessionId])).has(sessionId)) {
     return fail(403, 'You may not prompt this session', 'cannot_prompt');
   }
   const caller: PeerCaller = {
     actor: loaded.actor ?? { userId: loaded.userId, accountId: loaded.row.accountId, credential: { kind: 'jwt' }, ctx: {} },
     userId: loaded.userId,
+    readerUserId: reader.userId,
+    readerIsGuest: reader.guest,
     agentMayPrompt: agentListAllows(getAgentGrant(c), PROJECT_ACTIONS.PROJECT_SESSION_START),
   };
   return { ok: true as const, loaded, session: visible.row, caller };

@@ -31,6 +31,7 @@
  * iam_resource_grants or account_members.account_role.
  */
 import { timeStage } from '../lib/server-timing';
+import { requestMemo } from '../lib/request-context';
 import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { accountGroupMembers, accountMembers, iamRoleActions, iamRoles, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
 import { ssoProviderIdOf } from '../shared/auth-identity';
@@ -55,10 +56,10 @@ import {
   type ScopeType,
 } from './catalog';
 import { registerPrincipalScopedMemo, registerProjectScopedMemo } from './cache-invalidation';
-import { clearWorkspaceFacts, tokenWorkspaceSharesAccount, workspaceFactsOf } from './workspace-facts';
+import { activeProjectIdsOf, clearWorkspaceFacts, tokenWorkspaceSharesAccount, workspaceFactsOf } from './workspace-facts';
 import { buildDenialError } from './denial-message';
 import { grantScopeOf, objectGrantScoped, storedAction } from './workspace-scope';
-import type { WorkspaceRole } from './roles';
+import { WORKSPACE_ROLES, workspaceRoleRank, type WorkspaceRole } from './roles';
 import {
   actingPrincipal,
   actingTokenBinding,
@@ -66,6 +67,7 @@ import {
   isAgentSessionToken,
   type Actor,
   type PrincipalRef,
+  type TokenBinding,
 } from './actor';
 import { accountsView, accountKeyOfWorkspace } from '../workspaces/rows';
 
@@ -149,7 +151,11 @@ export type Reason =
   | 'key_scope_insufficient'
   /** The workspace is closing (a deletion request is open). Only its owners
    *  keep reading it and restoring it (design.md §3.2 C3). */
-  | 'workspace_closed';
+  | 'workspace_closed'
+  /** AD88: a guest stands in the agent session's request chain
+   *  ({@link guestInChain}), and the action is outside the guest allow-list
+   *  ({@link GUEST_CHAIN_ALLOWED}). No grant, role or level lifts it. */
+  | 'guest_boundary';
 
 export interface Verdict {
   allowed: boolean;
@@ -314,6 +320,28 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
   // which lifts enforcement.
   if (rec.accountSsoRequired) return deny('sso_required');
 
+  // AD88 (Strix reviews 9 to 13): while a guest stands in a session token's request chain, the session acts under
+  // the guest allow-list, whatever its agent's grant, ceiling or bound roles: it reads what is shared, chats, and uses
+  // shared agents and Apps. Every session credential: governed (step 5a), an activated ungoverned one that steps 7/8
+  // decide as its service account, and one with no service account (a `pat` bound to a session, which steps 7/8
+  // decide as its user). The chain is read for every such request, an allowed action too: the read marks a session
+  // a guest reaches (`guestChainOf`), so the mark stays after the guest's reach ends.
+  // An allowed action of a session whose agent stands in for no guest of the chain (`guestVerdictOf` alone: the
+  // agent is not shared with the guest) reads only what the guest reads: the guest's own verdict too. A chain a
+  // guest reached that holds no guest now keeps the list alone: nobody it could leak to reaches the session.
+  if (binding && isAgentSessionToken(actor, binding)) {
+    const projectId = (obj.type === 'project' ? obj.id : null) ?? binding.projectId;
+    const chain = projectId ? await guestChainOf(actorChain(actor, binding.sessionId ?? null, projectId, binding)) : null;
+    if (projectId && chain?.marked) {
+      if (!GUEST_CHAIN_ALLOWED.has(toLegacyAction(action))) return deny('guest_boundary');
+      const verdict = await guestVerdictOf(chain, actor.accountId, projectId, { name: binding.agentGrant?.agent ?? chain.agentName ?? null });
+      if (verdict.alone && verdict.guest && !(await authorizeDecision(actorForUser(verdict.guest, actor.accountId), action, obj)).allowed) {
+        return deny('guest_boundary');
+      }
+    }
+  }
+  // Above the super-admin bypass, as HUMAN_ONLY: the creator's bypass must not pass to a session a guest steers.
+
   // 5. Super-admin. Above the MFA gate on purpose: flipping account MFA must
   // never be able to lock an account out permanently.
   if (rec.isSuperAdmin) return allow('super_admin');
@@ -363,10 +391,11 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
     return deny('account_mfa_required');
   }
 
-  // 7/8. Account scope.
+  // 7/8. Account scope. AD88 (Strix review 3): a custom role never lifts an
+  // account guest; the guest role alone decides for them.
   if (scope === 'account') {
     if (rec.kind === 'member' && rec.accountRoleActions.has(action)) return allow('role');
-    if (customRoleAllows(rec, scope, action, obj)) return allow('role');
+    if (!(rec.kind === 'member' && rec.accountRoleKey === 'guest') && customRoleAllows(rec, scope, action, obj)) return allow('role');
     return deny('account_role_insufficient');
   }
 
@@ -382,7 +411,7 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
   const roles = await loadSystemRoles();
   const systemRole = effectiveProjectRole(roles, rec, obj.id, facts.soleProjectId);
   const granted =
-    (systemRole !== null && systemRole.actions.has(action)) || customRoleAllows(rec, scope, action, obj);
+    (systemRole !== null && systemRole.actions.has(action)) || guestCustomRoleAllows(roles, rec, systemRole, action, obj);
 
   if (!granted) {
     if (rec.kind === 'service_account') return deny('service_account_scope_insufficient');
@@ -408,6 +437,7 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
       rec.groupIds,
       managerTier,
       obj.resource.id,
+      guestTier(systemRole, rec.accountRoleKey),
     );
     if (!usable) return deny('resource_scope_insufficient');
   }
@@ -580,7 +610,8 @@ async function listAccessibleProjectsUntimed(actor: Actor, action: string): Prom
   const allowed = new Set<string>();
   // Membership is access (C3): an account member reaches the account's one
   // workspace at the member tier while it is not split_pending.
-  if (rec.accountRoleKey === 'member' && facts.soleProjectId && roles.byKey.get('project:member')?.actions.has(action)) {
+  const implicitTier = implicitProjectTierKey(rec.accountRoleKey);
+  if (implicitTier && facts.soleProjectId && roles.byKey.get(`project:${implicitTier}`)?.actions.has(action)) {
     allowed.add(facts.soleProjectId);
   }
   for (const [projectId, roleIds] of rec.projectSystemRoleIds) {
@@ -594,11 +625,23 @@ async function listAccessibleProjectsUntimed(actor: Actor, action: string): Prom
   // Custom roles union in: an account-scoped one covers every project, a
   // project-scoped one adds just its project — so a department member sees the
   // company project with no system project role at all.
+  // AD88 (Strix reviews 3, 4 and 5): on a project where the person is on the
+  // guest tier (an account guest, or a project guest role), a custom role
+  // lists only an action the guest role holds, and only through a grant that
+  // names that project, as `authorize` decides it (`guestCustomRoleAllows`).
+  const guestHolds = roles.byKey.get('project:guest')?.actions.has(action) ?? false;
+  const onGuestTier = (projectId: string) =>
+    rec.kind === 'member' && guestTier(effectiveProjectRole(roles, rec, projectId, facts.soleProjectId), rec.accountRoleKey);
+  let everyProject = false;
   for (const ca of rec.customActions) {
     if (ca.action !== action) continue;
-    if (ca.scopeType === 'account') return { mode: 'all' };
-    if (ca.scopeType === 'project' && ca.scopeId) allowed.add(ca.scopeId);
+    if (ca.scopeType === 'account') everyProject = true;
+    else if (ca.scopeType === 'project' && ca.scopeId && (guestHolds || !onGuestTier(ca.scopeId))) allowed.add(ca.scopeId);
   }
+  if (!everyProject) return { mode: 'allow_only', allowed };
+  // An account-wide grant covers every project but those on the guest tier.
+  if (rec.kind !== 'member' || (rec.accountRoleKey !== 'guest' && ![...rec.projectSystemRoleIds.keys()].some(onGuestTier))) return { mode: 'all' };
+  for (const projectId of await activeProjectIdsOf(actor.accountId)) if (!onGuestTier(projectId)) allowed.add(projectId);
   return { mode: 'allow_only', allowed };
 }
 
@@ -656,6 +699,17 @@ const NO_OBJECT: ObjectRule = { usable: () => false, everyUsable: false };
  * asks `usable` per object, and skips the objects when `everyUsable`.
  */
 export async function objectRuleFor(actor: Actor, projectId: string, objectType: ObjectType): Promise<ObjectRule> {
+  const own = await objectRuleOf(actor, projectId, objectType);
+  // AD88 (Strix review 13): a session token a guest reaches reads only the objects each guest of its chain may use, and
+  // never more than its own rule. A chain with no guest in it now: none. The guests' rules are of persons: no recursion.
+  const token = await sessionTokenChain(actor, projectId);
+  if (!token?.chain.marked) return own;
+  if (token.chain.guests.length === 0) return NO_OBJECT;
+  const rules = [own, ...(await Promise.all(token.chain.guests.map((guest) => objectRuleOf(actorForUser(guest, actor.accountId), projectId, objectType))))];
+  return { usable: (id) => rules.every((rule) => rule.usable(id)), everyUsable: rules.every((rule) => rule.everyUsable) };
+}
+
+async function objectRuleOf(actor: Actor, projectId: string, objectType: ObjectType): Promise<ObjectRule> {
   const gate = await objectAccessGate(actor);
   if (gate.kind === 'all') return EVERY_OBJECT;
   if (gate.kind === 'none') return NO_OBJECT;
@@ -671,14 +725,16 @@ export async function objectRuleFor(actor: Actor, projectId: string, objectType:
     customRoleAllows(rec, 'project', 'project.read', { type: 'project', id: projectId });
   if (!inProject) return NO_OBJECT;
   const managerTier = systemRole !== null && systemRole.actions.has('project.write');
+  const guest = guestTier(systemRole, rec.accountRoleKey);
   const [grants, unscoped] = await Promise.all([loadObjectGrants(projectId, objectType), unscopedDefaultFor(objectType)]);
-  const ungrantedOpen = managerTier || unscoped === 'open';
+  // AD88: a guest gets no type's open default; only a grant that names them opens an object.
+  const ungrantedOpen = managerTier || (unscoped === 'open' && !guest);
 
   const groups = new Set(rec.groupIds);
   return {
-    usable: (id) => grantRuleAllows(objectType, grants.get(id), principal.id, groups, ungrantedOpen, id),
+    usable: (id) => grantRuleAllows(objectType, grants.get(id), principal.id, groups, ungrantedOpen, id, guest),
     // An object no grant row names passes, and so does every object a grant row names.
-    everyUsable: ungrantedOpen && [...grants.values()].every((principals) => grantRuleAllows(objectType, principals, principal.id, groups, ungrantedOpen)),
+    everyUsable: ungrantedOpen && [...grants.values()].every((principals) => grantRuleAllows(objectType, principals, principal.id, groups, ungrantedOpen, undefined, guest)),
   };
 }
 
@@ -715,11 +771,11 @@ async function objectAccessGate(actor: Actor): Promise<ObjectAccessGate> {
  *
  *   user     -> that user
  *   group    -> any member of that group
- *   project  -> everyone with access to the project. The grant map is loaded
- *               per project, so a `project` row here is always the caller's
- *               own project, and the caller has already passed the
- *               project-role check. The DB shape check keeps `principal_id =
- *               scope_id` for every writer.
+ *   project  -> everyone with access to the project but its guests (AD88).
+ *               The grant map is loaded per project, so a `project` row here
+ *               is always the caller's own project, and the caller has
+ *               already passed the project-role check. The DB shape check
+ *               keeps `principal_id = scope_id` for every writer.
  *
  * Any other kind grants nothing.
  */
@@ -727,8 +783,10 @@ export function objectGrantReaches(
   grant: { principalType: string; principalId: string },
   principalId: string,
   groupIds: ReadonlySet<string>,
+  /** The caller is a guest (AD88): a `project` row ("everyone in the workspace") does not name them. */
+  guest = false,
 ): boolean {
-  if (grant.principalType === 'project') return true;
+  if (grant.principalType === 'project') return !guest;
   if (grant.principalType === 'user') return grant.principalId === principalId;
   if (grant.principalType === 'group') return groupIds.has(grant.principalId);
   return false;
@@ -805,11 +863,13 @@ export async function objectUsable(
   managerTier: boolean,
   /** The object's id, for the objects open to every member ({@link openToEveryMember}). */
   objectId?: string,
+  /** The caller is a guest (AD88, {@link guestTier}): no open default, no `project` row, no My Kortix. */
+  guest = false,
 ): Promise<boolean> {
   // The type's default is read only when no grant row and no tier decides.
   const ungranted = !grantsForObject || grantsForObject.length === 0;
-  const ungrantedOpen = managerTier || (ungranted && (await unscopedDefaultFor(objectType)) === 'open');
-  return grantRuleAllows(objectType, grantsForObject, principalId, new Set(groupIds), ungrantedOpen, objectId);
+  const ungrantedOpen = managerTier || (!guest && ungranted && (await unscopedDefaultFor(objectType)) === 'open');
+  return grantRuleAllows(objectType, grantsForObject, principalId, new Set(groupIds), ungrantedOpen, objectId, guest);
 }
 
 /**
@@ -824,11 +884,13 @@ function grantRuleAllows(
   groups: ReadonlySet<string>,
   ungrantedOpen: boolean,
   objectId?: string,
+  guest = false,
 ): boolean {
   if (!grantsForObject || grantsForObject.length === 0) {
-    return ungrantedOpen || (objectId !== undefined && openToEveryMember(objectType, objectId));
+    // AD88: My Kortix is no agent shared with a guest; a guest starts sessions only with agents shared with them.
+    return ungrantedOpen || (!guest && objectId !== undefined && openToEveryMember(objectType, objectId));
   }
-  return grantsForObject.some((g) => objectGrantReaches(g, principalId, groups));
+  return grantsForObject.some((g) => objectGrantReaches(g, principalId, groups, guest));
 }
 
 // ─── Principal resolution ───────────────────────────────────────────────────
@@ -1001,31 +1063,37 @@ async function resolvePrincipalUncached(
   let accountRoleActions: ReadonlySet<string> = EMPTY_SET;
   const projectSystemRoleIds = new Map<string, string[]>();
 
+  // The account role first: an account guest reads a team's project role below.
   for (const row of assignmentRows) {
     // An object assignment carries the `agent-user` marker role and grants
     // nothing on its own — it must never be read as a project role, or a member
     // handed one agent would silently acquire the tier the role implies.
     if (row.objectType !== null) continue;
     // The workspace form (R2b) reads as its role's scope (`workspace-scope.ts`).
-    const scope = grantScopeOf(row);
-    if (row.roleScopeType === 'account' && scope === 'account') {
-      // An account role makes a person a member. A service account never is one (IAM refuses it the role, 400): a row
-      // written anyway grants nothing, so no session that runs as a service account reaches account administration.
-      if (row.principalType === 'service_account') continue;
-      const role = systemRoles.byId.get(row.roleId);
-      if (role && accountRoleRank(role.key) > accountRoleRank(accountRoleKey)) {
-        accountRoleKey = role.key;
-        accountRoleActions = role.actions;
-      }
-      continue;
+    if (row.roleScopeType !== 'account' || grantScopeOf(row) !== 'account') continue;
+    // An account role makes a person a member. A service account never is one (IAM refuses it the role, 400): a row
+    // written anyway grants nothing, so no session that runs as a service account reaches account administration.
+    if (row.principalType === 'service_account') continue;
+    const role = systemRoles.byId.get(row.roleId);
+    if (role && accountRoleRank(role.key) > accountRoleRank(accountRoleKey)) {
+      accountRoleKey = role.key;
+      accountRoleActions = role.actions;
     }
-    if (row.roleScopeType === 'project' && scope === 'project' && row.scopeId) {
-      // AD86: `agent-default` names the default ceiling of an agent with no role; it is no project role.
-      if (row.roleKey === 'agent-user' || isAgentDefaultRoleKey(row.roleKey)) continue;
-      const list = projectSystemRoleIds.get(row.scopeId);
-      if (list) list.push(row.roleId);
-      else projectSystemRoleIds.set(row.scopeId, [row.roleId]);
-    }
+  }
+  // AD88 (Strix review 2): a team's project member or manager role never
+  // lifts an account guest. It reads as the project guest tier: the workspace
+  // stays theirs, under the guest rules. Only a role assigned to the person
+  // (a members manager's decision about them) lifts a guest.
+  const guestRoleId = accountRoleKey === 'guest' ? systemRoles.byKey.get('project:guest')?.roleId : undefined;
+  for (const row of assignmentRows) {
+    if (row.objectType !== null || row.roleScopeType !== 'project' || grantScopeOf(row) !== 'project' || !row.scopeId) continue;
+    // AD86: `agent-default` names the default ceiling of an agent with no role; it is no project role.
+    if (row.roleKey === 'agent-user' || isAgentDefaultRoleKey(row.roleKey)) continue;
+    const teamLift = guestRoleId && row.principalType === 'group' && (row.roleKey === 'member' || row.roleKey === 'manager');
+    const roleId = teamLift ? guestRoleId : row.roleId;
+    const list = projectSystemRoleIds.get(row.scopeId);
+    if (list) list.push(roleId);
+    else projectSystemRoleIds.set(row.scopeId, [roleId]);
   }
 
   // Normalized to the legacy scope and action name, so a workspace-form row
@@ -1114,10 +1182,37 @@ export function resolvePrincipal(principal: PrincipalRef, accountId: string): Pr
 }
 
 function accountRoleRank(key: string | null): number {
-  if (key === 'owner') return 3;
-  if (key === 'admin') return 2;
-  if (key === 'member') return 1;
+  if (key === 'owner') return 4;
+  if (key === 'admin') return 3;
+  if (key === 'member') return 2;
+  if (key === 'guest') return 1;
   return 0;
+}
+
+/**
+ * The system project role an account role reaches the account's one
+ * workspace at without a project row (design.md §3.2 C3, "membership is
+ * access"): `member` for an account member, `guest` for an account guest
+ * (Drive-style Access Plan AD88). Owners and admins hold `manager`
+ * implicitly ({@link isImplicitManager}); anything else, none.
+ */
+function implicitProjectTierKey(accountRoleKey: string | null): 'member' | 'guest' | null {
+  return accountRoleKey === 'member' || accountRoleKey === 'guest' ? accountRoleKey : null;
+}
+
+/**
+ * Whether the caller's effective system role on a project is the guest tier
+ * (Drive-style Access Plan AD88). A guest sees only what is shared with them:
+ * no object type's open default, no `project` grant ("everyone in the
+ * workspace"), no My Kortix, and no general access. A guest who also holds a
+ * stronger project role there (a split_pending account's grant) is that role.
+ */
+export function guestTier(systemRole: { key: string } | null, accountRoleKey: string | null): boolean {
+  if (systemRole?.key === 'guest') return true;
+  // An account guest on a split_pending workspace holds no implicit tier: a
+  // custom project role alone must not lift them out of the guest rules.
+  if (accountRoleKey !== 'guest') return false;
+  return systemRole === null || (systemRole.key !== 'member' && systemRole.key !== 'manager');
 }
 
 /**
@@ -1138,12 +1233,13 @@ function effectiveProjectRole(
   if (isImplicitManager(rec.accountRoleKey)) {
     const manager = roles.byKey.get('project:manager');
     if (manager) best = manager;
-  } else if (rec.accountRoleKey === 'member' && soleProjectId !== null && projectId === soleProjectId) {
+  } else if (implicitProjectTierKey(rec.accountRoleKey) && soleProjectId !== null && projectId === soleProjectId) {
     // MEMBERSHIP IS ACCESS (design.md §3.2 C3): an account member reaches the
-    // account's one workspace at the member tier. A split_pending account has
-    // no sole workspace, so its members keep per-project grants.
-    const member = roles.byKey.get('project:member');
-    if (member) best = member;
+    // account's one workspace at the member tier, an account guest at the
+    // guest tier (AD88). A split_pending account has no sole workspace, so its
+    // members keep per-project grants.
+    const tier = roles.byKey.get(`project:${implicitProjectTierKey(rec.accountRoleKey)}`);
+    if (tier) best = tier;
   }
   for (const roleId of rec.projectSystemRoleIds.get(projectId) ?? []) {
     const role = roles.byId.get(roleId);
@@ -1156,7 +1252,7 @@ function effectiveProjectRole(
 type SystemRoleIndex = Awaited<ReturnType<typeof loadSystemRoles>>;
 
 function projectRoleRank(key: string): number {
-  return key === 'manager' ? 2 : key === 'member' ? 1 : 0;
+  return key === 'manager' ? 3 : key === 'member' ? 2 : key === 'guest' ? 1 : 0;
 }
 
 
@@ -1165,6 +1261,31 @@ function projectRoleRank(key: string): number {
  * the action on every project, a project-scoped one only on its own project.
  * There is no deny — a custom role can only ever ADD.
  */
+/**
+ * `customRoleAllows` on a project, under the guest tier (AD88, Strix review
+ * 3): a custom role never lifts a person on the guest tier there. It grants
+ * them only what the project guest role grants. Only a project member or
+ * manager role assigned to the person lifts a guest.
+ */
+function guestCustomRoleAllows(
+  roles: { byKey: ReadonlyMap<string, { actions: ReadonlySet<string> }> },
+  rec: { kind: string; customActions: CustomAction[]; accountRoleKey: string | null },
+  systemRole: { key: string } | null,
+  action: string,
+  obj: Obj,
+): boolean {
+  if (!customRoleAllows(rec, 'project', action, obj)) return false;
+  if (rec.kind !== 'member' || !guestTier(systemRole, rec.accountRoleKey)) return true;
+  if (!(roles.byKey.get('project:guest')?.actions.has(toLegacyAction(action)) ?? false)) return false;
+  // Strix review 4: only a grant that names this project counts; an account-wide one shares nothing by name.
+  return customRoleAllows({ customActions: projectScopedOnly(rec.customActions) }, 'project', action, obj);
+}
+
+/** The custom role actions granted on one project, never account-wide (a guest's reach, AD88). */
+function projectScopedOnly(actions: CustomAction[]): CustomAction[] {
+  return actions.filter((ca) => ca.scopeType === 'project');
+}
+
 export function customRoleAllows(
   rec: { customActions: CustomAction[] },
   scope: ScopeType,
@@ -1244,6 +1365,279 @@ interface ObjectGrantPrincipal {
  */
 function projectAccountMatches(projectId: string) {
   return sql`${qualifiedColumn(roleAssignments.accountId)} = (select p.account_id from kortix.projects p where p.project_id = ${projectId}::uuid)`;
+}
+
+/**
+ * AD88 (Strix review 11): the actions an agent session takes while a guest
+ * stands in its request chain ({@link guestInChain}). An allow-list: reads
+ * of what is shared (each read keeps its own object rule: path access, the
+ * guest tier of `objectRuleFor`), the session's own chat, and the use of
+ * shared agents and Apps. No workspace write is on it: agents, skills,
+ * commands, triggers, secrets, connectors and their accounts, Apps, git,
+ * settings, members, roles, tokens and billing. Every other action is
+ * refused `guest_boundary`. Legacy (`project.*`) names; a workspace name is
+ * mapped first (`toLegacyAction`).
+ */
+export const GUEST_CHAIN_ALLOWED: ReadonlySet<string> = new Set([
+  'account.read',
+  'project.read',
+  'project.session.list',
+  'project.session.read',
+  'project.session.start',
+  'project.session.stop',
+  'project.agent.read',
+  'project.app.read',
+  'project.skill.read',
+  'project.command.read',
+  'project.file.read',
+  'project.artifact.read',
+  'project.connector.read',
+  'project.model.read',
+  'project.gitops.read',
+]);
+
+/** The people a request chain names: who an agent session acts for. */
+export interface ChainInput {
+  accountId: string;
+  projectId: string;
+  /** The session the request runs in, or null: then only `callerIds` count. */
+  sessionId: string | null;
+  /** The people the credential names: the token's own person and the person a turn runs for (`on_behalf_of`). */
+  callerIds: readonly (string | null | undefined)[];
+}
+
+/** The chain of `actor`, a session credential, in session `sessionId` of `projectId`. */
+export function actorChain(actor: Actor, sessionId: string | null, projectId: string, binding?: TokenBinding | null): ChainInput {
+  const onBehalfOf = actor.credential.kind === 'agent_session' ? (actor.credential.onBehalfOfUserId ?? null) : null;
+  // A session token with no service account (`pat`) carries its `on_behalf_of` on the binding (Strix review 12).
+  return { accountId: actor.accountId, projectId, sessionId, callerIds: [actor.userId, onBehalfOf, binding?.onBehalfOfUserId ?? null] };
+}
+
+/** The guests of a request chain ({@link guestChainOf}). */
+export interface GuestChain {
+  /** The guests of the workspace among the chain's people now. */
+  guests: string[];
+  /** A guest stood in the chain before (`project_sessions.guest_reached_at`, sticky), up the starters. */
+  marked: boolean;
+  /** The session's agent by name (its row), when the chain has a session. */
+  agentName?: string | null;
+}
+
+/**
+ * AD88 (Strix review 11), the one guest predicate: the guests in a request's
+ * chain. The chain's people are the credential's people ({@link ChainInput}
+ * `callerIds`), and for session `sessionId` and each session up its chain of
+ * starters (drives/session-reach.ts `STARTER_OF`): its creator, every person
+ * a share of it names (a team's members included), the named members of its
+ * Space and of its channel. A guest in the chain marks the session
+ * (`guest_reached_at`, set once, never cleared): whoever prompted it once
+ * may have left work in its box, so the session keeps acting for a guest
+ * after the guest's reach ends, and so does every session it starts. One
+ * read per request and chain; the guest verdict is memoized.
+ */
+export async function guestChainOf(input: ChainInput): Promise<GuestChain> {
+  const callers = [...new Set(input.callerIds.filter((id): id is string => !!id))];
+  const key = `guest-chain:${input.projectId}:${input.sessionId ?? ''}:${callers.join(',')}`;
+  return requestMemo(key, async () => {
+    const chain = input.sessionId
+      ? await sessionChainPeople(input.accountId, input.projectId, input.sessionId)
+      : { people: [], marked: false, selfMarked: false, anyGuest: true, agentName: null };
+    const people = [...new Set([...callers, ...chain.people])];
+    // An account that holds no guest role has no guest to find: no person is read.
+    const verdicts = chain.anyGuest ? await Promise.all(people.map((id) => userIsGuestIn(id, input.accountId, input.projectId))) : people.map(() => false);
+    const guests = people.filter((_, i) => verdicts[i]);
+    // Strix review 14: a session a marked starter started carries the mark on its own row too, so a turn it writes
+    // into another session ({@link markSessionGuestReachedByTurn} `viaSessionIds`) marks that session.
+    if (input.sessionId && (guests.length > 0 || chain.marked) && !chain.selfMarked) await markGuestReached(input.projectId, input.sessionId);
+    return { guests, marked: chain.marked || guests.length > 0, agentName: chain.agentName };
+  });
+}
+
+/**
+ * How a session's audiences resolve for the guests of its chain (AD88):
+ * `alone` when a guest stands in the chain whom its agent does not stand in
+ * for (`sessionStandsInFor`: the agent is not shared with them), or when the
+ * chain is marked and no guest is in it now (the guest's reach ended; who it
+ * was is not kept). `guest`: the guest to resolve as: the first one the
+ * agent does not stand in for, else the first one, callers first. The agent
+ * is its service account, or its name.
+ */
+export async function guestVerdictOf(
+  chain: GuestChain,
+  accountId: string,
+  projectId: string,
+  agent: { name: string | null } | { serviceAccountId: string },
+): Promise<{ alone: boolean; guest: string | null }> {
+  if (!chain.marked) return { alone: false, guest: null };
+  for (const guest of chain.guests) {
+    if (!(await sessionStandsInFor(guest, accountId, projectId, agent))) return { alone: true, guest };
+  }
+  return { alone: chain.guests.length === 0, guest: chain.guests[0] ?? null };
+}
+
+/**
+ * The guest chain of a request's session token (AD88, Strix review 13): an `agent_session` credential, or a `pat`
+ * bound to a session (`isAgentSessionToken`), with its session, its `on_behalf_of` and the agent it runs (the grant's,
+ * else the session row's). Null for a request that is no session token: a person's own credential.
+ */
+export async function sessionTokenChain(actor: Actor, projectId: string): Promise<{ chain: GuestChain; agentName: string | null } | null> {
+  const { binding } = await actingTokenBinding(actor);
+  if (!isAgentSessionToken(actor, binding)) return null;
+  const sessionId = actor.credential.kind === 'agent_session' ? (actor.credential.sessionId ?? binding?.sessionId ?? null) : (binding?.sessionId ?? null);
+  const chain = await guestChainOf(actorChain(actor, sessionId, projectId, binding));
+  const grantAgent = actor.credential.kind === 'agent_session' ? actor.credential.agentGrant?.agent : binding?.agentGrant?.agent;
+  return { chain, agentName: grantAgent ?? chain.agentName ?? null };
+}
+
+/** Whether a guest stands in the request chain, now or before ({@link guestChainOf}). */
+export async function guestInChain(input: ChainInput): Promise<boolean> {
+  return (await guestChainOf(input)).marked;
+}
+
+/**
+ * The people of session `sessionId` and of each session up its chain of
+ * starters, and whether one of them carries the guest mark. Raw SQL: suites
+ * stub `@kortix/db` with explicit export lists.
+ */
+async function sessionChainPeople(
+  accountId: string,
+  projectId: string,
+  sessionId: string,
+): Promise<{ people: string[]; marked: boolean; selfMarked: boolean; anyGuest: boolean; agentName: string | null }> {
+  const starter = (a: string) => sql.raw(`coalesce(${a}.parent_session_id, ${a}.metadata->>'spawned_by_session')`);
+  const result = await db.execute(sql`
+    with recursive chain(session_id, starter, created_by, group_id, space_id, marked, depth) as (
+      select s.session_id, ${starter('s')}, s.created_by, s.group_id, s.space_id, s.guest_reached_at is not null, 0
+        from kortix.project_sessions s
+       where s.session_id = ${sessionId} and s.project_id = ${projectId}::uuid
+      union all
+      select p.session_id, ${starter('p')}, p.created_by, p.group_id, p.space_id, p.guest_reached_at is not null, c.depth + 1
+        from chain c
+        join kortix.project_sessions p on p.project_id = ${projectId}::uuid and p.session_id = c.starter
+       where c.depth < ${GUEST_CHAIN_DEPTH})
+    select coalesce(bool_or(c.marked), false) as "marked",
+           coalesce(bool_or(c.marked) filter (where c.depth = 0), false) as "selfMarked",
+           array(
+             select c2.created_by::text from chain c2 where c2.created_by is not null
+             union
+             select sg.principal_id::text from kortix.project_session_grants sg
+              where sg.session_id in (select c3.session_id from chain c3) and sg.principal_type = 'member'
+             union
+             select gm.user_id::text from kortix.project_session_grants sg
+               join kortix.account_group_members gm on gm.group_id = sg.principal_id
+              where sg.session_id in (select c4.session_id from chain c4) and sg.principal_type = 'group'
+             union
+             select sm.user_id::text from kortix.project_session_group_members sm
+              where sm.group_id in (select c5.group_id from chain c5 where c5.group_id is not null)
+             union
+             select cm.user_id::text from kortix.project_space_members cm
+              where cm.space_id in (select c6.space_id from chain c6 where c6.space_id is not null)
+             union
+             -- Strix review 12: the person who made the Space, and who made the channel or holds the DM, has no member row.
+             select g.created_by::text from kortix.project_session_groups g
+              where g.group_id in (select c7.group_id from chain c7 where c7.group_id is not null) and g.created_by is not null
+             union
+             select sp.created_by::text from kortix.project_spaces sp
+              where sp.space_id in (select c8.space_id from chain c8 where c8.space_id is not null) and sp.created_by is not null
+             union
+             select sp.dm_user_id::text from kortix.project_spaces sp
+              where sp.space_id in (select c9.space_id from chain c9 where c9.space_id is not null) and sp.dm_user_id is not null
+           ) as "people",
+           exists (select 1 from kortix.role_assignments ra
+                     join kortix.roles r on r.role_id = ra.role_id
+                    where ra.account_id = ${accountId}::uuid and r.account_id is null and r.key = 'guest') as "anyGuest",
+           (select s0.agent_name from kortix.project_sessions s0
+             where s0.session_id = ${sessionId} and s0.project_id = ${projectId}::uuid) as "agentName"
+      from chain c`);
+  type Row = { marked: boolean; selfMarked: boolean; people: string[] | null; anyGuest: boolean; agentName: string | null };
+  const rows = (result as unknown as { rows?: Row[] }).rows ?? (result as unknown as Row[]);
+  // No session row: no people, and the callers are still read.
+  return {
+    people: rows[0]?.people ?? [],
+    marked: rows[0]?.marked === true,
+    selfMarked: rows[0]?.selfMarked === true,
+    anyGuest: rows[0]?.anyGuest !== false,
+    agentName: rows[0]?.agentName ?? null,
+  };
+}
+
+/** How far up the chain of starters {@link sessionChainPeople} reads (drives/session-reach.ts `STARTER_DEPTH`). */
+const GUEST_CHAIN_DEPTH = 32;
+
+/** Sets the guest mark of session `sessionId` once. A write failure leaves the read's verdict standing. */
+/**
+ * AD88 (Strix review 12): the guest mark of a turn, before the box gets it.
+ * A turn that a guest sends (`people`: the prompter and the delivery's
+ * person), or that a session a guest reached wrote (`viaSessionIds`: a peer
+ * message, a subagent's report), marks session `sessionId`, as does a guest
+ * in its chain now. A guest's prompt reads no audience and may ask no
+ * action outside the allow-list, so without this the guest leaves no mark.
+ */
+export async function markSessionGuestReachedByTurn(input: {
+  sessionId: string;
+  people: readonly (string | null | undefined)[];
+  viaSessionIds?: readonly string[];
+}): Promise<void> {
+  const via = [...new Set(input.viaSessionIds ?? [])].filter((id) => id && id !== input.sessionId);
+  const [row] = (await db.execute<{ account_id: string; project_id: string }>(sql`
+    select s.account_id::text as account_id, s.project_id::text as project_id
+      from kortix.project_sessions s where s.session_id = ${input.sessionId}`)) as unknown as Array<{ account_id: string; project_id: string }>;
+  if (!row) return;
+  // Strix review 14: a writing session is read by the one predicate, up its starters, so a child of a session a
+  // guest reached passes the mark on even before its own row carries it.
+  for (const sessionId of via) {
+    if (await guestInChain({ accountId: row.account_id, projectId: row.project_id, sessionId, callerIds: [] })) {
+      return markGuestReached(row.project_id, input.sessionId);
+    }
+  }
+  await guestChainOf({ accountId: row.account_id, projectId: row.project_id, sessionId: input.sessionId, callerIds: input.people });
+}
+
+async function markGuestReached(projectId: string, sessionId: string): Promise<void> {
+  await db
+    .execute(sql`
+      update kortix.project_sessions set guest_reached_at = now()
+       where session_id = ${sessionId} and project_id = ${projectId}::uuid and guest_reached_at is null`)
+    .catch(() => undefined);
+}
+
+/**
+ * AD88: whether session credential `actor` acts for a guest of `projectId` in
+ * session `sessionId` ({@link guestInChain}). Kept for the callers that ask
+ * with an actor.
+ */
+export async function sessionActsForGuest(actor: Actor, sessionId: string | null | undefined, projectId: string): Promise<boolean> {
+  return guestInChain(actorChain(actor, sessionId ?? null, projectId));
+}
+
+/** The person a read resolves as when it resolves as nobody: no row names this id. */
+export const NOBODY_ID = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * AD88 (Strix review 14), the reader side of the one guest predicate: who a
+ * request reads as in a SQL fold (the session list, a project read view,
+ * private work, Spaces, channels). `bound` is the credential's session
+ * (`callerKortixSessionId`), null for a person's own credential: then the
+ * person reads as themselves, a guest when their role says so. A session
+ * token whose chain is marked ({@link guestChainOf}) reads as the guest of the
+ * chain ({@link guestVerdictOf}), and as nobody when no one guest remains. An
+ * agent shared with that guest acts within its own allow-list; the reach of
+ * the person who started the session never passes to the guest.
+ */
+export async function readerOf(input: {
+  userId: string;
+  accountId: string;
+  projectId: string;
+  bound: string | null | undefined;
+}): Promise<{ userId: string; guest: boolean }> {
+  if (input.bound) {
+    const chain = await guestChainOf({ accountId: input.accountId, projectId: input.projectId, sessionId: input.bound, callerIds: [input.userId] });
+    if (chain.marked) {
+      const verdict = await guestVerdictOf(chain, input.accountId, input.projectId, { name: chain.agentName ?? null });
+      return { userId: verdict.guest ?? NOBODY_ID, guest: true };
+    }
+  }
+  return { userId: input.userId, guest: await userIsGuestIn(input.userId, input.accountId, input.projectId) };
 }
 
 /**
@@ -1340,8 +1734,10 @@ export const CLOSING_OWNER_ACTIONS: ReadonlySet<string> = new Set([
  *   owner / admin  the account-scope system role;
  *   manager        project `manager` on W, directly or through a group;
  *   member         an account member of a 1:1 (or project-less) workspace, or
- *                  any project grant on W (a split_pending account), or a
- *                  custom role that reads W;
+ *                  a project `member` grant on W (a split_pending account), or
+ *                  a custom role that reads W;
+ *   guest          an account guest of a 1:1 (or project-less) workspace, or
+ *                  a project `guest` grant on W (AD88);
  *   null           no access, and on a closing workspace everyone but owners.
  * The list, the record and the Members table all call this one function.
  */
@@ -1363,9 +1759,92 @@ export async function workspaceRoleFor(actor: Actor, workspaceId: string): Promi
   const projectRoleKeys = (rec.projectSystemRoleIds.get(id) ?? []).map((roleId) => roles.byId.get(roleId)?.key);
   if (projectRoleKeys.includes('manager')) return 'manager';
   if (rec.accountRoleKey === 'member' && (facts.soleProjectId === id || id === accountId)) return 'member';
-  if (projectRoleKeys.length > 0) return 'member';
-  if (customRoleAllows(rec, 'project', 'project.read', { type: 'project', id })) return 'member';
+  if (projectRoleKeys.includes('member')) return 'member';
+  // AD88 (Strix review 3): a custom role never lifts an account guest above the guest rung.
+  // An account-wide grant names no project, so it gives an account guest none (Strix review 4).
+  if (rec.accountRoleKey === 'guest') {
+    if (customRoleAllows({ customActions: projectScopedOnly(rec.customActions) }, 'project', 'project.read', { type: 'project', id })) return 'guest';
+  } else if (customRoleAllows(rec, 'project', 'project.read', { type: 'project', id })) return 'member';
+  if (rec.accountRoleKey === 'guest' && (facts.soleProjectId === id || id === accountId)) return 'guest';
+  if (projectRoleKeys.includes('guest')) return 'guest';
   return null;
+}
+
+/**
+ * Whether `actor` reaches project `projectId` as a guest (Drive-style Access
+ * Plan AD88, {@link guestTier}): its effective system role there is `guest`.
+ * The question every "everyone in the workspace" audience asks before it
+ * counts the caller in: a session or App shared with the project, a general
+ * access row. A connector account or secret open to the project still reaches
+ * a guest's session through its agent (AD87: they act through the agent); a
+ * guest holds no secret or connector action of their own. False for an
+ * operator acting as the account, a service account and a principal that does
+ * not reach the project. Reads IAM's memos only.
+ */
+export async function actsAsGuest(actor: Actor, projectId: string): Promise<boolean> {
+  if (isImpersonatingAccount(actor.userId, actor.accountId)) return false;
+  return guestIn(actingPrincipal(actor), actor.accountId, projectId);
+}
+
+/**
+ * The rung of the workspace ladder (`WORKSPACE_ROLES`) that a service
+ * account holds in project `projectId` from its own system roles, the best
+ * one: its account role (owner, admin, guest) and its project roles (manager,
+ * member, guest). Null: it holds none, or a custom role only. Drive-style
+ * Access Plan AD86 binds one to every agent (B5); AD87 reads it.
+ */
+export async function serviceAccountLadderRole(serviceAccountId: string, accountId: string, projectId: string): Promise<WorkspaceRole | null> {
+  const [rec, roles] = await Promise.all([resolvePrincipal({ type: 'service_account', id: serviceAccountId }, accountId), loadSystemRoles()]);
+  if (!rec) return null;
+  const keys = [rec.accountRoleKey, ...(rec.projectSystemRoleIds.get(projectId) ?? []).map((roleId) => roles.byId.get(roleId)?.key)];
+  let best: WorkspaceRole | null = null;
+  for (const key of keys) {
+    if (!key || !(WORKSPACE_ROLES as readonly string[]).includes(key)) continue;
+    if (best === null || workspaceRoleRank(key as WorkspaceRole) > workspaceRoleRank(best)) best = key as WorkspaceRole;
+  }
+  return best;
+}
+
+/** {@link actsAsGuest} for a person by id: a share audience that knows the user and the account, not a request. */
+export function userIsGuestIn(userId: string, accountId: string, projectId: string): Promise<boolean> {
+  return guestIn({ type: 'user', id: userId }, accountId, projectId);
+}
+
+/**
+ * AD88 (Strix review 7): whether a session of an agent stands in for person
+ * `userId`, so its agent's connectors, connection accounts and secrets reach
+ * them. Anyone who is no guest: yes. A guest: only while they may run the
+ * agent now, the agent gate's rule (it is shared with them by name). A member
+ * demoted to guest after starting the session, or a guest whose share of the
+ * agent was taken back, keeps none of its agent's reach through it.
+ * `agent`: the agent's name, or its service account in the project.
+ */
+export async function sessionStandsInFor(
+  userId: string,
+  accountId: string,
+  projectId: string,
+  agent: { name: string | null } | { serviceAccountId: string },
+): Promise<boolean> {
+  if (!(await userIsGuestIn(userId, accountId, projectId))) return true;
+  const name = 'name' in agent ? agent.name : await agentNameOfServiceAccount(accountId, projectId, agent.serviceAccountId);
+  if (!name) return false;
+  return (await filterAccessibleObjects(actorForUser(userId, accountId), projectId, 'agent', [name])).length > 0;
+}
+
+async function agentNameOfServiceAccount(accountId: string, projectId: string, serviceAccountId: string): Promise<string | null> {
+  if (!isUuid(serviceAccountId)) return null;
+  const [row] = await db
+    .select({ agentName: serviceAccounts.agentName })
+    .from(serviceAccounts)
+    .where(and(eq(serviceAccounts.serviceAccountId, serviceAccountId), eq(serviceAccounts.accountId, accountId), eq(serviceAccounts.projectId, projectId)))
+    .limit(1);
+  return row?.agentName ?? null;
+}
+
+async function guestIn(principal: PrincipalRef, accountId: string, projectId: string): Promise<boolean> {
+  const [rec, facts] = await Promise.all([resolvePrincipal(principal, accountId), workspaceFactsOf(accountId)]);
+  if (!rec || rec.kind !== 'member' || rec.isSuperAdmin) return false;
+  return guestTier(effectiveProjectRole(await loadSystemRoles(), rec, projectId, facts.soleProjectId), rec.accountRoleKey);
 }
 
 /**
@@ -1387,16 +1866,22 @@ export async function workspaceRoleFor(actor: Actor, workspaceId: string): Promi
 export async function configAudienceOf(actor: Actor, projectId: string): Promise<ConfigAudience> {
   const reach = await authorize(actor, 'project.read', { type: 'project', id: projectId });
   if (!reach.allowed) return NO_CONFIG_AUDIENCE;
-  if (reach.reason === 'super_admin' || reach.reason === 'impersonation') return { reaches: true, ownerOrAdmin: true, roleIds: new Set() };
+  // AD88 (Strix review 13): a session token a guest reaches is a guest's, whoever its person is (a super-admin too):
+  // no general row, no role's row, no owner or admin manage.
+  if ((await sessionTokenChain(actor, projectId))?.chain.marked) return { reaches: true, ownerOrAdmin: false, roleIds: new Set(), guest: true };
+  if (reach.reason === 'super_admin' || reach.reason === 'impersonation') return { reaches: true, ownerOrAdmin: true, roleIds: new Set(), guest: false };
   const rec = await resolvePrincipal(actingPrincipal(actor), actor.accountId);
   if (!rec) return NO_CONFIG_AUDIENCE;
   const roleIds = new Set(rec.projectSystemRoleIds.get(projectId) ?? []);
+  const roles = await loadSystemRoles();
   if (isImplicitManager(rec.accountRoleKey)) {
-    const manager = (await loadSystemRoles()).byKey.get('project:manager');
+    const manager = roles.byKey.get('project:manager');
     if (manager) roleIds.add(manager.roleId);
   }
   for (const held of rec.customRoles) if (held.scopeType === 'account' || held.scopeId === projectId) roleIds.add(held.roleId);
-  return { reaches: true, ownerOrAdmin: isImplicitManager(rec.accountRoleKey), roleIds };
+  // AD88: a guest gets no general access, the workspace's row or a role's: only grants that name them.
+  const guest = guestTier(effectiveProjectRole(roles, rec, projectId, (await workspaceFactsOf(actor.accountId)).soleProjectId), rec.accountRoleKey);
+  return { reaches: true, ownerOrAdmin: isImplicitManager(rec.accountRoleKey), roleIds, guest };
 }
 
 /** {@link configAudienceOf}'s answer. */
@@ -1404,6 +1889,12 @@ export interface ConfigAudience {
   reaches: boolean;
   ownerOrAdmin: boolean;
   roleIds: ReadonlySet<string>;
+  /**
+   * The principal reaches the project as a guest (Drive-style Access Plan
+   * AD88, {@link guestTier}): no general access row reaches it, the
+   * workspace's or a role's, on config paths or Files folders. Absent: false.
+   */
+  guest?: boolean;
 }
 
 const NO_CONFIG_AUDIENCE: ConfigAudience = { reaches: false, ownerOrAdmin: false, roleIds: new Set() };

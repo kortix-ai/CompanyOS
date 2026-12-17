@@ -336,6 +336,12 @@ export interface AppAccessConfig {
   revision: number;
   member_ids: string[];
   group_ids: string[];
+  /**
+   * The agents (their service account ids) on the restricted allow-list: a
+   * session of one opens the App, next to the agent's `apps:` line. Absent
+   * from a server older than the field.
+   */
+  agent_ids?: string[];
   password_configured: boolean;
   viewer_token_scope: AppViewerTokenScope;
 }
@@ -344,6 +350,8 @@ export interface UpdateAppAccessInput {
   mode: AppAccessMode;
   member_ids?: string[];
   group_ids?: string[];
+  /** Restricted mode: the agents (service account ids) whose sessions open the App. Absent: the agents on the list stay. */
+  agent_ids?: string[];
   password?: string;
   viewer_token_scope?: AppViewerTokenScope;
 }

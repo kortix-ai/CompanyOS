@@ -23,21 +23,35 @@ type ProjectRef = { accountId: string; projectId: string };
 
 export type MembersError = { status: 400 | 403; body: { error: string; code: string; user_ids?: string[] } };
 
-/** A member of the channel, its creator or a project manager adds people. Nobody in `#general`. */
-export function canAddSpaceMembers(space: ChannelFacts, viewer: Pick<SpaceViewer, 'userId' | 'manager'>, viewerIsMember: boolean): boolean {
-  if (space.isDefault) return false;
+/**
+ * A member of the channel, its creator or a project manager adds people.
+ * Nobody in `#general`. A guest adds nobody (AD88): a channel that names them
+ * is shared with them, not by them.
+ */
+export function canAddSpaceMembers(
+  space: ChannelFacts,
+  viewer: Pick<SpaceViewer, 'userId' | 'manager'> & { access?: Pick<SpaceViewer['access'], 'guestChannels'> },
+  viewerIsMember: boolean,
+): boolean {
+  if (space.isDefault || viewer.access?.guestChannels) return false;
   return viewerIsMember || viewer.manager || space.createdBy === viewer.userId;
 }
 
 /**
  * A manager removes anyone. The creator removes anyone but themself. A member
  * removes only themself (Leave). So only a manager takes the creator out.
- * Nobody leaves `#general`.
+ * Nobody leaves `#general`. A guest only leaves, also a channel they made
+ * while a member (AD88, Strix review 8).
  */
-export function canRemoveSpaceMember(space: ChannelFacts, viewer: Pick<SpaceViewer, 'userId' | 'manager'>, target: string): boolean {
+export function canRemoveSpaceMember(
+  space: ChannelFacts,
+  viewer: Pick<SpaceViewer, 'userId' | 'manager'> & { access?: Pick<SpaceViewer['access'], 'guestChannels'> },
+  target: string,
+): boolean {
   if (space.isDefault) return false;
   if (viewer.manager) return true;
   if (target === space.createdBy) return false;
+  if (viewer.access?.guestChannels) return target === viewer.userId;
   return space.createdBy === viewer.userId || target === viewer.userId;
 }
 

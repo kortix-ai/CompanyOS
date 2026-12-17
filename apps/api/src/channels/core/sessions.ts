@@ -92,7 +92,7 @@ export async function listVisibleChatSessions(
           userId: identity.userId,
           callerSessionId: null,
           boundCredentialSessionId: null,
-          sharedThroughSpace: () => sessionSharedThroughSpace(row.projectId, identity.userId, row.sessionId),
+          sharedThroughSpace: () => sessionSharedThroughSpace(row.projectId, identity.userId, row.sessionId, null),
         })),
     ),
   );

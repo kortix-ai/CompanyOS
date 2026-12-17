@@ -364,8 +364,8 @@ async function browserConnector(session: string) {
   }
   const agent = (actionPath: string, args: Record<string, unknown> = {}) =>
     handleCall(
-      makeDbGatewayDeps({ userId: USER, accountId: project.account_id, projectId: project.project_id, sessionId: session, subject: { userId: USER, groupIds: [] }, agentGrant: null } as never),
-      { projectId: project.project_id, accountId: project.account_id, subject: { userId: USER, groupIds: [] }, sessionId: session, connectorSlug: 'kortix-browser', actionPath, args },
+      makeDbGatewayDeps({ userId: USER, accountId: project.account_id, projectId: project.project_id, sessionId: session, subject: { userId: USER, groupIds: [], guest: false }, agentGrant: null } as never),
+      { projectId: project.project_id, accountId: project.account_id, subject: { userId: USER, groupIds: [], guest: false }, sessionId: session, connectorSlug: 'kortix-browser', actionPath, args },
     );
   return { agent, remove: () => db.delete(connectors).where(eq(connectors.connectorId, connectorId)) };
 }

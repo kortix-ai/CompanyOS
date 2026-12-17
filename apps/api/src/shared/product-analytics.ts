@@ -149,8 +149,16 @@ export type ProductEvent =
   /**
    * A plan became active. `tier`, `amount_usd` per month, `store`, `via`. `signup_trial: true` is the
    * signup trial's card going in on Checkout ("card connected"): no money yet, `trial_converted` is its first charge.
+   * `reminders_sent` (signup trial only, when the Checkout opened after 2026-12-17): how many `trial_reminder_sent`
+   * emails the person got before the card; > 0 = came back after a reminder.
    */
   | 'subscription_activated'
+  /**
+   * A reminder email went to a person who left the signup trial Checkout without a card
+   * (billing/services/signup-trial-reminders.ts). `step`: 1 (an hour after) | 2 (a day after reminder 1).
+   * The web's `trial_reminder_clicked` is its button landing.
+   */
+  | 'trial_reminder_sent'
   /**
    * A trial's first charge was paid. Once per subscription. `via`: trial_end (the trial ran out) | plan_pick
    * (a plan pick ended it early), `tier`, `amount_usd` (charged), `monthly_usd`, `signup_trial`, `store`.

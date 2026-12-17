@@ -232,3 +232,23 @@ describe('an App restricted to an agent (Drive-style Access Plan AD90)', () => {
     expect(decide('password', true)).toBe(false);
   });
 });
+
+describe('a session a guest launched (AD88, Strix review 8)', () => {
+  const decide = (mode: string, guest: { standsIn: boolean } | null) =>
+    agentAppAccessDecision({ mode: mode as never, slug: 'dashboards', grant: grant(['dashboards']), appReadAllowed: true, sharedWithAgent: true, guest });
+
+  test('an App shared with the whole workspace stays closed, even through an agent shared with the guest', () => {
+    expect(decide('project', null)).toBe(true);
+    expect(decide('project', { standsIn: true })).toBe(false);
+    expect(decide('project', { standsIn: false })).toBe(false);
+  });
+  test('an App shared with the agent opens while the agent stands in for the guest, and only then', () => {
+    for (const mode of ['restricted', 'private']) {
+      expect(decide(mode, { standsIn: true })).toBe(true);
+      expect(decide(mode, { standsIn: false })).toBe(false);
+    }
+  });
+  test('a public App stays open', () => {
+    expect(decide('public', { standsIn: false })).toBe(true);
+  });
+});

@@ -11,6 +11,7 @@ import { Hono } from 'hono';
 import { config } from '../config';
 import * as realAccess from '../projects/lib/access';
 import * as realProjectSecrets from '../projects/secrets';
+import * as realSecretAudience from '../projects/lib/secret-audience';
 import { mintHandle } from '../secrets/strategy';
 
 const PROJECT_ID = '33333333-3333-4333-8333-333333333333';
@@ -117,6 +118,12 @@ const databaseMock = {
 };
 
 mock.module('../shared/db', () => ({ db: databaseMock, hasDatabase: true }));
+// The session's audience subject: no person and no agent, so this project's values stay open to it.
+// The rule itself (a guest's session, AD88) runs on real rows in integration-guest-closures.test.ts.
+mock.module('../projects/lib/secret-audience', () => ({
+  ...realSecretAudience,
+  secretAudienceSubject: async () => ({ personId: null, agentId: null }),
+}));
 mock.module('../projects/lib/access', () => ({
   ...realAccess,
   loadProjectForUser: async () => ({

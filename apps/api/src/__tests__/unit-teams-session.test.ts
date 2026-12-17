@@ -425,6 +425,15 @@ describe('createOrJoinTeamsConversationSession — in a channel or group chat th
     expect(created).toEqual([]);
   });
 
+  test('Strix review 8: with no agent picked, the check names the agent the session runs (`default`), as Slack\'s launch does', async () => {
+    channelSelection = null;
+    agentAllowed = false;
+    await start('groupChat');
+    expect(agentChecks.at(-1)?.agentName).toBe('default');
+    expect(privateText()).toContain("don't have access to the `default` agent");
+    expect(created).toEqual([]);
+  });
+
   test('a deleted session (revive): the one card posted after the gate carries the new session', async () => {
     existingThread = [{ sessionId: 'sess-existing' }];
     followUpOutcome = 'no-session';

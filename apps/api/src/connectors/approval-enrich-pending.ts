@@ -5,11 +5,11 @@
  * `resolved_error`) in its `result_summary`, so the consume-time content
  * binding covers it like a row enriched at hold time.
  */
-import { connectorCalls, connectors } from '@kortix/db';
+import { connectorCalls, connectorHeldCalls, connectors } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
+import { canonicalConnectorAlias } from '../shared/connector-alias';
 import { db } from '../shared/db';
-import { userIsGuestIn } from '../iam/authorize';
 import { isPlainRecord } from './args-preview';
 import { approvalNotExpired, isApprovalExpired } from './approval-expiry';
 import {
@@ -19,8 +19,12 @@ import {
   enricherKey,
   resolveApprovalPreview,
 } from './approval-enrichers';
+import { rebuildHeldCallPrincipal } from './db-deps-principal';
 import { makeDbGatewayDeps, toGatewayConnector } from './db-deps-gateway';
 import { resolveActiveConnectorConnection } from './db-deps-rows';
+import { openHeldInput } from './held-call-store';
+import { principalMayUseConnector } from './principal-access';
+import { resolveCallSubject } from './share';
 import type { ConnectorPrincipal } from './router-contract';
 
 type CallRow = typeof connectorCalls.$inferSelect;
@@ -37,7 +41,48 @@ type PendingCall = Pick<
   | 'status'
   | 'expiresAt'
   | 'resultSummary'
+  | 'requestDigest'
 >;
+
+/**
+ * The caller a pending call's preview reads the provider as, or null: it may
+ * not read it now. The preview never reads what the approved run would refuse
+ * (Strix review 8). A call held with a sealed input rebuilds its caller as the
+ * run does (`rebuildHeldCallPrincipal`): a narrowed grant, a revoked caller or
+ * a demoted guest refuses. A call held without one is judged by its caller's
+ * guest verdict in its session (AD88, `resolveCallSubject`).
+ */
+export async function approvalPreviewCaller(
+  call: Pick<PendingCall, 'executionId' | 'accountId' | 'projectId' | 'connectionId' | 'sessionId' | 'actingUserId' | 'requestDigest'>,
+  slug: string,
+): Promise<ConnectorPrincipal | null> {
+  if (!call.actingUserId) return null;
+  const [held] = await db
+    .select({ inputEnc: connectorHeldCalls.inputEnc })
+    .from(connectorHeldCalls)
+    .where(eq(connectorHeldCalls.executionId, call.executionId))
+    .limit(1);
+  if (held?.inputEnc) {
+    let input: ReturnType<typeof openHeldInput>;
+    try {
+      input = openHeldInput({ executionId: call.executionId, projectId: call.projectId, requestDigest: call.requestDigest }, held.inputEnc);
+    } catch {
+      return null;
+    }
+    const caller = await rebuildHeldCallPrincipal(input);
+    return caller.ok ? { ...caller.principal, requestedConnectorAccount: call.connectionId ?? caller.principal.requestedConnectorAccount ?? null } : null;
+  }
+  const subject = await resolveCallSubject(call.actingUserId, { accountId: call.accountId, projectId: call.projectId }, { sessionId: call.sessionId, agentName: null });
+  const principal: ConnectorPrincipal = {
+    userId: call.actingUserId,
+    accountId: call.accountId,
+    projectId: call.projectId,
+    sessionId: call.sessionId,
+    subject,
+    requestedConnectorAccount: call.connectionId,
+  };
+  return principalMayUseConnector(principal, canonicalConnectorAlias(slug)) ? principal : null;
+}
 
 /** The enricher input the held call had: its connector, connection, binding and args. */
 async function enricherContextFor(
@@ -48,15 +93,8 @@ async function enricherContextFor(
   if (!row) return null;
   // `action_path` is `<slug the agent called>.<connector-relative path>`.
   const actionPath = call.actionPath.slice(call.actionPath.indexOf('.') + 1);
-  const principal: ConnectorPrincipal = {
-    userId: call.actingUserId,
-    accountId: call.accountId,
-    projectId: call.projectId,
-    sessionId: call.sessionId,
-    // AD88: the held call's caller, judged in its project as every gateway principal is.
-    subject: { userId: call.actingUserId, groupIds: [], guest: await userIsGuestIn(call.actingUserId, call.accountId, call.projectId) },
-    requestedConnectorAccount: call.connectionId,
-  };
+  const principal = await approvalPreviewCaller(call, row.slug);
+  if (!principal) return null;
   const connection = await resolveActiveConnectorConnection(principal, row);
   if (!connection) return null;
   const deps = makeDbGatewayDeps(principal);

@@ -69,6 +69,15 @@ export interface ConnectorAccessPrincipal {
   sessionId: string | null;
 }
 
+/**
+ * AD88: a guest no session stands in for: a direct call, or a session of an
+ * agent they may no longer run (Strix review 7: a member demoted to guest).
+ * Its agent's grant and the accounts given to that agent reach them not at all.
+ */
+export function guestActsAlone(principal: Pick<ConnectorAccessPrincipal, 'subject' | 'sessionId'>): boolean {
+  return principal.subject?.guest === true && !(principal.sessionId && principal.subject.sessionStandsIn === true);
+}
+
 /** `slug` MUST be canonical (`canonicalConnectorAlias`). */
 export function principalMayUseConnector(
   principal: ConnectorAccessPrincipal,
@@ -81,7 +90,7 @@ export function principalMayUseConnector(
   // no longer run (Strix review 7: a member demoted to guest), reaches none:
   // no account, `auth.secret` or channel install of the workspace. Kortix
   // Vault keeps its per-caller sharing.
-  if (principal.subject?.guest === true && !(principal.sessionId && principal.subject.sessionStandsIn === true)) return isPerCallerConnectorSlug(slug);
+  if (guestActsAlone(principal)) return isPerCallerConnectorSlug(slug);
   // A capability the caller's agent does not hold is closed to it before any other rule.
   const capability = capabilityOfConnectorSlug(slug);
   if (capability && principal.withheldCapabilities?.includes(capability)) return false;

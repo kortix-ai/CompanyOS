@@ -69,9 +69,13 @@ export const FIRST_PROMPT_MAX_CHARS = 500;
  */
 export type SpaceViewer = { userId: string; manager: boolean; overseesPrivate: boolean; access: SpaceAccess };
 
-/** A channel is edited by its creator or a project manager, the rule a channel link's delete follows. A DM is never edited. */
+/**
+ * A channel is edited by its creator or a project manager, the rule a channel
+ * link's delete follows. A DM is never edited. A guest edits no channel, also
+ * one they made while a member (AD88, Strix review 8).
+ */
 function canEditSpace(row: SpaceRow, viewer: SpaceViewer): boolean {
-  return row.kind === 'channel' && (viewer.manager || row.createdBy === viewer.userId);
+  return row.kind === 'channel' && !viewer.access.guestChannels && (viewer.manager || row.createdBy === viewer.userId);
 }
 
 /** `isMember`: the viewer is in it (`project-space-members.ts`); `#general` and a DM are always true. */
@@ -623,6 +627,8 @@ export async function mayEditSpaceTabs(
   viewer: SpaceViewer,
   person: string | null,
 ): Promise<boolean> {
+  // AD88 (Strix review 8): a guest changes no channel's tabs, by their token or by a session filed in it.
+  if (row.kind === 'channel' && viewer.access.guestChannels) return false;
   if (viewer.access.bound === null) return row.kind === 'dm' ? row.dmUserId === viewer.userId : canEditSpace(row, viewer);
   if (viewer.access.boundSpaceId === row.spaceId) return true;
   if (!person) return false;

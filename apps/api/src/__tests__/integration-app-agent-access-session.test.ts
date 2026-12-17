@@ -10,6 +10,9 @@
  *     grant is not the agent's: 403 with the request to make.
  *   - An App the agent created (owned by its service account) is the agent's:
  *     it reads it; the person it acted for does not see a private one.
+ *   - A session a guest launched (AD88, Strix review 8): an App shared with the
+ *     whole workspace stays closed through it, and an App shared with the agent
+ *     opens only while the agent is shared with the guest by name.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { accountMembers, appAccessGrants, apps, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
@@ -30,9 +33,12 @@ mock.module('../projects/lib/session-token-grant', () => ({
 // eslint-disable-next-line kortix-api/layers -- Integration test drives the assembled application over HTTP.
 const { app } = await import('../app');
 const { authorizeAppRequest } = await import('../apps/public-proxy-access');
+const assignments = await import('../iam/assignments');
+const { clearAuthorizeCaches } = await import('../iam/authorize');
 
 let workspace: SeededProject;
 const PERSON = crypto.randomUUID();
+const GUEST = crypto.randomUUID();
 const GRANTED = `granted-${crypto.randomUUID().slice(0, 8)}`;
 const PERSONS = `persons-${crypto.randomUUID().slice(0, 8)}`;
 let agentSa = '';
@@ -85,7 +91,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await removeSeeded([workspace]);
-  await db.execute(sql`delete from auth.users where id = ${PERSON}::uuid`);
+  await db.execute(sql`delete from auth.users where id in (${PERSON}::uuid, ${GUEST}::uuid)`);
 });
 
 describe('an App access link from an agent session', () => {
@@ -127,5 +133,48 @@ describe('an App the agent owns', () => {
   test('the agent reads its own private App; the person it acted for does not see it', async () => {
     expect((await call('GET', `/v1/projects/${workspace.project_id}/apps/${appIds.agentOwn}`, agentToken)).status).toBe(200);
     expect((await call('GET', `/v1/projects/${workspace.project_id}/apps/${appIds.agentOwn}`, personToken)).status).toBe(404);
+  });
+});
+
+describe('a session a guest launched (AD88, Strix review 8)', () => {
+  let guestAgentToken = '';
+  let wideAppId = '';
+  const link = (appId: string) => call('POST', `/v1/projects/${workspace.project_id}/apps/${appId}/access-session`, guestAgentToken);
+
+  beforeAll(async () => {
+    await db.execute(sql`insert into auth.users (id, email) values (${GUEST}::uuid, ${`${GUEST}@example.test`})`);
+    await insertIntoView(db, accountMembers, { accountId: workspace.account_id, userId: GUEST, accountRole: 'guest' });
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({
+      sessionId, accountId: workspace.account_id, projectId: workspace.project_id, branchName: sessionId, createdBy: GUEST, status: 'running', agentName: 'fixture-agent',
+    });
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: workspace.account_id, projectId: workspace.project_id, status: 'active' });
+    guestAgentToken = (
+      await createAccountToken({
+        accountId: workspace.account_id, projectId: workspace.project_id, userId: GUEST, sessionId, serviceAccountId: agentSa,
+        onBehalfOfUserId: GUEST, name: 'guest agent session',
+        agentGrant: { agent: 'fixture-agent', permissions: 'all', connectors: 'all', apps: [GRANTED] },
+      })
+    ).secretKey;
+    wideAppId = await seedApp(`wide-${crypto.randomUUID().slice(0, 8)}`, 'project', crypto.randomUUID());
+  });
+
+  test('the agent is not shared with the guest: its session opens no App, the one in its grant included', async () => {
+    expect((await link(appIds.granted!)).status).toBe(403);
+    expect((await link(wideAppId)).status).toBe(403);
+  });
+
+  test('the agent shared with the guest by name: the App in its grant opens; the App shared with the workspace stays closed', async () => {
+    await assignments.assignRole(assignments.SYSTEM_ACTOR, workspace.account_id, {
+      principal: { type: 'user', id: GUEST },
+      roleKey: 'agent-user',
+      scope: { type: 'project', id: workspace.project_id },
+      object: { type: 'agent', id: 'fixture-agent' },
+    });
+    clearAuthorizeCaches();
+    const granted = await link(appIds.granted!);
+    expect(granted.status).toBe(200);
+    expect(accessPayload((await granted.json()).url)).toMatchObject({ userId: agentSa });
+    expect((await link(wideAppId)).status).toBe(403);
   });
 });

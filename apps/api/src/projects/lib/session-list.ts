@@ -729,6 +729,13 @@ export async function loadProjectSessionInventory(input: {
   orderByActivity?: boolean;
   filter?: SessionListFilter;
 }): Promise<ProjectSessionInventory> {
+  // AD88: the viewer's guest verdict, alone. The page WHERE needs it; the share
+  // subject's group read runs beside the first chunk. IAM memoizes it.
+  const guestRead = import('../../iam/authorize').then(({ userIsGuestIn }) => userIsGuestIn(input.userId, input.accountId, input.projectId));
+  guestRead.catch(() => undefined);
+  // AD88 (Strix review 8): `project.session.list` lists every session, never to
+  // a guest. A guest's agent session lists what the guest sees, by the rules.
+  if (input.canListSessions && (await guestRead)) input = { ...input, canListSessions: false };
   const filter = input.filter ?? {};
   // The v1 Bot chat predicates apply only while `kortix_v2_ux` is on: one read, only for the root list.
   const [readerPrincipal, kortixBot] = await Promise.all([
@@ -852,7 +859,7 @@ export async function loadProjectSessionInventory(input: {
   // AD88: a guest's page WHERE drops the sessions shared with everyone in the workspace, as the fold does.
   const subjectRead = resolveShareSubject(input.userId, { accountId: input.accountId, projectId: input.projectId });
   subjectRead.catch(() => undefined);
-  const guest = (await subjectRead).guest === true;
+  const guest = (await guestRead) === true;
   // The Spaces this viewer sees: the page WHERE and the fold both list their sessions. An agent principal never
   // widens; a `project` Space widens nothing for a guest (AD88).
   const sharedRead = input.agentPrincipal === true ? Promise.resolve(new Set<string>()) : sharedGroupIdsWhileOn(input.projectId, input.userId, guest);

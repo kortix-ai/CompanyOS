@@ -43,6 +43,14 @@
  *   run that agent (shared with them by name). The connector gate, the
  *   connection audience and the session's secret subject all ask.
  *
+ * Strix review 8 of the same PR, the same rule on the paths review 7 missed:
+ * - an account given to the session's agent (`agent_connector_access`);
+ * - the approval preview of a call the session held;
+ * - the session's secrets on a project with no `secret` grant, and on a
+ *   session that is not private;
+ * - a guest's session list through an agent that holds `project.session.list`;
+ * - a chat launch with no agent picked (`default`).
+ *
  * Every fixture is synthetic (`example.test`).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -53,6 +61,8 @@ import {
   auditEventsAll,
   bots,
   chatThreadParticipants,
+  connectorConnections,
+  connectors,
   projectSecrets,
   projectSessionGrants,
   projectSessionGroupMembers,
@@ -73,11 +83,15 @@ import { sessionSharedThroughSpace } from '../projects/lib/session-group-viewer'
 import { encryptProjectSecret, listResolvedProjectSecrets, writeSharedProjectSecret } from '../projects/secrets';
 import { ownSecretIdentifiers } from '../projects/lib/session-own-secrets';
 import { ensureSlackThreadParticipant } from '../channels/slack/participants';
+import { userMayLaunchAgent } from '../channels/scoped-agents';
 import { createAccountToken } from '../repositories/account-tokens';
 import { assignRole, SYSTEM_ACTOR } from '../iam/assignments';
 import { loadConnectionAudience } from '../projects/lib/connection-audience';
 import { loadSecretReach, secretAudienceSubject } from '../projects/lib/secret-audience';
 import { resolveTokenPrincipal } from '../connectors/db-deps-principal';
+import { resolveActiveConnectorConnection } from '../connectors/db-deps-rows';
+import { approvalPreviewCaller } from '../connectors/approval-enrich-pending';
+import { kortixAgentMcpUrl } from '../connectors/kortix-agent/host';
 import { principalMayUseConnector } from '../connectors/principal-access';
 import { flushAuditEvents, recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
@@ -555,6 +569,7 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
   const WORKER_SA = crypto.randomUUID();
   const SCOUT_SA = crypto.randomUUID();
   const staleSession = crypto.randomUUID();
+  const staleShared = crypto.randomUUID(); // a worker session STALE shared with the workspace before the demotion
   const scoutSession = crypto.randomUUID();
   const UNGRANTED = crypto.randomUUID(); // a connection account and a secret value with no grant: open to every member
   const tokens = { stale: '', scout: '' };
@@ -575,10 +590,11 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     await db.insert(projectSessions).values([
       { ...base, sessionId: staleSession, branchName: staleSession, createdBy: STALE, agentName: 'worker' },
       { ...base, sessionId: scoutSession, branchName: scoutSession, createdBy: GUEST, agentName: 'scout' },
+      { ...base, sessionId: staleShared, branchName: staleShared, createdBy: STALE, agentName: 'worker', visibility: 'project' as const },
     ]);
     // A session credential is valid only while its sandbox is live.
     await db.insert(sessionSandboxes).values(
-      [staleSession, scoutSession].map((sessionId) => ({
+      [staleSession, scoutSession, staleShared].map((sessionId) => ({
         sandboxId: crypto.randomUUID(),
         sessionId,
         accountId: sole.account_id,
@@ -619,10 +635,94 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
 
   test("the session's secrets: the old worker session is the guest alone and reaches no open value; the scout session keeps its agent", async () => {
     const stale = await secretAudienceSubject({ projectId: sole.project_id, accountId: sole.account_id, sessionId: staleSession });
-    expect(stale).toEqual({ personId: STALE, agentId: null });
+    expect(stale).toEqual({ personId: STALE, agentId: null, guest: true });
     expect((await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject: stale }))(UNGRANTED)).toBe('out');
     const scout = await secretAudienceSubject({ projectId: sole.project_id, accountId: sole.account_id, sessionId: scoutSession });
     expect(scout).toEqual({ personId: GUEST, agentId: SCOUT_SA });
     expect((await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject: scout }))(UNGRANTED)).toBe('open');
+  });
+
+  test('Strix review 8: an account given to worker is out of reach of the old worker session; scout reaches the account given to it', async () => {
+    const connectorId = crypto.randomUUID();
+    const connectionId = crypto.randomUUID();
+    await db.insert(connectors).values({
+      connectorId,
+      accountId: sole.account_id,
+      projectId: sole.project_id,
+      slug: 'kortix-browser',
+      name: 'Browser',
+      providerType: 'mcp',
+      config: { url: kortixAgentMcpUrl('browser'), auth: { type: 'bearer' } },
+    });
+    try {
+      await db.insert(connectorConnections).values({ connectionId, accountId: sole.account_id, projectId: sole.project_id, connectorId, label: 'Shop (shop@example.test)', status: 'active', ownerType: 'project', isDefault: true });
+      const [row] = await db.select().from(connectors).where(eq(connectors.connectorId, connectorId));
+      const given = <P extends { agentGrant?: unknown }>(principal: P): P => ({
+        ...principal,
+        agentGrant: { ...(principal.agentGrant as object), connectorAccess: [{ slug: 'kortix-browser', connectionId, policySet: null, isDefault: true }] },
+      });
+      const stale = await resolveTokenPrincipal(tokens.stale, null);
+      // Kortix Browser keeps its per-caller sharing for a guest; an account given to worker is not theirs.
+      expect(principalMayUseConnector(stale!, 'kortix-browser')).toBe(true);
+      expect(await resolveActiveConnectorConnection(given(stale!), row!)).toBeNull();
+      const scout = await resolveTokenPrincipal(tokens.scout, null);
+      expect((await resolveActiveConnectorConnection(given(scout!), row!))?.connectionId).toBe(connectionId);
+    } finally {
+      await db.delete(connectorConnections).where(eq(connectorConnections.connectorId, connectorId));
+      await db.delete(connectors).where(eq(connectors.connectorId, connectorId));
+    }
+  });
+
+  test('Strix review 8: the approval preview of a call the old worker session held reads as nobody; the scout session keeps its caller', async () => {
+    const pending = (sessionId: string, actingUserId: string) => ({
+      executionId: crypto.randomUUID(),
+      accountId: sole.account_id,
+      projectId: sole.project_id,
+      connectorId: null,
+      connectionId: null,
+      actionPath: 'example-tool.read',
+      sessionId,
+      actingUserId,
+      status: 'pending_approval' as const,
+      expiresAt: null,
+      resultSummary: {},
+      requestDigest: null,
+    });
+    expect(await approvalPreviewCaller(pending(staleSession, STALE), 'example-tool')).toBeNull();
+    expect((await approvalPreviewCaller(pending(scoutSession, GUEST), 'example-tool'))?.userId).toBe(GUEST);
+  });
+
+  test('Strix review 8: on a project with no secret grant, the old worker session resolves no open value; the scout session does', async () => {
+    const names = async (sessionId: string) =>
+      (await listResolvedProjectSecrets(sole.project_id, null, () => secretAudienceSubject({ projectId: sole.project_id, sessionId }))).map((secret) => secret.identifier);
+    expect(await names(staleSession)).not.toContain('SYNTHETIC_OPEN_KEY');
+    expect(await names(scoutSession)).toContain('SYNTHETIC_OPEN_KEY');
+  });
+
+  test('Strix review 8: a guest session token that may list every session (`project.session.list`) lists only what the guest sees', async () => {
+    const lister = (
+      await createAccountToken({ accountId: sole.account_id, userId: GUEST, projectId: sole.project_id, sessionId: scoutSession, serviceAccountId: SCOUT_SA, onBehalfOfUserId: GUEST, name: 'guest-closures-lister', agentGrant: { agent: 'scout', permissions: 'all', connectors: [], env: 'all' } as never })
+    ).secretKey;
+    const res = await app.request(`/v1/projects/${sole.project_id}/sessions`, { headers: { Authorization: `Bearer ${lister}` } });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    const rows: any[] = Array.isArray(body) ? body : (body?.sessions ?? body?.items ?? []);
+    const listed = new Set(rows.map((row) => row.session_id ?? row.id));
+    expect(listed.has(scoutSession)).toBe(true);
+    for (const closed of [ids.shared, staleSession, staleShared, TRIGGER_RUN]) expect(listed.has(closed)).toBe(false);
+  });
+
+  test('Strix review 8: a chat launch checks the agent the session runs, `default` included: a member runs it, a guest only an agent shared with them', async () => {
+    const project = { projectId: sole.project_id, accountId: sole.account_id };
+    expect(await userMayLaunchAgent(project, MEMBER, 'default')).toBe(true);
+    expect(await userMayLaunchAgent(project, GUEST, 'default')).toBe(false);
+    expect(await userMayLaunchAgent(project, GUEST, null)).toBe(false);
+    expect(await userMayLaunchAgent(project, GUEST, 'scout')).toBe(true);
+  });
+
+  test('Strix review 8: a session the demoted guest shared with the workspace has no agent for them either and reaches no open value', async () => {
+    const subject = await secretAudienceSubject({ projectId: sole.project_id, accountId: sole.account_id, sessionId: staleShared });
+    expect(subject.agentId).toBeNull();
+    expect((await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject }))(UNGRANTED)).toBe('out');
   });
 });

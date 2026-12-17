@@ -490,6 +490,9 @@ function registerSpaceRoutes(): void {
   );
 }
 
+/** AD88 (Strix review 8): a guest reads a channel's links and changes none. */
+const GUEST_LINK_REFUSAL = { error: 'A guest adds and pins no link. Ask a member of the channel.', code: 'forbidden' } as const;
+
 /** A channel's links: list, add, pin and remove. */
 function registerSpaceLinkRoutes(): void {
 
@@ -543,6 +546,7 @@ function registerSpaceLinkRoutes(): void {
       const channel = await loadChannel(c);
       if (channel instanceof Response) return channel;
       const { loaded, space, viewer } = channel;
+      if (viewer.access.guestChannels) return c.json(GUEST_LINK_REFUSAL, 403);
       const link = await addSpaceLink(loaded.row.projectId, space.spaceId, loaded.row.accountId, viewer, c.req.valid('json'));
       if (link === 'link_limit') {
         return c.json({ error: `A channel holds at most ${SPACE_ADDED_LINKS_MAX} added links. Remove one first.`, code: 'link_limit' }, 409);
@@ -577,6 +581,7 @@ function registerSpaceLinkRoutes(): void {
       const channel = await loadChannel(c);
       if (channel instanceof Response) return channel;
       const { loaded, space, viewer } = channel;
+      if (viewer.access.guestChannels) return c.json(GUEST_LINK_REFUSAL, 403);
       const linkId = c.req.param('linkId');
       const result = isUuid(linkId)
         ? await pinSpaceLink(space.spaceId, linkId, loaded.row.accountId, viewer, c.req.valid('json').pinned)

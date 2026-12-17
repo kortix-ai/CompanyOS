@@ -51,6 +51,10 @@ mock.module('../../shared/db', () => ({
   db: { select: () => ({ from: (table: unknown) => query(table) }) },
 }));
 
+// AD88: the share subject's guest verdict reads IAM; this viewer is no guest.
+const realAuthorize = await import('../../iam/authorize');
+mock.module('../../iam/authorize', () => ({ ...realAuthorize, userIsGuestIn: async () => false }));
+
 const { loadProjectSessionInventory } = await import('./session-list');
 
 function gate(): { held: Promise<void>; release: () => void } {

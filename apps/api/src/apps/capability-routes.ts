@@ -10,7 +10,7 @@ import { actingPrincipal } from '../iam/actor';
 import { createRoute, z } from '@hono/zod-openapi';
 import { auth, errors, json } from '../openapi';
 import { actorOf } from '../middleware/actor';
-import { agentAppAccessDecision, type AppAccessMode } from './access';
+import { agentAppAccessDecision, sessionGuestOf, type AppAccessMode } from './access';
 import { getRequestOnBehalfOf } from '../middleware/on-behalf-of';
 import { projectsApp } from '../projects/surface';
 import { appCallerTokenSubject, callerCredentialOf, resolveAppCaller } from './caller-identity';
@@ -67,6 +67,8 @@ export function registerAppCapabilityRoutes(): void {
           grant: credential.agentGrant,
           appReadAllowed: true,
           madeByAgent: !!app.createdBy && actingPrincipal(actor).id === app.createdBy,
+          // AD88 (Strix review 8): a guest's session, as at the App gate.
+          guest: await sessionGuestOf(actor.userId, app, credential.agentGrant.agent),
         })
       ) {
         const ask = requestAccessFields('app', app.slug);

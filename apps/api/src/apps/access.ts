@@ -140,6 +140,10 @@ export function verifyAppAccessToken(
  * | private                | (slug ∈ grant.apps OR the agent made it)      |
  * |                        | AND project.app.read                          |
  * | password               | never                                         |
+ *
+ * A session a guest launched (AD88, Strix review 8): never `project` (an App
+ * shared with the whole workspace does not reach a guest), and `restricted` or
+ * `private` only while its agent stands in for the guest (`sessionStandsInFor`).
  */
 export function agentAppAccessDecision(input: {
   mode: AppAccessMode;
@@ -151,12 +155,14 @@ export function agentAppAccessDecision(input: {
   madeByAgent?: boolean;
   /** The restricted allow-list names the agent (AD90). The YAML `apps:` line still grants on its own. */
   sharedWithAgent?: boolean;
+  /** The session's launcher is a guest (AD88): whether its agent stands in for them. Null: no guest. */
+  guest?: { standsIn: boolean } | null;
 }): boolean {
+  if (input.mode === 'public') return true;
+  if (input.guest && !input.guest.standsIn) return false;
   switch (input.mode) {
-    case 'public':
-      return true;
     case 'project':
-      return input.appReadAllowed;
+      return input.appReadAllowed && !input.guest;
     case 'restricted':
       return input.appReadAllowed && (input.madeByAgent === true || input.sharedWithAgent === true || agentMayOpenApp(input.grant, input.slug));
     case 'private':
@@ -210,7 +216,23 @@ export async function appAccessibleToAgentSession(
     slug: app.slug,
     grant: principal.agentGrant,
     appReadAllowed: verdict.allowed,
+    guest: await sessionGuestOf(principal.userId, app, principal.agentGrant.agent),
   });
+}
+
+/**
+ * The guest verdict of the person who launched a session of agent
+ * `agentName` (AD88, Strix review 8): null when they are no guest, else
+ * whether the agent stands in for them (it is shared with them by name).
+ */
+export async function sessionGuestOf(
+  userId: string,
+  app: { accountId: string; projectId: string },
+  agentName: string,
+): Promise<{ standsIn: boolean } | null> {
+  const iam = await import('../iam/authorize');
+  if (!(await iam.userIsGuestIn(userId, app.accountId, app.projectId))) return null;
+  return { standsIn: await iam.sessionStandsInFor(userId, app.accountId, app.projectId, { name: agentName }) };
 }
 
 /**

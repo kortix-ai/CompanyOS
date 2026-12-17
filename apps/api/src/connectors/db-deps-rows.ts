@@ -22,7 +22,7 @@ import {
   loadTelegramInstall,
   loadDiscordInstall,
 } from '../channels/install-store';
-import { callPolicySetOf, deciderGrantOf, principalMayUseConnector } from './principal-access';
+import { callPolicySetOf, deciderGrantOf, guestActsAlone, principalMayUseConnector } from './principal-access';
 import { accessEntriesFor, pickAccessAccount } from '../iam/agent-connector-access';
 import {
   canonicalConnectorAlias,
@@ -209,7 +209,10 @@ export async function resolveActiveConnectorConnection(principal: ConnectorPrinc
   const given = accessEntriesFor(deciderGrantOf(principal, row.slug), canonicalConnectorAlias(row.slug)).filter(
     (entry) => entry.connectionId !== null,
   );
-  if (given.length > 0) return givenAccessConnection(principal, row, given);
+  // AD88 (Strix review 8): an account given to the agent is the agent's. A guest
+  // the session does not stand in for reaches none of them, Kortix Vault,
+  // Browser and Payments included.
+  if (given.length > 0) return guestActsAlone(principal) ? null : givenAccessConnection(principal, row, given);
   // Kortix Vault: the caller's own vault exists, and is the call's account
   // unless the call names another one.
   let account = principal.requestedConnectorAccount ?? null;

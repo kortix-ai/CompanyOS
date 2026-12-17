@@ -125,6 +125,7 @@ approvalLinksApp.openapi(createRoute({
       createdAt: connectorCalls.createdAt,
       resolvedAt: connectorCalls.resolvedAt,
       expiresAt: connectorCalls.expiresAt,
+      requestDigest: connectorCalls.requestDigest,
     })
     .from(connectorCalls)
     .where(

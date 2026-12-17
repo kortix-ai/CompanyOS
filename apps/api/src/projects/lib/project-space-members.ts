@@ -40,12 +40,18 @@ export function canAddSpaceMembers(
 /**
  * A manager removes anyone. The creator removes anyone but themself. A member
  * removes only themself (Leave). So only a manager takes the creator out.
- * Nobody leaves `#general`.
+ * Nobody leaves `#general`. A guest only leaves, also a channel they made
+ * while a member (AD88, Strix review 8).
  */
-export function canRemoveSpaceMember(space: ChannelFacts, viewer: Pick<SpaceViewer, 'userId' | 'manager'>, target: string): boolean {
+export function canRemoveSpaceMember(
+  space: ChannelFacts,
+  viewer: Pick<SpaceViewer, 'userId' | 'manager'> & { access?: Pick<SpaceViewer['access'], 'guestChannels'> },
+  target: string,
+): boolean {
   if (space.isDefault) return false;
   if (viewer.manager) return true;
   if (target === space.createdBy) return false;
+  if (viewer.access?.guestChannels) return target === viewer.userId;
   return space.createdBy === viewer.userId || target === viewer.userId;
 }
 

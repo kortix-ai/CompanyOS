@@ -11,11 +11,17 @@
  * - a guest creates no channel, joins none by themself and adds nobody;
  * - their own DMs with an agent stay theirs.
  *
+ * Strix review 8: a guest changes no channel, also one they made while a
+ * member: no rename, no tabs (by their token or a session filed in it), no
+ * member removed, no link added or pinned. They still leave a channel that
+ * names them. (The Proactive edit rule refuses a guest too; its routes answer
+ * 403 `feature_disabled` to everyone while `spaces_proactive` is withdrawn.)
+ *
  * People: OWNER (account owner), MEMBER (member), GUEST (account guest). Every
  * fixture is synthetic (`example.test`).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accountMembers, accounts, projectSpaceMembers, projectSpaces, projects } from '@kortix/db';
+import { accountMembers, accounts, projectSessions, projectSpaceMembers, projectSpaces, projects, sessionSandboxes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { app } from '../index';
 import { clearAuthorizeCaches } from '../iam/authorize';
@@ -31,12 +37,14 @@ const GUEST = crypto.randomUUID();
 const USERS = [OWNER, MEMBER, GUEST];
 const OPEN = crypto.randomUUID(); // a public channel that names nobody but its creator
 const NAMED = crypto.randomUUID(); // a public channel the owner added the guest to
+const MADE = crypto.randomUUID(); // a public channel the guest made while a member; the member is in it
+const GUEST_SESSION = crypto.randomUUID(); // a session the guest filed in MADE
 const keys: Record<string, string> = {};
 const minted: string[] = [];
 let general = '';
 
-async function mint(userId: string): Promise<string> {
-  const t = await createAccountToken({ accountId: ACCOUNT, userId, projectId: PROJECT, name: 'guest-channels-test', agentGrant: null as never });
+async function mint(userId: string, sessionId?: string): Promise<string> {
+  const t = await createAccountToken({ accountId: ACCOUNT, userId, projectId: PROJECT, sessionId, name: 'guest-channels-test', agentGrant: null as never });
   minted.push(t.tokenId);
   return t.secretKey;
 }
@@ -96,6 +104,15 @@ beforeAll(async () => {
     { spaceId: NAMED, userId: OWNER, addedBy: OWNER },
     { spaceId: NAMED, userId: GUEST, addedBy: OWNER },
   ]);
+  await db.insert(projectSpaces).values({ spaceId: MADE, accountId: ACCOUNT, projectId: PROJECT, kind: 'channel', slug: `made-${MADE.slice(0, 6)}`, name: 'made', createdBy: GUEST });
+  await db.insert(projectSpaceMembers).values([
+    { spaceId: MADE, userId: GUEST, addedBy: GUEST },
+    { spaceId: MADE, userId: MEMBER, addedBy: GUEST },
+  ]);
+  await db.insert(projectSessions).values({ sessionId: GUEST_SESSION, accountId: ACCOUNT, projectId: PROJECT, branchName: GUEST_SESSION, createdBy: GUEST, spaceId: MADE, visibility: 'private' });
+  // A session credential is valid only while its sandbox is live.
+  await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId: GUEST_SESSION, accountId: ACCOUNT, projectId: PROJECT, status: 'active' });
+  keys.guestSession = await mint(GUEST, GUEST_SESSION);
 });
 
 afterAll(async () => {
@@ -153,5 +170,45 @@ describe('a guest and the channels (AD88, Strix review 7)', () => {
   test('the member still creates a channel (201) and joins an open one (200)', async () => {
     expect((await req('POST', '/spaces', keys.member, { name: `member made ${OPEN.slice(0, 4)}` })).status).toBe(201);
     expect((await req('POST', `/spaces/${NAMED}/join`, keys.member)).status).toBe(200);
+  });
+});
+
+describe('a guest changes no channel (AD88, Strix review 8)', () => {
+  const made = async () => (await db.select().from(projectSpaces).where(eq(projectSpaces.spaceId, MADE)))[0]!;
+  const inMade = async (userId: string) =>
+    (await db.select().from(projectSpaceMembers).where(and(eq(projectSpaceMembers.spaceId, MADE), eq(projectSpaceMembers.userId, userId)))).length > 0;
+  const TABS = { tabs: [{ id: 'notes', title: 'Notes', kind: 'file', ref: '/notes.md' }] };
+
+  test('a channel the guest made while a member: can_edit false, no rename (403), no tabs (403, by their token or a session filed in it)', async () => {
+    expect((await req('GET', '/spaces', keys.guest)).body.spaces.find((s: any) => s.space_id === MADE)?.can_edit).toBe(false);
+    expect((await req('PATCH', `/spaces/${MADE}`, keys.guest, { name: 'renamed by guest' })).status).toBe(403);
+    expect((await req('PUT', `/spaces/${MADE}/tabs`, keys.guest, TABS)).status).toBe(403);
+    expect((await req('PUT', `/spaces/${MADE}/tabs`, keys.guestSession, TABS)).status).toBe(403);
+    const row = await made();
+    expect(row.name).toBe('made');
+    expect(row.tabs ?? []).toEqual([]);
+  });
+
+  test('the guest removes nobody from it (403); the member stays', async () => {
+    expect((await req('DELETE', `/spaces/${MADE}/members/${MEMBER}`, keys.guest)).status).toBe(403);
+    expect(await inMade(MEMBER)).toBe(true);
+  });
+
+  test('links: the guest adds none (403) and pins none (403); the member adds one (201)', async () => {
+    expect((await req('POST', `/spaces/${NAMED}/links`, keys.guest, { url: 'https://example.test/guest-link' })).status).toBe(403);
+    const added = await req('POST', `/spaces/${MADE}/links`, keys.member, { url: 'https://example.test/member-link', title: 'Member link' });
+    expect(added.status).toBe(201);
+    const linkId = added.body.link_id ?? added.body.id;
+    const pin = await req('PATCH', `/spaces/${MADE}/links/${linkId}`, keys.guest, { pinned: true });
+    expect(pin.status).toBe(403);
+    expect((await req('POST', `/spaces/${MADE}/links`, keys.guest, { url: 'https://example.test/member-link', title: 'Renamed by guest' })).status).toBe(403);
+    const links = (await req('GET', `/spaces/${MADE}/links`, keys.member)).body.links as any[];
+    const kept = links.find((link) => (link.link_id ?? link.id) === linkId);
+    expect(kept?.title).toBe('Member link');
+    expect(kept?.pinned).toBe(false);
+  });
+
+  test('the guest still leaves a channel that names them (200)', async () => {
+    expect((await req('DELETE', `/spaces/${NAMED}/members/${GUEST}`, keys.guest)).status).toBe(200);
   });
 });

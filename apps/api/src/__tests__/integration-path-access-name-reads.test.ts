@@ -36,7 +36,7 @@ import type { Workspace } from './helpers/config-volume-write-refusal';
 const { LISTS, agentFile, pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
-const { setConfigGrant } = await import('../iam/path-access');
+const { loadConfigPrincipal, setConfigGrant } = await import('../iam/path-access');
 const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { upsertResourceGrant } = await import('../iam');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
@@ -46,7 +46,8 @@ const { ensureProjectDrive } = await import('../drives/service');
 const { seedPathAccess } = await import('../projects/path-access-seed');
 const { readableSync } = await import('../connectors/readable-sync');
 const { syncProjectConnectors } = await import('../connectors/sync');
-const { actorForUser } = await import('../iam/actor');
+const { actorForUser, tokenCredential } = await import('../iam/actor');
+const { createAccountToken } = await import('../repositories/account-tokens');
 const { eq, sql } = await import('drizzle-orm');
 const { configVolumes, connectorProjectPolicies, projectSessions, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
@@ -264,6 +265,19 @@ describe('a workspace that started closed (AD55)', () => {
     };
     expect(await inFiles(fx.as(w, plain.bearer))).toEqual([true, ['/Config/commands/report.md']]);
     expect(await inFiles(plainReached)).toEqual([false, []]);
+    // A token of theirs that acts for an agent grant, with no session, acts for no one person either: the role row opens nothing to it.
+    const agentToken = await createAccountToken({
+      accountId: w.accountId,
+      userId: plain.userId,
+      projectId: w.projectId,
+      name: 'synthetic-agent-grant-token',
+      agentGrant: { agent: 'reader', permissions: [], connectors: [], env: [], apps: [] },
+    });
+    expect((await read(fx.as(w, plain.bearer), 'commands/report.md'))[0]).toBe(200);
+    expect((await read(fx.as(w, agentToken.secretKey), 'commands/report.md'))[0]).toBe(403);
+    const tokenActor = { userId: plain.userId, accountId: w.accountId, credential: await tokenCredential(agentToken.tokenId, w.accountId, null), ctx: {} };
+    const facts = await loadConfigPrincipal(tokenActor, w.projectId, { general: true });
+    expect([facts.kind, facts.othersReach, facts.general?.rows.some((r) => r.path === '/Config/commands')]).toEqual(['borrowed', true, false]);
     // The access view of that folder, once the workspace row reads it: the owner sees the role's rows; a reached session
     // of the owner sees the workspace's row alone, at the level that row gives.
     await setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path: '/Config/commands', principal: { type: 'project', id: w.projectId }, level: 'read', source: 'manual', grantedBy: w.owner });

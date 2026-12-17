@@ -2224,7 +2224,7 @@ function filesGeneralRows(caller: Caller, path: string) {
 /** The code of a share at "Can list" with a person, a team or an agent: "Can list" is general access only (AD82). */
 const LIST_LEVEL_GENERAL_ONLY = 'list_level_general_only';
 
-/** The code of "Can list" on a Files folder that takes no general access row (a person's own folder, `/Project`, a Space's, an agent's, a Bot's). */
+/** The code of "Can list" on a Files folder that takes no general access row (a person's own folder, `/Project`, `/Company`, a Space's, an agent's, a Bot's). */
 const GENERAL_LIST_NOT_HERE = 'general_list_not_here';
 
 /** A share's level as a content level: "Can list" never reaches here ({@link refuseListToOne} refused it first). */
@@ -2278,7 +2278,7 @@ drivesApp.openapi(
       'Once the workspace stores its general access, the same caller sets a config path\'s general access: `principalType: \'workspace\'` (no `principalId`) sets the level of everyone in the workspace on any config path, ' +
       '`principalType: \'role\'` with a role id sets the level of whoever holds that role on `/Config`, `/Config/agents`, `/Config/skills` or a file or folder directly in `/Config` only (400 `general_role_top_folder_only` deeper). ' +
       'The role is the project manager role or a custom role of the account (404 otherwise). Before the workspace stores it: 409 `general_access_not_stored`. On a Files folder either answers the 400 validation error, except "Can list" below. ' +
-      'With `path_access` on, `level: \'list\'` ("Can list") shows the names and opens nothing: general access only. `principalType: \'workspace\'` sets it on a config path or on an ordinary Files folder (400 `general_list_not_here` on a person\'s own folder, `/Project`, a Space\'s, an agent\'s or a Bot\'s); `role` on a config path. A person, a team or an agent at `list` answers 400 `list_level_general_only`. ' +
+      'With `path_access` on, `level: \'list\'` ("Can list") shows the names and opens nothing: general access only. `principalType: \'workspace\'` sets it on a config path or on an ordinary Files folder (400 `general_list_not_here` on a person\'s own folder, `/Project`, `/Company`, a Space\'s, an agent\'s or a Bot\'s); `role` on a config path. A person, a team or an agent at `list` answers 400 `list_level_general_only`. ' +
       'With `path_access` on, a Files folder (a Bot\'s folder `/Agents/<agent>` too) is also shared with a person or a team at `read`, `write` or `manage`: the caller needs manage there (403 `share_needs_manage`), a session never shares (403 `session_cannot_share`), ' +
       'and the share counts for its person or team at once but never reaches a session of theirs: a session sees its agent\'s folders and its person\'s own folder. ' +
       'A share never replaces the access Kortix gives a person (their own folder): 409. `/Project` and every path in it follow repository access: a person or team share there answers 409 `project_folder_follows_repository`; share it with an agent instead. ' +

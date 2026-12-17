@@ -1055,15 +1055,17 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
 }
 
 /**
- * Whether the session a borrowed principal acts in is not its person's alone
- * (drives/session-reach.ts `sessionIsPersonsAlone`): its token may still name
- * its creator while another member drives it (a question answer, a reaction),
- * so it acts for no one person. A borrowed key bound to no session: no.
+ * Whether a borrowed principal acts for no one person: the session it acts in
+ * is not its person's alone (drives/session-reach.ts `sessionIsPersonsAlone`):
+ * its token may still name its creator while another member drives it (a
+ * question answer, a reaction). Or a personal token that carries an agent
+ * grant and no session: it acts for its grant, and no session is its person's
+ * (drives/caller-grants.ts `agentGrantWithoutSession`).
  */
 async function borrowedSessionReached(actor: Actor, binding: Pick<TokenBinding, 'sessionId'> | null): Promise<boolean> {
   const credential = actor.credential;
   const sessionId = credential.kind === 'agent_session' ? credential.sessionId : (binding?.sessionId ?? null);
-  if (!sessionId) return false;
+  if (!sessionId) return credential.kind === 'pat';
   return !(await sessionIsPersonsAlone(db, sessionId, actor.userId));
 }
 

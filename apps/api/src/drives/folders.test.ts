@@ -582,7 +582,7 @@ describe('"Can list" (AD82) and read through an agent (AD83)', () => {
   });
 
   test('roots that take no general access never list', () => {
-    for (const path of ['/Users/ana', '/Project/notes.md', '/Agents/sales', '/Bots/b1', '/Config/agents', '/Spaces/s1']) {
+    for (const path of ['/Users/ana', '/Project/notes.md', '/Agents/sales', '/Bots/b1', '/Config/agents', '/Spaces/s1', '/Company', '/Company/Channels/general/Memory']) {
       expect(generalListFolder(path)).toBe(false);
       expect(folderListed(path, [{ path }], on)).toBe(false);
     }

@@ -47,7 +47,7 @@ const { fx, workspaceAt, metadataOf, generalRows } = world;
 
 /** The Drive's top level, as storage lists it: two ordinary folders, a file and the folders that take no general access row. */
 const STAMP = 1_765_000_000;
-const TOP = ['/Sales', '/Research', '/Users', '/Project', '/Spaces', '/Agents', '/Bots', '/Channels'].map((path) => ({ path, type: 'dir' as const, size: 4096, mtime: STAMP }));
+const TOP = ['/Sales', '/Research', '/Users', '/Project', '/Spaces', '/Agents', '/Bots', '/Channels', '/Company'].map((path) => ({ path, type: 'dir' as const, size: 4096, mtime: STAMP }));
 const ENTRIES = [...TOP, { path: '/notes.md', type: 'file' as const, size: 4, mtime: STAMP }];
 /** What `/Sales` holds. */
 const SALES = [{ path: '/Sales/plan.md', type: 'file' as const, size: 120, mtime: STAMP }];
@@ -272,5 +272,20 @@ describe('the default "Can list" rows (AD82)', () => {
     expect((await filesRoot(granted.secretKey)).status).toBe(404);
     const own = await createAccountToken({ accountId: w.accountId, userId: person.userId, projectId: w.projectId, name: 'synthetic-person-token' });
     expect((await filesRoot(own.secretKey)).status).toBe(200);
+    // Nor its person's artifacts or goals, whatever its grant lists.
+    const wide = await createAccountToken({
+      accountId: w.accountId,
+      userId: person.userId,
+      projectId: w.projectId,
+      name: 'synthetic-agent-grant-wide',
+      agentGrant: { agent: 'writer', permissions: ['project.artifact.read', 'project.goal.read'], connectors: [], env: [], apps: [] },
+    });
+    await db.update(projects).set({ metadata: sql`jsonb_set(${projects.metadata}, '{experimental,goals}', 'true')` }).where(eq(projects.projectId, w.projectId));
+    const surfaces = async (bearer: string) => [
+      (await call(fx.as(w, bearer), 'GET', `/v1/projects/${w.projectId}/artifacts`)).status,
+      (await call(fx.as(w, bearer), 'GET', `/v1/projects/${w.projectId}/goals`)).status,
+    ];
+    expect(await surfaces(wide.secretKey)).toEqual([404, 404]);
+    expect((await surfaces(own.secretKey)).map((status) => status === 404)).toEqual([false, false]);
   });
 });

@@ -311,11 +311,13 @@ export function folderVisible(path: string, grants: readonly FolderGrant[], subj
 /**
  * The roots whose folders take no general access row (decision AD82): a
  * person's own folder (`/Users`), the project folder (it follows repository
- * access), a private channel's and a Space's (membership is their key), an
- * agent's and a Bot's own folder (using the agent or the Bot is their key).
- * `/Config` is the config tree's: its general access is a config row.
+ * access), a private channel's and a Space's (membership is their key), the
+ * public channels' (`/Company`: project admins and the agents granted it,
+ * shared with no one else), an agent's and a Bot's own folder (using the
+ * agent or the Bot is their key). `/Config` is the config tree's: its
+ * general access is a config row.
  */
-export const GENERAL_LIST_EXCLUDED_ROOTS: readonly string[] = [USERS_DIR, PROJECT_FOLDER_DIR, PRIVATE_CHANNELS_DIR, SESSION_GROUPS_DIR, '/Agents', '/Bots', '/Config'];
+export const GENERAL_LIST_EXCLUDED_ROOTS: readonly string[] = [USERS_DIR, PROJECT_FOLDER_DIR, PRIVATE_CHANNELS_DIR, SESSION_GROUPS_DIR, '/Company', '/Agents', '/Bots', '/Config'];
 
 /** Whether Files folder `path` may hold a general access row at "Can list" (AD82): an ordinary folder outside {@link GENERAL_LIST_EXCLUDED_ROOTS}. */
 export function generalListFolder(path: string): boolean {

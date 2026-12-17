@@ -71,6 +71,7 @@ const SYSTEM_ROLE_ORDER = [
   'account:admin',
   'account:member',
   'project:agent-user',
+  'project:folder-lister',
   'project:folder-reader',
   'project:folder-writer',
   'project:folder-manager',

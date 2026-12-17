@@ -11,11 +11,11 @@ import { useAccountRoles } from '@kortix/ui/access/access/index';
 import { EMPTY_PRINCIPAL_SELECTION, type PrincipalSelection } from '@kortix/ui/access/access/principal-picker';
 import { PrincipalPicker } from '@kortix/ui/access';
 import { useTranslations } from '@/i18n/use-translations';
-import type { FolderAccessView, FolderLevel } from '@kortix/sdk';
+import type { FolderAccessView, FolderGeneralLevel, FolderLevel } from '@kortix/sdk';
 import { IdentificationBadgeIcon, UsersThreeIcon, XIcon } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 
-import { AccessRow, GrantAvatar, LevelSelect } from './access-rows';
+import { AccessRow, GrantAvatar, LevelSelect, levelKey } from './access-rows';
 import { SHARE_PICK_LEVEL, usePickedPrincipals } from './use-picked-principals';
 import {
   type ConfigAccessDraft,
@@ -103,9 +103,12 @@ export function ConfigAccessForm({
     (r) => isGeneralAccessRole(r, accountId) && !draft.roles.some((x) => rowNamesRole(x, r)),
   );
 
-  const levelText = (level: FolderLevel | 'none') => (
-    <span className="text-muted-foreground shrink-0 text-xs">{level === 'none' ? t('folderShare.noAccess') : t(`level.${level}`)}</span>
+  // AD96: a config path names each level by what a save does there.
+  const levelText = (level: FolderGeneralLevel | 'none') => (
+    <span className="text-muted-foreground shrink-0 text-xs">{level === 'none' ? t('folderShare.noAccess') : t(levelKey(level, true))}</span>
   );
+  // AD82: "Can list" for everyone in the workspace. Not on the agents area, where each person reaches only the agents they may use (AD45).
+  const listable = reach.kind === 'workspace';
   const removeButton = (name: string, onClick: () => void) => (
     <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label={t('removeAccess', { name })} disabled={locked} onClick={onClick}>
       <XIcon className="size-3.5" />
@@ -128,7 +131,7 @@ export function ConfigAccessForm({
                   action={
                     canManage ? (
                       <div className="flex items-center gap-1">
-                        <LevelSelect wide value={n.level} disabled={locked} label={t('levelFor', { name: n.label })} onChange={(level) => setNamed(n, level)} />
+                        <LevelSelect config value={n.level} disabled={locked} label={t('levelFor', { name: n.label })} onChange={(level) => setNamed(n, level)} />
                         {removeButton(n.label, () => setNamed(n, null))}
                       </div>
                     ) : (
@@ -174,9 +177,10 @@ export function ConfigAccessForm({
               meta={everyoneMeta}
               action={
                 editGeneral ? (
-                  <LevelSelect<FolderLevel | 'none'>
+                  <LevelSelect<FolderGeneralLevel | 'none'>
                     allowNone
-                    wide
+                    allowList={listable}
+                    config
                     floor={current.workspaceInherited.level}
                     value={everyone}
                     disabled={locked}
@@ -197,8 +201,9 @@ export function ConfigAccessForm({
                 action={
                   editGeneral ? (
                     <div className="flex items-center gap-1">
-                      <LevelSelect
-                        wide
+                      <LevelSelect<FolderGeneralLevel>
+                        config
+                        allowList={listable || r.level === 'list'}
                         value={r.level}
                         disabled={locked}
                         label={t('levelFor', { name: r.label })}

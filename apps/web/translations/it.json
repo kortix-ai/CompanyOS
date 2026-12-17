@@ -24293,9 +24293,25 @@
     "resultDerived": "Kortix decide chi può aprire questa cartella.",
     "ownFolder": "La sua cartella",
     "level": {
+      "list": "Può elencare",
       "read": "Può vedere",
       "write": "Può modificare",
-      "manage": "Può condividere"
+      "manage": "Può gestire"
+    },
+    "configLevel": {
+      "list": "Può elencare",
+      "read": "Può vedere e proporre modifiche",
+      "write": "Può modificare e unire senza approvazione",
+      "manage": "Può gestire"
+    },
+    "listed": {
+      "mark": "Può elencare",
+      "hint": "Solo il nome. Richiedi l’accesso dal suo menu.",
+      "title": "Richiedi l’accesso a {name}",
+      "fileDescription": "Vedi il nome di questo file ma non puoi aprirlo. Chiunque lo gestisca può darti l’accesso.",
+      "folderDescription": "Vedi i nomi in questa cartella ma non puoi aprirne il contenuto. Chiunque la gestisca può darti l’accesso.",
+      "requestAccess": "Richiedi accesso",
+      "close": "Chiudi"
     },
     "addAccess": "Aggiungi un agente",
     "notGrantable": "Questa cartella tiene insieme la struttura e non può essere condivisa. Condividi una cartella al suo interno.",
@@ -24398,7 +24414,7 @@
       "addPeopleAgents": "Aggiungi persone, team o agenti",
       "addPeople": "Aggiungi persone o team",
       "resultSpecific": "{count, plural, one {I responsabili del workspace e l’elemento scelto possono aprire questa cartella.} other {I responsabili del workspace e i # elementi scelti possono aprire questa cartella.}}",
-      "viewOnly": "Solo chi può condividere questo elemento può cambiare chi ha accesso.",
+      "viewOnly": "Solo chi può gestire questo elemento può cambiare chi ha accesso.",
       "noAccess": "Nessun accesso",
       "everyone": "Tutti nel workspace",
       "everyoneAgentsMeta": "Solo gli agenti che ogni persona può usare",
@@ -24413,14 +24429,15 @@
       "panelConfigDescription": "Persone, team e agenti con accesso raggiungono questo elemento e tutto il suo contenuto. Tutti nel workspace ricevono il livello di accesso generale.",
       "panelDescription": "Persone, team e agenti con accesso ricevono questa cartella e tutto il suo contenuto.",
       "agentsLevel": {
-        "read": "Può vedere gli agenti che usa",
-        "write": "Può modificare gli agenti che usa",
-        "manage": "Può condividere gli agenti che usa"
+        "list": "Può elencare gli agenti che usa",
+        "read": "Può vedere gli agenti che usa e proporre modifiche",
+        "write": "Può modificare gli agenti che usa e unire senza approvazione",
+        "manage": "Può gestire gli agenti che usa"
       },
       "titleAgentUsers": "Chiunque possa usare {agent}: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Solo chi può condividere questo elemento può cambiare chi ha accesso.",
+      "share_needs_manage": "Solo chi può gestire questo elemento può cambiare chi ha accesso.",
       "level_insufficient": "Il tuo accesso qui non consente questa modifica.",
       "principal_not_accepted": "Non è possibile condividerlo con questo tipo di membro.",
       "session_cannot_share": "Una sessione non può cambiare chi ha accesso. Cambialo qui, in File.",

@@ -24293,9 +24293,25 @@
     "resultDerived": "Kortix décide qui peut ouvrir ce dossier.",
     "ownFolder": "Son propre dossier",
     "level": {
+      "list": "Peut lister",
       "read": "Peut consulter",
       "write": "Peut modifier",
-      "manage": "Peut partager"
+      "manage": "Peut gérer"
+    },
+    "configLevel": {
+      "list": "Peut lister",
+      "read": "Peut consulter et proposer des modifications",
+      "write": "Peut modifier et fusionner sans approbation",
+      "manage": "Peut gérer"
+    },
+    "listed": {
+      "mark": "Peut lister",
+      "hint": "Nom uniquement. Demandez l’accès depuis son menu.",
+      "title": "Demander l’accès à {name}",
+      "fileDescription": "Vous voyez le nom de ce fichier, mais vous ne pouvez pas l’ouvrir. Toute personne qui le gère peut vous donner l’accès.",
+      "folderDescription": "Vous voyez les noms dans ce dossier, mais vous ne pouvez pas ouvrir son contenu. Toute personne qui le gère peut vous donner l’accès.",
+      "requestAccess": "Demander l’accès",
+      "close": "Fermer"
     },
     "addAccess": "Ajouter un agent",
     "notGrantable": "Ce dossier structure l’arborescence et ne peut pas être partagé. Partagez un dossier qu’il contient.",
@@ -24398,7 +24414,7 @@
       "addPeopleAgents": "Ajouter des personnes, équipes ou agents",
       "addPeople": "Ajouter des personnes ou équipes",
       "resultSpecific": "{count, plural, one {Les responsables de l’espace de travail et l’élément choisi peuvent ouvrir ce dossier.} other {Les responsables de l’espace de travail et les # éléments choisis peuvent ouvrir ce dossier.}}",
-      "viewOnly": "Seule une personne qui peut partager ceci peut modifier les accès.",
+      "viewOnly": "Seule une personne qui peut gérer ceci peut modifier les accès.",
       "noAccess": "Aucun accès",
       "everyone": "Tout le monde dans l’espace de travail",
       "everyoneAgentsMeta": "Seulement les agents que chaque personne peut utiliser",
@@ -24413,14 +24429,15 @@
       "panelConfigDescription": "Les personnes, équipes et agents ayant accès atteignent ceci et tout son contenu. Tout le monde dans l’espace de travail reçoit le niveau d’accès général.",
       "panelDescription": "Les personnes, équipes et agents ayant accès reçoivent ce dossier et tout son contenu.",
       "agentsLevel": {
-        "read": "Peut consulter les agents qu’il utilise",
-        "write": "Peut modifier les agents qu’il utilise",
-        "manage": "Peut partager les agents qu’il utilise"
+        "list": "Peut lister les agents qu’il utilise",
+        "read": "Peut consulter les agents qu’il utilise et proposer des modifications",
+        "write": "Peut modifier les agents qu’il utilise et fusionner sans approbation",
+        "manage": "Peut gérer les agents qu’il utilise"
       },
       "titleAgentUsers": "Toute personne autorisée à utiliser {agent} : {level}"
     },
     "refusal": {
-      "share_needs_manage": "Seule une personne qui peut partager ceci peut modifier les accès.",
+      "share_needs_manage": "Seule une personne qui peut gérer ceci peut modifier les accès.",
       "level_insufficient": "Votre accès ici ne permet pas cette modification.",
       "principal_not_accepted": "Ceci ne peut pas être partagé avec ce type de membre.",
       "session_cannot_share": "Une session ne peut pas modifier les accès. Modifiez-les ici, dans Fichiers.",

@@ -276,6 +276,19 @@ describe('planResourceGrantCopies: nobody gains or loses a read (AD91)', () => {
     );
   });
 
+  test('a "Can list" row (AD82) is copied at list, never wider; where its audience reads already, or a higher row of its own is copied, no list copy', () => {
+    const listed = [{ path: '/Config/kortix.yaml', audience: 'workspace' as const, roleId: null }];
+    const only = planResourceGrantCopies({ projectId: PROJECT, root: 'kortix.yaml', moves, rows: { grants: [], general: [], listed }, held: moves.map((m) => m.to) });
+    expect(only).toEqual(FOLDERS.map((path) => ({ path, principal: { type: 'project', id: PROJECT }, level: 'list' })));
+    // The workspace reads /Config/triggers already, and reads kortix.yaml too: read is copied, list never.
+    const general = [
+      { path: '/Config/triggers', level: 'read' as const, audience: 'workspace' as const, roleId: null },
+      { path: '/Config/kortix.yaml', level: 'read' as const, audience: 'workspace' as const, roleId: null },
+    ];
+    const both = planResourceGrantCopies({ projectId: PROJECT, root: 'kortix.yaml', moves, rows: { grants: [], general, listed }, held: moves.map((m) => m.to) });
+    expect(both).toEqual(FOLDERS.filter((f) => f !== '/Config/triggers').map((path) => ({ path, principal: { type: 'project', id: PROJECT }, level: 'read' })));
+  });
+
   test('an entry moved from an imported file takes that file\'s rows on its own path, not the folder', () => {
     const team = { grants: [{ path: '/Config/team.yaml', level: 'read' as const, principalType: 'user' as const, principalId: PERSON }], general: [] };
     const copies = planResourceGrantCopies({

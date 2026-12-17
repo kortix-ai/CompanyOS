@@ -24293,9 +24293,25 @@
     "resultDerived": "A Kortix decide quem pode abrir esta pasta.",
     "ownFolder": "Pasta própria",
     "level": {
+      "list": "Pode listar",
       "read": "Pode ver",
       "write": "Pode editar",
-      "manage": "Pode compartilhar"
+      "manage": "Pode gerenciar"
+    },
+    "configLevel": {
+      "list": "Pode listar",
+      "read": "Pode ver e propor alterações",
+      "write": "Pode editar e mesclar sem aprovação",
+      "manage": "Pode gerenciar"
+    },
+    "listed": {
+      "mark": "Pode listar",
+      "hint": "Apenas o nome. Peça acesso pelo menu.",
+      "title": "Pedir acesso a {name}",
+      "fileDescription": "Você vê o nome deste arquivo, mas não pode abri-lo. Quem o gerencia pode dar acesso.",
+      "folderDescription": "Você vê os nomes nesta pasta, mas não pode abrir o conteúdo. Quem a gerencia pode dar acesso.",
+      "requestAccess": "Pedir acesso",
+      "close": "Fechar"
     },
     "addAccess": "Adicionar um agente",
     "notGrantable": "Esta pasta sustenta a estrutura e não pode ser compartilhada. Compartilhe uma pasta dentro dela.",
@@ -24398,7 +24414,7 @@
       "addPeopleAgents": "Adicionar pessoas, equipes ou agentes",
       "addPeople": "Adicionar pessoas ou equipes",
       "resultSpecific": "{count, plural, one {Os gestores do espaço de trabalho e o item escolhido podem abrir esta pasta.} other {Os gestores do espaço de trabalho e os # itens escolhidos podem abrir esta pasta.}}",
-      "viewOnly": "Somente quem pode compartilhar isto pode mudar quem tem acesso.",
+      "viewOnly": "Somente quem pode gerenciar isto pode mudar quem tem acesso.",
       "noAccess": "Sem acesso",
       "everyone": "Todos no espaço de trabalho",
       "everyoneAgentsMeta": "Somente os agentes que cada pessoa pode usar",
@@ -24413,14 +24429,15 @@
       "panelConfigDescription": "Pessoas, equipes e agentes com acesso chegam a isto e a tudo o que há dentro. Todos no espaço de trabalho recebem o nível de acesso geral.",
       "panelDescription": "Pessoas, equipes e agentes com acesso recebem esta pasta e tudo o que há dentro.",
       "agentsLevel": {
-        "read": "Pode ver os agentes que usa",
-        "write": "Pode editar os agentes que usa",
-        "manage": "Pode compartilhar os agentes que usa"
+        "list": "Pode listar os agentes que usa",
+        "read": "Pode ver os agentes que usa e propor alterações",
+        "write": "Pode editar os agentes que usa e mesclar sem aprovação",
+        "manage": "Pode gerenciar os agentes que usa"
       },
       "titleAgentUsers": "Quem pode usar {agent}: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Somente quem pode compartilhar isto pode mudar quem tem acesso.",
+      "share_needs_manage": "Somente quem pode gerenciar isto pode mudar quem tem acesso.",
       "level_insufficient": "Seu acesso aqui não permite esta alteração.",
       "principal_not_accepted": "Isto não pode ser compartilhado com esse tipo de membro.",
       "session_cannot_share": "Uma sessão não pode mudar quem tem acesso. Mude aqui, em Arquivos.",

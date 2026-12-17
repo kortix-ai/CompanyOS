@@ -5,6 +5,8 @@ import type { Verdict } from './authorize';
 import type { Credential } from './actor';
 import type { AgentGrant } from '@kortix/db';
 import {
+  listedTreePath,
+  pathAccessListOf,
   AD20_COMPARES_PATH_GRANTS,
   AGENT_CONTENT_KEYS,
   AGENT_WRITE_KEYS,
@@ -1481,5 +1483,32 @@ describe('A2.11: the read gates take the level of a person whose role lacks proj
       'none',
       'none',
     ]);
+  });
+});
+
+// Decision AD82: a "Can list" row on a config path shows names there and below; an agent's folder follows its file.
+describe('listedTreePath (AD82)', () => {
+  const root = 'kortix.yaml';
+
+  test('a row on /Config lists every path below it', () => {
+    expect(listedTreePath('/Config/agents/sales.yaml', { listed: ['/Config'], root })).toBe(true);
+    expect(listedTreePath('/Config/skills/report/SKILL.md', { listed: ['/Config'], root })).toBe(true);
+  });
+
+  test('a row on an agent file lists its folder too', () => {
+    expect(listedTreePath('/Config/agents/sales.yaml', { listed: ['/Config/agents/sales.yaml'], root })).toBe(true);
+    expect(listedTreePath('/Config/agents/sales/notes.md', { listed: ['/Config/agents/sales.yaml'], root })).toBe(true);
+    expect(listedTreePath('/Config/agents/ops.yaml', { listed: ['/Config/agents/sales.yaml'], root })).toBe(false);
+  });
+
+  test('no row: nothing is listed', () => {
+    expect(listedTreePath('/Config/agents/sales.yaml', { root })).toBe(false);
+    expect(listedTreePath('/Config/agents/sales.yaml', { listed: [], root })).toBe(false);
+  });
+
+  test('the seed marker records the step once', () => {
+    expect(pathAccessListOf({ path_access_seed: { version: 'v', at: 'x', general: true, list: true } })).toBe(true);
+    expect(pathAccessListOf({ path_access_seed: { version: 'v', at: 'x', general: true } })).toBe(false);
+    expect(pathAccessListOf(null)).toBe(false);
   });
 });

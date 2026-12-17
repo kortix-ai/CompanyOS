@@ -267,6 +267,7 @@ export {
   configGrantById,
   configGranteeInWorkspace,
   configShareView,
+  GENERAL_WORKSPACE_LABEL,
   generalRoleIdOf,
   generalRowLabels,
   setGeneralAccess,
@@ -496,6 +497,7 @@ export { noteOldDaemonView, scheduleViewPurgeReplacement } from './lib/view-purg
 export {
   CONFIG_TREE_PATH_INVALID_CODE,
   configTreeAccess,
+  configTreeListedFile,
   configTreeShown,
   configTreeTopEntries,
   configTreeWriter,

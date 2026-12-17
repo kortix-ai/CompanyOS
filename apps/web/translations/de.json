@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "Zugriff auf Geheimnisse nicht verfügbar",
       "unavailableDescription": "Die aktuelle Auswahl der Geheimnisse bleibt unverändert.",
-      "useProjectDefault": "Workspace-Standard verwenden",
+      "useProjectDefault": "Agent-Standard verwenden",
       "empty": "Für diesen Agenten sind keine Geheimnisse verfügbar.",
-      "loading": "Geheimnisse werden geladen…"
+      "loading": "Geheimnisse werden geladen…",
+      "yours": "Deins"
     },
     "connectors": {
       "unavailableTitle": "Zugriff auf Konnektoren nicht verfügbar",
@@ -24288,9 +24289,25 @@
     "resultDerived": "Kortix entscheidet, wer diesen Ordner öffnen kann.",
     "ownFolder": "Eigener Ordner",
     "level": {
+      "list": "Kann auflisten",
       "read": "Kann ansehen",
       "write": "Kann bearbeiten",
-      "manage": "Kann teilen"
+      "manage": "Kann verwalten"
+    },
+    "configLevel": {
+      "list": "Kann auflisten",
+      "read": "Kann ansehen und Änderungen vorschlagen",
+      "write": "Kann bearbeiten und ohne Freigabe übernehmen",
+      "manage": "Kann verwalten"
+    },
+    "listed": {
+      "mark": "Kann auflisten",
+      "hint": "Nur der Name. Zugriff im Menü anfragen.",
+      "title": "Zugriff auf {name} anfragen",
+      "fileDescription": "Sie sehen den Namen dieser Datei, können sie aber nicht öffnen. Alle, die sie verwalten, können Zugriff gewähren.",
+      "folderDescription": "Sie sehen die Namen in diesem Ordner, können die Inhalte aber nicht öffnen. Alle, die ihn verwalten, können Zugriff gewähren.",
+      "requestAccess": "Zugriff anfragen",
+      "close": "Schließen"
     },
     "addAccess": "Agent hinzufügen",
     "notGrantable": "Dieser Ordner hält die Struktur zusammen und kann nicht geteilt werden. Teile einen Ordner darin.",
@@ -24393,7 +24410,7 @@
       "addPeopleAgents": "Personen, Teams oder Agenten hinzufügen",
       "addPeople": "Personen oder Teams hinzufügen",
       "resultSpecific": "{count, plural, one {Workspace-Manager und der gewählte Eintrag können diesen Ordner öffnen.} other {Workspace-Manager und die # gewählten Einträge können diesen Ordner öffnen.}}",
-      "viewOnly": "Nur wer dies teilen kann, kann den Zugriff ändern.",
+      "viewOnly": "Nur wer dies verwalten kann, kann den Zugriff ändern.",
       "noAccess": "Kein Zugriff",
       "everyone": "Alle im Workspace",
       "everyoneAgentsMeta": "Nur die Agenten, die jede Person nutzen darf",
@@ -24408,14 +24425,15 @@
       "panelConfigDescription": "Personen, Teams und Agenten mit Zugriff erreichen dies und alles darin. Alle im Workspace erhalten die Stufe des allgemeinen Zugriffs.",
       "panelDescription": "Personen, Teams und Agenten mit Zugriff erhalten diesen Ordner und alles darin.",
       "agentsLevel": {
-        "read": "Kann die Agenten ansehen, die sie nutzen",
-        "write": "Kann die Agenten bearbeiten, die sie nutzen",
-        "manage": "Kann die Agenten teilen, die sie nutzen"
+        "list": "Kann die Agenten auflisten, die sie nutzen",
+        "read": "Kann die Agenten ansehen, die sie nutzen, und Änderungen vorschlagen",
+        "write": "Kann die Agenten bearbeiten, die sie nutzen, und ohne Freigabe übernehmen",
+        "manage": "Kann die Agenten verwalten, die sie nutzen"
       },
       "titleAgentUsers": "Alle, die {agent} nutzen dürfen: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Nur wer dies teilen kann, kann den Zugriff ändern.",
+      "share_needs_manage": "Nur wer dies verwalten kann, kann den Zugriff ändern.",
       "level_insufficient": "Dein Zugriff hier erlaubt diese Änderung nicht.",
       "principal_not_accepted": "Dies kann nicht mit dieser Art von Mitglied geteilt werden.",
       "session_cannot_share": "Eine Sitzung kann den Zugriff nicht ändern. Ändere ihn hier in Dateien.",
@@ -31515,9 +31533,6 @@
     "none": "Keine deiner Dateien",
     "choose": "Dateien auswählen…",
     "picked": "{count} ausgewählt",
-    "chipAll": "Deine Dateien: alle",
-    "chipNone": "Deine Dateien: keine",
-    "chipPicked": "Deine Dateien: {count} ausgewählt",
     "pickerTitle": "Deine Dateien auswählen",
     "pickerSessionDescription": "Diese Session sieht nur, was du auswählst. Memory bleibt immer.",
     "pickerAgentDescription": "Sessions, die du mit {agent} startest, sehen nur, was du auswählst. Memory bleibt immer.",
@@ -31536,7 +31551,12 @@
     "retry": "Nochmal versuchen",
     "sectionTitle": "Deine Sessions",
     "rowHelp": "Dein eigener Standard für Sessions, die du startest. Memory bleibt immer.",
-    "savedToast": "Standard gespeichert"
+    "savedToast": "Standard gespeichert",
+    "rowDescription": "Welche deiner eigenen Dateien diese Session sieht. Fest, sobald die Session startet. Memory bleibt immer.",
+    "noneHint": "Nur die eigene Sicht des Agenten",
+    "allHint": "Alles in deinem Ordner",
+    "chooseHint": "Nur die Dateien und Ordner, die du auswählst",
+    "resetDefault": "Auf Agent-Standard zurücksetzen"
   },
   "grantRequests": {
     "title": "{count, plural, one {# Zugriffsanfrage} other {# Zugriffsanfragen}}",

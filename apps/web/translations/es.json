@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "El acceso a secretos no está disponible",
       "unavailableDescription": "La selección actual de secretos no cambiará.",
-      "useProjectDefault": "Usar el secreto predeterminado del espacio de trabajo",
+      "useProjectDefault": "Usar el valor predeterminado del agente",
       "empty": "No hay secretos disponibles para este agente.",
-      "loading": "Cargando secretos…"
+      "loading": "Cargando secretos…",
+      "yours": "Tuyo"
     },
     "connectors": {
       "unavailableTitle": "El acceso a conectores no está disponible",
@@ -24288,9 +24289,25 @@
     "resultDerived": "Kortix decide quién puede abrir esta carpeta.",
     "ownFolder": "Su propia carpeta",
     "level": {
+      "list": "Puede listar",
       "read": "Puede ver",
       "write": "Puede editar",
-      "manage": "Puede compartir"
+      "manage": "Puede gestionar"
+    },
+    "configLevel": {
+      "list": "Puede listar",
+      "read": "Puede ver y proponer cambios",
+      "write": "Puede editar y fusionar sin aprobación",
+      "manage": "Puede gestionar"
+    },
+    "listed": {
+      "mark": "Puede listar",
+      "hint": "Solo el nombre. Solicita acceso desde su menú.",
+      "title": "Solicitar acceso a {name}",
+      "fileDescription": "Puedes ver el nombre de este archivo, pero no abrirlo. Cualquiera que lo gestione puede darte acceso.",
+      "folderDescription": "Puedes ver los nombres de esta carpeta, pero no abrir su contenido. Cualquiera que la gestione puede darte acceso.",
+      "requestAccess": "Solicitar acceso",
+      "close": "Cerrar"
     },
     "addAccess": "Añadir un agente",
     "notGrantable": "Esta carpeta sostiene la estructura y no se puede compartir. Comparte una carpeta dentro de ella.",
@@ -24393,7 +24410,7 @@
       "addPeopleAgents": "Añadir personas, equipos o agentes",
       "addPeople": "Añadir personas o equipos",
       "resultSpecific": "{count, plural, one {Los responsables del espacio de trabajo y el elegido pueden abrir esta carpeta.} other {Los responsables del espacio de trabajo y los # elegidos pueden abrir esta carpeta.}}",
-      "viewOnly": "Solo quien puede compartir esto puede cambiar quién tiene acceso.",
+      "viewOnly": "Solo quien puede gestionar esto puede cambiar quién tiene acceso.",
       "noAccess": "Sin acceso",
       "everyone": "Todos en el espacio de trabajo",
       "everyoneAgentsMeta": "Solo los agentes que cada persona puede usar",
@@ -24408,14 +24425,15 @@
       "panelConfigDescription": "Las personas, equipos y agentes con acceso llegan a esto y a todo su contenido. Todos en el espacio de trabajo reciben el nivel de acceso general.",
       "panelDescription": "Las personas, equipos y agentes con acceso reciben esta carpeta y todo su contenido.",
       "agentsLevel": {
-        "read": "Puede ver los agentes que usa",
-        "write": "Puede editar los agentes que usa",
-        "manage": "Puede compartir los agentes que usa"
+        "list": "Puede listar los agentes que usa",
+        "read": "Puede ver los agentes que usa y proponer cambios",
+        "write": "Puede editar los agentes que usa y fusionar sin aprobación",
+        "manage": "Puede gestionar los agentes que usa"
       },
       "titleAgentUsers": "Quien pueda usar {agent}: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Solo quien puede compartir esto puede cambiar quién tiene acceso.",
+      "share_needs_manage": "Solo quien puede gestionar esto puede cambiar quién tiene acceso.",
       "level_insufficient": "Tu acceso aquí no permite este cambio.",
       "principal_not_accepted": "Esto no se puede compartir con ese tipo de miembro.",
       "session_cannot_share": "Una sesión no puede cambiar quién tiene acceso. Cámbialo aquí, en Archivos.",
@@ -31515,9 +31533,6 @@
     "none": "Ninguno de tus archivos",
     "choose": "Elegir archivos…",
     "picked": "{count} elegidos",
-    "chipAll": "Tus archivos: todos",
-    "chipNone": "Tus archivos: ninguno",
-    "chipPicked": "Tus archivos: {count} elegidos",
     "pickerTitle": "Elige tus archivos",
     "pickerSessionDescription": "Esta sesión solo ve lo que elijas. Memory siempre se queda.",
     "pickerAgentDescription": "Las sesiones que inicias con {agent} solo ven lo que elijas. Memory siempre se queda.",
@@ -31536,7 +31551,12 @@
     "retry": "Reintentar",
     "sectionTitle": "Tus sesiones",
     "rowHelp": "Tu propio valor predeterminado para las sesiones que inicias. Memory siempre se queda.",
-    "savedToast": "Predeterminado guardado"
+    "savedToast": "Predeterminado guardado",
+    "rowDescription": "Qué archivos tuyos ve esta sesión. Queda fijo cuando la sesión empieza. Memory siempre se queda.",
+    "noneHint": "Solo la vista propia del agente",
+    "allHint": "Todo lo de tu carpeta",
+    "chooseHint": "Solo los archivos y carpetas que elijas",
+    "resetDefault": "Restablecer al valor del agente"
   },
   "grantRequests": {
     "title": "{count, plural, one {# solicitud de acceso} other {# solicitudes de acceso}}",

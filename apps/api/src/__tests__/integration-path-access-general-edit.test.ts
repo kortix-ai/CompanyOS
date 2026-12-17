@@ -338,6 +338,42 @@ describe('a general row on a path the config no longer holds (T16)', () => {
     expect(await left()).toEqual([]);
   });
 
+  test('a "Can list" row follows its path as a general row does: a rename moves it, a removal takes it, and the switch prunes one a removal left with the flag off (AD82)', async () => {
+    const { w, put } = await stored();
+    const listed = async (path: string) => (await generalRows(w)).filter((r) => r.path === path && r.level === 'list').map((r) => r.who);
+    expect(await change(w, w, FOO)).toEqual(APPLIED);
+    expect((await put(w, { path: '/Config/agents/foo.yaml', principalType: 'workspace', level: 'list' })).status).toBe(200);
+    expect(await listed('/Config/agents/foo.yaml')).toEqual(['workspace']);
+    expect(await change(w, w, BAR, ['agents/foo.yaml'])).toEqual(APPLIED);
+    expect([await listed('/Config/agents/foo.yaml'), await listed('/Config/agents/bar.yaml')]).toEqual([[], ['workspace']]);
+    expect(await change(w, w, [], ['agents/bar.yaml'])).toEqual(APPLIED);
+    expect(await listed('/Config/agents/bar.yaml')).toEqual([]);
+    expect(await change(w, w, BAR)).toEqual(APPLIED);
+    expect(await listed('/Config/agents/bar.yaml')).toEqual([]);
+
+    // With the flag off a removal keeps it, as it keeps a grant (G2); the switch to on prunes it.
+    expect((await put(w, { path: '/Config/agents/bar.yaml', principalType: 'workspace', level: 'list' })).status).toBe(200);
+    expect(await operatorPut(w.projectId, 'path_access', false)).toMatchObject({ status: 200 });
+    expect(await change(w, w, [], ['agents/bar.yaml'])).toEqual(APPLIED);
+    expect(await listed('/Config/agents/bar.yaml')).toEqual(['workspace']);
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    expect(await listed('/Config/agents/bar.yaml')).toEqual([]);
+  });
+
+  test('AD37: a "Can list" row on a skill counts as general access there: its removal by a writer is held (202 removal_needs_manage)', async () => {
+    const { w, put } = await stored();
+    const SKILL = [{ path: 'skills/extra/SKILL.md', content: '---\nname: extra\ndescription: synthetic\n---\n\n# extra\n' }];
+    expect(await change(w, w, SKILL)).toEqual(APPLIED);
+    const writer = await person(w, { actions: [...READS_FILES, 'project.skill.write', 'project.agent.write', 'project.file.write'] });
+    // The writer's own grants (they count for no one else) and the workspace's "Can list" row.
+    for (const path of ['/Config/agents', '/Config/skills/extra']) {
+      expect((await put(w, { path, principalType: 'user', principalId: writer.userId, level: 'write' })).status).toBe(200);
+    }
+    expect((await put(w, { path: '/Config/skills/extra', principalType: 'workspace', level: 'list' })).status).toBe(200);
+    expect(await change(writer.w, w, [], ['skills/extra/SKILL.md'])).toEqual({ status: 202, outcome: 'held', code: 'removal_needs_manage' });
+    expect(await change(w, w, [], ['skills/extra/SKILL.md'])).toEqual(APPLIED);
+  });
+
   test('AD37: a writer through a general row removes the skill it names → held (202 removal_needs_manage), the row stays; the owner removes it (200) and the row goes', async () => {
     const { w, put } = await stored();
     const SKILL = [

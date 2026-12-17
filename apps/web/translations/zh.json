@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "无法访问密钥",
       "unavailableDescription": "当前密钥选择保持不变。",
-      "useProjectDefault": "使用工作区默认设置",
+      "useProjectDefault": "使用智能体默认设置",
       "empty": "此智能体没有可用的密钥。",
-      "loading": "正在加载密钥…"
+      "loading": "正在加载密钥…",
+      "yours": "你的"
     },
     "connectors": {
       "unavailableTitle": "无法访问连接器",
@@ -24288,9 +24289,25 @@
     "resultDerived": "由 Kortix 决定谁可以打开此文件夹。",
     "ownFolder": "其个人文件夹",
     "level": {
+      "list": "可列出",
       "read": "可查看",
       "write": "可编辑",
-      "manage": "可共享"
+      "manage": "可管理"
+    },
+    "configLevel": {
+      "list": "可列出",
+      "read": "可查看并提议更改",
+      "write": "可编辑并无需批准即可合并",
+      "manage": "可管理"
+    },
+    "listed": {
+      "mark": "可列出",
+      "hint": "仅名称。可从其菜单请求访问。",
+      "title": "请求访问 {name}",
+      "fileDescription": "你可以看到此文件的名称，但无法打开它。管理它的人可以授予访问权限。",
+      "folderDescription": "你可以看到此文件夹中的名称，但无法打开其内容。管理它的人可以授予访问权限。",
+      "requestAccess": "请求访问",
+      "close": "关闭"
     },
     "addAccess": "添加智能体",
     "notGrantable": "此文件夹是整个目录树的根基，无法共享。请共享其中的文件夹。",
@@ -24393,7 +24410,7 @@
       "addPeopleAgents": "添加成员、团队或智能体",
       "addPeople": "添加成员或团队",
       "resultSpecific": "{count, plural, other {工作区管理者和你选择的 # 项可以打开此文件夹。}}",
-      "viewOnly": "只有可以共享此项的人才能更改访问权限。",
+      "viewOnly": "只有可以管理此项的人才能更改访问权限。",
       "noAccess": "无访问权限",
       "everyone": "工作区中的所有人",
       "everyoneAgentsMeta": "仅限每个人可使用的智能体",
@@ -24408,14 +24425,15 @@
       "panelConfigDescription": "有访问权限的成员、团队和智能体可以访问此项及其中的全部内容。工作区中的所有人获得常规访问级别。",
       "panelDescription": "有访问权限的成员、团队和智能体可以获得此文件夹及其中的全部内容。",
       "agentsLevel": {
-        "read": "可查看其使用的智能体",
-        "write": "可编辑其使用的智能体",
-        "manage": "可共享其使用的智能体"
+        "list": "可列出其使用的智能体",
+        "read": "可查看其使用的智能体并提议更改",
+        "write": "可编辑其使用的智能体并无需批准即可合并",
+        "manage": "可管理其使用的智能体"
       },
       "titleAgentUsers": "所有可以使用 {agent} 的人：{level}"
     },
     "refusal": {
-      "share_needs_manage": "只有可以共享此项的人才能更改访问权限。",
+      "share_needs_manage": "只有可以管理此项的人才能更改访问权限。",
       "level_insufficient": "你在此处的访问权限不允许此更改。",
       "principal_not_accepted": "无法与此类成员共享。",
       "session_cannot_share": "会话无法更改访问权限。请在“文件”中更改。",
@@ -31515,9 +31533,6 @@
     "none": "不使用你的文件",
     "choose": "选择文件…",
     "picked": "已选 {count} 项",
-    "chipAll": "你的文件：全部",
-    "chipNone": "你的文件：无",
-    "chipPicked": "你的文件：已选 {count} 项",
     "pickerTitle": "选择你的文件",
     "pickerSessionDescription": "此会话只能看到你选择的内容。Memory 始终保留。",
     "pickerAgentDescription": "你用 {agent} 启动的会话只能看到你选择的内容。Memory 始终保留。",
@@ -31536,7 +31551,12 @@
     "retry": "重试",
     "sectionTitle": "你的会话",
     "rowHelp": "你自己启动的会话的默认值。Memory 始终保留。",
-    "savedToast": "默认值已保存"
+    "savedToast": "默认值已保存",
+    "rowDescription": "此会话可以看到你的哪些文件。会话开始后固定。Memory 始终保留。",
+    "noneHint": "仅智能体自己的视图",
+    "allHint": "你文件夹中的全部内容",
+    "chooseHint": "仅你选择的文件和文件夹",
+    "resetDefault": "恢复为智能体默认设置"
   },
   "grantRequests": {
     "title": "{count, plural, other {# 个访问请求}}",

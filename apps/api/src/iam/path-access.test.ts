@@ -5,6 +5,8 @@ import type { Verdict } from './authorize';
 import type { Credential } from './actor';
 import type { AgentGrant } from '@kortix/db';
 import {
+  listedTreePath,
+  pathAccessListOf,
   AD20_COMPARES_PATH_GRANTS,
   AGENT_CONTENT_KEYS,
   AGENT_WRITE_KEYS,
@@ -19,7 +21,6 @@ import {
   requirementShortfall,
   type SuggestionAccepter,
   type SuggestionRequirements,
-  BORROWED_CONFIG_LEVEL_CAP,
   configRouteGateActions,
   decideWrite,
   routeReadLevel,
@@ -688,6 +689,9 @@ describe('AD81: the seed holds one level per area below one /Config folder', () 
       '/Config/triggers',
       '/Config/harnesses/opencode',
       '/Config/.kortix/opencode',
+      '/Config/app-configs',
+      '/Config/environments',
+      '/Config/extensions',
       '/Config/README.md',
       '/Config/notes',
     ]);
@@ -992,11 +996,18 @@ describe('PR4 with PR6b: the write decision takes the level tree path, the seed 
   });
 });
 
-describe('PR4 writeLevel: AD26 borrowed cap and AD20 agent-on-agent', () => {
-  test('AD26: a borrowed session is capped at read, whatever its rule and grants', () => {
-    expect(BORROWED_CONFIG_LEVEL_CAP).toBe('read');
-    const borrowed = facts({ kind: 'borrowed', may: holds(AGENT, SKILL, FILE), grants: [{ path: '/Config', level: 'manage' }] });
-    for (const path of ['agents/alpha.yaml', 'skills/triage/SKILL.md', 'workflows/daily.md']) expect(writeLevel(path, borrowed)).toBe('read');
+describe('PR4 writeLevel: AD85 borrowed at its person\'s level and AD20 agent-on-agent', () => {
+  test("AD85: a borrowed session (My Kortix) saves at its person's own level, with no cap at read", () => {
+    const rule = { may: holds(AGENT, SKILL, FILE), grants: [{ path: '/Config', level: 'manage' as const }] };
+    const borrowed = facts({ kind: 'borrowed', ...rule });
+    const person = facts({ kind: 'person', ...rule });
+    for (const path of ['agents/alpha.yaml', 'skills/triage/SKILL.md', 'workflows/daily.md']) {
+      expect(writeLevel(path, borrowed)).toBe(writeLevel(path, person));
+      expect(pathLevelAtLeast(writeLevel(path, borrowed), 'write')).toBe(true);
+    }
+    // A person who only reads: My Kortix reads too, so its change is a suggestion.
+    const reader = facts({ kind: 'borrowed', may: () => false });
+    expect(writeLevel('workflows/daily.md', reader)).toBe('read');
   });
 
   test('AD20: agent X at write on /Config/agents/<B>.yaml reads it when it does not hold B; its own file and a held B keep the level', () => {
@@ -1012,12 +1023,13 @@ describe('PR4 writeLevel: AD26 borrowed cap and AD20 agent-on-agent', () => {
 });
 
 describe('PR4 sectionFileLevel (AD29): the root manifest takes section rights only', () => {
-  test('a person and a service account: write (the sections decide); an agent: write only with automerge; borrowed: read', () => {
+  test('a person, a borrowed session (AD85) and a service account: write (the sections decide); an agent: write only with automerge', () => {
     expect(sectionFileLevel('person', false)).toBe('write');
     expect(sectionFileLevel('service_account', false)).toBe('write');
     expect(sectionFileLevel('agent', true)).toBe('write');
     expect(sectionFileLevel('agent', false)).toBe('read');
-    expect(sectionFileLevel('borrowed', true)).toBe('read');
+    expect(sectionFileLevel('borrowed', true)).toBe('write');
+    expect(sectionFileLevel('borrowed', false)).toBe('write');
     // A3.3: a seeded agent's level at the file decides, whatever automerge says.
     expect(sectionFileLevel('agent', true, 'read')).toBe('read');
     expect(sectionFileLevel('agent', false, 'write')).toBe('write');
@@ -1458,5 +1470,32 @@ describe('A2.11: the read gates take the level of a person whose role lacks proj
       'none',
       'none',
     ]);
+  });
+});
+
+// Decision AD82: a "Can list" row on a config path shows names there and below; an agent's folder follows its file.
+describe('listedTreePath (AD82)', () => {
+  const root = 'kortix.yaml';
+
+  test('a row on /Config lists every path below it', () => {
+    expect(listedTreePath('/Config/agents/sales.yaml', { listed: ['/Config'], root })).toBe(true);
+    expect(listedTreePath('/Config/skills/report/SKILL.md', { listed: ['/Config'], root })).toBe(true);
+  });
+
+  test('a row on an agent file lists its folder too', () => {
+    expect(listedTreePath('/Config/agents/sales.yaml', { listed: ['/Config/agents/sales.yaml'], root })).toBe(true);
+    expect(listedTreePath('/Config/agents/sales/notes.md', { listed: ['/Config/agents/sales.yaml'], root })).toBe(true);
+    expect(listedTreePath('/Config/agents/ops.yaml', { listed: ['/Config/agents/sales.yaml'], root })).toBe(false);
+  });
+
+  test('no row: nothing is listed', () => {
+    expect(listedTreePath('/Config/agents/sales.yaml', { root })).toBe(false);
+    expect(listedTreePath('/Config/agents/sales.yaml', { listed: [], root })).toBe(false);
+  });
+
+  test('the seed marker records the step once', () => {
+    expect(pathAccessListOf({ path_access_seed: { version: 'v', at: 'x', general: true, list: true } })).toBe(true);
+    expect(pathAccessListOf({ path_access_seed: { version: 'v', at: 'x', general: true } })).toBe(false);
+    expect(pathAccessListOf(null)).toBe(false);
   });
 });

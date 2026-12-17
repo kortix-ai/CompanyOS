@@ -49,7 +49,7 @@ import { actsAsFullIdentity } from '../iam/person-credential';
 import { type ConfigWriterRef, type ConnectorSpec, extractConnectors } from '../projects/surface';
 import { db } from '../shared/db';
 import { kortixAgentServiceForUrl } from './kortix-agent/host';
-import { serverPartOf } from './server-part';
+import { namesServerThroughVariable, serverPartOf } from './server-part';
 import type { NormalizedAction } from './types';
 
 /**
@@ -91,8 +91,8 @@ const VARIABLE_SERVER = 'variable:';
 /** The server a call target reaches: its origin, a {@link VARIABLE_SERVER} key when its scheme or host is a variable, null when it names none. */
 function serverOf(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null;
-  const server = serverPartOf(value.trim());
-  return server.includes('{{') ? `${VARIABLE_SERVER}${server.toLowerCase()}` : originOf(value);
+  // Strix review 20: decided by the URL parser (`namesServerThroughVariable`), never by the text.
+  return namesServerThroughVariable(value) ? `${VARIABLE_SERVER}${serverPartOf(value).toLowerCase()}` : originOf(value);
 }
 
 const origins = (values: unknown[]): string[] => [...new Set(values.map(serverOf).filter((o): o is string => o !== null))];

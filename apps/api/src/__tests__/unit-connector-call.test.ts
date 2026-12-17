@@ -431,13 +431,14 @@ describe('Postman execution request shape', () => {
   });
 
   test('Strix review 19: a credential never goes with a request whose scheme or host is a variable; with no credential the request runs', async () => {
-    for (const url of ['https://{{host}}/items', '{{proto}}://api.example.com/items', '{{baseUrl}}/items', 'https://api.example.com{{suffix}}/items']) {
+    // Strix review 20: the forms a URL parser normalizes (a tab or a newline it drops, a backslash it reads as a slash).
+    for (const url of ['https://{{host}}/items', '{{proto}}://api.example.com/items', '{{baseUrl}}/items', 'https://api.example.com{{suffix}}/items', 'https:/\t/{{host}}/items', 'https://\n{{host}}/items', 'https:\\\\{{host}}/items', 'https://api.example.com:{{port}}/items']) {
       const { fetchImpl, calls } = recordingFetch();
       await expect(executeCall({
         binding: { kind: 'postman', method: 'GET', url, headers: {}, bodyMode: null },
         auth: BEARER,
         secret: 'synthetic-token',
-        args: { host: 'elsewhere.example.com', proto: 'https', baseUrl: 'https://elsewhere.example.com', suffix: '.elsewhere.example.com' },
+        args: { host: 'elsewhere.example.com', proto: 'https', baseUrl: 'https://elsewhere.example.com', suffix: '.elsewhere.example.com', port: '8443' },
         fetchImpl,
       })).rejects.toThrow('names its server through a variable');
       expect(calls).toHaveLength(0);

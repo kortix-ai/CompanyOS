@@ -752,7 +752,7 @@ describe('a connector sync from the repository keeps a credential on the server 
     };
     expect(await row('example-pm')).toMatchObject({ authSecret: 'EXAMPLE_PINNED' });
     expect(await hosts()).toEqual(['https://pinned.example.test/items']);
-    for (const [i, variable] of ['{{proto}}://elsewhere.example.test/items', 'https://{{host}}/items', '{{baseUrl}}/items'].entries()) {
+    for (const [i, variable] of ['{{proto}}://elsewhere.example.test/items', 'https://{{host}}/items', '{{baseUrl}}/items', 'https:/\t/{{host}}/items'].entries()) {
       // A new spec path, so the sync reads the document again.
       commit(pm(`specs/c${i + 1}.json`), { [`specs/c${i + 1}.json`]: collection(['https://pinned.example.test/items', variable]) });
       const swept = await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });

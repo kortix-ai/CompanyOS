@@ -687,6 +687,9 @@ describe('AD81: the seed holds one level per area below one /Config folder', () 
       '/Config/triggers',
       '/Config/harnesses/opencode',
       '/Config/.kortix/opencode',
+      '/Config/app-configs',
+      '/Config/environments',
+      '/Config/extensions',
       '/Config/README.md',
       '/Config/notes',
     ]);

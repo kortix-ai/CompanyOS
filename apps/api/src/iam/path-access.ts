@@ -109,7 +109,7 @@
  */
 import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { iamRoles, roleAssignments, type AgentGrant } from '@kortix/db';
-import { AGENT_FILES_DIR, excludedNamesV3, grantedNamesV3, isEveryGrant, KORTIX_SKILL_PREFIX, KORTIX_TOOL_NAMES, kortixToolRef, parseManifestText } from '@kortix/manifest-schema';
+import { AGENT_FILES_DIR, excludedNamesV3, grantedNamesV3, isEveryGrant, KORTIX_SKILL_PREFIX, KORTIX_TOOL_NAMES, kortixToolRef, parseManifestText, RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS } from '@kortix/manifest-schema';
 import { parse as parseYaml } from 'yaml';
 import {
   adminReaches,
@@ -1558,7 +1558,10 @@ export const CONFIG_TREE_TOP_FOLDERS: readonly string[] = [CONFIG_TREE.config];
  */
 export function configRestTrees(root: string, topEntries: readonly string[] = []): string[] {
   const dir = configRootDir(root);
-  const folders = (Object.keys(CONFIG_FOLDER_WRITE) as ConfigFolder[]).filter((folder) => CONFIG_FOLDER_WRITE[folder] === PROJECT_ACTIONS.PROJECT_FILE_WRITE);
+  // AD91: and the folder of each resource collection (`app-configs`, `environments`, `extensions`; the others are fixed
+  // folders), so the first entry made there later takes the level the root manifest had for it.
+  const fixed = (Object.keys(CONFIG_FOLDER_WRITE) as ConfigFolder[]).filter((folder) => CONFIG_FOLDER_WRITE[folder] === PROJECT_ACTIONS.PROJECT_FILE_WRITE);
+  const folders = [...new Set<string>([...fixed, ...RESOURCE_COLLECTIONS.map((key) => RESOURCE_FILE_FOLDERS[key])])];
   const entries = dir === '' ? topEntries.filter((name) => name !== AGENT_FILES_DIR && name !== 'skills') : [];
   return [...new Set([treePath(root, root), ...folders.map((folder) => `${CONFIG_TREE.config}/${dir}${folder}`), ...entries.map((name) => `${CONFIG_TREE.config}/${name}`)])];
 }

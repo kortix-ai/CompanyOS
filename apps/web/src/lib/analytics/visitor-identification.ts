@@ -35,12 +35,11 @@ export const RB2B_SCRIPT_URL = `https://ddwl4m2hdecbv.cloudfront.net/b/${RB2B_AC
 export const RB2B_SCRIPT_ID = 'rb2b-script';
 
 /**
- * The tracker id of the Leadfeeder account: the argument at the end of the
- * snippet in Leadfeeder's Settings > Company > Website Tracker > Tracker
- * script. Public: every visitor's browser receives it. null until the account
- * exists, and then Leadfeeder never loads.
+ * The tracker id of the Leadfeeder account: the argument at the end of its
+ * tracker snippet (Install script, or Settings > Website Tracker). Public:
+ * every visitor's browser receives it. null turns Leadfeeder off.
  */
-export const LEADFEEDER_TRACKER_ID: string | null = null;
+export const LEADFEEDER_TRACKER_ID: string | null = 'lYNOR8xRkAe4WQJZ';
 
 /** The id of the Leadfeeder script element: it loads once per page load. */
 export const LEADFEEDER_SCRIPT_ID = 'leadfeeder-script';

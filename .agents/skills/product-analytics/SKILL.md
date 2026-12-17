@@ -486,11 +486,15 @@ subprocessor: neither sees a signed-in page.
   `ldfdr.optOut()`: it sends nothing while its `ldfdr_opt_out=1` cookie is
   set. Back on a marketing page with consent, the loader calls `optIn()` and
   `pageview()` (`leadfeederStep`).
-- Leadfeeder loads only once `LEADFEEDER_TRACKER_ID` is set. Setup: a
-  Leadfeeder account, then copy the id at the end of the snippet in Settings > Company > Website Tracker >
-  Tracker script into `LEADFEEDER_TRACKER_ID`. Under Account > Traffic
-  filtering, the hostname rules must list `kortix.com` and `www.kortix.com`.
-  Leave its consent mode off: the script loads only after consent anyway. Its
+- `LEADFEEDER_TRACKER_ID` holds the tracker id of the Leadfeeder account
+  (created 2026-12-17 with Google sign-in, website `kortix.com`; a 14-day
+  trial, then the free plan: 100 companies, 7 days of history). `null` turns
+  Leadfeeder off. The id is the argument at the end of its tracker snippet.
+  "Track form submissions" stays OFF: it names the person who sends a form,
+  and the privacy policy says Leadfeeder never learns who you are. Under
+  Traffic filtering, the hostname rules list `kortix.com` and
+  `www.kortix.com`. Leave its consent mode off: the script loads only after
+  consent anyway. Its
   Slack integration posts new companies to a channel; its API
   (api.leadfeeder.com, an `X-Api-Key`) lists them for a later research step.
   The key is a secret: never in this repository.

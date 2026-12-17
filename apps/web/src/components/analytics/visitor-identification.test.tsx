@@ -36,9 +36,14 @@ const host = document.createElement('div');
 document.body.appendChild(host);
 
 const leadfeederScript = () => document.getElementById('leadfeeder-script');
-/** The script finished loading: it defines `window.ldfdr` and fires `load`. */
+/**
+ * The script finished loading. Like the real tracker, it throws when the
+ * snippet's `window.ldfdr` queue is missing, and otherwise adds its methods
+ * to that queue. Then it fires `load`.
+ */
 const scriptLoads = () => {
-  window.ldfdr = ldfdr;
+  if (typeof window.ldfdr !== 'function') throw new TypeError("Cannot set properties of undefined (setting 'getTracker')");
+  Object.assign(window.ldfdr, ldfdr);
   leadfeederScript()?.dispatchEvent(new Event('load'));
 };
 const setCookie = (cookie: string) => {
@@ -65,6 +70,8 @@ test('no consent, no script; consent loads it once, and a fresh visit needs no c
     document.dispatchEvent(new Event('cookieyes_consent_update'));
   });
   expect(leadfeederScript()?.getAttribute('src')).toBe(`https://sc.lfeeder.com/lftracker_v1_${TRACKER}.js`);
+  // The snippet's queue exists before the script runs: the real script starts only on it.
+  expect(typeof window.ldfdr).toBe('function');
 
   scriptLoads();
   expect(calls).toEqual([]);

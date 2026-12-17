@@ -1832,7 +1832,8 @@ export async function convertPendingAssignments(
   // AD88 (Strix review 9): a direct system project row above guest that waited for the person (written before they
   // joined) converts at the guest tier too, as a demotion settles it (accounts/core/members.ts `settleProjectTier`).
   if (opts.guest) {
-    const direct = await listAssignments({ accountId, principal: { type: 'user', id: userId }, scopeType: 'project', liveOnly: false });
+    // Live rows only (Strix review 22): a lapsed grant stays lapsed, and a live time box keeps its end as a guest row.
+    const direct = await listAssignments({ accountId, principal: { type: 'user', id: userId }, scopeType: 'project' });
     for (const row of direct) {
       if (!row.roleIsSystem || row.objectType !== null || !row.scopeId || row.roleKey === 'guest') continue;
       await assignRole(SYSTEM_ACTOR, accountId, {
@@ -1841,6 +1842,7 @@ export async function convertPendingAssignments(
         scope: { type: 'project', id: row.scopeId },
         source: 'invite',
         exclusive: true,
+        expiresAt: row.expiresAt,
       });
     }
   }

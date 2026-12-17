@@ -137,7 +137,8 @@ async function settleProjectTier(
   soleProjectId: string | null,
   grantedBy: string,
 ): Promise<void> {
-  const rows = await listAssignments({ accountId, principal: { type: 'user', id: userId }, scopeType: 'project', liveOnly: false });
+  // Live rows only (Strix review 22): a lapsed grant stays lapsed, and a live time box keeps its end at the new rung.
+  const rows = await listAssignments({ accountId, principal: { type: 'user', id: userId }, scopeType: 'project' });
   const stale = rows.filter((row) => {
     if (!row.roleIsSystem || row.objectType !== null || !row.scopeId) return false;
     if (tier === 'guest') return row.roleKey !== 'guest';
@@ -154,6 +155,7 @@ async function settleProjectTier(
         scope: { type: 'project', id: row.scopeId! },
         source: 'manual',
         exclusive: true,
+        expiresAt: row.expiresAt,
         grantedBy,
       });
     }

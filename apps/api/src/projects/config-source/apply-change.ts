@@ -718,8 +718,10 @@ async function checkAt(
       return false;
     }
   };
+  // AD91, AD73: the files of the base, listed only for a base whose root does not read ({@link uncompiledBaseDrops}).
+  const baseFiles: BaseFiles = async () => (await on.reader.list('', true)).map(([path]) => path);
   const personRefusal = async (): Promise<PersonRefusal | null> => {
-    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains, ownerCaller(actor, opts), opts.suggestionAuthor ?? null, opts.callerText === true, named);
+    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains, ownerCaller(actor, opts), opts.suggestionAuthor ?? null, opts.callerText === true, named, baseFiles);
     if (access && !(personHold && access.holdable)) return access;
     return (await otherRefusal()) ?? access;
   };
@@ -738,7 +740,7 @@ async function checkAt(
     return { denied: person.refused, needsPerson: null, accessOnly: false, record: after.record, before, compiled };
   }
   // `path_access` on: what accepting the held change asks (AD17), whoever wrote it.
-  const requires = principal && !pathRefusal ? await suggestionRequirements(before, compiled, planned, atBase, manifestPath) : undefined;
+  const requires = principal && !pathRefusal ? await suggestionRequirements(before, compiled, planned, atBase, manifestPath, baseFiles) : undefined;
   return {
     denied: pathRefusal ?? (await invalid()),
     needsPerson: person?.refused ?? null,
@@ -1507,13 +1509,14 @@ async function checkChange(
   suggestionAuthor: { userId: string } | null,
   callerText: boolean,
   named: PathTest,
+  baseFiles: BaseFiles,
 ): Promise<PersonRefusal | null> {
   const projectId = project.projectId;
   const grantsBefore = grantsOf(before);
   const grantsAfter = grantsOf(after);
   const ask = (action: string) => authorize(actor, action, { type: 'project', id: projectId });
   const access = principal
-    ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal(), remains, callerText, named }, grantsBefore, grantsAfter)
+    ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal(), remains, callerText, named, baseFiles }, grantsBefore, grantsAfter)
     : await todaysAccessRefusal(before, after, planned, ask, grantsBefore, grantsAfter, manifestPath);
   if (access) return access;
   // Check 4, `path_access` on: a private account an agent's `accounts` gains needs its owner (account-owner.ts).
@@ -1650,6 +1653,8 @@ interface AccessInput {
   callerText: boolean;
   /** {@link namedBy}. */
   named: PathTest;
+  /** {@link BaseFiles}. */
+  baseFiles: BaseFiles;
 }
 
 /**
@@ -1679,7 +1684,7 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   const root = rootOf(before, after, input.manifestPath);
   const sections = sectionOnlyFiles(before, after, root, planned, input.atBase, input.callerText ? { ...principal, root } : null);
   const tree = (path: string) => treePath(path, root);
-  const moved = await redeclared(before, after, root);
+  const moved = await redeclared(before, after, root, input.baseFiles);
   const dropped = moved.filter((m) => m.what === 'resource' && !m.starts && !planned.removes.includes(m.path)).map((m) => m.path);
   const needs = await sharedRemovalNeeds(input, withRedeclared(writeNeeds(planned, sections, root, input.atBase), moved), root, dropped);
   // IAM: each write action the paths' rules ask, once, where each path takes its level (`writeLevel`: `levelTreePath`).
@@ -1787,9 +1792,10 @@ interface Redeclared {
 
 /**
  * Decision AD73 (Drive-style Access Plan A8.3): each agent declared in its own
- * file at one side of the change only, each agent declared in another imported
- * file (`team.yaml` before the split) that one side imports and the other does
- * not, where the other side does not declare it, and each skill folder registered, under
+ * file at one side of the change only, each agent declared outside its own
+ * file (`team.yaml` before the split, `agents/team.yaml` under another name,
+ * the root) at one side and nowhere at the other, whether its file leaves
+ * `imports:` or the edit takes it out in place, and each skill folder registered, under
  * that id, before the change only. Dropping `agents/` from `imports:` takes
  * every agent out of the workspace and writes none of their files; taking
  * `pdf: vendor/pdf` out of `skills:` opens a folder the rule of `pdf` closed.
@@ -1803,7 +1809,7 @@ interface Redeclared {
  * as writing or removing it does; a dropped file asks manage where another
  * principal holds a grant (AD37, {@link sharedRemovalNeeds}).
  */
-async function redeclared(before: CompiledVersion, after: CompiledVersion, root: string): Promise<Redeclared[]> {
+async function redeclared(before: CompiledVersion, after: CompiledVersion, root: string, baseFiles: BaseFiles): Promise<Redeclared[]> {
   const own = ownFileOf(before, after, root);
   const agents = (from: ReadonlySet<string>, to: ReadonlySet<string>, side: CompiledVersion, starts: boolean): Redeclared[] =>
     [...from].filter((name) => !to.has(name)).map((name) => ({ what: 'agent', starts, path: side.manifest!.imports!.origins.agents[name]!, need: 'manage', trees: [agentTreePath(name)] }));
@@ -1823,32 +1829,43 @@ async function redeclared(before: CompiledVersion, after: CompiledVersion, root:
   const folders = RESOURCE_COLLECTIONS.map((key) => `${manifestRootDir(root)}${RESOURCE_FILE_FOLDERS[key]}/`);
   // A file `side` declares a resource entry in counts as a resource folder's file: `team.yaml` with triggers, before the re-split.
   const declaring = (side: CompiledVersion) => new Set(RESOURCE_COLLECTIONS.flatMap((key) => Object.values(side.manifest?.imports?.origins[key] ?? {})));
+  // An agent's own file asks manage as that agent ({@link agents} above); any other file of `agents/` is a file as any.
+  const ownFiles = (side: CompiledVersion, names: ReadonlySet<string>) => new Set(Object.entries(side.manifest?.imports?.origins.agents ?? {}).filter(([name]) => names.has(name)).map(([, file]) => file));
   const resources = (from: ReadonlySet<string>, to: ReadonlySet<string>, side: CompiledVersion, starts: boolean): Redeclared[] => {
     const declares = declaring(side);
+    const agentFiles = ownFiles(side, side === before ? own.before : own.after);
     return [...from]
-      .filter((path) => !to.has(path) && (folders.some((folder) => path.startsWith(folder)) || declares.has(path)) && agentOfTree(treePath(path, root)) === null)
+      .filter((path) => !to.has(path) && (folders.some((folder) => path.startsWith(folder)) || declares.has(path)) && !agentFiles.has(path))
       .map((path) => ({ what: 'resource', starts, path, need: 'write', trees: [levelTreePath(path, root)] }));
   };
   const [importedBefore, importedAfter] = [imported(before), imported(after)];
-  // An agent declared in an imported file that is not its own (`team.yaml` before the split), and nowhere at the other
-  // side: that file going in or out of `imports:` declares or drops it, which asks manage on the agent (AD13).
-  const elsewhere = (side: CompiledVersion, from: ReadonlySet<string>, to: ReadonlySet<string>, other: CompiledVersion, starts: boolean): Redeclared[] => {
-    const theirs = other.manifest?.imports?.origins.agents ?? {};
-    return Object.entries(side.manifest?.imports?.origins.agents ?? {})
-      .filter(([name, file]) => from.has(file) && !to.has(file) && agentOfTree(treePath(file, root)) === null && !Object.hasOwn(theirs, name))
-      .map(([name]) => ({ what: 'agent', starts, path: agentFilePath(root, name), need: 'manage', trees: [agentTreePath(name)] }));
+  // An agent declared outside its own file (`team.yaml` before the split, `agents/team.yaml` under another name, the
+  // root) at one side and nowhere at the other: whether its file leaves `imports:` or the edit takes the declaration
+  // out of it in place, the agent goes (or comes), which asks manage on the agent (AD13).
+  const names = (side: CompiledVersion) => {
+    const declared = parsedManifest(side)?.agents;
+    return new Set(declared && typeof declared === 'object' && !Array.isArray(declared) ? Object.keys(declared) : []);
+  };
+  const elsewhere = (side: CompiledVersion, other: CompiledVersion, starts: boolean): Redeclared[] => {
+    const theirs = names(other);
+    return [...misplacedAgents(side, root).keys()]
+      .filter((name) => !theirs.has(name))
+      .map((name) => ({ what: 'agent', starts, path: agentFilePath(root, name), need: 'manage', trees: [agentTreePath(name)] }));
   };
   return [
     ...agents(own.before, own.after, before, false),
     ...agents(own.after, own.before, after, true),
-    ...elsewhere(before, importedBefore, importedAfter, after, false),
-    ...elsewhere(after, importedAfter, importedBefore, before, true),
+    ...elsewhere(before, after, false),
+    ...elsewhere(after, before, true),
     ...skills,
     ...resources(importedBefore, importedAfter, before, false),
     ...resources(importedAfter, importedBefore, after, true),
-    ...uncompiledBaseDrops(before, after, root),
+    ...(await uncompiledBaseDrops(before, after, root, baseFiles)),
   ];
 }
+
+/** The paths of the files of the version a change is made on ({@link uncompiledBaseDrops}), read on first use. */
+type BaseFiles = () => Promise<string[]>;
 
 /**
  * Fails closed (AD91, AD73): a base that does not compile names no imported
@@ -1856,14 +1873,17 @@ async function redeclared(before: CompiledVersion, after: CompiledVersion, root:
  * cannot tell what an `imports:` edit drops. When the change edits the
  * root's `imports:` (or the base root does not read), it stops declaring,
  * as far as anyone can tell, every agent, every file of each resource
- * folder and each path the base root imports and the change's root does not
+ * folder and each path the base root imports and the change does not
  * (`team.yaml`): manage at the agents folder, write at each resource folder
  * and each such path, and AD37 manage where another principal holds a grant
- * at or below one. The files such a path imports in turn are not known
- * until the base compiles. The change itself must compile to save, so its
- * side is always known.
+ * at or below one. A base root that does not read (no file, over the size
+ * bound, YAML that does not parse, `imports:` that is no list) names no
+ * path: then each YAML file of the base (`baseFiles`) the change does not
+ * import counts as such a path. The files such a path imports in turn are
+ * not known until the base compiles. The change itself must compile to
+ * save, so its side is always known.
  */
-function uncompiledBaseDrops(before: CompiledVersion, after: CompiledVersion, root: string): Redeclared[] {
+async function uncompiledBaseDrops(before: CompiledVersion, after: CompiledVersion, root: string, baseFiles: BaseFiles): Promise<Redeclared[]> {
   if (before.valid) return [];
   const importsOf = (side: CompiledVersion): string | null => {
     if (!side.manifest) return null;
@@ -1877,21 +1897,24 @@ function uncompiledBaseDrops(before: CompiledVersion, after: CompiledVersion, ro
   if (was !== null && was === importsOf(after)) return [];
   const agentsFolder = configTreeSource(CONFIG_TREE.agents, root);
   const folders = RESOURCE_COLLECTIONS.map((key) => `${manifestRootDir(root)}${RESOURCE_FILE_FOLDERS[key]}`);
-  // Each path the base root imports and the change's root does not (`team.yaml`), outside the folders above.
-  const entriesOf = (side: CompiledVersion): string[] => {
+  // The paths a side's root names in `imports:`; null when that root does not read.
+  const entriesOf = (side: CompiledVersion): string[] | null => {
+    if (!side.manifest) return null;
     try {
-      const value = side.manifest ? parseManifestText(side.manifest.rootContent)?.imports : undefined;
-      return Array.isArray(value) ? value.map(normalizeImportPath).filter((path): path is string => path !== null) : [];
+      const value = parseManifestText(side.manifest.rootContent)?.imports;
+      if (value === undefined || value === null) return [];
+      return Array.isArray(value) ? value.map(normalizeImportPath).filter((path): path is string => path !== null) : null;
     } catch {
-      return [];
+      return null;
     }
   };
-  const kept = new Set(entriesOf(after));
-  const covered = (path: string) => [agentsFolder, ...folders].some((folder) => folder !== null && (path === folder || path.startsWith(`${folder}/`)));
-  const named = [...new Set(entriesOf(before))].filter((path) => !kept.has(path) && !covered(path));
+  const kept = new Set([...(entriesOf(after) ?? []), ...(after.manifest?.imports?.files ?? []).map((file) => file.path)]);
+  const covered = (path: string) => path === root || [agentsFolder, ...folders].some((folder) => folder !== null && (path === folder || path.startsWith(`${folder}/`)));
+  const named = entriesOf(before) ?? (await baseFiles()).filter((path) => /\.ya?ml$/i.test(path));
+  const dropped = [...new Set(named)].filter((path) => !kept.has(path) && !covered(path));
   return [
     ...(agentsFolder === null ? [] : [{ what: 'agent' as const, starts: false, path: agentsFolder, need: 'manage' as const, trees: [CONFIG_TREE.agents] }]),
-    ...[...folders, ...named].map((path): Redeclared => ({ what: 'resource', starts: false, path, need: 'write', trees: [levelTreePath(path, root)] })),
+    ...[...folders, ...dropped].map((path): Redeclared => ({ what: 'resource', starts: false, path, need: 'write', trees: [levelTreePath(path, root)] })),
   ];
 }
 
@@ -2178,10 +2201,11 @@ async function suggestionRequirements(
   planned: PlannedChange,
   atBase: Map<string, FileState | null>,
   manifestPath: string | null,
+  baseFiles: BaseFiles,
 ): Promise<SuggestionRequirements> {
   const root = rootOf(before, after, manifestPath);
   const sections = sectionOnlyFiles(before, after, root, planned, atBase);
-  const moved = await redeclared(before, after, root);
+  const moved = await redeclared(before, after, root, baseFiles);
   const paths = withRedeclared(writeNeeds(planned, sections, root, atBase), moved)
     .filter((n) => !sections.has(n.path))
     .map((n) => ({ tree: treePath(n.path, root), need: n.need }));

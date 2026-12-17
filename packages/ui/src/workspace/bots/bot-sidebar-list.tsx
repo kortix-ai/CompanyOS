@@ -199,11 +199,14 @@ export function BotSidebarRow({
   bot,
   open,
   compact = false,
+  dense = false,
 }: {
   projectId: string;
   bot: Bot;
   open: boolean;
   compact?: boolean;
+  /** The rail panel's row: the two lines at 37px, a 24px mark, 13px name and line. */
+  dense?: boolean;
 }) {
   const sidebar = useOptionalSidebar();
   const preview = useBotRowPreview(bot);
@@ -218,7 +221,7 @@ export function BotSidebarRow({
         tooltip={compact ? bot.name : undefined}
         className={cn(
           'text-sidebar-foreground [&_[data-slot=agent-mark]>svg]:size-auto!',
-          compact ? 'gap-2' : 'h-13 gap-3 rounded-xl px-2',
+          compact ? 'gap-2' : dense ? 'h-10 gap-2.5 px-2' : 'h-13 gap-3 rounded-xl px-2',
         )}
       >
         <HoverPrefetchLink
@@ -232,12 +235,18 @@ export function BotSidebarRow({
           }}
         >
           {/* The nav icons above are `size-4`: the tile is 2px wider, and `-mx-px` puts it on the same 1rem lane, so marks and names line up. */}
-          {compact ? <BotMarkTile bot={bot} tile={18} className="-mx-px size-[calc(var(--spacing)*4+2px)]!" /> : <BotMarkTile bot={bot} size={21} tile={32} />}
+          {compact ? (
+            <BotMarkTile bot={bot} tile={18} className="-mx-px size-[calc(var(--spacing)*4+2px)]!" />
+          ) : dense ? (
+            <BotMarkTile bot={bot} size={14} tile={24} />
+          ) : (
+            <BotMarkTile bot={bot} size={21} tile={32} />
+          )}
           {compact ? (
             <span className="min-w-0 flex-1 truncate">{bot.name}</span>
           ) : (
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-foreground truncate text-sm leading-tight font-medium">{bot.name}</span>
+            <span className={cn('flex min-w-0 flex-1 flex-col', dense ? 'gap-px' : 'gap-0.5')}>
+              <span className={cn('text-foreground truncate leading-tight font-medium', dense ? 'text-xs' : 'text-sm')}>{bot.name}</span>
               {preview ? (
                 <span className="text-muted-foreground truncate text-xs leading-tight font-normal">{preview}</span>
               ) : null}
@@ -263,7 +272,19 @@ export function BotSidebarRow({
  * `onCreate`: the host's own create dialog (the Bots page). Without it, +
  * opens a dialog here and then the new Bot.
  */
-export function BotRailActions({ projectId, onCreate }: { projectId: string; onCreate?: () => void }) {
+export function BotRailActions({
+  projectId,
+  onCreate,
+  filterSlotRef,
+  allAgents = true,
+}: {
+  projectId: string;
+  onCreate?: () => void;
+  /** The rail panel: an empty slot before +, where its session list draws the view options. */
+  filterSlotRef?: (element: HTMLDivElement | null) => void;
+  /** False in the rail panel: the rail's own button already opens the Agents page. */
+  allAgents?: boolean;
+}) {
   const t = useTranslations('botPage');
   const router = useUiRouter();
   const [creating, setCreating] = useState(false);
@@ -274,6 +295,7 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
   return (
     // `-mr-1.75` cancels the `icon` button's inset: the last glyph ends on the row's edge.
     <div className="-mr-1.75 flex shrink-0 items-center gap-0.5">
+      {filterSlotRef ? <div ref={filterSlotRef} className="flex shrink-0 items-center" /> : null}
       <Hint label={t('newBot')} side="bottom">
         <Button
           variant="ghost"
@@ -285,13 +307,15 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
           <PlusIcon />
         </Button>
       </Hint>
-      <Hint label={t('sidebar.allBots')} side="bottom">
-        <Button asChild variant="ghost" size="icon" className={control}>
-          <Link href={href} prefetch aria-label={t('sidebar.allBots')}>
-            <SquaresFourIcon />
-          </Link>
-        </Button>
-      </Hint>
+      {allAgents ? (
+        <Hint label={t('sidebar.allBots')} side="bottom">
+          <Button asChild variant="ghost" size="icon" className={control}>
+            <Link href={href} prefetch aria-label={t('sidebar.allBots')}>
+              <SquaresFourIcon />
+            </Link>
+          </Button>
+        </Hint>
+      ) : null}
       {onCreate || !createMounted ? null : (
         <Suspense fallback={null}>
           <CreateBotDialog

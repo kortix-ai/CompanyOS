@@ -30,6 +30,7 @@ import { BotChatSkeleton } from './bot-chat-skeleton';
 import { BotConversation } from './bot-conversation';
 import { BotThreadedChat } from './bot-threaded-chat';
 import type { BotPanelTab } from './bot-panel';
+import { onBotSettingsRequest } from './bot-rail-state';
 import type { AgentEditorRow } from '../../customize/agents/agent-editor-dialog';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { BotStatusDot } from './bot-status';
@@ -340,6 +341,8 @@ function useBotLayoutState(botId: string): BotLayoutState {
   // The settings dialog belongs to one Bot: a switch to another closes it.
   const [settings, setSettings] = useState<{ botId: string; pane: AgentEditorRow | null }>({ botId, pane: null });
   const setSettingsPane = useCallback((pane: AgentEditorRow | null) => setSettings({ botId, pane }), [botId]);
+  // The Agents panel's settings rows open the dialog on their row.
+  useEffect(() => onBotSettingsRequest((id, pane) => (id === botId ? setSettings({ botId, pane }) : undefined)), [botId]);
   // A link or a notification names a thread (`?thread=<root>`): the chat scrolls to it, then the URL is the chat's own again.
   const params = useUiSearchParams();
   const pathname = useUiPathname();

@@ -70,6 +70,8 @@ type Executor = Tx | typeof db;
 export const AGENT_CHAT_QUOTED_SEQ_KEY = 'agent_chat_quoted_seq';
 /** The session metadata key of a worker: the agent's display name, for the notices of its thread. */
 export const AGENT_CHAT_AGENT_NAME_KEY = 'agent_chat_agent_name';
+/** The label of every session an agent chat thread starts: the session lists filter by it. */
+export const AGENT_CHAT_SESSION_LABEL = 'agent-chat';
 /** Messages before a new thread's root that its worker's first prompt quotes. */
 const CONTEXT_MESSAGES = 12;
 /** The newest threads whose last agent reply a new thread's worker reads. */
@@ -863,9 +865,11 @@ export async function createThreadWorker(input: {
     project: input.project,
     userId: input.userId,
     requestingPrincipalType: 'human',
-    // `space_id: null`: filed in no Space. `title_source`: the worker is titled after its thread.
-    body: { agent_name: input.agentSlug, space_id: null, title_source: input.title.slice(0, 500) },
-    metadata: { name: input.agentName, [AGENT_CHAT_AGENT_NAME_KEY]: input.agentName, [AGENT_CHAT_QUOTED_SEQ_KEY]: input.quotedSeq },
+    // `space_id: null`: filed in no Space. `title_source`: the worker is titled after its thread, so
+    // no `name` is set here (a session born named is never auto-titled, and every worker read as
+    // the agent's name). `labels`: the session lists filter the agent chat's sessions by this tag.
+    body: { agent_name: input.agentSlug, space_id: null, title_source: input.title.slice(0, 500), labels: [AGENT_CHAT_SESSION_LABEL] },
+    metadata: { [AGENT_CHAT_AGENT_NAME_KEY]: input.agentName, [AGENT_CHAT_QUOTED_SEQ_KEY]: input.quotedSeq },
     // The chat's id and the thread: session create gives the worker the chat note and records its `thread` run.
     botChatId: input.chat.chatId,
     agentChatThreadRootId: input.root,

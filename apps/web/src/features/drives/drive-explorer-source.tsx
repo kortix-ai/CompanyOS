@@ -11,7 +11,7 @@
  */
 
 import type { FileNode } from '@kortix/ui/internal/files/types';
-import { FILE_SAVE_SUGGESTED, type FileContentResult, type FileSource } from '@kortix/ui/file-viewer';
+import { FILE_SAVE_SUGGESTED, type FileContentResult, type FileSource, type ListedRefusal } from '@kortix/ui/file-viewer';
 import type { ExplorerQueryResult, FileExplorerSource, ListedAccessRequest } from '@kortix/ui/files';
 import { saveDriveFile, useDriveLimitMessage, useFolderAccess } from '@kortix/ui/files';
 import { useHeldWriteToast } from '@kortix/ui/internal/lib/held-write-toast';
@@ -20,12 +20,14 @@ import {
   type ConfigChangeHeld,
   type DriveEntry,
   deleteDriveFile,
+  driveListOnlyRefusal,
   driveWriteHeld,
   downloadDriveFile,
   listDriveFolder,
   makeDriveFolder,
   moveDriveFile,
   readDriveFile,
+  requestAccessOf,
   uploadDriveFile,
 } from '@kortix/sdk';
 import { changeRequestsKey, driveFolderQueryOptions, qk, useFeatureFlag, useWorkspaceSearch } from '@kortix/sdk/react';
@@ -310,6 +312,20 @@ function useDriveFileContent(filePath: string | null): FileContentResult {
   };
 }
 
+/**
+ * The "Can list" refusal of the read of `filePath` (AD82: 403 `list_only`),
+ * with the access request it names: the preview asks for access in place of
+ * the file. The same read as the preview's, so no second request.
+ */
+function useDriveListedRefusal(filePath: string | null): ListedRefusal | null {
+  const { projectId } = useDriveFilesContext();
+  const { error } = useDriveBlob(filePath);
+  return useMemo(() => {
+    const request = driveListOnlyRefusal(error) ? requestAccessOf(error) : null;
+    return request && projectId ? { workspaceId: projectId, request } : null;
+  }, [error, projectId]);
+}
+
 function useDriveBinaryBlob(filePath: string | null) {
   const blob = useDriveBlob(filePath);
   const [url, setUrl] = useState<string | null>(null);
@@ -375,6 +391,7 @@ function useDriveFileViewerSource(): FileSource {
       bytesOnly: true,
       useFileContent: useDriveFileContent,
       useBinaryBlob: useDriveBinaryBlob,
+      useListedRefusal: useDriveListedRefusal,
       download: (filePath, fileName) => saveDriveFile(driveId, toDrivePath(filePath), fileName),
       upload: (file, targetPath) => upload(file, targetPath),
       save: async (filePath, file) => {
@@ -437,6 +454,11 @@ const parentOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
  */
 function useDriveListedAccess(): ListedAccessRequest | null {
   const { driveId, projectId } = useDriveFilesContext();
+  return useDriveListedAccessFor(driveId, projectId);
+}
+
+/** {@link useDriveListedAccess} for drive `driveId` of workspace `projectId`, outside the explorer (the folder tree). */
+export function useDriveListedAccessFor(driveId: string, projectId: string | null | undefined): ListedAccessRequest | null {
   return useMemo(
     () =>
       projectId

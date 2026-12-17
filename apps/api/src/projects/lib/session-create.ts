@@ -1056,7 +1056,13 @@ async function resolveSessionModel(params: {
           teamsRequiresUserIdentity: config.TEAMS_REQUIRE_USER_IDENTITY !== false,
         })
       : null;
-  const scope = personalUserId === undefined ? {} : { personalUserId };
+  // A child session does not exist yet: its caller's live session shows that
+  // a service account acts as its own agent (the factory's merge gate starts a
+  // Codex reviewer this way), so workspace-shared keys count for the child.
+  const scope = {
+    ...(personalUserId === undefined ? {} : { personalUserId }),
+    ...(input.callerSessionId ? { callerSessionId: input.callerSessionId } : {}),
+  };
 
   // Model: normalize + fail-fast at create. Validate against the same
   // servability resolver the gateway uses and store the runtime ref form

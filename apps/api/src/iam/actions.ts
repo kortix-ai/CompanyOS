@@ -192,3 +192,15 @@ export function resourceTypeForAction(rawAction: string): ResourceType {
   // Defensive fallback — unknown action always requires account scope.
   return 'account';
 }
+
+/**
+ * Drive-style Access Plan AD89: the write action that also makes each create
+ * action. Every system role that writes agents or connectors creates them too
+ * (the seed migration `access_guest_role_seed`), but a custom role may hold
+ * the write alone: it keeps what it could do before. A create never meets a
+ * write.
+ */
+export const CREATE_SATISFIED_BY: ReadonlyMap<string, string> = new Map([
+  [PROJECT_ACTIONS.PROJECT_AGENT_CREATE, PROJECT_ACTIONS.PROJECT_AGENT_WRITE],
+  [PROJECT_ACTIONS.PROJECT_CONNECTOR_CREATE, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE],
+]);

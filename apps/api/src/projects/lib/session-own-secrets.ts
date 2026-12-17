@@ -34,6 +34,8 @@ import { projectSecretRowNotMoved } from '../../secrets/llm-credential-ledger';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { notBrowserLogin } from '../secrets';
+import { userIsGuestIn } from '../../iam/authorize';
+import { accountKeyOfWorkspace } from '../../workspaces/rows';
 import { resolveSessionPersonalOwner } from './personal-resources';
 import { loadSecretReach } from './secret-audience';
 
@@ -64,6 +66,8 @@ export async function ownSecretIdentifiers(input: {
   among: readonly string[];
 }): Promise<string[]> {
   if (input.among.length === 0) return [];
+  // AD88: a guest has no own secrets. A value of theirs, or one named for them, adds nothing outside the agent's grant.
+  if (await isGuest(input.projectId, input.accountId ?? null, input.personId)) return [];
   const rows = await db
     .select({ secretId: projectSecrets.secretId, identifier: projectSecrets.identifier, ownerUserId: projectSecrets.ownerUserId, active: projectSecrets.active })
     .from(projectSecrets)
@@ -96,6 +100,13 @@ export async function ownSecretIdentifiers(input: {
     allTheirs.set(key, (allTheirs.get(key) ?? true) && theirs(row));
   }
   return input.among.filter((id) => delivered.has(id) && allTheirs.get(id.toUpperCase()) === true);
+}
+
+/** Whether `personId` is on the guest tier of `projectId` (AD88); the account is read from the workspace when not given. */
+async function isGuest(projectId: string, accountId: string | null, personId: string): Promise<boolean> {
+  const account = accountId ?? (await accountKeyOfWorkspace(projectId));
+  // A workspace with no row grants no one their own secrets.
+  return account ? userIsGuestIn(personId, account, projectId) : true;
 }
 
 /**

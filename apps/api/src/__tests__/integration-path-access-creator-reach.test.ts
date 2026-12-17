@@ -4,8 +4,10 @@
  * creates through a create permission, but may not write, gives (Drive-style
  * Access Plan AD89; Strix findings 6 and 7 of PR #14665).
  *
- * One workspace with `path_access` on: the root imports `agents/` and
- * `connectors/`. Principals: CREATOR, a member (it holds
+ * One workspace with `path_access` on, in the one-file layout (AD91): the
+ * root imports `agents/` and each connector's own file
+ * (`connectors/<slug>/connector.yaml`). A new connector is its own file and
+ * its import entry, which asks `project.connector.create`. Principals: CREATOR, a member (it holds
  * `project.agent.create` and `project.connector.create`) who also reads files
  * and pushes; READER, the same and `project.secret.read`. Neither holds
  * `project.agent.write` or `project.connector.write`. A workspace secret
@@ -37,6 +39,7 @@ const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/
 const archiveStore = await import('../config-releases/store');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
 const { agentFile, personWithId } = await import('./helpers/path-access-fixtures');
+const { listConfigGrants } = await import('../iam/path-access');
 
 const fake = fakePlatinum();
 const cache = createLocalGitUpstream('path-access-creator-reach');
@@ -60,20 +63,49 @@ const connectorFile = (slug: string, secret: string | null) =>
     '',
   ].join('\n');
 
+/** A connector's own file (AD91). */
+const own = (slug: string) => `connectors/${slug}/connector.yaml`;
+
 const CONFIG: Record<string, string> = {
-  'kortix.yaml': ['default_agent: worker', 'imports:', '  - agents/', '  - connectors/', ''].join('\n'),
+  'kortix.yaml': ['default_agent: worker', 'imports:', '  - agents/', `  - ${own('example-base')}`, ''].join('\n'),
   'agents/worker.yaml': agentFile('worker', 'The sessions agent.'),
-  'connectors/base.yaml': connectorFile('example-base', null),
+  [own('example-base')]: connectorFile('example-base', null),
 };
 
 let w: Workspace;
 let creator = '';
+let creatorId = '';
 let reader = '';
 /** A second creator with no open suggestion: the connector route reads kortix.yaml through a suggestion and joins it. */
 let routeCreator = '';
 
 async function save(bearer: string, path: string, content: string) {
-  const body = { base: fx.headOf(w), message: `synthetic: ${path}`, files: [{ path, content }], removes: [] };
+  return saveFiles(bearer, [{ path, content }]);
+}
+
+/**
+ * A new connector, as AD91 lays it out: its own file, and its entry in the
+ * root's `imports:`. A held one is closed after it is read: every such change
+ * writes `kortix.yaml`, and an open suggestion of the same author would make
+ * the author's next one 409 `held_change_overlap`.
+ */
+async function addConnector(bearer: string, slug: string, content: string) {
+  const root = fx.fileAtHead(w, 'kortix.yaml')!;
+  const entry = `  - ${own(slug)}\n`;
+  const withEntry = root.includes(entry) ? root : root.replace('  - agents/\n', `  - agents/\n${entry}`);
+  const result = await saveFiles(bearer, [
+    { path: 'kortix.yaml', content: withEntry },
+    { path: own(slug), content },
+  ]);
+  if (result.outcome === 'held' && result.crId) {
+    const closed = await call({ ...w, token: bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${result.crId}/close`, {});
+    expect(closed.status).toBe(200);
+  }
+  return result;
+}
+
+async function saveFiles(bearer: string, files: Array<{ path: string; content: string }>) {
+  const body = { base: fx.headOf(w), message: `synthetic: ${files.map((f) => f.path).join(', ')}`, files, removes: [] };
   const r = await call({ ...w, token: bearer }, 'POST', `/v1/projects/${w.projectId}/config/changes`, body);
   return {
     status: r.status,
@@ -96,7 +128,8 @@ beforeAll(async () => {
     .update(projects)
     .set({ metadata: { experimental: { config_volume: true, change_request_automerge: true, path_access: true } } })
     .where(eq(projects.projectId, w.projectId));
-  creator = (await personWithId(w, { actions: READS }, 'creator')).bearer;
+  const made = await personWithId(w, { actions: READS }, 'creator');
+  [creator, creatorId] = [made.bearer, made.userId];
   reader = (await personWithId(w, { actions: [...READS, 'project.secret.read'] }, 'reader')).bearer;
   routeCreator = (await personWithId(w, { actions: READS }, 'route-creator')).bearer;
   const secret = await call(w, 'POST', `/v1/projects/${w.projectId}/secrets`, { name: 'EXAMPLE_TOKEN', value: 'synthetic-value', strategy: 'broker', consumer: 'connector' });
@@ -164,16 +197,33 @@ describe('the author of a suggestion beyond their reach does not accept it with 
 
 describe('a new connector binds only a secret its creator may read (finding 7)', () => {
   test('CREATOR (no project.secret.read): a new connector that binds EXAMPLE_TOKEN → held; a new one with no secret → saved', async () => {
-    const bound = await save(creator, 'connectors/bound.yaml', connectorFile('example-bound', 'EXAMPLE_TOKEN'));
+    const bound = await addConnector(creator, 'example-bound', connectorFile('example-bound', 'EXAMPLE_TOKEN'));
     expect(bound).toMatchObject(HELD);
     expect(bound.reason).toContain('Connector "example-bound" uses the secret EXAMPLE_TOKEN, which its author may not read.');
-    expect(fx.fileAtHead(w, 'connectors/bound.yaml')).toBeFalsy();
-    expect(await save(creator, 'connectors/made.yaml', connectorFile('example-made', null))).toMatchObject(APPLIED);
+    expect(fx.fileAtHead(w, own('example-bound'))).toBeFalsy();
+    expect(await addConnector(creator, 'example-made', connectorFile('example-made', null))).toMatchObject(APPLIED);
+  });
+
+  test('B3 seam (AD89 with AD91): CREATOR, who holds project.connector.create and no write, adds a connector through its own file and its import entry → saved; CREATOR manages that file only', async () => {
+    expect(fx.fileAtHead(w, own('example-made'))).toContain('slug: example-made');
+    expect(fx.fileAtHead(w, 'kortix.yaml')).toContain(`  - ${own('example-made')}\n`);
+    const mine = (await listConfigGrants(w.projectId)).filter((g) => g.principalType === 'user' && g.principalId === creatorId).map((g) => `${g.path} ${g.level}`);
+    expect(mine).toContain('/Config/connectors/example-made/connector.yaml manage');
+    expect(mine.filter((row) => row.startsWith('/Config/connectors/') && !row.startsWith('/Config/connectors/example-made/connector.yaml '))).toEqual([]);
+    expect(mine.filter((row) => row.startsWith('/Config/connectors ') || row.startsWith('/Config ') || row.startsWith('/Config/connectors/example-made '))).toEqual([]);
+    // A connector is its own file and its import entry: any other new file in the folder, or the own file with no
+    // entry, is no create, and asks write there.
+    for (const path of ['connectors/example-made/notes.md', own('example-loose')]) {
+      const stray = await save(creator, path, 'connectors:\n  - slug: example-loose\n    provider: mcp\n    url: https://tools.example.test/mcp\n');
+      expect([path, stray.status, stray.outcome]).toEqual([path, 202, 'held']);
+      expect(fx.fileAtHead(w, path)).toBeFalsy();
+      expect((await call({ ...w, token: creator }, 'POST', `/v1/projects/${w.projectId}/change-requests/${stray.crId}/close`, {})).status).toBe(200);
+    }
   });
 
   test("CREATOR binds EXAMPLE_TOKEN on a later save of their own connector file → held; the file keeps no secret", async () => {
-    expect(await save(creator, 'connectors/made.yaml', connectorFile('example-made', 'EXAMPLE_TOKEN'))).toMatchObject(HELD);
-    expect(fx.fileAtHead(w, 'connectors/made.yaml')).not.toContain('EXAMPLE_TOKEN');
+    expect(await save(creator, own('example-made'), connectorFile('example-made', 'EXAMPLE_TOKEN'))).toMatchObject(HELD);
+    expect(fx.fileAtHead(w, own('example-made'))).not.toContain('EXAMPLE_TOKEN');
   });
 
   test('a creator through POST /connectors (create-only): the route binds no secret; a binding asks the binding route (project.connector.write)', async () => {
@@ -181,18 +231,20 @@ describe('a new connector binds only a secret its creator may read (finding 7)',
       call({ ...w, token: routeCreator }, 'POST', `/v1/connectors/projects/${w.projectId}/connectors`, { slug, name: slug, provider: 'mcp', url: 'https://tools.example.test/mcp', auth });
     expect((await add('example-route-plain', { type: 'none' })).status).toBe(200);
     expect((await add('example-route-bound', { type: 'bearer', secret: 'EXAMPLE_TOKEN' })).status).toBe(200);
-    const root = fx.fileAtHead(w, 'kortix.yaml')!;
-    expect(root).toContain('example-route-bound');
-    expect(root).not.toContain('EXAMPLE_TOKEN');
+    // AD91: the route writes each connector into its own file and the root's import entry.
+    expect(fx.fileAtHead(w, 'kortix.yaml')).toContain(`  - ${own('example-route-bound')}\n`);
+    expect(fx.fileAtHead(w, own('example-route-plain'))).toContain('slug: example-route-plain');
+    expect(fx.fileAtHead(w, own('example-route-bound'))).toContain('slug: example-route-bound');
+    expect(fx.fileAtHead(w, own('example-route-bound'))).not.toContain('EXAMPLE_TOKEN');
   });
 
   test('Strix review 4: CREATOR adds a channel connector through a config save → held, as the connector route refuses it; an MCP one saves', async () => {
     const channel = ['connectors:', '  - slug: example_channel', '    provider: channel', '    platform: slack', ''].join('\n');
-    const held = await save(creator, 'connectors/channel.yaml', channel);
+    const held = await addConnector(creator, 'example_channel', channel);
     expect(held).toMatchObject(HELD);
     expect(held.reason).toContain('Connector "example_channel" uses the provider channel, which only a connector administrator adds.');
-    expect(fx.fileAtHead(w, 'connectors/channel.yaml')).toBeNull();
-    expect(await save(creator, 'connectors/plain.yaml', connectorFile('example-plain', null))).toMatchObject(APPLIED);
+    expect(fx.fileAtHead(w, own('example_channel'))).toBeNull();
+    expect(await addConnector(creator, 'example-plain', connectorFile('example-plain', null))).toMatchObject(APPLIED);
   });
 
   test('Strix review 5: a creator through POST /connectors takes no reserved slug padded with spaces (400) and no built-in connector slug (409)', async () => {
@@ -209,16 +261,16 @@ describe('a new connector binds only a secret its creator may read (finding 7)',
   test('Strix review 5: CREATOR declares a built-in connector slug, or the slug of a connector row with no kortix.yaml entry, through a config save → held each', async () => {
     const { kortixAgentMcpUrl } = await import('../connectors/kortix-agent/host');
     const toolbox = ['connectors:', '  - slug: kortix_toolbox', '    provider: mcp', `    url: ${kortixAgentMcpUrl('toolbox')}`, '    auth:', '      type: none', ''].join('\n');
-    const held = await save(creator, 'connectors/toolbox.yaml', toolbox);
+    const held = await addConnector(creator, 'kortix_toolbox', toolbox);
     expect(held).toMatchObject(HELD);
     expect(held.reason).toContain('Connector "kortix_toolbox" takes the name of a built-in, reserved or existing connector');
     await db.insert(connectors).values({ projectId: w.projectId, accountId: w.accountId, slug: 'example-desk', name: 'Desk', providerType: 'computer', config: {} });
-    expect(await save(creator, 'connectors/desk.yaml', connectorFile('example-desk', null))).toMatchObject(HELD);
-    expect(fx.fileAtHead(w, 'connectors/toolbox.yaml')).toBeNull();
-    expect(fx.fileAtHead(w, 'connectors/desk.yaml')).toBeNull();
+    expect(await addConnector(creator, 'example-desk', connectorFile('example-desk', null))).toMatchObject(HELD);
+    expect(fx.fileAtHead(w, own('kortix_toolbox'))).toBeNull();
+    expect(fx.fileAtHead(w, own('example-desk'))).toBeNull();
   });
 
   test('READER (project.secret.read, the value open to them): the same binding saves', async () => {
-    expect(await save(reader, 'connectors/read.yaml', connectorFile('example-read', 'EXAMPLE_TOKEN'))).toMatchObject(APPLIED);
+    expect(await addConnector(reader, 'example-read', connectorFile('example-read', 'EXAMPLE_TOKEN'))).toMatchObject(APPLIED);
   });
 });

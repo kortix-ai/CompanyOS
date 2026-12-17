@@ -315,11 +315,27 @@ describe('requiredManifestActions: a one-file import entry asks its collection (
   const own = { before: new Set<string>(), after: new Set<string>() };
   const base = 'default_agent: alpha\nimports:\n  - agents/\n';
 
-  test('path_access on: adding `triggers/` asks trigger.create, removing it trigger.delete; a connector file asks connector.write', () => {
+  test('path_access on: adding `triggers/` asks trigger.create, removing it trigger.delete; a connector file asks connector.create to add, write to remove (AD89)', () => {
     expect(requiredManifestActions(base, `${base}  - triggers/\n`, 'kortix.yaml', own)).toEqual(['project.trigger.create']);
     expect(requiredManifestActions(`${base}  - triggers/\n`, base, 'kortix.yaml', own)).toEqual(['project.trigger.delete']);
-    expect(requiredManifestActions(base, `${base}  - connectors/synthetic-crm/connector.yaml\n`, 'kortix.yaml', own)).toEqual(['project.connector.write']);
+    expect(requiredManifestActions(base, `${base}  - connectors/synthetic-crm/connector.yaml\n`, 'kortix.yaml', own)).toEqual(['project.connector.create']);
+    expect(requiredManifestActions(`${base}  - connectors/synthetic-crm/connector.yaml\n`, base, 'kortix.yaml', own)).toEqual(['project.connector.write']);
     expect(requiredManifestActions(base, `${base}  - environments/\n`, 'kortix.yaml', own)).toEqual(['project.sandbox.write']);
+  });
+
+  test('AD89: a connector file added beside a write the change also asks takes the write alone; a create is never dropped by the section filter', () => {
+    const added = `${base}  - connectors/synthetic-crm/connector.yaml\n`;
+    // Removing one connector file and adding another: the removal asks the write, which also makes the create.
+    expect(requiredManifestActions(`${base}  - connectors/old/connector.yaml\n`, added, 'kortix.yaml', own)).toEqual(['project.connector.write']);
+    // Adding a trigger folder and a connector file: each collection's action.
+    expect(requiredManifestActions(base, `${added}  - triggers/\n`, 'kortix.yaml', own).sort()).toEqual(['project.connector.create', 'project.trigger.create']);
+  });
+
+  test('AD89: path_access on, adding the agent folder entry asks agent.create and removing it agent.write; flag off, both agent.write', () => {
+    const root = 'default_agent: alpha\n';
+    expect(requiredManifestActions(root, `${root}imports:\n  - agents/\n`, 'kortix.yaml', own)).toEqual(['project.agent.create']);
+    expect(requiredManifestActions(`${root}imports:\n  - agents/\n`, root, 'kortix.yaml', own)).toEqual(['project.agent.write']);
+    expect(requiredManifestActions(root, `${root}imports:\n  - agents/\n`, 'kortix.yaml')).toEqual(['project.agent.write']);
   });
 
   test('any other import entry, or the flag off, still asks settings.write', () => {

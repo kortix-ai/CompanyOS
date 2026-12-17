@@ -31,6 +31,12 @@
  * - A person-only secret subject with no agent (the colleague access check)
  *   gets the guest verdict, so a guest resolves no open value.
  *
+ * B6 (#14667, AD97) beside AD88:
+ * - A guest has no own secrets in a session: a value of theirs, or one named
+ *   for them, adds nothing outside the agent's grant.
+ * - A chat thread whose policy admits every workspace member who posts
+ *   (`project_open`) admits no guest: the owner approves a guest by name.
+ *
  * Every fixture is synthetic (`example.test`).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -40,6 +46,8 @@ import {
   accountMembers,
   auditEventsAll,
   bots,
+  chatThreadParticipants,
+  projectSecrets,
   projectSessionGrants,
   projectSessionGroupMembers,
   projectSessionGroups,
@@ -54,7 +62,9 @@ import { filterSessionRecipients, loadSessionAccessRows, mayPromptSessions, mayS
 import { auditSearchOpenToSql } from '../projects/lib/private-work';
 import { botFolderGrantsFor } from '../projects/lib/bots/memory';
 import { sessionSharedThroughSpace } from '../projects/lib/session-group-viewer';
-import { listResolvedProjectSecrets, writeSharedProjectSecret } from '../projects/secrets';
+import { encryptProjectSecret, listResolvedProjectSecrets, writeSharedProjectSecret } from '../projects/secrets';
+import { ownSecretIdentifiers } from '../projects/lib/session-own-secrets';
+import { ensureSlackThreadParticipant } from '../channels/slack/participants';
 import { createAccountToken } from '../repositories/account-tokens';
 import { flushAuditEvents, recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
@@ -356,6 +366,39 @@ describe('a person-only secret subject with no agent gets the guest verdict (Str
   test('a member resolves the open value; a guest does not', async () => {
     expect(await names(MEMBER)).toContain('SYNTHETIC_OPEN_KEY');
     expect(await names(GUEST)).not.toContain('SYNTHETIC_OPEN_KEY');
+  });
+});
+
+describe('B6 beside AD88: a guest has no own secrets and joins no thread session open to every member', () => {
+  test('a value of their own outside the agent grant: the member\'s counts as theirs, the guest\'s does not', async () => {
+    const own = (userId: string) => ({ projectId: sole.project_id, identifier: 'SYNTHETIC_OWN_KEY', name: 'SYNTHETIC_OWN_KEY', ownerUserId: userId, valueEnc: encryptProjectSecret(sole.project_id, 'synthetic-own') });
+    await db.insert(projectSecrets).values([own(MEMBER), own(GUEST)]);
+    const ownOf = (personId: string, accountId: string | null) => ownSecretIdentifiers({ projectId: sole.project_id, accountId, personId, among: ['SYNTHETIC_OWN_KEY'] });
+    expect(await ownOf(MEMBER, sole.account_id)).toEqual(['SYNTHETIC_OWN_KEY']);
+    expect(await ownOf(GUEST, sole.account_id)).toEqual([]);
+    // The delivery sites that name no account (the sandbox env) read it from the workspace.
+    expect(await ownOf(GUEST, null)).toEqual([]);
+  });
+
+  test('a Slack thread with the project_open policy: a member who posts is admitted; a guest gets no grant and waits for the owner', async () => {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, createdBy: CREATOR, sessionId, branchName: sessionId, visibility: 'private' });
+    const join = (userId: string, slackUserId: string) =>
+      ensureSlackThreadParticipant({
+        projectId: sole.project_id, teamId: 'T_GUEST_CLOSURES', threadId: `${sessionId}.thread`, sessionId,
+        sessionOwnerId: CREATOR, sessionMetadata: null, channelPolicy: 'project_open', slackUserId, actorUserId: userId,
+      });
+    const granted = async (userId: string) =>
+      (await db.select().from(projectSessionGrants).where(and(eq(projectSessionGrants.sessionId, sessionId), eq(projectSessionGrants.principalId, userId)))).length > 0;
+    try {
+      expect(await join(MEMBER, 'U_MEMBER')).toBe(true);
+      expect(await granted(MEMBER)).toBe(true);
+      expect(await join(GUEST, 'U_GUEST')).toBe(false);
+      expect(await granted(GUEST)).toBe(false);
+    } finally {
+      await db.delete(chatThreadParticipants).where(eq(chatThreadParticipants.platformTeamId, 'T_GUEST_CLOSURES'));
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, sessionId));
+    }
   });
 });
 

@@ -88,6 +88,10 @@ mock.module('../channels/core/person-only-secrets', () => ({
   KEEPS_TO_OWNER_DECISION: 'This session holds secrets only you may use, so no one else can join it.',
 }));
 
+// AD88: whether the poster is a guest, who joins only when the owner approves them by name (channels/core/guest-admission.ts).
+let guest = false;
+mock.module('../channels/core/guest-admission', () => ({ joinsOnlyByName: async () => guest }));
+
 const { ensureTeamsThreadParticipant, decideTeamsThreadJoin, policyFromMetadata, normalizeConversationPolicy } = await import(
   '../channels/teams/participants'
 );
@@ -119,6 +123,7 @@ beforeEach(() => {
   deciderMayWork = true;
   keepsToOwner = false;
   keepsToOwnerAsked.length = 0;
+  guest = false;
 });
 
 afterAll(() => mock.restore());
@@ -132,6 +137,17 @@ describe('ensureTeamsThreadParticipant', () => {
   test('project_open (default): a linked member is granted and allowed', async () => {
     expect(await ensureTeamsThreadParticipant(base)).toEqual({ allowed: true });
     expect(ops).toEqual(['insert']);
+  });
+
+  test('project_open, a guest (AD88): no grant; the owner is asked, as under owner_approval', async () => {
+    guest = true;
+    selectQueue = [[]];
+    const v = await ensureTeamsThreadParticipant(base);
+    expect(v.allowed).toBe(false);
+    if (!v.allowed) expect(v.notice).toMatch(/asked the session owner/);
+    // The participant read and its pending row, as under owner_approval: no session grant is written.
+    expect(ops).toEqual(['select', 'insert']);
+    expect(cards).toHaveLength(1);
   });
 
   test('owner_only: refused with a notice for the requester', async () => {

@@ -1799,8 +1799,12 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   if (unread) return { refused: unread, access: true, holdable: true };
   // A connector that binds a secret beyond the writer's reach, or uses a provider only an administrator adds, is no
   // create: it asks `project.connector.write`.
+  // AD91: a new connector's own file takes section rights, so this is where its creator is held: the refusal says why.
   const writeOnly = beyond?.binding || beyond?.provider ? new Set([PROJECT_ACTIONS.PROJECT_CONNECTOR_CREATE]) : undefined;
-  return sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFileOf(before, after, root), writeOnly);
+  const held = await sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFileOf(before, after, root), writeOnly);
+  return held && writeOnly && beyond && held.refused.action === PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE
+    ? { ...held, refused: { ...held.refused, error: `${held.refused.error}${reachWords(beyond)}` } }
+    : held;
 }
 
 /**
@@ -1904,19 +1908,16 @@ function reachWords(beyond: CreatorReachExcess): string {
   return ` ${what} The manage its author holds from creating a file does not cover that (AD89).`;
 }
 
-/** The create permission of each kind {@link createdKindOf} names (AD89). */
-const CREATE_ACTION = {
-  agent: PROJECT_ACTIONS.PROJECT_AGENT_CREATE,
-  connector: PROJECT_ACTIONS.PROJECT_CONNECTOR_CREATE,
-} as const;
-
 /**
  * Drive-style Access Plan AD89 (refines AD44): the paths of a change that a
  * person creates through a create permission, so their level asks nothing.
  * A path counts when the base holds no file there (`statesAt` reads null), it is
- * a new agent's file or prompt or a new file in the `connectors` folder
- * ({@link createdKindOf}), and the writer holds `project.agent.create` or
- * `project.connector.create`. The caller asks this only for a change within
+ * a new agent's file or prompt ({@link createdKindOf}), and the writer holds
+ * `project.agent.create`. A new connector is no path here (AD91): its own
+ * file, written with its import entry, takes section rights
+ * ({@link sectionFiles}), where its entry asks `project.connector.create`; any
+ * other new file in the `connectors` folder is no connector and asks its
+ * level. The caller asks this only for a change within
  * the writer's own reach ({@link beyondCreatorReach}): one beyond it creates
  * nothing and keeps every need. Only a person and a session that acts as
  * its person create this way; an agent writer keeps its own rule (B5). The
@@ -1936,15 +1937,9 @@ async function createdByPermission(
   const newAgents = new Set(
     input.planned.files.filter((f) => agentOfTree(treePath(f.path, root)) !== null && isNew(f.path)).map((f) => levelTreePath(f.path, root)),
   );
-  const candidates = needs.filter((n) => !n.shared && !n.declares && isNew(n.path)).flatMap((n) => {
-    const kind = createdKindOf(n.path, root);
-    if (kind === 'agent' && !newAgents.has(levelTreePath(n.path, root))) return [];
-    return kind ? [{ path: n.path, kind }] : [];
-  });
-  if (candidates.length === 0) return created;
-  const may = new Map<'agent' | 'connector', boolean>();
-  for (const kind of new Set(candidates.map((c) => c.kind))) may.set(kind, await allowed(CREATE_ACTION[kind]));
-  for (const c of candidates) if (may.get(c.kind)) created.add(c.path);
+  const candidates = needs.filter((n) => !n.shared && !n.declares && isNew(n.path) && createdKindOf(n.path, root) === 'agent' && newAgents.has(levelTreePath(n.path, root)));
+  if (candidates.length === 0 || !(await allowed(PROJECT_ACTIONS.PROJECT_AGENT_CREATE))) return created;
+  for (const c of candidates) created.add(c.path);
   return created;
 }
 

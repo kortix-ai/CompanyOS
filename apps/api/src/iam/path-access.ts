@@ -109,7 +109,7 @@
  */
 import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { iamRoles, roleAssignments, type AgentGrant } from '@kortix/db';
-import { AGENT_FILES_DIR, excludedNamesV3, grantedNamesV3, isEveryGrant, KORTIX_SKILL_PREFIX, KORTIX_TOOL_NAMES, kortixToolRef, parseManifestText, RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS } from '@kortix/manifest-schema';
+import { AGENT_FILES_DIR, excludedNamesV3, grantedNamesV3, isEveryGrant, KORTIX_SKILL_PREFIX, KORTIX_TOOL_NAMES, kortixToolRef, parseManifestText, RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS, resourceFileEntry } from '@kortix/manifest-schema';
 import { parse as parseYaml } from 'yaml';
 import {
   adminReaches,
@@ -127,7 +127,7 @@ import {
 import { type ConfigFolder, configFolderOf, configRelativePath } from '../shared/config-folders';
 import { db, withDbTransaction } from '../shared/db';
 import type { TokenBinding } from '../types';
-import { PROJECT_ACTIONS } from './actions';
+import { CREATE_SATISFIED_BY, PROJECT_ACTIONS } from './actions';
 import { actingTokenBinding, type Actor, type Credential } from './actor';
 import { AGENT_DEFAULT_CEILING } from './agent-principal';
 import { assignRole, revokeAssignment, SYSTEM_ACTOR } from './assignments';
@@ -2256,14 +2256,6 @@ export function fileAgents(path: string, tree: string, f: Pick<WriteLevelFacts, 
 }
 
 /**
- * Drive-style Access Plan AD89: what creating config path `path` makes, for
- * the create permissions. `agent`: an agent file, or a file whose level is an
- * agent file's (its prompt, {@link levelTreePath}). `connector`: a file in the
- * `connectors` folder, from the repository root or beside root manifest
- * `root` (AD91 puts each connector in `connectors/<name>/connector.yaml`).
- * Null: no create permission covers it.
- */
-/**
  * AD89 (Strix findings 6 and 7): the write action of each kind a person may
  * create. A person who holds it is out of the creator reach rule
  * (config-source/creator-reach.ts): they may give an agent any line and bind
@@ -2274,9 +2266,18 @@ export const CREATOR_WRITE_ACTION: Readonly<Record<'agent' | 'connector', string
   connector: PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
 };
 
+/**
+ * Drive-style Access Plan AD89: what creating config path `path` makes, for
+ * the create permissions. `agent`: an agent file, or a file whose level is an
+ * agent file's (its prompt, {@link levelTreePath}). `connector`: a
+ * connector's own file beside root manifest `root`
+ * (`connectors/<slug>/connector.yaml`, AD91: manifest-schema
+ * `resourceFileEntry`); any other file in the `connectors` folder is no
+ * connector. Null: no create permission covers it.
+ */
 export function createdKindOf(path: string, root: string): 'agent' | 'connector' | null {
   if (agentOfTree(levelTreePath(path, root)) !== null) return 'agent';
-  return configFolderOf(path) === 'connectors' || configFolderOf(configRootRelative(path, root)) === 'connectors' ? 'connector' : null;
+  return resourceFileEntry(root, 'connectors', path) !== null ? 'connector' : null;
 }
 
 /** One path of a change and the level its change needs: write, or manage (AD13: an agent file whose permission lines change). */
@@ -2570,7 +2571,13 @@ export async function requirementShortfall(req: SuggestionRequirements, f: Sugge
     ...(f.general ? { general: f.general } : {}),
   });
   if (unread) return { tree: unread.tree, need: 'read', level: unread.level };
-  for (const action of req.actions) if (!(await f.may(action))) return { action };
+  for (const action of req.actions) {
+    if (await f.may(action)) continue;
+    // AD89: a create the accepter's write also makes (`CREATE_SATISFIED_BY`).
+    const writer = CREATE_SATISFIED_BY.get(action);
+    if (writer && (await f.may(writer))) continue;
+    return { action };
+  }
   return null;
 }
 

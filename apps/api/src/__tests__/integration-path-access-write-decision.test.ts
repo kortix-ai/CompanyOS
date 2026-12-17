@@ -208,6 +208,16 @@ describe('path_access on: the level decides between a save and a suggestion (A3.
     }
   });
 
+  test("AD85 (Strix review 17): a My Kortix session another person reaches creates no agent directly: a new agent file is a suggestion (202)", async () => {
+    const w = await workspace();
+    const session = await fx.myKortixSession(w, w.owner);
+    await db.update(projectSessions).set({ visibility: 'project', reachedByOthersAt: new Date() }).where(eq(projectSessions.sessionId, session.sessionId));
+    const made = { path: 'agents/made-in-shared.yaml', content: agentFile('made-in-shared', 'Made in a shared My Kortix.').replace('secrets: []', 'secrets: all') };
+    const held = await change(w, session.bearer.token, [made]);
+    expect(held.status).toBe(202);
+    expect(fx.fileAtHead(w, 'agents/made-in-shared.yaml')).toBeFalsy();
+  });
+
   test('AD29: a root section edit by a member with only that section right: 200; the /Config level does not gate the root', async () => {
     const w = await workspace();
     const settings = await personWithId(w, { actions: [...READS, 'project.settings.write'] }, 'settings');

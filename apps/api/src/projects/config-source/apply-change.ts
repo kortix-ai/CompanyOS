@@ -2062,6 +2062,8 @@ async function createdByPermission(
 ): Promise<Set<string>> {
   const created = new Set<string>();
   if (input.principal.kind !== 'person' && input.principal.kind !== 'borrowed') return created;
+  // AD85 (Strix review 17): a My Kortix session another person reaches is capped at read, so it creates nothing directly.
+  if (input.principal.kind === 'borrowed' && input.principal.othersReach) return created;
   // `statesAt`: a path the base does not hold reads null; a file too large to read is `[null, null, mode]` and exists.
   const isNew = (path: string) => input.atBase.has(path) && input.atBase.get(path) === null;
   // A new agent: its agent file is new. Its prompt file is new with it; a prompt added to an existing agent is no create.
@@ -3093,11 +3095,12 @@ async function creatorOf(
 ): Promise<ConfigCreator | null> {
   const c = actor.credential;
   if (opts.system || c.kind === 'sandbox') return null;
-  const { kind } = await principal();
+  const { kind, othersReach } = await principal();
   if (kind === 'person') return { type: 'user', id: actor.userId };
   // AD89 with `path_access` on: a My Kortix session creates a new agent or connector file for the person who started
   // it (`createdByPermission`), so that person manages the new file. Flag off: no creator, as before.
-  if (kind === 'borrowed') return on ? { type: 'user', id: actor.userId } : null;
+  // AD85 (Strix review 17): a session another person reaches creates nothing directly, so it names no creator.
+  if (kind === 'borrowed') return on && othersReach !== true ? { type: 'user', id: actor.userId } : null;
   const serviceAccountId = c.kind === 'agent_session' || c.kind === 'service_account' ? c.serviceAccountId : null;
   return serviceAccountId ? { type: 'agent', id: serviceAccountId } : null;
 }

@@ -193,26 +193,30 @@ function remoteServerOf(spec: { url: string | null; endpoint: string | null; spe
 }
 
 /**
- * Strix review 14: the first connector a session's config save points at a
- * server no person approved, as the connector route asks an agent caller
+ * Strix reviews 14 and 15: the first connector a session's config save points
+ * at a server no person approved, as the connector route asks an agent caller
  * (connectors/routes/custom-source.ts `customSourceRefusal`): a `base_url`
  * the change sets or moves (it redirects every call of the profile, the
- * stored credential included), a repository `spec`, or a remote `url`,
- * `endpoint` or `spec` the change sets that no connector of the workspace
- * has and the catalogue does not publish (an MCP URL). Null: every server
- * the change names is approved.
+ * stored credential included), a repository `spec` it sets, a repository
+ * spec file it writes (`written`: the file's `servers` are the connector's
+ * server), or a remote `url`, `endpoint` or `spec` the change sets that no
+ * connector of the workspace has and the catalogue does not publish (an MCP
+ * URL). Null: every server the change names is approved.
  */
 export async function connectorServerBeyondAgent(
   projectId: string,
   beforeText: string | null,
   afterText: string | null,
+  written: ReadonlySet<string> = new Set(),
 ): Promise<{ connector: string; server: string } | null> {
   const before = new Map(connectorSpecsOf(beforeText).map((spec) => [spec.slug, spec]));
+  const repoPath = (path: string) => path.replace(/^(\.\/|\/)+/, '');
+  const writes = new Set([...written].map(repoPath));
   let known: Set<string> | null = null;
   for (const spec of connectorSpecsOf(afterText)) {
     const prior = before.get(spec.slug);
-    const repository = spec.spec !== (prior?.spec ?? null) ? repositorySpecOf({ spec: spec.spec }) : null;
-    if (repository) return { connector: spec.slug, server: repository };
+    const file = repositorySpecOf({ spec: spec.spec });
+    if (file && (spec.spec !== (prior?.spec ?? null) || writes.has(repoPath(file)))) return { connector: spec.slug, server: file };
     if (spec.baseUrl && spec.baseUrl !== (prior?.baseUrl ?? null)) return { connector: spec.slug, server: spec.baseUrl };
     const server = remoteServerOf(spec);
     if (!server || (prior && prior.provider === spec.provider && remoteServerOf(prior) === server)) continue;

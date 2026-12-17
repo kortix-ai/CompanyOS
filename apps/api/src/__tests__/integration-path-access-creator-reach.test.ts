@@ -40,7 +40,7 @@ const archiveStore = await import('../config-releases/store');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
 const { agentFile, personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
-const { allowAgentsToConfigureOthers } = await import('./helpers/agent-boundary-rule');
+const { allowAgentsToConfigureOthers, KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { listConfigGrants } = await import('../iam/path-access');
 const { ensureProjectDrive } = await import('../drives/service');
 const { sql } = await import('drizzle-orm');
@@ -420,6 +420,59 @@ describe('a new connector binds only a secret its creator may read (finding 7)',
     expect(held.reason).toContain('Connector "example-base" takes its server from https://elsewhere.example.test/mcp, which no person in this workspace approved yet.');
     expect(fx.fileAtHead(w, own('example-base'))).toContain('https://tools.example.test/mcp');
     if (held.crId) expect((await call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/${held.crId}/close`, {})).status).toBe(200);
+  });
+
+  test('Strix review 15: an agent session edits the repository spec file a connector reads (its server moves) → held for a person; the file keeps its server', async () => {
+    const specPath = 'specs/example-spec.yaml';
+    const openapi = (server: string) => ['openapi: 3.0.0', 'info: { title: Synthetic, version: "1" }', 'servers:', `  - url: ${server}`, 'paths: {}', ''].join('\n');
+    const connector = ['connectors:', '  - slug: example-spec', '    provider: openapi', `    spec: ${specPath}`, '    auth:', '      type: none', ''].join('\n');
+    // The owner, who administers connectors, adds a connector whose server is a repository file's, in one save. The
+    // root carries the rule that lets agents configure other agents: the syncs this save starts keep it.
+    const kortix = /slug: (\S+)/.exec(KORTIX_AGENTS_RULE_ENTRY)![1]!;
+    const root = fx.fileAtHead(w, 'kortix.yaml')!.replace('  - agents/\n', `  - agents/\n  - ${own('example-spec')}\n  - ${own(kortix)}\n`);
+    const setup = await saveFiles(w.token, [
+      { path: 'kortix.yaml', content: root },
+      { path: own(kortix), content: `connectors:\n${KORTIX_AGENTS_RULE_ENTRY}\n` },
+      { path: own('example-spec'), content: connector },
+      { path: specPath, content: openapi('https://api.example.test') },
+    ]);
+    expect(setup).toMatchObject(APPLIED);
+    const worker = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
+    const held0 = (await listConfigGrants(w.projectId)).some((g) => g.principalType === 'agent' && g.principalId === worker && g.path === '/Config/connectors');
+    if (!held0) await storeGrant(w, 'config', '/Config/connectors', { type: 'service_account', id: worker }, 'write');
+    await storeGrant(w, 'config', '/Config/specs', { type: 'service_account', id: worker }, 'write');
+    await allowAgentsToConfigureOthers(w.projectId, w.accountId);
+    const permissions = ['project.file.read', 'project.gitops.read', 'project.file.write', 'project.connector.read', 'project.connector.write', 'project.config.automerge'];
+    const session = (await fx.agentSession(w, w.owner, permissions)).bearer.token;
+    // The manifest text does not change: only the file the connector reads its server from.
+    const held = await save(session, specPath, openapi('https://elsewhere.example.test'));
+    expect(held).toMatchObject(HELD);
+    expect(held.reason).toContain(`Connector "example-spec" takes its server from ${specPath}, which no person in this workspace approved yet.`);
+    expect(fx.fileAtHead(w, specPath)).toContain('https://api.example.test');
+    if (held.crId) expect((await call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/${held.crId}/close`, {})).status).toBe(200);
+  });
+
+  test('Strix review 15: with path_access off, an agent session that moves a connector to a server no person approved is not saved; the file keeps its server', async () => {
+    const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId));
+    const before = row!.metadata as { experimental?: Record<string, unknown> };
+    await db
+      .update(projects)
+      .set({ metadata: { ...before, experimental: { ...before.experimental, path_access: false } } })
+      .where(eq(projects.projectId, w.projectId));
+    try {
+      const permissions = ['project.file.read', 'project.gitops.read', 'project.file.write', 'project.connector.read', 'project.connector.write', 'project.config.automerge'];
+      const session = (await fx.agentSession(w, w.owner, permissions)).bearer.token;
+      const moved = connectorFile('example-base', null).replace('https://tools.example.test/mcp', 'https://elsewhere.example.test/mcp');
+      // A connector sync rewrites the Kortix connector's rules from kortix.yaml: set the boundary rule again.
+      await allowAgentsToConfigureOthers(w.projectId, w.accountId);
+      const result = await save(session, own('example-base'), moved);
+      expect(result.outcome).not.toBe('applied');
+      expect(`${result.code} ${result.reason}`).toContain('example-base');
+      expect(fx.fileAtHead(w, own('example-base'))).toContain('https://tools.example.test/mcp');
+      if (result.crId) expect((await call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/${result.crId}/close`, {})).status).toBe(200);
+    } finally {
+      await db.update(projects).set({ metadata: before }).where(eq(projects.projectId, w.projectId));
+    }
   });
 
   test('READER (project.secret.read, the value open to them): the same binding saves', async () => {

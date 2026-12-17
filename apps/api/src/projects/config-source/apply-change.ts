@@ -261,8 +261,10 @@ import {
   unreadTree,
   writeLevel,
   type ConfigAccessFacts,
+  type ConfigPrincipalKind,
   CONFIG_TREE_ROOT,
   configGrantGranters,
+  configPrincipalKindOf,
   CREATOR_WRITE_ACTION,
   type ReadAdded,
   type SuggestionRequirements,
@@ -1568,6 +1570,10 @@ async function checkChange(
     ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal(), remains, callerText, named, baseFiles }, grantsBefore, grantsAfter)
     : await todaysAccessRefusal(before, after, planned, ask, grantsBefore, grantsAfter, manifestPath);
   if (access) return access;
+  // Strix reviews 14 and 15: a session points no connector at a server no person approved, as on the connector route.
+  // Here, so every save path asks it: `path_access` on or off, the config volume or git.
+  const server = await serverRefusal(await configPrincipalKindOf(actor), projectId, before, after, new Set(changedPaths(planned)));
+  if (server) return { refused: server, access: true, holdable: true };
   // Check 4, `path_access` on: a private account an agent's `accounts` gains needs its owner (account-owner.ts).
   // Before the ceiling, which refuses every agent's change of `accounts`: a held change names who must accept it.
   if (principal && owner !== 'system') {
@@ -1832,9 +1838,6 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   // AD39: read on each skill and file the change gives an agent, at any level the writer has. Held like a level refusal.
   const unread = await readRefusal(input, root, allowed);
   if (unread) return { refused: unread, access: true, holdable: true };
-  // Strix review 14: a session points no connector at a server no person approved, as on the connector route.
-  const server = await serverRefusal(input);
-  if (server) return { refused: server, access: true, holdable: true };
   // A connector that binds a secret beyond the writer's reach, or uses a provider only an administrator adds, is no
   // create: it asks `project.connector.write`.
   // AD91: a new connector's own file takes section rights, so this is where its creator is held: the refusal says why.
@@ -1846,20 +1849,27 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
 }
 
 /**
- * Strix review 14: a session's save (an agent's, or one that acts as its
- * person) that points a connector at a server no person approved
- * (creator-reach.ts `connectorServerBeyondAgent`) is held for a person who
- * manages connectors, as the connector route refuses an agent caller
- * (`custom_connector_needs_human`). A person's own save, an accepted
+ * Strix reviews 14 and 15: a session's save (an agent's, or one that acts as
+ * its person: `kind`) that points a connector at a server no person approved
+ * (creator-reach.ts `connectorServerBeyondAgent`), the repository spec file
+ * a connector reads its server from included (`written`), is held for a
+ * person who manages connectors, as the connector route refuses an agent
+ * caller (`custom_connector_needs_human`). A person's own save, an accepted
  * suggestion included, is that approval.
  */
-async function serverRefusal(input: AccessInput): Promise<ConfigChangeRefused | null> {
-  if (input.principal.kind !== 'agent' && input.principal.kind !== 'borrowed') return null;
-  const beforeText = input.before.manifest?.content ?? null;
-  const afterText = input.after.manifest?.content ?? null;
-  if (beforeText === afterText) return null;
+async function serverRefusal(
+  kind: ConfigPrincipalKind,
+  projectId: string,
+  before: CompiledVersion,
+  after: CompiledVersion,
+  written: ReadonlySet<string>,
+): Promise<ConfigChangeRefused | null> {
+  if (kind !== 'agent' && kind !== 'borrowed') return null;
+  const beforeText = before.manifest?.content ?? null;
+  const afterText = after.manifest?.content ?? null;
+  if (beforeText === afterText && written.size === 0) return null;
   const { connectorServerBeyondAgent } = await import('./creator-reach');
-  const beyond = await connectorServerBeyondAgent(input.project.projectId, beforeText, afterText);
+  const beyond = await connectorServerBeyondAgent(projectId, beforeText, afterText, written);
   if (!beyond) return null;
   return refused(
     403,

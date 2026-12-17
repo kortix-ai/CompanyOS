@@ -3,6 +3,8 @@ import { normalizeDrivePath } from '../../drives/access';
 import { assertDriveFilesFit, assertDriveWriteFits, forgetDriveUsage } from '../../drives/limits';
 import { noteDriveWrite } from '../../drives/conflicts';
 import { type RecordedDriveCopies, copyAllows, copyListed, copyShowsDir, recordedDriveCopies } from '../../drives/own-files';
+import { pathWithinFolder } from '../../drives/folders';
+import { projectDriveState } from '../../drives/project-folder';
 import {
   type DriveRow,
   type RecordedDriveMount,
@@ -10,6 +12,7 @@ import {
   authorizedSyncMounts,
   driveVolume,
   getDrive,
+  listFolderListRows,
   openVolumeFor,
   readDriveVolume,
   sessionDriveNotes,
@@ -163,6 +166,18 @@ async function driveFor(
   const drive = await getDrive(driveId);
   if (!drive || drive.accountId !== scope.accountId) return refuse(c, 404, 'Drive not found');
   return { drive, path, scope };
+}
+
+/**
+ * Decision AD82, `path_access` on: a "Can list" row on `path` or below it is
+ * sharing, and a session never changes sharing (drives/routes.ts
+ * `sharingTakenAlong`). So a box neither moves nor deletes such a folder: a
+ * person who manages it does, in Files. A refusal, or null.
+ */
+async function refuseListedFolder(c: Ctx, drive: DriveRow, path: string): Promise<Response | null> {
+  if (!drive.projectId || !(await projectDriveState(drive.projectId)).pathAccess) return null;
+  if (!(await listFolderListRows(drive)).some((r) => pathWithinFolder(r.path, path))) return null;
+  return refuse(c, 403, 'This folder is shared ("Can list"): a person who manages it moves or deletes it in Files');
 }
 
 async function storage<T>(c: Ctx, op: () => Promise<T>): Promise<T | Response> {
@@ -466,6 +481,8 @@ export function registerSessionDriveSyncRoutes(): void {
     const dst = await driveFor(c, 'write', typeof body?.dst === 'string' ? body.dst : undefined);
     if (dst instanceof Response) return dst;
     if (src.path === '/' || dst.path === '/') return refuse(c, 400, 'Invalid path');
+    const listed = await refuseListedFolder(c, src.drive, src.path);
+    if (listed) return listed;
     const r = await storage(c, () => writeDriveVolume(src.drive, (volume) => moveVolumeFile(volume, src.path, dst.path)));
     if (r instanceof Response) return r;
     noteDriveWrite(src.drive.driveId);
@@ -476,6 +493,8 @@ export function registerSessionDriveSyncRoutes(): void {
     const got = await driveFor(c, 'write', c.req.query('path'));
     if (got instanceof Response) return got;
     if (got.path === '/') return refuse(c, 400, 'The drive root cannot be removed');
+    const listed = await refuseListedFolder(c, got.drive, got.path);
+    if (listed) return listed;
     // `expect`: the version the box saw when it decided to delete. A change on
     // the drive since then is kept: the delete answers 409 and the box pulls it back.
     const r = await storage(c, () =>

@@ -250,6 +250,19 @@ describe('a workspace that started closed (AD55)', () => {
     expect(await listedFor(w)).toEqual([roleId!]);
     expect(await listedFor((await fx.myKortixSession(w, w.owner)).bearer)).toEqual([roleId!]);
     expect(await listedFor(await reached(w.owner))).toEqual([]);
+
+    // A role row at read: the person reads and lists by it in Files; a reached session reads by the workspace's rows
+    // only (AD85), never by its person's role.
+    await setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path: '/Config/commands', principal: { type: 'role', id: roleId! }, level: 'read', source: 'manual', grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const inFiles = async (as: Workspace) => {
+      const content = await call(as, 'GET', `/v1/drives/${driveId}/files/content?path=${encodeURIComponent('/Config/commands/report.md')}`);
+      const folder = await call(as, 'GET', `/v1/drives/${driveId}/files?path=${encodeURIComponent('/Config/commands')}`);
+      const entries = (folder.body.entries ?? []) as Array<{ path: string; access: string }>;
+      return [content.status === 200, entries.filter((e) => e.access === 'read').map((e) => e.path)];
+    };
+    expect(await inFiles(fx.as(w, plain.bearer))).toEqual([true, ['/Config/commands/report.md']]);
+    expect(await inFiles(plainReached)).toEqual([false, []]);
   });
 
   test("a person reads through an agent only what the agent reads under its own rules: a workspace rule that blocks or asks its file read, or the agent turned off, reads nothing through it (AD83)", async () => {

@@ -28,7 +28,9 @@ import { renameAccountOfSoleProject } from '../lib/workspace-name';
 import { normalizeProjectIcon } from '../lib/project-icon';
 import { normalizeProjectGlyph } from '../lib/project-glyph';
 import { workspaceIdParam } from '../../shared/route-params';
+import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
 import { requestConfigWriter } from '../../middleware/config-writer';
+import { servedManifestGrants } from '../agents/grants';
 import { heldBodyOf } from '../lib/config-save';
 import { HELD_CHANGE_RESPONSE } from '../lib/held-change-response';
 import type { AppEnv } from '../../types';
@@ -267,6 +269,19 @@ export async function patchProjectRecord(c: Context<AppEnv>): Promise<Response> 
     }
   }
   if (manifest.path) updates.manifestPath = manifest.path;
+  // Another default branch or root path makes another manifest the one every
+  // session runs, and no save of it was compared: the grant ceiling of a
+  // manifest save compares it with the one served now, so the writer gives
+  // no agent more than it holds.
+  const nextBranch = defaultBranch ? validateRef(defaultBranch) : loaded.row.defaultBranch;
+  const nextPath = manifest.path ?? loaded.row.manifestPath;
+  if (nextBranch !== loaded.row.defaultBranch || nextPath !== loaded.row.manifestPath) {
+    const [before, after] = await Promise.all([
+      servedManifestGrants(loaded.row),
+      servedManifestGrants({ ...loaded.row, defaultBranch: nextBranch, manifestPath: nextPath }),
+    ]);
+    await assertNoGrantEscalation(c, loaded.actor, projectId, before, after);
+  }
   if ('secret_default_strategy' in body) {
     const strategy = body.secret_default_strategy;
     if (typeof strategy !== 'string' || !(SECRET_STRATEGIES as readonly string[]).includes(strategy)) {

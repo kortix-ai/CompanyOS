@@ -204,9 +204,10 @@ export interface CallerBeyond {
  * {@link assertCallerGivesOnlyWhatItHolds}. So no way to change an agent file
  * through Kortix (the agent page, a Files save, the CLI, a merge) gives an
  * agent more than its writer holds. A `git push` to the default branch is not
- * read here. My Kortix is not asked: its grant is the platform's, not the
- * file's, and a session of it never exceeds the person who launched it
- * (`authorize` 5a).
+ * read here. My Kortix counts as an agent like any other: turning it on
+ * (`builtin_agents.my_kortix`) gives its platform grant, every action, and a
+ * run nobody drives acts as its own service account, at its role or the
+ * default ceiling (`authorize` 5a), never capped by a person.
  */
 export async function kortixPermissionsBeyondCaller(
   actor: Actor,
@@ -219,7 +220,6 @@ export async function kortixPermissionsBeyondCaller(
     allPermissions: AGENT_DEFAULT_CEILING,
     before,
     after,
-    skip: isMyKortixAgentName,
   });
   return found && { agent: found.target, action: toWorkspaceAction(found.action), governance: found.governance };
 }
@@ -229,6 +229,9 @@ export function callerBeyondMessage(beyond: CallerBeyond): string {
   const lacks = `You do not hold ${beyond.action} yourself`;
   if (beyond.governance) {
     return `${lacks}, so you cannot leave kortix.yaml with no agent in its agents map: every agent would then run with no restriction. Only a writer that holds every agent action may.`;
+  }
+  if (isMyKortixAgentName(beyond.agent)) {
+    return `${lacks}, so you cannot turn on My Kortix (builtin_agents.my_kortix): it holds every action an agent may hold. Only a writer that holds every agent action may.`;
   }
   if (beyond.agent === DEFAULT_TARGET) {
     return `${lacks}, so you cannot make a default session run with it: default_agent would then name no enabled agent, or an agent whose grant you do not hold.`;

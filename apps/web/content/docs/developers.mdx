@@ -9275,7 +9275,7 @@ An assignment is the one grant record: one principal (`user`, `group`, `service_
 | `permissions.list(accountId)` · `permissions.forRole(…)` | The permission catalog (`action`, `scope_type`, `resource_type`, `delegable`, `description`, `area`, `level`, `implies`) · one role's permissions. |
 | `roles.list` · `.create` · `.update` · `.setPermissions` · `.remove` · `.usage` | Custom roles. Without the account's `rbac` entitlement the API returns `402 entitlement_required`. |
 | `groups.list` · `.get` · `.create` · `.update` · `.remove` · `groups.members.list` · `.add` · `.remove` | Groups and their members. |
-| `agentIdentities(accountId)` | Agent principals, to bind a role to an agent. An agent holds a workspace role, as a person does: a project role (`manager`, `member`) or a custom role. It never holds an account role (`owner`, `admin`): 400. `agent-default` ("Default for agents") is the reach of an agent with no role: every permission an agent may hold. |
+| `agentIdentities(accountId)` | Agent principals, to bind a role to an agent. An agent holds a workspace role, as a person does: a project role (`manager`, `member`) or a custom role. It never holds an account role (`owner`, `admin`): 400. `agent-default` ("Default for agents") is the reach of an agent with no role: every permission an agent may hold. Only a person changes an agent's role: a session that acts as an agent gets `403 agent_role_person_only`. A revoke, or an expiry, that leaves an agent with a role holding none needs a writer who holds every action an agent may hold (`403 grant_exceeds_own_access`): give the new role first, then revoke the old one. |
 | `oauthClients.list` · `.get` · `.create` · `.update` · `.rotateSecret` · `.remove` | Sign in with Kortix clients. The API returns the secret once, on `create` and on `rotateSecret`. |
 | `can(accountId, userId, { action, resourceType?, resourceId? })` · `canBatch(accountId, userId, probes)` | Whether a principal may do one action · many actions in one request, answers in input order. An unknown action returns `400`. |
 
@@ -10191,4 +10191,9 @@ one agent. A save that removes every agent from the `agents` map runs every agen
 writer who holds every action an agent may hold. A save that names `default_agent`, where none was or another agent
 was, gives a `default` session that agent's grant; a save that removes it runs a `default` session with no
 restriction. `workspace.session.list` is an agent's action: no role a person holds carries it. A person who lists
-every session of the workspace (`workspace.members.manage`) may give it.
+every session of the workspace (`workspace.members.manage`) may give it. My Kortix counts as an agent: turning it on
+(`builtin_agents.my_kortix: true`) gives it every action an agent may hold, so it needs a writer who holds them all. A
+change of the workspace's default branch or manifest path makes another manifest the one every session runs, so
+`PATCH /v1/workspaces/<workspace_id>` compares that manifest with the one served now, with the same rule. The file
+editor reads both manifests at the branch tip and commits on that tip only: a branch that moved in between answers
+`409`.

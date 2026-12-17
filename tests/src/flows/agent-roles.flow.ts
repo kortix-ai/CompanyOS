@@ -216,9 +216,10 @@ flow(
     const p = project.id;
     const given: string[] = [];
     try {
-      await ctx.step('commit `boss` and `clerk`, both with every Kortix permission (`policy_sets.kortix` Allow on workspace.*)', async () => {
+      await ctx.step('commit `boss`, which lists setting secrets and changing roles (kortix_permissions, so a role change runs without asking), and `clerk`, with every Kortix permission (`policy_sets.kortix` Allow on workspace.*)', async () => {
         const every = '    policy_sets:\n      kortix:\n        policies:\n          - { match: "workspace.*", action: always_run }\n';
-        await world.writeManifest(manifestOf('iam71', { boss: every, clerk: every }));
+        const boss = '    kortix_permissions: [workspace.secret.write, workspace.members.manage, workspace.member.super_admin.grant]\n';
+        await world.writeManifest(manifestOf('iam71', { boss, clerk: every }));
       });
 
       await ctx.step('the owner gives boss the workspace role `manager` → 201 and clerk the workspace role `member` → 201; the read-back lists each', async () => {
@@ -257,6 +258,35 @@ flow(
 
       await ctx.step('inside member: clerk lists sessions → 200', async () => {
         (await sessionsOf(clerk, p)).status(200);
+      });
+
+      await ctx.step("only a person changes an agent's role: boss (a manager that lists workspace.members.manage and the assignment routes' workspace.member.super_admin.grant) revokes its own manager row, or gives clerk manager → 403 agent_role_person_only each; boss still holds manager, clerk member", async () => {
+        const bossRow = given[0]!;
+        (await boss.client.del(ASSIGNMENT, { params: { accountId: team.id, assignmentId: bossRow } }))
+          .status(403).body().has('$.code', 'agent_role_person_only');
+        (await boss.client.post(
+          ASSIGNMENTS,
+          { principal_type: 'service_account', principal_id: await world.serviceAccountId('clerk'), role_key: 'manager', scope_type: 'project', scope_id: p },
+          { params: { accountId: team.id } },
+        )).status(403).body().has('$.code', 'agent_role_person_only');
+        const bossRoles = await rolesOf(world, 'boss');
+        if (bossRoles.length !== 1 || bossRoles[0]!.assignment_id !== bossRow || bossRoles[0]!.role_key !== 'manager') fail('boss still holds its manager row', bossRoles);
+        const clerkRoles = await rolesOf(world, 'clerk');
+        if (clerkRoles.length !== 1 || clerkRoles[0]!.role_key !== 'member') fail('clerk still holds only member', clerkRoles);
+      });
+
+      await ctx.step('an agent with no role reaches every agent action, so a project manager (who lacks some) cannot leave boss with none: revoking its only row → 403 grant_exceeds_own_access; giving boss member first (201), then revoking manager → 200; boss holds member', async () => {
+        const manager = await team.addMember('member');
+        await team.grantProjectRole(p, manager.userId!, 'manager');
+        const managerRow = given[0]!;
+        (await ctx.client.as(manager).del(ASSIGNMENT, { params: { accountId: team.id, assignmentId: managerRow } }))
+          .status(403).body().has('$.code', 'grant_exceeds_own_access');
+        if ((await rolesOf(world, 'boss')).length !== 1) fail('boss still holds its manager row', await rolesOf(world, 'boss'));
+        given.push(await giveRole(ctx, world, manager, 'boss', 'member'));
+        (await ctx.client.as(manager).del(ASSIGNMENT, { params: { accountId: team.id, assignmentId: managerRow } })).status([200, 204]);
+        given.splice(given.indexOf(managerRow), 1);
+        const bossRoles = await rolesOf(world, 'boss');
+        if (bossRoles.length !== 1 || bossRoles[0]!.role_key !== 'member') fail('boss holds only member', bossRoles);
       });
 
       await ctx.step('cleanup: the owner revokes both roles → 200; neither agent holds a role row', async () => {
@@ -359,6 +389,8 @@ flow(
       `GET ${FILE_CONTENT}`,
       `PUT ${FILE_CONTENT}`,
       `PUT ${DEFAULT_AGENT}`,
+      'GET /v1/workspaces/:projectId',
+      'PATCH /v1/workspaces/:projectId',
       'GET /v1/accounts/:accountId/iam/agent-identities',
       'GET /v1/connectors/workspaces/:projectId/catalog',
       'GET /v1/workspaces/:projectId/sessions',
@@ -526,6 +558,37 @@ flow(
         await ownerSaves((text) => text.replace(/^agents:\n(?:[ \t]+.*\n|\n)*/m, ''));
         if (/^agents:/m.test(await manifestOnMain(world))) fail('main holds no agents map', 'it still does');
         await world.writeManifest(before, 'iam73: restore the agents');
+      });
+
+      await ctx.step('a project manager cannot turn on My Kortix (every agent action) or make another manifest the root: the file editor saves kortix.yaml with builtin_agents.my_kortix: true → 403 grant_exceeds_own_access; a kortix.yaml that gives auditor workspace.audit.read saves to branch iam73-side (200) and to alt/kortix.yaml, but PATCH default_branch iam73-side, or manifest_path alt/kortix.yaml → 403 grant_exceeds_own_access naming workspace.audit.read; the workspace still serves main:kortix.yaml. The owner PATCHes default_branch iam73-side → 200, and back → 200', async () => {
+        const manager = await team.addMember('member');
+        await team.grantProjectRole(p, manager.userId!, 'manager');
+        // The text and blob id of main:kortix.yaml from the repository itself: the fixture just pushed it.
+        const before = await manifestOnMain(world);
+        const repo = await world.localRepoPath();
+        if (!repo) fail('the project has a local repository', repo);
+        const read = { ref: 'main', content: before, revision: (await git(['--git-dir', repo!, 'rev-parse', 'main:kortix.yaml'])).trim() };
+        const save = (content: string, ref = read.ref, revision = read.revision) =>
+          ctx.client.as(manager).put(FILE_CONTENT, { path: 'kortix.yaml', ref, content, expected_revision: revision }, { params: { projectId: p }, timeoutMs: 60_000 });
+        const myKortixOn = await save(`builtin_agents:\n  my_kortix: true\n${read.content}`);
+        myKortixOn.status(403).body().has('$.code', 'grant_exceeds_own_access');
+        if (!myKortixOn.text().includes('My Kortix')) fail('the refusal names My Kortix', myKortixOn.text());
+        if ((await manifestOnMain(world)) !== before) fail('main is unchanged', 'it moved');
+
+        const widened = read.content.replace(/(\n\s*kortix_permissions:\n(\s*)- workspace\.session\.read\n)/, '$1$2- workspace.audit.read\n');
+        if (widened === read.content) fail('the editor text gains workspace.audit.read', read.content);
+        await git(['--git-dir', repo!, 'branch', 'iam73-side', 'main']);
+        (await save(widened, 'iam73-side')).status(200);
+        await world.commitToMain({ 'alt/kortix.yaml': widened }, 'iam73: a file the manifest does not reach');
+        const settings = (by: Principal, body: Record<string, string>) =>
+          ctx.client.as(by).patch('/v1/workspaces/:projectId', body, { params: { projectId: p }, timeoutMs: 60_000 });
+        for (const body of [{ default_branch: 'iam73-side' }, { manifest_path: 'alt/kortix.yaml' }] as Record<string, string>[]) {
+          (await settings(manager, body)).status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'workspace.audit.read');
+        }
+        (await world.owner.get('/v1/workspaces/:projectId', { params: { projectId: p } }))
+          .status(200).body().has('$.default_branch', 'main').has('$.manifest_path', 'kortix.yaml');
+        (await settings(ctx.P.OWNER, { default_branch: 'iam73-side' })).status(200).body().has('$.default_branch', 'iam73-side');
+        (await settings(ctx.P.OWNER, { default_branch: 'main' })).status(200).body().has('$.default_branch', 'main');
       });
 
       await ctx.step('POST /agents/auditor/grants {kind: kortix_permissions, item: workspace.agent.read} → 200; the key on main gains it', async () => {

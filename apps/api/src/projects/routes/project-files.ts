@@ -524,15 +524,17 @@ export function registerProjectFilesRoutes(): void {
       const syntaxError = body.ref === loaded.row.defaultBranch ? manifestSyntaxErrorOf(path, body.content, loaded.row.manifestPath) : null;
       if (syntaxError) return c.json({ error: syntaxError, code: 'manifest_invalid' }, 409);
       if (target.store === 'volume') return saveFileOnVolume(c, loaded, target.head, path, body.content, body.expected_revision);
-      // The commit lands on the default branch with no merge: the grant ceiling of the shared config save runs here.
-      if (body.ref === loaded.row.defaultBranch) {
-        await assertFileSaveGivesNoGrant(loaded.actor, target.project, body.ref, { path, content: body.content });
-      }
+      // The commit lands on the default branch with no merge: the grant ceiling of the shared config save runs here,
+      // at the branch tip, and the commit lands on that tip only.
+      const checkedTip = body.ref === loaded.row.defaultBranch
+        ? await assertFileSaveGivesNoGrant(loaded.actor, target.project, body.ref, { path, content: body.content })
+        : undefined;
       try {
         const result = await commitFileToBranch(target.project, {
           path, content: body.content, branch: body.ref,
           message: `Edit ${path}`,
           expectedFileRevision: { path, sha: body.expected_revision },
+          ...(checkedTip === undefined ? {} : { expectedCommit: checkedTip }),
         });
         // A commit to a session's own branch: recorded as that session's own
         // move when it wrote it, else a mark on that session (flag on only).

@@ -102,11 +102,14 @@ export function agentRoleLabel(value: RoleValue, roles: readonly IamRole[] | und
 }
 
 /**
- * What changing an agent's role writes: revoke every role row it holds here
- * (an account row too: an agent's service account belongs to one workspace),
- * then create one row of the role, on the account for an account role, else
- * at the project. The default writes the `agent-default` row when the
- * catalog holds it (none otherwise: no row reads the same).
+ * What changing an agent's role writes: one row of the role, on the account
+ * for an account role, else at the project, then revoke every other role row
+ * it holds here (an account row too: an agent's service account belongs to
+ * one workspace). A row that already holds the role stays, and nothing is
+ * created. The default writes the `agent-default` row when the catalog holds
+ * it (none otherwise: no row reads the same). The caller creates before it
+ * revokes: an agent with a role never holds none in between, which only a
+ * writer who holds every agent action may leave it with (403).
  */
 export function agentRoleWrites(
   rows: readonly RoleAssignment[],
@@ -131,7 +134,9 @@ export function agentRoleWrites(
         : role
           ? { principal, scope, roleKey: AGENT_DEFAULT_ROLE_KEY }
           : null;
-  return { revoke: rows.map((r) => r.assignment_id), create };
+  // A second row of one role at one scope is refused (409): the row already there stays.
+  const kept = rows.find((r) => r.scope_type === scope.type && roleValuesEqual(agentRoleValue([r]), next) && (next.kind !== 'none' || create !== null));
+  return { revoke: rows.filter((r) => r !== kept).map((r) => r.assignment_id), create: kept ? null : create };
 }
 
 export interface AgentRole {
@@ -176,8 +181,9 @@ export function useAgentRoles(accountId: string | undefined, projectId: string) 
       // Every role row of the agent, an account row too: its service account belongs to this workspace only.
       const rows = ceilingAssignments(assignments.data, identity.service_account_id, projectId);
       const writes = agentRoleWrites(rows, next, identity.service_account_id, projectId, catalog.data);
-      for (const id of writes.revoke) await revokeAssignment(accountId, id);
+      // Create first: an agent with a role never holds none in between (agentRoleWrites).
       if (writes.create) await createAssignment(accountId, writes.create);
+      for (const id of writes.revoke) await revokeAssignment(accountId, id);
     },
     onSettled: () => {
       void invalidatePermissionProbes(queryClient, { accountId });

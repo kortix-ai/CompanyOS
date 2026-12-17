@@ -18,6 +18,7 @@
  */
 import { and, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { accountGroups, accountMembers, accountMemberships, iamRoleActions, iamRoles, roleAssignments, serviceAccounts } from '@kortix/db';
+import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
 import { HTTPException } from 'hono/http-exception';
 import { db } from '../shared/db';
 // A namespace import with an optional call: unit tests that mock `../shared/db` without `afterDbCommit` still load this module (as cache-invalidation.ts).
@@ -31,7 +32,11 @@ import {
   invalidateIamCacheForUser,
   invalidateIamCacheForProjectResources,
 } from './cache-invalidation';
-import { pendingPrincipalId, type Actor, type PrincipalRef } from './actor';
+import { actingPrincipal, pendingPrincipalId, type Actor, type PrincipalRef } from './actor';
+import { AGENT_DEFAULT_ROLE_KEY } from './agent-default-role';
+import { callerMayGive } from './agent-grant-ceiling';
+import { AGENT_DEFAULT_CEILING } from './agent-principal';
+import { buildDenialError } from './denial-message';
 import { notAnAudienceGrant } from './audience-grants';
 import { notAnOwnFolderGrant } from './own-folder-grant';
 import { projectsView } from '../workspaces/rows';
@@ -312,6 +317,7 @@ export async function assignRole(writer: Writer, accountId: string, input: Assig
   await assertPrincipalExists(accountId, input.principal);
   assertAccountRoleHolder(writer, role, scopeType, input.principal);
   await assertWriterMayAssign(writer, accountId, role, scopeType, scopeId, input.object?.type ?? null);
+  await assertAgentRoleWrite(writer, accountId, { principalType: input.principal.type, principalId: input.principal.id, objectType: input.object?.type ?? null });
   await assertDelegable(role);
 
   // Raw SQL, not the query builder: the identity index is on EXPRESSIONS
@@ -509,6 +515,9 @@ export async function updateAssignment(
     existing.objectType,
   );
   await assertWriterMayAssign(writer, accountId, role, scopeType, scopeId, null);
+  // An expiry, or a move to `agent-default`, ends the row as a role: when it is the agent's last one, the agent then holds none.
+  const endsRole = Boolean(input.expiresAt) || (role.isSystem && role.key === AGENT_DEFAULT_ROLE_KEY);
+  await assertAgentRoleWrite(writer, accountId, existing, endsRole ? existing.assignmentId : null);
   await assertDelegable(role);
 
   const expiresAt = input.expiresAt ? input.expiresAt.toISOString() : null;
@@ -595,6 +604,7 @@ export async function revokeAssignment(
       existing.objectType,
     );
   }
+  await assertAgentRoleWrite(writer, accountId, existing, existing.assignmentId);
   await assertNotLastOwner(accountId, existing);
   await assertNotLastMembership(accountId, existing);
 
@@ -974,8 +984,8 @@ export const CONFIG_ACCESS_VIA_DRIVE = 'config_access_via_drive';
  */
 export const FOLDER_ACCESS_VIA_DRIVE = 'folder_access_via_drive';
 
-/** A row only the Drive access routes change: 403 with `code`. */
-function refuseDriveRow(code: string, error: string): never {
+/** A row this writer may not change here: 403 with `code`. */
+function refuseRow(code: string, error: string): never {
   throw new HTTPException(403, {
     message: error,
     res: new Response(JSON.stringify({ error, code }), {
@@ -996,6 +1006,8 @@ function refuseDriveRow(code: string, error: string): never {
  */
 export async function writerMayChangeRolesOf(writer: Writer, accountId: string, serviceAccountIds: readonly string[]): Promise<boolean> {
   if (writer === SYSTEM_ACTOR || serviceAccountIds.length === 0) return true;
+  // Only a person changes an agent's role ({@link assertAgentRoleWrite}).
+  if (actsAsServiceAccount(writer)) return false;
   const rows = await db
     .select({
       roleId: roleAssignments.roleId,
@@ -1027,6 +1039,75 @@ export async function writerMayChangeRolesOf(writer: Writer, accountId: string, 
   return true;
 }
 
+/** Error code: a session that acts as an agent asked to grant, change or revoke an agent's role, a person's step. */
+export const AGENT_ROLE_PERSON_ONLY = 'agent_role_person_only';
+
+/** True when `writer` acts as a service account: a governed or activated agent session, an agent or bot key, a `kortix_sa_` bearer. */
+function actsAsServiceAccount(writer: Actor): boolean {
+  return actingPrincipal(writer).type === 'service_account';
+}
+
+/**
+ * The rules of an agent's role (AD86): the roles its service account holds
+ * with no object. A role is the agent's ceiling, and an agent that holds none
+ * reaches the default ceiling, every action an agent may hold (`authorize`
+ * step 5a). So:
+ *   - only a person, or a session that acts as one, grants, changes or
+ *     revokes an agent's role, its own or another's: for a session that acts
+ *     as an agent it is a hand-off to a person (403 {@link AGENT_ROLE_PERSON_ONLY});
+ *   - a write that leaves an agent that holds a role with none (`ending` names
+ *     the row it revokes or gives an expiry; `agent-default` and a row that
+ *     expires count as none) asks the writer to hold every action an agent may
+ *     hold, the rule of leaving kortix.yaml with no agent in its agents map
+ *     (403 `grant_exceeds_own_access`).
+ * A role row of a service account that is no agent (a bot, whose authority is
+ * exactly its rows), an object grant, and `SYSTEM_ACTOR` ask nothing here.
+ */
+async function assertAgentRoleWrite(
+  writer: Writer,
+  accountId: string,
+  row: { principalType: string; principalId: string; objectType: string | null },
+  ending: string | null = null,
+): Promise<void> {
+  if (writer === SYSTEM_ACTOR || row.objectType !== null || row.principalType !== 'service_account') return;
+  const [agent] = await db
+    .select({ projectId: serviceAccounts.projectId, agentName: serviceAccounts.agentName })
+    .from(serviceAccounts)
+    .where(and(eq(serviceAccounts.serviceAccountId, row.principalId), eq(serviceAccounts.accountId, accountId)))
+    .limit(1);
+  if (!agent?.agentName || !agent.projectId) return;
+  if (actsAsServiceAccount(writer)) {
+    refuseRow(
+      AGENT_ROLE_PERSON_ONLY,
+      `Changing the role of agent "${agent.agentName}" is a person's step: an agent's role is its ceiling. Ask a person who holds workspace.members.manage to change it on the agent's page, or with POST and DELETE /v1/accounts/:accountId/iam/assignments.`,
+    );
+  }
+  if (ending === null) return;
+  const roles = await db
+    .select({ assignmentId: roleAssignments.assignmentId, expiresAt: roleAssignments.expiresAt })
+    .from(roleAssignments)
+    .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
+    .where(
+      and(
+        eq(roleAssignments.accountId, accountId),
+        eq(roleAssignments.principalType, 'service_account'),
+        eq(roleAssignments.principalId, row.principalId),
+        isNull(roleAssignments.objectType),
+        or(isNull(roleAssignments.expiresAt), gt(roleAssignments.expiresAt, sql`now()`)),
+        or(sql`${iamRoles.accountId} is not null`, ne(iamRoles.key, AGENT_DEFAULT_ROLE_KEY)),
+      ),
+    );
+  if (roles.length === 0 || roles.some((r) => r.assignmentId !== ending && r.expiresAt === null)) return;
+  for (const action of AGENT_DEFAULT_CEILING) {
+    if (await callerMayGive(writer, agent.projectId, action)) continue;
+    throw buildDenialError(
+      action,
+      'grant_exceeds_own_access',
+      `You do not hold ${toWorkspaceAction(action)} yourself, so you cannot leave agent "${agent.agentName}" with no role: an agent with no role reaches every action an agent may hold. Give it another role first. Only a writer that holds every agent action may.`,
+    );
+  }
+}
+
 /**
  * May this writer hand out this role, here?
  *
@@ -1054,13 +1135,13 @@ async function assertWriterMayAssign(
 ): Promise<void> {
   if (writer === SYSTEM_ACTOR) return;
   if (objectType === 'config') {
-    refuseDriveRow(
+    refuseRow(
       CONFIG_ACCESS_VIA_DRIVE,
       'Change or remove access to a config path with PUT or DELETE /v1/drives/:driveId/access: both need manage at the path.',
     );
   }
   if (objectType === 'folder') {
-    refuseDriveRow(
+    refuseRow(
       FOLDER_ACCESS_VIA_DRIVE,
       'Remove access to a Files folder with DELETE /v1/drives/:driveId/access/:grantId, or change it with PUT /v1/drives/:driveId/access: both need manage at the folder.',
     );

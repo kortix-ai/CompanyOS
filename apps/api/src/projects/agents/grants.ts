@@ -4,9 +4,10 @@ import { AgentGrantMap } from '../../iam/agent-grant-map';
 import { MY_KORTIX_AGENT_NAME, isMyKortixAgentName } from '@kortix/shared';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { agentListAllows, canonicalizeGrantActions, canonicalizeGrantConnectors } from '../../iam/agent-scope';
+import type { ConfigStoreProject } from '../config-source';
 import type { GitBackedProject } from '../git';
 import { disabledMyKortixAgentGrant, myKortixAgentGrant, projectBuiltinAgents } from '../lib/my-kortix-agent';
-import { RUNTIME_BUILTIN_AGENTS } from '@kortix/manifest-schema';
+import { RUNTIME_BUILTIN_AGENTS, isManifestSyntaxError } from '@kortix/manifest-schema';
 import { manifestIssueSummary, parseManifestString } from '../manifest-io';
 import { extractAgents, loadProjectAgents } from './parse';
 import type { AgentSpec, LoadedAgents } from './types';
@@ -42,6 +43,16 @@ export async function resolveAgentGrant(
   // of a large repo's branches on a process that had not fetched for 60 s, on
   // the session's credential path (`row+tokens` p50 1.1 s on prod, 2026-10-30).
   return grantFromLoadedAgents(agentName, await loadProjectAgents(project, { forceRefresh: 'tip-proof' }));
+}
+
+/**
+ * The grants of the manifest `project` serves: its config volume's, else the
+ * one at its default branch and manifest path, fetched now. A
+ * settings write that changes either compares the two (`PATCH /workspaces/:id`).
+ */
+export async function servedManifestGrants(project: ConfigStoreProject): Promise<AgentGrantMap> {
+  // A full fetch, as a commit's: a mirror one refresh interval old would compare a stale manifest.
+  return grantsByAgent(await loadProjectAgents(project, { forceRefresh: true }));
 }
 
 /**
@@ -167,7 +178,10 @@ export function grantsByAgent(loaded: LoadedAgents): AgentGrantMap {
  * `grantsByAgent` of a manifest's text (the file at some ref). An absent or
  * empty manifest governs nothing. One that does not parse declares no grants
  * and is governed with the default session denied: the runtime default-denies
- * every agent of an unparseable manifest, so this reading never widens.
+ * every agent of an unparseable manifest, so this reading never widens. Text
+ * that is not YAML runs My Kortix alone, on its platform grant (repair mode,
+ * `loadProjectAgents`), so the reading holds My Kortix too: fixing the file
+ * turns nothing on, and breaking it turns My Kortix on.
  */
 export function grantsOfManifestText(text: string | null): AgentGrantMap {
   if (!text?.trim()) return new AgentGrantMap([], { governed: false, defaultAgent: null, defaultGrant: null });
@@ -175,8 +189,8 @@ export function grantsOfManifestText(text: string | null): AgentGrantMap {
     const manifest = parseManifestString(text);
     // `extractAgents` reads no `builtin_agents`: the switch is read here, as `loadProjectAgents` reads it.
     return grantsByAgent({ ...extractAgents(manifest), builtinAgents: projectBuiltinAgents(manifest.raw) });
-  } catch {
-    return unreadManifestGrants(new AgentGrantMap([], { governed: false, defaultAgent: null, defaultGrant: null }));
+  } catch (error) {
+    return unreadManifestGrants(grantsByAgent({ specs: [], errors: [], defaultAgent: null, builtinAgents: { my_kortix: isManifestSyntaxError(error) } }));
   }
 }
 

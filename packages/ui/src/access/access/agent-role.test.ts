@@ -91,6 +91,12 @@ describe('agentRoleWrites', () => {
   test('the default removes the role rows and creates none', () => {
     expect(agentRoleWrites([row({ assignment_id: 'old' })], { kind: 'none' }, SA, PROJECT)).toEqual({ revoke: ['old'], create: null });
   });
+  test('a row that already holds the role stays: the other rows go, and nothing is created', () => {
+    const rows = [row({ assignment_id: 'm' }), row({ assignment_id: 'b', role_key: 'member' })];
+    expect(agentRoleWrites(rows, { kind: 'builtin', role: 'member' }, SA, PROJECT)).toEqual({ revoke: ['m'], create: null });
+    const withDefault = [row({ assignment_id: 'm' }), row({ assignment_id: 'd', role_key: 'agent-default' })];
+    expect(agentRoleWrites(withDefault, { kind: 'none' }, SA, PROJECT, CATALOG)).toEqual({ revoke: ['m'], create: null });
+  });
   test('the same role again writes nothing', () => {
     expect(agentRoleWrites([row({})], { kind: 'builtin', role: 'manager' }, SA, PROJECT)).toEqual({ revoke: [], create: null });
   });

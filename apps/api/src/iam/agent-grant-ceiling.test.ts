@@ -188,7 +188,7 @@ describe('findPermissionBeyond: a person gives an agent, or the default session,
   const governed = (grants: AgentGrant[], defaultGrant: AgentGrant | null) => new AgentGrantMap(grants.map((g) => [g.agent, g]), { governed: true, defaultGrant });
   const ungoverned = () => new AgentGrantMap([], { governed: false, defaultGrant: null });
   const beyond = (before: Map<string, AgentGrant>, after: Map<string, AgentGrant>, may: (action: string) => boolean = (a) => holds.has(a)) =>
-    findPermissionBeyond({ mayGive: async (action) => may(action), allPermissions: ALL, before, after, skip: (agent) => agent === 'mykortix' });
+    findPermissionBeyond({ mayGive: async (action) => may(action), allPermissions: ALL, before, after });
 
   test('an action added to an agent that the writer lacks: refused, naming the agent and the action', async () => {
     expect(await beyond(governed([narrow], narrow), governed([wide], narrow))).toEqual({ target: 'w', action: 'project.delete', governance: false });
@@ -220,9 +220,11 @@ describe('findPermissionBeyond: a person gives an agent, or the default session,
     expect(await beyond(governed([narrow, wide], narrow), governed([narrow], narrow))).toBeNull();
   });
 
-  test('a skipped agent (My Kortix, whose grant the file does not set) is not compared', async () => {
+  test('My Kortix turned on gives its platform grant (all): the writer must hold every action; left on, nothing is asked', async () => {
     const myKortix = grant('mykortix', { permissions: 'all' });
-    expect(await beyond(governed([narrow], narrow), governed([narrow, myKortix], narrow))).toBeNull();
+    expect(await beyond(governed([narrow], narrow), governed([narrow, myKortix], narrow))).toEqual({ target: 'mykortix', action: 'project.delete', governance: false });
+    expect(await beyond(governed([narrow], narrow), governed([narrow, myKortix], narrow), () => true)).toBeNull();
+    expect(await beyond(governed([narrow, myKortix], narrow), governed([narrow, myKortix], narrow))).toBeNull();
   });
 
   test('maps that do not come from the builder carry no governance: only the agents are compared', async () => {

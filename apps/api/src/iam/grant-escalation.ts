@@ -166,8 +166,8 @@ export interface PermissionBeyond {
  * the same three widenings: each agent's grant, a governed manifest left
  * ungoverned (every agent then runs with no grant, so the writer must hold
  * `allPermissions`), and the grant a `default` session runs with (its
- * `default_agent` named, removed, or pointed at a wider agent). `skip`
- * names an agent whose grant the file does not set (My Kortix).
+ * `default_agent` named, removed, or pointed at a wider agent). My Kortix
+ * counts like any agent: turning it on gives its platform grant.
  */
 export async function findPermissionBeyond(input: {
   mayGive: (action: string) => Promise<boolean>;
@@ -175,7 +175,6 @@ export async function findPermissionBeyond(input: {
   allPermissions: Iterable<string>;
   before: Map<string, AgentGrant>;
   after: Map<string, AgentGrant>;
-  skip?: (target: string) => boolean;
 }): Promise<PermissionBeyond | null> {
   const beyond = async (was: AgentGrant | undefined, now: AgentGrant): Promise<string | null> => {
     const added = grantAdditions(was, now).permissions;
@@ -187,11 +186,10 @@ export async function findPermissionBeyond(input: {
   const governance = input.before instanceof AgentGrantMap && input.after instanceof AgentGrantMap ? { before: input.before.governance, after: input.after.governance } : null;
   if (governance?.before.governed && !governance.after.governed) {
     const action = await beyond(undefined, UNRESTRICTED);
-    const first = [...input.before.keys()].filter((agent) => !input.skip?.(agent)).sort()[0] ?? DEFAULT_TARGET;
+    const first = [...input.before.keys()].sort()[0] ?? DEFAULT_TARGET;
     if (action !== null) return { target: first, action, governance: true };
   }
   for (const [target, grant] of input.after) {
-    if (input.skip?.(target)) continue;
     const action = await beyond(input.before.get(target), grant);
     if (action !== null) return { target, action, governance: false };
   }

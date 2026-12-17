@@ -26,9 +26,9 @@
  * A refusal (403, 404) is an answer: the path works. Only a throw fails it. A
  * failed attempt is retried every `RETRY_MS`; each attempt is cut off after
  * `ATTEMPT_TIMEOUT_MS`. Readiness stays 503 until one attempt passes, so a task
- * that cannot serve never takes traffic. The load balancer marks it unhealthy
- * after 3 failed checks 15 s apart and ECS replaces it; the old tasks keep
- * serving meanwhile (minimum healthy 100 %).
+ * that cannot serve never takes traffic. When it is still unhealthy after the
+ * 120 s grace period (infra/terraform/modules/ecs-api), ECS replaces it; the
+ * old tasks keep serving meanwhile (minimum healthy 100 %).
  */
 import { randomBytes } from 'node:crypto';
 import { config } from '../config';

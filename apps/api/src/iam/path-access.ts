@@ -131,7 +131,7 @@ import { CREATE_SATISFIED_BY, PROJECT_ACTIONS } from './actions';
 import { actingTokenBinding, type Actor, type Credential } from './actor';
 import { AGENT_DEFAULT_CEILING } from './agent-principal';
 import { assignRole, revokeAssignment, SYSTEM_ACTOR } from './assignments';
-import { authorize, type ConfigAudience, configAudienceOf, objectRuleFor, resolvePrincipal, workspaceRoleFor, type ObjectRule, type Verdict } from './authorize';
+import { authorize, type ConfigAudience, configAudienceOf, objectRuleFor, resolvePrincipal, sessionActsForGuest, workspaceRoleFor, type ObjectRule, type Verdict } from './authorize';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { findGrantEscalation } from './grant-escalation';
 import { type KeyScopes, keyScopeAllows } from './key-scope';
@@ -1043,7 +1043,12 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
   const grants = rows.grants;
   // An agent or a service account keeps its live rule (AD43), but its removal of a path a general row names still needs manage.
   // AD82: an agent sees the names the workspace's "Can list" rows show, so it can ask for one (`kortix access ask`).
-  const listed = opts.general && kind === 'agent' ? rows.listed.filter((r) => r.audience === 'workspace').map((r) => r.path) : [];
+  // AD88: not in a session a guest started or drives; a guest sees no name at "Can list".
+  const sessionId = credential.kind === 'agent_session' ? credential.sessionId : (binding?.sessionId ?? null);
+  const listed =
+    opts.general && kind === 'agent' && !(await sessionActsForGuest(actor, sessionId, projectId))
+      ? rows.listed.filter((r) => r.audience === 'workspace').map((r) => r.path)
+      : [];
   const projectGeneral = opts.general ? { projectGeneral: [...rows.general, ...rows.listed], ...(listed.length ? { listed } : {}) } : {};
   if (grants.length === 0) return { kind, grants, projectGrants: grants, ...projectGeneral, ...scoped };
   let subject: FolderSubject;
@@ -1088,7 +1093,8 @@ async function withGeneralAccess(
   const [rows, personAudience] = await Promise.all([listConfigRows(projectId), configAudienceOf(actor, projectId)]);
   // A borrowed session another person reaches acts for no one person and reads nothing at its person's level (AD85):
   // the workspace's rows reach it, as they reach an agent; its person's roles and owner or admin manage do not.
-  const audience: ConfigAudience = othersReach ? { reaches: personAudience.reaches, ownerOrAdmin: false, roleIds: new Set() } : personAudience;
+  // AD88: a guest's session stays a guest's: no general row, no "Can list" row reaches it.
+  const audience: ConfigAudience = othersReach ? { reaches: personAudience.reaches, ownerOrAdmin: false, roleIds: new Set(), guest: personAudience.guest } : personAudience;
   const general = generalAccessFor(audience, rows.general);
   // AD82: the "Can list" rows that reach the caller, by the same audience as a general row.
   const listedPaths = generalAccessFor(audience, rows.listed.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path);

@@ -28,7 +28,7 @@ import { getImpersonationContext } from '../shared/impersonation';
 import { auth, defaultHook, errors, json, makeOpenApiApp } from '../openapi';
 import { actorOf } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
-import { listAccessible } from '../iam/authorize';
+import { listAccessible, sessionActsForGuest, userIsGuestIn } from '../iam/authorize';
 import { visibleDirectory } from '../iam/directory-visibility';
 import {
   agentSessionWorkspaceAllowsRepository,
@@ -411,10 +411,12 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   // A session that acts as its agent has no admin reach while `path_access` is on (AD12).
   const pathAccess = resolveFeatureFlag(project.row.metadata, 'path_access');
   const adminRule = adminRuleReaches({ actor: actor ?? null, bound, pathAccess });
+  // AD88: a guest, and a session a guest drives, sees no name at "Can list".
+  const guest = pathAccess && ((await userIsGuestIn(userId, drive.accountId, projectId)) || (!!actor && (await sessionActsForGuest(actor, bound, projectId))));
   return {
     drive,
     project,
-    listRows: pathAccess ? await listFolderListRows(drive) : [],
+    listRows: pathAccess && !guest ? await listFolderListRows(drive) : [],
     ...(await driveSubjectFor(
       drive,
       userId,
@@ -451,8 +453,9 @@ async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: 
     }),
     listFolderGrants(drive),
     projectPrivateChannelFolders(projectId),
-    // A session sees listed names too (AD82), so its agent can ask for one; it never mounts them.
-    resolveFeatureFlag(project.row.metadata, 'path_access') ? listFolderListRows(drive) : Promise.resolve([]),
+    // A session sees listed names too (AD82), so its agent can ask for one; it never mounts them. AD88: never a session
+    // a guest started, nor one whose token a guest holds.
+    resolveFeatureFlag(project.row.metadata, 'path_access') ? sessionListRows(drive, [session.createdBy, userId]) : Promise.resolve([]),
   ]);
   const principalId = `session:${sessionId}`;
   const reach: FolderGrant[] = plan.mounts.map((m) => ({
@@ -497,6 +500,14 @@ async function loadDrive(c: DriveContext): Promise<Caller> {
   const tokenProjectId = c.get('tokenProjectId');
   if (tokenProjectId && tokenProjectId !== drive.projectId) fail(404, 'Files not found');
   return callerOn(c, drive);
+}
+
+/** The "Can list" rows of `drive` (AD82) for a session, or none when one of `people` is a guest of its project (AD88). */
+async function sessionListRows(drive: DriveRow, people: ReadonlyArray<string | null>): Promise<FolderListRow[]> {
+  for (const person of new Set(people)) {
+    if (person && (await userIsGuestIn(person, drive.accountId, drive.projectId!))) return [];
+  }
+  return listFolderListRows(drive);
 }
 
 /** The caller's access at `path`; 404 for a path they may not see, 403 when they see it but need more. */

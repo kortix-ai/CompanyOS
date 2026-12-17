@@ -1350,8 +1350,18 @@ async function guestSessionBoundaryDenies(
   } else if (!isAdministrationAction(action) && action !== 'project.members.read') {
     return false;
   }
+  return sessionActsForGuest(actor, binding.sessionId, projectId);
+}
+
+/**
+ * AD88: whether a session credential acts for a guest of `projectId`: the
+ * person who launched session `sessionId`, or the person it runs a turn for
+ * (`onBehalfOfUserId`), is a guest there. A session Kortix launched (a
+ * trigger, a channel run) names no person by its launcher.
+ */
+export async function sessionActsForGuest(actor: Actor, sessionId: string | null | undefined, projectId: string): Promise<boolean> {
   const onBehalfOf = actor.credential.kind === 'agent_session' ? (actor.credential.onBehalfOfUserId ?? null) : null;
-  const people = new Set([await sessionLauncherOf(binding.sessionId), onBehalfOf].filter((id): id is string => !!id));
+  const people = new Set([await sessionLauncherOf(sessionId), onBehalfOf].filter((id): id is string => !!id));
   for (const person of people) {
     if (await userIsGuestIn(person, actor.accountId, projectId)) return true;
   }

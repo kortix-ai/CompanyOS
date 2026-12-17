@@ -30,6 +30,7 @@ const REQUESTS = '/v1/workspaces/:projectId/grant-requests';
 const DECIDE = '/v1/workspaces/:projectId/grant-requests/:requestId/decide';
 const ASSIGNMENTS = '/v1/accounts/:accountId/iam/assignments';
 const AGENT_CONFIG = '/v1/workspaces/:projectId/agents/:agentName/config';
+const MEMBER = '/v1/workspaces/:workspaceId/members/:userId';
 
 /** A split config: the root imports `agents/`; two agents and one workflow. */
 const START: Record<string, string> = {
@@ -100,7 +101,7 @@ flow(
     domain: 'drives',
     requires: ['database', 'configVolume'],
     timeoutMs: 180_000,
-    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, `GET ${DRIVES}`, `GET ${FILES}`, `GET ${FILE}`, `PUT ${FILE}`, `GET ${ACCESS}`, `PUT ${ACCESS}`],
+    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, `GET ${DRIVES}`, `GET ${FILES}`, `GET ${FILE}`, `PUT ${FILE}`, `GET ${ACCESS}`, `PUT ${ACCESS}`, `PATCH ${MEMBER}`],
   },
   async (ctx) => {
     const box: { w?: ListWorld } = {};
@@ -151,6 +152,19 @@ flow(
         (await put({ path: '/Sales', principalType: 'user', principalId: s().member.userId, level: 'list' })).status(400).body().has('$.code', 'list_level_general_only');
         (await put({ path: '/Config/workflows', principalType: 'agent', principalId: 'worker', level: 'list' })).status(400).body().has('$.code', 'list_level_general_only');
         (await put({ path: '/Project', principalType: 'workspace', level: 'list' })).status(400).body().has('$.code', 'general_list_not_here');
+      });
+
+      await ctx.step(`AD88: OWNER makes a new member a guest → 200; the guest lists no name at list in / or /Config, and /Sales/plan.md and ${DAILY} → 404 each, never list_only`, async () => {
+        const guest = await s().team.addMember('member');
+        (await s().owner.patch(MEMBER, { role: 'guest' }, { params: { workspaceId: s().project.id, userId: guest.userId! } })).status(200);
+        const asGuest = ctx.client.as(guest);
+        // Each API process caches membership for up to 15 s: the guest's refusal is 404 once the role reaches it.
+        await waitForStatus(() => asGuest.get(FILE, s().at('/Sales/plan.md')), 404);
+        (await asGuest.get(FILE, s().at(DAILY))).status(404);
+        const root = (await asGuest.get(FILES, s().at('/'))).status(200).json<{ entries: Entry[] }>().entries;
+        if (root.some((e) => e.access === 'list')) fail('no name at list for the guest at /', root);
+        const config = await asGuest.get(FILES, s().at('/Config'));
+        if (config.statusCode !== 404) fail('/Config → 404 for the guest', config.text());
       });
     } finally {
       memberCli.dispose();

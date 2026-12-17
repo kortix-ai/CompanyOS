@@ -43,7 +43,8 @@ import {
 } from '../git/files';
 import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser, type ConfigVolumeRequest } from '../lib/access';
-import { assertConfigRead, sessionReadsConfigOnly } from '../lib/http-project-access';
+import { actorOf } from '../../iam/actor';
+import { assertConfigRead, refuseConfigListed, sessionReadsConfigOnly } from '../lib/http-project-access';
 import { resourceDenierAtRef } from '../lib/project-resources';
 import { viewHistoryHides, withViewHides } from '../lib/workspace-git-access';
 import { CommitSchema, projectsApp } from '../lib/app';
@@ -930,7 +931,11 @@ export function registerProjectFilesRoutes(): void {
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
     if (store.kind !== 'git') {
       const denier = await resourceDenierAtRef(denierContext(loaded, projectId, fileRead), servedVersion(store, ref));
-      if (denier?.isDenied(treePath)) return c.json({ error: 'File not found' }, 404);
+      if (denier?.isDenied(treePath)) {
+        // AD82: a file seen by name ("Can list") answers 403 with the access request, never 404.
+        await refuseConfigListed(await actorOf(c, loaded.row.accountId), projectId, loaded.row, treePath);
+        return c.json({ error: 'File not found' }, 404);
+      }
       try {
         const files = volumeFilesOf(store, ref);
         const bytes = Buffer.from(await files.source.readFileBytes(treePath, { at: files.at }));
@@ -1013,7 +1018,11 @@ export function registerProjectFilesRoutes(): void {
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
     if (store.kind !== 'git') {
       const denier = await resourceDenierAtRef(denierContext(loaded, projectId, fileRead), servedVersion(store, ref));
-      if (denier?.isDenied(treePath)) return c.json({ error: 'File not found' }, 404);
+      if (denier?.isDenied(treePath)) {
+        // AD82: a file seen by name ("Can list") answers 403 with the access request, never 404.
+        await refuseConfigListed(await actorOf(c, loaded.row.accountId), projectId, loaded.row, treePath);
+        return c.json({ error: 'File not found' }, 404);
+      }
       try {
         const files = volumeFilesOf(store, ref);
         const bytes = await files.source.readFileBytes(treePath, { at: files.at });

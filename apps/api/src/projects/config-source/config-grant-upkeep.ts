@@ -60,6 +60,7 @@ import {
   type ConfigGrantRow,
   configGrantsOf,
   type GeneralAccessRow,
+  type GeneralListRow,
   levelTreeSources,
   listConfigGrants,
   listConfigRows,
@@ -133,7 +134,7 @@ export interface ConfigGrantUpkeepInput {
 const sourceOf = (g: { source: string }): 'manual' | 'system' | 'seed' => (g.source === 'seed' || g.source === 'system' ? g.source : 'manual');
 
 /** The principal a general access row names in the grant store (AD40): the workspace (`project`, its id the project's) or a role. */
-const generalPrincipal = (r: GeneralAccessRow, projectId: string): { type: ConfigGeneralPrincipalType; id: string } =>
+const generalPrincipal = (r: GeneralAccessRow | GeneralListRow, projectId: string): { type: ConfigGeneralPrincipalType; id: string } =>
   r.audience === 'workspace' ? { type: 'project', id: projectId } : { type: 'role', id: r.roleId! };
 
 /** Keep the config grants in line with a saved change (module doc). */
@@ -236,7 +237,7 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
     const set = (
       path: string,
       principal: { type: FolderPrincipalType | ConfigGeneralPrincipalType; id: string },
-      level: 'read' | 'write' | 'manage',
+      level: 'list' | 'read' | 'write' | 'manage',
       source: 'manual' | 'system' | 'seed',
       grantedBy: string | null = null,
     ) =>
@@ -249,9 +250,11 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
     // A general access row goes as a grant on its path goes (module doc): a leftover, or on a removed path with the flag on.
     // The area folders and the rest's fixed trees hold the seed's per-area levels (AD81): never stale.
     const tops = new Set<string>([...Object.values(CONFIG_TREE), ...configRestTrees(root)]);
-    const stale = (r: GeneralAccessRow) => !tops.has(r.path) && (leftovers.has(r.path) || (input.on && gone.some((p) => pathWithinFolder(r.path, p))));
-    for (const r of rows.general.filter(stale)) await removeConfigGrant(project.accountId, r.grantId);
-    const general = rows.general.filter((r) => !stale(r));
+    // A "Can list" row (AD82) is a general access row too: it goes and moves as they do.
+    const generalRows = [...rows.general, ...rows.listed];
+    const stale = (r: GeneralAccessRow | GeneralListRow) => !tops.has(r.path) && (leftovers.has(r.path) || (input.on && gone.some((p) => pathWithinFolder(r.path, p))));
+    for (const r of generalRows.filter(stale)) await removeConfigGrant(project.accountId, r.grantId);
+    const general = generalRows.filter((r) => !stale(r));
     if (rename) {
       const { fromTree: from, toTree: to } = rename;
       // T16: the new name's service account (kept for the name) may still hold grants from an earlier use of it. The

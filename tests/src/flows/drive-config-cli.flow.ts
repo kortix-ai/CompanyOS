@@ -146,13 +146,15 @@ flow(
       });
 
       const rootPath = '/Config/kortix.yaml';
-      await ctx.step(`OWNER's kortix drive share ${rootPath} --user <email> → exit 0; kortix drive access ${rootPath} → no general access row for everyone, and the person grant`, async () => {
+      await ctx.step(`OWNER's kortix drive share ${rootPath} --user <email> → exit 0; kortix drive access ${rootPath} → everyone at list from /Config (names only, AD82), and the person grant`, async () => {
         const shared = await ownerCli.run(['drive', 'share', rootPath, '--user', email, ...at]);
         check(shared.exitCode === 0 && shared.stdout.includes(`Shared ${rootPath} with ${email} (read)`), 'the share', shared.all);
         const r = await ownerCli.run(['drive', 'access', rootPath, ...at]);
         check(r.exitCode === 0, 'exit 0', r.all);
         check(r.stdout.includes('General access (workspace owners and admins manage every config path):'), 'the general access header', r.all);
-        check(!lines(r.stdout).some((line) => line.startsWith('everyone')), 'no row for everyone in the workspace', r.all);
+        // AD82: everyone in the workspace sees the names in /Config ("Can list") and opens nothing there outside /Config/agents.
+        const everyone = lines(r.stdout).filter((line) => line.startsWith('everyone'));
+        check(everyone.length === 1 && /^everyone\s+Everyone in the workspace\s+list\s+\S+ \(from \/Config\)$/.test(everyone[0]!), 'everyone lists it, from /Config', r.all);
         check(r.stdout.split('\n').some((line) => line.trim().startsWith('person') && line.includes(email) && /\bread\b/.test(line)), 'the person grant at read', r.all);
         // The member reads the config through the level now (PR6e): wait out the 15 s cache.
         await waitForStatus(() => ctx.client.as(member).get(VERSIONS, { params: { projectId: project.id }, query: { limit: 1 } }), 200);

@@ -75,6 +75,7 @@ import {
   configAreaProbe,
   configRestTrees,
   type GeneralAccessRow,
+  type GeneralListRow,
   type GeneralSeedRow,
   generalAccessFor,
   generalSeedRows,
@@ -86,7 +87,9 @@ import {
   liveTopLevels,
   PATH_ACCESS_RECONCILE_KEY,
   PATH_ACCESS_SEED_KEY,
+  generalAccessOn,
   pathAccessGeneralOf,
+  pathAccessListOf,
   pathAccessSeedOf,
   pathAccessStartedClosed,
   type PathLevel,
@@ -97,7 +100,7 @@ import {
   treePath,
   withConfigGrantLock,
 } from '../iam/path-access';
-import type { FolderGrant } from '../drives/folders';
+import { type FolderGrant, generalListFolder } from '../drives/folders';
 import { logger } from '../lib/logger';
 import { activeAgentServiceAccountId, ensureAgentServiceAccount, serviceAccountsAmong } from '../repositories/service-accounts';
 import { groupRows } from '../iam/group-read';
@@ -145,6 +148,20 @@ export interface PathAccessSeedResult {
   general: { inserted: number; updated: number; deleted: number; kept: number; written: boolean };
   /** Dry run only: each person whose stored general access would differ from their live rule at a top folder. */
   generalDiffs?: GeneralAccessDiff[];
+  /** The "Can list" step (AD82, {@link seedListAccess}); absent when it ran before. */
+  list?: ListAccessSeedResult;
+}
+
+/** What the "Can list" step did, or (dry run) would do ({@link seedListAccess}). */
+export interface ListAccessSeedResult {
+  /** `/Config`: `added` a workspace row at "Can list"; `kept` a workspace row there already (any level); `off`: stored general access is off. */
+  config: 'added' | 'kept' | 'off';
+  /** Top-level Files folders that get a row at "Can list" now. */
+  filesAdded: number;
+  /** Top-level Files folders that hold one already. */
+  filesKept: number;
+  /** False for a dry run: nothing written, the marker unchanged. */
+  applied: boolean;
 }
 
 /** One person whose stored general access differs from their live rule at a top folder (the dry run's report). */
@@ -231,7 +248,10 @@ export async function seedPathAccess(
     if (apply) {
       await removeGrants(project, stale);
       await updateProjectRows(eq(projectsView.projectId, project.projectId), {
-        metadata: metadataMerge({ [PATH_ACCESS_SEED_KEY]: { version, at, general: true, ...(closed ? { closed } : {}) } }, [PATH_ACCESS_RECONCILE_KEY]),
+        metadata: metadataMerge(
+          { [PATH_ACCESS_SEED_KEY]: { version, at, general: true, ...(closed ? { closed } : {}), ...(pathAccessListOf(project.metadata) ? { list: true } : {}) } },
+          [PATH_ACCESS_RECONCILE_KEY],
+        ),
       });
     }
     const generalDiffs = apply ? undefined : await generalAccessDiffs(project, root, general ?? (await listGeneralAccess(project.projectId)));
@@ -247,7 +267,9 @@ export async function seedPathAccess(
       ...(generalDiffs ? { generalDiffs } : {}),
     };
   };
-  const result = apply ? await withConfigGrantLock(project.projectId, run) : await run();
+  const seeded = apply ? await withConfigGrantLock(project.projectId, run) : await run();
+  // AD82: the default "Can list" rows, once per workspace (after the marker carries `general`: the config row needs it).
+  const result = pathAccessListOf(project.metadata) ? seeded : { ...seeded, list: await seedListAccess(project, { apply, generalOn: true }) };
   logger.info(
     `[path-access-seed] project ${project.projectId}${apply ? '' : ' (dry run)'}: ${result.agents} agent(s) at ${version}; ${result.inserted} grant(s) added, ${result.updated} changed, ${result.deleted} removed, ${result.kept} kept as a person set them, ${result.pruned} stale grant(s) pruned; general access ${result.general.written ? `${result.general.inserted} row(s) added, ${result.general.updated} changed, ${result.general.deleted} removed, ${result.general.kept} kept` : 'stored before, left as it is'}`,
   );
@@ -284,6 +306,65 @@ export async function startPathAccess(project: ProjectRow, creatorId: string): P
     });
   });
   await updateProjectRows(eq(projectsView.projectId, project.projectId), { metadata: metadataMergeSubtree('experimental', { path_access: true }) });
+}
+
+/**
+ * The "Can list" step (decision AD82), once per workspace: everyone in the
+ * workspace sees the names in `/Config` and in each ordinary top-level
+ * Files folder, and opens nothing there until someone shares it.
+ *
+ * - `/Config`: one workspace row at "Can list" (`seed`), unless the
+ *   workspace holds a row there already, at any level: a higher general
+ *   level stays, and a person's choice stays.
+ * - Files: one workspace row at "Can list" (`seed`) on each top-level
+ *   folder that takes general access (drives/folders.ts
+ *   `generalListFolder`: never a person's own folder, `/Project`, a
+ *   Space's, an agent's or a Bot's), unless it holds one.
+ * - Then the seed marker carries `list: true`, and no later seed runs the
+ *   step again: a manager's "No access" (the row removed) stays. A new
+ *   top-level folder gets its row when it is made (`POST …/files/mkdir`).
+ *
+ * Idempotent: a second run adds nothing. `apply: false` is a dry run: the
+ * counts only. The volume listing runs outside the config grant lock.
+ */
+export async function seedListAccess(project: ProjectRow, opts: { apply?: boolean; generalOn?: boolean } = {}): Promise<ListAccessSeedResult> {
+  const apply = opts.apply !== false;
+  const { findProjectDrive, listFolderListRows, readDriveVolume, setFolderListRow } = await import('../drives/service');
+  const { listVolumeFiles } = await import('../drives/volumes');
+  const drive = await findProjectDrive(project.projectId);
+  const entries = drive ? await readDriveVolume(drive, (volume) => listVolumeFiles(volume, '/', false), () => []) : [];
+  const tops = entries.filter((e) => e.type === 'dir' && generalListFolder(e.path)).map((e) => e.path);
+  const held = new Set((drive ? await listFolderListRows(drive) : []).map((r) => r.path));
+  const filesAdd = tops.filter((path) => !held.has(path));
+  const result: ListAccessSeedResult = { config: 'off', filesAdded: filesAdd.length, filesKept: tops.length - filesAdd.length, applied: apply };
+  const generalOn = opts.generalOn ?? generalAccessOn(project.metadata);
+  const write = async () => {
+    if (generalOn) {
+      const rows = await listConfigRows(project.projectId);
+      const workspaceAtRoot = [...rows.general, ...rows.listed].some((r) => r.audience === 'workspace' && r.path === CONFIG_TREE_ROOT);
+      result.config = workspaceAtRoot ? 'kept' : 'added';
+      if (apply && !workspaceAtRoot) {
+        await setConfigGrant({
+          accountId: project.accountId,
+          projectId: project.projectId,
+          path: CONFIG_TREE_ROOT,
+          principal: { type: 'project', id: project.projectId },
+          level: 'list',
+          source: 'seed',
+          grantedBy: null,
+        });
+      }
+    }
+    if (!apply || !drive) return;
+    for (const path of filesAdd) await setFolderListRow(drive, path, { grantedBy: null, source: 'seed' });
+  };
+  if (apply) await withConfigGrantLock(project.projectId, write);
+  else await write();
+  if (apply) await updateProjectRows(eq(projectsView.projectId, project.projectId), { metadata: metadataMergeSubtree(PATH_ACCESS_SEED_KEY, { list: true }) });
+  logger.info(
+    `[path-access-seed] project ${project.projectId}${apply ? '' : ' (dry run)'}: "Can list" /Config ${result.config}; ${result.filesAdded} top-level folder(s) ${apply ? 'given' : 'would get'} "Can list", ${result.filesKept} had it`,
+  );
+  return result;
 }
 
 /**
@@ -466,7 +547,10 @@ export interface ConfigPruneGround {
  * not check.
  */
 export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, at: ConfigPruneGround): Promise<Array<Pick<FolderGrant, 'grantId' | 'path'>>> {
-  const { grants, general } = await listConfigRows(project.projectId);
+  const rows = await listConfigRows(project.projectId);
+  const grants = rows.grants;
+  // A "Can list" row (AD82) is a general access row too: stale on the same tests.
+  const general = [...rows.general, ...rows.listed];
   const goneRoles = general.length > 0 ? await staleGeneralRows(project, general) : [];
   // The area folders and the rest's trees hold the seed's per-area levels (AD81): never stale, as a top folder never was.
   const tops = new Set<string>([...Object.values(CONFIG_TREE), ...configRestTrees(at.root)]);
@@ -527,7 +611,7 @@ export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 
  * config-grant-upkeep.ts); this prune catches the rest (a removal while the
  * flag was off, a cleanup that failed).
  */
-async function staleGeneralRows(project: Pick<ProjectRow, 'accountId'>, general: readonly GeneralAccessRow[]): Promise<GeneralAccessRow[]> {
+async function staleGeneralRows<R extends GeneralAccessRow | GeneralListRow>(project: Pick<ProjectRow, 'accountId'>, general: readonly R[]): Promise<R[]> {
   const roles = general.filter((r) => r.audience === 'role');
   if (roles.length === 0) return [];
   const [system, custom] = await Promise.all([loadSystemRoles(), accountCustomRoles(project.accountId)]);
@@ -574,8 +658,8 @@ export async function reconcileConfigGrants(project: Pick<ProjectRow, 'accountId
 /** Revoke `grants` that are still live (another write may have taken one already). */
 async function removeGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, grants: readonly Pick<FolderGrant, 'grantId'>[]): Promise<void> {
   if (grants.length === 0) return;
-  const { grants: held, general } = await listConfigRows(project.projectId);
-  const live = new Set<string | undefined>([...held.map((g) => g.grantId), ...general.map((r) => r.grantId)]);
+  const { grants: held, general, listed } = await listConfigRows(project.projectId);
+  const live = new Set<string | undefined>([...held.map((g) => g.grantId), ...general.map((r) => r.grantId), ...listed.map((r) => r.grantId)]);
   for (const g of grants) if (live.has(g.grantId)) await removeConfigGrant(project.accountId, g.grantId!);
 }
 

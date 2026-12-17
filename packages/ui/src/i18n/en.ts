@@ -8892,9 +8892,25 @@ const catalog = {
     "resultDerived": "Kortix decides who can open this folder.",
     "ownFolder": "Their own folder",
     "level": {
+      "list": "Can list",
       "read": "Can view",
       "write": "Can edit",
-      "manage": "Can share"
+      "manage": "Can manage"
+    },
+    "configLevel": {
+      "list": "Can list",
+      "read": "Can view and propose changes",
+      "write": "Can edit and merge without approval",
+      "manage": "Can manage"
+    },
+    "listed": {
+      "mark": "Can list",
+      "hint": "Name only. Request access from its menu.",
+      "title": "Request access to {name}",
+      "fileDescription": "You can see this file's name but not open it. Anyone who manages it can grant access.",
+      "folderDescription": "You can see the names in this folder but not open its content. Anyone who manages it can grant access.",
+      "requestAccess": "Request access",
+      "close": "Close"
     },
     "addAccess": "Add an agent",
     "notGrantable": "This folder holds the tree together and can't be shared. Share a folder inside it.",
@@ -8997,7 +9013,7 @@ const catalog = {
       "addPeopleAgents": "Add people, teams or agents",
       "addPeople": "Add people or teams",
       "resultSpecific": "{count, plural, one {Workspace managers and the one you picked can open this folder.} other {Workspace managers and the # you picked can open this folder.}}",
-      "viewOnly": "Only someone who can share this can change who has access.",
+      "viewOnly": "Only someone who can manage this can change who has access.",
       "noAccess": "No access",
       "everyone": "Everyone in the workspace",
       "everyoneAgentsMeta": "Only the agents each person may use",
@@ -9012,14 +9028,15 @@ const catalog = {
       "panelConfigDescription": "People, teams and agents with access reach this and everything in it. Everyone in the workspace gets the general access level.",
       "panelDescription": "People, teams and agents with access get this folder and everything in it.",
       "agentsLevel": {
-        "read": "Can view the agents they use",
-        "write": "Can edit the agents they use",
-        "manage": "Can share the agents they use"
+        "list": "Can list the agents they use",
+        "read": "Can view and propose changes to the agents they use",
+        "write": "Can edit the agents they use and merge without approval",
+        "manage": "Can manage the agents they use"
       },
       "titleAgentUsers": "Everyone who may use {agent}: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Only someone who can share this can change who has access.",
+      "share_needs_manage": "Only someone who can manage this can change who has access.",
       "level_insufficient": "Your access here doesn't allow this change.",
       "principal_not_accepted": "This can't be shared with that kind of member.",
       "session_cannot_share": "A session can't change who has access. Change it here in Files.",

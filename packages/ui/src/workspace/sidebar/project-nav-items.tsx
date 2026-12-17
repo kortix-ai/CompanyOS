@@ -22,6 +22,7 @@ import Hint from '../../primitives/hint';
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from '../../primitives/sidebar';
 import { useIsMobile } from '../../internal/hooks';
 import { useTranslations } from '../../i18n';
+import { useFeatureFlag } from '@kortix/sdk/react';
 import { DotsThreeOutlineIcon, PlusIcon } from '@phosphor-icons/react';
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
 import {
@@ -273,9 +274,13 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
   const openNewAgent = useOpenNewAgent();
   const isMobile = useIsMobile();
   const { setOpenMobile } = useSidebar();
+  // Agent-centric (`kortix_v2_ux`): Agents is its own row with its own +, so
+  // Customize opens Workspace settings on its first row and has no +. Only a
+  // settled yes switches: while the flag loads the row stays as without it.
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
 
   if (!access.settled || access.tabs.length === 0) return null;
-  const hasAgents = access.tabs.includes('agent');
+  const hasAgents = access.tabs.includes('agent') && !v2;
   const close = () => {
     if (isMobile) setOpenMobile(false);
   };
@@ -366,6 +371,11 @@ export const ProjectBotNavItems = memo(function ProjectBotNavItems({ projectId }
     </>
   );
 });
+
+/** One nav row with its count, for a host that places rows itself (the Spaces sidebar). */
+export function ProjectNavItem({ id, projectId }: { id: NavRowId; projectId: string }) {
+  return <NavItem id={id} projectId={projectId} counts />;
+}
 
 /** The shown rows with Review moved first; a hidden Review stays hidden. */
 export function reviewFirst(rows: readonly NavRowId[]): NavRowId[] {

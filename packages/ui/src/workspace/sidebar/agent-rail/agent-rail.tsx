@@ -2,7 +2,7 @@
 
 import { isMyKortixAgentName, MY_KORTIX_DISPLAY_NAME } from '@kortix/shared';
 import { getProject, primaryAgents, type ProjectConfigSummary } from '@kortix/sdk';
-import { contract, qk, useProjectConfig } from '@kortix/sdk/react';
+import { contract, qk, useFeatureFlag, useProjectConfig } from '@kortix/sdk/react';
 import { ChatsCircleIcon, ListChecksIcon, MagnifyingGlassIcon, NavigationArrowIcon, PlusIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, type ReactNode } from 'react';
@@ -103,9 +103,11 @@ export function AgentRail({
   const reviewCount = useReviewNeedsYouCount(projectId);
   const openNewAgent = useOpenNewAgent();
   const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
+  // `kortix_v2_ux` moves Agents out of Workspace settings (`/admin/agents` opens the Agents grid): open General.
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled;
   const customizeHref =
     access.settled && access.tabs.length > 0
-      ? access.tabs.includes('agent')
+      ? access.tabs.includes('agent') && !v2
         ? adminPath(projectId, 'agents')
         : adminPath(projectId)
       : null;

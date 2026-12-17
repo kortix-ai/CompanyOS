@@ -2115,7 +2115,14 @@
     },
     "tasks": "任务",
     "tasksCount": "任务，{count} 项待处理",
-    "botTemplates": "智能体模板"
+    "botTemplates": "智能体模板",
+    "agentSwitcher": {
+      "switch": "切换智能体"
+    },
+    "spacesTabs": {
+      "label": "侧边栏分区",
+      "reviewEmpty": "没有需要你处理的事项"
+    }
   },
   "dashboard": {
     "title": "仪表板",
@@ -2334,6 +2341,13 @@
       "connectionAria": "{connector} 的连接",
       "currentConnection": "当前连接",
       "default": "默认"
+    },
+    "layers": {
+      "fromAgent": "来自此智能体",
+      "fromYou": "来自你",
+      "addYourAccess": "添加你的访问权限",
+      "fromYouHint": "从下一条消息起适用于此聊天。",
+      "myKortix": "My Kortix 以你的身份工作。你能访问的，它都能访问。"
     }
   },
   "sessionUi": {
@@ -2699,7 +2713,8 @@
     "collapseQueue": "折叠等待中的消息",
     "expandQueue": "展开等待中的消息",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。"
+    "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。",
+    "chatReachTitle": "此聊天可以访问的内容"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12271,7 @@
       "text26ce5a84b480": "撤销会话失败",
       "text26eb1bc45b53": "默认拒绝",
       "text26ecc76c0ce9": "删除此令牌？",
-      "text26ee1166df63": "更改将在下次提示时生效。",
+      "text26ee1166df63": "更改将在下一条消息时生效。",
       "text27042f4e6eca": "右",
       "text270ba743dc3c": "Cron 计划和签名 Webhook 可在无人值守时启动 Kortix 会话。每个触发器都会指定运行它的代理、携带提示模板，并通过人员批准的变更请求提交工作。",
       "text271189ae389a": "开始时间",
@@ -30614,10 +30629,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -30766,7 +30778,8 @@
         "idle": "空闲",
         "archived": "已归档"
       },
-      "search": "搜索智能体"
+      "search": "搜索智能体",
+      "allAgents": "所有智能体和子智能体"
     },
     "header": {
       "settings": "设置",
@@ -30868,6 +30881,17 @@
       "open": "打开任务 {title}，{status}",
       "planning": "正在规划步骤…",
       "earlierSteps": "{count, plural, other {# 个之前的步骤}}"
+    },
+    "sections": {
+      "label": "{name} 的分区",
+      "automations": "自动化",
+      "knowledge": "知识",
+      "connections": "连接",
+      "backToChat": "返回聊天",
+      "loadError": "无法加载此智能体",
+      "retry": "重试",
+      "emptyTitle": "这里没有可设置的内容",
+      "emptyBody": "你无法更改智能体的这一部分。"
     }
   },
   "botTasks": {

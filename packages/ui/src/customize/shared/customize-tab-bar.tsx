@@ -46,6 +46,7 @@ import {
   projectAdminHref,
   sectionLabelKey,
 } from '../project-settings/project-admin-sections';
+import { isV2HiddenAdminSection } from '../../workspace/admin/v2-admin-sections';
 import { receivedDenial } from './capability-access-gate';
 
 const InCustomizeFrame = createContext(false);
@@ -174,10 +175,17 @@ export function CustomizeTabBar({ projectId }: { projectId: string }) {
   const sidebar = useOptionalSidebar();
   const access = useCapabilityAccess(projectId);
   const drives = useFeatureFlag(projectId, 'drives');
+  // Agent-centric (`kortix_v2_ux`): Agents and the agent-level libraries live on each Agent's pages.
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux');
+  const settled = access.settled && !v2.isLoading;
   const allowed = new Set(access.tabs);
 
   const libraries = PROJECT_ADMIN_RESOURCES.filter(
-    (r) => !r.host && (!r.capability || allowed.has(r.capability)) && (r.flag !== 'drives' || drives.enabled),
+    (r) =>
+      !r.host &&
+      (!r.capability || allowed.has(r.capability)) &&
+      (r.flag !== 'drives' || drives.enabled) &&
+      !(v2.enabled && isV2HiddenAdminSection(r.key)),
   );
   const tab = (value: string, href: string, label: string) => (
     <TabsTrigger key={value} value={value} asChild className={TAB_CLASS}>
@@ -199,10 +207,10 @@ export function CustomizeTabBar({ projectId }: { projectId: string }) {
             type="underline"
             underlineSize="md"
             size="lg"
-            className={cn('h-auto w-full justify-start gap-5 border-b-0 px-2', !access.settled && 'invisible')}
-            aria-busy={!access.settled || undefined}
+            className={cn('h-auto w-full justify-start gap-5 border-b-0 px-2', !settled && 'invisible')}
+            aria-busy={!settled || undefined}
           >
-            {allowed.has('agent') ? (
+            {allowed.has('agent') && !v2.enabled ? (
               <>
                 {tab('agents', capabilityTabHref(projectId, 'agent'), tI18nComplete.raw('text279b44d2ab4b'))}
                 {/* Agents are the object everything else is granted to: the rule sets them apart from the libraries. */}

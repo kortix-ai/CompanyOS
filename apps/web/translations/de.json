@@ -2115,7 +2115,14 @@
     },
     "tasks": "Aufgaben",
     "tasksCount": "Aufgaben, {count} warten",
-    "botTemplates": "Agenten-Vorlagen"
+    "botTemplates": "Agenten-Vorlagen",
+    "agentSwitcher": {
+      "switch": "Agent wechseln"
+    },
+    "spacesTabs": {
+      "label": "Sidebar-Abschnitte",
+      "reviewEmpty": "Nichts wartet auf dich"
+    }
   },
   "dashboard": {
     "title": "Dashboard",
@@ -2334,6 +2341,13 @@
       "connectionAria": "Verbindung für {connector}",
       "currentConnection": "Aktuelle Verbindung",
       "default": "Standard"
+    },
+    "layers": {
+      "fromAgent": "Von diesem Agent",
+      "fromYou": "Von Ihnen",
+      "addYourAccess": "Ihren Zugriff hinzufügen",
+      "fromYouHint": "Gilt für diesen Chat ab der nächsten Nachricht.",
+      "myKortix": "My Kortix arbeitet als Sie. Es erreicht alles, was Sie erreichen."
     }
   },
   "sessionUi": {
@@ -2699,7 +2713,8 @@
     "collapseQueue": "Wartende Nachrichten einklappen",
     "expandQueue": "Wartende Nachrichten ausklappen",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "Diese Sitzung hat die Verbindung zu Kortix verloren. Starte eine neue Sitzung, um weiterzumachen."
+    "queuedDisconnected": "Diese Sitzung hat die Verbindung zu Kortix verloren. Starte eine neue Sitzung, um weiterzumachen.",
+    "chatReachTitle": "Was dieser Chat erreichen kann"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12271,7 @@
       "text26ce5a84b480": "Sitzung konnte nicht entzogen werden",
       "text26eb1bc45b53": "Standardmäßig verweigern",
       "text26ecc76c0ce9": "Diesen Token löschen?",
-      "text26ee1166df63": "Änderungen gelten für den nächsten Prompt.",
+      "text26ee1166df63": "Änderungen gelten ab der nächsten Nachricht.",
       "text27042f4e6eca": "rechts",
       "text270ba743dc3c": "Cron-Zeitpläne und signierte Webhooks starten Kortix-Sitzungen, ohne dass jemand anwesend ist. Jeder Trigger benennt den Agenten, als der er ausgeführt wird, enthält eine Prompt-Vorlage und bringt seine Arbeit über einen Change Request ein, den eine Person genehmigt.",
       "text271189ae389a": "Startzeit",
@@ -30614,10 +30629,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "Details zu {name}",
@@ -30766,7 +30778,8 @@
         "idle": "Bereit",
         "archived": "Archiviert"
       },
-      "search": "Agenten durchsuchen"
+      "search": "Agenten durchsuchen",
+      "allAgents": "Alle Agenten und Subagenten"
     },
     "header": {
       "settings": "Einstellungen",
@@ -30868,6 +30881,17 @@
       "open": "Aufgabe {title} öffnen, {status}",
       "planning": "Schritte werden geplant…",
       "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}"
+    },
+    "sections": {
+      "label": "Bereiche von {name}",
+      "automations": "Automationen",
+      "knowledge": "Wissen",
+      "connections": "Verbindungen",
+      "backToChat": "Zurück zum Chat",
+      "loadError": "Dieser Agent konnte nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "emptyTitle": "Hier gibt es nichts einzustellen",
+      "emptyBody": "Du kannst diesen Teil des Agenten nicht ändern."
     }
   },
   "botTasks": {

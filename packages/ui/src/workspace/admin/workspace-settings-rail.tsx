@@ -44,6 +44,16 @@ import { CUSTOMIZE_SECTION_GATE_ACTIONS, isCustomizeSectionVisible, PROJECT_ACTI
 import { useProjectCans, useProjectPageCans, type CanResult } from '../../internal/lib/use-project-can';
 import { useWorkspaceSettingsRailStore, type WorkspaceSettingsRail } from '../../internal/stores/workspace-settings-rail-store';
 import { useUiPathname } from '../../providers/ui-provider';
+import { foldV2AgentsGroup, isV2HiddenAdminSection, V2_HIDDEN_ADMIN_SECTIONS } from './v2-admin-sections';
+
+// The host's admin layout reads these through this module's export.
+export {
+  isV2HiddenAdminSection,
+  V2_HIDDEN_ADMIN_SECTIONS,
+  v2AdminRedirectHref,
+  v2AgentIsBot,
+  v2AgentPageMoves,
+} from './v2-admin-sections';
 
 /**
  * The Workspace settings rail (which sections the caller may open, in their
@@ -127,6 +137,9 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   const evals = useFeatureFlag(projectId, 'evals');
   // Versions lists the config volume's versions: no row while the workspace keeps its config in git.
   const configVolume = useFeatureFlag(projectId, 'config_volume');
+  // Agent-centric (`kortix_v2_ux`): Agents, Skills, Triggers, Events and
+  // Connectors live on each Agent's pages, not here.
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux');
 
   // The account rows: the account hub's own rule, for a member of the
   // workspace's account. A project shared into an account the caller does not
@@ -159,6 +172,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     !evals.isLoading &&
     !configVolume.isLoading &&
     !pathAccess.isLoading &&
+    !v2.isLoading &&
     // Members needs the account id: wait for the project so it never pops in.
     project.isFetched &&
     accountsQuery.isFetched &&
@@ -169,8 +183,9 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   const drivesOn = drives.enabled;
   const evalsOn = evals.enabled;
   const configVolumeOn = configVolume.enabled;
+  const v2On = v2.enabled;
   const visibleSections = hub.sectionVisible;
-  const groups = useMemo<RailGroupRows[]>(() => {
+  const { groups, unlistedRows } = useMemo<{ groups: RailGroupRows[]; unlistedRows: RailRow[] }>(() => {
     const allowed = new Set(allowedTabs.split(','));
     const hubOpen = (tab: AccountSection) => !!accountPane && isAccountMember && visibleSections[tab] === true;
     const settingsByKey = new Map(
@@ -231,10 +246,21 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
       if (!projectOpen && !account) return null;
       return { key, label: label(key), icon: setting.icon, project: projectOpen, account };
     };
-    return WORKSPACE_SETTINGS_GROUPS.map((group) => ({
+    const sectionGroups: RailGroupRows[] = WORKSPACE_SETTINGS_GROUPS.map((group) => ({
       id: group.id,
-      rows: group.sections.map(rowFor).filter((row): row is RailRow => row !== null),
-    })).filter((group) => group.rows.length > 0);
+      rows: group.sections
+        .filter((key) => !(v2On && isV2HiddenAdminSection(key)))
+        .map(rowFor)
+        .filter((row): row is RailRow => row !== null),
+    }));
+    const workspaceGroups = v2On ? foldV2AgentsGroup(sectionGroups) : sectionGroups;
+    // `kortix_v2_ux` lists no agent-level row, but a page below one (a
+    // subagent's editor, `/admin/agents/<name>`) still opens in its pane: the
+    // row, by the same permission rule, without a place in the rail.
+    const unlisted = v2On
+      ? V2_HIDDEN_ADMIN_SECTIONS.map(rowFor).filter((row): row is RailRow => row !== null)
+      : [];
+    return { groups: workspaceGroups.filter((group) => group.rows.length > 0), unlistedRows: unlisted };
   }, [
     allowedTabs,
     accountPane,
@@ -245,6 +271,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     drivesOn,
     evalsOn,
     configVolumeOn,
+    v2On,
     settingsCans,
     settingsProbeFailed,
     tI18nComplete,
@@ -253,7 +280,15 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     accountId,
   ]);
 
-  return { groups, settled, accessCheckFailed: canAdmin?.isError === true, accountId, isAccountMember };
+  return {
+    groups,
+    /** Rows `kortix_v2_ux` keeps out of the rail; a page below one still opens in its pane. */
+    unlistedRows,
+    settled,
+    accessCheckFailed: canAdmin?.isError === true,
+    accountId,
+    isAccountMember,
+  };
 }
 
 /** The published form of the rail: hrefs filled in, the Support group as the footer. */

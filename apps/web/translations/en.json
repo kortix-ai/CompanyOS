@@ -2115,7 +2115,14 @@
     },
     "tasks": "Tasks",
     "tasksCount": "Tasks, {count} waiting",
-    "botTemplates": "Agent templates"
+    "botTemplates": "Agent templates",
+    "agentSwitcher": {
+      "switch": "Switch agent"
+    },
+    "spacesTabs": {
+      "label": "Sidebar sections",
+      "reviewEmpty": "Nothing needs you"
+    }
   },
   "dashboard": {
     "title": "Dashboard",
@@ -2317,7 +2324,7 @@
     "secrets": {
       "unavailableTitle": "Secret access is unavailable",
       "unavailableDescription": "The current secret selection stays unchanged.",
-      "useProjectDefault": "Use the agent default",
+      "useProjectDefault": "Use the Agent default",
       "empty": "No secrets are available for this agent.",
       "loading": "Loading secrets…",
       "yours": "Yours"
@@ -2334,6 +2341,13 @@
       "connectionAria": "Connection for {connector}",
       "currentConnection": "Current connection",
       "default": "Default"
+    },
+    "layers": {
+      "fromAgent": "From this Agent",
+      "fromYou": "From you",
+      "addYourAccess": "Add your access",
+      "fromYouHint": "Applies to this chat from the next message.",
+      "myKortix": "My Kortix works as you. It can reach everything you can."
     }
   },
   "sessionUi": {
@@ -2699,7 +2713,8 @@
     "hintSettings": "Press {modifier}, to open settings",
     "hintCompact": "Ask to compact the session when it gets long",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "This session lost its connection to Kortix. Start a new session to continue."
+    "queuedDisconnected": "This session lost its connection to Kortix. Start a new session to continue.",
+    "chatReachTitle": "What this chat can reach"
   },
   "billing": {
     "ledger": {
@@ -12302,7 +12317,7 @@
       "text26ce5a84b480": "Failed to revoke session",
       "text26eb1bc45b53": "Deny by default",
       "text26ecc76c0ce9": "Delete this token?",
-      "text26ee1166df63": "Changes apply to the next prompt.",
+      "text26ee1166df63": "Changes apply to the next message.",
       "text27042f4e6eca": "right",
       "text270ba743dc3c": "Cron schedules and signed webhooks start Kortix sessions with nobody present. Each trigger names the agent it runs as, carries a prompt template, and lands its work through a change request a person approves.",
       "text271189ae389a": "Start Time",
@@ -14834,7 +14849,7 @@
       "text719c3c6a2b2f": "GB disk",
       "text71b53d04ac61": "Zero Trust → Access → Applications → Add an application",
       "text71bf03ad1f6b": "Select a branch",
-      "text71c0873a1cc2": "The secrets this session can read. By default, everything the agent’s kortix.yaml allows. Narrowing the list only removes access.",
+      "text71c0873a1cc2": "The secrets this session can read. By default, everything the Agent’s kortix.yaml allows. Narrowing the list only removes access.",
       "text71e68e9c4045": "Quality gates built in",
       "text71ea14bcd4ab": "Could not reset routing",
       "text71f30b5dbccf": "SAML via a PingOne application",
@@ -30614,10 +30629,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "{name} details",
@@ -30766,7 +30778,8 @@
         "idle": "Idle",
         "archived": "Archived"
       },
-      "search": "Search agents"
+      "search": "Search agents",
+      "allAgents": "All agents and subagents"
     },
     "header": {
       "settings": "Settings",
@@ -30868,6 +30881,17 @@
       "open": "Open task {title}, {status}",
       "planning": "Planning the steps…",
       "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
+    },
+    "sections": {
+      "label": "{name} sections",
+      "automations": "Automations",
+      "knowledge": "Knowledge",
+      "connections": "Connections",
+      "backToChat": "Back to chat",
+      "loadError": "This Agent could not load",
+      "retry": "Try again",
+      "emptyTitle": "Nothing to set here",
+      "emptyBody": "You cannot change this part of the Agent."
     }
   },
   "botTasks": {
@@ -31557,7 +31581,7 @@
     "noneHint": "Only the agent's own view",
     "allHint": "Everything in your folder",
     "chooseHint": "Only the files and folders you pick",
-    "resetDefault": "Reset to agent default"
+    "resetDefault": "Reset to Agent default"
   },
   "grantRequests": {
     "title": "{count, plural, one {# access request} other {# access requests}}",

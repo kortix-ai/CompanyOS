@@ -2115,7 +2115,14 @@
     },
     "tasks": "Tareas",
     "tasksCount": "Tareas, {count} en espera",
-    "botTemplates": "Plantillas de agentes"
+    "botTemplates": "Plantillas de agentes",
+    "agentSwitcher": {
+      "switch": "Cambiar de agente"
+    },
+    "spacesTabs": {
+      "label": "Secciones de la barra lateral",
+      "reviewEmpty": "Nada te necesita"
+    }
   },
   "dashboard": {
     "title": "Panel",
@@ -2317,7 +2324,7 @@
     "secrets": {
       "unavailableTitle": "El acceso a secretos no está disponible",
       "unavailableDescription": "La selección actual de secretos no cambiará.",
-      "useProjectDefault": "Usar el valor predeterminado del agente",
+      "useProjectDefault": "Usar el predeterminado del agente",
       "empty": "No hay secretos disponibles para este agente.",
       "loading": "Cargando secretos…",
       "yours": "Tuyo"
@@ -2334,6 +2341,13 @@
       "connectionAria": "Conexión para {connector}",
       "currentConnection": "Conexión actual",
       "default": "Predeterminado"
+    },
+    "layers": {
+      "fromAgent": "De este agente",
+      "fromYou": "De ti",
+      "addYourAccess": "Añade tu acceso",
+      "fromYouHint": "Se aplica a este chat desde el próximo mensaje.",
+      "myKortix": "My Kortix trabaja como tú. Puede acceder a todo lo que tú puedes."
     }
   },
   "sessionUi": {
@@ -2699,7 +2713,8 @@
     "collapseQueue": "Contraer mensajes en espera",
     "expandQueue": "Expandir mensajes en espera",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "Esta sesión perdió la conexión con Kortix. Inicia una sesión nueva para continuar."
+    "queuedDisconnected": "Esta sesión perdió la conexión con Kortix. Inicia una sesión nueva para continuar.",
+    "chatReachTitle": "A qué puede acceder este chat"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12271,7 @@
       "text26ce5a84b480": "No se pudo revocar la sesión",
       "text26eb1bc45b53": "Denegación predeterminada",
       "text26ecc76c0ce9": "¿Eliminar este token?",
-      "text26ee1166df63": "Los cambios se aplican al siguiente prompt.",
+      "text26ee1166df63": "Los cambios se aplican al siguiente mensaje.",
       "text27042f4e6eca": "derecha",
       "text270ba743dc3c": "Los cron schedules y webhooks firmados inician sesiones de Kortix sin nadie presente. Cada trigger indica el agente que ejecuta, incluye una plantilla de prompt y entrega el trabajo mediante una solicitud de cambio que aprueba una persona.",
       "text271189ae389a": "Hora de inicio",
@@ -30614,10 +30629,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "Detalles de {name}",
@@ -30766,7 +30778,8 @@
         "idle": "Inactivo",
         "archived": "Archivados"
       },
-      "search": "Buscar agentes"
+      "search": "Buscar agentes",
+      "allAgents": "Todos los agentes y subagentes"
     },
     "header": {
       "settings": "Ajustes",
@@ -30868,6 +30881,17 @@
       "open": "Abrir la tarea {title}, {status}",
       "planning": "Planificando los pasos…",
       "earlierSteps": "{count, plural, one {# paso anterior} other {# pasos anteriores}}"
+    },
+    "sections": {
+      "label": "Secciones de {name}",
+      "automations": "Automatizaciones",
+      "knowledge": "Conocimiento",
+      "connections": "Conexiones",
+      "backToChat": "Volver al chat",
+      "loadError": "No se pudo cargar este agente",
+      "retry": "Reintentar",
+      "emptyTitle": "Nada que configurar aquí",
+      "emptyBody": "No puedes cambiar esta parte del agente."
     }
   },
   "botTasks": {

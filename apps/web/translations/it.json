@@ -2115,7 +2115,14 @@
     },
     "tasks": "Attività",
     "tasksCount": "Attività, {count} in attesa",
-    "botTemplates": "Modelli di agenti"
+    "botTemplates": "Modelli di agenti",
+    "agentSwitcher": {
+      "switch": "Cambia agente"
+    },
+    "spacesTabs": {
+      "label": "Sezioni della barra laterale",
+      "reviewEmpty": "Niente ti aspetta"
+    }
   },
   "dashboard": {
     "title": "Dashboard",
@@ -2334,6 +2341,13 @@
       "connectionAria": "Connessione per {connector}",
       "currentConnection": "Connessione attuale",
       "default": "Predefinito"
+    },
+    "layers": {
+      "fromAgent": "Da questo agente",
+      "fromYou": "Da te",
+      "addYourAccess": "Aggiungi il tuo accesso",
+      "fromYouHint": "Vale per questa chat dal prossimo messaggio.",
+      "myKortix": "My Kortix lavora come te. Può accedere a tutto ciò a cui accedi tu."
     }
   },
   "sessionUi": {
@@ -2699,7 +2713,8 @@
     "collapseQueue": "Comprimi i messaggi in attesa",
     "expandQueue": "Espandi i messaggi in attesa",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "Questa sessione ha perso la connessione a Kortix. Avvia una nuova sessione per continuare."
+    "queuedDisconnected": "Questa sessione ha perso la connessione a Kortix. Avvia una nuova sessione per continuare.",
+    "chatReachTitle": "A cosa può accedere questa chat"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12271,7 @@
       "text26ce5a84b480": "Impossibile revocare la sessione",
       "text26eb1bc45b53": "Negato per impostazione predefinita",
       "text26ecc76c0ce9": "Eliminare questo token?",
-      "text26ee1166df63": "Le modifiche si applicano al prossimo prompt.",
+      "text26ee1166df63": "Le modifiche si applicano al prossimo messaggio.",
       "text27042f4e6eca": "destra",
       "text270ba743dc3c": "Le pianificazioni Cron e i webhook firmati avviano sessioni Kortix senza nessuno presente. Ogni trigger indica l’agente con cui viene eseguito, contiene un modello di prompt e consegna il lavoro tramite una change request approvata da una persona.",
       "text271189ae389a": "Ora di inizio",
@@ -30614,10 +30629,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "Dettagli di {name}",
@@ -30766,7 +30778,8 @@
         "idle": "Inattivo",
         "archived": "Archiviati"
       },
-      "search": "Cerca agenti"
+      "search": "Cerca agenti",
+      "allAgents": "Tutti gli agenti e i subagenti"
     },
     "header": {
       "settings": "Impostazioni",
@@ -30868,6 +30881,17 @@
       "open": "Apri l’attività {title}, {status}",
       "planning": "Pianifico i passaggi…",
       "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}"
+    },
+    "sections": {
+      "label": "Sezioni di {name}",
+      "automations": "Automazioni",
+      "knowledge": "Conoscenza",
+      "connections": "Connessioni",
+      "backToChat": "Torna alla chat",
+      "loadError": "Impossibile caricare questo agente",
+      "retry": "Riprova",
+      "emptyTitle": "Niente da impostare qui",
+      "emptyBody": "Non puoi modificare questa parte dell’agente."
     }
   },
   "botTasks": {

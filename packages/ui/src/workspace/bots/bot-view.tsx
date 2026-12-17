@@ -26,11 +26,13 @@ import { UiLink as Link, useUiPathname, useUiSearchParams, useUiShallowNavigate 
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
 import { BotAddMenu, BotTabs } from './bot-add-menu';
+import { AGENT_SETTINGS_PARAM, agentSettingsFocusOf, agentSettingsRowOf } from './agent-sections';
 import { BotChatSkeleton } from './bot-chat-skeleton';
 import { BotConversation } from './bot-conversation';
 import { BotThreadedChat } from './bot-threaded-chat';
 import type { BotPanelTab } from './bot-panel';
 import type { AgentEditorRow } from '../../customize/agents/agent-editor-dialog';
+import type { AgentEditorFocus } from '../../customize/agents/agent-tabs';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { BotStatusDot } from './bot-status';
 import { useChatSidePanel, usePanelFullScreen } from './use-chat-side-panel';
@@ -327,7 +329,9 @@ interface BotLayoutState {
   tab: BotPanelTab;
   setTabState: Dispatch<SetStateAction<BotPanelTab>>;
   settingsPane: AgentEditorRow | null;
-  setSettingsPane: (pane: AgentEditorRow | null) => void;
+  /** The sub-section a link named for the settings dialog (`?view=`); the dialog opens scrolled to it. */
+  settingsFocus: AgentEditorFocus | undefined;
+  setSettingsPane: (pane: AgentEditorRow | null, focus?: AgentEditorFocus) => void;
   /** The thread a link or a notification names (`?thread=<root>`); null: none. The chat scrolls to it. */
   linkedThreadId: string | null;
   /** Drop `?thread=` from the URL: the chat showed it. */
@@ -338,8 +342,14 @@ function useBotLayoutState(botId: string): BotLayoutState {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [tab, setTabState] = useState<BotPanelTab>(() => readPanelTab() ?? 'tasks');
   // The settings dialog belongs to one Bot: a switch to another closes it.
-  const [settings, setSettings] = useState<{ botId: string; pane: AgentEditorRow | null }>({ botId, pane: null });
-  const setSettingsPane = useCallback((pane: AgentEditorRow | null) => setSettings({ botId, pane }), [botId]);
+  const [settings, setSettings] = useState<{ botId: string; pane: AgentEditorRow | null; focus?: AgentEditorFocus }>({
+    botId,
+    pane: null,
+  });
+  const setSettingsPane = useCallback(
+    (pane: AgentEditorRow | null, focus?: AgentEditorFocus) => setSettings({ botId, pane, focus }),
+    [botId],
+  );
   // A link or a notification names a thread (`?thread=<root>`): the chat scrolls to it, then the URL is the chat's own again.
   const params = useUiSearchParams();
   const pathname = useUiPathname();
@@ -352,12 +362,25 @@ function useBotLayoutState(botId: string): BotLayoutState {
     const query = next.toString();
     navigate(query ? `${pathname}?${query}` : pathname, { replace: true });
   }, [params, pathname, navigate]);
+  // A link opens the settings dialog on one row (`?settings=<row>`, `agent-sections.ts`), then the URL is the chat's own again.
+  const linkedSettingsRow = agentSettingsRowOf(params?.get(AGENT_SETTINGS_PARAM));
+  const linkedSettingsFocus = agentSettingsFocusOf(params?.get('view'));
+  useEffect(() => {
+    if (!params?.has(AGENT_SETTINGS_PARAM)) return;
+    if (linkedSettingsRow) setSettingsPane(linkedSettingsRow, linkedSettingsFocus);
+    const next = new URLSearchParams(params.toString());
+    next.delete(AGENT_SETTINGS_PARAM);
+    next.delete('view');
+    const query = next.toString();
+    navigate(query ? `${pathname}?${query}` : pathname, { replace: true });
+  }, [params, linkedSettingsRow, linkedSettingsFocus, setSettingsPane, pathname, navigate]);
   return {
     detailsOpen,
     setDetailsOpen,
     tab,
     setTabState,
     settingsPane: settings.botId === botId ? settings.pane : null,
+    settingsFocus: settings.botId === botId ? settings.focus : undefined,
     setSettingsPane,
     linkedThreadId,
     dropThreadLink,
@@ -397,7 +420,7 @@ function BotLayout({
     closeDetail?.();
     closeTerminal?.();
   }, [closeDetail, closeTerminal]);
-  const { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane, setSettingsPane } = layout;
+  const { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane, settingsFocus, setSettingsPane } = layout;
   // Matches `canOpenAgentEditorDialog(bot)` without eagerly pulling the editor module graph.
   const canConfigure = bot.access.configure;
   // The gear opens the agent editor on General; a viewer who may not configure the agent has no gear.
@@ -584,7 +607,8 @@ function BotLayout({
             projectId={projectId}
             bot={bot}
             row={settingsPane}
-            onRowChange={setSettingsPane}
+            initialFocus={settingsFocus}
+            onRowChange={(row) => setSettingsPane(row)}
             onOpenChange={(open) => setSettingsPane(open ? (settingsPane ?? 'general') : null)}
           />
         </Suspense>
@@ -677,7 +701,7 @@ function BotHeader({
             {/* Chat and what the person keeps beside it, then the "+" that adds more. */}
             <span aria-hidden className="bg-border mx-1 h-4 w-px shrink-0" />
             <BotTabs projectId={projectId} botId={bot.bot_id} />
-            <BotAddMenu projectId={projectId} botId={bot.bot_id} canConfigure={bot.access.configure} />
+            <BotAddMenu projectId={projectId} botId={bot.bot_id} />
             {/* What it works on now, after the name. */}
             {liveStatus ? (
               <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate ps-1 text-xs tabular-nums">

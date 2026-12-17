@@ -2115,7 +2115,14 @@
     },
     "tasks": "Задаци",
     "tasksCount": "Задаци, {count} чека",
-    "botTemplates": "Шаблони агената"
+    "botTemplates": "Шаблони агената",
+    "agentSwitcher": {
+      "switch": "Промени агента"
+    },
+    "spacesTabs": {
+      "label": "Одељци бочне траке",
+      "reviewEmpty": "Ништа не чека на тебе"
+    }
   },
   "dashboard": {
     "title": "Контролна табла",
@@ -2334,6 +2341,13 @@
       "connectionAria": "Веза за конектор {connector}",
       "currentConnection": "Тренутна веза",
       "default": "Подразумевано"
+    },
+    "layers": {
+      "fromAgent": "Од овог агента",
+      "fromYou": "Од вас",
+      "addYourAccess": "Додајте свој приступ",
+      "fromYouHint": "Важи за овај чет од следеће поруке.",
+      "myKortix": "My Kortix ради као ви. Има приступ свему чему и ви имате."
     }
   },
   "sessionUi": {
@@ -2699,7 +2713,8 @@
     "collapseQueue": "Скупи поруке на чекању",
     "expandQueue": "Прошири поруке на чекању",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "Ova sesija je izgubila vezu sa Kortixom. Pokreni novu sesiju da nastaviš."
+    "queuedDisconnected": "Ova sesija je izgubila vezu sa Kortixom. Pokreni novu sesiju da nastaviš.",
+    "chatReachTitle": "Чему овај чет има приступ"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12271,7 @@
       "text26ce5a84b480": "Неуспешно опозивање сесије",
       "text26eb1bc45b53": "Подразумевано забрањено",
       "text26ecc76c0ce9": "Обрисати овај токен?",
-      "text26ee1166df63": "Измене се примењују на следећи упит.",
+      "text26ee1166df63": "Измене се примењују на следећу поруку.",
       "text27042f4e6eca": "десно",
       "text270ba743dc3c": "Cron распореди и потписани webhook-ови покрећу Kortix сесије без присутних особа. Сваки окидач наводи агента под чијим именом ради, садржи шаблон упита и испоручује резултат кроз захтев за измену који особа одобрава.",
       "text271189ae389a": "Време почетка",
@@ -30614,10 +30629,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "Детаљи за {name}",
@@ -30766,7 +30778,8 @@
         "idle": "Neaktivan",
         "archived": "Arhivirani"
       },
-      "search": "Претражи агенте"
+      "search": "Претражи агенте",
+      "allAgents": "Сви агенти и подагенти"
     },
     "header": {
       "settings": "Podešavanja",
@@ -30868,6 +30881,17 @@
       "open": "Отвори задатак {title}, {status}",
       "planning": "Планирање корака…",
       "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}"
+    },
+    "sections": {
+      "label": "Odeljci za {name}",
+      "automations": "Automatizacije",
+      "knowledge": "Znanje",
+      "connections": "Veze",
+      "backToChat": "Nazad na čet",
+      "loadError": "Ovaj agent nije mogao da se učita",
+      "retry": "Pokušaj ponovo",
+      "emptyTitle": "Ovde nema šta da se podesi",
+      "emptyBody": "Ne možeš da menjaš ovaj deo agenta."
     }
   },
   "botTasks": {

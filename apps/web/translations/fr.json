@@ -2115,7 +2115,14 @@
     },
     "tasks": "Tâches",
     "tasksCount": "Tâches, {count} en attente",
-    "botTemplates": "Modèles d’agents"
+    "botTemplates": "Modèles d’agents",
+    "agentSwitcher": {
+      "switch": "Changer d’agent"
+    },
+    "spacesTabs": {
+      "label": "Sections de la barre latérale",
+      "reviewEmpty": "Rien ne vous attend"
+    }
   },
   "dashboard": {
     "title": "Tableau de bord",
@@ -2334,6 +2341,13 @@
       "connectionAria": "Connexion pour {connector}",
       "currentConnection": "Connexion actuelle",
       "default": "Par défaut"
+    },
+    "layers": {
+      "fromAgent": "De cet agent",
+      "fromYou": "De vous",
+      "addYourAccess": "Ajouter votre accès",
+      "fromYouHint": "S’applique à ce chat dès le prochain message.",
+      "myKortix": "My Kortix agit en votre nom. Il a accès à tout ce à quoi vous avez accès."
     }
   },
   "sessionUi": {
@@ -2699,7 +2713,8 @@
     "collapseQueue": "Réduire les messages en attente",
     "expandQueue": "Développer les messages en attente",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "Cette session a perdu sa connexion à Kortix. Démarrez une nouvelle session pour continuer."
+    "queuedDisconnected": "Cette session a perdu sa connexion à Kortix. Démarrez une nouvelle session pour continuer.",
+    "chatReachTitle": "Ce à quoi ce chat a accès"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12271,7 @@
       "text26ce5a84b480": "Échec de la révocation de la session",
       "text26eb1bc45b53": "Refus par défaut",
       "text26ecc76c0ce9": "Supprimer ce jeton ?",
-      "text26ee1166df63": "Les modifications s’appliquent au prochain prompt.",
+      "text26ee1166df63": "Les modifications s’appliquent au prochain message.",
       "text27042f4e6eca": "droite",
       "text270ba743dc3c": "Les planifications Cron et les webhooks signés démarrent des sessions Kortix sans personne présente. Chaque déclencheur indique l’agent exécuté, contient un modèle de prompt et livre le travail via une demande de changement approuvée par une personne.",
       "text271189ae389a": "Heure de début",
@@ -30614,10 +30629,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "Détails de {name}",
@@ -30766,7 +30778,8 @@
         "idle": "Inactif",
         "archived": "Archivés"
       },
-      "search": "Rechercher des agents"
+      "search": "Rechercher des agents",
+      "allAgents": "Tous les agents et sous-agents"
     },
     "header": {
       "settings": "Paramètres",
@@ -30868,6 +30881,17 @@
       "open": "Ouvrir la tâche {title}, {status}",
       "planning": "Planification des étapes…",
       "earlierSteps": "{count, plural, one {# étape précédente} other {# étapes précédentes}}"
+    },
+    "sections": {
+      "label": "Sections de {name}",
+      "automations": "Automatisations",
+      "knowledge": "Connaissances",
+      "connections": "Connexions",
+      "backToChat": "Retour au chat",
+      "loadError": "Impossible de charger cet agent",
+      "retry": "Réessayer",
+      "emptyTitle": "Rien à régler ici",
+      "emptyBody": "Vous ne pouvez pas modifier cette partie de l’agent."
     }
   },
   "botTasks": {

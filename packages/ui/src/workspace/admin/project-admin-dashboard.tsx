@@ -236,7 +236,7 @@ export function ProjectAdminDashboard({
   const queryClient = useQueryClient();
 
   // The rail's rows, by the rule the sidebar's Customize list shares (`workspace-settings-rail.tsx`).
-  const { groups, settled, accessCheckFailed, accountId, isAccountMember } = useWorkspaceSettingsRailGroups(projectId, {
+  const { groups, unlistedRows, settled, accessCheckFailed, accountId, isAccountMember } = useWorkspaceSettingsRailGroups(projectId, {
     account: !!hostSections.account,
     apps: !!hostSections.apps,
   });
@@ -251,10 +251,15 @@ export function ProjectAdminDashboard({
   // A legacy `?section=` still names one.
   const named = section ?? searchParams.get('section');
   const requested = parseProjectAdminSection(named);
+  // A section `kortix_v2_ux` keeps out of the rail opens in its pane,
+  // unlisted, whenever its address did not move to the Agent pages
+  // (`v2AdminRedirectHref`): a page below it, a query, a legacy `?section=`.
+  const unlistedRow = requested && !accessCheckFailed ? unlistedRows.find((r) => r.key === requested) : undefined;
   const active: ProjectAdminSectionKey | undefined =
     (requested && rows.some((r) => r.key === requested) ? requested : undefined) ??
+    unlistedRow?.key ??
     (rows.some((r) => r.key === DEFAULT_PROJECT_ADMIN_SECTION) ? DEFAULT_PROJECT_ADMIN_SECTION : rows[0]?.key);
-  const activeRow = rows.find((row) => row.key === active);
+  const activeRow = rows.find((row) => row.key === active) ?? unlistedRow;
 
   // The rail is final once `settled`: move a legacy `?section=` or a fallen-
   // back segment onto `/admin/<section>`, so a copied link names the pane on
@@ -273,7 +278,8 @@ export function ProjectAdminDashboard({
       router.replace(linkOut.href);
       return;
     }
-    if (!settled || !active || content) return;
+    // An unlisted section keeps its address: its bare root would move to the Agent pages.
+    if (!settled || !active || content || unlistedRow) return;
     if (!legacyQuery && named === active) return;
     const query = new URLSearchParams(searchParams.toString());
     query.delete('section');
@@ -281,7 +287,7 @@ export function ProjectAdminDashboard({
     // General's Sign-in) keeps that part as the link's anchor.
     const anchor = named === active ? null : workspaceSettingsAnchor(named);
     router.replace(`${projectAdminHref(projectId, active, Object.fromEntries(query.entries()))}${anchor ? `#${anchor}` : ''}`);
-  }, [retired, linkOut, settled, active, named, legacyQuery, content, projectId, router, searchParams]);
+  }, [retired, linkOut, settled, active, named, legacyQuery, content, unlistedRow, projectId, router, searchParams]);
 
   // A narrow window shows the rail as one horizontal strip. Scroll the
   // selected row into it, so a section opened from a link, the palette or a
@@ -345,7 +351,8 @@ export function ProjectAdminDashboard({
     );
   }
 
-  if (settled && rows.length === 0) {
+  // A page below a hidden section (an unlisted row) is still a permitted pane.
+  if (settled && rows.length === 0 && !unlistedRow) {
     return <AdminAccessDenied projectId={projectId} />;
   }
 

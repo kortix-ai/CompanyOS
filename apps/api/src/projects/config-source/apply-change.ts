@@ -1800,14 +1800,18 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   // A seeded agent's root sections follow its level at the file, not the automerge flag (A3.3).
   const sectionLevel = (path: string) =>
     sectionFileLevel(principal.kind, automerge, principal.kind === 'agent' && facts.seeded ? writeLevel(path, facts) : null, principal.othersReach === true);
-  // AD89 (Strix review 11): an agent the change gives beyond its author's reach is held whatever grant gives the
-  // author its file: a creator grant shared again as `manual` counts no more than the `system` one.
+  // AD89 (Strix review 11): an agent the change gives beyond its author's reach is held whatever grant NAMES the
+  // author on its file: a creator grant shared again as `manual` counts no more than the `system` one. Write that a
+  // manager gives beyond the author's own name (a general row, a team, a role; AD85) still writes it.
   const beyondAgent = beyond?.agent?.target ?? null;
   const capped = (path: string) => beyondAgent !== null && fileAgents(path, levelTreePath(path, root), facts).includes(beyondAgent);
+  const unnamedFacts = { ...facts, grants: principal.grants.filter((grant) => !(grant.principalType === 'user' && grant.principalId === actor.userId)) };
   const levelOf = (path: string) => {
     if (sections.has(path)) return sectionLevel(path);
     const level = writeLevel(path, levelFacts);
-    return capped(path) && level !== 'none' ? 'read' : level;
+    if (!capped(path) || level === 'none') return level;
+    const unnamed = writeLevel(path, unnamedFacts);
+    return unnamed === 'write' || unnamed === 'manage' ? unnamed : 'read';
   };
   const created = input.accept || beyond ? new Set<string>() : await createdByPermission(input, root, needs, allowed);
   const short = decideWrite(needs.filter((n) => !created.has(n.path)), levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');

@@ -76,6 +76,7 @@ async function authorize(c: Context, projectId: string, sessionId: string, mode:
     actor: loaded.actor ?? { userId: loaded.userId, accountId: loaded.row.accountId, credential: { kind: 'jwt' }, ctx: {} },
     userId: loaded.userId,
     readerUserId: reader.userId,
+    readerIsGuest: reader.guest,
     agentMayPrompt: agentListAllows(getAgentGrant(c), PROJECT_ACTIONS.PROJECT_SESSION_START),
   };
   return { ok: true as const, loaded, session: visible.row, caller };

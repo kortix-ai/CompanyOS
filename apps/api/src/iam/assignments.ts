@@ -1811,6 +1811,13 @@ export async function revokePendingAssignments(
  * Called on EVERY accept, not only the first: acceptance is self-healing, and a
  * re-accept must re-assert grants a partial earlier run left behind.
  */
+/** The earlier of two ends of a grant. Null: no end, so the other end wins. */
+function earlierEnd(a: Date | null, b: Date | null): Date | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return a < b ? a : b;
+}
+
 export async function convertPendingAssignments(
   accountId: string,
   email: string,
@@ -1829,35 +1836,46 @@ export async function convertPendingAssignments(
     principal: { type: 'pending', id: principalId },
     liveOnly: true,
   });
-  // AD88 (Strix review 9): a direct system project row above guest that waited for the person (written before they
-  // joined) converts at the guest tier too, as a demotion settles it (accounts/core/members.ts `settleProjectTier`).
+  // AD88 (Strix review 4): a staged project member or manager role converts at the guest tier.
+  const lifts = (row: AssignmentRow) =>
+    opts.guest && row.roleIsSystem && row.objectType === null && row.scopeType === 'project' && !!row.scopeId && (row.roleKey === 'member' || row.roleKey === 'manager');
   if (opts.guest) {
+    // AD88 (Strix review 9): a direct system project row above guest that waited for the person (written before they
+    // joined) converts at the guest tier too, as a demotion settles it (accounts/core/members.ts `settleProjectTier`).
     // Live rows only (Strix review 22): a lapsed grant stays lapsed, and a live time box keeps its end as a guest row.
+    // Strix review 23: one guest row per project, written once, with the earliest end of every row it stands for. A
+    // staged role with no end never lifts the end of a live direct grant.
+    const guestRows = new Map<string, { end: Date | null; write: boolean }>();
+    const take = (projectId: string, end: Date | null, write: boolean) => {
+      const seen = guestRows.get(projectId);
+      guestRows.set(projectId, { end: seen ? earlierEnd(seen.end, end) : end, write: write || (seen?.write ?? false) });
+    };
     const direct = await listAssignments({ accountId, principal: { type: 'user', id: userId }, scopeType: 'project' });
     for (const row of direct) {
-      if (!row.roleIsSystem || row.objectType !== null || !row.scopeId || row.roleKey === 'guest') continue;
+      if (!row.roleIsSystem || row.objectType !== null || !row.scopeId) continue;
+      take(row.scopeId, row.expiresAt, row.roleKey !== 'guest');
+    }
+    for (const row of staged) if (lifts(row)) take(row.scopeId!, row.expiresAt, true);
+    for (const [projectId, { end, write }] of guestRows) {
+      if (!write) continue;
       await assignRole(SYSTEM_ACTOR, accountId, {
         principal: { type: 'user', id: userId },
         roleKey: 'guest',
-        scope: { type: 'project', id: row.scopeId },
+        scope: { type: 'project', id: projectId },
         source: 'invite',
         exclusive: true,
-        expiresAt: row.expiresAt,
+        expiresAt: end,
       });
     }
   }
   for (const row of staged) {
     // AD88 (Strix review 16): an invitation stages project roles only. An object grant on a pending principal was
     // planted by another path; it never becomes the person's grant.
-    if (row.objectType !== null) continue;
-    const lifts = opts.guest && row.roleIsSystem && row.objectType === null && row.scopeType === 'project' && (row.roleKey === 'member' || row.roleKey === 'manager');
+    if (row.objectType !== null || lifts(row)) continue;
     await assignRole(SYSTEM_ACTOR, accountId, {
       principal: { type: 'user', id: userId },
-      ...(lifts ? { roleKey: 'guest', exclusive: true } : { roleId: row.roleId }),
+      roleId: row.roleId,
       scope: { type: row.scopeType as ScopeType, id: row.scopeId },
-      ...(row.objectType && row.objectId
-        ? { object: { type: row.objectType as ObjectType, id: row.objectId } }
-        : {}),
       expiresAt: row.expiresAt,
       source: 'invite',
     });

@@ -112,6 +112,8 @@ export interface PeerCaller {
    * 21); else `userId`.
    */
   readerUserId: string;
+  /** Whether the reader is a guest (`readerOf`): a guest's own key or session included (AD88, Strix review 23). */
+  readerIsGuest: boolean;
   /** False when the caller's agent grant lacks `project.session.start`. */
   agentMayPrompt: boolean;
 }
@@ -416,8 +418,12 @@ export async function sendPeerMessage(input: {
     throw new PeerMessageError(400, 'approve is only for a shutdown_response', 'approve_needs_shutdown_response');
   }
   // AD88 (Strix review 22): approving a shutdown stops the sending session. A caller that reads as a guest it stands in
-  // for (or as nobody) manages no session (`guardSession`), so it stops none here either.
-  if (type === 'shutdown_response' && body.approve === true && caller.readerUserId !== caller.userId) {
+  // for (or as nobody) manages no session (`guardSession`), so it stops none here either. Strix review 23: a guest's
+  // own key or session stops only a session the guest started, as the lifecycle routes allow.
+  if (
+    type === 'shutdown_response' && body.approve === true &&
+    (caller.readerUserId !== caller.userId || (caller.readerIsGuest && sender.createdBy !== caller.userId))
+  ) {
     throw new PeerMessageError(403, 'This session acts for a guest, so it does not stop itself: a person who manages it stops it.', 'guest_cannot_stop');
   }
   const projectId = body.project_id ?? sender.projectId;
@@ -480,6 +486,14 @@ export async function sendPeerMessage(input: {
   if (!caller.agentMayPrompt) return refuse(`Not sent: this agent may not prompt other sessions, so it cannot message ${to!.handle}.`);
   if (to!.inbound === 'refuse') return refuse(`Not sent: ${to!.handle} refuses messages.`);
   if (!to!.can_receive) return refuse(`Not sent: the person you work for may not prompt ${to!.handle}.`);
+  // AD88 (Strix review 23): a message that asks for a turn runs the receiver's agent. A guest reader runs only an agent
+  // shared with them by name, as the prompt route asks (`userMayLaunchAgent`). A silent post (`noReply`) runs none.
+  if (!noReply && caller.readerIsGuest) {
+    const { userMayLaunchAgent } = await import('../../channels/scoped-agents');
+    if (!(await userMayLaunchAgent({ projectId: receiver.projectId, accountId: receiver.accountId }, caller.readerUserId, receiver.agentName))) {
+      return refuse(`Not sent: the guest you work for may not use the agent of ${to!.handle}.`);
+    }
+  }
 
   let row: PeerRow;
   let note: string;

@@ -1,5 +1,5 @@
 /**
- * web_search: the Kortix web search tool (Tavily). Kortix maintains this file,
+ * web_search: the Kortix web search tool. Kortix maintains this file,
  * and every session loads it; an agent's `tools` grant decides whether that
  * agent can call it. `kortix tools eject web_search` copies it to `tools/web_search.ts` for the
  * project to own and change; the copy runs unchanged on every harness.
@@ -67,8 +67,8 @@ type TavilyResponse = {
 
 export default {
   description:
-    'Search the web for up-to-date information using Tavily. ' +
-    'Returns titles, URLs, snippets, relevance scores, images, and a synthesized AI answer. ' +
+    'Search the web for up-to-date information. ' +
+    'Returns titles, URLs, page excerpts, relevance scores and images. ' +
     'Supports batch queries separated by |||. ' +
     "Use topic='news' for current events, topic='finance' for financial data. " +
     'The Kortix app lists the pages you used under your answer: an answer to a person in the app does not end with a ' +
@@ -127,7 +127,7 @@ export default {
         return {
           query,
           success: results.length > 0 || !!data.answer,
-          answer: data.answer ?? '',
+          ...(data.answer ? { answer: data.answer } : {}),
           results: results.map((r) => ({
             title: r.title ?? '',
             url: r.url ?? '',

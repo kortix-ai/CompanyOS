@@ -14,7 +14,9 @@
  * - Composio connectors: they hold the customer's account tokens and run in
  *   the United States (decision 2026-12-04). Native connectors that call
  *   their service directly still work.
- * - Tavily, Serper and Firecrawl (decision 2026-12-06). Web search runs on
+ * - Parallel, Tavily, Serper and Firecrawl (decision 2026-12-06; Parallel
+ *   serves web search from its subprocessor effective date, decision
+ *   2026-12-12, in the United States: its EU endpoint lacks `fast` mode). Web search runs on
  *   Staan in the EU from its subprocessor effective date and is refused until
  *   then; on prod it is refused while Staan has no row (held out 2026-12-09);
  *   the Kortix API reads web pages itself; image search, crawl and map are
@@ -377,7 +379,7 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
       name: 'Web search and page fetch',
       state: off ? 'open' : webSearch === 'live' ? 'in_eu' : 'blocked',
       detail: off
-        ? 'Tavily, Serper and Firecrawl run them, in the United States.'
+        ? 'Parallel, Tavily, Serper and Firecrawl run them, in the United States.'
         : (webSearch === 'live'
             ? 'Searches run on Staan, in the EU.'
             : webSearch === 'before_date'

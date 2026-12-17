@@ -513,6 +513,11 @@ const envSchema = z.object({
   // their web search answers 403 data_boundary.
   STAAN_API_URL: optUrl('https://api.staan.ai'),
   STAAN_API_KEY: optStr,
+  // Parallel (Parallel Web Systems, Inc., United States): serves the router's
+  // Tavily `/search` from its subprocessor effective date
+  // (router/routes/proxy/parallel-search.ts). Unset: Tavily serves it.
+  PARALLEL_API_URL: optUrl('https://api.parallel.ai'),
+  PARALLEL_API_KEY: optStr,
 
   // ── Proxy Providers (optional) ───────────────────────────────────────────
   FIRECRAWL_API_URL: optUrl('https://api.firecrawl.dev'),
@@ -1810,6 +1815,8 @@ export const config = {
   SERPER_API_KEY: env.SERPER_API_KEY,
   STAAN_API_URL: env.STAAN_API_URL,
   STAAN_API_KEY: env.STAAN_API_KEY,
+  PARALLEL_API_URL: env.PARALLEL_API_URL,
+  PARALLEL_API_KEY: env.PARALLEL_API_KEY,
 
   // ─── Proxy Providers ──────────────────────────────────────────────────────
   FIRECRAWL_API_URL: env.FIRECRAWL_API_URL,
@@ -2286,6 +2293,19 @@ const TOOL_PRICING: Record<string, ToolPricing> = {
     markupMultiplier: 1.5,
   },
   // A web search inside the EU data boundary (Staan, EUR 2 per 1,000 searches).
+  // A web search on Parallel (parallel-search.ts): `fast` $1 per 1,000 searches,
+  // plus Serper's image search ($1 per 1,000) when images are asked for.
+  proxy_parallel: {
+    baseCost: 0.002,
+    perResultCost: 0,
+    markupMultiplier: 1.5,
+  },
+  // `search_depth: 'advanced'`: Parallel `advanced`, $5 per 1,000, plus images.
+  proxy_parallel_advanced: {
+    baseCost: 0.006,
+    perResultCost: 0,
+    markupMultiplier: 1.5,
+  },
   proxy_staan: {
     baseCost: 0.0025,
     perResultCost: 0,

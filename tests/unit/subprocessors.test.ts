@@ -46,6 +46,7 @@ const ENV_KEYS: [RegExp, Use][] = [
   [/^LANGFUSE_/, { rows: ['Langfuse GmbH'] }],
   [/^POSTHOG_/, { rows: ['PostHog, Inc.'] }],
   [/^(TAVILY|SERPER|FIRECRAWL)_/, { rows: ['Tavily; Serper; Firecrawl'] }],
+  [/^PARALLEL_/, { rows: ['Parallel Web Systems, Inc.'] }],
   [/^STAAN_/, { needsRow: 'European Perspective SAS (Staan): held out 2026-12-09, the current offer keeps a US fallback' }],
   [/^TREG_/, { rows: ['Superdesign Dev Pty Ltd'] }],
   [/^STRIPE_/, { rows: ['Stripe, Inc.'] }],
@@ -83,6 +84,10 @@ const ENV_KEYS: [RegExp, Use][] = [
 const OTHER_EVIDENCE: Record<string, { path?: string; note: string }> = {
   'Vercel Inc.': { path: 'apps/web/vercel.json', note: 'Vercel builds and serves apps/web' },
   Plain: { note: 'the support desk; no product code calls it (kortix-ai/company support/README.md)' },
+  'Parallel Web Systems, Inc.': {
+    path: 'apps/api/src/router/routes/proxy/parallel-search.ts',
+    note: "the router's web search calls Parallel; on prod only from the row's effective date (parallelNoticeServed), when PARALLEL_API_KEY is set there",
+  },
   'Superdesign Dev Pty Ltd': {
     path: 'apps/api/src/connectors/kortix-agent/treg.ts',
     note: "Kortix Toolbox's catalog calls treg; on prod only from the row's effective date (tregNoticeServed), when TREG_API_TOKEN is set there",

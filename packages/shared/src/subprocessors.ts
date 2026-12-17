@@ -37,7 +37,7 @@ export const SUBPROCESSOR_NOTICE_DAYS = 30;
 /** The time a merged row has to reach prod before its notice gives fewer than 30 days. */
 export const SUBPROCESSOR_RELEASE_DAYS = 7;
 
-export const SUBPROCESSORS_UPDATED = "2026-12-07";
+export const SUBPROCESSORS_UPDATED = "2026-12-12";
 
 /** The first day `row` may process customer personal data (`YYYY-MM-DD`), or null for an established row. */
 export function subprocessorEffectiveDate(row: Subprocessor): string | null {
@@ -76,6 +76,9 @@ export const PLATINUM_INFERENCE_UPSTREAMS: Readonly<Record<string, string>> = {
   // Announced for EU dictation; Platinum has no Mistral route yet.
   mistral: "Mistral AI",
 };
+
+/** Parallel's operator: the router sends it no web search before this row's effective date. */
+export const PARALLEL_SUBPROCESSOR_NAME = "Parallel Web Systems, Inc.";
 
 /** Treg's operator: Kortix Toolbox sends it no customer data before this row's effective date. */
 export const TREG_SUBPROCESSOR_NAME = "Superdesign Dev Pty Ltd";
@@ -166,6 +169,13 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
     purpose:
       "Web search and page retrieval when an agent uses these tools, in workspaces without the EU data boundary",
     location: "United States",
+  },
+  {
+    name: PARALLEL_SUBPROCESSOR_NAME,
+    purpose:
+      "Web search when an agent uses it, in workspaces without the EU data boundary",
+    location: "United States",
+    addedOn: "2026-12-12",
   },
   {
     name: TREG_SUBPROCESSOR_NAME,

@@ -15,6 +15,7 @@ import {
 } from './helpers';
 import { accountDataBoundary } from '../../../accounts/data-boundary-core';
 import { serveInsideEuBoundary } from './eu-boundary';
+import { serveParallelSearch, servedByParallel } from './parallel-search';
 import { boundFirecrawlRequest } from './firecrawl-budget';
 import { serveWebFallback } from './web-fallback';
 
@@ -279,6 +280,10 @@ export async function callKortixProxy(input: {
   // (eu-boundary.ts). Here, so the HTTP route and Kortix Toolbox both pass it.
   if (await accountDataBoundary(accountId)) {
     return serveInsideEuBoundary(service, subPath, method, requestBody, accountId);
+  }
+  // Web search runs on Parallel from its subprocessor effective date, in Tavily's shape (parallel-search.ts).
+  if (servedByParallel(service, method, subPath)) {
+    return serveParallelSearch(service, subPath, requestBody, accountId);
   }
   const kortixKey = service.getKortixApiKey();
   if (!kortixKey) {

@@ -2,7 +2,7 @@
  * `kortix_toolbox`: Kortix Toolbox, the first Kortix-managed connector. Paid
  * tools with no sign-in, billed to the workspace's credits:
  *
- * - web_search (Tavily), scrape_webpage (Firecrawl), image_search (Serper), on
+ * - web_search (Parallel, Tavily until Parallel's subprocessor date), scrape_webpage (Firecrawl), image_search (Serper), on
  *   Kortix's own keys, on the same billed path as the router proxy the
  *   built-in tools use (`router/services/billed-proxy.ts`);
  * - find_tools, describe_tool and call_tool: the long tail, thousands of data
@@ -64,7 +64,7 @@ const NATIVE_TOOLS: readonly AgentTool[] = [
     name: 'web_search',
     title: 'Search the web',
     description:
-      'Web search with a short answer, results (title, url, snippet, date) and related images. topic "news" for current events, "finance" for markets. search_depth "advanced" reads deeper and costs more.',
+      'Web search: results (title, url, page excerpts, date) and related images. topic "news" for current events, "finance" for markets. search_depth "advanced" reads deeper and costs more.',
     inputSchema: schema({
       query: s('What to search for.'),
       num_results: i('Results, 1 to 20. Default 5.'),
@@ -98,7 +98,7 @@ const NATIVE_TOOLS: readonly AgentTool[] = [
       })) as TavilyResponse;
       return {
         query,
-        answer: data.answer ?? '',
+        ...(data.answer ? { answer: data.answer } : {}),
         results: (data.results ?? []).map((r) => ({ title: r.title ?? '', url: r.url ?? '', snippet: r.content ?? '', score: r.score ?? 0, published_date: r.published_date ?? '' })),
         images: (data.images ?? []).map((image) => (typeof image === 'string' ? { url: image, description: '' } : { url: image.url ?? '', description: image.description ?? '' })),
       };

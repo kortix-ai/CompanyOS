@@ -10,7 +10,7 @@ import {
 } from '../../shared/impersonation';
 import { accountMemberRow, accountOwnersByJoinDate } from '../../iam/membership-read';
 import { accountRoleFor, countAccountOwners } from '../../iam/read-models';
-import { SYSTEM_ACTOR } from '../../iam/assignments';
+import { convertPendingAssignments, SYSTEM_ACTOR } from '../../iam/assignments';
 import { addWorkspaceMember } from '../../iam/workspace-members';
 import { inviteAcceptRole } from '../../iam/roles';
 import { trustedEmailForUser } from '../../iam/email-trust';
@@ -369,12 +369,17 @@ export async function autoClaimPendingInvites(userId: string, email: string): Pr
         // THE membership write: identity row + account role. Membership is
         // access, so no project grant follows. A person who joined since the
         // invite keeps the role an owner set since (AD88, Strix review 7).
+        const existing = await getMembership(userId, invite.accountId);
         await addWorkspaceMember(invite.accountId, userId, inviteAcceptRole(invite.initialRole), [], {
           writer: SYSTEM_ACTOR,
           source: 'invite',
           grantedBy: invite.invitedBy,
           keepExistingRole: true,
         });
+        // AD88 (Strix review 17): as the accept path does, staged rows become the person's, and a guest who joins
+        // keeps no direct project role above guest. Before the stamp: a failed settle leaves the invite to the next claim.
+        const roleInForce = existing?.accountRole ?? inviteAcceptRole(invite.initialRole);
+        await convertPendingAssignments(invite.accountId, invite.email, userId, { guest: roleInForce === 'guest' });
         await db
           .update(accountInvitations)
           .set({ acceptedAt: new Date() })

@@ -417,7 +417,7 @@ function RowGlyph({ children }: { children: ReactNode }) {
 function BulletCount({ count }: { count: number }) {
   return (
     <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs tabular-nums">
-      <span aria-hidden>&bull;</span>
+      <span aria-hidden>•</span>
       {count}
     </span>
   );

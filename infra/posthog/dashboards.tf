@@ -2060,6 +2060,48 @@ locals {
           }
         },
         {
+          key         = "card_page_reminders_funnel"
+          name        = "Card page reminder emails: sent → clicked → card (7-day window)"
+          description = "People who left the signup trial's Checkout without a card get a reminder email an hour later and a last one a day after (trial_reminder_sent, from the API). Clicked: the email's button landed (trial_reminder_clicked, web). Card: the card went in within 7 days of the email."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "FunnelsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              series = [
+                { kind = "EventsNode", event = "trial_reminder_sent", name = "trial_reminder_sent", custom_name = "Reminder sent" },
+                { kind = "EventsNode", event = "trial_reminder_clicked", name = "trial_reminder_clicked", custom_name = "Reminder clicked" },
+                local.card_connected_step,
+              ]
+              funnelsFilter = { funnelVizType = "steps", funnelWindowInterval = 7, funnelWindowIntervalUnit = "day" }
+            }
+          }
+        },
+        {
+          key         = "card_page_reminders_daily"
+          name        = "Card page reminder emails per day: sent, clicked, cards after one"
+          description = "Reminder emails sent and clicked per day, and cards connected by people who got at least one reminder first (subscription_activated with reminders_sent > 0). Cards whose Checkout opened before 2026-12-17 carry no reminders_sent."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series = [
+                { kind = "EventsNode", event = "trial_reminder_sent", name = "trial_reminder_sent", custom_name = "Reminders sent", math = "total" },
+                { kind = "EventsNode", event = "trial_reminder_clicked", name = "trial_reminder_clicked", custom_name = "Reminders clicked", math = "total" },
+                merge(local.card_connected, {
+                  custom_name = "Cards after a reminder"
+                  properties  = concat(local.card_trial, [{ key = "reminders_sent", value = 0, operator = "gt", type = "event" }])
+                }),
+              ]
+              trendsFilter = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
           key         = "goals_per_day"
           name        = "Conversion goals per day"
           description = "People reaching each goal per day."

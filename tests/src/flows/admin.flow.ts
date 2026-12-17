@@ -1199,6 +1199,8 @@ flow(
       "GET /v1/accounts/:accountId/automations",
       "POST /v1/accounts/:accountId/members",
       "POST /v1/workspaces/:workspaceId/agents/:agentName/grants",
+      "POST /v1/workspaces/:workspaceId/resource-grants",
+      "DELETE /v1/workspaces/:workspaceId/resource-grants/:grantId",
       "POST /v1/account/request-deletion",
       "POST /v1/account/cancel-deletion",
       "DELETE /v1/account/delete-immediately",
@@ -1344,6 +1346,19 @@ flow(
         { params: { workspaceId: crypto.randomUUID(), agentName: "imp1-agent" }, ...acting() },
       );
       r.status(403).body().has("$.code", "impersonation_invalid");
+    });
+
+    // Who may use an agent is a durable object role row that outlives the hour.
+    await ctx.step("acting-as CANNOT add or remove who may use an agent (POST, DELETE /resource-grants) → 403 each", async () => {
+      const workspaceId = crypto.randomUUID();
+      const add = await admin.post(
+        "/v1/workspaces/:workspaceId/resource-grants",
+        { resource_type: "agent", resource_id: "imp1-agent", principal_type: "member", principal_id: crypto.randomUUID() },
+        { params: { workspaceId }, ...acting() },
+      );
+      add.status(403).body().has("$.code", "impersonation_invalid");
+      const remove = await admin.del("/v1/workspaces/:workspaceId/resource-grants/:grantId", { params: { workspaceId, grantId: crypto.randomUUID() }, ...acting() });
+      remove.status(403).body().has("$.code", "impersonation_invalid");
     });
 
     // Account deletion runs as the REAL caller. Inside the customer's account

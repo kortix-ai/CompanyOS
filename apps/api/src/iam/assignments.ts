@@ -317,7 +317,12 @@ export async function assignRole(writer: Writer, accountId: string, input: Assig
   await assertPrincipalExists(accountId, input.principal);
   assertAccountRoleHolder(writer, role, scopeType, input.principal);
   await assertWriterMayAssign(writer, accountId, role, scopeType, scopeId, input.object?.type ?? null);
-  await assertAgentRoleWrite(writer, accountId, { principalType: input.principal.type, principalId: input.principal.id, objectType: input.object?.type ?? null });
+  await assertAgentRoleWrite(
+    writer,
+    accountId,
+    { principalType: input.principal.type, principalId: input.principal.id, objectType: input.object?.type ?? null },
+    input.object ? [] : await rolesAGrantEnds(accountId, input, role, scopeType, scopeId),
+  );
   await assertDelegable(role);
 
   // Raw SQL, not the query builder: the identity index is on EXPRESSIONS
@@ -517,7 +522,7 @@ export async function updateAssignment(
   await assertWriterMayAssign(writer, accountId, role, scopeType, scopeId, null);
   // An expiry, or a move to `agent-default`, ends the row as a role: when it is the agent's last one, the agent then holds none.
   const endsRole = Boolean(input.expiresAt) || (role.isSystem && role.key === AGENT_DEFAULT_ROLE_KEY);
-  await assertAgentRoleWrite(writer, accountId, existing, endsRole ? existing.assignmentId : null);
+  await assertAgentRoleWrite(writer, accountId, existing, endsRole ? [existing.assignmentId] : []);
   await assertDelegable(role);
 
   const expiresAt = input.expiresAt ? input.expiresAt.toISOString() : null;
@@ -604,7 +609,7 @@ export async function revokeAssignment(
       existing.objectType,
     );
   }
-  await assertAgentRoleWrite(writer, accountId, existing, existing.assignmentId);
+  await assertAgentRoleWrite(writer, accountId, existing, [existing.assignmentId]);
   await assertNotLastOwner(accountId, existing);
   await assertNotLastMembership(accountId, existing);
 
@@ -1002,12 +1007,12 @@ function refuseRow(code: string, error: string): never {
  * name only then, and a new agent's identity drops an earlier agent's roles
  * only then (config-grant-upkeep.ts): the save itself needs only write on the
  * agent files, never the authority to move a custom role or a project
- * `manager` row. `SYSTEM_ACTOR` (Kortix itself) may.
+ * `manager` row. `SYSTEM_ACTOR` (Kortix itself) may. A writer that acts as an
+ * agent changes no agent's role: it may only give `member` to identities that
+ * hold none (no row, an expired row or `agent-default`).
  */
 export async function writerMayChangeRolesOf(writer: Writer, accountId: string, serviceAccountIds: readonly string[]): Promise<boolean> {
   if (writer === SYSTEM_ACTOR || serviceAccountIds.length === 0) return true;
-  // Only a person changes an agent's role ({@link assertAgentRoleWrite}).
-  if (actsAsServiceAccount(writer)) return false;
   const rows = await db
     .select({
       roleId: roleAssignments.roleId,
@@ -1016,6 +1021,7 @@ export async function writerMayChangeRolesOf(writer: Writer, accountId: string, 
       roleAccountId: iamRoles.accountId,
       scopeType: roleAssignments.scopeType,
       scopeId: roleAssignments.scopeId,
+      expiresAt: roleAssignments.expiresAt,
     })
     .from(roleAssignments)
     .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
@@ -1027,6 +1033,12 @@ export async function writerMayChangeRolesOf(writer: Writer, accountId: string, 
         isNull(roleAssignments.objectType),
       ),
     );
+  // Only a person changes an agent's role ({@link assertAgentRoleWrite}). Any writer gives `member` to an identity that
+  // holds none (no row, an expired one, or `agent-default`): a narrower reach than none.
+  if (actsAsServiceAccount(writer)) {
+    const now = Date.now();
+    return rows.every((row) => (row.expiresAt !== null && row.expiresAt.getTime() <= now) || (row.roleAccountId === null && row.key === AGENT_DEFAULT_ROLE_KEY));
+  }
   for (const row of rows) {
     const role: ResolvedRole = { roleId: row.roleId, key: row.key, scopeType: row.roleScopeType as ScopeType, isSystem: row.roleAccountId === null };
     try {
@@ -1037,6 +1049,69 @@ export async function writerMayChangeRolesOf(writer: Writer, accountId: string, 
     }
   }
   return true;
+}
+
+/**
+ * The objectless rows of `input.principal` that a grant ends as a role: the
+ * row the upsert overwrites, when the new row expires or is `agent-default`,
+ * and every other system row at the scope when the grant is `exclusive`. A
+ * grant whose new row is a role that does not expire ends none: the principal
+ * keeps that one.
+ */
+async function rolesAGrantEnds(
+  accountId: string,
+  input: AssignRoleInput,
+  role: ResolvedRole,
+  scopeType: ScopeType,
+  scopeId: string | null,
+): Promise<string[]> {
+  const holdsRole = !input.expiresAt && !(role.isSystem && role.key === AGENT_DEFAULT_ROLE_KEY);
+  if (holdsRole) return [];
+  const rows = await db
+    .select({ assignmentId: roleAssignments.assignmentId, roleId: roleAssignments.roleId, isSystem: sql<boolean>`${iamRoles.accountId} is null` })
+    .from(roleAssignments)
+    .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
+    .where(
+      and(
+        eq(roleAssignments.accountId, accountId),
+        eq(roleAssignments.principalType, input.principal.type),
+        eq(roleAssignments.principalId, input.principal.id),
+        eq(roleAssignments.scopeType, scopeType),
+        scopeId === null ? isNull(roleAssignments.scopeId) : eq(roleAssignments.scopeId, scopeId),
+        isNull(roleAssignments.objectType),
+      ),
+    );
+  return rows.filter((r) => r.roleId === role.roleId || (input.exclusive && role.isSystem && r.isSystem)).map((r) => r.assignmentId);
+}
+
+/**
+ * Before a custom role is deleted or its actions change: the rule of
+ * {@link assertAgentRoleWrite} for every agent that holds it. Editing or
+ * deleting the role changes those agents' roles, so a session that acts as an
+ * agent is refused (403 {@link AGENT_ROLE_PERSON_ONLY}). A delete ends the
+ * role's rows: an agent it leaves with no role needs a writer who holds every
+ * action an agent may hold (403 `grant_exceeds_own_access`). A role no agent
+ * holds asks nothing.
+ */
+export async function assertRoleChangeKeepsAgentRoles(writer: Writer, accountId: string, roleId: string, change: 'delete' | 'edit'): Promise<void> {
+  if (writer === SYSTEM_ACTOR) return;
+  const rows = await db
+    .select({ assignmentId: roleAssignments.assignmentId, principalId: roleAssignments.principalId })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.accountId, accountId),
+        eq(roleAssignments.roleId, roleId),
+        eq(roleAssignments.principalType, 'service_account'),
+        isNull(roleAssignments.objectType),
+        or(isNull(roleAssignments.expiresAt), gt(roleAssignments.expiresAt, sql`now()`)),
+      ),
+    );
+  const byPrincipal = new Map<string, string[]>();
+  for (const row of rows) byPrincipal.set(row.principalId, [...(byPrincipal.get(row.principalId) ?? []), row.assignmentId]);
+  for (const [principalId, ids] of byPrincipal) {
+    await assertAgentRoleWrite(writer, accountId, { principalType: 'service_account', principalId, objectType: null }, change === 'delete' ? ids : []);
+  }
 }
 
 /** Error code: a session that acts as an agent asked to grant, change or revoke an agent's role, a person's step. */
@@ -1056,10 +1131,10 @@ function actsAsServiceAccount(writer: Actor): boolean {
  *     revokes an agent's role, its own or another's: for a session that acts
  *     as an agent it is a hand-off to a person (403 {@link AGENT_ROLE_PERSON_ONLY});
  *   - a write that leaves an agent that holds a role with none (`ending` names
- *     the row it revokes or gives an expiry; `agent-default` and a row that
- *     expires count as none) asks the writer to hold every action an agent may
- *     hold, the rule of leaving kortix.yaml with no agent in its agents map
- *     (403 `grant_exceeds_own_access`).
+ *     the rows it revokes, deletes with their role, overwrites or gives an
+ *     expiry; `agent-default` and a row that expires count as none) asks the
+ *     writer to hold every action an agent may hold, the rule of leaving
+ *     kortix.yaml with no agent in its agents map (403 `grant_exceeds_own_access`).
  * A role row of a service account that is no agent (a bot, whose authority is
  * exactly its rows), an object grant, and `SYSTEM_ACTOR` ask nothing here.
  */
@@ -1067,7 +1142,7 @@ async function assertAgentRoleWrite(
   writer: Writer,
   accountId: string,
   row: { principalType: string; principalId: string; objectType: string | null },
-  ending: string | null = null,
+  ending: readonly string[] = [],
 ): Promise<void> {
   if (writer === SYSTEM_ACTOR || row.objectType !== null || row.principalType !== 'service_account') return;
   const [agent] = await db
@@ -1082,7 +1157,7 @@ async function assertAgentRoleWrite(
       `Changing the role of agent "${agent.agentName}" is a person's step: an agent's role is its ceiling. Ask a person who holds workspace.members.manage to change it on the agent's page, or with POST and DELETE /v1/accounts/:accountId/iam/assignments.`,
     );
   }
-  if (ending === null) return;
+  if (ending.length === 0) return;
   const roles = await db
     .select({ assignmentId: roleAssignments.assignmentId, expiresAt: roleAssignments.expiresAt })
     .from(roleAssignments)
@@ -1097,7 +1172,7 @@ async function assertAgentRoleWrite(
         or(sql`${iamRoles.accountId} is not null`, ne(iamRoles.key, AGENT_DEFAULT_ROLE_KEY)),
       ),
     );
-  if (roles.length === 0 || roles.some((r) => r.assignmentId !== ending && r.expiresAt === null)) return;
+  if (roles.length === 0 || roles.some((r) => !ending.includes(r.assignmentId) && r.expiresAt === null)) return;
   for (const action of AGENT_DEFAULT_CEILING) {
     if (await callerMayGive(writer, agent.projectId, action)) continue;
     throw buildDenialError(

@@ -31,6 +31,7 @@ import { setFeatureAsOperator } from '../fixtures/feature-flags';
 const ASSIGNMENTS = '/v1/accounts/:accountId/iam/assignments';
 const ASSIGNMENT = '/v1/accounts/:accountId/iam/assignments/:assignmentId';
 const ROLES = '/v1/accounts/:accountId/iam/roles';
+const ROLE = '/v1/accounts/:accountId/iam/roles/:roleId';
 const AGENT_CONFIG = '/v1/workspaces/:projectId/agents/:agentName/config';
 const AGENT_GRANTS = '/v1/workspaces/:projectId/agents/:agentName/grants';
 const VALIDATE = '/v1/workspaces/:projectId/manifest/validate';
@@ -42,7 +43,7 @@ const CHANGES = '/v1/workspaces/:projectId/config/changes';
 const FILE_CONTENT = '/v1/workspaces/:projectId/files/content';
 const DEFAULT_AGENT = '/v1/workspaces/:projectId/default-agent';
 
-type RoleRow = { assignment_id: string; role_key: string; scope_type: string; source: string; object_type: string | null };
+type RoleRow = { assignment_id: string; role_key: string; scope_type: string; source: string; object_type: string | null; expires_at: string | null };
 type Issue = { path: string; message: string; severity: 'error' | 'warning'; fix?: string };
 
 const fail = (what: string, got: unknown): never => {
@@ -203,6 +204,8 @@ flow(
       `GET ${ASSIGNMENTS}`,
       `POST ${ASSIGNMENTS}`,
       `DELETE ${ASSIGNMENT}`,
+      `POST ${ROLES}`,
+      `DELETE ${ROLE}`,
       'GET /v1/accounts/:accountId/iam/agent-identities',
       'GET /v1/connectors/workspaces/:projectId/catalog',
       'GET /v1/workspaces/:projectId/sessions',
@@ -210,7 +213,8 @@ flow(
     ],
   },
   async (ctx) => {
-    const team = await ctx.fixtures.team();
+    // Enterprise: custom roles need the rbac entitlement.
+    const team = await ctx.fixtures.team({ enterprise: true });
     const project = await team.project({ managedGit: true });
     const world = await AgentPrincipalsWorld.open(ctx, { accountId: team.id, projectId: project.id });
     const p = project.id;
@@ -275,13 +279,19 @@ flow(
         if (clerkRoles.length !== 1 || clerkRoles[0]!.role_key !== 'member') fail('clerk still holds only member', clerkRoles);
       });
 
-      await ctx.step('an agent with no role reaches every agent action, so a project manager (who lacks some) cannot leave boss with none: revoking its only row → 403 grant_exceeds_own_access; giving boss member first (201), then revoking manager → 200; boss holds member', async () => {
+      await ctx.step('an agent with no role reaches every agent action, so a project manager (who lacks some) cannot leave boss with none: revoking its only row, or granting the same role again with an expiry → 403 grant_exceeds_own_access each, and the row stays without one; giving boss member first (201), then revoking manager → 200; boss holds member', async () => {
         const manager = await team.addMember('member');
         await team.grantProjectRole(p, manager.userId!, 'manager');
         const managerRow = given[0]!;
         (await ctx.client.as(manager).del(ASSIGNMENT, { params: { accountId: team.id, assignmentId: managerRow } }))
           .status(403).body().has('$.code', 'grant_exceeds_own_access');
-        if ((await rolesOf(world, 'boss')).length !== 1) fail('boss still holds its manager row', await rolesOf(world, 'boss'));
+        (await ctx.client.as(manager).post(
+          ASSIGNMENTS,
+          { principal_type: 'service_account', principal_id: await world.serviceAccountId('boss'), role_key: 'manager', scope_type: 'project', scope_id: p, expires_at: new Date(Date.now() + 3_600_000).toISOString() },
+          { params: { accountId: team.id } },
+        )).status(403).body().has('$.code', 'grant_exceeds_own_access');
+        const kept = await rolesOf(world, 'boss');
+        if (kept.length !== 1 || kept[0]!.assignment_id !== managerRow || kept[0]!.expires_at !== null) fail('boss still holds its manager row, with no expiry', kept);
         given.push(await giveRole(ctx, world, manager, 'boss', 'member'));
         (await ctx.client.as(manager).del(ASSIGNMENT, { params: { accountId: team.id, assignmentId: managerRow } })).status([200, 204]);
         given.splice(given.indexOf(managerRow), 1);
@@ -289,7 +299,27 @@ flow(
         if (bossRoles.length !== 1 || bossRoles[0]!.role_key !== 'member') fail('boss holds only member', bossRoles);
       });
 
-      await ctx.step('cleanup: the owner revokes both roles → 200; neither agent holds a role row', async () => {
+      await ctx.step("deleting a custom role ends its rows: an account admin (who lacks some agent actions) deletes the custom role that is clerk's only role → 403 grant_exceeds_own_access, the role and the row stay; the owner deletes it → 200, and clerk holds no role", async () => {
+        const role = (await world.owner.post(ROLES, { key: 'iam71_reader', name: 'iam71_reader', resourceType: 'project', actions: ['project.session.read'] }, { params: { accountId: team.id } }))
+          .status(201).json<{ role_id: string }>();
+        const custom = (await world.owner.post(
+          ASSIGNMENTS,
+          { principal_type: 'service_account', principal_id: await world.serviceAccountId('clerk'), role_id: role.role_id, scope_type: 'project', scope_id: p },
+          { params: { accountId: team.id } },
+        )).status(201).json<{ assignment_id: string }>().assignment_id;
+        const memberRow = (await rolesOf(world, 'clerk')).find((row) => row.role_key === 'member')?.assignment_id ?? fail('clerk holds member', await rolesOf(world, 'clerk'));
+        (await world.owner.del(ASSIGNMENT, { params: { accountId: team.id, assignmentId: memberRow } })).status([200, 204]);
+        given.splice(given.indexOf(memberRow), 1);
+        const admin = await team.addMember('admin');
+        (await ctx.client.as(admin).del(ROLE, { params: { accountId: team.id, roleId: role.role_id } }))
+          .status(403).body().has('$.code', 'grant_exceeds_own_access');
+        const held = await rolesOf(world, 'clerk');
+        if (held.length !== 1 || held[0]!.assignment_id !== custom) fail('clerk still holds the custom role', held);
+        (await world.owner.del(ROLE, { params: { accountId: team.id, roleId: role.role_id } })).status(200);
+        if ((await rolesOf(world, 'clerk')).length !== 0) fail('clerk holds no role', await rolesOf(world, 'clerk'));
+      });
+
+      await ctx.step('cleanup: the owner revokes the remaining roles → 200; neither agent holds a role row', async () => {
         for (const assignmentId of given.splice(0)) {
           (await world.owner.del(ASSIGNMENT, { params: { accountId: team.id, assignmentId } })).status([200, 204]);
         }

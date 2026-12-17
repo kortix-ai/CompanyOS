@@ -145,6 +145,9 @@ const DURABLE_ACCESS_PATHS = [
   '/v1/projects/p1/agents/researcher/scope',
   '/v1/projects/p1/agents/researcher/grants',
   '/v1/projects/p1/secrets/OPENAI_API_KEY/grant',
+  // Who may use an agent: durable object role rows.
+  '/v1/projects/p1/resource-grants',
+  '/v1/projects/p1/resource-grants/g1',
   // Drive access: Files shares with agents and config shares with people, teams and agents.
   '/v1/drives/d1/access',
   '/v1/drives/d1/access/g1',
@@ -309,6 +312,8 @@ describe('decideImpersonation', () => {
       '/v1/projects/p1/agents/researcher/scope',
       '/v1/projects/p1/agents/researcher/grants',
       '/v1/projects/p1/secrets/OPENAI_API_KEY/grant',
+      '/v1/projects/p1/resource-grants',
+      '/v1/projects/p1/resource-grants/g1',
       // Connector management, BOTH mounts: connection rows, credentials and
       // OAuth state outlive the grant like any other minted credential.
       '/v1/projects/p1/connections',

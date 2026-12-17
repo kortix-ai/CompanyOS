@@ -332,6 +332,34 @@ describe.if(hasDatabase)('AD86: the agent-default role', () => {
     expect(await rolesOf(drifter)).toEqual(['member']);
   });
 
+  test('path_access on: a save by an agent session gives a new agent member, never moves or drops a role, and starts a renamed one as member', async () => {
+    const author = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'author' });
+    const agentWriter: Actor = { userId: author, accountId: FLAG_PROJECT_ACCOUNT, credential: { kind: 'service_account', serviceAccountId: author }, ctx: {} };
+    const projectRole = (id: string, key: string) => raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${id}, role_id, 'project', ${FLAG_PROJECT}
+                    from kortix.roles where account_id is null and key = ${key} and scope_type = 'project'`);
+    // A new agent: member, a narrower reach than no role.
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['recruit'], before: [], after: ['recruit'], writer: agentWriter });
+    const recruit = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'recruit' });
+    expect(await rolesOf(recruit)).toEqual(['member']);
+    // An identity that holds only agent-default (no role): member.
+    const intern = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'intern' });
+    await projectRole(intern, AGENT_DEFAULT_ROLE_KEY);
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['intern'], before: [], after: ['intern'], writer: agentWriter });
+    expect(await rolesOf(intern)).toEqual(['member']);
+    // A name used again whose identity holds a role: it stays, nothing is added.
+    const elder = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'elder' });
+    await projectRole(elder, 'manager');
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['elder'], before: [], after: ['elder'], writer: agentWriter });
+    expect(await rolesOf(elder)).toEqual(['manager']);
+    // A rename: the old identity keeps its role, the new name starts as member.
+    const before = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'herald' });
+    await projectRole(before, 'manager');
+    await saveAgents(FLAG_PROJECT, FLAG_PROJECT_ACCOUNT, true, { added: ['crier'], removed: ['herald'], before: ['herald'], after: ['crier'], writer: agentWriter });
+    const crier = await ensureAgentServiceAccount({ accountId: FLAG_PROJECT_ACCOUNT, projectId: FLAG_PROJECT, agentName: 'crier' });
+    expect([await rolesOf(crier), await rolesOf(before)]).toEqual([['member'], ['manager']]);
+  });
+
   test('path_access off: a new agent holds no role, which reads as agent-default', async () => {
     await saveAgents(PROJECT, ACCOUNT, false, { added: ['fresh'], before: [], after: ['fresh'] });
     const fresh = await ensureAgentServiceAccount({ accountId: ACCOUNT, projectId: PROJECT, agentName: 'fresh' });

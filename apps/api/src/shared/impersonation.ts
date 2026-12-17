@@ -178,6 +178,10 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/scope(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/grants(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/secrets\/[^/]+\/grant(\/|$)/ },
+  // Who may use an agent: a resource grant is a durable object role row,
+  // written as Kortix past the assignment writer's own refusal of act-as.
+  // Reading the grants stays open.
+  { re: /^\/v1\/projects\/[^/]+\/resource-grants(\/|$)/ },
   // Drive access: a share of a Files folder with an agent, and (`path_access`
   // on) a share of a config path with a person, a team or an agent. Each is a
   // durable grant row that outlives the hour and reaches every later session.

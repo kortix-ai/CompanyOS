@@ -380,8 +380,10 @@ describe('a save that makes the config invalid', () => {
     const closed = await issues(as, renamed);
     expect(closed.paths).toEqual(['config']);
     expect(closed.text).not.toContain('drafter');
-    // Their own mistake in the same file stays, beside the line for the other.
-    expect((await issues(as, { 'kortix.yaml': ROOT('calm').replace('default_agent: reader', 'default_agent: ghost') })).paths.sort()).toEqual(['config', 'default_agent']);
+    // Their own mistake in the same file stays, beside the line for the other. Not `default_agent`: naming no agent
+    // there makes a default session run unrestricted, which needs every agent action (403 before the validation).
+    const ownMistake = await issues(as, { 'kortix.yaml': `${ROOT('calm')}default_environment: ghost\n` });
+    expect(ownMistake.paths.sort()).toEqual(['config', 'default_environment']);
     const open = ['agents.drafter.policy_sets.synthetic-crm'];
     expect((await issues(w, renamed)).paths).toEqual(open);
     await storeGrant(w, 'config', '/Config/agents/drafter.yaml', { type: 'user', id: person.userId }, 'read');

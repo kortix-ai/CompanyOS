@@ -39,6 +39,7 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
+import { agentDefaultLikeTheSwitch } from './helpers/agent-default-like-the-switch';
 
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
@@ -163,7 +164,7 @@ async function agentKey(w: Workspace): Promise<string> {
     projectId: w.projectId,
     name: 'synthetic-agent-key',
     agentGrant: { agent: 'worker', permissions: [...AGENT_READS, FILE, AGENT, AUTOMERGE], connectors: [], env: [], apps: [] },
-    serviceAccountId: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' }),
+    serviceAccountId: await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' })),
   });
   return token.secretKey;
 }

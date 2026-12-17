@@ -362,12 +362,15 @@ flow(
       const r = await cli.run(['config', 'push', 'cfg', '-m', `Add ${name}`, ...at]);
       if (r.exitCode !== 0 || !r.stdout.includes('Saved version')) fail(`kortix config push saves ${name}`, r.all);
     };
+    let session: AgentSession | undefined;
     try {
-      await ctx.step('a split config (kortix.yaml imports agents/, agents/worker.yaml) is committed and imported; config_volume on, then path_access on → 200 each', async () => {
+      await ctx.step('a split config (kortix.yaml imports agents/, agents/worker.yaml with every Kortix permission) is committed; a worker session launched by the owner is minted from it; the config is imported; config_volume on, then path_access on → 200 each', async () => {
         await world.commitToMain({
           'kortix.yaml': ['project:', '  name: example-org-iam72', 'default_agent: worker', 'imports:', '  - agents/', ''].join('\n'),
-          'agents/worker.yaml': agentFile('worker'),
+          'agents/worker.yaml': agentFile('worker').replace('    tools: "*"\n', '    tools: "*"\n    kortix_permissions: "*"\n'),
         }, 'ke2e: a split config');
+        // Minted while the grant resolves from the git commit; the volume then serves the same config.
+        session = await world.mintAgentSession({ agent: 'worker', launcher: ctx.P.OWNER });
         (await operator.post(IMPORT, undefined, { params: { id: project.id } })).status(200).body().has('$.status', 'imported');
         await setFeatureAsOperator(ctx, project.id, 'config_volume', true);
         (await operator.put(FEATURES, { feature: 'path_access', enabled: true }, { params: { id: project.id } })).status(200).body().has('$.enabled', true);
@@ -393,25 +396,29 @@ flow(
         if (worker.length !== 1 || worker[0]!.role_key !== 'agent-default' || worker[0]!.source !== 'system') fail('worker holds agent-default, set by Kortix', worker);
       });
 
-      await ctx.step('fail closed: a project manager revokes worker\'s agent-default → 200 (it only narrows); worker holds no row, and a worker session lists secrets → 403 agent_ceiling_insufficient naming project.secret.read: no role is member; the manager gives worker agent-default → 403 grant_exceeds_own_access; the owner gives it → 201, and the session lists secrets → 200', async () => {
+      await ctx.step('fail closed: the worker session lists secrets → 200 (agent-default); a project manager revokes worker\'s agent-default → 200 (it only narrows); worker holds no row, and a worker session lists secrets → 403 agent_ceiling_insufficient naming project.secret.read: no role is member; the manager gives worker agent-default → 403 grant_exceeds_own_access; the owner gives it → 201, and the session lists secrets → 200', async () => {
         const manager = await team.addMember('member');
         await team.grantProjectRole(project.id, manager.userId!, 'manager');
-        const session = await world.mintAgentSession({ agent: 'worker', launcher: ctx.P.OWNER });
+        if (!session) fail('the worker session was minted', null);
+        await eventually('worker lists secrets with agent-default', async () => {
+          const r = await secretsOf(session!, project.id);
+          return { ok: r.statusCode === 200, detail: `${r.statusCode} ${r.text().slice(0, 200)}` };
+        });
         const [row] = await rolesOf(world, 'worker');
         (await ctx.client.as(manager).del(ASSIGNMENT, { params: { accountId: world.accountId, assignmentId: row!.assignment_id } })).status([200, 204]);
         const left = await rolesOf(world, 'worker');
         if (left.length !== 0) fail('worker holds no role row', left);
         await eventually('worker is capped by member', async () => {
-          const r = await secretsOf(session, project.id);
+          const r = await secretsOf(session!, project.id);
           return { ok: r.statusCode === 403 && r.json<{ code?: string }>().code === 'agent_ceiling_insufficient', detail: `${r.statusCode} ${r.text().slice(0, 200)}` };
         });
-        assertDenial(await secretsOf(session, project.id), 'agent_ceiling_insufficient', 'project.secret.read');
+        assertDenial(await secretsOf(session!, project.id), 'agent_ceiling_insufficient', 'project.secret.read');
         const serviceAccountId = await world.serviceAccountId('worker');
         const body = { principal_type: 'service_account', principal_id: serviceAccountId, role_key: 'agent-default', scope_type: 'project', scope_id: project.id };
         (await ctx.client.as(manager).post(ASSIGNMENTS, body, { params: { accountId: world.accountId } })).status(403).body().has('$.code', 'grant_exceeds_own_access');
         await giveRole(ctx, world, ctx.P.OWNER, 'worker', 'agent-default');
         await eventually('worker has the default reach again', async () => {
-          const r = await secretsOf(session, project.id);
+          const r = await secretsOf(session!, project.id);
           return { ok: r.statusCode === 200, detail: `${r.statusCode} ${r.text().slice(0, 200)}` };
         });
       });

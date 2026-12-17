@@ -75,9 +75,9 @@ managed dashboard loses its position on the next apply. Add it here instead.
 
 ## Experiments
 
-| Flag | Arms | Asks | Primary metric |
-| --- | --- | --- | --- |
-| `signup-workspace-name-step` | `control`, `name_step` (50/50) | Does asking for the workspace name on the last setup step, right before the signup-trial card, change how many people add the card? | `subscription_activated` with `signup_trial = true` |
+| Flag | Arms | Running since | Asks | Primary metric |
+| --- | --- | --- | --- | --- |
+| `signup-workspace-name-step` | `control`, `name_step` (50/50) | 2026-12-17 (v0.18.17) | Does asking for the workspace name on the last setup step, right before the signup-trial card, change how many people add the card? | `subscription_activated` with `signup_trial = true` |
 
 - The web reads an arm with `useExperimentVariant`
   (`apps/web/src/lib/analytics/experiments.ts`); its `EXPERIMENTS` map holds

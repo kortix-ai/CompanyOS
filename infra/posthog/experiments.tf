@@ -29,8 +29,8 @@ locals {
 
 resource "posthog_feature_flag" "signup_workspace_name_step" {
   key = "signup-workspace-name-step"
-  # Off until launch: set true together with the experiment's `running`, in one apply.
-  active = false
+  # On since the launch on 2026-12-17, together with the experiment's `running`.
+  active = true
   name   = "Experiment: ask for the workspace name right before the signup-trial card (web setup wizard, `name` step)."
   filters = jsonencode({
     multivariate = { variants = [
@@ -72,8 +72,8 @@ resource "posthog_experiment" "signup_workspace_name_step" {
   # The project's test-account filter: production only, no Kortix staff.
   exposure_criteria = jsonencode({ filterTestAccounts = true })
 
-  # Launch: `running`, once the name step is live on kortix.com.
+  # Running since 2026-12-17: the name step went live on kortix.com in v0.18.17.
   status {
-    state = "draft"
+    state = "running"
   }
 }

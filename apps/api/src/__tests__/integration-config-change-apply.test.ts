@@ -1278,9 +1278,9 @@ describe('file mode, the file type bits of a listing', () => {
 describe('My Kortix under the grant ceiling', () => {
   const ON = `builtin_agents:\n  my_kortix: true\n${MANIFEST}`;
 
-  // My Kortix's platform grant holds every action: the grant ceiling refuses a governed agent that turns it on. The automerge
-  // rule asks nothing for it: the person who starts a My Kortix session caps it (agents/automerge-grant.ts).
-  test('a governed agent with project.agent.write turns builtin_agents.my_kortix on: 403 agent_grant_escalation, nothing saved; a person: applied; the agent turns it off: applied', async () => {
+  // My Kortix's platform grant holds every action, and a run nobody drives acts as its own service account: both ceilings
+  // refuse a writer that turns it on without holding every agent action. The automerge rule asks nothing for it.
+  test('a governed agent with project.agent.write turns builtin_agents.my_kortix on: 403 agent_grant_escalation, nothing saved; the owner: applied; the agent turns it off: applied', async () => {
     const w = await workspace();
     const mark = fake.writes.length;
     expect(await apply(w, w.agent, change({ 'kortix.yaml': ON }))).toMatchObject({ status: 'refused', http_status: 403, code: 'agent_grant_escalation' });
@@ -1301,12 +1301,15 @@ describe('My Kortix under the grant ceiling', () => {
     expect(headOf(w)).toBe(V1);
   });
 
-  test('a person whose role lacks project.config.automerge turns it on: applied', async () => {
+  test('a person who lacks some agent actions turns it on: 403 grant_exceeds_own_access naming My Kortix, nothing saved', async () => {
     const w = await workspace();
     expect((await authorize(w.editor, 'project.config.automerge', { type: 'project', id: w.projectId })).allowed).toBe(false);
+    const mark = fake.writes.length;
     const r = await apply(w, w.editor, change({ 'kortix.yaml': ON }));
-    expect(r).toMatchObject({ status: 'applied' });
-    expect(await readConfigFile((await findConfigVolume(w.projectId))!, 'kortix.yaml')).toBe(ON);
+    expect(r).toMatchObject({ status: 'refused', http_status: 403, code: 'grant_exceeds_own_access' });
+    expect(r.status === 'refused' ? r.error : '').toContain('My Kortix');
+    expect(writesSince(mark)).toEqual([]);
+    expect(headOf(w)).toBe(V1);
   });
 });
 

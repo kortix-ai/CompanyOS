@@ -521,7 +521,7 @@ describe('stored general access on the share routes (A2.12, AD40)', () => {
     const { w, get } = await sharing();
     const agents = (await get(w, '/Config/agents')).body as unknown as Access;
     // The Manager role's /Config row is above /Config/agents (AD81): inherited there.
-    // AD82 (B1): the workspace's "Can list" row on /Config shows beside the others, inherited below it.
+    // The workspace's "Can list" row on /Config (AD82) is inherited there too.
     expect(rowsOf(agents)).toEqual(['role:Manager /Config write seed inherited', 'role:Manager /Config/agents manage seed', 'workspace /Config list seed inherited', 'workspace /Config/agents read seed']);
     expect(agents.general!.find((r) => r.principalType === 'workspace')).toMatchObject({ principalId: null, label: 'Everyone in the workspace' });
     expect(agents.generalAccess).toEqual({ action: 'project.agent.write', level: 'manage', others: 'read' });
@@ -532,7 +532,7 @@ describe('stored general access on the share routes (A2.12, AD40)', () => {
       'workspace /Config list seed inherited',
       'workspace /Config/agents read seed inherited',
     ]);
-    // /Config: the workspace row is "Can list" only (a plain member sees names and opens nothing there), `others` none.
+    // /Config: the workspace row is "Can list" (AD82: a plain member sees the names and opens nothing there), `others` none.
     const cfg = (await get(w, '/Config')).body as unknown as Access;
     expect(rowsOf(cfg)).toEqual(['role:Manager /Config write seed', 'workspace /Config list seed']);
     expect(cfg.generalAccess).toMatchObject({ others: 'none' });
@@ -578,6 +578,7 @@ describe('stored general access on the share routes (A2.12, AD40)', () => {
     // By id: the system Manager role to read on /Config.
     const [manager] = await db.execute<{ role_id: string }>(sql`select role_id from kortix.roles where account_id is null and scope_type = 'project' and key = 'manager'`);
     expect((await put(w, { path: '/Config', principalType: 'role', principalId: manager!.role_id, level: 'read' })).status).toBe(200);
+    // Beside the workspace's "Can list" row (AD82).
     expect((await generalRows(w)).filter((r) => r.path === '/Config')).toEqual([
       { who: 'role:manager', path: '/Config', level: 'read', source: 'manual' },
       { who: 'workspace', path: '/Config', level: 'list', source: 'seed' },

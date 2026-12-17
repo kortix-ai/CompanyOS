@@ -1074,11 +1074,12 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
   const rows = await listConfigRows(projectId);
   const grants = rows.grants;
   // An agent or a service account keeps its live rule (AD43), but its removal of a path a general row names still needs manage.
-  // AD82: an agent sees the names the workspace's "Can list" rows show, so it can ask for one (`kortix access ask`).
+  // AD82: an agent sees the names the workspace's "Can list" rows show, so it can ask for one (`kortix access ask`); its
+  // workspace key only where it may read files ({@link keyListsFiles}).
   // AD88: not in a session a guest started or drives; a guest sees no name at "Can list".
   const sessionId = credential.kind === 'agent_session' ? credential.sessionId : (binding?.sessionId ?? null);
   const listed =
-    opts.general && kind === 'agent' && !(await sessionActsForGuest(actor, sessionId, projectId))
+    opts.general && kind === 'agent' && !(await sessionActsForGuest(actor, sessionId, projectId)) && (await keyListsFiles(actor, projectId, scoped))
       ? rows.listed.filter((r) => r.audience === 'workspace').map((r) => r.path)
       : [];
   const projectGeneral = opts.general ? { projectGeneral: [...rows.general, ...rows.listed], ...(listed.length ? { listed } : {}) } : {};
@@ -1109,6 +1110,17 @@ async function borrowedSessionReached(actor: Actor, binding: Pick<TokenBinding, 
 }
 
 /**
+ * Whether a "Can list" row (AD82) may reach the credential of `actor`. A
+ * workspace key acts inside its scope: as a grant ({@link grantWithinScope}),
+ * a row reaches it only where it may read files, so its scope holds
+ * `project.file.read` and IAM gives it the read. Any other credential: true.
+ */
+async function keyListsFiles(actor: Actor, projectId: string, scoped: { keyScopes?: KeyScopes }): Promise<boolean> {
+  if (!scoped.keyScopes) return true;
+  return (await authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, { type: 'project', id: projectId })).allowed;
+}
+
+/**
  * {@link loadConfigPrincipal} with stored general access, for a person or a
  * borrowed session: one read of the config rows, and the audience from IAM's
  * memos. A person reaches the grants to them and their teams; a borrowed
@@ -1128,8 +1140,8 @@ async function withGeneralAccess(
   // AD88: a guest's session stays a guest's: no general row, no "Can list" row reaches it.
   const audience: ConfigAudience = othersReach ? { reaches: personAudience.reaches, ownerOrAdmin: false, roleIds: new Set(), guest: personAudience.guest } : personAudience;
   const general = generalAccessFor(audience, rows.general);
-  // AD82: the "Can list" rows that reach the caller, by the same audience as a general row.
-  const listedPaths = generalAccessFor(audience, rows.listed.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path);
+  // AD82: the "Can list" rows that reach the caller, by the same audience as a general row ({@link keyListsFiles}).
+  const listedPaths = (await keyListsFiles(actor, projectId, scoped)) ? generalAccessFor(audience, rows.listed.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path) : [];
   const listed = listedPaths.length ? { listed: listedPaths } : {};
   if (kind === 'borrowed' && agentId === null) return { kind, grants: [], general, projectGeneral: [...rows.general, ...rows.listed], ...listed, ...scoped };
   const teams = rows.grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;

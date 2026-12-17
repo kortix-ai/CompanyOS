@@ -146,9 +146,28 @@ export type ProductEvent =
   | 'billing_gate_hit'
   /** A Stripe checkout was created. `kind`: subscription | credits, `tier`, `amount_usd`. */
   | 'checkout_started'
-  /** A paid plan became active. `tier`, `amount_usd` per month, `store`, `via`. */
+  /**
+   * A plan became active. `tier`, `amount_usd` per month, `store`, `via`. `signup_trial: true` is the
+   * signup trial's card going in on Checkout ("card connected"): no money yet, `trial_converted` is its first charge.
+   * `reminders_sent` (signup trial only, when the Checkout opened after 2026-12-17): how many `trial_reminder_sent`
+   * emails the person got before the card; > 0 = came back after a reminder.
+   */
   | 'subscription_activated'
-  /** A paid plan ended. `store`, `previous_tier`, `amount_usd`. */
+  /**
+   * A reminder email went to a person who left the signup trial Checkout without a card
+   * (billing/services/signup-trial-reminders.ts). `step`: 1 (an hour after) | 2 (a day after reminder 1).
+   * The web's `trial_reminder_clicked` is its button landing.
+   */
+  | 'trial_reminder_sent'
+  /**
+   * A trial's first charge was paid. Once per subscription. `via`: trial_end (the trial ran out) | plan_pick
+   * (a plan pick ended it early), `tier`, `amount_usd` (charged), `monthly_usd`, `signup_trial`, `store`.
+   */
+  | 'trial_converted'
+  /**
+   * A plan ended. `store`, `previous_tier`, `amount_usd`. `signup_trial`: it began as the signup trial.
+   * `paid`: it ever took a payment (false = a trial that ended unpaid, not churn).
+   */
   | 'subscription_cancelled'
   /** A one-off credit purchase was paid. `amount_usd`, `store`. */
   | 'credits_topped_up'

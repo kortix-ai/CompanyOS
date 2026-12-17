@@ -31216,6 +31216,8 @@
     "pendingDescription": "Cela peut prendre une minute. Réessayez.",
     "canceledTitle": "Votre essai n’a pas commencé",
     "canceledDescription": "Rien n’a été prélevé. Lancez l’essai gratuit de 7 jours quand vous voulez.",
+    "resumingTitle": "Ouverture de votre essai gratuit",
+    "resumingDescription": "Rien n’est prélevé aujourd’hui.",
     "startAction": "Commencer l’essai gratuit",
     "retryAction": "Réessayer",
     "offerTitle": "Démarrez votre essai gratuit de {days} jours",

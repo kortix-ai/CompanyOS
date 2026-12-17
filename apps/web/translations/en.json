@@ -31216,6 +31216,8 @@
     "pendingDescription": "It can take a minute. Try again.",
     "canceledTitle": "Your trial has not started",
     "canceledDescription": "Nothing was charged. Start the 7-day free trial whenever you are ready.",
+    "resumingTitle": "Opening your free trial",
+    "resumingDescription": "No charge today.",
     "startAction": "Start free trial",
     "retryAction": "Try again",
     "offerTitle": "Start your {days}-day free trial",

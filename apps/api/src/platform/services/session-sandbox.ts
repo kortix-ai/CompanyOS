@@ -787,8 +787,20 @@ export async function provisionSessionSandbox(opts: {
   // (principal.freeModelsOnly, resolve-candidates.ts).
 
   const extraEnvVars = await extraEnvRead.catch(async (error) => {
-    // The row exists and no box ever will: close it. The caller fails the session.
-    await transitionSandbox('failProvisioning', sandbox.sandboxId).catch(() => null);
+    // The row exists and no box ever will: close it, with the real cause. A row
+    // closed without one reads as "The sandbox provider could not start this
+    // session", which blames the provider for a Kortix-side failure.
+    const raw = error instanceof Error ? error.message : String(error);
+    const failure = classifySandboxProvisioningFailure(error);
+    await transitionSandbox('failProvisioning', sandbox.sandboxId, {
+      metadata: sandboxInitMetadataPatch(sandbox.metadata as Record<string, unknown> | null, {
+        initStatus: 'failed',
+        errorMessage: failure.userMessage,
+        lastProvisioningError: raw.slice(0, 500),
+        failureCategory: failure.category,
+        failureTransient: failure.transient,
+      }),
+    }).catch(() => null);
     throw error;
   });
 

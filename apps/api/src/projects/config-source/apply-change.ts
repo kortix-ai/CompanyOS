@@ -2701,9 +2701,10 @@ async function keepGrantsAfterSave(
   const { planned, atBase, before, compiled } = change;
   const root = compiled.manifest?.path ?? before.manifest?.path ?? change.manifestPath ?? 'kortix.yaml';
   const grantsAfter = grantsOf(compiled);
-  // Every agent the base declares, a disabled one too. A base that does not compile (its imports unresolved: the text is
-  // the root alone) or does not read declares every name, so no role changes.
-  const declared = before.valid ? declaredAgentNamesOfManifestText(before.manifest?.content ?? null) : null;
+  // Every agent the base declares, a disabled one too. Fail closed: a base that does not compile (its imports unresolved:
+  // the text is the root alone) confirms only the names its root declares, and one that does not read confirms none.
+  // A name it does not confirm is a new agent or a rename target: it starts as member, or takes the renamed role.
+  const declared = declaredAgentNamesOfManifestText(before.manifest?.content ?? null);
   try {
     await keepConfigGrantsInLine({
       project,
@@ -2726,7 +2727,7 @@ async function keepGrantsAfterSave(
         opts.system || actor.credential.kind === 'sandbox'
           ? null
           : async () => (await import('../config-share')).sharesAsOwner(actor, project.projectId),
-      declaredBefore: (name) => declared === null || declared.has(name),
+      declaredBefore: (name) => declared !== null && declared.has(name),
       // A renamed agent's roles move only for a writer who may assign them (AD86); Kortix itself moves them.
       mayChangeRoles: opts.system ? null : async (ids) => (await import('../../iam/assignments')).writerMayChangeRolesOf(actor, project.accountId, ids),
     });

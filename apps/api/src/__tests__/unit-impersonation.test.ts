@@ -159,6 +159,19 @@ const DURABLE_ACCESS_PATHS = [
   '/v1/accounts/33333333-3333-4333-8333-333333333333/secret-resources/s1/value',
   '/v1/workspaces/p1/secret-resources/s1/grants/u1',
   '/v1/oauth/authorize/consent',
+  // A custom LLM provider (an endpoint that gets later prompts and the provider key), the model defaults that pick it,
+  // and the workspace feature flags (the path_access switch rewrites agent roles and files), on both mounts.
+  '/v1/projects/p1/custom-providers/cp1',
+  '/v1/workspaces/p1/custom-providers/cp1',
+  '/v1/projects/p1/model-defaults',
+  '/v1/projects/p1/features',
+  '/v1/projects/p1/experimental',
+  '/v1/workspaces/p1/features',
+  // Session and session-group sharing, and a public link to one turn's answer.
+  '/v1/projects/p1/sessions/s1/sharing',
+  '/v1/workspaces/p1/sessions/s1/sharing',
+  '/v1/projects/p1/sessions/s1/turns/t1/share',
+  '/v1/projects/p1/session-groups/g1/sharing',
   // Drive access: Files shares with agents and config shares with people, teams and agents.
   '/v1/drives/d1/access',
   '/v1/drives/d1/access/g1',

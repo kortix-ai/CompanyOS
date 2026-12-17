@@ -120,7 +120,9 @@ export interface ConfigGrantUpkeepInput {
   /**
    * Whether the base declares the agent `name`, enabled or disabled. A name it
    * declares is no new agent, and no rename target: its roles stay (AD86).
-   * `grantsBefore` holds only the enabled agents.
+   * `grantsBefore` holds only the enabled agents. False when the base does
+   * not confirm the name (fail closed): a base that does not compile
+   * confirms only what its root text declares.
    */
   declaredBefore: (name: string) => boolean;
   /**

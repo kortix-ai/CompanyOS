@@ -191,6 +191,13 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   { re: /^\/v1\/(accounts|projects)\/[^/]+\/secret-resources(\/|$)/ },
   // OAuth consent mints a 30-day token for a client the operator picks.
   { re: /^\/v1\/oauth\/authorize\/consent$/ },
+  // A custom LLM provider stores an endpoint the operator picks; later sessions send it their prompts and the stored
+  // provider key. The model defaults can make it the default. Both outlive the hour. Reading them stays open.
+  { re: /^\/v1\/projects\/[^/]+\/custom-providers(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/model-defaults$/ },
+  // A workspace feature flag is durable: the `path_access` and `config_volume` switches rewrite agent roles, agent
+  // files, config grants and git. Both mounts of the setting (`/features` and its alias `/experimental`).
+  { re: /^\/v1\/projects\/[^/]+\/(features|experimental)$/ },
   // A public artifact link needs no sign-in and outlives the hour: the
   // artifact routes refuse `visibility: public` under act-as
   // (projects/routes/artifacts.ts `refusePublic`); a private or project share
@@ -253,6 +260,10 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // (`/v1/p/public-share/:token`) is mounted before auth — an omitted expiry
   // is a permanent unauthenticated link to a customer session.
   { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/public-shares(\/|$)/ },
+  // Who sees a session or a session group, and a public link to one turn's answer: durable rows that outlive the hour.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/sharing$/ },
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/turns\/[^/]+\/share$/ },
+  { re: /^\/v1\/projects\/[^/]+\/session-groups\/[^/]+\/sharing$/ },
   // Tunnels: the whole management surface. Creating a connection, rotating a
   // token, or APPROVING a device-auth code (`device-auth/:code/approve`, the
   // CLI's real tunnel-creation path) all mint a long-lived credential to a

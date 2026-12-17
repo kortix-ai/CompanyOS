@@ -11,6 +11,18 @@ import {
 } from './sandbox-provisioning-error';
 
 describe('classifySandboxProvisioningFailure', () => {
+  // A self-host session whose agent a merged change request removed showed
+  // "The sandbox provider could not start this session. Try again." on every
+  // reopen: the provider was never called, and no retry could work.
+  test('names a dropped session agent as the cause, never the provider, and does not retry it', () => {
+    const failure = classifySandboxProvisioningFailure(new Error('Agent "worker" is not declared.'));
+    expect(failure.category).toBe('sandbox-provider');
+    expect(failure.transient).toBe(false);
+    expect(failure.userMessage).toStartWith('Agent "worker" is not declared. ');
+    expect(failure.userMessage).toContain('start a new session');
+    expect(failure.userMessage).not.toBe(SANDBOX_PROVIDER_FAILURE_MESSAGE);
+  });
+
   // Prod 2026-10-06: a project pinned to a second provider (Daytona, since
   // removed) failed 81% of its sessions because the provider organization's
   // disk quota was full, and every one told the user "could not start this

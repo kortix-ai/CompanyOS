@@ -199,6 +199,41 @@ describe('the default "Can list" (AD82) names each resource file', () => {
       expect([actions, await listing('/Config/environments')]).toEqual([actions, { status: 200, access: 'list', entries: ['/Config/environments/local.yaml:list'] }]);
     }
   });
+
+  test('AD88: a guest sees no "Can list" level in a collection folder, before or after a file in it is shared with them by name', async () => {
+    const { sql } = await import('drizzle-orm');
+    const { accountMembers } = await import('@kortix/db');
+    const { insertIntoView } = await import('./helpers/compat-views');
+    const assignments = await import('../iam/assignments');
+    const { createAccountToken } = await import('../repositories/account-tokens');
+    const collections = 'apps:\n  web:\n    path: apps/web\nenvironments:\n  local:\n    name: Local fixture\n    repos: []\n    setup: []\n';
+    const w = await switched({ ...AGENTS_SPLIT, 'kortix.yaml': `${AGENTS_SPLIT['kortix.yaml']}${collections}` });
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    const userId = crypto.randomUUID();
+    await db.execute(sql`
+      insert into auth.users (id, email, instance_id, aud, role)
+      values (${userId}::uuid, ${`guest-${userId.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+    await insertIntoView(db, accountMembers, { userId, accountId: w.accountId, accountRole: 'guest', isSuperAdmin: false });
+    await assignments.assignRole(assignments.SYSTEM_ACTOR, w.accountId, { principal: { type: 'user', id: userId }, roleKey: 'guest', scope: { type: 'project', id: w.projectId }, source: 'seed' });
+    clearAuthorizeCaches();
+    const bearer = (await createAccountToken({ accountId: w.accountId, userId, name: 'synthetic-guest' })).secretKey;
+    const listing = async (folder: string) => {
+      const res = await app.request(`/v1/drives/${driveId}/files?path=${encodeURIComponent(folder)}`, { headers: { Authorization: `Bearer ${bearer}` } });
+      const body = (await res.json()) as { access?: string; entries?: Array<{ path: string; access?: string }> };
+      return { status: res.status, access: body.access ?? null, listed: (body.entries ?? []).filter((e) => e.access === 'list').map((e) => e.path) };
+    };
+    const levels = async () => ({ config: await listing('/Config'), apps: await listing('/Config/app-configs'), environments: await listing('/Config/environments') });
+    const before = await levels();
+    // A share by name shows the file and its folder to the guest; the folder still shows no "Can list" level.
+    await storeGrant(w, 'config', '/Config/app-configs/web.yaml', { type: 'user', id: userId }, 'read');
+    clearAuthorizeCaches();
+    const after = await levels();
+    for (const [when, seen] of [['before', before], ['after', after]] as const) {
+      for (const [folder, l] of Object.entries(seen)) {
+        expect([when, folder, l.access === 'list', l.listed]).toEqual([when, folder, false, []]);
+      }
+    }
+  });
 });
 
 describe('with path_access on, each resource is declared in its own file', () => {

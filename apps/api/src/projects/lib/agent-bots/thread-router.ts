@@ -5,15 +5,24 @@
  * `.agents/skills/kortix-bot/references/decoupled-chat.md`.
  *
  *   the last thread is unanswered  → the message joins it, no call (threads.ts, the burst rule)
- *   else, the router is on         → one call to a judgment model over the chat's newest threads
- *     it continues one, clearly    → that thread, however old, also while its worker is at work
- *     it is a new piece of work    → a new thread
- *     small talk, or no clear call → the time rules of threads.ts decide
+ *   else, the router is on         → a judgment model reads the chat's threads
+ *     the judge                    → the newest threads: does the message follow up on one, which
+ *                                    one, and is it small talk
+ *     the subject call             → every thread of the chat with its latest messages, one question
+ *                                    a thread: is the message about this thread's subject
+ *     it follows up on one, clearly → that thread, also while its worker is at work
+ *     a thread is about its subject → that thread, however old: the session that has the context
+ *                                    takes the message, also when the message stands by itself
+ *     small talk                    → the thread the time rules give, else the newest thread
+ *     no thread is about it         → a new thread
+ *     no clear call                 → the time rules of threads.ts decide
  *   the router is off, slow, wrong → the time rules of threads.ts decide
  *
  * The model is TypeSafe's Jev: it returns probabilities for questions the code
  * asks, never text. The code owns the candidates, the thresholds and the pick,
- * and a pick is only ever one of the threads it sent. The router is off
+ * and a pick is only ever one of the threads it sent. The judge and the subject
+ * call run side by side and share one deadline; a subject call that fails
+ * leaves the judge of the newest threads to decide. The router is off
  * without `TYPESAFE_API_KEY`, and for an account inside the EU data boundary:
  * the service runs in the US only.
  *
@@ -34,15 +43,17 @@ import { loggedError } from './types';
 
 /** The pinned model: an alias such as `jev-latest` can change its answers under a threshold. */
 export const THREAD_ROUTER_MODEL = 'jev-1.16.0';
-/** The whole call, connect to last byte. A post never waits longer for its thread. */
+/** Every call of one decision, connect to last byte. A post never waits longer for its thread. */
 export const THREAD_ROUTER_TIMEOUT_MS = 1_500;
 /** The vendor's row in the subprocessor list starts with this name. */
 export const THREAD_ROUTER_SUBPROCESSOR = 'TypeSafe';
-/** Messages scanned, newest first, to find the chat's newest threads. */
-const ROUTER_SCAN = 300;
+/** Messages scanned, newest first, to find the chat's threads. */
+const ROUTER_SCAN = 1_000;
 
-/** Threads the model sees at most, newest first. */
+/** Threads the judge reads: the chat's newest, with their latest messages. */
 export const ROUTER_THREADS_MAX = 5;
+/** Threads of one chat the router reads in all, newest first: the subject call asks about each of them. */
+export const ROUTER_POOL_MAX = 100;
 /** A thread older than this is no candidate. */
 export const ROUTER_THREAD_AGE_MAX_MS = 14 * 24 * 60 * 60_000;
 /** Newest messages of one thread the model sees. */
@@ -59,6 +70,10 @@ export const ROUTER_JOIN_MIN = 0.5;
 export const ROUTER_NEW_MAX = 0.3;
 /** With several candidates, the picked thread's share of the probability. */
 export const ROUTER_PICK_MIN = 0.6;
+/** A thread is about the message's own subject at or above this probability. */
+export const ROUTER_FITS_MIN = 0.5;
+/** Threads this close to the likeliest one are about the subject as much as it is: the newest of them takes the message. */
+export const ROUTER_FITS_MARGIN = 0.15;
 /** A message this likely to need no work of its own is small talk: it starts no thread while the chat has one to reuse. */
 export const ROUTER_LIGHT_MIN = 0.7;
 
@@ -80,7 +95,7 @@ export interface RouterThread {
 export interface RouterInput {
   text: string;
   fileNames: string[];
-  /** Newest first, at most {@link ROUTER_THREADS_MAX}. */
+  /** Newest first. */
   threads: RouterThread[];
 }
 
@@ -90,13 +105,21 @@ export interface RouterJudgment {
   continues: number;
   /** Probability that the message needs no work of its own. */
   light: number;
-  /** The thread it fits best and that thread's share; the only thread with share 1 when one was sent. */
+  /** The thread it fits best, and that thread's share (1 when one thread was sent). */
   pick: { root: string; p: number };
+  /**
+   * Every thread the router read, newest first: the probability that the thread is about the message's own
+   * subject, asked of it alone, and whether its agent is at work in it now.
+   */
+  about: Array<{ root: string; p: number; working: boolean }>;
 }
 
 export type RouterDecision =
-  /** Join this thread. */
-  | { kind: 'thread'; root: string }
+  /**
+   * Join this thread. `subject`: the thread was chosen for its subject, not as the one the message
+   * follows up on. When it cannot take the message, the message is new work, never another thread's.
+   */
+  | { kind: 'thread'; root: string; subject?: true }
   /** Start a new thread. */
   | { kind: 'new' }
   /** Small talk: the time rules decide, and where they would start a thread it joins the newest one instead. */
@@ -107,6 +130,29 @@ export type RouterDecision =
 /** The option name of the thread at `index`: `A`, `B`, … The model sees these, never an id. Pure. */
 export function routerThreadKey(index: number): string {
   return String.fromCharCode(65 + index);
+}
+
+/** The name of the subject call's question about the thread at `index`: `T1`, `T2`, … Pure. */
+export function routerSubjectKey(index: number): string {
+  return `T${index + 1}`;
+}
+
+const SUBJECT_CRITERIA = {
+  true: 'It names or clearly means the same project, product, document or subject, or asks to change, continue or ask about that work.',
+  false: 'It is about something else, or it gives no sign of which work it means.',
+};
+
+/**
+ * Whether the message is about the subject of the thread at `path`. Asked of
+ * each thread alone: threads on one subject each get their own probability,
+ * where a choice between them would split one.
+ */
+function subjectQuestion(path: string): Record<string, unknown> {
+  return {
+    type: 'noul',
+    instructions: `Is the new \`message\` about the same subject or the same piece of work as \`${path}\`?`,
+    criteria: SUBJECT_CRITERIA,
+  };
 }
 
 function clip(text: string, max: number): string {
@@ -132,18 +178,21 @@ const STATUS_WORDS: Readonly<Record<RouterThreadStatus, string>> = {
 };
 
 /**
- * The request body of one router call (`POST /v1/systemone`): the state the
- * model reads and the questions it answers. Three judgments over the same
- * state, asked together: whether the message continues any thread, whether it
- * needs work of its own, and (with two threads or more) which thread. A
- * yes-or-no question beside the choice, not a "none of these" option: an extra
- * option competes with the real ones for probability. Pure.
+ * The request body of the judge's call (`POST /v1/systemone`): the state the
+ * model reads and the questions it answers. Judgments over the same state,
+ * asked together: whether the message continues any thread, whether it needs
+ * work of its own, (with two threads or more) which thread, and of each
+ * thread alone whether the message is about its subject. A yes-or-no question
+ * beside the choice, not a "none of these" option: an extra option competes
+ * with the real ones for probability. Pure.
  */
 export function routerRequest(model: string, input: RouterInput): Record<string, unknown> {
   const threads: Record<string, unknown> = {};
   const options: Record<string, string> = {};
+  const fits: Record<string, unknown> = {};
   input.threads.forEach((thread, index) => {
     const key = routerThreadKey(index);
+    fits[`fits_${key}`] = subjectQuestion(`threads.${key}`);
     threads[key] = {
       topic: clip(thread.topic, ROUTER_TOPIC_CHARS),
       status: STATUS_WORDS[thread.status],
@@ -187,7 +236,42 @@ export function routerRequest(model: string, input: RouterInput): Record<string,
             },
           }
         : {}),
+      ...fits,
     },
+  };
+}
+
+/**
+ * The request body of the subject call: one question a thread, and each
+ * question carries its own thread (its topic and its latest messages, the
+ * person's and the agent's). The state holds only the new message, so the
+ * model judges a thread without reading the others: with every thread in the
+ * state its answers fall as the chat grows. Pure.
+ */
+export function routerSubjectRequest(model: string, input: RouterInput): Record<string, unknown> {
+  const questions: Record<string, unknown> = {};
+  input.threads.forEach((thread, index) => {
+    questions[routerSubjectKey(index)] = {
+      type: 'noul',
+      instructions: {
+        thread: {
+          topic: clip(thread.topic, ROUTER_TOPIC_CHARS),
+          last_active: routerAge(thread.idleMs),
+          latest_messages: thread.latest.slice(-ROUTER_THREAD_MESSAGES).map((line) => clip(line, ROUTER_QUOTE_CHARS)),
+        },
+        question: 'Is the new `message` about the same subject or the same piece of work as `thread`?',
+      },
+      criteria: SUBJECT_CRITERIA,
+    };
+  });
+  const files = input.fileNames.slice(0, ROUTER_FILES_MAX).map((name) => clip(name, ROUTER_TOPIC_CHARS));
+  return {
+    model,
+    state: {
+      message: clip(input.text, ROUTER_TEXT_CHARS) || '(no text)',
+      ...(files.length > 0 ? { attached_files: files } : {}),
+    },
+    questions,
   };
 }
 
@@ -210,30 +294,77 @@ export function routerJudgment(body: unknown, threads: readonly RouterThread[]):
   const continues = probability(record(answers.continues)?.noul);
   const light = probability(record(answers.light)?.noul);
   if (continues === null || light === null) return null;
-  if (threads.length === 1) return { continues, light, pick: { root: threads[0]!.root, p: 1 } };
+  // A missing answer here is 0: this probability only ever adds a join.
+  const about = threads.map((thread, at) => ({
+    root: thread.root,
+    p: probability(record(answers[`fits_${routerThreadKey(at)}`])?.noul) ?? 0,
+    working: thread.status === 'working',
+  }));
+  if (threads.length === 1) return { continues, light, pick: { root: threads[0]!.root, p: 1 }, about };
   const thread = record(answers.thread);
   const choice = typeof thread?.choice === 'string' ? thread.choice : null;
   const index = choice ? threads.findIndex((_, i) => routerThreadKey(i) === choice) : -1;
   const p = choice ? probability(record(thread?.probabilities)?.[choice]) : null;
   if (index < 0 || p === null) return null;
-  return { continues, light, pick: { root: threads[index]!.root, p } };
+  return { continues, light, pick: { root: threads[index]!.root, p }, about };
 }
 
 /**
- * Where a message goes, from the model's judgment. A thread only on a clear
- * yes with a clear pick; a new thread only on a clear no for a message that
- * needs work of its own. Small talk reuses the newest thread (`newest`) where
- * the time rules would start one. Everything else is left to the time rules:
- * doubt never moves a message.
- * Pure.
+ * The thread that is about the message's subject, or null: of the threads at
+ * or above {@link ROUTER_FITS_MIN}, the newest one within
+ * {@link ROUTER_FITS_MARGIN} of the likeliest. Threads on one subject are each
+ * a right place, and the newest has the freshest context. A thread whose
+ * agent is at work takes only a follow-up (`follows`): a question that stands
+ * by itself must not wait behind a long task. Pure.
+ */
+export function routerSubjectThread(about: RouterJudgment['about'], follows: boolean): string | null {
+  const open = about.filter((thread) => thread.p >= ROUTER_FITS_MIN && (follows || !thread.working));
+  if (open.length === 0) return null;
+  const best = Math.max(...open.map((thread) => thread.p));
+  return open.find((thread) => thread.p >= best - ROUTER_FITS_MARGIN)?.root ?? null;
+}
+
+/**
+ * The subject call's answer for `threads`: of each thread, in their order, the
+ * probability that the message is about its subject. A thread with no usable
+ * answer counts as 0, as in {@link routerJudgment}: this probability only ever
+ * adds a join. Null when the body carries no answers. Pure.
+ */
+export function routerSubjects(body: unknown, threads: readonly RouterThread[]): number[] | null {
+  const answers = record(record(body)?.answers);
+  if (!answers) return null;
+  const found: number[] = [];
+  for (let index = 0; index < threads.length; index += 1) {
+    found.push(probability(record(answers[routerSubjectKey(index)])?.noul) ?? 0);
+  }
+  return found;
+}
+
+/**
+ * Where a message goes, from the model's judgment.
+ *
+ * A follow-up with a clear pick joins the pick: the choice weighs the newest
+ * threads against each other, and that settles which thread a message with no
+ * subject of its own ("yes, do that") means. Then the subject decides: a
+ * thread that is about the message's subject takes it
+ * ({@link routerSubjectThread}), also when the message stands by itself. The
+ * session that already has the context answers, and a person's questions on
+ * one subject do not each start a session. Small talk about no thread reuses
+ * the newest thread (`newest`) where the time rules would start one. A
+ * message no thread is about, that follows up on nothing, starts a new
+ * thread. Everything else is left to the time rules: doubt never moves a
+ * message. Pure.
  */
 export function routerDecision(judgment: RouterJudgment, newest?: string): RouterDecision {
-  if (judgment.continues >= ROUTER_JOIN_MIN) {
-    return judgment.pick.p >= ROUTER_PICK_MIN ? { kind: 'thread', root: judgment.pick.root } : { kind: 'rules' };
-  }
-  if (judgment.continues <= ROUTER_NEW_MAX && judgment.light < ROUTER_LIGHT_MIN) return { kind: 'new' };
+  const { pick } = judgment;
+  const follows = judgment.continues >= ROUTER_JOIN_MIN;
+  if (follows && pick.p >= ROUTER_PICK_MIN) return { kind: 'thread', root: pick.root };
+  const subject = routerSubjectThread(judgment.about, follows);
+  if (subject) return { kind: 'thread', root: subject, subject: true };
+  if (follows) return { kind: 'rules' };
   // Small talk needs no worker of its own: it reuses the newest thread's.
-  if (judgment.light >= ROUTER_LIGHT_MIN && newest) return { kind: 'light', root: newest };
+  if (judgment.light >= ROUTER_LIGHT_MIN) return newest ? { kind: 'light', root: newest } : { kind: 'rules' };
+  if (judgment.continues <= ROUTER_NEW_MAX) return { kind: 'new' };
   return { kind: 'rules' };
 }
 
@@ -263,16 +394,26 @@ function routerLine(row: { author: string; source: string; text: string }): stri
   return `${who}: ${row.author === 'person' ? row.text : genuiToMarkdown(row.text)}`;
 }
 
+type ThreadRow = {
+  root: string;
+  idle_ms: string | number;
+  title: string;
+  status: string;
+  root_text: string;
+};
+
+const topicOf = (row: ThreadRow): string => genuiToMarkdown(row.root_text).trim() || row.title.trim() || '(files only)';
+
 /**
- * The threads a plain message may join: the chat's newest threads up to
- * `seq`, newest first. A candidate has a worker (a `thread` run): a message
- * filed in a thread without one would start a session, the opposite of the
- * point. That worker runs or is done: a failed one is no place to continue.
- * Its root is a top-level message that is no notice and no task's post, and
- * its newest message is younger than {@link ROUTER_THREAD_AGE_MAX_MS}.
+ * The threads a plain message may join: the chat's threads up to `seq`,
+ * newest first, at most `limit`. A candidate has a worker (a `thread` run): a
+ * message filed in a thread without one would start a session, the opposite
+ * of the point. That worker runs or is done: a failed one is no place to
+ * continue. Its root is a top-level message that is no notice and no task's
+ * post, and its newest message is younger than {@link ROUTER_THREAD_AGE_MAX_MS}.
  */
-export async function routerThreads(chatId: string, seq: number): Promise<RouterThread[]> {
-  const found = await db.execute<{ root: string; idle_ms: string | number; title: string; status: string; root_text: string }>(sql`
+async function candidateRows(chatId: string, seq: number, limit: number): Promise<ThreadRow[]> {
+  const found = await db.execute<ThreadRow>(sql`
     with recent as (
       select coalesce(m.thread_root_id, m.message_id) as root, m.seq, m.created_at
         from ${agentChatMessages} m
@@ -294,8 +435,12 @@ export async function routerThreads(chatId: string, seq: number): Promise<Router
       ) w on true
      where w.status in ('running', 'done') and r.last_at > now() - make_interval(secs => ${ROUTER_THREAD_AGE_MAX_MS / 1000})
      order by r.last_seq desc
-     limit ${ROUTER_THREADS_MAX}`);
-  const threads = [...found];
+     limit ${limit}`);
+  return [...found];
+}
+
+/** Each thread as the judge reads it: with its newest messages. */
+async function withLatest(chatId: string, seq: number, threads: readonly ThreadRow[]): Promise<RouterThread[]> {
   if (threads.length === 0) return [];
   const roots = sql.join(threads.map((thread) => sql`${thread.root}::uuid`), sql`, `);
   const lines = await db.execute<{ root: string; seq: string | number; author: string; source: string; text: string }>(sql`
@@ -324,24 +469,32 @@ export async function routerThreads(chatId: string, seq: number): Promise<Router
     const newest = (byRoot.get(thread.root) ?? []).sort((a, b) => a.seq - b.seq);
     const last = newest[newest.length - 1];
     const status: RouterThreadStatus = last?.source === 'notice' ? 'stopped' : thread.status === 'running' ? 'working' : 'done';
-    return {
-      root: thread.root,
-      topic: genuiToMarkdown(thread.root_text).trim() || thread.title.trim() || '(files only)',
-      status,
-      idleMs: Number(thread.idle_ms),
-      latest: newest.map(routerLine),
-    };
+    return { root: thread.root, topic: topicOf(thread), status, idleMs: Number(thread.idle_ms), latest: newest.map(routerLine) };
   });
 }
 
-/** One call to the model. Null on a timeout, a refusal or an answer that does not hold. Never throws. */
-async function routerAnswer(input: RouterInput, fields: Record<string, unknown>): Promise<RouterJudgment | null> {
+/** The chat's newest threads as the judge reads them, newest first, at most {@link ROUTER_THREADS_MAX}. */
+export async function routerThreads(chatId: string, seq: number): Promise<RouterThread[]> {
+  return withLatest(chatId, seq, await candidateRows(chatId, seq, ROUTER_THREADS_MAX));
+}
+
+/**
+ * Every thread of the chat the router reads, up to `seq`, newest first, at
+ * most {@link ROUTER_POOL_MAX}, each with its latest messages. The judge
+ * reads the first {@link ROUTER_THREADS_MAX}; the subject call reads them all.
+ */
+export async function routerPool(chatId: string, seq: number): Promise<RouterThread[]> {
+  return withLatest(chatId, seq, await candidateRows(chatId, seq, ROUTER_POOL_MAX));
+}
+
+/** One call to the model, over by `deadline`. Null on a timeout or a refusal. Never throws. */
+async function routerCall(body: Record<string, unknown>, fields: Record<string, unknown>, deadline: number): Promise<unknown | null> {
   try {
     const response = await fetch(`${config.TYPESAFE_API_URL.replace(/\/+$/, '')}/v1/systemone`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${config.TYPESAFE_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(routerRequest(THREAD_ROUTER_MODEL, input)),
-      signal: AbortSignal.timeout(THREAD_ROUTER_TIMEOUT_MS),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
     });
     if (!response.ok) {
       // The body can quote the request, which is the person's text: the status only.
@@ -349,13 +502,53 @@ async function routerAnswer(input: RouterInput, fields: Record<string, unknown>)
       logger.warn('[agent-chat] thread router refused; the time rules decide', { ...fields, upstream_status: response.status });
       return null;
     }
-    const judgment = routerJudgment(await response.json(), input.threads);
-    if (!judgment) logger.warn('[agent-chat] thread router answer not usable; the time rules decide', fields);
-    return judgment;
+    return await response.json();
   } catch (error) {
     logger.warn('[agent-chat] thread router call failed; the time rules decide', { ...fields, error: error instanceof Error ? error.name : 'error' });
     return null;
   }
+}
+
+/** The judge's call. Null on a timeout, a refusal or an answer that does not hold. Never throws. */
+async function routerAnswer(input: RouterInput, fields: Record<string, unknown>, deadline: number): Promise<RouterJudgment | null> {
+  const body = await routerCall(routerRequest(THREAD_ROUTER_MODEL, input), { ...fields, call: 'judge' }, deadline);
+  if (body === null) return null;
+  const judgment = routerJudgment(body, input.threads);
+  if (!judgment) logger.warn('[agent-chat] thread router answer not usable; the time rules decide', { ...fields, call: 'judge' });
+  return judgment;
+}
+
+/** The subject call. Null on a timeout, a refusal or an answer that does not hold. Never throws. */
+async function routerSubjectAnswer(input: RouterInput, fields: Record<string, unknown>, deadline: number): Promise<number[] | null> {
+  const body = await routerCall(routerSubjectRequest(THREAD_ROUTER_MODEL, input), { ...fields, call: 'subject' }, deadline);
+  if (body === null) return null;
+  const subjects = routerSubjects(body, input.threads);
+  if (!subjects) logger.warn('[agent-chat] thread router answer not usable; the judge decides alone', { ...fields, call: 'subject' });
+  return subjects;
+}
+
+/**
+ * The model's judgment of a message over the chat's threads (`pool`, newest
+ * first). Two calls side by side: the judge reads the newest threads, the
+ * subject call reads every thread. The subject call's answers stand for all
+ * of them; when it fails, the judge's own answers for the newest threads do.
+ * Null when the judge's call gave no judgment.
+ */
+export async function routerJudge(
+  message: { text: string; fileNames: string[] },
+  pool: readonly RouterThread[],
+  fields: Record<string, unknown>,
+  deadline: number,
+): Promise<{ judgment: RouterJudgment; subjects: boolean } | null> {
+  const recent = pool.slice(0, ROUTER_THREADS_MAX);
+  const [judgment, subjects] = await Promise.all([
+    routerAnswer({ ...message, threads: recent }, fields, deadline),
+    routerSubjectAnswer({ ...message, threads: [...pool] }, fields, deadline),
+  ]);
+  if (!judgment) return null;
+  if (!subjects) return { judgment, subjects: false };
+  const about = pool.map((thread, index) => ({ root: thread.root, p: subjects[index]!, working: thread.status === 'working' }));
+  return { judgment: { ...judgment, about }, subjects: true };
 }
 
 /**
@@ -375,20 +568,26 @@ export async function routeThread(input: {
   const fields = { chat_id: input.chatId };
   try {
     if ((await accountDataBoundary(input.accountId)) !== null) return null;
-    const threads = await routerThreads(input.chatId, input.seq);
-    if (threads.length === 0) return null;
+    const pool = await routerPool(input.chatId, input.seq);
+    if (pool.length === 0) return null;
     const started = Date.now();
-    const judgment = await routerAnswer({ text: input.text, fileNames: input.fileNames, threads }, fields);
-    if (!judgment) return null;
-    // `threads` come newest first.
-    const decision = routerDecision(judgment, threads[0]?.root);
+    const judged = await routerJudge({ text: input.text, fileNames: input.fileNames }, pool, fields, started + THREAD_ROUTER_TIMEOUT_MS);
+    if (!judged) return null;
+    const { judgment } = judged;
+    // The pool comes newest first.
+    const decision = routerDecision(judgment, pool[0]?.root);
     logger.info('[agent-chat] thread router decided', {
       ...fields,
       decision: decision.kind,
-      threads: threads.length,
+      threads: pool.length,
+      // False: the subject call failed, and the judge's answers for the newest threads stood in.
+      subjects: judged.subjects,
       continues: judgment.continues,
       light: judgment.light,
       pick: judgment.pick.p,
+      // The likeliest subject match, and how many threads are about the subject.
+      about: Math.max(0, ...judgment.about.map((thread) => thread.p)),
+      about_threads: judgment.about.filter((thread) => thread.p >= ROUTER_FITS_MIN).length,
       ms: Date.now() - started,
     });
     return decision;

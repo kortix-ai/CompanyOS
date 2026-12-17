@@ -22,8 +22,8 @@ import { botMatches } from './bot-nav-model';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { BotRowState, useBotRowPreview } from './bot-status';
 
-const CreateBotDialog = lazy(() =>
-  import('./create-bot-dialog').then((m) => ({ default: m.CreateBotDialog })),
+const QuickAgentDialog = lazy(() =>
+  import('../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
 );
 
 const BOT_LIST_SKELETON_ROWS = [
@@ -287,15 +287,12 @@ export function BotSidebarRow({
 export function BotRailActions({
   projectId,
   onCreate,
-  filterSlotRef,
   leading,
   allAgents = true,
 }: {
   projectId: string;
   onCreate?: () => void;
-  /** The rail panel: an empty slot before +, where its session list draws the view options. */
-  filterSlotRef?: (element: HTMLDivElement | null) => void;
-  /** A control before the slot and + (the rail panel's Agents filter). */
+  /** A control before + (the rail panel's Agents filter). */
   leading?: ReactNode;
   /** False in the rail panel: the rail's own button already opens the Agents page. */
   allAgents?: boolean;
@@ -313,7 +310,6 @@ export function BotRailActions({
     // its centre is 22px from the panel edge, as theirs.
     <div className={cn('flex shrink-0 items-center gap-0.5', allAgents ? '-mr-1.75' : '-mr-3')}>
       {leading}
-      {filterSlotRef ? <div ref={filterSlotRef} className="flex shrink-0 items-center" /> : null}
       <Hint label={t('newBot')} side="bottom">
         <Button
           variant="ghost"
@@ -336,7 +332,7 @@ export function BotRailActions({
       ) : null}
       {onCreate || !createMounted ? null : (
         <Suspense fallback={null}>
-          <CreateBotDialog
+          <QuickAgentDialog
             projectId={projectId}
             open={creating}
             onOpenChange={setCreating}

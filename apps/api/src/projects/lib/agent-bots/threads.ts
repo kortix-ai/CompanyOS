@@ -32,7 +32,7 @@
  */
 import type { BotMessage, PostPersonMessageBody } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
-import { jobQueue, projectSessions, sessionLifecycleCommands, sessionTurns } from '@kortix/db';
+import { jobQueue, projectSessions, sessionLifecycleCommands, sessionSandboxes, sessionTurns } from '@kortix/db';
 import { agentChatMessages, agentChatRuns, agentChats } from '@kortix/db/schema';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
@@ -45,6 +45,7 @@ import { projectsView } from '../../../workspaces/rows';
 import { createSession, drainSessionLifecycleQueue, enqueueContinueSessionCommand } from '../../session-lifecycle';
 import { BOT_SESSION_SOURCE } from '../bots/keys';
 import type { ProjectRow } from '../serializers';
+import { onDevTunnel, staleDevTunnelReason } from '../../../platform/dev-tunnel-stamp';
 import { sessionContinues, upsertAgentChat } from './chat';
 import { finishAgentChatRun, reopenAgentChatRun, type ReadyAgentChatTask } from './runs';
 import { fileKindOf, postedFilePath, postStoppedNotice, postThreadNotice, serializeChatMessage } from './messages';
@@ -261,7 +262,12 @@ async function plainMessageThread(tx: Tx, chatId: string, seq: number, routed: R
   if (routed.decision.kind === 'light') {
     return last.root ?? ((await threadTakesRoutedMessage(tx, chatId, routed.decision.root)) ? routed.decision.root : null);
   }
-  if (routed.decision.kind === 'thread' && (routed.decision.root === last.root || (await threadTakesRoutedMessage(tx, chatId, routed.decision.root)))) return routed.decision.root;
+  if (routed.decision.kind === 'thread') {
+    if (routed.decision.root === last.root || (await threadTakesRoutedMessage(tx, chatId, routed.decision.root))) return routed.decision.root;
+    // A thread chosen for its subject that has no place: the message waits as new work. The time rules'
+    // thread is one the router read as about something else.
+    if (routed.decision.subject) return null;
+  }
   return last.root;
 }
 
@@ -748,6 +754,24 @@ async function currentWorkerCreate(projectId: string, base: string): Promise<Wor
 }
 
 /**
+ * Whether a thread's worker session takes another message. On a local stack a
+ * box an earlier dev tunnel made takes the prompt and never answers
+ * (platform/dev-tunnel-stamp.ts): to this stack that session is gone, so the
+ * thread gets a new worker, whose first prompt quotes the thread. Without
+ * this, a message the router files in an older thread ends in a notice. No
+ * read unless the stack runs on a quick tunnel.
+ */
+async function workerContinues(projectId: string, sessionId: string): Promise<'continues' | 'failed' | 'gone'> {
+  const state = await sessionContinues(projectId, sessionId);
+  if (state !== 'continues' || !onDevTunnel()) return state;
+  const [box] = await db.select({ config: sessionSandboxes.config }).from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)).limit(1);
+  if (!box || !staleDevTunnelReason(box.config)) return state;
+  // Its turn end cannot reach this stack: end the run here, so the thread holds one place, not two.
+  await finishAgentChatRun(sessionId, 'failed');
+  return 'gone';
+}
+
+/**
  * Bind a created session to its thread as its worker: the `thread` run that
  * session create records. For a create whose run was
  * never written (a best-effort insert failed) or was written as a `chat` run
@@ -781,7 +805,7 @@ async function routeMessage(project: ProjectRow, chat: typeof agentChats.$inferS
   const worker = await threadWorker(chat.chatId, root);
   const { agentName: agentSlug, userId } = chat;
   if (!userId || !agentSlug) return;
-  if (worker && (await sessionContinues(project.projectId, worker.sessionId)) === 'continues') {
+  if (worker && (await workerContinues(project.projectId, worker.sessionId)) === 'continues') {
     // A thread's root only starts the thread's first worker, as its first prompt. A message the worker's
     // first prompt quoted is in it already: a job runs at least once, and a job that started the worker
     // quoted the replies stored by then. Delivering either again would send the person's words twice.

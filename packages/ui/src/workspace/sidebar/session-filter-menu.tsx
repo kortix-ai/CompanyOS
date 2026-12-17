@@ -28,6 +28,8 @@ import {
   DropdownMenuSubTrigger,
 } from '../../primitives/dropdown-menu';
 import { UserAvatar } from '../../primitives/user-avatar';
+import { AgentIcon } from '../../icons';
+import { BotMarkTile } from '../../internal/components/bot-mark';
 import {
   matchesAccessFilters,
   matchesOwnerFilters,
@@ -44,6 +46,7 @@ import { REMAINING_UI_TRANSLATION_KEYS } from '../../i18n/ui-catalog/remaining-u
 import type { UiTranslator } from '../../i18n';
 import {
   selectAccessFilters,
+  selectAgentFilter,
   selectGroupMode,
   selectHiddenSections,
   selectLabelFilters,
@@ -55,6 +58,7 @@ import {
   type SessionViewSurface,
 } from '../../internal/stores/session-filter-store';
 import type { ProjectSession } from '@kortix/sdk';
+import { useBots, useFeatureFlag } from '@kortix/sdk/react';
 import {
   ArchiveIcon,
   ArrowSquareInIcon,
@@ -308,6 +312,15 @@ export function SessionFilterMenu({
   const toggleAccessFilter = useSessionFilterStore((s) => s.toggleAccessFilter);
   const labelFilters = useSessionFilterStore(selectLabelFilters(projectId, surface));
   const toggleLabelFilter = useSessionFilterStore((s) => s.toggleLabelFilter);
+  // The Agent facet (`kortix_v2_ux`), on the sidebar only: one Agent's sessions, the ones it made
+  // for its chats. The Agents come from the cache entry the rail and the Agents page read.
+  const agentChatFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
+  const agentFacet = surface === 'sidebar' && agentChatFlag.enabled;
+  const bots = useBots(agentFacet ? projectId : null, { archived: true });
+  const agents = agentFacet ? (bots.data ?? []).filter((bot) => !bot.archived_at) : [];
+  const agentFilter = useSessionFilterStore(selectAgentFilter(projectId, surface));
+  const activeAgent = agentFacet ? agentFilter : null;
+  const setAgentFilter = useSessionFilterStore((s) => s.setAgentFilter);
   // Owner and Access are the page's facets: the page lists every session the
   // viewer may open (for an account admin with session oversight, everyone's),
   // while the sidebar is the viewer's own working set.
@@ -416,16 +429,20 @@ export function SessionFilterMenu({
   // options are the labels that co-occur with the current selection.
   const labelOptions = resolveLabelFacetOptions(sessions, labelFilters);
   const labelFilterSet = new Set(labelFilters);
+  // The facet stays while its filter is on, so a picked Agent can always be cleared.
+  const showAgentFacet = agents.length > 0 || activeAgent !== null;
   const showFiltersSection =
     statusOptions.length > 0 ||
     sourceOptions.length > 0 ||
     labelOptions.length > 0 ||
+    showAgentFacet ||
     showOwnerFacet ||
     showAccessFacet;
   const hasActiveFacets =
     statusFilters.length > 0 ||
     sourceFilters.length > 0 ||
     labelFilters.length > 0 ||
+    activeAgent !== null ||
     activeOwners.length > 0 ||
     activeAccess.length > 0;
   const ownerFilterSet = new Set(activeOwners);
@@ -528,6 +545,37 @@ export function SessionFilterMenu({
               {t('reset')}
             </DropdownMenuItem>
           </div>
+          {showAgentFacet && (
+            <FilterSubmenu
+              icon={<AgentIcon />}
+              trigger={
+                <>
+                  <span className="min-w-0 flex-1 truncate">{tI18nComplete.raw('text11b39c93777e')}</span>
+                  {activeAgent && <FacetActiveDot />}
+                </>
+              }
+              className="max-h-80 w-56 overflow-y-auto p-1"
+            >
+              <DropdownMenuRadioGroup
+                value={activeAgent ?? ''}
+                onValueChange={(value) => setAgentFilter(projectId, value || null, surface)}
+              >
+                <FilterRadioItem value="">
+                  {/* The same 18px slot as an Agent's mark, so the names share one x. */}
+                  <span className="flex size-4.5 shrink-0 items-center justify-center">
+                    <AgentIcon />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{tI18nComplete.raw('text54c32d3e2cfa')}</span>
+                </FilterRadioItem>
+                {agents.map((bot) => (
+                  <FilterRadioItem key={bot.bot_id} value={bot.bot_id}>
+                    <BotMarkTile bot={bot} tile={18} />
+                    <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+                  </FilterRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </FilterSubmenu>
+          )}
           {statusOptions.length > 0 && (
             <FilterSubmenu
               icon={<CircleDashedIcon />}

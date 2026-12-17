@@ -57,14 +57,14 @@ mock.module('../shared/job-queue', () => ({ ...realJobQueue, runQueueNow: async 
 
 const { accountMembers, accounts, jobQueue, projectMembers, projectSessions, projects, sessionLifecycleCommands, sessionSandboxes } = await import('@kortix/db');
 const { agentChatMessages, agentChatRuns } = await import('@kortix/db/schema');
-const { and, asc, eq, sql } = await import('drizzle-orm');
+const { and, asc, eq, inArray, sql } = await import('drizzle-orm');
 const { config } = await import('../config');
 const { app } = await import('../index');
 const { grantBotToPerson } = await import('../projects/lib/agent-bots/grants');
 const { recordAgentChatSessionRun } = await import('../projects/lib/agent-bots/runs');
 const { logger } = await import('../lib/logger');
 const { postThreadNotice } = await import('../projects/lib/agent-bots/messages');
-const { routerThreads, THREAD_ROUTER_MODEL } = await import('../projects/lib/agent-bots/thread-router');
+const { routerPool, routerThreads, THREAD_ROUTER_MODEL } = await import('../projects/lib/agent-bots/thread-router');
 const { AGENT_CHAT_QUEUE, AGENT_CHAT_RUNNING_THREADS_MAX, routeAgentChatMessage, settleUndeliveredThreadMessage } = await import('../projects/lib/agent-bots/threads');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { db } = await import('../shared/db');
@@ -105,6 +105,11 @@ const realFetch = globalThis.fetch;
 const realConfig = { key: config.TYPESAFE_API_KEY, url: config.TYPESAFE_API_URL };
 
 const answer = (answers: Record<string, unknown>) => Response.json({ model: THREAD_ROUTER_MODEL, answers, usage: { input_tokens: 1, output_tokens: 0 } });
+/** The subject call's requests, kept apart from the judge's: every decision makes one of each. */
+const subjectCalls: Array<{ body: any; auth: string | null }> = [];
+/** The subject call says: no thread is about the message. */
+const noSubject: Jev = (body) => answer(Object.fromEntries(Object.keys(body.questions).map((name) => [name, { type: 'noul', noul: 0.01 }])));
+let subjects: Jev = noSubject;
 /** The model says: this continues a thread (`choice` names it when several were sent). */
 const continues = (choice?: string): Jev => () =>
   answer({
@@ -215,7 +220,13 @@ beforeAll(async () => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (!url.startsWith(VENDOR)) return realFetch(input as never, init);
     const body = JSON.parse(String(init?.body ?? '{}'));
-    jevCalls.push({ body, auth: new Headers(init?.headers).get('authorization') });
+    const auth = new Headers(init?.headers).get('authorization');
+    // The judge always asks `continues`; the subject call asks one question a thread.
+    if (!body.questions?.continues) {
+      subjectCalls.push({ body, auth });
+      return await subjects(body);
+    }
+    jevCalls.push({ body, auth });
     return await jev(body);
   }) as typeof fetch;
 
@@ -275,8 +286,8 @@ describe('the thread router picks the thread of a plain message', () => {
     expect(call.body.state.message).toBe('make the title bigger');
     expect(Object.keys(call.body.state.threads)).toEqual(['A']);
     expect(call.body.state.threads.A).toMatchObject({ topic: 'Make a 3-slide deck about the Q1 plan', status: 'the agent answered' });
-    // One thread: a yes-or-no is enough, no choice is asked.
-    expect(Object.keys(call.body.questions).sort()).toEqual(['continues', 'light']);
+    // One thread: no choice is asked. Each thread also gets its own question about the subject.
+    expect(Object.keys(call.body.questions).sort()).toEqual(['continues', 'fits_A', 'light']);
     const sent = JSON.stringify(call.body);
     for (const id of [deck.root, deck.worker, chatId, PROJECT, ACCOUNT, A]) expect(sent.includes(id)).toBe(false);
 
@@ -517,6 +528,36 @@ describe('a thread whose session is gone', () => {
   });
 });
 
+describe('a thread whose box an earlier local tunnel made', () => {
+  test('the message starts a new worker for the same thread, and no delivery goes to the box that cannot answer', async () => {
+    const old = await answeredThread('List the kiln suppliers', 'Three suppliers listed.');
+    await ageChat(20 * 60);
+    const url = config.KORTIX_URL;
+    // This stack runs on a quick tunnel; the thread's box was made under another one.
+    config.KORTIX_URL = 'https://new-tunnel.trycloudflare.com';
+    await db.update(sessionSandboxes).set({ config: { devTunnelUrl: 'https://old-tunnel.trycloudflare.com' } }).where(eq(sessionSandboxes.sessionId, old.worker));
+    try {
+      jev = continues('A');
+      const creates = createCalls.length;
+      const next = await post('add their phone numbers');
+      expect(next.body.message.thread_root_id).toBe(old.root);
+      const id = next.body.message.message_id as string;
+      await route(id);
+      expect(createCalls.length).toBe(creates + 1);
+      expect(await deliveriesOf(id)).toEqual([]);
+      // The old run is ended: the thread holds one place, not two.
+      expect(await db.$count(agentChatRuns, and(eq(agentChatRuns.sessionId, old.worker), eq(agentChatRuns.status, 'running')))).toBe(0);
+      // The new worker's first prompt carries the thread and the message.
+      const prompt = JSON.stringify(createCalls.at(-1));
+      expect(prompt).toContain('add their phone numbers');
+      expect(prompt).toContain('List the kiln suppliers');
+    } finally {
+      config.KORTIX_URL = url;
+      await quiet();
+    }
+  });
+});
+
 describe('no text leaves when the router is off', () => {
   test('an explicit reply and a message without `continue_thread` never ask the router', async () => {
     const last = await answeredThread('Translate the welcome page', 'Translated.');
@@ -601,12 +642,133 @@ describe('the candidate threads', () => {
   });
 });
 
+describe('every thread of the chat', () => {
+  // The chat's earlier threads are two weeks old by now: these six are its only candidates.
+  let stand = { root: '', worker: '' };
+  const seqNow = async () => Number([...(await db.execute<{ seq: string }>(sql`select last_message_seq as seq from kortix.agent_chats where chat_id = ${chatId}::uuid`))][0]!.seq);
+  /** The subject call says: only the thread whose topic holds `word` is about the message. */
+  const aboutTopic = (word: string): Jev => (body) =>
+    answer(Object.fromEntries(Object.entries<any>(body.questions).map(([name, question]) => [name, { type: 'noul', noul: String(question.instructions.thread.topic).includes(word) ? 0.94 : 0.01 }])));
+
+  test('a question that stands by itself joins the thread about its subject, also one older than the newest five; its worker gets it', async () => {
+    stand = await answeredThread('Plan the Northwind Pottery market stand', 'Here is the stand plan: a 3 by 3 metre layout.');
+    await reply(stand.worker, 'Noted.', true);
+    const said = await post('put the till on the left', { threadRootId: stand.root });
+    expect(said.status).toBe(201);
+    await route(said.body.message.message_id);
+    await reply(stand.worker, 'The till is on the left now.');
+    for (const n of [1, 2, 3, 4, 5]) await answeredThread(`Sort the receipts of month ${n}`, `Month ${n} is sorted.`);
+    await ageChat(20 * 60);
+
+    const pool = await routerPool(chatId, await seqNow());
+    expect(pool.length).toBe(6);
+    expect(pool.slice(0, 5).map((thread) => thread.root)).not.toContain(stand.root);
+    expect(pool[5]).toMatchObject({ root: stand.root, topic: 'Plan the Northwind Pottery market stand', status: 'done' });
+
+    // The judge of the newest five sees a new, self-contained question. The subject call finds the sixth thread.
+    subjects = aboutTopic('market stand');
+    jev = newWork;
+    const [calls, asks, creates] = [jevCalls.length, subjectCalls.length, createCalls.length];
+    const next = await post('How wide is the Northwind market stand?');
+    expect([next.status, next.body.message.thread_root_id]).toEqual([201, stand.root]);
+    // Two calls, side by side: no third.
+    expect([jevCalls.length, subjectCalls.length]).toEqual([calls + 1, asks + 1]);
+
+    const asked = subjectCalls.at(-1)!;
+    expect(asked.auth).toBe('Bearer jev-test-key');
+    // The state is the message alone: each question carries its own thread.
+    expect(asked.body.state).toEqual({ message: 'How wide is the Northwind market stand?' });
+    expect(Object.keys(asked.body.questions)).toEqual(['T1', 'T2', 'T3', 'T4', 'T5', 'T6']);
+    expect(asked.body.questions.T6.instructions.thread).toEqual({
+      topic: 'Plan the Northwind Pottery market stand',
+      last_active: expect.any(String),
+      latest_messages: [expect.any(String), 'Person: put the till on the left', 'Agent: The till is on the left now.'],
+    });
+    expect(Object.keys(jevCalls.at(-1)!.body.state.threads)).toEqual(['A', 'B', 'C', 'D', 'E']);
+    for (const sent of [JSON.stringify(asked.body), JSON.stringify(jevCalls.at(-1)!.body)]) {
+      for (const id of [stand.root, stand.worker, chatId, PROJECT, ACCOUNT, A]) expect(sent.includes(id)).toBe(false);
+    }
+
+    const nextId = next.body.message.message_id as string;
+    await route(nextId);
+    expect(createCalls.length).toBe(creates);
+    expect((await deliveriesOf(nextId)).map((command) => [command.commandType, command.sessionId])).toEqual([['continue_session', stand.worker]]);
+    await reply(stand.worker, 'Three metres.');
+  });
+
+  test('a thread at work takes no question that stands by itself: a new thread answers it', async () => {
+    await reply(stand.worker, 'Drawing the stand.', true);
+    await db.update(agentChatRuns).set({ status: 'running' }).where(and(eq(agentChatRuns.chatId, chatId), eq(agentChatRuns.threadRootId, stand.root)));
+    await ageChat(20 * 60);
+    subjects = aboutTopic('market stand');
+    jev = newWork;
+    const next = await post('What does a Northwind market stand cost per day?');
+    expect([next.status, next.body.message.thread_root_id]).toEqual([201, null]);
+    await route(next.body.message.message_id);
+    await reply((await workerOf(next.body.message.message_id)).sessionId, 'About 40 euros.');
+    await reply(stand.worker, 'The drawing is done.');
+  });
+
+  test('the thread about the subject has no place (the chat is at its limit of running workers): new work, never another thread', async () => {
+    // The last thread is fresh and answered: the time rules alone would continue it.
+    const cost = (await routerPool(chatId, await seqNow())).find((thread) => thread.topic.includes('cost per day'))!;
+    await reply((await workerOf(cost.root)).sessionId, 'Weekends cost more.');
+    const pool = await routerPool(chatId, await seqNow());
+    expect(pool[0]!.root).toBe(cost.root);
+    const busy = pool.filter((thread) => thread.topic.startsWith('Sort the receipts')).map((thread) => thread.root);
+    expect(busy.length).toBe(5);
+    await db.update(agentChatRuns).set({ status: 'running' }).where(and(eq(agentChatRuns.chatId, chatId), inArray(agentChatRuns.threadRootId, busy)));
+    try {
+      subjects = aboutTopic('Plan the Northwind');
+      jev = newWork;
+      const next = await post('How tall is the Northwind stand?');
+      expect([next.status, next.body.message.thread_root_id]).toEqual([201, null]);
+    } finally {
+      await db.update(agentChatRuns).set({ status: 'done' }).where(and(eq(agentChatRuns.chatId, chatId), inArray(agentChatRuns.threadRootId, busy)));
+    }
+    await quiet();
+  });
+
+  test('no thread is about the message: a new thread, in the same two calls', async () => {
+    await ageChat(20 * 60);
+    subjects = noSubject;
+    jev = newWork;
+    const [calls, asks] = [jevCalls.length, subjectCalls.length];
+    const next = await post('Draft the yearly tax letter');
+    expect([next.status, next.body.message.thread_root_id]).toEqual([201, null]);
+    expect([jevCalls.length, subjectCalls.length]).toEqual([calls + 1, asks + 1]);
+    await route(next.body.message.message_id);
+    await reply((await workerOf(next.body.message.message_id)).sessionId, 'The letter is drafted.');
+  });
+
+  test.each([
+    ['refuses', () => new Response('{"error":"nope"}', { status: 503 })],
+    ['answers for too few threads', () => answer({})],
+    ['fails', () => { throw new TypeError('fetch failed'); }],
+  ] as Array<[string, Jev]>)('a subject call that %s changes nothing: the judge of the newest five decides', async (_name, broken) => {
+    await ageChat(20 * 60);
+    subjects = broken;
+    jev = continues('A');
+    const newest = (await routerThreads(chatId, await seqNow()))[0]!;
+    const calls = jevCalls.length;
+    const next = await post('one more line at the end');
+    expect([next.status, next.body.message.thread_root_id]).toEqual([201, newest.root]);
+    expect(jevCalls.length).toBe(calls + 1);
+    await route(next.body.message.message_id);
+    await reply((await workerOf(newest.root)).sessionId, 'Added the line.');
+    subjects = noSubject;
+  });
+});
+
 describe('the logs', () => {
   test('the router logged its calls and failures, and no message, key or vendor body', () => {
     const all = routerLogs.join('\n');
     expect(routerLogs.length).toBeGreaterThan(10);
     expect(all).toContain('"upstream_status":429');
     expect(all).toContain('"decision":"thread"');
-    for (const secret of ['jev-test-key', 'nope', 'make the title bigger', 'a follow-up', 'Q1 plan', 'Bearer']) expect(all.includes(secret)).toBe(false);
+    expect(all).toContain('"call":"subject"');
+    expect(all).toContain('"subjects":true');
+    expect(all).toContain('"subjects":false');
+    for (const secret of ['jev-test-key', 'nope', 'make the title bigger', 'a follow-up', 'Q1 plan', 'Northwind', 'the till', 'Bearer']) expect(all.includes(secret)).toBe(false);
   });
 });

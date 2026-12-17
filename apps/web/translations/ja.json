@@ -30754,7 +30754,8 @@
       "allBots": "すべてのエージェント",
       "showBots": "エージェントを表示",
       "hideBots": "エージェントを非表示",
-      "showArchived": "アーカイブ済みを表示"
+      "showArchived": "アーカイブ済みを表示",
+      "compactView": "コンパクト表示"
     },
     "home": {
       "templates": "テンプレートから始める",

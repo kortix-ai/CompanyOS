@@ -30754,7 +30754,8 @@
       "allBots": "Todos os agentes",
       "showBots": "Mostrar agentes",
       "hideBots": "Ocultar agentes",
-      "showArchived": "Mostrar arquivados"
+      "showArchived": "Mostrar arquivados",
+      "compactView": "Vista compacta"
     },
     "home": {
       "templates": "Começar com um modelo",

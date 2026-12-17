@@ -30754,7 +30754,8 @@
       "allBots": "所有智能体",
       "showBots": "显示智能体",
       "hideBots": "隐藏智能体",
-      "showArchived": "显示已归档"
+      "showArchived": "显示已归档",
+      "compactView": "紧凑视图"
     },
     "home": {
       "templates": "从模板开始",

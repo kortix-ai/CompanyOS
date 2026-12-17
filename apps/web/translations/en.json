@@ -30754,7 +30754,8 @@
       "allBots": "All agents",
       "showBots": "Show agents",
       "hideBots": "Hide agents",
-      "showArchived": "Show archived"
+      "showArchived": "Show archived",
+      "compactView": "Compact view"
     },
     "home": {
       "templates": "Start from a template",

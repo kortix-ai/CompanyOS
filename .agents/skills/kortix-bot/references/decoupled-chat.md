@@ -100,29 +100,52 @@ work. The thread router (`thread-router.ts`, `routeThread`) reads the message. I
   without `TYPESAFE_API_KEY`, for an account inside the EU data boundary (the service runs in the United
   States; also when the boundary cannot be read), and on prod until the vendor's subprocessor row takes
   effect (`threadRouterNoticeServed`). Off means the time rules decide alone, as before.
-- **What it sees.** Up to 5 threads (`routerThreads`): the chat's newest threads that have a worker, whose
-  root is a top-level message that is no notice and no task's post, written to in the last 14 days. For
-  each: its first message as the topic, a status (working, answered, stopped), its age and its newest 3
-  messages, clipped. Threads are named `A` to `E`; no id leaves. One request asks three questions over that
-  state: does the message continue one of the threads, can it be answered in a sentence or two with no
-  tools, and (with two threads or more) which thread.
-- **The decision** (`routerDecision`). Continues ≥ 0.7 and the picked thread ≥ 0.6: that thread. Continues
-  ≤ 0.3 and not a light message (< 0.7): a new thread. Anything else: the time rules. So doubt moves nothing,
-  and the router never starts a thread for small talk (the time rules still can, after the idle window).
+- **What it sees.** Every thread of the chat that can take a message (`routerPool`): a thread that has a
+  worker, whose root is a top-level message that is no notice and no task's post, written to in the last 14
+  days, the newest 100 at most, found among the chat's newest 1,000 messages. No id leaves; threads are named by letter or number.
+  - **The judge** reads the newest 5 threads (`A` to `E`). For each: its first message as the topic, a
+    status (working, answered, stopped), its age and its newest 3 messages, clipped. One request asks: does
+    the message continue one of the threads, can it be answered in a sentence or two with no tools, (with
+    two threads or more) which thread, and of each thread alone, is the message about its subject
+    (`fits_A` to `fits_E`: these stand in when the subject call fails).
+  - **The subject call** reads every thread (`T1`, `T2`, …) at the same time, one question a thread: is the
+    message about this thread's subject. Each question carries its own thread (topic, age, newest 3
+    messages, the person's and the agent's); the state is the new message alone. So the model judges a
+    thread without reading the others. With every thread in the state the answers fell as the chat grew
+    (measured on synthetic cases: 0.23 against 0.66 for the same right thread among 12).
+  - Two calls, side by side, never a third.
+- **The decision** (`routerDecision`), in this order:
+  1. Continues ≥ 0.5 with a clear pick (share ≥ 0.6): the picked thread. The choice weighs threads against
+     each other, which settles a message with no subject of its own ("yes, do that").
+  2. A thread is about the message's subject (≥ 0.5): that thread, also when the message stands by itself
+     (`routerSubjectThread`). Of several, the newest within 0.15 of the likeliest. A person's questions on
+     one subject share one session. A thread whose worker is at work takes only a follow-up (continues ≥
+     0.5): a question that stands by itself does not wait behind a long task.
+  3. Continues ≥ 0.5 with no clear pick: the time rules.
+  4. A light message (≥ 0.7) about no thread reuses the newest thread where the time rules would start one.
+  5. Continues ≤ 0.3: a new thread. Only a message no thread is about gets here.
+  6. Anything else: the time rules. So doubt moves nothing.
 - **Under the lock** (`plainMessageThread`). A thread the agent has not answered since the person's last
   message takes the message with no call (a burst, a worker that still boots). A decision made before
   another message of the chat was stored is dropped. A picked thread is checked again: a top-level message
   of this chat that is no notice. A thread the router picks may be at work: the message reaches its worker
   as a continue command, which is the point (no second session for the same work). A picked thread whose
   worker is done takes the message only while the chat has a place for one more running worker
-  (`threadTakesRoutedMessage`); a thread whose worker failed is no candidate.
-- **Failure.** One call, at most 1.5 s (`THREAD_ROUTER_TIMEOUT_MS`), no retry. A timeout, a refusal or an
-  answer that does not hold gives the time rules. The post never fails; the call itself never takes longer. Logs carry
-  ids, numbers and the vendor's status, never text.
+  (`threadTakesRoutedMessage`); a thread whose worker failed is no candidate. A thread chosen for its
+  subject that has no place leaves the message as a new thread, which waits for a place: the time rules'
+  thread is one the router read as about something else.
+- **Failure.** Every call of one decision shares one deadline of 1.5 s (`THREAD_ROUTER_TIMEOUT_MS`), no
+  retry. A subject call that fails changes nothing else: the judge's own subject answers for the newest 5
+  stand in. A judge that times out, is refused or gives an answer that does not hold
+  gives the time rules. The post never fails. Logs carry ids, numbers and the vendor's status, never text.
 - **A session that is gone.** An older thread's session or box may no longer exist. When the delivery of a
   thread message fails for good, the thread's run ends `failed` and the thread gets the failed-turn notice
   (`settleUndeliveredThreadMessage`), for a routed message and for an explicit reply alike. A Reply then
   starts a new worker for the thread. Open: start that worker at once, without the notice.
+- **A local stack's old boxes.** On a quick-tunnel stack a box an earlier tunnel made never answers
+  (`platform/dev-tunnel-stamp.ts`). `routeMessage` reads such a worker's session as gone (`workerContinues`)
+  ends its run and starts a new worker for the same thread, whose first prompt quotes the thread. Deployed environments
+  have one stable URL and do no such read.
 - **The chat.** Nothing new: a message filed in a thread that is not right above it already names that
   thread's newest message (`chatTimeline`, `answers`).
 

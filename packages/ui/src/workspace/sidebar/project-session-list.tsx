@@ -105,6 +105,7 @@ import {
 } from '../../internal/stores/first-chat-store';
 import { selectExpandedIds, useSessionExpandedStore } from '../../internal/stores/session-expanded-store';
 import {
+  selectAgentFilter,
   selectCollapsedSections,
   selectGroupMode,
   selectHiddenSections,
@@ -176,12 +177,6 @@ interface ProjectSessionListProps {
   spacesOnly?: boolean;
   /** Set (the rail's panel title row, `sidebar_rail`): the view options button draws there, not on the Sessions row. */
   filterSlot?: HTMLElement | null;
-  /** The host draws its own view options (the Agents panel's Sort and Agent menu): no view options button here. */
-  hideViewOptions?: boolean;
-  /** Only the sessions the Agents made for their chats (the label `agent-chat`), which the list leaves out otherwise. */
-  agentChat?: boolean;
-  /** Only the sessions the viewer started: no "Started by others" and no "Automated" section. */
-  ownOnly?: boolean;
   /** Set (the agent rail, `agent_rail`): only this agent's sessions, pinned ones included. */
   agent?: string;
   projectId: string;
@@ -293,9 +288,6 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   hideSpaces = false,
   spacesOnly = false,
   filterSlot,
-  hideViewOptions = false,
-  ownOnly = false,
-  agentChat = false,
   agent,
   activeSessionId,
   activeRuntimeSessionId,
@@ -324,9 +316,16 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   // The Labels facet filters server-side: each section asks for sessions that
   // carry every selected label, so a match on an unloaded page still shows.
   const labelFilters = useSessionFilterStore(selectLabelFilters(projectId));
+  // The Agent facet (`kortix_v2_ux`): the sessions one Agent made for its chats, which the list
+  // leaves out otherwise (the label `agent-chat` asks the server for them). The agent rail's own
+  // `agent` wins: its list is one agent's already.
+  const agentChatFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
+  const pickedAgent = useSessionFilterStore(selectAgentFilter(projectId));
+  const agentFilter = !agent && agentChatFlag.enabled ? pickedAgent : null;
+  const listAgent = agent ?? agentFilter ?? undefined;
   const labels = useMemo(
-    () => (agentChat ? ['agent-chat', ...labelFilters] : labelFilters.length > 0 ? labelFilters : undefined),
-    [agentChat, labelFilters],
+    () => (agentFilter ? ['agent-chat', ...labelFilters] : labelFilters.length > 0 ? labelFilters : undefined),
+    [agentFilter, labelFilters],
   );
 
   // Session groups (`session_groups`): every group is its own section above
@@ -374,7 +373,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
     // sections below, each its own paged query.
     parent: 'root',
     startedBy: 'me',
-    agent,
+    agent: listAgent,
     labels,
     group: groupFilter,
     enabled: listsReady,
@@ -409,7 +408,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const sharedQuery = useProjectSessions(projectId, {
     parent: 'root',
     startedBy: 'others',
-    agent,
+    agent: listAgent,
     labels,
     group: groupFilter,
     enabled: listsReady,
@@ -420,7 +419,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const automatedQuery = useProjectSessions(projectId, {
     parent: 'root',
     startedBy: 'automated',
-    agent,
+    agent: listAgent,
     labels,
     group: groupFilter,
     enabled: listsReady,
@@ -432,7 +431,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   // depth: a pin is the viewer's choice. A pinned row is not repeated below.
   const pinnedQuery = useProjectSessions(projectId, {
     view: 'pinned',
-    agent,
+    agent: listAgent,
     labels,
     limit: SIDEBAR_PAGE_SIZE,
     refetchOnWindowFocus: true,
@@ -891,8 +890,6 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
             onClick={() => fetchNextPage()}
           />
         )}
-        {ownOnly ? null : (
-          <>
         <StarterSection
           title={t('startedBy.others')}
           query={sharedQuery}
@@ -910,8 +907,6 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
           renderNode={(session) => renderSessionNode(session, false)}
           caretOnHover
         />
-          </>
-        )}
         {/* The first chat never leaves. It is the oldest conversation, so it
             sits at the very bottom — after the last page, never mid-list. */}
         {firstChatPending &&
@@ -1026,7 +1021,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
           onNewGroup={groupsEnabled ? () => setGroupCreate({ fileSessionId: null }) : undefined}
           secondary={secondary}
           filterSlot={filterSlot}
-          hideViewOptions={hideViewOptions}
+          filtered={agentFilter !== null}
         />
         <DisclosureContent className="flex min-h-0 flex-1 flex-col" contentClassName="flex min-h-0 flex-1 flex-col overflow-hidden">
           {renderBody()}
@@ -1098,11 +1093,12 @@ function SessionListHeader({
   onNewGroup,
   secondary,
   filterSlot,
-  hideViewOptions,
+  filtered,
 }: {
   projectId: string;
   filterSlot?: HTMLElement | null;
-  hideViewOptions?: boolean;
+  /** A filter that can leave the list empty is on (the Agent facet): the view options stay, so the person can clear it. */
+  filtered?: boolean;
   sessions: ProjectSession[];
   reviewCountBySession: Record<string, number>;
   onMenuOpenChange: (open: boolean) => void;
@@ -1150,8 +1146,11 @@ function SessionListHeader({
           aria-label={t('sessionViewOptions')}
           className={
             filterSlot
-              ? 'text-muted-foreground hover:text-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground'
-              : controlClass
+              ? cn(
+                  'text-muted-foreground hover:text-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground',
+                  filtered && 'text-foreground',
+                )
+              : cn(controlClass, filtered && 'text-foreground opacity-100')
           }
         >
           <FunnelSimpleIcon className="size-4" />
@@ -1214,9 +1213,9 @@ function SessionListHeader({
           </Button>
         </Hint>
       )}
-      {sessions.length > 0 && !filterSlot && !hideViewOptions && filterMenu}
+      {(sessions.length > 0 || filtered) && !filterSlot && filterMenu}
       {/* The rail's panel title row holds the button: always shown there, at the row's right edge. */}
-      {sessions.length > 0 && filterSlot && !hideViewOptions ? createPortal(filterMenu, filterSlot) : null}
+      {(sessions.length > 0 || filtered) && filterSlot ? createPortal(filterMenu, filterSlot) : null}
     </div>
   );
 }

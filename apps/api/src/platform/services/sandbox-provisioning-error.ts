@@ -43,6 +43,12 @@ export const NETWORK_POLICY_PLATINUM_ONLY_MESSAGE =
   `${NETWORK_POLICY_PREFIX}This agent's environment restricts its network, which only Platinum enforces, and this session's sandbox provider is not Platinum, so it did not start. ` +
   'Switch the sandbox provider to Platinum, or remove `network` from the environment.';
 
+/** `compile-agent-config.ts`: the session's agent is missing from, or off in, the workspace's kortix.yaml. */
+const DROPPED_AGENT_PATTERN = /^Agent ".+" is (?:not declared|off)\b/;
+const DROPPED_AGENT_ADVICE =
+  "The workspace's kortix.yaml no longer runs this session's agent, and the session could not move to a default agent. " +
+  'Declare the agent again, set a default agent you may run, or start a new session.';
+
 export const SANDBOX_PROVIDER_CAPACITY_MESSAGE =
   'The sandbox provider is at capacity right now. Try again in a minute.';
 
@@ -176,6 +182,12 @@ export function classifySandboxProvisioningFailure(error: unknown): SandboxProvi
   }
   if (rawMessage.startsWith(NETWORK_POLICY_PREFIX)) {
     return failure('sandbox-provider', rawMessage, rawMessage.slice(NETWORK_POLICY_PREFIX.length), false);
+  }
+  // The manifest no longer declares (or turned off) the session's agent, and
+  // the session could not be moved to the default agent. Not the provider's
+  // fault, and the same open fails the same way every time.
+  if (DROPPED_AGENT_PATTERN.test(rawMessage)) {
+    return failure('sandbox-provider', rawMessage, `${rawMessage} ${DROPPED_AGENT_ADVICE}`, false);
   }
   const isStorageFull = STORAGE_FULL_PATTERN.test(rawMessage);
   const isCapacity = isStorageFull || CAPACITY_PATTERN.test(rawMessage);

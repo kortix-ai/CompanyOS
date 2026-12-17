@@ -16,6 +16,7 @@ import { clearAuthorizeCaches, userIsGuestIn } from '../iam/authorize';
 import { accountRoleFor } from '../iam/read-models';
 import { autoClaimPendingInvites } from '../accounts/core/app';
 import { interleave } from './helpers/interleave';
+import { config } from '../config';
 
 const { app } = await import('../index');
 
@@ -200,11 +201,21 @@ describe('a stale invite never lifts a person who joined since (AD88, Strix revi
     await assignPendingProjectRole(ACCOUNT, address, { projectId: PROJECT, roleKey: 'member' });
     const { secretKey } = await createAccountToken({ accountId: ACCOUNT, userId: OWNER, name: 'reaccept-owner' });
 
-    const added = await app.request(`/v1/accounts/${ACCOUNT}/members`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${secretKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ email: address, role: 'guest' }),
-    });
+    // AD88: the guest role is written only where `path_access` is on (iam/guest-role.ts).
+    const saved = { configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS, platinum: config.PLATINUM_API_KEY };
+    Object.assign(config, { KORTIX_CONFIG_VOLUMES: '', KORTIX_PATH_ACCESS: '', PLATINUM_API_KEY: config.PLATINUM_API_KEY || 'synthetic-platinum-key' });
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, path_access: true } } }).where(eq(projects.projectId, PROJECT));
+    let added: Response;
+    try {
+      added = await app.request(`/v1/accounts/${ACCOUNT}/members`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${secretKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: address, role: 'guest' }),
+      });
+    } finally {
+      await db.update(projects).set({ metadata: {} }).where(eq(projects.projectId, PROJECT));
+      Object.assign(config, { KORTIX_CONFIG_VOLUMES: saved.configVolumes, KORTIX_PATH_ACCESS: saved.pathAccess, PLATINUM_API_KEY: saved.platinum });
+    }
     expect(added.status).toBe(201);
     const left = await db.select({ inviteId: accountInvitations.inviteId }).from(accountInvitations).where(eq(accountInvitations.inviteId, inviteId));
     expect(left).toEqual([]);

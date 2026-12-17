@@ -703,7 +703,7 @@ function resolutionAudience(
   preloaded?: SessionConnectorResolutionData,
 ): ReturnType<typeof loadConnectionAudience> {
   if (!preloaded) return loadConnectionAudience(input);
-  const key = JSON.stringify([input.userId, input.agentId ?? null]);
+  const key = JSON.stringify([input.userId, input.agentId ?? null, input.session?.sessionId ?? null, input.session?.callerIds ?? []]);
   const cached = preloaded.audiences.get(key);
   if (cached) return cached;
   const audience = loadConnectionAudience(input);
@@ -962,6 +962,11 @@ export async function resolveSessionConnectorConnectionOutcome(input: {
   const alias = canonicalConnectorAlias(input.alias);
   let actingUserId = input.actingUserId ?? '';
   let actingPrincipalIsServiceAccount = input.actingPrincipalIsServiceAccount ?? false;
+  // AD88 (Strix review 11): the audience asks about the token's caller and the session, before the session's
+  // creator replaces the caller below. A guest who prompts a member's session reaches as the guest.
+  const audienceSession = input.sessionId
+    ? { sessionId: input.sessionId, callerIds: [input.agentPrincipal?.onBehalfOfUserId, input.actingUserId] }
+    : null;
   let visibility: 'private' | 'project' | 'restricted' = 'private';
   let connectorBindingsConfigured = false;
   let inheritUnbound = false;
@@ -1009,6 +1014,7 @@ export async function resolveSessionConnectorConnectionOutcome(input: {
             agentPrincipal: input.agentPrincipal,
           }),
           agentId: input.agentPrincipal?.agentId ?? null,
+          session: audienceSession,
         }, input.preloaded)
       )(connection.connectionId);
       // A private inbox's mail starts a private session as the inbox's owner
@@ -1089,6 +1095,7 @@ export async function resolveSessionConnectorConnectionOutcome(input: {
     agentPrincipal: input.agentPrincipal ?? null,
     connectorRow: input.connectorRow,
     preloaded: input.preloaded,
+    audienceSession,
   });
 }
 
@@ -1160,6 +1167,8 @@ export async function listEntitledConnectorConnections(input: {
    *  finished), marked `connected: false`. For listings a person reads, never
    *  for call resolution. */
   includeNotConnected?: boolean;
+  /** The session the call runs in and its token's people: `loadConnectionAudience`'s `session` (AD88). */
+  audienceSession?: { sessionId: string; callerIds: readonly (string | null | undefined)[] } | null;
 }): Promise<EntitledConnectorConnection[]> {
   const alias = canonicalConnectorAlias(input.alias);
   const actingUserId = input.actingUserId ?? '';
@@ -1250,6 +1259,7 @@ export async function listEntitledConnectorConnections(input: {
       agentPrincipal: input.agentPrincipal,
     }),
     agentId: input.agentPrincipal?.agentId ?? null,
+    session: input.audienceSession ?? null,
   }, input.preloaded);
   const entitled: EntitledConnectorConnection[] = [];
   for (const row of rows) {
@@ -1337,6 +1347,8 @@ export async function listEntitledConnectorConnectionsBatch(input: {
   actingPrincipalIsServiceAccount?: boolean;
   visibility?: 'private' | 'project' | 'restricted';
   agentPrincipal?: AgentPrincipalPersonalScope | null;
+  /** See `listEntitledConnectorConnections`. */
+  audienceSession?: { sessionId: string; callerIds: readonly (string | null | undefined)[] } | null;
 }): Promise<Map<string, EntitledConnectorConnection[]>> {
   const result = new Map<string, EntitledConnectorConnection[]>();
   const eligible = input.connectors.filter((c) => c.enabled && c.status === 'active');
@@ -1454,6 +1466,7 @@ export async function listEntitledConnectorConnectionsBatch(input: {
       agentPrincipal: input.agentPrincipal,
     }),
     agentId: input.agentPrincipal?.agentId ?? null,
+    session: input.audienceSession ?? null,
   });
 
   for (const connector of eligible) {
@@ -1617,6 +1630,8 @@ export async function resolveProjectDefaultConnectorConnectionOutcome(input: {
   /** See `listEntitledConnectorConnections` — the call path's already-loaded
    *  connector row, threaded through so the fallback reads it once. */
   connectorRow?: ConnectorRequirementRow | null;
+  /** See `listEntitledConnectorConnections`. */
+  audienceSession?: { sessionId: string; callerIds: readonly (string | null | undefined)[] } | null;
 }): Promise<ResolvedConnectorConnectionOutcome> {
   const entitled = await listEntitledConnectorConnections(input);
   const selection = selectEntitledConnectorConnection(entitled, input.account);
@@ -1738,6 +1753,8 @@ export async function resolveEffectiveSessionConnectorBindings(input: {
       accountId: input.accountId,
       userId: audiencePersonId({ actingUserId, actingPrincipalIsServiceAccount }),
       agentId: await sessionAgentId(input.sessionId),
+      // AD88 (Strix review 11): a session that acts for a guest alone resolves as the guest.
+      session: { sessionId: input.sessionId, callerIds: [] },
     });
     const RESOLVE_CONCURRENCY = 8;
     await mapWithConcurrency(boundRows, RESOLVE_CONCURRENCY, async (bound) => {
@@ -1811,6 +1828,7 @@ export async function resolveEffectiveSessionConnectorBindings(input: {
       actingPrincipalIsServiceAccount,
       visibility,
       agentPrincipal: null,
+      audienceSession: { sessionId: input.sessionId, callerIds: [] },
     });
     for (const connector of connectorRows) {
       const selection = resolveEntitledTier(entitledByConnector.get(connector.connectorId) ?? []);

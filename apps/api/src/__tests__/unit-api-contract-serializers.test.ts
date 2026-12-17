@@ -66,6 +66,7 @@ function sessionRow(
     spaceId: null,
     groupId: null,
     reachedByOthersAt: null,
+    guestReachedAt: null,
     secretsAllowlist: null,
     requiredConnectors: null,
     connectorBindingsInheritUnbound: false,

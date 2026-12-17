@@ -19,7 +19,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { logger } from '../lib/logger';
-import { accountMembers, driveConflicts, driveMountRevocations, drives, iamRoles, projectSessionGroups, projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces, roleAssignments, serviceAccounts, sessionSandboxes } from '@kortix/db';
+import { accountMembers, driveConflicts, driveMountRevocations, drives, iamRoles, projectSessionGroupMembers, projectSessionGroups, projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces, roleAssignments, serviceAccounts, sessionSandboxes } from '@kortix/db';
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_MEMORY_DIR, SESSION_GROUPS_DIR, sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
 import { groupFolderAccess, ownerSeesGroup, spaceFolderMountable } from '../shared/session-group-access';
 import { privateChannelAccess } from '../shared/space-access';
@@ -1270,6 +1270,7 @@ export async function sessionPrivateChannelFolder(sessionId: string): Promise<st
 export async function sessionSpaceFolder(accountId: string, projectId: string, sessionId: string, grants: readonly FolderGrant[]): Promise<string | null> {
   const [row] = await db
     .select({
+      spaceId: projectSpaces.spaceId,
       kind: projectSpaces.kind,
       slug: projectSpaces.slug,
       visibility: projectSpaces.visibility,
@@ -1283,11 +1284,40 @@ export async function sessionSpaceFolder(accountId: string, projectId: string, s
     .limit(1);
   if (!row || (row.kind === 'channel' && row.visibility === 'private')) return null;
   if (!(await projectFeatureFlagEnabled(projectId, 'chat'))) return null;
-  if (row.kind === 'channel') return row.slug ? (spaceDriveFolders('channel', row.slug, null)?.files ?? null) : null;
+  // AD88 (Strix review 11): resolved as the guests of the session's chain (iam/authorize.ts `guestChainOf`). A channel
+  // folder mounts only when each of them joined the channel; a DM's, which lies in its owner's own folder, for none.
+  // A chain a guest stood in before, with none in it now, mounts neither: who it was is not kept.
+  const { guestChainOf } = await import('../iam/authorize');
+  const chain = await guestChainOf({ accountId, projectId, sessionId, callerIds: [] });
+  if (row.kind === 'channel') {
+    if (chain.marked && !(await allNamedMembers(projectSpaceMembers, row.spaceId, chain.guests))) return null;
+    return row.slug ? (spaceDriveFolders('channel', row.slug, null)?.files ?? null) : null;
+  }
+  if (chain.marked && (chain.guests.length === 0 || chain.guests.some((userId) => userId !== row.dmUserId))) return null;
   if (!row.dmUserId || !row.dmAgentName || row.createdBy !== row.dmUserId) return null;
   // A person who left takes nothing into a session, a DM's folder inside theirs included.
   const personal = await memberPersonalFolder({ accountId }, grants, row.dmUserId);
   return personal ? (spaceDriveFolders('dm', row.dmAgentName, personal)?.files ?? null) : null;
+}
+
+/**
+ * Whether each of `userIds` is a named member of Space or channel `id`
+ * (`project_session_group_members` or `project_space_members`). None: no.
+ */
+async function allNamedMembers(
+  table: typeof projectSpaceMembers | typeof projectSessionGroupMembers,
+  id: string,
+  userIds: readonly string[],
+): Promise<boolean> {
+  if (userIds.length === 0) return false;
+  const rows =
+    table === projectSpaceMembers
+      ? await db.select({ userId: projectSpaceMembers.userId }).from(projectSpaceMembers).where(and(eq(projectSpaceMembers.spaceId, id), inArray(projectSpaceMembers.userId, [...userIds])))
+      : await db
+          .select({ userId: projectSessionGroupMembers.userId })
+          .from(projectSessionGroupMembers)
+          .where(and(eq(projectSessionGroupMembers.groupId, id), inArray(projectSessionGroupMembers.userId, [...userIds])));
+  return new Set(rows.map((r) => r.userId)).size === new Set(userIds).size;
 }
 
 /**
@@ -1310,16 +1340,7 @@ export async function sessionGroupOf(projectId: string, sessionId: string): Prom
            s.visibility::text AS session_visibility, p.visibility::text AS parent_visibility,
            (s.created_by IS NOT NULL AND EXISTS (
               SELECT 1 FROM kortix.project_session_group_members m WHERE m.group_id = g.group_id AND m.user_id = s.created_by
-           )) AS owner_is_member,
-           -- AD88 (Strix review 9): the people a share of the session or its starter names, a team's members included.
-           ARRAY(
-             SELECT sg.principal_id::text FROM kortix.project_session_grants sg
-              WHERE sg.session_id IN (s.session_id, p.session_id) AND sg.principal_type = 'member'
-             UNION
-             SELECT gm.user_id::text FROM kortix.project_session_grants sg
-               JOIN kortix.account_group_members gm ON gm.group_id = sg.principal_id
-              WHERE sg.session_id IN (s.session_id, p.session_id) AND sg.principal_type = 'group'
-           ) AS grantees
+           )) AS owner_is_member
       FROM kortix.project_sessions s
       LEFT JOIN kortix.project_sessions p
         ON p.project_id = s.project_id
@@ -1340,20 +1361,17 @@ export async function sessionGroupOf(projectId: string, sessionId: string): Prom
     owner_is_member: boolean;
     session_visibility: string | null;
     parent_visibility: string | null;
-    grantees: string[] | null;
   }>;
   const row = rows[0];
   if (!row) return null;
   const audience = { groupVisibility: row.visibility, sessionVisibility: row.session_visibility, parentVisibility: row.parent_visibility };
   if (!spaceFolderMountable(audience)) return null;
-  // AD88 (Strix review 9): a `project` Space is closed to a guest. A session shared with a guest (by name or through a
-  // team) would hand them the Space's folder through its box, so it mounts none.
-  if (row.grantees && row.grantees.length > 0) {
-    const { userIsGuestIn } = await import('../iam/authorize');
-    for (const userId of new Set(row.grantees)) {
-      if (await userIsGuestIn(userId, row.account_id, projectId)) return null;
-    }
-  }
+  // AD88 (Strix reviews 9 and 11): resolved as the guests of the session's chain (iam/authorize.ts `guestChainOf`). A
+  // `project` Space is closed to a guest: the folder mounts only when each of them is a named member of the Space. A
+  // chain a guest stood in before, with none in it now, mounts none: who it was is not kept.
+  const { guestChainOf } = await import('../iam/authorize');
+  const chain = await guestChainOf({ accountId: row.account_id, projectId, sessionId, callerIds: [] });
+  if (chain.marked && !(await allNamedMembers(projectSessionGroupMembers, row.group_id, chain.guests))) return null;
   const seen = await ownerSeesGroup(
     { visibility: row.visibility, createdBy: row.group_created_by },
     row.owner_id,

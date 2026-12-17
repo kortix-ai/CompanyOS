@@ -79,17 +79,35 @@ export async function loadConnectionAudience(input: {
   userId: string | null;
   /** The calling session's agent service account, when it acts as one. */
   agentId?: string | null;
+  /**
+   * The session the call runs in, and the people the call's token names (its
+   * user and `on_behalf_of`). AD88 (Strix review 11): the one guest predicate
+   * (iam/authorize.ts `guestChainOf`). A guest in the chain: the audience
+   * resolves as that guest, whoever runs the turn. One its agent does not
+   * stand in for (`sessionGuestVerdict`, the secrets' verdict): no agent, no
+   * account open to everyone, only a grant that names the guest.
+   */
+  session?: { sessionId: string; callerIds: readonly (string | null | undefined)[] } | null;
 }): Promise<(connectionId: string) => ConnectionAudienceReach> {
-  const userId = input.userId ? input.userId : null;
+  let userId = input.userId ? input.userId : null;
+  let alone = false;
+  if (input.session) {
+    // Loaded on use: suites that stub `iam/authorize` link this module with no session read.
+    const { sessionGuestVerdict } = await import('./secret-audience');
+    const verdict = await sessionGuestVerdict(input.projectId, input.accountId, input.session.sessionId, input.agentId ?? null, input.session.callerIds);
+    alone = verdict.alone;
+    // A guest in the chain: the audience resolves as that guest, never as the session's creator.
+    if (verdict.guest) userId = verdict.guest;
+  }
   const [grants, guest] = await Promise.all([
     iamAuthorize.loadObjectGrants(input.projectId, 'connection'),
     // AD88: only a person can be closed out as a guest.
-    userId ? iamAuthorize.userIsGuestIn(userId, input.accountId, input.projectId) : false,
+    alone || (userId ? iamAuthorize.userIsGuestIn(userId, input.accountId, input.projectId) : false),
   ]);
   // AD88 (Strix review 7): the session's agent stands in for a guest only while
   // they may still run it. A member demoted to guest is the guest alone.
   const agentId =
-    input.agentId && guest && userId && !(await iamAuthorize.sessionStandsInFor(userId, input.accountId, input.projectId, { serviceAccountId: input.agentId }))
+    alone || (input.agentId && guest && userId && !(await iamAuthorize.sessionStandsInFor(userId, input.accountId, input.projectId, { serviceAccountId: input.agentId })))
       ? null
       : (input.agentId ?? null);
   if (grants.size === 0 && !guest) return () => 'open';
@@ -98,6 +116,7 @@ export async function loadConnectionAudience(input: {
     : null;
   const groupIds = new Set(record?.groupIds ?? []);
   // An owner or admin holds `*`: as a person (never through an agent) they reach every shared account.
-  const manager = record?.kind === 'member' && iamAuthorize.isImplicitManager(record.accountRoleKey ?? null);
+  // Not in a session that acts for a guest alone: there only a grant that names the caller reaches.
+  const manager = !alone && record?.kind === 'member' && iamAuthorize.isImplicitManager(record.accountRoleKey ?? null);
   return (objectId) => audienceReachOf(grants.get(objectId), userId, groupIds, agentId, manager, guest);
 }

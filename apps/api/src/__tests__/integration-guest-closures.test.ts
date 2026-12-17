@@ -68,13 +68,18 @@ import {
   projectSessionGroupMembers,
   projectSessionGroups,
   projectSessions,
+  projectSpaceMembers,
+  projectSpaces,
+  projects,
   serviceAccounts,
   sessionSandboxes,
 } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { app } from '../index';
 import { actorForToken, actorForUser } from '../iam/actor';
-import { authorize, clearAuthorizeCaches, listAccessible, userIsGuestIn, workspaceRoleFor } from '../iam/authorize';
+import { ACCOUNT_ACTIONS, PROJECT_ACTIONS } from '../iam/actions';
+import { config } from '../config';
+import { authorize, clearAuthorizeCaches, GUEST_CHAIN_ALLOWED, guestInChain, listAccessible, userIsGuestIn, workspaceRoleFor } from '../iam/authorize';
 import { listAssignments } from '../iam/assignments';
 import { filterSessionRecipients, loadSessionAccessRows, mayPromptSessions, maySeeSessions } from '../notifications/access';
 import { auditSearchOpenToSql } from '../projects/lib/private-work';
@@ -92,10 +97,11 @@ import { resolveTokenPrincipal } from '../connectors/db-deps-principal';
 import { resolveActiveConnectorConnection } from '../connectors/db-deps-rows';
 import { approvalPreviewCaller } from '../connectors/approval-enrich-pending';
 import { kortixAgentMcpUrl } from '../connectors/kortix-agent/host';
+import { resolveSessionConnectorConnectionOutcome } from '../projects/lib/session-connector-bindings';
 import { principalMayUseConnector } from '../connectors/principal-access';
 import { flushAuditEvents, recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
-import { sessionGroupOf } from '../drives/service';
+import { sessionGroupOf, sessionSpaceFolder } from '../drives/service';
 import { insertIntoView } from './helpers/compat-views';
 import { removeSeeded, seedProject, type SeededProject } from './helpers/integration-fixtures';
 
@@ -167,13 +173,40 @@ async function directProjectRoles(accountId: string, userId: string): Promise<Re
 }
 
 async function setRole(key: string, accountId: string, userId: string, role: string) {
-  const res = await app.request(`/v1/accounts/${accountId}/members/${userId}`, {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ role }),
-  });
-  clearAuthorizeCaches();
-  return res.status;
+  // AD88: the guest role is written only where `path_access` is on (iam/guest-role.ts). An operator turns it on for
+  // the change; the suite's other rules run with it off, as before.
+  const restore = await pathAccessOn(accountId);
+  try {
+    const res = await app.request(`/v1/accounts/${accountId}/members/${userId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ role }),
+    });
+    return res.status;
+  } finally {
+    await restore();
+    clearAuthorizeCaches();
+  }
+}
+
+/** Turns `path_access` on in every project of `accountId`; the returned function puts each one's metadata back. */
+async function pathAccessOn(accountId: string): Promise<() => Promise<void>> {
+  const saved = { configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS, platinum: config.PLATINUM_API_KEY };
+  config.KORTIX_CONFIG_VOLUMES = '';
+  config.KORTIX_PATH_ACCESS = '';
+  config.PLATINUM_API_KEY ||= 'synthetic-platinum-key';
+  const rows = await db.select({ projectId: projects.projectId, metadata: projects.metadata }).from(projects).where(eq(projects.accountId, accountId));
+  for (const row of rows) {
+    const metadata = (row.metadata ?? {}) as { experimental?: Record<string, unknown> };
+    await db
+      .update(projects)
+      .set({ metadata: { ...metadata, experimental: { ...(metadata.experimental ?? {}), config_volume: true, path_access: true } } })
+      .where(eq(projects.projectId, row.projectId));
+  }
+  return async () => {
+    for (const row of rows) await db.update(projects).set({ metadata: row.metadata as never }).where(eq(projects.projectId, row.projectId));
+    Object.assign(config, { KORTIX_CONFIG_VOLUMES: saved.configVolumes, KORTIX_PATH_ACCESS: saved.pathAccess, PLATINUM_API_KEY: saved.platinum });
+  };
 }
 
 beforeAll(async () => {
@@ -594,6 +627,71 @@ describe('Strix review 9: a session in a workspace Space that reaches a guest mo
   });
 });
 
+describe('Strix review 11: a session in a public channel or a DM that reaches a guest who cannot see it mounts no channel folder', () => {
+  const CHANNEL = crypto.randomUUID();
+  const DM = crypto.randomUUID();
+  const JOINED = crypto.randomUUID(); // a guest who joined CHANNEL
+  const ids = { alone: crypto.randomUUID(), guest: crypto.randomUUID(), team: crypto.randomUUID(), joined: crypto.randomUUID(), ownGuest: crypto.randomUUID(), dmAlone: crypto.randomUUID(), dmGuest: crypto.randomUUID() };
+  const TEAM = crypto.randomUUID();
+  let metadata: unknown;
+
+  beforeAll(async () => {
+    [{ metadata }] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, sole.project_id));
+    await db.update(projects).set({ metadata: { experimental: { session_groups: true, kortix_v2_ux: true, channels: true } } }).where(eq(projects.projectId, sole.project_id));
+    await db.execute(sql`
+      insert into auth.users (id, email, instance_id, aud, role)
+      values (${JOINED}::uuid, ${`joined-${JOINED.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+    await insertIntoView(db, accountMembers, { userId: JOINED, accountId: sole.account_id, accountRole: 'guest' as const });
+    await db.insert(accountGroups).values({ groupId: TEAM, accountId: sole.account_id, name: 'Synthetic guest team r11' });
+    await db.insert(accountGroupMembers).values({ groupId: TEAM, userId: GUEST });
+    await db.insert(projectSpaces).values([
+      { spaceId: CHANNEL, accountId: sole.account_id, projectId: sole.project_id, kind: 'channel', slug: `pub-${CHANNEL.slice(0, 6)}`, name: 'pub', createdBy: MEMBER, visibility: 'public' },
+      { spaceId: DM, accountId: sole.account_id, projectId: sole.project_id, kind: 'dm', slug: null, name: 'dm', createdBy: MEMBER, dmUserId: MEMBER, dmAgentName: 'worker' },
+    ]);
+    await db.insert(projectSpaceMembers).values({ spaceId: CHANNEL, userId: JOINED, addedBy: MEMBER });
+    const base = { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, visibility: 'restricted' as const, agentName: 'worker' };
+    await db.insert(projectSessions).values([
+      ...[ids.alone, ids.guest, ids.team, ids.joined].map((sessionId) => ({ ...base, sessionId, branchName: sessionId, spaceId: CHANNEL })),
+      { ...base, sessionId: ids.ownGuest, branchName: ids.ownGuest, spaceId: CHANNEL, createdBy: JOINED },
+      ...[ids.dmAlone, ids.dmGuest].map((sessionId) => ({ ...base, sessionId, branchName: sessionId, spaceId: DM })),
+    ]);
+    await db.insert(projectSessionGrants).values([
+      { sessionId: ids.guest, principalType: 'member', principalId: GUEST },
+      { sessionId: ids.team, principalType: 'group', principalId: TEAM },
+      { sessionId: ids.joined, principalType: 'member', principalId: JOINED },
+      { sessionId: ids.dmGuest, principalType: 'member', principalId: GUEST },
+    ]);
+    clearAuthorizeCaches();
+  });
+
+  afterAll(async () => {
+    await db.update(projects).set({ metadata: metadata as never }).where(eq(projects.projectId, sole.project_id));
+    await db.delete(projectSessionGrants).where(inArray(projectSessionGrants.sessionId, Object.values(ids)));
+    await db.delete(projectSessions).where(inArray(projectSessions.sessionId, Object.values(ids)));
+    await db.delete(projectSpaceMembers).where(eq(projectSpaceMembers.spaceId, CHANNEL));
+    await db.delete(projectSpaces).where(inArray(projectSpaces.spaceId, [CHANNEL, DM]));
+    await db.delete(accountGroupMembers).where(eq(accountGroupMembers.groupId, TEAM));
+    await db.delete(accountGroups).where(eq(accountGroups.groupId, TEAM));
+  });
+
+  // The DM owner's own folder, as the drive's grants name it.
+  const own = [{ path: '/Users/member', level: 'manage' as const, principalType: 'user' as const, principalId: MEMBER, source: 'system' }];
+  const folderOf = (sessionId: string) => sessionSpaceFolder(sole.account_id, sole.project_id, sessionId, own);
+
+  test('shared with a guest by name or through a team: no channel folder; a guest who joined the channel keeps it, in a share and in their own session', async () => {
+    expect(await folderOf(ids.alone)).toBe(`/Company/Channels/pub-${CHANNEL.slice(0, 6)}`);
+    expect(await folderOf(ids.guest)).toBeNull();
+    expect(await folderOf(ids.team)).toBeNull();
+    expect(await folderOf(ids.joined)).toBe(`/Company/Channels/pub-${CHANNEL.slice(0, 6)}`);
+    expect(await folderOf(ids.ownGuest)).toBe(`/Company/Channels/pub-${CHANNEL.slice(0, 6)}`);
+  });
+
+  test("a DM shared with a guest: no DM folder (it lies in its owner's own folder); the owner's DM session keeps it", async () => {
+    expect(await folderOf(ids.dmAlone)).toBe('/Users/member/Agents/worker');
+    expect(await folderOf(ids.dmGuest)).toBeNull();
+  });
+});
+
 describe('Strix review 7: a member demoted to guest keeps nothing through a session they started as a member', () => {
   const WORKER_SA = crypto.randomUUID();
   const SCOUT_SA = crypto.randomUUID();
@@ -705,6 +803,76 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     }
   });
 
+  test("Strix review 11: a member's worker session in a Space or a private channel that names the guest is the guest alone for its secrets", async () => {
+    const CHANNEL = crypto.randomUUID();
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'private' as const, metadata: {}, createdBy: MEMBER, agentName: 'worker' };
+    const ids = { space: crypto.randomUUID(), channel: crypto.randomUUID(), child: crypto.randomUUID() };
+    await db.insert(projectSpaces).values({ spaceId: CHANNEL, accountId: sole.account_id, projectId: sole.project_id, kind: 'channel', slug: `r11-${CHANNEL.slice(0, 6)}`, name: 'r11', createdBy: MEMBER, visibility: 'private' });
+    await db.insert(projectSpaceMembers).values([
+      { spaceId: CHANNEL, userId: MEMBER, addedBy: MEMBER },
+      { spaceId: CHANNEL, userId: GUEST, addedBy: MEMBER },
+    ]);
+    await db.insert(projectSessions).values([
+      { ...base, sessionId: ids.space, branchName: ids.space, groupId: SPACE_NAMED },
+      { ...base, sessionId: ids.channel, branchName: ids.channel, spaceId: CHANNEL },
+      // A session one of these started takes its starter's reach.
+      { ...base, sessionId: ids.child, branchName: ids.child, parentSessionId: ids.channel },
+    ]);
+    try {
+      for (const sessionId of Object.values(ids)) {
+        const subject = await secretAudienceSubject({ projectId: sole.project_id, accountId: sole.account_id, sessionId });
+        const ungranted = (await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject }))(UNGRANTED);
+        expect({ sessionId, agentId: subject.agentId, guest: subject.guest, ungranted }).toEqual({ sessionId, agentId: null, guest: true, ungranted: 'out' });
+      }
+    } finally {
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, Object.values(ids)));
+      await db.delete(projectSpaceMembers).where(eq(projectSpaceMembers.spaceId, CHANNEL));
+      await db.delete(projectSpaces).where(eq(projectSpaces.spaceId, CHANNEL));
+    }
+  });
+
+  test("Strix review 11: Kortix Browser in a member's worker session shared with the guest reaches no workspace account, whoever prompts it; scout's session keeps it", async () => {
+    const connectorId = crypto.randomUUID();
+    const connectionId = crypto.randomUUID();
+    const shared = crypto.randomUUID();
+    const alone = crypto.randomUUID();
+    await db.insert(connectors).values({
+      connectorId,
+      accountId: sole.account_id,
+      projectId: sole.project_id,
+      slug: 'kortix-browser',
+      name: 'Browser',
+      providerType: 'mcp',
+      // No sign-in to finish: the account is connected, so only the audience decides.
+      config: { url: kortixAgentMcpUrl('browser'), auth: { type: 'none' } },
+    });
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted' as const, metadata: {}, createdBy: MEMBER, agentName: 'worker' };
+    await db.insert(projectSessions).values([
+      { ...base, sessionId: shared, branchName: shared },
+      { ...base, sessionId: alone, branchName: alone },
+    ]);
+    await db.insert(projectSessionGrants).values({ sessionId: shared, principalType: 'member', principalId: GUEST });
+    try {
+      // A shared Kortix Browser account: no audience grant, open to every member.
+      await db.insert(connectorConnections).values({ connectionId, accountId: sole.account_id, projectId: sole.project_id, connectorId, label: 'Shop (shop@example.test)', status: 'active', ownerType: 'project', isDefault: true });
+      const outcome = (sessionId: string, actingUserId: string, agentPrincipal: { onBehalfOfUserId: string; agentId: string } | null = null) =>
+        resolveSessionConnectorConnectionOutcome({ accountId: sole.account_id, projectId: sole.project_id, sessionId, alias: 'kortix-browser', actingUserId, account: connectionId, agentPrincipal });
+      // An ungoverned or My Kortix token binds the turn's prompter: the guest, who may not run worker.
+      expect((await outcome(shared, GUEST)).kind).toBe('none');
+      // A member's turn in that session: the guest reads what it does.
+      expect((await outcome(shared, MEMBER)).kind).toBe('none');
+      // The member's own session that reaches no guest keeps the account.
+      expect((await outcome(alone, MEMBER)).kind).toBe('ok');
+      // The guest's session of scout, an agent shared with them, keeps it through scout.
+      expect((await outcome(scoutSession, GUEST, { onBehalfOfUserId: GUEST, agentId: SCOUT_SA })).kind).toBe('ok');
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, shared));
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, [shared, alone]));
+      await db.delete(connectorConnections).where(eq(connectorConnections.connectorId, connectorId));
+      await db.delete(connectors).where(eq(connectors.connectorId, connectorId));
+    }
+  });
+
   test('Strix review 8: an account given to worker is out of reach of the old worker session; scout reaches the account given to it', async () => {
     const connectorId = crypto.randomUUID();
     const connectionId = crypto.randomUUID();
@@ -799,7 +967,7 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     expect((await loadSecretReach({ projectId: sole.project_id, accountId: sole.account_id, subject }))(UNGRANTED)).toBe('out');
   });
 
-  test("Strix review 9: a guest's agent session administers nothing (no invite, no role change, no members list); its ordinary work stays", async () => {
+  test("Strix review 9: a guest's agent session administers nothing (no invite, no role change, no members list); its reads stay", async () => {
     const memberScout = crypto.randomUUID();
     await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'private', metadata: {}, sessionId: memberScout, branchName: memberScout, createdBy: MEMBER, agentName: 'scout' });
     await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId: memberScout, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${memberScout.slice(0, 8)}`, status: 'active' });
@@ -820,7 +988,111 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
       expect({ action, allowed: (await authorize(guest, action, project)).allowed }).toEqual({ action, allowed: false });
     }
     expect((await authorize(guest, 'account.read', { type: 'account' })).allowed).toBe(true);
-    expect((await authorize(guest, 'project.file.write', project)).allowed).toBe(true);
+    // Writes are absent from the guest allow-list (Strix review 11): the repository write too.
+    expect((await authorize(guest, 'project.file.write', project)).reason).toBe('guest_boundary');
+    expect((await authorize(guest, 'project.file.read', project)).allowed).toBe(true);
+  });
+
+  test("Strix review 11: a guest's agent session acts under the guest allow-list: every catalog action outside it → guest_boundary; the same agent launched by a member → never guest_boundary", async () => {
+    const memberScout = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'private', metadata: {}, sessionId: memberScout, branchName: memberScout, createdBy: MEMBER, agentName: 'scout' });
+    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId: memberScout, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${memberScout.slice(0, 8)}`, status: 'active' });
+    const actorOf = async (userId: string, sessionId: string) => {
+      const minted = await createAccountToken({ accountId: sole.account_id, userId, projectId: sole.project_id, sessionId, serviceAccountId: SCOUT_SA, onBehalfOfUserId: userId, name: 'guest-closures-shape', agentGrant: { agent: 'scout', permissions: 'all', connectors: [], env: 'all' } as never });
+      return actorForToken(userId, sole.account_id, minted.tokenId, { sessionId });
+    };
+    const [guest, member] = [await actorOf(GUEST, scoutSession), await actorOf(MEMBER, memberScout)];
+    const project = { type: 'project', id: sole.project_id } as const;
+    const catalog = [...Object.values(PROJECT_ACTIONS), ...Object.values(ACCOUNT_ACTIONS)].filter((a) => a !== 'project.create');
+    for (const action of catalog) {
+      const target = action.startsWith('project.') ? project : ({ type: 'account' } as const);
+      const verdict = await authorize(guest, action, target);
+      if (GUEST_CHAIN_ALLOWED.has(action)) expect({ action, reason: verdict.reason }).not.toEqual({ action, reason: 'guest_boundary' });
+      // A human-only action no agent takes is refused before the chain is read; every other one by the boundary.
+      else expect({ action, allowed: verdict.allowed, reason: verdict.reason === 'agent_human_only_action' ? 'guest_boundary' : verdict.reason }).toEqual({ action, allowed: false, reason: 'guest_boundary' });
+      const control = await authorize(member, action, target);
+      expect({ action, reason: control.reason }).not.toEqual({ action, reason: 'guest_boundary' });
+    }
+    // Workspace writes are absent from the list; the member's session of the same agent keeps them.
+    for (const action of ['project.trigger.create', 'project.secret.write', 'project.app.deploy', 'project.agent.write']) {
+      expect({ action, allowed: (await authorize(member, action, project)).allowed }).toEqual({ action, allowed: true });
+    }
+    for (const action of ['project.file.read', 'project.session.start', 'project.agent.read']) {
+      expect({ action, allowed: (await authorize(guest, action, project)).allowed }).toEqual({ action, allowed: true });
+    }
+  });
+
+  test("Strix review 11: a guest who prompts a member's private session holds the token; the chain reads the token's own person too", async () => {
+    const memberPrivate = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, visibility: 'private', metadata: {}, sessionId: memberPrivate, branchName: memberPrivate, createdBy: MEMBER, agentName: 'scout' });
+    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId: memberPrivate, accountId: sole.account_id, projectId: sole.project_id, externalId: `gc-${memberPrivate.slice(0, 8)}`, status: 'active' });
+    // A turn the guest drives rebinds the token to them and clears on-behalf-of on a private session (on-behalf-of.ts).
+    const minted = await createAccountToken({ accountId: sole.account_id, userId: GUEST, projectId: sole.project_id, sessionId: memberPrivate, serviceAccountId: SCOUT_SA, onBehalfOfUserId: null, name: 'guest-closures-prompt', agentGrant: { agent: 'scout', permissions: 'all', connectors: [], env: 'all' } as never });
+    const guest = await actorForToken(GUEST, sole.account_id, minted.tokenId, { sessionId: memberPrivate });
+    expect(guest.credential.kind === 'agent_session' && guest.credential.agentPrincipal && !guest.credential.onBehalfOfUserId).toBe(true);
+    const project = { type: 'project', id: sole.project_id } as const;
+    expect((await authorize(guest, 'member.invite', { type: 'account' })).reason).toBe('guest_boundary');
+    expect((await authorize(guest, 'project.members.manage', project)).reason).toBe('guest_boundary');
+    expect((await authorize(guest, 'project.settings.write', project)).reason).toBe('guest_boundary');
+    expect((await authorize(guest, 'project.file.read', project)).allowed).toBe(true);
+  });
+
+  test('Strix review 11, the one predicate: each way a guest stands in a member\'s session puts it under the allow-list, the guest gone too (sticky); a member\'s session with no guest does not', async () => {
+    const TEAM = crypto.randomUUID();
+    const SPACE = crypto.randomUUID();
+    const CHANNEL = crypto.randomUUID();
+    const ids = { none: crypto.randomUUID(), grantee: crypto.randomUUID(), team: crypto.randomUUID(), space: crypto.randomUUID(), channel: crypto.randomUUID(), child: crypto.randomUUID(), sticky: crypto.randomUUID() };
+    await db.insert(accountGroups).values({ groupId: TEAM, accountId: sole.account_id, name: 'Synthetic chain team' });
+    await db.insert(accountGroupMembers).values({ groupId: TEAM, userId: GUEST });
+    await db.insert(projectSessionGroups).values({ groupId: SPACE, accountId: sole.account_id, projectId: sole.project_id, name: 'Synthetic chain space', position: 9, visibility: 'private', createdBy: MEMBER });
+    await db.insert(projectSessionGroupMembers).values({ groupId: SPACE, userId: GUEST, addedBy: MEMBER });
+    await db.insert(projectSpaces).values({ spaceId: CHANNEL, accountId: sole.account_id, projectId: sole.project_id, kind: 'channel', slug: `chain-${CHANNEL.slice(0, 6)}`, name: 'chain', createdBy: MEMBER, visibility: 'public' });
+    await db.insert(projectSpaceMembers).values({ spaceId: CHANNEL, userId: GUEST, addedBy: MEMBER });
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'restricted' as const, metadata: {}, createdBy: MEMBER, agentName: 'scout' };
+    await db.insert(projectSessions).values([
+      { ...base, sessionId: ids.none, branchName: ids.none },
+      { ...base, sessionId: ids.grantee, branchName: ids.grantee },
+      { ...base, sessionId: ids.team, branchName: ids.team },
+      { ...base, sessionId: ids.space, branchName: ids.space, groupId: SPACE },
+      { ...base, sessionId: ids.channel, branchName: ids.channel, spaceId: CHANNEL },
+      // A session the grantee's session started: the chain goes up its starters.
+      { ...base, sessionId: ids.child, branchName: ids.child, parentSessionId: ids.grantee },
+      { ...base, sessionId: ids.sticky, branchName: ids.sticky },
+    ]);
+    await db.insert(projectSessionGrants).values([
+      { sessionId: ids.grantee, principalType: 'member', principalId: GUEST },
+      { sessionId: ids.team, principalType: 'group', principalId: TEAM },
+      { sessionId: ids.sticky, principalType: 'member', principalId: GUEST },
+    ]);
+    const memberIn = async (sessionId: string) => {
+      const minted = await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId, serviceAccountId: SCOUT_SA, onBehalfOfUserId: MEMBER, name: 'guest-closures-chain', agentGrant: { agent: 'scout', permissions: 'all', connectors: [], env: 'all' } as never });
+      return actorForToken(MEMBER, sole.account_id, minted.tokenId, { sessionId });
+    };
+    const project = { type: 'project', id: sole.project_id } as const;
+    const verdict = async (sessionId: string) => (await authorize(await memberIn(sessionId), 'project.trigger.create', project)).reason;
+    try {
+      expect(await verdict(ids.none)).not.toBe('guest_boundary');
+      for (const way of ['grantee', 'team', 'space', 'channel', 'child'] as const) {
+        expect({ way, reason: await verdict(ids[way]) }).toEqual({ way, reason: 'guest_boundary' });
+      }
+      // The guest reached it once: the mark stays after the share is taken back.
+      expect(await guestInChain({ accountId: sole.account_id, projectId: sole.project_id, sessionId: ids.sticky, callerIds: [MEMBER] })).toBe(true);
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, ids.sticky));
+      clearAuthorizeCaches();
+      expect(await verdict(ids.sticky)).toBe('guest_boundary');
+      const [marked] = await db.select({ at: projectSessions.guestReachedAt }).from(projectSessions).where(eq(projectSessions.sessionId, ids.sticky));
+      expect(marked?.at).toBeInstanceOf(Date);
+      expect(await verdict(ids.none)).not.toBe('guest_boundary');
+    } finally {
+      await db.delete(projectSessionGrants).where(inArray(projectSessionGrants.sessionId, Object.values(ids)));
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, Object.values(ids)));
+      await db.delete(projectSpaceMembers).where(eq(projectSpaceMembers.spaceId, CHANNEL));
+      await db.delete(projectSpaces).where(eq(projectSpaces.spaceId, CHANNEL));
+      await db.delete(projectSessionGroupMembers).where(eq(projectSessionGroupMembers.groupId, SPACE));
+      await db.delete(projectSessionGroups).where(eq(projectSessionGroups.groupId, SPACE));
+      await db.delete(accountGroupMembers).where(eq(accountGroupMembers.groupId, TEAM));
+      await db.delete(accountGroups).where(eq(accountGroups.groupId, TEAM));
+    }
   });
 
   test("Strix review 10: a guest's session of an activated, ungoverned agent administers nothing with the agent's bound roles", async () => {
@@ -853,6 +1125,8 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
       expect({ action, allowed: (await authorize(guest, action, project)).allowed }).toEqual({ action, allowed: false });
     }
     expect((await authorize(guest, 'account.read', { type: 'account' })).allowed).toBe(true);
-    expect((await authorize(guest, 'project.file.write', project)).allowed).toBe(true);
+    // Writes are absent from the guest allow-list (Strix review 11): the repository write too.
+    expect((await authorize(guest, 'project.file.write', project)).reason).toBe('guest_boundary');
+    expect((await authorize(guest, 'project.file.read', project)).allowed).toBe(true);
   });
 });

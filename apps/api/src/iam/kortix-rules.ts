@@ -420,15 +420,10 @@ const ADMIN_PREFIXES = ['member.', 'group.', 'role.', 'policy.', 'token.'];
 /** Operations under an administration action that are an agent's own work. */
 const WORK_OPERATION_PREFIXES = ['automations.'];
 
-/** True for an action that administers the workspace (`ADMIN_ACTIONS`, `ADMIN_PREFIXES`), either spelling. */
-export function isAdministrationAction(action: string): boolean {
-  const legacy = toLegacyAction(action);
-  return ADMIN_ACTIONS.has(legacy) || ADMIN_PREFIXES.some((prefix) => legacy.startsWith(prefix));
-}
-
-/** True for a write that administers the workspace ({@link isAdministrationAction}): its default is Ask. */
+/** True for a write that administers the workspace (`ADMIN_ACTIONS`): its default is Ask. */
 export function asksByDefault(operation: Operation): boolean {
   if (operation.method === 'GET' || operation.method === 'HEAD') return false;
   if (WORK_OPERATION_PREFIXES.some((prefix) => operation.id.startsWith(prefix))) return false;
-  return isAdministrationAction(operation.action);
+  const action = toLegacyAction(operation.action);
+  return ADMIN_ACTIONS.has(action) || ADMIN_PREFIXES.some((prefix) => action.startsWith(prefix));
 }

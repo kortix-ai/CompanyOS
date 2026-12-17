@@ -132,6 +132,7 @@ function createdSessionRow(): ProjectSessionRow {
     spaceId: null,
     groupId: null,
     reachedByOthersAt: null,
+    guestReachedAt: null,
     secretsAllowlist: null,
     requiredConnectors: null,
     connectorBindingsConfigured: false,

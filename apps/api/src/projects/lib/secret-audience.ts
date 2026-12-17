@@ -154,7 +154,7 @@ export async function secretAudienceSubject(input: {
     }),
     agentRead,
     // Strix review 9: the guest verdict asks about the agent whose grants the audience uses.
-    agentRead.then((id) => guestAloneInSession(input.projectId, input.accountId ?? null, input.sessionId!, id)),
+    agentRead.then((id) => sessionActsForGuestAlone(input.projectId, input.accountId ?? null, input.sessionId!, id)),
   ]);
   const personId = owner && !(await sessionReachedByOthers(input.sessionId)) ? owner : null;
   // AD88 (Strix reviews 7 and 8): the agent stands in for a guest only while
@@ -166,45 +166,47 @@ export async function secretAudienceSubject(input: {
 }
 
 /**
- * Whether session `sessionId` acts for a guest its agent does not stand in
- * for: a person who prompts it is a guest who may not run its agent now
- * (`sessionStandsInFor`). Those people are its creator and every person a
- * share of the session or its starter names, a team's members included
- * (Strix review 10: a member's session shared with a guest). The agent is
- * `agentId`, the service account whose grants the audience uses
- * ({@link sessionAgentId}): a session switched to another agent
- * (`PUT /sessions/:id/agent`) keeps the token's service account, so the
+ * Whether session `sessionId` acts for a guest alone (AD88, Strix reviews 7
+ * to 11): the one guest predicate (iam/authorize.ts `guestChainOf`) finds a
+ * guest in its chain whom its agent does not stand in for, or a chain a
+ * guest stood in before (`guestVerdictOf`). The chain's people: `callerIds`
+ * (a call's token: its user and `on_behalf_of`), and for the session and each
+ * session up its starters, its creator, the people a share names, the named
+ * members of its Space and its channel. The agent is `agentId`, the service
+ * account whose grants the audience uses ({@link sessionAgentId}): a session
+ * switched to another agent keeps the token's service account, so the
  * verdict and the grants name one agent (Strix review 9). With no service
- * account, the session's agent by name. One read; the guest verdict is
- * memoized.
+ * account, the session's agent by name.
  */
-async function guestAloneInSession(projectId: string, accountId: string | null, sessionId: string, agentId: string | null): Promise<boolean> {
+export async function sessionActsForGuestAlone(
+  projectId: string,
+  accountId: string | null,
+  sessionId: string,
+  agentId: string | null,
+  callerIds: readonly (string | null | undefined)[] = [],
+): Promise<boolean> {
+  return (await sessionGuestVerdict(projectId, accountId, sessionId, agentId, callerIds)).alone;
+}
+
+/** {@link sessionActsForGuestAlone}, with the guest the session's audiences resolve as (`guestVerdictOf`). */
+export async function sessionGuestVerdict(
+  projectId: string,
+  accountId: string | null,
+  sessionId: string,
+  agentId: string | null,
+  callerIds: readonly (string | null | undefined)[] = [],
+): Promise<{ alone: boolean; guest: string | null }> {
   const result = await db.execute(sql`
-    select s.created_by as "createdBy", s.account_id as "accountId", s.agent_name as "agentName",
-           array(
-             select sg.principal_id::text from kortix.project_session_grants sg
-              where sg.session_id in (s.session_id, p.session_id) and sg.principal_type = 'member'
-             union
-             select gm.user_id::text from kortix.project_session_grants sg
-               join kortix.account_group_members gm on gm.group_id = sg.principal_id
-              where sg.session_id in (s.session_id, p.session_id) and sg.principal_type = 'group'
-           ) as "grantees"
+    select s.account_id as "accountId", s.agent_name as "agentName"
       from kortix.project_sessions s
-      left join kortix.project_sessions p
-        on p.project_id = s.project_id
-       and p.session_id = coalesce(s.parent_session_id, s.metadata->>'spawned_by_session')
      where s.session_id = ${sessionId} and s.project_id = ${projectId}
      limit 1`);
-  const [row] = rowsOf<{ createdBy: string | null; accountId: string | null; agentName: string | null; grantees: string[] | null }>(result);
+  const [row] = rowsOf<{ accountId: string | null; agentName: string | null }>(result);
   const account = accountId ?? row?.accountId ?? null;
-  if (!row || !account) return false;
-  const people = new Set([row.createdBy, ...(row.grantees ?? [])].filter((id): id is string => !!id));
-  const { sessionStandsInFor } = await import('../../iam/authorize');
-  const agent = agentId ? { serviceAccountId: agentId } : { name: row.agentName };
-  for (const person of people) {
-    if (!(await sessionStandsInFor(person, account, projectId, agent))) return true;
-  }
-  return false;
+  if (!row || !account) return { alone: false, guest: null };
+  const { guestChainOf, guestVerdictOf } = await import('../../iam/authorize');
+  const chain = await guestChainOf({ accountId: account, projectId, sessionId, callerIds });
+  return guestVerdictOf(chain, account, projectId, agentId ? { serviceAccountId: agentId } : { name: row.agentName });
 }
 
 /**

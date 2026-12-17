@@ -5,7 +5,7 @@ import { resolveShareSubject, type SecretGrant, type ShareSubject } from '../con
 import { config } from '../config';
 import { requestMemo } from '../lib/request-context';
 import { authorize, PROJECT_ACTIONS } from '../iam';
-import { actingPrincipal, actorForToken } from '../iam/actor';
+import { actingPrincipal, actorForToken, type Actor } from '../iam/actor';
 import { agentMayOpenApp } from '../iam/agent-scope';
 import { db } from '../shared/db';
 import { isUuid } from '../shared/validate';
@@ -214,7 +214,7 @@ export async function appAccessibleToAgentSession(
     sessionId: principal.sessionId,
   });
   const verdict = await authorize(actor, PROJECT_ACTIONS.PROJECT_APP_READ, { type: 'project', id: app.projectId });
-  return agentSessionMayOpenApp(app, { acting: actingPrincipal(actor), grant: principal.agentGrant, userId: principal.userId, appReadAllowed: verdict.allowed });
+  return agentSessionMayOpenApp(app, { acting: actingPrincipal(actor), grant: principal.agentGrant, actor, appReadAllowed: verdict.allowed });
 }
 
 type AgentSessionApp = { appId: string; accountId: string; projectId: string; accessMode: string; slug?: string | null; createdBy?: string | null };
@@ -227,12 +227,12 @@ type AgentSessionApp = { appId: string; accountId: string; projectId: string; ac
  *   the one a switched session was minted for (Strix review 7). A session that
  *   acts as its person does not open every App that person made.
  * - `sharedWithAgent`: a restricted App's allow-list names the running agent (AD90).
- * - `guest`: the launcher's guest verdict (AD88, {@link sessionGuestOf}).
+ * - `guest`: the session's guest verdict (AD88, {@link sessionGuestOf}).
  * `acting`: the principal the session's token acts as (`actingPrincipal`).
  */
 export async function agentSessionMayOpenApp(
   app: AgentSessionApp,
-  session: { acting: { type: string; id: string }; grant: AgentGrant; userId: string; appReadAllowed: boolean },
+  session: { acting: { type: string; id: string }; grant: AgentGrant; actor: Actor; appReadAllowed: boolean },
 ): Promise<boolean> {
   const mode = app.accessMode as AppAccessMode;
   const agentId = await sessionAgentServiceAccount(app, session.grant.agent, session.acting);
@@ -243,7 +243,7 @@ export async function agentSessionMayOpenApp(
     slug: app.slug,
     grant: session.grant,
     appReadAllowed: session.appReadAllowed,
-    guest: await sessionGuestOf(session.userId, app, session.grant.agent),
+    guest: await sessionGuestOf(session.actor, app, session.grant.agent),
   });
 }
 
@@ -274,20 +274,25 @@ export async function appsListingSessionAgent(
 }
 
 /**
- * The guest verdict of the person who launched a session of an agent (AD88,
- * Strix review 8): null when they are no guest, else whether the agent stands
- * in for them (it is shared with them by name). The agent is its name, or the
- * service account of an ungoverned session that has no grant to name it.
+ * The guest verdict of an agent session (AD88, Strix reviews 8 and 11): the
+ * one guest predicate over its request chain (iam/authorize.ts
+ * `guestChainOf`: the token's people, the session's creator, the people a
+ * share, its Space or its channel names, up its starters). Null when no
+ * guest stands in it, else whether the agent stands in for each of them (it
+ * is shared with them by name; `guestVerdictOf`). The agent is its name, or
+ * the service account of an ungoverned session that has no grant to name it.
  */
 export async function sessionGuestOf(
-  userId: string,
+  actor: Actor,
   app: { accountId: string; projectId: string },
   agent: string | { serviceAccountId: string },
 ): Promise<{ standsIn: boolean } | null> {
   const iam = await import('../iam/authorize');
-  if (!(await iam.userIsGuestIn(userId, app.accountId, app.projectId))) return null;
+  const sessionId = actor.credential.kind === 'agent_session' ? (actor.credential.sessionId ?? null) : null;
+  const chain = await iam.guestChainOf({ ...iam.actorChain(actor, sessionId, app.projectId), accountId: app.accountId });
+  if (!chain.marked) return null;
   const which = typeof agent === 'string' ? { name: agent } : agent;
-  return { standsIn: await iam.sessionStandsInFor(userId, app.accountId, app.projectId, which) };
+  return { standsIn: !(await iam.guestVerdictOf(chain, app.accountId, app.projectId, which)).alone };
 }
 
 /**

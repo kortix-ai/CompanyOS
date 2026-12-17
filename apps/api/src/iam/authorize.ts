@@ -31,6 +31,7 @@
  * iam_resource_grants or account_members.account_role.
  */
 import { timeStage } from '../lib/server-timing';
+import { requestMemo } from '../lib/request-context';
 import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { accountGroupMembers, accountMembers, iamRoleActions, iamRoles, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
 import { ssoProviderIdOf } from '../shared/auth-identity';
@@ -45,7 +46,6 @@ import { ttlMemo } from '../shared/ttl-memo';
 import { keyScopeAllows } from './key-scope';
 import { AGENT_DEFAULT_CEILING, agentPrincipalDecision } from './agent-principal';
 import { agentListAllows } from './agent-scope';
-import { isAdministrationAction } from './kortix-rules';
 import {
   loadPermissionCatalog,
   loadSystemRoles,
@@ -149,7 +149,11 @@ export type Reason =
   | 'key_scope_insufficient'
   /** The workspace is closing (a deletion request is open). Only its owners
    *  keep reading it and restoring it (design.md §3.2 C3). */
-  | 'workspace_closed';
+  | 'workspace_closed'
+  /** AD88: a guest stands in the agent session's request chain
+   *  ({@link guestInChain}), and the action is outside the guest allow-list
+   *  ({@link GUEST_CHAIN_ALLOWED}). No grant, role or level lifts it. */
+  | 'guest_boundary';
 
 export interface Verdict {
   allowed: boolean;
@@ -318,13 +322,13 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
   // never be able to lock an account out permanently.
   if (rec.isSuperAdmin) return allow('super_admin');
 
-  // AD88 (Strix reviews 9 and 10): a guest's session administers nothing, whatever its agent's grant, ceiling or
-  // bound roles. Its agent does the guest's work; inviting people, changing roles and reading the members list are
-  // not that work. Every agent-session credential, governed (step 5a) or an activated ungoverned one that steps 7/8
-  // decide as its service account.
-  if (actor.credential.kind === 'agent_session' && binding) {
-    const target = obj.type === 'project' ? obj.id : null;
-    if (await guestSessionBoundaryDenies(actor, binding, action, scope, target)) return deny('agent_ceiling_insufficient');
+  // AD88 (Strix reviews 9 to 11): while a guest stands in an agent session's request chain, the session acts under
+  // the guest allow-list, whatever its agent's grant, ceiling or bound roles: it reads what is shared, chats, and uses
+  // shared agents and Apps. Every agent-session credential, governed (step 5a) or an activated ungoverned one that
+  // steps 7/8 decide as its service account. The chain is read only for an action outside the list.
+  if (actor.credential.kind === 'agent_session' && binding && !GUEST_CHAIN_ALLOWED.has(toLegacyAction(action))) {
+    const projectId = (obj.type === 'project' ? obj.id : null) ?? binding.projectId;
+    if (projectId && (await guestInChain(actorChain(actor, binding.sessionId ?? null, projectId)))) return deny('guest_boundary');
   }
 
   // 5a. AGENT PRINCIPAL (every governed grant, and every token that names its
@@ -1326,46 +1330,168 @@ function projectAccountMatches(projectId: string) {
 }
 
 /**
- * AD88 (Strix reviews 9 and 10): an agent session that a guest launched, or
- * that runs a turn on a guest's behalf, governed or not, holds no account
- * action beyond the account
- * guest role (`account.read`), no workspace administration action
- * (kortix-rules `isAdministrationAction`: the writes an agent asks a person
- * for by default) and no members list. The guest could otherwise approve the
- * held call themself as the session's launcher. Every other action stays the
- * agent's own (AD88: a guest uses the agents shared with them). Read only for
- * such an action, so an ordinary call costs no read.
+ * AD88 (Strix review 11): the actions an agent session takes while a guest
+ * stands in its request chain ({@link guestInChain}). An allow-list: reads
+ * of what is shared (each read keeps its own object rule: path access, the
+ * guest tier of `objectRuleFor`), the session's own chat, and the use of
+ * shared agents and Apps. No workspace write is on it: agents, skills,
+ * commands, triggers, secrets, connectors and their accounts, Apps, git,
+ * settings, members, roles, tokens and billing. Every other action is
+ * refused `guest_boundary`. Legacy (`project.*`) names; a workspace name is
+ * mapped first (`toLegacyAction`).
  */
-async function guestSessionBoundaryDenies(
-  actor: Actor,
-  binding: { sessionId?: string | null; projectId: string | null },
-  action: string,
-  scope: ScopeType,
-  target: string | null,
-): Promise<boolean> {
-  const projectId = target ?? binding.projectId;
-  if (!projectId) return false;
-  if (scope === 'account') {
-    if ((await loadSystemRoles()).byKey.get('account:guest')?.actions.has(action)) return false;
-  } else if (!isAdministrationAction(action) && action !== 'project.members.read') {
-    return false;
-  }
-  return sessionActsForGuest(actor, binding.sessionId, projectId);
+export const GUEST_CHAIN_ALLOWED: ReadonlySet<string> = new Set([
+  'account.read',
+  'project.read',
+  'project.session.list',
+  'project.session.read',
+  'project.session.start',
+  'project.session.stop',
+  'project.agent.read',
+  'project.app.read',
+  'project.skill.read',
+  'project.command.read',
+  'project.file.read',
+  'project.artifact.read',
+  'project.connector.read',
+  'project.model.read',
+  'project.gitops.read',
+]);
+
+/** The people a request chain names: who an agent session acts for. */
+export interface ChainInput {
+  accountId: string;
+  projectId: string;
+  /** The session the request runs in, or null: then only `callerIds` count. */
+  sessionId: string | null;
+  /** The people the credential names: the token's own person and the person a turn runs for (`on_behalf_of`). */
+  callerIds: readonly (string | null | undefined)[];
+}
+
+/** The chain of `actor`, a session credential, in session `sessionId` of `projectId`. */
+export function actorChain(actor: Actor, sessionId: string | null, projectId: string): ChainInput {
+  const onBehalfOf = actor.credential.kind === 'agent_session' ? (actor.credential.onBehalfOfUserId ?? null) : null;
+  return { accountId: actor.accountId, projectId, sessionId, callerIds: [actor.userId, onBehalfOf] };
+}
+
+/** The guests of a request chain ({@link guestChainOf}). */
+export interface GuestChain {
+  /** The guests of the workspace among the chain's people now. */
+  guests: string[];
+  /** A guest stood in the chain before (`project_sessions.guest_reached_at`, sticky), up the starters. */
+  marked: boolean;
 }
 
 /**
- * AD88: whether a session credential acts for a guest of `projectId`: the
- * person who launched session `sessionId`, or the person it runs a turn for
- * (`onBehalfOfUserId`), is a guest there. A session Kortix launched (a
- * trigger, a channel run) names no person by its launcher.
+ * AD88 (Strix review 11), the one guest predicate: the guests in a request's
+ * chain. The chain's people are the credential's people ({@link ChainInput}
+ * `callerIds`), and for session `sessionId` and each session up its chain of
+ * starters (drives/session-reach.ts `STARTER_OF`): its creator, every person
+ * a share of it names (a team's members included), the named members of its
+ * Space and of its channel. A guest in the chain marks the session
+ * (`guest_reached_at`, set once, never cleared): whoever prompted it once
+ * may have left work in its box, so the session keeps acting for a guest
+ * after the guest's reach ends, and so does every session it starts. One
+ * read per request and chain; the guest verdict is memoized.
+ */
+export async function guestChainOf(input: ChainInput): Promise<GuestChain> {
+  const callers = [...new Set(input.callerIds.filter((id): id is string => !!id))];
+  const key = `guest-chain:${input.projectId}:${input.sessionId ?? ''}:${callers.join(',')}`;
+  return requestMemo(key, async () => {
+    const chain = input.sessionId ? await sessionChainPeople(input.projectId, input.sessionId) : { people: [], marked: false };
+    const people = [...new Set([...callers, ...chain.people])];
+    const verdicts = await Promise.all(people.map((id) => userIsGuestIn(id, input.accountId, input.projectId)));
+    const guests = people.filter((_, i) => verdicts[i]);
+    if (input.sessionId && guests.length > 0 && !chain.marked) await markGuestReached(input.projectId, input.sessionId);
+    return { guests, marked: chain.marked || guests.length > 0 };
+  });
+}
+
+/**
+ * How a session's audiences resolve for the guests of its chain (AD88):
+ * `alone` when a guest stands in the chain whom its agent does not stand in
+ * for (`sessionStandsInFor`: the agent is not shared with them), or when the
+ * chain is marked and no guest is in it now (the guest's reach ended; who it
+ * was is not kept). `guest`: the guest to resolve as: the first one the
+ * agent does not stand in for, else the first one, callers first. The agent
+ * is its service account, or its name.
+ */
+export async function guestVerdictOf(
+  chain: GuestChain,
+  accountId: string,
+  projectId: string,
+  agent: { name: string | null } | { serviceAccountId: string },
+): Promise<{ alone: boolean; guest: string | null }> {
+  if (!chain.marked) return { alone: false, guest: null };
+  for (const guest of chain.guests) {
+    if (!(await sessionStandsInFor(guest, accountId, projectId, agent))) return { alone: true, guest };
+  }
+  return { alone: chain.guests.length === 0, guest: chain.guests[0] ?? null };
+}
+
+/** Whether a guest stands in the request chain, now or before ({@link guestChainOf}). */
+export async function guestInChain(input: ChainInput): Promise<boolean> {
+  return (await guestChainOf(input)).marked;
+}
+
+/**
+ * The people of session `sessionId` and of each session up its chain of
+ * starters, and whether one of them carries the guest mark. Raw SQL: suites
+ * stub `@kortix/db` with explicit export lists.
+ */
+async function sessionChainPeople(projectId: string, sessionId: string): Promise<{ people: string[]; marked: boolean }> {
+  const starter = (a: string) => sql.raw(`coalesce(${a}.parent_session_id, ${a}.metadata->>'spawned_by_session')`);
+  const result = await db.execute(sql`
+    with recursive chain(session_id, starter, created_by, group_id, space_id, marked, depth) as (
+      select s.session_id, ${starter('s')}, s.created_by, s.group_id, s.space_id, s.guest_reached_at is not null, 0
+        from kortix.project_sessions s
+       where s.session_id = ${sessionId} and s.project_id = ${projectId}::uuid
+      union all
+      select p.session_id, ${starter('p')}, p.created_by, p.group_id, p.space_id, p.guest_reached_at is not null, c.depth + 1
+        from chain c
+        join kortix.project_sessions p on p.project_id = ${projectId}::uuid and p.session_id = c.starter
+       where c.depth < ${GUEST_CHAIN_DEPTH})
+    select coalesce(bool_or(c.marked), false) as "marked",
+           array(
+             select c2.created_by::text from chain c2 where c2.created_by is not null
+             union
+             select sg.principal_id::text from kortix.project_session_grants sg
+              where sg.session_id in (select c3.session_id from chain c3) and sg.principal_type = 'member'
+             union
+             select gm.user_id::text from kortix.project_session_grants sg
+               join kortix.account_group_members gm on gm.group_id = sg.principal_id
+              where sg.session_id in (select c4.session_id from chain c4) and sg.principal_type = 'group'
+             union
+             select sm.user_id::text from kortix.project_session_group_members sm
+              where sm.group_id in (select c5.group_id from chain c5 where c5.group_id is not null)
+             union
+             select cm.user_id::text from kortix.project_space_members cm
+              where cm.space_id in (select c6.space_id from chain c6 where c6.space_id is not null)
+           ) as "people"
+      from chain c`);
+  const rows = (result as unknown as { rows?: Array<{ marked: boolean; people: string[] | null }> }).rows ?? (result as unknown as Array<{ marked: boolean; people: string[] | null }>);
+  return { people: rows[0]?.people ?? [], marked: rows[0]?.marked === true };
+}
+
+/** How far up the chain of starters {@link sessionChainPeople} reads (drives/session-reach.ts `STARTER_DEPTH`). */
+const GUEST_CHAIN_DEPTH = 32;
+
+/** Sets the guest mark of session `sessionId` once. A write failure leaves the read's verdict standing. */
+async function markGuestReached(projectId: string, sessionId: string): Promise<void> {
+  await db
+    .execute(sql`
+      update kortix.project_sessions set guest_reached_at = now()
+       where session_id = ${sessionId} and project_id = ${projectId}::uuid and guest_reached_at is null`)
+    .catch(() => undefined);
+}
+
+/**
+ * AD88: whether session credential `actor` acts for a guest of `projectId` in
+ * session `sessionId` ({@link guestInChain}). Kept for the callers that ask
+ * with an actor.
  */
 export async function sessionActsForGuest(actor: Actor, sessionId: string | null | undefined, projectId: string): Promise<boolean> {
-  const onBehalfOf = actor.credential.kind === 'agent_session' ? (actor.credential.onBehalfOfUserId ?? null) : null;
-  const people = new Set([await sessionLauncherOf(sessionId), onBehalfOf].filter((id): id is string => !!id));
-  for (const person of people) {
-    if (await userIsGuestIn(person, actor.accountId, projectId)) return true;
-  }
-  return false;
+  return guestInChain(actorChain(actor, sessionId ?? null, projectId));
 }
 
 /**

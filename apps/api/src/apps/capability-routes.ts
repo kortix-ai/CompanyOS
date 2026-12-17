@@ -62,7 +62,7 @@ export function registerAppCapabilityRoutes(): void {
         credential.agentPrincipal &&
         credential.agentGrant &&
         // Strix review 9: the App gate's reading of the running agent (its account, the allow-list, the guest verdict).
-        !(await agentSessionMayOpenApp(app, { acting: actingPrincipal(actor), grant: credential.agentGrant, userId: actor.userId, appReadAllowed: true }))
+        !(await agentSessionMayOpenApp(app, { acting: actingPrincipal(actor), grant: credential.agentGrant, actor, appReadAllowed: true }))
       ) {
         const ask = requestAccessFields('app', app.slug);
         return c.json(

@@ -5,6 +5,7 @@ import { ACCOUNT_ACTIONS, PROJECT_ACTIONS, addWorkspaceMember, assertAuthorized,
 import { SYSTEM_ACTOR, convertPendingAssignments } from '../../iam/assignments';
 import { resolveAccountIdentityByEmail } from '../../iam/account-identity';
 import { actorOf } from '../../iam/actor';
+import { GUEST_NEEDS_PATH_ACCESS, guestRoleAvailable } from '../../iam/guest-role';
 import {
   accountRoleForWorkspaceRole,
   parseAssignableProjectRole,
@@ -122,6 +123,8 @@ export function registerMemberInviteRoute(): void {
         // published CLIs and SDKs rely on it.
         role = 'member';
       }
+      // AD88: the guest role only where `path_access` is on.
+      if (role === 'guest' && !(await guestRoleAvailable(accountId, null))) return c.json(GUEST_NEEDS_PATH_ACCESS, 400);
       if (role === 'admin') await assertAuthorized(actor, ACCOUNT_ACTIONS.MEMBER_UPDATE);
       if (role === 'manager' && !facts.soleProjectId) {
         return c.json(

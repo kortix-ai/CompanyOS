@@ -2130,6 +2130,12 @@ export const projectSessions = kortixSchema.table(
     // API (drives/session-reach.ts), never cleared, never written by a client.
     // Set: the session never mounts its creator's personal folders again.
     reachedByOthersAt: timestamp('reached_by_others_at', { withTimezone: true }),
+    // When a guest of the workspace first stood in the session's request chain
+    // (Drive-style Access Plan AD88): its creator, the person a turn runs for,
+    // a person a share, a Space or a channel names. Set once by the API
+    // (iam/authorize.ts `guestChainOf`), never cleared, never written by a
+    // client. Set: the session and every session it started act for a guest.
+    guestReachedAt: timestamp('guest_reached_at', { withTimezone: true }),
     // Backend-only per-session secrets allowlist (KaaB): a list of project-secret
     // IDENTIFIERS this session may receive. Set ONLY by a backend-origin caller
     // at create; immutable afterward. Semantics are pure NARROWING — the injected

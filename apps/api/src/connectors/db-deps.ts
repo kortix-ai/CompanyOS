@@ -315,6 +315,8 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
       visibility: session?.visibility ?? (agentPrincipal ? 'project' : 'private'),
       agentPrincipal: agentPrincipal ?? null,
       includeNotConnected: true,
+      // AD88 (Strix review 11): a session that acts for a guest alone lists what its calls reach.
+      audienceSession: sessionId ? { sessionId, callerIds: [agentPrincipal?.onBehalfOfUserId, userId] } : null,
     });
     if (entitled.length === 0) return [];
     // The listing rule is Settings → Connectors' (`listedConnectorAccounts` in

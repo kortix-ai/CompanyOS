@@ -84,12 +84,24 @@ async function eventually<T>(read: () => Promise<T>, until: (value: T) => boolea
   return waitFor(read, { until, timeoutMs: 25_000, intervalMs: 1_000, description });
 }
 
+/**
+ * AD88: the guest role is written only where `path_access` is on
+ * (iam/guest-role.ts). The operator imports git's tip into the config volume
+ * and turns `config_volume` on, which turns `path_access` on with it (A8.5).
+ */
+async function guestsAllowed(ctx: FlowContext, projectId: string): Promise<void> {
+  (await asPlatformAdmin(ctx).post(IMPORT, undefined, { params: { id: projectId } })).status(200).body().has('$.status', 'imported');
+  const flag = await setFeatureAsOperator(ctx, projectId, 'config_volume', true);
+  if (!flag.enabled) fail('config_volume is on', flag);
+}
+
 flow(
   'IAM-60',
   {
     domain: 'iam',
-    requires: ['database'],
-    routes: [`POST ${MEMBERS}`, `GET ${MEMBERS}`, `PATCH ${MEMBER}`, 'GET /v1/workspaces'],
+    requires: ['database', 'configVolume'],
+    timeoutMs: 180_000,
+    routes: [`POST ${MEMBERS}`, `GET ${MEMBERS}`, `PATCH ${MEMBER}`, `POST ${ASSIGNMENTS}`, `POST ${IMPORT}`, `PUT ${FEATURES}`, 'GET /v1/workspaces'],
   },
   async (ctx) => {
     const team = await ctx.fixtures.team();
@@ -100,6 +112,22 @@ flow(
     const member = await team.addMember('member');
     const roleOf = async (userId: string) =>
       (await owner.get(MEMBERS, { params: { workspaceId } })).status(200).json<any[]>().find((m) => m.user_id === userId)?.role;
+
+    await ctx.step('path_access off: inviting a guest, PATCH {role: guest} and an IAM assignment of the guest role → 400 guest_needs_path_access each; nobody is a guest', async () => {
+      (await owner.post(MEMBERS, { email: invitee.email, role: 'guest' }, { params: { workspaceId } })).status(400).body().has('$.code', 'guest_needs_path_access');
+      (await setRole(owner, workspaceId, member.userId!, 'guest')).status(400).body().has('$.code', 'guest_needs_path_access');
+      (await owner.post(
+        ASSIGNMENTS,
+        { principal_type: 'user', principal_id: member.userId, role_key: 'guest', scope_type: 'project', scope_id: project.id },
+        { params: { workspaceId: team.id } },
+      )).status(400).body().has('$.code', 'guest_needs_path_access');
+      if ((await roleOf(member.userId!)) !== 'member') fail('the member stays a member', await roleOf(member.userId!));
+      if ((await roleOf(invitee.userId!)) !== undefined) fail('the invitee is not added', await roleOf(invitee.userId!));
+    });
+
+    await ctx.step('the operator imports the config and turns config_volume on: path_access on → 200', async () => {
+      await guestsAllowed(ctx, project.id);
+    });
 
     await ctx.step('OWNER invites a person as guest (POST members {email, role: guest}) → 201; the member list shows them as guest', async () => {
       (await owner.post(MEMBERS, { email: invitee.email, role: 'guest' }, { params: { workspaceId } })).status(201);
@@ -140,7 +168,8 @@ flow(
   'IAM-61',
   {
     domain: 'iam',
-    requires: ['database'],
+    requires: ['database', 'configVolume'],
+    timeoutMs: 180_000,
     routes: [`GET ${MEMBERS}`, `PATCH ${MEMBER}`],
   },
   async (ctx) => {
@@ -151,7 +180,8 @@ flow(
     const guest = await team.addMember('member');
     const other = await team.addMember('member');
 
-    await ctx.step('OWNER makes one member a guest → 200', async () => {
+    await ctx.step('path_access on; OWNER makes one member a guest → 200', async () => {
+      await guestsAllowed(ctx, project.id);
       (await setRole(owner, workspaceId, guest.userId!, 'guest')).status(200);
     });
 
@@ -175,7 +205,7 @@ flow(
   'IAM-62',
   {
     domain: 'iam',
-    requires: ['database'],
+    requires: ['database', 'configVolume'],
     timeoutMs: 180_000,
     routes: [`PATCH ${MEMBER}`, `GET ${DETAIL}`, `POST ${GRANTS}`, `POST ${ASSIGNMENTS}`],
   },
@@ -187,8 +217,9 @@ flow(
       const guest = await team.addMember('member');
       const member = await team.addMember('member');
 
-      await ctx.step('the manifest declares worker and scout; OWNER makes one person a guest → 200', async () => {
+      await ctx.step('the manifest declares worker and scout; path_access on; OWNER makes one person a guest → 200', async () => {
         await world.writeManifest(TWO_AGENTS, 'ke2e: two agents for guests');
+        await guestsAllowed(ctx, project.id);
         (await setRole(owner, workspaceId, guest.userId!, 'guest')).status(200);
       });
 
@@ -223,7 +254,7 @@ flow(
   'IAM-63',
   {
     domain: 'iam',
-    requires: ['database'],
+    requires: ['database', 'configVolume'],
     timeoutMs: 180_000,
     routes: [`PATCH ${MEMBER}`, `GET ${SESSIONS}`, `GET ${SESSION}`],
   },
@@ -239,7 +270,8 @@ flow(
       let shared = '';
       let own = '';
 
-      await ctx.step("OWNER makes one person a guest → 200; a session OWNER shares with everyone (visibility project) and the guest's own private session exist", async () => {
+      await ctx.step("path_access on; OWNER makes one person a guest → 200; a session OWNER shares with everyone (visibility project) and the guest's own private session exist", async () => {
+        await guestsAllowed(ctx, project.id);
         (await setRole(owner, workspaceId, guest.userId!, 'guest')).status(200);
         shared = await insertSession(world, world.ownerUserId, 'project');
         own = await insertSession(world, guest.userId!, 'private');
@@ -271,7 +303,7 @@ flow(
   'IAM-64',
   {
     domain: 'iam',
-    requires: ['database'],
+    requires: ['database', 'configVolume'],
     timeoutMs: 180_000,
     routes: [`PATCH ${MEMBER}`, `POST ${CONNECTORS}`, `GET ${CONNECTORS}`, `POST ${APPS}`],
   },
@@ -283,7 +315,8 @@ flow(
     const guest = await team.addMember('member');
     const asGuest = ctx.client.as(guest);
 
-    await ctx.step('OWNER makes one person a guest → 200', async () => {
+    await ctx.step('path_access on; OWNER makes one person a guest → 200', async () => {
+      await guestsAllowed(ctx, project.id);
       (await setRole(owner, workspaceId, guest.userId!, 'guest')).status(200);
     });
 
@@ -414,7 +447,7 @@ flow(
   'IAM-66',
   {
     domain: 'iam',
-    requires: ['database'],
+    requires: ['database', 'configVolume'],
     timeoutMs: 180_000,
     routes: [`PATCH ${MEMBER}`, `POST ${GRANTS}`, `GET ${GRANTS}`, `POST ${ASSIGNMENTS}`, `GET ${DETAIL}`],
   },
@@ -428,8 +461,9 @@ flow(
       const share = (principal: Principal) =>
         owner.post(GRANTS, { resource_type: 'agent', resource_id: 'scout', principal_type: 'member', principal_id: principal.userId }, { params: { workspaceId } });
 
-      await ctx.step('the manifest declares worker and scout (no role of their own: the top of the ladder); OWNER makes one person a guest → 200', async () => {
+      await ctx.step('the manifest declares worker and scout (no role of their own: the top of the ladder); path_access on; OWNER makes one person a guest → 200', async () => {
         await world.writeManifest(TWO_AGENTS, 'ke2e: two agents for the share warning');
+        await guestsAllowed(ctx, project.id);
         (await setRole(owner, workspaceId, guest.userId!, 'guest')).status(200);
       });
 
@@ -528,7 +562,7 @@ flow(
   'APP-31',
   {
     domain: 'apps',
-    requires: ['database'],
+    requires: ['database', 'configVolume'],
     timeoutMs: 180_000,
     routes: [`PATCH ${MEMBER}`, `POST ${APPS}`, `GET ${APPS}`, `GET ${APP}`, `PATCH ${APP_ACCESS}`, `DELETE ${APP}`],
   },
@@ -542,7 +576,8 @@ flow(
     let appId = '';
     const listed = async (as: Principal) => ((await ctx.client.as(as).get(APPS, { params: { workspaceId } })).status(200).json<any>().apps ?? []).map((a: any) => a.app_id) as string[];
     try {
-      await ctx.step('OWNER makes one person a guest → 200 and shares an App with everyone in the workspace (mode project) → 200', async () => {
+      await ctx.step('path_access on; OWNER makes one person a guest → 200 and shares an App with everyone in the workspace (mode project) → 200', async () => {
+        await guestsAllowed(ctx, project.id);
         (await setRole(owner, workspaceId, guest.userId!, 'guest')).status(200);
         const slug = ctx.fixtures.name('guest-app').toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 63);
         appId = (await owner.post(APPS, { slug, name: 'ke2e App for everyone' }, { params: { workspaceId } })).status(201).json<any>().app_id;

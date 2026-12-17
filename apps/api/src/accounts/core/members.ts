@@ -3,6 +3,7 @@ import { roleAssignments } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { ACCOUNT_ACTIONS, assertAuthorized, authorize, workspaceFactsOf } from '../../iam';
 import { accountRoleForWorkspaceRole, parseWorkspaceRole, workspaceRoleFromRows } from '../../iam/roles';
+import { GUEST_NEEDS_PATH_ACCESS, guestRoleAvailable } from '../../iam/guest-role';
 import { actorOf } from '../../iam/actor';
 import { visibleDirectory } from '../../iam/directory-visibility';
 import { isAudienceObjectType } from '../../iam/audience-grants';
@@ -470,6 +471,8 @@ export function registerMemberRoutes(): void {
       // project manager on the workspace's one project.
       const newRole = parseWorkspaceRole(body.role);
       if (!newRole) return c.json({ error: 'role must be one of owner|admin|manager|member|guest' }, 400);
+      // AD88: the guest role only where `path_access` is on.
+      if (newRole === 'guest' && !(await guestRoleAvailable(accountId, null))) return c.json(GUEST_NEEDS_PATH_ACCESS, 400);
       const newAccountRole = accountRoleForWorkspaceRole(newRole);
 
       const targetMembership = await getMembership(targetUserId, accountId);

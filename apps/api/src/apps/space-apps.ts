@@ -7,7 +7,7 @@
 import { appDeployments, apps, projectSessions } from '@kortix/db';
 import { and, desc, eq, exists, isNull, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
-import { appsListingSessionAgent, appsOpenableByUser, filterAppsVisibleToUser, guestMayReachApp, sessionGuestOf } from './access';
+import { appsListingSessionAgent, appsOpenableByUser, filterAppsVisibleToUser, guestMayReachApp, sessionAgentServiceAccount, sessionGuestOf } from './access';
 import { actingAgentOf } from '../iam/acting-writer';
 import type { Actor } from '../iam/actor';
 import { agentMayOpenApp } from '../iam/agent-scope';
@@ -23,20 +23,22 @@ export async function accessibleApps(rows: AppRow[], viewer: string | { userId: 
   // An agent acting as itself sees and opens by its own access: the Apps its
   // `apps` grant names, and what the policy gives its service account.
   const agent = typeof viewer === 'string' ? null : actingAgentOf(viewer.actor);
-  const userId = typeof viewer === 'string' ? viewer : agent?.serviceAccountId ?? viewer.userId;
-  // AD88 (Strix review 10): a guest's agent session lists only what the App gate opens for it. The rows are of one project.
+  const acting = agent ? { type: 'service_account', id: agent.serviceAccountId } : null;
+  // An agent sees by its own identity only while the token's service account is the agent the session runs: a session
+  // switched to another agent keeps its token's account (Strix review 11, as the App gate). The rows are of one project.
+  const runs = !agent?.grant || !rows[0] || (await sessionAgentServiceAccount(rows[0], agent.grant.agent, acting!)) !== null;
+  const userId = typeof viewer === 'string' ? viewer : agent ? (runs ? agent.serviceAccountId : null) : viewer.userId;
+  // AD88 (Strix review 10): a guest's agent session lists only what the App gate opens for it.
   const guest =
     agent && typeof viewer !== 'string' && rows[0]
-      ? await sessionGuestOf(viewer.userId, rows[0], agent.grant?.agent ?? { serviceAccountId: agent.serviceAccountId })
+      ? await sessionGuestOf(viewer.actor!, rows[0], agent.grant?.agent ?? { serviceAccountId: agent.serviceAccountId })
       : null;
   const reachable = guest ? rows.filter((row) => guestMayReachApp(row.accessMode, guest)) : rows;
-  const visible = await filterAppsVisibleToUser(reachable, userId);
-  const openable = await appsOpenableByUser(visible, userId);
+  const openable = userId ? await appsOpenableByUser(await filterAppsVisibleToUser(reachable, userId), userId) : new Set<string>();
   if (agent?.grant) {
     for (const row of reachable) if (agentMayOpenApp(agent.grant, row.slug)) openable.add(row.appId);
     // AD90: a restricted App whose allow-list names the agent the session runs, as one App read shows it.
-    const acting = { type: 'service_account', id: agent.serviceAccountId };
-    for (const appId of await appsListingSessionAgent(reachable, agent.grant, acting)) openable.add(appId);
+    for (const appId of await appsListingSessionAgent(reachable, agent.grant, acting!)) openable.add(appId);
   }
   return { rows: reachable.filter((row) => openable.has(row.appId)), openable };
 }

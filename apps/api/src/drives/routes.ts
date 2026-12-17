@@ -28,7 +28,7 @@ import { getImpersonationContext } from '../shared/impersonation';
 import { auth, defaultHook, errors, json, makeOpenApiApp } from '../openapi';
 import { actorOf } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
-import { listAccessible, sessionActsForGuest, userIsGuestIn } from '../iam/authorize';
+import { guestInChain, listAccessible, sessionActsForGuest, userIsGuestIn } from '../iam/authorize';
 import { visibleDirectory } from '../iam/directory-visibility';
 import {
   agentSessionWorkspaceAllowsRepository,
@@ -66,7 +66,7 @@ import {
   type ConfigTreeWriter,
   whileIndexPending,
 } from '../projects/surface';
-import { CONFIG_TREE, CONFIG_TREE_FOLDERS, CONFIG_TREE_TOP_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, isGeneralRoleTree, levelTreeOf, mayWriteConfigPath, pathLevel } from '../iam/path-access';
+import { CONFIG_TREE, CONFIG_TREE_FOLDERS, CONFIG_TREE_TOP_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, isGeneralRoleTree, levelTreeOf, listConfigGrants, mayWriteConfigPath, pathLevel } from '../iam/path-access';
 import {
   FILES_RESERVED_NAME_CODE,
   reservedDriveName,
@@ -454,8 +454,8 @@ async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: 
     listFolderGrants(drive),
     projectPrivateChannelFolders(projectId),
     // A session sees listed names too (AD82), so its agent can ask for one; it never mounts them. AD88: never a session
-    // a guest started, nor one whose token a guest holds.
-    resolveFeatureFlag(project.row.metadata, 'path_access') ? sessionListRows(drive, [session.createdBy, userId]) : Promise.resolve([]),
+    // with a guest in its request chain (`guestInChain`: the token's person, its creator, a share, its Space, its channel).
+    resolveFeatureFlag(project.row.metadata, 'path_access') ? sessionListRows(drive, sessionId, [userId]) : Promise.resolve([]),
   ]);
   const principalId = `session:${sessionId}`;
   const reach: FolderGrant[] = plan.mounts.map((m) => ({
@@ -502,11 +502,9 @@ async function loadDrive(c: DriveContext): Promise<Caller> {
   return callerOn(c, drive);
 }
 
-/** The "Can list" rows of `drive` (AD82) for a session, or none when one of `people` is a guest of its project (AD88). */
-async function sessionListRows(drive: DriveRow, people: ReadonlyArray<string | null>): Promise<FolderListRow[]> {
-  for (const person of new Set(people)) {
-    if (person && (await userIsGuestIn(person, drive.accountId, drive.projectId!))) return [];
-  }
+/** The "Can list" rows of `drive` (AD82) for session `sessionId`, or none when a guest stands in its request chain (AD88, `guestInChain`). */
+async function sessionListRows(drive: DriveRow, sessionId: string, callerIds: ReadonlyArray<string | null>): Promise<FolderListRow[]> {
+  if (await guestInChain({ accountId: drive.accountId, projectId: drive.projectId!, sessionId, callerIds })) return [];
   return listFolderListRows(drive);
 }
 
@@ -1903,6 +1901,12 @@ async function shareConfig(c: DriveContext, caller: Caller, path: string, body: 
     principal = { type: 'agent', id: serviceAccountId };
   } else {
     principal = await granteeInWorkspace(drive, { type: body.principalType, id });
+  }
+  // AD89 (Strix review 11): the manage a creation gave its creator stays Kortix's (`system`). Shared again to
+  // themselves it would be stored as `manual`, and so would no longer read as the creation's.
+  if (principal.type === 'user' && principal.id === caller.userId) {
+    const own = (await listConfigGrants(projectId)).some((g) => g.principalType === 'user' && g.principalId === caller.userId && g.path === path && g.source === 'system');
+    if (own) fail(400, 'Your access to this path comes from creating it. It cannot be shared to you again.', 'config_creator_grant');
   }
   const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: contentLevel(body.level), grantedBy: caller.userId });
   return { grantId };

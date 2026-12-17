@@ -236,8 +236,25 @@ describe('the sign-in token route judges the agent the session runs (Strix revie
     expect((await token(madeAppId, await mintFor(makerSa, 'maker'))).status).toBe(200);
     // Minted for maker; the session now runs `other` (its grant names `other`), the token keeps maker's service account.
     const switched = await mintFor(makerSa, 'other');
-    expect((await call('POST', `/v1/projects/${workspace.project_id}/apps/${madeAppId}/access-session`, switched)).status).toBe(403);
-    expect((await token(madeAppId, switched)).status).toBe(403);
+    // 404 since Strix review 11: the switched session does not see the App its old agent made, as its list does not.
+    expect((await call('POST', `/v1/projects/${workspace.project_id}/apps/${madeAppId}/access-session`, switched)).status).toBe(404);
+    expect((await token(madeAppId, switched)).status).toBe(404);
+  });
+
+  test('Strix review 11: a switched session neither lists nor reads the App its old agent made; the session of that agent does', async () => {
+    const madeAppId = await seedApp(`made-${crypto.randomUUID().slice(0, 8)}`, 'private', makerSa);
+    const listed = async (secret: string) => {
+      const res = await call('GET', `/v1/projects/${workspace.project_id}/apps`, secret);
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { apps: Array<{ app_id: string }> }).apps.map((a) => a.app_id);
+    };
+    const read = async (secret: string) => (await call('GET', `/v1/projects/${workspace.project_id}/apps/${madeAppId}`, secret)).status;
+    const maker = await mintFor(makerSa, 'maker');
+    expect(await listed(maker)).toContain(madeAppId);
+    expect(await read(maker)).toBe(200);
+    const switched = await mintFor(makerSa, 'other');
+    expect(await listed(switched)).not.toContain(madeAppId);
+    expect(await read(switched)).toBe(404);
   });
 
   test('a restricted App whose allow-list names the running agent gives its session a token (AD90)', async () => {

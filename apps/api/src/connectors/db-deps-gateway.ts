@@ -664,6 +664,9 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
               actingUserId: principal.userId,
               visibility: session?.visibility ?? (principal.agentPrincipal ? 'project' : 'private'),
               agentPrincipal: principal.agentPrincipal ?? null,
+              audienceSession: principal.sessionId
+                ? { sessionId: principal.sessionId, callerIds: [principal.agentPrincipal?.onBehalfOfUserId, principal.userId] }
+                : null,
             });
             const reachableIds = new Set(reachable.map((connection) => connection.connectionId));
             if (!signedIn.some((connection) => reachableIds.has(connection.connectionId))) {

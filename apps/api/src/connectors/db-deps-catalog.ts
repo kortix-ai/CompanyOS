@@ -91,6 +91,8 @@ async function catalogAccountsFor(
     actingUserId: p.userId,
     visibility,
     agentPrincipal: p.agentPrincipal ?? null,
+    // AD88 (Strix review 11): a session that acts for a guest alone lists what its calls reach.
+    audienceSession: p.sessionId ? { sessionId: p.sessionId, callerIds: [p.agentPrincipal?.onBehalfOfUserId, p.userId] } : null,
   });
   return entitled.map((connection) => ({
     connection_id: connection.connectionId,

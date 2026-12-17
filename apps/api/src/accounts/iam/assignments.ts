@@ -23,6 +23,7 @@ import { onAgentGrantChange } from '../../drives/agent-folder';
 import { propagateProjectSecretsToActiveSandboxes } from '../../projects/lib/sandbox-env-sync';
 import { createRoute, z } from '@hono/zod-openapi';
 import { bindableRoleRow } from '../../iam/role-read';
+import { GUEST_NEEDS_PATH_ACCESS, guestRoleAvailable } from '../../iam/guest-role';
 import { json, errors, auth } from '../../openapi';
 import { ACCOUNT_ACTIONS, assertAuthorized, toWorkspaceAction, workspaceFactsOf } from '../../iam';
 import { actorOf } from '../../iam/actor';
@@ -318,6 +319,7 @@ export function registerIamAssignmentsRoutes(): void {
       // Assigning a CUSTOM role is the `rbac` entitlement's surface, exactly as it
       // is on POST /iam/policies. Without this check the new endpoint would be a
       // way to buy nothing and still bind custom roles.
+      let guestRole = typeof roleId !== 'string' && roleKey === 'guest';
       if (typeof roleId === 'string') {
         const [role] = await bindableRoleRow(roleId, accountId);
         if (!role) return c.json({ error: 'role not found in this account' }, 404);
@@ -325,6 +327,11 @@ export function registerIamAssignmentsRoutes(): void {
           const denied = await requireEntitlement(c, accountId, 'rbac');
           if (denied) return denied as never;
         }
+        guestRole = role.roleAccountId === null && role.key === 'guest';
+      }
+      // AD88: the guest role (account or project) only where `path_access` is on.
+      if (guestRole && !(await guestRoleAvailable(accountId, scopeType === 'project' ? scopeId : null))) {
+        return c.json(GUEST_NEEDS_PATH_ACCESS, 400);
       }
 
       // No assertAuthorized here on purpose — see the module note.

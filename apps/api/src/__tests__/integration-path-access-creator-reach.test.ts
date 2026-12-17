@@ -40,6 +40,8 @@ const archiveStore = await import('../config-releases/store');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
 const { agentFile, personWithId } = await import('./helpers/path-access-fixtures');
 const { listConfigGrants } = await import('../iam/path-access');
+const { ensureProjectDrive } = await import('../drives/service');
+const { sql } = await import('drizzle-orm');
 
 const fake = fakePlatinum();
 const cache = createLocalGitUpstream('path-access-creator-reach');
@@ -178,6 +180,27 @@ describe('a new agent declares lines within its creator\'s reach (finding 6)', (
     expect(await save(creator, 'agents/helper.yaml', agentFile('helper', 'Edited.'))).toMatchObject(APPLIED);
     expect(await save(creator, 'agents/helper.yaml', agentWith('helper', { secrets: 'all' }, 'Edited.'))).toMatchObject(HELD);
     expect(fx.fileAtHead(w, 'agents/helper.yaml')).toContain('secrets: []');
+  });
+});
+
+describe("the creator's manage stays a creation's, whatever its source (Strix review 11)", () => {
+  test("a creator who shares their agent file with themselves is refused (400 config_creator_grant); with the grant stored as a manual share, secrets all is still held; a description edit saves", async () => {
+    const made = await personWithId(w, { actions: READS }, 'self-sharer');
+    expect(await save(made.bearer, 'agents/self-shared.yaml', agentFile('self-shared', 'Made by a member.'))).toMatchObject(APPLIED);
+    const drive = await ensureProjectDrive(w.accountId, w.projectId);
+    const path = '/Config/agents/self-shared.yaml';
+    const share = await call({ ...w, token: made.bearer }, 'PUT', `/v1/drives/${drive.driveId}/access`, { path, principalType: 'user', principalId: made.userId, level: 'manage' });
+    expect([share.status, share.body.code]).toEqual([400, 'config_creator_grant']);
+    // A grant stored as a manual share before this rule: the creator-reach rule still holds the line.
+    await db.execute(sql`update kortix.role_assignments set source = 'manual'
+      where principal_type = 'user' and principal_id = ${made.userId}::uuid and object_type = 'config' and object_id = ${path}`);
+    expect((await listConfigGrants(w.projectId)).find((g) => g.principalId === made.userId && g.path === path)).toMatchObject({ source: 'manual', level: 'manage' });
+    const held = await save(made.bearer, 'agents/self-shared.yaml', agentWith('self-shared', { secrets: 'all' }));
+    expect(held).toMatchObject(HELD);
+    expect(fx.fileAtHead(w, 'agents/self-shared.yaml')).toContain('secrets: []');
+    // The held suggestion is closed: an open one of the same author would make the next save 409 `held_change_overlap`.
+    expect((await call({ ...w, token: made.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${held.crId}/close`, {})).status).toBe(200);
+    expect(await save(made.bearer, 'agents/self-shared.yaml', agentFile('self-shared', 'Edited.'))).toMatchObject(APPLIED);
   });
 });
 

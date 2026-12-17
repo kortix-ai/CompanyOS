@@ -415,6 +415,11 @@ export async function sendPeerMessage(input: {
   if (body.approve !== undefined && type !== 'shutdown_response') {
     throw new PeerMessageError(400, 'approve is only for a shutdown_response', 'approve_needs_shutdown_response');
   }
+  // AD88 (Strix review 22): approving a shutdown stops the sending session. A caller that reads as a guest it stands in
+  // for (or as nobody) manages no session (`guardSession`), so it stops none here either.
+  if (type === 'shutdown_response' && body.approve === true && caller.readerUserId !== caller.userId) {
+    throw new PeerMessageError(403, 'This session acts for a guest, so it does not stop itself: a person who manages it stops it.', 'guest_cannot_stop');
+  }
   const projectId = body.project_id ?? sender.projectId;
   if (projectId !== sender.projectId) {
     await requireAccountProject(projectId, sender.accountId);

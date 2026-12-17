@@ -87,7 +87,7 @@ import { canSeeSpace } from '../shared/space-access';
 import { spaceAccessFor } from '../projects/lib/space-viewer-access';
 import { authorize, clearAuthorizeCaches, configAudienceOf, GUEST_CHAIN_ALLOWED, guestChainOf, guestInChain, listAccessible, markSessionGuestReachedByTurn, objectRuleFor, userIsGuestIn, workspaceRoleFor } from '../iam/authorize';
 import { loadProjectSessionInventory } from '../projects/lib/session-list';
-import { loadSessionForSharing, loadVisibleSession } from '../projects/lib/session-visibility';
+import { loadSessionForSharing, loadVisibleSession, sessionTokenMayMessage } from '../projects/lib/session-visibility';
 import { canAccessSandboxSession } from '../shared/preview-ownership';
 import type { ProjectRow } from '../projects/lib/serializers';
 import { sessionIsPersonsAlone } from '../drives/session-reach';
@@ -98,6 +98,7 @@ import { filterSessionRecipients, loadSessionAccessRows, mayPromptSessions, mayS
 import { auditSearchOpenToSql } from '../projects/lib/private-work';
 import { botFolderGrantsFor } from '../projects/lib/bots/memory';
 import { sessionSharedThroughSpace } from '../projects/lib/session-group-viewer';
+import { postIntoSpace } from '../projects/lib/space-posts';
 import { encryptProjectSecret, listResolvedProjectSecrets, writeSharedProjectSecret } from '../projects/secrets';
 import { ownSecretIdentifiers } from '../projects/lib/session-own-secrets';
 import { ensureSlackThreadParticipant } from '../channels/slack/participants';
@@ -656,6 +657,51 @@ describe('a role change leaves no row above the new rung (finding 4)', () => {
     expect(await userIsGuestIn(LEGACY_DEMOTED, legacyA.account_id, legacyA.project_id)).toBe(true);
     expect(await setRole(legacyOwnerKey, legacyA.account_id, LEGACY_DEMOTED, 'member')).toBe(200);
     expect(await directProjectRoles(legacyA.account_id, LEGACY_DEMOTED)).toEqual({ [legacyA.project_id]: ['member'] });
+  });
+
+  test('Strix review 22: a lapsed project grant stays lapsed through a demotion to guest, a promotion and a guest invite; a live time box keeps its end', async () => {
+    const INVITED = crypto.randomUUID();
+    const future = new Date(Date.now() + 7 * 24 * 3600 * 1000);
+    const grantOnB = (userId: string) => assignRole(SYSTEM_ACTOR, legacyA.account_id, { principal: { type: 'user', id: userId }, roleKey: 'member', scope: { type: 'project', id: legacyB.project_id }, expiresAt: future });
+    const lapse = async (assignmentId: string) => {
+      await db.execute(sql`update kortix.role_assignments set expires_at = now() - interval '1 day' where assignment_id = ${assignmentId}::uuid`);
+    };
+    const endOnB = async (userId: string) => {
+      const rows = await listAssignments({ accountId: legacyA.account_id, principal: { type: 'user', id: userId }, scopeType: 'project', scopeId: legacyB.project_id });
+      return rows.map((row) => ({ role: row.roleKey, end: row.expiresAt?.toISOString() ?? null }));
+    };
+    const clearB = (userId: string) => db.delete(roleAssignments).where(and(eq(roleAssignments.principalId, userId), eq(roleAssignments.scopeId, legacyB.project_id)));
+    await db.execute(sql`
+      insert into auth.users (id, email, instance_id, aud, role)
+      values (${INVITED}::uuid, ${`invited-${INVITED.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+    try {
+      // A lapsed member grant on project B: neither the demotion nor the promotion brings it back.
+      await lapse((await grantOnB(LEGACY_DEMOTED)).assignmentId);
+      expect(await setRole(legacyOwnerKey, legacyA.account_id, LEGACY_DEMOTED, 'guest')).toBe(200);
+      const demoted = await directProjectRoles(legacyA.account_id, LEGACY_DEMOTED);
+      expect(await setRole(legacyOwnerKey, legacyA.account_id, LEGACY_DEMOTED, 'member')).toBe(200);
+      const promoted = await directProjectRoles(legacyA.account_id, LEGACY_DEMOTED);
+      // A live time-boxed member grant on project B: the guest row ends when it did.
+      await clearB(LEGACY_DEMOTED);
+      await grantOnB(LEGACY_DEMOTED);
+      expect(await setRole(legacyOwnerKey, legacyA.account_id, LEGACY_DEMOTED, 'guest')).toBe(200);
+      const boxed = await endOnB(LEGACY_DEMOTED);
+      expect(await setRole(legacyOwnerKey, legacyA.account_id, LEGACY_DEMOTED, 'member')).toBe(200);
+      // A guest invite settles a lapsed direct member grant: it stays lapsed.
+      await lapse((await grantOnB(INVITED)).assignmentId);
+      await convertPendingAssignments(legacyA.account_id, `invited-${INVITED.slice(0, 8)}@example.test`, INVITED, { guest: true });
+      const invited = await directProjectRoles(legacyA.account_id, INVITED);
+      expect({ demoted, promoted, boxed, invited }).toEqual({
+        demoted: { [legacyA.project_id]: ['guest'] },
+        promoted: { [legacyA.project_id]: ['member'] },
+        boxed: [{ role: 'guest', end: future.toISOString() }],
+        invited: {},
+      });
+    } finally {
+      await clearB(LEGACY_DEMOTED);
+      await clearB(INVITED);
+      await db.execute(sql`delete from auth.users where id = ${INVITED}::uuid`);
+    }
   });
 });
 
@@ -1856,6 +1902,108 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
       await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, reached));
       await db.delete(sessionSandboxes).where(eq(sessionSandboxes.sessionId, reached));
       await db.delete(projectSessions).where(eq(projectSessions.sessionId, reached));
+    }
+  });
+
+  test("a session token whose chain a guest reached messages and prompts (`sessionTokenMayMessage`) only what the guest may prompt; the same member's token in a session no guest reached keeps the member's rule", async () => {
+    const reached = crypto.randomUUID();
+    const plain = crypto.randomUUID();
+    await db.insert(projectSessions).values([
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'scout', sessionId: reached, branchName: reached, visibility: 'restricted' as const, metadata: {} },
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'scout', sessionId: plain, branchName: plain, visibility: 'restricted' as const, metadata: {} },
+    ]);
+    await db.insert(projectSessionGrants).values({ sessionId: reached, principalType: 'member', principalId: GUEST });
+    try {
+      const mayMessage = (bound: string) => sessionTokenMayMessage({ userId: MEMBER, accountId: sole.account_id, projectId: sole.project_id, sessionId: ids.shared, agentMayPrompt: true, boundCredentialSessionId: bound });
+      expect({ reached: await mayMessage(reached), plain: await mayMessage(plain) }).toEqual({ reached: false, plain: true });
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, reached));
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, [reached, plain]));
+    }
+  });
+
+  test("Strix review 22: a member's session token a guest reached lists no trigger run its agent reads, changes no owner-managed key of its session, and approves no shutdown of it; the same token kind in a session no guest reached keeps them", async () => {
+    const reached = crypto.randomUUID();
+    const plain = crypto.randomUUID();
+    const run = crypto.randomUUID();
+    await db.insert(projectSessions).values([
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'scout', sessionId: reached, branchName: reached, visibility: 'restricted' as const, metadata: {} },
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'scout', sessionId: plain, branchName: plain, visibility: 'restricted' as const, metadata: {} },
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'scout', sessionId: run, branchName: run, visibility: 'private' as const, status: 'stopped', metadata: { source: 'trigger:cron', trigger_kind: 'git', trigger_slug: 'synthetic-r22', trigger_session_readers: { humans: 'none', agents: ['scout'] } } },
+    ]);
+    await db.insert(projectSessionGrants).values({ sessionId: reached, principalType: 'member', principalId: GUEST });
+    // No provider identity: the rows only admit the tokens.
+    await db.insert(sessionSandboxes).values([reached, plain].map((sessionId) => ({ sandboxId: crypto.randomUUID(), sessionId, accountId: sole.account_id, projectId: sole.project_id, status: 'active' as const })));
+    try {
+      const keyOf = async (sessionId: string, onBehalfOfUserId: string) => (await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId, serviceAccountId: SCOUT_SA, onBehalfOfUserId, name: 'guest-closures-r22', agentGrant: { agent: 'scout', permissions: 'all', connectors: [], env: 'all' } as never })).secretKey;
+      const standIn = await keyOf(reached, GUEST);
+      const own = await keyOf(plain, MEMBER);
+      const send = async (key: string, method: string, path: string, body?: unknown) => {
+        const res = await app.request(`/v1/projects/${sole.project_id}${path}`, { method, headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        return { status: res.status, body: (await res.json().catch(() => null)) as any };
+      };
+      const lists = async (key: string) => {
+        const res = await send(key, 'GET', '/sessions');
+        const rows: any[] = Array.isArray(res.body) ? res.body : (res.body?.sessions ?? res.body?.items ?? []);
+        return rows.some((row) => (row.session_id ?? row.id) === run);
+      };
+      const ownerKey = await send(standIn, 'PATCH', `/sessions/${reached}`, { metadata: { unattended: true } });
+      const shutdown = await send(standIn, 'POST', `/sessions/${reached}/peer-messages`, { to: scoutSession, type: 'shutdown_response', approve: true, message: 'Synthetic shutdown approval' });
+      expect({
+        listsRun: { standIn: await lists(standIn), own: await lists(own) },
+        ownerKey: ownerKey.status,
+        shutdown: { status: shutdown.status, code: shutdown.body?.code ?? null },
+      }).toEqual({
+        listsRun: { standIn: false, own: true },
+        ownerKey: 403,
+        shutdown: { status: 403, code: 'guest_cannot_stop' },
+      });
+      const [row] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, reached));
+      expect((row?.metadata as Record<string, unknown> | null)?.unattended).toBeUndefined();
+    } finally {
+      await db.delete(sessionPeerMessages).where(eq(sessionPeerMessages.toSessionId, scoutSession));
+      await db.delete(sessionLifecycleCommands).where(and(eq(sessionLifecycleCommands.sessionId, scoutSession), eq(sessionLifecycleCommands.source, 'system:peer-message')));
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, reached));
+      await db.delete(sessionSandboxes).where(inArray(sessionSandboxes.sessionId, [reached, plain]));
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, [reached, plain, run]));
+    }
+  });
+
+  test("Strix review 22: a session whose chain a guest reached posts into no DM of its member and starts no channel thread; a reply stays the guest's prompt", async () => {
+    const DM = crypto.randomUUID();
+    const CHANNEL = crypto.randomUUID();
+    const marked = crypto.randomUUID();
+    const reached = crypto.randomUUID();
+    await db.insert(projectSpaces).values([
+      { spaceId: DM, accountId: sole.account_id, projectId: sole.project_id, kind: 'dm', slug: null, name: 'r22 dm', createdBy: MEMBER, dmUserId: MEMBER, dmAgentName: 'scout' },
+      { spaceId: CHANNEL, accountId: sole.account_id, projectId: sole.project_id, kind: 'channel', slug: `r22-${CHANNEL.slice(0, 6)}`, name: 'r22', createdBy: MEMBER, visibility: 'public' },
+    ]);
+    await db.insert(projectSpaceMembers).values({ spaceId: CHANNEL, userId: GUEST, addedBy: MEMBER });
+    await db.insert(projectSessions).values([
+      // A member's private session a guest once reached (the mark stays), no guest left: it reads as nobody.
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'scout', sessionId: marked, branchName: marked, visibility: 'private' as const, metadata: {}, guestReachedAt: new Date() },
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'scout', sessionId: reached, branchName: reached, visibility: 'restricted' as const, metadata: {} },
+    ]);
+    await db.insert(projectSessionGrants).values({ sessionId: reached, principalType: 'member', principalId: GUEST });
+    const starts: string[] = [];
+    const post = (callerSessionId: string, spaceId: string) => postIntoSpace({
+      project: { accountId: sole.account_id, projectId: sole.project_id },
+      callerSessionId, spaceId, text: 'Synthetic post', threadId: null, ask: false, actor: null, agentMayPrompt: true,
+      startThread: async (spec) => { starts.push(spec.person); return { sessionId: crypto.randomUUID() }; },
+    });
+    try {
+      const intoDm = await post(marked, DM);
+      const intoChannel = await post(reached, CHANNEL);
+      expect({
+        dm: 'status' in intoDm ? intoDm.status : 'error',
+        channel: 'status' in intoChannel ? { status: intoChannel.status, code: (intoChannel.body as { code?: string }).code } : 'error',
+        starts,
+      }).toEqual({ dm: 404, channel: { status: 403, code: 'guest_read_only' }, starts: [] });
+    } finally {
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, reached));
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, [marked, reached]));
+      await db.delete(projectSpaceMembers).where(eq(projectSpaceMembers.spaceId, CHANNEL));
+      await db.delete(projectSpaces).where(inArray(projectSpaces.spaceId, [DM, CHANNEL]));
     }
   });
 

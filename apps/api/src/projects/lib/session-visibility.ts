@@ -247,8 +247,12 @@ export async function sessionTokenMayMessage(input: {
   if (!input.agentMayPrompt || !input.boundCredentialSessionId) return false;
   const verdict = await tokenTargetVerdict({ ...input, boundCredentialSessionId: input.boundCredentialSessionId });
   if (!verdict?.token) return false;
+  // AD88: the prompt rights are the reader's (`readerOf`): a token whose chain a guest reached prompts as that guest,
+  // or as nobody, as the peer-message routes do.
+  const { readerOf } = await import('../../iam/authorize');
+  const reader = await readerOf({ userId: input.userId, accountId: input.accountId, projectId: input.projectId, bound: input.boundCredentialSessionId });
   const { mayPromptSessions } = await import('../../notifications/access');
-  return (await mayPromptSessions(input.userId, input.accountId, [input.sessionId])).has(input.sessionId);
+  return (await mayPromptSessions(reader.userId, input.accountId, [input.sessionId])).has(input.sessionId);
 }
 
 /** Does the actor's agent grant hold `project.session.start`? No grant: yes, as for messages. */

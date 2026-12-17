@@ -24,13 +24,12 @@ import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { connectorCalls, connectors } from '@kortix/db';
 import { db } from '../../shared/db';
 import { approvalNotExpired, isApprovalExpired } from '../../connectors/approval-expiry';
+import { summaryForCaller } from '../../connectors/args-preview';
 import { approvalPageUrl } from '../../setup-links/token';
 import { lookupEmailsByUserIds } from '../lib/access';
 
 import type { SessionAuditAction as SessionAuditActionRow } from '@kortix/api-contract';
 import type { ApprovalResolvers } from './approval-authority';
-
-const isPlainSummary = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export interface SessionAuditActionsResult {
   session_id: string;
@@ -133,16 +132,8 @@ export async function readSessionAuditActions(
   // has nothing left to resolve, so it never offers a decision.
   const isPending = (r: (typeof rows)[number]) =>
     r.status === 'pending_approval' && !r.approvedBy && !r.resolvedAt && !isApprovalExpired(r);
-  const previewed = (r: (typeof rows)[number]) => isPlainSummary(r.resultSummary) && 'resolved_preview' in r.resultSummary;
+  const previewed = (r: (typeof rows)[number]) => summaryForCaller(r.resultSummary, false) !== r.resultSummary;
   const callerMayResolve = rows.some((r) => isPending(r) || previewed(r)) ? await canResolve() : false;
-  // Strix review 17: content Kortix read from the provider for an approver (`resolved_preview`) reaches only a
-  // caller who may resolve the call, as in the review queue (`review-adapters.ts`): never the session's own agent,
-  // whose policy may forbid that read.
-  const summaryFor = (r: (typeof rows)[number]) => {
-    if (callerMayResolve || !previewed(r)) return r.resultSummary ?? null;
-    const { resolved_preview: _preview, ...rest } = r.resultSummary as Record<string, unknown>;
-    return rest;
-  };
 
   return {
     session_id: sessionId,
@@ -161,7 +152,8 @@ export async function readSessionAuditActions(
       acted_by_email: r.actingUserId ? (emailByUser.get(r.actingUserId) ?? null) : null,
       resolved_by: r.approvedBy,
       resolved_by_email: r.approvedBy ? (emailByUser.get(r.approvedBy) ?? null) : null,
-      result_summary: summaryFor(r) as typeof r.resultSummary,
+      // Strix review 17: `resolved_preview` only for a caller who may resolve (`summaryForCaller`).
+      result_summary: (summaryForCaller(r.resultSummary, callerMayResolve) ?? null) as typeof r.resultSummary,
       at: r.createdAt.toISOString(),
       resolved_at: r.resolvedAt?.toISOString() ?? null,
       // For an UNRESOLVED row, the standalone page where a human reviews the

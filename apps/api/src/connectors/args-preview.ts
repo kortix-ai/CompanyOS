@@ -334,6 +334,21 @@ export function approvalPreviewReviewable(summary: unknown): boolean {
   return summary.args_preview_complete === true;
 }
 
+/**
+ * Strix reviews 17 and 18: a pending call's `result_summary` as one caller
+ * sees it. Content Kortix read from the provider for an approver
+ * (`resolved_preview`, approval-enrichers.ts) reaches only a caller who may
+ * resolve the call, the gate the review queue uses (`review-adapters.ts`).
+ * A session-bound caller never resolves, so the session's own agent never
+ * reads content its connector policy may forbid. The arguments and the
+ * digest stay.
+ */
+export function summaryForCaller<T>(summary: T, mayResolve: boolean): T | Omit<Record<string, unknown>, 'resolved_preview'> {
+  if (mayResolve || !isPlainRecord(summary) || !('resolved_preview' in summary)) return summary;
+  const { resolved_preview: _withheld, ...rest } = summary;
+  return rest;
+}
+
 function safeStringify(value: unknown): string {
   try {
     return JSON.stringify(value) ?? '';

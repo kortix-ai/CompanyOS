@@ -10,7 +10,8 @@ import { inferAuditSource } from '../../shared/audit';
 import { createRoute, z } from '@hono/zod-openapi';
 import { connectorCalls, projectSessions, sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
-import { maySeeSessionApprovals } from '../lib/approval-authority';
+import { mayResolveApproval, maySeeSessionApprovals } from '../lib/approval-authority';
+import { summaryForCaller } from '../../connectors/args-preview';
 import { loadProjectForUser, lookupEmailsByUserIds, assertProjectCapability } from '../lib/access';
 import { isUuid } from '../../shared/validate';
 import { AnyObject, OkSchema, projectsApp } from '../lib/app';
@@ -118,6 +119,10 @@ export function registerApprovalsRoutes(): void {
       );
       const listed = rows.filter((r) => !r.sessionId || !hiddenSessions.has(String(r.sessionId)));
 
+      // Strix review 18: the inbox caller holds project.members.manage, so it may resolve unless it is not a person
+      // or is bound to a session (`mayResolveApproval`). Only then does it read `resolved_preview`.
+      const mayResolve = mayResolveApproval({ ...(await approvalCallerOf(c, loaded, projectId)), targetSessionOrigin: null, targetSessionCreatedBy: null }).allowed;
+
       const userIds = [...new Set(listed.map((r) => r.actingUserId).filter((v): v is string => !!v))];
       const emailByUser = userIds.length
         ? await lookupEmailsByUserIds(userIds)
@@ -134,7 +139,7 @@ export function registerApprovalsRoutes(): void {
           requested_by_email: r.actingUserId ? (emailByUser.get(r.actingUserId) ?? null) : null,
           requested_at: r.createdAt.toISOString(),
           expires_at: r.expiresAt?.toISOString() ?? null,
-          detail: r.resultSummary ?? null,
+          detail: summaryForCaller(r.resultSummary, mayResolve) ?? null,
         })),
       }, 200);
     },

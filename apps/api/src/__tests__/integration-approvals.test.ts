@@ -993,6 +993,36 @@ describe('can_resolve is the resolve route verdict, per caller (KRTX-1724)', () 
     });
   }
 
+  test('Strix review 18: the inbox serves provider content read for an approver (resolved_preview) only to a caller who may resolve', async () => {
+    if (!ctx) return;
+    const sandboxId = crypto.randomUUID();
+    await db.insert(sessionSandboxes).values({ sandboxId, sessionId: SHARED_SESSION, accountId: ctx.accountId, projectId: ctx.projectId, status: 'active' });
+    try {
+      // Minted by the account owner, so the token holds project.members.manage: it reaches the inbox.
+      const agentToken = await createAccountToken({ accountId: ctx.accountId, userId: ctx.userId, projectId: ctx.projectId, name: 'approvals-test-inbox-agent', sessionId: SHARED_SESSION });
+      minted.push(agentToken.tokenId);
+      const execId = await sharedPending();
+      const preview = { subject: 'Synthetic subject', body: 'Synthetic body' };
+      await db
+        .update(connectorCalls)
+        .set({ resultSummary: sql`${connectorCalls.resultSummary} || ${JSON.stringify({ resolved_preview: preview, resolved_digest: 'sha256:synthetic' })}::jsonb` })
+        .where(eq(connectorCalls.executionId, execId));
+      const detailOf = async (token: string) => {
+        const response = await app.request(`/v1/projects/${ctx!.projectId}/approvals`, { headers: { Authorization: `Bearer ${token}` } });
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as { approvals: Array<{ execution_id: string; detail: Record<string, unknown> | null }> };
+        return body.approvals.find((a) => a.execution_id === execId)?.detail;
+      };
+      const agentDetail = await detailOf(agentToken.secretKey);
+      expect(agentDetail).toBeDefined();
+      expect(agentDetail).not.toHaveProperty('resolved_preview');
+      expect(agentDetail).toMatchObject({ resolved_digest: 'sha256:synthetic' });
+      expect(await detailOf(humanToken)).toMatchObject({ resolved_preview: preview });
+    } finally {
+      await db.delete(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, sandboxId));
+    }
+  });
+
   test('an agent token bound to the session reads can_resolve false and is refused', async () => {
     if (!ctx) return;
     const sandboxId = crypto.randomUUID();

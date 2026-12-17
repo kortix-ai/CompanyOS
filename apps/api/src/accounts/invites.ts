@@ -15,6 +15,7 @@ import { assignRole, convertPendingAssignments, SYSTEM_ACTOR } from '../iam/assi
 import { addWorkspaceMember } from '../iam/workspace-members';
 import { trustedEmailForUser } from '../iam/email-trust';
 import { accountRoleFor } from '../iam/read-models';
+import { membershipRow } from '../iam/membership-read';
 import { getSsoProvider } from '../repositories/sso';
 import { isUuid } from '../shared/validate';
 import { logger } from '../lib/logger';
@@ -523,6 +524,9 @@ accountInvitesRouter.openapi(
   }
 
   const existingMembership = await getMembership(userId, invite.accountId);
+  // AD88 (Strix reviews 7 and 24): a person who holds a membership row joined already, whatever role holds now (a
+  // custom account role, a lapsed time box). The role and grants set since stand, as on the auto-claim path.
+  const joinedBefore = existingMembership !== null || (await membershipRow(invite.accountId, userId)).length > 0;
   // After removal or leave an accepted invite must not re-create the
   // membership: the owner sends a new invite.
   if (alreadyAccepted && !existingMembership) {
@@ -569,7 +573,7 @@ accountInvitesRouter.openapi(
       source: 'invite',
       grantedBy: invite.invitedBy,
       expiresAt: inviteMembershipExpiry(invite),
-      keepExistingRole: existingMembership !== null,
+      keepExistingRole: joinedBefore,
     });
     return true;
   });
@@ -579,7 +583,7 @@ accountInvitesRouter.openapi(
   // Only the accept that won the stamp applies the grants. They are
   // best-effort per grant (a project may be gone), so they run after the
   // commit: a failed statement inside the transaction would abort it.
-  const appliedGrants = existingMembership ? [] : await applyBootstrapGrants(invite, userId);
+  const appliedGrants = joinedBefore ? [] : await applyBootstrapGrants(invite, userId);
   // Strix review 18: the stored role after the write (`accountRoleFor`), never `getMembership`, which answers owner
   // while the person acts as this account (act-as).
   const roleInForce = (await accountRoleFor(invite.accountId, userId)) ?? inviteAcceptRole(invite.initialRole);

@@ -123,6 +123,19 @@ const isLive = (row: Pick<SessionRow, 'metadata'>) =>
 
 const liveSql = sql`coalesce(${projectSessions.metadata}->>'deletedAt', '') = ''`;
 
+/**
+ * AD88 (Strix reviews 23 and 24): whether a message from `readerUserId` may run the receiver's agent. A guest runs
+ * only an agent shared with them by name, as the prompt route asks (`userMayLaunchAgent`). The guest verdict is the
+ * receiver's workspace's (a message may name another workspace of the account, `project_id`), or `readerIsGuest`: the
+ * caller reads as a guest, or as nobody, where it was resolved.
+ */
+async function readerMayRunReceiverAgent(readerUserId: string, readerIsGuest: boolean, receiver: SessionRow): Promise<boolean> {
+  const { userIsGuestIn } = await import('../../iam/authorize');
+  if (!readerIsGuest && !(await userIsGuestIn(readerUserId, receiver.accountId, receiver.projectId))) return true;
+  const { userMayLaunchAgent } = await import('../../channels/scoped-agents');
+  return userMayLaunchAgent({ projectId: receiver.projectId, accountId: receiver.accountId }, readerUserId, receiver.agentName);
+}
+
 /** How `other` relates to `self`. */
 export function relationOf(self: SessionRow, other: SessionRow): AgentRelation {
   if (other.sessionId === self.sessionId) return 'self';
@@ -486,13 +499,10 @@ export async function sendPeerMessage(input: {
   if (!caller.agentMayPrompt) return refuse(`Not sent: this agent may not prompt other sessions, so it cannot message ${to!.handle}.`);
   if (to!.inbound === 'refuse') return refuse(`Not sent: ${to!.handle} refuses messages.`);
   if (!to!.can_receive) return refuse(`Not sent: the person you work for may not prompt ${to!.handle}.`);
-  // AD88 (Strix review 23): a message that asks for a turn runs the receiver's agent. A guest reader runs only an agent
-  // shared with them by name, as the prompt route asks (`userMayLaunchAgent`). A silent post (`noReply`) runs none.
-  if (!noReply && caller.readerIsGuest) {
-    const { userMayLaunchAgent } = await import('../../channels/scoped-agents');
-    if (!(await userMayLaunchAgent({ projectId: receiver.projectId, accountId: receiver.accountId }, caller.readerUserId, receiver.agentName))) {
-      return refuse(`Not sent: the guest you work for may not use the agent of ${to!.handle}.`);
-    }
+  // AD88 (Strix reviews 23 and 24): a message that can start a turn runs the receiver's agent. A silent post that the
+  // receiver holds can too: its person's approval delivers it with a turn.
+  if ((!noReply || to!.inbound === 'hold') && !(await readerMayRunReceiverAgent(caller.readerUserId, caller.readerIsGuest, receiver))) {
+    return refuse(`Not sent: the guest you work for may not use the agent of ${to!.handle}.`);
   }
 
   let row: PeerRow;
@@ -553,6 +563,8 @@ export async function decideHeldMessage(input: { receiver: SessionRow; messageId
   if (input.approve && !(await mayPromptSessions(row.actorUserId, receiver.accountId, [receiver.sessionId])).has(receiver.sessionId)) {
     status = 'refused';
   }
+  // AD88 (Strix review 24): the approval re-checks the agent too. A guest whose share of it ended since runs it no more.
+  if (status === 'delivered' && !(await readerMayRunReceiverAgent(row.actorUserId, false, receiver))) status = 'refused';
   let key: string | null = null;
   const decided = await db.transaction(async (tx) => {
     const [updated] = await tx.update(sessionPeerMessages)

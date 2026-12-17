@@ -2112,6 +2112,63 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     }
   });
 
+  test("Strix review 24: a message that can start a turn runs only an agent shared with a guest of the receiver's workspace: across workspaces, held for approval, and at the approval", async () => {
+    const { decideHeldMessage, sendPeerMessage } = await import('../projects/peer-messages/service');
+    const fromA = crypto.randomUUID();
+    const inB = crypto.randomUUID();
+    const own = crypto.randomUUID();
+    const held = crypto.randomUUID();
+    await db.insert(projectSessions).values([
+      // The person is a member of A (the sender's workspace) and a guest of B.
+      { accountId: legacyA.account_id, projectId: legacyA.project_id, createdBy: LEGACY_PROJECT_GUEST, agentName: 'scout', sessionId: fromA, branchName: fromA, visibility: 'private' as const, metadata: {} },
+      { accountId: legacyA.account_id, projectId: legacyB.project_id, createdBy: LEGACY_OWNER, agentName: 'worker', sessionId: inB, branchName: inB, visibility: 'restricted' as const, metadata: {} },
+      // The guest's own session, and a member's worker thread shared with the guest that holds messages for approval.
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: GUEST, agentName: 'scout', sessionId: own, branchName: own, visibility: 'private' as const, metadata: {} },
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'worker', sessionId: held, branchName: held, visibility: 'restricted' as const, metadata: { inbound: 'hold' } },
+    ]);
+    await db.insert(projectSessionGrants).values([
+      { sessionId: inB, principalType: 'member', principalId: LEGACY_PROJECT_GUEST },
+      { sessionId: held, principalType: 'member', principalId: GUEST },
+    ]);
+    const row = async (id: string) => (await db.select().from(projectSessions).where(eq(projectSessions.sessionId, id)))[0]!;
+    const statusOf = (outcome: Awaited<ReturnType<typeof sendPeerMessage>>) => (outcome.kind === 'result' ? outcome.result.status : 'ambiguous');
+    const caller = (userId: string, accountId: string, readerIsGuest: boolean) => ({
+      actor: { userId, accountId, credential: { kind: 'jwt' as const }, ctx: {} }, userId, readerUserId: userId, readerIsGuest, agentMayPrompt: true,
+    });
+    try {
+      // The route reads the guest verdict of the sender's workspace, where the person is a member.
+      const across = await sendPeerMessage({
+        sender: await row(fromA),
+        body: { to: inB, message: 'Synthetic cross-workspace prompt', project_id: legacyB.project_id },
+        caller: caller(LEGACY_PROJECT_GUEST, legacyA.account_id, false) as never,
+      });
+      // A silent post that the receiver holds would run a turn when its person approves it.
+      const silentHeld = await sendPeerMessage({
+        sender: await row(own),
+        body: { to: held, message: 'Synthetic silent post' },
+        caller: caller(GUEST, sole.account_id, true) as never,
+        noReply: true,
+      });
+      // A message held before the agent stopped being shared: the approval re-checks it.
+      const messageId = `pm_${crypto.randomUUID().replaceAll('-', '')}`;
+      await db.insert(sessionPeerMessages).values({
+        id: messageId, projectId: sole.project_id, fromSessionId: own, fromHandle: 'scout', toSessionId: held, toHandle: 'worker',
+        type: 'message', message: 'Synthetic held prompt', status: 'held', actorUserId: GUEST, expiresAt: new Date(Date.now() + 600_000),
+      });
+      const decided = await decideHeldMessage({ receiver: await row(held), messageId, approve: true });
+      expect({ across: statusOf(across), silentHeld: statusOf(silentHeld), approved: decided.status }).toEqual({
+        across: 'refused',
+        silentHeld: 'refused',
+        approved: 'refused',
+      });
+    } finally {
+      await db.delete(sessionPeerMessages).where(inArray(sessionPeerMessages.toSessionId, [inB, held]));
+      await db.delete(sessionLifecycleCommands).where(inArray(sessionLifecycleCommands.sessionId, [inB, held]));
+      await db.delete(projectSessionGrants).where(inArray(projectSessionGrants.sessionId, [inB, held]));
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, [fromA, inB, own, held]));
+    }
+  });
+
   test("Strix review 21: a session list with a token whose chain a guest reached, no guest left, backfills no ancestor shared with the workspace", async () => {
     const parent = crypto.randomUUID();
     const marked = crypto.randomUUID();

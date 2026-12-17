@@ -222,6 +222,39 @@ describe('a stale invite never lifts a person who joined since (AD88, Strix revi
     expect(direct.filter((r) => r.roleIsSystem && r.objectType === null).map((r) => r.roleKey)).not.toContain('member');
   });
 
+  test('Strix review 24: an older member invite keeps an account member narrowed to a custom account role, or whose time box lapsed: no role, no bootstrap group', async () => {
+    const customRole = crypto.randomUUID();
+    await db.execute(sql`
+      INSERT INTO kortix.roles (role_id, account_id, key, name, scope_type, is_system)
+      VALUES (${customRole}::uuid, ${ACCOUNT}::uuid, ${`narrow-${customRole.slice(0, 8)}`}, 'Synthetic narrow role', 'account', false)`);
+    await db.execute(sql`INSERT INTO kortix.role_permissions (role_id, action) VALUES (${customRole}::uuid, 'account.read')`);
+    const [narrowedAddress, lapsedAddress] = [email(), email()];
+    const narrowed = await invitee(narrowedAddress);
+    const lapsed = await invitee(lapsedAddress);
+    const groupId = await newGroup();
+    const narrowedInvite = await pendingInvite(narrowedAddress, 'member', [{ group_id: groupId }]);
+    const lapsedInvite = await pendingInvite(lapsedAddress, 'member', [{ group_id: groupId }]);
+    // Since the invites: one person joined and was narrowed to a custom account role; the other joined on a time box that ended.
+    await db.insert(accountMemberships).values([{ accountId: ACCOUNT, userId: narrowed.id }, { accountId: ACCOUNT, userId: lapsed.id }]);
+    await db.execute(sql`
+      INSERT INTO kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+      VALUES (${ACCOUNT}::uuid, 'user', ${narrowed.id}::uuid, ${customRole}::uuid, 'account', null)`);
+    await db.execute(sql`
+      INSERT INTO kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, expires_at)
+      SELECT ${ACCOUNT}::uuid, 'user', ${lapsed.id}::uuid, role_id, 'account', null, now() - interval '1 hour'
+        FROM kortix.roles WHERE account_id IS NULL AND key = 'member' AND scope_type = 'account'`);
+    clearAuthorizeCaches();
+    const outcome = async (user: Awaited<ReturnType<typeof invitee>>, inviteId: string) => {
+      const res = await user.accept(inviteId);
+      clearAuthorizeCaches();
+      return { status: res.status, grants: res.body.bootstrap_grants_applied, role: await accountRoleFor(ACCOUNT, user.id), group: await inGroup(groupId, user.id) };
+    };
+    expect({ narrowed: await outcome(narrowed, narrowedInvite), lapsed: await outcome(lapsed, lapsedInvite) }).toEqual({
+      narrowed: { status: 200, grants: [], role: null, group: false },
+      lapsed: { status: 200, grants: [], role: null, group: false },
+    });
+  });
+
   test('auto-claim of an older manager invite keeps a guest a guest', async () => {
     const address = email();
     const user = await invitee(address);

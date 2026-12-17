@@ -44,6 +44,7 @@ import {
   confineSharedProjectSecretToConnector,
   websiteLoginIdentifiers,
   getProjectSecretValueForConsumer,
+  projectSecretIsConfiguredForConsumer,
 } from '../projects/secrets';
 import { SecretUndecryptableError } from '../secrets/undecryptable';
 import { type GitTriggerSpec, type ParsedManifest, extractTriggers, runtimeManifest } from '../projects/triggers';
@@ -96,7 +97,7 @@ import {
   mergeAuthDiscoveries,
 } from './auth-discovery';
 import type { HttpRouteSpec, NormalizedAction } from './types';
-import { approves, catalogOrigins, declaredOrigins, heldMoveMessage, movedOrigins, pinnedOrigins, type ServerMoveApproval } from './server-pin';
+import { approves, catalogOrigins, declaredOrigins, heldMoveMessage, movedOrigins, pinnedOrigins, pinnedOriginsForNew, type ServerMoveApproval } from './server-pin';
 import { projectsView, updateProjectRows, updateProjectRowsReturning } from '../workspaces/rows';
 
 export interface SyncResult {
@@ -820,22 +821,30 @@ async function syncProjectConnectorsFenced(
       });
       // Strix review 15: a connector with a credential moves to a new origin only when a person approved it, and is
       // held before its catalog fetch (an MCP `tools/list` sends the bound secret).
-      const pinned = ex && !catalogUnchanged && !kortixNotReady ? await pinnedOrigins(ex, spec) : null;
-      const holdMove = async (next: readonly string[]) => {
+      // Strix review 16: a new connector that binds a configured secret is pinned too, to no origin: only a sync a
+      // person approved adds it.
+      const pinned = catalogUnchanged || kortixNotReady
+        ? null
+        : ex
+          ? await pinnedOrigins(ex, spec)
+          : await pinnedOriginsForNew(spec, (name) => projectSecretIsConfiguredForConsumer({ projectId, name, consumer: 'connector' }));
+      const holdMove = async (next: readonly string[], from: 'declared' | 'catalog') => {
         const moved = pinned ? movedOrigins(pinned, next) : [];
-        if (!pinned || moved.length === 0 || approves(opts.serverMovesApproved, spec.slug, moved)) return false;
-        const message = heldMoveMessage(spec.slug, moved, pinned);
+        if (!pinned || moved.length === 0 || approves(opts.serverMovesApproved, spec.slug, moved, from)) return false;
+        const message = heldMoveMessage(spec.slug, moved, pinned, !ex);
         // Not fenced: a hold never claims the slug, so an approved sync that started earlier (a person's route edit
         // beside the save's own background sync) still lands. It writes only on the row this sync read.
-        await db
-          .update(connectors)
-          .set({ lastError: message, lastSyncedAt: new Date() })
-          .where(and(eq(connectors.connectorId, ex!.connectorId), ex!.manifestHash === null ? isNull(connectors.manifestHash) : eq(connectors.manifestHash, ex!.manifestHash)));
+        if (ex) {
+          await db
+            .update(connectors)
+            .set({ lastError: message, lastSyncedAt: new Date() })
+            .where(and(eq(connectors.connectorId, ex.connectorId), ex.manifestHash === null ? isNull(connectors.manifestHash) : eq(connectors.manifestHash, ex.manifestHash)));
+          if (!machinelessSlugs.has(spec.slug) && visibleSpecSlugs.has(spec.slug)) synced++;
+        }
         errors.push({ slug: spec.slug, error: message });
-        if (!machinelessSlugs.has(spec.slug) && visibleSpecSlugs.has(spec.slug)) synced++;
         return true;
       };
-      if (await holdMove(declaredOrigins(spec))) return;
+      if (await holdMove(declaredOrigins(spec), 'declared')) return;
       let catalogCredential: string | null = null;
       let memberPublished = false;
       let catalogCredentialError: string | null = null;
@@ -871,7 +880,7 @@ async function syncProjectConnectorsFenced(
               ...(await resolveCatalog(gitProject, spec, { credential: catalogCredential })),
               memberPublished,
             };
-      if (catalog && (await holdMove(catalogOrigins(catalog)))) return;
+      if (catalog && (await holdMove(catalogOrigins(catalog), 'catalog'))) return;
       await upsertConnector(projectId, accountId, spec, catalog, ex?.connectorId ?? null, fence);
       if (catalog?.error) errors.push({ slug: spec.slug, error: catalog.error });
       if (!machinelessSlugs.has(spec.slug) && visibleSpecSlugs.has(spec.slug)) synced++;

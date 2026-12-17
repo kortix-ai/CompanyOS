@@ -187,7 +187,8 @@ export async function connectorBeyondCreatorReach(projectId: string, beforeText:
 /** The remote address a connector spec points its calls at, or null: a toolkit, a repository file. */
 function remoteServerOf(spec: { url: string | null; endpoint: string | null; spec: string | null } | undefined): string | null {
   for (const value of [spec?.url, spec?.endpoint, spec?.spec]) {
-    if (typeof value === 'string' && /^[a-z][a-z0-9+.-]*:\/\//i.test(value.trim())) return value.trim();
+    // Strix review 16: an absolute URL as a URL parser reads it, `https:host` (no `//`) included.
+    if (typeof value === 'string' && value.trim() && URL.canParse(value.trim())) return value.trim();
   }
   return null;
 }
@@ -240,22 +241,31 @@ export async function connectorServerBeyondAgent(
 }
 
 /**
- * Strix review 15: the origins a person's config save declares for each
- * connector it points at a new one (an MCP `url`, a GraphQL `endpoint`, an
- * HTTP `base_url`): the connector sync after the save applies those moves
- * (connectors/server-pin.ts). A spec document's servers are not declared
- * here: a person applies those with Sync.
+ * Strix reviews 15 and 16: what a person's config save approves for the
+ * connector sync after it (connectors/server-pin.ts `approvalOfChange`): per
+ * connector, the origins the save names that the base did not (an MCP `url`,
+ * a GraphQL `endpoint`, an HTTP `base_url`), and the servers of a spec
+ * document the save sets. A base that does not read (`beforeReadable` false,
+ * or text that does not parse) approves nothing: a repair does not approve
+ * what an unread change put there.
  */
-export async function declaredServerMoves(beforeText: string | null, afterText: string | null): Promise<Map<string, ReadonlySet<string>>> {
-  const { declaredOrigins } = await import('../../connectors/server-pin');
-  const before = new Map(connectorSpecsOf(beforeText).map((spec) => [spec.slug, declaredOrigins(spec)]));
-  const out = new Map<string, ReadonlySet<string>>();
-  for (const spec of connectorSpecsOf(afterText)) {
-    const next = declaredOrigins(spec);
-    const was = before.get(spec.slug) ?? [];
-    if (next.some((origin) => !was.includes(origin))) out.set(spec.slug, new Set(next));
-  }
-  return out;
+export async function declaredServerMoves(
+  beforeText: string | null,
+  afterText: string | null,
+  beforeReadable = true,
+): Promise<Map<string, import('../../connectors/server-pin').SlugApproval>> {
+  const { approvalOfChange, serverDeclarations } = await import('../../connectors/server-pin');
+  const read = (text: string | null) => {
+    if (!text?.trim()) return serverDeclarations([]);
+    try {
+      const extracted = extractConnectors(parseManifestString(text));
+      return serverDeclarations(extracted.specs, extracted.errors.map((error) => error.slug));
+    } catch {
+      return null;
+    }
+  };
+  const after = read(afterText);
+  return after ? approvalOfChange(beforeReadable ? read(beforeText) : null, after) : new Map();
 }
 
 /**

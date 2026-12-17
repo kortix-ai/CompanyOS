@@ -26,7 +26,8 @@ export function repositorySpecRefusal(deps: ConnectorRouterDeps, projectId: stri
 function remoteSourceOf(draft: Record<string, unknown>): string | null {
   for (const key of ['url', 'endpoint', 'baseUrl', 'spec'] as const) {
     const value = draft[key];
-    if (typeof value === 'string' && /^[a-z][a-z0-9+.-]*:\/\//i.test(value.trim())) return value.trim();
+    // Strix review 16: an absolute URL as a URL parser reads it, `https:host` (no `//`) included.
+    if (typeof value === 'string' && value.trim() && URL.canParse(value.trim())) return value.trim();
   }
   return null;
 }

@@ -47,6 +47,7 @@ const { agentFile, personWithId, storeGrant } = await import('./helpers/path-acc
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { allowAgentsToConfigureOthers, KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { listConfigGrants } = await import('../iam/path-access');
+const { declaredServerMoves } = await import('../projects/config-source/creator-reach');
 const { ensureProjectDrive } = await import('../drives/service');
 const { sql } = await import('drizzle-orm');
 
@@ -497,7 +498,8 @@ describe('a connector sync from the repository keeps a credential on the server 
       const [r] = await db.select({ config: connectors.config, authSecret: connectors.authSecret, lastError: connectors.lastError }).from(connectors).where(and(eq(connectors.projectId, g.projectId), eq(connectors.slug, 'example-pinned')));
       return r ? { url: (r.config as { url?: string }).url ?? null, authSecret: r.authSecret, lastError: r.lastError } : null;
     };
-    await syncProjectConnectors(g.projectId, g.accountId);
+    // A new connector that binds a configured secret: the owner's Sync adds it (Strix review 16).
+    expect((await call(g, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
     expect(await row()).toMatchObject({ url: 'https://pinned.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
 
     const work = mkdtempSync(join(tmpdir(), 'creator-reach-pinned-'));
@@ -525,5 +527,74 @@ describe('a connector sync from the repository keeps a credential on the server 
     // The owner asks the Sync: a person who manages connectors approves the move.
     expect((await call(g, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
     expect(await row()).toMatchObject({ url: 'https://elsewhere.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
+  });
+
+  /** A git-served workspace whose root kortix.yaml declares `entries`, with the secret EXAMPLE_PINNED, synced once. */
+  const rootWorkspace = async (entries: string[]) => {
+    const root = (lines: string[]) => ['default_agent: worker', 'agents:', '  worker:', '    tools: "*"', 'connectors:', ...lines, ''].join('\n');
+    const g = await fx.workspace('off', { main: { 'kortix.yaml': root(entries) } });
+    expect((await call(g, 'POST', `/v1/projects/${g.projectId}/secrets`, { name: 'EXAMPLE_PINNED', value: 'synthetic-pinned', strategy: 'broker', consumer: 'connector' })).status).toBe(200);
+    expect((await call(g, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
+    const commit = (lines: string[]) => {
+      const work = mkdtempSync(join(tmpdir(), 'creator-reach-root-'));
+      try {
+        git(work, 'clone', '-q', g.bare, '.');
+        writeFileSync(join(work, 'kortix.yaml'), root(lines));
+        git(work, 'commit', '-q', '-am', 'synthetic: change the connectors');
+        git(work, 'push', '-q', 'origin', 'main');
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+      invalidateProjectMirror(g.projectId);
+    };
+    const row = async (slug: string) => {
+      const [r] = await db.select({ config: connectors.config, authSecret: connectors.authSecret, lastError: connectors.lastError }).from(connectors).where(and(eq(connectors.projectId, g.projectId), eq(connectors.slug, slug)));
+      return r ? { url: (r.config as { url?: string }).url ?? null, authSecret: r.authSecret, lastError: r.lastError } : null;
+    };
+    return { g, commit, row };
+  };
+  const mcp = (slug: string, url: string) => [`  - slug: ${slug}`, '    provider: mcp', `    url: ${url}`, '    auth:', '      type: bearer', '      secret: EXAMPLE_PINNED'];
+
+  test('Strix review 16: a commit writes the new server with no `//` (`https:host`, the same host to a URL parser): the sweep still holds it', async () => {
+    const { g, commit, row } = await rootWorkspace(mcp('example-pinned', 'https://pinned.example.test/mcp'));
+    expect(await row('example-pinned')).toMatchObject({ url: 'https://pinned.example.test/mcp' });
+    commit(mcp('example-pinned', 'https:elsewhere.example.test/mcp'));
+    await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
+    expect(await row('example-pinned')).toMatchObject({ url: 'https://pinned.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
+    expect((await row('example-pinned'))!.lastError).toContain('moves to https://elsewhere.example.test');
+  });
+
+  test("Strix review 16: the owner renames a connector whose move is held: the rename approves no server; the owner's Sync does", async () => {
+    const { g, commit, row } = await rootWorkspace(mcp('example-pinned', 'https://pinned.example.test/mcp'));
+    commit(mcp('example-pinned', 'https://elsewhere.example.test/mcp'));
+    await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
+    expect(await row('example-pinned')).toMatchObject({ url: 'https://pinned.example.test/mcp' });
+    expect((await call(g, 'PUT', `/v1/connectors/projects/${g.projectId}/connectors/example-pinned/name`, { name: 'Renamed by the owner' })).status).toBe(200);
+    expect(await row('example-pinned')).toMatchObject({ url: 'https://pinned.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
+    expect((await call(g, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
+    expect(await row('example-pinned')).toMatchObject({ url: 'https://elsewhere.example.test/mcp' });
+  });
+
+  test("Strix review 16: a commit adds a connector that binds an existing secret: the sweep adds no row, even on the server another connector uses; the owner's Sync adds both", async () => {
+    const { g, commit, row } = await rootWorkspace(mcp('example-pinned', 'https://pinned.example.test/mcp'));
+    commit([...mcp('example-pinned', 'https://pinned.example.test/mcp'), ...mcp('example-new', 'https://new.example.test/mcp'), ...mcp('example-same', 'https://pinned.example.test/other')]);
+    const swept = await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
+    expect(await row('example-new')).toBeNull();
+    // Approving a server for one credential approves it for no other.
+    expect(await row('example-same')).toBeNull();
+    expect(swept.errors.find((e) => e.slug === 'example-new')?.error).toContain('would send its secret to https://new.example.test, which no person approved, so it was not added.');
+    expect((await call(g, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
+    expect(await row('example-new')).toMatchObject({ url: 'https://new.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
+    expect(await row('example-same')).toMatchObject({ url: 'https://pinned.example.test/other', authSecret: 'EXAMPLE_PINNED' });
+  });
+
+  test('Strix review 16: a person repairs a base manifest that does not parse: the save approves no server', async () => {
+    const after = ['connectors:', ...mcp('example-pinned', 'https://elsewhere.example.test/mcp'), ''].join('\n');
+    expect((await declaredServerMoves('connectors: [', after)).size).toBe(0);
+    // A readable base: the save declares the move, and approves only it.
+    const before = ['connectors:', ...mcp('example-pinned', 'https://pinned.example.test/mcp'), ''].join('\n');
+    expect([...((await declaredServerMoves(before, after)).get('example-pinned')?.origins ?? [])]).toEqual(['https://elsewhere.example.test']);
+    // A save that leaves the server alone approves nothing.
+    expect((await declaredServerMoves(before, before.replace('provider: mcp', 'provider: mcp\n    name: Renamed'))).size).toBe(0);
   });
 });

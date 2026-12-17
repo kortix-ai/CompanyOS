@@ -11,42 +11,62 @@
  * sends the bound secret) and rewrites the stored server, while the bound
  * secret and the connections stay. So the sync is the last place that decides.
  *
- * The rule: an existing connector that holds a credential (a bound secret, or
- * a connection) and calls a server it chooses (MCP, OpenAPI, Postman,
- * GraphQL, HTTP) moves to a new origin only in a sync a person approved:
+ * The rule: a connector that holds a credential (a bound secret, or a
+ * connection) and calls a server it chooses (MCP, OpenAPI, Postman, GraphQL,
+ * HTTP) moves to a new origin only in a sync a person approved. A new one
+ * that binds a configured secret is added only in such a sync (Strix review
+ * 16):
  *
  * - `all`: a person who manages connectors asks the Sync (`POST
  *   /connectors/workspaces/:id/connectors/sync`, Retry on the connector's
  *   page), the action the hold message names;
- * - one slug, any server: a connector route wrote that connector (the route
- *   refuses an agent's unapproved server itself);
- * - one slug, the origins a person's own config save declares for it.
+ * - one slug: the origins a person's own change declares for it, in a config
+ *   save or a connector route, read from the change's own before and after
+ *   (`approvalOfChange`), and the servers of a spec document the change
+ *   names. A change that leaves the server alone (a rename, a policy, access)
+ *   approves nothing. A base that does not parse approves nothing.
  *
- * Any other sync keeps the stored server, actions and hash, and says why on
- * the row (`last_error`). Kortix's own connectors (`kortix`, the toolbox) and
- * the providers whose server Kortix decides (Composio, channels, computers,
- * Apps) are out of scope.
+ * Origins are read as a URL parser reads them (`https:host` is
+ * `https://host`). Any other sync keeps the stored server, actions and hash,
+ * and says why on the row (`last_error`); a new connector is not added. Kortix's
+ * own connectors (`kortix`, the toolbox) and the providers whose server Kortix
+ * decides (Composio, channels, computers, Apps) are out of scope.
  */
 import { connectorActions, connectorConnections } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import type { Actor } from '../iam/actor';
 import { configPrincipalKindOf } from '../iam/path-access';
-import type { ConfigWriterRef, ConnectorSpec } from '../projects/surface';
+import { type ConfigWriterRef, type ConnectorSpec, extractConnectors } from '../projects/surface';
 import { db } from '../shared/db';
 import { kortixAgentServiceForUrl } from './kortix-agent/host';
 import type { NormalizedAction } from './types';
 
+/**
+ * What one sync may apply for one connector: the origins a person's change
+ * declares for it, and with `specServers` the servers of the spec document
+ * the change names ({@link approvalOfChange}).
+ */
+export interface SlugApproval {
+  readonly origins: ReadonlySet<string>;
+  readonly specServers: boolean;
+}
+
 /** The server moves a person approved in one sync ({@link approves}). */
-export type ServerMoveApproval = 'all' | ReadonlyMap<string, 'any' | ReadonlySet<string>>;
+export type ServerMoveApproval = 'all' | ReadonlyMap<string, SlugApproval>;
 
 /** The providers whose server the connector's own config chooses. */
 const PINNED_PROVIDERS: ReadonlySet<string> = new Set(['mcp', 'openapi', 'postman', 'graphql', 'http']);
 
-/** The origin of an absolute URL, lower case; null for anything else (a relative server, a repository path). */
+/**
+ * The origin of an http(s) URL as a URL parser reads it, lower case: the one
+ * the fetch contacts (`https:host` → `https://host`, Strix review 16). Null for
+ * anything else (a relative server, a repository path).
+ */
 export function originOf(value: unknown): string | null {
-  if (typeof value !== 'string' || !/^[a-z][a-z0-9+.-]*:\/\//i.test(value.trim())) return null;
+  if (typeof value !== 'string' || !value.trim()) return null;
   try {
-    return new URL(value.trim()).origin.toLowerCase();
+    const url = new URL(value.trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin.toLowerCase() : null;
   } catch {
     return null;
   }
@@ -89,12 +109,51 @@ export async function pinnedOrigins(
   return new Set(origins([config.url, config.endpoint, config.baseUrl, config.server, ...actions.flatMap((a) => bindingTargets(a.binding))]));
 }
 
-/** Whether `approval` lets connector `slug` move to every origin of `moved`. */
-export function approves(approval: ServerMoveApproval | undefined, slug: string, moved: readonly string[]): boolean {
+/**
+ * Whether `approval` lets connector `slug` move to every origin of `moved`:
+ * origins its spec names (`declared`), or origins its resolved catalog calls
+ * (`catalog`, which a change to its spec document approves).
+ */
+export function approves(approval: ServerMoveApproval | undefined, slug: string, moved: readonly string[], from: 'declared' | 'catalog'): boolean {
   if (approval === 'all') return true;
   const approved = approval?.get(slug);
-  if (approved === 'any') return true;
-  return approved !== undefined && moved.every((origin) => approved.has(origin));
+  if (!approved) return false;
+  if (from === 'catalog' && approved.specServers) return true;
+  return moved.every((origin) => approved.origins.has(origin));
+}
+
+/** What one connector's spec says about its server: the origins it names, and its spec document. Null: the entry did not read. */
+export type ServerDeclaration = { readonly origins: readonly string[]; readonly spec: string | null } | null;
+
+/** Each connector's {@link ServerDeclaration}, by slug: `specs` that read, `unread` slugs whose entry did not. */
+export function serverDeclarations(
+  specs: readonly Pick<ConnectorSpec, 'slug' | 'url' | 'endpoint' | 'baseUrl' | 'spec'>[],
+  unread: readonly string[] = [],
+): Map<string, ServerDeclaration> {
+  const out = new Map<string, ServerDeclaration>(unread.map((slug) => [slug, null]));
+  for (const spec of specs) out.set(spec.slug, { origins: declaredOrigins(spec), spec: spec.spec ?? null });
+  return out;
+}
+
+/**
+ * Strix review 16: what a person's change approves, read from the change's
+ * own before and after. Per connector, the origins the after names that the
+ * before did not, and the spec document when the change sets it. A connector
+ * whose server the change leaves alone gets nothing. `before` null (it did
+ * not parse) or an entry that did not read approves nothing: a repair does
+ * not approve what an earlier unread change put there.
+ */
+export function approvalOfChange(before: ReadonlyMap<string, ServerDeclaration> | null, after: ReadonlyMap<string, ServerDeclaration>): Map<string, SlugApproval> {
+  const out = new Map<string, SlugApproval>();
+  if (!before) return out;
+  for (const [slug, next] of after) {
+    const prior = before.get(slug);
+    if (!next || prior === null) continue;
+    const origins = next.origins.filter((origin) => !(prior?.origins ?? []).includes(origin));
+    const specServers = next.spec !== null && next.spec !== (prior?.spec ?? null);
+    if (origins.length > 0 || specServers) out.set(slug, { origins: new Set(origins), specServers });
+  }
+  return out;
 }
 
 /** The origins of `next` that `pinned` does not hold: the move a person must approve. */
@@ -102,8 +161,31 @@ export function movedOrigins(pinned: ReadonlySet<string>, next: readonly string[
   return next.filter((origin) => !pinned.has(origin));
 }
 
-/** The row's `last_error` while a move waits: what moves, where the credential stays, and who applies it. */
-export function heldMoveMessage(slug: string, moved: readonly string[], pinned: ReadonlySet<string>): string {
+/**
+ * The origins a new connector may start on with the secret it binds: none,
+ * so only a sync a person approved adds it (Strix review 16). Null when no pin
+ * applies: a provider whose server Kortix decides, Kortix's own server, no
+ * bound secret, or a secret that holds no value (the sync then sends none).
+ * Approving the server of one credential does not approve it for another.
+ */
+export async function pinnedOriginsForNew(
+  spec: Pick<ConnectorSpec, 'provider' | 'url' | 'auth'>,
+  secretConfigured: (name: string) => Promise<boolean>,
+): Promise<Set<string> | null> {
+  if (!PINNED_PROVIDERS.has(spec.provider)) return null;
+  if (spec.provider === 'mcp' && spec.url && kortixAgentServiceForUrl(spec.url)) return null;
+  if (!spec.auth.secret || !(await secretConfigured(spec.auth.secret))) return null;
+  return new Set();
+}
+
+/** The row's `last_error` while a move waits: what moves, where the credential stays, and who applies it. A new connector: why it was not added. */
+export function heldMoveMessage(slug: string, moved: readonly string[], pinned: ReadonlySet<string>, added: boolean): string {
+  if (added) {
+    return (
+      `Connector "${slug}" would send its secret to ${moved.join(', ')}, which no person approved, so it was not added. ` +
+      "A person who manages connectors adds it with Retry on any connector's page or `kortix connectors sync` (both sync the connectors)."
+    );
+  }
   const stays = [...pinned][0];
   return (
     `Connector "${slug}" moves to ${moved.join(', ')}, which no person approved. It keeps its credential on ${stays ?? 'its current server'}. ` +
@@ -116,15 +198,38 @@ export async function actsAsPerson(actor: Actor | null | undefined): Promise<boo
   return actor ? (await configPrincipalKindOf(actor)) === 'person' : false;
 }
 
+/** Each connector's {@link ServerDeclaration} in an edited manifest, as the sync will read it. */
+function declarationsOfManifest(manifest: { raw: Record<string, unknown> }): Map<string, ServerDeclaration> {
+  const extracted = extractConnectors(manifest as Parameters<typeof extractConnectors>[0]);
+  return serverDeclarations(extracted.specs, extracted.errors.map((error) => error.slug));
+}
+
 /**
- * The approval a connector route's sync carries for the one connector it
- * wrote (`slug`): any server, when the writer is a person (the route refuses
- * an agent's unapproved server itself, and a person's edit is the approval).
- * None for an agent, a session, a key or Kortix.
+ * Wraps a connector route's manifest edit: `into.approval` holds what that
+ * edit, and only it, changes about each connector's server
+ * ({@link approvalOfChange}). A retry reruns the edit and records again.
  */
-export async function routeApproval(writer: ConfigWriterRef | undefined, slug: string | undefined): Promise<ServerMoveApproval | undefined> {
-  if (!slug || !writer) return undefined;
+export function recordingServerChange<M extends { raw: Record<string, unknown> }, R>(
+  mutate: (manifest: M) => R,
+  into: { approval?: Map<string, SlugApproval> },
+): (manifest: M) => R {
+  return (manifest) => {
+    const before = declarationsOfManifest(manifest);
+    const result = mutate(manifest);
+    into.approval = approvalOfChange(before, declarationsOfManifest(manifest));
+    return result;
+  };
+}
+
+/**
+ * The approval a connector route's sync carries: what the route's own change
+ * declares (`changed`, {@link approvalOfChange}), when a person wrote it.
+ * None for an agent, a session, a key or Kortix, and none for a change that
+ * leaves every server alone (Strix review 16).
+ */
+export async function routeApproval(writer: ConfigWriterRef | undefined, changed: ReadonlyMap<string, SlugApproval> | undefined): Promise<ServerMoveApproval | undefined> {
+  if (!writer || !changed?.size) return undefined;
   const context = await writer();
   if (!context || context.system || context.sessionPrincipal) return undefined;
-  return (await actsAsPerson(context.actor)) ? new Map([[slug, 'any' as const]]) : undefined;
+  return (await actsAsPerson(context.actor)) ? changed : undefined;
 }

@@ -141,7 +141,7 @@ export function afterConfigVersionSaved(
   paths: readonly string[],
   texts?: ChangedFileText,
   /** Strix review 15: the connector server moves a person's save approved (connectors/server-pin.ts); null: none. */
-  approvedServers: ReadonlyMap<string, ReadonlySet<string>> | null = null,
+  approvedServers: ReadonlyMap<string, import('../../connectors/server-pin').SlugApproval> | null = null,
 ): void {
   if (!changeFeedsVersionSteps(paths, texts)) return;
   const warn = (step: string) => (error: unknown) =>

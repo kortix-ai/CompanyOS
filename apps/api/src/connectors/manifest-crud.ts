@@ -28,10 +28,11 @@ import { resolveFeatureFlag } from '../feature-flags/registry';
 import { defaultConnectionIdForConnector, upsertCredential, upsertOAuth2Credential } from './credentials';
 import { readableSync } from './readable-sync';
 import { rematerializeCatalogAfterCredentialUpdate, syncProjectConnectors } from './sync';
-import { routeApproval } from './server-pin';
+import { recordingServerChange, routeApproval, type SlugApproval } from './server-pin';
 import {
   type CrudResult,
   type EditableManifest,
+  type ManifestMutationResult,
   loadRow,
   mutateProjectConnectorManifest,
   mutateManifestWithRetry,
@@ -243,12 +244,13 @@ export async function upsertConnectorInManifest(
     }
   }
 
-  const result = await upsertConnectorInManifestWithRetry(gitProject, draft, options.alsoMutate, options.writer);
+  const changed: { approval?: Map<string, SlugApproval> } = {};
+  const result = await upsertConnectorInManifestWithRetry(gitProject, draft, options.alsoMutate, options.writer, changed);
   if (!result.ok) return result;
   await options.beforeSync?.();
 
-  // Strix review 15: a person's add or edit of this connector approves its server move (server-pin.ts).
-  const approved = await routeApproval(options.writer, draft.slug);
+  // Strix reviews 15 and 16: a person's add or edit approves the servers it sets for this connector, and nothing else (server-pin.ts).
+  const approved = await routeApproval(options.writer, changed.approval);
   const sync = await syncProjectConnectors(projectId, accountId, { onlySlugs: new Set([draft.slug]), ...(approved ? { serverMovesApproved: approved } : {}) });
   return { ok: true, sync: await readableSync(sync, projectId, async () => (await options.writer?.())?.actor) };
 }
@@ -258,11 +260,13 @@ async function upsertConnectorInManifestWithRetry(
   draft: ConnectorDraft,
   alsoMutate?: ConnectorWriteOptions['alsoMutate'],
   writer?: ConfigWriterRef,
+  /** Filled with what the edit changes about the connector's server (`recordingServerChange`). */
+  changed: { approval?: Map<string, SlugApproval> } = {},
 ): Promise<CrudResult> {
   return mutateManifestWithRetry(
     project,
     `the connector ${draft.slug} was being updated`,
-    (manifest) => {
+    recordingServerChange((manifest: EditableManifest): ManifestMutationResult => {
       const current = Array.isArray(manifest.raw.connectors)
         ? (manifest.raw.connectors as Record<string, unknown>[])
         : [];
@@ -289,7 +293,7 @@ async function upsertConnectorInManifestWithRetry(
         ok: true,
         commitMessage: `chore: ${idx >= 0 ? 'update' : 'add'} connector ${draft.slug}`,
       };
-    },
+    }, changed),
     writer,
   );
 }

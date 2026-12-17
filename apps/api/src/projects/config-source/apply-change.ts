@@ -1081,7 +1081,7 @@ async function applyToVolume(
         const owner = ownerCaller(actor, opts);
         const approved =
           owner !== null && owner !== 'system'
-            ? await (await import('./creator-reach')).declaredServerMoves(before.manifest?.content ?? null, compiled.manifest?.content ?? null)
+            ? await (await import('./creator-reach')).declaredServerMoves(before.manifest?.content ?? null, compiled.manifest?.content ?? null, before.valid)
             : null;
         await afterSave(cv, result, record, planned, manifestPath, opts, on.id === base.id ? atBase : null, approved);
         // `path_access` on, or a seeded workspace with it off: the config grants follow what the change added, removed or renamed (A2.3, AD19, T16).
@@ -2985,7 +2985,7 @@ async function afterSave(
   /** Each changed path's state in the version the save landed on; null when that is not the change's base (unknown). */
   atBase: Map<string, FileState | null> | null,
   /** The connector server moves a person's save approved (`declaredServerMoves`); null: none. */
-  approvedServers: ReadonlyMap<string, ReadonlySet<string>> | null = null,
+  approvedServers: ReadonlyMap<string, import('../../connectors/server-pin').SlugApproval> | null = null,
 ): Promise<void> {
   const projectId = cv.projectId!;
   const version = result.version;

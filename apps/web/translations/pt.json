@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "O acesso aos segredos está indisponível",
       "unavailableDescription": "A seleção atual de segredos permanece inalterada.",
-      "useProjectDefault": "Usar o padrão do espaço de trabalho",
+      "useProjectDefault": "Usar o padrão do agente",
       "empty": "Nenhum segredo está disponível para este agente.",
-      "loading": "A carregar segredos…"
+      "loading": "A carregar segredos…",
+      "yours": "Seu"
     },
     "connectors": {
       "unavailableTitle": "O acesso aos conectores está indisponível",
@@ -4338,6 +4339,17 @@
       "trialDescription": "Seus colegas compartilham os agentes, skills e a memória deste workspace. Cada um recebe um e-mail quando seu teste grátis começar.",
       "heldMeta": "Recebe um e-mail quando seu teste começar",
       "added": "Adicionado"
+    },
+    "name": {
+      "title": "Dê um nome ao seu workspace",
+      "description": "Sua equipe vê este nome. Você pode alterá-lo depois nas configurações.",
+      "label": "Nome do workspace",
+      "saveFailed": "Não foi possível renomear o workspace. {reason}",
+      "validation": {
+        "nameRequired": "O nome é obrigatório",
+        "nameCharacters": "Use somente letras, números, espaços, hífens, sublinhados ou pontos",
+        "nameTooLong": "O nome deve ter no máximo {max} caracteres"
+      }
     },
     "finish": {
       "cta": "Abrir workspace",
@@ -14942,6 +14954,7 @@
       "text765544af41fd": "Criar espaço de trabalho e instalar",
       "text765b240c2900": "Negar — nada concedido.",
       "text765f388e2ce6": "Quais ferramentas este agente pode chamar. Permitir executa imediatamente, Perguntar pausa para sua aprovação e Negar bloqueia.",
+      "textecb48af54c2d": "Quais ferramentas este agente pode chamar. Permitir executa imediatamente, Perguntar pausa para sua aprovação e Bloquear impede a execução.",
       "text7673a45d3385": "Não foi possível excluir o segredo",
       "text76768949196e": "Seção SAML Certificates com o App Federation Metadata Url",
       "text7689a34422be": "Orçamento excedido",
@@ -24276,9 +24289,25 @@
     "resultDerived": "A Kortix decide quem pode abrir esta pasta.",
     "ownFolder": "Pasta própria",
     "level": {
+      "list": "Pode listar",
       "read": "Pode ver",
       "write": "Pode editar",
-      "manage": "Pode compartilhar"
+      "manage": "Pode gerenciar"
+    },
+    "configLevel": {
+      "list": "Pode listar",
+      "read": "Pode ver e propor alterações",
+      "write": "Pode editar e mesclar sem aprovação",
+      "manage": "Pode gerenciar"
+    },
+    "listed": {
+      "mark": "Pode listar",
+      "hint": "Apenas o nome. Peça acesso pelo menu.",
+      "title": "Pedir acesso a {name}",
+      "fileDescription": "Você vê o nome deste arquivo, mas não pode abri-lo. Quem o gerencia pode dar acesso.",
+      "folderDescription": "Você vê os nomes nesta pasta, mas não pode abrir o conteúdo. Quem a gerencia pode dar acesso.",
+      "requestAccess": "Pedir acesso",
+      "close": "Fechar"
     },
     "addAccess": "Adicionar um agente",
     "notGrantable": "Esta pasta sustenta a estrutura e não pode ser compartilhada. Compartilhe uma pasta dentro dela.",
@@ -24381,7 +24410,7 @@
       "addPeopleAgents": "Adicionar pessoas, equipes ou agentes",
       "addPeople": "Adicionar pessoas ou equipes",
       "resultSpecific": "{count, plural, one {Os gestores do espaço de trabalho e o item escolhido podem abrir esta pasta.} other {Os gestores do espaço de trabalho e os # itens escolhidos podem abrir esta pasta.}}",
-      "viewOnly": "Somente quem pode compartilhar isto pode mudar quem tem acesso.",
+      "viewOnly": "Somente quem pode gerenciar isto pode mudar quem tem acesso.",
       "noAccess": "Sem acesso",
       "everyone": "Todos no espaço de trabalho",
       "everyoneAgentsMeta": "Somente os agentes que cada pessoa pode usar",
@@ -24396,14 +24425,15 @@
       "panelConfigDescription": "Pessoas, equipes e agentes com acesso chegam a isto e a tudo o que há dentro. Todos no espaço de trabalho recebem o nível de acesso geral.",
       "panelDescription": "Pessoas, equipes e agentes com acesso recebem esta pasta e tudo o que há dentro.",
       "agentsLevel": {
-        "read": "Pode ver os agentes que usa",
-        "write": "Pode editar os agentes que usa",
-        "manage": "Pode compartilhar os agentes que usa"
+        "list": "Pode listar os agentes que usa",
+        "read": "Pode ver os agentes que usa e propor alterações",
+        "write": "Pode editar os agentes que usa e mesclar sem aprovação",
+        "manage": "Pode gerenciar os agentes que usa"
       },
       "titleAgentUsers": "Quem pode usar {agent}: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Somente quem pode compartilhar isto pode mudar quem tem acesso.",
+      "share_needs_manage": "Somente quem pode gerenciar isto pode mudar quem tem acesso.",
       "level_insufficient": "Seu acesso aqui não permite esta alteração.",
       "principal_not_accepted": "Isto não pode ser compartilhado com esse tipo de membro.",
       "session_cannot_share": "Uma sessão não pode mudar quem tem acesso. Mude aqui, em Arquivos.",
@@ -26228,12 +26258,12 @@
       "colorCustom": "Cor personalizada",
       "ruleAllow": "Permitir",
       "ruleAsk": "Perguntar",
-      "ruleDeny": "Negar",
+      "ruleDeny": "Bloquear",
       "ruleCustom": "Regras",
-      "approvalTitle": "Regras de aprovação",
+      "approvalTitle": "Permissões de ferramentas",
       "approvalAsk": "{count, plural, one {# ferramenta pergunta} other {# ferramentas perguntam}} antes de executar.",
-      "approvalDenied": "{list} é negado.",
-      "approvalNone": "Sem regras de aprovação. Cada ferramenta segue o padrão do ambiente.",
+      "approvalDenied": "Bloqueado: {list}.",
+      "approvalNone": "Sem regras. Cada ferramenta executa sem perguntar.",
       "editRules": "Editar regras",
       "hideRules": "Ocultar regras",
       "addConnector": "Adicionar conector",
@@ -27811,7 +27841,7 @@
     "emptyProjectExtensions": "Nenhuma extensão do espaço de trabalho. Registre uma em extensions no kortix.yaml.",
     "allBut": "Todos menos {count}",
     "allExcept": "Todos exceto {list}",
-    "rulesTitle": "Regras de aprovação",
+    "rulesTitle": "Regras",
     "builtinOn": "{on} of {total} on",
     "toolsAccess": "Acesso a ferramentas deste agente",
     "emptyProjectTools": "Nenhuma ferramenta no espaço de trabalho. Registre uma em tools no kortix.yaml.",
@@ -31503,9 +31533,6 @@
     "none": "Nenhum dos seus arquivos",
     "choose": "Escolher arquivos…",
     "picked": "{count} escolhidos",
-    "chipAll": "Seus arquivos: todos",
-    "chipNone": "Seus arquivos: nenhum",
-    "chipPicked": "Seus arquivos: {count} escolhidos",
     "pickerTitle": "Escolha seus arquivos",
     "pickerSessionDescription": "Esta sessão vê só o que você escolher. Memory sempre fica.",
     "pickerAgentDescription": "As sessões que você inicia com {agent} veem só o que você escolher. Memory sempre fica.",
@@ -31524,7 +31551,12 @@
     "retry": "Tentar novamente",
     "sectionTitle": "Suas sessões",
     "rowHelp": "Seu próprio padrão para as sessões que você inicia. Memory sempre fica.",
-    "savedToast": "Padrão salvo"
+    "savedToast": "Padrão salvo",
+    "rowDescription": "Quais arquivos seus esta sessão vê. Fica fixo quando a sessão começa. Memory sempre fica.",
+    "noneHint": "Só a visão própria do agente",
+    "allHint": "Tudo na sua pasta",
+    "chooseHint": "Só os arquivos e pastas que você escolher",
+    "resetDefault": "Voltar ao padrão do agente"
   },
   "grantRequests": {
     "title": "{count, plural, one {# pedido de acesso} other {# pedidos de acesso}}",

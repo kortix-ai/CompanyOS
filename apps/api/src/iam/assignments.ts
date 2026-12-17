@@ -139,7 +139,7 @@ export const SYSTEM_ACTOR = Symbol('kortix.iam.system-actor');
 
 /** The system roles a `folder` object grant carries (the project's Files). Like
  *  `agent-user`, they hold no permissions; the level is the role. */
-export const FOLDER_ROLE_KEYS: ReadonlySet<string> = new Set(['folder-reader', 'folder-writer', 'folder-manager']);
+export const FOLDER_ROLE_KEYS: ReadonlySet<string> = new Set(['folder-lister', 'folder-reader', 'folder-writer', 'folder-manager']);
 
 /**
  * Decision AD40 (Drive-style general access, PR6f): the system roles a `role`

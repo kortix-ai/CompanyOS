@@ -1735,9 +1735,10 @@ const catalog = {
     "secrets": {
       "unavailableTitle": "Secret access is unavailable",
       "unavailableDescription": "The current secret selection stays unchanged.",
-      "useProjectDefault": "Use the workspace default",
+      "useProjectDefault": "Use the agent default",
       "empty": "No secrets are available for this agent.",
-      "loading": "Loading secrets…"
+      "loading": "Loading secrets…",
+      "yours": "Yours"
     },
     "connectors": {
       "unavailableTitle": "Connector access is unavailable",
@@ -2603,6 +2604,17 @@ const catalog = {
       "trialDescription": "Teammates share this workspace's agents, skills and memory. Each one gets an email once your free trial starts.",
       "heldMeta": "Gets an email once your trial starts",
       "added": "Added"
+    },
+    "name": {
+      "title": "Name your workspace",
+      "description": "Your team sees this name. You can change it later in Settings.",
+      "label": "Workspace name",
+      "saveFailed": "Could not rename the workspace. {reason}",
+      "validation": {
+        "nameRequired": "Name is required",
+        "nameCharacters": "Use only letters, numbers, spaces, hyphens, underscores or dots",
+        "nameTooLong": "Name must be {max} characters or fewer"
+      }
     },
     "finish": {
       "cta": "Open workspace",
@@ -4512,6 +4524,7 @@ const catalog = {
       "text764d25f38250": "Workspace · Members",
       "text765b240c2900": "Deny — nothing granted.",
       "text765f388e2ce6": "Which tools this agent may call. Allow runs it straight away, Ask pauses for your approval, Deny blocks it.",
+      "textecb48af54c2d": "Which tools this agent may call. Allow runs it straight away, Ask pauses for your approval, Block stops it.",
       "text7673a45d3385": "Could not delete secret",
       "text7689a34422be": "Budget exceeded",
       "text768b4b146c74": "Read the Markdown representation of a Kortix public page.",
@@ -8879,9 +8892,25 @@ const catalog = {
     "resultDerived": "Kortix decides who can open this folder.",
     "ownFolder": "Their own folder",
     "level": {
+      "list": "Can list",
       "read": "Can view",
       "write": "Can edit",
-      "manage": "Can share"
+      "manage": "Can manage"
+    },
+    "configLevel": {
+      "list": "Can list",
+      "read": "Can view and propose changes",
+      "write": "Can edit and merge without approval",
+      "manage": "Can manage"
+    },
+    "listed": {
+      "mark": "Can list",
+      "hint": "Name only. Request access from its menu.",
+      "title": "Request access to {name}",
+      "fileDescription": "You can see this file's name but not open it. Anyone who manages it can grant access.",
+      "folderDescription": "You can see the names in this folder but not open its content. Anyone who manages it can grant access.",
+      "requestAccess": "Request access",
+      "close": "Close"
     },
     "addAccess": "Add an agent",
     "notGrantable": "This folder holds the tree together and can't be shared. Share a folder inside it.",
@@ -8984,7 +9013,7 @@ const catalog = {
       "addPeopleAgents": "Add people, teams or agents",
       "addPeople": "Add people or teams",
       "resultSpecific": "{count, plural, one {Workspace managers and the one you picked can open this folder.} other {Workspace managers and the # you picked can open this folder.}}",
-      "viewOnly": "Only someone who can share this can change who has access.",
+      "viewOnly": "Only someone who can manage this can change who has access.",
       "noAccess": "No access",
       "everyone": "Everyone in the workspace",
       "everyoneAgentsMeta": "Only the agents each person may use",
@@ -8999,14 +9028,15 @@ const catalog = {
       "panelConfigDescription": "People, teams and agents with access reach this and everything in it. Everyone in the workspace gets the general access level.",
       "panelDescription": "People, teams and agents with access get this folder and everything in it.",
       "agentsLevel": {
-        "read": "Can view the agents they use",
-        "write": "Can edit the agents they use",
-        "manage": "Can share the agents they use"
+        "list": "Can list the agents they use",
+        "read": "Can view and propose changes to the agents they use",
+        "write": "Can edit the agents they use and merge without approval",
+        "manage": "Can manage the agents they use"
       },
       "titleAgentUsers": "Everyone who may use {agent}: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Only someone who can share this can change who has access.",
+      "share_needs_manage": "Only someone who can manage this can change who has access.",
       "level_insufficient": "Your access here doesn't allow this change.",
       "principal_not_accepted": "This can't be shared with that kind of member.",
       "session_cannot_share": "A session can't change who has access. Change it here in Files.",
@@ -9425,12 +9455,12 @@ const catalog = {
       "colorCustom": "Custom color",
       "ruleAllow": "Allow",
       "ruleAsk": "Ask",
-      "ruleDeny": "Deny",
+      "ruleDeny": "Block",
       "ruleCustom": "Rules",
-      "approvalTitle": "Approval rules",
-      "approvalAsk": "{count, plural, one {# tool asks} other {# tools ask}} before it runs.",
-      "approvalDenied": "{list} is denied.",
-      "approvalNone": "No approval rules. Every tool follows the runtime default.",
+      "approvalTitle": "Tool permissions",
+      "approvalAsk": "{count, plural, one {# tool asks before it runs.} other {# tools ask before they run.}}",
+      "approvalDenied": "Blocked: {list}.",
+      "approvalNone": "No rules. Every tool runs without asking.",
       "editRules": "Edit rules",
       "hideRules": "Hide rules",
       "addConnector": "Add connector",
@@ -11920,7 +11950,7 @@ const catalog = {
     "emptyProjectExtensions": "No workspace extensions. Register one under extensions in kortix.yaml.",
     "allBut": "All but {count}",
     "allExcept": "All except {list}",
-    "rulesTitle": "Approval rules",
+    "rulesTitle": "Rules",
     "builtinOn": "{on} of {total} on",
     "toolsAccess": "Tool access for this agent",
     "emptyProjectTools": "No workspace tools. Register one under tools in kortix.yaml.",
@@ -14290,9 +14320,6 @@ const catalog = {
     "none": "None of your files",
     "choose": "Choose files…",
     "picked": "{count} picked",
-    "chipAll": "Your files: all",
-    "chipNone": "Your files: none",
-    "chipPicked": "Your files: {count} picked",
     "pickerTitle": "Choose your files",
     "pickerSessionDescription": "This session sees only what you pick. Memory always stays.",
     "pickerAgentDescription": "Sessions you start with {agent} see only what you pick. Memory always stays.",
@@ -14311,7 +14338,12 @@ const catalog = {
     "retry": "Try again",
     "sectionTitle": "Your sessions",
     "rowHelp": "Your own default for sessions you start. Memory always stays.",
-    "savedToast": "Default saved"
+    "savedToast": "Default saved",
+    "rowDescription": "Which of your own files this session sees. Fixed once the session starts. Memory always stays.",
+    "noneHint": "Only the agent's own view",
+    "allHint": "Everything in your folder",
+    "chooseHint": "Only the files and folders you pick",
+    "resetDefault": "Reset to agent default"
   },
   "grantRequests": {
     "title": "{count, plural, one {# access request} other {# access requests}}",

@@ -78,6 +78,15 @@ function startApi() {
       }
       if (req.method === 'GET' && url.pathname === `${drivePath}/access`) {
         const path = url.searchParams.get('path');
+        // Names another member chose, with terminal escape sequences and a line break in them.
+        if (path === HOSTILE) {
+          return Response.json({
+            path: `${HOSTILE}/\x1b[2Jsub`,
+            access: 'list',
+            grantable: false,
+            grants: [{ grantId: 'grant-h', path: `/\x1b]0;title\x07Top`, inherited: true, system: false, principalType: 'agent', principalId: 'sa-1', label: '\x1b[31mscout\nfake line', level: 'read' }],
+          });
+        }
         if (path === PATH && pathAccess) {
           return Response.json({
             path,
@@ -127,8 +136,24 @@ function startApi() {
           grants: [{ grantId: 'grant-f', path, inherited: false, system: false, principalType: 'agent', principalId: 'sa-1', label: 'scout', level: 'write' }],
         });
       }
+      if (req.method === 'GET' && url.pathname === `${drivePath}/files` && url.searchParams.get('path') === HOSTILE) {
+        return Response.json({
+          access: 'list',
+          entries: [
+            { path: `${HOSTILE}/red.md`, name: '\x1b[31mred.md', type: 'file', size: 0, mtime: 0, access: 'list' },
+            { path: `${HOSTILE}/two.md`, name: 'two\nlines.md', type: 'file', size: 0, mtime: 0, access: '\x1b[2Jlist' },
+          ],
+        });
+      }
       // A 403 with no code of its own: a write below write, and a read the API refuses.
       if (url.searchParams.get('path') === '/Locked/x.md') return Response.json({ error: 'Forbidden' }, { status: 403 });
+      // "Can list" (AD82): the name shows, a read answers 403 list_only with the request to send.
+      if (url.searchParams.get('path') === LISTED) return Response.json(LIST_ONLY, { status: 403 });
+      // A listed name another member chose, with a line break and an escape sequence.
+      if (url.searchParams.get('path') === HOSTILE_LISTED) {
+        const ask = `kortix access ask folder ${DRIVE_ID}:${HOSTILE_LISTED} --level read --reason "<why>"`;
+        return Response.json({ ...LIST_ONLY, message: `You can see ${HOSTILE_LISTED} in the list but not open it. Ask for access: ${ask}`, ask }, { status: 403 });
+      }
       // A save, a move and a delete in the config tree that the writer may only suggest: 202, the held answer.
       if (req.method === 'PUT' && url.pathname === `${drivePath}/files/content`) return Response.json(HELD, { status: 202 });
       if (req.method === 'POST' && url.pathname === `${drivePath}/files/move`) return Response.json(HELD, { status: 202 });
@@ -137,6 +162,20 @@ function startApi() {
     },
   });
 }
+
+const LISTED = '/Sales/plan.md';
+/** A folder whose entry names and grant labels carry terminal escape sequences. */
+const HOSTILE = '/Shared';
+const HOSTILE_LISTED = '/Shared/a\n✓  fake\x1b[2J.md';
+const LIST_ASK = `kortix access ask folder ${DRIVE_ID}:${LISTED} --level read --reason "<why>"`;
+const LIST_ONLY = {
+  error: true,
+  message: `You can see ${LISTED} in the list but not open it. Ask for access: ${LIST_ASK}`,
+  status: 403,
+  code: 'list_only',
+  request_access: { resource_type: 'folder', resource_id: `${DRIVE_ID}:${LISTED}`, level: 'read' },
+  ask: LIST_ASK,
+};
 
 async function runCli(args: string[], extraEnv: Record<string, string> = {}) {
   const proc = Bun.spawn({
@@ -286,8 +325,23 @@ describe('kortix drive share', () => {
     const off = await runCli(['drive', 'share', '/Sales', '--everyone']);
     expect([off.code, errors(off.stderr)]).toEqual([
       1,
-      '✗  General access is set on a config path (/Config and below) once Drive-style access is on for this workspace; share /Sales with an agent (--agent <name>).',
+      '✗  General access is set on a config path (/Config and below), and on a Files folder at list only (--everyone --level list), once Drive-style access is on for this workspace; share /Sales with an agent (--agent <name>).',
     ]);
+  });
+
+  test('"Can list" (AD82): --everyone --level list sets a Files folder\'s general access; list with one principal exits 2 before any call', async () => {
+    pathAccess = true;
+    const run = await runCli(['drive', 'share', '/Sales', '--everyone', '--level', 'list']);
+    expect([run.code, run.stdout.trim()]).toEqual([0, '✓  Shared /Sales with everyone in the workspace (list)']);
+    expect(shares).toEqual([{ path: '/Sales', principalType: 'workspace', level: 'list' }]);
+    const one = await runCli(['drive', 'share', '/Sales', '--agent', 'scout', '--level', 'list']);
+    expect([one.code, errors(one.stderr)]).toEqual([2, '✗  --level list is general access: pass --everyone or --role.']);
+    expect(shares).toHaveLength(1);
+  });
+
+  test('"Can list" (AD82): drive cat of an item seen by name only prints the API sentence with the kortix access ask command, exit 1', async () => {
+    const run = await runCli(['drive', 'cat', LISTED]);
+    expect([run.code, run.stdout, errors(run.stderr)]).toEqual([1, '', `✗  ${LIST_ONLY.message}`]);
   });
 
   test('usage errors exit 2 before any call: no principal, two principals, an unknown level, --write with another level', async () => {
@@ -409,5 +463,31 @@ describe('kortix drive writes held as a suggestion', () => {
     const run = await runCli(['drive', 'put', 'scout.yaml', PATH, '--json']);
     expect(run.code).toBe(3);
     expect(JSON.parse(run.stdout)).toMatchObject({ held: true, change_request: { number: 12 } });
+  });
+});
+
+describe('names another member chose, in drive ls and drive access', () => {
+  test('print each escape sequence and line break as "?": nothing recolors, clears or adds a line', async () => {
+    const ls = await runCli(['drive', 'ls', HOSTILE]);
+    expect(ls.code).toBe(0);
+    expect(ls.stdout).not.toContain('\x1b');
+    expect(ls.stdout.split('\n').map((line) => line.trimEnd())).toEqual([`  ${'?red.md'.padEnd(40)} list`, `  ${'two?lines.md'.padEnd(40)} ?list`, '']);
+    const access = await runCli(['drive', 'access', HOSTILE]);
+    expect(access.code).toBe(0);
+    expect(access.stdout).not.toContain('\x1b');
+    expect(access.stdout.split('\n').map((line) => line.trimEnd())).toEqual([
+      `  ${HOSTILE}/?sub · your access: list`,
+      `  ${'?scout?fake line'.padEnd(32)} read    grant-h (from /?Top)`,
+      '',
+    ]);
+  });
+
+  test('a "Can list" refusal of such a name is one line: the sentence and the ask command, each break and sequence as "?"', async () => {
+    const run = await runCli(['drive', 'cat', HOSTILE_LISTED]);
+    expect(run.code).toBe(1);
+    expect(run.stderr).not.toContain('\x1b');
+    expect(errors(run.stderr)).toBe(`✗  You can see /Shared/a?✓  fake?.md in the list but not open it. Ask for access: kortix access ask folder ${DRIVE_ID}:/Shared/a?✓  fake?.md --level read --reason "<why>"`);
+    // The name stays on the refusal's one line: no line of its own that reads like the CLI's.
+    expect(run.stderr.split('\n').filter((line) => line.includes('fake'))).toHaveLength(1);
   });
 });

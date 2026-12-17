@@ -303,3 +303,14 @@
     --kx-shimmer-x: 100vw;
   }
 }
+
+/* The settings page's one column (`simple_workspace`, `data-settings-one-column`
+   from ProjectAdminDashboard): every card, table and field starts on the page
+   title's edge. A settings card elsewhere hangs `sm:-mx-4` so its row text
+   meets the headings' keyline; in the one column that hang put cards and
+   tables on two left edges, so it is off there. */
+@media (width >= 40rem) {
+  [data-settings-one-column] .sm\:-mx-4 {
+    margin-inline: 0;
+  }
+}

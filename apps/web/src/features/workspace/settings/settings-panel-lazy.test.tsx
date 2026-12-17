@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
@@ -33,6 +34,14 @@ describe('SettingsPanel mount point', () => {
 
   test('renders nothing while Settings has never been opened', () => {
     useSettingsPanelStore.setState({ open: false });
-    expect(renderToStaticMarkup(<SettingsPanel projectId="p" />)).toBe('');
+    // The panel reads the project's `simple_workspace` flag, as it does under ProjectShell's providers.
+    const client = new QueryClient();
+    expect(
+      renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+          <SettingsPanel projectId="p" />
+        </QueryClientProvider>,
+      ),
+    ).toBe('');
   });
 });

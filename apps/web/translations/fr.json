@@ -672,6 +672,7 @@
       "tabsDescription": "Ouvre les sessions, artefacts et pages dans des onglets de la barre de titre.",
       "keyboardTitle": "Raccourcis clavier",
       "keyboardDescription": "La touche de modification utilisée pour changer d'onglet et chaque raccourci de l'application.",
+      "languageGroupTitle": "Langue et animations",
       "modifierKey": "Touche de modification",
       "quickEntryTitle": "Quick Entry",
       "quickEntryDescription": "Le raccourci qui ouvre la barre de saisie depuis n'importe quelle app.",
@@ -1457,6 +1458,10 @@
         "review_automation": {
           "description": "Les personnes sont prévenues des changements proposés qui attendent une revue : le 2e jour ouvré la personne qui a lancé la session, le 5e aussi les personnes qui peuvent fusionner. Environ une semaine après la dernière activité, et un jour après le dernier rappel, un changement toujours en attente est ignoré ; son travail est conservé, et Rouvrir le ramène et relance l’attente. Rien n’est jamais fusionné en raison de son ancienneté.",
           "name": "Rappels de revue"
+        },
+        "simple_workspace": {
+          "description": "Une seule page Paramètres regroupe les paramètres de l'espace de travail et vos préférences, à /settings. Le bouton Personnaliser quitte la barre latérale ; une roue dentée ouvre les Paramètres.",
+          "name": "Espace de travail simple"
         }
       },
       "channelsSwitch": {
@@ -2115,7 +2120,14 @@
     },
     "tasks": "Tâches",
     "tasksCount": "Tâches, {count} en attente",
-    "botTemplates": "Modèles d’agents"
+    "botTemplates": "Modèles d’agents",
+    "agentSwitcher": {
+      "switch": "Changer d’agent"
+    },
+    "spacesTabs": {
+      "label": "Sections de la barre latérale",
+      "reviewEmpty": "Rien ne vous attend"
+    }
   },
   "dashboard": {
     "title": "Tableau de bord",
@@ -2334,6 +2346,13 @@
       "connectionAria": "Connexion pour {connector}",
       "currentConnection": "Connexion actuelle",
       "default": "Par défaut"
+    },
+    "layers": {
+      "fromAgent": "De cet agent",
+      "fromYou": "De vous",
+      "addYourAccess": "Ajouter votre accès",
+      "fromYouHint": "S’applique à ce chat dès le prochain message.",
+      "myKortix": "My Kortix agit en votre nom. Il a accès à tout ce à quoi vous avez accès."
     }
   },
   "sessionUi": {
@@ -2699,7 +2718,8 @@
     "collapseQueue": "Réduire les messages en attente",
     "expandQueue": "Développer les messages en attente",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "Cette session a perdu sa connexion à Kortix. Démarrez une nouvelle session pour continuer."
+    "queuedDisconnected": "Cette session a perdu sa connexion à Kortix. Démarrez une nouvelle session pour continuer.",
+    "chatReachTitle": "Ce à quoi ce chat a accès"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12276,7 @@
       "text26ce5a84b480": "Échec de la révocation de la session",
       "text26eb1bc45b53": "Refus par défaut",
       "text26ecc76c0ce9": "Supprimer ce jeton ?",
-      "text26ee1166df63": "Les modifications s’appliquent au prochain prompt.",
+      "text26ee1166df63": "Les modifications s’appliquent au prochain message.",
       "text27042f4e6eca": "droite",
       "text270ba743dc3c": "Les planifications Cron et les webhooks signés démarrent des sessions Kortix sans personne présente. Chaque déclencheur indique l’agent exécuté, contient un modèle de prompt et livre le travail via une demande de changement approuvée par une personne.",
       "text271189ae389a": "Heure de début",
@@ -29376,6 +29396,7 @@
     "settings": {
       "title": "Paramètres de l'espace de travail",
       "groups": {
+        "personal": "Personnel",
         "workspace": "Espace de travail",
         "agents": "Agents",
         "automation": "Automatisation",
@@ -29465,6 +29486,7 @@
         "description": "Clés pour les scripts, la CI et les intégrations. Une clé agit en ton nom, au nom d'un agent ou d'un bot. Elle fonctionne dans ce workspace, sauf si tu choisis tous tes workspaces.",
         "newKey": "Nouvelle clé",
         "count": "{count, plural, one {# clé} other {# clés}}",
+        "appCount": "{count, plural, one {# application} other {# applications}}",
         "emptyTitle": "Aucune clé d'API",
         "emptyDescription": "Créez une clé pour un script, une tâche de CI ou une intégration.",
         "actsAs": "Agit en tant que",
@@ -29499,7 +29521,22 @@
         "accessCustomHint": "Uniquement les autorisations choisies. Chacune doit faire partie de ce que le principal de la clé peut faire."
       },
       "searchPlaceholder": "Rechercher dans les paramètres",
-      "searchNoResults": "Aucun paramètre ne correspond"
+      "searchNoResults": "Aucun paramètre ne correspond",
+      "pages": {
+        "account": "Compte",
+        "preferences": "Préférences",
+        "connect": "Connecter",
+        "keys": "Clés et secrets",
+        "security": "Sécurité"
+      },
+      "tabs": {
+        "keys": "Clés",
+        "folders": "Dossiers",
+        "rules": "Règles",
+        "files": "Fichiers",
+        "workspace": "Espace de travail",
+        "templates": "Modèles"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "Créez un espace de travail pour connecter la CLI",
@@ -30614,10 +30651,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "Détails de {name}",
@@ -30766,7 +30800,8 @@
         "idle": "Inactif",
         "archived": "Archivés"
       },
-      "search": "Rechercher des agents"
+      "search": "Rechercher des agents",
+      "allAgents": "Tous les agents et sous-agents"
     },
     "header": {
       "settings": "Paramètres",
@@ -30868,6 +30903,17 @@
       "open": "Ouvrir la tâche {title}, {status}",
       "planning": "Planification des étapes…",
       "earlierSteps": "{count, plural, one {# étape précédente} other {# étapes précédentes}}"
+    },
+    "sections": {
+      "label": "Sections de {name}",
+      "automations": "Automatisations",
+      "knowledge": "Connaissances",
+      "connections": "Connexions",
+      "backToChat": "Retour au chat",
+      "loadError": "Impossible de charger cet agent",
+      "retry": "Réessayer",
+      "emptyTitle": "Rien à régler ici",
+      "emptyBody": "Vous ne pouvez pas modifier cette partie de l’agent."
     }
   },
   "botTasks": {

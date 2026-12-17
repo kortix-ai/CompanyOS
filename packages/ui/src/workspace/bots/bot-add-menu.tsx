@@ -7,11 +7,8 @@ import {
   GitPullRequestIcon,
   GlobeSimpleIcon,
   HardDrivesIcon,
-  LightningIcon,
-  PlugsConnectedIcon,
   PlusIcon,
   TargetIcon,
-  TimerIcon,
   UploadSimpleIcon,
   XIcon,
   type Icon,
@@ -25,7 +22,7 @@ import { goalHref, goalIconState, GoalStatusIcon } from '../../internal/goals/go
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
 import { openInChatSidePanel } from '../../internal/stores/chat-side-panel-store';
-import { adminPath, uiRoutes } from '../../lib/routes';
+import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import {
@@ -42,6 +39,7 @@ import Hint from '../../primitives/hint';
 import { KIND_GLYPH, artifactKindOf } from '../../primitives/kind-glyphs';
 import { useUiRouter } from '../../providers/ui-provider';
 import { useArtifactCreate } from '../sidebar/footer/project-apps-nav';
+import { keptPageTabHref } from './agent-sections';
 
 /** How many existing items one submenu lists: the newest. The rest are one row away ("All …"). */
 const LISTED = 6;
@@ -147,7 +145,8 @@ export function BotTabs({ projectId, botId }: { projectId: string; botId: string
             title={tab.label}
             onClick={() => {
               if (tab.kind === 'artifact' && openInChatSidePanel({ kind: 'artifact', url: tab.href })) return;
-              router.push(tab.href);
+              // A Skills, Triggers or Connectors tab kept before they moved opens this Agent's row.
+              router.push((tab.kind === 'page' && keptPageTabHref(projectId, botId, tab.id)) || tab.href);
             }}
             className={cn(TAB, 'text-muted-foreground hover:bg-hover hover:text-foreground max-w-40 group-hover/tab:pe-6 group-focus-within/tab:pe-6')}
           >
@@ -173,7 +172,7 @@ export function BotTabs({ projectId, botId }: { projectId: string; botId: string
  * make a new one, keep an existing one as a tab beside Chat, or open the whole page. Only what
  * the workspace has and the viewer may do is listed.
  */
-export function BotAddMenu({ projectId, botId, canConfigure }: { projectId: string; botId: string; /** The viewer may change this Agent: its Skills, Triggers and Connectors pages are offered. */ canConfigure: boolean }) {
+export function BotAddMenu({ projectId, botId }: { projectId: string; botId: string }) {
   const t = useTranslations('botPage.add');
   const tApps = useTranslations('appsList');
   const tGoals = useTranslations('goals');
@@ -188,13 +187,6 @@ export function BotAddMenu({ projectId, botId, canConfigure }: { projectId: stri
   const pages: { id: string; label: string; href: string | null; icon: Icon }[] = [
     { id: 'drive', label: t('drive'), href: uiRoutes().drive?.(projectId) ?? null, icon: HardDrivesIcon },
     { id: 'review', label: t('review'), href: uiRoutes().review?.(projectId) ?? null, icon: GitPullRequestIcon },
-    ...(canConfigure
-      ? [
-          { id: 'skills', label: t('skills'), href: adminPath(projectId, 'skills'), icon: LightningIcon },
-          { id: 'triggers', label: t('triggers'), href: adminPath(projectId, 'triggers'), icon: TimerIcon },
-          { id: 'connectors', label: t('connectors'), href: adminPath(projectId, 'connectors'), icon: PlugsConnectedIcon },
-        ]
-      : []),
   ];
   return (
     <DropdownMenu>

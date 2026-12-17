@@ -20,7 +20,7 @@ import { ArrowLeftIcon } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 
 import { Button } from '@kortix/ui/button';
-import { SettingsPageHeader } from '@kortix/ui/settings-section-header';
+import { SettingsPageHeader, useSettingsPageColumn } from '@kortix/ui/settings-section-header';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { SettingsRowsSkeleton } from '@kortix/ui/customize/shared/capability-skeleton';
 import { cn } from '@kortix/ui';
@@ -67,8 +67,10 @@ export function AccountPane({
   className,
   children,
 }: AccountPaneProps) {
+  // The settings page's one column (`simple_workspace`) replaces the pane's own width.
+  const widthClass = useSettingsPageColumn() ?? WIDTH_CLASS[width];
   if (companion) {
-    return <div className={cn('@container mx-auto w-full space-y-10', WIDTH_CLASS[width], className)}>{children}</div>;
+    return <div className={cn('@container mx-auto w-full space-y-10', widthClass, className)}>{children}</div>;
   }
   return (
     <div className={cn('flex w-full flex-col', className)}>
@@ -103,7 +105,7 @@ export function AccountPane({
             // viewport (the app sidebar and the settings rail sit beside it).
             '@container mx-auto w-full',
             width === 'fluid' || width === 'list' ? 'space-y-5' : 'space-y-10',
-            WIDTH_CLASS[width],
+            widthClass,
           )}
         >
           {title ? <SettingsPageHeader title={title} description={description} action={action} /> : null}

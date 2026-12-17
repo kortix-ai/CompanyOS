@@ -77,6 +77,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@kortix/ui/sheet';
+import { useSettingsPageColumn } from '@kortix/ui/settings-section-header';
+import { cn } from '@kortix/ui';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { Textarea } from '@kortix/ui/textarea';
 import { EnterpriseUpsell } from './enterprise-upsell';
@@ -196,25 +198,39 @@ function RoleLine({
   menu?: ReactNode;
   pending?: boolean;
 }) {
+  // The settings page's one column (`simple_workspace`) is too narrow for a
+  // fixed meta column: a role's description is content, so it reads whole on
+  // a second line under the name instead of truncating at the right.
+  const stacked = useSettingsPageColumn() !== null;
+  const name = (
+    <>
+      {onOpen ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="text-foreground focus-visible:after:ring-ring/50 truncate text-left text-sm outline-none after:absolute after:inset-0 focus-visible:after:rounded-xl focus-visible:after:ring-2"
+        >
+          {title}
+        </button>
+      ) : (
+        <span className="text-foreground truncate text-sm">{title}</span>
+      )}
+      {tag ? <span className="text-muted-foreground shrink-0 text-sm">{tag}</span> : null}
+    </>
+  );
   return (
-    <div className="relative flex h-14 items-center gap-3 px-4">
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        {onOpen ? (
-          <button
-            type="button"
-            onClick={onOpen}
-            className="text-foreground focus-visible:after:ring-ring/50 truncate text-left text-sm outline-none after:absolute after:inset-0 focus-visible:after:rounded-xl focus-visible:after:ring-2"
-          >
-            {title}
-          </button>
-        ) : (
-          <span className="text-foreground truncate text-sm">{title}</span>
-        )}
-        {tag ? <span className="text-muted-foreground shrink-0 text-sm">{tag}</span> : null}
-      </div>
+    <div className={cn('relative flex items-center gap-3 px-4', stacked ? 'min-h-14 py-2.5' : 'h-14')}>
+      {stacked ? (
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 items-baseline gap-2">{name}</div>
+          {meta ? <span className="text-muted-foreground text-xs text-pretty">{meta}</span> : null}
+        </div>
+      ) : (
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">{name}</div>
+      )}
       {/* Fixed columns, so the counts and the scope pills line up down the
           card whatever the role's name or usage says. */}
-      {meta ? (
+      {meta && !stacked ? (
         <span className="text-muted-foreground hidden w-44 shrink-0 truncate text-right text-sm tabular-nums sm:block">
           {meta}
         </span>

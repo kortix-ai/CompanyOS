@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { SettingsPageColumnProvider } from '../../../primitives/settings-section-header';
 import { SecretTableRow, type SecretRow } from './secrets-view';
 
 const unset: SecretRow = {
@@ -66,5 +67,37 @@ describe('SecretTableRow: a secret with no value', () => {
     const out = renderRow({ ...unset, configured: true, deliveryStatus: 'available' });
     expect(out).not.toMatch(/>Set value<\/button>/);
     expect(out).not.toContain('Delivered once a value is set');
+  });
+});
+
+describe('SecretTableRow: in the settings page one column (simple_workspace)', () => {
+  test('folds Value and Access into the identifier cell, so the row has three cells', () => {
+    const noop = () => {};
+    const out = renderToStaticMarkup(
+      <SettingsPageColumnProvider value="max-w-2xl">
+        <table>
+          <tbody>
+            <SecretTableRow
+              row={unset}
+              canManage
+              viewerId={null}
+              busy={false}
+              deletingMine={false}
+              onEdit={noop}
+              onDelete={noop}
+              onDeleteMine={noop}
+            />
+          </tbody>
+        </table>
+      </SettingsPageColumnProvider>,
+    );
+    // Identifier (with its value and delivery line), who can use it, the menu.
+    expect(out.match(/<td\b/g)).toHaveLength(3);
+    expect(out).toContain('Not set');
+    expect(out).toMatch(/<button[^>]*>Set value<\/button>/);
+  });
+
+  test('outside the settings page the row keeps its five cells', () => {
+    expect(renderRow(unset).match(/<td\b/g)).toHaveLength(5);
   });
 });

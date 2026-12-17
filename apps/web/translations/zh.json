@@ -672,6 +672,7 @@
       "tabsDescription": "在标题栏的标签页中打开会话、工件和页面。",
       "keyboardTitle": "键盘快捷键",
       "keyboardDescription": "用于选项卡切换的修饰键以及应用程序中的每个快捷方式。",
+      "languageGroupTitle": "语言和动效",
       "modifierKey": "修饰键",
       "quickEntryTitle": "Quick Entry",
       "quickEntryDescription": "在任意应用中打开提示栏的快捷键。",
@@ -1457,6 +1458,10 @@
         "review_automation": {
           "description": "提议的更改等待审查时会通知相关人员：第 2 个工作日通知发起会话的人，第 5 个工作日还会通知可以合并的人。在最后一次活动约一周后、最后一次提醒一天后，仍在等待的更改会被忽略；其工作会保留，重新打开即可恢复并重新开始等待。不会因为时间长而合并任何更改。",
           "name": "审查提醒"
+        },
+        "simple_workspace": {
+          "description": "一个设置页面集中了工作区设置和你的偏好设置，位于 /settings。自定义按钮从侧边栏移除；点击齿轮图标即可打开设置。",
+          "name": "简洁工作区"
         }
       },
       "channelsSwitch": {
@@ -2115,7 +2120,14 @@
     },
     "tasks": "任务",
     "tasksCount": "任务，{count} 项待处理",
-    "botTemplates": "智能体模板"
+    "botTemplates": "智能体模板",
+    "agentSwitcher": {
+      "switch": "切换智能体"
+    },
+    "spacesTabs": {
+      "label": "侧边栏分区",
+      "reviewEmpty": "没有需要你处理的事项"
+    }
   },
   "dashboard": {
     "title": "仪表板",
@@ -2334,6 +2346,13 @@
       "connectionAria": "{connector} 的连接",
       "currentConnection": "当前连接",
       "default": "默认"
+    },
+    "layers": {
+      "fromAgent": "来自此智能体",
+      "fromYou": "来自你",
+      "addYourAccess": "添加你的访问权限",
+      "fromYouHint": "从下一条消息起适用于此聊天。",
+      "myKortix": "My Kortix 以你的身份工作。你能访问的，它都能访问。"
     }
   },
   "sessionUi": {
@@ -2699,7 +2718,8 @@
     "collapseQueue": "折叠等待中的消息",
     "expandQueue": "展开等待中的消息",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。"
+    "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。",
+    "chatReachTitle": "此聊天可以访问的内容"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12276,7 @@
       "text26ce5a84b480": "撤销会话失败",
       "text26eb1bc45b53": "默认拒绝",
       "text26ecc76c0ce9": "删除此令牌？",
-      "text26ee1166df63": "更改将在下次提示时生效。",
+      "text26ee1166df63": "更改将在下一条消息时生效。",
       "text27042f4e6eca": "右",
       "text270ba743dc3c": "Cron 计划和签名 Webhook 可在无人值守时启动 Kortix 会话。每个触发器都会指定运行它的代理、携带提示模板，并通过人员批准的变更请求提交工作。",
       "text271189ae389a": "开始时间",
@@ -29376,6 +29396,7 @@
     "settings": {
       "title": "工作区设置",
       "groups": {
+        "personal": "个人",
         "workspace": "工作区",
         "agents": "智能体",
         "automation": "自动化",
@@ -29465,6 +29486,7 @@
         "description": "用于脚本、CI 和集成的密钥。密钥以你、某个代理或某个机器人的身份运行。除非你选择所有工作区，否则它只在此工作区生效。",
         "newKey": "新建密钥",
         "count": "{count, plural, other {# 个密钥}}",
+        "appCount": "{count, plural, other {# 个应用}}",
         "emptyTitle": "没有 API 密钥",
         "emptyDescription": "为脚本、CI 任务或集成创建密钥。",
         "actsAs": "运行身份",
@@ -29499,7 +29521,22 @@
         "accessCustomHint": "仅限你选择的权限。每项权限都必须在密钥运行身份的权限范围内。"
       },
       "searchPlaceholder": "搜索设置",
-      "searchNoResults": "没有匹配的设置"
+      "searchNoResults": "没有匹配的设置",
+      "pages": {
+        "account": "账户",
+        "preferences": "偏好设置",
+        "connect": "连接",
+        "keys": "密钥和机密",
+        "security": "安全"
+      },
+      "tabs": {
+        "keys": "密钥",
+        "folders": "文件夹",
+        "rules": "规则",
+        "files": "文件",
+        "workspace": "工作区",
+        "templates": "模板"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "创建工作区以登录 CLI",
@@ -30614,10 +30651,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -30766,7 +30800,8 @@
         "idle": "空闲",
         "archived": "已归档"
       },
-      "search": "搜索智能体"
+      "search": "搜索智能体",
+      "allAgents": "所有智能体和子智能体"
     },
     "header": {
       "settings": "设置",
@@ -30868,6 +30903,17 @@
       "open": "打开任务 {title}，{status}",
       "planning": "正在规划步骤…",
       "earlierSteps": "{count, plural, other {# 个之前的步骤}}"
+    },
+    "sections": {
+      "label": "{name} 的分区",
+      "automations": "自动化",
+      "knowledge": "知识",
+      "connections": "连接",
+      "backToChat": "返回聊天",
+      "loadError": "无法加载此智能体",
+      "retry": "重试",
+      "emptyTitle": "这里没有可设置的内容",
+      "emptyBody": "你无法更改智能体的这一部分。"
     }
   },
   "botTasks": {

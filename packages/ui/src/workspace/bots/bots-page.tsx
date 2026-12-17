@@ -5,6 +5,7 @@ import { useAllBotRuns, useBots, useFeatureFlag } from '@kortix/sdk/react';
 import { PlusIcon } from '@phosphor-icons/react';
 import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 
+import { projectAdminHref } from '../../customize/project-settings/project-admin-sections';
 import { CatalogNoMatch } from '../../customize/shared/catalog/catalog-empty-state';
 import { FeatureGateScreen } from '../../customize/shared/feature-gate-screen';
 import { useTranslations } from '../../i18n';
@@ -187,8 +188,9 @@ function BotsColumnHeader({ projectId, onCreate }: { projectId: string; onCreate
  * page. No header bar: the title is the page heading, and the sidebar opener
  * floats in the top corner while the sidebar is hidden. Under the title one
  * row: on the left, while any of the caller's tasks needs them, "N tasks need
- * you · Open Tasks"; on the right, search and New agent (the one filled
- * button). Then one grid with every Agent the caller may use, My Kortix and
+ * you · Open Tasks"; on the right, a quiet link to the full agent catalog
+ * (subagents included) for a person who may configure an Agent, search and
+ * New agent (the one filled button). Then one grid with every Agent the caller may use, My Kortix and
  * their own first (`botsInTab` order), with no Personal or Team split.
  * `live`: false while the flag loads, so no read starts before the flag says yes.
  */
@@ -222,6 +224,9 @@ function BotsHome({
   const all = useMemo(() => [...botsInTab(bots, 'personal'), ...botsInTab(bots, 'team')], [bots]);
   const needle = query.trim().toLowerCase();
   const shown = useMemo(() => (needle ? all.filter((bot) => botMatches(bot, needle)) : all), [all, needle]);
+  // The full agent catalog, subagents included: any query keeps `/admin/agents` from moving here.
+  const canConfigure = bots.some((bot) => bot.access.configure);
+  const catalogHref = projectAdminHref(projectId, 'agents', { all: '1' });
   const tasksByBot = useMemo(() => {
     const map = new Map<string, number>();
     for (const group of groupRunsByBot(runs.data ?? EMPTY_RUNS)) map.set(group.botId, group.runs.length);
@@ -286,6 +291,11 @@ function BotsHome({
           ) : null}
           {/* While the list loads, Search and New agent hold their place (hidden), so the row does not move. */}
           <div aria-hidden={!ready || undefined} className={cn('ms-auto flex min-w-0 items-center gap-1', !ready && 'invisible')}>
+            {canConfigure ? (
+              <Link href={catalogHref} className="text-muted-foreground hover:text-foreground me-2 truncate text-sm underline-offset-4 hover:underline">
+                {t('home.allAgents')}
+              </Link>
+            ) : null}
             <ExpandableSearch value={query} onValueChange={setQuery} label={t('home.search')} size="sm" buttonVariant="ghost" className="w-40 sm:w-56" />
             <Button className="gap-1.5" disabled={!ready} onClick={() => onCreate()}>
               <PlusIcon />

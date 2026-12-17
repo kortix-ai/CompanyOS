@@ -221,10 +221,29 @@ export interface OAuthAppsCardProps {
   accountId: string;
   /** `token.create` / `token.revoke` — hides the register action and every row action when false. */
   canManage: boolean;
+  /**
+   * False on the OAuth apps page (`simple_workspace`): its page header names
+   * the list, so the list leads with its count and Register app, as API keys does.
+   */
+  heading?: boolean;
 }
 
-export function OAuthAppsCard({ accountId, canManage }: OAuthAppsCardProps) {
+/** What OAuth apps are, and the guide: the list's description, or the page's. */
+export function OAuthAppsDescription() {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  return (
+    <>
+      {tI18nComplete.raw('text04d35c3117b5')}{' '}
+      <Link href="/docs/developers#sign-in-with-kortix" className="text-foreground underline underline-offset-2">
+        {tI18nComplete.raw('text83b3b277abbf')}
+      </Link>
+    </>
+  );
+}
+
+export function OAuthAppsCard({ accountId, canManage, heading = true }: OAuthAppsCardProps) {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tKeys = useTranslations('workspaces.settings.keys');
   const queryClient = useQueryClient();
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: OAUTH_CLIENTS_KEY(accountId) });
@@ -290,15 +309,8 @@ export function OAuthAppsCard({ accountId, canManage }: OAuthAppsCardProps) {
   return (
     <section className="space-y-3">
       <SettingsSubsectionHeader
-        title={tI18nComplete.raw('textafff11a43d8f')}
-        description={
-          <>
-            {tI18nComplete.raw('text04d35c3117b5')}{' '}
-            <Link href="/docs/developers#sign-in-with-kortix" className="text-foreground underline underline-offset-2">
-              {tI18nComplete.raw('text83b3b277abbf')}
-            </Link>
-          </>
-        }
+        title={heading ? tI18nComplete.raw('textafff11a43d8f') : tKeys('appCount', { count: clients.length })}
+        description={heading ? <OAuthAppsDescription /> : undefined}
         action={
           canManage ? (
             <Button variant="secondary" className="gap-1.5" onClick={() => openRegister()}>

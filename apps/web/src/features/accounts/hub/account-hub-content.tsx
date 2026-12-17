@@ -56,7 +56,7 @@ import { EnterpriseUpsell } from '@/components/iam/enterprise-upsell';
 import { GroupsTab } from '@/components/iam/groups-tab';
 import { ManagedGitNotice } from '@kortix/ui/access/iam/managed-git-notice';
 import { MemberAccessPanel } from '@/components/iam/member-access-panel';
-import { OAuthAppsCard } from '@/components/iam/oauth-apps-card';
+import { OAuthAppsCard, OAuthAppsDescription } from '@/components/iam/oauth-apps-card';
 import { RolesTab } from '@/components/iam/roles-tab';
 import { ScimCard } from '@/components/iam/scim-card';
 import { SsoCard } from '@/components/iam/sso-card';
@@ -136,6 +136,8 @@ import { ListRowsSkeleton, SettingsRowsSkeleton, useLoadReveal } from '@kortix/u
 import { MemberTableHead, MemberTableRow, ROLE_TONE, memberHandle, type RoleTone } from './member-table';
 import { WorkspaceAgentRows } from './workspace-agent-rows';
 import { type AccountSection, localizedAccountPaneMeta, paneWidth } from '@kortix/ui/internal/account-hub/sections';
+import type { AccountPanePart } from '@kortix/ui/workspace/admin/project-admin-dashboard';
+import { WORKSPACES_SECTION, settingsSectionHref } from '@kortix/ui/workspace/admin/simple-settings';
 import { useAccountDetail } from '@kortix/ui/internal/account-hub/use-account-detail';
 import { useAccountHubSection } from '@kortix/ui/internal/account-hub/use-account-hub-access';
 import { useAccountMembers } from '@kortix/ui/internal/account-hub/use-account-members';
@@ -171,9 +173,18 @@ export function AccountHubContent({
   companion = false,
   title: titleOverride,
   workspaceId,
+  part,
+  split = false,
 }: {
   /** Drawn under a project pane in the same section: no title, no account name. */
   companion?: boolean;
+  /**
+   * One part of the tab on a settings page of its own (`simple_workspace`):
+   * API keys' OAuth apps, Members' workspace picker.
+   */
+  part?: AccountPanePart;
+  /** The settings page (`simple_workspace`): leave out the parts that have a page of their own. */
+  split?: boolean;
   /** The section label, when the pane stands alone in a section a project pane would lead. */
   title?: string;
   /** The workspace whose Settings panel shows this pane. API keys mint keys bound to it. */
@@ -312,6 +323,10 @@ export function AccountHubContent({
     // The audit log draws its own header: Export sits beside its title.
     (activeSection === 'audit' && canReadAudit && auditEnabled)
       ? undefined
+      : part === 'oauth'
+        ? { title: tI18nComplete.raw('textafff11a43d8f'), description: <OAuthAppsDescription /> }
+      : part === 'workspaces'
+        ? { title: tI18nComplete.raw('text04e2a9728af7'), description: tI18nComplete.raw('text9949095feb15') }
       : activeSection === 'roles'
           ? { title: tSettings('sections.roles'), description: tSettings('rolesDescription') }
           : activeSection === 'tokens'
@@ -329,6 +344,7 @@ export function AccountHubContent({
   // e.g. switching tabs or backing out to the list. Every other tab switch
   // keeps calling `navigate(section)` as before, which drops all three
   // implicitly.
+  const router = useUiRouter();
   const navigate = (
     section: AccountSection,
     opts?: { project?: string | null; group?: string | null; member?: string | null },
@@ -444,7 +460,7 @@ export function AccountHubContent({
             </BillingAccountProvider>
           ) : null}
 
-          {activeSection === 'members' && sectionVisible.members ? (
+          {activeSection === 'members' && sectionVisible.members && part !== 'workspaces' ? (
             selectedAccessMemberId ? (
               <MemberAccessPanel
                 key={selectedAccessMemberId}
@@ -514,14 +530,28 @@ export function AccountHubContent({
           {/* A legacy account that still holds several workspaces
               (split_pending): access is granted per workspace until the split
               runs, so its per-workspace grants stay under the one roster. */}
-          {activeSection === 'members' && sectionVisible.members && !selectedAccessMemberId && account.project_count > 1 ? (
-            <div className="mt-10">
+          {activeSection === 'members' &&
+          sectionVisible.members &&
+          !selectedAccessMemberId &&
+          (part === 'workspaces'
+            ? // The rail's rule for the Workspaces row (an account that names no workspace), so the page is never empty.
+              account.workspace_id === null || account.project_count > 1
+            : !split && account.project_count > 1) ? (
+            // The settings page (`simple_workspace`) gives the picker a page of its
+            // own (Workspaces): the page header names it, so the picker draws none.
+            <div className={part === 'workspaces' ? undefined : 'mt-10'}>
               <WorkspaceAccessSection
                 accountId={account.account_id}
                 selectedProjectId={selectedAccessProjectId}
-                onSelectProject={(id) => navigate('members', { project: id })}
+                onSelectProject={(id) =>
+                  // The Workspaces page owns `?project=`: a row and its Back stay on it.
+                  part === 'workspaces' && workspaceId
+                    ? router.push(settingsSectionHref(workspaceId, WORKSPACES_SECTION, id ? { project: id } : undefined))
+                    : navigate('members', { project: id })
+                }
                 rbacEnabled={rbacEnabled}
                 canManageRoles={canManageRoles}
+                heading={part !== 'workspaces'}
               />
             </div>
           ) : null}
@@ -603,10 +633,14 @@ export function AccountHubContent({
               and bot keys need `token.create`, which the list reports
               (`can_manage_principals`). A person's personal keys (bound to no
               workspace) stay in Preferences › Personal keys. */}
-          {activeSection === 'tokens' && sectionVisible.tokens ? (
+          {activeSection === 'tokens' && sectionVisible.tokens && part === 'oauth' ? (
+            // OAuth apps on a settings page of their own (`simple_workspace`): the page header names them.
+            canCreateToken === true ? <OAuthAppsCard accountId={account.account_id} canManage heading={false} /> : null
+          ) : null}
+          {activeSection === 'tokens' && sectionVisible.tokens && part !== 'oauth' ? (
             <div className="space-y-10">
               <WorkspaceKeysSection workspaceId={workspaceId ?? account.account_id} accountId={account.account_id} heading={false} />
-              {canCreateToken === true ? (
+              {canCreateToken === true && !split ? (
                 // OAuth apps — "Sign in with Kortix" clients. A client secret
                 // is a credential the workspace issues to a machine, so it
                 // sits with the keys, under the same `token.*` permissions.

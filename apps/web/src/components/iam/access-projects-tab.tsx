@@ -402,6 +402,8 @@ export interface AccessProjectsTabProps {
   rbacEnabled?: boolean;
   /** Shows the "Create a custom role →" link inside `RoleSelect`. */
   canManageRoles?: boolean;
+  /** False when the page header already names the picker (the Workspaces page, `simple_workspace`). */
+  heading?: boolean;
 }
 
 export function AccessProjectsTab({
@@ -410,9 +412,10 @@ export function AccessProjectsTab({
   onSelectProject,
   rbacEnabled = true,
   canManageRoles = false,
+  heading = true,
 }: AccessProjectsTabProps) {
   if (!selectedProjectId) {
-    return <ProjectPicker accountId={accountId} onSelectProject={onSelectProject} />;
+    return <ProjectPicker accountId={accountId} onSelectProject={onSelectProject} heading={heading} />;
   }
   return (
     <ProjectAccessPanel
@@ -433,9 +436,11 @@ export function AccessProjectsTab({
 function ProjectPicker({
   accountId,
   onSelectProject,
+  heading = true,
 }: {
   accountId: string;
   onSelectProject: (id: string) => void;
+  heading?: boolean;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const [search, setSearch] = useState('');
@@ -462,11 +467,13 @@ function ProjectPicker({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-0.5">
-        {/* A section of Members, under the page's own h1. */}
-        <h2 className="text-foreground text-sm font-medium">{tI18nComplete.raw('text04e2a9728af7')}</h2>
-        <p className="text-muted-foreground text-xs">{tI18nComplete.raw('text9949095feb15')}</p>
-      </div>
+      {heading ? (
+        <div className="space-y-0.5">
+          {/* A section of Members, under the page's own h1. */}
+          <h2 className="text-foreground text-sm font-medium">{tI18nComplete.raw('text04e2a9728af7')}</h2>
+          <p className="text-muted-foreground text-xs">{tI18nComplete.raw('text9949095feb15')}</p>
+        </div>
+      ) : null}
 
       {/* Search narrows a list. With no projects there is nothing to narrow. */}
       {settled && total > 0 ? (

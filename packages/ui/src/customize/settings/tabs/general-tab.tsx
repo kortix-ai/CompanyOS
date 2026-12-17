@@ -237,7 +237,8 @@ export function GeneralTabView({
           ) : null}
           {showSettings ? afterSlot : null}
           {showDanger && (canDelete || canLeave) ? (
-            <section className="space-y-3">
+            // `general-danger-zone`: the anchor an old Danger zone address lands on (`simple_workspace`).
+            <section id="general-danger-zone" className="space-y-3">
               {/* On its own page the page title already says Danger zone. */}
               {showSettings ? <SettingsSubsectionHeader title={copy.dangerZone} /> : null}
               <SettingsRowGroup>

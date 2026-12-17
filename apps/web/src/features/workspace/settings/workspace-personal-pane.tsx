@@ -1,0 +1,65 @@
+'use client';
+
+import { lazy, Suspense, useMemo } from 'react';
+
+import { railGroups, railItemForTab } from '@kortix/ui/customize/settings/rail';
+import { SettingsRailCopyProvider, type SettingsRailChromeCopy } from '@kortix/ui/customize/settings/rail-copy-context';
+import type { SettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
+
+import { useTranslations as useI18nTranslations } from '@/i18n/use-translations';
+import { SettingsTabPane } from './settings-panel-body';
+
+/** The Preferences rows (Language, Reduce motion) under Appearance: one chunk, loaded with the page. */
+const PreferencesRows = lazy(() =>
+  import('./tabs/preferences-tab').then((m) => ({ default: () => <m.PreferencesTab embedded /> })),
+);
+
+/**
+ * One Preferences pane on the settings page (`simple_workspace`): the Personal
+ * rows of `/workspaces/<id>/settings/<section>`. It mounts the overlay's own
+ * pane (`SettingsTabPane`), with the overlay's translated rail copy, so a
+ * pane's heading, description and Docs button read as they do in the overlay.
+ * The page title comes from the rail row (`SettingsPageTitleProvider`).
+ */
+export function WorkspacePersonalPane({
+  projectId,
+  accountId,
+  tab,
+}: {
+  projectId: string;
+  accountId: string | undefined;
+  tab: SettingsTab;
+}) {
+  const tSettingsRail = useI18nTranslations('settings.rail');
+  const translate = useMemo(() => (key: string) => tSettingsRail(key as never), [tSettingsRail]);
+  const groups = useMemo(() => railGroups(translate), [translate]);
+  const chrome = useMemo<SettingsRailChromeCopy>(
+    () => ({
+      settings: tSettingsRail('settings'),
+      backToApp: tSettingsRail('backToApp'),
+      close: tSettingsRail('close'),
+      docs: tSettingsRail('docs'),
+      search: tSettingsRail('search'),
+      searchNoResults: tSettingsRail('searchNoResults'),
+      hideSidebar: tSettingsRail('hideSidebar'),
+      showSidebar: tSettingsRail('showSidebar'),
+    }),
+    [tSettingsRail],
+  );
+  const item = railItemForTab(tab, translate);
+  if (!item) return null;
+  return (
+    <SettingsRailCopyProvider groups={groups} chrome={chrome}>
+      <SettingsTabPane item={item} projectId={projectId} accountId={accountId} />
+      {/* Appearance closes with the Preferences rows (Language, Reduce motion):
+          the settings page has no Preferences row, and no keyboard shortcuts. */}
+      {tab === 'appearance' ? (
+        <Suspense fallback={null}>
+          <div className="mt-8">
+            <PreferencesRows />
+          </div>
+        </Suspense>
+      ) : null}
+    </SettingsRailCopyProvider>
+  );
+}

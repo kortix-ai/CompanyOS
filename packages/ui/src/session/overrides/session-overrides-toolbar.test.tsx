@@ -85,7 +85,7 @@ function render(existing = false, filesSlot?: { summary: string; overridden?: bo
   sessionId = existing ? 'synthetic-session' : undefined;
   rows = [];
   renderToStaticMarkup(<SessionOverridesToolbar projectId="synthetic-project" sessionId={sessionId}
-    providerSecretPools={selection} sandbox={{ slug: 'standard', provider: 'Automatic' }} filesSlot={filesSlot} />);
+    providerSecretPools={selection} filesSlot={filesSlot} />);
   return rows.map(({ id, summary, overridden }) => ({ id, summary, overridden: Boolean(overridden) }));
 }
 
@@ -95,10 +95,30 @@ test('new session retains ordered row summaries and override flags', () => {
   expect(render()).toEqual([
     { id: 'secrets', summary: 'Unchanged', overridden: false },
     { id: 'provider-keys', summary: 'selectedKeys:2', overridden: true },
-    { id: 'sandbox', summary: 'standard', overridden: false },
   ]);
   selection = {};
   expect(render()[1]).toEqual({ id: 'provider-keys', summary: 'projectDefaultShort', overridden: false });
+});
+
+// A new session's template picker (`sandboxSlot`, project home) is a row of the
+// gear: with `chat_input` off it has no other surface. A started session's
+// read-only sandbox is not.
+test('a sandbox slot is a Sandbox row before the Files row; no slot, no row', () => {
+  secretAllowed = true;
+  selection = {};
+  sessionId = undefined;
+  rows = [];
+  renderToStaticMarkup(<SessionOverridesToolbar projectId="synthetic-project"
+    providerSecretPools={selection}
+    sandboxSlot={{ summary: 'gpu', overridden: true, control: null }}
+    filesSlot={{ summary: 'paths:0', control: null }} />);
+  expect(rows.map(({ id, summary, overridden }) => ({ id, summary, overridden: Boolean(overridden) }))).toEqual([
+    { id: 'secrets', summary: 'Unchanged', overridden: false },
+    { id: 'provider-keys', summary: 'projectDefaultShort', overridden: false },
+    { id: 'sandbox', summary: 'gpu', overridden: true },
+    { id: 'files', summary: 'paths:0', overridden: false },
+  ]);
+  expect(render(true).map((row) => row.id)).not.toContain('sandbox');
 });
 
 // The pools route refuses a viewer who cannot manage the session, so the row
@@ -107,15 +127,15 @@ test('a viewer who cannot manage the session gets no Provider keys row', () => {
   secretAllowed = true;
   selection = {};
   managesSession = false;
-  expect(render(true).map((row) => row.id)).toEqual(['secrets', 'sandbox']);
-  expect(render().map((row) => row.id)).toEqual(['secrets', 'provider-keys', 'sandbox']);
+  expect(render(true).map((row) => row.id)).toEqual(['secrets']);
+  expect(render().map((row) => row.id)).toEqual(['secrets', 'provider-keys']);
   managesSession = true;
 });
 
 test('existing session retains provider loading and failure summaries', () => {
   secretAllowed = true;
   selection = { alpha: ['key-a'] };
-  expect(render(true).map((row) => row.id)).toEqual(['secrets', 'provider-keys', 'sandbox']);
+  expect(render(true).map((row) => row.id)).toEqual(['secrets', 'provider-keys']);
   expect(render(true)[1]).toEqual({ id: 'provider-keys', summary: 'selectedOne:1', overridden: true });
   poolLoading = true;
   expect(render(true)[1]?.summary).toBe('loadingKeys');
@@ -130,9 +150,9 @@ test('existing session retains provider loading and failure summaries', () => {
 test('a viewer without project.secret.read gets no Provider keys row', () => {
   secretAllowed = true;
   secretLoading = false;
-  expect(render().map((row) => row.id)).toEqual(['secrets', 'provider-keys', 'sandbox']);
-  // Both editable rows are gone; the sandbox row is read-only on a new session,
-  // so the toolbar renders nothing at all rather than a gear onto a dead Save.
+  expect(render().map((row) => row.id)).toEqual(['secrets', 'provider-keys']);
+  // Both editable rows are gone, so the toolbar renders nothing at all rather
+  // than a gear onto a dead Save.
   secretAllowed = false;
   expect(render()).toEqual([]);
 });
@@ -143,7 +163,7 @@ test('an existing session whose pool list says can_edit keeps the Provider keys 
   secretAllowed = false;
   secretLoading = false;
   selection = {};
-  expect(render(true).map((row) => row.id)).toEqual(['provider-keys', 'sandbox']);
+  expect(render(true).map((row) => row.id)).toEqual(['provider-keys']);
   secretAllowed = true;
 });
 
@@ -152,7 +172,7 @@ test('an existing session whose pool list says can_edit keeps the Provider keys 
 test('an unresolved project.secret.read probe keeps the Provider keys row', () => {
   secretAllowed = false;
   secretLoading = true;
-  expect(render().map((row) => row.id)).toEqual(['secrets', 'provider-keys', 'sandbox']);
+  expect(render().map((row) => row.id)).toEqual(['secrets', 'provider-keys']);
 });
 
 // The scope catalog (secrets, connectors, connections) can take seconds. It
@@ -205,7 +225,6 @@ test('path_access: Files row before the start, no Provider keys row, own secrets
   flags = { path_access: true, drives: true };
   expect(render(false, { summary: 'paths:0', overridden: false, control: null })).toEqual([
     { id: 'secrets', summary: 'Unchanged', overridden: false },
-    { id: 'sandbox', summary: 'standard', overridden: false },
     { id: 'files', summary: 'paths:0', overridden: false },
   ]);
   // A session not started yet is offered none of the viewer's own secrets.
@@ -215,13 +234,13 @@ test('path_access: Files row before the start, no Provider keys row, own secrets
   expect(files.description).toBe('rowDescription');
 
   // Started: the Files row is read-only, and the session is the viewer's own private one.
-  expect(render(true).map((row) => row.id)).toEqual(['secrets', 'sandbox', 'files']);
+  expect(render(true).map((row) => row.id)).toEqual(['secrets', 'files']);
   expect(rows.find((row) => row.id === 'files')!.readOnly).toBe(true);
   expect(ownSecretsAsked).toBe(true);
 
   // Flag off: today's menu.
   flags = { drives: true };
-  expect(render(false).map((row) => row.id)).toEqual(['secrets', 'provider-keys', 'sandbox']);
+  expect(render(false).map((row) => row.id)).toEqual(['secrets', 'provider-keys']);
   expect(ownSecretsAsked).toBe(false);
   flags = {};
   selection = {};

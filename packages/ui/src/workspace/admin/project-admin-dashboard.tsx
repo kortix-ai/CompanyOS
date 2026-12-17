@@ -45,8 +45,12 @@ import { ErrorState } from '../../primitives/error-state';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import {
   SETTINGS_PAGE_COLUMN_CLASS,
+  SETTINGS_PAGE_ONE_COLUMN,
+  SettingsPageColumnProvider,
   SettingsPageHeader,
+  SettingsPageTabsProvider,
   SettingsPageTitleProvider,
+  useSettingsPageTabsValue,
 } from '../../primitives/settings-section-header';
 import { Skeleton } from '../../primitives/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
@@ -68,7 +72,29 @@ import { useWorkspaceSettingsRailStore } from '../../internal/stores/workspace-s
 import { workspaceSettingsAnchor } from '@kortix/shared/workspace-settings';
 
 import { useSettingsAnchorLanding, useSettingsSearchLanding } from './settings-search-landing';
-import { railFromGroups, useWorkspaceSettingsRailGroups, type RailRow } from './workspace-settings-rail';
+import {
+  railFromGroups,
+  railFromPages,
+  railRowHref,
+  useWorkspaceSettingsRailGroups,
+  type RailGroupId,
+  type RailPage,
+  type RailRow,
+} from './workspace-settings-rail';
+import {
+  isPersonalSettingsSection,
+  isSettingsPageKey,
+  isSimpleOnlySection,
+  OAUTH_SECTION,
+  parseSettingsSection,
+  resolveSettingsTarget,
+  settingsPageHref,
+  settingsSectionHref,
+  SIGN_IN_SECTION,
+  WORKSPACES_SECTION,
+  type SettingsSectionKey,
+} from './simple-settings';
+import type { SettingsTab } from '../../customize/settings/settings-tabs';
 
 import { buildProjectAdminNav } from './project-admin-nav';
 import {
@@ -113,14 +139,53 @@ export type WorkspaceAccountPane = ComponentType<{
   tab: AccountSection;
   companion: boolean;
   title?: string;
+  /**
+   * One part of the tab, on a settings page of its own (`simple_workspace`):
+   * API keys' OAuth apps, Members' workspace picker.
+   */
+  part?: AccountPanePart;
+  /** The settings page (`simple_workspace`): the tab leaves out the parts that have a page of their own. */
+  split?: boolean;
+}>;
+
+/** The parts of an account pane that are a settings page of their own (`simple_workspace`). */
+export type AccountPanePart = 'oauth' | 'workspaces';
+
+/** The settings-page-only sections an account pane draws: its tab, and the part. */
+const ACCOUNT_PART_SECTIONS: Readonly<Record<string, { tab: AccountSection; part: AccountPanePart }>> = {
+  [OAUTH_SECTION]: { tab: 'tokens', part: 'oauth' },
+  [WORKSPACES_SECTION]: { tab: 'members', part: 'workspaces' },
+};
+
+/** A Workspace settings section, not a Personal or a settings-page-only one. */
+function isAdminSection(key: SettingsSectionKey | undefined): key is ProjectAdminSectionKey {
+  return !!key && !isSimpleOnlySection(key) && !isPersonalSettingsSection(key);
+}
+
+/**
+ * A Preferences pane of the host (`apps/web` renders the overlay's panes),
+ * for the Personal rows of the settings page (`simple_workspace`).
+ */
+export type WorkspacePersonalPane = ComponentType<{
+  projectId: string;
+  accountId: string | undefined;
+  tab: SettingsTab;
 }>;
 
 /** Pages that live in the host app (`apps/web`), passed in by its route. */
 export type ProjectAdminHostSections = Partial<Record<'apps', SectionPage>> & {
   /** The account hub's panes. Without it, no account row is listed. */
   account?: WorkspaceAccountPane;
-  /** Drawn in General after the name and icon, before the Danger zone (Pause all triggers). */
-  generalExtras?: ComponentType<{ projectId: string; accountId: string }>;
+  /** The Preferences panes. Without it, the settings page lists no Personal row. */
+  personal?: WorkspacePersonalPane;
+  /**
+   * Drawn in General after the name and icon, before the Danger zone (Pause
+   * all triggers). `signIn` false: the sign-in rules are drawn by `signIn`
+   * on Security instead (`simple_workspace`).
+   */
+  generalExtras?: ComponentType<{ projectId: string; accountId: string; signIn?: boolean }>;
+  /** General's sign-in half as its own pane: Security › Rules (`simple_workspace`). */
+  signIn?: ComponentType<{ projectId: string; accountId: string }>;
 };
 
 function lazyPage<M>(load: () => Promise<M>, pick: (mod: M) => SectionPage) {
@@ -159,6 +224,7 @@ const SETTINGS_PAGES: Record<ProjectAdminSettingsKey, SectionPage> = {
       return <GeneralTab {...props} part="settings" />;
     };
   }),
+
   'danger-zone': lazyPage(ADMIN_SETTINGS_LOADERS['danger-zone'], (m) => {
     const { GeneralTab } = m;
     return function DangerZoneSection({ projectId }) {
@@ -213,6 +279,14 @@ const SETTINGS_PAGES: Record<ProjectAdminSettingsKey, SectionPage> = {
   }),
 };
 
+/** General › Workspace on the settings page (`simple_workspace`): its Danger zone closes the pane. */
+const GENERAL_WITH_DANGER: SectionPage = lazyPage(ADMIN_SETTINGS_LOADERS.general, (m) => {
+  const { GeneralTab } = m;
+  return function GeneralWithDangerSection(props) {
+    return <GeneralTab {...props} part="all" />;
+  };
+});
+
 const NO_HOST_SECTIONS: ProjectAdminHostSections = {};
 
 export function ProjectAdminDashboard({
@@ -220,10 +294,17 @@ export function ProjectAdminDashboard({
   section,
   content,
   hostSections = NO_HOST_SECTIONS,
+  simple = false,
 }: {
   projectId: string;
   /** The `/admin/<section>` segment. Absent: General, else the first section the caller may open. */
   section?: string;
+  /**
+   * The page is `/workspaces/<id>/settings/<section>` (`simple_workspace`):
+   * the segment may name a Personal section, and every link it writes goes
+   * to `/settings`.
+   */
+  simple?: boolean;
   /** A page below the section (`/admin/connectors/<app>`), shown in its pane. */
   content?: ReactNode;
   hostSections?: ProjectAdminHostSections;
@@ -236,25 +317,84 @@ export function ProjectAdminDashboard({
   const queryClient = useQueryClient();
 
   // The rail's rows, by the rule the sidebar's Customize list shares (`workspace-settings-rail.tsx`).
-  const { groups, settled, accessCheckFailed, accountId, isAccountMember } = useWorkspaceSettingsRailGroups(projectId, {
+  const {
+    groups,
+    pages,
+    unlistedRows,
+    settled,
+    accessCheckFailed,
+    accountId,
+    isAccountMember,
+    simple: simpleRail,
+  } = useWorkspaceSettingsRailGroups(projectId, {
     account: !!hostSections.account,
     apps: !!hostSections.apps,
+    personal: !!hostSections.personal,
+    signIn: !!hostSections.signIn,
   });
   const accountPane = hostSections.account;
+  // `simple_workspace` writes every link to `/settings`, also from an `/admin` page.
+  const settingsLinks = simple || simpleRail;
+  // The gate probe failed: under `simple_workspace` the Personal group needs
+  // no probe and stays; the workspace groups go. Off, the page shows the error alone.
+  const shownGroups = useMemo(
+    () => (accessCheckFailed ? (simpleRail ? groups.filter((group) => group.id === 'personal') : []) : groups),
+    [accessCheckFailed, simpleRail, groups],
+  );
+  // The Drill Rail (`simple_workspace`): pages that host sections as tabs.
+  // After a failed probe only the Personal pages remain.
+  const pageGroups = useMemo(
+    () => (pages ? (accessCheckFailed ? pages.filter((group) => group.id === 'personal') : pages) : null),
+    [pages, accessCheckFailed],
+  );
+  const pageMode = simple && !!pageGroups;
+  const pageList = useMemo(() => pageGroups?.flatMap((group) => group.pages) ?? [], [pageGroups]);
+  const openPages = pageList.filter((page) => !page.href);
+
+  // The rows are final: `settled`, or the probe failed and only Personal rows remain.
+  const ready = settled || (accessCheckFailed && shownGroups.length > 0);
 
   // The sections of this page; a link-out row (Capture) is never active.
-  const rows = groups.flatMap((group) => group.rows).filter((row) => !row.href);
-  const linkOut = groups.flatMap((group) => group.rows).find((row) => row.href && row.key === section);
+  // Under the Drill Rail they are the pages' tabs.
+  const rows = pageMode
+    ? openPages.flatMap((page) => page.tabs)
+    : shownGroups.flatMap((group) => group.rows).filter((row) => !row.href);
 
   // A section named in the URL but not listed for this caller falls back to
   // General, else the first listed row, so a stale link lands on a real pane.
   // A legacy `?section=` still names one.
   const named = section ?? searchParams.get('section');
-  const requested = parseProjectAdminSection(named);
-  const active: ProjectAdminSectionKey | undefined =
+  // Under the Drill Rail the segment names a page (`people`) or an old
+  // section (`groups`), and `?tab=` one of the page's tabs.
+  const target = pageMode ? resolveSettingsTarget(named, searchParams.get('tab')) : null;
+  const targetPage = target ? openPages.find((page) => page.key === target.page) : undefined;
+  const pageTab = targetPage ? (targetPage.tabs.find((tab) => tab.key === target?.tab) ?? targetPage.tabs[0]) : undefined;
+  const linkOut = pageMode
+    ? pageList.find((page) => page.href && page.key === target?.page)
+    : shownGroups.flatMap((group) => group.rows).find((row) => row.href && row.key === section);
+  const requested = pageMode
+    ? (pageTab?.key ?? target?.tab ?? null)
+    : simple
+      ? parseSettingsSection(named)
+      : parseProjectAdminSection(named);
+  // After a failed probe a workspace section has no fallback: its pane reports the failure.
+  // A section `kortix_v2_ux` keeps out of the rail opens in its pane,
+  // unlisted, whenever its address did not move to the Agent pages
+  // (`v2AdminRedirectHref`): a page below it, a query, a legacy `?section=`.
+  const unlistedRow = requested && !accessCheckFailed ? unlistedRows.find((r) => r.key === requested) : undefined;
+  const active: SettingsSectionKey | undefined =
     (requested && rows.some((r) => r.key === requested) ? requested : undefined) ??
-    (rows.some((r) => r.key === DEFAULT_PROJECT_ADMIN_SECTION) ? DEFAULT_PROJECT_ADMIN_SECTION : rows[0]?.key);
-  const activeRow = rows.find((row) => row.key === active);
+    unlistedRow?.key ??
+    (accessCheckFailed
+      ? undefined
+      : rows.some((r) => r.key === DEFAULT_PROJECT_ADMIN_SECTION)
+        ? DEFAULT_PROJECT_ADMIN_SECTION
+        : rows[0]?.key);
+  const activeRow = rows.find((row) => row.key === active) ?? unlistedRow;
+  // The page that hosts the open section (the Drill Rail's active row).
+  const activePage: RailPage | undefined = active
+    ? pageList.find((page) => !page.href && page.tabs.some((tab) => tab.key === active))
+    : undefined;
 
   // The rail is final once `settled`: move a legacy `?section=` or a fallen-
   // back segment onto `/admin/<section>`, so a copied link names the pane on
@@ -273,15 +413,62 @@ export function ProjectAdminDashboard({
       router.replace(linkOut.href);
       return;
     }
-    if (!settled || !active || content) return;
+    // An unlisted section keeps its address: its bare root would move to the Agent pages.
+    if (!settled || !active || content || unlistedRow) return;
+    if (pageMode && activePage) {
+      // The Drill Rail: an old section's address moves to its page and tab
+      // (`/settings/groups` → `/settings/people?tab=groups`). A page's own
+      // address stays as typed: its `?tab=` may be the pane's (Models' `?tab=providers`).
+      const query = new URLSearchParams(searchParams.toString());
+      query.delete('section');
+      const hash = window.location.hash;
+      // An old id that names a part of General (`legal` → its Compliance) keeps it as the anchor;
+      // General's sign-in half lives on Security › Rules.
+      // A folded section (Danger zone, Language) is a part of its page: its anchor names that part.
+      const anchor = target?.anchor ?? (named && !isSettingsPageKey(named) ? workspaceSettingsAnchor(named) : null);
+      const landing = resolveSettingsTarget(activePage.key, active, anchor ? `#${anchor}` : hash);
+      // Only an address on another page moves there: Security › Rules itself stays as typed.
+      const signIn =
+        activePage.key !== 'security' &&
+        landing?.tab === SIGN_IN_SECTION &&
+        openPages.some((page) => page.tabs.some((tab) => tab.key === SIGN_IN_SECTION));
+      if (!legacyQuery && named === activePage.key && !signIn) return;
+      if (named !== activePage.key || signIn) query.delete('tab');
+      const href = signIn
+        ? settingsPageHref(projectId, 'security', SIGN_IN_SECTION, Object.fromEntries(query.entries()))
+        : settingsPageHref(projectId, activePage.key, active, Object.fromEntries(query.entries()));
+      router.replace(`${href}${anchor ? `#${anchor}` : hash}`);
+      return;
+    }
     if (!legacyQuery && named === active) return;
     const query = new URLSearchParams(searchParams.toString());
     query.delete('section');
     // An old id that names a part of the section it lands on (`security` →
     // General's Sign-in) keeps that part as the link's anchor.
-    const anchor = named === active ? null : workspaceSettingsAnchor(named);
-    router.replace(`${projectAdminHref(projectId, active, Object.fromEntries(query.entries()))}${anchor ? `#${anchor}` : ''}`);
-  }, [retired, linkOut, settled, active, named, legacyQuery, content, projectId, router, searchParams]);
+    const anchor = named === active || isPersonalSettingsSection(active) ? null : workspaceSettingsAnchor(named);
+    const extra = Object.fromEntries(query.entries());
+    const href = settingsLinks
+      ? settingsSectionHref(projectId, active, extra)
+      : projectAdminHref(projectId, active as ProjectAdminSectionKey, extra);
+    router.replace(`${href}${anchor ? `#${anchor}` : ''}`);
+  }, [
+    retired,
+    linkOut,
+    settled,
+    active,
+    named,
+    legacyQuery,
+    content,
+    unlistedRow,
+    projectId,
+    router,
+    searchParams,
+    settingsLinks,
+    pageMode,
+    activePage,
+    openPages,
+    target?.anchor,
+  ]);
 
   // A narrow window shows the rail as one horizontal strip. Scroll the
   // selected row into it, so a section opened from a link, the palette or a
@@ -289,35 +476,59 @@ export function ProjectAdminDashboard({
   const stripRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const strip = stripRef.current;
-    if (!isMobile || !settled || !strip) return;
+    if (!isMobile || !ready || !strip) return;
     const tab = strip.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
     if (!tab) return;
     const stripBox = strip.getBoundingClientRect();
     const tabBox = tab.getBoundingClientRect();
     if (tabBox.left >= stripBox.left && tabBox.right <= stripBox.right) return;
     strip.scrollLeft += tabBox.left - stripBox.left - (stripBox.width - tabBox.width) / 2;
-  }, [isMobile, settled, active]);
+  }, [isMobile, ready, active]);
 
   // Publish the rail: the project sidebar drills into it (Back, then these
   // groups). On the desktop the rail lives only there, open or closed with
   // the sidebar: the page never draws a second one.
   const setRail = useWorkspaceSettingsRailStore((s) => s.setRail);
   useEffect(() => {
-    // The gate probe failed: publish no rows, so the sidebar shows Back
-    // beside the error instead of a skeleton that never ends.
-    if (accessCheckFailed) {
+    // The gate probe failed: publish only the Personal rows (`simple_workspace`)
+    // or none, so the sidebar shows Back beside the error instead of a
+    // skeleton that never ends.
+    if (accessCheckFailed && shownGroups.length === 0) {
       setRail({ projectId, groups: [], footer: null, active: undefined });
       return;
     }
-    if (!settled) return;
-    setRail(railFromGroups(projectId, groups, (id) => tSettings(`groups.${id}`), active));
-  }, [accessCheckFailed, settled, groups, active, projectId, setRail, tSettings]);
+    if (!ready) return;
+    const groupLabel = (id: RailGroupId) => tSettings(`groups.${id}`);
+    setRail(
+      pageGroups
+        ? railFromPages(projectId, pageGroups, groupLabel, activePage?.key)
+        : railFromGroups(projectId, shownGroups, groupLabel, active, simpleRail),
+    );
+  }, [accessCheckFailed, ready, shownGroups, pageGroups, activePage, active, projectId, setRail, tSettings, simpleRail]);
 
   // A settings search result scrolls to the card it names once its pane renders.
   const mainRef = useRef<HTMLElement>(null);
-  useSettingsSearchLanding(projectId, settled ? active : undefined, mainRef);
+  // The Drill Rail's search opens a page: its result names the page.
+  useSettingsSearchLanding(projectId, ready ? (pageMode ? activePage?.key : active) : undefined, mainRef);
   // A `#<id>` link (an old Security link included) scrolls to that part of the pane.
-  useSettingsAnchorLanding(settled ? active : undefined, mainRef);
+  // A folded section's old address (`/settings/danger-zone`) names its part before the URL carries the anchor.
+  useSettingsAnchorLanding(ready ? active : undefined, mainRef, target?.anchor ?? null);
+
+  // The open page's tabs (`simple_workspace`): its pane's page header draws
+  // them under the title (`SettingsPageTabsProvider`). One tab draws none.
+  const tabsNode = useMemo(
+    () =>
+      pageMode && activePage && active && activePage.tabs.length > 1 ? (
+        <SettingsPageTabStrip
+          projectId={projectId}
+          page={activePage}
+          active={active}
+          onWarm={(key) => prefetchAdminSection(queryClient, projectId, key)}
+        />
+      ) : null,
+    [pageMode, activePage, active, projectId, queryClient],
+  );
+  const pageTabs = useSettingsPageTabsValue(tabsNode);
 
   const membersTab = useSettingsPanelStore((s) => s.membersTab);
   const navigateTo = useCallback((href: string) => router.push(href), [router]);
@@ -325,49 +536,56 @@ export function ProjectAdminDashboard({
     () =>
       buildProjectAdminNav({
         projectId,
-        section: active ?? DEFAULT_PROJECT_ADMIN_SECTION,
+        section: isAdminSection(active) ? active : DEFAULT_PROJECT_ADMIN_SECTION,
         membersTab,
         accountId,
         navigateTo,
+        simple: settingsLinks,
       }),
-    [projectId, active, membersTab, accountId, navigateTo],
+    [projectId, active, membersTab, accountId, navigateTo, settingsLinks],
   );
 
+  const retryAccessCheck = () => {
+    void invalidatePermissionProbes(queryClient, { accountId });
+    void queryClient.invalidateQueries({ queryKey: qk.project.summary(projectId) });
+  };
   // The gate probe failed: say so once, instead of guessing either way.
-  if (accessCheckFailed) {
-    return (
-      <AdminAccessCheckFailed
-        onRetry={() => {
-          void invalidatePermissionProbes(queryClient, { accountId });
-          void queryClient.invalidateQueries({ queryKey: qk.project.summary(projectId) });
-        }}
-      />
-    );
+  if (accessCheckFailed && shownGroups.length === 0) {
+    return <AdminAccessCheckFailed onRetry={retryAccessCheck} />;
   }
 
-  if (settled && rows.length === 0) {
+  // A page below a hidden section (an unlisted row) is still a permitted pane.
+  if (settled && rows.length === 0 && !unlistedRow) {
     return <AdminAccessDenied projectId={projectId} />;
   }
 
+  const personalTab = activeRow?.personalTab;
+  const PersonalPage = personalTab ? hostSections.personal : undefined;
   const ProjectPage =
-    !active || isWorkspaceAccountSection(active)
+    !isAdminSection(active) || isWorkspaceAccountSection(active)
       ? null
       : isProjectAdminResource(active)
         ? (RESOURCE_PAGES[active] ?? hostSections[active as 'apps'] ?? null)
         : active === 'capture'
           ? null
-          : SETTINGS_PAGES[active];
-  const accountTab = active ? ACCOUNT_TAB_FOR_SECTION[active] : undefined;
+          : active === 'general' && pageMode
+            ? GENERAL_WITH_DANGER
+            : SETTINGS_PAGES[active];
+  // A settings-page-only part of an account pane (OAuth apps, Workspaces): its tab, and the part.
+  const accountPart = active ? ACCOUNT_PART_SECTIONS[active] : undefined;
+  const accountTab = isAdminSection(active) ? ACCOUNT_TAB_FOR_SECTION[active] : accountPart?.tab;
+  // Security › Rules: General's sign-in half, drawn by the host (`simple_workspace`).
+  const SignInPage = active === SIGN_IN_SECTION && accountId ? hostSections.signIn : undefined;
   const AccountPage = activeRow?.account && accountTab && accountId ? accountPane : undefined;
   const title = tSettings('title');
   // The account half of a project section (General, Git repo).
   const GeneralExtras = hostSections.generalExtras;
   const companionPane =
     active === 'general' && GeneralExtras && accountId && isAccountMember ? (
-      <GeneralExtras projectId={projectId} accountId={accountId} />
+      <GeneralExtras projectId={projectId} accountId={accountId} signIn={!(pageMode && hostSections.signIn)} />
     ) : AccountPage && accountTab && accountId ? (
       <EmbeddedAccountHubProvider value={{ accountId, tab: accountTab }}>
-        <AccountPage projectId={projectId} accountId={accountId} tab={accountTab} companion />
+        <AccountPage projectId={projectId} accountId={accountId} tab={accountTab} companion split={pageMode} />
       </EmbeddedAccountHubProvider>
     ) : null;
 
@@ -378,13 +596,30 @@ export function ProjectAdminDashboard({
           // The frame's title bar names the panel; this row is the rail only.
           <nav aria-label={title} className="border-border bg-background flex shrink-0 flex-col border-b">
             <FadedScrollArea ref={stripRef} orientation="horizontal" fadeColor="from-background" className="min-w-0 flex-1 py-2">
-              {settled ? (
+              {ready ? (
                 <div className="flex w-fit items-center gap-2">
-                  <Tabs value={active} className="w-fit">
+                  <Tabs value={pageMode ? activePage?.key : active} className="w-fit">
                     <TabsList orientation="horizontal" className="w-fit">
-                      {groups.flatMap((group) => group.rows).map((row) => (
-                        <RailTrigger key={row.key} projectId={projectId} row={row} />
-                      ))}
+                      {pageMode
+                        ? pageList.map((page) => (
+                            <RailTrigger
+                              key={page.key}
+                              projectId={projectId}
+                              row={{
+                                key: page.tabs[0]!.key,
+                                value: page.key,
+                                href: page.href ?? settingsPageHref(projectId, page.key),
+                                label: page.label,
+                                icon: page.icon,
+                                project: false,
+                                account: false,
+                              }}
+                              simple={simpleRail}
+                            />
+                          ))
+                        : shownGroups.flatMap((group) => group.rows).map((row) => (
+                            <RailTrigger key={row.key} projectId={projectId} row={row} simple={simpleRail} />
+                          ))}
                     </TabsList>
                   </Tabs>
                 </div>
@@ -396,13 +631,46 @@ export function ProjectAdminDashboard({
         ) : null}
 
         <main ref={mainRef} className="bg-background flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {settled && active && activeRow && (ProjectPage || AccountPage) ? (
+          {ready && active && activeRow && (ProjectPage || AccountPage || PersonalPage || SignInPage) ? (
             // Every page header in the pane reads its title from the rail row,
             // so the page is named exactly like the row that opened it. A page
-            // below a section (a connector) names itself.
-            <SettingsPageTitleProvider value={content ? null : activeRow.label}>
+            // below a section (a connector) names itself. Under the Drill Rail
+            // the row is the page (People), and its header draws the tabs.
+            <SettingsPageTitleProvider value={content ? null : pageMode && activePage ? activePage.label : activeRow.label}>
+              {/* The settings page (`simple_workspace`): every pane in one column, the
+                  title, its tabs and the content on one left edge at one width. */}
+              <SettingsPageColumnProvider value={pageMode && !content ? SETTINGS_PAGE_ONE_COLUMN : null}>
+              {/* `data-settings-one-column`: cards, tables and fields start on the title's
+                  edge (components.css turns the cards' keyline hang off in it). */}
+              <div className="contents" data-settings-one-column={pageMode && !content ? '' : undefined}>
+              <SettingsPageTabsProvider value={pageTabs}>
+              {/* No page header claimed the tabs (the pane is loading, or shows an
+                  error without one): draw them here, so the page's other tabs stay reachable. */}
+              {pageTabs.owner === null && tabsNode ? (
+                <div className={cn(SETTINGS_PAGE_COLUMN_CLASS, 'shrink-0 pb-0')}>
+                  <div className="w-full max-w-2xl">{tabsNode}</div>
+                </div>
+              ) : null}
               <Suspense key={active} fallback={<CapabilitiesSkeleton />}>
-                {isProjectAdminResource(active) && ProjectPage ? (
+                {SignInPage && accountId ? (
+                  <div className="min-h-0 flex-1 overflow-y-auto">
+                    <div className={SETTINGS_PAGE_COLUMN_CLASS}>
+                      <div className="flex w-full max-w-2xl flex-col space-y-6">
+                        <SettingsPageHeader title={activeRow.label} />
+                        <SignInPage projectId={projectId} accountId={accountId} />
+                      </div>
+                    </div>
+                  </div>
+                ) : PersonalPage && personalTab ? (
+                  // A Preferences pane, in the column every settings form uses.
+                  <div className="min-h-0 flex-1 overflow-y-auto">
+                    <div className={SETTINGS_PAGE_COLUMN_CLASS}>
+                      <div className="flex w-full max-w-2xl flex-col">
+                        <PersonalPage projectId={projectId} accountId={accountId} tab={personalTab} />
+                      </div>
+                    </div>
+                  </div>
+                ) : isAdminSection(active) && isProjectAdminResource(active) && ProjectPage ? (
                   <div
                     className={cn(
                       'flex min-h-0 flex-1 flex-col overflow-hidden',
@@ -439,7 +707,13 @@ export function ProjectAdminDashboard({
                             accountId={accountId}
                             tab={accountTab}
                             companion={false}
-                            title={isWorkspaceAccountSection(active) ? undefined : activeRow.label}
+                            part={accountPart?.part}
+                            split={pageMode}
+                            title={
+                              accountPart || (isAdminSection(active) && isWorkspaceAccountSection(active))
+                                ? undefined
+                                : activeRow.label
+                            }
                           />
                         </EmbeddedAccountHubProvider>
                       ) : null}
@@ -447,7 +721,13 @@ export function ProjectAdminDashboard({
                   </div>
                 )}
               </Suspense>
+              </SettingsPageTabsProvider>
+              </div>
+              </SettingsPageColumnProvider>
             </SettingsPageTitleProvider>
+          ) : accessCheckFailed ? (
+            // A workspace section after a failed probe; the Personal rows still open.
+            <AdminAccessCheckFailed onRetry={retryAccessCheck} />
           ) : (
             <CapabilitiesSkeleton />
           )}
@@ -463,17 +743,20 @@ export function ProjectAdminDashboard({
 function RailTrigger({
   projectId,
   row,
+  simple,
 }: {
   projectId: string;
-  row: RailRow;
+  /** `value`: the strip's value for this row when it is not its key (a Drill Rail page). */
+  row: RailRow & { value?: string };
+  simple: boolean;
 }) {
   const Glyph = row.icon;
   const queryClient = useQueryClient();
   const warm = () => prefetchAdminSection(queryClient, projectId, row.key);
   return (
-    <TabsTrigger value={row.key} asChild className={RAIL_HORIZONTAL_ROW_CLASS}>
+    <TabsTrigger value={row.value ?? row.key} asChild className={RAIL_HORIZONTAL_ROW_CLASS}>
       <Link
-        href={row.href ?? projectAdminHref(projectId, row.key)}
+        href={row.href ?? railRowHref(projectId, row.key, simple)}
         prefetch
         onPointerEnter={warm}
         onPointerDown={warm}
@@ -483,6 +766,42 @@ function RailTrigger({
         <span>{row.label}</span>
       </Link>
     </TabsTrigger>
+  );
+}
+
+/**
+ * The tabs of a Drill Rail page (`simple_workspace`): one per section the
+ * page hosts, each a link (`?tab=<section>`, the first left out). The style
+ * of every settings page's tabs (Models): secondary, small.
+ */
+function SettingsPageTabStrip({
+  projectId,
+  page,
+  active,
+  onWarm,
+}: {
+  projectId: string;
+  page: RailPage;
+  active: SettingsSectionKey;
+  onWarm: (key: SettingsSectionKey) => void;
+}) {
+  return (
+    <Tabs value={active}>
+      <TabsList type="secondary" size="sm" className="justify-start">
+        {page.tabs.map((tab) => (
+          <TabsTrigger key={tab.key} value={tab.key} asChild>
+            <Link
+              href={settingsPageHref(projectId, page.key, tab.key)}
+              prefetch
+              onPointerEnter={() => onWarm(tab.key)}
+              onFocus={() => onWarm(tab.key)}
+            >
+              {tab.label}
+            </Link>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }
 

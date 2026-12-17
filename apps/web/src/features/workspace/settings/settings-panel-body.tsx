@@ -746,7 +746,7 @@ export function SettingsPanelShell({
   );
 }
 
-function SettingsTabPane({
+export function SettingsTabPane({
   item,
   projectId,
   accountId,

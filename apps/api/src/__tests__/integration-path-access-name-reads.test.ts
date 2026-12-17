@@ -265,18 +265,26 @@ describe('a workspace that started closed (AD55)', () => {
       await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'reader', principalType: 'member', principalId: member.userId, grantedBy: w.owner });
       const id = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'reader' });
       await storeGrant(w, 'config', '/Config/skills/triage', { type: 'service_account', id }, 'read');
+      // A share inside /Config/agents, which IAM's file read does not gate (the agent's rules do).
+      await storeGrant(w, 'config', '/Config/agents/drafter.yaml', { type: 'service_account', id }, 'read');
       clearAuthorizeCaches();
       return { w, as: fx.as(w, member.bearer) };
     };
     const { w, as } = await world(reads);
     expect((await read(as, 'skills/triage/SKILL.md'))[0]).toBe(200);
+    expect((await read(as, 'agents/drafter.yaml'))[0]).toBe(200);
     expect((await read(as, 'agents/reader.yaml'))[0]).toBe(200);
     for (const action of ['block', 'require_approval'] as const) {
       const [rule] = await db.insert(connectorProjectPolicies).values({ projectId: w.projectId, match: 'kortix.files.content.get', action, position: 0 }).returning();
       expect([action, await read(as, 'skills/triage/SKILL.md')]).toEqual([action, [403, 'list_only']]);
+      // An agent they may not use: its name stays hidden, as with no share at all.
+      expect([action, await read(as, 'agents/drafter.yaml')]).toEqual([action, [403, 'project_role_insufficient']]);
+      // The file of the agent the person may use is theirs by IAM's agent rule, not read by the agent: it stays.
+      expect([action, (await read(as, 'agents/reader.yaml'))[0]]).toEqual([action, 200]);
       await db.delete(connectorProjectPolicies).where(eq(connectorProjectPolicies.policyId, rule!.policyId));
     }
     expect((await read(as, 'skills/triage/SKILL.md'))[0]).toBe(200);
+    expect((await read(as, 'agents/drafter.yaml'))[0]).toBe(200);
     // The agent turned off in its file: no session of it reads anything, so nothing is read through it.
     const off = await world({ ...reads, 'agents/reader.yaml': reads['agents/reader.yaml']!.replace('    tools: "*"\n', '    tools: "*"\n    enabled: false\n') });
     expect(await read(off.as, 'skills/triage/SKILL.md')).toEqual([403, 'list_only']);

@@ -1104,11 +1104,11 @@ async function withGeneralAccess(
  * {@link levelTreePath}), and read on every config path a config grant
  * gives that agent's service account and the agent itself reads, as its
  * session would with no person behind it: a turned-off or undeclared agent
- * passes nothing on, its own file included;
- * an agent whose IAM leaves `project.file.read` out, or whose rules block or
- * ask its file read, reads no path outside `/Config/agents` (AD77,
- * {@link grantWithinAgentRules}, config-releases/view.ts `agentOwnReads`),
- * so nobody reads one through it. Write and manage never pass through an agent: each grant
+ * passes nothing on, its own file included; an agent whose rules block or
+ * ask its file read passes no shared path on, in `/Config/agents` too; an
+ * agent whose IAM leaves `project.file.read` out reads no path outside
+ * `/Config/agents` (AD77, {@link grantWithinAgentRules},
+ * config-releases/view.ts `agentsOwnReads`), so nobody reads one through it. Write and manage never pass through an agent: each grant
  * is capped at read. Synthetic rows (`source = 'via_agent'`, no grant id):
  * they never show in a share dialog's list of grants, never count as a
  * share, and nobody removes them; they follow the agent's access live, per
@@ -1118,10 +1118,14 @@ async function agentReadGrants(actor: Actor, projectId: string, grants: readonly
   const [rule, agents] = await Promise.all([objectRuleFor(actor, projectId, 'agent'), projectAgentAccounts(projectId)]);
   const usable = agents.filter((a) => rule.usable(a.agentName));
   const sharedWith = (serviceAccountId: string) => grants.filter((g) => g.principalType === 'agent' && g.principalId === serviceAccountId);
-  // What each agent reads on its own: nothing while it is off; outside /Config/agents, only what its IAM and its rules read.
+  // What each agent reads on its own: nothing while it is off; what is shared with it, only what its rules read; outside
+  // /Config/agents, only what its IAM reads too. Its own file is the person's by IAM's agent rule, while the agent is on.
   const own = await agentsOwnReads(
     projectId,
-    usable.map(({ agentName, serviceAccountId }) => ({ agent: agentName, serviceAccountId, files: sharedWith(serviceAccountId).some((g) => !pathWithinFolder(g.path, CONFIG_TREE.agents)) })),
+    usable.map(({ agentName, serviceAccountId }) => {
+      const shared = sharedWith(serviceAccountId);
+      return { agent: agentName, serviceAccountId, shared: shared.length > 0, files: shared.some((g) => !pathWithinFolder(g.path, CONFIG_TREE.agents)) };
+    }),
   );
   const out: FolderGrant[] = [];
   for (const { serviceAccountId, agentName } of usable) {
@@ -1129,13 +1133,17 @@ async function agentReadGrants(actor: Actor, projectId: string, grants: readonly
     if (!reads) continue;
     const via = (path: string): FolderGrant => ({ path, level: 'read', principalType: 'agent', principalId: serviceAccountId, source: VIA_AGENT_SOURCE });
     out.push(via(`${CONFIG_TREE.agents}/${agentName}.yaml`));
+    if (!reads.shared) continue;
     for (const g of sharedWith(serviceAccountId)) if (grantWithinAgentRules('read', g.path, 'agent', reads.files) !== 'none') out.push(via(g.path));
   }
   return out;
 }
 
 /** What the agents of `wanted` read on their own (config-releases/view.ts `agentsOwnReads`); nothing when they cannot be read (fails closed). */
-async function agentsOwnReads(projectId: string, wanted: ReadonlyArray<{ agent: string; serviceAccountId: string; files: boolean }>): Promise<Map<string, { files: boolean }>> {
+async function agentsOwnReads(
+  projectId: string,
+  wanted: ReadonlyArray<{ agent: string; serviceAccountId: string; shared: boolean; files: boolean }>,
+): Promise<Map<string, { shared: boolean; files: boolean }>> {
   if (wanted.length === 0) return new Map();
   // Loaded here: config-releases/view.ts imports this module.
   const view = await import('../config-releases/view');

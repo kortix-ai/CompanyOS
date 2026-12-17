@@ -1064,7 +1064,8 @@ export async function driveSubjectFor(
       const folder = await sessionAgentFolder(drive.projectId, bound);
       if (folder) grants = [...grants, own(folder, 'write')];
     } else if (!admin) {
-      const usable = shared ? async () => agents : usableAgents;
+      // As AD83 reads them with `path_access` on (`agents`, `shared_drives` on or off); else, without it, as before.
+      const usable = shared || state.pathAccess ? async () => agents : usableAgents;
       for (const g of await agentFolderGrantsFor({ projectId: drive.projectId, userId, usable, mayWriteAgents })) grants = [...grants, own(g.path, g.level)];
     }
   }

@@ -1648,15 +1648,17 @@ async function grantsUnder(c: DriveContext, caller: Caller, path: string): Promi
  * {@link grantsUnder} for a caller who may change that sharing: moving or
  * deleting a shared folder changes who reaches it. So it asks what the access
  * routes ask: manage, and with `path_access` on a person (AD57), as a session
- * holds `manage` on its person's own folder.
+ * holds `manage` on its person's own folder. A "Can list" row on the folder or
+ * below it (AD82, `listed`) is sharing too: its access route asks manage.
  */
-async function sharingTakenAlong(c: DriveContext, caller: Caller, path: string): Promise<FolderGrant[]> {
+async function sharingTakenAlong(c: DriveContext, caller: Caller, path: string): Promise<{ shared: FolderGrant[]; listed: boolean }> {
   const shared = await grantsUnder(c, caller, path);
-  if (shared.some((g) => g.source !== 'system')) {
+  const listed = caller.listRows.some((r) => pathWithinFolder(r.path, path));
+  if (listed || shared.some((g) => g.source !== 'system')) {
     need(caller, path, 'manage');
     await refuseSessionFileShare(c, caller);
   }
-  return shared;
+  return { shared, listed };
 }
 
 // POST /v1/drives/:driveId/files/move
@@ -1670,7 +1672,7 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Move or rename a file or folder',
     description:
-      'Refuses to overwrite: an existing destination answers 409. A folder’s sharing moves with it, so a shared folder never moves into the project folder (`/Project`): 409 `project_folder_not_shareable`. ' +
+      'Refuses to overwrite: an existing destination answers 409. A folder’s sharing moves with it, a "Can list" row included: a shared folder needs manage (403 otherwise) and never moves into the project folder (`/Project`): 409 `project_folder_not_shareable`. ' +
       '`/Project`, `/Project/Memory` and `/Project/Apps` are never moved or renamed once the project folder import made them (400).' +
       CONFIG_TREE_DOC,
     ...auth,
@@ -1710,9 +1712,9 @@ drivesApp.openapi(
       const stat = await withStorage(() => readDriveVolume(caller.drive, (volume) => statVolumeFile(volume, from), notFound));
       if (stat.type !== 'dir') fail(400, 'Put files in a folder');
     }
-    const shared = await sharingTakenAlong(c, caller, from);
+    const { shared, listed } = await sharingTakenAlong(c, caller, from);
     // Its sharing moves with it, and no stored grant lands in the project folder. Read only for a destination in it.
-    if (shared.length > 0 && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
+    if ((shared.length > 0 || listed) && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
       fail(
         409,
         `${from} is shared, and nothing in ${PROJECT_FOLDER_DIR} is shared: who reaches it follows repository access. Stop sharing ${from} first, or move it elsewhere.`,
@@ -1736,7 +1738,7 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Delete a file or folder',
     description:
-      'A folder with contents needs `recursive=true`. Its sharing goes with it. ' +
+      'A folder with contents needs `recursive=true`. Its sharing goes with it, a "Can list" row included, so a shared folder needs manage (403 otherwise). ' +
       '`/Project`, `/Project/Memory` and `/Project/Apps` are never deleted once the project folder import made them (400); what is in them is.' +
       CONFIG_TREE_DOC,
     ...auth,
@@ -1760,7 +1762,7 @@ drivesApp.openapi(
     }
     if (structural(path, caller)) fail(400, 'This folder cannot be deleted');
     need(caller, path, 'write');
-    const shared = await sharingTakenAlong(c, caller, path);
+    const { shared, listed } = await sharingTakenAlong(c, caller, path);
     await withStorage(() =>
       readDriveVolume(
         caller.drive,
@@ -1776,7 +1778,7 @@ drivesApp.openapi(
     );
     for (const g of shared) await removeFolderGrant(caller.drive, g.grantId!);
     // AD82: the folder's "Can list" rows go with it, so a folder made again later starts as a new one.
-    if (caller.listRows.some((r) => pathWithinFolder(r.path, path))) await removeFolderListRowsUnder(caller.drive, path);
+    if (listed) await removeFolderListRowsUnder(caller.drive, path);
     const pendingSessions = shared.length ? await enforceProjectMounts(caller.drive) : 0;
     noteDriveWrite(caller.drive.driveId);
     forgetDriveUsage(caller.drive.platinumVolumeName);

@@ -191,6 +191,30 @@ describe('the default "Can list" rows (AD82)', () => {
     }
   });
 
+  test('a folder whose only sharing is a "Can list" row moves or goes only with manage: a person who may write it gets 403, the owner deletes it and its row', async () => {
+    const w = await workspaceAt('seeded');
+    const drive = await driveService.ensureProjectDrive(w.accountId, w.projectId);
+    await beforeListLevel(w);
+    await seedListAccess(await rowOf(w));
+    const writer = await personWithId(w, { actions: ['project.read'] }, 'writer');
+    await driveService.shareFolderWithPeople({ drive, path: '/Sales', principal: { type: 'user', id: writer.userId }, level: 'write', grantedBy: w.owner });
+    await driveService.setFolderListRow(drive, '/Sales/Q4', { grantedBy: w.owner, source: 'manual' });
+    const rowsAt = async () => (await driveService.listFolderListRows(drive)).map((r) => r.path).filter((p) => p.startsWith('/Sales/'));
+    const removes = spyOn(volumes, 'removeVolumeFile').mockImplementation(async () => undefined as never);
+    const moves = spyOn(driveService, 'moveDriveFolder').mockImplementation(async () => 0);
+    try {
+      const as = fx.as(w, writer.bearer);
+      expect((await call(as, 'DELETE', `/v1/drives/${drive.driveId}/files?path=${encodeURIComponent('/Sales/Q4')}&recursive=true`)).status).toBe(403);
+      expect((await call(as, 'POST', `/v1/drives/${drive.driveId}/files/move`, { from: '/Sales/Q4', to: '/Sales/Q5' })).status).toBe(403);
+      expect([removes.mock.calls.length, moves.mock.calls.length, await rowsAt()]).toEqual([0, 0, ['/Sales/Q4']]);
+      expect((await call(w, 'DELETE', `/v1/drives/${drive.driveId}/files?path=${encodeURIComponent('/Sales/Q4')}&recursive=true`)).status).toBe(204);
+      expect([removes.mock.calls.length, await rowsAt()]).toEqual([1, []]);
+    } finally {
+      removes.mockRestore();
+      moves.mockRestore();
+    }
+  });
+
   test("a person reads a folder through an agent they may use only while the agent's own rules read Files; an agent's workspace key reads no other agent's folder (AD83)", async () => {
     const w = await workspaceAt('seeded');
     const drive = await driveService.ensureProjectDrive(w.accountId, w.projectId);

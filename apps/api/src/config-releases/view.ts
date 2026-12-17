@@ -470,20 +470,22 @@ async function grantReadsFiles(accountId: string, projectId: string, serviceAcco
  * read of the agents (kept per manifest commit). An agent absent from the
  * answer reads nothing: it is off in its file, or the manifest does not
  * declare it, so it has no session and nothing passes through it, its own
- * file included. Else:
- * - `files` (asked only when `files` is wanted): it reads config files
- *   outside `/Config/agents`: IAM's `project.file.read` for it, as
- *   {@link agentMayReadFiles} asks it, and its rules (its list, its rule
- *   set, the workspace's rules) run `files.content.get` with no one to
- *   approve (iam/agent-rules-ahead.ts: Ask and Block both read nothing).
+ * file included. Else (each asked only when wanted):
+ * - `shared`: its rules (its list, its rule set, the workspace's rules) run
+ *   `files.content.get` with no one to approve (iam/agent-rules-ahead.ts:
+ *   Ask and Block both read nothing). Without it, no config path shared with
+ *   it passes on, in `/Config/agents` too.
+ * - `files`: that, and IAM's `project.file.read` for it, as
+ *   {@link agentMayReadFiles} asks it: it reads config files outside
+ *   `/Config/agents`.
  * A config volume outage throws (the build's 503); agents that cannot be
  * read read nothing (fail closed).
  */
 export async function agentsOwnReads(
   projectId: string,
-  wanted: ReadonlyArray<{ agent: string; serviceAccountId: string; files: boolean }>,
-): Promise<Map<string, { files: boolean }>> {
-  const out = new Map<string, { files: boolean }>();
+  wanted: ReadonlyArray<{ agent: string; serviceAccountId: string; shared: boolean; files: boolean }>,
+): Promise<Map<string, { shared: boolean; files: boolean }>> {
+  const out = new Map<string, { shared: boolean; files: boolean }>();
   if (wanted.length === 0) return out;
   const row = await loadProjectRow(projectId);
   if (!row) return out;
@@ -499,15 +501,15 @@ export async function agentsOwnReads(
   const on = new Set(loaded.specs.filter((s) => s.enabled).map((s) => s.name));
   const { CONFIG_FILE_READ, agentOperationRunsAhead } = await import('../iam/agent-rules-ahead');
   await Promise.all(
-    wanted.map(async ({ agent, serviceAccountId, files }) => {
+    wanted.map(async ({ agent, serviceAccountId, shared, files }) => {
       const grant = grants.get(agent);
       if (!grant || !on.has(agent)) return;
-      if (!files) return void out.set(agent, { files: false });
-      const [iam, runs] = await Promise.all([
-        grantReadsFiles(row.accountId, projectId, serviceAccountId, grant),
+      if (!shared) return void out.set(agent, { shared: false, files: false });
+      const [runs, iam] = await Promise.all([
         agentOperationRunsAhead({ projectId, sessionId: null, grant, operation: CONFIG_FILE_READ, agentName: agent }),
+        files ? grantReadsFiles(row.accountId, projectId, serviceAccountId, grant) : false,
       ]);
-      out.set(agent, { files: iam && runs });
+      out.set(agent, { shared: runs, files: runs && iam });
     }),
   );
   return out;

@@ -26,7 +26,7 @@ const { browserSession } = await import('./helpers/browser-session');
 const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, drives, iamRoleActions, iamRoles, platformUserRoles, projects } = await import('@kortix/db');
+const { accountMembers, connectorProjectPolicies, drives, iamRoleActions, iamRoles, platformUserRoles, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { app } = await import('../index');
@@ -270,6 +270,20 @@ describe('path_access and kortix_v2_ux on: /Agents is the Drive\'s, the definiti
     const configWrite = await files(runner.token, 'PUT', `${driveId}/files/content?path=${q('/Config/agents/alpha.yaml')}`, { body: agentFile('alpha', 'By a runner.') });
     expect([configWrite.status, configWrite.json.status, configWrite.json.held]).toEqual([202, 'held', true]);
     expect([fx.headOf(w), driveFiles(volume)]).toEqual([head, { 'Agents/alpha/notes.md': NOTES }]);
+    // AD83, `shared_drives` on and off: a workspace rule that blocks alpha's Files read passes its Bot folder on to no one.
+    for (const sharedDrives of [true, false]) {
+      await db
+        .update(projects)
+        .set({ metadata: { experimental: { config_volume: true, path_access: true, kortix_v2_ux: true, shared_drives: sharedDrives } } })
+        .where(eq(projects.projectId, w.projectId));
+      const [rule] = await db.insert(connectorProjectPolicies).values({ projectId: w.projectId, match: 'kortix.drives.files.content.get', action: 'block', position: 0 }).returning();
+      try {
+        expect([sharedDrives, (await files(runner.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).status]).toEqual([sharedDrives, 404]);
+      } finally {
+        await db.delete(connectorProjectPolicies).where(eq(connectorProjectPolicies.policyId, rule!.policyId));
+      }
+      expect([sharedDrives, (await files(runner.token, 'GET', `${driveId}/files/content?path=${q('/Agents/alpha/notes.md')}`)).text]).toEqual([sharedDrives, NOTES]);
+    }
 
     // A member who may not run alpha sees neither.
     expect((await files(outsider.token, 'GET', `${driveId}/files/content?path=${q('/Config/agents/alpha.yaml')}`)).status).toBe(404);

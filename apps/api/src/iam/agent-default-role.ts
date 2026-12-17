@@ -4,7 +4,7 @@
  *
  * `agent-default` ("Agent default") is the system role of an agent nobody
  * gave a role: it holds the actions of `AGENT_DEFAULT_CEILING` (migration
- * 20261216183116418_agent_default_role.sql), the reach an agent with no role
+ * 20261217033047000_agent_default_role.sql), the reach an agent with no role
  * has always had. The engine reads it as that default, not as a bound role:
  * it does not activate the service account (`loadServiceAccountActivation`)
  * and is no project role (`resolvePrincipalUncached`). So an agent that holds

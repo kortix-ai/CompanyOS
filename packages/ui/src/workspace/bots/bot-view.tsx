@@ -30,7 +30,6 @@ import { BotChatSkeleton } from './bot-chat-skeleton';
 import { BotConversation } from './bot-conversation';
 import { BotThreadedChat } from './bot-threaded-chat';
 import type { BotPanelTab } from './bot-panel';
-import { onBotSettingsRequest } from './bot-rail-state';
 import type { AgentEditorRow } from '../../customize/agents/agent-editor-dialog';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { BotStatusDot } from './bot-status';
@@ -341,8 +340,6 @@ function useBotLayoutState(botId: string): BotLayoutState {
   // The settings dialog belongs to one Bot: a switch to another closes it.
   const [settings, setSettings] = useState<{ botId: string; pane: AgentEditorRow | null }>({ botId, pane: null });
   const setSettingsPane = useCallback((pane: AgentEditorRow | null) => setSettings({ botId, pane }), [botId]);
-  // The Agents panel's settings rows open the dialog on their row.
-  useEffect(() => onBotSettingsRequest((id, pane) => (id === botId ? setSettings({ botId, pane }) : undefined)), [botId]);
   // A link or a notification names a thread (`?thread=<root>`): the chat scrolls to it, then the URL is the chat's own again.
   const params = useUiSearchParams();
   const pathname = useUiPathname();
@@ -474,14 +471,6 @@ function BotLayout({
     setTab('tasks');
     setDetailsOpen(true);
   }, [tasksShown, closeDetails, fileOpen, closeFile, setTab, setDetailsOpen]);
-  // The header's Needs you button: the same rule, on the Needs you list.
-  const needsShown = mode === 'details' && tab === 'needs';
-  const toggleNeeds = useCallback(() => {
-    if (needsShown) return closeDetails();
-    if (fileOpen) closeFile();
-    setTabState('needs');
-    setDetailsOpen(true);
-  }, [needsShown, closeDetails, fileOpen, closeFile, setTabState, setDetailsOpen]);
 
   const toggleDetails = useCallback(() => {
     if (fileOpen) {
@@ -555,10 +544,8 @@ function BotLayout({
           bot={bot}
           panelOpen={mode !== null}
           tasksShown={tasksShown}
-          needsShown={needsShown}
           onToggleDetails={toggleDetails}
           onToggleTasks={toggleTasks}
-          onToggleNeeds={toggleNeeds}
           onOpenSettings={openSettings}
           threadsWorking={threadsWorking}
         />
@@ -609,9 +596,9 @@ function BotLayout({
 /**
  * The Bot's mark and name at the leading edge, and what the Bot does now (only while it works).
  * A DM is one person and the Bot, so there are no faces, no lock and no
- * Share. At the right, in this order: Needs you with its count (only while
- * something waits; the details panel on that list), then, fixed, Tasks (the details panel on
- * Tasks), the gear, and the details panel button (⌘I). Tasks carries no
+ * Share. At the right, in this order: Tasks (the details panel on
+ * Tasks), the gear, and the details panel button (⌘I). What waits on the
+ * viewer is in the Agents panel's Needs you list, not here. Tasks carries no
  * count: the sidebar's Tasks row is the one place that counts them.
  */
 function BotHeader({
@@ -619,10 +606,8 @@ function BotHeader({
   bot,
   panelOpen,
   tasksShown,
-  needsShown,
   onToggleDetails,
   onToggleTasks,
-  onToggleNeeds,
   onOpenSettings,
   threadsWorking,
 }: {
@@ -637,11 +622,8 @@ function BotHeader({
   panelOpen: boolean;
   /** The details panel shows Tasks: the Tasks button reads pressed. */
   tasksShown: boolean;
-  /** The details panel shows Needs you: its button reads pressed. */
-  needsShown: boolean;
   onToggleDetails: () => void;
   onToggleTasks: () => void;
-  onToggleNeeds: () => void;
   /** Opens the agent editor dialog; absent: the viewer cannot configure the Bot. */
   onOpenSettings?: () => void;
 }) {
@@ -652,14 +634,13 @@ function BotHeader({
     () => (botRuns.data ?? []).filter((run) => run.trigger === 'child' && run.status === 'running').length,
     [botRuns.data],
   );
-  // Only "working": a Bot that waits shows one "Needs you", the button with the feed's count.
+  // Only "working": what waits on the viewer is in the Agents panel.
   // It stays in view when the chat is scrolled away from its end, where the working rows are.
   const things = running + (threadsWorking ?? 0);
   const working = things > 0 || (threadsWorking === undefined && bot.status === 'working');
   const liveStatus = things > 1 ? t('header.workingOn', { count: things }) : working ? t('status.working') : null;
   const botsHref = uiRoutes().bots?.(projectId);
   const sidebar = useOptionalSidebar();
-  const needsYou = bot.needs_you_count ?? 0;
   // The v2 Agent page: the name at the leading edge, with its tabs. Without the flag the bar is as it was.
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   return (
@@ -744,13 +725,6 @@ function BotHeader({
         </>
       )}
       <div className="flex shrink-0 items-center gap-px">
-        {/* Only while something waits: what this Agent needs from the viewer, in the right panel. */}
-        {v2 && needsYou > 0 ? (
-          <Button variant="ghost" aria-pressed={needsShown} className={cn('me-1 gap-1.5 font-normal', needsShown && 'bg-active')} onClick={onToggleNeeds}>
-            {t('status.waiting')}
-            <span className="bg-kortix-yellow/15 text-foreground min-w-5 rounded-sm px-1 text-center text-xs font-medium tabular-nums">{needsYou}</span>
-          </Button>
-        ) : null}
         <Hint side="bottom" label={t('tabs.work')}>
           <Button
             variant="ghost"

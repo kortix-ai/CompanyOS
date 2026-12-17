@@ -31,7 +31,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '../../primitive
 import { KIND_GLYPH, artifactKindOf } from '../../primitives/kind-glyphs';
 import { Skeleton } from '../../primitives/skeleton';
 import { UiLink as Link, useUiPathname, useUiSearchParams } from '../../providers/ui-provider';
-import { BotRailPanel } from '../bots/bot-rail-panel';
+import { BotRailAgentFilter, BotRailPanel } from '../bots/bot-rail-panel';
 import { BotRailActions } from '../bots/bot-sidebar-list';
 import { ArtifactCreateMenu } from './footer/project-apps-nav';
 
@@ -147,7 +147,7 @@ function RailItemsPanel({ projectId, page }: { projectId: string; page: Exclude<
  * Goals opens New goal on the Goals page, Artifacts the Create menu of the Artifacts page, after
  * its sort-and-filter menu. Each create shows only to a caller who may create there. The rail
  * button itself opens the page, so the row has no page link. Agents bring their own
- * (`BotRailActions`): the session list's view options (`filterSlotRef`), then New agent (+).
+ * (`BotRailActions`): the Agents filter or the session list's view options (`filterSlotRef`), then New agent (+).
  */
 export function RailPageActions({
   projectId,
@@ -161,7 +161,9 @@ export function RailPageActions({
   /** Receives the element the Agents panel's session list draws its view options in. */
   filterSlotRef?: (element: HTMLDivElement | null) => void;
 }) {
-  if (page === 'bots') return <BotRailActions projectId={projectId} filterSlotRef={filterSlotRef} allAgents={false} />;
+  if (page === 'bots') {
+    return <BotRailActions projectId={projectId} filterSlotRef={filterSlotRef} leading={<BotRailAgentFilter projectId={projectId} />} allAgents={false} />;
+  }
   return <RailItemActions projectId={projectId} page={page} label={label} />;
 }
 

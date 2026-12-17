@@ -319,6 +319,34 @@ describe('the thread router picks the thread of a plain message', () => {
     await reply((await workerOf(root)).sessionId, 'Three suppliers compared.');
   });
 
+  test('the session list leaves the thread workers out, and lists only them for the label agent-chat, each with its topic', async () => {
+    const { loadProjectSessionInventory } = await import('../projects/lib/session-list');
+    const list = async (labels: string[] | null) =>
+      (
+        await loadProjectSessionInventory({
+          projectId: PROJECT,
+          accountId: ACCOUNT,
+          userId: A,
+          scope: 'visible',
+          boundCredentialSessionId: null,
+          canListSessions: true,
+          probeManageCapability: async () => false,
+          filter: { parent: 'root', labels },
+        })
+      ).items.map((item) => item.row);
+    const idOf = (row: { sessionId: string }): string => row.sessionId;
+    const plain = (await list(null)).map(idOf);
+    expect(plain).not.toContain(deck.worker);
+
+    const chat = await list(['agent-chat']);
+    expect(chat.map(idOf)).toContain(deck.worker);
+    expect(chat.map(idOf)).toContain(invoice.worker);
+    const topic = (chat.find((row) => idOf(row) === deck.worker) as any).metadata.agent_chat_topic;
+    expect(typeof topic).toBe('string');
+    expect(topic.length).toBeGreaterThan(0);
+    expect(topic.length).toBeLessThanOrEqual(120);
+  });
+
   test('small talk that fits no thread stays where the time rules put it: no new worker', async () => {
     const last = await answeredThread('What time is it?', 'It is 14:05.');
     await ageChat(30);

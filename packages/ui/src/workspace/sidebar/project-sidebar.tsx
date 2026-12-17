@@ -832,7 +832,8 @@ function RailedProjectSidebar({
         <SidebarHeader className="kx-project-sidebar-header space-y-2 pr-3" data-peek={peek ? '' : undefined}>
           <div
             className={cn(
-              'flex w-full items-center gap-1 px-2',
+              // `min-h-8`: the row is as tall as the rail's mark whatever it holds.
+              'flex min-h-8 w-full items-center gap-1 px-2',
               !peek && 'kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar',
             )}
           >
@@ -935,6 +936,11 @@ function RailedProjectSidebar({
               ) : null
             ) : (
               <>
+                {/*
+                  The rail grid: every panel's first row starts right under the header, on the rail's Home
+                  line. The New session group mounts only with its row: empty, it would add the content gap.
+                */}
+                {chat || showingSpaces || showingPage ? null : (
                 <SidebarGroup className="py-0">
                   <SidebarMenu>
                     {chat || showingSpaces || showingPage ? null : (
@@ -961,6 +967,7 @@ function RailedProjectSidebar({
                     )}
                   </SidebarMenu>
                 </SidebarGroup>
+                )}
 
                 <SidebarGroup className="min-h-0 flex-1 flex-col py-0" ref={sessionsGroupRef}>
                   {showingPage ? (

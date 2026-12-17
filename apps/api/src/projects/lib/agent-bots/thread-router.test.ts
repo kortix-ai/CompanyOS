@@ -94,7 +94,7 @@ describe('the decision', () => {
   const decide = (continues: number, light: number, p = 0.9) => routerDecision({ continues, light, pick: { root: DECK.root, p } });
 
   test('a clear follow-up with a clear thread joins it', () => {
-    expect(decide(0.7, 0.1, 0.6)).toEqual({ kind: 'thread', root: DECK.root });
+    expect(decide(0.5, 0.1, 0.6)).toEqual({ kind: 'thread', root: DECK.root });
     expect(decide(0.99, 0.99)).toEqual({ kind: 'thread', root: DECK.root });
   });
 
@@ -107,13 +107,16 @@ describe('the decision', () => {
     expect(decide(0, 0.69)).toEqual({ kind: 'new' });
   });
 
-  test('small talk that fits no thread starts no worker of its own', () => {
+  test('small talk that fits no thread reuses the newest thread, and starts none', () => {
+    const judgment = { continues: 0.05, light: 0.7, pick: { root: DECK.root, p: 0.9 } };
+    expect(routerDecision(judgment, 'newest')).toEqual({ kind: 'light', root: 'newest' });
+    expect(routerDecision({ ...judgment, light: 0.95 }, 'newest')).toEqual({ kind: 'light', root: 'newest' });
+    // No thread to reuse: the time rules decide.
     expect(decide(0.05, 0.7)).toEqual({ kind: 'rules' });
-    expect(decide(0.05, 0.95)).toEqual({ kind: 'rules' });
   });
 
   test('doubt moves nothing', () => {
-    for (const continues of [0.31, 0.5, 0.69]) expect(decide(continues, 0.1)).toEqual({ kind: 'rules' });
+    for (const continues of [0.31, 0.4, 0.49]) expect(decide(continues, 0.1)).toEqual({ kind: 'rules' });
   });
 });
 

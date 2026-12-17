@@ -50,6 +50,7 @@ import { finishAgentChatRun, reopenAgentChatRun, type ReadyAgentChatTask } from 
 import { fileKindOf, postedFilePath, postStoppedNotice, postThreadNotice, serializeChatMessage } from './messages';
 import { routeThread, threadRouterConfigured, type RouterDecision } from './thread-router';
 import { botKindOf } from './task-events';
+import { AGENT_CHAT_SESSION_LABEL, AGENT_CHAT_TOPIC_KEY, agentChatTopic } from './session-label';
 import {
   AGENT_CHAT_BUSY_THREADS_MAX,
   AGENT_CHAT_QUEUE,
@@ -71,7 +72,7 @@ export const AGENT_CHAT_QUOTED_SEQ_KEY = 'agent_chat_quoted_seq';
 /** The session metadata key of a worker: the agent's display name, for the notices of its thread. */
 export const AGENT_CHAT_AGENT_NAME_KEY = 'agent_chat_agent_name';
 /** The label of every session an agent chat thread starts: the session lists filter by it. */
-export const AGENT_CHAT_SESSION_LABEL = 'agent-chat';
+export { AGENT_CHAT_SESSION_LABEL } from './session-label';
 /** Messages before a new thread's root that its worker's first prompt quotes. */
 const CONTEXT_MESSAGES = 12;
 /** The newest threads whose last agent reply a new thread's worker reads. */
@@ -256,6 +257,10 @@ async function plainMessageThread(tx: Tx, chatId: string, seq: number, routed: R
   // A decision that missed a message stored since is stale: two quick posts must still see each other.
   if (last.unanswered || !routed || routed.seq !== seq - 1) return last.root;
   if (routed.decision.kind === 'new') return null;
+  // Small talk: the thread the time rules give, else the newest thread while it can take a message.
+  if (routed.decision.kind === 'light') {
+    return last.root ?? ((await threadTakesRoutedMessage(tx, chatId, routed.decision.root)) ? routed.decision.root : null);
+  }
   if (routed.decision.kind === 'thread' && (routed.decision.root === last.root || (await threadTakesRoutedMessage(tx, chatId, routed.decision.root)))) return routed.decision.root;
   return last.root;
 }
@@ -869,7 +874,12 @@ export async function createThreadWorker(input: {
     // no `name` is set here (a session born named is never auto-titled, and every worker read as
     // the agent's name). `labels`: the session lists filter the agent chat's sessions by this tag.
     body: { agent_name: input.agentSlug, space_id: null, title_source: input.title.slice(0, 500), labels: [AGENT_CHAT_SESSION_LABEL] },
-    metadata: { [AGENT_CHAT_AGENT_NAME_KEY]: input.agentName, [AGENT_CHAT_QUOTED_SEQ_KEY]: input.quotedSeq },
+    // The topic: the thread's title, the folder the Agents panel files this session under.
+    metadata: {
+      [AGENT_CHAT_AGENT_NAME_KEY]: input.agentName,
+      [AGENT_CHAT_QUOTED_SEQ_KEY]: input.quotedSeq,
+      [AGENT_CHAT_TOPIC_KEY]: agentChatTopic(input.title),
+    },
     // The chat's id and the thread: session create gives the worker the chat note and records its `thread` run.
     botChatId: input.chat.chatId,
     agentChatThreadRootId: input.root,

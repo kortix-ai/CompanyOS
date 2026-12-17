@@ -4,7 +4,7 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, usePrefetchBot } from '@kortix/sdk/react';
 import { MagnifyingGlassIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
-import { lazy, Suspense, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
@@ -194,6 +194,17 @@ export function BotSidebarList({
  * Bots section): the 18px mark on the nav icons' lane, the name, the same
  * trailing lane. No second line.
  */
+/** A row's preview as plain words: the markdown marks of a reply (`**`, backticks, `#`, `>`, list dashes) are not text to read. */
+function plainPreview(text: string): string {
+  return text
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function BotSidebarRow({
   projectId,
   bot,
@@ -205,11 +216,12 @@ export function BotSidebarRow({
   bot: Bot;
   open: boolean;
   compact?: boolean;
-  /** The rail panel's row: the two lines at 37px, a 24px mark, 13px name and line. */
+  /** The rail panel's row: 44px, a 28px mark, the name in 14px medium over a 13px muted line. */
   dense?: boolean;
 }) {
   const sidebar = useOptionalSidebar();
-  const preview = useBotRowPreview(bot);
+  const rawPreview = useBotRowPreview(bot);
+  const preview = rawPreview ? plainPreview(rawPreview) : null;
   const intent = useBotOpenIntent(projectId, bot.bot_id);
   const href = uiRoutes().bots?.(projectId, bot.bot_id);
   if (!href) return null;
@@ -221,7 +233,7 @@ export function BotSidebarRow({
         tooltip={compact ? bot.name : undefined}
         className={cn(
           'text-sidebar-foreground [&_[data-slot=agent-mark]>svg]:size-auto!',
-          compact ? 'gap-2' : dense ? 'h-10 gap-2.5 px-2' : 'h-13 gap-3 rounded-xl px-2',
+          compact ? 'gap-2' : dense ? 'h-12 gap-3 px-2' : 'h-13 gap-3 rounded-xl px-2',
         )}
       >
         <HoverPrefetchLink
@@ -238,15 +250,15 @@ export function BotSidebarRow({
           {compact ? (
             <BotMarkTile bot={bot} tile={18} className="-mx-px size-[calc(var(--spacing)*4+2px)]!" />
           ) : dense ? (
-            <BotMarkTile bot={bot} size={14} tile={24} />
+            <BotMarkTile bot={bot} size={21} tile={28} />
           ) : (
             <BotMarkTile bot={bot} size={21} tile={32} />
           )}
           {compact ? (
             <span className="min-w-0 flex-1 truncate">{bot.name}</span>
           ) : (
-            <span className={cn('flex min-w-0 flex-1 flex-col', dense ? 'gap-px' : 'gap-0.5')}>
-              <span className={cn('text-foreground truncate leading-tight font-medium', dense ? 'text-xs' : 'text-sm')}>{bot.name}</span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-foreground truncate text-sm leading-tight font-medium">{bot.name}</span>
               {preview ? (
                 <span className="text-muted-foreground truncate text-xs leading-tight font-normal">{preview}</span>
               ) : null}
@@ -276,12 +288,15 @@ export function BotRailActions({
   projectId,
   onCreate,
   filterSlotRef,
+  leading,
   allAgents = true,
 }: {
   projectId: string;
   onCreate?: () => void;
   /** The rail panel: an empty slot before +, where its session list draws the view options. */
   filterSlotRef?: (element: HTMLDivElement | null) => void;
+  /** A control before the slot and + (the rail panel's Agents filter). */
+  leading?: ReactNode;
   /** False in the rail panel: the rail's own button already opens the Agents page. */
   allAgents?: boolean;
 }) {
@@ -294,7 +309,10 @@ export function BotRailActions({
   const control = 'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground';
   return (
     // `-mr-1.75` cancels the `icon` button's inset: the last glyph ends on the row's edge.
-    <div className="-mr-1.75 flex shrink-0 items-center gap-0.5">
+    // In the rail panel the + sits on the axis of the rows' state dots and the list's scroll hint:
+    // its centre is 22px from the panel edge, as theirs.
+    <div className={cn('flex shrink-0 items-center gap-0.5', allAgents ? '-mr-1.75' : '-mr-3')}>
+      {leading}
       {filterSlotRef ? <div ref={filterSlotRef} className="flex shrink-0 items-center" /> : null}
       <Hint label={t('newBot')} side="bottom">
         <Button

@@ -55,11 +55,11 @@ export const ROUTER_TEXT_CHARS = 2_000;
 const ROUTER_FILES_MAX = 5;
 
 /** The message continues a thread at or above this probability, and is new work at or below {@link ROUTER_NEW_MAX}. */
-export const ROUTER_JOIN_MIN = 0.7;
+export const ROUTER_JOIN_MIN = 0.5;
 export const ROUTER_NEW_MAX = 0.3;
 /** With several candidates, the picked thread's share of the probability. */
 export const ROUTER_PICK_MIN = 0.6;
-/** A message this likely to need no work of its own is left to the time rules: the router never starts a thread for small talk. */
+/** A message this likely to need no work of its own is small talk: it starts no thread while the chat has one to reuse. */
 export const ROUTER_LIGHT_MIN = 0.7;
 
 export type RouterThreadStatus = 'working' | 'done' | 'stopped';
@@ -99,6 +99,8 @@ export type RouterDecision =
   | { kind: 'thread'; root: string }
   /** Start a new thread. */
   | { kind: 'new' }
+  /** Small talk: the time rules decide, and where they would start a thread it joins the newest one instead. */
+  | { kind: 'light'; root: string }
   /** No clear call: the time rules decide. */
   | { kind: 'rules' };
 
@@ -220,16 +222,18 @@ export function routerJudgment(body: unknown, threads: readonly RouterThread[]):
 /**
  * Where a message goes, from the model's judgment. A thread only on a clear
  * yes with a clear pick; a new thread only on a clear no for a message that
- * needs work of its own. Everything else, small talk included, is left to the
- * time rules: doubt never moves a message, and the router starts no thread
- * for small talk.
+ * needs work of its own. Small talk reuses the newest thread (`newest`) where
+ * the time rules would start one. Everything else is left to the time rules:
+ * doubt never moves a message.
  * Pure.
  */
-export function routerDecision(judgment: RouterJudgment): RouterDecision {
+export function routerDecision(judgment: RouterJudgment, newest?: string): RouterDecision {
   if (judgment.continues >= ROUTER_JOIN_MIN) {
     return judgment.pick.p >= ROUTER_PICK_MIN ? { kind: 'thread', root: judgment.pick.root } : { kind: 'rules' };
   }
   if (judgment.continues <= ROUTER_NEW_MAX && judgment.light < ROUTER_LIGHT_MIN) return { kind: 'new' };
+  // Small talk needs no worker of its own: it reuses the newest thread's.
+  if (judgment.light >= ROUTER_LIGHT_MIN && newest) return { kind: 'light', root: newest };
   return { kind: 'rules' };
 }
 
@@ -376,7 +380,8 @@ export async function routeThread(input: {
     const started = Date.now();
     const judgment = await routerAnswer({ text: input.text, fileNames: input.fileNames, threads }, fields);
     if (!judgment) return null;
-    const decision = routerDecision(judgment);
+    // `threads` come newest first.
+    const decision = routerDecision(judgment, threads[0]?.root);
     logger.info('[agent-chat] thread router decided', {
       ...fields,
       decision: decision.kind,

@@ -77,7 +77,7 @@ export const ROUTER_FITS_MARGIN = 0.15;
 /** A message this likely to need no work of its own is small talk: it starts no thread while the chat has one to reuse. */
 export const ROUTER_LIGHT_MIN = 0.7;
 
-export type RouterThreadStatus = 'working' | 'done' | 'stopped';
+export type RouterThreadStatus = 'waiting' | 'working' | 'done' | 'stopped';
 
 /** One thread the router may pick. */
 export interface RouterThread {
@@ -109,9 +109,9 @@ export interface RouterJudgment {
   pick: { root: string; p: number };
   /**
    * Every thread the router read, newest first: the probability that the thread is about the message's own
-   * subject, asked of it alone, and whether its agent is at work in it now.
+   * subject, asked of it alone.
    */
-  about: Array<{ root: string; p: number; working: boolean }>;
+  about: Array<{ root: string; p: number }>;
 }
 
 export type RouterDecision =
@@ -172,6 +172,7 @@ export function routerAge(ms: number): string {
 }
 
 const STATUS_WORDS: Readonly<Record<RouterThreadStatus, string>> = {
+  waiting: 'the agent has not started on it yet',
   working: 'the agent is working on it now',
   done: 'the agent answered',
   stopped: 'the agent stopped before it finished',
@@ -298,7 +299,6 @@ export function routerJudgment(body: unknown, threads: readonly RouterThread[]):
   const about = threads.map((thread, at) => ({
     root: thread.root,
     p: probability(record(answers[`fits_${routerThreadKey(at)}`])?.noul) ?? 0,
-    working: thread.status === 'working',
   }));
   if (threads.length === 1) return { continues, light, pick: { root: threads[0]!.root, p: 1 }, about };
   const thread = record(answers.thread);
@@ -313,12 +313,12 @@ export function routerJudgment(body: unknown, threads: readonly RouterThread[]):
  * The thread that is about the message's subject, or null: of the threads at
  * or above {@link ROUTER_FITS_MIN}, the newest one within
  * {@link ROUTER_FITS_MARGIN} of the likeliest. Threads on one subject are each
- * a right place, and the newest has the freshest context. A thread whose
- * agent is at work takes only a follow-up (`follows`): a question that stands
- * by itself must not wait behind a long task. Pure.
+ * a right place, and the newest has the freshest context. The thread's state
+ * does not count: one whose agent has not started, is at work or went idle
+ * takes the message all the same, so one subject keeps one session. Pure.
  */
-export function routerSubjectThread(about: RouterJudgment['about'], follows: boolean): string | null {
-  const open = about.filter((thread) => thread.p >= ROUTER_FITS_MIN && (follows || !thread.working));
+export function routerSubjectThread(about: RouterJudgment['about']): string | null {
+  const open = about.filter((thread) => thread.p >= ROUTER_FITS_MIN);
   if (open.length === 0) return null;
   const best = Math.max(...open.map((thread) => thread.p));
   return open.find((thread) => thread.p >= best - ROUTER_FITS_MARGIN)?.root ?? null;
@@ -359,7 +359,7 @@ export function routerDecision(judgment: RouterJudgment, newest?: string): Route
   const { pick } = judgment;
   const follows = judgment.continues >= ROUTER_JOIN_MIN;
   if (follows && pick.p >= ROUTER_PICK_MIN) return { kind: 'thread', root: pick.root };
-  const subject = routerSubjectThread(judgment.about, follows);
+  const subject = routerSubjectThread(judgment.about);
   if (subject) return { kind: 'thread', root: subject, subject: true };
   if (follows) return { kind: 'rules' };
   // Small talk needs no worker of its own: it reuses the newest thread's.
@@ -397,19 +397,21 @@ function routerLine(row: { author: string; source: string; text: string }): stri
 type ThreadRow = {
   root: string;
   idle_ms: string | number;
-  title: string;
-  status: string;
+  /** Null for a thread whose worker has not started. */
+  title: string | null;
+  status: string | null;
   root_text: string;
 };
 
-const topicOf = (row: ThreadRow): string => genuiToMarkdown(row.root_text).trim() || row.title.trim() || '(files only)';
+const topicOf = (row: ThreadRow): string => genuiToMarkdown(row.root_text).trim() || (row.title ?? '').trim() || '(files only)';
 
 /**
  * The threads a plain message may join: the chat's threads up to `seq`,
- * newest first, at most `limit`. A candidate has a worker (a `thread` run): a
- * message filed in a thread without one would start a session, the opposite
- * of the point. That worker runs or is done: a failed one is no place to
- * continue. Its root is a top-level message that is no notice and no task's
+ * newest first, at most `limit`. Every thread is a candidate, whatever its
+ * worker does: not started yet (a thread the person opened that still waits
+ * for its worker), starting, at work, or idle with its box stopped (a
+ * delivery starts the box again). Only a thread whose worker failed is none.
+ * Its root is a top-level message that is no notice and no task's
  * post, and its newest message is younger than {@link ROUTER_THREAD_AGE_MAX_MS}.
  */
 async function candidateRows(chatId: string, seq: number, limit: number): Promise<ThreadRow[]> {
@@ -428,12 +430,12 @@ async function candidateRows(chatId: string, seq: number, limit: number): Promis
       join ${agentChatMessages} rm
         on rm.message_id = r.root and rm.chat_id = ${chatId}::uuid
        and rm.thread_root_id is null and rm.task_id is null and rm.source <> 'notice'
-      join lateral (
+      left join lateral (
         select run.title, run.status from ${agentChatRuns} run
          where run.chat_id = ${chatId}::uuid and run.trigger = 'thread' and run.thread_root_id = r.root
          order by run.created_at desc limit 1
       ) w on true
-     where w.status in ('running', 'done') and r.last_at > now() - make_interval(secs => ${ROUTER_THREAD_AGE_MAX_MS / 1000})
+     where (w.status in ('running', 'done') or (w.status is null and rm.author = 'person')) and r.last_at > now() - make_interval(secs => ${ROUTER_THREAD_AGE_MAX_MS / 1000})
      order by r.last_seq desc
      limit ${limit}`);
   return [...found];
@@ -468,7 +470,7 @@ async function withLatest(chatId: string, seq: number, threads: readonly ThreadR
   return threads.map((thread) => {
     const newest = (byRoot.get(thread.root) ?? []).sort((a, b) => a.seq - b.seq);
     const last = newest[newest.length - 1];
-    const status: RouterThreadStatus = last?.source === 'notice' ? 'stopped' : thread.status === 'running' ? 'working' : 'done';
+    const status: RouterThreadStatus = last?.source === 'notice' ? 'stopped' : thread.status === null ? 'waiting' : thread.status === 'running' ? 'working' : 'done';
     return { root: thread.root, topic: topicOf(thread), status, idleMs: Number(thread.idle_ms), latest: newest.map(routerLine) };
   });
 }
@@ -547,7 +549,7 @@ export async function routerJudge(
   ]);
   if (!judgment) return null;
   if (!subjects) return { judgment, subjects: false };
-  const about = pool.map((thread, index) => ({ root: thread.root, p: subjects[index]!, working: thread.status === 'working' }));
+  const about = pool.map((thread, index) => ({ root: thread.root, p: subjects[index]! }));
   return { judgment: { ...judgment, about }, subjects: true };
 }
 

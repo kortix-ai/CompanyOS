@@ -273,10 +273,12 @@ async function plainMessageThread(tx: Tx, chatId: string, seq: number, routed: R
 
 /**
  * A thread the router picked can take the message: it is a thread of this
- * chat (`isThreadRoot`), and its worker runs, or is done while the chat has a
- * place for one more running worker. A done worker runs again when the
- * message reaches it, and a plain message must not go past the limit a new
- * thread waits at.
+ * chat (`isThreadRoot`), and its worker runs, or has not started yet (the
+ * thread still waits for it: the worker gets both messages when it starts),
+ * or is done while the chat has a place for one more running worker. A done
+ * worker runs again when the message reaches it (its box starts again when
+ * it stopped), and a plain message must not go past the limit a new thread
+ * waits at. A thread whose worker failed takes none.
  */
 async function threadTakesRoutedMessage(tx: Tx, chatId: string, root: string): Promise<boolean> {
   if (!(await isThreadRoot(tx, chatId, root))) return false;
@@ -286,8 +288,8 @@ async function threadTakesRoutedMessage(tx: Tx, chatId: string, root: string): P
     .where(and(eq(agentChatRuns.chatId, chatId), eq(agentChatRuns.trigger, 'thread'), eq(agentChatRuns.threadRootId, root)))
     .orderBy(desc(agentChatRuns.createdAt))
     .limit(1);
-  if (run?.status === 'running') return true;
-  return run?.status === 'done' && (await busyThreadCount(tx, chatId)) < AGENT_CHAT_RUNNING_THREADS_MAX;
+  if (!run || run.status === 'running') return true;
+  return run.status === 'done' && (await busyThreadCount(tx, chatId)) < AGENT_CHAT_RUNNING_THREADS_MAX;
 }
 
 /**
@@ -664,6 +666,9 @@ async function loadProject(projectId: string): Promise<ProjectRow | null> {
   return row ?? null;
 }
 
+/** Workers one thread may have had before a failed delivery stops starting another. */
+const THREAD_WORKERS_MAX = 3;
+
 /** The thread's worker is not created yet (a capacity queue): retry, then wait in the queue again. */
 class WorkerStarting extends Error {
   constructor() {
@@ -700,7 +705,7 @@ export async function routeAgentChatMessage(job: Pick<Job, 'payload' | 'attempts
     return;
   }
   try {
-    await routeMessage(project, chat, message, root, agentName);
+    await routeMessage(project, chat, message, root, agentName, job.payload.replace === true);
   } catch (error) {
     // A young message that joined a thread by itself waits for the starting worker in short steps: put back with
     // no attempt counted, so it keeps its place before the thread's later messages and keeps every retry.
@@ -801,11 +806,23 @@ async function bindWorkerRun(
     });
 }
 
-async function routeMessage(project: ProjectRow, chat: typeof agentChats.$inferSelect, message: MessageRow, root: string, agentName: string): Promise<void> {
+/**
+ * `replace`: the session that last took this message could not (its delivery
+ * failed for good): the thread gets a new worker, whose first prompt quotes
+ * the thread and this message.
+ */
+async function routeMessage(
+  project: ProjectRow,
+  chat: typeof agentChats.$inferSelect,
+  message: MessageRow,
+  root: string,
+  agentName: string,
+  replace = false,
+): Promise<void> {
   const worker = await threadWorker(chat.chatId, root);
   const { agentName: agentSlug, userId } = chat;
   if (!userId || !agentSlug) return;
-  if (worker && (await workerContinues(project.projectId, worker.sessionId)) === 'continues') {
+  if (worker && !replace && (await workerContinues(project.projectId, worker.sessionId)) === 'continues') {
     // A thread's root only starts the thread's first worker, as its first prompt. A message the worker's
     // first prompt quoted is in it already: a job runs at least once, and a job that started the worker
     // quoted the replies stored by then. Delivering either again would send the person's words twice.
@@ -813,8 +830,8 @@ async function routeMessage(project: ProjectRow, chat: typeof agentChats.$inferS
     await deliverToWorker(project, chat, message, worker);
     return;
   }
-  if (worker && message.messageId === root) return;
-  // No worker, or its session failed or was deleted: a new worker for this thread.
+  if (worker && !replace && message.messageId === root) return;
+  // No worker, or its session failed, was deleted or could not take the message: a new worker for this thread.
   const earlier = await threadWorkerCount(chat.chatId, root);
   const create = await currentWorkerCreate(project.projectId, `agent-chat:create:${chat.chatId}:${root}:${earlier}`);
   if (!create) {
@@ -959,10 +976,13 @@ async function deliverToWorker(
 
 /**
  * A thread message whose delivery to its worker failed for good (the session
- * or its box no longer exists): the thread's run ends failed and the thread
- * says so, as after a failed turn. Without this the person's message stands
- * unanswered with no word, and the run reads as working. A delivery that
- * still waits or went through changes nothing. Returns whether it settled one.
+ * or its box no longer exists, or never started): the thread's run ends
+ * failed and the message is routed again to a new worker for the same thread
+ * (`replace`), so the person gets an answer with the thread's context and no
+ * word about it. A thread that already had {@link THREAD_WORKERS_MAX} workers
+ * says it stopped instead, as after a failed turn: a thread no session can
+ * serve must not start sessions for ever. A delivery that still waits or went
+ * through changes nothing. Returns whether it settled one.
  */
 export async function settleUndeliveredThreadMessage(messageId: string, sessionId: string): Promise<boolean> {
   const [command] = await db
@@ -971,6 +991,23 @@ export async function settleUndeliveredThreadMessage(messageId: string, sessionI
     .where(and(eq(sessionLifecycleCommands.idempotencyKey, `agent-chat:msg:${messageId}`), eq(sessionLifecycleCommands.sessionId, sessionId)))
     .limit(1);
   if (command?.status !== 'failed' && command?.status !== 'dead_lettered') return false;
+  const [run] = await db
+    .select({ chatId: agentChatRuns.chatId, root: agentChatRuns.threadRootId, status: agentChatRuns.status })
+    .from(agentChatRuns)
+    .where(and(eq(agentChatRuns.sessionId, sessionId), eq(agentChatRuns.trigger, 'thread')))
+    .limit(1);
+  const [message] = await db.select({ seq: agentChatMessages.seq }).from(agentChatMessages).where(eq(agentChatMessages.messageId, messageId)).limit(1);
+  // Only the run this delivery left running is replaced: a second look at the same failure starts nothing.
+  if (run?.root && run.status === 'running' && message && (await threadWorkerCount(run.chatId, run.root)) < THREAD_WORKERS_MAX) {
+    await finishAgentChatRun(sessionId, 'failed');
+    await enqueueJob(
+      AGENT_CHAT_QUEUE,
+      `agent-chat-msg:${messageId}:replace:${sessionId}`,
+      { message_id: messageId, replace: true },
+      { maxAttempts: JOB_MAX_ATTEMPTS, order: { key: threadOrderKey(run.chatId, run.root), seq: message.seq } },
+    );
+    return true;
+  }
   await settleThreadWorkerTurn(sessionId, { promoted: false, failed: true, turnMessageId: `undelivered:${messageId}` });
   return true;
 }

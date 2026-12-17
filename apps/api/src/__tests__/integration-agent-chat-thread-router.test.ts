@@ -501,7 +501,7 @@ describe('the router never loses or misfiles a message', () => {
 });
 
 describe('a thread whose session is gone', () => {
-  test('a message that cannot reach its worker ends the run and says so in the thread; a delivery that waits changes nothing', async () => {
+  test('a message that cannot reach its worker gets a new worker for the same thread, with no notice; a delivery that waits changes nothing', async () => {
     const gone = await answeredThread('Summarize the supplier call', 'Summary: two open points.');
     await ageChat(20 * 60);
     jev = continues('A');
@@ -519,11 +519,22 @@ describe('a thread whose session is gone', () => {
       .where(eq(sessionLifecycleCommands.idempotencyKey, `agent-chat:msg:${id}`));
     expect(await settleUndeliveredThreadMessage(id, gone.worker)).toBe(true);
     expect((await workerOf(gone.root)).status).toBe('failed');
-    const last = (await db.select().from(agentChatMessages).where(eq(agentChatMessages.chatId, chatId)).orderBy(asc(agentChatMessages.seq))).at(-1)!;
-    expect([last.source, last.threadRootId, last.text]).toEqual(['notice', gone.root, 'Ledger stopped before it finished. Reply to try again.']);
-    // Said once, however often the end is seen.
+    const notices = () => db.$count(agentChatMessages, and(eq(agentChatMessages.chatId, chatId), eq(agentChatMessages.source, 'notice'), eq(agentChatMessages.threadRootId, gone.root)));
+    expect(await notices()).toBe(0);
+    // The message is routed again, to a new worker of the same thread whose first prompt holds the thread and the message.
+    const replaces = () => db.select().from(jobQueue).where(and(eq(jobQueue.queue, AGENT_CHAT_QUEUE), eq(jobQueue.jobKey, `agent-chat-msg:${id}:replace:${gone.worker}`)));
+    const [job] = await replaces();
+    expect(job!.payload).toMatchObject({ message_id: id, replace: true });
+    const creates = createCalls.length;
+    await routeAgentChatMessage({ payload: job!.payload, attempts: 1, maxAttempts: job!.maxAttempts });
+    expect(createCalls.length).toBe(creates + 1);
+    const prompt = JSON.stringify(createCalls.at(-1));
+    expect(prompt).toContain('Summarize the supplier call');
+    expect(prompt).toContain('add the delivery dates to it');
+    // Seen again, the same failure starts nothing more.
     await settleUndeliveredThreadMessage(id, gone.worker);
-    expect(await db.$count(agentChatMessages, and(eq(agentChatMessages.chatId, chatId), eq(agentChatMessages.source, 'notice'), eq(agentChatMessages.threadRootId, gone.root)))).toBe(1);
+    expect((await replaces()).length).toBe(1);
+    expect(await notices()).toBe(0);
     await quiet();
   });
 });
@@ -610,13 +621,13 @@ describe('no text leaves when the router is off', () => {
 });
 
 describe('the candidate threads', () => {
-  test('newest first, at most five, each with a worker; a thread without one and a thread led by a notice are no candidates', async () => {
-    // A thread whose worker never started: stored, never routed.
+  test('newest first, at most five; a thread that waits for its worker is one, a thread whose worker failed is none', async () => {
+    // A thread whose worker has not started: stored, not routed yet.
     const waiting = await post('A thread that still waits for its worker', { plain: false });
     const [chat] = await db.execute<{ seq: string }>(sql`select last_message_seq as seq from kortix.agent_chats where chat_id = ${chatId}::uuid`);
     const threads = await routerThreads(chatId, Number(chat!.seq));
     expect(threads.length).toBe(5);
-    expect(threads.map((thread) => thread.root)).not.toContain(waiting.body.message.message_id);
+    expect(threads[0]).toMatchObject({ root: waiting.body.message.message_id, status: 'waiting', latest: ['Person: A thread that still waits for its worker'] });
     for (const thread of threads) {
       expect(thread.topic.length).toBeGreaterThan(0);
       expect(thread.latest.length).toBeGreaterThan(0);
@@ -633,7 +644,7 @@ describe('the candidate threads', () => {
     expect(after.find((thread) => thread.root === stoppedRoot)).toMatchObject({ status: 'stopped' });
     expect(after.find((thread) => thread.root === stoppedRoot)!.latest.at(-1)).toMatch(/^Notice: /);
     // A thread whose worker failed is no place to continue.
-    const failedRoot = threads[0]!.root;
+    const failedRoot = threads[2]!.root;
     await db.update(agentChatRuns).set({ status: 'failed' }).where(and(eq(agentChatRuns.chatId, chatId), eq(agentChatRuns.threadRootId, failedRoot)));
     expect((await routerThreads(chatId, Number(chat!.seq) + 1)).map((thread) => thread.root)).not.toContain(failedRoot);
     // Two weeks later none is a candidate.
@@ -661,9 +672,9 @@ describe('every thread of the chat', () => {
     await ageChat(20 * 60);
 
     const pool = await routerPool(chatId, await seqNow());
-    expect(pool.length).toBe(6);
-    expect(pool.slice(0, 5).map((thread) => thread.root)).not.toContain(stand.root);
-    expect(pool[5]).toMatchObject({ root: stand.root, topic: 'Plan the Northwind Pottery market stand', status: 'done' });
+    const at = pool.findIndex((thread) => thread.root === stand.root);
+    expect(at).toBe(5);
+    expect(pool[at]).toMatchObject({ topic: 'Plan the Northwind Pottery market stand', status: 'done' });
 
     // The judge of the newest five sees a new, self-contained question. The subject call finds the sixth thread.
     subjects = aboutTopic('market stand');
@@ -678,7 +689,7 @@ describe('every thread of the chat', () => {
     expect(asked.auth).toBe('Bearer jev-test-key');
     // The state is the message alone: each question carries its own thread.
     expect(asked.body.state).toEqual({ message: 'How wide is the Northwind market stand?' });
-    expect(Object.keys(asked.body.questions)).toEqual(['T1', 'T2', 'T3', 'T4', 'T5', 'T6']);
+    expect(Object.keys(asked.body.questions)).toEqual(pool.map((_, index) => `T${index + 1}`));
     expect(asked.body.questions.T6.instructions.thread).toEqual({
       topic: 'Plan the Northwind Pottery market stand',
       last_active: expect.any(String),
@@ -696,25 +707,26 @@ describe('every thread of the chat', () => {
     await reply(stand.worker, 'Three metres.');
   });
 
-  test('a thread at work takes no question that stands by itself: a new thread answers it', async () => {
+  test('a thread whose agent is at work takes a question on its subject too: no second session', async () => {
     await reply(stand.worker, 'Drawing the stand.', true);
     await db.update(agentChatRuns).set({ status: 'running' }).where(and(eq(agentChatRuns.chatId, chatId), eq(agentChatRuns.threadRootId, stand.root)));
     await ageChat(20 * 60);
     subjects = aboutTopic('market stand');
     jev = newWork;
+    const creates = createCalls.length;
     const next = await post('What does a Northwind market stand cost per day?');
-    expect([next.status, next.body.message.thread_root_id]).toEqual([201, null]);
+    expect([next.status, next.body.message.thread_root_id]).toEqual([201, stand.root]);
     await route(next.body.message.message_id);
-    await reply((await workerOf(next.body.message.message_id)).sessionId, 'About 40 euros.');
-    await reply(stand.worker, 'The drawing is done.');
+    expect(createCalls.length).toBe(creates);
+    expect((await deliveriesOf(next.body.message.message_id)).map((command) => command.sessionId)).toEqual([stand.worker]);
+    await reply(stand.worker, 'About 40 euros.');
   });
 
   test('the thread about the subject has no place (the chat is at its limit of running workers): new work, never another thread', async () => {
     // The last thread is fresh and answered: the time rules alone would continue it.
-    const cost = (await routerPool(chatId, await seqNow())).find((thread) => thread.topic.includes('cost per day'))!;
-    await reply((await workerOf(cost.root)).sessionId, 'Weekends cost more.');
+    const other = await answeredThread('Order new kiln shelves', 'Ordered.');
     const pool = await routerPool(chatId, await seqNow());
-    expect(pool[0]!.root).toBe(cost.root);
+    expect(pool[0]!.root).toBe(other.root);
     const busy = pool.filter((thread) => thread.topic.startsWith('Sort the receipts')).map((thread) => thread.root);
     expect(busy.length).toBe(5);
     await db.update(agentChatRuns).set({ status: 'running' }).where(and(eq(agentChatRuns.chatId, chatId), inArray(agentChatRuns.threadRootId, busy)));
@@ -726,6 +738,26 @@ describe('every thread of the chat', () => {
     } finally {
       await db.update(agentChatRuns).set({ status: 'done' }).where(and(eq(agentChatRuns.chatId, chatId), inArray(agentChatRuns.threadRootId, busy)));
     }
+    await quiet();
+  });
+
+  test('a thread whose worker has not started takes a message on its subject: the one worker gets both', async () => {
+    const waiting = await post('Design the Northwind winter catalogue', { plain: false });
+    const root = waiting.body.message.message_id as string;
+    // Another thread is the chat's last one, and answered: only the subject can lead to the waiting thread.
+    await answeredThread('Count the stock of glaze', 'Counted.');
+    await ageChat(20 * 60);
+    subjects = aboutTopic('winter catalogue');
+    jev = newWork;
+    const next = await post('Which paper for the winter catalogue?');
+    expect([next.status, next.body.message.thread_root_id]).toEqual([201, root]);
+    // The thread's worker starts once, and its first prompt holds both messages.
+    const creates = createCalls.length;
+    await route(root);
+    expect(createCalls.length).toBe(creates + 1);
+    const prompt = JSON.stringify(createCalls.at(-1));
+    expect(prompt).toContain('Design the Northwind winter catalogue');
+    expect(prompt).toContain('Which paper for the winter catalogue?');
     await quiet();
   });
 

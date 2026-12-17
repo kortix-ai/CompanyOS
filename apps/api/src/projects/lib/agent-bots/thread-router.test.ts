@@ -72,20 +72,20 @@ describe('reading the answer', () => {
       pick: { root: INVOICE.root, p: 0.8 },
       // Every thread, newest first, with whether its agent is at work.
       about: [
-        { root: DECK.root, p: 0.1, working: false },
-        { root: INVOICE.root, p: 0.7, working: true },
+        { root: DECK.root, p: 0.1 },
+        { root: INVOICE.root, p: 0.7 },
       ],
     });
   });
 
   test('with one thread the pick is that thread', () => {
-    expect(routerJudgment({ answers: { continues: noul(0.9), light: noul(0.2) } }, [DECK])).toEqual({ continues: 0.9, light: 0.2, pick: { root: DECK.root, p: 1 }, about: [{ root: DECK.root, p: 0, working: false }] });
+    expect(routerJudgment({ answers: { continues: noul(0.9), light: noul(0.2) } }, [DECK])).toEqual({ continues: 0.9, light: 0.2, pick: { root: DECK.root, p: 1 }, about: [{ root: DECK.root, p: 0 }] });
   });
 
   test('a subject answer that is missing or out of range counts as 0, and the judgment holds', () => {
     for (const fits of [undefined, noul(3), noul('0.9')]) {
       const body = { answers: { continues: noul(0.9), light: noul(0.2), thread: pick('A', 0.5), ...(fits ? { fits_A: fits } : {}) } };
-      expect(routerJudgment(body, [DECK, INVOICE])?.about[0]).toEqual({ root: DECK.root, p: 0, working: false });
+      expect(routerJudgment(body, [DECK, INVOICE])?.about[0]).toEqual({ root: DECK.root, p: 0 });
     }
   });
 
@@ -114,7 +114,7 @@ describe('the decision', () => {
   const OTHER = '33333333-3333-4333-8333-333333333333';
   /** One thread (`DECK`), with the probability that the message is about its subject. */
   const decide = (continues: number, light: number, p = 0.9, about = 0, working = false) =>
-    routerDecision({ continues, light, pick: { root: DECK.root, p }, about: [{ root: DECK.root, p: about, working }] });
+    routerDecision({ continues, light, pick: { root: DECK.root, p }, about: [{ root: DECK.root, p: about }] });
   const JOIN = expect.objectContaining({ kind: 'thread', root: DECK.root });
 
   test('a thread about the message’s subject takes it, also when the message stands by itself', () => {
@@ -124,11 +124,11 @@ describe('the decision', () => {
     expect(decide(0, 0, 0.2, 0.5)).toEqual(JOIN);
     // In doubt, and for small talk about a thread: that thread, not the newest one.
     expect(decide(0.4, 0.1, 0.59, 0.99)).toEqual(JOIN);
-    expect(routerDecision({ continues: 0.1, light: 0.95, pick: { root: DECK.root, p: 0.9 }, about: [{ root: DECK.root, p: 0.8, working: false }] }, 'newest')).toEqual(JOIN);
+    expect(routerDecision({ continues: 0.1, light: 0.95, pick: { root: DECK.root, p: 0.9 }, about: [{ root: DECK.root, p: 0.8 }] }, 'newest')).toEqual(JOIN);
   });
 
   test('of several threads about the subject, the newest of the likeliest takes it', () => {
-    const about = (...ps: number[]) => ps.map((p, index) => ({ root: `t${index}`, p, working: false }));
+    const about = (...ps: number[]) => ps.map((p, index) => ({ root: `t${index}`, p }));
     const subject = (list: ReturnType<typeof about>) => routerDecision({ continues: 0.1, light: 0.1, pick: { root: 't9', p: 0.3 }, about: list });
     // Newest first. Three are about it: the newest within the margin of the best wins.
     expect(subject(about(0.1, 0.85, 0.95, 0.9))).toEqual({ kind: 'thread', root: 't1', subject: true });
@@ -137,17 +137,14 @@ describe('the decision', () => {
     expect(subject(about(0.49, 0.2))).toEqual({ kind: 'new' });
   });
 
-  test('a thread at work takes a follow-up, and no question that stands by itself', () => {
-    // The agent is busy in the thread: a new question about the same subject must not wait behind it.
-    expect(decide(0.1, 0.1, 0.9, 0.95, true)).toEqual({ kind: 'new' });
-    expect(decide(0.4, 0.1, 0.9, 0.95, true)).toEqual({ kind: 'rules' });
-    // A follow-up reaches it, by the clear pick or by its subject.
-    expect(decide(0.8, 0.1, 0.9, 0.95, true)).toEqual(JOIN);
-    expect(decide(0.8, 0.1, 0.4, 0.95, true)).toEqual(JOIN);
-    // Another thread about the subject is free: it takes the question.
+  test('the thread about the subject takes the message whatever its agent does: one subject, one session', () => {
+    // Not started, at work or idle: the decision reads no state, so a question that stands by itself joins.
+    expect(decide(0.1, 0.1, 0.9, 0.95)).toEqual(JOIN);
+    expect(decide(0.8, 0.1, 0.4, 0.95)).toEqual(JOIN);
+    // Of two about the subject, the newer one, also when it is the busy one.
     expect(
-      routerDecision({ continues: 0.1, light: 0.1, pick: { root: DECK.root, p: 0.9 }, about: [{ root: DECK.root, p: 0.95, working: true }, { root: OTHER, p: 0.9, working: false }] }),
-    ).toEqual({ kind: 'thread', root: OTHER, subject: true });
+      routerDecision({ continues: 0.1, light: 0.1, pick: { root: DECK.root, p: 0.9 }, about: [{ root: DECK.root, p: 0.95 }, { root: OTHER, p: 0.9 }] }),
+    ).toEqual({ kind: 'thread', root: DECK.root, subject: true });
   });
 
   test('a follow-up with no subject of its own joins the clear pick', () => {
@@ -157,7 +154,7 @@ describe('the decision', () => {
     expect(decide(0.99, 0.1, 0.9, 0.9)).toEqual({ kind: 'thread', root: DECK.root });
     expect(decide(0.11, 0.01, 0.7, 0.96)).toEqual({ kind: 'thread', root: DECK.root, subject: true });
     // "yes, do that" reads as about every thread: the choice between them settles which.
-    const about = ['t0', DECK.root, 't2'].map((root) => ({ root, p: 0.9, working: false }));
+    const about = ['t0', DECK.root, 't2'].map((root) => ({ root, p: 0.9 }));
     expect(routerDecision({ continues: 0.99, light: 0.2, pick: { root: DECK.root, p: 0.98 }, about })).toEqual(JOIN);
   });
 
@@ -173,7 +170,7 @@ describe('the decision', () => {
   });
 
   test('small talk that fits no thread reuses the newest thread, and starts none', () => {
-    const judgment = { continues: 0.05, light: 0.7, pick: { root: DECK.root, p: 0.9 }, about: [{ root: DECK.root, p: 0, working: false }] };
+    const judgment = { continues: 0.05, light: 0.7, pick: { root: DECK.root, p: 0.9 }, about: [{ root: DECK.root, p: 0 }] };
     expect(routerDecision(judgment, 'newest')).toEqual({ kind: 'light', root: 'newest' });
     expect(routerDecision({ ...judgment, light: 0.95 }, 'newest')).toEqual({ kind: 'light', root: 'newest' });
     // No thread to reuse: the time rules decide.

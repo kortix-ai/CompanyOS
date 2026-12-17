@@ -10,6 +10,11 @@ export interface FileNode {
   absolute: string; // absolute filesystem path
   type: 'file' | 'directory';
   ignored: boolean;
+  /**
+   * Files with Drive-style access on ("Can list", AD82): the caller sees this
+   * item's name and opens none of its content. Opening it asks for access.
+   */
+  listOnly?: boolean;
 }
 
 /** GET /file/content?path=<path> response */

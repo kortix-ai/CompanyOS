@@ -681,6 +681,9 @@ export async function readManifestFromRepo(
     /** Default true. False returns the root file alone, unresolved — for a
      *  caller degrading after a `ManifestImportError`, never as a first read. */
     resolveImports?: boolean;
+    /** One file read with this text in place of its text at `ref` (or added
+     *  there): the manifest a save of that file would land. Never cached. */
+    withFile?: { path: string; content: string };
   },
 ): Promise<{
   path: string;
@@ -733,15 +736,20 @@ export async function readManifestFromRepo(
     );
   }
   const revisions = new Map(lsTreeBlobs(listed.stdout).map((entry) => [entry.path, entry.revision]));
+  const withFile = opts?.withFile ? { path: normalizeTreePath(opts.withFile.path), content: opts.withFile.content } : null;
+  if (withFile?.path && lookup.includes(withFile.path)) revisions.set(withFile.path, WITH_FILE_REVISION);
   const winner = normalized.find((p) => revisions.has(p)) ?? (tomlPath && revisions.has(tomlPath) ? tomlPath : undefined);
   if (!winner) return null;
   const revision = revisions.get(winner);
   if (!revision) return null;
   // A blob is addressed by its own id: the same bytes at every commit.
-  const shown = await cachedGitRead(repoPath, revision, 'blob', winner, async () => {
-    await ensureStoreObjects(repoPath, [revision], { maxBytes: FILE_READ_MAX_BYTES });
-    return runGit(['show', `${treeSha ?? treeRef}:${winner}`], repoPath, false);
-  });
+  const shown =
+    revision === WITH_FILE_REVISION
+      ? { stdout: withFile!.content }
+      : await cachedGitRead(repoPath, revision, 'blob', winner, async () => {
+          await ensureStoreObjects(repoPath, [revision], { maxBytes: FILE_READ_MAX_BYTES });
+          return runGit(['show', `${treeSha ?? treeRef}:${winner}`], repoPath, false);
+        });
   const resolveCommit = () =>
     runGitCapture(['rev-parse', '--verify', '--quiet', `${treeSha ?? treeRef}^{commit}`], repoPath);
   const resolved = treeSha
@@ -764,7 +772,7 @@ export async function readManifestFromRepo(
     winner === tomlPath ||
     !/^imports\s*:/m.test(shown.stdout)
   ) {
-    return legacyFrom ? convertLegacyRead(found, legacyFrom, repoPath, commit ?? treeRef) : found;
+    return legacyFrom ? convertLegacyRead(found, legacyFrom, repoPath, commit ?? treeRef, undefined, withFile) : found;
   }
   let rootRaw: Record<string, unknown>;
   try {
@@ -773,15 +781,16 @@ export async function readManifestFromRepo(
     // A root syntax error is the caller's to report, from the same text.
     return found;
   }
-  if (!hasManifestImports(rootRaw)) return legacyFrom ? convertLegacyRead(found, legacyFrom, repoPath, commit ?? treeRef) : found;
+  if (!hasManifestImports(rootRaw)) return legacyFrom ? convertLegacyRead(found, legacyFrom, repoPath, commit ?? treeRef, undefined, withFile) : found;
   const mergeImports = async () => {
     // Read imports at the commit the root was read at, not the branch name: a
     // push landing between the two reads would otherwise mix two revisions.
     await prefetchDeclaredImports(repoPath, commit ?? treeRef, rootRaw);
     // The root's text counts toward the characters the root and its imports may hold together.
+    const reader = gitManifestImportReader(repoPath, commit ?? treeRef);
     const imports = await resolveManifestImports(
-      { path: winner, raw: rootRaw, revision, text: shown.stdout },
-      gitManifestImportReader(repoPath, commit ?? treeRef),
+      { path: winner, raw: rootRaw, revision: withFile ? null : revision, text: shown.stdout },
+      withFile?.path ? readerWithFile(reader, { path: withFile.path, content: withFile.content }) : reader,
     );
     const content = serializeManifestObject(imports.raw);
     // Every reader parses `content` or reads `imports.raw`: past the parse bound, none of them reads it.
@@ -794,11 +803,11 @@ export async function readManifestFromRepo(
   // The session grant reconcile reads the manifest on every connector call and every prompt: a
   // workspace with 13 imports (~280 KB) spent ~25 ms of merge and re-serialization on each (dev
   // 2026-12-07). A failed merge is not kept: the next read merges again.
-  const { content, imports } = commit
+  const { content, imports } = commit && !withFile
     ? await cachedGitRead(repoPath, commit, 'manifest-imports', winner, mergeImports, { maxEntryBytes: MERGED_MANIFEST_CACHE_BYTES })
     : await mergeImports();
   const merged = { ...found, content, imports };
-  return legacyFrom ? convertLegacyRead(merged, legacyFrom, repoPath, commit ?? treeRef, imports.raw) : merged;
+  return legacyFrom ? convertLegacyRead(merged, legacyFrom, repoPath, commit ?? treeRef, imports.raw, withFile) : merged;
 }
 
 /** A merged `imports:` manifest kept per commit (`readManifestFromRepo`): its text and its merged tree, both counted. */
@@ -877,7 +886,8 @@ function legacyVersionLine(text: string): 1 | 2 | null {
 /**
  * Convert a legacy manifest read: `content` becomes the latest shape, built from
  * the root (or the merged `imports` document) and the files it points at, all
- * read at `ref`. A TOML syntax error leaves an empty manifest and says why.
+ * read at `ref`, `withFile` in place (listed, and read with its text). A TOML
+ * syntax error leaves an empty manifest and says why.
  */
 async function convertLegacyRead<T extends { path: string; content: string; rootContent: string }>(
   found: T,
@@ -885,6 +895,7 @@ async function convertLegacyRead<T extends { path: string; content: string; root
   repoPath: string,
   ref: string,
   merged?: Record<string, unknown>,
+  withFile?: { path: string | null; content: string } | null,
 ): Promise<T & { legacy: ManifestLegacy }> {
   let raw: Record<string, unknown>;
   try {
@@ -903,9 +914,12 @@ async function convertLegacyRead<T extends { path: string; content: string; root
     if (captured.exitCode !== 0) throw new Error(`git ls-tree -r ${ref} failed (exit ${captured.exitCode}): ${captured.stderr.trim() || 'no output'}`);
     return captured;
   });
-  const paths = listed.stdout.split('\0').filter(Boolean);
+  const stored = listed.stdout.split('\0').filter(Boolean);
+  const edited = withFile?.path ? { path: withFile.path, content: withFile.content } : null;
+  const paths = edited && !stored.includes(edited.path) ? [...stored, edited.path].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) : stored;
   const conversion = await convertLegacyManifestAsync(raw, from, found.path, paths, async (path) => {
-    if (!paths.includes(path)) return null;
+    if (edited?.path === path) return edited.content;
+    if (!stored.includes(path)) return null;
     const shown = await cache('legacy-show', path, async () => {
       await ensurePathObjects(repoPath, ref, [path], { maxBytes: FILE_READ_MAX_BYTES });
       return runGitCapture(['show', `${ref}:${path}`], repoPath);
@@ -962,6 +976,23 @@ async function fetchDeclaredImports(repoPath: string, ref: string, paths: string
     // The resolver reads at most this many files; past it the import fails anyway.
     .slice(0, MAX_IMPORT_FILES);
   await ensureStoreObjects(repoPath, blobs, { maxBytes: FILE_READ_MAX_BYTES });
+}
+
+/** The blob revision `readManifestFromRepo` gives the `withFile` file: no git object has it. */
+const WITH_FILE_REVISION = 'with-file';
+
+/** `reader` with one file's text in place of its stored text, listed where its path falls. */
+function readerWithFile(reader: ManifestImportReader, file: { path: string; content: string }): ManifestImportReader {
+  return {
+    async list(path) {
+      const listed = (await reader.list(path)).filter((entry) => entry.path !== file.path);
+      const under = file.path === path || file.path.startsWith(`${path.replace(/\/+$/, '')}/`);
+      return under ? [...listed, { path: file.path, revision: null }].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) : listed;
+    },
+    async read(path) {
+      return path === file.path ? file.content : reader.read(path);
+    },
+  };
 }
 
 /** `ManifestImportReader` over a bare mirror at one fixed ref. */

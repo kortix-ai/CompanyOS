@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { ParsedManifest } from '../triggers';
 import { logger } from '../../lib/logger';
 import { VALID_ACTIONS, toLegacyAction } from '../../iam/actions';
-import { isHumanOnlyAction } from '@kortix/shared/workspace-actions';
+import { isHumanOnlyAction, toWorkspaceAction } from '@kortix/shared/workspace-actions';
 import { DEFAULT_SANDBOX_SLUG, type EnvironmentNetwork, environmentBuildsImage } from '@kortix/shared/sandbox';
 import type { MirrorRefresh } from '../git';
 import type { ConfigStoreProject } from '../config-source';
@@ -16,6 +16,10 @@ import {
   SLUG_RE,
   agentOwnPolicySetName,
   isTable,
+  KORTIX_PERMISSION_CONNECTOR,
+  kortixPermissionsFromPolicySet,
+  kortixSetRunsAsRuleSet,
+  kortixSetWithoutPermissionRules,
   type GrantSetV2,
 } from '@kortix/manifest-schema';
 import { readAgentBlockV2 } from '../lib/agent-config-v2';
@@ -298,7 +302,15 @@ function parseAgentEntry(name: string, block: unknown, filename: string, environ
   // the entry instead gave the agent an EMPTY grant on every dimension (a
   // prod `kortix` agent lost connectors and secrets over one bad string). The
   // validator still rejects it, so a CR or `kortix validate` names it.
-  const kortixRaw = resolveGrantSet(row.kortix_permissions, 'none');
+  // AD95: the permissions are the key `kortix_permissions`, or, with
+  // Drive-style access, rules of the agent's own set on `kortix`
+  // (`policy_sets.kortix`, `kortix-permission-rules.ts`). Every reader takes
+  // both; the key decides where a block holds it.
+  const ownKortixSet = isTable(row.policy_sets) ? (row.policy_sets as Record<string, unknown>)[KORTIX_PERMISSION_CONNECTOR] : undefined;
+  const kortixRaw =
+    row.kortix_permissions === undefined || row.kortix_permissions === null
+      ? kortixGrantOf(ownKortixSet)
+      : resolveGrantSet(row.kortix_permissions, 'none');
   const kortixResolved = Array.isArray(kortixRaw)
     ? kortixRaw.filter((action) => {
         const problem = validateKortixAction(action);
@@ -307,7 +319,7 @@ function parseAgentEntry(name: string, block: unknown, filename: string, environ
       })
     : kortixRaw;
 
-  const policySets = readAgentPolicySets(row.policy_sets, name);
+  const policySets = withoutPermissionOnlySet(readAgentPolicySets(row.policy_sets, name), row.kortix_permissions, ownKortixSet);
   const policyDigests = readAgentPolicyDigests(row.policy_sets, row.accounts);
   return {
     ok: true,
@@ -385,7 +397,14 @@ export function readAgentPolicyDigests(policySets: unknown, accounts: unknown): 
   const parts = new Map<string, string[]>();
   const add = (slug: string, kind: string, value: unknown) => parts.set(slug, [...(parts.get(slug) ?? []), canonicalJson([kind, value])]);
   if (isTable(policySets)) {
-    for (const [key, value] of Object.entries(policySets)) if (isTable(value)) add(canonicalConnectorAlias(key.trim()), 'policy_set', value);
+    for (const [key, value] of Object.entries(policySets)) {
+      if (!isTable(value)) continue;
+      const slug = canonicalConnectorAlias(key.trim());
+      // AD95: the permission rules on `kortix` are the agent's `permissions`, compared
+      // as a grant list (`grantAdditions`); only the set's other rules are a rule set.
+      const set = slug === KORTIX_PERMISSION_CONNECTOR ? kortixSetWithoutPermissionRules(value) : value;
+      if (set) add(slug, 'policy_set', set);
+    }
   }
   if (isTable(accounts)) {
     for (const [key, value] of Object.entries(accounts)) add(canonicalConnectorAlias(key.trim()), 'accounts', value);
@@ -396,6 +415,31 @@ export function readAgentPolicyDigests(policySets: unknown, accounts: unknown): 
   const out: Record<string, string> = Object.create(null);
   for (const [slug, values] of parts) out[slug] = createHash('sha256').update(values.sort().join('\n')).digest('hex');
   return out;
+}
+
+/** The grant an agent's own `kortix` set gives (`kortixPermissionsFromPolicySet`): `all`, a list of workspace names, or Off (`'none'`). */
+function kortixGrantOf(set: unknown): GrantSetV2 {
+  const permissions = kortixPermissionsFromPolicySet(set);
+  // The workspace names, as the rules spell them; every reader resolves either name.
+  return permissions === 'all' ? 'all' : permissions.length === 0 ? 'none' : permissions.map(toWorkspaceAction);
+}
+
+/**
+ * The policy-set map without `kortix` when the agent's inline set there holds
+ * only permission rules (AD95, `kortixSetRunsAsRuleSet`): those rules are its
+ * `permissions`, and the gate reads no rule set for it, exactly as for the
+ * `kortix_permissions` list they replace (a list and no set). Every other set
+ * is named as before. An old key still in the block keeps today's naming.
+ */
+function withoutPermissionOnlySet(
+  sets: Record<string, string> | undefined,
+  kortixPermissions: unknown,
+  ownKortixSet: unknown,
+): Record<string, string> | undefined {
+  if (!sets || (kortixPermissions !== undefined && kortixPermissions !== null) || kortixSetRunsAsRuleSet(ownKortixSet)) return sets;
+  const out: Record<string, string> = Object.create(null);
+  for (const [slug, set] of Object.entries(sets)) if (slug !== KORTIX_PERMISSION_CONNECTOR) out[slug] = set;
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** `resolveGrantSet` returns `'none'` as its own sentinel; `AgentSpec`'s grant

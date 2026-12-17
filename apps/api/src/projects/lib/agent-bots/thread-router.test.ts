@@ -1,0 +1,132 @@
+/**
+ * The pure half of the agent chat's thread router: what leaves in a request,
+ * how an answer is read, and the decision. The decision moves a person's
+ * message between threads, so every boundary is pinned here.
+ */
+import { describe, expect, test } from 'bun:test';
+import {
+  ROUTER_QUOTE_CHARS,
+  ROUTER_TEXT_CHARS,
+  THREAD_ROUTER_SUBPROCESSOR,
+  routerDecision,
+  routerJudgment,
+  routerRequest,
+  threadRouterNoticeServed,
+  type RouterThread,
+} from './thread-router';
+
+const thread = (root: string, topic: string, over: Partial<RouterThread> = {}): RouterThread => ({
+  root,
+  topic,
+  status: 'done',
+  idleMs: 3 * 60_000,
+  latest: [`Person: ${topic}`, 'Agent: Done.'],
+  ...over,
+});
+const DECK = thread('11111111-1111-4111-8111-111111111111', 'Make a deck about the Q1 plan');
+const INVOICE = thread('22222222-2222-4222-8222-222222222222', 'Fix the invoice export test', { status: 'working' });
+
+describe('the request', () => {
+  test('names threads by letter and carries no id', () => {
+    const body = routerRequest('jev-test', { text: 'make the title bigger', fileNames: [], threads: [DECK, INVOICE] }) as any;
+    expect(body.model).toBe('jev-test');
+    expect(Object.keys(body.state.threads)).toEqual(['A', 'B']);
+    expect(body.state.threads.B).toEqual({
+      topic: 'Fix the invoice export test',
+      status: 'the agent is working on it now',
+      last_active: '3 minutes ago',
+      latest_messages: INVOICE.latest,
+    });
+    expect(Object.keys(body.questions)).toEqual(['continues', 'light', 'thread']);
+    expect(Object.keys(body.questions.thread.criteria)).toEqual(['A', 'B']);
+    const sent = JSON.stringify(body);
+    expect(sent.includes(DECK.root) || sent.includes(INVOICE.root)).toBe(false);
+  });
+
+  test('one thread needs no choice; long text is clipped; a message of files only still has words', () => {
+    const long = 'x'.repeat(ROUTER_TEXT_CHARS + 500);
+    const one = routerRequest('m', { text: long, fileNames: ['plan.pdf'], threads: [thread('r', 't', { latest: [`Agent: ${long}`] })] }) as any;
+    expect(Object.keys(one.questions)).toEqual(['continues', 'light']);
+    expect(one.state.message.length).toBe(ROUTER_TEXT_CHARS + 1);
+    expect(one.state.threads.A.latest_messages[0].length).toBe(ROUTER_QUOTE_CHARS + 1);
+    expect(one.state.attached_files).toEqual(['plan.pdf']);
+    const bare = routerRequest('m', { text: '  ', fileNames: [], threads: [DECK] }) as any;
+    expect(bare.state.message).toBe('(no text)');
+    expect('attached_files' in bare.state).toBe(false);
+  });
+});
+
+const noul = (value: unknown) => ({ type: 'noul', noul: value });
+const pick = (choice: unknown, p: unknown) => ({ type: 'choice', choice, confidence: 0.9, probabilities: { [String(choice)]: p } });
+
+describe('reading the answer', () => {
+  test('a full answer names the picked thread by its root', () => {
+    const body = { answers: { continues: noul(0.9), light: noul(0.2), thread: pick('B', 0.8) } };
+    expect(routerJudgment(body, [DECK, INVOICE])).toEqual({ continues: 0.9, light: 0.2, pick: { root: INVOICE.root, p: 0.8 } });
+  });
+
+  test('with one thread the pick is that thread', () => {
+    expect(routerJudgment({ answers: { continues: noul(0.9), light: noul(0.2) } }, [DECK])).toEqual({ continues: 0.9, light: 0.2, pick: { root: DECK.root, p: 1 } });
+  });
+
+  test.each([
+    ['no body', null],
+    ['a string', 'ok'],
+    ['no answers', { model: 'm' }],
+    ['a missing judgment', { answers: { continues: noul(0.9), thread: pick('A', 0.9) } }],
+    ['a probability above 1', { answers: { continues: noul(1.2), light: noul(0.2), thread: pick('A', 0.9) } }],
+    ['a probability that is no number', { answers: { continues: noul('0.9'), light: noul(0.2), thread: pick('A', 0.9) } }],
+    ['NaN', { answers: { continues: noul(Number.NaN), light: noul(0.2), thread: pick('A', 0.9) } }],
+    ['no choice among several threads', { answers: { continues: noul(0.9), light: noul(0.2) } }],
+    ['a thread that was not sent', { answers: { continues: noul(0.9), light: noul(0.2), thread: pick('C', 0.9) } }],
+    ['a choice that is an id', { answers: { continues: noul(0.9), light: noul(0.2), thread: pick(DECK.root, 0.9) } }],
+    ['a choice without its probability', { answers: { continues: noul(0.9), light: noul(0.2), thread: { type: 'choice', choice: 'A', probabilities: {} } } }],
+  ])('%s is no answer', (_name, body) => {
+    expect(routerJudgment(body, [DECK, INVOICE])).toBeNull();
+  });
+
+  test('no threads, no answer', () => {
+    expect(routerJudgment({ answers: { continues: noul(0.9), light: noul(0.2) } }, [])).toBeNull();
+  });
+});
+
+describe('the decision', () => {
+  const decide = (continues: number, light: number, p = 0.9) => routerDecision({ continues, light, pick: { root: DECK.root, p } });
+
+  test('a clear follow-up with a clear thread joins it', () => {
+    expect(decide(0.7, 0.1, 0.6)).toEqual({ kind: 'thread', root: DECK.root });
+    expect(decide(0.99, 0.99)).toEqual({ kind: 'thread', root: DECK.root });
+  });
+
+  test('a follow-up whose thread is unclear moves nothing', () => {
+    expect(decide(0.95, 0.1, 0.59)).toEqual({ kind: 'rules' });
+  });
+
+  test('clear new work starts a new thread', () => {
+    expect(decide(0.3, 0.1)).toEqual({ kind: 'new' });
+    expect(decide(0, 0.69)).toEqual({ kind: 'new' });
+  });
+
+  test('small talk that fits no thread starts no worker of its own', () => {
+    expect(decide(0.05, 0.7)).toEqual({ kind: 'rules' });
+    expect(decide(0.05, 0.95)).toEqual({ kind: 'rules' });
+  });
+
+  test('doubt moves nothing', () => {
+    for (const continues of [0.31, 0.5, 0.69]) expect(decide(continues, 0.1)).toEqual({ kind: 'rules' });
+  });
+});
+
+describe('the prod hold', () => {
+  test('outside prod the notice is no gate', () => {
+    for (const env of ['dev', 'staging', 'preview']) expect(threadRouterNoticeServed(env, '2026-12-17')).toBe(true);
+  });
+
+  test('prod never calls a vendor that has no subprocessor row', async () => {
+    const { SUBPROCESSORS_CORE, SUBPROCESSORS_OPTIONAL } = await import('@kortix/shared/subprocessors');
+    const listed = [...SUBPROCESSORS_CORE, ...SUBPROCESSORS_OPTIONAL].some((row) => row.name.startsWith(THREAD_ROUTER_SUBPROCESSOR));
+    // The row is added by a person, with the vendor's legal name and its notice date. Until then: off.
+    if (!listed) expect(threadRouterNoticeServed('prod', '2099-01-01')).toBe(false);
+    else expect(threadRouterNoticeServed('prod', '2000-01-01')).toBe(false);
+  });
+});

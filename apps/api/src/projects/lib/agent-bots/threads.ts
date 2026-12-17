@@ -6,7 +6,8 @@
  *
  *   a person posts          → the message is stored and one job is queued, in one transaction
  *   a top-level message     → a new thread: its own worker session, created by the job
- *   a plain message         → with `continue_thread`: a reply in the chat's last thread when it can take it (threadToContinue)
+ *   a plain message         → with `continue_thread`: the chat's last thread while it is unanswered; then the thread the
+ *                             router picks (thread-router.ts), else the last thread when it can take it (threadToContinue)
  *   a reply in a thread     → the thread's worker: steers its running turn, or starts the next one
  *   the worker is gone      → a new worker for that thread, which reads the thread first
  *   the worker answers      → `kortix board post`: its own message, never a copy of its session's text (messages.ts)
@@ -47,6 +48,7 @@ import type { ProjectRow } from '../serializers';
 import { sessionContinues, upsertAgentChat } from './chat';
 import { finishAgentChatRun, reopenAgentChatRun, type ReadyAgentChatTask } from './runs';
 import { fileKindOf, postedFilePath, postStoppedNotice, postThreadNotice, serializeChatMessage } from './messages';
+import { routeThread, threadRouterConfigured, type RouterDecision } from './thread-router';
 import { botKindOf } from './task-events';
 import {
   AGENT_CHAT_BUSY_THREADS_MAX,
@@ -62,6 +64,7 @@ import { AgentBotError, botInvalid, loggedError } from './types';
 
 type MessageRow = typeof agentChatMessages.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = Tx | typeof db;
 
 /** The session metadata key of a worker: the highest `seq` of its thread its first prompt quoted. */
 export const AGENT_CHAT_QUOTED_SEQ_KEY = 'agent_chat_quoted_seq';
@@ -148,8 +151,12 @@ async function threadStarted(tx: Tx, chatId: string, threadRootId: string): Prom
  * turn: it takes the message, however long the boot. In doubt a new thread:
  * one long task never holds a new question. Read in the caller's transaction
  * after the seq bump, at the database's clock, once.
+ *
+ * `unanswered`: that thread takes the message and the agent has not posted in
+ * it since the person's last message there: a burst, or a worker that still
+ * starts. Such a message joins it whatever the router says.
  */
-async function threadToContinue(tx: Tx, chatId: string, seq: number): Promise<string | null> {
+async function threadToContinue(tx: Executor, chatId: string, seq: number): Promise<{ root: string | null; unanswered: boolean }> {
   // The chat's newest message is also the newest message of its thread. `turn_open`: the box took a prompt
   // (its claim or acceptance writes the ledger row) and that turn has not ended.
   const rows = await tx.execute<{
@@ -184,10 +191,90 @@ async function threadToContinue(tx: Tx, chatId: string, seq: number): Promise<st
                and a.seq > coalesce(person.seq, 0)) as answered
       from last, person`);
   const last = [...rows][0];
-  if (!last || last.source === 'notice' || Number(last.idle_ms) > CONTINUE_THREAD_IDLE_MS) return null;
+  if (!last || last.source === 'notice' || Number(last.idle_ms) > CONTINUE_THREAD_IDLE_MS) return { root: null, unanswered: false };
   const lateForTurn = Boolean(last.turn_open) && Number(last.person_ms) > CONTINUE_THREAD_BUSY_MS;
   const atWork = Boolean(last.running) && (Boolean(last.answered) || last.person_ms === null || lateForTurn);
-  return atWork ? null : last.root;
+  return atWork ? { root: null, unanswered: false } : { root: last.root, unanswered: !last.answered };
+}
+
+/** What the router said about a plain message, and the chat's newest `seq` it saw. */
+interface RoutedThread {
+  decision: RouterDecision;
+  seq: number;
+}
+
+/**
+ * Ask the router where a plain message goes, before the post takes the chat
+ * row's lock: the call is a network call, and the lock holds every write of
+ * the chat. Null when the router has no say (thread-router.ts), or when the
+ * last thread is unanswered: that message joins it with no call. Never throws.
+ */
+async function routedThread(
+  project: ProjectRow,
+  chat: Pick<typeof agentChats.$inferSelect, 'chatId' | 'lastMessageSeq'>,
+  text: string,
+  files: ReadonlyArray<{ path: string }>,
+): Promise<RoutedThread | null> {
+  if (!threadRouterConfigured() || !resolveFeatureFlag(project.metadata, 'kortix_v2_ux')) return null;
+  const seq = Number(chat.lastMessageSeq);
+  try {
+    if ((await threadToContinue(db, chat.chatId, seq + 1)).unanswered) return null;
+  } catch (error) {
+    warn('thread router not asked; the time rules decide', { chat_id: chat.chatId })(error);
+    return null;
+  }
+  const decision = await routeThread({
+    accountId: project.accountId,
+    chatId: chat.chatId,
+    seq,
+    text,
+    fileNames: files.map((file) => file.path.split('/').pop() ?? file.path),
+  });
+  return decision ? { decision, seq } : null;
+}
+
+/** `root` is a thread of `chatId` a message may join: a top-level message that is no notice. */
+async function isThreadRoot(tx: Tx, chatId: string, root: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ threadRootId: agentChatMessages.threadRootId, source: agentChatMessages.source })
+    .from(agentChatMessages)
+    .where(and(eq(agentChatMessages.messageId, root), eq(agentChatMessages.chatId, chatId)))
+    .limit(1);
+  return !!row && row.threadRootId === null && row.source !== 'notice';
+}
+
+/**
+ * The thread a plain message joins, under the chat row's lock: the last thread
+ * while it is unanswered; else the router's pick, when it saw every message
+ * stored before this one and its thread still stands; else the time rules.
+ * Null: a new thread.
+ */
+async function plainMessageThread(tx: Tx, chatId: string, seq: number, routed: RoutedThread | null): Promise<string | null> {
+  const last = await threadToContinue(tx, chatId, seq);
+  // A decision that missed a message stored since is stale: two quick posts must still see each other.
+  if (last.unanswered || !routed || routed.seq !== seq - 1) return last.root;
+  if (routed.decision.kind === 'new') return null;
+  if (routed.decision.kind === 'thread' && (routed.decision.root === last.root || (await threadTakesRoutedMessage(tx, chatId, routed.decision.root)))) return routed.decision.root;
+  return last.root;
+}
+
+/**
+ * A thread the router picked can take the message: it is a thread of this
+ * chat (`isThreadRoot`), and its worker runs, or is done while the chat has a
+ * place for one more running worker. A done worker runs again when the
+ * message reaches it, and a plain message must not go past the limit a new
+ * thread waits at.
+ */
+async function threadTakesRoutedMessage(tx: Tx, chatId: string, root: string): Promise<boolean> {
+  if (!(await isThreadRoot(tx, chatId, root))) return false;
+  const [run] = await tx
+    .select({ status: agentChatRuns.status })
+    .from(agentChatRuns)
+    .where(and(eq(agentChatRuns.chatId, chatId), eq(agentChatRuns.trigger, 'thread'), eq(agentChatRuns.threadRootId, root)))
+    .orderBy(desc(agentChatRuns.createdAt))
+    .limit(1);
+  if (run?.status === 'running') return true;
+  return run?.status === 'done' && (await busyThreadCount(tx, chatId)) < AGENT_CHAT_RUNNING_THREADS_MAX;
 }
 
 /**
@@ -196,7 +283,7 @@ async function threadToContinue(tx: Tx, chatId: string, seq: number): Promise<st
  * client's: a retry with the same id and the same text returns the stored row
  * (`created: false`) and queues nothing; the same id with anything else
  * answers `409 message_id_conflict`. A message with `continue_thread` and no
- * `thread_root_id` is stored as a reply in the thread {@link threadToContinue}
+ * `thread_root_id` is stored as a reply in the thread {@link plainMessageThread}
  * picks, else as a new thread. A new thread past
  * {@link AGENT_CHAT_RUNNING_THREADS_MAX} running workers is stored and waits for
  * a place; past {@link AGENT_CHAT_BUSY_THREADS_MAX} threads that work or wait it
@@ -223,6 +310,8 @@ export async function postPersonMessage(
   const [stored] = await db.select().from(agentChatMessages).where(eq(agentChatMessages.messageId, body.message_id)).limit(1);
   if (stored) return { message: sameRetry(stored, project.projectId, chat.chatId, userId, text, body.thread_root_id, continues), created: false };
 
+  // After the retry check: a retry of a stored message never asks the router again.
+  const routed = continues ? await routedThread(project, chat, text, files) : null;
   const explicitRoot = body.thread_root_id ?? null;
   if (explicitRoot) {
     const [root] = await db
@@ -244,7 +333,7 @@ export async function postPersonMessage(
     if (!bumped) return null;
     const seq = Number(bumped.seq);
     // Under the lock: two quick plain messages see each other, so the second joins the first's thread.
-    const threadRootId = explicitRoot ?? (continues ? await threadToContinue(tx, chat.chatId, seq) : null);
+    const threadRootId = explicitRoot ?? (continues ? await plainMessageThread(tx, chat.chatId, seq, routed) : null);
     // Only a post that starts a thread's first worker counts against the limit: a new thread, or a reply
     // that wakes an agent in a thread with no worker yet (an agent's own post).
     const startsWorker = !threadRootId || !(await threadStarted(tx, chat.chatId, threadRootId));
@@ -825,7 +914,27 @@ async function deliverToWorker(
   });
   // The worker works again, and a task it closed opens again.
   await reopenAgentChatRun(project.metadata, worker.sessionId);
-  void drainSessionLifecycleQueue({ idempotencyKey, burst: false }).catch(() => undefined);
+  void drainSessionLifecycleQueue({ idempotencyKey, burst: false })
+    .then(() => settleUndeliveredThreadMessage(message.messageId, worker.sessionId))
+    .catch(() => undefined);
+}
+
+/**
+ * A thread message whose delivery to its worker failed for good (the session
+ * or its box no longer exists): the thread's run ends failed and the thread
+ * says so, as after a failed turn. Without this the person's message stands
+ * unanswered with no word, and the run reads as working. A delivery that
+ * still waits or went through changes nothing. Returns whether it settled one.
+ */
+export async function settleUndeliveredThreadMessage(messageId: string, sessionId: string): Promise<boolean> {
+  const [command] = await db
+    .select({ status: sessionLifecycleCommands.status })
+    .from(sessionLifecycleCommands)
+    .where(and(eq(sessionLifecycleCommands.idempotencyKey, `agent-chat:msg:${messageId}`), eq(sessionLifecycleCommands.sessionId, sessionId)))
+    .limit(1);
+  if (command?.status !== 'failed' && command?.status !== 'dead_lettered') return false;
+  await settleThreadWorkerTurn(sessionId, { promoted: false, failed: true, turnMessageId: `undelivered:${messageId}` });
+  return true;
 }
 
 /**

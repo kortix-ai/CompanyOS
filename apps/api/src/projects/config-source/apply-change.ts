@@ -214,7 +214,7 @@ import { projectMetadataOf } from '../../feature-flags/for-project';
 import { featureFlagDef, resolveFeatureFlag } from '../../feature-flags/registry';
 import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
-import { actingPrincipal, type Actor } from '../../iam/actor';
+import { actingPrincipal, actorForUser, type Actor } from '../../iam/actor';
 import { assertNoGrantEscalationBy } from '../../iam/agent-grant-ceiling';
 import type { GrantEscalation } from '../../iam/grant-escalation';
 import { authorize, objectRuleFor, workspaceRoleFor, type Verdict } from '../../iam/authorize';
@@ -260,6 +260,7 @@ import {
   writeLevel,
   type ConfigAccessFacts,
   CONFIG_TREE_ROOT,
+  configGrantGranters,
   CREATOR_WRITE_ACTION,
   type ReadAdded,
   type SuggestionRequirements,
@@ -1800,18 +1801,17 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   // A seeded agent's root sections follow its level at the file, not the automerge flag (A3.3).
   const sectionLevel = (path: string) =>
     sectionFileLevel(principal.kind, automerge, principal.kind === 'agent' && facts.seeded ? writeLevel(path, facts) : null, principal.othersReach === true);
-  // AD89 (Strix review 11): an agent the change gives beyond its author's reach is held whatever grant NAMES the
-  // author on its file: a creator grant shared again as `manual` counts no more than the `system` one. Write that a
-  // manager gives beyond the author's own name (a general row, a team, a role; AD85) still writes it.
+  // AD89 (Strix review 11): on the file of an agent the change gives beyond its author's reach, only the grants
+  // that count beyond that reach give write ({@link grantsCountedBeyondReach}); else the author reads it there.
   const beyondAgent = beyond?.agent?.target ?? null;
   const capped = (path: string) => beyondAgent !== null && fileAgents(path, levelTreePath(path, root), facts).includes(beyondAgent);
-  const unnamedFacts = { ...facts, grants: principal.grants.filter((grant) => !(grant.principalType === 'user' && grant.principalId === actor.userId)) };
+  const countedFacts = beyondAgent === null ? facts : { ...facts, grants: await grantsCountedBeyondReach(input, principal.grants) };
   const levelOf = (path: string) => {
     if (sections.has(path)) return sectionLevel(path);
     const level = writeLevel(path, levelFacts);
     if (!capped(path) || level === 'none') return level;
-    const unnamed = writeLevel(path, unnamedFacts);
-    return unnamed === 'write' || unnamed === 'manage' ? unnamed : 'read';
+    const counted = writeLevel(path, countedFacts);
+    return counted === 'write' || counted === 'manage' ? counted : 'read';
   };
   const created = input.accept || beyond ? new Set<string>() : await createdByPermission(input, root, needs, allowed);
   const short = decideWrite(needs.filter((n) => !created.has(n.path)), levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
@@ -1823,6 +1823,9 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   // AD39: read on each skill and file the change gives an agent, at any level the writer has. Held like a level refusal.
   const unread = await readRefusal(input, root, allowed);
   if (unread) return { refused: unread, access: true, holdable: true };
+  // Strix review 14: a session points no connector at a server no person approved, as on the connector route.
+  const server = await serverRefusal(input);
+  if (server) return { refused: server, access: true, holdable: true };
   // A connector that binds a secret beyond the writer's reach, or uses a provider only an administrator adds, is no
   // create: it asks `project.connector.write`.
   // AD91: a new connector's own file takes section rights, so this is where its creator is held: the refusal says why.
@@ -1831,6 +1834,60 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   return held && writeOnly && beyond && held.refused.action === PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE
     ? { ...held, refused: { ...held.refused, error: `${held.refused.error}${reachWords(beyond)}` } }
     : held;
+}
+
+/**
+ * Strix review 14: a session's save (an agent's, or one that acts as its
+ * person) that points a connector at a server no person approved
+ * (creator-reach.ts `connectorServerBeyondAgent`) is held for a person who
+ * manages connectors, as the connector route refuses an agent caller
+ * (`custom_connector_needs_human`). A person's own save, an accepted
+ * suggestion included, is that approval.
+ */
+async function serverRefusal(input: AccessInput): Promise<ConfigChangeRefused | null> {
+  if (input.principal.kind !== 'agent' && input.principal.kind !== 'borrowed') return null;
+  const beforeText = input.before.manifest?.content ?? null;
+  const afterText = input.after.manifest?.content ?? null;
+  if (beforeText === afterText) return null;
+  const { connectorServerBeyondAgent } = await import('./creator-reach');
+  const beyond = await connectorServerBeyondAgent(input.project.projectId, beforeText, afterText);
+  if (!beyond) return null;
+  return refused(
+    403,
+    'custom_connector_needs_human',
+    `Connector "${beyond.connector}" takes its server from ${beyond.server}, which no person in this workspace approved yet. ` +
+      'A person who manages connectors (an owner, admin or manager) accepts this change.',
+    { action: PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE },
+  );
+}
+
+/**
+ * AD89 (Strix review 11): the grants of `grants` that count on the file of an
+ * agent a change gives beyond its author's reach. A grant that does not name
+ * the author counts: a general row, a team, a role a manager gave (AD85). A
+ * grant that names the author counts only when no person made it (a seed, an
+ * operator) or a person who may write every agent did (`project.agent.write`).
+ * The manage a creation gave (`system`), the author's own share, and a share
+ * by a person who may not write every agent (a creator who passes their
+ * creation's manage on to another person) do not count.
+ */
+async function grantsCountedBeyondReach(input: AccessInput, grants: ConfigAccessFacts['grants']): Promise<ConfigAccessFacts['grants']> {
+  const author = input.actor.userId;
+  const named = (grant: ConfigAccessFacts['grants'][number]) => grant.principalType === 'user' && grant.principalId === author;
+  const ids = grants.filter((grant) => named(grant) && grant.source !== 'system' && grant.grantId).map((grant) => grant.grantId!);
+  const granters = await configGrantGranters(ids);
+  const project = { type: 'project' as const, id: input.project.projectId };
+  const writes = new Map<string, boolean>();
+  for (const granter of new Set(granters.values())) {
+    if (granter === null || granter === author) continue;
+    writes.set(granter, (await authorize(actorForUser(granter, input.actor.accountId), CREATOR_WRITE_ACTION.agent, project)).allowed);
+  }
+  return grants.filter((grant) => {
+    if (!named(grant)) return true;
+    if (grant.source === 'system' || !grant.grantId || !granters.has(grant.grantId)) return false;
+    const granter = granters.get(grant.grantId)!;
+    return granter === null || (granter !== author && writes.get(granter) === true);
+  });
 }
 
 /**

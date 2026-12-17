@@ -210,6 +210,7 @@ export function registerSessionConfigRoutes(): void {
               baseRef,
               sessionAgent: visible.row.agentName ?? null,
               sessionOwner: visible.row.createdBy ?? null,
+              session: { sessionId, accountId: loaded.row.accountId, agentName: visible.row.agentName ?? null },
               repositoryAccess: repositoryAccessFromSessionMetadata(visible.row.metadata),
               ownerMayUseAgent: (agent) => ownerMayUseAgent(repointSubject, agent),
               // The etag stage above already refreshed this mirror in THIS

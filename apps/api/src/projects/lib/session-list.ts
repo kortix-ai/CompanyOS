@@ -729,10 +729,16 @@ export async function loadProjectSessionInventory(input: {
   orderByActivity?: boolean;
   filter?: SessionListFilter;
 }): Promise<ProjectSessionInventory> {
-  // AD88: the viewer's guest verdict, alone. The page WHERE needs it; the share
-  // subject's group read runs beside the first chunk. IAM memoizes it.
-  const guestRead = import('../../iam/authorize').then(({ userIsGuestIn }) => userIsGuestIn(input.userId, input.accountId, input.projectId));
-  guestRead.catch(() => undefined);
+  // AD88: who the viewer reads as, and its guest verdict. A session token whose chain a guest reached reads as a
+  // guest (Strix review 14: `readerOf`), and as that guest when its agent does not stand in for them. IAM memoizes it.
+  const reader = await (await import('../../iam/authorize')).readerOf({
+    userId: input.userId,
+    accountId: input.accountId,
+    projectId: input.projectId,
+    bound: input.boundCredentialSessionId,
+  });
+  if (reader.userId !== input.userId) input = { ...input, userId: reader.userId };
+  const guestRead = Promise.resolve(reader.guest);
   // AD88 (Strix review 8): `project.session.list` lists every session, never to
   // a guest. A guest's agent session lists what the guest sees, by the rules.
   if (input.canListSessions && (await guestRead)) input = { ...input, canListSessions: false };

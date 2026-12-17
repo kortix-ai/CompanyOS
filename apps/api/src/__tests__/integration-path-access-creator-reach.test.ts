@@ -38,7 +38,9 @@ const { config } = await import('../config');
 const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
 const archiveStore = await import('../config-releases/store');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
-const { agentFile, personWithId } = await import('./helpers/path-access-fixtures');
+const { agentFile, personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
+const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { allowAgentsToConfigureOthers } = await import('./helpers/agent-boundary-rule');
 const { listConfigGrants } = await import('../iam/path-access');
 const { ensureProjectDrive } = await import('../drives/service');
 const { sql } = await import('drizzle-orm');
@@ -191,8 +193,9 @@ describe("the creator's manage stays a creation's, whatever its source (Strix re
     const path = '/Config/agents/self-shared.yaml';
     const share = await call({ ...w, token: made.bearer }, 'PUT', `/v1/drives/${drive.driveId}/access`, { path, principalType: 'user', principalId: made.userId, level: 'manage' });
     expect([share.status, share.body.code]).toEqual([400, 'config_creator_grant']);
-    // A grant stored as a manual share before this rule: the creator-reach rule still holds the line.
-    await db.execute(sql`update kortix.role_assignments set source = 'manual'
+    // A grant stored as a manual share before this rule (the share route stamps its caller as the granter): the
+    // creator-reach rule still holds the line.
+    await db.execute(sql`update kortix.role_assignments set source = 'manual', granted_by = ${made.userId}::uuid
       where principal_type = 'user' and principal_id = ${made.userId}::uuid and object_type = 'config' and object_id = ${path}`);
     expect((await listConfigGrants(w.projectId)).find((g) => g.principalId === made.userId && g.path === path)).toMatchObject({ source: 'manual', level: 'manage' });
     const held = await save(made.bearer, 'agents/self-shared.yaml', agentWith('self-shared', { secrets: 'all' }));
@@ -201,6 +204,26 @@ describe("the creator's manage stays a creation's, whatever its source (Strix re
     // The held suggestion is closed: an open one of the same author would make the next save 409 `held_change_overlap`.
     expect((await call({ ...w, token: made.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${held.crId}/close`, {})).status).toBe(200);
     expect(await save(made.bearer, 'agents/self-shared.yaml', agentFile('self-shared', 'Edited.'))).toMatchObject(APPLIED);
+  });
+
+  test("a creator passes their creation's manage to another member: that member's secrets all is held; the owner's manage share saves it", async () => {
+    const made = await personWithId(w, { actions: READS }, 'passer');
+    expect(await save(made.bearer, 'agents/passed.yaml', agentFile('passed', 'Made by a member.'))).toMatchObject(APPLIED);
+    const drive = await ensureProjectDrive(w.accountId, w.projectId);
+    const path = '/Config/agents/passed.yaml';
+    const share = (token: string, userId: string) => call({ ...w, token }, 'PUT', `/v1/drives/${drive.driveId}/access`, { path, principalType: 'user', principalId: userId, level: 'manage' });
+    // The creator shares the file at manage: their creation's manage, passed on, counts for nothing beyond reach.
+    const friend = await personWithId(w, { actions: READS }, 'passed-to');
+    expect((await share(made.bearer, friend.userId)).status).toBe(200);
+    const held = await save(friend.bearer, 'agents/passed.yaml', agentWith('passed', { secrets: 'all' }));
+    expect(held).toMatchObject(HELD);
+    expect(fx.fileAtHead(w, 'agents/passed.yaml')).toContain('secrets: []');
+    expect((await call({ ...w, token: friend.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${held.crId}/close`, {})).status).toBe(200);
+    // The owner, who may write every agent, shares the same file at manage: that grant counts (AD13).
+    const trusted = await personWithId(w, { actions: READS }, 'owner-shared');
+    expect((await share(w.token, trusted.userId)).status).toBe(200);
+    expect(await save(trusted.bearer, 'agents/passed.yaml', agentWith('passed', { secrets: 'all' }))).toMatchObject(APPLIED);
+    expect(fx.fileAtHead(w, 'agents/passed.yaml')).toContain('secrets: all');
   });
 });
 
@@ -326,6 +349,21 @@ describe('a new connector binds only a secret its creator may read (finding 7)',
     expect(held).toMatchObject(HELD);
     expect(held.reason).toContain('Connector "example-repo-spec" takes its server from the repository file specs/api.yaml, which only a connector administrator adds.');
     expect(fx.fileAtHead(w, own('example-repo-spec'))).toBeFalsy();
+  });
+
+  test('Strix review 14: an agent session that writes connectors moves one to a server no person approved through a config save → held for a person (custom_connector_needs_human); the file keeps its server', async () => {
+    const worker = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
+    await storeGrant(w, 'config', '/Config/connectors', { type: 'service_account', id: worker }, 'write');
+    // A person let agents configure other agents: this test is about the server, not the boundary.
+    await allowAgentsToConfigureOthers(w.projectId, w.accountId);
+    const permissions = ['project.file.read', 'project.gitops.read', 'project.file.write', 'project.connector.read', 'project.connector.write', 'project.config.automerge'];
+    const session = (await fx.agentSession(w, w.owner, permissions)).bearer.token;
+    const moved = connectorFile('example-base', null).replace('https://tools.example.test/mcp', 'https://elsewhere.example.test/mcp');
+    const held = await save(session, own('example-base'), moved);
+    expect(held).toMatchObject(HELD);
+    expect(held.reason).toContain('Connector "example-base" takes its server from https://elsewhere.example.test/mcp, which no person in this workspace approved yet.');
+    expect(fx.fileAtHead(w, own('example-base'))).toContain('https://tools.example.test/mcp');
+    if (held.crId) expect((await call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/${held.crId}/close`, {})).status).toBe(200);
   });
 
   test('READER (project.secret.read, the value open to them): the same binding saves', async () => {

@@ -24,9 +24,15 @@ export function guestCheckIn(projectId: string): GuestCheck {
   return (userId, accountId) => guestOf(userId, accountId, projectId);
 }
 
-export async function groupViewerFor(userId: string, accountId: string, projectId: string): Promise<GroupViewer> {
-  const [oversight, guest] = await Promise.all([hasAccountSessionOversight(userId, accountId).catch(() => false), guestOf(userId, accountId, projectId)]);
-  return { userId, oversight, guest };
+/**
+ * `bound`: the credential's session (`callerKortixSessionId`). AD88 (Strix review 14): a session token a guest
+ * reached reads as a guest (`readerOf`), as that guest when its agent does not stand in for them.
+ */
+export async function groupViewerFor(userId: string, accountId: string, projectId: string, bound: string | null = null): Promise<GroupViewer> {
+  const { readerOf } = await import('../../iam/authorize');
+  const reader = await readerOf({ userId, accountId, projectId, bound });
+  const oversight = await hasAccountSessionOversight(reader.userId, accountId).catch(() => false);
+  return { userId: reader.userId, oversight, guest: reader.guest };
 }
 
 /** `sharedGroupIdsFor` while the project's `session_groups` flag is on; empty while it is off. */

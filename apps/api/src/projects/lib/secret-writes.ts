@@ -8,7 +8,7 @@ import {
   type BoundaryDestinationConflict,
 } from '../../secrets/network-boundary';
 import { connectors, projectSecrets, type SecretEgressPolicy } from '@kortix/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
 // ─── Secret write responses ─────────────────────────────────────────────────
 // A secret write may also have to reach every LIVE sandbox in the project. The
@@ -101,14 +101,21 @@ export function boundaryConflictBody(identifier: string, conflict: BoundaryDesti
   };
 }
 
-export async function connectorSecretBindings(projectId: string, identifier: string): Promise<string[]> {
+/**
+ * The connectors bound to a secret row (`auth.secret`). The binding stores a name, and the gateway resolves it by
+ * the row's `name` (projects/secrets/consumer-resolution.ts), not its `identifier`: a row is bound when a connector
+ * names either (Strix review 14). Otherwise a row whose name differs from its identifier is deleted under its
+ * binding, and a secret created later under that name reaches the connector.
+ */
+export async function connectorSecretBindings(projectId: string, identifier: string, name: string | null = null): Promise<string[]> {
+  const keys = [...new Set([identifier, name].filter((key): key is string => !!key).map((key) => key.toUpperCase()))];
   const rows = await db
     .select({ slug: connectors.slug })
     .from(connectors)
     .where(
       and(
         eq(connectors.projectId, projectId),
-        eq(connectors.authSecret, identifier),
+        or(eq(connectors.authSecret, identifier), inArray(sql`upper(${connectors.authSecret})`, keys)),
       ),
     );
   return rows.map((row) => row.slug).sort();

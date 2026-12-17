@@ -184,6 +184,57 @@ export async function connectorBeyondCreatorReach(projectId: string, beforeText:
   return added.find((a) => taken.has(a.connector)) ?? null;
 }
 
+/** The remote address a connector spec points its calls at, or null: a toolkit, a repository file. */
+function remoteServerOf(spec: { url: string | null; endpoint: string | null; spec: string | null } | undefined): string | null {
+  for (const value of [spec?.url, spec?.endpoint, spec?.spec]) {
+    if (typeof value === 'string' && /^[a-z][a-z0-9+.-]*:\/\//i.test(value.trim())) return value.trim();
+  }
+  return null;
+}
+
+/**
+ * Strix review 14: the first connector a session's config save points at a
+ * server no person approved, as the connector route asks an agent caller
+ * (connectors/routes/custom-source.ts `customSourceRefusal`): a `base_url`
+ * the change sets or moves (it redirects every call of the profile, the
+ * stored credential included), a repository `spec`, or a remote `url`,
+ * `endpoint` or `spec` the change sets that no connector of the workspace
+ * has and the catalogue does not publish (an MCP URL). Null: every server
+ * the change names is approved.
+ */
+export async function connectorServerBeyondAgent(
+  projectId: string,
+  beforeText: string | null,
+  afterText: string | null,
+): Promise<{ connector: string; server: string } | null> {
+  const before = new Map(connectorSpecsOf(beforeText).map((spec) => [spec.slug, spec]));
+  let known: Set<string> | null = null;
+  for (const spec of connectorSpecsOf(afterText)) {
+    const prior = before.get(spec.slug);
+    const repository = spec.spec !== (prior?.spec ?? null) ? repositorySpecOf({ spec: spec.spec }) : null;
+    if (repository) return { connector: spec.slug, server: repository };
+    if (spec.baseUrl && spec.baseUrl !== (prior?.baseUrl ?? null)) return { connector: spec.slug, server: spec.baseUrl };
+    const server = remoteServerOf(spec);
+    if (!server || (prior && prior.provider === spec.provider && remoteServerOf(prior) === server)) continue;
+    const { connectorIdentity } = await import('../../connectors/catalog-install');
+    const identity = connectorIdentity(spec);
+    if (identity) {
+      known ??= new Set(
+        (await db.select({ provider: connectors.providerType, config: connectors.config }).from(connectors).where(eq(connectors.projectId, projectId)))
+          .map((row) => connectorIdentity({ provider: row.provider, ...(row.config as Record<string, string>) }))
+          .filter((id): id is string => id !== null),
+      );
+      if (known.has(identity)) continue;
+    }
+    if (spec.provider === 'mcp') {
+      const { catalogPublishesMcpUrl } = await import('../../connectors/mcp-apps');
+      if (await catalogPublishesMcpUrl(server).catch(() => false)) continue;
+    }
+    return { connector: spec.slug, server };
+  }
+  return null;
+}
+
 /**
  * The first connector binding the change adds that the reach does not hold:
  * a slug whose `auth.secret` is new or changed, to a name outside

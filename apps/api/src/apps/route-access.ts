@@ -147,6 +147,8 @@ export async function appVisibleToViewer(
   if (runs && (await appVisibleToUser(row, agent.serviceAccountId))) return true;
   // AD90: a restricted App whose allow-list names the agent the session runs.
   if (agent.grant && (await agentSessionListedOnApp(row, agent.grant, acting))) return true;
+  // AD88 (Strix review 14): in a session a guest reached, the person the agent lends sight from is the guest too.
+  if (guest && !(await personSessionMayReachApp(row, guest))) return false;
   if (viewer.userId === agent.serviceAccountId || !(await appVisibleToUser(row, viewer.userId))) return false;
   // Only a person who still reads the project lends the App's existence.
   return (await authorize(actorForUser(viewer.userId, row.accountId), PROJECT_ACTIONS.PROJECT_READ, { type: 'project', id: row.projectId })).allowed;

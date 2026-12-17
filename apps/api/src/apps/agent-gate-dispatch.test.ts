@@ -96,7 +96,7 @@ mock.module('../iam', () => ({
 
 // AD88: the person behind these sessions is no guest (`sessionGuestOf`, ./access.ts).
 const realAuthorize = await import('../iam/authorize');
-mock.module('../iam/authorize', () => ({ ...realAuthorize, userIsGuestIn: async () => false }));
+mock.module('../iam/authorize', () => ({ ...realAuthorize, userIsGuestIn: async () => false, readerOf: async (input: { userId: string }) => ({ userId: input.userId, guest: false }) }));
 
 let minted: string[] = [];
 const realViewer = await import('./viewer');

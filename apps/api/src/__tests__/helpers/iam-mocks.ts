@@ -207,6 +207,7 @@ export function mockIamEngineAllowAll(
     ssoRequiredFor: async () => false,
     // Allow-all: nobody is a guest (AD88), so no "everyone" audience closes.
     userIsGuestIn: async () => false,
+    readerOf: async (input: { userId: string }) => ({ userId: input.userId, guest: false }),
     actsAsGuest: async () => false,
   }));
 }

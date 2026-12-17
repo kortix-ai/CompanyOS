@@ -38,7 +38,7 @@ const helper = await import('./helpers/config-release-volume');
 const { V, fake, store, workspace, archiveMembers, desired } = helper;
 helper.useVolumeReleaseFixture('integration-config-release-view');
 const { eq, inArray, sql } = await import('drizzle-orm');
-const { accountMembers, configVolumes, projectMembers, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
+const { accountMembers, configVolumes, projectMembers, projectSessionGrants, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { app } = await import('../index');
@@ -716,6 +716,35 @@ describe('a link in a skill text reaches only what the view reads (#14190)', () 
     const alpha = await viewDesired(w, 'alpha', false);
     expect(alpha.variant).toBe('agent:alpha');
     expect(paths(alpha.descriptor.files)).toEqual(['AGENTS.md', 'prompts/plan.md', 'prompts/private.md', 'skills/research/SKILL.md', 'skills/vault/SKILL.md']);
+  });
+});
+
+describe("view mode: a session a guest reached gets the guest's view (AD88, Strix review 14)", () => {
+  test("a manager's session shared with a guest: the descriptor and the box's compiled config carry no file the guest may not read", async () => {
+    const w = await setUp('crv-guest', ON, 'manager', NO_AGENTS_VERSION);
+    const guest = crypto.randomUUID();
+    await db.execute(sql`
+      insert into auth.users (id, email, instance_id, aud, role, raw_user_meta_data)
+      values (${guest}::uuid, ${`view-guest-${guest.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '{}'::jsonb)`);
+    await insertIntoView(db, accountMembers, [{ userId: guest, accountId: w.accountId, accountRole: 'guest' as const, isSuperAdmin: false }]);
+    const session = { sessionId: w.byDefault.sessionId, accountId: w.accountId, agentName: 'default' };
+    const all = ['AGENTS.md', 'kortix.yaml', 'prompts/plan.md', 'skills/research/SKILL.md', 'skills/vault/SKILL.md'];
+    // No guest reaches it: the manager's own view.
+    const own = await viewDesired(w, 'default', true, { session });
+    expect(own.view?.principal).toBe(`owner:${w.person}`);
+    expect(paths(own.descriptor.files)).toEqual(all);
+    await db.insert(projectSessionGrants).values({ sessionId: w.byDefault.sessionId, principalType: 'member', principalId: guest });
+    clearAuthorizeCaches();
+    const reached = await viewDesired(w, 'default', true, { session });
+    expect(reached.view?.principal).toBe(`owner:${guest}`);
+    expect(paths(reached.descriptor.files)).toEqual([]);
+    expect(reached.descriptor.compiled_governance).toBe('{}');
+    // The box env follows the same view.
+    expect(await sessionGovernance(w.project, { sessionId: w.byDefault.sessionId, agentName: 'default', repositoryAccess: true }, V(1))).toBe('{}');
+    // The share is taken back: the mark stays, and the view reads as nobody.
+    await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, w.byDefault.sessionId));
+    clearAuthorizeCaches();
+    expect(paths((await viewDesired(w, 'default', true, { session })).descriptor.files)).toEqual([]);
   });
 });
 

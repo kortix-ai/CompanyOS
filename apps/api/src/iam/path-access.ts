@@ -107,7 +107,7 @@
  * the read scope's `hidden` narrows them, and a config grant still opens a
  * hidden path. Without the marker every answer is the live rule's, as above.
  */
-import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { iamRoles, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
 import { AGENT_FILES_DIR, excludedNamesV3, grantedNamesV3, isEveryGrant, KORTIX_SKILL_PREFIX, KORTIX_TOOL_NAMES, kortixToolRef, parseManifestText, RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS, resourceFileEntry } from '@kortix/manifest-schema';
 import { parse as parseYaml } from 'yaml';
@@ -1001,6 +1001,20 @@ export async function listConfigRows(projectId: string): Promise<{ grants: Folde
     grants.push({ grantId: r.assignmentId, path: r.objectId, level, principalType, principalId: r.principalId, source: r.source });
   }
   return { grants, general, listed };
+}
+
+/**
+ * Who made each stored config grant in `grantIds` (`role_assignments.granted_by`):
+ * a person's id, or null when no person did (Kortix, a seed, an operator). A
+ * share through the access routes stamps its caller. Ids not found are absent.
+ */
+export async function configGrantGranters(grantIds: readonly string[]): Promise<Map<string, string | null>> {
+  if (grantIds.length === 0) return new Map();
+  const rows = await db
+    .select({ assignmentId: roleAssignments.assignmentId, grantedBy: roleAssignments.grantedBy })
+    .from(roleAssignments)
+    .where(and(inArray(roleAssignments.assignmentId, [...grantIds]), eq(roleAssignments.objectType, 'config')));
+  return new Map(rows.map((r) => [r.assignmentId, r.grantedBy]));
 }
 
 /**

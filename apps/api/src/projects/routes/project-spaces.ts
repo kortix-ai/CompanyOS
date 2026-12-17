@@ -484,7 +484,7 @@ function registerSpaceRoutes(): void {
       const { loaded, space } = channel;
       const { userId, row } = loaded;
       await assertProjectCapability(c, userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_APP_READ);
-      const found = await spaceApps(row.projectId, space.spaceId, userId);
+      const found = await spaceApps(row.projectId, space.spaceId, { userId, actor: loaded.actor ?? null });
       return c.json({ apps: await appsJson(found.rows, userId, found.openable) }, 200);
     },
   );

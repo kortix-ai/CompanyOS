@@ -48,8 +48,11 @@ export async function accessibleApps(rows: AppRow[], viewer: string | { userId: 
   return { rows: reachable.filter((row) => openable.has(row.appId)), openable };
 }
 
-/** The channel's Apps the caller may open, newest first. */
-export async function spaceApps(projectId: string, spaceId: string, userId: string) {
+/**
+ * The channel's Apps the caller may open, newest first. `viewer` carries the request's actor: a session token a
+ * guest reached lists only what the App gate opens for it (AD88, Strix review 14), as {@link accessibleApps} reads it.
+ */
+export async function spaceApps(projectId: string, spaceId: string, viewer: { userId: string; actor: Actor | null }) {
   const fromSpace = db
     .select({ one: sql`1` })
     .from(appDeployments)
@@ -60,5 +63,5 @@ export async function spaceApps(projectId: string, spaceId: string, userId: stri
     .from(apps)
     .where(and(eq(apps.projectId, projectId), isNull(apps.deletedAt), exists(fromSpace)))
     .orderBy(desc(apps.createdAt));
-  return accessibleApps(rows, userId);
+  return accessibleApps(rows, viewer);
 }

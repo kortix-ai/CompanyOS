@@ -21,7 +21,7 @@
  *     gives one.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
-import { accountMembers, appAccessGrants, appAgentAccessGrants, apps, projectSessionGrants, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
+import { accountMembers, appAccessGrants, appAgentAccessGrants, appDeployments, apps, projects, projectSessionGrants, projectSessions, projectSpaceMembers, projectSpaces, sessionSandboxes, type AgentGrant } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { createAccountToken } from '../repositories/account-tokens';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
@@ -301,5 +301,61 @@ describe('Strix review 13: a person-driven session token (a pat bound to a sessi
     expect((await call('POST', `/v1/projects/${workspace.project_id}/apps/${appIds.persons!}/token`, minted.secretKey)).status).toBe(404);
     expect(await appAccessibleToUser(await row(wideAppId), PERSON, minted.tokenId)).toBe(false);
     expect(await appAccessibleToUser(await row(appIds.persons!), PERSON, minted.tokenId)).toBe(false);
+  });
+});
+
+describe('Strix review 14: the Apps a session a guest reaches lists in a channel and reads through its person', () => {
+  test("a channel's Apps: the member's own session lists the member's private App; once a guest reaches the session it does not", async () => {
+    const spaceId = crypto.randomUUID();
+    const thread = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const [project] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, workspace.project_id));
+    const metadata = (project?.metadata ?? {}) as { experimental?: Record<string, unknown> };
+    await db.update(projects).set({ metadata: { ...metadata, experimental: { ...(metadata.experimental ?? {}), channels: true } } }).where(eq(projects.projectId, workspace.project_id));
+    await db.insert(projectSpaces).values({ spaceId, accountId: workspace.account_id, projectId: workspace.project_id, kind: 'channel', slug: `r14-${spaceId.slice(0, 6)}`, name: 'r14', createdBy: PERSON });
+    // The guest is a named member of the channel: the channel itself stays open to them.
+    await db.insert(projectSpaceMembers).values([
+      { spaceId, userId: PERSON, addedBy: PERSON },
+      { spaceId, userId: GUEST, addedBy: PERSON },
+    ]);
+    const base = { accountId: workspace.account_id, projectId: workspace.project_id, createdBy: PERSON, status: 'running' as const, agentName: 'fixture-agent' };
+    await db.insert(projectSessions).values([
+      { ...base, sessionId: thread, branchName: thread, spaceId, visibility: 'project' as const },
+      { ...base, sessionId, branchName: sessionId },
+    ]);
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: workspace.account_id, projectId: workspace.project_id, status: 'active' });
+    const privateApp = await seedApp(`r14-${crypto.randomUUID().slice(0, 8)}`, 'private', PERSON);
+    await db.insert(appDeployments).values({ appId: privateApp, version: 1, status: 'ready', sourceKind: 'static', sourceSessionId: thread, runtimeVersion: 'synthetic', createdBy: PERSON } as never);
+    const minted = await createAccountToken({
+      accountId: workspace.account_id, projectId: workspace.project_id, userId: PERSON, sessionId, onBehalfOfUserId: PERSON, name: 'person session r14',
+    });
+    const listed = async () => {
+      const res = await call('GET', `/v1/projects/${workspace.project_id}/spaces/${spaceId}/apps`, minted.secretKey);
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { apps: Array<{ app_id: string }> }).apps.map((a) => a.app_id);
+    };
+    expect(await listed()).toContain(privateApp);
+    await db.insert(projectSessionGrants).values({ sessionId, principalType: 'member', principalId: GUEST });
+    clearAuthorizeCaches();
+    expect(await listed()).not.toContain(privateApp);
+  });
+
+  test("an agent session a guest reaches does not see the member's App through its person: 404, as for a missing App", async () => {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({
+      sessionId, accountId: workspace.account_id, projectId: workspace.project_id, branchName: sessionId, createdBy: PERSON, status: 'running', agentName: 'fixture-agent',
+    });
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: workspace.account_id, projectId: workspace.project_id, status: 'active' });
+    const minted = await createAccountToken({
+      accountId: workspace.account_id, projectId: workspace.project_id, userId: PERSON, sessionId, serviceAccountId: agentSa,
+      onBehalfOfUserId: PERSON, name: 'agent session r14',
+      agentGrant: { agent: 'fixture-agent', permissions: 'all', connectors: 'all', apps: [GRANTED] },
+    });
+    const read = async () => (await call('GET', `/v1/projects/${workspace.project_id}/apps/${appIds.persons!}`, minted.secretKey)).status;
+    // Its own session: the App the person sees is seen (the agent is refused opening it, with the request to make).
+    expect(await read()).not.toBe(404);
+    await db.insert(projectSessionGrants).values({ sessionId, principalType: 'member', principalId: GUEST });
+    clearAuthorizeCaches();
+    expect(await read()).toBe(404);
   });
 });

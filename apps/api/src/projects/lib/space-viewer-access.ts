@@ -12,15 +12,18 @@ import { joinedChannelIds } from './project-space-members';
 
 /** `bound`: `callerKortixSessionId(c)`. `userId`: the person, a bound token's launcher. */
 export async function spaceAccessFor(projectId: string, userId: string, bound: string | null): Promise<SpaceAccess> {
-  const [access, guest] = await Promise.all([memberSpaceAccess(projectId, userId, bound), isGuest(projectId, userId)]);
-  return guest ? { ...access, guestChannels: await joinedChannelIds(projectId, userId) } : access;
+  // AD88 (Strix review 14): a session token a guest reached reads as a guest (`readerOf`), as that guest when its
+  // agent does not stand in for them.
+  const reader = await readerIn(projectId, userId, bound);
+  const access = await memberSpaceAccess(projectId, reader.userId, bound);
+  return reader.guest ? { ...access, guestChannels: await joinedChannelIds(projectId, reader.userId) } : access;
 }
 
 /** A workspace with no account fails closed: the caller reads as a guest. */
-async function isGuest(projectId: string, userId: string): Promise<boolean> {
+async function readerIn(projectId: string, userId: string, bound: string | null): Promise<{ userId: string; guest: boolean }> {
   const accountId = await accountKeyOfWorkspace(projectId);
-  if (accountId === null) return true;
+  if (accountId === null) return { userId, guest: true };
   // Loaded on use: suites that stub `iam/authorize` with an explicit export list import this module's callers.
-  const { userIsGuestIn } = await import('../../iam/authorize');
-  return userIsGuestIn(userId, accountId, projectId);
+  const { readerOf } = await import('../../iam/authorize');
+  return readerOf({ userId, accountId, projectId, bound });
 }

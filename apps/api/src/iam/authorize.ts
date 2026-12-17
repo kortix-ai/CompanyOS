@@ -1428,12 +1428,14 @@ export async function guestChainOf(input: ChainInput): Promise<GuestChain> {
   return requestMemo(key, async () => {
     const chain = input.sessionId
       ? await sessionChainPeople(input.accountId, input.projectId, input.sessionId)
-      : { people: [], marked: false, anyGuest: true, agentName: null };
+      : { people: [], marked: false, selfMarked: false, anyGuest: true, agentName: null };
     const people = [...new Set([...callers, ...chain.people])];
     // An account that holds no guest role has no guest to find: no person is read.
     const verdicts = chain.anyGuest ? await Promise.all(people.map((id) => userIsGuestIn(id, input.accountId, input.projectId))) : people.map(() => false);
     const guests = people.filter((_, i) => verdicts[i]);
-    if (input.sessionId && guests.length > 0 && !chain.marked) await markGuestReached(input.projectId, input.sessionId);
+    // Strix review 14: a session a marked starter started carries the mark on its own row too, so a turn it writes
+    // into another session ({@link markSessionGuestReachedByTurn} `viaSessionIds`) marks that session.
+    if (input.sessionId && (guests.length > 0 || chain.marked) && !chain.selfMarked) await markGuestReached(input.projectId, input.sessionId);
     return { guests, marked: chain.marked || guests.length > 0, agentName: chain.agentName };
   });
 }
@@ -1488,7 +1490,7 @@ async function sessionChainPeople(
   accountId: string,
   projectId: string,
   sessionId: string,
-): Promise<{ people: string[]; marked: boolean; anyGuest: boolean; agentName: string | null }> {
+): Promise<{ people: string[]; marked: boolean; selfMarked: boolean; anyGuest: boolean; agentName: string | null }> {
   const starter = (a: string) => sql.raw(`coalesce(${a}.parent_session_id, ${a}.metadata->>'spawned_by_session')`);
   const result = await db.execute(sql`
     with recursive chain(session_id, starter, created_by, group_id, space_id, marked, depth) as (
@@ -1501,6 +1503,7 @@ async function sessionChainPeople(
         join kortix.project_sessions p on p.project_id = ${projectId}::uuid and p.session_id = c.starter
        where c.depth < ${GUEST_CHAIN_DEPTH})
     select coalesce(bool_or(c.marked), false) as "marked",
+           coalesce(bool_or(c.marked) filter (where c.depth = 0), false) as "selfMarked",
            array(
              select c2.created_by::text from chain c2 where c2.created_by is not null
              union
@@ -1533,10 +1536,16 @@ async function sessionChainPeople(
            (select s0.agent_name from kortix.project_sessions s0
              where s0.session_id = ${sessionId} and s0.project_id = ${projectId}::uuid) as "agentName"
       from chain c`);
-  type Row = { marked: boolean; people: string[] | null; anyGuest: boolean; agentName: string | null };
+  type Row = { marked: boolean; selfMarked: boolean; people: string[] | null; anyGuest: boolean; agentName: string | null };
   const rows = (result as unknown as { rows?: Row[] }).rows ?? (result as unknown as Row[]);
   // No session row: no people, and the callers are still read.
-  return { people: rows[0]?.people ?? [], marked: rows[0]?.marked === true, anyGuest: rows[0]?.anyGuest !== false, agentName: rows[0]?.agentName ?? null };
+  return {
+    people: rows[0]?.people ?? [],
+    marked: rows[0]?.marked === true,
+    selfMarked: rows[0]?.selfMarked === true,
+    anyGuest: rows[0]?.anyGuest !== false,
+    agentName: rows[0]?.agentName ?? null,
+  };
 }
 
 /** How far up the chain of starters {@link sessionChainPeople} reads (drives/session-reach.ts `STARTER_DEPTH`). */
@@ -1557,13 +1566,17 @@ export async function markSessionGuestReachedByTurn(input: {
   viaSessionIds?: readonly string[];
 }): Promise<void> {
   const via = [...new Set(input.viaSessionIds ?? [])].filter((id) => id && id !== input.sessionId);
-  const [row] = (await db.execute<{ account_id: string; project_id: string; via_marked: boolean }>(sql`
-    select s.account_id::text as account_id, s.project_id::text as project_id,
-           ${via.length === 0 ? sql`false` : sql`exists (select 1 from kortix.project_sessions v
-              where v.session_id in (${sql.join(via.map((id) => sql`${id}`), sql`, `)}) and v.guest_reached_at is not null)`} as via_marked
-      from kortix.project_sessions s where s.session_id = ${input.sessionId}`)) as unknown as Array<{ account_id: string; project_id: string; via_marked: boolean }>;
+  const [row] = (await db.execute<{ account_id: string; project_id: string }>(sql`
+    select s.account_id::text as account_id, s.project_id::text as project_id
+      from kortix.project_sessions s where s.session_id = ${input.sessionId}`)) as unknown as Array<{ account_id: string; project_id: string }>;
   if (!row) return;
-  if (row.via_marked) return markGuestReached(row.project_id, input.sessionId);
+  // Strix review 14: a writing session is read by the one predicate, up its starters, so a child of a session a
+  // guest reached passes the mark on even before its own row carries it.
+  for (const sessionId of via) {
+    if (await guestInChain({ accountId: row.account_id, projectId: row.project_id, sessionId, callerIds: [] })) {
+      return markGuestReached(row.project_id, input.sessionId);
+    }
+  }
   await guestChainOf({ accountId: row.account_id, projectId: row.project_id, sessionId: input.sessionId, callerIds: input.people });
 }
 
@@ -1582,6 +1595,36 @@ async function markGuestReached(projectId: string, sessionId: string): Promise<v
  */
 export async function sessionActsForGuest(actor: Actor, sessionId: string | null | undefined, projectId: string): Promise<boolean> {
   return guestInChain(actorChain(actor, sessionId ?? null, projectId));
+}
+
+/** The person a read resolves as when it resolves as nobody: no row names this id. */
+export const NOBODY_ID = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * AD88 (Strix review 14), the reader side of the one guest predicate: who a
+ * request reads as in a SQL fold (the session list, a project read view,
+ * private work, Spaces, channels). `bound` is the credential's session
+ * (`callerKortixSessionId`), null for a person's own credential: then the
+ * person reads as themselves, a guest when their role says so. A session
+ * token whose chain is marked ({@link guestChainOf}) reads as the guest of the
+ * chain ({@link guestVerdictOf}), and as nobody when no one guest remains. An
+ * agent shared with that guest acts within its own allow-list; the reach of
+ * the person who started the session never passes to the guest.
+ */
+export async function readerOf(input: {
+  userId: string;
+  accountId: string;
+  projectId: string;
+  bound: string | null | undefined;
+}): Promise<{ userId: string; guest: boolean }> {
+  if (input.bound) {
+    const chain = await guestChainOf({ accountId: input.accountId, projectId: input.projectId, sessionId: input.bound, callerIds: [input.userId] });
+    if (chain.marked) {
+      const verdict = await guestVerdictOf(chain, input.accountId, input.projectId, { name: chain.agentName ?? null });
+      return { userId: verdict.guest ?? NOBODY_ID, guest: true };
+    }
+  }
+  return { userId: input.userId, guest: await userIsGuestIn(input.userId, input.accountId, input.projectId) };
 }
 
 /**

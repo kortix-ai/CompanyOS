@@ -53,7 +53,7 @@ mock.module('../../shared/db', () => ({
 
 // AD88: the share subject's guest verdict reads IAM; this viewer is no guest.
 const realAuthorize = await import('../../iam/authorize');
-mock.module('../../iam/authorize', () => ({ ...realAuthorize, userIsGuestIn: async () => false }));
+mock.module('../../iam/authorize', () => ({ ...realAuthorize, userIsGuestIn: async () => false, readerOf: async (input: { userId: string }) => ({ userId: input.userId, guest: false }) }));
 
 const { loadProjectSessionInventory } = await import('./session-list');
 

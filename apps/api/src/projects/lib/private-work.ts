@@ -12,7 +12,7 @@
 import { auditEventsAll, projectSessions } from '@kortix/db';
 import { type SQL, and, eq, inArray, or, sql } from 'drizzle-orm';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
-import { userIsGuestIn } from '../../iam/authorize';
+import { readerOf } from '../../iam/authorize';
 import { db } from '../../shared/db';
 import { hiddenSpaceIds } from '../../shared/space-access';
 import { projectsView } from '../../workspaces/rows';
@@ -44,8 +44,11 @@ export async function sessionsClosedTo(input: {
   const ids = [...new Set(input.sessionIds.filter((id): id is string => !!id))];
   const closed = new Set<string>();
   if (ids.length === 0) return closed;
-  const { userId, bound } = input.reader;
-  if (bound === null && (await hasAccountSessionOversight(userId, input.accountId))) return closed;
+  const { bound } = input.reader;
+  if (bound === null && (await hasAccountSessionOversight(input.reader.userId, input.accountId))) return closed;
+  // AD88 (Strix review 14): a session token a guest reached reads as a guest (`readerOf`).
+  const reader = await readerOf({ userId: input.reader.userId, accountId: input.accountId, projectId: input.projectId, bound });
+  const userId = reader.userId;
   const open = sessionListViewerSql({
     scope: 'project',
     allowDeleted: true,
@@ -56,7 +59,7 @@ export async function sessionsClosedTo(input: {
     accountSessionOversight: false,
     hiddenSpaceIds: await hiddenSpaceIds(input.projectId, userId, bound),
     // AD88: a session shared with the whole workspace is private work to a guest.
-    guest: await userIsGuestIn(userId, input.accountId, input.projectId),
+    guest: reader.guest,
   });
   // Far below the 65,535 bind-parameter limit per statement.
   for (let i = 0; i < ids.length; i += 5_000) {
@@ -111,7 +114,8 @@ export async function auditSearchOpenToSql(input: {
   for (const projectId of projectIds) {
     for (const id of await hiddenSpaceIds(projectId, userId, bound)) hidden.add(id);
     const canManageProject = bound === null && (await input.managesProject(projectId));
-    const guest = await userIsGuestIn(userId, input.accountId, projectId);
+    // Strix review 14: a session token a guest reached reads as a guest (`readerOf`).
+    const guest = (await readerOf({ userId, accountId: input.accountId, projectId, bound })).guest;
     const key = `${canManageProject}:${guest}`;
     const bucket = buckets.get(key) ?? { canManageProject, guest, ids: [] };
     bucket.ids.push(projectId);

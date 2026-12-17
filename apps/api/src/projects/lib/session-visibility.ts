@@ -742,12 +742,48 @@ export async function loadVisibleSession(
 ): Promise<VisibleSessionAccess | null> {
   const prefetch = await sessionReadPrefetch(loaded, sessionId, boundCredentialSessionId);
   if (!prefetch) return null;
-  const { row, subject, grants, hidden } = prefetch;
+  const { row, grants, hidden } = prefetch;
+  const reader = await sessionReaderOf(loaded, boundCredentialSessionId);
+  const subject = reader.guest ? { ...prefetch.subject, guest: true } : prefetch.subject;
   const access = await sessionReadAccess(
     loaded, row, sessionId, subject, grants, callerSessionId, boundCredentialSessionId, hidden, opts,
   );
   if (!access) return null;
+  if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants, callerSessionId, boundCredentialSessionId, opts))) return null;
   return finalizeVisibleAccess(loaded, row, subject, grants, access);
+}
+
+/** AD88 (Strix review 14): who a session read resolves as (`readerOf`): a session token a guest reached reads as a guest. */
+async function sessionReaderOf(loaded: VisibleSessionRequest, bound: string | null): Promise<{ userId: string; guest: boolean }> {
+  const { readerOf } = await import('../../iam/authorize');
+  return readerOf({ userId: loaded.userId, accountId: loaded.row.accountId, projectId: loaded.row.projectId, bound });
+}
+
+/**
+ * AD88 (Strix review 14): a session token whose agent stands in for no guest of its chain reads as that guest
+ * (`readerOf`), so it opens another session only when the guest's own read opens it too. The token's own
+ * session and the sessions it spawned stay open: the session keeps running after a guest reaches it.
+ */
+async function readerAlsoSees(
+  loaded: VisibleSessionRequest,
+  reader: { userId: string; guest: boolean },
+  row: ProjectSessionRow,
+  sessionId: string,
+  grants: SecretGrant[],
+  callerSessionId: string | null,
+  bound: string | null,
+  opts: SessionReadOptions,
+): Promise<boolean> {
+  if (reader.userId === loaded.userId || (bound !== null && sessionId === bound)) return true;
+  // The sessions it spawned stay open too, as the session list reads them (`sessionListViewerSql` own).
+  if (bound !== null && (row.metadata as { spawned_by_session?: unknown } | null)?.spawned_by_session === bound) return true;
+  const asReader = { ...loaded, userId: reader.userId };
+  const [subject, hidden] = await Promise.all([
+    resolveShareSubject(reader.userId, { accountId: loaded.row.accountId, projectId: loaded.row.projectId }),
+    hiddenSpaceIds(loaded.row.projectId, reader.userId, bound),
+  ]);
+  const access = await sessionReadAccess(asReader, row, sessionId, { ...subject, guest: true }, grants, callerSessionId, bound, hidden, opts);
+  return access !== null;
 }
 
 /** The refusal text of a route that oversight does not open; the code is `session_read_only`. */
@@ -881,7 +917,8 @@ export async function loadVisibleSessionsForList(
     ));
   const byId = new Map(rows.map((row) => [row.sessionId, row]));
   if (byId.size === 0) return out;
-  const subject = await subjectRead;
+  const reader = await sessionReaderOf(loaded, boundCredentialSessionId);
+  const subject = reader.guest ? { ...(await subjectRead), guest: true } : await subjectRead;
   const grants = await grantsRead;
   const hidden = await hiddenRead;
   const readerPrincipal = opts.triggerReaderRead
@@ -900,6 +937,7 @@ export async function loadVisibleSessionsForList(
       loaded, row, sessionId, subject, grants.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId, hidden, { ...opts, readerPrincipal, readerSpaceKinds, myKortixPerson },
     );
     if (!access) continue;
+    if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId, opts))) continue;
     out.set(sessionId, await finalizeVisibleAccess(loaded, row, subject, grants.get(sessionId) ?? [], access));
   }
   return out;

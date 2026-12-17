@@ -521,18 +521,20 @@ describe('stored general access on the share routes (A2.12, AD40)', () => {
     const { w, get } = await sharing();
     const agents = (await get(w, '/Config/agents')).body as unknown as Access;
     // The Manager role's /Config row is above /Config/agents (AD81): inherited there.
-    expect(rowsOf(agents)).toEqual(['role:Manager /Config write seed inherited', 'role:Manager /Config/agents manage seed', 'workspace /Config/agents read seed']);
+    // AD82 (B1): the workspace's "Can list" row on /Config shows beside the others, inherited below it.
+    expect(rowsOf(agents)).toEqual(['role:Manager /Config write seed inherited', 'role:Manager /Config/agents manage seed', 'workspace /Config list seed inherited', 'workspace /Config/agents read seed']);
     expect(agents.general!.find((r) => r.principalType === 'workspace')).toMatchObject({ principalId: null, label: 'Everyone in the workspace' });
     expect(agents.generalAccess).toEqual({ action: 'project.agent.write', level: 'manage', others: 'read' });
     // Below an area folder: the same rows, inherited.
     expect(rowsOf((await get(w, '/Config/agents/writer.yaml')).body as unknown as Access)).toEqual([
       'role:Manager /Config write seed inherited',
       'role:Manager /Config/agents manage seed inherited',
+      'workspace /Config list seed inherited',
       'workspace /Config/agents read seed inherited',
     ]);
-    // /Config: no workspace row (a plain member opens nothing there), `others` none.
+    // /Config: the workspace row is "Can list" only (a plain member sees names and opens nothing there), `others` none.
     const cfg = (await get(w, '/Config')).body as unknown as Access;
-    expect(rowsOf(cfg)).toEqual(['role:Manager /Config write seed']);
+    expect(rowsOf(cfg)).toEqual(['role:Manager /Config write seed', 'workspace /Config list seed']);
     expect(cfg.generalAccess).toMatchObject({ others: 'none' });
     // Seeded before general access: no `general`, the role rule as before.
     const live = await sharing('seeded-live');
@@ -550,6 +552,7 @@ describe('stored general access on the share routes (A2.12, AD40)', () => {
     expect(rowsOf((await get(w, '/Config/agents')).body as unknown as Access)).toEqual([
       'role:Manager /Config write seed inherited',
       'role:Manager /Config/agents manage seed',
+      'workspace /Config list seed inherited',
       'workspace /Config/agents write manual',
     ]);
     expect((await get(member.w, '/Config/agents')).body).toMatchObject({ access: 'write' });
@@ -559,7 +562,7 @@ describe('stored general access on the share routes (A2.12, AD40)', () => {
     expect((await get(member.w, '/Config/skills')).status).toBe(404);
     expect((await del(w, grantId)).status).toBe(204);
     expect((await get(member.w, '/Config/agents')).status).toBe(404);
-    expect(rowsOf((await get(w, '/Config/agents')).body as unknown as Access)).toEqual(['role:Manager /Config write seed inherited', 'role:Manager /Config/agents manage seed']);
+    expect(rowsOf((await get(w, '/Config/agents')).body as unknown as Access)).toEqual(['role:Manager /Config write seed inherited', 'role:Manager /Config/agents manage seed', 'workspace /Config list seed inherited']);
   });
 
   test("a role row by key or id on /Config or an area folder: 200, the role's holders get it at once; deeper → 400 general_role_top_folder_only; an unknown role → 404; a system role other than manager → 404", async () => {
@@ -575,7 +578,10 @@ describe('stored general access on the share routes (A2.12, AD40)', () => {
     // By id: the system Manager role to read on /Config.
     const [manager] = await db.execute<{ role_id: string }>(sql`select role_id from kortix.roles where account_id is null and scope_type = 'project' and key = 'manager'`);
     expect((await put(w, { path: '/Config', principalType: 'role', principalId: manager!.role_id, level: 'read' })).status).toBe(200);
-    expect((await generalRows(w)).filter((r) => r.path === '/Config')).toEqual([{ who: 'role:manager', path: '/Config', level: 'read', source: 'manual' }]);
+    expect((await generalRows(w)).filter((r) => r.path === '/Config')).toEqual([
+      { who: 'role:manager', path: '/Config', level: 'read', source: 'manual' },
+      { who: 'workspace', path: '/Config', level: 'list', source: 'seed' },
+    ]);
     // The refusals: below an area folder; an unknown key; a system role a row may not name; nothing written.
     const before = await generalRows(w);
     expect(await put(w, { path: '/Config/skills/triage', principalType: 'role', principalId: custom!.key, level: 'write' })).toMatchObject({ status: 400, body: { code: 'general_role_top_folder_only' } });

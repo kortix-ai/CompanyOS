@@ -34,7 +34,7 @@ mock.module('../iam/group-read', () => ({
 
 // The guest verdict (AD88) reads IAM; this suite pins the group read only.
 const realAuthorize = await import('../iam/authorize');
-mock.module('../iam/authorize', () => ({ ...realAuthorize, userIsGuestIn: async () => false }));
+mock.module('../iam/authorize', () => ({ ...realAuthorize, userIsGuestIn: async () => false, readerOf: async (input: { userId: string }) => ({ userId: input.userId, guest: false }) }));
 
 const { resolveShareSubject } = await import('./share');
 const SCOPE = { accountId: 'cccccccc-3333-4333-8333-333333333333', projectId: 'dddddddd-4444-4444-8444-444444444444' };

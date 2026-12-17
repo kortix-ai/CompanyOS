@@ -38,7 +38,7 @@
  */
 import type { Actor } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
-import { authorize, objectRuleFor, workspaceRoleFor } from '../iam/authorize';
+import { authorize, configAudienceOf, objectRuleFor, workspaceRoleFor } from '../iam/authorize';
 import { loadSystemRoles } from '../iam/catalog';
 import { isConfigRoleAudience } from '../iam/assignments';
 import { accountCustomRoles } from '../iam/role-read';
@@ -135,7 +135,7 @@ export async function configShareView(actor: Actor, projectId: string, tree: str
   }
   const generalOn = generalAccessOn(row.metadata);
   const project = { type: 'project' as const, id: projectId };
-  const [exists, principal, writes, reads, role, rows, agents, skills] = await Promise.all([
+  const [exists, principal, writes, reads, role, rows, agents, skills, audience] = await Promise.all([
     configTreeExists(row, tree, root),
     loadConfigPrincipal(actor, projectId, { general: generalOn }),
     authorize(actor, action, project),
@@ -144,11 +144,14 @@ export async function configShareView(actor: Actor, projectId: string, tree: str
     generalOn ? listConfigRows(projectId) : listConfigGrants(projectId).then((grants) => ({ grants, general: [] as GeneralAccessRow[], listed: [] })),
     objectRuleFor(actor, projectId, 'agent'),
     objectRuleFor(actor, projectId, 'skill'),
+    configAudienceOf(actor, projectId),
   ]);
   const all = rows.grants;
   // A borrowed session another person reaches acts for no one person (AD85, iam/path-access.ts `withGeneralAccess`):
-  // the workspace's rows only, and no owner or admin.
-  const seen = (r: { path: string; audience: string }) => pathWithinFolder(at, r.path) && (!principal.othersReach || r.audience === 'workspace');
+  // the workspace's rows only, and no owner or admin. AD88 (Strix review 14): a guest, or a session token a guest
+  // reached (`configAudienceOf` guest), reads no general row and no "Can list" row, and is no owner or admin.
+  const seen = (r: { path: string; audience: string }) =>
+    !audience.guest && pathWithinFolder(at, r.path) && (!principal.othersReach || r.audience === 'workspace');
   const generalRows = rows.general.filter(seen);
   const general = generalOn ? { action, ...generalLegacyOf(generalRows, at) } : ruleGeneral;
   // AD82: the "Can list" rows show beside the others; they give no level, so `general` above leaves them out.
@@ -160,7 +163,7 @@ export async function configShareView(actor: Actor, projectId: string, tree: str
   const raw = configShareLevel(at, root, may, { ...principal, seeded }, { closed, holdsClosed: holdsClosedAgents(at, agents.everyUsable) });
   // A session that acts as its person (My Kortix) reads at most (OQ1).
   const level: PathLevel = principal.kind === 'borrowed' && raw !== 'none' ? 'read' : raw;
-  const ownerOrAdmin = !principal.othersReach && (role === 'owner' || role === 'admin');
+  const ownerOrAdmin = !audience.guest && !principal.othersReach && (role === 'owner' || role === 'admin');
   // A workspace key changes who reaches a path only where its scope holds the path's write action.
   const inScope = !principal.keyScopes || keyScopeAllows(principal.keyScopes, action);
   return {
@@ -194,15 +197,17 @@ export async function shareableTrees(actor: Actor, projectId: string, trees: rea
   if (!row) return out;
   const root = row.manifestPath ?? 'kortix.yaml';
   const project = { type: 'project' as const, id: projectId };
-  const [principal, reads, role, agents, skills] = await Promise.all([
+  const [principal, reads, role, agents, skills, audience] = await Promise.all([
     loadConfigPrincipal(actor, projectId, { general: generalAccessOn(row.metadata) }),
     authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, project),
     workspaceRoleFor(actor, projectId),
     objectRuleFor(actor, projectId, 'agent'),
     objectRuleFor(actor, projectId, 'skill'),
+    configAudienceOf(actor, projectId),
   ]);
   const seeded = pathAccessSeedOf(row.metadata) !== null;
-  const ownerOrAdmin = (principal.kind === 'person' || principal.kind === 'service_account') && (role === 'owner' || role === 'admin');
+  // AD88 (Strix review 14): a session token a guest reached shares as no owner or admin.
+  const ownerOrAdmin = !audience.guest && (principal.kind === 'person' || principal.kind === 'service_account') && (role === 'owner' || role === 'admin');
   const writes = new Map<string, boolean>();
   for (const tree of new Set(trees)) {
     const at = levelTreeOf(tree, root);
@@ -227,7 +232,8 @@ export async function sharesAsOwner(actor: Actor, projectId: string): Promise<bo
   const { kind } = await loadConfigPrincipal(actor, projectId);
   if (kind !== 'person' && kind !== 'service_account') return false;
   const role = await workspaceRoleFor(actor, projectId);
-  return role === 'owner' || role === 'admin';
+  // AD88 (Strix review 14): a session token a guest reached shares as no owner or admin.
+  return (role === 'owner' || role === 'admin') && !(await configAudienceOf(actor, projectId)).guest;
 }
 
 /**

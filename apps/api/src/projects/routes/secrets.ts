@@ -767,7 +767,7 @@ export function registerSecretsRoutes(): void {
       if (isBorrowedSessionPrincipal(c) && existing.strategy && existing.strategy !== 'runtime') {
         return c.json({ error: SECRET_DELIVERY_NEEDS_PERSON, code: 'secret_delivery_needs_person' }, 403);
       }
-      const connectors = await connectorSecretBindings(projectId, identifier);
+      const connectors = await connectorSecretBindings(projectId, identifier, existing.name);
       if (connectors.length > 0) {
         return c.json(
           {

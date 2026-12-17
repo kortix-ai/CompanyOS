@@ -60,6 +60,7 @@ mock.module('../../../iam/authorize', () => ({
   },
   // AD88: no fixture here is a guest.
   userIsGuestIn: async () => false,
+  readerOf: async (input: { userId: string }) => ({ userId: input.userId, guest: false }),
 }));
 
 // Under `bun test` ttlMemo bypasses caching unless a memoizer opts in with

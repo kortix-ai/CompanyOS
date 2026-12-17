@@ -196,6 +196,8 @@ export async function sessionIsPersonsAlone(executor: Executor, sessionId: strin
       select (s.visibility = 'private'
               and s.created_by = ${personId}::uuid
               and s.reached_by_others_at is null
+              -- AD88 (Strix review 14): a session a guest reached is no person's own.
+              and s.guest_reached_at is null
               and not ${REACHED_BY_OTHERS}
               and not ${IN_A_BOT_CHAT}) as "alone"
         from kortix.project_sessions s

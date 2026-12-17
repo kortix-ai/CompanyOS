@@ -14,7 +14,7 @@ import { loadAgentRosterAtCommit } from './agent-roster';
 import { buildConfigRelease, compileViewGovernance, EMPTY_GOVERNANCE, viewCompileError, type ConfigRelease } from './builder';
 import { isViewVariant, VIEW_OF_OWNER } from './release-tree';
 import { viewSessionAgent, viewVariantFor } from './session-agent';
-import { loadConfigView, viewReaderAt, viewVersion, type ConfigView } from './view';
+import { guestReachedView, loadConfigView, viewReaderAt, viewVersion, type ConfigView, type ViewSession } from './view';
 
 type CompileRead = Parameters<typeof compileViewGovernance>[4];
 
@@ -36,16 +36,19 @@ type CompileRead = Parameters<typeof compileViewGovernance>[4];
  */
 export async function viewSessionGovernance(
   project: GitBackedProject & { metadata?: unknown },
-  session: { agentName: string | null; owner: () => Promise<string | null> },
+  session: { agentName: string | null; owner: () => Promise<string | null>; viewSession?: ViewSession | null },
   ref: string | null | undefined,
   read?: CompileRead,
 ): Promise<string | null | undefined> {
   const version = await viewVersion(project, ref);
   if (!version) return undefined;
   const roster = await loadAgentRosterAtCommit(project, version);
-  const variant = viewVariantFor(viewSessionAgent(session.agentName, roster), roster);
+  const declared = viewVariantFor(viewSessionAgent(session.agentName, roster), roster);
+  // AD88 (Strix review 14): a session a guest reached compiles the guest's view (`guestReachedView`).
+  const seen = await guestReachedView(project, session.viewSession, declared, declared === VIEW_OF_OWNER ? await session.owner() : null);
+  const variant = seen.variant;
   if (variant === 'mykortix') return undefined;
-  const view = isViewVariant(variant) ? await loadConfigView(project, variant, variant === VIEW_OF_OWNER ? await session.owner() : null) : null;
+  const view = isViewVariant(variant) ? await loadConfigView(project, variant, variant === VIEW_OF_OWNER ? seen.owner : null) : null;
   try {
     if (!isViewVariant(variant) || !view) {
       await observeWorkspaceManifest(project, version, read);
@@ -67,13 +70,15 @@ export async function viewSessionGovernance(
  */
 export async function sessionViewRelease(
   project: GitBackedProject & { metadata?: unknown },
-  session: { agentName: string | null; createdBy: string | null },
+  session: { agentName: string | null; createdBy: string | null; viewSession?: ViewSession | null },
   version: string,
 ): Promise<{ release: ConfigRelease; variant: `view:${string}`; view: ConfigView } | null> {
   const roster = await loadAgentRosterAtCommit(project, version);
-  const variant = viewVariantFor(viewSessionAgent(session.agentName, roster), roster);
+  // AD88 (Strix review 14): a box a guest reached downloads only the guest's view (`guestReachedView`).
+  const seen = await guestReachedView(project, session.viewSession, viewVariantFor(viewSessionAgent(session.agentName, roster), roster), session.createdBy);
+  const variant = seen.variant;
   if (!isViewVariant(variant)) return null;
-  const view = await loadConfigView(project, variant, session.createdBy);
+  const view = await loadConfigView(project, variant, seen.owner);
   if (!view) return null;
   return { release: await buildConfigRelease(project, version, variant, { view }), variant, view };
 }

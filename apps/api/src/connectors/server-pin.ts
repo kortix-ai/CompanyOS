@@ -21,11 +21,12 @@
  * - `all`: a person who manages connectors asks the Sync (`POST
  *   /connectors/workspaces/:id/connectors/sync`, Retry on the connector's
  *   page), the action the hold message names;
- * - one slug: the origins a person's own change declares for it, in a config
- *   save or a connector route, read from the change's own before and after
- *   (`approvalOfChange`), and the servers of a spec document the change
- *   names. A change that leaves the server alone (a rename, a policy, access)
- *   approves nothing. A base that does not parse approves nothing.
+ * - one slug: the exact origins a person's own change names for it, in a
+ *   config save or a connector route, read from the change's own before and
+ *   after (`approvalOfChange`). Never a spec document's servers: the sync
+ *   reads the document at the head, which can change after the save. A
+ *   change that leaves the server alone (a rename, a policy, access) approves
+ *   nothing. A base that does not parse approves nothing.
  *
  * Origins are read as a URL parser reads them (`https:host` is
  * `https://host`). Any other sync keeps the stored server, actions and hash,
@@ -37,19 +38,20 @@ import { connectorActions, connectorConnections } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import type { Actor } from '../iam/actor';
 import { configPrincipalKindOf } from '../iam/path-access';
+import { actsAsFullIdentity } from '../iam/person-credential';
 import { type ConfigWriterRef, type ConnectorSpec, extractConnectors } from '../projects/surface';
 import { db } from '../shared/db';
 import { kortixAgentServiceForUrl } from './kortix-agent/host';
 import type { NormalizedAction } from './types';
 
 /**
- * What one sync may apply for one connector: the origins a person's change
- * declares for it, and with `specServers` the servers of the spec document
- * the change names ({@link approvalOfChange}).
+ * What one sync may apply for one connector: the exact origins a person's
+ * change names for it ({@link approvalOfChange}). A spec document's servers
+ * are not among them: the sync reads the document at the head, which can
+ * change after the person saved (Strix review 17).
  */
 export interface SlugApproval {
   readonly origins: ReadonlySet<string>;
-  readonly specServers: boolean;
 }
 
 /** The server moves a person approved in one sync ({@link approves}). */
@@ -120,41 +122,35 @@ export async function pinnedOrigins(
   return new Set(origins([config.url, config.endpoint, config.baseUrl, config.server, ...actions.flatMap((a) => bindingTargets(a.binding))]));
 }
 
-/**
- * Whether `approval` lets connector `slug` move to every origin of `moved`:
- * origins its spec names (`declared`), or origins its resolved catalog calls
- * (`catalog`, which a change to its spec document approves).
- */
-export function approves(approval: ServerMoveApproval | undefined, slug: string, moved: readonly string[], from: 'declared' | 'catalog'): boolean {
+/** Whether `approval` lets connector `slug` move to every origin of `moved`. */
+export function approves(approval: ServerMoveApproval | undefined, slug: string, moved: readonly string[]): boolean {
   if (approval === 'all') return true;
   const approved = approval?.get(slug);
-  if (!approved) return false;
-  if (from === 'catalog' && approved.specServers) return true;
-  return moved.every((origin) => approved.origins.has(origin));
+  return approved !== undefined && moved.every((origin) => approved.origins.has(origin));
 }
 
-/** What one connector's spec says about its server: the origins it names, its spec document, the secret it binds. Null: the entry did not read. */
-export type ServerDeclaration = { readonly origins: readonly string[]; readonly spec: string | null; readonly secret: string | null } | null;
+/** What one connector's spec says about its server: the origins it names, the secret it binds. Null: the entry did not read. */
+export type ServerDeclaration = { readonly origins: readonly string[]; readonly secret: string | null } | null;
 
 /** Each connector's {@link ServerDeclaration}, by slug: `specs` that read, `unread` slugs whose entry did not. */
 export function serverDeclarations(
-  specs: readonly Pick<ConnectorSpec, 'slug' | 'url' | 'endpoint' | 'baseUrl' | 'spec' | 'auth'>[],
+  specs: readonly Pick<ConnectorSpec, 'slug' | 'url' | 'endpoint' | 'baseUrl' | 'auth'>[],
   unread: readonly string[] = [],
 ): Map<string, ServerDeclaration> {
   const out = new Map<string, ServerDeclaration>(unread.map((slug) => [slug, null]));
-  for (const spec of specs) out.set(spec.slug, { origins: declaredOrigins(spec), spec: spec.spec ?? null, secret: spec.auth.secret?.toUpperCase() ?? null });
+  for (const spec of specs) out.set(spec.slug, { origins: declaredOrigins(spec), secret: spec.auth.secret?.toUpperCase() ?? null });
   return out;
 }
 
 /**
- * Strix review 16: what a person's change approves, read from the change's
- * own before and after. Per connector, the origins the after names that the
- * before did not, and the spec document when the change sets it. A change
- * that binds a secret the before did not approves every server the connector
- * names for it. A connector whose server and secret the change leaves alone
- * gets nothing. `before` null (it did
- * not parse) or an entry that did not read approves nothing: a repair does
- * not approve what an earlier unread change put there.
+ * Strix reviews 16 and 17: what a person's change approves, read from the
+ * change's own before and after. Per connector, the exact origins the after
+ * names that the before did not; a change that binds a secret the before did
+ * not approves every origin the connector names for it. Never a spec
+ * document's servers. A connector whose server and secret the change leaves
+ * alone gets nothing. `before` null (it did not parse) or an entry that did
+ * not read approves nothing: a repair does not approve what an earlier
+ * unread change put there.
  */
 export function approvalOfChange(before: ReadonlyMap<string, ServerDeclaration> | null, after: ReadonlyMap<string, ServerDeclaration>): Map<string, SlugApproval> {
   const out = new Map<string, SlugApproval>();
@@ -164,8 +160,7 @@ export function approvalOfChange(before: ReadonlyMap<string, ServerDeclaration> 
     if (!next || prior === null) continue;
     const binds = next.secret !== null && next.secret !== (prior?.secret ?? null);
     const origins = binds ? [...next.origins] : next.origins.filter((origin) => !(prior?.origins ?? []).includes(origin));
-    const specServers = next.spec !== null && (binds || next.spec !== (prior?.spec ?? null));
-    if (origins.length > 0 || specServers) out.set(slug, { origins: new Set(origins), specServers });
+    if (origins.length > 0) out.set(slug, { origins: new Set(origins) });
   }
   return out;
 }
@@ -188,9 +183,14 @@ export function heldMoveMessage(slug: string, moved: readonly string[], pinned: 
   return `Connector "${slug}" moves to ${moved.join(', ')}, which no person approved. It keeps its credential on ${stays ?? 'its current server'}. ${apply}`;
 }
 
-/** Whether `actor` is a person acting as themselves: no session, no agent, no service account key. */
-export async function actsAsPerson(actor: Actor | null | undefined): Promise<boolean> {
-  return actor ? (await configPrincipalKindOf(actor)) === 'person' : false;
+/**
+ * Whether the request approves a server as a person (Strix review 17): the
+ * person's full identity (a browser session or an account-wide personal
+ * token, `actsAsFullIdentity`), never an OAuth token, an App viewer token or
+ * a workspace-scoped token, and not through a session, an agent or a key.
+ */
+export async function approvesAsPerson(authType: string | undefined, actor: Actor | null | undefined): Promise<boolean> {
+  return actor ? actsAsFullIdentity(authType, actor) && (await configPrincipalKindOf(actor)) === 'person' : false;
 }
 
 /** Each connector's {@link ServerDeclaration} in an edited manifest, as the sync will read it. */
@@ -226,5 +226,5 @@ export async function routeApproval(writer: ConfigWriterRef | undefined, changed
   if (!writer || !changed?.size) return undefined;
   const context = await writer();
   if (!context || context.system || context.sessionPrincipal) return undefined;
-  return (await actsAsPerson(context.actor)) ? changed : undefined;
+  return (await approvesAsPerson(context.authType, context.actor)) ? changed : undefined;
 }

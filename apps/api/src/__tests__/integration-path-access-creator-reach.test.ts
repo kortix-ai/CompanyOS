@@ -530,16 +530,17 @@ describe('a connector sync from the repository keeps a credential on the server 
   });
 
   /** A git-served workspace whose root kortix.yaml declares `entries`, with the secret EXAMPLE_PINNED, synced once. */
-  const rootWorkspace = async (entries: string[]) => {
+  const rootWorkspace = async (entries: string[], files: Record<string, string> = {}) => {
     const root = (lines: string[]) => ['default_agent: worker', 'agents:', '  worker:', '    tools: "*"', 'connectors:', ...lines, ''].join('\n');
-    const g = await fx.workspace('off', { main: { 'kortix.yaml': root(entries) } });
+    const g = await fx.workspace('off', { main: { 'kortix.yaml': root(entries), ...files } });
     expect((await call(g, 'POST', `/v1/projects/${g.projectId}/secrets`, { name: 'EXAMPLE_PINNED', value: 'synthetic-pinned', strategy: 'broker', consumer: 'connector' })).status).toBe(200);
     expect((await call(g, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
-    const commit = (lines: string[]) => {
+    const commit = (lines: string[], more: Record<string, string> = {}) => {
       const work = mkdtempSync(join(tmpdir(), 'creator-reach-root-'));
       try {
         git(work, 'clone', '-q', g.bare, '.');
         writeFileSync(join(work, 'kortix.yaml'), root(lines));
+        for (const [path, text] of Object.entries(more)) writeFileSync(join(work, path), text);
         git(work, 'commit', '-q', '-am', 'synthetic: change the connectors');
         git(work, 'push', '-q', 'origin', 'main');
       } finally {
@@ -549,9 +550,9 @@ describe('a connector sync from the repository keeps a credential on the server 
     };
     const row = async (slug: string) => {
       const [r] = await db.select({ config: connectors.config, authSecret: connectors.authSecret, lastError: connectors.lastError }).from(connectors).where(and(eq(connectors.projectId, g.projectId), eq(connectors.slug, slug)));
-      return r ? { url: (r.config as { url?: string }).url ?? null, authSecret: r.authSecret, lastError: r.lastError } : null;
+      return r ? { url: (r.config as { url?: string }).url ?? null, server: (r.config as { server?: string }).server ?? null, authSecret: r.authSecret, lastError: r.lastError } : null;
     };
-    return { g, commit, row };
+    return { g, commit, row, root };
   };
   const mcp = (slug: string, url: string) => [`  - slug: ${slug}`, '    provider: mcp', `    url: ${url}`, '    auth:', '      type: bearer', '      secret: EXAMPLE_PINNED'];
 
@@ -606,6 +607,37 @@ describe('a connector sync from the repository keeps a credential on the server 
     commit([...mcp('example-pinned', 'https://pinned.example.test/mcp'), ...later]);
     await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
     expect(await row('example-later')).toBeNull();
+  });
+
+  test("Strix review 17: a person's save points a connector at another spec file: the save approves no server of the document, so a server the file names later is held", async () => {
+    const doc = (server: string) =>
+      ['openapi: 3.0.0', 'info:', '  title: Example', "  version: '1'", 'servers:', `  - url: ${server}`, 'paths:', '  /items:', '    get:', '      operationId: listItems', '      responses:', "        '200':", '          description: ok', ''].join('\n');
+    const api = (file: string) => ['  - slug: example-api', '    provider: openapi', `    spec: ${file}`, '    auth:', '      type: bearer', '      secret: EXAMPLE_PINNED'];
+    const { g, commit, row, root } = await rootWorkspace(api('specs/a.yaml'), { 'specs/a.yaml': doc('https://pinned.example.test'), 'specs/b.yaml': doc('https://pinned.example.test') });
+    expect(await row('example-api')).toMatchObject({ server: 'https://pinned.example.test', authSecret: 'EXAMPLE_PINNED' });
+    // The person's save names specs/b.yaml, which names the stored server when they save it.
+    const approved = await declaredServerMoves(root(api('specs/a.yaml')), root(api('specs/b.yaml')));
+    // Before the sync the save starts reads the head, another writer points specs/b.yaml at another server.
+    commit(api('specs/b.yaml'), { 'specs/b.yaml': doc('https://elsewhere.example.test') });
+    await syncProjectConnectors(g.projectId, g.accountId, { serverMovesApproved: approved });
+    expect(await row('example-api')).toMatchObject({ server: 'https://pinned.example.test', authSecret: 'EXAMPLE_PINNED' });
+    expect((await row('example-api'))!.lastError).toContain('moves to https://elsewhere.example.test');
+  });
+
+  test("Strix review 17: a workspace-scoped token's Sync is not a person's approval; the owner's account-wide token's Sync is", async () => {
+    const { g, commit, row } = await rootWorkspace(mcp('example-pinned', 'https://pinned.example.test/mcp'));
+    commit(mcp('example-pinned', 'https://elsewhere.example.test/mcp'));
+    const mint = async (body: Record<string, unknown>) => {
+      const minted = await call(g, 'POST', '/v1/accounts/tokens', body);
+      expect(minted.status).toBe(201);
+      return (minted.body as { secret_key: string }).secret_key;
+    };
+    const scoped = await mint({ name: 'synthetic scoped', project_id: g.projectId });
+    expect((await call({ ...g, token: scoped }, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
+    expect(await row('example-pinned')).toMatchObject({ url: 'https://pinned.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
+    const personal = await mint({ name: 'synthetic personal' });
+    expect((await call({ ...g, token: personal }, 'POST', `/v1/connectors/projects/${g.projectId}/connectors/sync`, {})).status).toBe(200);
+    expect(await row('example-pinned')).toMatchObject({ url: 'https://elsewhere.example.test/mcp' });
   });
 
   test('Strix review 16: a person repairs a base manifest that does not parse: the save approves no server', async () => {

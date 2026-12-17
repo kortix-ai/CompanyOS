@@ -823,9 +823,9 @@ async function syncProjectConnectorsFenced(
       // Strix review 16: a secret binding the stored row does not hold (a new connector's included) is pinned to no
       // origin: only a sync a person approved applies it.
       const pinned = catalogUnchanged || kortixNotReady ? null : await pinnedOrigins(ex ?? null, spec);
-      const holdMove = async (next: readonly string[], from: 'declared' | 'catalog') => {
+      const holdMove = async (next: readonly string[]) => {
         const moved = pinned ? movedOrigins(pinned, next) : [];
-        if (!pinned || moved.length === 0 || approves(opts.serverMovesApproved, spec.slug, moved, from)) return false;
+        if (!pinned || moved.length === 0 || approves(opts.serverMovesApproved, spec.slug, moved)) return false;
         const message = heldMoveMessage(spec.slug, moved, pinned, !ex ? 'added' : bindsNewSecret(ex, spec) ? 'bound' : 'moved', spec.auth.secret);
         // Not fenced: a hold never claims the slug, so an approved sync that started earlier (a person's route edit
         // beside the save's own background sync) still lands. It writes only on the row this sync read.
@@ -839,7 +839,7 @@ async function syncProjectConnectorsFenced(
         errors.push({ slug: spec.slug, error: message });
         return true;
       };
-      if (await holdMove(declaredOrigins(spec), 'declared')) return;
+      if (await holdMove(declaredOrigins(spec))) return;
       let catalogCredential: string | null = null;
       let memberPublished = false;
       let catalogCredentialError: string | null = null;
@@ -875,7 +875,7 @@ async function syncProjectConnectorsFenced(
               ...(await resolveCatalog(gitProject, spec, { credential: catalogCredential })),
               memberPublished,
             };
-      if (catalog && (await holdMove(catalogOrigins(catalog), 'catalog'))) return;
+      if (catalog && (await holdMove(catalogOrigins(catalog)))) return;
       await upsertConnector(projectId, accountId, spec, catalog, ex?.connectorId ?? null, fence);
       if (catalog?.error) errors.push({ slug: spec.slug, error: catalog.error });
       if (!machinelessSlugs.has(spec.slug) && visibleSpecSlugs.has(spec.slug)) synced++;

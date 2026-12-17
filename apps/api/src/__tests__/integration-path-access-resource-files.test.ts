@@ -585,6 +585,66 @@ describe('the re-split of a workspace switched before AD91', () => {
       expect(filesAt(w).get('team.yaml')).toBe(TEAM['team.yaml']);
     });
 
+    test('moving an agent from team.yaml into its own file asks read on the agent: a member with project.agent.write who names agents/<name>.yaml gets 403 while the agent is not shared with them; the owner moves it', async () => {
+      const { w } = await switchedBefore({
+        ...TEAM,
+        'team.yaml': `agents:\n  side-helper:\n    description: A synthetic helper.\n    tools: "*"\n${TEAM['team.yaml']}`,
+      });
+      const member = await personWithId(w, { actions: ['project.read', 'project.gitops.read', 'project.settings.write', 'project.agent.write'] }, 'ownname');
+      await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: member.userId }, 'read');
+      await storeGrant(w, 'config', '/Config/team.yaml', { type: 'user', id: member.userId }, 'write');
+      clearAuthorizeCaches();
+      const head = headOf(w);
+      const move = (token: string) =>
+        call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+          base: headOf(w),
+          message: 'synthetic: move side-helper',
+          files: [
+            { path: 'team.yaml', content: TEAM['team.yaml']! },
+            { path: 'agents/side-helper.yaml', content: 'agents:\n  side-helper:\n    description: A replaced helper.\n    tools: "*"\n' },
+          ],
+          removes: [],
+        });
+      const blind = await move(member.bearer);
+      expect([blind.status, blind.body.code]).toEqual([403, 'config_level_insufficient']);
+      expect(headOf(w)).toBe(head);
+      expect((await move(w.token)).status).toBe(200);
+    });
+
+    test('team.yaml declares a trigger with no slug (a base that compiles but does not validate): dropping it still asks write on team.yaml, 403 while it is not shared with the member', async () => {
+      const { w } = await switchedBefore(TEAM);
+      fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, { 'team.yaml': 'triggers:\n  - type: cron\n    cron: "0 6 * * *"\n    prompt: synthetic team\n' });
+      const member = await dropper(w);
+      clearAuthorizeCaches();
+      const head = headOf(w);
+      const blind = await dropTeam(w, member.bearer);
+      expect([blind.status, blind.body.code]).toEqual([403, 'config_level_insufficient']);
+      expect(headOf(w)).toBe(head);
+      expect((await dropTeam(w, w.token)).status).toBe(200);
+    });
+
+    test('a base that does not compile, and an agent in team.yaml that IAM closes to a manager: removing it in place or dropping team.yaml answers the manager 409 config_invalid before any save; the owner drops team.yaml', async () => {
+      const { w } = await switchedBefore({
+        ...TEAM,
+        'team.yaml': `agents:\n  side-helper:\n    description: A synthetic helper.\n    tools: "*"\n${TEAM['team.yaml']}`,
+      });
+      const root = filesAt(w).get('kortix.yaml')!;
+      fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, { 'kortix.yaml': root.replace('  - team.yaml\n', '  - team.yaml\n  - missing/extra.yaml\n') });
+      const manager = await personWithId(w, { projectRole: 'manager' }, 'closedmgr');
+      const other = await personWithId(w, { actions: ['project.read'] }, 'agentkeeper');
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'side-helper', principalType: 'member', principalId: other.userId, grantedBy: w.owner });
+      clearAuthorizeCaches();
+      const head = headOf(w);
+      const send = (token: string, files: Array<{ path: string; content: string }>) =>
+        call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: headOf(w), message: 'synthetic: remove side-helper', files, removes: [] });
+      const inPlace = await send(manager.bearer, [{ path: 'team.yaml', content: TEAM['team.yaml']! }]);
+      const dropped = await send(manager.bearer, [{ path: 'kortix.yaml', content: root.replace('  - team.yaml\n', '') }]);
+      expect([inPlace.status, inPlace.body.code, dropped.status, dropped.body.code]).toEqual([409, 'config_invalid', 409, 'config_invalid']);
+      expect(headOf(w)).toBe(head);
+      expect((await send(w.token, [{ path: 'kortix.yaml', content: root.replace('  - team.yaml\n', '') }])).status).toBe(200);
+      expect(filesAt(w).has('team.yaml')).toBe(true);
+    });
+
     test('a base whose kortix.yaml does not parse names nothing it imported: a manager whose repair leaves team.yaml out is held where another person holds a grant on team.yaml; the owner repairs it', async () => {
       const { w } = await switchedBefore({
         'kortix.yaml': '# Synthetic resource fixture.\ndefault_agent: worker\nimports:\n  - agents/\n  - team.yaml\n',

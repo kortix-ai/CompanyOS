@@ -1474,6 +1474,17 @@ export interface SandboxVolumeMount {
   readOnly: boolean;
   /** The folder of the volume mounted, `/` for all of it. */
   subdir: string;
+  /** Platinum's mount state (`mounted`, `pending`, `failed`, …); absent from an older Platinum. */
+  state?: string;
+}
+
+/**
+ * A mount Platinum lists but never put in the guest: held `pending` or
+ * `failed`. Dev 2026-12-17: on a host that served no Files, a folder stayed
+ * `pending` for good, and an attach at its path answered that mount again (202).
+ */
+export function mountNotInGuest(m: Pick<SandboxVolumeMount, 'state'>): boolean {
+  return m.state === 'pending' || m.state === 'failed';
 }
 
 /** The volume mounts a sandbox has now, or null when Platinum cannot say. */
@@ -1494,6 +1505,7 @@ export async function sandboxVolumeMounts(externalId: string): Promise<SandboxVo
       volume: String(m.volume_name ?? m.volume_id ?? ''),
       readOnly: m.read_only === true,
       subdir: typeof m.subdir === 'string' && m.subdir ? m.subdir : '/',
+      ...(typeof m.state === 'string' ? { state: m.state } : {}),
     }));
   } catch {
     return null;

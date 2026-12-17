@@ -468,6 +468,9 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
           store: 'stripe',
           previous_tier: account.tier,
           amount_usd: Number(account.planMonthlyUsd ?? 0) || null,
+          // A signup trial that ends unpaid is a lost trial, not churn.
+          signup_trial: subscription.metadata?.signup_trial === 'true',
+          paid: subscriptionTookPayment(subscription, account),
         },
       });
     }
@@ -589,14 +592,66 @@ async function handleInvoicePaid(invoice: Stripe.Invoice) {
     if (!billed) await grantForPaidProrationInvoice(accountId, invoice);
     else await grantPaidPeriod(accountId, subscription, invoice, billed[0].period.start,
       billed.map((line) => ({ price: line.price, quantity: line.quantity ?? 1 })));
-    return;
+  } else {
+    // The period this renewal OPENS. Stripe dates a subscription_cycle invoice
+    // by the period that ended (`period_start` is that period's start, which
+    // activation already recorded), so `period_end` is the new period's start.
+    // Keying on `period_start` skipped the first renewal after activation.
+    await grantPaidPeriod(accountId, subscription, invoice, invoice.period_end);
   }
 
-  // The period this renewal OPENS. Stripe dates a subscription_cycle invoice
-  // by the period that ended (`period_start` is that period's start, which
-  // activation already recorded), so `period_end` is the new period's start.
-  // Keying on `period_start` skipped the first renewal after activation.
-  await grantPaidPeriod(accountId, subscription, invoice, invoice.period_end);
+  const via = trialConversionVia(invoice, subscription);
+  if (via) {
+    captureAccountProductEvent({
+      accountId,
+      event: 'trial_converted',
+      // One per subscription: a redelivered invoice.paid keeps its uuid.
+      dedupeKey: subscription.id,
+      properties: {
+        store: 'stripe',
+        via,
+        tier: planForSubscription(subscription) ?? null,
+        amount_usd: invoice.amount_paid / 100,
+        monthly_usd: monthlyUsdForSubscription(subscription),
+        signup_trial: subscription.metadata?.signup_trial === 'true',
+      },
+    });
+  }
+}
+
+/**
+ * How a paid invoice ended a trial, or null when it did not. `trial_end`: the
+ * trial ran out and Stripe billed the first period (a subscription_cycle
+ * invoice is dated by the period that ended, so its `period_end` is the
+ * trial's end). `plan_pick`: a plan pick ended the trial early (`setPlan`,
+ * `trial_end: 'now'`), and the update invoice bills a full period from that
+ * moment. Every later invoice opens a period after the trial's end.
+ */
+function trialConversionVia(
+  invoice: Pick<Stripe.Invoice, 'billing_reason' | 'period_end' | 'lines'>,
+  subscription: Pick<Stripe.Subscription, 'trial_end'>,
+): 'trial_end' | 'plan_pick' | null {
+  const trialEnd = subscription.trial_end;
+  if (!trialEnd) return null;
+  if (invoice.billing_reason === 'subscription_cycle') return invoice.period_end === trialEnd ? 'trial_end' : null;
+  if (invoice.billing_reason !== 'subscription_update') return null;
+  const opensAtTrialEnd = (invoice.lines?.data ?? []).some((line) =>
+    line.type === 'subscription' && !line.proration && line.period.start === trialEnd);
+  return opensAtTrialEnd ? 'plan_pick' : null;
+}
+
+/**
+ * Whether a subscription that ended ever took a payment. A plan without a
+ * trial paid at its start. A trial paid when a period opened at or after its
+ * end: `grantPaidPeriod` records that period's start, activation records the
+ * trial's own start.
+ */
+function subscriptionTookPayment(
+  subscription: Pick<Stripe.Subscription, 'trial_end'>,
+  account: Awaited<ReturnType<typeof getCreditAccount>>,
+): boolean {
+  if (!subscription.trial_end) return true;
+  return (account?.lastRenewalPeriodStart ?? 0) >= subscription.trial_end;
 }
 
 /**

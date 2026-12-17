@@ -146,9 +146,20 @@ export type ProductEvent =
   | 'billing_gate_hit'
   /** A Stripe checkout was created. `kind`: subscription | credits, `tier`, `amount_usd`. */
   | 'checkout_started'
-  /** A paid plan became active. `tier`, `amount_usd` per month, `store`, `via`. */
+  /**
+   * A plan became active. `tier`, `amount_usd` per month, `store`, `via`. `signup_trial: true` is the
+   * signup trial's card going in on Checkout ("card connected"): no money yet, `trial_converted` is its first charge.
+   */
   | 'subscription_activated'
-  /** A paid plan ended. `store`, `previous_tier`, `amount_usd`. */
+  /**
+   * A trial's first charge was paid. Once per subscription. `via`: trial_end (the trial ran out) | plan_pick
+   * (a plan pick ended it early), `tier`, `amount_usd` (charged), `monthly_usd`, `signup_trial`, `store`.
+   */
+  | 'trial_converted'
+  /**
+   * A plan ended. `store`, `previous_tier`, `amount_usd`. `signup_trial`: it began as the signup trial.
+   * `paid`: it ever took a payment (false = a trial that ended unpaid, not churn).
+   */
   | 'subscription_cancelled'
   /** A one-off credit purchase was paid. `amount_usd`, `store`. */
   | 'credits_topped_up'

@@ -50,6 +50,9 @@ let unboundAgents: Array<{ serviceAccountId: string; agentName: string }> = [];
 /** The agents the route's ceiling check was asked about, and the one it refuses. */
 let ceilingChecks: Array<{ accountId: string; projectId: string; agentName: string }> = [];
 let ceilingRefuses: string | null = null;
+/** The accounts the target gate for the moved agents was asked in, and whether it refuses. */
+let bringChecks: string[] = [];
+let bringRefuses = false;
 let targetExists = true;
 let loadedProject: ReturnType<typeof projectRow> | null = projectRow();
 
@@ -79,6 +82,17 @@ mock.module('../../iam/assignments', () => ({
     if (agentName === ceilingRefuses) {
       throw new HTTPException(403, {
         res: new Response(JSON.stringify({ error: `cannot leave agent "${agentName}" with no role`, code: 'grant_exceeds_own_access' }), {
+          status: 403,
+          headers: { 'content-type': 'application/json' },
+        }),
+      });
+    }
+  },
+  assertMayBringAgentsInto: async (writer: { accountId: string }) => {
+    bringChecks.push(writer.accountId);
+    if (bringRefuses) {
+      throw new HTTPException(403, {
+        res: new Response(JSON.stringify({ error: 'cannot move this workspace there', code: 'grant_exceeds_own_access' }), {
           status: 403,
           headers: { 'content-type': 'application/json' },
         }),
@@ -193,6 +207,8 @@ beforeEach(() => {
   unboundAgents = [];
   ceilingChecks = [];
   ceilingRefuses = null;
+  bringChecks = [];
+  bringRefuses = false;
 });
 
 describe('POST /v1/projects/:projectId/transfer', () => {
@@ -253,6 +269,20 @@ describe('POST /v1/projects/:projectId/transfer', () => {
     ceilingRefuses = null;
     const ok = await post({ account_id: TARGET_ACCOUNT });
     expect(ok.status).toBe(200);
+    expect(transferCalls.length).toBe(1);
+  });
+
+  test("the moved workspace's agents act on the target account: a caller who does not hold every account action an agent may hold there is refused 403, nothing moves", async () => {
+    targetVerdict = { allowed: true, reason: 'role' };
+    bringRefuses = true;
+    const res = await post({ account_id: TARGET_ACCOUNT });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'grant_exceeds_own_access' });
+    // Asked as the caller in the TARGET account.
+    expect(bringChecks).toEqual([TARGET_ACCOUNT]);
+    expect(transferCalls).toEqual([]);
+    bringRefuses = false;
+    expect((await post({ account_id: TARGET_ACCOUNT })).status).toBe(200);
     expect(transferCalls.length).toBe(1);
   });
 

@@ -53,6 +53,7 @@ import { db } from '../../shared/db';
 import { archiveProjectRow } from '../../workspaces/lifecycle';
 import { decryptAccountSecret, encryptAccountSecret } from '../../secrets/account-resource';
 import { authorize } from '../../iam/authorize';
+import { assertMayBringAgentsInto } from '../../iam/assignments';
 import { getAccountModelDefaults } from '../../repositories/model-preferences';
 import { decryptProjectSecret, encryptProjectSecret } from '../secrets/envelope';
 import {
@@ -579,6 +580,25 @@ withDb('project transfer', () => {
     const actor = { userId: OWNER_A, accountId: TARGET_ACCOUNT, credential: { kind: 'jwt' as const }, ctx: {} };
     const verdict = await authorize(actor, 'project.create');
     expect(verdict.allowed).toBe(true);
+  });
+
+  test("the target gate for the moved workspace's agents: it becomes the target's one workspace, so an agent at the default reach acts on that account; a target admin (no member.super_admin.grant) → 403 grant_exceeds_own_access, a target owner passes", async () => {
+    await db.insert(accountMemberships).values({ userId: OWNER_A, accountId: TARGET_ACCOUNT });
+    await db.insert(roleAssignments).values({
+      accountId: TARGET_ACCOUNT, principalType: 'user', principalId: OWNER_A, roleId: await systemRoleId('admin', 'account'), scopeType: 'account',
+    });
+    const targetAdmin = { userId: OWNER_A, accountId: TARGET_ACCOUNT, credential: { kind: 'jwt' as const }, ctx: {} };
+    // The admin passes the route's gate 2 (project.create in the target)...
+    expect((await authorize(targetAdmin, 'project.create')).allowed).toBe(true);
+    // ...and is refused here, before anything moves.
+    const refused = await assertMayBringAgentsInto(targetAdmin).then(() => null, (error: unknown) => error as { status: number; getResponse(): Response });
+    expect(refused?.status).toBe(403);
+    expect(await refused!.getResponse().json()).toMatchObject({ code: 'grant_exceeds_own_access', action: 'member.super_admin.grant' });
+
+    const targetOwner = { userId: OWNER_B, accountId: TARGET_ACCOUNT, credential: { kind: 'jwt' as const }, ctx: {} };
+    await expect(assertMayBringAgentsInto(targetOwner)).resolves.toBeUndefined();
+    const [project] = await db.select().from(projects).where(eq(projects.projectId, PROJECT_ID));
+    expect(project?.accountId).toBe(SOURCE_ACCOUNT);
   });
 
   test('refuses a same-account transfer and a missing target', async () => {

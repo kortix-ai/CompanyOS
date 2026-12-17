@@ -61,6 +61,7 @@ const {
   isImpersonatingAccount,
   isImpersonationBlockedAccount,
   isImpersonationForbiddenPath,
+  sessionCreateSharesBeyondCreator,
   setImpersonationContext,
 } = realImpersonation;
 
@@ -178,6 +179,22 @@ const DURABLE_ACCESS_PATHS = [
   // Deciding a grant request runs the granting route in-process.
   '/v1/projects/p1/grant-requests/r1/decide',
   '/v1/workspaces/p1/grant-requests/r1/decide',
+  // Every channel write binds an external workspace, address or user that keeps reaching the account: the OAuth
+  // completion, email inboxes and installation, and the allowed-user lists, besides the manual connect.
+  '/v1/projects/p1/channels/slack/oauth/complete',
+  '/v1/projects/p1/channels/teams/oauth/complete',
+  '/v1/workspaces/p1/channels/discord/oauth/complete',
+  '/v1/projects/p1/channels/email/inboxes',
+  '/v1/projects/p1/channels/email/installation',
+  '/v1/projects/p1/channels/discord/allowed-users',
+  '/v1/workspaces/p1/channels/telegram/allowed-users/u1',
+  // The model policy beside the model defaults: which models the workspace may use, and the gateway's routing.
+  '/v1/projects/p1/model-access',
+  '/v1/workspaces/p1/model-access',
+  '/v1/projects/p1/model-enablement',
+  '/v1/workspaces/p1/model-enablement',
+  '/v1/projects/p1/gateway/routing-policy',
+  '/v1/workspaces/p1/gateway/routing-policy',
   // Drive access: Files shares with agents and config shares with people, teams and agents.
   '/v1/drives/d1/access',
   '/v1/drives/d1/access/g1',
@@ -378,6 +395,10 @@ describe('decideImpersonation', () => {
       '/v1/accounts/tokens',
       '/v1/accounts/33333333-3333-4333-8333-333333333333/iam/service-accounts',
       '/v1/tunnel/connections',
+      '/v1/projects/p1/channels',
+      '/v1/projects/p1/channels/discord/allowed-users',
+      '/v1/projects/p1/model-access',
+      '/v1/workspaces/p1/gateway/routing-policy',
     ]) {
       expect(decide({ path, method: 'GET' })).toEqual({
         ok: true,
@@ -927,5 +948,24 @@ describe('applyImpersonation', () => {
     const out = await run({ header: GRANT, method: 'POST' });
     expect(out.ok).toBe(true);
     expect(state.handlerRan).toBe(1);
+  });
+});
+
+// POST /sessions files a session into a Space or a session group, forks one (the fork lands in its source's Space) or
+// starts a child (it reads its parent's Space): each shares the session past the hour, as PUT /sessions/:id/group does.
+describe('sessionCreateSharesBeyondCreator', () => {
+  test('a create that names a Space, a group, a fork source or a parent, or asks for wider sharing, shares the session', () => {
+    for (const body of [{ space_id: 'sp1' }, { group_id: 'g1' }, { fork_from_session_id: 's1' }, { parent_session_id: 's1' }]) {
+      expect([body, sessionCreateSharesBeyondCreator({ body })]).toEqual([body, true]);
+    }
+    expect(sessionCreateSharesBeyondCreator({ body: {}, visibility: 'project' })).toBe(true);
+    expect(sessionCreateSharesBeyondCreator({ body: {}, visibility: 'restricted' })).toBe(true);
+  });
+
+  test("a private create in no Space shares nothing; a trigger's run is the trigger's choice, not the operator's", () => {
+    expect(sessionCreateSharesBeyondCreator({ body: {} })).toBe(false);
+    expect(sessionCreateSharesBeyondCreator({ body: { space_id: null, group_id: null, prompt: 'hi' }, visibility: 'private' })).toBe(false);
+    expect(sessionCreateSharesBeyondCreator({ body: { space_id: 'sp1' }, visibility: 'project', source: 'trigger:manual' })).toBe(false);
+    expect(sessionCreateSharesBeyondCreator({ body: { group_id: 'g1' }, source: 'ui' })).toBe(true);
   });
 });

@@ -1554,6 +1554,10 @@ flow(
       "GET /v1/workspaces/:projectId/apps",
       "GET /v1/accounts/:accountId",
       "POST /v1/workspaces/:projectId/artifacts",
+      "POST /v1/workspaces/:projectId/sessions",
+      "PUT /v1/workspaces/:projectId/model-access",
+      "GET /v1/workspaces/:projectId/model-access",
+      "POST /v1/workspaces/:projectId/channels/slack/oauth/complete",
     ],
   },
   async (ctx) => {
@@ -1625,6 +1629,26 @@ flow(
         { params: { projectId }, ...asActing() },
       );
       r.status(403).body().has("$.code", "impersonation_invalid");
+    });
+    // Filing a session into a Space or a group, a fork and a child each share the session past the hour.
+    await ctx.step("acting-as CANNOT start a session in a Space or a group, a fork or a child → 403 impersonation_invalid", async () => {
+      for (const body of [
+        { group_id: crypto.randomUUID() },
+        { space_id: crypto.randomUUID() },
+        { fork_from_session_id: sessionId },
+        { parent_session_id: sessionId },
+      ]) {
+        const r = await admin.post("/v1/workspaces/:projectId/sessions", body, { params: { projectId }, ...asActing() });
+        r.status(403).body().has("$.code", "impersonation_invalid");
+      }
+    });
+    // The model policy and the channels outlive the hour: writes refused, reads open.
+    await ctx.step("acting-as CANNOT change the model access or complete a channel's OAuth → 403 impersonation_invalid; reading the model access → 200", async () => {
+      (await admin.put("/v1/workspaces/:projectId/model-access", { disabled_models: [] }, { params: { projectId }, ...asActing() }))
+        .status(403).body().has("$.code", "impersonation_invalid");
+      (await admin.post("/v1/workspaces/:projectId/channels/slack/oauth/complete", { code: "x", state: "y" }, { params: { projectId }, ...asActing() }))
+        .status(403).body().has("$.code", "impersonation_invalid");
+      (await admin.get("/v1/workspaces/:projectId/model-access", { params: { projectId }, ...asActing() })).status(200);
     });
     await ctx.step("without the header, the same admin still sees nothing → 403 workspace_access_denied", async () => {
       (await admin.get("/v1/workspaces/:projectId/sessions", { params: { projectId } })).status(403).body().has("$.code", "workspace_access_denied");

@@ -26,7 +26,7 @@ import { db } from '../shared/db';
 import * as database from '../shared/db';
 import { recordAuditEvent } from '../shared/audit';
 import { IMPERSONATION_INVALID_CODE, isImpersonatingAccount } from '../shared/impersonation';
-import { assertAuthorized, type Obj } from './authorize';
+import { assertAuthorized, authorize, type Obj } from './authorize';
 import { loadSystemRoles, loadPermissionCatalog, type ObjectType, type ScopeType } from './catalog';
 import {
   invalidateIamCacheForGroup,
@@ -1139,6 +1139,8 @@ export async function assertRoleChangeKeepsAgentRoles(writer: Writer, accountId:
 
 /** Error code: a session that acts as an agent asked to grant, change or revoke an agent's role, a person's step. */
 export const AGENT_ROLE_PERSON_ONLY = 'agent_role_person_only';
+/** `agent-default` given to a principal that is no agent's service account (400). */
+export const AGENT_DEFAULT_AGENTS_ONLY = 'agent_default_agents_only';
 
 /** True when `writer` acts as a service account: a governed or activated agent session, an agent or bot key, a `kortix_sa_` bearer. */
 function actsAsServiceAccount(writer: Actor): boolean {
@@ -1168,7 +1170,9 @@ function agentRoleWrite<T>(accountId: string, row: { principalType: string; obje
  *     writer to hold every action an agent may hold, the rule of leaving
  *     kortix.yaml with no agent in its agents map (403 `grant_exceeds_own_access`).
  * A role row of a service account that is no agent (a bot, whose authority is
- * exactly its rows), an object grant, and `SYSTEM_ACTOR` ask nothing here.
+ * exactly its rows), an object grant, and `SYSTEM_ACTOR` ask nothing more here,
+ * except that `agent-default` goes only to an agent (400
+ * `agent_default_agents_only` for anyone else, every writer).
  */
 async function assertAgentRoleWrite(
   writer: Writer,
@@ -1178,13 +1182,33 @@ async function assertAgentRoleWrite(
   /** The write gives the agent `agent-default`, the default reach: only a writer who holds every agent action may. */
   givesDefault = false,
 ): Promise<void> {
-  if (writer === SYSTEM_ACTOR || row.objectType !== null || row.principalType !== 'service_account') return;
-  const [agent] = await db
-    .select({ projectId: serviceAccounts.projectId, agentName: serviceAccounts.agentName })
-    .from(serviceAccounts)
-    .where(and(eq(serviceAccounts.serviceAccountId, row.principalId), eq(serviceAccounts.accountId, accountId)))
-    .limit(1);
-  if (!agent?.agentName || !agent.projectId) return;
+  if (row.objectType !== null) return;
+  const [agent] =
+    row.principalType === 'service_account'
+      ? await db
+          .select({ projectId: serviceAccounts.projectId, agentName: serviceAccounts.agentName })
+          .from(serviceAccounts)
+          .where(and(eq(serviceAccounts.serviceAccountId, row.principalId), eq(serviceAccounts.accountId, accountId)))
+          .limit(1)
+      : [];
+  if (!agent?.agentName || !agent.projectId) {
+    // `agent-default` names an agent's default reach. On anyone else it grants nothing (iam/authorize.ts skips it),
+    // and its exclusivity would end their other roles: refused, for every writer.
+    if (givesDefault) {
+      throw new HTTPException(400, {
+        message: AGENT_DEFAULT_AGENTS_ONLY,
+        res: new Response(
+          JSON.stringify({
+            error: 'The role Default for agents is the default reach of an agent: give it only to an agent\'s service account. Pick another role for a person, a team or a service account that is no agent.',
+            code: AGENT_DEFAULT_AGENTS_ONLY,
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        ),
+      });
+    }
+    return;
+  }
+  if (writer === SYSTEM_ACTOR) return;
   if (actsAsServiceAccount(writer)) {
     refuseRow(
       AGENT_ROLE_PERSON_ONLY,
@@ -1238,6 +1262,28 @@ export async function assertMayLeaveAgentWithoutRole(writer: Writer, projectId: 
 }
 
 /**
+ * A transfer makes the workspace the target account's one workspace, and an
+ * agent of a workspace that is its account's one acts on that account: an
+ * agent at the default reach (`agent-default`, or no role where the member
+ * fallback does not apply, My Kortix always) then holds every account action
+ * an agent may hold there. So the caller must hold each of them in the target
+ * account (of the built-in roles, `owner`), else 403
+ * `grant_exceeds_own_access` names the first one missing. The project actions
+ * of the ceiling stay on the same workspace, so they are not asked here.
+ */
+export async function assertMayBringAgentsInto(target: Actor): Promise<void> {
+  for (const action of AGENT_DEFAULT_CEILING) {
+    const verdict = await authorize(target, action);
+    if (verdict.allowed || verdict.reason === 'project_target_required') continue;
+    throw buildDenialError(
+      action,
+      'grant_exceeds_own_access',
+      `You do not hold ${toWorkspaceAction(action)} in the target account, so you cannot move this workspace there: its agents act on the account that holds it, and an agent at the default reach holds every action an agent may hold. Ask an owner of the target account to move it.`,
+    );
+  }
+}
+
+/**
  * `agent-default` is exclusive on an agent (AD86): after `kept` (an
  * objectless row of an agent's service account) is written, a `kept` of
  * `agent-default` ends the agent's other role rows, and any other `kept`
@@ -1255,6 +1301,20 @@ async function keepAgentDefaultExclusive(writer: Writer, accountId: string, kept
       (keptIsDefault || (row.roleIsSystem && row.roleKey === AGENT_DEFAULT_ROLE_KEY)),
   );
   if (gone.length === 0) return 0;
+  // Ending a role is a revoke: the writer may assign each role that goes (`revokeAssignment` asks the same). The
+  // `agent-default` rows another role replaces only narrow the agent to what the writer just gave it.
+  if (keptIsDefault) {
+    for (const row of gone) {
+      await assertWriterMayAssign(
+        writer,
+        accountId,
+        { roleId: row.roleId, key: row.roleKey, scopeType: row.scopeType as ScopeType, isSystem: row.roleIsSystem },
+        row.scopeType as ScopeType,
+        row.scopeId,
+        row.objectType,
+      );
+    }
+  }
   await db.delete(roleAssignments).where(inArray(roleAssignments.assignmentId, gone.map((row) => row.assignmentId)));
   for (const row of gone) await audit(writer, accountId, 'iam.assignment.revoked', row.assignmentId, describe(row, row.roleKey), null);
   return gone.length;

@@ -508,6 +508,28 @@ describe.if(hasDatabase)('AD86: the agent-default role', () => {
     expect(await rolesOf(solo)).toEqual(['manager']);
   });
 
+  test("agent-default is an agent's role: given to a service account that is no agent (a bot) or to a person → 400 agent_default_agents_only, and the bot's other roles stay", async () => {
+    const bot = await insertServiceAccount(FLAG_PROJECT_ACCOUNT, FLAG_PROJECT, null);
+    const scope = { type: 'project' as const, id: FLAG_PROJECT };
+    await raw(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                  select ${FLAG_PROJECT_ACCOUNT}, 'service_account', ${bot}, role_id, 'project', ${FLAG_PROJECT}
+                    from kortix.roles where account_id is null and key = 'manager' and scope_type = 'project'`);
+    // Given to a bot, agent-default grants nothing and would only end the bot's other roles: refused for every writer.
+    for (const writer of [FLAG_MANAGER, FLAG_OWNER]) {
+      const refused = await assignRole(actorForUser(writer, FLAG_PROJECT_ACCOUNT), FLAG_PROJECT_ACCOUNT, {
+        principal: { type: 'service_account', id: bot },
+        roleKey: AGENT_DEFAULT_ROLE_KEY,
+        scope,
+      }).then(() => null, (error: unknown) => error as { status: number; getResponse(): Response });
+      expect(refused?.status).toBe(400);
+      expect(await refused!.getResponse().json()).toMatchObject({ code: 'agent_default_agents_only' });
+    }
+    expect(await rolesOf(bot)).toEqual(['manager']);
+    await expect(
+      assignRole(actorForUser(FLAG_OWNER, FLAG_PROJECT_ACCOUNT), FLAG_PROJECT_ACCOUNT, { principal: { type: 'user', id: FLAG_MANAGER }, roleKey: AGENT_DEFAULT_ROLE_KEY, scope }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
   test("the path_access switch's backfill: every agent with no role gets agent-default, an agent-default row beside a role goes, the workspace is marked; the job then leaves it alone", async () => {
     const account = crypto.randomUUID();
     const project = crypto.randomUUID();

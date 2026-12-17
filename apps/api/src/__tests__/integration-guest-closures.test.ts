@@ -1088,6 +1088,52 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     expect((await authorize(guest, 'project.file.read', project)).allowed).toBe(true);
   });
 
+  test('B5 beside AD88: a guest prompting a session of a manager-role agent gets the guest allow-list; the role ceiling never widens it', async () => {
+    // The widest role an agent holds is a workspace role (B5: an account role for an agent is 400): `manager`.
+    const CHIEF_SA = crypto.randomUUID();
+    const own = crypto.randomUUID();
+    const guestRun = crypto.randomUUID();
+    await db.insert(serviceAccounts).values({ serviceAccountId: CHIEF_SA, accountId: sole.account_id, projectId: sole.project_id, agentName: 'chief', name: 'chief', secretHash: `guest-closures-${CHIEF_SA}`, publicPrefix: `kortix_sa_${CHIEF_SA.slice(0, 6)}` });
+    await assignRole(SYSTEM_ACTOR, sole.account_id, { principal: { type: 'service_account', id: CHIEF_SA }, roleKey: 'manager', scope: { type: 'project', id: sole.project_id } });
+    await assignRole(SYSTEM_ACTOR, sole.account_id, { principal: { type: 'user', id: GUEST }, roleKey: 'agent-user', scope: { type: 'project', id: sole.project_id }, object: { type: 'agent', id: 'chief' } });
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'private' as const, metadata: {}, agentName: 'chief' };
+    await db.insert(projectSessions).values([
+      { ...base, sessionId: own, branchName: own, createdBy: MEMBER },
+      { ...base, sessionId: guestRun, branchName: guestRun, createdBy: GUEST },
+    ]);
+    clearAuthorizeCaches();
+    const actorIn = async (userId: string, sessionId: string) => {
+      const minted = await createAccountToken({ accountId: sole.account_id, userId, projectId: sole.project_id, sessionId, serviceAccountId: CHIEF_SA, onBehalfOfUserId: userId, name: 'guest-closures-chief', agentGrant: { agent: 'chief', permissions: 'all', connectors: [], env: 'all' } as never });
+      return actorForToken(userId, sole.account_id, minted.tokenId, { sessionId });
+    };
+    const project = { type: 'project', id: sole.project_id } as const;
+    try {
+      // A member's session of the agent: its manager role reaches a secret write.
+      expect((await authorize(await actorIn(MEMBER, own), 'project.secret.write', project)).allowed).toBe(true);
+      // The guest prompts a session of the same agent: the guest allow-list decides, the role does not widen it.
+      const guest = await actorIn(GUEST, guestRun);
+      expect((await authorize(guest, 'project.secret.write', project)).reason).toBe('guest_boundary');
+      expect((await authorize(guest, 'project.trigger.create', project)).reason).toBe('guest_boundary');
+      // An action on the allow-list that the role also gives stays allowed: the stricter of the two, not a blanket no.
+      expect((await authorize(guest, 'project.session.read', project)).allowed).toBe(true);
+      // B5's `agent-default` (the reach of an agent with no role: every agent action) widens nothing for the guest either.
+      await db.delete(roleAssignments).where(eq(roleAssignments.principalId, CHIEF_SA));
+      await assignRole(SYSTEM_ACTOR, sole.account_id, { principal: { type: 'service_account', id: CHIEF_SA }, roleKey: 'agent-default', scope: { type: 'project', id: sole.project_id } });
+      clearAuthorizeCaches();
+      // A token reads its activation when it is minted: a new one for each role the agent holds.
+      const underDefault = await actorIn(GUEST, guestRun);
+      expect((await authorize(await actorIn(MEMBER, own), 'project.secret.write', project)).allowed).toBe(true);
+      expect((await authorize(underDefault, 'project.secret.write', project)).reason).toBe('guest_boundary');
+      expect((await authorize(underDefault, 'project.session.read', project)).allowed).toBe(true);
+    } finally {
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, [own, guestRun]));
+      await db.delete(roleAssignments).where(eq(roleAssignments.principalId, CHIEF_SA));
+      await db.delete(roleAssignments).where(and(eq(roleAssignments.objectType, 'agent'), eq(roleAssignments.objectId, 'chief')));
+      await db.delete(serviceAccounts).where(eq(serviceAccounts.serviceAccountId, CHIEF_SA));
+      clearAuthorizeCaches();
+    }
+  });
+
   test('Strix review 11, the one predicate: each way a guest stands in a member\'s session puts it under the allow-list, the guest gone too (sticky); a member\'s session with no guest does not', async () => {
     const TEAM = crypto.randomUUID();
     const SPACE = crypto.randomUUID();
@@ -1678,7 +1724,10 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
     for (const action of ['project.members.manage', 'project.members.read', 'project.settings.write']) {
       expect({ action, allowed: (await authorize(guest, action, project)).allowed }).toEqual({ action, allowed: false });
     }
-    expect((await authorize(guest, 'account.read', { type: 'account' })).allowed).toBe(true);
+    // B5: an agent's service account holds no account role (its `admin` row grants nothing), so even `account.read`,
+    // on the guest allow-list, is refused: the stricter of the two. A project read the guest holds stays allowed.
+    expect((await authorize(guest, 'account.read', { type: 'account' })).allowed).toBe(false);
+    expect((await authorize(guest, 'project.read', project)).allowed).toBe(true);
     // Writes are absent from the guest allow-list (Strix review 11): the repository write too.
     expect((await authorize(guest, 'project.file.write', project)).reason).toBe('guest_boundary');
     // ops is not shared with the guest: its reads are the guest's, and a guest reads no repository.

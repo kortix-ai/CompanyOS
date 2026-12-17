@@ -65,6 +65,7 @@ import {
   connectors,
   projectSecrets,
   projectSessionGrants,
+  roleAssignments,
   projectSessionGroupMembers,
   projectSessionGroups,
   projectSessions,
@@ -101,7 +102,7 @@ import { resolveSessionConnectorConnectionOutcome } from '../projects/lib/sessio
 import { principalMayUseConnector } from '../connectors/principal-access';
 import { flushAuditEvents, recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
-import { sessionGroupOf, sessionSpaceFolder } from '../drives/service';
+import { ensureProjectDrive, planSessionDrives, sessionGroupOf, sessionSpaceFolder, setFolderGrant } from '../drives/service';
 import { insertIntoView } from './helpers/compat-views';
 import { removeSeeded, seedProject, type SeededProject } from './helpers/integration-fixtures';
 
@@ -1092,6 +1093,41 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
       await db.delete(projectSessionGroups).where(eq(projectSessionGroups.groupId, SPACE));
       await db.delete(accountGroupMembers).where(eq(accountGroupMembers.groupId, TEAM));
       await db.delete(accountGroups).where(eq(accountGroups.groupId, TEAM));
+    }
+  });
+
+  test("Strix review 11: the folders an agent was given mount in a session a guest reaches only when that agent is shared with the guest", async () => {
+    const drive = await ensureProjectDrive(sole.account_id, sole.project_id);
+    const SALES = '/Synthetic sales';
+    const SCOUTING = '/Synthetic scouting';
+    const grantIds = [
+      await setFolderGrant({ drive, path: SALES, principal: { type: 'agent', id: WORKER_SA }, level: 'write', grantedBy: OWNER, source: 'manual' }),
+      await setFolderGrant({ drive, path: SCOUTING, principal: { type: 'agent', id: SCOUT_SA }, level: 'write', grantedBy: OWNER, source: 'manual' }),
+    ];
+    const ids = { plain: crypto.randomUUID(), worker: crypto.randomUUID(), scout: crypto.randomUUID() };
+    const base = { accountId: sole.account_id, projectId: sole.project_id, visibility: 'private' as const, metadata: {}, createdBy: MEMBER };
+    await db.insert(projectSessions).values([
+      { ...base, sessionId: ids.plain, branchName: ids.plain, agentName: 'worker' },
+      { ...base, sessionId: ids.worker, branchName: ids.worker, agentName: 'worker' },
+      { ...base, sessionId: ids.scout, branchName: ids.scout, agentName: 'scout' },
+    ]);
+    await db.insert(projectSessionGrants).values([
+      { sessionId: ids.worker, principalType: 'member', principalId: GUEST },
+      { sessionId: ids.scout, principalType: 'member', principalId: GUEST },
+    ]);
+    const mounted = async (sessionId: string, agentName: string) =>
+      (await planSessionDrives({ accountId: sole.account_id, projectId: sole.project_id, sessionId, bootingUserId: MEMBER, agentName, slots: 16 })).mounts.map((m) => m.path);
+    try {
+      // The member's own worker session: worker's folder mounts.
+      expect(await mounted(ids.plain, 'worker')).toContain(SALES);
+      // Shared with the guest, who was never given worker: nothing of worker mounts.
+      expect(await mounted(ids.worker, 'worker')).not.toContain(SALES);
+      // scout is shared with the guest by name: scout stands in for them, and its folder mounts.
+      expect(await mounted(ids.scout, 'scout')).toContain(SCOUTING);
+    } finally {
+      await db.delete(projectSessionGrants).where(inArray(projectSessionGrants.sessionId, Object.values(ids)));
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, Object.values(ids)));
+      await db.delete(roleAssignments).where(inArray(roleAssignments.assignmentId, grantIds));
     }
   });
 

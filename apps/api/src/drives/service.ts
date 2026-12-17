@@ -1768,9 +1768,15 @@ export async function planSessionDrives(input: {
   const { accountId, projectId, sessionId, agentName } = input;
   const drive = await ensureProjectDrive(accountId, projectId);
   const session = await sessionFacts(sessionId, input.lock === true);
+  // AD88 (Strix review 11): a session a guest reaches resolves as the guest (iam/authorize.ts `guestChainOf`). It is
+  // nobody's personal session, and what its agent was given (the agent's folders, its own folder, its Bot's folder,
+  // the project folder) mounts only while that agent stands in for every guest of the chain.
+  const { guestChainOf, guestVerdictOf } = await import('../iam/authorize');
+  const chain = await guestChainOf({ accountId, projectId, sessionId, callerIds: [input.bootingUserId] });
+  const guestAlone = chain.marked && (await guestVerdictOf(chain, accountId, projectId, { name: agentName })).alone;
   // A Bot session (its chat or a child it started) mounts the Bot's folder and never a person's own.
   const botFolder = await botFolderOfSession(projectId, sessionId);
-  const personal = !botFolder && isPersonalSession(session, input.bootingUserId);
+  const personal = !botFolder && !chain.marked && isPersonalSession(session, input.bootingUserId);
   // Someone who left the account takes nothing of it into a session.
   const owner = personal && (await inAccount(session!.createdBy!, accountId)) ? session!.createdBy! : null;
   let grants = await listFolderGrants(drive);
@@ -1781,7 +1787,7 @@ export async function planSessionDrives(input: {
   // `shared_drives` off: no folder mounts through the agent, only the person's own (and a private channel's).
   // The one read of the project row answers both flags: with `config_volume` off it is the statement the plan always ran.
   const [{ state, agentId }, groupIds, channelFolder, privateChannelFolders, channelSpaceFolder, groupFolder] = await Promise.all([
-    projectDriveState(projectId).then(async (s) => ({ state: s, agentId: s.sharedDrives ? await agentServiceAccountId(accountId, projectId, agentName) : null })),
+    projectDriveState(projectId).then(async (s) => ({ state: s, agentId: s.sharedDrives && !guestAlone ? await agentServiceAccountId(accountId, projectId, agentName) : null })),
     owner ? groupIdsOf(owner, accountId) : Promise.resolve(new Set<string>()),
     sessionPrivateChannelFolder(sessionId),
     projectPrivateChannelFolders(projectId),
@@ -1792,10 +1798,10 @@ export async function planSessionDrives(input: {
   const spaceFolder = channelSpaceFolder ?? groupFolder;
   // With `kortix_v2_ux` on, the agent's own folder (`/Agents/<agent>`): its Bot chat's agent, else the
   // nearest primary agent on its spawn chain, unless its switch is off (drives/agent-folder.ts).
-  const agentFolder = state.kortixBot ? await sessionAgentFolder(projectId, sessionId) : null;
+  const agentFolder = state.kortixBot && !guestAlone ? await sessionAgentFolder(projectId, sessionId) : null;
   const own = owner ? personalFolderFor(grants, owner) : null;
   // The project folder: by path, at the level the session's repository access gives it (drives/project-folder.ts).
-  const projectLevel = session && projectFolderLive(state) ? await sessionProjectFolderLevel({ accountId, projectId, sessionId, session }) : null;
+  const projectLevel = session && !guestAlone && projectFolderLive(state) ? await sessionProjectFolderLevel({ accountId, projectId, sessionId, session }) : null;
   const projectFolder = projectLevel ? { path: PROJECT_FOLDER_DIR, level: projectLevel, priority: PROJECT_FOLDER_MOUNT_PRIORITY } : null;
   // `path_access` on: the person narrowed their own folder for this session (AD24, drives/own-files.ts); their memory
   // folder stays (`withOwnMemory`), and so does the goal's folder for a session of that goal (`withGoalFolder`).
@@ -1813,7 +1819,8 @@ export async function planSessionDrives(input: {
   // no grant anyone made in it is a candidate: it mounts only as `projectFolder`.
   const { projectFolderMade, pathAccess } = state;
   const candidates = sessionMountCandidates(grants, {
-    agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, spaceFolder, projectFolder, botFolder, agentFolder,
+    agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, spaceFolder, projectFolder,
+    botFolder: guestAlone ? null : botFolder, agentFolder,
     ...(picks ? { ownPicks: picks.folders } : {}),
   });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);

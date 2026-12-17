@@ -249,7 +249,8 @@ describe('a workspace that started closed (AD55)', () => {
     };
     expect(await listedFor(w)).toEqual([roleId!]);
     expect(await listedFor((await fx.myKortixSession(w, w.owner)).bearer)).toEqual([roleId!]);
-    expect(await listedFor(await reached(w.owner))).toEqual([]);
+    // A reached one reads nothing at its person's level (AD85): no workspace row reads /Config here, so its view is 404.
+    expect((await call(await reached(w.owner), 'GET', `/v1/drives/${driveId}/access?path=/Config`)).status).toBe(404);
 
     // A role row at read: the person reads and lists by it in Files; a reached session reads by the workspace's rows
     // only (AD85), never by its person's role.
@@ -263,6 +264,18 @@ describe('a workspace that started closed (AD55)', () => {
     };
     expect(await inFiles(fx.as(w, plain.bearer))).toEqual([true, ['/Config/commands/report.md']]);
     expect(await inFiles(plainReached)).toEqual([false, []]);
+    // The access view of that folder, once the workspace row reads it: the owner sees the role's rows; a reached session
+    // of the owner sees the workspace's row alone, at the level that row gives.
+    await setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path: '/Config/commands', principal: { type: 'project', id: w.projectId }, level: 'read', source: 'manual', grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const viewOf = async (as: Workspace) => {
+      const r = await call(as, 'GET', `/v1/drives/${driveId}/access?path=${encodeURIComponent('/Config/commands')}`);
+      expect(r.status).toBe(200);
+      const rows = (r.body.general as Array<{ principalType: string; level: string }>).map((g) => `${g.principalType}:${g.level}`).sort();
+      return [r.body.access, rows];
+    };
+    expect(await viewOf(w)).toEqual(['manage', ['role:list', 'role:read', 'workspace:read']]);
+    expect(await viewOf(await reached(w.owner))).toEqual(['read', ['workspace:read']]);
   });
 
   test("a person reads through an agent only what the agent reads under its own rules: a workspace rule that blocks or asks its file read, or the agent turned off, reads nothing through it (AD83)", async () => {

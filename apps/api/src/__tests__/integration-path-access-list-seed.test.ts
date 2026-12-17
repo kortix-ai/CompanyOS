@@ -267,5 +267,10 @@ describe('the default "Can list" rows (AD82)', () => {
     const grantedActor = { userId: person.userId, accountId: w.accountId, credential: await tokenCredential(granted.tokenId, w.accountId, null), ctx: {} };
     expect(grantedActor.credential.kind).toBe('pat');
     expect(await usableDriveAgents(grantedActor, w.projectId, { person: true })).toEqual([]);
+    // Over HTTP it reaches no Files at all: it acts for its agent grant, and no session scopes it. The person's own token does.
+    const filesRoot = (bearer: string) => call(fx.as(w, bearer), 'GET', `/v1/drives/${drive.driveId}/files?path=/`);
+    expect((await filesRoot(granted.secretKey)).status).toBe(404);
+    const own = await createAccountToken({ accountId: w.accountId, userId: person.userId, projectId: w.projectId, name: 'synthetic-person-token' });
+    expect((await filesRoot(own.secretKey)).status).toBe(200);
   });
 });

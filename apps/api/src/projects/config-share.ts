@@ -146,11 +146,13 @@ export async function configShareView(actor: Actor, projectId: string, tree: str
     objectRuleFor(actor, projectId, 'skill'),
   ]);
   const all = rows.grants;
-  const generalRows = rows.general.filter((r) => pathWithinFolder(at, r.path));
+  // A borrowed session another person reaches acts for no one person (AD85, iam/path-access.ts `withGeneralAccess`):
+  // the workspace's rows only, and no owner or admin.
+  const seen = (r: { path: string; audience: string }) => pathWithinFolder(at, r.path) && (!principal.othersReach || r.audience === 'workspace');
+  const generalRows = rows.general.filter(seen);
   const general = generalOn ? { action, ...generalLegacyOf(generalRows, at) } : ruleGeneral;
-  // AD82: the "Can list" rows show beside the others; they give no level, so `general` above leaves them out. A borrowed
-  // session another person reaches lists by the workspace's rows only (AD85, iam/path-access.ts `withGeneralAccess`).
-  const listedRows = rows.listed.filter((r) => pathWithinFolder(at, r.path) && (!principal.othersReach || r.audience === 'workspace'));
+  // AD82: the "Can list" rows show beside the others; they give no level, so `general` above leaves them out.
+  const listedRows = rows.listed.filter(seen);
   const seeded = pathAccessSeedOf(row.metadata) !== null;
   const may = (a: string) => (a === action && writes.allowed) || (a === PROJECT_ACTIONS.PROJECT_FILE_READ && reads.allowed);
   // The read scope (projects/lib/project-resources.ts): the agent or the skill a path belongs to, by name.
@@ -158,7 +160,7 @@ export async function configShareView(actor: Actor, projectId: string, tree: str
   const raw = configShareLevel(at, root, may, { ...principal, seeded }, { closed, holdsClosed: holdsClosedAgents(at, agents.everyUsable) });
   // A session that acts as its person (My Kortix) reads at most (OQ1).
   const level: PathLevel = principal.kind === 'borrowed' && raw !== 'none' ? 'read' : raw;
-  const ownerOrAdmin = role === 'owner' || role === 'admin';
+  const ownerOrAdmin = !principal.othersReach && (role === 'owner' || role === 'admin');
   // A workspace key changes who reaches a path only where its scope holds the path's write action.
   const inScope = !principal.keyScopes || keyScopeAllows(principal.keyScopes, action);
   return {

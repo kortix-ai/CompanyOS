@@ -18,7 +18,7 @@ import { claimRequestAnswer, requestDeadlineSignal } from '../middleware/request
 import { isHumanCaller } from '../connectors/share';
 import { actorFor } from '../middleware/actor';
 import { usableDriveAgents } from './agent-drives';
-import { adminRuleReaches } from './caller-grants';
+import { adminRuleReaches, agentGrantWithoutSession } from './caller-grants';
 import { agentOwnFolder } from './agent-folder';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { pathAccessSwitch } from '../feature-flags/registry';
@@ -404,6 +404,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   if (scoped) return sessionCallerOn(drive, project, userId, scoped.sessionId, scoped.session);
   const bound = callerKortixSessionId(c);
   const actor = await actorFor(c, drive.accountId);
+  if (await agentGrantWithoutSession(actor ?? null, bound)) fail(404, 'Files not found');
   const human = isHumanCaller({ credentialKind: actor?.credential.kind, boundSessionId: bound });
   // The project folder follows the rights the repository routes ask of this credential.
   const projectRights = (action: ProjectFolderRight) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action);

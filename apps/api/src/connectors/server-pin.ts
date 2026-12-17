@@ -28,8 +28,15 @@
  *   change that leaves the server alone (a rename, a policy, access) approves
  *   nothing. A base that does not parse approves nothing.
  *
+ * A change that binds a secret approves that secret only, on the servers
+ * the stored row holds and the ones the change itself names; a server move
+ * approves no secret binding (Strix review 18).
+ *
  * Origins are read as a URL parser reads them (`https:host` is
- * `https://host`). Any other sync keeps the stored server, actions and hash,
+ * `https://host`). A Postman request whose scheme or host is a variable
+ * (`{{proto}}://host`, `https://{{host}}`, `{{baseUrl}}/path`) names no server
+ * a person can approve, so a credential is never added or moved to one
+ * (Strix review 18). Any other sync keeps the stored server, actions and hash,
  * and says why on the row (`last_error`); a new connector is not added. Kortix's
  * own connectors (`kortix`, the toolbox) and the providers whose server Kortix
  * decides (Composio, channels, computers, Apps) are out of scope.
@@ -46,12 +53,14 @@ import type { NormalizedAction } from './types';
 
 /**
  * What one sync may apply for one connector: the exact origins a person's
- * change names for it ({@link approvalOfChange}). A spec document's servers
- * are not among them: the sync reads the document at the head, which can
- * change after the person saved (Strix review 17).
+ * change names for it ({@link approvalOfChange}), and the secret it binds. A
+ * spec document's servers are not among them: the sync reads the document at
+ * the head, which can change after the person saved (Strix review 17).
  */
 export interface SlugApproval {
   readonly origins: ReadonlySet<string>;
+  /** The secret name (upper case) the change binds, which the before did not bind; null: none (Strix review 18). */
+  readonly binds: string | null;
 }
 
 /** The server moves a person approved in one sync ({@link approves}). */
@@ -75,7 +84,27 @@ export function originOf(value: unknown): string | null {
   }
 }
 
-const origins = (values: unknown[]): string[] => [...new Set(values.map(originOf).filter((o): o is string => o !== null))];
+/** The key of a server named through a Postman variable: it equals no origin, and nothing approves it (Strix review 18). */
+const VARIABLE_SERVER = 'variable:';
+
+/** A URL's scheme and host part: the text before its path, query or fragment. */
+function serverPartOf(value: string): string {
+  // The text up to the first `:` before any path, and its slashes: `https://`, `https:`, `{{proto}}://`.
+  const scheme = /^[^/\\?#:]*:[\\/]*/.exec(value)?.[0] ?? '';
+  const rest = value.slice(scheme.length);
+  const end = rest.search(/[/\\?#]/);
+  return scheme + (end < 0 ? rest : rest.slice(0, end));
+}
+
+/** The server a call target reaches: its origin, a {@link VARIABLE_SERVER} key when its scheme or host is a variable, null when it names none. */
+function serverOf(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const server = serverPartOf(value.trim());
+  return server.includes('{{') ? `${VARIABLE_SERVER}${server.toLowerCase()}` : originOf(value);
+}
+
+const origins = (values: unknown[]): string[] => [...new Set(values.map(serverOf).filter((o): o is string => o !== null))];
+const shown = (origin: string): string => (origin.startsWith(VARIABLE_SERVER) ? origin.slice(VARIABLE_SERVER.length) : origin);
 
 /** The origins a spec names itself: its MCP `url`, GraphQL `endpoint`, HTTP `base_url`. A spec document's servers come with its catalog. */
 export function declaredOrigins(spec: Pick<ConnectorSpec, 'url' | 'endpoint' | 'baseUrl'>): string[] {
@@ -106,7 +135,7 @@ export function bindsNewSecret(ex: { authSecret: string | null } | null | undefi
  * Approving a server for one credential does not approve it for another.
  */
 export async function pinnedOrigins(
-  ex: { connectorId: string; providerType: string; authSecret: string | null; config: unknown } | null,
+  ex: StoredConnector | null,
   spec: Pick<ConnectorSpec, 'provider' | 'url' | 'auth'>,
 ): Promise<Set<string> | null> {
   if (!PINNED_PROVIDERS.has(spec.provider) && !(ex && PINNED_PROVIDERS.has(ex.providerType))) return null;
@@ -116,17 +145,42 @@ export async function pinnedOrigins(
   const credentialed =
     Boolean(ex.authSecret || spec.auth.secret) ||
     (await db.select({ id: connectorConnections.connectorId }).from(connectorConnections).where(eq(connectorConnections.connectorId, ex.connectorId)).limit(1)).length > 0;
-  if (!credentialed) return null;
+  return credentialed ? storedOrigins(ex) : null;
+}
+
+/** The stored connector row the pin reads. */
+export type StoredConnector = { connectorId: string; providerType: string; authSecret: string | null; config: unknown };
+
+/** The origins the stored row `ex` calls: its config server and its actions' servers. None for a connector not stored yet. */
+export async function storedOrigins(ex: StoredConnector | null | undefined): Promise<Set<string>> {
+  if (!ex) return new Set();
   const config = (ex.config ?? {}) as Record<string, unknown>;
   const actions = await db.select({ binding: connectorActions.binding }).from(connectorActions).where(eq(connectorActions.connectorId, ex.connectorId));
   return new Set(origins([config.url, config.endpoint, config.baseUrl, config.server, ...actions.flatMap((a) => bindingTargets(a.binding))]));
 }
 
-/** Whether `approval` lets connector `slug` move to every origin of `moved`. */
-export function approves(approval: ServerMoveApproval | undefined, slug: string, moved: readonly string[]): boolean {
+/**
+ * Whether `approval` lets connector `slug` call every origin of `moved`.
+ * `binding`: the secret the sync would bind that the stored row does not
+ * hold, or null. A binding needs a person's change that binds that same
+ * secret, and then covers the servers the stored row holds (`stored`) and the
+ * ones the change names; a server move approves no binding (Strix review 18).
+ * Nothing approves a server named through a variable, not even a person's
+ * Sync.
+ */
+export function approves(
+  approval: ServerMoveApproval | undefined,
+  slug: string,
+  moved: readonly string[],
+  binding: string | null = null,
+  stored: ReadonlySet<string> = new Set(),
+): boolean {
+  if (moved.some((origin) => origin.startsWith(VARIABLE_SERVER))) return false;
   if (approval === 'all') return true;
   const approved = approval?.get(slug);
-  return approved !== undefined && moved.every((origin) => approved.origins.has(origin));
+  if (!approved) return false;
+  if (binding !== null && approved.binds !== binding.toUpperCase()) return false;
+  return moved.every((origin) => approved.origins.has(origin) || (binding !== null && stored.has(origin)));
 }
 
 /** What one connector's spec says about its server: the origins it names, the secret it binds. Null: the entry did not read. */
@@ -143,14 +197,15 @@ export function serverDeclarations(
 }
 
 /**
- * Strix reviews 16 and 17: what a person's change approves, read from the
- * change's own before and after. Per connector, the exact origins the after
- * names that the before did not; a change that binds a secret the before did
- * not approves every origin the connector names for it. Never a spec
- * document's servers. A connector whose server and secret the change leaves
- * alone gets nothing. `before` null (it did not parse) or an entry that did
- * not read approves nothing: a repair does not approve what an earlier
- * unread change put there.
+ * Strix reviews 16, 17 and 18: what a person's change approves, read from
+ * the change's own before and after. Per connector, the exact origins the
+ * after names that the before did not, and the secret the after binds that
+ * the before did not (`binds`). A server the before already named (one
+ * another writer staged) is not approved, also when the change binds a
+ * secret. Never a spec document's servers. A connector whose server and
+ * secret the change leaves alone gets nothing. `before` null (it did not
+ * parse) or an entry that did not read approves nothing: a repair does not
+ * approve what an earlier unread change put there.
  */
 export function approvalOfChange(before: ReadonlyMap<string, ServerDeclaration> | null, after: ReadonlyMap<string, ServerDeclaration>): Map<string, SlugApproval> {
   const out = new Map<string, SlugApproval>();
@@ -158,9 +213,9 @@ export function approvalOfChange(before: ReadonlyMap<string, ServerDeclaration> 
   for (const [slug, next] of after) {
     const prior = before.get(slug);
     if (!next || prior === null) continue;
-    const binds = next.secret !== null && next.secret !== (prior?.secret ?? null);
-    const origins = binds ? [...next.origins] : next.origins.filter((origin) => !(prior?.origins ?? []).includes(origin));
-    if (origins.length > 0) out.set(slug, { origins: new Set(origins) });
+    const binds = next.secret !== null && next.secret !== (prior?.secret ?? null) ? next.secret : null;
+    const origins = next.origins.filter((origin) => !(prior?.origins ?? []).includes(origin));
+    if (origins.length > 0 || binds !== null) out.set(slug, { origins: new Set(origins), binds });
   }
   return out;
 }
@@ -176,11 +231,16 @@ export function movedOrigins(pinned: ReadonlySet<string>, next: readonly string[
  * secret the stored row does not hold, not bound. `moved`: a server move.
  */
 export function heldMoveMessage(slug: string, moved: readonly string[], pinned: ReadonlySet<string>, kind: 'added' | 'bound' | 'moved', secret: string | null): string {
+  const kept = `It keeps its credential on ${[...pinned].map(shown)[0] ?? 'its current server'}.`;
+  const variables = moved.filter((origin) => origin.startsWith(VARIABLE_SERVER)).map(shown);
+  if (variables.length > 0) {
+    const outcome = kind === 'added' ? 'It was not added.' : kind === 'bound' ? `The secret ${secret ?? ''} was not bound.` : kept;
+    return `Connector "${slug}" names its server through a variable (${variables.join(', ')}), so no person can approve where its credential goes. ${outcome} Write the server out in the request URL, or define the variable in the collection.`;
+  }
   const apply = "A person who manages connectors applies it with Retry on any connector's page or `kortix connectors sync` (both sync the connectors).";
   if (kind === 'added') return `Connector "${slug}" would send its secret to ${moved.join(', ')}, which no person approved, so it was not added. ${apply}`;
   if (kind === 'bound') return `Connector "${slug}" would send the secret ${secret ?? ''} to ${moved.join(', ')}, which no person approved for it, so it was not bound. ${apply}`;
-  const stays = [...pinned][0];
-  return `Connector "${slug}" moves to ${moved.join(', ')}, which no person approved. It keeps its credential on ${stays ?? 'its current server'}. ${apply}`;
+  return `Connector "${slug}" moves to ${moved.join(', ')}, which no person approved. ${kept} ${apply}`;
 }
 
 /**

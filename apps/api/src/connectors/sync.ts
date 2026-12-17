@@ -96,7 +96,7 @@ import {
   mergeAuthDiscoveries,
 } from './auth-discovery';
 import type { HttpRouteSpec, NormalizedAction } from './types';
-import { approves, catalogOrigins, declaredOrigins, heldMoveMessage, movedOrigins, bindsNewSecret, pinnedOrigins, type ServerMoveApproval } from './server-pin';
+import { approves, catalogOrigins, declaredOrigins, heldMoveMessage, movedOrigins, bindsNewSecret, pinnedOrigins, storedOrigins, type ServerMoveApproval } from './server-pin';
 import { projectsView, updateProjectRows, updateProjectRowsReturning } from '../workspaces/rows';
 
 export interface SyncResult {
@@ -825,7 +825,10 @@ async function syncProjectConnectorsFenced(
       const pinned = catalogUnchanged || kortixNotReady ? null : await pinnedOrigins(ex ?? null, spec);
       const holdMove = async (next: readonly string[]) => {
         const moved = pinned ? movedOrigins(pinned, next) : [];
-        if (!pinned || moved.length === 0 || approves(opts.serverMovesApproved, spec.slug, moved)) return false;
+        if (!pinned || moved.length === 0) return false;
+        // Strix review 18: a binding the stored row does not hold needs a person's change that binds that secret.
+        const binding = bindsNewSecret(ex, spec) ? spec.auth.secret! : null;
+        if (approves(opts.serverMovesApproved, spec.slug, moved, binding, binding ? await storedOrigins(ex) : undefined)) return false;
         const message = heldMoveMessage(spec.slug, moved, pinned, !ex ? 'added' : bindsNewSecret(ex, spec) ? 'bound' : 'moved', spec.auth.secret);
         // Not fenced: a hold never claims the slug, so an approved sync that started earlier (a person's route edit
         // beside the save's own background sync) still lands. It writes only on the row this sync read.

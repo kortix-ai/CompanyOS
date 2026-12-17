@@ -685,6 +685,12 @@ type VisibleSessionAccess = {
   canManageLifecycle: boolean;
   canManageSharing: boolean;
   ownerIsMachine: boolean;
+  /**
+   * AD88 (Strix review 21): the request reads as a guest (`readerOf`): a guest's own credential, a guest's session
+   * token, or a token that stands in for the guest who reached its session. A guest shares nothing, and a token
+   * that stands in for one manages no session, its own included (`guardSession`).
+   */
+  guestReader: boolean;
 };
 
 async function finalizeVisibleAccess(
@@ -693,8 +699,9 @@ async function finalizeVisibleAccess(
   subject: ShareSubject,
   grants: SecretGrant[],
   access: { canManageProject: boolean; isOwner: boolean },
+  reader: { userId: string; guest: boolean },
 ): Promise<VisibleSessionAccess> {
-  const { canManageProject, isOwner } = access;
+  const { canManageProject, isOwner } = standsInForGuest(reader, loaded) ? NO_STANDING : access;
   const ownerIsMachine = ownerIsMachineCanMatter(isOwner, canManageProject)
     ? await sessionOwnerIsMachine(loaded.row.accountId, row.createdBy)
     : false;
@@ -705,8 +712,10 @@ async function finalizeVisibleAccess(
     isOwner,
     canManageProject,
     canManageLifecycle: isOwner || canManageProject,
-    canManageSharing: mayManageSessionSharing({ isOwner, canManageProject, ownerIsMachine }),
+    // AD88 (Strix review 21): a guest changes no session's sharing and mints no public link, on their own session too.
+    canManageSharing: !reader.guest && mayManageSessionSharing({ isOwner, canManageProject, ownerIsMachine }),
     ownerIsMachine,
+    guestReader: reader.guest,
   };
 }
 
@@ -750,7 +759,7 @@ export async function loadVisibleSession(
   );
   if (!access) return null;
   if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants, callerSessionId, boundCredentialSessionId))) return null;
-  return finalizeVisibleAccess(loaded, row, subject, grants, standsInForGuest(reader, loaded) ? NO_STANDING : access);
+  return finalizeVisibleAccess(loaded, row, subject, grants, access, reader);
 }
 
 /**
@@ -855,6 +864,9 @@ export async function agentSessionReadRefusal(
   boundCredentialSessionId: string | null,
 ): Promise<{ error: string; code: 'session_not_readable_by_agent' } | null> {
   if (!loaded.actor || !isAgentPrincipalActor(loaded.actor) || !boundCredentialSessionId) return null;
+  // AD88 (Strix review 21): the reason speaks for the token's person. A token that reads as a guest gets the 404 the
+  // guest gets: the reason would name a session the guest does not see.
+  if ((await sessionReaderOf(loaded, boundCredentialSessionId)).guest) return null;
   const verdict = await tokenTargetVerdict({
     userId: loaded.userId,
     accountId: loaded.row.accountId,
@@ -951,7 +963,7 @@ export async function loadVisibleSessionsForList(
     );
     if (!access) continue;
     if (!(await readerAlsoSees(loaded, reader, row, sessionId, grants.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId))) continue;
-    out.set(sessionId, await finalizeVisibleAccess(loaded, row, subject, grants.get(sessionId) ?? [], standsInForGuest(reader, loaded) ? NO_STANDING : access));
+    out.set(sessionId, await finalizeVisibleAccess(loaded, row, subject, grants.get(sessionId) ?? [], access, reader));
   }
   return out;
 }
@@ -1031,8 +1043,10 @@ export async function loadSessionForSharing(
   // Same standing rule as loadVisibleSession: a session-bound credential acts
   // for one session and does not carry the launching user's manage role.
   let canManageProject = await callerHasManagerStanding(loaded, boundCredentialSessionId);
-  // Strix review 20 (AD88): a token a guest reached stands in for the guest, who mints and revokes no link here.
-  if (boundCredentialSessionId !== null && standsInForGuest(await sessionReaderOf(loaded, boundCredentialSessionId), loaded)) {
+  // AD88 (Strix reviews 20 and 21): a token a guest reached stands in for the guest, who lists and revokes no link
+  // here; and no guest mints one, on their own session too (their own credential or their session's token).
+  const reader = await sessionReaderOf(loaded, boundCredentialSessionId);
+  if (standsInForGuest(reader, loaded)) {
     isOwner = false;
     canManageProject = false;
   }
@@ -1044,7 +1058,7 @@ export async function loadSessionForSharing(
     isOwner,
     canManageProject,
     canManageLifecycle: isOwner || canManageProject,
-    canManageSharing: mayManageSessionSharing({ isOwner, canManageProject, ownerIsMachine }),
+    canManageSharing: !reader.guest && mayManageSessionSharing({ isOwner, canManageProject, ownerIsMachine }),
     ownerIsMachine,
   };
 }

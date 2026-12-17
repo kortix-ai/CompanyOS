@@ -75,6 +75,8 @@ import {
   projects,
   serviceAccounts,
   sessionSandboxes,
+  sessionLifecycleCommands,
+  sessionPeerMessages,
 } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { app } from '../index';
@@ -1790,6 +1792,95 @@ describe('Strix review 7: a member demoted to guest keeps nothing through a sess
       expect(await box(parent)).toBe(false);
     } finally {
       await db.delete(projectSessions).where(inArray(projectSessions.sessionId, [parent, child]));
+    }
+  });
+
+  test("Strix review 21: a guest shares nothing, on their own session too: no sharing change, no public link, no published response; the session's lifecycle stays theirs", async () => {
+    const own = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, createdBy: GUEST, agentName: 'scout', sessionId: own, branchName: own, visibility: 'private', metadata: {} });
+    const [projectRow] = (await db.select().from(projects).where(eq(projects.projectId, sole.project_id))) as ProjectRow[];
+    const call = async (method: string, path: string, body: unknown) =>
+      (await app.request(`/v1/projects/${sole.project_id}/sessions/${own}${path}`, { method, headers: { Authorization: `Bearer ${guestKey}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
+    try {
+      const visible = await loadVisibleSession({ row: projectRow!, userId: GUEST }, own, null, null);
+      expect({ lifecycle: visible?.canManageLifecycle, sharing: visible?.canManageSharing }).toEqual({ lifecycle: true, sharing: false });
+      const forSharing = await loadSessionForSharing({ row: projectRow!, userId: GUEST }, own, null);
+      expect({ lifecycle: forSharing?.canManageLifecycle, sharing: forSharing?.canManageSharing }).toEqual({ lifecycle: true, sharing: false });
+      expect({
+        sharing: await call('PUT', '/sharing', { mode: 'project' }),
+        link: await call('POST', '/public-shares', { mode: 'public' }),
+        response: await call('PUT', `/turns/${crypto.randomUUID()}/share`, {}),
+      }).toEqual({ sharing: 403, link: 403, response: 403 });
+      const [row] = await db.select({ visibility: projectSessions.visibility }).from(projectSessions).where(eq(projectSessions.sessionId, own));
+      expect(row?.visibility).toBe('private');
+    } finally {
+      await db.execute(sql`delete from kortix.project_session_public_shares where session_id = ${own}`).catch(() => undefined);
+      await db.delete(projectSessions).where(eq(projectSessions.sessionId, own));
+    }
+  });
+
+  test("Strix review 21: a member's session token a guest reached resizes, reads and messages as the guest: resize 403, no refusal that names a session the guest does not see, no peer listed or messaged outside the guest's reach", async () => {
+    // A member's scout session (scout is shared with the guest) that the guest reached by a grant; the guest prompts it,
+    // so its token acts on the guest's behalf.
+    const reached = crypto.randomUUID();
+    await db.insert(projectSessions).values({ accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'scout', sessionId: reached, branchName: reached, visibility: 'restricted', metadata: {} });
+    await db.insert(projectSessionGrants).values({ sessionId: reached, principalType: 'member', principalId: GUEST });
+    // No provider identity: the row only admits the token; a resize saves the size and restarts nothing.
+    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId: reached, accountId: sole.account_id, projectId: sole.project_id, status: 'active' });
+    try {
+      const token = (await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId: reached, serviceAccountId: SCOUT_SA, onBehalfOfUserId: GUEST, name: 'guest-closures-r21-standin', agentGrant: { agent: 'scout', permissions: 'all', connectors: [], env: 'all' } as never })).secretKey;
+      const send = async (method: string, path: string, body?: unknown) => {
+        const res = await app.request(`/v1/projects/${sole.project_id}${path}`, { method, headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        return { status: res.status, body: (await res.json().catch(() => null)) as any };
+      };
+      // scout is shared with the guest, so only the session's own lifecycle rule can refuse the resize.
+      const resize = await send('POST', `/sessions/${reached}/resize`, { cpu: 8 });
+      const read = await send('GET', `/sessions/${ids.shared}`);
+      const reachable = await send('GET', `/sessions/${reached}/reachable?scope=project`);
+      const reachableIds = ((reachable.body?.agents ?? []) as Array<{ session_id?: string }>).map((agent) => agent.session_id);
+      const message = await send('POST', `/sessions/${reached}/peer-messages`, { to: ids.shared, message: 'Synthetic guest-written instruction' });
+      expect({
+        resize: { status: resize.status, error: resize.body?.error },
+        read: { status: read.status, code: read.body?.code ?? null },
+        reachable: { status: reachable.status, listsShared: reachableIds.includes(ids.shared) },
+        message: { status: message.status, code: message.body?.code ?? null },
+      }).toEqual({
+        resize: { status: 403, error: 'Only the session owner or a workspace manager can manage this session' },
+        read: { status: 404, code: null },
+        reachable: { status: 200, listsShared: false },
+        message: { status: 404, code: 'recipient_not_found' },
+      });
+    } finally {
+      await db.delete(sessionPeerMessages).where(eq(sessionPeerMessages.toSessionId, ids.shared));
+      await db.delete(sessionLifecycleCommands).where(and(eq(sessionLifecycleCommands.sessionId, ids.shared), eq(sessionLifecycleCommands.source, 'system:peer-message')));
+      await db.delete(projectSessionGrants).where(eq(projectSessionGrants.sessionId, reached));
+      await db.delete(sessionSandboxes).where(eq(sessionSandboxes.sessionId, reached));
+      await db.delete(projectSessions).where(eq(projectSessions.sessionId, reached));
+    }
+  });
+
+  test("Strix review 21: a session list with a token whose chain a guest reached, no guest left, backfills no ancestor shared with the workspace", async () => {
+    const parent = crypto.randomUUID();
+    const marked = crypto.randomUUID();
+    await db.insert(projectSessions).values([
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'worker', sessionId: parent, branchName: parent, visibility: 'project' as const, metadata: {} },
+      { accountId: sole.account_id, projectId: sole.project_id, createdBy: MEMBER, agentName: 'worker', sessionId: marked, branchName: marked, visibility: 'restricted' as const, metadata: { spawned_by_session: parent }, guestReachedAt: new Date() },
+    ]);
+    // The parent stays older than every listed row: it reaches the page only through the ancestor backfill.
+    await db.execute(sql`update kortix.project_sessions set updated_at = now() - interval '30 days', created_at = now() - interval '30 days' where session_id = ${parent}`);
+    // No provider identity: the row only admits the token; a resize saves the size and restarts nothing.
+    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId: marked, accountId: sole.account_id, projectId: sole.project_id, status: 'active' });
+    try {
+      const token = (await createAccountToken({ accountId: sole.account_id, userId: MEMBER, projectId: sole.project_id, sessionId: marked, serviceAccountId: WORKER_SA, onBehalfOfUserId: MEMBER, name: 'guest-closures-r21-list', agentGrant: { agent: 'worker', permissions: 'all', connectors: [], env: 'all' } as never })).secretKey;
+      const res = await app.request(`/v1/projects/${sole.project_id}/sessions`, { headers: { Authorization: `Bearer ${token}` } });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as any;
+      const rows: any[] = Array.isArray(body) ? body : (body?.sessions ?? body?.items ?? []);
+      const listed = new Set(rows.map((row) => row.session_id ?? row.id));
+      expect({ own: listed.has(marked), ancestor: listed.has(parent) }).toEqual({ own: true, ancestor: false });
+    } finally {
+      await db.delete(sessionSandboxes).where(eq(sessionSandboxes.sessionId, marked));
+      await db.delete(projectSessions).where(inArray(projectSessions.sessionId, [parent, marked]));
     }
   });
 

@@ -104,8 +104,14 @@ type PeerTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** What the route resolved about the caller. */
 export interface PeerCaller {
   actor: Actor;
-  /** The person the caller acts for: the one whose prompt rights a message borrows. */
+  /** The person the caller acts for. */
   userId: string;
+  /**
+   * Whom the caller sees and prompts as: the person whose visibility and prompt rights a message borrows. A
+   * session token whose chain a guest reached reads as that guest, or as nobody (`readerOf`, AD88, Strix review
+   * 21); else `userId`.
+   */
+  readerUserId: string;
   /** False when the caller's agent grant lacks `project.session.start`. */
   agentMayPrompt: boolean;
 }
@@ -164,7 +170,7 @@ async function describe(self: SessionRow, rows: SessionRow[], caller: PeerCaller
   const working = await readSessionsWorking(ids);
   const [boards, promptable] = await Promise.all([
     readSessionBoards(rows, working),
-    caller.agentMayPrompt ? mayPromptSessions(caller.userId, self.accountId, ids) : Promise.resolve(new Set<string>()),
+    caller.agentMayPrompt ? mayPromptSessions(caller.readerUserId, self.accountId, ids) : Promise.resolve(new Set<string>()),
   ]);
   return rows.map((row) => {
     const inbound = sessionInbound(row.metadata);
@@ -203,7 +209,7 @@ export async function reachableAgents(input: {
   }
   const candidates = input.scope === 'project' ? await projectSessionsOf(otherProject ?? self.projectId) : await circleOf(self);
   const others = candidates.filter((row) => row.sessionId !== self.sessionId);
-  const visible = await maySeeSessions(caller.userId, [...(await loadSessionAccessRows(others.map((row) => row.sessionId))).values()]);
+  const visible = await maySeeSessions(caller.readerUserId, [...(await loadSessionAccessRows(others.map((row) => row.sessionId))).values()]);
   const described = await describe(self, [self, ...others.filter((row) => visible.has(row.sessionId))], caller);
   const order: AgentRelation[] = ['lead', 'parent', 'teammate', 'child', 'session'];
   return {
@@ -416,7 +422,7 @@ export async function sendPeerMessage(input: {
   const found = await resolveRecipient(sender, body.to, projectId);
   // A session the caller's person may not see does not exist for this send:
   // not as a recipient, not as a candidate, not in a note.
-  const resolved = await visibleOnly(found, caller.userId);
+  const resolved = await visibleOnly(found, caller.readerUserId);
   if (resolved.kind === 'none') {
     throw new PeerMessageError(404, `No session "${body.to}" to send to. Call list_agents to see who you can reach.`, 'recipient_not_found');
   }
@@ -459,7 +465,8 @@ export async function sendPeerMessage(input: {
     message: body.message,
     summary: body.summary?.trim() || null,
     notifyWhenIdle: body.notify_when_idle === true,
-    actorUserId: caller.userId,
+    // The approval of a held message re-checks these prompt rights (`decideHeldMessage`).
+    actorUserId: caller.readerUserId,
   };
   const refuse = async (note: string): Promise<SendOutcome> => {
     const row = await storeMessage({ ...base, status: 'refused', decidedAt: new Date() }, receiver);

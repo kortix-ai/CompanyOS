@@ -862,8 +862,11 @@ export async function loadProjectSessionInventory(input: {
     on ? foreignDmSpaceIds(input.projectId, input.userId) : new Set<string>(),
   );
   myKortixForeignDmsRead.catch(() => undefined);
-  // AD88: a guest's page WHERE drops the sessions shared with everyone in the workspace, as the fold does.
-  const subjectRead = resolveShareSubject(input.userId, { accountId: input.accountId, projectId: input.projectId });
+  // AD88: a guest's page WHERE drops the sessions shared with everyone in the workspace, as the fold does. The fold
+  // takes the reader's guest verdict (Strix review 21): read as nobody (a marked chain with no guest left), the
+  // subject alone would not say guest, and the ancestor backfill would admit a session shared with the workspace.
+  const subjectRead = resolveShareSubject(input.userId, { accountId: input.accountId, projectId: input.projectId })
+    .then((subject) => (reader.guest ? { ...subject, guest: true } : subject));
   subjectRead.catch(() => undefined);
   const guest = (await guestRead) === true;
   // The Spaces this viewer sees: the page WHERE and the fold both list their sessions. An agent principal never

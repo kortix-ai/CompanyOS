@@ -291,6 +291,8 @@ export async function postIntoSpace(input: {
         caller: {
           actor: input.actor ?? { userId: person, accountId: project.accountId, credential: { kind: 'jwt' }, ctx: {} },
           userId: person,
+          // AD88 (Strix review 21): a session a guest reached sees and prompts the thread as the guest, or as nobody.
+          readerUserId: (await (await import('../../iam/authorize')).readerOf({ userId: person, accountId: project.accountId, projectId, bound: callerSessionId })).userId,
           agentMayPrompt: input.agentMayPrompt,
         },
         noReply: !input.ask,

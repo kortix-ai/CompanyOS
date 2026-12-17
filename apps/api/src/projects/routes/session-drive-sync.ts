@@ -4,7 +4,6 @@ import { assertDriveFilesFit, assertDriveWriteFits, forgetDriveUsage } from '../
 import { noteDriveWrite } from '../../drives/conflicts';
 import { type RecordedDriveCopies, copyAllows, copyListed, copyShowsDir, recordedDriveCopies } from '../../drives/own-files';
 import { pathWithinFolder } from '../../drives/folders';
-import { projectDriveState } from '../../drives/project-folder';
 import {
   type DriveRow,
   type RecordedDriveMount,
@@ -12,6 +11,7 @@ import {
   authorizedSyncMounts,
   driveVolume,
   getDrive,
+  listFolderGrants,
   listFolderListRows,
   openVolumeFor,
   readDriveVolume,
@@ -169,15 +169,19 @@ async function driveFor(
 }
 
 /**
- * Decision AD82, `path_access` on: a "Can list" row on `path` or below it is
- * sharing, and a session never changes sharing (drives/routes.ts
- * `sharingTakenAlong`). So a box neither moves nor deletes such a folder: a
- * person who manages it does, in Files. A refusal, or null.
+ * A folder's sharing goes with it (drives/routes.ts `sharingTakenAlong`): a
+ * stored share with a person, a team or an agent on `path` or below it, or a
+ * "Can list" row (AD82). Changing who reaches a folder needs manage, and a
+ * session never changes sharing. So a box neither moves nor deletes such a
+ * folder: a person who manages it does, in Files, where its sharing moves or
+ * goes with it. A refusal, or null.
  */
-async function refuseListedFolder(c: Ctx, drive: DriveRow, path: string): Promise<Response | null> {
-  if (!drive.projectId || !(await projectDriveState(drive.projectId)).pathAccess) return null;
-  if (!(await listFolderListRows(drive)).some((r) => pathWithinFolder(r.path, path))) return null;
-  return refuse(c, 403, 'This folder is shared ("Can list"): a person who manages it moves or deletes it in Files');
+async function refuseSharedFolder(c: Ctx, drive: DriveRow, path: string): Promise<Response | null> {
+  if (!drive.projectId) return null;
+  const [grants, listRows] = await Promise.all([listFolderGrants(drive, { people: true }), listFolderListRows(drive)]);
+  const shared = grants.some((g) => g.grantId && g.source !== 'system' && pathWithinFolder(g.path, path)) || listRows.some((r) => pathWithinFolder(r.path, path));
+  if (!shared) return null;
+  return refuse(c, 403, 'This folder is shared: a person who manages it moves or deletes it in Files');
 }
 
 async function storage<T>(c: Ctx, op: () => Promise<T>): Promise<T | Response> {
@@ -481,8 +485,8 @@ export function registerSessionDriveSyncRoutes(): void {
     const dst = await driveFor(c, 'write', typeof body?.dst === 'string' ? body.dst : undefined);
     if (dst instanceof Response) return dst;
     if (src.path === '/' || dst.path === '/') return refuse(c, 400, 'Invalid path');
-    const listed = await refuseListedFolder(c, src.drive, src.path);
-    if (listed) return listed;
+    const shared = await refuseSharedFolder(c, src.drive, src.path);
+    if (shared) return shared;
     const r = await storage(c, () => writeDriveVolume(src.drive, (volume) => moveVolumeFile(volume, src.path, dst.path)));
     if (r instanceof Response) return r;
     noteDriveWrite(src.drive.driveId);
@@ -493,8 +497,8 @@ export function registerSessionDriveSyncRoutes(): void {
     const got = await driveFor(c, 'write', c.req.query('path'));
     if (got instanceof Response) return got;
     if (got.path === '/') return refuse(c, 400, 'The drive root cannot be removed');
-    const listed = await refuseListedFolder(c, got.drive, got.path);
-    if (listed) return listed;
+    const shared = await refuseSharedFolder(c, got.drive, got.path);
+    if (shared) return shared;
     // `expect`: the version the box saw when it decided to delete. A change on
     // the drive since then is kept: the delete answers 409 and the box pulls it back.
     const r = await storage(c, () =>

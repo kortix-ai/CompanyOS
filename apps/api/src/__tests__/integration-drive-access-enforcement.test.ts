@@ -515,3 +515,32 @@ describe('path_access on: a synced box never moves or deletes a folder that hold
     }
   });
 });
+
+describe('a synced box never moves or deletes a folder shared with a person, a team or an agent', () => {
+  test('its move and delete of a folder that holds a share answer 403 and touch nothing, path_access on or off', async () => {
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    const grantId = await setFolderGrant({ drive, path: `${AGENT_DRIVE}/Outer/Shared`, principal: { type: 'user', id: OWNER }, level: 'read', grantedBy: OWNER });
+    const before = calls.length;
+    try {
+      for (const pathAccess of [false, true]) {
+        await db.update(projects).set({ metadata: { experimental: { volumes: true, shared_drives: true, config_volume: true, path_access: pathAccess } } }).where(eq(projects.projectId, PROJECT));
+        clearAuthorizeCaches();
+        for (const path of [`${AGENT_DRIVE}/Outer`, `${AGENT_DRIVE}/Outer/Shared`]) {
+          expect([pathAccess, path, (await asBox(SYNCED, `/files?path=${encodeURIComponent(path)}&recursive=true`, { method: 'DELETE' })).status]).toEqual([pathAccess, path, 403]);
+          const move = await asBox(SYNCED, '/files/move', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ src: path, dst: `${AGENT_DRIVE}/Elsewhere` }),
+          });
+          expect([pathAccess, path, move.status]).toEqual([pathAccess, path, 403]);
+        }
+      }
+      expect(calls.slice(before).filter((c) => c.startsWith('remove ') || c.startsWith('move '))).toEqual([]);
+      expect((await listFolderGrants(drive, { people: true })).some((g) => g.grantId === grantId)).toBe(true);
+    } finally {
+      await (await import('../drives/service')).removeFolderGrant(drive, grantId);
+      await setFlags({});
+      clearAuthorizeCaches();
+    }
+  });
+});

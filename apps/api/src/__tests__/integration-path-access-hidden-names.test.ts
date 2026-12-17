@@ -715,6 +715,14 @@ describe('"Can list" (AD82) names nothing the read scope hides (AD45)', () => {
     const as = fx.as(w, person.bearer);
     expect(await names(as)).toEqual([]);
     expect(await read(as, '/Config/skills/ghost/SKILL.md')).toEqual(await read(as, '/Config/skills/synthetic-free/SKILL.md'));
+    // A change that names the file answers the same as one that names a free name, however the path is spelled.
+    const removal = async (path: string) => {
+      const r = await save(as, {}, [path]);
+      return [r.status, r.body.code];
+    };
+    for (const shape of ['skills/NAME/SKILL.md', 'skills/NAME/.//SKILL.md', 'skills//NAME/SKILL.md', 'skills/./NAME/SKILL.md']) {
+      expect([shape, await removal(shape.replace('NAME', 'ghost'))]).toEqual([shape, await removal(shape.replace('NAME', 'synthetic-free'))]);
+    }
     // The holder lists it, by name.
     const theirs = fx.as(w, holder.bearer);
     expect(await names(theirs)).toEqual(['/Config/skills/ghost']);

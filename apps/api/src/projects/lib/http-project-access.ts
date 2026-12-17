@@ -16,6 +16,7 @@ import { SESSION_OWN_HELD_READ_OPERATIONS } from '../../iam/kortix-rules';
 import { actorOf, type Actor } from '../../iam/actor';
 import { buildDenialError } from '../../iam/denial-message';
 import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
+import { canonicalTreePath } from '../../shared/config-folders';
 import type { ProjectAccessAction } from '../access';
 import type { ConfigStoreProject } from '../config-source';
 import { authorizeProjectAccess, loadProjectRow, resolveRequestedProjectAccount } from './project-access';
@@ -138,9 +139,11 @@ async function configReadVerdict(actor: Actor, projectId: string, request: Confi
  * request names the path whose access decides it (`levelTreeOf`) at read,
  * on the project's Drive, as `PUT /v1/drives/{driveId}/access` takes it.
  */
-export async function refuseConfigListed(actor: Actor, projectId: string, row: ConfigRequestPaths['row'], configPath: string): Promise<void> {
+export async function refuseConfigListed(actor: Actor, projectId: string, row: ConfigRequestPaths['row'], requested: string): Promise<void> {
   const { generalAccessOn, levelTreeOf, listedTreePath, loadConfigPrincipal, skillIdsOfTree, treePath, CONFIG_TREE } = await import('../../iam/path-access');
   if (!generalAccessOn(row.metadata)) return;
+  // One spelling for every test below (`skills/x/./SKILL.md` is `skills/x/SKILL.md`), as the stores read it.
+  const configPath = canonicalTreePath(requested);
   const root = row.manifestPath ?? MANIFEST_FILENAME;
   const facts = await loadConfigPrincipal(actor, projectId, { general: true });
   const tree = treePath(configPath, root);

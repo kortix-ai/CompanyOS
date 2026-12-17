@@ -226,3 +226,49 @@ describe('effectiveAccess / changedAccess', () => {
     expect(changedAccess(effectiveAccess(raw(undefined), pinned), after)).toEqual([{ agent: 'alpha', connector: CRM }]);
   });
 });
+
+describe('planAgentSplit writes kortix_permissions as kortix rules (AD95)', () => {
+  const KEY_LIST = '    kortix_permissions:\n      - workspace.session.start\n      - workspace.session.read\n';
+  const ALLOW_ALL = { match: 'workspace.*', action: 'always_run' };
+
+  test('a list becomes one Allow rule per permission then Block the rest; "*" becomes Allow on workspace.*', () => {
+    const extra = { 'agents/alpha.yaml': agentFile('alpha', KEY_LIST), 'agents/beta.yaml': agentFile('beta', '    kortix_permissions: "*"\n') };
+    const result = split(plan([], extra));
+    const alpha = blockOf(result, 'alpha', extra);
+    expect(alpha.kortix_permissions).toBeUndefined();
+    expect(alpha.policy_sets).toEqual({
+      kortix: { policies: [{ match: 'workspace.session.read', action: 'always_run' }, { match: 'workspace.session.start', action: 'always_run' }, { match: 'workspace.*', action: 'block' }] },
+    });
+    expect(blockOf(result, 'beta', extra).policy_sets).toEqual({ kortix: { policies: [ALLOW_ALL] } });
+    expect(result.permissionRules.sort()).toEqual(['alpha', 'beta']);
+  });
+
+  test("the rules go after the agent's own kortix rules that an access row moves inline, with no rule change", () => {
+    const own = "  - slug: kortix\n    provider: mcp\n    url: https://agent.mcp.kortix.com/kortix\n    policy_sets:\n      careful:\n        policies:\n          - match: \"@agents\"\n            action: block\n      beta:\n        policies:\n          - match: \"@sessions\"\n            action: require_approval\n";
+    const extra = { 'connectors/kortix/connector.yaml': `connectors:\n${own}`, 'agents/beta.yaml': agentFile('beta', '    kortix_permissions: "*"\n') };
+    const result = split(plan([row('beta', 'kortix', { policySet: 'beta', storedSets: ['careful', 'beta'] })], extra));
+    expect(blockOf(result, 'beta', extra).policy_sets).toEqual({ kortix: { policies: [{ match: '@sessions', action: 'require_approval' }, ALLOW_ALL] } });
+    expect(blockOf(result, 'beta', extra).kortix_permissions).toBeUndefined();
+  });
+
+  test('beside a shared kortix set or a set for every connector the permissions keep their meaning', () => {
+    const shared = { 'agents/alpha.yaml': agentFile('alpha', `    policy_sets:\n      kortix: careful\n${KEY_LIST}`) };
+    const kept = plan([row('alpha', 'kortix', { policySet: 'careful' })], shared);
+    expect(kept.status).toBe('unchanged');
+    expect(blockOf(kept, 'alpha', shared).kortix_permissions).toEqual(['workspace.session.start', 'workspace.session.read']);
+
+    // `*` still names the rules kortix runs under: a set of permission rules only is no rule set.
+    const star = { 'agents/beta.yaml': agentFile('beta', "    policy_sets:\n      '*': careful\n    kortix_permissions: \"*\"\n") };
+    const result = split(plan([], star));
+    expect(blockOf(result, 'beta', star).policy_sets).toEqual({ '*': 'careful', kortix: { policies: [ALLOW_ALL] } });
+  });
+
+  test('a tree already in this layout with the key converts once; the next switch plans unchanged', () => {
+    const extra = { 'agents/alpha.yaml': agentFile('alpha', KEY_LIST) };
+    const first = split(plan([], extra));
+    const after = new Map(files(extra));
+    for (const file of first.files) after.set(file.path, file.content);
+    const again = planAgentSplit({ rootPath: 'kortix.yaml', files: after, prompts: new Map(), access: { rows: [], hash: 'h' } });
+    expect(again.status).toBe('unchanged');
+  });
+});

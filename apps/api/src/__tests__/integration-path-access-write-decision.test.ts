@@ -325,11 +325,16 @@ describe('AD73: a change that stops or starts declaring an agent, and leaves its
     expect(fx.headOf(w)).toBe(head);
   });
 
-  test('adding the import back over files that stayed: the same answers; a person who manages each agent saves both', async () => {
+  test('adding the import back over files that stayed: the same answers; removing it needs every agent action (the owner), adding it back a person who manages each agent', async () => {
     const w = await workspace();
-    const manager = await personWithId(w, { actions: [...READS, AGENT] }, 'importmanager');
+    // Holds each agent's Kortix permissions (worker lists project.file.write): declaring them again gives them.
+    const manager = await personWithId(w, { actions: [...READS, AGENT, FILE] }, 'importmanager');
     await storeGrant(w, 'config', '/Config/agents', { type: 'user', id: manager.userId }, 'manage');
-    expect((await change(w, manager.bearer, [withoutFolder])).status).toBe(200);
+    // A root that declares no agent runs every agent with no restriction: only a writer who holds every agent action
+    // removes the import (403 grant_exceeds_own_access for the manager), here the owner.
+    const widens = await change(w, manager.bearer, [withoutFolder]);
+    expect([widens.status, widens.body.code]).toEqual([403, 'grant_exceeds_own_access']);
+    expect((await change(w, w.token, [withoutFolder])).status).toBe(200);
     const writer = await personWithId(w, { actions: [...READS, AGENT] }, 'importwriter');
     const back = { path: 'kortix.yaml', content: `${withoutFolder.content}imports:\n  - agents/\n` };
     const refused = await change(w, writer.bearer, [back]);
@@ -626,7 +631,9 @@ describe("security review 8: a session's held change has a revision too; with pa
     const before = await heldRequest(w, (await change(w, agent.bearer.token, [edit('alpha', 'Held with the flag off.')])).body);
     expect(Object.keys((before.metadata as { held_change: Record<string, unknown> }).held_change)).not.toContain('revision');
     expect((await call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/${before.crId}/merge`, {})).status).toBe(200);
-    const open = await heldRequest(w, (await change(w, agent.bearer.token, [edit('narrow', 'Held before the switch.')])).body);
+    // Not an agent file: the switch rewrites each agent file (its Kortix permissions as rules, AD95), so a change held
+    // on one before it conflicts after it (409 MERGE_CONFLICT).
+    const open = await heldRequest(w, (await change(w, agent.bearer.token, [{ path: 'skills/triage/SKILL.md', content: `${SKILL_MD}\nHeld before the switch.\n` }])).body);
     expect(await revisionOf(w, w.token, open.crId)).toBeUndefined();
     await writeProjectFeatureFlag(w.projectId, 'path_access', true, { operatorChecked: true });
     clearAuthorizeCaches();

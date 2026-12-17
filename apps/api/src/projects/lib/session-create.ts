@@ -2,6 +2,7 @@ import type { EnvironmentNetwork } from '@kortix/shared/sandbox';
 import { produceIfWanted, sessionAudience, sessionCreatedEvent } from '../events/producers';
 import { copySessionLog, withForkAttachmentCleanup } from '../session-log-fork';
 import { trustOfMetadata } from '../../shared/session-trust';
+import { getImpersonationContext, IMPERSONATION_INVALID_CODE, sessionCreateSharesBeyondCreator } from '../../shared/impersonation';
 import { platformDefaultModelId } from '../../llm-gateway/models/served-managed-models';
 import { servableProjectCatalog } from '../../llm-gateway/models/servable-catalog';
 import { randomUUID } from 'node:crypto';
@@ -2126,6 +2127,11 @@ export async function createProjectSession(rawInput: {
   const { project, userId, body } = input;
   const projectId = project.projectId;
   const accountId = project.accountId;
+  // Act-as (shared/impersonation.ts): every create path, not only POST /sessions, keeps the operator's session private
+  // and in no Space. A trigger's run is the trigger's choice.
+  if (getImpersonationContext() && sessionCreateSharesBeyondCreator({ body, visibility: input.visibility, source: input.metadata?.source })) {
+    return { error: { status: 403, body: { error: 'Impersonated requests cannot file a session into a Space, fork one, start a child or share it', code: IMPERSONATION_INVALID_CODE } } };
+  }
   if (!input.callerSessionId && body.parent_session_id !== undefined) {
     const parentId = SessionCreateInputSchema.shape.parent_session_id.safeParse(body.parent_session_id);
     if (!parentId.success || !parentId.data) return { error: { status: 400, body: { error: 'Invalid parent session' } } };

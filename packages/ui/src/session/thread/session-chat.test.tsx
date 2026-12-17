@@ -1,7 +1,7 @@
 import { IntlTestProvider } from '../../test-utils/intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, mock, test } from 'bun:test';
-import { createElement } from 'react';
+import { createElement, useSyncExternalStore, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { SidebarProvider } from '../../primitives/sidebar';
@@ -34,11 +34,26 @@ const baseFixtureMessages = [
   },
 ];
 let fixtureMessages: any[] = baseFixtureMessages;
+// The mounted tests stream by swapping `fixtureMessages` and calling `streamMessages`.
+const messageListeners = new Set<() => void>();
+const readFixtureMessages = () => fixtureMessages;
+const useFixtureMessages = () =>
+  useSyncExternalStore(
+    (listener) => { messageListeners.add(listener); return () => messageListeners.delete(listener); },
+    readFixtureMessages,
+    readFixtureMessages,
+  );
+const streamMessages = (next: typeof fixtureMessages) => {
+  fixtureMessages = next;
+  for (const listener of messageListeners) listener();
+};
 const userFixture = (id: string, text: string) => ({
   info: { id, role: 'user', time: { created: 1 } },
   parts: [{ id: `${id}-text`, type: 'text', text }],
 });
 let inboxPrompts: SessionPrompt[] = [];
+/** False: the inbox query has no data yet, so the hook answers `query.data ?? []`, a new array per render. */
+let inboxLoaded = true;
 let enqueuePrompt = async (_input: CreateSessionPromptInput): Promise<unknown> => undefined;
 let readInboxPrompts = async (): Promise<{ prompts: SessionPrompt[]; sent?: SessionSentPrompt[] }> => ({ prompts: [] });
 const rootSdk = await import('@kortix/sdk');
@@ -57,12 +72,15 @@ let agentCommandsData: { name: string }[] | undefined = [];
 let runtimeAgentsArgs: { directory?: string; projectId?: string | null } | undefined;
 /** The props the last render handed the composer — the host-wire observables. */
 let composerProps: { commandsResolved?: boolean; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange'] } | undefined;
+// Query data keeps its reference between renders, as react-query's does.
+const RUNTIME_AGENTS = { data: [{ name: 'build' }] };
+const RUNTIME_PROVIDERS = { data: [], isLoading: false };
 mock.module('@kortix/sdk/react', () => ({
   ...realSdk,
   useSessionTurnOutcome: () => persistedOutcome,
-  useSessionMessages: () => fixtureMessages,
+  useSessionMessages: () => useFixtureMessages(),
   useSessionSync: () => ({
-    messages: fixtureMessages,
+    messages: useFixtureMessages(),
     freshness: 'fresh',
     isLoading: false,
     hasOlder: false,
@@ -73,16 +91,16 @@ mock.module('@kortix/sdk/react', () => ({
   useRuntimeSession: () => ({ data: { id: 'session-fixture' }, isFetched: true }),
   useRuntimeAgents: (opts?: { directory?: string; projectId?: string | null }) => {
     runtimeAgentsArgs = opts;
-    return { data: [{ name: 'build' }] };
+    return RUNTIME_AGENTS;
   },
   useRuntimeCommands: (opts?: { agent?: string }) => ({
     data: opts !== undefined ? agentCommandsData : runtimeCommandsData,
   }),
-  useRuntimeProviders: () => ({ data: [], isLoading: false }),
+  useRuntimeProviders: () => RUNTIME_PROVIDERS,
   useRuntimeSessions: () => ({ data: [] }),
   useRuntimeConfig: () => ({ data: {} }),
   useProjectConfig: () => ({}),
-  useSessionPrompts: () => ({ prompts: inboxPrompts, refetch: async () => {}, enqueue: (input: CreateSessionPromptInput) => enqueuePrompt(input) }),
+  useSessionPrompts: () => ({ prompts: inboxLoaded ? inboxPrompts : [], refetch: async () => {}, enqueue: (input: CreateSessionPromptInput) => enqueuePrompt(input) }),
   useSessionMessageAuthors: () => ({ data: undefined }),
   useFeatureFlag: () => ({ enabled: true, isLoading: false }),
   useSessionWorking: () => ({
@@ -135,6 +153,22 @@ mock.module('../../internal/lib/use-project-can', () => ({
     action === actions.PROJECT_GITOPS_READ
       ? { allowed: true, reason: null, isLoading: false, isError: false }
       : realProjectCan.useProjectCan(projectId, action, options),
+}));
+// Every transcript row the chat renders, counted per turn id: a settled row
+// that renders again while only the trailing answer streams is wasted work.
+const realTranscript = await import('./transcript');
+// `mock.module` rewrites the imported namespace in place: keep the real row first.
+const RealTranscriptTurnRow = realTranscript.TranscriptTurnRow;
+type TranscriptTurnRowProps = ComponentProps<typeof RealTranscriptTurnRow>;
+const rowRenders = new Map<string, number>();
+const lastRowProps = new Map<string, TranscriptTurnRowProps>();
+mock.module('./transcript', () => ({
+  ...realTranscript,
+  TranscriptTurnRow: (props: TranscriptTurnRowProps) => {
+    rowRenders.set(props.turnId, (rowRenders.get(props.turnId) ?? 0) + 1);
+    lastRowProps.set(props.turnId, props);
+    return <RealTranscriptTurnRow {...props} />;
+  },
 }));
 const { SessionChat, deriveTurnErrorAbortState, deriveTurnErrorPresentation } =
   await import('./session-chat');
@@ -1092,4 +1126,154 @@ test.each([
     busy = false;
     client.clear();
   }
+});
+
+// While the trailing answer streams, the settled turns above it must not
+// render again: each frame used to hand `SettledTurnsList` a new empty prompt
+// lookup and a new retry sender, so every historical row reconciled per frame.
+describe('SessionChat settled turns while the answer streams', () => {
+  const HISTORY = ['h1', 'h2', 'h3'];
+  const settledHistory = HISTORY.flatMap((id, i) => [
+    { info: { id: `user-${id}`, role: 'user', time: { created: 10 + i * 2 } }, parts: [{ id: `user-${id}-text`, type: 'text', text: `synthetic question ${id}` }] },
+    {
+      info: { id: `assistant-${id}`, role: 'assistant', parentID: `user-${id}`, agent: 'build', time: { created: 11 + i * 2, completed: 11 + i * 2 } },
+      parts: [{ id: `assistant-${id}-text`, type: 'text', text: `synthetic answer ${id}` }],
+    },
+  ]);
+  const trailingUser = { info: { id: 'user-fixture', role: 'user', time: { created: 100 } }, parts: [{ id: 'user-fixture-text', type: 'text', text: 'synthetic live question' }] };
+  /** The transcript after `words` streamed words of the trailing answer; the history keeps its objects, as the store does. */
+  const streamedTranscript = (words: number, completed?: number) => [
+    ...settledHistory,
+    trailingUser,
+    {
+      info: { id: 'assistant-live', role: 'assistant', parentID: 'user-fixture', agent: 'build', time: completed ? { created: 101, completed } : { created: 101 } },
+      parts: [{ id: 'assistant-live-text', type: 'text', text: Array.from({ length: words }, (_, i) => `word${i + 1}`).join(' ') }],
+    },
+  ];
+  const settledRenders = () => HISTORY.map((id) => rowRenders.get(`user-${id}`) ?? 0);
+
+  async function mountStreaming() {
+    const { Window } = await import('happy-dom');
+    const browser = new Window();
+    Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+    Object.defineProperty(globalThis, 'document', { value: browser.document, configurable: true });
+    for (const name of ['Element', 'HTMLElement', 'Node', 'ShadowRoot']) {
+      Object.defineProperty(globalThis, name, { value: Reflect.get(browser, name), configurable: true });
+    }
+    const { act, create } = await import('react-test-renderer');
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    busy = true;
+    fixtureMessages = streamedTranscript(1);
+    const client = new QueryClient();
+    let mounted: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      mounted = create(<QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>);
+    });
+    rowRenders.clear();
+    return {
+      /** Streams `frames` more words of the trailing answer, one commit each. */
+      stream: async (frames: number, from = 2) => {
+        for (let words = from; words < from + frames; words++) {
+          await act(async () => { streamMessages(streamedTranscript(words)); });
+        }
+      },
+      /** Ends the trailing turn with `words` words. */
+      settle: async (words: number) => {
+        busy = false;
+        await act(async () => { streamMessages(streamedTranscript(words, 102)); });
+      },
+      text: () => JSON.stringify(mounted?.toJSON()),
+      act,
+      unmount: async () => {
+        await act(async () => mounted?.unmount());
+        client.clear();
+        busy = false;
+        inboxLoaded = true;
+        inboxPrompts = [];
+        enqueuePrompt = async () => undefined;
+        fixtureMessages = baseFixtureMessages;
+        rowRenders.clear();
+        lastRowProps.clear();
+      },
+    };
+  }
+
+  test.each([
+    { inbox: 'an already-read empty inbox', loaded: true },
+    { inbox: 'an inbox that has not answered yet', loaded: false },
+  ])('with $inbox, streaming renders no settled row again', async ({ loaded }) => {
+    inboxLoaded = loaded;
+    const chat = await mountStreaming();
+    try {
+      await chat.stream(8);
+      expect(settledRenders()).toEqual([0, 0, 0]);
+      // The trailing answer did stream: every frame reached the live row.
+      expect(rowRenders.get('user-fixture')).toBeGreaterThanOrEqual(8);
+      expect(JSON.stringify(lastRowProps.get('user-fixture')?.turn)).toContain('word9');
+      // The turn ends: the whole reply and every settled answer are on screen.
+      await chat.settle(9);
+      expect(chat.text()).toContain('word9');
+      for (const id of HISTORY) expect(chat.text()).toContain(`synthetic answer ${id}`);
+    } finally {
+      await chat.unmount();
+    }
+  });
+
+  test('a re-minted inbox row still updates the attachment of its settled bubble', async () => {
+    // The drain re-minted the prompt: the bubble painted as `user-h2` waits
+    // under `message_id` `m-reminted`, and the row carries its file.
+    const row = (state: SessionPrompt['state'], filename: string): SessionPrompt => ({
+      prompt_id: 'reminted', client_message_id: 'c-reminted', message_id: 'm-reminted', wire_message_id: 'user-h2',
+      text: 'synthetic question h2', full_text: 'synthetic question h2', state, placement: 'transcript', reason: null,
+      attempts: 0, last_error: null, attachments: [{ filename, mime: 'text/plain' }],
+      created_at: '2026-01-01T00:00:00.000Z', available_at: '2026-01-01T00:00:00.000Z',
+    });
+    inboxPrompts = [row('queued', 'synthetic-notes.txt')];
+    const chat = await mountStreaming();
+    try {
+      await chat.stream(2);
+      expect(lastRowProps.get('user-h2')?.pendingAttachments).toEqual([{ filename: 'synthetic-notes.txt', mime: 'text/plain' }]);
+      // The inbox moves on mid-stream: the settled bubble reads the new row.
+      inboxPrompts = [row('delivering', 'synthetic-notes-v2.txt')];
+      await chat.stream(1, 4);
+      expect(lastRowProps.get('user-h2')?.pendingAttachments).toEqual([{ filename: 'synthetic-notes-v2.txt', mime: 'text/plain' }]);
+      expect(chat.text()).toContain('synthetic-notes-v2.txt');
+    } finally {
+      await chat.unmount();
+    }
+  });
+
+  test('Retry on a retained failed send, from a row painted before the stream, sends once for this session', async () => {
+    const { useHeldSendFailureStore } = await import('../composer/stores/session-composer-handoff-store');
+    const { captureAttachmentSubmission } = await import('../composer/attachment-submission');
+    const controller = { attachments: [], reclaim: () => {}, submit: () => {}, retry: () => {}, forget: () => {}, whenReady: async () => [] };
+    const submission = captureAttachmentSubmission([], controller);
+    if (!submission) throw new Error('no attachment submission');
+    const sent: CreateSessionPromptInput[] = [];
+    enqueuePrompt = async (input) => { sent.push(input); return { state: 'pending' }; };
+    const chat = await mountStreaming();
+    try {
+      await chat.act(async () => {
+        useHeldSendFailureStore.getState().setHeldSendFailure('ses_runtime_fixture', 'user-h1', {
+          message: 'synthetic upload failure',
+          send: {
+            text: 'synthetic question h1',
+            attachments: submission,
+            overrides: { clientMessageId: 'c-held-h1' },
+          },
+        });
+      });
+      const painted = lastRowProps.get('user-h1');
+      rowRenders.clear();
+      await chat.stream(4, 3);
+      expect(settledRenders()).toEqual([0, 0, 0]);
+      await chat.act(async () => { painted?.uploadStatus?.onRetry?.(); });
+      for (let i = 0; i < 50 && sent.length === 0; i++) await chat.act(async () => { await new Promise((resolve) => setTimeout(resolve, 1)); });
+      expect(sent).toHaveLength(1);
+      expect({ parts: sent[0]?.parts, clientMessageId: sent[0]?.clientMessageId }).toEqual({ parts: [{ type: 'text', text: 'synthetic question h1' }], clientMessageId: 'c-held-h1' });
+      expect(useHeldSendFailureStore.getState().failuresBySession.ses_runtime_fixture?.['user-h1']).toBeUndefined();
+    } finally {
+      await chat.unmount();
+    }
+  });
 });

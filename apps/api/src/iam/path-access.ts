@@ -1088,8 +1088,11 @@ async function withGeneralAccess(
   // the workspace's rows reach it, as they reach an agent; its person's roles and owner or admin manage do not.
   const audience: ConfigAudience = othersReach ? { reaches: personAudience.reaches, ownerOrAdmin: false, roleIds: new Set() } : personAudience;
   const general = generalAccessFor(audience, rows.general);
-  // AD82: the "Can list" rows that reach the caller, by the same audience as a general row.
-  const listedPaths = generalAccessFor(audience, rows.listed.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path);
+  // AD82: the "Can list" rows that reach the caller, by the same audience as a general row. A workspace key acts inside
+  // its scope: as a grant ({@link grantWithinScope}), a row reaches it only where it may read files (its scope holds
+  // `project.file.read` and IAM gives it the read).
+  const keyListsFiles = !scoped.keyScopes || (await authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, { type: 'project', id: projectId })).allowed;
+  const listedPaths = keyListsFiles ? generalAccessFor(audience, rows.listed.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path) : [];
   const listed = listedPaths.length ? { listed: listedPaths } : {};
   if (kind === 'borrowed' && agentId === null) return { kind, grants: [], general, projectGeneral: [...rows.general, ...rows.listed], ...listed, ...scoped };
   const teams = rows.grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;

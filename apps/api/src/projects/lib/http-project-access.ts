@@ -119,8 +119,10 @@ async function configReadVerdict(actor: Actor, projectId: string, request: Confi
   const verdict = await authorize(actor, action, { type: 'project', id: projectId });
   if (verdict.allowed) return { fileRead: true };
   if (verdict.reason === 'project_role_insufficient' && (await configLevelReads(actor, projectId, request))) return { fileRead: false };
-  // AD82: a file the caller sees by name ("Can list") answers with the access request to send.
-  if (verdict.reason === 'project_role_insufficient' && !request.under && request.paths.length === 1) await refuseConfigListed(actor, projectId, request.row, request.paths[0]!);
+  // AD82: a file the caller sees by name ("Can list") answers with the access request to send. Only a read at the
+  // config volume head, or a write: a level opens nothing at a git ref or an older version, so no request would.
+  if (verdict.reason === 'project_role_insufficient' && !request.under && request.paths.length === 1 && (!request.readAtHead || (await request.readAtHead())))
+    await refuseConfigListed(actor, projectId, request.row, request.paths[0]!);
   throw buildDenialError(action, verdict.reason);
 }
 

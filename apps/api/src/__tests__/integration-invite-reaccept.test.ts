@@ -15,6 +15,8 @@ import { assignPendingProjectRole, assignRole, listAssignments, SYSTEM_ACTOR } f
 import { clearAuthorizeCaches, userIsGuestIn } from '../iam/authorize';
 import { accountRoleFor } from '../iam/read-models';
 import { autoClaimPendingInvites } from '../accounts/core/app';
+import { runWithContext } from '../lib/request-context';
+import { setImpersonationContext } from '../shared/impersonation';
 import { interleave } from './helpers/interleave';
 import { config } from '../config';
 
@@ -161,6 +163,25 @@ describe('a guest invite accept keeps the guest a guest (AD88, Strix review 4)',
     const direct = await listAssignments({ accountId: ACCOUNT, principal: { type: 'user', id: user.id }, scopeType: 'project' });
     expect(direct.filter((r) => r.roleIsSystem && r.objectType === null).map((r) => r.roleKey)).toEqual(['guest']);
     expect(await userIsGuestIn(user.id, ACCOUNT, PROJECT)).toBe(true);
+  });
+
+  test('Strix review 18: a guest invite claimed while the invitee acts as the account (act-as) still settles at the guest tier', async () => {
+    const address = email();
+    const user = await invitee(address);
+    await assignPendingProjectRole(ACCOUNT, address, { projectId: PROJECT, roleKey: 'manager' });
+    await db
+      .insert(accountInvitations)
+      .values({ accountId: ACCOUNT, email: address, invitedBy: OWNER, initialRole: 'guest', expiresAt: new Date(Date.now() + 86_400_000) });
+    // The act-as grant makes `getMembership` answer owner for this account; the settle reads the real role.
+    const claimed = await runWithContext('GET', '/v1/accounts/me', () => {
+      setImpersonationContext({ grantId: crypto.randomUUID(), targetAccountId: ACCOUNT, impersonatorUserId: user.id });
+      return autoClaimPendingInvites(user.id, address);
+    });
+    expect(claimed).toBe(1);
+    clearAuthorizeCaches();
+    expect(await accountRoleFor(ACCOUNT, user.id)).toBe('guest');
+    const direct = await listAssignments({ accountId: ACCOUNT, principal: { type: 'user', id: user.id }, scopeType: 'project' });
+    expect(direct.filter((r) => r.roleIsSystem && r.objectType === null).map((r) => r.roleKey)).toEqual(['guest']);
   });
 });
 

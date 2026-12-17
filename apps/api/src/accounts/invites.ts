@@ -14,6 +14,7 @@ import { inviteAcceptRole, normalizeProjectRole } from '../iam/roles';
 import { assignRole, convertPendingAssignments, SYSTEM_ACTOR } from '../iam/assignments';
 import { addWorkspaceMember } from '../iam/workspace-members';
 import { trustedEmailForUser } from '../iam/email-trust';
+import { accountRoleFor } from '../iam/read-models';
 import { getSsoProvider } from '../repositories/sso';
 import { isUuid } from '../shared/validate';
 import { logger } from '../lib/logger';
@@ -579,7 +580,9 @@ accountInvitesRouter.openapi(
   // best-effort per grant (a project may be gone), so they run after the
   // commit: a failed statement inside the transaction would abort it.
   const appliedGrants = existingMembership ? [] : await applyBootstrapGrants(invite, userId);
-  const roleInForce = existingMembership?.accountRole ?? inviteAcceptRole(invite.initialRole);
+  // Strix review 18: the stored role after the write (`accountRoleFor`), never `getMembership`, which answers owner
+  // while the person acts as this account (act-as).
+  const roleInForce = (await accountRoleFor(invite.accountId, userId)) ?? inviteAcceptRole(invite.initialRole);
 
   // Staged `pending` assignments become this user's own. They are the
   // account's current staging (SCIM, an admin), not a replay of the invite.

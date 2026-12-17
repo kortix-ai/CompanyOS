@@ -1735,9 +1735,10 @@ const catalog = {
     "secrets": {
       "unavailableTitle": "Secret access is unavailable",
       "unavailableDescription": "The current secret selection stays unchanged.",
-      "useProjectDefault": "Use the workspace default",
+      "useProjectDefault": "Use the agent default",
       "empty": "No secrets are available for this agent.",
-      "loading": "Loading secrets…"
+      "loading": "Loading secrets…",
+      "yours": "Yours"
     },
     "connectors": {
       "unavailableTitle": "Connector access is unavailable",
@@ -2603,6 +2604,17 @@ const catalog = {
       "trialDescription": "Teammates share this workspace's agents, skills and memory. Each one gets an email once your free trial starts.",
       "heldMeta": "Gets an email once your trial starts",
       "added": "Added"
+    },
+    "name": {
+      "title": "Name your workspace",
+      "description": "Your team sees this name. You can change it later in Settings.",
+      "label": "Workspace name",
+      "saveFailed": "Could not rename the workspace. {reason}",
+      "validation": {
+        "nameRequired": "Name is required",
+        "nameCharacters": "Use only letters, numbers, spaces, hyphens, underscores or dots",
+        "nameTooLong": "Name must be {max} characters or fewer"
+      }
     },
     "finish": {
       "cta": "Open workspace",
@@ -5741,6 +5753,7 @@ const catalog = {
       "textd9d0b4384a58": "Set all",
       "textd9d167d882e5": "General knowledge worker — full tool access; codes, researches, writes and runs ops end-to-end in an isolated sandbox.",
       "textd9fa05c93112": "The record",
+      "textda2e5dc515b1": "Everyone",
       "textda39954e705a": "{value0} {value1} its own review — open {value2} to ship.",
       "textda3e4af8062b": "Could not load connector surfaces",
       "textda404deb110f": "Denied",
@@ -8884,9 +8897,25 @@ const catalog = {
     "resultDerived": "Kortix decides who can open this folder.",
     "ownFolder": "Their own folder",
     "level": {
+      "list": "Can list",
       "read": "Can view",
       "write": "Can edit",
-      "manage": "Can share"
+      "manage": "Can manage"
+    },
+    "configLevel": {
+      "list": "Can list",
+      "read": "Can view and propose changes",
+      "write": "Can edit and merge without approval",
+      "manage": "Can manage"
+    },
+    "listed": {
+      "mark": "Can list",
+      "hint": "Name only. Request access from its menu.",
+      "title": "Request access to {name}",
+      "fileDescription": "You can see this file's name but not open it. Anyone who manages it can grant access.",
+      "folderDescription": "You can see the names in this folder but not open its content. Anyone who manages it can grant access.",
+      "requestAccess": "Request access",
+      "close": "Close"
     },
     "addAccess": "Add an agent",
     "notGrantable": "This folder holds the tree together and can't be shared. Share a folder inside it.",
@@ -8989,7 +9018,7 @@ const catalog = {
       "addPeopleAgents": "Add people, teams or agents",
       "addPeople": "Add people or teams",
       "resultSpecific": "{count, plural, one {Workspace managers and the one you picked can open this folder.} other {Workspace managers and the # you picked can open this folder.}}",
-      "viewOnly": "Only someone who can share this can change who has access.",
+      "viewOnly": "Only someone who can manage this can change who has access.",
       "noAccess": "No access",
       "everyone": "Everyone in the workspace",
       "everyoneAgentsMeta": "Only the agents each person may use",
@@ -9004,14 +9033,15 @@ const catalog = {
       "panelConfigDescription": "People, teams and agents with access reach this and everything in it. Everyone in the workspace gets the general access level.",
       "panelDescription": "People, teams and agents with access get this folder and everything in it.",
       "agentsLevel": {
-        "read": "Can view the agents they use",
-        "write": "Can edit the agents they use",
-        "manage": "Can share the agents they use"
+        "list": "Can list the agents they use",
+        "read": "Can view and propose changes to the agents they use",
+        "write": "Can edit the agents they use and merge without approval",
+        "manage": "Can manage the agents they use"
       },
       "titleAgentUsers": "Everyone who may use {agent}: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Only someone who can share this can change who has access.",
+      "share_needs_manage": "Only someone who can manage this can change who has access.",
       "level_insufficient": "Your access here doesn't allow this change.",
       "principal_not_accepted": "This can't be shared with that kind of member.",
       "session_cannot_share": "A session can't change who has access. Change it here in Files.",
@@ -9207,6 +9237,8 @@ const catalog = {
       "workingNoWake": "In progress."
     },
     "updated": "updated {time}",
+    "activity": "Activity",
+    "properties": "Properties",
     "blocked": {
       "credits": "It ran out of credits, so no wake can start.",
       "wake_cap": "It used all {max} wakes for today.",
@@ -14089,12 +14121,13 @@ const catalog = {
     "roleHidden": "Visible to admins",
     "noIdentity": "Kortix creates this agent's identity on its first session.",
     "defaultRole": "Default for agents",
+    "defaultRoleBlurb": "Every action an agent can hold. Pick a role to narrow it.",
     "roleSaved": "Role of {agent} saved.",
     "roleFailed": "Could not save the role.",
-    "legacyTitle": "Limit in kortix.yaml",
-    "legacyDescription": "{count, plural, one {kortix.yaml lets this agent use # Kortix action.} other {kortix.yaml lets this agent use # Kortix actions.}} Listed actions run. Every other one is blocked.",
-    "legacyListLabel": "Listed actions",
-    "legacyListHelp": "Kortix enforces this list on every call and every git push: an action off the list is refused, whatever the role and the rules allow. Change it in kortix.yaml.",
+    "legacyTitle": "Allowed Kortix actions",
+    "legacyDescription": "{count, plural, one {# Kortix action is allowed.} other {# Kortix actions are allowed.}} Every other one is blocked.",
+    "legacyListLabel": "Allowed actions",
+    "legacyListHelp": "Kortix enforces this on every call and every git push: an action not allowed here is refused, whatever the role and the other rules allow. Change it in the agent's file.",
     "kortixOff": "Kortix is off for {agent}.",
     "limitedNote": "Limited by kortix.yaml",
     "dialogTitle": "Role of {agent}",
@@ -14108,9 +14141,9 @@ const catalog = {
     "sectionTitle": "Kortix",
     "kortixOn": "On",
     "kortixOffShort": "Off",
-    "builtInAgentsIntro": "Every agent holds this connector. Pick the rules each agent gets here. Turn the Kortix API on or off on each agent's Connectors page.",
+    "builtInAgentsIntro": "Every agent holds this connector. Pick the rules each agent gets here. Allow or block each agent's Kortix API on the agent's page.",
     "kortixApi": "Kortix API",
-    "kortixApiHelp": "Off: {agent} cannot use Kortix at all, through the CLI, MCP or the API.",
+    "kortixApiHelp": "The rule on every Kortix action. Block: {agent} cannot use Kortix at all, through the CLI, MCP or the API. Its role caps what Allow reaches.",
     "rulesTitle": "Rules",
     "rulesDescription": "What runs, what asks you first, and what is blocked.",
     "configureSelf": "Configure itself",
@@ -14295,9 +14328,6 @@ const catalog = {
     "none": "None of your files",
     "choose": "Choose files…",
     "picked": "{count} picked",
-    "chipAll": "Your files: all",
-    "chipNone": "Your files: none",
-    "chipPicked": "Your files: {count} picked",
     "pickerTitle": "Choose your files",
     "pickerSessionDescription": "This session sees only what you pick. Memory always stays.",
     "pickerAgentDescription": "Sessions you start with {agent} see only what you pick. Memory always stays.",
@@ -14316,7 +14346,12 @@ const catalog = {
     "retry": "Try again",
     "sectionTitle": "Your sessions",
     "rowHelp": "Your own default for sessions you start. Memory always stays.",
-    "savedToast": "Default saved"
+    "savedToast": "Default saved",
+    "rowDescription": "Which of your own files this session sees. Fixed once the session starts. Memory always stays.",
+    "noneHint": "Only the agent's own view",
+    "allHint": "Everything in your folder",
+    "chooseHint": "Only the files and folders you pick",
+    "resetDefault": "Reset to agent default"
   },
   "grantRequests": {
     "title": "{count, plural, one {# access request} other {# access requests}}",

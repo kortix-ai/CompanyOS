@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "Приступ тајнама није доступан",
       "unavailableDescription": "Тренутни избор тајни остаје непромењен.",
-      "useProjectDefault": "Користи подразумеване тајне радног простора",
+      "useProjectDefault": "Користи подразумевано агента",
       "empty": "Нема доступних тајни за овог агента.",
-      "loading": "Учитавање тајни…"
+      "loading": "Учитавање тајни…",
+      "yours": "Твоје"
     },
     "connectors": {
       "unavailableTitle": "Приступ конекторима није доступан",
@@ -4338,6 +4339,17 @@
       "trialDescription": "Članovi tima dele agente, veštine i memoriju ovog workspace-a. Svako dobija e-poruku kada počne tvoj besplatni probni period.",
       "heldMeta": "Dobija e-poruku kada počne probni period",
       "added": "Dodato"
+    },
+    "name": {
+      "title": "Imenujte svoj workspace",
+      "description": "Vaš tim vidi ovaj naziv. Možete ga kasnije promeniti u podešavanjima.",
+      "label": "Naziv workspace-a",
+      "saveFailed": "Nije moguće preimenovati workspace. {reason}",
+      "validation": {
+        "nameRequired": "Naziv je obavezan",
+        "nameCharacters": "Koristite samo slova, brojeve, razmake, crtice, donje crte ili tačke",
+        "nameTooLong": "Naziv može imati najviše {max} znakova"
+      }
     },
     "finish": {
       "cta": "Отвори радни простор",
@@ -24281,9 +24293,25 @@
     "resultDerived": "Kortix одлучује ко може да отвори ову фасциклу.",
     "ownFolder": "Сопствена фасцикла",
     "level": {
+      "list": "Може да види списак",
       "read": "Може да прегледа",
       "write": "Може да уређује",
-      "manage": "Може да дели"
+      "manage": "Може да управља"
+    },
+    "configLevel": {
+      "list": "Може да види списак",
+      "read": "Може да прегледа и предлаже измене",
+      "write": "Може да уређује и спаја без одобрења",
+      "manage": "Може да управља"
+    },
+    "listed": {
+      "mark": "Може да види списак",
+      "hint": "Само назив. Затражите приступ из његовог менија.",
+      "title": "Затражите приступ ставци {name}",
+      "fileDescription": "Видите назив ове датотеке, али не можете да је отворите. Свако ко њоме управља може да вам да приступ.",
+      "folderDescription": "Видите називе у овој фасцикли, али не можете да отворите садржај. Свако ко њоме управља може да вам да приступ.",
+      "requestAccess": "Затражи приступ",
+      "close": "Затвори"
     },
     "addAccess": "Додај агента",
     "notGrantable": "Ова фасцикла држи стабло на окупу и не може да се дели. Подели фасциклу унутар ње.",
@@ -24386,7 +24414,7 @@
       "addPeopleAgents": "Додај особе, тимове или агенте",
       "addPeople": "Додај особе или тимове",
       "resultSpecific": "{count, plural, one {Менаџери радног простора и # изабрана ставка могу да отворе ову фасциклу.} few {Менаџери радног простора и # изабране ставке могу да отворе ову фасциклу.} other {Менаџери радног простора и # изабраних ставки могу да отворе ову фасциклу.}}",
-      "viewOnly": "Само неко ко може ово да дели може да промени ко има приступ.",
+      "viewOnly": "Само неко ко може да управља овим може да промени ко има приступ.",
       "noAccess": "Без приступа",
       "everyone": "Сви у радном простору",
       "everyoneAgentsMeta": "Само агенти које свака особа сме да користи",
@@ -24401,14 +24429,15 @@
       "panelConfigDescription": "Особе, тимови и агенти са приступом стижу до овога и свега у њему. Сви у радном простору добијају ниво општег приступа.",
       "panelDescription": "Особе, тимови и агенти са приступом добијају ову фасциклу и све у њој.",
       "agentsLevel": {
-        "read": "Може да прегледа агенте које користи",
-        "write": "Може да уређује агенте које користи",
-        "manage": "Може да дели агенте које користи"
+        "list": "Може да види списак агената које користи",
+        "read": "Може да прегледа агенте које користи и предлаже измене",
+        "write": "Може да уређује агенте које користи и спаја без одобрења",
+        "manage": "Може да управља агентима које користи"
       },
       "titleAgentUsers": "Сви који смеју да користе {agent}: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Само неко ко може ово да дели може да промени ко има приступ.",
+      "share_needs_manage": "Само неко ко може да управља овим може да промени ко има приступ.",
       "level_insufficient": "Ваш приступ овде не дозвољава ову измену.",
       "principal_not_accepted": "Ово не може да се дели са том врстом члана.",
       "session_cannot_share": "Сесија не може да мења ко има приступ. Промените то овде, у Датотекама.",
@@ -31226,12 +31255,13 @@
     "roleHidden": "Видљиво администраторима",
     "noIdentity": "Kortix прави идентитет овог агента при његовој првој сесији.",
     "defaultRole": "Подразумевано за агенте",
+    "defaultRoleBlurb": "Svaka radnja koju agent može da ima. Izaberite ulogu da je suzite.",
     "roleSaved": "Улога за {agent} је сачувана.",
     "roleFailed": "Улога није могла да се сачува.",
-    "legacyTitle": "Ограничење у kortix.yaml",
-    "legacyDescription": "{count, plural, one {kortix.yaml дозвољава овом агенту # Kortix радњу.} few {kortix.yaml дозвољава овом агенту # Kortix радње.} other {kortix.yaml дозвољава овом агенту # Kortix радњи.}} Наведене радње се извршавају. Све остале су блокиране.",
-    "legacyListLabel": "Наведене радње",
-    "legacyListHelp": "Kortix примењује ову листу на сваки позив и сваки git push: радња ван листе се одбија, шта год улога и правила дозвољавају. Измените је у kortix.yaml.",
+    "legacyTitle": "Dozvoljene Kortix radnje",
+    "legacyDescription": "{count, plural, one {# Kortix radnja je dozvoljena.} few {# Kortix radnje su dozvoljene.} other {# Kortix radnji je dozvoljeno.}} Svaka druga je blokirana.",
+    "legacyListLabel": "Dozvoljene radnje",
+    "legacyListHelp": "Kortix ovo primenjuje na svaki poziv i svaki git push: radnja koja ovde nije dozvoljena se odbija, šta god da uloga i ostala pravila dozvoljavaju. Promeni to u datoteci agenta.",
     "kortixOff": "Kortix je isključen za {agent}.",
     "limitedNote": "Ограничено кроз kortix.yaml",
     "dialogTitle": "Улога за {agent}",
@@ -31245,9 +31275,9 @@
     "sectionTitle": "Kortix",
     "kortixOn": "Укључено",
     "kortixOffShort": "Искључено",
-    "builtInAgentsIntro": "Сваки агент има овај конектор. Овде изабери правила за сваког агента. Kortix API укључујеш или искључујеш на страници Конектори сваког агента.",
+    "builtInAgentsIntro": "Svaki agent ima ovaj konektor. Ovde izaberite pravila za svakog agenta. Dozvolite ili blokirajte Kortix API svakog agenta na stranici agenta.",
     "kortixApi": "Kortix API",
-    "kortixApiHelp": "Искључено: {agent} не може да користи Kortix ни преко CLI-ја, MCP-а ни API-ја.",
+    "kortixApiHelp": "Pravilo za svaku Kortix radnju. Blokiraj: {agent} uopšte ne može da koristi Kortix, ni preko CLI-ja, ni preko MCP-a, ni preko API-ja. Njegova uloga ograničava ono do čega Dozvoli doseže.",
     "rulesTitle": "Правила",
     "rulesDescription": "Šta se izvršava, šta prvo pita i šta je blokirano.",
     "configureSelf": "Podešava sebe",
@@ -31508,9 +31538,6 @@
     "none": "Ниједан твој фајл",
     "choose": "Изабери фајлове…",
     "picked": "Изабрано: {count}",
-    "chipAll": "Твоји фајлови: сви",
-    "chipNone": "Твоји фајлови: ниједан",
-    "chipPicked": "Твоји фајлови: изабрано {count}",
     "pickerTitle": "Изабери своје фајлове",
     "pickerSessionDescription": "Ова сесија види само оно што изабереш. Memory увек остаје.",
     "pickerAgentDescription": "Сесије које покрећеш са {agent} виде само оно што изабереш. Memory увек остаје.",
@@ -31529,7 +31556,12 @@
     "retry": "Покушај поново",
     "sectionTitle": "Твоје сесије",
     "rowHelp": "Твоје подразумевано за сесије које покрећеш. Memory увек остаје.",
-    "savedToast": "Подразумевано сачувано"
+    "savedToast": "Подразумевано сачувано",
+    "rowDescription": "Које твоје фајлове ова сесија види. Фиксно када сесија почне. Memory увек остаје.",
+    "noneHint": "Само сопствени поглед агента",
+    "allHint": "Све у твојој фасцикли",
+    "chooseHint": "Само фајлови и фасцикле које изабереш",
+    "resetDefault": "Врати на подразумевано агента"
   },
   "grantRequests": {
     "title": "{count, plural, one {# zahtev za pristup} few {# zahteva za pristup} other {# zahteva za pristup}}",

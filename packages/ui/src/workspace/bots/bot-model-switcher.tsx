@@ -41,10 +41,10 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       providers={providers}
       selectedModel={selected}
       projectId={projectId}
-      triggerVariant="outline"
-      // A pill that keeps its fill: over the chat, a darker hover reads as a second surface.
-      triggerClassName="hover:bg-background aria-expanded:bg-background dark:hover:bg-input/30 rounded-full" // audit:allow the outline variant sets its dark fill with dark:, so keeping it on hover needs the same
-      triggerLabelClassName="max-w-48"
+      // Inside the input card, beside the voice button: a quiet ghost control, as the card's other buttons.
+      triggerVariant="ghost"
+      triggerClassName="text-muted-foreground hover:text-foreground rounded-full"
+      triggerLabelClassName="max-w-32"
       disabled={!bot.access.configure}
       defaultControls={{ accountDefault: defaults.accountDefault ?? null, onSetAccountDefault: (model) => void defaults.setAccountDefault(model) }}
       onSelect={(model) => {

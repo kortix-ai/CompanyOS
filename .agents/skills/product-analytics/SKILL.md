@@ -28,7 +28,8 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | Adoption events for a person, their agent or an automation (`actor`) | `apps/api/src/analytics/actor-event.ts` |
 | Daily usage summaries per workspace (worker job `product-usage-daily`) | `apps/api/src/analytics/usage-daily.ts`, `apps/api/src/worker/jobs/product-usage.ts` |
 | The request surface (`source`) | `apps/api/src/middleware/analytics-source.ts` |
-| Dashboards as code | `infra/posthog/` |
+| Dashboards and A/B experiments as code | `infra/posthog/` |
+| A/B experiment arms in the web | `apps/web/src/lib/analytics/experiments.ts` |
 | Same-origin proxy `/ingest` | `apps/web/next.config.ts` rewrites |
 | Mobile: which builds report, screen names, the closed event list | `apps/mobile/lib/analytics/config.ts` (+ `.test.ts`) |
 | Mobile: the client (posthog-react-native), sign-in events | `apps/mobile/lib/analytics/analytics.ts` (+ `.test.ts`, the real SDK against a sink), `index.ts`, `hooks/useAuth.ts` |
@@ -325,6 +326,33 @@ was not a replay.
   Without cookie consent a visitor's id lasts one page view, so `visitors` is
   an upper bound.
 
+## A/B experiments
+
+An experiment is a PostHog multivariate flag (`control` plus the test arms)
+and a `posthog_experiment` on it, both in `infra/posthog/experiments.tf`. Its
+README section "Experiments" lists them and holds the launch steps.
+
+- The web asks for the person's arm with `useExperimentVariant(key, { enabled })`.
+  The `EXPERIMENTS` map in `experiments.ts` names each flag key once.
+- Reading the arm is the exposure (`$feature_flag_called`). Pass `enabled`
+  only on the screen the experiment changes, so people it never reaches do
+  not count.
+- The arm is read only from flags for the signed-in person's own id, never
+  for an anonymous id that `identify` replaces. Flags that do not answer in
+  4 s give control and no exposure.
+- The metric events are API events on the same person (rule 3). Write the
+  experiment's metrics against them, never against a browser click.
+- The flags live in the production project only (rule 4), so local, dev and
+  staging show control. To see an arm on any host, sign in, then (a sign-in
+  clears `kortix:` keys) `localStorage.setItem('kortix:experiment:<flag>', '<arm>')`
+  and reload. A forced arm reads no flag: no exposure, the tester never counts.
+- Launch only after the code that reads the flag is live in production: the
+  flag stays `active = false` until then.
+
+| Flag | Since | Question | Primary metric |
+|---|---|---|---|
+| `signup-workspace-name-step` | 2026-12-17 | Does a "Name your workspace" step right before the trial card change how many people add the card? Browser event `onboarding_workspace_named` (`named`) says whether the person typed a name or skipped | `subscription_activated`, `signup_trial = true` |
+
 ## Activation funnels
 
 The Kortix · Activation dashboard has two funnels, both inside 24 h. A
@@ -428,39 +456,63 @@ sent to Google. The sign-up is the web event, not `user_signed_up`: the API
 cannot read the banner cookie. GTM cannot fire these conversions because it
 never loads on signed-in pages.
 
-### Website visitor identification (RB2B, decision 2026-12-11)
+### Website visitor identification (RB2B for the US, Leadfeeder for the EU)
 
-RB2B (Retention.com, US) names the company behind a kortix.com visit, and for
-a US visitor the person's business profile. It posts each visit to the team's
-Slack channel; the RB2B dashboard (app.rb2b.com) lists them too. It is not a
-PostHog event and not a DPA subprocessor: it never sees a signed-in page.
+RB2B (Retention.com, US; decision 2026-12-11) names the company behind a
+kortix.com visit, and for a US visitor the person's business profile. It posts
+each visit to the team's Slack channel; the RB2B dashboard (app.rb2b.com) lists
+them too. Leadfeeder (Dealfront, EU) covers Europe: it names only the company
+behind a visit, from its IP address, never the person. Its Web Visitors app
+(app.leadfeeder.com) lists the companies and their pages. A person found at
+such a company later is a research lead, never the visitor: never record or
+present one as the person who visited. Neither is a PostHog event nor a DPA
+subprocessor: neither sees a signed-in page.
 
-- The loader is `components/analytics/rb2b-tracker.tsx`. `ConsentGate` mounts
-  it, so it runs only on marketing pages where the CookieYes banner shows.
-  Never on a signed-in page, /auth or in the desktop app.
-- `rb2bMayLoad` in `lib/analytics/rb2b.ts` decides: host `kortix.com` or
-  `www.kortix.com`, and the CookieYes `advertisement` category granted. GTM's
-  consent defaults grant it in the US and deny it elsewhere until the visitor
-  accepts. Dev, staging and previews never load it.
+- The loader is `components/analytics/visitor-identification.tsx`.
+  `ConsentGate` mounts it, so it runs only on marketing pages where the
+  CookieYes banner shows. Never on a signed-in page, /auth or in the desktop
+  app.
+- `visitorIdentificationMayLoad` in `lib/analytics/visitor-identification.ts`
+  decides for both: host `kortix.com` or `www.kortix.com`, and the CookieYes
+  `advertisement` category granted. GTM's consent defaults grant it in the US
+  and deny it elsewhere until the visitor accepts. Dev, staging and previews
+  never load them.
 - One run of the RB2B script sends one page view, ~3 s after it loads. A
   client-side route change replaces the script element. Leaving the marketing
   pages calls `window._rb2bCleanup()`, so an unsent visit never carries the
   next page's URL.
-- The CSP `script-src` lists `ddwl4m2hdecbv.cloudfront.net` (the script) and
-  `b-code.liadm.com` (LiveIntent, which it loads). Its other calls are
-  `fetch`, which the CSP does not restrict. A blocked host shows as a
-  `[csp-report]` warning in the web logs.
+- Leadfeeder loads once and counts every URL change by itself (its SPA
+  tracking). Leaving the marketing pages, or withdrawing consent, calls
+  `ldfdr.optOut()`: it sends nothing while its `ldfdr_opt_out=1` cookie is
+  set. Back on a marketing page with consent, the loader calls `optIn()` and
+  `pageview()` (`leadfeederStep`).
+- Leadfeeder loads only once `LEADFEEDER_TRACKER_ID` is set. Setup: a
+  Leadfeeder account, then copy the id at the end of the snippet in Settings > Company > Website Tracker >
+  Tracker script into `LEADFEEDER_TRACKER_ID`. Under Account > Traffic
+  filtering, the hostname rules must list `kortix.com` and `www.kortix.com`.
+  Leave its consent mode off: the script loads only after consent anyway. Its
+  Slack integration posts new companies to a channel; its API
+  (api.leadfeeder.com, an `X-Api-Key`) lists them for a later research step.
+  The key is a secret: never in this repository.
+- The CSP `script-src` lists `ddwl4m2hdecbv.cloudfront.net` (RB2B),
+  `b-code.liadm.com` (LiveIntent, which RB2B loads) and `sc.lfeeder.com`
+  (Leadfeeder). Their other calls are `fetch` and images, which the CSP does
+  not restrict. A blocked host shows as a `[csp-report]` warning in the web
+  logs.
 - The privacy policy (`/legal?tab=privacy`, section Cookies and analytics)
-  names RB2B and its opt-out link. Change both together.
-- Test the loader locally with `NEXT_PUBLIC_RB2B_LOCAL=true` in
+  names RB2B with its opt-out link and Leadfeeder. Change both together.
+- Test the loaders locally with `NEXT_PUBLIC_VISITOR_ID_LOCAL=true` in
   `apps/web/.env.local`, then set the banner cookie by hand:
   `document.cookie = 'cookieyes-consent=' + encodeURIComponent('consent:yes,action:yes,advertisement:yes')`
-  and dispatch `cookieyes_consent_update`. The script counts only hosts that
-  contain kortix.com, so a local visit never reaches RB2B.
+  and dispatch `cookieyes_consent_update`. RB2B counts only hosts that
+  contain kortix.com and Leadfeeder only the hosts of its hostname rules, so
+  a local visit reaches neither account.
 - In production, "Test script on website" on RB2B's Script page opens
   kortix.com with `?verifyge=true`; the script reports back and closes the
   popup. Outside the US, accept advertising cookies on kortix.com in that
-  browser first, or the script never loads and the test fails.
+  browser first, or the script never loads and the test fails. Leadfeeder's
+  tracker settings show "Receiving data" within an hour of the first visits
+  (the next day on the Lite plan).
 
 Tag every link we publish. Lowercase, `_` between words, no spaces:
 

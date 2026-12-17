@@ -94,6 +94,7 @@ import {
 } from './drive-selection';
 import { DriveSelectionBar } from './drive-selection-bar';
 import { DriveRenameContext, DriveRenameDialog } from './drive-rename-dialog';
+import { ListedItemDialog } from './listed-item';
 import { FileHistoryPopoverContent } from './file-history-popover';
 import { ExplorerFilePreview } from './file-preview-modal';
 import { FileSearch } from './file-search';
@@ -291,6 +292,9 @@ export function DriveExplorer({
   // Called unconditionally: a source's hooks never change between renders.
   const previewUpload = source.useUploadPreview?.();
   const downloadZip = source.useDownloadZip?.();
+  // "Can list" (AD82): an item seen by name only opens Request access, never the file.
+  const listedAccess = source.useListedAccessRequest?.() ?? null;
+  const [listedTarget, setListedTarget] = useState<FileNode | null>(null);
   const setClipboardItems = useFilesStore((s) => s.setClipboardItems);
   const deleteMutation = source.useFileDelete();
   const mkdirMutation = source.useFileMkdir();
@@ -404,14 +408,18 @@ export function DriveExplorer({
     [navigateToPath],
   );
 
-  // Opening a file always shows the in-place preview modal.
+  // Opening a file shows the in-place preview modal; a file at "Can list" asks for access instead.
   const handleOpenFile = useCallback(
     (node: FileNode) => {
+      if (node.listOnly && listedAccess) {
+        setListedTarget(node);
+        return;
+      }
       const allFiles = fileItems.map((f) => f.path);
       const index = allFiles.indexOf(node.path);
       openFileWithList(node.path, allFiles, Math.max(0, index));
     },
-    [fileItems, openFileWithList],
+    [fileItems, openFileWithList, listedAccess],
   );
 
   const handlePreviewFile = handleOpenFile;
@@ -1550,6 +1558,7 @@ export function DriveExplorer({
                       readOnly={!canWrite}
                       isFixed={capabilities.fixedAt}
                       isDrive={capabilities.driveAt}
+                      onRequestAccess={listedAccess ? setListedTarget : undefined}
                       uploadingPaths={uploadingPaths}
                     />
                   ) : (
@@ -1578,6 +1587,7 @@ export function DriveExplorer({
                       readOnly={!canWrite}
                       isFixed={capabilities.fixedAt}
                       isDrive={capabilities.driveAt}
+                      onRequestAccess={listedAccess ? setListedTarget : undefined}
                       uploadingPaths={uploadingPaths}
                     />
                   )}
@@ -1716,6 +1726,15 @@ export function DriveExplorer({
         onRename={(node, newName) => void handleRename(node, newName)}
         onClose={() => setRenameTarget(null)}
       />
+
+      {listedAccess ? (
+        <ListedItemDialog
+          node={listedTarget}
+          workspaceId={listedAccess.workspaceId}
+          request={listedTarget ? listedAccess.requestFor(listedTarget) : null}
+          onClose={() => setListedTarget(null)}
+        />
+      ) : null}
 
       {/* File preview modal */}
       <ExplorerFilePreview embedded={embedded} shareContext={shareContext} />

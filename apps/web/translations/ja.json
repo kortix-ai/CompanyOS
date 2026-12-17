@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "シークレットにアクセスできません",
       "unavailableDescription": "現在のシークレット選択は変更されません。",
-      "useProjectDefault": "ワークスペースのデフォルトを使用",
+      "useProjectDefault": "エージェントのデフォルトを使用",
       "empty": "このエージェントで利用できるシークレットはありません。",
-      "loading": "シークレットを読み込み中…"
+      "loading": "シークレットを読み込み中…",
+      "yours": "あなたの"
     },
     "connectors": {
       "unavailableTitle": "コネクタにアクセスできません",
@@ -4338,6 +4339,17 @@
       "trialDescription": "メンバーはこのワークスペースのエージェント、スキル、メモリを共有します。無料トライアルが始まると、各メンバーにメールが届きます。",
       "heldMeta": "トライアル開始後にメールが届きます",
       "added": "追加済み"
+    },
+    "name": {
+      "title": "ワークスペースに名前を付ける",
+      "description": "この名前はチームに表示されます。後で設定から変更できます。",
+      "label": "ワークスペース名",
+      "saveFailed": "ワークスペースの名前を変更できませんでした。{reason}",
+      "validation": {
+        "nameRequired": "名前は必須です",
+        "nameCharacters": "文字、数字、スペース、ハイフン、アンダースコア、ピリオドのみ使用できます",
+        "nameTooLong": "名前は {max} 文字以内にしてください"
+      }
     },
     "finish": {
       "cta": "ワークスペースを開く",
@@ -24281,9 +24293,25 @@
     "resultDerived": "このフォルダーを開ける人は Kortix が決めます。",
     "ownFolder": "本人のフォルダー",
     "level": {
+      "list": "一覧表示可",
       "read": "閲覧可",
       "write": "編集可",
-      "manage": "共有可"
+      "manage": "管理可"
+    },
+    "configLevel": {
+      "list": "一覧表示可",
+      "read": "閲覧と変更の提案が可能",
+      "write": "編集と承認なしのマージが可能",
+      "manage": "管理可"
+    },
+    "listed": {
+      "mark": "一覧表示可",
+      "hint": "名前のみ。メニューからアクセスをリクエストできます。",
+      "title": "{name} へのアクセスをリクエスト",
+      "fileDescription": "このファイルの名前は表示されますが、開くことはできません。管理している人がアクセスを付与できます。",
+      "folderDescription": "このフォルダ内の名前は表示されますが、中身は開けません。管理している人がアクセスを付与できます。",
+      "requestAccess": "アクセスをリクエスト",
+      "close": "閉じる"
     },
     "addAccess": "エージェントを追加",
     "notGrantable": "このフォルダーはツリー全体をまとめているため共有できません。中のフォルダーを共有してください。",
@@ -24386,7 +24414,7 @@
       "addPeopleAgents": "ユーザー、チーム、エージェントを追加",
       "addPeople": "ユーザーまたはチームを追加",
       "resultSpecific": "{count, plural, other {ワークスペースのマネージャーと選んだ # 件がこのフォルダーを開けます。}}",
-      "viewOnly": "アクセス権を変更できるのは、これを共有できる人だけです。",
+      "viewOnly": "アクセス権を変更できるのは、これを管理できる人だけです。",
       "noAccess": "アクセス権なし",
       "everyone": "ワークスペースの全員",
       "everyoneAgentsMeta": "各ユーザーが使えるエージェントのみ",
@@ -24401,14 +24429,15 @@
       "panelConfigDescription": "アクセス権のあるユーザー、チーム、エージェントは、これとその中のすべてにアクセスできます。ワークスペースの全員には一般アクセスのレベルが適用されます。",
       "panelDescription": "アクセス権のあるユーザー、チーム、エージェントは、このフォルダーとその中のすべてを使えます。",
       "agentsLevel": {
-        "read": "使用するエージェントを閲覧可",
-        "write": "使用するエージェントを編集可",
-        "manage": "使用するエージェントを共有可"
+        "list": "使用するエージェントを一覧表示可",
+        "read": "使用するエージェントの閲覧と変更の提案が可能",
+        "write": "使用するエージェントの編集と承認なしのマージが可能",
+        "manage": "使用するエージェントを管理可"
       },
       "titleAgentUsers": "{agent} を使えるすべての人: {level}"
     },
     "refusal": {
-      "share_needs_manage": "アクセス権を変更できるのは、これを共有できる人だけです。",
+      "share_needs_manage": "アクセス権を変更できるのは、これを管理できる人だけです。",
       "level_insufficient": "ここでのアクセス権では、この変更はできません。",
       "principal_not_accepted": "この種類のメンバーとは共有できません。",
       "session_cannot_share": "セッションはアクセス権を変更できません。ここ、ファイルで変更してください。",
@@ -31226,12 +31255,13 @@
     "roleHidden": "管理者に表示",
     "noIdentity": "Kortix はこのエージェントの ID を最初のセッションで作成します。",
     "defaultRole": "エージェントの既定",
+    "defaultRoleBlurb": "エージェントが持てるすべてのアクションです。絞り込むにはロールを選んでください。",
     "roleSaved": "{agent} のロールを保存しました。",
     "roleFailed": "ロールを保存できませんでした。",
-    "legacyTitle": "kortix.yaml の制限",
-    "legacyDescription": "{count, plural, other {kortix.yaml はこのエージェントに # 件の Kortix アクションを許可しています。}} リストのアクションは実行され、それ以外はすべてブロックされます。",
-    "legacyListLabel": "リストのアクション",
-    "legacyListHelp": "Kortix はすべての呼び出しとすべての git push でこのリストを適用します。ロールやルールが許可していても、リストにない操作は拒否されます。kortix.yaml で変更してください。",
+    "legacyTitle": "許可された Kortix アクション",
+    "legacyDescription": "{count, plural, other {# 件の Kortix アクションが許可されています。}} それ以外はすべてブロックされます。",
+    "legacyListLabel": "許可されたアクション",
+    "legacyListHelp": "Kortix はすべての呼び出しと git push でこれを適用します。ここで許可されていないアクションは、ロールや他のルールが何を許可していても拒否されます。エージェントのファイルで変更してください。",
     "kortixOff": "{agent} の Kortix はオフです。",
     "limitedNote": "kortix.yaml で制限",
     "dialogTitle": "{agent} のロール",
@@ -31245,9 +31275,9 @@
     "sectionTitle": "Kortix",
     "kortixOn": "オン",
     "kortixOffShort": "オフ",
-    "builtInAgentsIntro": "すべてのエージェントがこのコネクタを持っています。ここで各エージェントのルールを選びます。Kortix API のオン・オフは各エージェントのコネクタページで切り替えます。",
+    "builtInAgentsIntro": "すべてのエージェントがこのコネクターを持ちます。各エージェントのルールはここで選びます。各エージェントの Kortix API の許可またはブロックは、エージェントのページで設定します。",
     "kortixApi": "Kortix API",
-    "kortixApiHelp": "オフ: {agent} は CLI、MCP、API のいずれでも Kortix を使えません。",
+    "kortixApiHelp": "すべての Kortix アクションに対するルールです。ブロック: {agent} は CLI、MCP、API のいずれからも Kortix を使えません。許可が届く範囲はロールが上限になります。",
     "rulesTitle": "ルール",
     "rulesDescription": "実行するもの、先に確認するもの、ブロックするもの。",
     "configureSelf": "自身を設定",
@@ -31508,9 +31538,6 @@
     "none": "ファイルなし",
     "choose": "ファイルを選択…",
     "picked": "{count} 件を選択",
-    "chipAll": "あなたのファイル: すべて",
-    "chipNone": "あなたのファイル: なし",
-    "chipPicked": "あなたのファイル: {count} 件を選択",
     "pickerTitle": "ファイルを選択",
     "pickerSessionDescription": "このセッションには選んだものだけが見えます。Memory は常に含まれます。",
     "pickerAgentDescription": "{agent} で開始するセッションには選んだものだけが見えます。Memory は常に含まれます。",
@@ -31529,7 +31556,12 @@
     "retry": "もう一度",
     "sectionTitle": "あなたのセッション",
     "rowHelp": "あなたが開始するセッションの自分用デフォルトです。Memory は常に含まれます。",
-    "savedToast": "デフォルトを保存しました"
+    "savedToast": "デフォルトを保存しました",
+    "rowDescription": "このセッションに見えるあなたのファイルです。セッション開始後は変更できません。Memory は常に含まれます。",
+    "noneHint": "エージェント自身のビューのみ",
+    "allHint": "フォルダ内のすべて",
+    "chooseHint": "選んだファイルとフォルダのみ",
+    "resetDefault": "エージェントのデフォルトに戻す"
   },
   "grantRequests": {
     "title": "{count, plural, other {# 件のアクセスリクエスト}}",

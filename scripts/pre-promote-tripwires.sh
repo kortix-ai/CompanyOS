@@ -79,8 +79,11 @@ check "ui i18n catalog" node packages/ui/scripts/gen-i18n-catalog.mjs --check
 check "ui layers and stylesheet" bash -c 'cd packages/ui && bun test --isolate \
   src/module-cycles.test.ts \
   src/styles/stylesheet-coverage.test.ts'
+check "ui skill docs" bash -c 'cd packages/ui && bun test src/skill.test.ts'
 check "starter skill budgets" bash -c 'cd packages/starter && bun test src/__tests__/managed-skills-drift.test.ts'
 check "sdk public type surface" bash -c 'cd packages/sdk && bun test src/public-type-surface.test.ts'
+# Every path the SDK calls is served by the API: a removed route reached v0.18.17's lanes (#14686).
+check "sdk route contract" bash -c 'cd packages/sdk && bun test src/route-contract.test.ts'
 check "kortixd boundaries" bash -c 'cd apps/kortix-sandbox-agent-server && bun test src/__tests__/architecture-boundaries.test.ts'
 
 # Repository-wide.

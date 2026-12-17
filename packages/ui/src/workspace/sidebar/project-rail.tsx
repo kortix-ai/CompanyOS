@@ -118,7 +118,13 @@ export function ProjectRail({
   return (
     <nav aria-label={tRail('navigation')} className="flex h-full w-full flex-col items-center gap-1 py-2">
       {/* The desktop app's window controls sit in the top-left band (0 on the web): the rail starts below it. */}
-      <div aria-hidden className="h-(--kx-titlebar-inset) shrink-0" />
+      {/* `-mb-1`: this band takes no gap of its own, so on the web the mark starts at the rail's top padding. */}
+      <div aria-hidden className="-mb-1 h-(--kx-titlebar-inset) shrink-0" />
+      {/*
+        The rail and the panel beside it share one grid (project-sidebar.tsx: the title row's `min-h-8` and the first group's `pt-2`):
+        the mark is as tall as the panel's title row and sits on its centre line, and `mb-1` puts
+        the first button (Home) on the centre line of the panel's first row.
+      */}
       <div className="text-foreground mb-1 flex size-8 shrink-0 items-center justify-center" aria-hidden>
         <KortixLogo variant="icon" size={18} />
       </div>

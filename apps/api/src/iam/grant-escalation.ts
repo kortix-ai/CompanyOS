@@ -77,6 +77,22 @@ export function grantAdditions(before: AgentGrant | undefined, after: AgentGrant
 export const DEFAULT_TARGET = 'default';
 /** The grant of a session with no restriction (an ungoverned agent, a `default` session with no `default_agent`). */
 const UNRESTRICTED: AgentGrant = { agent: DEFAULT_TARGET, permissions: 'all', connectors: 'all', env: 'all', apps: 'all' };
+/** A grant of nothing. */
+const NOTHING: AgentGrant = { agent: DEFAULT_TARGET, permissions: [], connectors: [], env: [], apps: [] };
+
+/**
+ * The grants a `default` session runs with before and after a write, each
+ * side read the stricter way, or null when neither side names an enabled
+ * agent (nothing changes). After the write, no `default_agent` is no
+ * restriction: removing it widens. Before it, no `default_agent` is nothing:
+ * such a session authorizes as the person who launched it, and naming an
+ * agent moves every one onto that agent's grant, so the writer holds all of
+ * it.
+ */
+function defaultSessionGrants(governance: { before: AgentGrantMap['governance']; after: AgentGrantMap['governance'] }): [AgentGrant, AgentGrant] | null {
+  if (governance.before.defaultGrant === null && governance.after.defaultGrant === null) return null;
+  return [governance.before.defaultGrant ?? NOTHING, governance.after.defaultGrant ?? UNRESTRICTED];
+}
 
 /** The first item some agent's grant gains that the writer does not hold, or null. */
 export async function findGrantEscalation(input: {
@@ -127,8 +143,61 @@ export async function findGrantEscalation(input: {
       return { target, dimension: 'policy_sets', item: slug };
     }
   }
-  // The `default` session: the grant of `default_agent` before and after (no restriction when none resolves).
-  if (governance) return gains(DEFAULT_TARGET, governance.before.defaultGrant ?? UNRESTRICTED, governance.after.defaultGrant ?? UNRESTRICTED);
+  // The `default` session: the grant of `default_agent` before and after (`defaultSessionGrants`).
+  const defaults = governance ? defaultSessionGrants(governance) : null;
+  if (defaults) return gains(DEFAULT_TARGET, ...defaults);
+  return null;
+}
+
+/** A Kortix permission a write gives that its writer may not give ({@link findPermissionBeyond}). */
+export interface PermissionBeyond {
+  /** The agent, `default` (the `default` session), or, for `governance`, the first agent the manifest governed. */
+  target: string;
+  action: string;
+  /** The write leaves a governed manifest ungoverned: every agent then runs with no grant. */
+  governance: boolean;
+}
+
+/**
+ * The first Kortix permission a write gives an agent, or the `default`
+ * session, that `mayGive` refuses, or null. The rule for every writer that a
+ * governed agent's ceiling ({@link findGrantEscalation}) does not bound: a
+ * person, a session that acts for one. Kortix permissions only, read through
+ * the same three widenings: each agent's grant, a governed manifest left
+ * ungoverned (every agent then runs with no grant, so the writer must hold
+ * `allPermissions`), and the grant a `default` session runs with (its
+ * `default_agent` named, removed, or pointed at a wider agent). My Kortix
+ * counts like any agent: turning it on gives its platform grant.
+ */
+export async function findPermissionBeyond(input: {
+  mayGive: (action: string) => Promise<boolean>;
+  /** What a permissions grant of `all` confers. */
+  allPermissions: Iterable<string>;
+  before: Map<string, AgentGrant>;
+  after: Map<string, AgentGrant>;
+}): Promise<PermissionBeyond | null> {
+  const beyond = async (was: AgentGrant | undefined, now: AgentGrant): Promise<string | null> => {
+    const added = grantAdditions(was, now).permissions;
+    for (const action of added === 'all' ? [...input.allPermissions] : added) {
+      if (!(await input.mayGive(action))) return action;
+    }
+    return null;
+  };
+  const governance = input.before instanceof AgentGrantMap && input.after instanceof AgentGrantMap ? { before: input.before.governance, after: input.after.governance } : null;
+  if (governance?.before.governed && !governance.after.governed) {
+    const action = await beyond(undefined, UNRESTRICTED);
+    const first = [...input.before.keys()].sort()[0] ?? DEFAULT_TARGET;
+    if (action !== null) return { target: first, action, governance: true };
+  }
+  for (const [target, grant] of input.after) {
+    const action = await beyond(input.before.get(target), grant);
+    if (action !== null) return { target, action, governance: false };
+  }
+  const defaults = governance ? defaultSessionGrants(governance) : null;
+  if (defaults) {
+    const action = await beyond(...defaults);
+    if (action !== null) return { target: DEFAULT_TARGET, action, governance: false };
+  }
   return null;
 }
 

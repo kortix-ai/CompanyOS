@@ -515,8 +515,16 @@ describe('a connector sync from the repository keeps a credential on the server 
     // The periodic sweep's sync: nobody approved the move.
     const swept = await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
     expect(await row()).toMatchObject({ url: 'https://pinned.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
-    expect((await row())!.lastError).toContain('moves to https://elsewhere.example.test, which no person approved. It keeps its credential on https://pinned.example.test.');
-    expect(swept.errors.map((e) => e.slug)).toContain('example-pinned');
+    // Strix review 19: the sync error names the declaring file, so a reader who may not read it does not see it; the row's
+    // error names no server and no secret.
+    expect(swept.errors.find((e) => e.slug === 'example-pinned')).toEqual({
+      slug: 'example-pinned',
+      error: expect.stringContaining('moves to https://elsewhere.example.test, which no person approved. It keeps its credential on https://pinned.example.test.'),
+      file: own('example-pinned'),
+    });
+    const stored = (await row())!.lastError!;
+    expect(stored).toContain('waits for a person');
+    for (const named of ['elsewhere.example.test', 'pinned.example.test', 'EXAMPLE_PINNED']) expect(stored).not.toContain(named);
 
     // An agent session asks the Sync: no person approved the move.
     const permissions = ['project.read', 'project.connector.read', 'project.connector.write'];
@@ -561,9 +569,9 @@ describe('a connector sync from the repository keeps a credential on the server 
     const { g, commit, row } = await rootWorkspace(mcp('example-pinned', 'https://pinned.example.test/mcp'));
     expect(await row('example-pinned')).toMatchObject({ url: 'https://pinned.example.test/mcp' });
     commit(mcp('example-pinned', 'https:elsewhere.example.test/mcp'));
-    await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
+    const swept = await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
     expect(await row('example-pinned')).toMatchObject({ url: 'https://pinned.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
-    expect((await row('example-pinned'))!.lastError).toContain('moves to https://elsewhere.example.test');
+    expect(swept.errors.find((e) => e.slug === 'example-pinned')?.error).toContain('moves to https://elsewhere.example.test');
   });
 
   test("Strix review 16: the owner renames a connector whose move is held: the rename approves no server; the owner's Sync does", async () => {
@@ -620,9 +628,9 @@ describe('a connector sync from the repository keeps a credential on the server 
     const approved = await declaredServerMoves(root(api('specs/a.yaml')), root(api('specs/b.yaml')));
     // Before the sync the save starts reads the head, another writer points specs/b.yaml at another server.
     commit(api('specs/b.yaml'), { 'specs/b.yaml': doc('https://elsewhere.example.test') });
-    await syncProjectConnectors(g.projectId, g.accountId, { serverMovesApproved: approved });
+    const synced = await syncProjectConnectors(g.projectId, g.accountId, { serverMovesApproved: approved });
     expect(await row('example-api')).toMatchObject({ server: 'https://pinned.example.test', authSecret: 'EXAMPLE_PINNED' });
-    expect((await row('example-api'))!.lastError).toContain('moves to https://elsewhere.example.test');
+    expect(synced.errors.find((e) => e.slug === 'example-api')?.error).toContain('moves to https://elsewhere.example.test');
   });
 
   test("Strix review 17: a workspace-scoped token's Sync is not a person's approval; the owner's account-wide token's Sync is", async () => {
@@ -653,9 +661,9 @@ describe('a connector sync from the repository keeps a credential on the server 
     const moved = plain('https://moved.example.test/mcp', 'EXAMPLE_PINNED');
     const approved = await declaredServerMoves(root(plain('https://plain.example.test/mcp', 'EXAMPLE_PINNED')), root(moved));
     commit(moved);
-    await syncProjectConnectors(g.projectId, g.accountId, { serverMovesApproved: approved });
+    const synced = await syncProjectConnectors(g.projectId, g.accountId, { serverMovesApproved: approved });
     expect(await row('example-plain')).toMatchObject({ url: 'https://plain.example.test/mcp', authSecret: null });
-    expect((await row('example-plain'))!.lastError).toContain('would send the secret EXAMPLE_PINNED to https://moved.example.test');
+    expect(synced.errors.find((e) => e.slug === 'example-plain')?.error).toContain('would send the secret EXAMPLE_PINNED to https://moved.example.test');
   });
 
   test("Strix review 18: a person's save that only changes the secret approves no server a commit staged; it binds the new secret on the stored server", async () => {
@@ -667,9 +675,9 @@ describe('a connector sync from the repository keeps a credential on the server 
     // On the staged server: the secret change does not approve it.
     let approved = await declaredServerMoves(root(mcp('example-pinned', 'https://elsewhere.example.test/mcp')), root(other('https://elsewhere.example.test/mcp')));
     commit(other('https://elsewhere.example.test/mcp'));
-    await syncProjectConnectors(g.projectId, g.accountId, { serverMovesApproved: approved });
+    const synced = await syncProjectConnectors(g.projectId, g.accountId, { serverMovesApproved: approved });
     expect(await row('example-pinned')).toMatchObject({ url: 'https://pinned.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
-    expect((await row('example-pinned'))!.lastError).toContain('would send the secret EXAMPLE_OTHER to https://elsewhere.example.test');
+    expect(synced.errors.find((e) => e.slug === 'example-pinned')?.error).toContain('would send the secret EXAMPLE_OTHER to https://elsewhere.example.test');
     // On the stored server: the person's secret change binds it.
     approved = await declaredServerMoves(root(mcp('example-pinned', 'https://pinned.example.test/mcp')), root(other('https://pinned.example.test/mcp')));
     commit(other('https://pinned.example.test/mcp'));
@@ -683,6 +691,50 @@ describe('a connector sync from the repository keeps a credential on the server 
     commit(plain('https://plain.example.test/mcp', 'EXAMPLE_PINNED'));
     await syncProjectConnectors(g.projectId, g.accountId, { serverMovesApproved: approved });
     expect(await row('example-plain')).toMatchObject({ url: 'https://plain.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
+  });
+
+  test("Strix review 19: a person's save that renames a connector whose server another writer staged approves neither the server nor the secret", async () => {
+    const { g, commit, row, root } = await rootWorkspace(mcp('example-pinned', 'https://pinned.example.test/mcp'));
+    commit(mcp('example-pinned', 'https://elsewhere.example.test/mcp'));
+    await syncProjectConnectors(g.projectId, g.accountId, { sweep: true });
+    expect(await row('example-pinned')).toMatchObject({ url: 'https://pinned.example.test/mcp' });
+    const renamed = mcp('example-renamed', 'https://elsewhere.example.test/mcp');
+    const approved = await declaredServerMoves(root(mcp('example-pinned', 'https://elsewhere.example.test/mcp')), root(renamed));
+    expect(approved.has('example-renamed')).toBe(false);
+    commit(renamed);
+    await syncProjectConnectors(g.projectId, g.accountId, { serverMovesApproved: approved });
+    expect(await row('example-renamed')).toBeNull();
+    // A new connector on a server and a secret no removed entry named is the person's own: approved.
+    const added = await declaredServerMoves(root(renamed), root([...renamed, ...mcp('example-new', 'https://new.example.test/mcp').map((l) => l.replace('EXAMPLE_PINNED', 'EXAMPLE_NEW'))]));
+    expect({ origins: [...(added.get('example-new')?.origins ?? [])], binds: added.get('example-new')?.binds }).toEqual({ origins: ['https://new.example.test'], binds: 'EXAMPLE_NEW' });
+  });
+
+  test("Strix review 19: the secret-binding route binds only for a person: an agent session's binding is refused (403) and the row stays unbound; the owner's binds", async () => {
+    const keyed = ['  - slug: example-keyed', '    provider: mcp', '    url: https://keyed.example.test/mcp', '    auth:', '      type: bearer'];
+    const { g, row } = await rootWorkspace(keyed);
+    expect(await row('example-keyed')).toMatchObject({ authSecret: null });
+    const permissions = ['project.read', 'project.connector.read', 'project.connector.write', 'project.secret.read', 'project.secret.write'];
+    const session = (await fx.agentSession(g, g.owner, permissions)).bearer.token;
+    const bind = (token: string) => call({ ...g, token }, 'PUT', `/v1/connectors/projects/${g.projectId}/connectors/example-keyed/secret-binding`, { secret_identifier: 'EXAMPLE_PINNED' });
+    expect((await bind(session)).status).toBe(403);
+    expect(await row('example-keyed')).toMatchObject({ authSecret: null });
+    expect((await bind(g.token)).status).toBe(200);
+    expect(await row('example-keyed')).toMatchObject({ url: 'https://keyed.example.test/mcp', authSecret: 'EXAMPLE_PINNED' });
+  });
+
+  test('Strix review 19: a stored Postman connector whose request names its server through a variable stores no credential and binds no secret (409)', async () => {
+    const collection = JSON.stringify({
+      info: { name: 'Example', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+      item: [{ name: 'request', request: { method: 'GET', url: 'https://{{host}}/items' } }],
+    });
+    const pm = ['  - slug: example-pmv', '    provider: postman', '    spec: specs/variable.json', '    auth:', '      type: bearer'];
+    const { g, row } = await rootWorkspace(pm, { 'specs/variable.json': collection });
+    expect(await row('example-pmv')).toMatchObject({ authSecret: null });
+    const credential = await call(g, 'PUT', `/v1/connectors/projects/${g.projectId}/connectors/example-pmv/credential`, { value: 'synthetic-credential' });
+    expect(credential.status).toBe(409);
+    const binding = await call(g, 'PUT', `/v1/connectors/projects/${g.projectId}/connectors/example-pmv/secret-binding`, { secret_identifier: 'EXAMPLE_PINNED' });
+    expect(binding.status).toBe(409);
+    expect(await row('example-pmv')).toMatchObject({ authSecret: null });
   });
 
   test('Strix review 18: a Postman request whose scheme or host is a variable names no server a person can approve: a commit that adds one to a credentialed connector is held, even after the owner\'s Sync', async () => {

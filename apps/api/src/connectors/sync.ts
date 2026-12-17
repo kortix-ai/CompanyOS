@@ -96,7 +96,7 @@ import {
   mergeAuthDiscoveries,
 } from './auth-discovery';
 import type { HttpRouteSpec, NormalizedAction } from './types';
-import { approves, catalogOrigins, declaredOrigins, heldMoveMessage, movedOrigins, bindsNewSecret, pinnedOrigins, storedOrigins, type ServerMoveApproval } from './server-pin';
+import { approves, catalogOrigins, declaredOrigins, heldMoveMessage, heldMoveNotice, movedOrigins, bindsNewSecret, pinnedOrigins, storedOrigins, type ServerMoveApproval } from './server-pin';
 import { projectsView, updateProjectRows, updateProjectRowsReturning } from '../workspaces/rows';
 
 export interface SyncResult {
@@ -829,17 +829,20 @@ async function syncProjectConnectorsFenced(
         // Strix review 18: a binding the stored row does not hold needs a person's change that binds that secret.
         const binding = bindsNewSecret(ex, spec) ? spec.auth.secret! : null;
         if (approves(opts.serverMovesApproved, spec.slug, moved, binding, binding ? await storedOrigins(ex) : undefined)) return false;
-        const message = heldMoveMessage(spec.slug, moved, pinned, !ex ? 'added' : bindsNewSecret(ex, spec) ? 'bound' : 'moved', spec.auth.secret);
+        const kind = !ex ? 'added' : bindsNewSecret(ex, spec) ? 'bound' : 'moved';
+        const message = heldMoveMessage(spec.slug, moved, pinned, kind, spec.auth.secret);
         // Not fenced: a hold never claims the slug, so an approved sync that started earlier (a person's route edit
         // beside the save's own background sync) still lands. It writes only on the row this sync read.
+        // Strix review 19: the row keeps a notice that names no server and no secret; the detail goes to the sync
+        // result only, marked with its declaring file, so a reader who may not read that file never sees it.
         if (ex) {
           await db
             .update(connectors)
-            .set({ lastError: message, lastSyncedAt: new Date() })
+            .set({ lastError: heldMoveNotice(spec.slug, moved, kind), lastSyncedAt: new Date() })
             .where(and(eq(connectors.connectorId, ex.connectorId), ex.manifestHash === null ? isNull(connectors.manifestHash) : eq(connectors.manifestHash, ex.manifestHash)));
           if (!machinelessSlugs.has(spec.slug) && visibleSpecSlugs.has(spec.slug)) synced++;
         }
-        errors.push({ slug: spec.slug, error: message });
+        errors.push({ slug: spec.slug, error: message, file: declaringFile(spec.path) });
         return true;
       };
       if (await holdMove(declaredOrigins(spec))) return;

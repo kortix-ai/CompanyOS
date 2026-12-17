@@ -39,6 +39,7 @@ import { alwaysAsks, decideKortixOperation, KORTIX_CONNECTOR_SLUG } from '../iam
 import { operationById } from '../shared/operation-registry';
 import { ensurePlatformConnectors, isPlatformConnectorSlug } from './kortix-agent/ensure';
 import { readableSync } from './readable-sync';
+import { serverPinApplies, storedVariableServers, writerIsPerson } from './server-pin';
 import {
   ensureComputerConnector,
   rematerializeCatalogAfterCredentialUpdate,
@@ -109,6 +110,18 @@ export async function setConnectorSecretBinding(
     secretCompatible: Boolean(secret),
   });
   if (validation) return { ok: false as const, ...validation };
+  // Strix review 19: this route writes the row's binding itself, so it decides as the sync's server pin does
+  // (`server-pin.ts`). Only a person binds a secret to a connector whose config chooses its server, and only on
+  // the server the stored row holds, never on one named through a variable.
+  if (serverPinApplies(connector.providerType, (connector.config as { url?: unknown } | null)?.url)) {
+    if (!(await writerIsPerson(writer))) {
+      return { ok: false as const, error: 'A person binds a secret to this connector: a session, an agent or a key does not.', status: 403 };
+    }
+    const variable = await storedVariableServers(connector);
+    if (variable.length > 0) {
+      return { ok: false as const, error: `This connector names its server through a variable (${variable.join(', ')}), so no secret is bound to it. Write the server out first.`, status: 409 };
+    }
+  }
 
   // kortix.yaml owns connectors[].auth.secret: commit it first, so a later
   // sync applies the same value and the file never disagrees with the row.

@@ -28,7 +28,7 @@ import { resolveFeatureFlag } from '../feature-flags/registry';
 import { defaultConnectionIdForConnector, upsertCredential, upsertOAuth2Credential } from './credentials';
 import { readableSync } from './readable-sync';
 import { rematerializeCatalogAfterCredentialUpdate, syncProjectConnectors } from './sync';
-import { recordingServerChange, routeApproval, type SlugApproval } from './server-pin';
+import { recordingServerChange, routeApproval, storedVariableServers, type SlugApproval } from './server-pin';
 import {
   type CrudResult,
   type EditableManifest,
@@ -389,6 +389,11 @@ export async function setConnectorCredentialShared(
       error: 'Clear the workspace secret binding before storing a connector credential',
       status: 409,
     };
+  }
+  // Strix review 19: no credential is stored for a connector whose server a call chooses (`server-pin.ts`).
+  const variable = await storedVariableServers(connector);
+  if (variable.length > 0) {
+    return { ok: false, error: `This connector names its server through a variable (${variable.join(', ')}), so it stores no credential. Write the server out first.`, status: 409 };
   }
   let oauth2ExpiresAt: number | undefined;
   if ('oauth2' in input) {

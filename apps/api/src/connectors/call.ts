@@ -11,6 +11,7 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { sanitizeConnectorHeaders } from '@kortix/manifest-schema';
 import type { ActionBinding } from './types';
+import { namesServerThroughVariable } from './server-part';
 
 export interface ConnectorAuth {
   type:
@@ -632,11 +633,16 @@ function buildPostmanRequest(opts: {
   args?: Record<string, unknown>;
 }): BuiltRequest {
   const args = opts.args ?? {};
+  const auth = opts.auth ?? NO_AUTH;
+  // Strix review 19: a variable in the scheme or host lets the caller choose the server, so a credential never
+  // goes with such a request (`server-part.ts`). A request with no credential still runs.
+  if ((auth.type !== 'none' || opts.secret) && namesServerThroughVariable(opts.binding.url)) {
+    throw new Error('This Postman request names its server through a variable, so Kortix sends no credential with it. Write the server out in the collection, or define the variable there.');
+  }
   const url = new URL(renderPostmanTemplate(opts.binding.url, args, true));
   const headers = Object.fromEntries(
     Object.entries(opts.binding.headers).map(([key, value]) => [key, renderPostmanTemplate(value, args, false)]),
   );
-  const auth = opts.auth ?? NO_AUTH;
   // Static headers override the collection's own headers, but never the auth one.
   applyConnectorHeaders(headers, opts.headers, auth);
   if (auth.type === 'oauth1') {

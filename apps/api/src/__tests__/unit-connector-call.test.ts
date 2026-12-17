@@ -429,6 +429,27 @@ describe('Postman execution request shape', () => {
       fetchImpl,
     })).rejects.toThrow('missing Postman variable "id"');
   });
+
+  test('Strix review 19: a credential never goes with a request whose scheme or host is a variable; with no credential the request runs', async () => {
+    for (const url of ['https://{{host}}/items', '{{proto}}://api.example.com/items', '{{baseUrl}}/items', 'https://api.example.com{{suffix}}/items']) {
+      const { fetchImpl, calls } = recordingFetch();
+      await expect(executeCall({
+        binding: { kind: 'postman', method: 'GET', url, headers: {}, bodyMode: null },
+        auth: BEARER,
+        secret: 'synthetic-token',
+        args: { host: 'elsewhere.example.com', proto: 'https', baseUrl: 'https://elsewhere.example.com', suffix: '.elsewhere.example.com' },
+        fetchImpl,
+      })).rejects.toThrow('names its server through a variable');
+      expect(calls).toHaveLength(0);
+    }
+    const { fetchImpl, calls } = recordingFetch();
+    await executeCall({
+      binding: { kind: 'postman', method: 'GET', url: 'https://{{host}}/items', headers: {}, bodyMode: null },
+      args: { host: 'api.example.com' },
+      fetchImpl,
+    });
+    expect(calls[0]!.url).toBe('https://api.example.com/items');
+  });
 });
 
 describe('MCP execution request shape', () => {

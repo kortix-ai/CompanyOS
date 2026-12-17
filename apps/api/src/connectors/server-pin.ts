@@ -49,6 +49,7 @@ import { actsAsFullIdentity } from '../iam/person-credential';
 import { type ConfigWriterRef, type ConnectorSpec, extractConnectors } from '../projects/surface';
 import { db } from '../shared/db';
 import { kortixAgentServiceForUrl } from './kortix-agent/host';
+import { serverPartOf } from './server-part';
 import type { NormalizedAction } from './types';
 
 /**
@@ -86,15 +87,6 @@ export function originOf(value: unknown): string | null {
 
 /** The key of a server named through a Postman variable: it equals no origin, and nothing approves it (Strix review 18). */
 const VARIABLE_SERVER = 'variable:';
-
-/** A URL's scheme and host part: the text before its path, query or fragment. */
-function serverPartOf(value: string): string {
-  // The text up to the first `:` before any path, and its slashes: `https://`, `https:`, `{{proto}}://`.
-  const scheme = /^[^/\\?#:]*:[\\/]*/.exec(value)?.[0] ?? '';
-  const rest = value.slice(scheme.length);
-  const end = rest.search(/[/\\?#]/);
-  return scheme + (end < 0 ? rest : rest.slice(0, end));
-}
 
 /** The server a call target reaches: its origin, a {@link VARIABLE_SERVER} key when its scheme or host is a variable, null when it names none. */
 function serverOf(value: unknown): string | null {
@@ -210,11 +202,19 @@ export function serverDeclarations(
 export function approvalOfChange(before: ReadonlyMap<string, ServerDeclaration> | null, after: ReadonlyMap<string, ServerDeclaration>): Map<string, SlugApproval> {
   const out = new Map<string, SlugApproval>();
   if (!before) return out;
+  // Strix review 19: a slug the before does not name can be a rename. It keeps what every entry the change removed
+  // named, so a rename approves no server and no secret another writer staged under the old slug.
+  const removed = [...before].filter(([slug]) => !after.has(slug)).map(([, declaration]) => declaration);
+  const renamedFrom = removed.some((declaration) => declaration === null)
+    ? null
+    : { origins: removed.flatMap((d) => d!.origins), secrets: removed.flatMap((d) => (d!.secret ? [d!.secret] : [])) };
   for (const [slug, next] of after) {
     const prior = before.get(slug);
     if (!next || prior === null) continue;
-    const binds = next.secret !== null && next.secret !== (prior?.secret ?? null) ? next.secret : null;
-    const origins = next.origins.filter((origin) => !(prior?.origins ?? []).includes(origin));
+    const was = prior ? { origins: prior.origins, secrets: prior.secret ? [prior.secret] : [] } : renamedFrom;
+    if (!was) continue;
+    const binds = next.secret !== null && !was.secrets.includes(next.secret) ? next.secret : null;
+    const origins = next.origins.filter((origin) => !was.origins.includes(origin));
     if (origins.length > 0 || binds !== null) out.set(slug, { origins: new Set(origins), binds });
   }
   return out;
@@ -241,6 +241,30 @@ export function heldMoveMessage(slug: string, moved: readonly string[], pinned: 
   if (kind === 'added') return `Connector "${slug}" would send its secret to ${moved.join(', ')}, which no person approved, so it was not added. ${apply}`;
   if (kind === 'bound') return `Connector "${slug}" would send the secret ${secret ?? ''} to ${moved.join(', ')}, which no person approved for it, so it was not bound. ${apply}`;
   return `Connector "${slug}" moves to ${moved.join(', ')}, which no person approved. ${kept} ${apply}`;
+}
+
+/**
+ * Strix review 19: the row's `last_error` while a change waits. The detailed
+ * message ({@link heldMoveMessage}) names servers and secrets from the
+ * declaring config file, so only the sync result carries it, marked with that
+ * file (`readableSync`). This text names neither.
+ */
+export function heldMoveNotice(slug: string, moved: readonly string[], kind: 'added' | 'bound' | 'moved'): string {
+  if (moved.some((origin) => origin.startsWith(VARIABLE_SERVER))) {
+    return `A change to connector "${slug}" names its server through a variable, so no person can approve where its credential goes. It keeps its stored server and credential until the config names a fixed server.`;
+  }
+  const what = kind === 'bound' ? 'binds a secret on a server' : 'sends its credential to a server';
+  return `A change to connector "${slug}" ${what} no person approved, so it waits for a person. It keeps its stored server and credential. A person who manages connectors applies it with Retry on any connector's page or \`kortix connectors sync\`.`;
+}
+
+/** Whether the server pin covers a connector of this provider and URL: a provider whose own config chooses its server, not Kortix's own. */
+export function serverPinApplies(provider: string, url: unknown): boolean {
+  return PINNED_PROVIDERS.has(provider) && !(provider === 'mcp' && typeof url === 'string' && kortixAgentServiceForUrl(url));
+}
+
+/** Strix review 19: the servers the stored row `ex` names through a variable, as written. A credential is stored for none of them. */
+export async function storedVariableServers(ex: StoredConnector): Promise<string[]> {
+  return [...(await storedOrigins(ex))].filter((origin) => origin.startsWith(VARIABLE_SERVER)).map(shown);
 }
 
 /**
@@ -284,7 +308,12 @@ export function recordingServerChange<M extends { raw: Record<string, unknown> }
  */
 export async function routeApproval(writer: ConfigWriterRef | undefined, changed: ReadonlyMap<string, SlugApproval> | undefined): Promise<ServerMoveApproval | undefined> {
   if (!writer || !changed?.size) return undefined;
-  const context = await writer();
-  if (!context || context.system || context.sessionPrincipal) return undefined;
-  return (await approvesAsPerson(context.authType, context.actor)) ? changed : undefined;
+  return (await writerIsPerson(writer)) ? changed : undefined;
+}
+
+/** Whether a route's writer approves as a person ({@link approvesAsPerson}): never Kortix, a session, an agent or a key. */
+export async function writerIsPerson(writer: ConfigWriterRef | undefined): Promise<boolean> {
+  const context = writer ? await writer() : null;
+  if (!context || context.system || context.sessionPrincipal) return false;
+  return approvesAsPerson(context.authType, context.actor);
 }

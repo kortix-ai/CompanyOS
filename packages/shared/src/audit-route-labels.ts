@@ -355,7 +355,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'GET /v1/artifacts/p/:artifactId/*': { action: 'artifact.public.read', title: 'Opened public artifact' },
   'GET /v1/artifacts/s/:token': 'GET /v1/artifacts/s/:token/*',
   'GET /v1/artifacts/s/:token/*': { action: 'artifact.shared.read', title: 'Opened shared artifact link' },
-  'GET /v1/workspace-preview/:projectId/:sessionId/:scope/*': { action: 'session.workspace_volume.preview.read', title: 'Read an asset in a session workspace HTML preview' },
+  'GET /v1/workspace-preview/:projectId/:sessionId/:scope/*': { action: 'session.workspace_volume.preview.read', title: 'Read workspace HTML preview asset' },
   'GET /v1/auth/client-config': { action: 'auth.client_config.read', title: 'Read the sign-in configuration' },
   'POST /v1/auth/logout': { action: 'auth.logout', title: 'Signed out' },
   'POST /v1/cli/device/start': { action: 'auth.cli_device.start', title: 'Started CLI device login' },

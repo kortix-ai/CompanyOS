@@ -144,3 +144,27 @@ test('queued expiration closes queue only; running failure closes work; rejected
     jest.useRealTimers();
   }
 });
+
+test('a thread that cannot be constructed settles only its admitted queue interval', async () => {
+  const args = repository();
+  jobs = new TreeJobs({ env: {}, objects: {
+    ensureObjects: async () => 0, ensureCommitTrees: async () => undefined, faultIn: async () => false,
+  } });
+  let now = 0;
+  const clock = spyOn(performance, 'now').mockImplementation(() => now);
+  const worker = spyOn(globalThis, 'Worker').mockImplementation(() => {
+    now = 23;
+    throw new Error('thread unavailable');
+  });
+  try {
+    await runWithContext('POST', '/cannot-start', async () => {
+      await expect(jobs?.run('p', 'resolveSource', args)).rejects.toThrow('thread unavailable');
+      expect(stageSnapshot()).toEqual({ tree_queue: { count: 1, wallMs: 23 } });
+      now = 50;
+      expect(stageSnapshot()).toEqual({ tree_queue: { count: 1, wallMs: 23 } });
+    });
+  } finally {
+    worker.mockRestore();
+    clock.mockRestore();
+  }
+});

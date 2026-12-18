@@ -270,9 +270,10 @@ export class TreeJobs {
         } catch (error) {
           // No thread can start (a broken install): the job fails now, not at its wait bound.
           const [job] = this.waiting.splice(at, 1);
-          clearTimeout(job!.waitTimer);
-          job!.endQueue();
-          job!.reject(error instanceof Error ? error : new Error(String(error)));
+          if (!job) continue;
+          clearTimeout(job.waitTimer);
+          job.endQueue();
+          job.reject(error instanceof Error ? error : new Error(String(error)));
           continue;
         }
       }

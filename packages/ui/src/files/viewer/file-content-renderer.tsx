@@ -36,7 +36,9 @@ import { type Variant } from 'motion/react';
 import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
 import { Disclosure, DisclosureContent } from '../../primitives/disclosure';
 // Direct module import, not the feature barrel: the barrel re-exports THIS file.
-import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
+import { useWorkspaceVolumeSource } from '../../internal/files/session-workspace-volume';
+import { useWorkspaceHtmlRequest, WorkspaceHtmlOpenTab } from './workspace-html-preview';
+import { HtmlDocumentFrame, HtmlPreview, WorkspaceHtmlPreview } from './html-preview';
 import { JsonTreeView } from './json-tree-view';
 import { FileHeader } from './file-header';
 import { useFileContentState } from './use-file-content-state';
@@ -293,6 +295,10 @@ export function FileContentRenderer({
   const onCaptionOpenChange = (open: boolean) => setCaptionOpenFor(open ? filePath : null);
   const imageInfo = caption ? { pressed: captionOpen, label: tImageGen('details') } : undefined;
   const bytesOnly = !!source.bytesOnly;
+  const htmlRequest = useWorkspaceHtmlRequest(isHtmlFile ? filePath : null, source.workspacePreview);
+  const htmlSource = useWorkspaceVolumeSource(false, isHtmlFile && source.workspacePreview === true ? filePath : null);
+  const volumeHtmlRequest = source.workspacePreview === true && htmlSource === 'other' ? null : htmlRequest;
+  const htmlTab = <WorkspaceHtmlOpenTab request={volumeHtmlRequest} />;
   // The table has no lines: a jump to a line (a content-search match) opens
   // CSV and TSV in the code editor.
   const csvAsTable = fileCategory === 'csv' && !targetLine;
@@ -388,7 +394,7 @@ export function FileContentRenderer({
 
   return (
     <div className={cn('flex h-full flex-col', className)}>
-      <FileHeader {...{ showHeader, headerSlot, Breadcrumbs, filePath, readOnly, hasUnsavedChanges, saveFlash, fileDiagErrorCount, fileDiagWarningCount, fileContent, isSaving, suggests, handleSave, latestContentRef, discardLabel, handleDiscard, isHtmlFile, isHtmlPreview, setIsHtmlPreview, isJsonFile, isJsonTreeView, setIsJsonTreeView, hasPreviewToggle, isMarkdownPreview, setIsMarkdownPreview, headerActions, handleDownload, blobUrl, rawBlob, tI18nHardcoded, tHardcodedUi }} />
+      <FileHeader {...{ showHeader, headerSlot, Breadcrumbs, filePath, readOnly, hasUnsavedChanges, saveFlash, fileDiagErrorCount, fileDiagWarningCount, fileContent, isSaving, suggests, handleSave, latestContentRef, discardLabel, handleDiscard, isHtmlFile, isHtmlPreview, setIsHtmlPreview, isJsonFile, isJsonTreeView, setIsJsonTreeView, hasPreviewToggle, isMarkdownPreview, setIsMarkdownPreview, headerActions: <>{htmlTab}{headerActions}</>, htmlTab, handleDownload, blobUrl, rawBlob, tI18nHardcoded, tHardcodedUi }} />
 
       {/* Content area — readOnly uses overflow-auto so the read-only editor
           (which renders at auto height) can scroll within the fixed-size parent. */}
@@ -635,14 +641,17 @@ export function FileContentRenderer({
           {/* HTML preview — served by the sandbox's static file server, so the
               page's own relative assets resolve. `HtmlPreview` owns the wait,
               the retry and the frame; the session panel renders the same one. */}
-          {isHtmlFile && isHtmlPreview && bytesOnly && fileContent?.type === 'text' && (
+          {isHtmlFile && isHtmlPreview && volumeHtmlRequest && (
+            <WorkspaceHtmlPreview request={volumeHtmlRequest} path={filePath} reloadKey={`${fetchRevision}-${reloadKey}`} fileName={fileName} />
+          )}
+          {isHtmlFile && isHtmlPreview && !volumeHtmlRequest && bytesOnly && fileContent?.type === 'text' && (
             <HtmlDocumentFrame
               key={`html-document-${filePath}-${fetchRevision}-${reloadKey}`}
               html={fileContent.content}
               fileName={fileName}
             />
           )}
-          {isHtmlFile && isHtmlPreview && !bytesOnly && (
+          {isHtmlFile && isHtmlPreview && !volumeHtmlRequest && !bytesOnly && (
             <HtmlPreview
               key={`html-preview-${filePath}`}
               // A drive mount's page (`/drives/bot/…`) keeps its path: `HtmlPreview` reads it

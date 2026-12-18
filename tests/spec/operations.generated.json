@@ -3929,6 +3929,16 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspace-preview/:projectId/:sessionId/:scope/*",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces",
     "typed": true,
     "operation_id": "workspaces.list",
@@ -13515,6 +13525,18 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "Rename or move a file or folder in the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/preview",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.preview",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Open a workspace HTML preview",
     "tags": [
       "workspaces"
     ]

@@ -30,13 +30,11 @@ import {
 } from './session-workspace-volume';
 import {
   ApiError,
-  authorizePreviewUrl,
   copyFile as copySandboxFile,
   createFile as createSandboxFile,
   deleteFile as deleteSandboxFile,
   FileExistsError,
   type FileNode,
-  isInternalLocalhostUrl,
   listFiles as listSandboxFiles,
   mkdir as mkdirSandbox,
   readBlob as readSandboxBlob,
@@ -49,7 +47,6 @@ import {
   type WriteFileResult,
   writeFile as writeSandboxFile,
 } from '@kortix/sdk';
-import { getActiveStaticFilePreviewUrl } from '@kortix/sdk/react';
 import { readRuntimeFileWithRetry } from './runtime-file-read';
 import type { FileContent } from './types';
 
@@ -232,77 +229,6 @@ export async function renameFile(from: string, to: string): Promise<boolean> {
 async function createZip() {
   const { default: JSZip } = await import('jszip');
   return new JSZip();
-}
-
-/** Formats that are inert as a top-level document, so opening one can never run
- * author script. HTML and SVG stay excluded even though a browser tab renders
- * them natively and `openFileInNewTab` no longer uses a same-origin blob URL:
- * both can carry `<script>`, and a top-level tab — unlike the preview iframe —
- * carries no `sandbox` attribute to inert it. Widening this set is a security
- * decision about the API origin, not a side effect of fixing the URL, so it is
- * deliberately left alone here. In-app preview already renders HTML inertly, so
- * nothing is lost; everything else gets Download only, since an omitted control
- * beats a disabled one with no explanation (W4). */
-const BROWSER_VIEWABLE_EXT = new Set([
-  'pdf',
-  'txt',
-  'md',
-  'png',
-  'jpg',
-  'jpeg',
-  'gif',
-  'webp',
-  'avif',
-  'bmp',
-]);
-
-export function isBrowserViewable(fileName: string): boolean {
-  const dot = fileName.lastIndexOf('.');
-  const ext = dot >= 0 ? fileName.slice(dot + 1).toLowerCase() : '';
-  return BROWSER_VIEWABLE_EXT.has(ext);
-}
-
-/** Thrown when the tab can't be opened because the session's runtime has no
- * sandbox bound yet. Callers surface this rather than opening a URL that would
- * resolve against the *viewer's* own machine. */
-export class RuntimeNotBoundError extends Error {
-  constructor() {
-    super("This session's workspace isn't running, so the file has no address yet.");
-    this.name = 'RuntimeNotBoundError';
-  }
-}
-
-/**
- * Open a workspace file in a real browser tab, at a real address.
- *
- * This used to hand the tab a `blob:` object URL built from bytes already in
- * memory. That is not an address: it dies on reload, can't be bookmarked, can't
- * be sent to anyone, and self-revoked after 60s. It also silently constrained
- * `isBrowserViewable` above — a blob URL is *same-origin*, so HTML/SVG had to be
- * excluded to avoid running author script on this app's origin.
- *
- * Instead we address the sandbox's static file server through the preview proxy
- * (`/v1/p/{sandbox}/3211/open?path=…`), which lives on the API origin, not this
- * app's. Auth is the `__preview_session` cookie, so mint it first: nothing has
- * necessarily rendered a preview for this sandbox yet, and without the cookie
- * the proxy answers 401.
- *
- * The localhost guard is load-bearing. When a session's runtime has not bound,
- * `buildStaticFilePreviewUrl` falls back to a bare `http://localhost:3211/…`
- * (see `hasPreviewTarget` in the SDK) — opening that would load a port on the
- * *viewer's* machine. That is the same class of bug as the `/v1/p//PORT/`
- * preview links fixed in cd5f4513ff, so it fails loudly here instead.
- */
-export async function openFileInNewTab(filePath: string): Promise<void> {
-  const url = getActiveStaticFilePreviewUrl(filePath);
-  if (!url || isInternalLocalhostUrl(url)) throw new RuntimeNotBoundError();
-
-  // Not `ensurePreviewSessionCookie`: that mints a cookie for the API host,
-  // which a preview ORIGIN never receives — the tab would open unauthenticated
-  // and land on the sign-in gate. `authorizePreviewUrl` gives whichever form
-  // this deployment serves the credential it actually accepts.
-  const authorized = await authorizePreviewUrl(url);
-  window.open(authorized, '_blank', 'noopener,noreferrer');
 }
 
 /** Download a single file to the user's machine. */

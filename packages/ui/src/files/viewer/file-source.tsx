@@ -134,6 +134,8 @@ export interface FileSource {
    * them, such as the project's Files.
    */
   bytesOnly?: boolean;
+  /** Explicit owner for the private HTML preview, or true for the current session. */
+  workspacePreview?: true | { projectId: string; sessionId: string };
   /**
    * The `fileOwnerScope` of the session these files belong to, when it is not
    * the active one: the viewer reads that session's captions, never the

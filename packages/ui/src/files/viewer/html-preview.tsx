@@ -39,6 +39,7 @@ import { useHostPreviewUrl } from '../../providers/use-host-preview-url';
 import { useSessionIds } from '../../providers/session-ids';
 import { useUiPreviewUrlResolver, type UiPreviewUrlResolver } from '../../providers/ui-provider';
 import { framePolicy } from './preview-policy';
+import { useWorkspaceHtmlRequest, WorkspaceHtmlFrame } from './workspace-html-preview';
 
 /** The static file server in every sandbox. */
 const STATIC_FILE_PORT = 3211;
@@ -98,9 +99,18 @@ export function HtmlPreview(props: HtmlPreviewProps) {
   // A host-resolved preview retries by mounting again: the resolver runs once per mount.
   const [attempt, setAttempt] = useState(0);
   const volume = useWorkspaceVolumeSource(false, props.path);
+  const request = useWorkspaceHtmlRequest(props.path, true);
+  if (request && volume !== 'other') return <WorkspaceHtmlPreview {...props} request={request} />;
   // A volume or drive document never mounts the sandbox preview server, even while the volume lookup is pending.
   if (volume !== 'other' || sessionDriveMountPath(props.path)) return <HtmlBytesPreview key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
   return <HtmlPreviewFrame key={attempt} {...props} onHostRetry={() => setAttempt((n) => n + 1)} />;
+}
+
+export function WorkspaceHtmlPreview({ request, path, fileName, reloadKey, className }: HtmlPreviewProps & { request: string }) {
+  return <WorkspaceHtmlFrame request={request} fileName={fileName} reloadKey={reloadKey} frame={(url, title) => (
+    <iframe key={`${path}:${reloadKey ?? ''}`} src={url} title={title}
+      className={cn(HTML_PREVIEW_IFRAME_CLASS, className)} sandbox={framePolicy('document', url).sandbox} />
+  )} />;
 }
 
 function HtmlPreviewFrame({

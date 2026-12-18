@@ -44,6 +44,8 @@ import { useBinaryBlob } from '../runtime/hooks/use-binary-blob';
 import { useMediaStream, useStoredMediaStream } from '../runtime/hooks/use-media-stream';
 import { useSharedImage } from '../runtime/hooks/use-shared-image';
 import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
+import { useWorkspaceHtmlRequest, WorkspaceHtmlOpenTab } from '../viewer/workspace-html-preview';
+import { WorkspaceHtmlPreview } from '../viewer/html-preview';
 import { useWorkspaceVolumeSource } from '../../internal/files/session-workspace-volume';
 import { useFileContent } from '../runtime/hooks/use-file-content';
 import { NO_OWNER, useSessionFileSource } from '../runtime/session-file-source';
@@ -462,9 +464,9 @@ export function ShowContentRenderer({
   // sha256 when another surface already loaded those bytes, else read once.
   const sharedImage = useSharedImage(isImage && !isHeic ? blobFilePath : null, isImage && !isHeic ? sha256 : null, { owner: blobOwner });
   // A saved copy always wins: its stream and its Blob fallback both read
-  // private storage, never the stopped computer. Live media keeps its daemon stream.
+  // private storage. A workspace file streams from its own session volume.
   const storedStream = useStoredMediaStream(isVideo || isAudio ? storedCopy : null);
-  const liveStream = useMediaStream((isVideo || isAudio) && !storedCopy && !owner ? sandboxPath : null);
+  const liveStream = useMediaStream((isVideo || isAudio) && !storedCopy ? sandboxPath : null, owner);
   const mediaStream = storedCopy ? storedStream : liveStream;
   const binaryPath = mediaStream.active || (isImage && !isHeic) ? null : blobFilePath;
   const activeBinary = useBinaryBlob(blobOwner ? null : binaryPath);
@@ -502,10 +504,10 @@ export function ShowContentRenderer({
   const htmlPath = isHtmlFile || (isHtml && !content) ? sandboxPath : null;
   const htmlVolume = useWorkspaceVolumeSource(false, htmlPath, owner);
   const htmlStatic = htmlPath && htmlVolume === 'other' && !sessionDriveMountPath(htmlPath) ? htmlPath : null;
-  // Wait for classification before fetching: on a legacy session a parallel
-  // body read would start an unnecessary sandbox request before the iframe.
-  const htmlBytesPath = htmlPath && !htmlStatic ? htmlPath : null;
-  const { data: htmlData, error: htmlError } = useShowText(htmlVolume === 'pending' ? null : htmlBytesPath, ownerSource, !!owner);
+  const htmlRequest = useWorkspaceHtmlRequest(htmlPath, owner ?? true);
+  const volumeHtmlRequest = htmlVolume === 'other' ? null : htmlRequest;
+  const htmlBytesPath = htmlPath && !htmlStatic && !volumeHtmlRequest && htmlVolume !== 'pending' ? htmlPath : null;
+  const { data: htmlData, error: htmlError } = useShowText(htmlBytesPath, ownerSource, !!owner);
   const inlineHtml = (isHtml && content) || (htmlBytesPath ? (htmlData?.content ?? '') : '');
 
   // HTML blob URL (inline content, no SDK call).
@@ -634,6 +636,11 @@ export function ShowContentRenderer({
   // Handles: type='file' with .html/.htm extension, OR type='html' with path only
   // ═════════════════════════════════════════════════════════════════════════
   if (htmlBytesPath && htmlError) return <LoadError message={String(htmlError)} />;
+  if (htmlPath && volumeHtmlRequest) {
+    return <ViewerFrame actions={<><WorkspaceHtmlOpenTab request={volumeHtmlRequest} />{toolbarActions}</>}>
+      <WorkspaceHtmlPreview request={volumeHtmlRequest} path={htmlPath} fileName={fileName} />
+    </ViewerFrame>;
+  }
   if (htmlStatic && LocalhostPreview) {
     const staticUrl = buildStaticFileLocalUrl(htmlStatic);
     return <LocalhostPreview url={staticUrl} label={title || fileName || undefined} />;

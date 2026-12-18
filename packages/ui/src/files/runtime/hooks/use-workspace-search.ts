@@ -4,7 +4,7 @@
  * useWorkspaceSearch — Standalone file/folder/content search hook.
  *
  * Reusable across CMD+K palette, @-mention input, file browser, etc.
- * Uses the runtime's find.files + find.text APIs.
+ * Uses the workspace volume when the session has one.
  *
  * Features:
  *   - Debounced async search (configurable delay)
@@ -17,12 +17,13 @@
 
 import { type WorkspaceSearchEntry } from '@kortix/sdk/workspace-search';
 import type { FindMatch } from '../../../internal/files/types';
-import { useRuntimeStore } from '@kortix/sdk/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { findText } from '../../../internal/files/runtime-files';
+import { useSessionIds } from '../../../providers/session-ids';
+import { useFilesScope } from './use-files-scope';
+import { useEffect, useMemo, useState } from 'react';
 import {
   searchWorkspaceFileEntries,
   searchWorkspaceFilePaths,
+  searchWorkspaceText,
 } from '../search/workspace-search-service';
 
 // ── Types ────────────────────────────────────────────────────────────────
@@ -77,7 +78,8 @@ export function useWorkspaceSearch(
   query: string,
   options?: UseWorkspaceSearchOptions,
 ): WorkspaceSearchState {
-  const serverUrl = useRuntimeStore((state) => state.getActiveServerUrl());
+  const scope = useFilesScope();
+  const { projectId, sessionId } = useSessionIds();
   const {
     debounceMs = 150,
     maxResults = 50,
@@ -91,7 +93,6 @@ export function useWorkspaceSearch(
   const [textResults, setTextResults] = useState<FindMatch[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchedQuery, setSearchedQuery] = useState('');
-  const seqRef = useRef(0);
 
   const trimmed = query.trim();
   const isContentSearch = trimmed.startsWith(contentSearchPrefix);
@@ -110,12 +111,13 @@ export function useWorkspaceSearch(
     }
 
     setIsLoading(true);
-    const seq = ++seqRef.current;
+    const owner = projectId && sessionId ? { projectId, sessionId } : undefined;
+    let cancelled = false;
     const timer = setTimeout(async () => {
       try {
         if (isContentSearch) {
-          const matches = await findText(effectiveQuery);
-          if (seq === seqRef.current) {
+          const matches = await searchWorkspaceText(effectiveQuery, owner);
+          if (!cancelled) {
             setTextResults(matches.slice(0, maxTextResults));
             setResults([]);
             setSearchedQuery(effectiveQuery);
@@ -125,9 +127,9 @@ export function useWorkspaceSearch(
           const fileResults = await searchWorkspaceFileEntries(effectiveQuery, {
             limit: maxResults,
             apiLimit,
-          });
+          }, owner);
 
-          if (seq === seqRef.current) {
+          if (!cancelled) {
             setResults(fileResults.slice(0, maxResults));
             setTextResults([]);
             setSearchedQuery(effectiveQuery);
@@ -135,13 +137,18 @@ export function useWorkspaceSearch(
           }
         }
       } catch {
-        if (seq === seqRef.current) {
+        if (!cancelled) {
+          setResults([]);
+          setTextResults([]);
           setIsLoading(false);
         }
       }
     }, debounceMs);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      cancelled = true;
+    };
   }, [
     effectiveQuery,
     isContentSearch,
@@ -150,7 +157,9 @@ export function useWorkspaceSearch(
     maxTextResults,
     apiLimit,
     minQueryLength,
-    serverUrl,
+    scope,
+    projectId,
+    sessionId,
   ]);
 
   const hasResults = results.length > 0 || textResults.length > 0;

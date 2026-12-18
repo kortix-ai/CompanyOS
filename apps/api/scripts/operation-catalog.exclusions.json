@@ -64,6 +64,7 @@
   "HEAD /v1/runtime-assets/entrypoint": "The headers of GET /v1/runtime-assets/entrypoint (runtime_assets.entrypoint.download): Content-Length without the body.",
   "PATCH /v1/projects/:workspaceId/artifacts/:artifactId/comments/:threadId": "retired route (routes/retired.ts): answers 410 ENDPOINT_RETIRED to old clients and runs no other code",
   "PATCH /v1/projects/:workspaceId/artifacts/:artifactId/comments/:threadId/:commentId": "retired route (routes/retired.ts): answers 410 ENDPOINT_RETIRED to old clients and runs no other code",
+  "GET /v1/workspace-preview/:projectId/:sessionId/:scope/*": "private workspace document content: an HttpOnly navigation cookie is checked on every sandboxed document and asset read",
   "POST /internal/gateway/admit": "internal RPC between the LLM gateway and the API (bearer GATEWAY_INTERNAL_TOKEN, plain Hono, kept out of the published spec)",
   "POST /internal/gateway/authenticate": "internal RPC between the LLM gateway and the API (bearer GATEWAY_INTERNAL_TOKEN, plain Hono, kept out of the published spec)",
   "POST /internal/gateway/authorize": "internal RPC between the LLM gateway and the API (bearer GATEWAY_INTERNAL_TOKEN, plain Hono, kept out of the published spec)",

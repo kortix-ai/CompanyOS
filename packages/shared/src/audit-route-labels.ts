@@ -960,6 +960,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/projects/:workspaceId/sessions/:sessionId/config-release': { action: 'session.config_release.resolve', title: 'Resolved session config release' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/drives': { action: 'session.drive.list', title: 'Listed session drives' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume': { action: 'session.workspace_volume.read', title: 'Viewed a session\'s workspace volume' },
+  'POST /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/preview': { action: 'session.workspace_volume.preview', title: 'Opened a session workspace HTML preview' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files': { action: 'session.workspace_volume.files.list', title: 'Listed a session workspace folder' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/find': { action: 'session.workspace_volume.files.find', title: 'Searched session workspace files' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/content': { action: 'session.workspace_volume.files.read', title: 'Downloaded a session workspace file' },

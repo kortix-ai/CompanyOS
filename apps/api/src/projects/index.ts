@@ -87,6 +87,7 @@ import { registerSessionConfigRoutes } from './routes/session-config';
 import { registerConfigReleaseRoutes } from '../config-releases/routes';
 import { registerPublicSharesRoutes } from './routes/public-shares';
 import { registerSessionDrivesRoutes } from './routes/session-drives';
+export { registerWorkspaceVolumePreviewRoutes, workspaceVolumePreviewApp } from './routes/workspace-volume-preview';
 import { registerSessionWorkspaceVolumeRoutes } from './routes/session-workspace-volume';
 import { registerSessionNetworkRoutes } from './routes/session-network';
 import { registerEnvironmentsRoutes } from './routes/environments';

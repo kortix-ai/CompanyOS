@@ -17,6 +17,7 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { SessionIdsProvider } from '../../../providers/session-ids';
 import { UiProvider } from '../../../providers/ui-provider';
 import type { FileSource, MediaStreamResult } from '../../viewer/file-source';
 
@@ -303,4 +304,40 @@ test('a stored stream uses the host route without a sandbox and opts out after a
 test('a host without a same-origin route keeps its existing Blob read', async () => {
   await mount(<StoredCard refValue={STORED} />);
   expect(inline).toMatchObject({ active: false, url: null });
+});
+
+
+test('a scoped volume streams while running, stopped or detached without using the daemon', async () => {
+  const projectId = 'project-1';
+  const sessionId = 'session-1';
+  const requests: string[] = [];
+  let box = 'running';
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://web.test');
+    requests.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+    if (url.pathname.endsWith('/workspace-volume')) {
+      return Response.json({ mount: '/workspace', box });
+    }
+    if (url.pathname.startsWith('/api/session-workspace-media/')) {
+      expect(url.searchParams.get('path')).toBe(VIDEO);
+      expect(new Headers(init?.headers).get('range')).toBe('bytes=0-0');
+      return new Response(null, { status: 206, headers: { etag: '"r1"' } });
+    }
+    return new Response(null, { status: 503 });
+  }, { preconnect: globalThis.fetch.preconnect });
+  for (const phase of ['running', 'stopped', 'none']) {
+    box = phase;
+    await act(async () => { queryClient.clear(); });
+    const root = await mount(
+      <UiProvider config={{ sessionWorkspaceMediaPath: '/api/session-workspace-media' }}>
+        <SessionIdsProvider projectId={projectId} sessionId={sessionId}>
+          <InlineCard path={VIDEO} />
+        </SessionIdsProvider>
+      </UiProvider>,
+    );
+    expect(inline?.active).toBe(true);
+    expect(inline?.url).toBe(`/api/session-workspace-media/${projectId}/${sessionId}?path=%2Fworkspace%2Fclips%2Fstage+test.mp4&v=%22r1%22`);
+    await act(async () => root.unmount());
+  }
+  expect(requests.some((request) => request.includes('/p/'))).toBe(false);
 });

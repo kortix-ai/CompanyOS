@@ -50,7 +50,7 @@ const MOUNT = '/workspace';
  * /workspace, `a/../b` is `b`), or null for a path outside it (`/tmp`,
  * `/drives`, `/workspace/..`). The API takes no `.` or `..` segment.
  */
-function workspaceVolumePath(filePath: string): string | null {
+export function workspaceVolumePath(filePath: string): string | null {
   const segments: string[] = [];
   for (const segment of toSandboxAbsolutePath(filePath.trim()).split('/')) {
     if (segment === '..') segments.pop();

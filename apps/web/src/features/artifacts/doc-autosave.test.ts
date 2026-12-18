@@ -274,6 +274,49 @@ describe('doc autosave', () => {
     expect(pendingSave(artifactId)).toBeUndefined();
   });
 
+  test('closing behind a save that full storage refuses still sends the newer edit once, then stops', async () => {
+    const { clock, file, type, saver } = setup();
+    const write = file.write;
+    let full = true;
+    file.write = async (...args: Parameters<typeof write>) => {
+      if (!full) return write(...args);
+      file.writes.push({ text: args[0], base: args[1], startedAt: clock.now() });
+      await new Promise<void>((resolve) => clock.timers.set(resolve, 1_000));
+      throw { status: 403, code: 'quota_exceeded' };
+    };
+    type('old draft');
+    await clock.advance(AUTOSAVE_MS);
+    expect(file.writes).toHaveLength(1);
+    // A newer edit, then the editor closes before the refusal of the old draft comes back.
+    type('newer draft');
+    saver.close();
+    // Capacity is back by the time the newer draft goes out.
+    full = false;
+    await clock.advance(1_000 + SAVE_GAP_MS);
+    expect(file.writes.map((w) => w.text)).toEqual(['old draft', 'newer draft']);
+    expect(file.text).toBe('newer draft');
+    await clock.advance(3 * CAPACITY_RETRY_MS);
+    expect(file.writes).toHaveLength(2);
+  });
+
+  test('a newer edit a close sends behind a refused save is its last try too, refused or not', async () => {
+    const { clock, file, type, saver, artifactId } = setup();
+    file.write = async (next: string, base: string | null) => {
+      file.writes.push({ text: next, base, startedAt: clock.now() });
+      await new Promise<void>((resolve) => clock.timers.set(resolve, 1_000));
+      throw { status: 403, code: 'quota_exceeded' };
+    };
+    type('old draft');
+    await clock.advance(AUTOSAVE_MS);
+    type('newer draft');
+    saver.close();
+    await clock.advance(1_000 + SAVE_GAP_MS + 1_000);
+    expect(file.writes.map((w) => w.text)).toEqual(['old draft', 'newer draft']);
+    await clock.advance(3 * CAPACITY_RETRY_MS);
+    expect(file.writes).toHaveLength(2);
+    expect(pendingSave(artifactId)).toBeUndefined();
+  });
+
   test('an edit undone back to the saved text after a refusal clears the refusal: saved, nothing waits, no banner', async () => {
     for (const err of [
       { status: 403, code: 'quota_exceeded' },

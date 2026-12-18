@@ -23,6 +23,13 @@ describe('sessionGovernance', () => {
     }
   });
 
+  test("a runtime built-in's compile failure still fails: its config release compiles it and fails the same way", async () => {
+    selected = async (agent) => {
+      throw new CompileAgentConfigError(`Agent "${agent}" is not declared.`, agent);
+    };
+    await expect(sessionGovernance(project, session('compaction'), 'main')).rejects.toThrow('Agent "compaction" is not declared.');
+  });
+
   test('any other compile failure still fails', async () => {
     selected = async () => {
       throw new CompileAgentConfigError('kortix.yaml is not valid', undefined);

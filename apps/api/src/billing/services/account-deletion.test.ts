@@ -277,10 +277,26 @@ mock.module('../../projects/sandbox-reaper', () => ({
   },
 }));
 
+/** Stripe's subscriptions by id: `cancel` returns the one it cancelled, as Stripe does. */
+let stripeSubscriptions: Record<string, { id: string; trial_end: number | null; metadata: Record<string, string> }> = {};
 mock.module('../../shared/stripe', () => ({
   getStripe: () => ({
-    subscriptions: { cancel: async () => undefined, list: async () => ({ data: [], has_more: false }) },
+    subscriptions: {
+      cancel: async (id: string) => ({ ...(stripeSubscriptions[id] ?? { id, trial_end: null, metadata: {} }), status: 'canceled' }),
+      list: async () => ({ data: [], has_more: false }),
+    },
   }),
+}));
+
+/** Account events the deletion reported, and how many row sweeps had run when each was queued. */
+let accountEvents: Array<{ accountId: string; event: string; dedupeKey?: string; properties?: Record<string, unknown>; sweepsBefore: number }> = [];
+mock.module('../../iam/account-analytics', () => ({
+  captureAccountProductEvent: async (input: { accountId: string; event: string; dedupeKey?: string; properties?: Record<string, unknown> }) => {
+    // The owner lookup is a database round trip: a caller that does not wait
+    // for it would already be sweeping the account's rows.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    accountEvents.push({ ...input, sweepsBefore: deletedRows.length });
+  },
 }));
 
 // Account closure ends the account's Enterprise contract and lists its Stripe
@@ -353,6 +369,8 @@ beforeEach(() => {
   reconciledStopped = [];
   removedReconcileErrorByExternal = {};
   creditAccount = null;
+  stripeSubscriptions = {};
+  accountEvents = [];
   deletedUsers = [];
   activeRequest = null;
   scheduledRequests = [];
@@ -617,6 +635,52 @@ describe('deleteAccountImmediately — account data deletion', () => {
     expect(swept.has(accountDeletionRequests)).toBe(true);
     expect(deletedUsers).toEqual([ME]);
     expect(completedRequests).toEqual(['req-1']);
+  });
+});
+
+describe('deleting an account on a paid plan reports the plan ended', () => {
+  const TRIAL_START = 1_765_000_000;
+  const TRIAL_END = TRIAL_START + 7 * 86_400;
+  const onPlan = (plan: { tier: string; lastRenewalPeriodStart: number }) => {
+    creditAccount = {
+      accountId: 'acct-1',
+      tier: plan.tier,
+      planMonthlyUsd: '50',
+      stripeSubscriptionId: 'sub_plan',
+      stripeSubscriptionStatus: 'past_due',
+      lastRenewalPeriodStart: plan.lastRenewalPeriodStart,
+    };
+    stripeSubscriptions = { sub_plan: { id: 'sub_plan', trial_end: TRIAL_END, metadata: { signup_trial: 'true' } } };
+  };
+
+  test('a signup trial whose charge never paid is a lost trial, queued before any row is swept', async () => {
+    onPlan({ tier: 'credits', lastRenewalPeriodStart: TRIAL_START });
+    await deleteAccountImmediately('acct-1', 'user-1');
+
+    expect(accountEvents).toEqual([{
+      accountId: 'acct-1',
+      event: 'subscription_cancelled',
+      dedupeKey: 'sub_plan',
+      properties: { store: 'stripe', previous_tier: 'credits', amount_usd: 50, signup_trial: true, paid: false, reason: 'account_closed' },
+      sweepsBefore: 0,
+    }]);
+    expect(deletedRows.length).toBeGreaterThan(0);
+  });
+
+  test('a trial that already paid its first month ends as a paid plan', async () => {
+    onPlan({ tier: 'credits', lastRenewalPeriodStart: TRIAL_END });
+    await deleteAccountImmediately('acct-1', 'user-1');
+
+    expect(accountEvents.map((e) => e.properties)).toEqual([
+      { store: 'stripe', previous_tier: 'credits', amount_usd: 50, signup_trial: true, paid: true, reason: 'account_closed' },
+    ]);
+  });
+
+  test('a Free account reports nothing', async () => {
+    onPlan({ tier: 'free', lastRenewalPeriodStart: 0 });
+    await deleteAccountImmediately('acct-1', 'user-1');
+
+    expect(accountEvents).toEqual([]);
   });
 });
 

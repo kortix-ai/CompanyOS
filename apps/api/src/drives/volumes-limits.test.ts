@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 // Platinum's limit refusals (#2422) reach the caller as typed refusals with
 // their numbers, never as "storage unavailable": 413 file_too_large, 422
 // sub_path_too_large (at a write and at a mount), 429 transfer_limit_exceeded
@@ -23,7 +24,7 @@ mock.module('../shared/platinum', () => ({
 }));
 const { DriveStorageError, writeVolumeFile, attachSandboxVolume, execInSandbox } = await import('./volumes');
 const VOLUME = { name: 'kd-synthetic', region: null, unfenced: true as const };
-const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+const sleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
 afterEach(() => {
   calls = 0;
   script = [];
@@ -71,7 +72,7 @@ test('429 transfer_limit_exceeded is re-sent after Retry-After and lands', async
   const written = await writeVolumeFile(VOLUME, '/Company/a.bin', new Uint8Array(4), { overwrite: true });
   expect(written.size).toBe(4);
   expect(calls).toBe(3);
-  expect(sleep).toHaveBeenCalledWith(1_000);
+  expect(sleep).toHaveBeenCalledWith(1_000, undefined, { signal: expect.any(AbortSignal) });
 });
 
 test('429 rate_limited on the exec is re-sent and the notes write lands', async () => {
@@ -79,7 +80,7 @@ test('429 rate_limited on the exec is re-sent and the notes write lands', async 
   script = [busy, { status: 200, body: { result: { exit_code: 0 } } }];
   await execInSandbox('sbx', 'echo hi');
   expect(calls).toBe(2);
-  expect(sleep).toHaveBeenCalledWith(1_000);
+  expect(sleep).toHaveBeenCalledWith(1_000, undefined, { signal: expect.any(AbortSignal) });
 });
 
 test('429 rate_limited that persists still answers as the typed 429 behind the exec refusal', async () => {

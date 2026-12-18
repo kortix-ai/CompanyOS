@@ -100,7 +100,7 @@ export const ProjectNavItems = memo(function ProjectNavItems({
 }) {
   const { shown, layout } = useNavRows();
   // The rail's More menu (`pin`) lists every row; the plain sidebar follows the layout.
-  // Review is the workspace home, so a shown Review row leads.
+  // Review is what needs the person, so a shown Review row leads.
   const rows: NavRowId[] = pin
     ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots']
     : reviewFirst(shown);

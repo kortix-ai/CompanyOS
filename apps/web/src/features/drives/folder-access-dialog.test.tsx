@@ -491,10 +491,10 @@ test('a config path: people, teams and agents, its general access rows, no role 
   expect(picker?.kinds).toEqual(['member', 'group', 'agent']);
   expect(dialogText()).toContain('Choose who can view, edit or share this part of the workspace setup.');
   const general = Array.from(document.querySelectorAll('[data-testid="general-access"] li')).map((li) => li.textContent ?? '');
-  // Everyone who may use foo gets Can view from /Config/agents (AD45; the select shows the level); the Manager role's row is set there.
+  // Everyone who may use foo gets Can view and propose changes from /Config/agents (AD45; the select shows the level); the Manager role's row is set there.
   expect(general[0]).toContain('Everyone who may use foo');
   expect(general[0]).toContain('From /Config/agents');
-  expect(general[1]).toBe('ManagerFrom /Config/agentsCan share');
+  expect(general[1]).toBe('ManagerFrom /Config/agentsCan manage');
   expect(document.querySelector('[aria-label="Add a role"]')).toBeNull();
   expect(dialogText()).toContain('Has access from a folder above');
   // The config dialog keeps one alert at most: no result banner.
@@ -512,7 +512,7 @@ test('the AD20 warning: Save would give a person edit on an agent definition', a
   server.set('/Config/agents/foo.yaml', agentFileView());
   await render('/Config/agents/foo.yaml', true);
   await pick({ memberIds: ['user-2'] });
-  await choose('Access for mate@example.test', 'Can edit');
+  await choose('Access for mate@example.test', 'Can edit and merge without approval');
   expect(document.querySelector('[data-testid="agent-edit-warning"]')?.textContent).toBe(
     "Whoever can edit an agent's definition can change what the agent does with its own access. Give edit only to people who may use all of that access.",
   );
@@ -520,15 +520,15 @@ test('the AD20 warning: Save would give a person edit on an agent definition', a
   expect(shares).toEqual([{ driveId: 'drive-1', path: '/Config/agents/foo.yaml', principalType: 'user', principalId: 'user-2', level: 'write' }]);
 });
 
-test('general access on an area folder: everyone gets a level, a custom role is added at Can edit, and Save writes both rows', async () => {
+test('general access on an area folder: everyone gets a level, a custom role is added at Can edit and merge without approval, and Save writes both rows', async () => {
   flags.path_access = true;
   server.set('/Config/skills', skillsView());
   await render('/Config/skills', true);
   await choose('Add a role', 'Skill editors');
   // The Manager role has its row already; Member and the account roles never name general access.
   expect(document.querySelector('[aria-label="Access for Skill editors"]')).not.toBeNull();
-  await choose('Access for Skill editors', 'Can edit');
-  await choose('Access for Everyone in the workspace', 'Can view');
+  await choose('Access for Skill editors', 'Can edit and merge without approval');
+  await choose('Access for Everyone in the workspace', 'Can view and propose changes');
   await save();
   expect(shares).toEqual([
     { driveId: 'drive-1', path: '/Config/skills', principalType: 'workspace', level: 'read' },
@@ -572,7 +572,7 @@ test('a refusal renders by its code, never by the server text', async () => {
 
   shareFails = Object.assign(new Error('Raw server sentence.'), { status: 403, code: 'share_needs_manage', details: { code: 'share_needs_manage' } });
   await save();
-  expect(toasts.at(-1)).toEqual(['error', "Couldn't change access", 'Only someone who can share this can change who has access.']);
+  expect(toasts.at(-1)).toEqual(['error', "Couldn't change access", 'Only someone who can manage this can change who has access.']);
 
   // Not a sharing refusal: the generic sentence, still no server text.
   shareFails = Object.assign(new Error('Raw server sentence.'), { status: 500 });
@@ -590,8 +590,8 @@ test('a config path for someone who can only view: the rows and levels, no contr
   expect(picker).toBeNull();
   expect(button('Save')).toBeUndefined();
   expect(document.querySelector('[aria-label^="Access for"]')).toBeNull();
-  expect(dialogText()).toContain('Only someone who can share this can change who has access.');
-  expect(rowTexts()).toContain('Agent: fooCan view');
+  expect(dialogText()).toContain('Only someone who can manage this can change who has access.');
+  expect(rowTexts()).toContain('Agent: fooCan view and propose changes');
 });
 
 test('general access not stored yet: the role rule shows as the level, and nothing in it changes', async () => {
@@ -631,7 +631,7 @@ test('AD45: general access on /Config/agents reaches only the agents each person
   flags.path_access = true;
   server.set('/Config/agents', agentsTopView());
   await renderPanel('/Config/agents');
-  expect(panelRows()).toContain('Everyone in the workspace · Can view the agents they use');
+  expect(panelRows()).toContain('Everyone in the workspace · Can view and propose changes to the agents they use');
   let title = '';
   const { generalAccessTitle } = await import('./folder-access-panel');
   const { useTranslations } = await import('@/i18n/use-translations');
@@ -643,17 +643,17 @@ test('AD45: general access on /Config/agents reaches only the agents each person
     await act(async () => root!.render(<Title path={path} level={level} />));
     return title;
   };
-  expect(await at('/Config/agents', 'read')).toBe('Everyone: Can view the agents they use');
-  expect(await at('/Config/agents', 'write')).toBe('Everyone: Can edit the agents they use');
-  expect(await at('/Config/agents/foo.yaml', 'read')).toBe('Everyone who may use foo: Can view');
-  expect(await at('/Config/skills', 'write')).toBe('Everyone: Can edit');
-  expect(await at('/Config', 'read')).toBe('Everyone: Can view');
+  expect(await at('/Config/agents', 'read')).toBe('Everyone: Can view and propose changes to the agents they use');
+  expect(await at('/Config/agents', 'write')).toBe('Everyone: Can edit the agents they use and merge without approval');
+  expect(await at('/Config/agents/foo.yaml', 'read')).toBe('Everyone who may use foo: Can view and propose changes');
+  expect(await at('/Config/skills', 'write')).toBe('Everyone: Can edit and merge without approval');
+  expect(await at('/Config', 'read')).toBe('Everyone: Can view and propose changes');
 });
 
 test("AD45: an agent's file names the people who may use that agent, never everyone", async () => {
   flags.path_access = true;
   server.set('/Config/agents/foo.yaml', agentFileView('read'));
   await renderPanel('/Config/agents/foo.yaml');
-  expect(panelRows()).toContain('Everyone who may use foo · Can view');
+  expect(panelRows()).toContain('Everyone who may use foo · Can view and propose changes');
   expect(panelRows().some((row) => row.startsWith('Everyone in the workspace'))).toBe(false);
 });

@@ -9234,6 +9234,7 @@ const catalog = {
     "you": "You",
     "anotherMember": "A teammate",
     "newGoal": "New goal",
+    "working": "In progress",
     "paused": "Paused",
     "criteriaMet": "{met} of {total} done criteria met",
     "state": {
@@ -9248,7 +9249,6 @@ const catalog = {
       "workingNoWake": "In progress."
     },
     "updated": "updated {time}",
-    "activity": "Activity",
     "properties": "Properties",
     "blocked": {
       "credits": "It ran out of credits, so no wake can start.",
@@ -9267,7 +9267,8 @@ const catalog = {
       "storage": "Check the folder in Files, then resume it.",
       "flag_off": "Turn on Goals for this workspace, then resume it.",
       "setup": "This finishes by itself within a minute."
-    }
+    },
+    "search": "Search goals"
   },
   "agentEditor": {
     "manage": "Manage",
@@ -13660,7 +13661,8 @@ const catalog = {
       "allBots": "All agents",
       "showBots": "Show agents",
       "hideBots": "Hide agents",
-      "showArchived": "Show archived"
+      "showArchived": "Show archived",
+      "compactView": "Compact view"
     },
     "home": {
       "templates": "Start from a template",

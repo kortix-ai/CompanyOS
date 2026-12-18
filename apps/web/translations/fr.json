@@ -30766,7 +30766,8 @@
       "allBots": "Tous les agents",
       "showBots": "Afficher les agents",
       "hideBots": "Masquer les agents",
-      "showArchived": "Afficher les archivés"
+      "showArchived": "Afficher les archivés",
+      "compactView": "Vue compacte"
     },
     "home": {
       "templates": "Partir d’un modèle",

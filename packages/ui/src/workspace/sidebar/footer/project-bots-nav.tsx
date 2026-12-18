@@ -25,8 +25,8 @@ import { agentSectionFromPath } from '../../bots/agent-sections';
 import { BotSidebarRow, botIdFromPath } from '../../bots/bot-sidebar-list';
 import { AgentIcon } from '../../../icons';
 
-const CreateBotDialog = lazy(() =>
-  import('../../bots/create-bot-dialog').then((m) => ({ default: m.CreateBotDialog })),
+const QuickAgentDialog = lazy(() =>
+  import('../../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
 );
 
 const BOT_SKELETON_WIDTHS = ['w-24', 'w-20', 'w-28', 'w-16'] as const;
@@ -262,7 +262,7 @@ export function ProjectBotsNavItem({
       )}
       {flag.enabled && createMounted ? (
         <Suspense fallback={null}>
-          <CreateBotDialog
+          <QuickAgentDialog
             projectId={projectId}
             open={creating}
             onOpenChange={setCreating}

@@ -1060,6 +1060,23 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'UI: off, the web app offers no Canvas in Create, no Canvas tab, and opens a canvas as its read-only page instead of the editor; mobile shows no Canvas filter.',
   },
   {
+    key: 'google_ai_ultra',
+    name: 'Google AI Ultra sign-in',
+    description:
+      'Members connect a personal Google AI Ultra plan under Providers → Google and run Gemini models on it through the LLM gateway, without a Gemini API key. The login is stored as the Gemini key of the account that signed in.',
+    stability: 'experimental',
+    // Dark until a real Google AI Ultra account signed in on this deployment.
+    wip: true,
+    // The sign-in needs this deployment's own Google OAuth client for the
+    // Gemini per-user-quota scope (llm-gateway/credentials/google-plan.ts).
+    available: () => Boolean(config.GOOGLE_AI_ULTRA_CLIENT_ID && config.GOOGLE_AI_ULTRA_CLIENT_SECRET),
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: POST /v1/workspaces/:id/oauth/google/start and …/oauth/google/complete answer 403 `feature_disabled` when off (projects/routes/provider-oauth.ts). ' +
+      'UI: off, Providers → Google offers only the API key. A login made while the flag was on stays a Google key: the gateway keeps serving it, and removing it works as for any key.',
+  },
+  {
     key: 'review_automation',
     name: 'Review reminders',
     description:

@@ -916,6 +916,10 @@ const catalog = {
           "name": "Canvas",
           "description": "Edit HTML artboards, sticky notes, shapes and tasks on an infinite canvas. Agents can update it with kortix canvas."
         },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra sign-in",
+          "description": "Members connect a personal Google AI Ultra plan under Providers → Google and run Gemini models on it, without a Gemini API key."
+        },
         "change_request_lifecycle": {
           "name": "Change request lifecycle",
           "description": "Kortix refuses a change request from an agent when its kortix.yaml does not validate or its branch conflicts with the base branch. An agent session keeps one open change request: opening it again updates it, and Kortix closes it after 7 days without activity. Kortix turns it on, one workspace at a time."
@@ -12280,6 +12284,27 @@ const catalog = {
     "connectClaude": "Connect Claude",
     "reconnectClaude": "Reconnect Claude"
   },
+  "googleAiUltra": {
+    "title": "Google AI Ultra plan",
+    "description": "Run Gemini models on your personal Google AI Ultra plan instead of a Gemini API key. Only you can use this connection.",
+    "signIn": "Sign in with Google",
+    "cancel": "Cancel",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Google AI Ultra plan connected",
+    "expired": "The sign-in expired. Sign in again.",
+    "startError": "Could not start the Google sign-in. Try again.",
+    "starting": "Opening Google…",
+    "stepApproveTitle": "Approve on Google",
+    "stepApproveDescription": "Choose the personal Google account that has your Google AI Ultra plan. Keep “Use your Google Account to access generative AI capabilities” checked.",
+    "stepCopyTitle": "Copy the address of the page that does not load",
+    "stepCopyDescription": "After you approve, Google opens a 127.0.0.1 page that does not load. That is expected. Copy its whole address.",
+    "stepPasteTitle": "Paste the address here",
+    "stepPasteDescription": "Google AI Ultra connects only after you paste the address. The sign-in works for 15 minutes.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Address of the page Google opened",
+    "connect": "Connect",
+    "connecting": "Connecting…"
+  },
   "chatgptDeviceCode": {
     "title": "First, allow device codes in ChatGPT",
     "description": "ChatGPT refuses this code until device code sign-in is on. In ChatGPT, open Settings → Security and login and turn on “Enable device code sign-in for Codex”. You do this once.",
@@ -14309,14 +14334,7 @@ const catalog = {
     "nav": {
       "you": "You: {text}",
       "unread": "Unread",
-      "working": "Working",
-      "workingFor": "Working · {duration}",
-      "minutes": "{minutes}m",
-      "hours": "{hours}h {minutes}m",
-      "done": "Done",
-      "failed": "Failed",
-      "progress": "{done} of {total}",
-      "untitledTask": "Untitled task"
+      "working": "Working"
     },
     "home": {
       "title": "All agents",

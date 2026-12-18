@@ -211,8 +211,11 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
   let cursor = query.after!;
   let closed = false;
   let wake: (() => void) | null = null;
+  let changedDuringRead = false;
   const unsubscribe = onWorkspaceEvent((changed) => {
-    if (changed === projectId) wake?.();
+    if (changed !== projectId) return;
+    changedDuringRead = true;
+    wake?.();
   });
   const signal = c.req.raw.signal;
   return new Response(
@@ -236,6 +239,7 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
           let lastWrite = Date.now();
           controller.enqueue(encoder.encode(`: tail after ${cursor}\n\n`));
           while (!closed) {
+            changedDuringRead = false;
             const currentReader = await refreshTailReader(reader);
             if (!currentReader) {
               close();
@@ -272,6 +276,8 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
               await new Promise<void>((resolve) => setTimeout(resolve, 0));
               continue;
             }
+            // A commit after the page snapshot can notify before the wait is installed.
+            if (changedDuringRead) continue;
             await new Promise<void>((resolve) => {
               const timer = setTimeout(resolve, STREAM_POLL_MS);
               wake = () => {

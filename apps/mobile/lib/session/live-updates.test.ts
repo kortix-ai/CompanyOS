@@ -23,12 +23,24 @@ const connected = run([
 
 describe('reduceStreamHealth', () => {
   test('first connect then open is connected with no downtime', () => {
-    expect(connected).toEqual({ phase: 'connected', pauseReason: null, lastEventAt: 1_000, downSince: null });
+    expect(connected).toEqual({
+      phase: 'connected',
+      pauseReason: null,
+      lastEventAt: 1_000,
+      downSince: null,
+      runtimeAnswered: false,
+    });
   });
 
   test('a lost connection reconnects and records the last frame and when it went down', () => {
     const state = reduceStreamHealth(connected, { type: 'lost', at: 70_000, lastEventAt: 9_000 });
-    expect(state).toEqual({ phase: 'reconnecting', pauseReason: null, lastEventAt: 9_000, downSince: 70_000 });
+    expect(state).toEqual({
+      phase: 'reconnecting',
+      pauseReason: null,
+      lastEventAt: 9_000,
+      downSince: 70_000,
+      runtimeAnswered: false,
+    });
   });
 
   test('repeated backoff failures keep the first downSince and the same object', () => {
@@ -49,7 +61,13 @@ describe('reduceStreamHealth', () => {
       ],
       connected,
     );
-    expect(parked).toEqual({ phase: 'paused', pauseReason: 'gave-up', lastEventAt: 9_000, downSince: 70_000 });
+    expect(parked).toEqual({
+      phase: 'paused',
+      pauseReason: 'gave-up',
+      lastEventAt: 9_000,
+      downSince: 70_000,
+      runtimeAnswered: false,
+    });
     expect(reduceStreamHealth(parked, { type: 'lost', at: 260_000, lastEventAt: 9_000 })).toBe(parked);
     expect(reduceStreamHealth(parked, { type: 'parked', at: 260_000, lastEventAt: 9_000 })).toBe(parked);
     expect(reduceStreamHealth(parked, { type: 'connecting', at: 260_000 })).toBe(parked);
@@ -69,7 +87,26 @@ describe('reduceStreamHealth', () => {
       pauseReason: null,
       lastEventAt: 9_000,
       downSince: null,
+      runtimeAnswered: false,
     });
+  });
+
+  test('the computer answers once a runtime event arrives; heartbeats alone never say so (KRTX-5796)', () => {
+    // An open connection is the API answering, not the computer.
+    expect(connected.runtimeAnswered).toBe(false);
+    const answered = reduceStreamHealth(connected, { type: 'runtime-event' });
+    expect(answered.runtimeAnswered).toBe(true);
+    expect(answered.phase).toBe('connected');
+    // Every later event keeps the same object: a streaming reply re-renders nothing.
+    expect(reduceStreamHealth(answered, { type: 'runtime-event' })).toBe(answered);
+    // A heartbeat reopen of the same connection keeps it.
+    expect(reduceStreamHealth(answered, { type: 'open', at: 2_000 }).runtimeAnswered).toBe(true);
+    // A loss or a pause ends the connection, and what it heard with it.
+    expect(reduceStreamHealth(answered, { type: 'lost', at: 3_000, lastEventAt: 2_000 }).runtimeAnswered).toBe(false);
+    expect(reduceStreamHealth(answered, { type: 'parked', at: 3_000, lastEventAt: 2_000 }).runtimeAnswered).toBe(false);
+    expect(reduceStreamHealth(answered, { type: 'auth-failed', at: 3_000, lastEventAt: 2_000 }).runtimeAnswered).toBe(
+      false,
+    );
   });
 
   test('stopped resets to idle', () => {

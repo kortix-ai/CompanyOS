@@ -167,7 +167,11 @@ describe('session workspace volume', () => {
 
   test('SDK over real HTTP reads fresh bytes in running, stopped and removed sessions', async () => {
     const { createScopedKortix } = await import('@kortix/sdk/server');
-    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
+    const sdkRequests: string[] = [];
+    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => {
+      sdkRequests.push(new URL(request.url).pathname);
+      return app.fetch(request);
+    } });
     const client = createScopedKortix({ backendUrl: `${server.url.origin}/v1`, getToken: async () => ownerSecret });
     const running = await volumeSession();
     const stopped = await volumeSession();
@@ -177,7 +181,11 @@ describe('session workspace volume', () => {
     await box(removed, 'archived', { providerRemovedAt: new Date().toISOString() });
     let mounted = 'running-first';
     let committed = 'stale-before-volume-commit';
+    let finalMergePending = false;
     answer = (path, method) => {
+      if (path === `/v1/volumes/kws-${removed}/health` && finalMergePending) {
+        return Response.json({ status: 'degraded', reason: 'merge_pending' });
+      }
       if (method === 'POST' && path === `/v1/volumes/kws-${running}/commit`) {
         committed = mounted;
         return Response.json({ commit_id: 'synthetic' });
@@ -193,12 +201,21 @@ describe('session workspace volume', () => {
       mounted = 'running-edited';
       expect(await (await files.readBlob('status.txt')).text()).toBe('running-edited');
       expect((await client.session(project.project_id, stopped).files.read('status.txt')).content).toBe('stopped-bytes');
-      expect((await client.session(project.project_id, removed).files.read('status.txt')).content).toBe('removed-bytes');
+      const removedFiles = client.session(project.project_id, removed).files;
+      expect((await removedFiles.read('status.txt')).content).toBe('removed-bytes');
+      finalMergePending = true;
+      for (const read of [() => removedFiles.read('status.txt'), () => removedFiles.findFiles('status'), () => removedFiles.findText('status')]) {
+        await expect(read()).rejects.toMatchObject({ status: 503, code: 'workspace_volume_sync_pending' });
+      }
       expect(calls.map((request) => `${request.method} ${request.path}`)).toEqual([
         `POST /v1/volumes/kws-${running}/commit`, `GET /v1/volumes/kws-${running}/files/content`,
         `POST /v1/volumes/kws-${running}/commit`, `GET /v1/volumes/kws-${running}/files/content`,
-        `GET /v1/volumes/kws-${stopped}/files/content`, `GET /v1/volumes/kws-${removed}/files/content`,
+        `GET /v1/volumes/kws-${stopped}/health`, `GET /v1/volumes/kws-${stopped}/files/content`,
+        `GET /v1/volumes/kws-${removed}/health`, `GET /v1/volumes/kws-${removed}/files/content`,
+        ...Array.from({ length: 3 }, () => `GET /v1/volumes/kws-${removed}/health`),
       ]);
+      expect(sdkRequests).toHaveLength(7);
+      expect(sdkRequests.every((path) => /\/workspace-volume\/files\/(?:content|find)$/.test(path))).toBe(true);
     } finally { server.stop(true); }
   });
 
@@ -262,7 +279,8 @@ describe('session workspace volume', () => {
       submatches: [{ start: 6, end: 11 }],
     }]);
     expect(calls.map((request) => request.path)).toEqual([
-      ...Array.from({ length: 4 }, () => `/v1/volumes/kws-${s}/files`), `/v1/volumes/kws-${s}/files/content`,
+      ...Array.from({ length: 4 }, () => [`/v1/volumes/kws-${s}/health`, `/v1/volumes/kws-${s}/files`]).flat(),
+      `/v1/volumes/kws-${s}/files/content`,
     ]);
   });
 
@@ -299,7 +317,7 @@ describe('session workspace volume', () => {
     expect(head.headers.get('content-length')).toBe('5');
     expect(head.headers.get('etag')).toBe('"v1"');
     expect(await head.text()).toBe('');
-    expect(calls.map((request) => request.path)).toEqual([`/v1/volumes/kws-${s}/files/stat`]);
+    expect(calls.map((request) => request.path)).toEqual([`/v1/volumes/kws-${s}/health`, `/v1/volumes/kws-${s}/files/stat`]);
     const partial = await call(ownerSecret, s, url, { headers: { Range: range } });
     expect(partial.status).toBe(206);
     expect(partial.headers.get('content-range')).toBe('bytes 1-2/5');
@@ -308,7 +326,11 @@ describe('session workspace volume', () => {
     const unsatisfiable = await call(ownerSecret, s, url, { headers: { Range: range } });
     expect(unsatisfiable.status).toBe(416);
     expect(unsatisfiable.headers.get('content-range')).toBe('bytes */5');
-    expect(calls.every((request) => request.method === 'GET' && request.path.startsWith(`/v1/volumes/kws-${s}/files/`))).toBe(true);
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      `GET /v1/volumes/kws-${s}/health`, `GET /v1/volumes/kws-${s}/files/stat`,
+      `GET /v1/volumes/kws-${s}/health`, `GET /v1/volumes/kws-${s}/files/content`,
+      `GET /v1/volumes/kws-${s}/health`, `GET /v1/volumes/kws-${s}/files/content`,
+    ]);
   });
 
   test('a box that runs: a read commits its writes first, reads together share one commit, a stopped box is read without one', async () => {
@@ -349,11 +371,14 @@ describe('session workspace volume', () => {
     let region = 'us-east';
     answer = (path) => {
       if (path === `/v1/volumes/${id}`) return Response.json({ id, name, region, type: 'block' });
+      if (path.endsWith('/files/stat')) return Response.json({ path: '/file', type: 'file', size: 9 });
       if (path.endsWith('/files/content')) return new Response('fork file');
       return undefined;
     };
     expect(await (await call(ownerSecret, s, '')).json()).toMatchObject({ name, region });
     expect((await call(ownerSecret, s, '/files?path=%2Fworkspace')).status).toBe(200);
+    expect((await call(ownerSecret, s, '/files/find?query=file')).status).toBe(200);
+    expect((await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Ffile', { method: 'HEAD' })).status).toBe(200);
     expect(await (await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Ffile')).text()).toBe('fork file');
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every((c) => c.origin === US && (c.path === `/v1/volumes/${id}` || c.path.startsWith(`/v1/volumes/${id}/`)))).toBe(true);

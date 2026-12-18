@@ -360,7 +360,7 @@ export async function readWorkspaceFile(sessionId: string, sessionMetadata: unkn
 
 /** Metadata only: do not download the file to answer a native image probe. */
 export async function statWorkspaceFile(sessionId: string, sessionMetadata: unknown, rawPath: string, requestedAt: number) {
-  const volume = volumeOf(sessionId, sessionMetadata);
+  const volume = await volumeOf(sessionId, sessionMetadata);
   const path = volumePath(rawPath, { allowRoot: false });
   await freshen(sessionId, volume, requestedAt);
   const stat = await statVolumeFile(storage(volume), path);
@@ -386,7 +386,7 @@ export async function findWorkspaceFiles(
   query: { query?: string; pattern?: string; type?: 'file' | 'directory'; limit?: number },
   requestSignal: AbortSignal,
 ) {
-  const volume = volumeOf(sessionId, sessionMetadata);
+  const volume = await volumeOf(sessionId, sessionMetadata);
   const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(LIST_TIMEOUT_MS)]);
   let regex: RE2JS | undefined;
   if (query.pattern !== undefined) {

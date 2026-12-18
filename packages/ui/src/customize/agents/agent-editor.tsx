@@ -100,6 +100,7 @@ import { SettingsRow, SettingsRowGroup } from '../../primitives/settings-row';
 import { errorToast, successToast } from '../../primitives/toast';
 import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { UiLink as Link, useUiComponents, useUiPathname, useUiRouter, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
+import { isEqualBotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { AgentConnections } from '../access/agent-connections';
 import type { RulesDraftHost } from '../connectors/detail/connector-tools';
@@ -290,6 +291,7 @@ export function botUpdateFromDraft(
   if (!instructionsUnavailable && (after.prompt ?? '') !== (before.prompt ?? '')) input.instructions = after.prompt ?? '';
   if ((after.model ?? null) !== (before.model ?? null)) input.model = after.model ?? null;
   if ((after.color ?? null) !== (before.color ?? null)) input.color = after.color ?? null;
+  if (!isEqualBotAvatar(before.avatar, after.avatar)) input.avatar = after.avatar ?? null;
   return input;
 }
 
@@ -301,7 +303,7 @@ export function botUpdateFromDraft(
  */
 export function blockWithBotFallback(
   block: AgentConfigBlock,
-  bot: Pick<Bot, 'name' | 'description' | 'instructions' | 'instructions_unavailable' | 'model' | 'color'>,
+  bot: Pick<Bot, 'name' | 'description' | 'instructions' | 'instructions_unavailable' | 'model' | 'color' | 'avatar'>,
 ): AgentConfigBlock {
   const behavior = { ...(block.behavior ?? {}) };
   if (bot.description) behavior.description = bot.description;
@@ -310,6 +312,7 @@ export function blockWithBotFallback(
     else delete behavior.model;
   }
   if (bot.color) behavior.color = bot.color;
+  if (bot.avatar) behavior.avatar = bot.avatar;
   if (!bot.instructions_unavailable && bot.instructions) behavior.prompt = bot.instructions;
   return { ...block, title: bot.name, behavior } as AgentConfigBlock;
 }
@@ -1004,7 +1007,7 @@ export function AgentEditor({
       heading={
         host === 'dialog' ? (
           <div className="flex h-8 min-w-0 items-center gap-2 px-2.5">
-            <BotMarkTile bot={{ bot_id: agent.name, color: editor.oc.color ?? null, builtin }} />
+            <BotMarkTile bot={{ bot_id: agent.name, color: editor.oc.color ?? null, avatar: editor.oc.avatar ?? null, builtin }} />
             <span className="text-foreground min-w-0 truncate text-sm font-medium">{name}</span>
           </div>
         ) : null

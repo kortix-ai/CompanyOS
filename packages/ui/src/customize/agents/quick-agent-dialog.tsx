@@ -1,10 +1,11 @@
 'use client';
 
-import { ApiError, type Bot } from '@kortix/sdk';
+import { ApiError, type Bot, type BotAvatar } from '@kortix/sdk';
 import { useCreateBot } from '@kortix/sdk/react';
 import { useId, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
+import { PixelBotAvatar, PixelBotPicker } from '../../internal/components/pixel-bot';
 import { Button } from '../../primitives/button';
 import { Field, FieldLabel } from '../../primitives/field';
 import { Input } from '../../primitives/input';
@@ -52,6 +53,7 @@ export function QuickAgentDialog({
   const create = useCreateBot(projectId);
   const pending = create.isPending;
   const [name, setName] = useState('');
+  const [avatar, setAvatar] = useState<BotAvatar | undefined>(undefined);
   const [taken, setTaken] = useState(false);
 
   // Each time the dialog opens: an empty form.
@@ -60,16 +62,21 @@ export function QuickAgentDialog({
     setWasOpen(open);
     if (open) {
       setName('');
+      setAvatar(undefined);
       setTaken(false);
     }
   }
 
   const trimmed = name.trim();
+  const previewSlug = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'new-agent';
 
   const submit = () => {
     if (pending || !trimmed) return;
     create.mutate(
-      { name: trimmed },
+      {
+        name: trimmed,
+        ...(avatar ? { avatar, ...(avatar.color ? { color: avatar.color } : {}) } : {}),
+      },
       {
         onSuccess: (bot) => {
           onOpenChange(false);
@@ -98,29 +105,46 @@ export function QuickAgentDialog({
             <ModalDescription>{t('description')}</ModalDescription>
           </ModalHeader>
           <ModalBody>
-            <Field>
-              <FieldLabel htmlFor={`${id}-name`}>{t('nameLabel')}</FieldLabel>
-              <Input
-                id={`${id}-name`}
-                autoFocus
-                autoComplete="off"
-                value={name}
-                maxLength={NAME_MAX}
-                placeholder={t('namePlaceholder')}
-                aria-invalid={taken || undefined}
-                aria-describedby={taken ? `${id}-name-error` : undefined}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  if (taken) setTaken(false);
-                }}
-              />
-              {taken ? (
-                <p id={`${id}-name-error`} role="alert" className="text-foreground flex items-center gap-1.5 text-xs">
-                  <StatusDot tone="destructive" />
-                  {tAgent('nameTaken')}
-                </p>
-              ) : null}
-            </Field>
+            <div className="flex items-start gap-3">
+              <PixelBotPicker
+                slug={previewSlug}
+                color={avatar?.color}
+                avatar={avatar}
+                onChange={setAvatar}
+                onReset={() => setAvatar(undefined)}
+              >
+                <button
+                  type="button"
+                  aria-label="Customize agent avatar"
+                  className="bg-secondary hover:bg-hover focus-visible:ring-ring mt-5 inline-flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2"
+                >
+                  <PixelBotAvatar slug={previewSlug} color={avatar?.color} avatar={avatar} size={40} interactive />
+                </button>
+              </PixelBotPicker>
+              <Field className="min-w-0 flex-1">
+                <FieldLabel htmlFor={`${id}-name`}>{t('nameLabel')}</FieldLabel>
+                <Input
+                  id={`${id}-name`}
+                  autoFocus
+                  autoComplete="off"
+                  value={name}
+                  maxLength={NAME_MAX}
+                  placeholder={t('namePlaceholder')}
+                  aria-invalid={taken || undefined}
+                  aria-describedby={taken ? `${id}-name-error` : undefined}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    if (taken) setTaken(false);
+                  }}
+                />
+                {taken ? (
+                  <p id={`${id}-name-error`} role="alert" className="text-foreground flex items-center gap-1.5 text-xs">
+                    <StatusDot tone="destructive" />
+                    {tAgent('nameTaken')}
+                  </p>
+                ) : null}
+              </Field>
+            </div>
           </ModalBody>
           <ModalFooter>
             <Button type="button" variant="outline" className="w-full sm:w-auto" disabled={pending} onClick={() => onOpenChange(false)}>

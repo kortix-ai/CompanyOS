@@ -17,8 +17,9 @@
  * so the Save bar saves them with everything else.
  */
 
-import type { AgentConfigBlock, ProjectConfigSummary } from '@kortix/sdk';
+import type { AgentConfigBlock, BotAvatar, ProjectConfigSummary } from '@kortix/sdk';
 import { isMyKortixAgentName } from '@kortix/shared';
+import { PaletteIcon } from '@phosphor-icons/react';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -26,6 +27,7 @@ import { cn } from '../../internal/lib/utils';
 import { Button } from '../../primitives/button';
 import { Input } from '../../primitives/input';
 import { BotMarkTile } from '../../internal/components/bot-mark';
+import { PixelBotPicker } from '../../internal/components/pixel-bot';
 import { EditorSectionStyleProvider } from '../sections/view/agent-editor-primitives';
 import type { AgentDraft } from '../sections/view/agent-editor';
 import { AgentColorField, OverviewSettings } from './agent-overview';
@@ -93,6 +95,27 @@ export function AgentGeneral({
   const showMyKortixInfo = explainMyKortix && simple;
   const description = editor.oc.description ?? block.behavior?.description ?? agent.description ?? '';
   const color = editor.oc.color ?? undefined;
+  const avatar = editor.oc.avatar ?? undefined;
+
+  const handleAvatarChange = (next: BotAvatar) => {
+    editor.setOc('avatar', next);
+    if (next.color) editor.setOc('color', next.color);
+  };
+
+  const handleAvatarReset = () => {
+    editor.setOc('avatar', undefined);
+    editor.setOc('color', undefined);
+  };
+
+  const handleColorChange = (nextColor: string | undefined) => {
+    editor.setOc('color', nextColor);
+    if (avatar) {
+      const updated: BotAvatar = { ...avatar };
+      if (nextColor) updated.color = nextColor;
+      else delete updated.color;
+      editor.setOc('avatar', updated);
+    }
+  };
 
   return (
     <EditorSectionStyleProvider value={simple ? 'flush' : 'panel'}>
@@ -103,12 +126,15 @@ export function AgentGeneral({
           nameValue={draftTitle(block) ?? name}
           description={showMyKortixInfo ? tMyKortix('subtitle') : explainMyKortix ? tSimple('myKortixExplained') : description}
           color={color}
+          avatar={avatar}
           builtin={builtin}
           meta={meta}
           editable={canEditIdentity}
           onName={(next) => editor.set('title' as keyof AgentConfigBlock, next as never)}
           onDescription={(next) => editor.setOc('description', next || undefined)}
-          onColor={(next) => editor.setOc('color', next)}
+          onColor={handleColorChange}
+          onAvatar={handleAvatarChange}
+          onResetAvatar={handleAvatarReset}
         />
 
         {showMyKortixInfo ? (
@@ -148,12 +174,15 @@ export function IdentityHero({
   nameValue,
   description,
   color,
+  avatar,
   builtin,
   meta,
   editable,
   onName,
   onDescription,
   onColor,
+  onAvatar,
+  onResetAvatar,
 }: {
   slug: string;
   /** The name to show: trimmed, never blank. */
@@ -162,16 +191,26 @@ export function IdentityHero({
   nameValue: string;
   description: string;
   color: string | undefined;
+  avatar?: BotAvatar | undefined;
   builtin: boolean;
   meta: string;
   editable: boolean;
   onName: (next: string) => void;
   onDescription: (next: string) => void;
   onColor: (next: string | undefined) => void;
+  onAvatar?: (next: BotAvatar) => void;
+  onResetAvatar?: () => void;
 }) {
   const t = useTranslations('agentSettings.general');
   const [editing, setEditing] = useState(false);
-  const mark = <BotMarkTile bot={{ bot_id: slug, color: color ?? null, builtin }} size={42} tile={64} />;
+  const mark = (
+    <BotMarkTile
+      bot={{ bot_id: slug, color: color ?? null, avatar: avatar ?? null, builtin }}
+      size={42}
+      tile={64}
+      interactive={!builtin && !editing}
+    />
+  );
 
   if (editing) {
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -181,9 +220,23 @@ export function IdentityHero({
         setEditing(false);
       }
     };
+    const avatarControl =
+      !builtin && onAvatar ? (
+        <PixelBotPicker slug={slug} color={color} avatar={avatar} onChange={onAvatar} onReset={onResetAvatar}>
+          <button
+            type="button"
+            aria-label="Customize bot avatar"
+            className="hover:bg-hover focus-visible:ring-ring relative inline-flex cursor-pointer items-center justify-center rounded-xl transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2"
+          >
+            {mark}
+          </button>
+        </PixelBotPicker>
+      ) : (
+        mark
+      );
     return (
       <div className="flex items-start gap-4" data-testid="agent-identity-edit">
-        {mark}
+        {avatarControl}
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           <Input
             autoFocus
@@ -205,7 +258,17 @@ export function IdentityHero({
             onChange={(event) => onDescription(event.target.value.replace(/\n/g, ' '))}
             onKeyDown={onKeyDown}
           />
-          <AgentColorField value={color} onChange={onColor} />
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <AgentColorField value={color} onChange={onColor} />
+            {!builtin && onAvatar ? (
+              <PixelBotPicker slug={slug} color={color} avatar={avatar} onChange={onAvatar} onReset={onResetAvatar}>
+                <Button type="button" variant="outline" size="sm">
+                  <PaletteIcon className="size-4" />
+                  Customize avatar
+                </Button>
+              </PixelBotPicker>
+            ) : null}
+          </div>
         </div>
         <Button variant="secondary" onClick={() => setEditing(false)}>
           {t('done')}

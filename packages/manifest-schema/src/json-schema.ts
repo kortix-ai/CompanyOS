@@ -40,6 +40,16 @@
  */
 
 import { HUMAN_ONLY, toWorkspaceAction } from '@kortix/shared/workspace-actions';
+import {
+  PIXEL_BOT_DISPLAY_MODES,
+  PIXEL_BOT_EYE_STYLES,
+  PIXEL_BOT_FINISHES,
+  PIXEL_BOT_GRID_SIZES,
+  PIXEL_BOT_ICON_NAME_RE,
+  PIXEL_BOT_LED_PRESETS,
+  PIXEL_BOT_SHAPE_IDS,
+  PIXEL_BOT_WORK_STYLES,
+} from '@kortix/shared/pixel-bot-avatar';
 import { NETWORK_ALLOW_MAX, NETWORK_DENY_MAX } from '@kortix/shared/sandbox';
 import { IMPORT_PATH_PATTERN } from './imports';
 import { AGENT_FILE_PATTERN, TOOL_FILE_PATTERN } from './layout';
@@ -315,6 +325,28 @@ function agentMdFrontmatterSchema(): JsonSchemaFragment {
           { type: 'string', pattern: HEX_COLOR_RE_V2.source },
           { type: 'string', enum: [...AGENT_THEME_COLORS_V2] },
         ],
+      },
+      avatar: {
+        type: 'object',
+        description: 'Sculptured Pixel Bot avatar customization (shape, 2D/3D finish, pixel density, eyes, working animation, LED color, or icon mode).',
+        additionalProperties: false,
+        properties: {
+          kind: { type: 'string', enum: ['pixel-bot'] },
+          shape: { type: 'string', enum: [...PIXEL_BOT_SHAPE_IDS] },
+          color: { type: 'string', pattern: '^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$' },
+          finish: { type: 'string', enum: [...PIXEL_BOT_FINISHES] },
+          grid_size: { type: 'integer', enum: [...PIXEL_BOT_GRID_SIZES] },
+          led_color: {
+            oneOf: [
+              { type: 'string', enum: [...PIXEL_BOT_LED_PRESETS] },
+              { type: 'string', pattern: '^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$' },
+            ],
+          },
+          display_mode: { type: 'string', enum: [...PIXEL_BOT_DISPLAY_MODES] },
+          eye_style: { type: 'string', enum: [...PIXEL_BOT_EYE_STYLES] },
+          work_style: { type: 'string', enum: [...PIXEL_BOT_WORK_STYLES] },
+          icon_name: { type: 'string', pattern: PIXEL_BOT_ICON_NAME_RE.source },
+        },
       },
       hidden: { type: 'boolean', deprecated: true, description: 'Changes nothing: an agent without `primary: true` is not shown up front. `kortix validate --fix` deletes it.' },
       disable: { type: 'boolean' },

@@ -9,6 +9,7 @@ import { SLUG_RE } from '@kortix/manifest-schema';
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, stampBotSender } from '@kortix/shared';
 import { agentBotAccess, botVisible, builtinBotRefusedKey } from './access';
 import { applyBotBlock } from './agent-write';
+import { botRosterOf } from './roster';
 import { POINTER_MAX_RETRIES, agentChatPointerKey, pointerRepairAction } from './chat';
 import { agentChatBaseKey, newestFailedAttempt } from './chat-key';
 import { config } from '../../../config';
@@ -128,7 +129,7 @@ describe('agentChatNote', () => {
     const before = settings.PLATINUM_API_KEY;
     settings.PLATINUM_API_KEY = 'test-key';
     try {
-      const myKortix = { slug: 'mykortix', name: 'My Kortix', title: null, description: '', color: null, model: null, enabled: true, builtin: true, inlinePrompt: null, promptFile: null };
+      const myKortix = { slug: 'mykortix', name: 'My Kortix', title: null, description: '', color: null, avatar: null, model: null, enabled: true, builtin: true, inlinePrompt: null, promptFile: null };
       const { note } = await agentChatStamp({} as never, null, myKortix, { ...DEFAULT_AGENT_PROFILE, driveEnabled: true });
       expect(note).not.toContain('/drives/agent');
       expect(note).toContain('`/workspace/`');
@@ -222,7 +223,7 @@ describe('agentChatVersion', () => {
     expect(agentChatVersion({ ...base, model: 'anthropic/claude-opus' })).not.toBe(v);
   });
   test('the description is no part of it: editing it never replaces a chat session', async () => {
-    const bot = { slug: 'ledger', name: 'Ledger', title: null, description: 'books', color: null, model: null, enabled: true, builtin: false, inlinePrompt: 'p', promptFile: null };
+    const bot = { slug: 'ledger', name: 'Ledger', title: null, description: 'books', color: null, avatar: null, model: null, enabled: true, builtin: false, inlinePrompt: 'p', promptFile: null };
     const before = await agentChatStamp({} as never, null, bot, DEFAULT_AGENT_PROFILE);
     const after = await agentChatStamp({} as never, null, { ...bot, description: 'ledgers and more' }, DEFAULT_AGENT_PROFILE);
     expect(after.version).toBe(before.version);
@@ -391,6 +392,71 @@ describe('runs', () => {
       created_at: now.toISOString(),
       finished_at: null,
       steps: [],
+    });
+  });
+});
+
+describe('bot avatar persistence in kortix.yaml blocks', () => {
+  test('applyBotBlock writes normalized avatar and deletes it when set to null', () => {
+    const block: Record<string, unknown> = { title: 'Scout', primary: true };
+    applyBotBlock(block, {
+      avatar: {
+        kind: 'pixel-bot',
+        shape: 'saturn-orb',
+        finish: 'flat2d',
+        color: '#2563eb',
+        grid_size: 28,
+        display_mode: 'icon',
+        icon_name: 'Rocket',
+      },
+    });
+    expect(block.avatar).toEqual({
+      kind: 'pixel-bot',
+      shape: 'saturn-orb',
+      finish: 'flat2d',
+      color: '#2563eb',
+      grid_size: 28,
+      display_mode: 'icon',
+      icon_name: 'Rocket',
+    });
+
+    applyBotBlock(block, { avatar: null });
+    expect(block.avatar).toBeUndefined();
+  });
+
+  test('botRosterOf reads normalized avatar from kortix.yaml agent blocks', () => {
+    const roster = botRosterOf(
+      {
+        path: 'kortix.yaml',
+        commit: 'abc1234',
+        raw: {
+          schema: 3,
+          agents: {
+            scout: {
+              title: 'Scout',
+              primary: true,
+              prompt: 'Help out.',
+              color: '#7c3aed',
+              avatar: {
+                shape: 'vinyl-neko',
+                finish: 'voxel',
+                grid_size: 24,
+                eye_style: 'happy',
+                led_color: 'mint',
+              },
+            },
+          },
+        },
+      } as never,
+      { name: 'test-ws' },
+    );
+    const scout = roster.bots.find((b) => b.slug === 'scout');
+    expect(scout?.avatar).toEqual({
+      shape: 'vinyl-neko',
+      finish: 'voxel',
+      grid_size: 24,
+      eye_style: 'happy',
+      led_color: 'mint',
     });
   });
 });

@@ -181,6 +181,16 @@ runs and new workspaces stay on Free.
   the trial's own 500 credits apart from it. A retry from any page or locale reuses the account's open trial
   Checkout (Stripe expires an open one after 24 h), so a second tab or a
   retry after a cancel never opens a second subscription.
+- The card must pass its CVC check. Stripe Radar screens the Checkout's
+  card save (SetupIntent): Stripe Dashboard → Settings → Radar → "Use Radar
+  on payment methods saved for future use", on in live and test since
+  2026-12-18. Radar's enabled rule "CVC verification fails" then refuses such
+  a card in Checkout ("Your card's security code is incorrect."), and the
+  person enters another card in the same Checkout. Before, the card started
+  the trial and Radar blocked its first charge (`incorrect_cvc`,
+  `requested_block_on_incorrect_cvc`): 5 of 47 running trials held such a
+  card on 2026-12-18. Stripe bills Radar per SetupIntent attempt. A card
+  saved before the switch is not checked again.
 - Left without a card (2026-12-17): each time the trial Checkout opens,
   `startSignupTrial` writes `last_checkout_at` on the account's row in
   `kortix.signup_trial_reminders`. The leader job `signup-trial-reminders`

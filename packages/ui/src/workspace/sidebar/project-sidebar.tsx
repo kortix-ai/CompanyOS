@@ -1099,9 +1099,6 @@ function RailedProjectSidebar({
 
         {menu && !agentRail ? <SidebarFooter className="pt-0">{menu}</SidebarFooter> : null}
 
-        {showingPage === 'review' && !peek && (
-          <span aria-hidden className="bg-border pointer-events-none absolute inset-y-0 right-0 z-10 w-px" />
-        )}
         <SidebarRail aria-label={t('resize')} title={t('resizeHelp')} />
       </Sidebar>
       {newSpaceMounted ? (

@@ -19,6 +19,7 @@
 
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, type JsonWebKey, type KeyObject } from 'node:crypto';
 import { config } from '../../config';
+import { logger } from '../../lib/logger';
 import { isPermanentRefreshRejection, refreshErrorCode } from './codex-core';
 import { type FetchImpl, type LoginRefresh, defaultFetch, storedLoginRefresher } from './stored-login';
 
@@ -32,6 +33,7 @@ const REFRESH_WINDOW_MS = 5 * 60 * 1000;
 
 const ACCESS_BLOCKED = 'Google blocked this sign-in. Use the personal Google account (@gmail.com) that has the Google AI Ultra plan, or connect a Gemini API key instead.';
 const SCOPE_MISSING = 'Google did not grant access to Gemini. Sign in again and keep "Use your Google Account to access generative AI capabilities" checked.';
+const UNAVAILABLE = 'Google sign-in is temporarily unavailable. Try again in a moment.';
 
 export interface GooglePlanLogin {
   type: 'oauth';
@@ -100,10 +102,15 @@ export async function completeGooglePlanSignIn(
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   // Google binds the code to its proof: the jti is the code's SHA-256. A random
   // jti is refused, and the refusal uses up the single-use code.
+  // Google unreachable (DNS, reset, timeout) is a failed sign-in to retry, never a 500.
   const token = await requestToken(fetchImpl, privateKey, {
     grant_type: 'authorization_code', code: read.code, code_verifier: verifier,
     redirect_uri: GOOGLE_PLAN_REDIRECT_URI, client_id: client.id, client_secret: client.secret,
-  }, { jti: createHash('sha256').update(read.code).digest('base64url') });
+  }, { jti: createHash('sha256').update(read.code).digest('base64url') }).catch((err: unknown) => {
+    logger.warn('[google-ai-ultra] token endpoint unreachable at sign-in', { error: err instanceof Error ? err.message : String(err) });
+    return null;
+  });
+  if (!token) return { status: 'failed', error: UNAVAILABLE };
   if (!token.ok) return { status: 'failed', error: signInRefusal(token.status, token.code) };
   if (!token.scope?.split(/\s+/).includes(GOOGLE_PLAN_SCOPE)) return { status: 'failed', error: SCOPE_MISSING };
   if (!token.refresh) return { status: 'failed', error: 'Google returned no refresh token. Start the sign-in again.' };
@@ -119,7 +126,7 @@ function signInRefusal(status: number, code: string | undefined): string {
   if (status === 403 || code === 'unauthorized_client' || code === 'access_denied') return ACCESS_BLOCKED;
   if (code === 'invalid_scope') return SCOPE_MISSING;
   if (code === 'invalid_grant') return 'Google refused this sign-in: its code expired or was already used. Start the sign-in again.';
-  if (status >= 500 || status === 429) return 'Google sign-in is temporarily unavailable. Try again in a moment.';
+  if (status >= 500 || status === 429) return UNAVAILABLE;
   return `Google refused the sign-in (${code ?? `HTTP ${status}`}). Start the sign-in again.`;
 }
 
@@ -208,8 +215,9 @@ async function refreshGooglePlanLogin(current: GooglePlanLogin, fetchImpl: Fetch
     grant_type: 'refresh_token', refresh_token: current.refresh, client_id: client.id, client_secret: client.secret,
   }, current.dpop.nonce ? { nonce: current.dpop.nonce } : {});
   if (!token.ok) {
-    // A 403 is Google refusing the client or the scope: signing in again is the only fix.
-    return { ok: false, status: token.status, code: token.code, permanent: token.status === 403 || isPermanentRefreshRejection(token.status, token.code) };
+    // A 403 or `unauthorized_client` is Google refusing this client the login: signing in again is the only fix.
+    const permanent = token.status === 403 || token.code === 'unauthorized_client' || isPermanentRefreshRejection(token.status, token.code);
+    return { ok: false, status: token.status, code: token.code, permanent };
   }
   return {
     ok: true,

@@ -144,6 +144,14 @@ describe('code exchange', () => {
     }
   });
 
+  test('an unreachable token endpoint fails safely: nothing authorized, no code or secret in the message', async () => {
+    const started = startGooglePlanSignIn(client);
+    const state = new URL(started.authorizeUrl).searchParams.get('state') ?? '';
+    const unreachable = async () => { throw new TypeError('fetch failed'); };
+    const result = await completeGooglePlanSignIn(client, started.handle, `${GOOGLE_PLAN_REDIRECT_URI}?state=${state}&code=synthetic-code`, unreachable);
+    expect(result).toEqual({ status: 'failed', error: 'Google sign-in is temporarily unavailable. Try again in a moment.' });
+  });
+
   test('a server nonce request is answered once with the nonce in a new proof', async () => {
     const { result, calls } = await signIn(
       (state) => `${GOOGLE_PLAN_REDIRECT_URI}?state=${state}&code=synthetic-code`,
@@ -195,14 +203,16 @@ describe('stored login', () => {
     expect(audits[0]).toMatchObject({ action: 'secret.consumer.refreshed', metadata: { login: 'google_ai_ultra', upstream_status: 200 } });
   });
 
-  test('a revoked grant on an expired login marks the account for reconnection and throws without a token', async () => {
+  // invalid_grant: the refresh token expired or was revoked. unauthorized_client:
+  // Google no longer lets this client use the login. Only signing in again fixes either.
+  test.each(['invalid_grant', 'unauthorized_client'])('a refresh refused with %s marks the account for reconnection and throws without a token', async (code) => {
     const login = await storedLogin(Date.now() - 1000);
-    const endpoint = tokenEndpoint(json(400, { error: 'invalid_grant', error_description: 'Token has been expired or revoked.' }));
+    const endpoint = tokenEndpoint(json(400, { error: code, error_description: 'synthetic' }));
     const error = await resolveGooglePlanLogin(row(JSON.stringify(login), 'account_resource'), endpoint.fetchImpl).catch((err: unknown) => err);
     expect(error).toBeInstanceOf(Error);
-    expect(error).toHaveProperty('message', 'Google AI Ultra login refresh failed (invalid_grant)');
+    expect(error).toHaveProperty('message', `Google AI Ultra login refresh failed (${code})`);
     expect(writes).toEqual([expect.objectContaining({ needsReauthAt: expect.anything() })]);
-    expect(audits[0]).toMatchObject({ action: 'secret.consumer.refresh_failed', outcome: 'failure', metadata: { error_code: 'invalid_grant' } });
+    expect(audits[0]).toMatchObject({ action: 'secret.consumer.refresh_failed', outcome: 'failure', metadata: { error_code: code } });
   });
 
   // Google's clock, an hour behind ours: a proof dated by our clock is "in the future".

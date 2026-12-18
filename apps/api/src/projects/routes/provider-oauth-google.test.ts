@@ -145,6 +145,15 @@ describe('the sign-in', () => {
     expect(written).toEqual([]);
   });
 
+  test('Google unreachable at the code exchange: a failed result, not a 500, and nothing stored', async () => {
+    const { flowId, state } = await started();
+    tokenAnswer = () => { throw new TypeError('fetch failed'); };
+    const answer = await post('complete', { flow_id: flowId, callback_url: `${GOOGLE_PLAN_REDIRECT_URI}?code=synthetic-code&state=${state}` });
+    expect(answer).toEqual({ status: 200, body: { status: 'failed', error: 'Google sign-in is temporarily unavailable. Try again in a moment.' } });
+    expect(written).toEqual([]);
+    expect(reconnected).toEqual([]);
+  });
+
   test('an approved sign-in stores one private Google connection holding the login, and answers no token', async () => {
     const { flowId, state } = await started();
     const answer = await post('complete', { flow_id: flowId, callback_url: `${GOOGLE_PLAN_REDIRECT_URI}?code=synthetic-code&state=${state}` });

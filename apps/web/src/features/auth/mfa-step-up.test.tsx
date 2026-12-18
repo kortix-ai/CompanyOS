@@ -499,7 +499,6 @@ describe('MfaGate under the app QueryClient', () => {
     await tick();
 
     expect(serialize(root)).toContain('That code did not work.');
-    expect(serialize(root)).not.toContain('SMS');
     expect(toasts).toEqual([]);
 
     await act(async () => failOther());

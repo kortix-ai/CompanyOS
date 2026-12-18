@@ -123,22 +123,23 @@ test('changing a Manager to Member says other grants can keep agent rights', asy
   );
 });
 
-// With `path_access` on, the access on the Agents folder in Files decides
+// With `path_access` on, the access on the /Config/agents folder in Files
+// (the agent definitions, AD81; /Agents is each agent's own drive) decides
 // beside the role: a share or a role's general access there lets a Member
 // create an agent the IAM probe refuses, and a lowered general access holds a
 // Manager's save. Only an owner or admin manages every config path.
 const MEMBER_FOLDER =
-  "The Member role can't create agents. Access to the Agents folder in Files, a custom role or a group can still allow it.";
-const MANAGER_FOLDER = 'The Manager role can create and change agents. Access to the Agents folder in Files can limit it.';
+  "The Member role can't create agents. Access to the /Config/agents folder in Files, a custom role or a group can still allow it.";
+const MANAGER_FOLDER = 'The Manager role can create and change agents. Access to the /Config/agents folder in Files can limit it.';
 
 for (const allowed of [false, true]) {
-  test(`with path access, a Member the role probe ${allowed ? 'allows' : 'refuses'} is told the Agents folder decides too`, async () => {
+  test(`with path access, a Member the role probe ${allowed ? 'allows' : 'refuses'} is told the /Config/agents folder decides too`, async () => {
     await render(roleDialog('member'), clientWithVerdict(allowed, true));
     expect(line('workspace-role-agents')).toBe(MEMBER_FOLDER);
   });
 }
 
-test('with path access, a Manager is told the Agents folder can limit agent rights', async () => {
+test('with path access, a Manager is told the /Config/agents folder can limit agent rights', async () => {
   await render(roleDialog('manager'), clientWithVerdict(true, true));
   expect(line('workspace-role-agents')).toBe(MANAGER_FOLDER);
 });
@@ -148,7 +149,7 @@ test('with path access, an Admin still creates agents: no folder setting lowers 
   expect(line('workspace-role-agents')).toBe('Can create and change agents.');
 });
 
-test('with path access, the invite says the Agents folder decides beside the Member and Manager roles', async () => {
+test('with path access, the invite says the /Config/agents folder decides beside the Member and Manager roles', async () => {
   await render(
     <InvitePeopleDialog workspaceId="ws_synthetic" workspaceName="Synthetic" open onOpenChange={() => {}} canGrantAdmin />,
     clientWithVerdict(false, true),

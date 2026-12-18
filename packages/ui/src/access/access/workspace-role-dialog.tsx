@@ -41,7 +41,8 @@ export function assignableWorkspaceRoles(input: { viewerIsOwner: boolean; canGra
 /**
  * The line that says what a workspace role lets a person do with agents
  * (KRTX-5776), under `workspaces.roles`. With `path_access` on, the access on
- * the Agents folder in Files decides beside the role: a share or a role's
+ * `/Config/agents` in Files (the agent definitions, AD81; `/Agents` is each
+ * agent's own drive) decides beside the role: a share or a role's
  * general access there lets a Member create an agent, and a lowered general
  * access holds a Manager's save. No setting there lowers an owner or an admin.
  * While the flag loads, the line says so too. `folderAccess`: that rule holds.

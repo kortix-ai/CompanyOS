@@ -29591,13 +29591,13 @@
         "label": "Gestionnaire",
         "blurb": "Personnaliser et tout ce qu'il contient : chaque agent, compétence, connecteur, secret et déclencheur.",
         "agents": "Peut créer et modifier des agents.",
-        "agentsFolder": "Le rôle Gestionnaire peut créer et modifier des agents. L’accès au dossier Agents dans Fichiers peut le limiter."
+        "agentsFolder": "Le rôle Gestionnaire peut créer et modifier des agents. L’accès au dossier /Config/agents dans Fichiers peut le limiter."
       },
       "member": {
         "label": "Membre",
         "blurb": "Travaille dans des sessions avec les agents qui lui sont accordés.",
         "agents": "Ne peut pas créer d’agents. Choisissez Gestionnaire pour l’autoriser.",
-        "agentsFolder": "Le rôle Membre ne peut pas créer d’agents. L’accès au dossier Agents dans Fichiers, un rôle personnalisé ou un groupe peut quand même l’autoriser."
+        "agentsFolder": "Le rôle Membre ne peut pas créer d’agents. L’accès au dossier /Config/agents dans Fichiers, un rôle personnalisé ou un groupe peut quand même l’autoriser."
       }
     },
     "invite": {

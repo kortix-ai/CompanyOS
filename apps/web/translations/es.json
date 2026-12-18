@@ -29591,13 +29591,13 @@
         "label": "Gestor",
         "blurb": "Personalizar y todo lo que contiene: cada agente, habilidad, conector, secreto y activador.",
         "agents": "Puede crear y cambiar agentes.",
-        "agentsFolder": "El rol Gestor puede crear y cambiar agentes. El acceso a la carpeta Agents en Archivos puede limitarlo."
+        "agentsFolder": "El rol Gestor puede crear y cambiar agentes. El acceso a la carpeta /Config/agents en Archivos puede limitarlo."
       },
       "member": {
         "label": "Miembro",
         "blurb": "Trabaja en sesiones con los agentes que se le conceden.",
         "agents": "No puede crear agentes. Elige Gestor para permitirlo.",
-        "agentsFolder": "El rol Miembro no puede crear agentes. El acceso a la carpeta Agents en Archivos, un rol personalizado o un grupo aún puede permitirlo."
+        "agentsFolder": "El rol Miembro no puede crear agentes. El acceso a la carpeta /Config/agents en Archivos, un rol personalizado o un grupo aún puede permitirlo."
       }
     },
     "invite": {

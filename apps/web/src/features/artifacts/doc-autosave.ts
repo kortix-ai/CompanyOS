@@ -453,8 +453,11 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
         void save(deps.text());
         return;
       }
-      if (next !== null && queued !== null && !saving && !conflict)
+      if (next !== null && queued !== null && !saving && !conflict) {
+        // A next editor of the doc (one reopened after a close) waits for this save.
+        pending();
         later(Math.max(0, ended + SAVE_GAP_MS - clock.now()));
+      }
       else if (refused && next === null && !saving && !conflict) void save(deps.text());
     },
     /** The conflict's Keep mine: write this tab's text over theirs, then autosave resumes. */

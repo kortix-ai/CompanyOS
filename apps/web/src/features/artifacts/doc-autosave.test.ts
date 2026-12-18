@@ -274,6 +274,27 @@ describe('doc autosave', () => {
     expect(pendingSave(artifactId)).toBeUndefined();
   });
 
+  test('a doc reopened right after its editor closes on a full-storage refusal waits for that last try', async () => {
+    const { clock, file, type, saver, artifactId } = setup();
+    const write = file.write;
+    let full = true;
+    file.write = async (...args: Parameters<typeof write>) => {
+      if (full) throw { status: 403, code: 'quota_exceeded' };
+      return write(...args);
+    };
+    type('mine');
+    await clock.advance(AUTOSAVE_MS);
+    expect(saveBlock(artifactId)).not.toBeNull();
+    // Closed before the gap after the refusal ends: its last try is still to go out.
+    saver.close();
+    const landed = pendingSave(artifactId);
+    expect(landed).toBeDefined();
+    full = false;
+    await clock.advance(SAVE_GAP_MS);
+    expect(file.text).toBe('mine');
+    expect(await landed).toMatchObject({ text: 'mine', version: file.version() });
+  });
+
   test('closing behind a save that full storage refuses still sends the newer edit once, then stops', async () => {
     const { clock, file, type, saver, artifactId } = setup();
     const write = file.write;

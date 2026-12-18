@@ -1,5 +1,7 @@
 'use client';
 
+import { useOptionalSidebar } from '../../primitives/sidebar-context';
+import { ALL_DATES, orderReviews, withinReviewDates, type ReviewOrder } from './review-order';
 import { createPortal } from 'react-dom';
 import { useTranslations } from '../../i18n';
 /**
@@ -905,6 +907,11 @@ export function ReviewCenter({
   const [view, setView, viewRead] = useReviewView(defaultView);
   // The deck shows Needs you only: Waiting and Done hold nothing to decide.
   const focus = layout === 'focus';
+  const sidebar = useOptionalSidebar();
+  const panel = focus ? sidebar?.pagePanel : null;
+  const railActive = !!panel && !!(sidebar?.open || sidebar?.peek);
+  const [order, setOrder] = useState<ReviewOrder>('default');
+  const [dates, setDates] = useState(ALL_DATES);
   const cards = !focus && deckEnabled && view === 'cards' && segment === 'needs_you';
   // The Review page as cards: Needs you shows the swipe deck where the open
   // item would be. A card opens its item; closing the item returns to the deck.
@@ -991,60 +998,73 @@ export function ReviewCenter({
   const easyApplyOn = connected && !!onMergeLowRisk && segment === 'needs_you';
   // The Review page's filter (Risk, State, Output). Empty narrows nothing.
   const [facets, setFacets] = useState<ReviewFacets>(NO_FACETS);
+  const filtersActive = !!(query.trim() || deferredQuery.trim() || facetCount(facets) || dates.from || dates.to ||
+    kindFilter !== 'all' || sessionFilter !== 'all' || riskFilter !== 'all');
   const viewItems = useMemo(
     () =>
       filterItems(items, segment, kindFilter, deferredQuery, sessionFilter).filter(
-        (i) => riskFilter === 'all' || i.risk === riskFilter,
+        (i) => (riskFilter === 'all' || i.risk === riskFilter) && withinReviewDates(i.createdAt, dates),
       ),
-    [items, segment, kindFilter, deferredQuery, sessionFilter, riskFilter],
+    [items, segment, kindFilter, deferredQuery, sessionFilter, riskFilter, dates],
   );
   const matchingItems = useMemo(
     () => (facetCount(facets) > 0 ? viewItems.filter((i) => matchesFacets(i, facets)) : viewItems),
     [viewItems, facets],
   );
   const visible = useMemo(() => {
+    if (order !== 'default') return orderReviews(matchingItems, order);
     if (!easyApplyOn) return matchingItems;
     const easy = matchingItems.filter((i) => isEasyApply(i) && verdictAllowed(i, 'approve'));
     const ids = new Set(easy.map((i) => i.id));
     return [...easy, ...matchingItems.filter((i) => !ids.has(i.id))];
-  }, [matchingItems, easyApplyOn, verdictAllowed]);
+  }, [matchingItems, easyApplyOn, verdictAllowed, order]);
   const easyApply = useMemo(
     () => (easyApplyOn ? visible.filter((i) => isEasyApply(i) && verdictAllowed(i, 'approve')) : []),
     [visible, easyApplyOn, verdictAllowed],
   );
-  // "Low risk N" counts every page: the server's total.
-  const lowRiskCount = lowRiskReadyTotal != null ? Math.max(easyApply.length, lowRiskReadyTotal) : easyApply.length;
+  const allPages = !filtersActive && listLowRiskReady;
+  const lowRiskCount = allPages ? Math.max(easyApply.length, lowRiskReadyTotal ?? 0) : easyApply.length;
   const paneRef = useRef<PaneHandle | null>(null);
   const tV2 = useTranslations('hardcodedUi.reviewV2');
 
-  /** Merge the Low risk section one change at a time. A failure never stops the rest. */
-  const runMergeAll = async () => {
-    setMergeConfirm(false);
-    if (!onMergeLowRisk) return;
-    stopMergeRef.current = false;
-    setMergeRun({ done: 0, total: lowRiskCount });
-    // Every eligible change on every page, not only the loaded rows.
-    let targets: { id: string }[] = easyApply;
-    if (listLowRiskReady) {
-      try {
-        targets = (await listLowRiskReady()).map((id) => ({ id }));
-      } catch {
-        // The walk failed: merge what is loaded.
+  // Resolve the batch before confirmation. A later page or refetch cannot add
+  // changes once the reviewer has seen the count. Filters apply to loaded rows.
+  const prepareMerge = async () => {
+    const batch: { ids?: string[] } = {};
+    setMergeConfirm(batch);
+    try {
+      const targets = allPages ? await allPages() : easyApply.map((item) => item.id);
+      const ids = [...new Set(targets)].filter((id) => !pendingStatusesRef.current.has(id));
+      setMergeConfirm((current) => current === batch ? (ids.length ? { ids } : null) : current);
+      if (!ids.length) {
+        infoToast(tPage('filter.state.nothing'));
+        onMergeLowRiskDone?.();
       }
+    } catch {
+      setMergeConfirm((current) => current === batch ? null : current);
+      errorToast(tI18nComplete.raw('text23686ff6ba91'));
     }
+  };
+
+  /** Merge the confirmed changes in order. A failure never stops the rest. */
+  const runMergeAll = async () => {
+    const targets = mergeConfirm?.ids;
+    if (!onMergeLowRisk || !targets?.length || mergeRun) return;
+    setMergeConfirm(null);
+    stopMergeRef.current = false;
     setMergeRun({ done: 0, total: targets.length });
     const skipped = new Map<string, string>();
     let merged = 0;
     let done = 0;
-    for (const item of targets) {
+    for (const id of targets) {
       if (stopMergeRef.current) break;
       try {
-        await onMergeLowRisk(item.id);
+        await onMergeLowRisk(id);
         merged += 1;
-        setItems((current) => setStatus(current, item.id, 'approved'));
+        setItems((current) => setStatus(current, id, 'approved'));
       } catch (e) {
         // The row keeps the reason in plain words: never the server's raw text.
-        skipped.set(item.id, mergeFailure(e, 'merge', (key, values) => tFail(key as never, values as never)).title);
+        skipped.set(id, mergeFailure(e, 'merge', (key, values) => tFail(key as never, values as never)).title);
       }
       done += 1;
       setMergeRun({ done, total: targets.length });
@@ -1092,10 +1112,15 @@ export function ReviewCenter({
         segmentForStatus(i.status) === segment &&
         (sessionFilter === 'all' || (i.sessionId ?? '') === sessionFilter),
     );
-    const askCount = segment === 'needs_you'
-      ? sessionAsks.filter((ask) => sessionFilter === 'all' || ask.surface_session_id === sessionFilter).length
-      : 0;
-    const c: Partial<Record<ReviewKind | 'all', number>> = { all: seg.length + askCount, decision: askCount };
+    const c: Partial<Record<ReviewKind | 'all', number>> = { all: seg.length };
+    if (segment === 'needs_you') {
+      for (const ask of sessionAsks) {
+        if (sessionFilter !== 'all' && ask.surface_session_id !== sessionFilter) continue;
+        const kind = ask.kind === 'question' ? 'decision' : 'approval';
+        c[kind] = (c[kind] ?? 0) + 1;
+        c.all = (c.all ?? 0) + 1;
+      }
+    }
     for (const i of seg) c[i.kind] = (c[i.kind] ?? 0) + 1;
     return c;
   }, [items, segment, sessionFilter, sessionAsks]);
@@ -1131,7 +1156,8 @@ export function ReviewCenter({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   // Merge all in the Low risk section: progress, a stop, and why a change was skipped.
   const [mergeRun, setMergeRun] = useState<{ done: number; total: number } | null>(null);
-  const [mergeConfirm, setMergeConfirm] = useState(false);
+  const [mergeConfirm, setMergeConfirm] = useState<{ ids?: string[] } | null>(null);
+  const confirmMergeCount = mergeConfirm?.ids?.length ?? lowRiskCount;
   const [notMerged, setNotMerged] = useState<ReadonlyMap<string, string>>(() => new Map());
   const stopMergeRef = useRef(false);
   const [anchorId, setAnchorId] = useState<string | null>(null);
@@ -1563,6 +1589,12 @@ export function ReviewCenter({
     if (hasOpenFloatingLayer()) return; // a menu or dialog owns its keys
 
     // Cards hide the list and its search: `/` has nothing to open.
+    if (e.key === '/' && panel) {
+      e.preventDefault();
+      sidebar?.setOpen(true);
+      requestAnimationFrame(() => panel.querySelector<HTMLInputElement>('input')?.focus());
+      return;
+    }
     if (e.key === '/' && focusCards) return;
     if (e.key === '/' && focus && !showQuestions) {
       // `/` opens the list pane (if closed) and puts the cursor in its search.
@@ -1715,11 +1747,13 @@ export function ReviewCenter({
   /* ── The Review page (`layout="focus"`): one item open at a time ── */
   // Nothing open: open the first item of the view. A `?id=` the list holds
   // wins; one it does not hold (gone, or another view's) yields to the first.
-  const matchingAsksFor = (session: string) => segment === 'needs_you' && (kindFilter === 'all' || kindFilter === 'decision') && riskFilter === 'all' && !facetCount(facets)
+  const matchingAsksFor = (session: string) => segment === 'needs_you' && riskFilter === 'all' && !facetCount(facets)
     ? sessionAsks.filter((ask) =>
         (session === 'all' || ask.surface_session_id === session) &&
-        `${ask.title} ${ask.session_title ?? ''}`.toLowerCase().includes(deferredQuery.toLowerCase()),
-      )
+        (kindFilter === 'all' || kindFilter === (ask.kind === 'question' ? 'decision' : 'approval')) &&
+        withinReviewDates(ask.asked_at, dates) &&
+        `${ask.title} ${ask.session_title ?? ''} ${ask.agent_name ?? ''}`.toLowerCase().includes(deferredQuery.trim().toLowerCase()),
+      ).sort((a, b) => (order === 'oldest' ? 1 : -1) * (Date.parse(a.asked_at) - Date.parse(b.asked_at)))
     : [];
   const visibleAsks = matchingAsksFor(sessionFilter);
 
@@ -1745,6 +1779,11 @@ export function ReviewCenter({
   const switchView = (next: ReviewPageView) => {
     if (next === pageView) return;
     setInboxAsk(false);
+    if (panel && next === 'questions') {
+      setFacets(NO_FACETS);
+      setKindFilter('all');
+      if (order === 'lowest' || order === 'highest') setOrder('default');
+    }
     setQuestionsTab(next === 'questions');
     setSegment(next === 'questions' ? 'needs_you' : next);
     markSeen();
@@ -1762,9 +1801,9 @@ export function ReviewCenter({
   };
   // The Review page's filter sits at the bar's right end, before ↑ ↓.
   // The Review page's list: the toggle always shows at the bar's start.
-  const listPaneShown = focus && !showQuestions && !focusCards && peekOpen;
+  const listPaneShown = !panel && focus && !showQuestions && !focusCards && peekOpen;
   const listToggle =
-    focus && !showQuestions && !focusCards ? <ReviewListToggle open={peekOpen} onToggle={() => setPeekOpen(!peekOpen)} /> : null;
+    !panel && focus && !showQuestions && !focusCards ? <ReviewListToggle open={peekOpen} onToggle={() => setPeekOpen(!peekOpen)} /> : null;
   const toBar = (node: React.ReactNode) => (focus && barEl ? createPortal(node, barEl) : focus ? null : node);
   // Needs you on the Review page: Cards or List, the viewer's choice kept in this browser.
   const viewToggle =
@@ -1783,7 +1822,7 @@ export function ReviewCenter({
             // Cards open on the deck, unfiltered by the hidden list's search;
             // the list opens its first item again.
             if (next === 'cards') {
-              setQuery('');
+              if (!panel) setQuery('');
               setSelectedId(null, 'replace');
             }
           }}
@@ -1792,11 +1831,62 @@ export function ReviewCenter({
         </Button>
       </Hint>
     ) : null;
+  // Keep the action outside the scrolling rows, including when the list is closed.
+  const mergeControl = easyApplyOn && !showQuestions && (lowRiskCount > 0 || mergeRun) ? (
+    <div className={cn('flex h-9 shrink-0 items-center gap-2', (!focus || railActive) && 'px-2.5')}>
+      {mergeRun ? (
+        <>
+          <Loading className="size-3.5 shrink-0" />
+          <span role="status" className="text-muted-foreground text-xs tabular-nums">
+            {tRisk('merging', { done: mergeRun.done, total: mergeRun.total })}
+          </span>
+          <Button size="xs" variant="ghost" className="ml-auto" onClick={() => { stopMergeRef.current = true; }}>
+            {tRisk('stop')}
+          </Button>
+        </>
+      ) : (
+        <>
+          <span className={cn('text-sm font-medium', focus && !railActive && 'hidden @3xl/inbox:inline')}>
+            {tRisk('sectionTitle')}
+          </span>
+          <CountBadge count={lowRiskCount} />
+          <Button
+            size="xs"
+            variant="secondary"
+            className="ml-auto"
+            data-testid="review-merge-all"
+            disabled={query !== deferredQuery || !!mergeConfirm}
+            onClick={() => void prepareMerge()}
+          >
+            {tRisk('mergeAll')}
+          </Button>
+        </>
+      )}
+    </div>
+  ) : null;
+  const queueMenu = (
+    <ReviewFilterMenu
+      items={showQuestions ? [] : viewItems}
+      facets={facets}
+      onChange={changeFacets}
+      onClose={settleFacets}
+      queue={panel ? {
+        order, setOrder, dates, setDates,
+        kind: kindFilter,
+        setKind: setKindFilter,
+        questions: showQuestions,
+        types: showQuestions
+          ? kindFilters.filter(({ value }) => value === 'all' || value === 'decision' || value === 'approval')
+          : kindFilters,
+      } : undefined}
+    />
+  );
   const filterMenu =
     focus && !showQuestions ? (
       <>
+        {!railActive && mergeControl}
         {viewToggle}
-        <ReviewFilterMenu items={viewItems} facets={facets} onChange={changeFacets} onClose={settleFacets} />
+        {!railActive && queueMenu}
       </>
     ) : null;
   const viewMenu = focus ? (
@@ -1980,6 +2070,9 @@ export function ReviewCenter({
     setKindFilter('all');
     setSessionFilter('all');
     setGrouped(false);
+    setRiskFilter('all');
+    setDates(ALL_DATES);
+    setFacets(NO_FACETS);
   };
   // Closing the pane hands focus back to the row it was opened from.
   const back = () => {
@@ -2051,6 +2144,8 @@ export function ReviewCenter({
           description={tI18nComplete.raw('text67735374cc20')}
         />
       </div>
+    ) : visible.length === 0 && panel && filtersActive ? (
+      <p className="text-muted-foreground px-2 py-6 text-center text-sm">{tPage('filter.emptyTitle')}</p>
     ) : visible.length === 0 ? (
       <EmptyState
         icon={CheckCircleSolid}
@@ -2097,34 +2192,9 @@ export function ReviewCenter({
       </div>
     ) : (
       <div {...listProps}>
-        {easyApply.length > 0 ? (
-          <section
-            aria-label={tRisk('sectionTitle')}
-            className="pb-2"
-          >
-            <div className="flex h-9 items-center gap-2 px-2.5">
-              <h2 className="text-foreground text-sm font-medium">{tRisk('sectionTitle')}</h2>
-              <CountBadge count={lowRiskCount} />
-              {mergeRun ? (
-                <span className="text-muted-foreground ml-auto flex items-center gap-2 text-xs tabular-nums">
-                  <Loading className="size-3.5 shrink-0" />
-                  {tRisk('merging', { done: mergeRun.done, total: mergeRun.total })}
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => {
-                      stopMergeRef.current = true;
-                    }}
-                  >
-                    {tRisk('stop')}
-                  </Button>
-                </span>
-              ) : (
-                <Button size="xs" variant="secondary" className="ml-auto" onClick={() => setMergeConfirm(true)}>
-                  {tRisk('mergeAll')}
-                </Button>
-              )}
-            </div>
+        {!focus && (easyApply.length > 0 || mergeRun) ? (
+          <section aria-label={tRisk('sectionTitle')} className="pb-2">
+            {mergeControl}
             <ul {...listboxProps} className={LIST_CLASS}>
               {easyApply.map((item, idx) => renderRow(item, idx, false))}
             </ul>
@@ -2132,11 +2202,11 @@ export function ReviewCenter({
         ) : null}
         <ul
           {...listboxProps}
-          className={cn(LIST_CLASS, easyApply.length > 0 && 'border-t pt-2')}
+          className={cn(LIST_CLASS, !focus && easyApply.length > 0 && 'border-t pt-2')}
         >
           {visible
-            .slice(easyApply.length)
-            .map((item, idx) => renderRow(item, idx + easyApply.length, false))}
+            .slice(focus ? 0 : easyApply.length)
+            .map((item, idx) => renderRow(item, focus ? idx : idx + easyApply.length, false))}
         </ul>
       </div>
     );
@@ -2197,14 +2267,14 @@ export function ReviewCenter({
     <div className="flex min-h-full flex-1 items-center justify-center px-6 py-8">
       {isError ? (
         listBody
-      ) : facetCount(facets) > 0 ? (
+      ) : filtersActive && !loadMore ? (
         <EmptyState
           media={<EmptyArt icon={Tray} />}
           size="sm"
           title={tPage('filter.emptyTitle')}
           description={tPage('filter.emptyDescription')}
           action={
-            <Button variant="outline" size="sm" data-testid="review-filter-empty-clear" onClick={() => setFacets(NO_FACETS)}>
+            <Button variant="outline" size="sm" data-testid="review-filter-empty-clear" onClick={() => { clearFilters(); setQuery(''); }}>
               {tPage('filter.clear')}
             </Button>
           }
@@ -2336,12 +2406,34 @@ export function ReviewCenter({
   // state shows, and the deck stays mounted behind it so a staged verdict keeps its Undo.
   const deckEmpty = focusCards && visible.length === 0 && !isLoading && !isError && !loadMore;
 
+  const reviewList = (
+    <ReviewListPane
+      rail={!!panel}
+      query={query}
+      onQueryChange={(next) => {
+        setQuery(next);
+        setFocusedIdx(0);
+      }}
+      actions={panel && !showQuestions ? mergeControl : null}
+    >
+      {segment === 'needs_you' && !showQuestions && !filtersActive && needsYouRequests ? (
+        <div className="px-1 pt-1 pb-3 empty:hidden">{needsYouRequests}</div>
+      ) : null}
+      {askRows}
+      {showQuestions && visibleAsks.length === 0 ? (
+        <p className="text-muted-foreground px-2 py-6 text-center text-sm">{tPage('filter.emptyTitle')}</p>
+      ) : showQuestions ? null : listBody}
+      {!showQuestions && visible.length > 0 && loadMore ? <div className="pt-2">{loadMoreButton}</div> : null}
+    </ReviewListPane>
+  );
+
   return (
     // Two panes in a named container: the inbox's own width picks the layout,
     // not the viewport, since this view also mounts in the narrow settings
     // panel. Below `@3xl` one pane shows at a time: the list, or the open item.
     <div ref={rootRef} className="@container/inbox relative flex h-full min-h-0">
-      {/* The Review page has no list: the breadcrumb's switcher picks the view. */}
+      {panel && createPortal(reviewList, panel)}
+      {railActive && sidebar.pageTools && createPortal(queueMenu, sidebar.pageTools)}
       {focus ? null : (
         <div
           className={cn(
@@ -2731,7 +2823,7 @@ export function ReviewCenter({
                 </div>
               ) : null}
               {/* Access requests no session carries wait on the viewer too: above the deck or the empty page. */}
-              {focus && pageView === 'needs_you' && !selected && !listPaneShown && !linkPending && needsYouRequests ? (
+              {focus && pageView === 'needs_you' && !selected && !panel && !listPaneShown && !linkPending && needsYouRequests ? (
                 <div className="mx-auto w-full max-w-2xl shrink-0 px-6 pt-6 empty:hidden">{needsYouRequests}</div>
               ) : null}
               {focusDeckShown ? (
@@ -2764,21 +2856,7 @@ export function ReviewCenter({
           return (
             <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:review-list-split" className="min-h-0 flex-1">
               <ResizablePanel id="review-list" order={1} minSize={18} maxSize={45} defaultSize={28} className="flex min-w-0 flex-col">
-                <ReviewListPane
-                  query={query}
-                  onQueryChange={(next) => {
-                    setQuery(next);
-                    setFocusedIdx(0);
-                  }}
-                >
-                  {/* Access requests no session carries wait on the viewer too. */}
-                  {segment === 'needs_you' && needsYouRequests ? (
-                    <div className="px-1 pt-1 pb-3 empty:hidden">{needsYouRequests}</div>
-                  ) : null}
-                  {askRows}
-                  {listBody}
-                  {visible.length > 0 && loadMore ? <div className="pt-2">{loadMoreButton}</div> : null}
-                </ReviewListPane>
+                {reviewList}
               </ResizablePanel>
               <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />
               <ResizablePanel id="review-main" order={2} minSize={40} className="flex min-w-0 flex-col">
@@ -2813,11 +2891,16 @@ export function ReviewCenter({
       />
 
       <ConfirmDialog
-        open={mergeConfirm}
-        onOpenChange={setMergeConfirm}
-        title={tRisk('confirmTitle', { count: lowRiskCount })}
-        description={tRisk('confirmDescription')}
-        confirmLabel={tRisk('confirmAction', { count: lowRiskCount })}
+        open={!!mergeConfirm}
+        onOpenChange={(open) => { if (!open) setMergeConfirm(null); }}
+        confirmDisabled={!mergeConfirm?.ids?.length}
+        title={tRisk('confirmTitle', { count: confirmMergeCount })}
+        description={
+          mergeConfirm && !mergeConfirm.ids
+            ? <Loading className="size-4" />
+            : tRisk('confirmDescription')
+        }
+        confirmLabel={tRisk('confirmAction', { count: confirmMergeCount })}
         confirmVariant="default"
         onConfirm={() => void runMergeAll()}
       />

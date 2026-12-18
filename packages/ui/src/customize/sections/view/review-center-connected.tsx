@@ -33,6 +33,7 @@ import {
   type ChangeRequestDismissInput,
   type ReviewSegment,
   type ReviewVerdict,
+  changeRequestControlsFrom,
   closeChangeRequest,
   listProjectSessions,
   listReviewItems,
@@ -517,7 +518,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       onBulkAct={handleBulkAct}
       // Merge all in the Low risk section: one merge per change, low risk only.
       // The server rates each one again on the commits it lands.
-      onMergeLowRisk={async (id) => {
+      onMergeLowRisk={!changeRequestControlsFrom(cans).canMerge ? undefined : async (id) => {
         const crId = crChangeRequestId(id);
         if (!crId) throw new Error('Not a change request');
         try {

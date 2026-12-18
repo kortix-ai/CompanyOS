@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { TestUiHost } from '../../test-utils/ui-host';
 
@@ -32,9 +31,12 @@ globalThis.ResizeObserver = class {
   disconnect() {}
   unobserve() {}
 } as typeof ResizeObserver;
+// Load after the DOM globals so React handles search input events.
+const { createRoot } = await import('react-dom/client');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 
 const { ProjectFilesProvider } = await import('../../files/project/context');
+const { SidebarContext } = await import('../../primitives/sidebar-context');
 const { ReviewCenter } = await import('./review-center');
 
 const changeItem = (id: string, number: number, title: string) => ({
@@ -47,6 +49,7 @@ const changeItem = (id: string, number: number, title: string) => ({
   risk: 'low' as const,
   detail: {
     crId: undefined,
+    ready: true,
     number,
     whatChanged: [],
     verification: [],
@@ -54,7 +57,12 @@ const changeItem = (id: string, number: number, title: string) => ({
   },
 });
 
-async function mount(searchParams = '', deck?: { deckEnabled: boolean; defaultView: 'cards' | 'list' }) {
+async function mount(
+  searchParams = '',
+  deck?: { deckEnabled: boolean; defaultView: 'cards' | 'list' },
+  merge?: Pick<NonNullable<Parameters<typeof ReviewCenter>[0]>, 'onMergeLowRisk' | 'listLowRiskReady' | 'lowRiskReadyTotal'>,
+  rail?: { pagePanel: HTMLDivElement; pageTools: HTMLDivElement },
+) {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -68,7 +76,9 @@ async function mount(searchParams = '', deck?: { deckEnabled: boolean; defaultVi
         <IntlTestProvider>
           <TestUiHost router={router} pathname="/review" searchParams={searchParams}>
             <ProjectFilesProvider value={{ projectId: 'p1', ref: '', defaultBranch: 'main' }}>
-              <ReviewCenter layout="focus" {...deck} initialItems={items as never} needsYouDeck={() => <div>Questions deck</div>} sessionAsks={[]} />
+              <SidebarContext.Provider value={rail ? { ...rail, open: true } as React.ContextType<typeof SidebarContext> : null}>
+                <ReviewCenter layout="focus" {...deck} {...merge} onAct={merge ? () => undefined : undefined} initialItems={items as never} needsYouDeck={() => <div>Questions deck</div>} sessionAsks={[]} />
+              </SidebarContext.Provider>
             </ProjectFilesProvider>
           </TestUiHost>
         </IntlTestProvider>
@@ -146,5 +156,95 @@ test('Review cards off: the bar offers no cards toggle', async () => {
     expect(host.querySelector('[data-testid="review-view-toggle"]')).toBeNull();
   } finally {
     act(() => root.unmount());
+  }
+});
+
+test('Merge all stays available above Cards and the closed list, with one confirmed batch across pages', async () => {
+  for (const defaultView of ['cards', 'list'] as const) {
+    window.localStorage.removeItem('kortix.review.view');
+    const merged: string[] = [];
+    const { host, root } = await mount('', { deckEnabled: true, defaultView }, {
+      onMergeLowRisk: async (id) => { merged.push(id); },
+      listLowRiskReady: async () => ['cr:one', 'cr:three', 'cr:three'],
+      lowRiskReadyTotal: 3,
+    });
+    try {
+      const button = host.querySelector<HTMLButtonElement>('header [data-testid="review-merge-all"]');
+      expect(button).toBeTruthy();
+      await act(async () => button!.click());
+      expect(merged).toEqual([]);
+      const confirm = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Merge 2 changes');
+      expect(confirm).toBeDefined();
+      await act(async () => confirm!.click());
+      expect(merged).toEqual(['cr:one', 'cr:three']);
+    } finally {
+      act(() => root.unmount());
+    }
+  }
+});
+
+test('Merge all in search only confirms and merges matching changes', async () => {
+  let walked = false;
+  const merged: string[] = [];
+  const { host, root } = await mount('', undefined, {
+    onMergeLowRisk: async (id) => { merged.push(id); },
+    listLowRiskReady: async () => {
+      walked = true;
+      return ['cr:one', 'cr:two', 'cr:other'];
+    },
+    lowRiskReadyTotal: 3,
+  });
+  try {
+    const toggle = host.querySelector<HTMLButtonElement>('[data-testid="review-peek-open"]')!;
+    if (toggle.getAttribute('aria-pressed') === 'false') await act(async () => toggle.click());
+    const search = host.querySelector<HTMLInputElement>('[data-testid="review-peek"] input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'onboarding');
+      search.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    expect(host.querySelector('[data-testid="review-peek"]')?.textContent).not.toContain('Make the risk register');
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="review-merge-all"]')!.click());
+    const confirm = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Merge 1 change');
+    expect(confirm).toBeDefined();
+    await act(async () => confirm!.click());
+    expect(walked).toBe(false);
+    expect(merged).toEqual(['cr:one']);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('Merge all closes without merging if no eligible changes remain', async () => {
+  const merged: string[] = [];
+  const { host, root } = await mount('', undefined, {
+    onMergeLowRisk: async (id) => { merged.push(id); },
+    listLowRiskReady: async () => [],
+  });
+  try {
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="review-merge-all"]')!.click());
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(merged).toEqual([]);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('the active Review sidebar owns the only list, search, filter and merge controls', async () => {
+  const pagePanel = document.createElement('div');
+  const pageTools = document.createElement('div');
+  document.body.append(pagePanel, pageTools);
+  const { host, root } = await mount('', undefined, { onMergeLowRisk: async () => {} }, { pagePanel, pageTools });
+  try {
+    expect(host.querySelector('[data-testid="review-peek-open"]')).toBeNull();
+    expect(host.querySelector('[data-testid="review-peek"]')).toBeNull();
+    expect(pagePanel.querySelector('input')?.placeholder).toBe('Search reviews');
+    expect(pagePanel.textContent).toContain('Make the onboarding plan');
+    expect(pagePanel.querySelector('[data-testid="review-merge-all"]')).toBeTruthy();
+    expect(pageTools.querySelector('[data-testid="review-filter"]')).toBeTruthy();
+    expect(host.querySelector('[data-testid="review-filter"]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    pagePanel.remove();
+    pageTools.remove();
   }
 });

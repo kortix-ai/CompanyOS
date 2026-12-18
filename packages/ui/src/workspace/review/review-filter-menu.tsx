@@ -11,13 +11,21 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import { Hint } from '../../primitives/hint';
-import type { ReviewItem } from './types';
+import { Input } from '../../primitives/input';
+import { outputKind } from './output-shape';
+import { ALL_DATES, REVIEW_ORDERS, type ReviewOrder, type ReviewDates } from './review-order';
+import type { ReviewKind, ReviewItem } from './types';
 
-export type ReviewRiskFacet = 'high' | 'medium' | 'low';
+export type ReviewRiskFacet = 'high' | 'medium' | 'low' | 'none';
 export type ReviewStateFacet = 'conflict' | 'ready' | 'nothing';
 export type ReviewOutputFacet =
   | 'pdf'
@@ -40,7 +48,7 @@ export interface ReviewFacets {
 
 export const NO_FACETS: ReviewFacets = { risk: [], state: [], output: [] };
 
-const RISKS: ReviewRiskFacet[] = ['high', 'medium', 'low'];
+const RISKS: ReviewRiskFacet[] = ['high', 'medium', 'low', 'none'];
 const STATES: ReviewStateFacet[] = ['conflict', 'ready', 'nothing'];
 const OUTPUTS: ReviewOutputFacet[] = ['pdf', 'doc', 'sheet', 'slides', 'web', 'image', 'video', 'code', 'config', 'other'];
 
@@ -58,7 +66,15 @@ function stateOf(item: ReviewItem): ReviewStateFacet | null {
 }
 
 function outputsOf(item: ReviewItem): ReviewOutputFacet[] {
-  return item.kind === 'change' ? (item.detail.fileKinds ?? []) : [];
+  if (item.kind === 'change') return item.detail.fileKinds ?? [];
+  if (item.kind !== 'output') return [];
+  return (item.detail.work?.files ?? item.detail.files ?? []).map(({ path }) => {
+    if (/\.pdf$/i.test(path)) return 'pdf';
+    if (/\.(pptx?|odp)$/i.test(path)) return 'slides';
+    if (/\.(xlsx?|ods|csv)$/i.test(path)) return 'sheet';
+    const kind = outputKind(path);
+    return kind === 'document' ? 'doc' : kind === 'page' ? 'web' : kind;
+  });
 }
 
 /** True when the item passes every facet that has a value. State and Output only match changes. */
@@ -83,7 +99,18 @@ export function ReviewFilterMenu({
   facets,
   onChange,
   onClose,
+  queue,
 }: {
+  queue?: {
+    questions: boolean;
+    order: ReviewOrder;
+    setOrder: (value: ReviewOrder) => void;
+    kind: ReviewKind | 'all';
+    types: { value: ReviewKind | 'all'; label: string }[];
+    setKind: (value: ReviewKind | 'all') => void;
+    dates: ReviewDates;
+    setDates: (dates: ReviewDates) => void;
+  };
   /** The view's items before this filter. */
   items: ReviewItem[];
   facets: ReviewFacets;
@@ -92,7 +119,7 @@ export function ReviewFilterMenu({
   onClose?: () => void;
 }) {
   const t = useTranslations('hardcodedUi.reviewPage.filter');
-  const active = facetCount(facets);
+  const active = facetCount(facets) + (queue ? Number(queue.kind !== 'all') + Number(!!(queue.dates.from || queue.dates.to)) : 0);
   const count = (pred: (i: ReviewItem) => boolean) => items.filter(pred).length;
   const toggle = <K extends keyof ReviewFacets>(key: K, value: ReviewFacets[K][number]) => {
     const list = facets[key] as string[];
@@ -138,7 +165,46 @@ export function ReviewFilterMenu({
         </DropdownMenuTrigger>
       </Hint>
       <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuLabel>{t('risk.title')}</DropdownMenuLabel>
+        {queue && (
+          <>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>{t('sort')}</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuRadioGroup value={queue.order} onValueChange={(v) => queue.setOrder(v as ReviewOrder)}>
+                  {REVIEW_ORDERS.filter((key) => !queue.questions || (key !== 'lowest' && key !== 'highest')).map((key) => (
+                    <DropdownMenuRadioItem key={key} value={key}>{t(key)}</DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>{t('type')}</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuRadioGroup value={queue.kind} onValueChange={(v) => queue.setKind(v as ReviewKind | 'all')}>
+                  {queue.types.map(({ value, label }) => <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>)}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>{t('dates')}</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="grid w-52 gap-2 p-3">
+                {(['from', 'to'] as const).map((key) => (
+                  <label key={key} className="grid gap-1 text-xs">
+                    {t(key)}
+                    <Input type="date" value={queue.dates[key]}
+                      min={key === 'to' ? queue.dates.from : undefined}
+                      max={key === 'from' ? queue.dates.to : undefined}
+                      onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}
+                      onChange={(e) => queue.setDates({ ...queue.dates, [key]: e.target.value })}
+                    />
+                  </label>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            {!queue.questions && <DropdownMenuSeparator />}
+          </>
+        )}
+        {risks.length > 0 && <DropdownMenuLabel>{t('risk.title')}</DropdownMenuLabel>}
         {risks.map((r) => row('risk', r, count((i) => i.risk === r)))}
         {states.length > 0 ? (
           <>
@@ -157,7 +223,11 @@ export function ReviewFilterMenu({
         {active > 0 ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem data-testid="review-filter-clear" onSelect={() => onChange(NO_FACETS)}>
+            <DropdownMenuItem data-testid="review-filter-clear" onSelect={() => {
+              onChange(NO_FACETS);
+              queue?.setKind('all');
+              queue?.setDates(ALL_DATES);
+            }}>
               {t('clear')}
             </DropdownMenuItem>
           </>

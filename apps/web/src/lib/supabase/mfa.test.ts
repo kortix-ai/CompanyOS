@@ -309,10 +309,9 @@ describe('challengeAndVerify', () => {
       { preconnect: realFetch.preconnect },
     );
 
-    const failure = supabaseMFAService.challengeAndVerify({ factor_id: 'f-totp', code: '111111' });
-
-    await expect(failure).rejects.toThrow('Failed to verify the code: Invalid TOTP code entered');
-    await expect(failure).rejects.not.toThrow(/SMS/);
+    await expect(supabaseMFAService.challengeAndVerify({ factor_id: 'f-totp', code: '111111' })).rejects.toThrow(
+      /^Failed to verify the code: Invalid TOTP code entered$/,
+    );
     expect(requests).toEqual([{ url: '/api/auth/mfa-verify', body: { factorId: 'f-totp', code: '111111' } }]);
   });
 });

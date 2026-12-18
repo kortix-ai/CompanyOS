@@ -215,10 +215,10 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // preferences store). The web app never read it. A stored
   // `experimental.desktop_tabs` override is inert; the API still sends `true`
   // to older clients.
-  // `review_home` graduated (2026-12-15): Review is the workspace home for every
-  // project. Opening a workspace lands on Review, one item at a time, and Review
-  // leads the sidebar. A stored `experimental.review_home: false` is inert; the
-  // API still sends `true` to older clients.
+  // `review_home` graduated (2026-12-15): Review leads the sidebar for every
+  // project. Since 2026-12-18 the workspace URL opens the workspace home, not
+  // Review. A stored `experimental.review_home: false` is inert; the API still
+  // sends `true` to older clients.
   // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
   // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
   // workspace, Search and Help in one row, and Settings shows the same toolbar.

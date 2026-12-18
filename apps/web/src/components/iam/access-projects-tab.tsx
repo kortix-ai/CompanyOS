@@ -125,7 +125,6 @@ import {
   type KebabItem,
   type RoleValue,
 } from '@kortix/ui/access/access/index';
-import { AvatarGroup, AvatarGroupCount } from '@kortix/ui/avatar';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
@@ -221,11 +220,9 @@ const GROUP_INHERITED_HINT =
 /** The project list's grid: project · members · updated · caret. The members
  *  column drops below `sm`, as the Members pane drops its email column. */
 const PROJECT_GRID =
-  'grid grid-cols-[minmax(0,1fr)_6rem_1rem] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_6rem_1rem]';
+  'grid grid-cols-[minmax(0,1fr)_6rem_1rem] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_14rem_6rem_1rem]';
 const TABLE_HEAD = 'text-muted-foreground truncate text-xs font-medium';
 
-/** Faces in a project row's member stack before the rest collapse into a count. */
-const MEMBER_STACK_LIMIT = 3;
 
 /** Why a role cannot be edited here. A sentence, not a label: a hover card. */
 function RoleHint({ children, hint }: { children: ReactNode; hint: string }) {
@@ -526,7 +523,7 @@ function ProjectPicker({
               <span role="columnheader" className={TABLE_HEAD}>
                 {tI18nComplete.raw('text985959785319')}
               </span>
-              <span role="columnheader" className={cn(TABLE_HEAD, 'max-sm:hidden')}>
+              <span role="columnheader" className={cn(TABLE_HEAD, 'text-right max-sm:hidden')}>
                 {tI18nComplete.raw('text1044a4c056d0')}
               </span>
               <span role="columnheader" aria-sort="descending" className={TABLE_HEAD}>
@@ -627,30 +624,40 @@ function ProjectListRow({ project, onSelect }: { project: KortixProject; onSelec
         ) : null}
       </span>
       {/* Unknown (loading, or a project this viewer cannot read) shows nothing. */}
-      {/* The members as a face stack, as the session header draws its people:
-          three faces, then a count. The cell names the count for a screen reader. */}
+      {/* Every member as a face, overlapped, right-aligned under "Members": a
+          long stack grows left into the empty name column. A hovered face rises
+          above its neighbours and names the person; a face is positioned, so
+          it sits above the row's full-size button and gets the hover. */}
       <span
         role="cell"
         aria-label={memberCount != null ? pluralize(memberCount, 'member') : undefined}
-        className="flex min-w-0 items-center max-sm:hidden"
+        className="flex min-w-0 items-center justify-end max-sm:hidden"
       >
         {members && members.length > 0 ? (
-          <AvatarGroup className="-space-x-1.5">
-            {members.slice(0, MEMBER_STACK_LIMIT).map((m) => (
-              <UserAvatar
+          <span className="flex -space-x-1.5">
+            {members.map((m) => (
+              <Hint
                 key={m.user_id}
-                size="sm"
-                name={m.name ?? null}
-                email={m.email ?? ''}
-                avatarUrl={m.avatar_url ?? null}
-              />
+                side="top"
+                sideOffset={6}
+                content={
+                  <span className="flex flex-col">
+                    <span>{m.name?.trim() || m.email?.split('@')[0] || m.user_id}</span>
+                    {m.email ? <span className="opacity-70">{m.email}</span> : null}
+                  </span>
+                }
+              >
+                <span className="ring-background relative inline-flex rounded-md ring-2 transition-transform duration-150 ease-out hover:z-10 hover:-translate-y-0.5">
+                  <UserAvatar
+                    size="sm"
+                    name={m.name ?? null}
+                    email={m.email ?? ''}
+                    avatarUrl={m.avatar_url ?? null}
+                  />
+                </span>
+              </Hint>
             ))}
-            {members.length > MEMBER_STACK_LIMIT ? (
-              <AvatarGroupCount className="h-6 w-auto min-w-6 px-1.5 text-xs tabular-nums">
-                +{members.length - MEMBER_STACK_LIMIT}
-              </AvatarGroupCount>
-            ) : null}
-          </AvatarGroup>
+          </span>
         ) : null}
       </span>
       <span role="cell" className="text-muted-foreground truncate text-sm tabular-nums">

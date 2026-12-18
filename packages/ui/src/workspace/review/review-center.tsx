@@ -777,7 +777,7 @@ export function ReviewCenter({
    * an item is open, `paused`, so a staged answer keeps its Undo window and
    * the deck's keys answer nothing out of sight.
    */
-  needsYouDeck?: (opts: { paused: boolean }) => ReactNode;
+  needsYouDeck?: (opts: { paused: boolean; visibleAskIds?: readonly string[] }) => ReactNode;
   /** Access requests no session carries (a person's own), at the top of Needs you: they wait on the viewer too. */
   needsYouRequests?: ReactNode;
   /** Open session asks appear beside review items in the Needs you list. */
@@ -1833,7 +1833,7 @@ export function ReviewCenter({
     ) : null;
   // Keep the action outside the scrolling rows, including when the list is closed.
   const mergeControl = easyApplyOn && !showQuestions && (lowRiskCount > 0 || mergeRun) ? (
-    <div className={cn('flex h-9 shrink-0 items-center gap-2', (!focus || railActive) && 'px-2.5')}>
+    <div className={cn('flex h-9 shrink-0 items-center gap-2', !focus && 'px-2.5', railActive && 'h-auto min-h-8 flex-wrap gap-x-1.5 gap-y-1')}>
       {mergeRun ? (
         <>
           <Loading className="size-3.5 shrink-0" />
@@ -2093,7 +2093,8 @@ export function ReviewCenter({
       variant="ghost"
       aria-pressed={!selected && selectedAskId === ask.id}
       className={cn(
-        'h-auto w-full justify-start gap-2 px-2.5 py-3 text-left whitespace-normal',
+        'h-auto w-full justify-start gap-2 px-2.5 text-left whitespace-normal',
+        panel ? 'py-1.5' : 'py-3',
         !selected && selectedAskId === ask.id && 'bg-active',
       )}
       onClick={() => {
@@ -2107,7 +2108,7 @@ export function ReviewCenter({
         <Chats className="text-muted-foreground size-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 text-sm font-medium">{ask.title}</span>
+        <span className="line-clamp-2 text-sm font-medium wrap-anywhere">{ask.title}</span>
         {ask.session_title ? <span className="text-muted-foreground block truncate text-xs">{ask.session_title}</span> : null}
       </span>
     </Button>
@@ -2816,7 +2817,10 @@ export function ReviewCenter({
                 // (`paused`, hidden): a staged answer keeps its Undo window.
                 <div className={cn('min-h-0 flex-1 flex-col overflow-y-auto', selected || !deckInPane ? 'hidden' : 'flex')}>
                   <div className="peer mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center px-6 py-8 empty:hidden">
-                    {needsYouDeck({ paused: !!selected || !deckInPane })}
+                    {needsYouDeck({
+                      paused: !!selected || !deckInPane,
+                      visibleAskIds: panel ? visibleAsks.map((ask) => ask.id) : undefined,
+                    })}
                   </div>
                   {/* The deck draws nothing in its Undo window after the last card. */}
                   <div className="hidden min-h-full flex-1 peer-empty:flex">{paneEmpty}</div>

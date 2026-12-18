@@ -94,7 +94,7 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
       root.render(
         <QueryClientProvider client={qc}>
           <IntlTestProvider>
-            <TestUiHost>
+            <TestUiHost viewerId="reviewer">
               <WorkReview
                 projectId="project"
                 work={work}
@@ -152,9 +152,18 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
       anchor: { path: 'clip.mp4', ms: 4500 },
     });
     expect(button('Approve v1')).toBeUndefined();
-    await render(version(2));
+    const replacement = version(2);
+    replacement.events.splice(1, 0, {
+      id: 'note', actor_id: 'reviewer', at, kind: 'changes', revision: 1,
+      feedback: 'Trim the opening', anchor: { path: 'clip.mp4', ms: 9000 },
+    });
+    await render(replacement);
     expect(button('Approve v2')).toBeUndefined();
     await act(async () => button('Open latest version (v2)')!.click());
+    expect(host.textContent).toContain('Reviewer · You');
+    const feedback = host.querySelector('[data-testid="prior-feedback"]');
+    expect(feedback?.textContent).toContain('Trim the opening');
+    expect(feedback?.textContent).toContain('00:09');
     expect(button('Approve v2')?.disabled).toBe(true);
     await act(async () => button('Compare')!.click());
     expect(host.querySelectorAll('video').length).toBe(2);

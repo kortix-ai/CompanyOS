@@ -233,3 +233,28 @@ test('the inbox highlight follows the default card and Skip', async () => {
     await act(async () => renderer.unmount());
   }
 });
+
+test('Review cannot answer a previously selected ask outside the filtered queue', async () => {
+  asks = [accessAsk, {
+    ...accessAsk,
+    id: 'access:a2',
+    access: { colleague: 'Report check', connectors: [], secrets: [] },
+  }];
+  const renderer = await mountDeck({ selectedAskId: accessAsk.id, visibleAskIds: ['access:a2'] });
+  try {
+    expect(text(renderer.root)).toContain('Report check');
+    expect(text(renderer.root)).not.toContain('Invoice check');
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+});
+
+test('an empty Review search leaves no actionable question', async () => {
+  asks = [accessAsk];
+  const renderer = await mountDeck({ visibleAskIds: [], empty: null });
+  try {
+    expect(renderer.toJSON()).toBeNull();
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+});

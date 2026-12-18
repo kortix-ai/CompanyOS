@@ -70,12 +70,15 @@ export function AskDeck({
   empty,
   paused = false,
   selectedAskId,
+  visibleAskIds,
   onClearSelection,
   onHiddenAskIdsChange,
   onCurrentAskChange,
 }: {
   projectId: string;
   selectedAskId?: string | null;
+  /** A host with its own queue supplies the visible IDs in display order. */
+  visibleAskIds?: readonly string[];
   onClearSelection?: () => void;
   onHiddenAskIdsChange?: (ids: ReadonlySet<string>) => void;
   onCurrentAskChange?: (id: string | null) => void;
@@ -101,8 +104,8 @@ export function AskDeck({
 
   // Connector approvals keep the full parameter review in the inbox list below.
   const deck = useMemo(
-    () => deckOrder((data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), skipped, hidden),
-    [data, skipped, hidden],
+    () => deckOrder((data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), skipped, hidden, visibleAskIds),
+    [data, skipped, hidden, visibleAskIds],
   );
   const current = deck.find((ask) => ask.id === selectedAskId) ?? deck[0] ?? null;
   useEffect(() => {

@@ -89,7 +89,7 @@ function History({
               <div className="flex flex-wrap items-center gap-x-1.5">
                 <span className="font-medium">{actor}</span>
                 <span>{t(`event.${event.kind}`)}</span>
-                <Button variant="link" onClick={() => onOpen(event)}>
+                <Button variant="link" className="h-auto max-w-full text-start whitespace-normal wrap-anywhere" onClick={() => onOpen(event)}>
                   {t('version', { number: event.revision })}
                   {place && ' · ' + place}
                 </Button>
@@ -208,6 +208,9 @@ function submittedAnchor(anchor: ApiReviewAnchor) {
 /** Keep this version selected even if a new one arrives while the reviewer is typing. */
 export function WorkReview({ projectId, item, work }: WorkReviewProps) {
   const t = useTranslations('hardcodedUi.reviewWork');
+  const viewer = useUiViewerId();
+  const { emailByUserId } = useAccountMembers(useBillingAccountId());
+  const reviewer = viewer === work.reviewer_id ? t('you') : emailByUserId.get(work.reviewer_id);
   const [revision, setRevision] = useState(work.revision);
   const [path, setPath] = useState(work.files[0]?.path);
   const [compare, setCompare] = useState(false);
@@ -227,6 +230,8 @@ export function WorkReview({ projectId, item, work }: WorkReviewProps) {
   const files = latest ? work.files : (past?.files ?? []);
   const file = files.find((candidate) => candidate.path === path) ?? files[0];
   const earlier = submissions.find((event) => event.revision === revision - 1);
+  const requested = work.events.find((event) => event.kind === 'changes' && event.revision === revision - 1);
+  const requestedPlace = requested?.anchor && describePlace(requested.anchor);
   const before = earlier?.files?.find((candidate) => candidate.path === file?.path);
   const next = latest ? work.next : past?.next;
   const fileKey = (name: string) => JSON.stringify([revision, name]);
@@ -318,6 +323,11 @@ export function WorkReview({ projectId, item, work }: WorkReviewProps) {
           <span className="text-sm font-medium tabular-nums">
             {t('version', { number: revision })}
           </span>
+          {reviewer && (
+            <span className="text-muted-foreground min-w-0 truncate text-xs" title={reviewer}>
+              {t('reviewer')} · {reviewer}
+            </span>
+          )}
           {earlier && (
             <Button variant="outline" aria-pressed={compare} onClick={() => setCompare(!compare)}>
               {compare ? t('hideComparison') : t('compare')}
@@ -360,6 +370,19 @@ export function WorkReview({ projectId, item, work }: WorkReviewProps) {
             )}
           </div>
         </div>
+        {requested?.feedback && (
+          <div className="border-border space-y-1 border-s-2 ps-3 text-sm" data-testid="prior-feedback">
+            <Button
+              variant="link"
+              className="h-auto max-w-full text-start whitespace-normal wrap-anywhere"
+              onClick={() => show(requested.revision, requested.anchor)}
+            >
+              {t('version', { number: requested.revision })}
+              {requestedPlace && ' · ' + requestedPlace}
+            </Button>
+            <blockquote className="whitespace-pre-wrap wrap-anywhere">{requested.feedback}</blockquote>
+          </div>
+        )}
         {latest && item.detail.note && (
           <p className="text-sm whitespace-pre-wrap wrap-anywhere">{item.detail.note}</p>
         )}

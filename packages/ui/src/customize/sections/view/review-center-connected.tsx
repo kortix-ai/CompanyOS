@@ -471,7 +471,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       onSelectAsk={setSelectedAskId}
       needsYouDeck={
         projectId && deckShows
-          ? ({ paused }) => (
+          ? ({ paused, visibleAskIds }) => (
               // `empty={null}`: in the 5 s Undo window after the last card,
               // the deck draws nothing (the inbox shows its own empty state)
               // rather than "Nothing waits on you" beside rows that do.
@@ -481,6 +481,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
                   onOpenSession={openSession}
                   empty={null}
                   paused={paused}
+                  visibleAskIds={visibleAskIds}
                   onCurrentAskChange={setCurrentAskId}
                   onHiddenAskIdsChange={setHiddenAskIds}
                   selectedAskId={selectedAskId}

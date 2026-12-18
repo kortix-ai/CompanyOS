@@ -1660,7 +1660,7 @@ export function ReviewCrumb({
     <nav
       data-testid="pane-crumb"
       aria-label={tPage('breadcrumb')}
-      className="@container/crumb flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm"
+      className="@container/crumb flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm sm:px-0"
     >
       <span className={cn('text-muted-foreground shrink-0 items-center gap-1.5', viewMenu ? 'hidden @[12rem]/crumb:flex' : 'flex')}>
         {tPage('review')}

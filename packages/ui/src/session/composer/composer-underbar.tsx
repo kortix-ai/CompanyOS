@@ -80,7 +80,7 @@ export interface ComposerUnderbarProps {
   models: FlatModel[];
   selectedModel: { providerID: string; modelID: string } | null;
   onContextClick?: () => void;
-  /** `simple_workspace`: the ring's card in plain words, without the token breakdown. */
+  /** the ring's card in plain words, without the token breakdown. */
   plainContextCard?: boolean;
   /**
    * `'row'` (default) is the rail beneath the card: `justify-between`, so what

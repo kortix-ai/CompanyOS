@@ -1460,10 +1460,6 @@
         "review_automation": {
           "description": "レビュー待ちの提案された変更を通知します。2 営業日目にセッションを開始した人へ、5 営業日目にはマージできる人にも通知します。最後の操作から約 1 週間、最後のリマインダーから 1 日経っても待機中の変更は却下されます。作業は保持され、再オープンで戻して待機をやり直せます。古さを理由にマージされることはありません。",
           "name": "レビューのリマインダー"
-        },
-        "simple_workspace": {
-          "description": "ワークスペースの設定と個人の環境設定を、/settings の 1 つの設定ページにまとめます。カスタマイズボタンはサイドバーから消え、歯車アイコンで設定が開きます。",
-          "name": "シンプルなワークスペース"
         }
       },
       "channelsSwitch": {
@@ -22021,6 +22017,10 @@
     "askDeck": {
       "label": "あなたの対応待ち",
       "remaining": "{count, plural, other {# 件が対応待ち}}",
+      "copyLink": "リンクをコピー",
+      "unavailableTitle": "このリクエストはもう開いていません",
+      "unavailableDescription": "回答済み、期限切れ、またはあなたが判断するものではありません。",
+      "showAll": "あなたを待っているものを表示",
       "yes": "はい",
       "no": "いいえ",
       "skip": "スキップ",
@@ -26677,6 +26677,9 @@
     "bulletList": "箇条書き",
     "link": "リンク",
     "linkPrompt": "リンクURL",
+    "openLink": "リンクを開く",
+    "editLink": "リンクを編集",
+    "removeLink": "リンクを削除",
     "fullScreen": "全画面",
     "exitFullScreen": "全画面を終了",
     "askAgent": "Kortix に聞く",
@@ -30657,7 +30660,10 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "スキル",
+      "triggers": "トリガー",
+      "connectors": "コネクタ"
     },
     "panel": {
       "label": "{name} の詳細",
@@ -30921,6 +30927,22 @@
       "retry": "再試行",
       "emptyTitle": "ここで設定する項目はありません",
       "emptyBody": "エージェントのこの部分は変更できません。"
+    },
+    "myKortix": {
+      "subtitle": "あなた専用のエージェント",
+      "title": "My Kortix はあなた専用のエージェントです。",
+      "worksAsYou": "あなたの代わりに動作します。接続済みアカウント、ファイル、アプリ、キーなど、あなたが使えるすべてを利用できます。",
+      "showsAsYou": "実行した操作はあなたが行ったものとして記録されます。",
+      "personalOnly": "他の人は使えません。作業を共有するには別のエージェントを作成してください。",
+      "whatCanItReach": "アクセスできる対象は？",
+      "aboutTitle": "My Kortix の仕組み",
+      "reachTitle": "アクセスできる対象",
+      "reach": {
+        "connectedAccounts": "接続済みアカウント",
+        "apps": "アプリ",
+        "files": "ファイル",
+        "keys": "キー"
+      }
     }
   },
   "botTasks": {

@@ -1460,10 +1460,6 @@
         "review_automation": {
           "description": "Особе добијају обавештење о предложеним променама које чекају преглед: другог радног дана особа која је покренула сесију, петог и особе које могу да спајају. Отприлике недељу дана после последње активности и дан после последњег подсетника, промена која још чека се одбацује; њен рад остаје, а Поново отвори је враћа и почиње чекање изнова. Ништа се никада не спаја због старости.",
           "name": "Подсетници за преглед"
-        },
-        "simple_workspace": {
-          "description": "Једна страница Подешавања садржи подешавања радног простора и ваша подешавања, на /settings. Дугме Прилагоди нестаје из бочне траке; зупчаник отвара Подешавања.",
-          "name": "Једноставан радни простор"
         }
       },
       "channelsSwitch": {
@@ -22021,6 +22017,10 @@
     "askDeck": {
       "label": "Šta čeka na tebe",
       "remaining": "{count, plural, one {# čeka na tebe} few {# čekaju na tebe} other {# čeka na tebe}}",
+      "copyLink": "Kopiraj link",
+      "unavailableTitle": "Ovaj zahtev više nije otvoren",
+      "unavailableDescription": "Odgovoreno je, isteklo je ili nije na tebi da odlučiš.",
+      "showAll": "Prikaži šta te čeka",
       "yes": "Da",
       "no": "Ne",
       "skip": "Preskoči",
@@ -26677,6 +26677,9 @@
     "bulletList": "Листа са тачкама",
     "link": "Линк",
     "linkPrompt": "URL линка",
+    "openLink": "Отвори линк",
+    "editLink": "Уреди линк",
+    "removeLink": "Уклони линк",
     "fullScreen": "Цео екран",
     "exitFullScreen": "Изађи из целог екрана",
     "askAgent": "Pitaj Kortix",
@@ -30657,7 +30660,10 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "Вештине",
+      "triggers": "Окидачи",
+      "connectors": "Конектори"
     },
     "panel": {
       "label": "Детаљи за {name}",
@@ -30921,6 +30927,22 @@
       "retry": "Pokušaj ponovo",
       "emptyTitle": "Ovde nema šta da se podesi",
       "emptyBody": "Ne možeš da menjaš ovaj deo agenta."
+    },
+    "myKortix": {
+      "subtitle": "Tvoj lični agent",
+      "title": "My Kortix je tvoj sopstveni agent.",
+      "worksAsYou": "Radi u tvoje ime. Može da koristi sve što i ti možeš: tvoje povezane naloge, fajlove, aplikacije i ključeve.",
+      "showsAsYou": "Sve što uradi prikazuje se kao da si ti uradio.",
+      "personalOnly": "Drugi ljudi ne mogu da ga koriste. Napravi posebnog Agenta da podeliš rad.",
+      "whatCanItReach": "Čemu može da pristupi?",
+      "aboutTitle": "Kako My Kortix radi",
+      "reachTitle": "Čemu može da pristupi",
+      "reach": {
+        "connectedAccounts": "Povezani nalozi",
+        "apps": "Aplikacije",
+        "files": "Fajlovi",
+        "keys": "Ključevi"
+      }
     }
   },
   "botTasks": {

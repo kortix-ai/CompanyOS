@@ -215,10 +215,10 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // preferences store). The web app never read it. A stored
   // `experimental.desktop_tabs` override is inert; the API still sends `true`
   // to older clients.
-  // `review_home` graduated (2026-12-15): Review is the workspace home for every
-  // project. Opening a workspace lands on Review, one item at a time, and Review
-  // leads the sidebar. A stored `experimental.review_home: false` is inert; the
-  // API still sends `true` to older clients.
+  // `review_home` graduated (2026-12-15): Review leads the sidebar for every
+  // project. Since 2026-12-18 the workspace URL opens the workspace home, not
+  // Review. A stored `experimental.review_home: false` is inert; the API still
+  // sends `true` to older clients.
   // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
   // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
   // workspace, Search and Help in one row, and Settings shows the same toolbar.
@@ -1024,7 +1024,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'artifact_feature_flag',
     name: 'Artifact editors',
     description:
-      'Docs, sheets and slides open as editors: a doc as a page with tabs and a toolbar, an Excel or CSV file as a spreadsheet with formulas and formatting, each with a chat beside it. Create and the sidebar make a blank doc or sheet, or ask an agent for slides. Off, docs and sheets open read-only and Create makes none of them. Work in progress.',
+      'Docs, sheets and slides open as editors: a doc as a page with tabs and a toolbar, an Excel or CSV file as a spreadsheet with formulas and formatting, each with a chat beside it. A Markdown file in the file viewers reads and edits as the same doc. Create and the sidebar make a blank doc or sheet, or ask an agent for slides. Off, docs and sheets open read-only and Create makes none of them. Work in progress.',
     stability: 'experimental',
     // Work in progress (2026-12-08): the doc page editor (#14056) and the sheet editor ship dark
     // until they are tested further; slides join this flag when they are built.
@@ -1035,7 +1035,8 @@ const FLAGS: readonly FeatureFlagDef[] = [
     enforcementNote:
       'BEHAVIORAL: off, PATCH …/artifacts/:id refuses a new editor in edit_user_ids (403 feature_disabled) and a share to edit grants no write ' +
       '(artifacts/service.ts sharedToEdit reads Viewer.editShares). UI: on, the web app opens a doc artifact in the page editor and an .xlsx/.csv/.tsv artifact in the sheet editor, ' +
-      'and the library Create menu and the sidebar + make a doc or a sheet and offer Slides (a new agent session). Off, a doc opens as its rendered page ' +
+      'a .md file in the file viewers (the Files preview, the session panel, a space file tab) in the same doc editor, read-only where the viewer saves nothing, ' +
+      'and the library Create menu and the sidebar + make a doc or a sheet and offer Slides (a new agent session). Off, a doc opens as its rendered page, a .md file in the Markdown renderer ' +
       'and a sheet in the read-only file preview, Create offers none of the three, and the sidebar + is hidden. The publish and save routes stay open: an agent ' +
       'still publishes and edits docs and sheets. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
@@ -1076,21 +1077,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'a `review_waiting` row of a project whose flag is off again leaves the inbox, the unread count and the digest (inbox-read.ts reviewFlagOnProjects). ' +
       'A change request that the worker job change-request-expiry closes (flag change_request_lifecycle on and metadata `opened_by_session`) is never dismissed by review-stale-dismiss. ' +
       'BRANCHES: the head branch of an automatically dismissed change request is kept 90 days after it closed (maintenance.ts), flag on or off. ' +
-      'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
-  },
-  {
-    key: 'simple_workspace',
-    name: 'Simple workspace',
-    description:
-      'One Settings page holds the workspace settings and your preferences, at /settings. The Customize button leaves the sidebar; a gear opens Settings.',
-    stability: 'experimental',
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'ui-only',
-    enforcementNote:
-      'UI-ONLY: on, the web app serves Workspace settings and Preferences in one shell at /workspaces/:id/settings/:section, redirects /admin/:section there, ' +
-      'and the sidebar shows a Settings gear instead of Customize. No route reads it. ' +
       'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
 ];

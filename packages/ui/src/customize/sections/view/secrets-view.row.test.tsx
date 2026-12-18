@@ -70,7 +70,7 @@ describe('SecretTableRow: a secret with no value', () => {
   });
 });
 
-describe('SecretTableRow: in the settings page one column (simple_workspace)', () => {
+describe('SecretTableRow: in the settings page one column', () => {
   test('is a row of the keyline card: Value and Access fold into the identifier, three cells', () => {
     const noop = () => {};
     const out = renderToStaticMarkup(

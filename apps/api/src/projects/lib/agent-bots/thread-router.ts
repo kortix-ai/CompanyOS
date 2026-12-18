@@ -137,9 +137,17 @@ export function routerSubjectKey(index: number): string {
   return `T${index + 1}`;
 }
 
+/**
+ * What "the same subject" means to the model. A subject is as wide as a topic:
+ * a second question about one game, one language or one product is about the
+ * thread's subject, also when it shares no word with the thread but the topic's
+ * name. Without the second sentence of `true` the model reads a subject as
+ * narrowly as one question, and a person's questions on one topic each start
+ * a session.
+ */
 const SUBJECT_CRITERIA = {
-  true: 'It names or clearly means the same project, product, document or subject, or asks to change, continue or ask about that work.',
-  false: 'It is about something else, or it gives no sign of which work it means.',
+  true: 'It names or clearly means the same project, product, document or subject, or asks to change, continue or ask about that work. Another question on the same topic counts: two questions about one game, one sport, one hobby, one skill, one language, one programming language, one trip, one product, one device, one period of history or one field of study share a subject.',
+  false: 'It is about another topic, or it gives no sign of which work it means.',
 };
 
 /**

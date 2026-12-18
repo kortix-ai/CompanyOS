@@ -8,22 +8,12 @@ import { ProjectFilesNavItem } from './footer/project-files-nav';
 import { ProjectReviewNavItem } from './footer/project-review-nav';
 import { ProjectTasksNavItem } from './footer/project-tasks-nav';
 import { PinnableRow, type PinnablePage } from './rail-pins';
-import {
-  CustomizeGlyph,
-  useCapabilityAccess,
-} from '../../internal/layout/project-settings-nav';
-import { isProjectAdminPath, useOpenNewAgent } from '../../internal/layout/project-capability-nav';
-import { NAV_ROW_ACTION_CLASS } from '../../internal/layout/project-nav-row';
+import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { useDrawerViewport } from '../../primitives/drawer';
-import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
-import { useProjectCan } from '../../internal/lib/use-project-can';
-import { Button } from '../../primitives/button';
-import Hint from '../../primitives/hint';
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from '../../primitives/sidebar';
 import { useIsMobile } from '../../internal/hooks';
 import { useTranslations } from '../../i18n';
-import { useFeatureFlag } from '@kortix/sdk/react';
-import { DotsThreeOutlineIcon, PlusIcon } from '@phosphor-icons/react';
+import { DotsThreeOutlineIcon } from '@phosphor-icons/react';
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
 import {
   DropdownMenu,
@@ -40,9 +30,7 @@ import {
   useSidebarNavStore,
   type SidebarNavEntry,
 } from '../../internal/stores/sidebar-nav-store';
-import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
-import { adminPath, uiRoutes } from '../../lib/routes';
-import { ProjectNavRow } from '../../internal/layout/project-nav-row';
+import { UiLink as Link } from '../../providers/ui-provider';
 import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 
 /**
@@ -112,7 +100,7 @@ export const ProjectNavItems = memo(function ProjectNavItems({
 }) {
   const { shown, layout } = useNavRows();
   // The rail's More menu (`pin`) lists every row; the plain sidebar follows the layout.
-  // Review is the workspace home, so a shown Review row leads.
+  // Review is what needs the person, so a shown Review row leads.
   const rows: NavRowId[] = pin
     ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots']
     : reviewFirst(shown);
@@ -149,9 +137,8 @@ function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonl
   const [open, setOpen] = useState(false);
   const menuMounted = useMountAfterOpen(open);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // `simple_workspace`: Customize is the settings gear, never a More row.
-  const simple = useFeatureFlag(projectId, 'simple_workspace').enabled;
-  const hidden = layout.filter((e) => e.visibility === 'never' && meta[e.id] && !(simple && e.id === 'customize'));
+  // Customize is the settings gear, never a More row.
+  const hidden = layout.filter((e) => e.visibility === 'never' && meta[e.id] && e.id !== 'customize');
 
   const closeSheet = () => {
     if (isMobile) setOpenMobile(false);
@@ -259,78 +246,6 @@ function ReviewNavEntry({ projectId, counts }: { projectId: string; counts: bool
   return <ProjectReviewNavItem projectId={projectId} bare={!counts} />;
 }
 
-/**
- * Customize, for the people who may configure the project: one link into
- * Workspace settings, on Agents when the caller may read them (Customize is
- * agent-centric). Since 2026-11-08 Customize IS that panel, so there is no
- * disclosure here: the panel's rail lists Agents, Models, Skills and the
- * rest. Review is its own row (`ReviewNavEntry`). On hover, the row's right
- * edge holds + (New agent). Absent when the caller may open no capability page.
- */
-function CustomizeNavEntry({ projectId }: { projectId: string }) {
-  const t = useTranslations('sidebar');
-  const tTabs = useTranslations('agentEditor.tabs');
-  const pathname = useUiPathname();
-  const access = useCapabilityAccess(projectId);
-  const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
-  const openNewAgent = useOpenNewAgent();
-  const isMobile = useIsMobile();
-  const { setOpenMobile } = useSidebar();
-  // Agent-centric (`kortix_v2_ux`): Agents is its own row with its own +, so
-  // Customize opens Workspace settings on its first row and has no +. Only a
-  // settled yes switches: while the flag loads the row stays as without it.
-  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
-  // One settings page (`simple_workspace`): the gear next to Help (or on the
-  // icon rail) opens it, so there is no Customize row. While the flag loads
-  // the row waits too, so it never shows and then leaves.
-  const simple = useFeatureFlag(projectId, 'simple_workspace');
-
-  if (simple.enabled || simple.isLoading || !access.settled || access.tabs.length === 0) return null;
-  const hasAgents = access.tabs.includes('agent') && !v2;
-  const close = () => {
-    if (isMobile) setOpenMobile(false);
-  };
-
-  return (
-    <SidebarMenuItem className="group/nav-row">
-      <SidebarMenuButton asChild isActive={isProjectAdminPath(pathname)} className="text-sidebar-foreground pr-8">
-        {/* Prefetched: the sidebar swaps to the panel's rail on the click,
-            and the page should be there when the swap lands. */}
-        {/* `data-kx-settings-entry`: the desktop tab strip sends this link to
-            the settings tab you were last in (apps/web desktop-tabs-gate.tsx). */}
-        <Link
-          href={hasAgents ? adminPath(projectId, 'agents') : adminPath(projectId)}
-          prefetch
-          onClick={close}
-          data-kx-settings-entry=""
-        >
-          <span className="shrink-0">
-            <CustomizeGlyph />
-          </span>
-          <span className="truncate">{t('customize')}</span>
-        </Link>
-      </SidebarMenuButton>
-      {hasAgents && canCreate && openNewAgent ? (
-        <Hint side="top" label={tTabs('newAgent')}>
-          <Button
-            variant="secondary"
-            size="icon-xs"
-            type="button"
-            aria-label={tTabs('newAgent')}
-            className={NAV_ROW_ACTION_CLASS}
-            onClick={() => {
-              close();
-              openNewAgent();
-            }}
-          >
-            <PlusIcon />
-          </Button>
-        </Hint>
-      ) : null}
-    </SidebarMenuItem>
-  );
-}
-
 function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; counts: boolean }) {
   switch (id) {
     case 'tasks':
@@ -340,7 +255,7 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
     case 'review':
       return <ReviewNavEntry projectId={projectId} counts={counts} />;
     case 'customize':
-      return <CustomizeNavEntry projectId={projectId} />;
+      return null;
     case 'apps':
       return (
         <>

@@ -34,7 +34,6 @@ import {
   isProjectAdminResource,
   isWorkspaceAccountSection,
   PROJECT_ADMIN_RESOURCES,
-  projectAdminHref,
   sectionLabelKey,
   WORKSPACE_SETTINGS_GROUPS,
   type ProjectAdminSectionKey,
@@ -95,12 +94,12 @@ export interface WorkspaceSettingsRailHost {
   /** The Apps page. */
   apps: boolean;
   /**
-   * The Preferences panes (`simple_workspace`): with the flag on, the rail
+   * When the host provides Preferences panes, the rail
    * leads with a Personal group that opens them on the settings page.
    */
   personal?: boolean;
   /**
-   * General's sign-in half as its own pane (`simple_workspace`): the Rules
+   * General's sign-in half as its own pane: the Rules
    * tab of the Security page. Without it, the sign-in rules stay in General.
    */
   signIn?: boolean;
@@ -133,14 +132,14 @@ export interface RailRow {
   project: boolean;
   /** The account pane of this section is open to the caller. */
   account: boolean;
-  /** A Personal row (`simple_workspace`): the Preferences tab its pane renders. */
+  /** A Personal row: the Preferences tab its pane renders. */
   personalTab?: SettingsTab;
   /** The section's own name, for the rail search, when the tab shows another word (Drives → Folders). */
   searchLabel?: string;
 }
 
 /**
- * One row of the settings page's rail under `simple_workspace` (the Drill
+ * One row of the settings page's rail (the Drill
  * Rail): a page that hosts the sections it merges as tabs
  * (`SETTINGS_PAGES`). Only the tabs the caller may open are listed; a page
  * with none is not.
@@ -159,7 +158,7 @@ export interface RailPageGroup {
   pages: RailPage[];
 }
 
-/** The rail's groups: Workspace settings' own, and Personal under `simple_workspace`. */
+/** The rail's groups: Workspace settings' own, and Personal. */
 export type RailGroupId = WorkspaceSettingsGroupId | 'personal';
 
 export interface RailGroupRows {
@@ -203,15 +202,14 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   // Agent-centric (`kortix_v2_ux`): Agents, Skills, Triggers, Events and
   // Connectors live on each Agent's pages, not here.
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux');
-  // One settings page (`simple_workspace`): the Preferences panes join the
+  // One settings page: the Preferences panes join the
   // rail as a Personal group, first, so a person's own settings sit above
   // the workspace's.
-  const simple = useFeatureFlag(projectId, 'simple_workspace');
-  const personalOn = simple.enabled && !!host.personal;
+  const personalOn = !!host.personal;
   // Kortix in Chrome exists only where the API serves it, as in the overlay.
   // Asked only on a settings page: the rail publisher runs on every project
   // page, and the Chrome row matters only where the rail is drawn.
-  const onSettingsPath = isWorkspaceSettingsPath(useUiPathname(), simple.enabled);
+  const onSettingsPath = isWorkspaceSettingsPath(useUiPathname());
   const chromeAsked = personalOn && onSettingsPath;
   const chromeOffered = useChromeOffered(chromeAsked);
   const tSettingsRail = useI18nTranslations('settings.rail');
@@ -251,7 +249,6 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     !configVolume.isLoading &&
     !pathAccess.isLoading &&
     !v2.isLoading &&
-    !simple.isLoading &&
     (!chromeAsked || chromeOffered !== undefined) &&
     // Members needs the account id: wait for the project so it never pops in.
     project.isFetched &&
@@ -354,7 +351,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
           }),
         }
       : null;
-    // Security › Rules (`simple_workspace`): General's sign-in half, for an
+    // Security › Rules: General's sign-in half, for an
     // account admin (`account.write`, the rule General applies to it).
     const signIn: RailRow | null =
       personalOn && host.signIn && hubOpen('settings')
@@ -366,7 +363,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
             account: true,
           }
         : null;
-    // Keys and secrets › OAuth apps (`simple_workspace`): API keys' "Sign in
+    // Keys and secrets › OAuth apps: API keys' "Sign in
     // with Kortix" clients as their own tab, for a caller who may manage them
     // (`token.create`, the rule API keys applies to them).
     const oauth: RailRow | null =
@@ -379,7 +376,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
             account: true,
           }
         : null;
-    // Workspaces (`simple_workspace`): Members' workspace picker as its own
+    // Workspaces: Members' workspace picker as its own
     // page, for a legacy account that holds several workspaces.
     const workspaces: RailRow | null =
       personalOn && hubOpen('members') && severalWorkspaces
@@ -479,8 +476,8 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   return {
     groups,
     /**
-     * The Drill Rail (`simple_workspace`, with the host's Personal panes): the
-     * pages and their tabs. Null with the flag off: the rail lists `groups`.
+     * The Drill Rail (with the host's Personal panes): the
+     * pages and their tabs. Null without Personal panes: the rail lists `groups`.
      */
     pages,
     /** Rows `kortix_v2_ux` keeps out of the rail; a page below one still opens in its pane. */
@@ -489,7 +486,6 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     accessCheckFailed: canAdmin?.isError === true,
     accountId,
     isAccountMember,
-    simple: simple.enabled,
   };
 }
 
@@ -582,25 +578,19 @@ const PERSONAL_ICONS: ReadonlyMap<SettingsTab, Icon> = new Map(
   railGroups().flatMap((group) => group.items.flatMap((item) => (item.icon ? [[item.tab, item.icon as Icon] as const] : []))),
 );
 
-/** A rail row's link: `/settings/<section>` under `simple_workspace`, else `/admin/<section>`. */
-export function railRowHref(projectId: string, key: SettingsSectionKey, simple: boolean): string {
-  return simple ? settingsSectionHref(projectId, key) : projectAdminHref(projectId, key as ProjectAdminSectionKey);
-}
-
 /** The published form of the rail: hrefs filled in, the Support group as the footer. */
 export function railFromGroups(
   projectId: string,
   groups: readonly RailGroupRows[],
   groupLabel: (id: RailGroupId) => string,
   active: SettingsSectionKey | undefined,
-  simple = false,
 ): WorkspaceSettingsRail {
   const toRail = (group: RailGroupRows, label?: string) => ({
     id: group.id,
     label,
     rows: group.rows.map((row) => ({
       key: row.key,
-      href: row.href ?? railRowHref(projectId, row.key, simple),
+      href: row.href ?? settingsSectionHref(projectId, row.key),
       label: row.label,
       icon: row.icon,
       linkOut: !!row.href,
@@ -633,7 +623,7 @@ const WorkspaceSettingsRailPublisherInner = memo(function WorkspaceSettingsRailP
   onSettingsPage: boolean;
 }) {
   const tSettings = useI18nTranslations('workspaces.settings');
-  const { groups, pages, settled, accessCheckFailed, simple } = useWorkspaceSettingsRailGroups(projectId, host);
+  const { groups, pages, settled, accessCheckFailed } = useWorkspaceSettingsRailGroups(projectId, host);
   const setRail = useWorkspaceSettingsRailStore((s) => s.setRail);
   useEffect(() => {
     if (onSettingsPage) return;
@@ -646,9 +636,9 @@ const WorkspaceSettingsRailPublisherInner = memo(function WorkspaceSettingsRailP
     setRail(
       pages
         ? railFromPages(projectId, pages, groupLabel, undefined)
-        : railFromGroups(projectId, groups, groupLabel, undefined, simple),
+        : railFromGroups(projectId, groups, groupLabel, undefined),
     );
-  }, [onSettingsPage, accessCheckFailed, settled, groups, pages, projectId, setRail, tSettings, simple]);
+  }, [onSettingsPage, accessCheckFailed, settled, groups, pages, projectId, setRail, tSettings]);
   return null;
 });
 
@@ -659,8 +649,7 @@ export const WorkspaceSettingsRailPublisher = memo(function WorkspaceSettingsRai
   projectId: string;
   host: WorkspaceSettingsRailHost;
 }) {
-  const simple = useFeatureFlag(projectId, 'simple_workspace').enabled;
-  const onSettingsPage = isWorkspaceSettingsPath(useUiPathname(), simple);
+  const onSettingsPage = isWorkspaceSettingsPath(useUiPathname());
   return (
     <WorkspaceSettingsRailPublisherInner
       projectId={projectId}

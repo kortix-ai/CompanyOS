@@ -8,6 +8,7 @@ import {
   resolveSettingsTarget,
   SETTINGS_PAGES,
   settingsPageHref,
+  settingsPageHrefForHubHref,
   settingsPageOf,
   settingsPageTabs,
   parseSettingsSection,
@@ -136,13 +137,49 @@ describe('hrefs', () => {
   });
 });
 
+describe('settingsPageHrefForHubHref', () => {
+  const onPage = `/workspaces/${PID}/settings/security`;
+
+  test('on the settings page, a hub move lands on the page that hosts the section, with its query', () => {
+    expect(settingsPageHrefForHubHref(onPage, PID, `/workspaces/${PID}/admin/identity?provider=entra`)).toBe(
+      `/workspaces/${PID}/settings/security?provider=entra&tab=identity`,
+    );
+  });
+
+  test('off the settings page, for a folded section, or for another href, the href stays', () => {
+    const admin = `/workspaces/${PID}/admin/identity?provider=entra`;
+    expect(settingsPageHrefForHubHref(`/workspaces/${PID}/admin/identity`, PID, admin)).toBe(admin);
+    expect(settingsPageHrefForHubHref(null, PID, admin)).toBe(admin);
+    const folded = `/workspaces/${PID}/admin/danger-zone`;
+    expect(settingsPageHrefForHubHref(onPage, PID, folded)).toBe(folded);
+    const files = `/workspaces/${PID}/files`;
+    expect(settingsPageHrefForHubHref(onPage, PID, files)).toBe(files);
+  });
+});
+
 describe('paths', () => {
-  test('/settings drills the sidebar only with the flag on', () => {
-    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/settings/general`, true)).toBe(true);
-    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/settings`, true)).toBe(true);
-    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/settings/general`, false)).toBe(false);
-    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/admin/general`, false)).toBe(true);
-    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/sessions`, true)).toBe(false);
+  test('Apps and extensions opens Connect in the current workspace without a tab override', () => {
+    for (const id of ['studio', 'research']) {
+      expect(settingsPageHref(id, 'connect')).toBe(`/workspaces/${id}/settings/connect`);
+    }
+    expect(resolveSettingsTarget('connect')).toEqual({ page: 'connect' });
+  });
+
+  test('/settings always opens the settings rail', () => {
+    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/settings/general`)).toBe(true);
+    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/settings`)).toBe(true);
+    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/admin/general`)).toBe(true);
+    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/sessions`)).toBe(false);
+  });
+
+  test('workspace tools have direct links and keep old Agents bookmarks', () => {
+    const rows = SETTINGS_PAGES.filter((page) => page.group === 'agents').map((page) => page.key);
+    expect(rows).toEqual(['agents', 'connectors', 'triggers', 'events']);
+    expect(settingsSectionHref(PID, 'skills')).toBe(`/workspaces/${PID}/settings/agents?tab=skills`);
+    for (const key of ['connectors', 'triggers', 'events'] as const) {
+      expect(settingsSectionHref(PID, key)).toBe(`/workspaces/${PID}/settings/${key}`);
+      expect(resolveSettingsTarget('agents', key)).toEqual({ page: key });
+    }
   });
 
   test('settingsSegmentOf reads either base', () => {
@@ -173,10 +210,10 @@ describe('the Drill Rail: pages and their tabs', () => {
     branding: ['general', 'branding'],
     'feature-flags': ['feature-flags', 'feature-flags'],
     agents: ['agents', 'agents'],
-    connectors: ['agents', 'connectors'],
+    connectors: ['connectors', 'connectors'],
     skills: ['agents', 'skills'],
-    triggers: ['agents', 'triggers'],
-    events: ['agents', 'events'],
+    triggers: ['triggers', 'triggers'],
+    events: ['events', 'events'],
     models: ['models', 'models'],
     apps: ['models', 'apps'],
     'api-keys': ['keys', 'api-keys'],

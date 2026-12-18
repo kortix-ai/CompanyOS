@@ -1460,10 +1460,6 @@
         "review_automation": {
           "description": "Personen erfahren von vorgeschlagenen Änderungen, die auf Prüfung warten: am 2. Arbeitstag die Person, die die Sitzung gestartet hat, am 5. auch die Personen, die zusammenführen können. Etwa eine Woche nach der letzten Aktivität und einen Tag nach der letzten Erinnerung wird eine noch wartende Änderung verworfen; ihre Arbeit bleibt erhalten, und Wieder öffnen holt sie zurück und startet die Wartezeit neu. Nichts wird wegen seines Alters zusammengeführt.",
           "name": "Prüf-Erinnerungen"
-        },
-        "simple_workspace": {
-          "description": "Eine Seite Einstellungen enthält die Workspace-Einstellungen und deine Präferenzen, unter /settings. Die Schaltfläche Anpassen verschwindet aus der Seitenleiste; ein Zahnrad öffnet die Einstellungen.",
-          "name": "Einfacher Workspace"
         }
       },
       "channelsSwitch": {
@@ -22021,6 +22017,10 @@
     "askDeck": {
       "label": "Was auf dich wartet",
       "remaining": "{count, plural, one {# wartet auf dich} other {# warten auf dich}}",
+      "copyLink": "Link kopieren",
+      "unavailableTitle": "Diese Anfrage ist nicht mehr offen",
+      "unavailableDescription": "Sie wurde beantwortet, ist abgelaufen oder liegt nicht bei dir.",
+      "showAll": "Zeigen, was auf dich wartet",
       "yes": "Ja",
       "no": "Nein",
       "skip": "Überspringen",
@@ -26677,6 +26677,9 @@
     "bulletList": "Aufzählung",
     "link": "Link",
     "linkPrompt": "Link-URL",
+    "openLink": "Link öffnen",
+    "editLink": "Link bearbeiten",
+    "removeLink": "Link entfernen",
     "fullScreen": "Vollbild",
     "exitFullScreen": "Vollbild beenden",
     "askAgent": "Kortix fragen",
@@ -30657,7 +30660,10 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Trigger",
+      "connectors": "Connectoren"
     },
     "panel": {
       "label": "Details zu {name}",
@@ -30921,6 +30927,22 @@
       "retry": "Erneut versuchen",
       "emptyTitle": "Hier gibt es nichts einzustellen",
       "emptyBody": "Du kannst diesen Teil des Agenten nicht ändern."
+    },
+    "myKortix": {
+      "subtitle": "Dein persönlicher Agent",
+      "title": "My Kortix ist dein eigener Agent.",
+      "worksAsYou": "Er arbeitet in deinem Namen. Er kann alles nutzen, was du auch nutzen kannst: deine verbundenen Konten, Dateien, Apps und Schlüssel.",
+      "showsAsYou": "Alles, was er tut, erscheint als von dir ausgeführt.",
+      "personalOnly": "Andere Personen können ihn nicht nutzen. Erstelle einen separaten Agenten, um Arbeit zu teilen.",
+      "whatCanItReach": "Worauf kann er zugreifen?",
+      "aboutTitle": "So funktioniert My Kortix",
+      "reachTitle": "Worauf er zugreifen kann",
+      "reach": {
+        "connectedAccounts": "Verbundene Konten",
+        "apps": "Apps",
+        "files": "Dateien",
+        "keys": "Schlüssel"
+      }
     }
   },
   "botTasks": {

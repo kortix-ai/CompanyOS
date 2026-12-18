@@ -1,5 +1,6 @@
 'use client';
 
+import { DESKTOP_DOWNLOAD_URL, openExternalRoute } from '@kortix/ui/internal/lib/desktop';
 import { lazy, Suspense, useMemo } from 'react';
 
 import { railGroups, railItemForTab } from '@kortix/ui/customize/settings/rail';
@@ -19,7 +20,7 @@ const PreferencesRows = lazy(() =>
 );
 
 /**
- * One Preferences pane on the settings page (`simple_workspace`): the Personal
+ * One Preferences pane on the settings page: the Personal
  * rows of `/workspaces/<id>/settings/<section>`. It mounts the overlay's own
  * pane (`SettingsTabPane`), with the overlay's translated rail copy, so a
  * pane's heading, description and Docs button read as they do in the overlay.
@@ -34,6 +35,7 @@ export function WorkspacePersonalPane({
   accountId: string | undefined;
   tab: SettingsTab;
 }) {
+  const tApps = useI18nTranslations('appsModal');
   const tSettingsRail = useI18nTranslations('settings.rail');
   const translate = useMemo(() => (key: string) => tSettingsRail(key as never), [tSettingsRail]);
   const groups = useMemo(() => railGroups(translate), [translate]);
@@ -75,6 +77,19 @@ export function WorkspacePersonalPane({
         }
       >
         <SettingsTabPane item={item} projectId={projectId} accountId={accountId} />
+        {tab === 'chrome' || tab === 'computer' ? (
+          <a
+            href={DESKTOP_DOWNLOAD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(event) => {
+              if (openExternalRoute(DESKTOP_DOWNLOAD_URL)) event.preventDefault();
+            }}
+            className="text-muted-foreground hover:text-foreground mt-4 inline-flex text-sm underline underline-offset-4"
+          >
+            {tApps('allDownloads')}
+          </a>
+        ) : null}
       </AppearanceBeforeDensityContext.Provider>
     </SettingsRailCopyProvider>
   );

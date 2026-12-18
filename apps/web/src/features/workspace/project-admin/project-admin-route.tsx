@@ -28,8 +28,7 @@ const WorkspaceSignInPane = lazy(() =>
     default: mod.WorkspaceSignInPane,
   })),
 );
-/* The Preferences panes, for the Personal rows of `/settings/<section>`
-   (`simple_workspace`): one lazy chunk with the overlay's panes. */
+/* The Preferences panes, for the Personal rows of `/settings/<section>`: one lazy chunk with the overlay's panes. */
 const WorkspacePersonalPane = lazy(() =>
   import('@/features/workspace/settings/workspace-personal-pane').then((mod) => ({
     default: mod.WorkspacePersonalPane,
@@ -62,7 +61,7 @@ export function ProjectAdminRoute({
   content?: ReactNode;
   /** One agent's page (`/admin/agents/<name>`): no frame under the agent rail. */
   agentPage?: boolean;
-  /** The one settings page, `/settings/<section>` (`simple_workspace`). */
+  /** The one settings page, `/settings/<section>`. */
   simple?: boolean;
 }) {
   return (

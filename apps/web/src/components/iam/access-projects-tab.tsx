@@ -405,7 +405,7 @@ export interface AccessProjectsTabProps {
   rbacEnabled?: boolean;
   /** Shows the "Create a custom role →" link inside `RoleSelect`. */
   canManageRoles?: boolean;
-  /** False when the page header already names the picker (the Workspaces page, `simple_workspace`). */
+  /** False when the page header already names the picker (the Workspaces page). */
   heading?: boolean;
 }
 
@@ -971,7 +971,7 @@ export function ProjectAccessPanel({
   }
 
   // ── Grant / edit dialogs ──────────────────────────────────────────────
-  // The settings page (`simple_workspace`) opens Grant access and Edit access
+  // The settings page opens Grant access and Edit access
   // as a centered modal over the page. The account hub opens them beside the
   // list in its split sheet: the pane narrows, the sheet draws the title, the
   // form draws its fields and a sticky footer.

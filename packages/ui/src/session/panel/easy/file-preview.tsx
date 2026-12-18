@@ -346,8 +346,8 @@ export function FilePreview({
   const isPdf = getFileCategory(fileName) === 'pdf';
 
   // With the artifact editors on, an .xlsx edits in place in the workbook grid the Spreadsheet Artifact
-  // uses, and Save writes its bytes over the file in the session's computer.
-  const editWorkbook = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
+  // uses, and Save writes its bytes over the file in the session's computer; a Markdown file reads as a doc.
+  const editorsOn = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
   // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
   // workbook goes through the atomic overwrite (the Workspace Volume while the computer does not run). Save resolves
   // once this file's text and bytes are read again, so the viewer shows what was saved, never an older cached version.
@@ -377,7 +377,7 @@ export function FilePreview({
   // While the viewer holds unsaved edits, the source they were opened from stays (a computer that starts or stops
   // meanwhile would reload the bytes and change where Save writes).
   const { source: richSource, onUnsavedChange } = useHeldFileSource(
-    owner ? ownerSource : fromVolume ? volumeFileSource : editWorkbook ? workbookFileSource : workspaceFileSource,
+    owner ? ownerSource : fromVolume ? volumeFileSource : editorsOn ? workbookFileSource : workspaceFileSource,
   );
 
   // The panel's width for this document. A renderer reports the intrinsic size
@@ -473,7 +473,7 @@ export function FilePreview({
               onStatusChange={handleStatusChange}
               onUnsavedChange={onUnsavedChange}
               readOnly={!!owner}
-              editWorkbook={editWorkbook && !owner}
+              editWorkbook={editorsOn && !owner}
             />
           </PreviewFitProvider>
         </FileSourceProvider>
@@ -593,6 +593,7 @@ export function FilePreview({
       reloadKey={`${fetchRevision}-${reloadKey}`}
       // A volume page uses the bytes it read, not the sandbox preview server.
       bytesOnly={volumeSource !== 'other'}
+      docMarkdown={editorsOn}
     />
   );
 }

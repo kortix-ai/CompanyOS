@@ -1460,10 +1460,6 @@
         "review_automation": {
           "description": "提议的更改等待审查时会通知相关人员：第 2 个工作日通知发起会话的人，第 5 个工作日还会通知可以合并的人。在最后一次活动约一周后、最后一次提醒一天后，仍在等待的更改会被忽略；其工作会保留，重新打开即可恢复并重新开始等待。不会因为时间长而合并任何更改。",
           "name": "审查提醒"
-        },
-        "simple_workspace": {
-          "description": "一个设置页面集中了工作区设置和你的偏好设置，位于 /settings。自定义按钮从侧边栏移除；点击齿轮图标即可打开设置。",
-          "name": "简洁工作区"
         }
       },
       "channelsSwitch": {
@@ -22021,6 +22017,10 @@
     "askDeck": {
       "label": "等待你处理",
       "remaining": "{count, plural, other {# 项等待你处理}}",
+      "copyLink": "复制链接",
+      "unavailableTitle": "此请求已不再开放",
+      "unavailableDescription": "它已被处理、已过期，或不由你决定。",
+      "showAll": "显示等你处理的事项",
       "yes": "是",
       "no": "否",
       "skip": "跳过",
@@ -26677,6 +26677,9 @@
     "bulletList": "项目符号列表",
     "link": "链接",
     "linkPrompt": "链接地址",
+    "openLink": "打开链接",
+    "editLink": "编辑链接",
+    "removeLink": "移除链接",
     "fullScreen": "全屏",
     "exitFullScreen": "退出全屏",
     "askAgent": "询问 Kortix",
@@ -30657,7 +30660,10 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "技能",
+      "triggers": "触发器",
+      "connectors": "连接器"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -30921,6 +30927,22 @@
       "retry": "重试",
       "emptyTitle": "这里没有可设置的内容",
       "emptyBody": "你无法更改智能体的这一部分。"
+    },
+    "myKortix": {
+      "subtitle": "你的个人代理",
+      "title": "My Kortix 是你自己的代理。",
+      "worksAsYou": "它以你的身份工作，可以使用你能使用的一切：已连接的账号、文件、应用和密钥。",
+      "showsAsYou": "它执行的操作会显示为由你完成。",
+      "personalOnly": "其他人无法使用它。如需共享工作，请单独创建一个代理。",
+      "whatCanItReach": "它可以访问什么？",
+      "aboutTitle": "My Kortix 如何工作",
+      "reachTitle": "它可以访问的内容",
+      "reach": {
+        "connectedAccounts": "已连接的账号",
+        "apps": "应用",
+        "files": "文件",
+        "keys": "密钥"
+      }
     }
   },
   "botTasks": {

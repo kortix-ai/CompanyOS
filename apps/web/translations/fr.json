@@ -1460,10 +1460,6 @@
         "review_automation": {
           "description": "Les personnes sont prévenues des changements proposés qui attendent une revue : le 2e jour ouvré la personne qui a lancé la session, le 5e aussi les personnes qui peuvent fusionner. Environ une semaine après la dernière activité, et un jour après le dernier rappel, un changement toujours en attente est ignoré ; son travail est conservé, et Rouvrir le ramène et relance l’attente. Rien n’est jamais fusionné en raison de son ancienneté.",
           "name": "Rappels de revue"
-        },
-        "simple_workspace": {
-          "description": "Une seule page Paramètres regroupe les paramètres de l'espace de travail et vos préférences, à /settings. Le bouton Personnaliser quitte la barre latérale ; une roue dentée ouvre les Paramètres.",
-          "name": "Espace de travail simple"
         }
       },
       "channelsSwitch": {
@@ -22021,6 +22017,10 @@
     "askDeck": {
       "label": "Ce qui vous attend",
       "remaining": "{count, plural, one {# vous attend} other {# vous attendent}}",
+      "copyLink": "Copier le lien",
+      "unavailableTitle": "Cette demande n'est plus ouverte",
+      "unavailableDescription": "Elle a reçu une réponse, a expiré ou ne relève pas de vous.",
+      "showAll": "Afficher ce qui vous attend",
       "yes": "Oui",
       "no": "Non",
       "skip": "Passer",
@@ -26677,6 +26677,9 @@
     "bulletList": "Liste à puces",
     "link": "Lien",
     "linkPrompt": "URL du lien",
+    "openLink": "Ouvrir le lien",
+    "editLink": "Modifier le lien",
+    "removeLink": "Supprimer le lien",
     "fullScreen": "Plein écran",
     "exitFullScreen": "Quitter le plein écran",
     "askAgent": "Demander à Kortix",
@@ -30657,7 +30660,10 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Déclencheurs",
+      "connectors": "Connecteurs"
     },
     "panel": {
       "label": "Détails de {name}",
@@ -30921,6 +30927,22 @@
       "retry": "Réessayer",
       "emptyTitle": "Rien à régler ici",
       "emptyBody": "Vous ne pouvez pas modifier cette partie de l’agent."
+    },
+    "myKortix": {
+      "subtitle": "Votre agent personnel",
+      "title": "My Kortix est votre propre agent.",
+      "worksAsYou": "Il agit en votre nom. Il peut utiliser tout ce que vous pouvez utiliser : vos comptes connectés, fichiers, apps et clés.",
+      "showsAsYou": "Ce qu'il fait apparaît comme effectué par vous.",
+      "personalOnly": "Les autres personnes ne peuvent pas l'utiliser. Créez un Agent séparé pour partager du travail.",
+      "whatCanItReach": "À quoi peut-il accéder ?",
+      "aboutTitle": "Comment fonctionne My Kortix",
+      "reachTitle": "Ce à quoi il peut accéder",
+      "reach": {
+        "connectedAccounts": "Comptes connectés",
+        "apps": "Apps",
+        "files": "Fichiers",
+        "keys": "Clés"
+      }
     }
   },
   "botTasks": {

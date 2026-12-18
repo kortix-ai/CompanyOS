@@ -22,7 +22,7 @@ interface CompactDialogProps {
   /** Fired when the user confirms compaction (vs. dismissing the modal). Lets a
    *  caller distinguish a real action from a cancel/Esc. */
   onCompactStart?: () => void;
-  /** `simple_workspace`: the fresh-start dialog in plain words. */
+  /** the fresh-start dialog in plain words. */
   simple?: boolean;
 }
 

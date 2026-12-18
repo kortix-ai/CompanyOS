@@ -32,7 +32,7 @@ export function WorkspaceGeneralExtras({
 }: {
   projectId: string;
   accountId: string;
-  /** False: Security › Rules draws the sign-in rules instead (`simple_workspace`). */
+  /** False: Security › Rules draws the sign-in rules instead. */
   signIn?: boolean;
 }) {
   const t = useTranslations('automationsPause');
@@ -51,7 +51,7 @@ export function WorkspaceGeneralExtras({
 }
 
 /**
- * Security › Rules (`simple_workspace`): General's sign-in rules, key rules,
+ * Security › Rules: General's sign-in rules, key rules,
  * compliance and legal documents on their own tab, for an account admin
  * (`account.write`, the rule General applies to them).
  */

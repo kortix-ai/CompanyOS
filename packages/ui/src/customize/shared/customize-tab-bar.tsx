@@ -86,7 +86,7 @@ function useSettingsCrumb(): { group: string; groupHref: string; page: string } 
   const tSettings = useTranslations('workspaces.settings');
   // A rail kept from another workspace names nothing here.
   if (!rail || !pathname?.includes(`/${rail.projectId}/`)) return null;
-  // One settings page (`simple_workspace`): "Settings / <Section>", whatever the row's group.
+  // One settings page: "Settings / <Section>", whatever the row's group.
   if (isSimpleSettingsPath(pathname)) {
     const segment = settingsSegmentOf(pathname);
     // The Drill Rail lists pages: an old section names the page that hosts it.

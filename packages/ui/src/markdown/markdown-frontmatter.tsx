@@ -61,6 +61,18 @@ function nestedEntry(line: string): [string, string] | null {
   return [key, after];
 }
 
+/** A leading `---` … `---` block, with the line break that closes it. */
+const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
+
+/**
+ * Splits a Markdown file into its frontmatter (`head`, exact bytes, '' when
+ * there is none) and the Markdown body. `head + body` is always the input.
+ */
+export function splitFrontmatter(text: string): { head: string; body: string } {
+  const match = text.match(FRONTMATTER);
+  return match ? { head: match[0], body: text.slice(match[0].length) } : { head: '', body: text };
+}
+
 export function parseFrontmatter(content: string): ParsedMarkdown {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
   if (!match) return { frontmatter: null, body: content };

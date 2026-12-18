@@ -81,6 +81,22 @@ describe('KORTIX_ERROR_FORMAT=json', () => {
     expect(result.lines.find((line) => line.kind === 'denied')).toMatchObject({ kind: 'denied', status: 403, action: 'project.agent.update' });
   });
 
+  test('a refusal line keeps the server message: it names what is missing and who grants it (KRTX-5776)', async () => {
+    const message = 'You don\'t have permission to create or change agents. A workspace owner or admin grants "workspace.agent.write" in Settings → People.';
+    respondWith = () =>
+      json({ error: true, message, status: 403, code: 'project_role_insufficient', action: 'project.agent.write', workspace_action: 'workspace.agent.write' }, 403);
+    const file = join(dir, 'block.json');
+    writeFileSync(file, JSON.stringify({ behavior: { prompt: 'x' } }));
+    const result = await runCli(['agents', 'config', 'writer', '--file', file, '--json'], true);
+    expect(result.lines.find((line) => line.kind === 'denied')).toEqual({
+      kind: 'denied',
+      status: 403,
+      code: 'project_role_insufficient',
+      action: 'workspace.agent.write',
+      message,
+    });
+  });
+
   test('without the variable, people still get the human output and no machine line', async () => {
     respondWith = () => json({ error: true, message: 'Validation failed', status: 400 }, 400);
     const file = join(dir, 'block.json');

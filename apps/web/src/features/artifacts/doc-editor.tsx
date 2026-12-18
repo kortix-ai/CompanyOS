@@ -11,6 +11,7 @@ import { ARTIFACT_DOC_CSS } from '@kortix/shared/artifact-doc';
 import { canEmbed, fetchEmbed } from '@kortix/ui/markdown/doc-editor/doc-embed';
 import { docExtensions } from '@kortix/ui/markdown/doc-editor/doc-extensions';
 import { DocMenus } from '@kortix/ui/markdown/doc-editor/doc-menus';
+import { DocModeToggle, useDocMode } from '@kortix/ui/markdown/doc-editor/doc-mode';
 import { htmlToMarkdown, markdownToHtml } from '@kortix/ui/markdown/doc-editor/markdown';
 import { Button } from '@kortix/ui/button';
 import { ButtonGroup } from '@kortix/ui/button-group';
@@ -42,7 +43,6 @@ import {
   DocTabStrip,
   DocToolbar,
   DocViewControls,
-  type DocMode,
   type DocZoom,
 } from './doc-chrome';
 import { DocFind } from './doc-find';
@@ -340,7 +340,6 @@ export function DocEditor({
       editable,
       extensions: [
         ...docExtensions({
-          editable,
           placeholder: (node, pos) => {
             // None in a code block: it would sit on the block's language caption.
             if (node.type.name === 'codeBlock') return '';
@@ -498,11 +497,15 @@ export function DocEditor({
 
   // ── The page around the text ──────────────────────────────────────────────
   const isPage = !!page;
-  const [mode, setMode] = useState<DocMode>('editing');
-  const editing = editable && (!page || mode === 'editing');
-  useEffect(() => {
-    if (editor && !editor.isDestroyed && editor.isEditable !== editing) editor.setEditable(editing, false);
-  }, [editor, editing]);
+  // The page opens a doc to read (Viewing: links open on click; typing starts Editing) and a new,
+  // empty one to write in. Without the page, the text is edited at once.
+  const [mode, setMode] = useDocMode(editor, editable, isPage ? 'viewing' : 'editing');
+  const [modeOpened, setModeOpened] = useState(false);
+  if (isPage && loaded && !modeOpened) {
+    setModeOpened(true);
+    if (!loaded.start.text.trim()) setMode('editing');
+  }
+  const editing = mode === 'editing';
 
   const [zoom, setZoomState] = useState<DocZoom>(() => (isPage ? readZoom() : 1));
   const setZoom = (next: DocZoom) => {
@@ -666,7 +669,12 @@ export function DocEditor({
               onRemove={removeTab}
               onShow={showTabs}
             />
-            <div className="ml-auto shrink-0">
+            <div className="ml-auto flex shrink-0 items-start gap-2">
+              {editable ? (
+                <div className="bg-background rounded-lg">
+                  <DocModeToggle mode={mode} onMode={setMode} />
+                </div>
+              ) : null}
               <DocViewControls
                 canEdit={editable}
                 mode={mode}

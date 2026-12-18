@@ -1421,6 +1421,10 @@
           "name": "キャンバス",
           "description": "無限のキャンバスで HTML アートボード、付箋、図形、タスクを編集できます。エージェントは kortix canvas で内容を更新できます。"
         },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra サインイン",
+          "description": "メンバーはプロバイダー → Google で個人の Google AI Ultra プランを接続し、Gemini API キーなしで Gemini モデルを実行します。"
+        },
         "change_request_lifecycle": {
           "name": "変更リクエストのライフサイクル",
           "description": "エージェントの変更リクエストは、kortix.yaml が有効でない場合、またはブランチがベースブランチと競合する場合に Kortix が拒否します。エージェントのセッションが開いておける変更リクエストは 1 件です。もう一度開くとそのリクエストが更新され、7 日間アクティビティがないと Kortix が閉じます。Kortix がワークスペースごとにオンにします。"
@@ -22017,6 +22021,10 @@
     "askDeck": {
       "label": "あなたの対応待ち",
       "remaining": "{count, plural, other {# 件が対応待ち}}",
+      "copyLink": "リンクをコピー",
+      "unavailableTitle": "このリクエストはもう開いていません",
+      "unavailableDescription": "回答済み、期限切れ、またはあなたが判断するものではありません。",
+      "showAll": "あなたを待っているものを表示",
       "yes": "はい",
       "no": "いいえ",
       "skip": "スキップ",
@@ -24068,6 +24076,10 @@
     "people": "このセッションの参加者: {names}",
     "peopleMore": "このセッションの参加者: {names} ほか{count}人",
     "more": "ほか{count}人がこのセッションを開けます"
+  },
+  "workingSession": {
+    "cta": "ワーキングセッションを予約",
+    "solutions": "ソリューション"
   },
   "demoBooking": {
     "meetingTitle": "Kortix デモ",
@@ -26638,7 +26650,7 @@
     "visibilityHint": {
       "private": "あなたと、追加したメンバーのみ。",
       "project": "このワークスペースの全員。",
-      "public": "リンクを知っている人なら誰でも、サインインなしで開けます。"
+      "public": "リンクを知っている人なら誰でも、サインインなしで開けます。他のメンバーのアーティファクトには、フォルダーに入れた場合のみ表示されます。"
     },
     "actions": "アクション",
     "actionsFor": "{name} の操作",
@@ -26673,6 +26685,9 @@
     "bulletList": "箇条書き",
     "link": "リンク",
     "linkPrompt": "リンクURL",
+    "openLink": "リンクを開く",
+    "editLink": "リンクを編集",
+    "removeLink": "リンクを削除",
     "fullScreen": "全画面",
     "exitFullScreen": "全画面を終了",
     "askAgent": "Kortix に聞く",
@@ -29188,6 +29203,27 @@
     "connectClaude": "Claude を接続",
     "reconnectClaude": "Claude を再接続"
   },
+  "googleAiUltra": {
+    "title": "Google AI Ultra プラン",
+    "description": "Gemini API キーの代わりに、個人の Google AI Ultra プランで Gemini モデルを実行します。この接続はあなただけが使えます。",
+    "signIn": "Google でサインイン",
+    "cancel": "キャンセル",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Google AI Ultra プランを接続しました",
+    "expired": "サインインの有効期限が切れました。もう一度サインインしてください。",
+    "startError": "Google のサインインを開始できませんでした。もう一度お試しください。",
+    "starting": "Google を開いています…",
+    "stepApproveTitle": "Google で承認する",
+    "stepApproveDescription": "Google AI Ultra プランのある個人の Google アカウントを選びます。「Use your Google Account to access generative AI capabilities」はオンのままにします。",
+    "stepCopyTitle": "読み込まれないページのアドレスをコピーする",
+    "stepCopyDescription": "承認すると、Google は読み込まれない 127.0.0.1 のページを開きます。これは想定どおりです。そのアドレス全体をコピーします。",
+    "stepPasteTitle": "ここにアドレスを貼り付ける",
+    "stepPasteDescription": "アドレスを貼り付けるまで Google AI Ultra は接続されません。サインインは 15 分間有効です。",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Google が開いたページのアドレス",
+    "connect": "接続",
+    "connecting": "接続しています…"
+  },
   "chatgptDeviceCode": {
     "title": "先に ChatGPT でデバイスコードを許可してください",
     "description": "デバイスコードでのサインインを有効にするまで、ChatGPT はこのコードを受け付けません。ChatGPT で Settings → Security and login を開き、「Enable device code sign-in for Codex」をオンにしてください。設定は一度だけで済みます。",
@@ -29572,19 +29608,25 @@
       "count": "{count, plural, other {# 件のロール}}",
       "owner": {
         "label": "オーナー",
-        "blurb": "すべての操作: 請求、メンバー、ワークスペースの削除。"
+        "blurb": "すべての操作: 請求、メンバー、ワークスペースの削除。",
+        "agents": "エージェントを作成・変更できます。"
       },
       "admin": {
         "label": "管理者",
-        "blurb": "請求とメンバー。ワークスペースの削除とオーナー権限の移譲以外のすべて。"
+        "blurb": "請求とメンバー。ワークスペースの削除とオーナー権限の移譲以外のすべて。",
+        "agents": "エージェントを作成・変更できます。"
       },
       "manager": {
         "label": "マネージャー",
-        "blurb": "カスタマイズとそのすべて: すべてのエージェント、スキル、コネクター、シークレット、トリガー。"
+        "blurb": "カスタマイズとそのすべて: すべてのエージェント、スキル、コネクター、シークレット、トリガー。",
+        "agents": "エージェントを作成・変更できます。",
+        "agentsFolder": "マネージャーのロールではエージェントを作成・変更できます。ファイルの /Config/agents フォルダーへのアクセスによって制限される場合があります。"
       },
       "member": {
         "label": "メンバー",
-        "blurb": "付与されたエージェントでセッションを利用します。"
+        "blurb": "付与されたエージェントでセッションを利用します。",
+        "agents": "エージェントは作成できません。許可するにはマネージャーを選んでください。",
+        "agentsFolder": "メンバーのロールではエージェントを作成できません。ファイルの /Config/agents フォルダーへのアクセス、カスタムロール、またはグループで許可されている場合は作成できます。"
       }
     },
     "invite": {
@@ -29613,7 +29655,9 @@
       "cancel": "キャンセル",
       "save": "保存",
       "savedToast": "{name} は {role} になりました",
-      "saveFailed": "ロールを変更できませんでした。"
+      "saveFailed": "ロールを変更できませんでした。",
+      "agentsByGrant": "カスタムロールまたはグループによってエージェントを作成できます。メンバーのロールによるものではありません。",
+      "agentsMemberBaseline": "メンバーのロールではエージェントを作成できません。カスタムロールまたはグループで許可されている場合は作成できます。"
     },
     "splitNotice": {
       "movedTitle": "独立したワークスペースになりました",
@@ -31485,14 +31529,7 @@
     "nav": {
       "you": "あなた: {text}",
       "unread": "未読",
-      "working": "作業中",
-      "workingFor": "作業中 · {duration}",
-      "minutes": "{minutes}分",
-      "hours": "{hours}時間{minutes}分",
-      "done": "完了",
-      "failed": "失敗",
-      "progress": "{total}件中{done}件",
-      "untitledTask": "無題のタスク"
+      "working": "作業中"
     },
     "home": {
       "title": "すべてのエージェント",

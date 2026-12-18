@@ -1426,7 +1426,11 @@ describe('pi workflow tool, run controls', () => {
     const { rt, service } = await boot([runWorkflow(PAIR), { text: 'parent done' }], { ...INLINE, KORTIX_WORKFLOW_MAX_CONCURRENT: '1' })
     const http = routes(service)
     const turn = inlineTurn(rt)
-    await waitFor(() => rt.workflowList()[0]?.agents.some((a) => a.sessionId === 'child-1' && a.status === 'running') === true)
+    // `parallel` registers the second call a moment after the first child runs.
+    await waitFor(() => {
+      const agents = rt.workflowList()[0]?.agents ?? []
+      return agents.length === 2 && agents.some((a) => a.sessionId === 'child-1' && a.status === 'running')
+    })
     const [live] = (await http.list()).runs
     // The second call is registered, but waits for the one slot.
     expect(live!.agents.map((a) => a.status)).toEqual(['running', 'starting'])

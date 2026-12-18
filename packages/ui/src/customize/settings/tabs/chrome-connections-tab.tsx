@@ -143,9 +143,9 @@ function ChromeEmptyTab() {
           </AlertActions>
         </Alert>
       ) : null}
-      <ChromeMock />
+      <ChromeMock className="sm:-mx-4" />
       {unsupported ? null : (
-        <div className="bg-popover border-border/60 flex flex-col gap-5 rounded-xl border px-4 py-5">
+        <div className="bg-popover border-border/60 flex flex-col gap-5 rounded-xl border px-4 py-5 sm:-mx-4">
           <ChromeConnectSteps state={state} showActions={false} />
         </div>
       )}

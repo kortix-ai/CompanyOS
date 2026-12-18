@@ -312,7 +312,7 @@ function TemplateCard({
 
   return (
     <>
-      <li className="bg-popover overflow-hidden rounded-lg border">
+      <li className="bg-popover overflow-hidden rounded-lg border sm:-mx-4">
         {/* One left edge for the whole card. The header used to lead with a
             `size-9` tile, which pushed the name and status to x=64px while the
             spec grid below started at x=16px — two competing left edges inside

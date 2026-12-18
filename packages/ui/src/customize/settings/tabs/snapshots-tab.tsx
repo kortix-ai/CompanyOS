@@ -506,7 +506,7 @@ function EnvironmentSummary({
   const { Icon } = summary;
 
   return (
-    <div className="border-border bg-popover flex items-start gap-3 rounded-lg border px-4 py-3">
+    <div className="border-border bg-popover flex items-start gap-3 rounded-lg border px-4 py-3 sm:-mx-4">
       <span
         className={cn(
           'flex size-9 shrink-0 items-center justify-center rounded-md',
@@ -699,7 +699,7 @@ function HowItWorks({ copy }: { copy: SnapshotMessages }) {
         {copy.faq.items.map(({ question, answer }) => (
           <li key={question}>
             <Disclosure
-              className="group/faq bg-popover overflow-hidden"
+              className="group/faq bg-popover overflow-hidden sm:-mx-4 sm:w-auto"
               variant="outline"
               transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
             >
@@ -826,7 +826,7 @@ export function SnapshotsTabView({
                 description={copy.view.logDescription}
               />
               {templateBuilds.length === 0 ? (
-                <div className="border-border rounded-lg border">
+                <div className="border-border rounded-lg border sm:-mx-4">
                   <InlinePanelEmpty message={copy.view.empty} />
                 </div>
               ) : (

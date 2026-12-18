@@ -127,7 +127,10 @@ export function GenuiTable({ props }: GenuiComponentProps) {
   const numeric = numericColumns(columns, rows);
   const bases = columnBases(columns, rows);
   // Before the card is measured: the window less the transcript's edges. The estimate grows with the text size.
-  const fits = bases.reduce((sum, basis) => sum + basis, 0) * screen.fontScale <= (width || screen.width - 2 * TRANSCRIPT_EDGE);
+  // With no rows there is nothing to stack, so the header row stays and its cells wrap to the card.
+  const fits =
+    rows.length === 0 ||
+    bases.reduce((sum, basis) => sum + basis, 0) * screen.fontScale <= (width || screen.width - 2 * TRANSCRIPT_EDGE);
   // 14/20 like a markdown table (markdown-table.tsx), through the token rather than a text-sm class.
   // A cell may still shrink and wrap: the bases are an estimate.
   const cellStyle = (c: number) => ({ flexBasis: bases[c], flexGrow: 1, flexShrink: 1, minWidth: 0, ...TYPE.sm });

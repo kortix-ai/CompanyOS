@@ -426,6 +426,15 @@ t = Table(["Name", "Qty"], [["Apples", 3], ["Pears", 12]])`;
       ]);
     });
 
+    test('a wide table with no rows still shows every column header, without scrolling', () => {
+      const root = render(`root = Stack([t])
+t = Table(["Plan", "Seats", "Monthly price", "Annual commitment", "Support channel"], [])`);
+      expect(all(root, 'gh-scroll')).toHaveLength(0);
+      expect(alignedRows(root).map((row) => texts(row))).toEqual([
+        ['Plan', 'Seats', 'Monthly price', 'Annual commitment', 'Support channel'],
+      ]);
+    });
+
     test('a compact table keeps aligned columns on a phone', () => {
       const root = render(COMPACT);
       expect(all(root, 'gh-scroll')).toHaveLength(0);

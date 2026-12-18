@@ -547,9 +547,11 @@ export function AccountHubContent({
                 accountId={account.account_id}
                 selectedProjectId={selectedAccessProjectId}
                 onSelectProject={(id) =>
-                  // The Workspaces page owns `?project=`: a row and its Back stay on it.
+                  // The Workspaces page owns the open workspace: a row and its Back stay on it.
+                  // The hub reads the selection from its own param (`accountProject`,
+                  // `useHubSearchParams`), so the href writes that one.
                   part === 'workspaces' && workspaceId
-                    ? router.push(settingsSectionHref(workspaceId, WORKSPACES_SECTION, id ? { project: id } : undefined))
+                    ? router.push(settingsSectionHref(workspaceId, WORKSPACES_SECTION, id ? { accountProject: id } : undefined))
                     : navigate('members', { project: id })
                 }
                 rbacEnabled={rbacEnabled}

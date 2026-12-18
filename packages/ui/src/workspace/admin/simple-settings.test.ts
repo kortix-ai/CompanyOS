@@ -80,7 +80,7 @@ describe('hrefs', () => {
     expect(settingsSectionHref(PID, 'profile', { a: '1' })).toBe(`/workspaces/${PID}/settings/account?a=1`);
     expect(settingsSectionHref(PID, 'groups')).toBe(`/workspaces/${PID}/settings/people?tab=groups`);
     // Picking a workspace on the Workspaces page keeps `?project=` on that page, and Back drops it there.
-    expect(settingsSectionHref(PID, 'workspaces', { project: 'p1' })).toBe(`/workspaces/${PID}/settings/workspaces?project=p1`);
+    expect(settingsSectionHref(PID, 'workspaces', { accountProject: 'p1' })).toBe(`/workspaces/${PID}/settings/workspaces?accountProject=p1`);
     expect(settingsSectionHref(PID, 'workspaces')).toBe(`/workspaces/${PID}/settings/workspaces`);
     expect(resolveSettingsTarget('workspaces')?.page).toBe('workspaces');
     // The person's two-factor and devices: Account › Security, not the Security page.

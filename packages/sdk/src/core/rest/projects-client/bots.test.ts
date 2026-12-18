@@ -363,6 +363,11 @@ describe('bots client v1 (Bots = Agents)', () => {
     ]);
   });
 
+  test('getNeedsYou keeps the bot and encodes the page cursor', async () => {
+    routes['GET /workspaces/p1/needs-you?bot=ops&cursor=a%2Fb'] = { status: 200, body: { ...NEEDS_YOU, total: 201, next_cursor: null } };
+    expect(await getNeedsYou('p1', { bot: 'ops', cursor: 'a/b' })).toMatchObject({ total: 201, next_cursor: null });
+  });
+
   test('getNeedsYou sends the caller\'s time zone as ?tz= when given', async () => {
     routes['GET /workspaces/p1/needs-you?tz=Asia%2FKolkata'] = { status: 200, body: NEEDS_YOU };
     routes['GET /workspaces/p1/needs-you?bot=ops&tz=America%2FNew_York'] = { status: 200, body: NEEDS_YOU };
@@ -741,3 +746,24 @@ describe('sendBotMessage (a person message to the chat)', () => {
   });
 });
 
+
+test('agent review defaults and workflow overrides travel together', async () => {
+  const calls: Call[] = [];
+  const review_policy = {
+    mode: 'human',
+    workflows: { digest: { mode: 'agent', reviewer: 'editor', instructions: 'Check the date.' } },
+  } as const;
+  serve({ 'PATCH /workspaces/p1/bots/b1': { status: 200, body: { ...BOT, review_policy } } }, calls);
+  const agent = await updateBot('p1', 'b1', { review_policy });
+  expect(agent.review_policy).toEqual(review_policy);
+  expect(calls[0]?.body).toEqual({ review_policy });
+});
+
+test('a workflow override can leave the default merge policy untouched', async () => {
+  const calls: Call[] = [];
+  const review_policy = { workflows: { digest: { mode: 'human' } } } as const;
+  serve({ 'PATCH /workspaces/p1/bots/b1': { status: 200, body: { ...BOT, review_policy } } }, calls);
+  const agent = await updateBot('p1', 'b1', { review_policy });
+  expect(agent.review_policy?.mode).toBeUndefined();
+  expect(calls[0]?.body).toEqual({ review_policy });
+});

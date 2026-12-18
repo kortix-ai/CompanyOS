@@ -43,6 +43,7 @@ import { appendMentionRefs } from '../../internal/lib/project-preamble';
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { focusBotComposer, ReplyComposer, type BotReplyTarget } from './bot-composer';
 import { BotChatSkeleton } from './bot-chat-skeleton';
+import { ReviewSettings } from './review-settings';
 import { BotModelSwitcher } from './bot-model-switcher';
 import { useLoadReveal } from '../../primitives/load-reveal';
 import {
@@ -371,12 +372,15 @@ export function BotThreadedChat({
       history,
       composer: (props) => (
         // The Agent's model sits inside the card, before the voice button.
+        <>
+          <ReviewSettings suggest projectId={projectId} bot={bot} />
         <AgentMessageComposer
           projectId={projectId}
           agentFolder={agentFolder}
           modelSwitcher={<BotModelSwitcher projectId={projectId} bot={bot} />}
           {...props}
         />
+        </>
       ),
     }),
     [bot, chat.workers, chat.waiting_thread_root_ids, chat.member_count, t, history, projectId, agentFolder, background],

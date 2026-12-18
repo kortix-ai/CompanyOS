@@ -36,6 +36,7 @@
  * keys: they save at once through the Bot API in every mode.
  */
 
+import { ReviewSettings } from '../../workspace/bots/review-settings';
 import {
   type AgentConfigBlock,
   type Bot,
@@ -710,6 +711,7 @@ export function AgentEditor({
       case 'general':
         return (
           <AgentGeneral
+            review={bot && <ReviewSettings projectId={projectId} bot={bot} />}
             projectId={projectId}
             agent={agent}
             config={config}

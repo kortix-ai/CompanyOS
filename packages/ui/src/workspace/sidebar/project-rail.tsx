@@ -74,7 +74,7 @@ export function ProjectRail({
 }: {
   projectId: string;
   /** A hover on Home, Agents, Artifacts or Customize: the panel shows that list. */
-  onPeek: (section: 'home' | 'spaces' | 'customize' | RailPanelPage) => void;
+  onPeek: (section: 'review' | 'home' | 'spaces' | 'customize' | RailPanelPage) => void;
   /** Docked open: a hover on one of those items starts the panel's list preview. */
   onPreviewEnter: () => void;
   /** Docked open: the pointer left the item; the preview ends unless it reaches the panel. */
@@ -92,7 +92,7 @@ export function ProjectRail({
   const pathname = useUiPathname();
   const collapsed = state === 'collapsed';
   /** The pointer handlers that show the panel on one list: peek when collapsed, preview when docked open. */
-  const hoverShows = (section: 'home' | 'customize' | RailPanelPage) => ({
+  const hoverShows = (section: 'review' | 'home' | 'customize' | RailPanelPage) => ({
     onPointerEnter: () => {
       onPeek(section);
       (collapsed ? peekEnter : onPreviewEnter)();
@@ -148,7 +148,7 @@ export function ProjectRail({
           <CardsThreeIcon />
         </RailButton>
       ) : null}
-      {reviewLink ? <RailReviewButton projectId={projectId} href={reviewLink} current={onReview} /> : null}
+      {reviewLink ? <RailReviewButton projectId={projectId} href={reviewLink} current={onReview} {...(onReview ? hoverShows('review') : {})} /> : null}
       {/* The pages pinned from More, in pin order. Review has its own button. */}
       {railPins.pins
         .filter((id) => id !== 'review')
@@ -308,7 +308,13 @@ function RailMoreMenu({
  * The rail's Review button: a 6px orange corner dot while something waits on
  * the viewer (`useReviewNeedsYouCount`); the count is in its name.
  */
-function RailReviewButton({ projectId, href, current }: { projectId: string; href: string; current: boolean }) {
+function RailReviewButton({ projectId, href, current, ...hover }: {
+  projectId: string;
+  href: string;
+  current: boolean;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
+}) {
   const t = useTranslations('sidebar');
   const count = useReviewNeedsYouCount(projectId);
   return (
@@ -323,6 +329,7 @@ function RailReviewButton({ projectId, href, current }: { projectId: string; hre
           t('review')
         )
       }
+      {...hover}
       ariaLabel={t('review')}
       href={href}
       current={current}

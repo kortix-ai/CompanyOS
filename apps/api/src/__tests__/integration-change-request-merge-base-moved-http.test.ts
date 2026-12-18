@@ -87,6 +87,7 @@ beforeAll(async () => {
   upstream = createLocalGitUpstream('cr-merge-base-moved');
   pushBranch(upstream.repoUrl, 'cr-1', 'feature-1.txt');
   pushBranch(upstream.repoUrl, 'cr-2', 'feature-2.txt');
+  pushBranch(upstream.repoUrl, 'cr-3', 'feature-3.txt');
 
   await db.execute(sql`alter table kortix.account_tokens add column if not exists agent_grant jsonb`);
   await db.execute(sql`alter table kortix.account_tokens add column if not exists session_id text`);
@@ -105,7 +106,7 @@ beforeAll(async () => {
   await insertIntoView(db, projectMembers, [
     { accountId: ACCOUNT, projectId: PROJECT, userId: MANAGER, projectRole: 'manager' },
   ]);
-  await db.insert(changeRequests).values([1, 2].map((number) => ({
+  await db.insert(changeRequests).values([1, 2, 3].map((number) => ({
     accountId: ACCOUNT,
     projectId: PROJECT,
     number,
@@ -163,5 +164,25 @@ describe('a change request merges although its base branch moved during the merg
     expect(mergeCalls).toBe(3);
     expect(await statusOf(2)).toBe('open');
     expect(filesOnMain()).not.toContain('feature-2.txt');
+  });
+
+  test('a reviewer decision cannot follow a moving base onto a different commit', async () => {
+    const { actorForUser } = await import('../iam/actor');
+    const { mergeChangeRequest } = await import('../projects/change-request-merge');
+    const [project] = await db.select().from(projects).where(eq(projects.projectId, PROJECT));
+    const [cr] = await db.select().from(changeRequests).where(and(eq(changeRequests.projectId, PROJECT), eq(changeRequests.number, 3)));
+    const reviewedBaseSha = git(upstream.repoUrl, 'rev-parse', 'main').trim();
+    const expectedHeadSha = git(upstream.repoUrl, 'rev-parse', cr.headRef).trim();
+    racingPushes = 1;
+    mergeCalls = 0;
+    const result = await mergeChangeRequest({
+      caller: { actor: actorForUser(MANAGER, ACCOUNT), isSessionPrincipal: false, agentGrant: null },
+      project, cr, reviewedBaseSha, expectedHeadSha, ownPushedTip: expectedHeadSha,
+      mode: 'auto', mergedBy: MANAGER, visibleTo: undefined,
+    });
+    expect(result.ok ? 'merged' : result.code).toBe('CR_REVIEW_REQUIRED');
+    expect(mergeCalls).toBe(1);
+    expect(await statusOf(3)).toBe('open');
+    expect(filesOnMain()).not.toContain('feature-3.txt');
   });
 });

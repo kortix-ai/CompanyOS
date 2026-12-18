@@ -737,14 +737,14 @@ function RailedProjectSidebar({
   const t = useTranslations('sidebar');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tArtifacts = useTranslations('artifacts');
-  const { state, peek } = useSidebar();
+  const { state, peek, setPagePanel, setPageTools } = useSidebar();
   const isExpanded = state === 'expanded';
   const pathname = useUiPathname();
   const sessionsGroupRef = useRef<HTMLDivElement>(null);
   const railPlace = useRailPlace(projectId);
   const [peekPlace, setPeekPlace] = useState<RailPlace | null>(null);
   const settingsOpen = isWorkspaceSettingsPath(pathname);
-  const [peekSection, setPeekSection] = useState<'home' | 'spaces' | 'customize' | RailPanelPage>('home');
+  const [peekSection, setPeekSection] = useState<'review' | 'home' | 'spaces' | 'customize' | RailPanelPage>('home');
   const preview = useRailPreview(isExpanded);
   const peeking = isExpanded ? preview.on : peek;
   const peekOverride = peeking ? peekSection === 'customize' : undefined;
@@ -753,14 +753,18 @@ function RailedProjectSidebar({
   const spacesHref = groupsOn ? (uiRoutes().sessionSpaces?.(projectId) ?? null) : null;
   const spacesOpen = !!spacesHref && !!pathname && (pathname === spacesHref || pathname.startsWith(`${spacesHref}/`));
   const showingSpaces = !showingSettings && (peeking ? peekSection === 'spaces' : spacesOpen);
-  const showingPage: RailPanelPage | null =
+  const reviewPath = reviewHref(projectId)?.split('?')[0];
+  const onReview = !agentRail && !!reviewPath && pathname === reviewPath;
+  const showingPage: RailPanelPage | 'review' | null =
     !showingSettings && !showingSpaces
-      ? peeking
+      ? onReview && (!peeking || peekSection === 'review')
+        ? 'review'
+        : peeking
         ? isRailPanelPage(peekSection) ? peekSection : null
         : railPanelPageOf(projectId, pathname)
       : null;
   const pageLabel =
-    showingPage === 'bots'
+    showingPage === 'review' ? t('review') : showingPage === 'bots'
       ? t('iconRail.bot')
       : showingPage === 'apps'
         ? tI18nComplete.raw('text89dd748442c1')
@@ -915,13 +919,15 @@ function RailedProjectSidebar({
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
-            ) : (
+            ) : showingPage === 'review' ? null : (
               <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
                 {/* Customize: no title, its search field leads the panel. */}
                 {showingSettings ? null : showingSpaces ? tGroups('heading') : showingPage ? pageLabel : t('sessions')}
               </span>
             )}
-            {agentRail || showingSettings ? null : showingPage ? (
+            {agentRail || showingSettings ? null : showingPage === 'review' ? (
+              <div ref={setPageTools} className="-mr-1.75 flex min-w-0 flex-1 items-center justify-between gap-1" />
+            ) : showingPage ? (
               <RailPageActions projectId={projectId} page={showingPage} label={pageLabel} />
             ) : showingSpaces ? (
               <div className="-mr-1.75 flex shrink-0 items-center gap-0.5">
@@ -1028,7 +1034,10 @@ function RailedProjectSidebar({
                 )}
 
                 <SidebarGroup className="min-h-0 flex-1 flex-col py-0" ref={sessionsGroupRef}>
-                  {showingPage ? (
+                  {onReview ? (
+                    <div ref={setPagePanel} className={cn('min-h-0 flex-1 flex-col', showingPage === 'review' ? 'flex' : 'hidden')} />
+                  ) : null}
+                  {showingPage === 'review' ? null : showingPage ? (
                     <RailPagePanel projectId={projectId} page={showingPage} />
                   ) : chat ? (
                     chatTab === 'sessions' ? (

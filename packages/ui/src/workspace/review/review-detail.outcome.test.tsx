@@ -9,7 +9,7 @@ import type { ReviewActions } from './review-detail';
 import { ProjectFilesProvider } from '../../files/project/context';
 import type { ReviewItem } from './types';
 
-const win = new Window();
+const win = new Window({ url: 'https://workspace.example.test/' });
 Object.assign(globalThis, {
   window: win,
   document: win.document,
@@ -66,7 +66,7 @@ function actions(over: Partial<ReviewActions> = {}): ReviewActions {
   return { resolve: () => undefined, decideAction: () => undefined, allows: () => true, connected: true, ...over };
 }
 
-async function mount(item: ReviewItem, acts: ReviewActions) {
+async function mount(item: ReviewItem, acts: ReviewActions, projectId = 'p1') {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -76,7 +76,7 @@ async function mount(item: ReviewItem, acts: ReviewActions) {
       <QueryClientProvider client={qc}>
         <IntlTestProvider>
           <TestUiHost>
-            <ProjectFilesProvider value={{ projectId: 'p1', ref: '', defaultBranch: 'main' }}>
+            <ProjectFilesProvider value={{ projectId, ref: '', defaultBranch: 'main' }}>
               <ReviewDetail item={item} actions={acts} onBack={() => undefined} onResolved={() => undefined} />
             </ProjectFilesProvider>
           </TestUiHost>
@@ -290,11 +290,11 @@ test('the page reads title, properties, then one agent message with the decision
     expect(host.querySelector('[data-pane-part="warnings"]')?.textContent).toBe('The tests did not run');
     const message = host.querySelector('[data-pane-part="message"]')!;
     expect(message.textContent).toContain('Growth agent');
-    // A plain ready change has no question line: the pill already says Merge it.
+    // A plain ready change has no question line: the pill already says Merge.
     expect(host.querySelector('[data-testid="change-question"]')).toBeNull();
     expect(message.textContent).toContain('The pricing page offers yearly billing');
     // The one verb is in the pill; the header holds no verdict.
-    expect(pill(host)).toBe('Merge it');
+    expect(pill(host)).toBe('Merge');
     expect([...host.querySelectorAll('header button')].some((b) => b.textContent === 'Merge')).toBe(false);
   } finally {
     unmount();
@@ -493,6 +493,35 @@ test('asked changes read as earlier rounds above the agent\'s answer', async () 
     expect(rounds.textContent).toContain('You asked for changes');
     expect(rounds.textContent).toContain('“Use £ signs on every price”');
     expect(host.querySelector('[data-pane-part="message"]')?.textContent).toContain('Round 2');
+  } finally {
+    unmount();
+  }
+});
+
+test('a workspace artifact gets its own pane and the change stays reachable', async () => {
+  const project = '00000000-0000-4000-8000-000000000001';
+  const previewUrl = `https://workspace.example.test/workspaces/${project}/artifacts/00000000-0000-4000-8000-000000000002`;
+  const { host, unmount } = await mount(change('needs_you', 'low', { previewUrl }), actions(), project);
+  try {
+    const tabs = host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(tabs[0]?.textContent).toBe('Changes');
+    expect(host.textContent).not.toContain('workspace.example.test');
+    await act(async () => tabs[0]!.click());
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(pill(host)).toBe('Merge');
+  } finally {
+    unmount();
+  }
+});
+
+test('an external URL with an artifact path stays a link', async () => {
+  const project = '00000000-0000-4000-8000-000000000001';
+  const previewUrl = `https://external.example.test/workspaces/${project}/artifacts/00000000-0000-4000-8000-000000000002`;
+  const { host, unmount } = await mount(change('needs_you', 'low', { previewUrl }), actions(), project);
+  try {
+    expect(host.querySelector('a')?.href).toBe(previewUrl);
+    expect(host.querySelector('[role="tab"]')).toBeNull();
   } finally {
     unmount();
   }

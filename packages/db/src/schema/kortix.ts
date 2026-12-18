@@ -12002,6 +12002,8 @@ export const agentProfiles = kortixSchema.table(
     ownerUserId: uuid('owner_user_id'),
     /** Mount `/Agents/<agent_name>` at `/drives/agent` in the agent's sessions. */
     driveEnabled: boolean('drive_enabled').default(true).notNull(),
+    /** Absent means human review for work and the existing merge policy for changes. */
+    reviewPolicy: jsonb('review_policy'),
     /**
      * Experimental capabilities this agent may use, a subset of BOT_CAPABILITIES
      * (api-contract bots.ts); a stored value outside it (an old `email` or `phone`) is ignored. Null: no per-agent limit, today's behavior (every

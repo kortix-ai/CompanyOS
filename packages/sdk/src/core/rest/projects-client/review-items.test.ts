@@ -156,10 +156,14 @@ describe('mapApiReviewItem', () => {
         status: 'done',
         detail: {
           cr_id: '46',
+          merge_mode: 'auto',
+          auto_merge: { agent: 'Verifier', status: 'merged' },
           reverted_at: '2026-12-01T10:00:00.000Z',
         },
       }),
     );
+    expect(detail.mergeMode).toBe('auto');
+    expect(detail.autoMergeAgent).toBe('Verifier');
     expect(detail.revertedAt).toBe('2026-12-01T10:00:00.000Z');
   });
 
@@ -564,4 +568,28 @@ describe('reviewItemTarget', () => {
     expect(reviewItemTarget('cr:')).toEqual({ type: 'review_item', reviewItemId: 'cr:' });
     expect(reviewItemTarget('call:')).toEqual({ type: 'review_item', reviewItemId: 'call:' });
   });
+});
+
+test('work and its timeline come from server metadata, never the editable detail', () => {
+  const work: import('../../../index').ApiReviewWork = {
+    revision: 2,
+    next: 'Prepare the draft',
+    files: [{ path: 'cut.mp4', ref: 'a'.repeat(40) }],
+    reviewer_id: 'owner',
+    can_act: true,
+    can_takeover: false,
+    events: [{
+      id: 'note', revision: 1, kind: 'changes', actor_id: 'owner',
+      at: row.created_at, feedback: 'Hold the headline', anchor: { path: 'cut.mp4', ms: 8000 },
+      delivery: 'sent',
+    }, {
+      id: 'route', revision: 2, kind: 'escalate', actor_id: 'system',
+      at: row.created_at, previous_reviewer_id: 'reviewer',
+    }],
+  };
+  const detail = { work: { ...work, revision: 9 } };
+  const mapped = mapApiReviewItem({ ...row, metadata: { work }, detail });
+  if (mapped.kind !== 'output') throw Error('Expected an output');
+  expect(mapped.detail.work).toEqual(work);
+  expect(mapApiReviewItem({ ...row, detail }).detail).not.toHaveProperty('work');
 });

@@ -81,7 +81,9 @@ export function countsBySegment(items: ReviewItem[]): Record<ReviewSegment, numb
 export function matchesQuery(item: ReviewItem, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return `${item.title} ${item.summary} ${item.project} ${item.agent}`.toLowerCase().includes(q);
+  const extra = item.kind === 'change' ? `#${item.detail.number}`
+    : item.kind === 'output' ? (item.detail.work?.files ?? item.detail.files)?.map((file) => file.path).join(' ') : '';
+  return `${item.title} ${item.summary} ${item.project} ${item.agent} ${extra ?? ''}`.toLowerCase().includes(q);
 }
 
 /** Items visible for the current segment + kind + query + optional session,

@@ -60,6 +60,7 @@ export function AgentGeneral({
   sourcePath,
   simple = false,
   environment,
+  review,
 }: {
   projectId: string;
   agent: Agent;
@@ -84,6 +85,7 @@ export function AgentGeneral({
   simple?: boolean;
   /** The environment rows (`EnvironmentRows`), in Properties. Only a kortix.yaml writer gets them. */
   environment?: ReactNode;
+  review?: ReactNode;
 }) {
   const t = useTranslations('agentSettings.general');
   const tSimple = useTranslations('sessionSimple');
@@ -130,6 +132,7 @@ export function AgentGeneral({
             onDelete={onDelete}
           />
         )}
+        {review}
         <AgentFileScopeSection projectId={projectId} agentName={agent.name} agentLabel={name} />
       </div>
     </EditorSectionStyleProvider>

@@ -146,11 +146,13 @@ flow(
         await expectListOnly(await s().asMember.get(FILE, s().at('/Sales/plan.md')), s().driveId, '/Sales/plan.md', 'read');
       });
 
-      await ctx.step('"Can list" for one person or agent → 400 list_level_general_only; on /Project → 400 general_list_not_here', async () => {
+      await ctx.step('"Can list" for one person or agent → 400 list_level_general_only; on /Project the workspace row lands as on any Files folder (AD98) → 200, GET access /Project lists it', async () => {
         const put = (body: Record<string, unknown>) => s().owner.put(ACCESS, body, { params: { driveId: s().driveId } });
         (await put({ path: '/Sales', principalType: 'user', principalId: s().member.userId, level: 'list' })).status(400).body().has('$.code', 'list_level_general_only');
         (await put({ path: '/Config/workflows', principalType: 'agent', principalId: 'worker', level: 'list' })).status(400).body().has('$.code', 'list_level_general_only');
-        (await put({ path: '/Project', principalType: 'workspace', level: 'list' })).status(400).body().has('$.code', 'general_list_not_here');
+        const project = (await put({ path: '/Project', principalType: 'workspace', level: 'list' })).status(200).json<{ grantId: string }>();
+        const row = s().everyoneRow(await s().accessOf(s().owner, '/Project'), '/Project');
+        if (row?.grantId !== project.grantId || row.level !== 'list') fail('the /Project row reads back', row);
       });
     } finally {
       memberCli.dispose();

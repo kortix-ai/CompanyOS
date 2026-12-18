@@ -32,7 +32,7 @@ const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
 const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { eq, sql } = await import('drizzle-orm');
-const { accountGroupMembers, accountGroups, accountMembers, accounts, drives, iamRoleActions, iamRoles, platformUserRoles, projectMembers, projectSessions, projects, roleAssignments, sessionSandboxes } = await import('@kortix/db');
+const { accountGroupMembers, accountGroups, accountMembers, accounts, drivePathLeases, drives, iamRoleActions, iamRoles, platformUserRoles, projectMembers, projectSessions, projects, roleAssignments, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { app } = await import('../index');
@@ -604,81 +604,74 @@ describe('path_access on: /Project is shared like any Files folder (decision AD9
     expect((await folderShares(w)).map((r) => [r.who, r.path])).toEqual([[`project:${w.projectId}`, '/Project/x']]);
   });
 
-  /** Advisory lock waits in this suite's database: a share that waits on its drive's sharing lock shows here. */
-  async function sharingLockWaits(): Promise<number> {
-    const rows = (await db.execute(
-      sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`,
-    )) as unknown as Array<{ n: number }>;
-    return rows[0]?.n ?? 0;
-  }
-
-  /**
-   * Starts `share` once storage receives the request `matches` names, and lets storage answer once the share
-   * waits on the drive's sharing lock (`waited`) or has answered. The share starts from this test's context,
-   * never from inside the move's or the delete's transaction.
-   */
-  async function shareWhileStorage(matches: (url: string, init?: RequestInit) => boolean, share: () => Promise<{ status: number }>, run: () => Promise<unknown>) {
-    let start!: () => void;
-    const answer = new Promise<void>((resolve) => (start = resolve)).then(share);
-    let answered = false;
-    void answer.then(() => (answered = true));
-    let waited = false;
-    await whileStorage(
-      matches,
-      async () => {
-        start();
-        const until = Date.now() + 10_000;
-        while (!answered && !waited && Date.now() < until) waited = (await sharingLockWaits()) > 0;
-      },
-      run,
-    );
-    return { waited, status: (await answer).status };
-  }
-
-  test('a share asked while a writer moves a folder into or inside /Project waits for the move: it never follows the folder in, and one on the path it left in /Project answers 404', async () => {
+  test('while a move holds its paths, a share on them and a move onto them answer 409 folder_busy: nothing follows the folder into /Project', async () => {
     const { w, driveId, reader } = await projectFolderWorkspace();
     const d = on(driveId);
     const other = await person(w);
     expect((await d.share(w.token, '/Research', 'user', reader.userId, 'write')).status).toBe(200);
     expect((await d.share(w.token, '/Project/x', 'user', reader.userId, 'write')).status).toBe(200);
-    expect((await d.write(reader.token, '/Research/plain/a.md')).status).toBe(200);
-    expect((await d.write(reader.token, '/Project/x/sub/a.md')).status).toBe(200);
-    // From outside: the share waits, then lands on the path the folder left, where a share needs no folder.
-    const into = await shareWhileStorage(
+    for (const f of ['/Research/plain/a.md', '/Research/next/a.md', '/Project/x/sub/a.md']) expect((await d.write(reader.token, f)).status).toBe(200);
+    const during: unknown[] = [];
+    await whileStorage(
       movesFrom('/Research/plain'),
-      () => d.share(w.token, '/Research/plain', 'user', other.userId, 'manage'),
+      async () => {
+        for (const answer of [
+          await d.share(w.token, '/Research/plain', 'user', other.userId, 'manage'),
+          await d.share(w.token, '/Project/x/plain', 'user', other.userId, 'manage'),
+          await d.move(w.token, '/Research/next', '/Research/plain'),
+        ])
+          during.push([answer.status, answer.json.code]);
+        // A path the move does not hold is not held up.
+        during.push((await d.share(w.token, '/Project/x/sub', 'user', other.userId, 'read')).status);
+      },
       async () => expect((await d.move(reader.token, '/Research/plain', '/Project/x/plain')).status).toBe(200),
     );
-    // Inside: the share waits, then finds no folder there.
-    const inside = await shareWhileStorage(
-      movesFrom('/Project/x/sub'),
-      () => d.share(w.token, '/Project/x/sub', 'user', other.userId, 'manage'),
-      async () => expect((await d.move(reader.token, '/Project/x/sub', '/Project/x/sub2')).status).toBe(200),
+    expect(during).toEqual([[409, 'folder_busy'], [409, 'folder_busy'], [409, 'folder_busy'], 200]);
+    // After the move: the folder in /Project takes the share of its manager; the path it left in Files takes one
+    // as any Files path does, and it stays there.
+    expect([(await d.share(w.token, '/Research/plain', 'user', other.userId, 'manage')).status, (await d.share(w.token, '/Project/x/plain', 'user', other.userId, 'read')).status]).toEqual([200, 200]);
+    expect((await folderShares(w)).map((r) => [r.who, r.path]).sort()).toEqual(
+      [
+        [`user:${other.userId}`, '/Project/x/plain'],
+        [`user:${other.userId}`, '/Project/x/sub'],
+        [`user:${other.userId}`, '/Research/plain'],
+        [`user:${reader.userId}`, '/Project/x'],
+        [`user:${reader.userId}`, '/Research'],
+      ].sort(),
     );
-    expect([into, inside]).toEqual([
-      { waited: true, status: 200 },
-      { waited: true, status: 404 },
-    ]);
-    expect((await folderShares(w)).map((r) => [r.who, r.path]).sort()).toEqual([
-      [`user:${other.userId}`, '/Research/plain'],
-      [`user:${reader.userId}`, '/Project/x'],
-      [`user:${reader.userId}`, '/Research'],
-    ]);
   });
 
-  test('a share asked while a folder in /Project is deleted waits for the delete, then answers 404: nothing stays on the path', async () => {
+  test('while a delete in /Project holds its path, a share there answers 409 folder_busy, and after it 404: nothing stays on the path', async () => {
     const { w, driveId, reader } = await projectFolderWorkspace();
     const d = on(driveId);
     const other = await person(w);
     expect((await d.share(w.token, '/Project/x', 'user', reader.userId, 'write')).status).toBe(200);
     expect((await d.write(reader.token, '/Project/x/gone/a.md')).status).toBe(200);
-    const late = await shareWhileStorage(
+    const during: unknown[] = [];
+    await whileStorage(
       deletes('/Project/x/gone'),
-      () => d.share(w.token, '/Project/x/gone', 'user', other.userId, 'read'),
+      async () => {
+        const answer = await d.share(w.token, '/Project/x/gone', 'user', other.userId, 'read');
+        during.push([answer.status, answer.json.code]);
+      },
       async () => expect((await d.remove(reader.token, '/Project/x/gone')).status).toBe(204),
     );
-    expect(late).toEqual({ waited: true, status: 404 });
+    expect(during).toEqual([[409, 'folder_busy']]);
+    expect((await d.share(w.token, '/Project/x/gone', 'user', other.userId, 'read')).status).toBe(404);
     expect((await folderShares(w)).map((r) => [r.who, r.path])).toEqual([[`user:${reader.userId}`, '/Project/x']]);
+  });
+
+  test('a path lease past its expiry holds nothing: a process that stopped mid-move does not hold the folder', async () => {
+    const { w, driveId, reader } = await projectFolderWorkspace();
+    const d = on(driveId);
+    expect((await d.write(w.token, '/Research/held/a.md')).status).toBe(200);
+    await db.insert(drivePathLeases).values({ driveId, paths: ['/Research/held'], expiresAt: new Date(Date.now() + 60_000) });
+    const live = await d.share(w.token, '/Research/held', 'user', reader.userId, 'read');
+    expect([live.status, live.json.code]).toEqual([409, 'folder_busy']);
+    await db.update(drivePathLeases).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(drivePathLeases.driveId, driveId));
+    expect((await d.share(w.token, '/Research/held', 'user', reader.userId, 'read')).status).toBe(200);
+    expect((await d.move(w.token, '/Research/held', '/Research/held2')).status).toBe(200);
+    expect(await db.select().from(drivePathLeases).where(eq(drivePathLeases.driveId, driveId))).toEqual([]);
   });
 
   test('act-as never carries sharing into /Project: moving a shared folder there answers 403 impersonation_invalid, and the folder and its share stay', async () => {

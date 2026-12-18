@@ -1698,6 +1698,8 @@ try {
     looks like `Config`; its `folders` names them. `Agents` and `Skills`
     are plain Drive names;
   - `files_move_crosses_config` (409);
+  - `folder_busy` (409): with `path_access` on, a move or a delete of the
+    path runs. Try again when it ends;
   - `agent_view_follows_release` (409) from an API before 2026-12-11 only:
     the API now removes an agent's config grant, and the agent's running
     sessions take their narrower view;

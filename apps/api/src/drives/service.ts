@@ -3228,23 +3228,6 @@ export async function enforceProjectMounts(drive: DriveRow): Promise<number> {
   return progress.failed + Math.max(0, progress.total - progress.done) || 1;
 }
 
-/**
- * AD98: with `on`, one sharing change at a time on the drive: `run` holds a
- * per-drive transaction lock. With `path_access` on, once the import made
- * `/Project`, every share and every move or delete that touches `/Project`
- * runs in it. A move or a delete then reads the sharing it takes along,
- * changes storage and moves or removes those rows with no share in between:
- * no share lands on a path the folder left, and no row is swept. A failure in
- * `run` (a share's 404) rolls its grant writes back.
- */
-export async function oneSharingChangeAtATime<T>(drive: DriveRow, on: boolean, run: () => Promise<T>): Promise<T> {
-  if (!on) return run();
-  return withDbTransaction(async () => {
-    await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`drive-sharing:${drive.driveId}`}, 0))`);
-    return run();
-  });
-}
-
 /** Move a folder or file in storage, then the sharing on it. True when a grant moved. */
 export async function moveFolderAndSharing(drive: DriveRow, from: string, to: string, missing: () => void): Promise<boolean> {
   await readDriveVolume(drive, (volume) => moveVolumeFile(volume, from, to), missing);

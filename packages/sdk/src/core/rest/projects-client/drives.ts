@@ -252,6 +252,7 @@ export function driveLimitRefusal(error: unknown): DriveLimitRefusal | null {
  * - `agent_view_follows_release` (409): from an API before 2026-12-11 only: the grant gave an agent its read of the config. The API now removes it, and the agent's running sessions take their narrower view.
  * - `files_reserved_name_taken` (409): a top-level Drive name looks like `Config` (`folders` names them).
  * - `files_move_crosses_config` (409): nothing moves between the config tree and the rest of Files.
+ * - `folder_busy` (409): with `path_access` on, a move or a delete holds the path while storage works. A share on it, or a move or a delete that overlaps it, answers this at once. Try again when it ends.
  * - `config_tree_folder_needs_file` (400): a config folder exists through its files; save a file in it.
  * - `config_tree_block_upload` (400): a config file is saved whole, at most 64 MiB.
  * - `general_access_not_stored` (409): general access is set (`workspace`, `role`) only once the workspace stores it; the operator's `path_access` switch stores it.
@@ -272,6 +273,7 @@ export const DRIVE_ACCESS_REFUSAL_CODES = [
   'agent_view_follows_release',
   'files_reserved_name_taken',
   'files_move_crosses_config',
+  'folder_busy',
   'config_tree_folder_needs_file',
   'config_tree_block_upload',
   'general_access_not_stored',

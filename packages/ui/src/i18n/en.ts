@@ -7116,6 +7116,11 @@ const catalog = {
       "copyFailed": "Could not copy"
     },
     "reviewWork": {
+      "closeActivity": "Close activity",
+      "reassign": "Reassign",
+      "reassignFailed": "Could not reassign this review. Try again.",
+      "noReviewers": "No other members can review this work.",
+      "checkingReviewers": "Checking access…",
       "waitingForChanges": "Waiting for a revised version from the agent.",
       "waitingForReviewer": "Waiting for the assigned reviewer.",
       "autoMergedBy": "Auto-merged by {agent}",
@@ -7155,6 +7160,7 @@ const catalog = {
         "comment": "Post comment"
       },
       "event": {
+        "reassign": "reassigned",
         "submitted": "submitted",
         "ask": "asked about",
         "comment": "commented on",
@@ -7170,6 +7176,7 @@ const catalog = {
         "failed": "Saved, but the agent hasn’t received it."
       },
       "receipt": {
+        "reassign": "Review reassigned.",
         "submitted": "New version submitted.",
         "ask": "Question saved. The review stays open.",
         "changes": "Changes requested.",

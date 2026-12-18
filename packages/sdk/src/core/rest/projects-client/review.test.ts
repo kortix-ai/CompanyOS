@@ -93,3 +93,19 @@ test('submitting a replacement and commenting bind the visible review revision',
   expect(item.metadata.work?.revision).toBe(2);
   expect(bodies).toEqual([{ kind: 'output', title: 'Review cut', session_id: 's', work }, note]);
 });
+
+test('reviewer lookup checks the selected members and reassign binds the target to a revision', async () => {
+  const { getReviewItem, actReviewItem } = await import('./review');
+  nextBody = { review_item: { metadata: { work: { eligible_reviewer_ids: ['b'] } } } };
+  const detail = await getReviewItem('p', 'rv1', { reviewerIds: ['a', 'b'] });
+  expect(urls).toEqual(['http://test.local/workspaces/p/review/items/rv1?reviewer_ids=a%2Cb']);
+  expect(detail.review_item.metadata.work?.eligible_reviewer_ids).toEqual(['b']);
+  const action = { verdict: 'reassign', key: 'handoff', revision: 2, reviewer_id: 'b' } as const;
+  let body: unknown;
+  globalThis.fetch = mock(async (_url: unknown, init: RequestInit) => {
+    body = JSON.parse(String(init.body));
+    return Response.json({ metadata: { work: { reviewer_id: 'b' } } });
+  }) as unknown as typeof fetch;
+  await actReviewItem('p', 'rv1', action);
+  expect(body).toEqual(action);
+});

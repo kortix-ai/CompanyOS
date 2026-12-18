@@ -1975,7 +1975,7 @@ export function ReviewDetail({
                 }
               : null
             : {
-                label: tPage('mergeIt'),
+                label: tV2('mergeConfirm.merge'),
                 onClick: () => void merge(),
                 keyshortcuts: 'M',
               }
@@ -2065,7 +2065,10 @@ export function ReviewDetail({
           actions. Verdicts live in the pill at the bottom. */}
       {barTarget ? createPortal(bar, barTarget) : bar}
 
-      <div className={cn("mx-auto w-full pt-8 pb-12", versioned ? "max-w-4xl px-4 sm:px-6" : "max-w-2xl px-6")}>
+      {versioned && item.kind === 'output' ? (
+        <WorkReview key={item.id} item={item} projectId={composerProjectId} work={versioned} onPrev={onPrev} onNext={onNext} />
+      ) : (
+      <div className="mx-auto w-full max-w-2xl px-6 pt-8 pb-12">
         <div className="space-y-3">
           <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
             {item.title}
@@ -2102,8 +2105,6 @@ export function ReviewDetail({
                 talk={talk}
               />
             </>
-          ) : versioned && item.kind === 'output' ? (
-            <WorkReview key={item.id} item={item} projectId={composerProjectId} work={versioned} />
           ) : (
             <div className="space-y-4">
               <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />
@@ -2111,6 +2112,7 @@ export function ReviewDetail({
           )}
         </div>
       </div>
+      )}
 
       {change ? (
         <ReviewActionPill

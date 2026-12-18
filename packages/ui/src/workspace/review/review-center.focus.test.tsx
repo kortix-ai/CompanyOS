@@ -60,7 +60,7 @@ const changeItem = (id: string, number: number, title: string) => ({
 async function mount(
   searchParams = '',
   deck?: { deckEnabled: boolean; defaultView: 'cards' | 'list' },
-  merge?: Pick<NonNullable<Parameters<typeof ReviewCenter>[0]>, 'onMergeLowRisk' | 'listLowRiskReady' | 'lowRiskReadyTotal'>,
+  merge?: Pick<NonNullable<Parameters<typeof ReviewCenter>[0]>, 'onMergeLowRisk' | 'listLowRiskReady' | 'lowRiskReadyTotal' | 'loadMore'>,
   rail?: { pagePanel: HTMLDivElement; pageTools: HTMLDivElement },
 ) {
   const host = document.createElement('div');
@@ -246,5 +246,49 @@ test('the active Review sidebar owns the only list, search, filter and merge con
     act(() => root.unmount());
     pagePanel.remove();
     pageTools.remove();
+  }
+});
+
+test('a search reads later pages and prevents a partial filtered merge', async () => {
+  let reads = 0;
+  const { host, root } = await mount('', undefined, {
+    onMergeLowRisk: async () => {},
+    loadMore: { onLoadMore: () => { reads++; }, isLoading: false, isError: false },
+  });
+  try {
+    const toggle = host.querySelector<HTMLButtonElement>('[data-testid="review-peek-open"]')!;
+    if (toggle.getAttribute('aria-pressed') === 'false') await act(async () => toggle.click());
+    const search = host.querySelector<HTMLInputElement>('[data-testid="review-peek"] input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'onboarding');
+      search.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    expect(reads).toBeGreaterThan(0);
+    expect(host.querySelector<HTMLButtonElement>('[data-testid="review-merge-all"]')?.disabled).toBe(true);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+test('a detail opened from Cards keeps bottom navigation and respects media controls', async () => {
+  window.localStorage.removeItem('kortix.review.view');
+  const { host, root, replaced } = await mount('id=cr%3Aone', { deckEnabled: true, defaultView: 'cards' });
+  try {
+    expect(host.querySelector('[data-testid="pill-primary"]')?.textContent).toBe('Merge');
+    const player = document.createElement('video');
+    player.tabIndex = 0;
+    host.append(player);
+    player.focus();
+    const before = replaced.length;
+    await act(async () => {
+      player.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    expect(replaced.length).toBe(before);
+    player.remove();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="pill-next"]')!.click());
+    expect(replaced.at(-1)).toBe('/review?id=cr%3Atwo');
+  } finally {
+    act(() => root.unmount());
+    window.localStorage.removeItem('kortix.review.view');
   }
 });

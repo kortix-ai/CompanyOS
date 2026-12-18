@@ -365,3 +365,16 @@ describe('revision-bound review', () => {
     );
   });
 });
+
+test('a deleted session leaves no pending output in Review or its count', async () => {
+  const id = crypto.randomUUID();
+  await db.insert(projectSessions).values({ accountId, projectId, sessionId: id, branchName: id, createdBy: reviewerId });
+  const caller = async () => viewer(reviewerId);
+  const before = await reviewSummary(projectId, caller, full);
+  const { row } = await submitWork({ ...submission, originSessionId: id, work: { ...submission.work, key: 'retire' } });
+  expect((await reviewSummary(projectId, caller, full)).needs_you_total).toBe(before.needs_you_total + 1);
+  await db.update(projectSessions).set({ metadata: { deletedAt: new Date().toISOString() } }).where(eq(projectSessions.sessionId, id));
+  expect((await reviewSummary(projectId, caller, full)).needs_you_total).toBe(before.needs_you_total);
+  expect(await getInboxItem(projectId, row.reviewItemId, caller, full)).toBeNull();
+  expect((await listInboxItems(projectId, {}, caller, full)).items.some(item => item.review_item_id === row.reviewItemId)).toBe(false);
+});

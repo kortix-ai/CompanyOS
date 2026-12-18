@@ -790,7 +790,7 @@ export function ReviewCenter({
   segment?: ReviewSegment;
   onSegmentChange?: (segment: ReviewSegment) => void;
   /** Connected mode: the segment has more pages than `initialItems` holds. */
-  loadMore?: { onLoadMore: () => void; isLoading: boolean; isError: boolean };
+  loadMore?: { onLoadMore: () => void; isLoading: boolean; isError: boolean; pages?: number };
   /**
    * Connected mode: fire the server verdict for a single item. Return a
    * promise to make the inbox wait for the server: it rolls the optimistic
@@ -1028,8 +1028,9 @@ export function ReviewCenter({
   const tV2 = useTranslations('hardcodedUi.reviewV2');
 
   // Resolve the batch before confirmation. A later page or refetch cannot add
-  // changes once the reviewer has seen the count. Filters apply to loaded rows.
+  // changes once the reviewer has seen the count. A filtered batch waits for the last page.
   const prepareMerge = async () => {
+    if (filtersActive && loadMore) return;
     const batch: { ids?: string[] } = {};
     setMergeConfirm(batch);
     try {
@@ -1085,9 +1086,15 @@ export function ReviewCenter({
       : (deckTabChoice ?? (visible.length === 0 ? 'questions' : 'reviews'));
   // The deck shows one card at a time: as it runs low, read the next page.
   const loadNext = loadMore && !loadMore.isLoading && !loadMore.isError ? loadMore.onLoadMore : null;
+  // Read matching candidates through the normal page cache. Beyond 20 pages
+  // the reviewer can continue manually. Never retry a failed page in a loop.
+  const readAhead = !showQuestions && query === deferredQuery &&
+    (filtersActive || order !== 'default'
+      ? (loadMore?.pages ?? 0) < 20
+      : (cards || focusCards) && visible.length < 3);
   useEffect(() => {
-    if ((cards || focusCards) && loadNext && visible.length < 3) loadNext();
-  }, [cards, focusCards, loadNext, visible.length]);
+    if (loadNext && !isFetching && readAhead) loadNext();
+  }, [loadNext, readAhead, isFetching]);
   /** After a verdict the item leaves its list: open the row that took its
    *  place (the next one, else the one above).
    *  Reads the list as it was before the verdict. */
@@ -1158,6 +1165,9 @@ export function ReviewCenter({
   const [mergeRun, setMergeRun] = useState<{ done: number; total: number } | null>(null);
   const [mergeConfirm, setMergeConfirm] = useState<{ ids?: string[] } | null>(null);
   const confirmMergeCount = mergeConfirm?.ids?.length ?? lowRiskCount;
+  const mergeRows = useMemo(() => mergeConfirm?.ids
+    ? new Map(items.map(item => [item.id, item]))
+    : undefined, [mergeConfirm, items]);
   const [notMerged, setNotMerged] = useState<ReadonlyMap<string, string>>(() => new Map());
   const stopMergeRef = useRef(false);
   const [anchorId, setAnchorId] = useState<string | null>(null);
@@ -1545,6 +1555,7 @@ export function ReviewCenter({
   const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandlerRef.current = (e: KeyboardEvent) => {
     const el = document.activeElement;
+    if (el?.closest('video, audio, [role="slider"]')) return;
     const typing =
       el instanceof HTMLInputElement ||
       el instanceof HTMLTextAreaElement ||
@@ -1660,7 +1671,13 @@ export function ReviewCenter({
     }
     // The deck owns its keys; the hidden list's cursor must not decide
     // an item the deck does not show.
-    if (cards || focusCards) return;
+    if (cards || focusCards) {
+      if (focusCards && selectedId && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault();
+        neighbour(selectedId, e.key === 'ArrowLeft' ? -1 : 1)?.();
+      }
+      return;
+    }
     if (visible.length === 0) return;
     // j/k/x move from the open item's row when one is open, else from the
     // cursor's row. Select mode moves the cursor, not the open item: there
@@ -1855,7 +1872,7 @@ export function ReviewCenter({
             variant="secondary"
             className="ml-auto"
             data-testid="review-merge-all"
-            disabled={query !== deferredQuery || !!mergeConfirm}
+            disabled={query !== deferredQuery || !!mergeConfirm || (filtersActive && !!loadMore)}
             onClick={() => void prepareMerge()}
           >
             {tRisk('mergeAll')}
@@ -1889,16 +1906,19 @@ export function ReviewCenter({
         {!railActive && queueMenu}
       </>
     ) : null;
+  const matchCount = filtersActive && !loadMore && !isLoading && !isError && !showQuestions
+    ? visible.length + visibleAsks.length
+    : undefined;
   const viewMenu = focus ? (
     <ReviewViewMenu
       view={pageView}
       onViewChange={switchView}
       hasQuestions={!!needsYouDeck}
       counts={{
-        needs_you: needsYouTotal ?? (segment === 'needs_you' ? visible.length : undefined),
-        questions: sessionAsks.length,
-        waiting: segmentTotals?.waiting,
-        done: segmentTotals?.done,
+        needs_you: (segment === 'needs_you' ? matchCount : undefined) ?? needsYouTotal ?? (segment === 'needs_you' ? visible.length : undefined),
+        questions: showQuestions ? visibleAsks.length : sessionAsks.length,
+        waiting: (segment === 'waiting' ? matchCount : undefined) ?? segmentTotals?.waiting,
+        done: (segment === 'done' ? matchCount : undefined) ?? segmentTotals?.done,
       }}
       // Only items this view holds open in place; the open one is not recent.
       recent={recent.filter((r) => r.id !== selectedId && sourceItems.some((i) => i.id === r.id)).slice(0, 3)}
@@ -2375,10 +2395,10 @@ export function ReviewCenter({
         onBack={back}
         onResolved={() => advanceFrom(selected.id)}
         paneRef={paneRef}
-        // Cards: an open card returns to the deck; the hidden list has no order to walk.
-        onPrev={focusCards ? undefined : neighbour(selected.id, -1)}
-        onNext={focusCards ? undefined : neighbour(selected.id, 1)}
-        stepper={!focusCards}
+        onPrev={neighbour(selected.id, -1)}
+        onNext={neighbour(selected.id, 1)}
+        lead={!listPaneShown ? listToggle : undefined}
+        stepper={!focusCards && !(selected.kind === 'output' && selected.detail.work)}
         viewMenu={viewMenu}
         tools={filterMenu}
         barTarget={focus ? barEl : undefined}
@@ -2876,7 +2896,7 @@ export function ReviewCenter({
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div ref={setBarEl} className="shrink-0" />
             <div className="relative flex min-h-0 flex-1">
-              {listToggle ? <div className="absolute top-2.5 left-2.5 z-20">{listToggle}</div> : null}
+              {listToggle && (listPaneShown || !selected || approval) ? <div className="absolute top-2.5 left-2.5 z-20">{listToggle}</div> : null}
               {split}
             </div>
           </div>
@@ -2902,7 +2922,17 @@ export function ReviewCenter({
         description={
           mergeConfirm && !mergeConfirm.ids
             ? <Loading className="size-4" />
-            : tRisk('confirmDescription')
+            : <>
+                {tRisk('confirmDescription')}
+                <ul className="mt-2 max-h-48 overflow-y-auto text-left">
+                  {mergeConfirm?.ids?.map(id => {
+                    const item = mergeRows?.get(id);
+                    return <li key={id} className="break-words">{item?.kind === 'change'
+                      ? `#${item.detail.number} ${item.title}`
+                      : id}</li>;
+                  })}
+                </ul>
+              </>
         }
         confirmLabel={tRisk('confirmAction', { count: confirmMergeCount })}
         confirmVariant="default"

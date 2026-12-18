@@ -24,11 +24,12 @@ import { resolveApproval, type SessionAsk } from '@kortix/sdk';
 import { qk, useAnswerSessionAsk, useSessionAsks } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckIcon, KeyIcon, ShieldWarningIcon } from '@phosphor-icons/react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { agentDisplayName } from '@kortix/shared';
 import { useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { cn } from '../../internal/lib/utils';
+import { getFileCategory } from '../../files/viewer/preview-policy';
 import { Button } from '../../primitives/button';
 import { EmptyState } from '../../primitives/empty-state';
 import { Kbd } from '../../primitives/kbd';
@@ -40,6 +41,10 @@ import { QuestionPrompt } from '../../session/prompts/question-prompt';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
 import { SessionAccessNotice } from '../../session/prompts/session-access-prompt';
 export { DECK_KINDS, deckOrder } from './ask-deck-model';
+
+const WorkPreview = lazy(async () => ({
+  default: (await import('../../workspace/review/work-preview')).WorkPreview,
+}));
 
 /** How long a decision waits for Undo before it is sent. */
 const UNDO_MS = 5_000;
@@ -228,6 +233,7 @@ export function AskDeck({
       </div>
       <AskCard
         key={current.id}
+        projectId={projectId}
         ask={current}
         onDecide={(verdict, answers) => {
           onClearSelection?.();
@@ -251,11 +257,13 @@ export function AskDeck({
  * chosen answer, so only a yes/no card takes the swipe and the yes/no keys.
  */
 function AskCard({
+  projectId,
   ask,
   onDecide,
   onSkip,
   onOpenSession,
 }: {
+  projectId: string;
   ask: SessionAsk;
   onDecide: (verdict: Verdict, answers?: string[][]) => void;
   onSkip: () => void;
@@ -296,7 +304,7 @@ function AskCard({
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (target && (target.tagName === 'VIDEO' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       const key = event.key.toLowerCase();
       if (key === 's') onSkip();
       else if (!yesNo) return;
@@ -343,6 +351,15 @@ function AskCard({
           <QuestionPrompt
             key={question.id}
             request={question}
+            renderPreview={(file) => {
+              const kind = getFileCategory(file.path);
+              if (kind !== 'image' && kind !== 'video') return null;
+              return (
+                <Suspense fallback={<Skeleton className="aspect-video w-full rounded-lg" />}>
+                  <WorkPreview projectId={projectId} file={file} />
+                </Suspense>
+              );
+            }}
             onReply={(_id, answers) => onDecide('yes', answers)}
             onReject={() => onDecide('no')}
           />

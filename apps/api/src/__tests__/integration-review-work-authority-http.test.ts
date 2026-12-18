@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { reviewItems, sessionLifecycleCommands } from '@kortix/db';
+import { projectSessions, reviewItems, sessionLifecycleCommands } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { createAutomergeWorld, FAKE_GITHUB_TOKEN, type AutomergeWorld } from './helpers/automerge-world';
@@ -83,4 +83,50 @@ test('an authorized reviewer can still ask a question and approve the same revis
     .where(eq(sessionLifecycleCommands.sessionId, sessionId));
   expect(queued).toHaveLength(2);
   expect(queued.every((row) => row.actorUserId === world.OWNER)).toBe(true);
+});
+
+test('handoff checks prompt access again and transfers decision rights exactly once', async () => {
+  const item = await submit('notes.txt');
+  const url = path + '/' + item.review_item_id;
+  const lookup = () => world.get(url + '?reviewer_ids=' + world.MANAGER, owner);
+  const handoff = () =>
+    world.post(url + '/act', owner, { key: 'transfer', revision: 1, verdict: 'reassign', reviewer_id: world.MANAGER });
+  const share = (visibility: 'private' | 'project') =>
+    db.update(projectSessions).set({ visibility }).where(eq(projectSessions.sessionId, sessionId));
+  try {
+    await share('project');
+    expect(await lookup()).toMatchObject({
+      review_item: { metadata: { work: { eligible_reviewer_ids: [world.MANAGER] } } },
+    });
+    await share('private');
+    expect((await handoff()).status).toBe(403);
+    await share('project');
+    expect((await handoff()).status).toBe(200);
+    expect((await handoff()).status).toBe(200);
+    const detail = await world.get(url, manager);
+    expect(detail).toMatchObject({
+      review_item: {
+        metadata: {
+          work: {
+            can_act: true,
+            reviewer_id: world.MANAGER,
+            events: [
+              { kind: 'submitted' },
+              {
+                kind: 'reassign',
+                actor_id: world.OWNER,
+                previous_reviewer_id: world.OWNER,
+                reviewer_id: world.MANAGER,
+              },
+            ],
+          },
+        },
+      },
+    });
+    const reject = (token: string) => world.post(url + '/act', token, { key: 'deny', revision: 1, verdict: 'reject' });
+    expect((await reject(owner)).status).toBe(403);
+    expect((await reject(manager)).status).toBe(200);
+  } finally {
+    await share('private');
+  }
 });

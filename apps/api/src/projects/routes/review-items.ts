@@ -22,7 +22,7 @@ import { assertMayRunSessionAgent, mayRunSessionAgent } from '../lib/http-sessio
 import { projectCapabilityAllowed } from '../lib/http-project-access';
 import { actOnWork, humanReviewer, presentWork, WorkError, workAction, workAnchor, workSubmission, submitWork, type ReviewWork } from '../review-work';
 import { mayPromptSession } from '../lib/change-request-prompt';
-import { promptableWorkSessions, reviewReadView, reviewOrigin, verifyReviewFiles, evidenceOf } from '../review-work-access';
+import { eligibleReviewers, promptableWorkSessions, reviewReadView, reviewOrigin, verifyReviewFiles, evidenceOf } from '../review-work-access';
 import { isAdaptedId } from '../review-adapters';
 import {
   REVIEW_PAGE_DEFAULT_LIMIT,
@@ -220,6 +220,7 @@ export function registerReviewItemsRoutes(): void {
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string(), reviewItemId: z.string() }),
+        query: z.object({ reviewer_ids: queryText('Check up to 20 comma-separated member IDs for reassignment.') }).passthrough(),
       },
       responses: {
         200: json(z.object({ review_item: AnyObject }), 'Review item'),
@@ -250,6 +251,7 @@ export function registerReviewItemsRoutes(): void {
       );
       if (!item) return c.json({ error: 'Review item not found' }, 404);
       if (item.metadata?.work) {
+        const promptable = await promptableWorkSessions(loaded, view, [item]);
         await presentWork(
           [item],
           await approvalCallerOf(c, loaded, projectId),
@@ -260,8 +262,15 @@ export function registerReviewItemsRoutes(): void {
             projectId,
             PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
           ),
-          await promptableWorkSessions(loaded, view, [item]),
+          promptable,
         );
+        const candidates = c.req.query('reviewer_ids');
+        const work = item.metadata.work as ReviewWork & { can_act?: boolean; eligible_reviewer_ids?: string[] };
+        if (candidates !== undefined && work.can_act && item.origin_session_id && promptable.has(item.origin_session_id)) {
+          const ids = candidates.split(',');
+          if (ids.length > 20 || !ids.every((id) => isUuid(id))) return c.json({ error: 'Invalid reviewers' }, 400);
+          work.eligible_reviewer_ids = await eligibleReviewers(loaded, item.origin_session_id, work, ids);
+        }
       }
       return c.json({ review_item: item });
     },
@@ -444,8 +453,9 @@ export function registerReviewItemsRoutes(): void {
       request: {
         params: z.object({ workspaceId: z.string(), reviewItemId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
-            verdict: z.enum(['approve', 'reject', 'changes', 'answer', 'dismiss', 'comment', 'ask', 'takeover']).openapi({ description: 'Decision on the item.' }),
+            verdict: z.enum(['approve', 'reject', 'changes', 'answer', 'dismiss', 'comment', 'ask', 'takeover', 'reassign']).openapi({ description: 'Decision on the item.' }),
             revision: z.number().int().positive().optional(),
+            reviewer_id: z.string().uuid().optional(),
             key: z.string().optional(),
             anchor: workAnchor.optional(),
             feedback: z.string().optional().openapi({ description: 'Comment or answer text.' }),
@@ -517,7 +527,11 @@ export function registerReviewItemsRoutes(): void {
           }
           const skipRejectionDelivery =
             parsed.data.verdict === 'reject' && (!canPrompt || !(await mayRunSessionAgent(c, loaded, projectId, origin)));
+          const [eligibleReviewerId] = parsed.data.reviewer_id
+            ? await eligibleReviewers(loaded, origin, existing.metadata.work as ReviewWork, [parsed.data.reviewer_id])
+            : [];
           const row = await actOnWork({
+            eligibleReviewerId,
             row: existing,
             actorId,
             input: parsed.data,

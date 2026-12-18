@@ -141,7 +141,7 @@ async function evaluate(
 export async function runWorkReview(row: ReviewWorkRow): Promise<void> {
   if (!row.originSessionId || row.status !== 'needs_you') return;
   const work = row.metadata?.work as ReviewWork;
-  if (!work || work.events.some((e) => e.kind === 'takeover' || e.kind === 'escalate')) return;
+  if (!work || work.events.some((e) => e.kind === 'takeover' || e.kind === 'reassign' || e.kind === 'escalate')) return;
   const config = await settings(row.projectId, row.originSessionId);
   // Automatic executes only source-authorised actions. An output has no implicit auto-accept rule.
   if (config?.rule.mode !== 'agent') return;

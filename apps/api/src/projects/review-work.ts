@@ -18,12 +18,12 @@ const path = z
   .min(1)
   .max(1024)
   .refine((p) => openedPath(p) === p && !/[\\\x00-\x1f]/.test(p));
-const file = z.object({ path, ref: z.string().regex(/^[0-9a-f]{40}$/) }).strict();
+export const reviewFile = z.object({ path, ref: z.string().regex(/^[0-9a-f]{40}$/) }).strict();
 export const workSubmission = z
   .object({
     key,
     next: z.string().trim().min(1).max(2000),
-    files: z.array(file).min(1).max(12),
+    files: z.array(reviewFile).min(1).max(12),
     reviewer_id: z.string().uuid().optional(),
     review_item_id: z.string().uuid().optional(),
     expected_revision: revision.optional(),
@@ -50,11 +50,13 @@ export const workAction = z
   .object({
     key,
     revision,
-    verdict: z.enum(['approve', 'reject', 'changes', 'comment', 'ask', 'takeover']),
+    verdict: z.enum(['approve', 'reject', 'changes', 'comment', 'ask', 'takeover', 'reassign']),
+    reviewer_id: z.string().uuid().optional(),
     feedback: z.string().trim().max(8000).optional(),
     anchor: workAnchor.optional(),
   })
   .strict()
+  .refine((a) => (a.verdict === 'reassign') === !!a.reviewer_id)
   .refine((a) => !['changes', 'comment', 'ask'].includes(a.verdict) || !!a.feedback);
 
 type Submission = z.infer<typeof workSubmission>;
@@ -73,6 +75,7 @@ type Event = {
   files?: Submission['files'];
   next?: string;
   previous_reviewer_id?: string;
+  reviewer_id?: string;
   request: string;
   fingerprint: string;
 };
@@ -266,6 +269,7 @@ type ActionRequest = {
   actorId: string;
   input: WorkAction | { key: string; revision: number; verdict: 'escalate'; feedback?: string; anchor?: never };
   canTakeOver: boolean;
+  eligibleReviewerId?: string;
   skipRejectionDelivery?: boolean;
   agentId?: string;
   agentName?: string;
@@ -276,13 +280,15 @@ export async function actOnWork({
   actorId,
   input,
   canTakeOver,
+  eligibleReviewerId,
   skipRejectionDelivery,
   agentId,
   agentName,
 }: ActionRequest): Promise<ReviewWorkRow> {
   const { verdict, revision, feedback, anchor } = input;
   const request = digest('act', row.reviewItemId, actorId, agentId, input.key);
-  const fingerprint = digest(revision, verdict, feedback, anchor);
+  const target = verdict === 'reassign' ? input.reviewer_id : undefined;
+  const fingerprint = target ? digest(revision, verdict, feedback, anchor, target) : digest(revision, verdict, feedback, anchor);
   return db.transaction(async (tx) => {
     const [current] = await tx
       .select()
@@ -298,10 +304,13 @@ export async function actOnWork({
     if (current.status !== 'needs_you' || revision !== work.revision || !current.originSessionId) {
       throw new WorkError(409, 'This version is no longer open. Refresh Review.');
     }
-    if (agentId && verdict !== 'comment' && work.events.some((e) => e.kind === 'takeover' || e.kind === 'escalate')) {
+    if (agentId && verdict !== 'comment' && work.events.some((e) => e.kind === 'takeover' || e.kind === 'reassign' || e.kind === 'escalate')) {
       throw new WorkError(409, 'A person is handling this review.');
     }
-    if (verdict === 'takeover') {
+    if (verdict === 'reassign') {
+      if (agentId || actorId !== work.reviewer_id || !target || target === actorId || eligibleReviewerId !== target)
+        throw new WorkError(403, 'Choose an eligible reviewer.');
+    } else if (verdict === 'takeover') {
       if (!canTakeOver || agentId || actorId === work.reviewer_id)
         throw new WorkError(403, 'You cannot take over this review.');
     } else if (!agentId && (actorId !== work.reviewer_id || verdict === 'escalate')) {
@@ -325,10 +334,12 @@ export async function actOnWork({
       request,
       fingerprint,
       ...(verdict === 'takeover' && { previous_reviewer_id: work.reviewer_id }),
+      ...(target && { previous_reviewer_id: work.reviewer_id, reviewer_id: target }),
       ...(notify && { delivery: 'pending' as const }),
       ...(blocked && { delivery: 'failed' as const }),
     };
     const updated = append(work, event);
+    if (target) updated.reviewer_id = target;
     if (verdict === 'takeover') updated.reviewer_id = actorId;
     if (notify) {
       const [origin] = await tx

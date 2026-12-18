@@ -1,7 +1,11 @@
 import { reviewItems } from '@kortix/db';
 import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 import type { Context } from 'hono';
-import { PROJECT_ACTIONS } from '../iam/actions';
+import { HTTPException } from 'hono/http-exception';
+import { accountMembersAmong } from '../iam/membership-read';
+import { resolveAndAuthorizeAgentAs } from './lib/agent-access';
+import { deliveredAgent } from './session-lifecycle/delivery-agent-grant';
+import { ACCOUNT_ACTIONS, PROJECT_ACTIONS } from '../iam/actions';
 import { actorForUser } from '../iam/actor';
 import { authorize } from '../iam/authorize';
 import { callerKortixSessionId } from '../middleware/caller-session';
@@ -176,16 +180,20 @@ export async function reviewOrigin(
   }
   const reviewerId = named ?? requester;
   if (!reviewerId) throw new WorkError(400, 'Choose a reviewer.');
+  await checkReviewerAccess(loaded, sessionId, files, reviewerId);
+  return { reviewerId, agent: row.agentName };
+}
+
+async function checkReviewerAccess(loaded: Project, sessionId: string, files: Files, reviewerId: string) {
+  const row = loaded.row;
   const actor = actorForUser(reviewerId, row.accountId);
   const grants = await Promise.all(
     [PROJECT_ACTIONS.PROJECT_REVIEW_ACT, PROJECT_ACTIONS.PROJECT_REVIEW_READ, PROJECT_ACTIONS.PROJECT_FILE_READ].map(
       (action) => authorize(actor, action, { type: 'project', id: row.projectId }),
     ),
   );
-  if (
-    grants.some((g) => !g.allowed) ||
-    !(await loadVisibleSession({ row: loaded.row, userId: reviewerId, actor }, sessionId, null, null))
-  ) {
+  const session = await loadVisibleSession({ row, userId: reviewerId, actor }, sessionId, null, null);
+  if (grants.some((g) => !g.allowed) || !session || sessionIsTombstoned(session.row)) {
     throw new WorkError(403, 'Choose a reviewer who can open this work.');
   }
   const at = await resourceDeniersAtRefs(
@@ -194,5 +202,42 @@ export async function reviewOrigin(
     MAX_REVIEW_REFS,
   );
   if (!readable(files, at)) throw new WorkError(403, 'The reviewer cannot open these files.');
-  return { reviewerId, agent: row.agentName };
+  return { actor, session: session.row };
+}
+
+// A handoff never grants access. Check the entire history and the agent the next response will run.
+export async function eligibleReviewers(loaded: Project, sessionId: string, work: ReviewWork, ids: string[]) {
+  const { row, userId } = loaded;
+  if (
+    !ids.length ||
+    work.reviewer_id !== userId ||
+    !(await authorize(loaded.actor, ACCOUNT_ACTIONS.MEMBER_READ)).allowed
+  )
+    return [];
+  const candidates = await accountMembersAmong(row.accountId, ids);
+  const files = evidenceOf(work);
+  const agent = await deliveredAgent(sessionId, undefined);
+  const eligible: string[] = [];
+  for (const { userId: candidate } of candidates) {
+    if (candidate === userId) continue;
+    try {
+      const { actor, session } = await checkReviewerAccess(loaded, sessionId, files, candidate);
+      if (!(await mayPromptSessions(candidate, row.accountId, [sessionId])).has(sessionId)) continue;
+      await resolveAndAuthorizeAgentAs(
+        actor,
+        undefined,
+        { row, userId: candidate },
+        row.projectId,
+        agent ?? null,
+        session.agentName,
+        'project.session.start',
+        session.spaceId,
+        sessionId,
+      );
+      eligible.push(candidate);
+    } catch (error) {
+      if (!(error instanceof WorkError || (error instanceof HTTPException && error.status === 403))) throw error;
+    }
+  }
+  return eligible;
 }

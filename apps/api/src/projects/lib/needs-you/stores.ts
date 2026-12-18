@@ -6,7 +6,7 @@
  *   filter: not in a private channel the caller is outside of, a session the
  *   caller may open (`visibleAskSessionIds`), and `mayDecideAsk`. A connector
  *   approval takes the resolve route's rule on its own session (`askListable`).
- * - Review: `listInboxItems` with the `needs_you` segment (the GET /review/items
+ * - Review: `openReviewSummaries` with the `needs_you` segment (the GET /review/items
  *   service), which applies `projectReadView`, `changeRequestRowsVisible` and
  *   the per-call verdict. Native items and change requests also need
  *   `project.review.act`, the right the act route asks for.
@@ -35,7 +35,7 @@ import { hiddenSpaceIds } from '../../../shared/space-access';
 import { qualifiedColumn } from '../../../shared/sql-qualified-column';
 import { changeRequestRowsVisible } from '../../change-requests';
 import { changeRequestToReviewItem } from '../../review-adapters';
-import { REVIEW_PAGE_MAX_LIMIT, listInboxItems, reviewRowsVisible, serializeReviewItem, statusesForSegment } from '../../review-items';
+import { openReviewSummaries, reviewRowsVisible, serializeReviewItem, statusesForSegment } from '../../review-items';
 import { type ApprovalCaller, approvalTargetOf, mayResolveApproval } from '../approval-authority';
 import { type AskVisibilityCaller, visibleAskSessionIds } from '../ask-visibility';
 import { describeColleagueAccess } from '../colleague-access';
@@ -375,10 +375,8 @@ export async function readResolvedAsks(caller: NeedsYouCaller, since: Date): Pro
 /** Open Review items the caller may decide: the `needs_you` segment of GET /review/items. */
 export async function readOpenReview(caller: NeedsYouCaller): Promise<SourceItem[]> {
   if (!caller.reviewView) return [];
-  const page = await listInboxItems(caller.projectId, { segment: 'needs_you', limit: REVIEW_PAGE_MAX_LIMIT }, caller.approvalCaller, caller.reviewView);
-  return page.items
-    .filter((item) => caller.reviewAct || item.review_item_id.startsWith('call:'))
-    .map((item) => inboxItem(item, false));
+  const rows = await openReviewSummaries(caller.projectId, caller.approvalCaller, caller.reviewView, caller.reviewAct);
+  return rows.map(row => inboxItem(row, false));
 }
 
 /**

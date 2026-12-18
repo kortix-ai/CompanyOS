@@ -38,10 +38,11 @@ export interface ApiReviewAnchor {
 export interface ApiReviewWorkEvent {
   id: string;
   revision: number;
-  kind: 'submitted' | 'changes' | 'approve' | 'reject' | 'ask' | 'comment' | 'takeover' | 'escalate';
+  kind: 'submitted' | 'changes' | 'approve' | 'reject' | 'ask' | 'comment' | 'takeover' | 'reassign' | 'escalate';
   at: string;
   actor_id: string;
   previous_reviewer_id?: string;
+  reviewer_id?: string;
   agent_id?: string;
   agent_name?: string;
   feedback?: string;
@@ -59,6 +60,7 @@ export interface ApiReviewWork {
   reviewer_id: string;
   can_act?: boolean;
   can_takeover?: boolean;
+  eligible_reviewer_ids?: string[];
   events: ApiReviewWorkEvent[];
 }
 
@@ -74,6 +76,8 @@ export type ReviewWorkSubmission = {
 );
 
 export interface ReviewWorkAction {
+  /** Required only for reassign. */
+  reviewer_id?: string;
   verdict: Exclude<ApiReviewWorkEvent['kind'], 'submitted' | 'escalate'>;
   feedback?: string;
   revision: number;
@@ -195,10 +199,15 @@ export async function getReviewSummary(projectId: string) {
   );
 }
 
-export async function getReviewItem(projectId: string, reviewItemId: string) {
+export async function getReviewItem(
+  projectId: string,
+  reviewItemId: string,
+  options?: { reviewerIds: string[] },
+) {
+  const query = options ? '?reviewer_ids=' + encodeURIComponent(options.reviewerIds.join(',')) : '';
   return unwrap(
     await backendApi.get<{ review_item: ApiReviewItem }>(
-      `/workspaces/${projectId}/review/items/${reviewItemId}`,
+      `/workspaces/${projectId}/review/items/${reviewItemId}${query}`,
     ),
   );
 }

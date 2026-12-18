@@ -89,6 +89,7 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
   document.body.append(host);
   const root = createRoot(host);
   const qc = new QueryClient();
+  let navigation = 0;
   const render = (work: ApiReviewWork, status: 'needs_you' | 'waiting' = 'needs_you') =>
     act(async () =>
       root.render(
@@ -97,6 +98,8 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
             <TestUiHost viewerId="reviewer">
               <WorkReview
                 projectId="project"
+                onPrev={() => navigation--}
+                onNext={() => navigation++}
                 work={work}
                 item={{
                   project: 'Project',
@@ -136,6 +139,15 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
     expect(button('Take over review')).toBeUndefined();
     await render(version(1));
     expect(button('Approve v1')?.disabled).toBe(true);
+    expect(host.querySelector('[data-testid="pill-primary"]')).toBe(button('Approve v1')!);
+    expect(button('Merge')).toBeUndefined();
+    const step = (direction: string) => host.querySelector<HTMLButtonElement>(`[data-testid="pill-${direction}"]`)!;
+    step('next').click();
+    expect(navigation).toBe(1);
+    step('prev').click();
+    expect(navigation).toBe(0);
+    expect(host.querySelector('[title="clip.mp4"] svg')).toBeTruthy();
+    expect(host.querySelector('button[aria-label="Activity"]')).toBeTruthy();
     await play(4.5);
     expect(button('Approve v1')?.disabled).toBe(false);
     await act(async () => button('Request changes')!.click());

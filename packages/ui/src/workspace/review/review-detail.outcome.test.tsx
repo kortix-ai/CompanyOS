@@ -290,11 +290,11 @@ test('the page reads title, properties, then one agent message with the decision
     expect(host.querySelector('[data-pane-part="warnings"]')?.textContent).toBe('The tests did not run');
     const message = host.querySelector('[data-pane-part="message"]')!;
     expect(message.textContent).toContain('Growth agent');
-    // A plain ready change has no question line: the pill already says Merge it.
+    // A plain ready change has no question line: the pill already says Merge.
     expect(host.querySelector('[data-testid="change-question"]')).toBeNull();
     expect(message.textContent).toContain('The pricing page offers yearly billing');
     // The one verb is in the pill; the header holds no verdict.
-    expect(pill(host)).toBe('Merge it');
+    expect(pill(host)).toBe('Merge');
     expect([...host.querySelectorAll('header button')].some((b) => b.textContent === 'Merge')).toBe(false);
   } finally {
     unmount();

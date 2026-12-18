@@ -1,6 +1,6 @@
 'use client';
 
-import { useReviewSessionSummary } from '../../../internal/hooks/use-review-session-summary';
+import { useReviewQueueTotal, useReviewSessionSummary } from '../../../internal/hooks/use-review-session-summary';
 import { GrantRequestsSection } from '../../../access/grant-requests/grant-requests-section';
 import { useTranslations } from '../../../i18n';
 /**
@@ -458,6 +458,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   }
 
   // The Needs you tab's count: review items waiting on the viewer (the server's total, every page).
+  const queueTotal = useReviewQueueTotal(projectId);
   const { totalNeedsYou: needsYouTotal, segmentTotals } = useReviewSessionSummary(projectId, {
     enabled: !!projectId,
   });
@@ -502,7 +503,8 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       loadMore={
         hasNextPage
           ? {
-              onLoadMore: () => void fetchNextPage(),
+              pages: data?.pages.length,
+              onLoadMore: () => void fetchNextPage({ cancelRefetch: false }),
               isLoading: isFetchingNextPage,
               isError: isFetchNextPageError,
             }
@@ -548,7 +550,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       onRecoverChange={recoverChange}
       onOpenSession={openSession}
       lowRiskReadyTotal={lowRiskReadyTotal}
-      needsYouTotal={needsYouTotal == null ? undefined : needsYouTotal + deckAsks.length}
+      needsYouTotal={queueTotal ?? (needsYouTotal + deckAsks.length)}
       segmentTotals={segmentTotals}
       listLowRiskReady={listLowRiskReady}
       onPrefetch={(item) => {

@@ -509,9 +509,15 @@ type ReadView = Pick<ProjectReadView, 'where' | 'allows' | 'refsWhere' | 'refsVi
 // Output discussions belong to the session, including when its creator has left a private channel.
 export function reviewRowsVisible(view: ReadView) {
   const session = view.where(reviewItems.originSessionId);
-  if (!session && !view.workWhere) return undefined;
+  // Pending feedback requires a live destination. Keep completed history intact.
+  const destination = sql`(${reviewItems.status} not in ('needs_you', 'waiting') or exists (
+    select 1 from ${projectSessions} as origin
+    where origin.session_id = ${reviewItems.originSessionId}
+      and origin.project_id = ${reviewItems.projectId}
+      and jsonb_typeof(origin.metadata -> 'deletedAt') is distinct from 'string'
+  ))`;
   return or(
-    and(sql`${reviewItems.metadata} -> 'work' is not null`, session, view.workWhere),
+    and(sql`${reviewItems.metadata} -> 'work' is not null`, destination, session, view.workWhere),
     and(sql`${reviewItems.metadata} -> 'work' is null`, view.where(reviewItems.originSessionId, reviewItems.createdBy)),
   );
 }
@@ -522,6 +528,56 @@ function statusForReviewer(caller: ApprovalCaller) {
     when ${reviewItems.status} = 'needs_you' and ${reviewItems.metadata} -> 'work' is not null
       and ${reviewItems.metadata} #>> '{work,reviewer_id}' is distinct from ${humanReviewer(caller)}::text
       then 'waiting' else ${reviewItems.status} end`;
+}
+
+/**
+ * Open decisions for Needs you. Only read the fields the feed displays.
+ * A badge poll must never walk pages of file previews or schedule risk jobs.
+ * Use the same assignment, branch and session gates as the full inbox.
+ */
+export async function openReviewSummaries(
+  projectId: string,
+  resolveCaller: () => Promise<ApprovalCaller>,
+  view: ReadView,
+  mayAct: boolean,
+) {
+  const caller = await resolveCaller();
+  const [native, changes, calls] = await Promise.all([
+    mayAct ? db.select({
+      review_item_id: reviewItems.reviewItemId,
+      origin_session_id: reviewItems.originSessionId,
+      title: reviewItems.title,
+      summary: sql<string>`left(${reviewItems.summary}, 300)`,
+      created: reviewItems.createdAt,
+    }).from(reviewItems).where(and(
+      eq(reviewItems.projectId, projectId),
+      inArray(statusForReviewer(caller), statusesForSegment('needs_you')),
+      reviewRowsVisible(view),
+    )) : [],
+    mayAct ? db.select({
+      id: changeRequests.crId,
+      origin_session_id: changeRequests.originSessionId,
+      title: changeRequests.title,
+      description: sql<string | null>`left(${changeRequests.description}, 300)`,
+      created: changeRequests.createdAt,
+    }).from(changeRequests).where(and(
+      eq(changeRequests.projectId, projectId),
+      inArray(changeRequests.status, changeRequestStatusesForSegment('needs_you')),
+      changeRequestRowsVisible(view),
+    )) : [],
+    pendingConnectorCalls(projectId, view),
+  ]);
+  const verdict = await connectorCallVerdicts(calls, async () => caller);
+  return [
+    ...native.map(({ created, ...row }) => ({
+      ...row, detail: null, created_at: created.toISOString(), acted_at: null,
+    })),
+    ...changes.map(({ id, description, created, ...row }) => ({
+      ...row, review_item_id: `cr:${id}`, summary: '', detail: { description },
+      created_at: created.toISOString(), acted_at: null,
+    })),
+    ...calls.filter(call => verdict(call)?.canResolve).map(call => connectorCallToReviewItem(call, verdict(call))),
+  ];
 }
 
 /** One page of the project's inbox for the caller (`GET /review/items`). */

@@ -331,6 +331,26 @@ export function settingsSectionHref(
   return `/workspaces/${projectId}/settings${query ? `?${query}` : ''}`;
 }
 
+/**
+ * The URL the account hub pushes for `href` (a Project admin URL,
+ * `/workspaces/<id>/admin/<section>`) while `pathname` is the settings page
+ * (`simple_workspace`): the page that hosts the section, on its tab. Pushing
+ * the section URL first rendered it, then redirected, and the page frame
+ * blanked between the two (a move inside the Identity wizard flashed an empty
+ * pane). Off the settings page, for a folded section, or for any other href:
+ * `href` unchanged.
+ */
+export function settingsPageHrefForHubHref(pathname: string | null, projectId: string, href: string): string {
+  if (!isSimpleSettingsPath(pathname)) return href;
+  const url = new URL(href, 'http://hub.invalid');
+  const section = url.pathname.match(new RegExp(`^/workspaces/${projectId}/(?:admin|settings)/([^/]+)$`))?.[1];
+  if (!section) return href;
+  const target = resolveSettingsTarget(section, url.searchParams.get('tab'));
+  if (!target || target.anchor) return href;
+  const extra = Object.fromEntries([...url.searchParams.entries()].filter(([key]) => key !== 'tab'));
+  return settingsPageHref(projectId, target.page, target.tab, extra);
+}
+
 /** True for a `/workspaces/<id>/settings` page. The locale prefix the host may not strip is tolerated. */
 export function isSimpleSettingsPath(pathname: string | null | undefined): boolean {
   return !!pathname && /\/(?:workspaces|projects)\/[^/]+\/settings(?:[/?#]|$)/.test(pathname);

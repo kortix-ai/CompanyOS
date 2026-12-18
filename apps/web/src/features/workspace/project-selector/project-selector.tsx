@@ -86,6 +86,16 @@ export interface ProjectSelectorViewProps {
   creating?: boolean;
 }
 
+// Include portaled menus without installing a body:has(...) wildcard that
+// restyles the transcript on stream updates. Leave focus rings intact.
+const CHOOSER_SHADOWS_CSS = `
+  body *, body *::before, body *::after {
+    --tw-shadow: 0 0 #0000 !important;
+    --tw-inset-shadow: 0 0 #0000 !important;
+    --tw-drop-shadow: drop-shadow(0 0 #0000) !important;
+  }
+`;
+
 export function ProjectSelectorView(props: ProjectSelectorViewProps) {
   const t = useTranslations('workspaces.chooser');
   const { email, loading, loadFailed, workspaces, invites, avatarUrl } = props;
@@ -117,16 +127,7 @@ export function ProjectSelectorView(props: ProjectSelectorViewProps) {
       // The create form takes the column width `/workspaces/new` gives it.
       className={cn('mx-auto flex min-h-svh w-full flex-col px-6 py-20', showCreateForm ? 'max-w-md' : 'max-w-lg')}
     >
-      {/* Include portaled menus, but only install this rule while the chooser is
-          mounted. A global body:has(...) wildcard restyles the whole transcript
-          on unrelated stream updates. Leave focus rings intact. */}
-      <style>{`
-        body *, body *::before, body *::after {
-          --tw-shadow: 0 0 #0000 !important;
-          --tw-inset-shadow: 0 0 #0000 !important;
-          --tw-drop-shadow: drop-shadow(0 0 #0000) !important;
-        }
-      `}</style>
+      <style>{CHOOSER_SHADOWS_CSS}</style>
       <AccountTopBar
         email={email}
         name={props.name}

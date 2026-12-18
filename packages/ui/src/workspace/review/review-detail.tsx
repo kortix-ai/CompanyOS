@@ -1,5 +1,6 @@
 'use client';
 
+import { reviewArtifactUrl, ReviewArtifact } from './review-artifact';
 import { createPortal } from 'react-dom';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { useTranslations } from '../../i18n';
@@ -218,6 +219,7 @@ function ChangeBody({
   nothingToMerge,
   mergeLine,
   talk,
+  embedded = false,
 }: {
   item: Extract<ReviewItem, { kind: 'change' }>;
   actions: ReviewActions;
@@ -226,6 +228,7 @@ function ChangeBody({
   /** How the merge landed, for a merged change ("Merged into main"). */
   mergeLine: string | null;
   talk?: ChangeTalk;
+  embedded?: boolean;
 }) {
   const tComments = useTranslations('hardcodedUi.reviewV2.comments');
   const comments = useOutputComments();
@@ -520,7 +523,7 @@ function ChangeBody({
           <div data-pane-part="changes">{diffNode}</div>
         ) : null}
 
-        {previewUrl ? (
+        {previewUrl && !embedded ? (
           <a
             href={previewUrl}
             target="_blank"
@@ -1790,6 +1793,7 @@ export function ReviewDetail({
                 : mergeNote(item.detail, (key, values) => tChange(key as never, values as never));
 
   const change = item.kind === 'change' ? item : null;
+  const artifactUrl = change && reviewArtifactUrl(change.detail.previewUrl, composerProjectId);
   const versioned = item.kind === 'output' && item.detail.work;
 
   // ── Review v2: reply, choices, risk, Dismiss with a reason ──
@@ -2060,7 +2064,7 @@ export function ReviewDetail({
   );
 
   return (
-    <article className="flex min-h-full w-full flex-col">
+    <article className={cn('flex w-full flex-col', artifactUrl ? 'h-full min-h-0' : 'min-h-full')}>
       {/* The bar: back, where this is, then previous / next and the quiet
           actions. Verdicts live in the pill at the bottom. */}
       {barTarget ? createPortal(bar, barTarget) : bar}
@@ -2068,54 +2072,62 @@ export function ReviewDetail({
       {versioned && item.kind === 'output' ? (
         <WorkReview key={item.id} item={item} projectId={composerProjectId} work={versioned} onPrev={onPrev} onNext={onNext} />
       ) : (
-      <div className="mx-auto w-full max-w-2xl px-6 pt-8 pb-12">
-        <div className="space-y-3">
-          <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
-            {item.title}
-          </h1>
-          {change ? (
-            <ChangeProperties item={shownChange ?? change} mergeLine={merged} onSetRisk={setRisk} conflicted={conflicts.length > 0} />
-          ) : (
-            <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-              <AgentMark slug={item.agent} hint={false} />
-              <span className="text-foreground font-medium">{item.agent}</span>
-              <span>{formatItemAgeLong(item.createdAt)}</span>
+        <ReviewArtifact
+          key={artifactUrl || item.id}
+          url={artifactUrl}
+          risk={change ? <RiskMenu item={shownChange ?? change} onSetRisk={setRisk} /> : null}
+        >
+          <div className="mx-auto w-full max-w-2xl px-6 pt-8 pb-12">
+            <div className="space-y-3">
+              <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
+                {item.title}
+              </h1>
+              {change ? (
+                <ChangeProperties item={shownChange ?? change} mergeLine={merged} onSetRisk={setRisk} conflicted={conflicts.length > 0} />
+              ) : (
+                <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+                  <AgentMark slug={item.agent} hint={false} />
+                  <span className="text-foreground font-medium">{item.agent}</span>
+                  <span>{formatItemAgeLong(item.createdAt)}</span>
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
-        <div className="mt-8 space-y-6">
-          {composing && secondaryLabel && item.kind !== 'approval' && (
-            <ChangesComposer
-              item={item}
-              actions={actions}
-              onCancel={() => setComposing(false)}
-              onSent={onResolved}
-            />
-          )}
-          {change ? (
-            <>
-              {record ? <ChangeRequestOutcomeNote cr={record} /> : null}
-              <ChangeBody
-                item={change}
-                actions={actions}
-                conflicts={conflicts}
-                nothingToMerge={nothingToMerge}
-                mergeLine={change.detail.revertedAt ? null : merged}
-                talk={talk}
-              />
-            </>
-          ) : (
-            <div className="space-y-4">
-              <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />
+            <div className="mt-8 space-y-6">
+              {composing && secondaryLabel && item.kind !== 'approval' && (
+                <ChangesComposer
+                  item={item}
+                  actions={actions}
+                  onCancel={() => setComposing(false)}
+                  onSent={onResolved}
+                />
+              )}
+              {change ? (
+                <>
+                  {record ? <ChangeRequestOutcomeNote cr={record} /> : null}
+                  <ChangeBody
+                    item={change}
+                    actions={actions}
+                    conflicts={conflicts}
+                    nothingToMerge={nothingToMerge}
+                    mergeLine={change.detail.revertedAt ? null : merged}
+                    embedded={!!artifactUrl}
+                    talk={talk}
+                  />
+                </>
+              ) : (
+                <div className="space-y-4">
+                  <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+        </ReviewArtifact>
       )}
 
       {change ? (
         <ReviewActionPill
+          docked={!!artifactUrl}
           primary={primary}
           onReply={replyAvailable ? openReply : undefined}
           dismiss={

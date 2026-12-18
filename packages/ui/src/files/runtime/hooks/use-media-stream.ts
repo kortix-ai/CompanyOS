@@ -16,6 +16,7 @@ import { sandboxWakingRefetchInterval } from '../../../internal/files/file-read-
 import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
 import { useWorkspaceVolumeSource } from '../../../internal/files/session-workspace-volume';
 import type { MediaStreamResult } from '../../viewer/file-source';
+import { useFilesScope } from './use-files-scope';
 import { useServerHealth } from './use-server-health';
 import { useUiHostConfig } from '../../../providers/ui-provider';
 
@@ -34,7 +35,8 @@ const COOKIE_REFRESH_MS = 5 * 60_000;
  * it; the configured backend, not the runtime URL, decides where it may go.
  *
  * The address carries the file's revision (the daemon's metadata ETag: inode,
- * size, modification time). The revision query sits under the file's Blob key,
+ * size, modification time). The revision query sits under the file's Blob key
+ * (its `useFilesScope` scope, as every reader and refresh keys it),
  * so every refresh of the file (the viewer's and the card's Refresh,
  * `file.edited`, a write) re-reads it, and the player reloads only when that
  * revision changed. A refresh that finds the file gone (404) ends the stream.
@@ -53,6 +55,7 @@ const COOKIE_REFRESH_MS = 5 * 60_000;
  */
 export function useMediaStream(filePath: string | null): MediaStreamResult {
   const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const scope = useFilesScope();
   const { parked } = useServerHealth();
   const path = filePath && !isSessionAttachmentRef(filePath) && !sessionDriveMountPath(filePath) ? filePath : null;
   const legacy = useWorkspaceVolumeSource(parked, path) === 'other';
@@ -71,7 +74,7 @@ export function useMediaStream(filePath: string | null): MediaStreamResult {
     retry: false,
   });
   const revision = useQuery({
-    queryKey: [...binaryBlobKeys.file(serverUrl, filePath ?? ''), 'stream-revision'],
+    queryKey: [...binaryBlobKeys.file(scope, filePath ?? ''), 'stream-revision', serverUrl],
     queryFn: ({ signal }) => fileRawRevision(filePath ?? '', serverUrl, signal),
     enabled: wanted,
     staleTime: 30_000,

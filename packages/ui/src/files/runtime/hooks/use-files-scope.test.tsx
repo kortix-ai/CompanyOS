@@ -1,18 +1,21 @@
 /**
- * The workspace file queries are cached under the bound runtime, else under the
- * session whose Workspace Volume the file client reads. With no runtime bound,
- * every session shared one empty scope, and opening session B showed session A's
- * cached bytes for the same path without reading B.
+ * The workspace file queries are cached under the open session whose workspace
+ * the file client reads, else under the runtime. Keyed by the runtime first,
+ * every session shared one scope (the empty one, or the default sandbox URL a
+ * self-hosted deployment resolves with no runtime bound, or a stale runtime),
+ * and opening session B showed session A's cached bytes for the same path
+ * without reading B.
  */
 import { afterEach, expect, mock, test } from 'bun:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 const reads: string[] = [];
+let runtimeUrl = '';
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdkReact,
-  useRuntimeStore: (pick: (s: { getActiveServerUrl: () => string }) => string) => pick({ getActiveServerUrl: () => '' }),
+  useRuntimeStore: (pick: (s: { getActiveServerUrl: () => string }) => string) => pick({ getActiveServerUrl: () => runtimeUrl }),
 }));
 const { sessionFilesScope, setSessionDriveFilesScope } = await import('../../../internal/files/session-drive-files');
 mock.module('../../../internal/files/runtime-files', () => ({
@@ -23,12 +26,21 @@ mock.module('../../../internal/files/runtime-files', () => ({
   },
 }));
 const { useFileContent } = await import('./use-file-content');
+const { filesScopeKey } = await import('./use-files-scope');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReactTestRenderer | null = null;
-afterEach(() => act(() => root?.unmount()));
+afterEach(() => {
+  act(() => root?.unmount());
+  reads.length = 0;
+  runtimeUrl = '';
+});
 
-test('no runtime bound: switching from session A to B reads B, never answers with A’s cached bytes', async () => {
+test.each([
+  ['no runtime bound', ''],
+  ['the default sandbox URL (self-hosted, no runtime bound)', 'http://localhost:8008/v1/p/kortix-sandbox/8000'],
+])('%s: switching from session A to B reads B, never answers with A’s cached bytes', async (_, url) => {
+  runtimeUrl = url;
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const seen: Array<string | undefined> = [];
   function Probe() {
@@ -51,4 +63,11 @@ test('no runtime bound: switching from session A to B reads B, never answers wit
   undo();
   expect(reads).toEqual(['A /workspace/notes.md', 'B /workspace/notes.md']);
   expect(seen.filter(Boolean).at(-1)).toBe('bytes of B');
+});
+
+test('outside a session the scope is the runtime, so runtime-keyed reads and invalidations still match', () => {
+  expect(filesScopeKey('https://runtime-1', '')).toBe('https://runtime-1');
+  expect(filesScopeKey('', '')).toBe('');
+  expect(filesScopeKey('https://runtime-1', 'p1/A')).toBe(filesScopeKey('', 'p1/A'));
+  expect(filesScopeKey('https://runtime-1', 'p1/A')).not.toBe(filesScopeKey('https://runtime-1', 'p1/B'));
 });

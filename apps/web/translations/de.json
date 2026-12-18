@@ -29591,13 +29591,13 @@
         "label": "Manager",
         "blurb": "Anpassen und alles darin: jeder Agent, jede Fähigkeit, jeder Konnektor, jedes Geheimnis und jeder Trigger.",
         "agents": "Kann Agenten erstellen und ändern.",
-        "agentsFolder": "Die Rolle Manager kann Agenten erstellen und ändern. Der Zugriff auf den Ordner Agenten in Dateien kann das einschränken."
+        "agentsFolder": "Die Rolle Manager kann Agenten erstellen und ändern. Der Zugriff auf den Ordner Agents in Dateien kann das einschränken."
       },
       "member": {
         "label": "Mitglied",
         "blurb": "Arbeitet in Sitzungen mit den Agenten, die ihm freigegeben sind.",
         "agents": "Kann keine Agenten erstellen. Wähle Manager, um es zu erlauben.",
-        "agentsFolder": "Die Rolle Mitglied kann keine Agenten erstellen. Zugriff auf den Ordner Agenten in Dateien, eine eigene Rolle oder Gruppe kann es trotzdem erlauben."
+        "agentsFolder": "Die Rolle Mitglied kann keine Agenten erstellen. Zugriff auf den Ordner Agents in Dateien, eine eigene Rolle oder Gruppe kann es trotzdem erlauben."
       }
     },
     "invite": {

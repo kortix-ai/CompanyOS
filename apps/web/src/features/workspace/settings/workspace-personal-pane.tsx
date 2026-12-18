@@ -11,6 +11,7 @@ import { SkeletonText } from '@kortix/ui/skeleton';
 
 import { useTranslations as useI18nTranslations } from '@/i18n/use-translations';
 import { SettingsTabPane } from './settings-panel-body';
+import { AppearanceBeforeDensityContext } from './tabs/appearance-slot';
 
 /** The Preferences rows (Language, Reduce motion) under Appearance: one chunk, loaded with the page. */
 const PreferencesRows = lazy(() =>
@@ -53,24 +54,28 @@ export function WorkspacePersonalPane({
   if (!item) return null;
   return (
     <SettingsRailCopyProvider groups={groups} chrome={chrome}>
-      <SettingsTabPane item={item} projectId={projectId} accountId={accountId} />
-      {/* Appearance closes with the Preferences rows (Language, Reduce motion):
-          the settings page has no Preferences row, and no keyboard shortcuts. */}
-      {tab === 'appearance' ? (
-        <div className="mx-auto mt-8 w-full max-w-2xl">
-          <Suspense
-            fallback={
-              // The rows' frame: their heading, then three keyline rows.
-              <div className="space-y-3" aria-hidden>
-                <SkeletonText className="text-sm" barClassName="w-36" />
-                <SettingsRowsSkeleton rows={3} />
-              </div>
-            }
-          >
-            <PreferencesRows />
-          </Suspense>
-        </div>
-      ) : null}
+      {/* Appearance carries the Preferences rows (Language, Reduce motion) above
+          Conversation density: the settings page has no Preferences row, and no
+          keyboard shortcuts. */}
+      <AppearanceBeforeDensityContext.Provider
+        value={
+          tab === 'appearance' ? (
+            <Suspense
+              fallback={
+                // The rows' frame: their heading, then three keyline rows.
+                <div className="space-y-3" aria-hidden>
+                  <SkeletonText className="text-sm" barClassName="w-36" />
+                  <SettingsRowsSkeleton rows={3} />
+                </div>
+              }
+            >
+              <PreferencesRows />
+            </Suspense>
+          ) : null
+        }
+      >
+        <SettingsTabPane item={item} projectId={projectId} accountId={accountId} />
+      </AppearanceBeforeDensityContext.Provider>
     </SettingsRailCopyProvider>
   );
 }

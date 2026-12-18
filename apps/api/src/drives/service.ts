@@ -93,7 +93,7 @@ import { DRIVE_COPIES_METADATA_KEY, type OwnPicks, type RecordedDriveCopies, rec
 import { type ReachScope, OUTSIDE_SENDER_SOURCES, REACHED_BY_OTHERS, STARTER_DEPTH, STARTER_OF, markReachedSessions, reachScopeCte, sessionReachLockKey } from './session-reach';
 
 export { SESSION_REACH_LOCK } from './session-reach';
-import { dropFolderGrantsLeftBehind, moveFolderGrants } from './queries';
+import { moveFolderGrants } from './queries';
 import {
   PROJECT_FOLDER_DIR,
   PROJECT_FOLDER_MEMORY_PATH,
@@ -3229,28 +3229,36 @@ export async function enforceProjectMounts(drive: DriveRow): Promise<number> {
 }
 
 /**
- * Remove the sharing a move or a delete left on `path` or below it: rows
- * added while it ran, after the route read the sharing it takes along
- * (AD98). Answers how many went; each is logged.
+ * AD98: with `on`, one sharing change at a time on the drive: `run` holds a
+ * per-drive transaction lock. With `path_access` on, once the import made
+ * `/Project`, every share and every move or delete that touches `/Project`
+ * runs in it. A move or a delete then reads the sharing it takes along,
+ * changes storage and moves or removes those rows with no share in between:
+ * no share lands on a path the folder left, and no row is swept. A failure in
+ * `run` (a share's 404) rolls its grant writes back.
  */
-export async function removeSharingLeftOn(drive: DriveRow, path: string): Promise<number> {
-  const dropped = await dropFolderGrantsLeftBehind(drive, path);
-  if (dropped > 0) logger.warn('[drives] sharing added while its folder moved or was deleted is removed: it stays on no path the folder left', { driveId: drive.driveId, path, dropped });
-  return dropped;
+export async function oneSharingChangeAtATime<T>(drive: DriveRow, on: boolean, run: () => Promise<T>): Promise<T> {
+  if (!on) return run();
+  return withDbTransaction(async () => {
+    await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`drive-sharing:${drive.driveId}`}, 0))`);
+    return run();
+  });
+}
+
+/** Move a folder or file in storage, then the sharing on it. True when a grant moved. */
+export async function moveFolderAndSharing(drive: DriveRow, from: string, to: string, missing: () => void): Promise<boolean> {
+  await readDriveVolume(drive, (volume) => moveVolumeFile(volume, from, to), missing);
+  return moveFolderGrants(drive, from, to);
 }
 
 /**
- * Move a folder or file and the sharing on it (the Drive move route and a
- * channel rename). Running sessions pick up a moved share at once. `missing`
- * answers a drive with no storage yet. `carrySharing: false`: the mover may
- * not carry sharing to `to`, so a share added on `from` during the move is
- * removed, never moved (`dropFolderGrantsLeftBehind`). Returns the sessions
- * not in line yet (see {@link enforceProjectMounts}).
+ * Move a folder or file and the sharing on it (a channel rename, a Space
+ * folder). Running sessions pick up a moved share at once. `missing`
+ * answers a drive with no storage yet. Returns the sessions not in line yet
+ * (see {@link enforceProjectMounts}).
  */
-export async function moveDriveFolder(drive: DriveRow, from: string, to: string, missing: () => void, opts: { carrySharing?: boolean } = {}): Promise<number> {
-  await readDriveVolume(drive, (volume) => moveVolumeFile(volume, from, to), missing);
-  if (opts.carrySharing === false) return (await removeSharingLeftOn(drive, from)) ? enforceProjectMounts(drive) : 0;
-  return (await moveFolderGrants(drive, from, to)) ? enforceProjectMounts(drive) : 0;
+export async function moveDriveFolder(drive: DriveRow, from: string, to: string, missing: () => void): Promise<number> {
+  return (await moveFolderAndSharing(drive, from, to, missing)) ? enforceProjectMounts(drive) : 0;
 }
 
 // ─── The notes file agents read ────────────────────────────────────────────

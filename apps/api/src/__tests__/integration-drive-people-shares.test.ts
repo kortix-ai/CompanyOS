@@ -563,18 +563,16 @@ describe('path_access on: /Project is shared like any Files folder (decision AD9
     expect((await d.access(reader.token, '/Project/x/plain')).json.access).toBe('write');
   });
 
-  /** Runs `during` once when storage receives the request `matches` names: before it lands (`before`), or after. */
-  async function whileStorage(matches: (url: string, init?: RequestInit) => boolean, when: 'before' | 'after', during: () => Promise<unknown>, run: () => Promise<unknown>) {
+  /** Runs `during` once when storage receives the request `matches` names, before it lands. */
+  async function whileStorage(matches: (url: string, init?: RequestInit) => boolean, during: () => Promise<unknown>, run: () => Promise<unknown>) {
     const storage = globalThis.fetch;
     let raced = false;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
       if (raced || !matches(url, init)) return storage(input, init);
       raced = true;
-      if (when === 'before') await during();
-      const answer = await storage(input, init);
-      if (when === 'after') await during();
-      return answer;
+      await during();
+      return storage(input, init);
     }) as typeof fetch;
     try {
       await run();
@@ -606,53 +604,80 @@ describe('path_access on: /Project is shared like any Files folder (decision AD9
     expect((await folderShares(w)).map((r) => [r.who, r.path])).toEqual([[`project:${w.projectId}`, '/Project/x']]);
   });
 
-  test('a share added on a folder while a writer moves it inside /Project does not follow it: written before the rename it is removed, asked after it answers 404', async () => {
+  /** Advisory lock waits in this suite's database: a share that waits on its drive's sharing lock shows here. */
+  async function sharingLockWaits(): Promise<number> {
+    const rows = (await db.execute(
+      sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`,
+    )) as unknown as Array<{ n: number }>;
+    return rows[0]?.n ?? 0;
+  }
+
+  /**
+   * Starts `share` once storage receives the request `matches` names, and lets storage answer once the share
+   * waits on the drive's sharing lock (`waited`) or has answered. The share starts from this test's context,
+   * never from inside the move's or the delete's transaction.
+   */
+  async function shareWhileStorage(matches: (url: string, init?: RequestInit) => boolean, share: () => Promise<{ status: number }>, run: () => Promise<unknown>) {
+    let start!: () => void;
+    const answer = new Promise<void>((resolve) => (start = resolve)).then(share);
+    let answered = false;
+    void answer.then(() => (answered = true));
+    let waited = false;
+    await whileStorage(
+      matches,
+      async () => {
+        start();
+        const until = Date.now() + 10_000;
+        while (!answered && !waited && Date.now() < until) waited = (await sharingLockWaits()) > 0;
+      },
+      run,
+    );
+    return { waited, status: (await answer).status };
+  }
+
+  test('a share asked while a writer moves a folder into or inside /Project waits for the move: it never follows the folder in, and one on the path it left in /Project answers 404', async () => {
     const { w, driveId, reader } = await projectFolderWorkspace();
     const d = on(driveId);
-    const drive = (await getDrive(driveId))!;
     const other = await person(w);
+    expect((await d.share(w.token, '/Research', 'user', reader.userId, 'write')).status).toBe(200);
     expect((await d.share(w.token, '/Project/x', 'user', reader.userId, 'write')).status).toBe(200);
-    for (const sub of ['sub', 'late']) expect((await d.write(reader.token, `/Project/x/${sub}/a.md`)).status).toBe(200);
-    // Written between the route's check and the rename: the grant sweep after the rename removes it.
-    await whileStorage(
+    expect((await d.write(reader.token, '/Research/plain/a.md')).status).toBe(200);
+    expect((await d.write(reader.token, '/Project/x/sub/a.md')).status).toBe(200);
+    // From outside: the share waits, then lands on the path the folder left, where a share needs no folder.
+    const into = await shareWhileStorage(
+      movesFrom('/Research/plain'),
+      () => d.share(w.token, '/Research/plain', 'user', other.userId, 'manage'),
+      async () => expect((await d.move(reader.token, '/Research/plain', '/Project/x/plain')).status).toBe(200),
+    );
+    // Inside: the share waits, then finds no folder there.
+    const inside = await shareWhileStorage(
       movesFrom('/Project/x/sub'),
-      'before',
-      () => setFolderGrant({ drive, path: '/Project/x/sub', principal: { type: 'user', id: other.userId }, level: 'manage', grantedBy: w.owner, source: 'manual' }),
+      () => d.share(w.token, '/Project/x/sub', 'user', other.userId, 'manage'),
       async () => expect((await d.move(reader.token, '/Project/x/sub', '/Project/x/sub2')).status).toBe(200),
     );
-    // Asked after the rename, before the sweep: the share finds no folder, takes its grant back and answers 404.
-    let late = 0;
-    await whileStorage(
-      movesFrom('/Project/x/late'),
-      'after',
-      async () => (late = (await d.share(w.token, '/Project/x/late', 'user', other.userId, 'manage')).status),
-      async () => expect((await d.move(reader.token, '/Project/x/late', '/Project/x/late2')).status).toBe(200),
-    );
-    expect(late).toBe(404);
-    expect((await folderShares(w)).map((r) => [r.who, r.path])).toEqual([[`user:${reader.userId}`, '/Project/x']]);
+    expect([into, inside]).toEqual([
+      { waited: true, status: 200 },
+      { waited: true, status: 404 },
+    ]);
+    expect((await folderShares(w)).map((r) => [r.who, r.path]).sort()).toEqual([
+      [`user:${other.userId}`, '/Research/plain'],
+      [`user:${reader.userId}`, '/Project/x'],
+      [`user:${reader.userId}`, '/Research'],
+    ]);
   });
 
-  test('a share added on a folder while it is deleted in /Project goes with it: written before storage removes it, or asked after', async () => {
+  test('a share asked while a folder in /Project is deleted waits for the delete, then answers 404: nothing stays on the path', async () => {
     const { w, driveId, reader } = await projectFolderWorkspace();
     const d = on(driveId);
-    const drive = (await getDrive(driveId))!;
     const other = await person(w);
     expect((await d.share(w.token, '/Project/x', 'user', reader.userId, 'write')).status).toBe(200);
-    for (const sub of ['gone', 'late']) expect((await d.write(reader.token, `/Project/x/${sub}/a.md`)).status).toBe(200);
-    await whileStorage(
+    expect((await d.write(reader.token, '/Project/x/gone/a.md')).status).toBe(200);
+    const late = await shareWhileStorage(
       deletes('/Project/x/gone'),
-      'before',
-      () => setFolderGrant({ drive, path: '/Project/x/gone', principal: { type: 'user', id: other.userId }, level: 'read', grantedBy: w.owner, source: 'manual' }),
+      () => d.share(w.token, '/Project/x/gone', 'user', other.userId, 'read'),
       async () => expect((await d.remove(reader.token, '/Project/x/gone')).status).toBe(204),
     );
-    let late = 0;
-    await whileStorage(
-      deletes('/Project/x/late'),
-      'after',
-      async () => (late = (await d.share(w.token, '/Project/x/late', 'user', other.userId, 'read')).status),
-      async () => expect((await d.remove(reader.token, '/Project/x/late')).status).toBe(204),
-    );
-    expect(late).toBe(404);
+    expect(late).toEqual({ waited: true, status: 404 });
     expect((await folderShares(w)).map((r) => [r.who, r.path])).toEqual([[`user:${reader.userId}`, '/Project/x']]);
   });
 

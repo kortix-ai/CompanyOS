@@ -135,12 +135,12 @@ import {
   type FolderListRow,
   listFolderGrants,
   listFolderListRows,
-  moveDriveFolder,
+  moveFolderAndSharing,
+  oneSharingChangeAtATime,
   openConflictRows,
   readDriveVolume,
   removeFolderGrant,
   removeFolderListRowsUnder,
-  removeSharingLeftOn,
   type SessionFacts,
   planSessionDrives,
   projectPrivateChannelFolders,
@@ -1631,9 +1631,10 @@ drivesApp.openapi(
  * The stored grants at `path` and below, for a move or a delete, which takes
  * them along. With `path_access` on they are read here, the shares with
  * people included, for every caller: a session's caller or a session-bound
- * key holds only the grants that reach it (AD12), and a move into the
- * project folder removes the rows this read did not see as added while it
- * ran (`moveDriveFolder`). So a caller that may only write a folder does not
+ * key holds only the grants that reach it (AD12). Read under the drive's
+ * sharing lock when the move or the delete touches `/Project`
+ * (`oneSharingChangeAtATime`), so no share comes between this read and the
+ * rows the move takes along. A caller that may only write a folder does not
  * move or delete one a person shared with another.
  */
 async function grantsUnder(caller: Caller, path: string): Promise<FolderGrant[]> {
@@ -1650,7 +1651,8 @@ async function grantsUnder(caller: Caller, path: string): Promise<FolderGrant[]>
  */
 async function sharingTakenAlong(c: DriveContext, caller: Caller, path: string): Promise<{ shared: FolderGrant[]; listed: boolean }> {
   const shared = await grantsUnder(caller, path);
-  const listed = caller.listRows.some((r) => pathWithinFolder(r.path, path));
+  const listRows = caller.subject.pathAccess ? await listFolderListRows(caller.drive) : caller.listRows;
+  const listed = listRows.some((r) => pathWithinFolder(r.path, path));
   if (listed || shared.some((g) => g.source !== 'system')) {
     need(caller, path, 'manage');
     await refuseSessionFileShare(c, caller);
@@ -1669,7 +1671,7 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Move or rename a file or folder',
     description:
-      'Refuses to overwrite: an existing destination answers 409. A folder’s sharing moves with it, a "Can list" row included: a shared folder needs manage (403 otherwise) and never moves into the project folder (`/Project`) while `path_access` is off: 409 `project_folder_not_shareable`. With `path_access` on, it moves there only for a caller who manages the destination, as a share there asks (403 `share_needs_manage`), and never under an act-as grant (403 `impersonation_invalid`). ' +
+      'Refuses to overwrite: an existing destination answers 409. A folder’s sharing moves with it, a "Can list" row included: a shared folder needs manage (403 otherwise) and never moves into the project folder (`/Project`) while `path_access` is off: 409 `project_folder_not_shareable`. With `path_access` on, it moves there only for a caller who manages the destination, as a share there asks (403 `share_needs_manage`), and never under an act-as grant (403 `impersonation_invalid`). A share asked on the drive while a move that touches `/Project` runs waits for it. ' +
       '`/Project`, `/Project/Memory` and `/Project/Apps` are never moved or renamed once the project folder import made them (400).' +
       CONFIG_TREE_DOC,
     ...auth,
@@ -1709,27 +1711,30 @@ drivesApp.openapi(
       const stat = await withStorage(() => readDriveVolume(caller.drive, (volume) => statVolumeFile(volume, from), notFound));
       if (stat.type !== 'dir') fail(400, 'Put files in a folder');
     }
-    const { shared, listed } = await sharingTakenAlong(c, caller, from);
-    // Its sharing moves with it. Into the project folder, it takes the authority the share routes ask there:
-    // a 409 while `path_access` is off (no stored grant lands there), manage with it on (AD98), never only write.
     const intoProject = await projectFolderOwnsPath(caller.drive.projectId!, to);
-    if ((shared.length > 0 || listed) && intoProject) {
-      if (!caller.subject.pathAccess) {
-        fail(
-          409,
-          `${from} is shared, and nothing in ${PROJECT_FOLDER_DIR} is shared: who reaches it follows repository access. Stop sharing ${from} first, or move it elsewhere.`,
-          PROJECT_FOLDER_NOT_SHAREABLE,
-        );
-      }
-      // Act-as writes no lasting sharing (the access routes are refused, shared/impersonation.ts): it carries none into /Project either.
-      if (getImpersonationContext()) throw impersonationDeniedError();
-      need(caller, to, 'manage');
-    }
-    // The check above read the sharing before the move. With `path_access` on, a share added on `from` since then follows
-    // the folder into the project folder only for a caller who manages `to`, never under act-as; otherwise it is removed.
-    // With it off, every row moves as before: a stored grant in the project folder counts for nothing then.
-    const carrySharing = !intoProject || !caller.subject.pathAccess || (!getImpersonationContext() && levelAt(caller, to) === 'manage');
-    const pendingSessions = await withStorage(() => moveDriveFolder(caller.drive, from, to, notFound, { carrySharing }));
+    // AD98: no share comes between the sharing read below and the rows the move takes along.
+    const serialized = sharingSerialized(caller) && (intoProject || pathWithinFolder(from, PROJECT_FOLDER_DIR));
+    const moved = await withStorage(() =>
+      oneSharingChangeAtATime(caller.drive, serialized, async () => {
+        const { shared, listed } = await sharingTakenAlong(c, caller, from);
+        // Its sharing moves with it. Into the project folder, it takes the authority the share routes ask there:
+        // a 409 while `path_access` is off (no stored grant lands there), manage with it on (AD98), never only write.
+        if ((shared.length > 0 || listed) && intoProject) {
+          if (!caller.subject.pathAccess) {
+            fail(
+              409,
+              `${from} is shared, and nothing in ${PROJECT_FOLDER_DIR} is shared: who reaches it follows repository access. Stop sharing ${from} first, or move it elsewhere.`,
+              PROJECT_FOLDER_NOT_SHAREABLE,
+            );
+          }
+          // Act-as writes no lasting sharing (the access routes are refused, shared/impersonation.ts): it carries none into /Project either.
+          if (getImpersonationContext()) throw impersonationDeniedError();
+          need(caller, to, 'manage');
+        }
+        return moveFolderAndSharing(caller.drive, from, to, notFound);
+      }),
+    );
+    const pendingSessions = moved ? await enforceProjectMounts(caller.drive) : 0;
     noteDriveWrite(caller.drive.driveId);
     return c.json({ from, to, ...(pendingSessions ? { pendingSessions } : {}) }, 200);
   },
@@ -1770,26 +1775,28 @@ drivesApp.openapi(
     }
     if (structural(path, caller)) fail(400, 'This folder cannot be deleted');
     need(caller, path, 'write');
-    const { shared, listed } = await sharingTakenAlong(c, caller, path);
-    await withStorage(() =>
-      readDriveVolume(
-        caller.drive,
-        (volume) =>
-          removeVolumeFile(volume, path, recursive).catch((err) => {
-            if (!recursive && err instanceof DriveStorageError && err.status === 409 && err.code !== 'volume_busy') {
-              fail(409, 'This folder is not empty: delete it with everything in it');
-            }
-            throw err;
-          }),
-        notFound,
-      ),
-    );
-    for (const g of shared) await removeFolderGrant(caller.drive, g.grantId!);
-    // AD82: the folder's "Can list" rows go with it, so a folder made again later starts as a new one.
-    if (listed) await removeFolderListRowsUnder(caller.drive, path);
-    // AD98: a share added in the project folder while this delete ran goes too (`shareOnlyWhereFolderIs` takes back one that came after).
-    const late = sharingCheckedInProject(caller, path) ? await removeSharingLeftOn(caller.drive, path) : 0;
-    const pendingSessions = shared.length || late ? await enforceProjectMounts(caller.drive) : 0;
+    // AD98: in the project folder no share comes between the sharing read below and the rows the delete removes.
+    const removed = await oneSharingChangeAtATime(caller.drive, sharingCheckedInProject(caller, path), async () => {
+      const { shared, listed } = await sharingTakenAlong(c, caller, path);
+      await withStorage(() =>
+        readDriveVolume(
+          caller.drive,
+          (volume) =>
+            removeVolumeFile(volume, path, recursive).catch((err) => {
+              if (!recursive && err instanceof DriveStorageError && err.status === 409 && err.code !== 'volume_busy') {
+                fail(409, 'This folder is not empty: delete it with everything in it');
+              }
+              throw err;
+            }),
+          notFound,
+        ),
+      );
+      for (const g of shared) await removeFolderGrant(caller.drive, g.grantId!);
+      // AD82: the folder's "Can list" rows go with it, so a folder made again later starts as a new one.
+      if (listed) await removeFolderListRowsUnder(caller.drive, path);
+      return shared.length;
+    });
+    const pendingSessions = removed ? await enforceProjectMounts(caller.drive) : 0;
     noteDriveWrite(caller.drive.driveId);
     forgetDriveUsage(caller.drive.platinumVolumeName);
     if (pendingSessions) return c.json({ pendingSessions }, 202);
@@ -1993,40 +2000,48 @@ async function granteeInWorkspace(drive: DriveRow, principal: { type: 'user' | '
  * (decision AD98): a share there raises the level a person's project rights
  * give them, and never lowers it.
  */
+/**
+ * AD98: with `path_access` on, once the import made `/Project`, sharing
+ * changes on the drive run one at a time (`oneSharingChangeAtATime`): every
+ * share, and every move or delete that touches `/Project`.
+ */
+function sharingSerialized(caller: Pick<Caller, 'subject'>): boolean {
+  return !!caller.subject.pathAccess && !!caller.subject.projectFolderMade;
+}
+
 /** With `path_access` on, once the import made it: a share in the project folder names a path that is there ({@link shareOnlyWhereFolderIs}). */
 function sharingCheckedInProject(caller: Pick<Caller, 'subject'>, path: string): boolean {
-  return !!caller.subject.pathAccess && !!caller.subject.projectFolderMade && pathWithinFolder(path, PROJECT_FOLDER_DIR);
+  return sharingSerialized(caller) && pathWithinFolder(path, PROJECT_FOLDER_DIR);
 }
 
 /**
- * AD98: a share in the project folder lands only on a file or folder that is
- * there (404), as a config path must exist. Asked after the grant is
- * written: a move or a delete changes storage first and reads the grants
- * under the path after (`moveDriveFolder`, the delete route). So a share
- * that finds no folder takes its grant back, and one that found it was
- * written before that read, which moves or removes it. No share stays on a
- * path a move or a delete left.
+ * Write a share with `write`, under the drive's sharing lock when sharing is
+ * serialized (`sharingSerialized`). AD98: in the project folder the share
+ * lands only on a file or folder that is there (404), as a config path must
+ * exist. The lock keeps a move or a delete in `/Project` out of the way, and
+ * a 404 rolls the grant back.
  */
-async function shareOnlyWhereFolderIs(caller: Caller, path: string, grantId: string): Promise<void> {
-  if (!sharingCheckedInProject(caller, path)) return;
-  const there = await readDriveVolume(
-    caller.drive,
-    (volume) =>
-      statVolumeFile(volume, path).then(
-        () => true,
-        (err) => {
-          if (err instanceof DriveStorageError && err.status === 404) return false;
-          throw err;
-        },
+async function shareOnlyWhereFolderIs<T>(caller: Caller, path: string, write: () => Promise<T>): Promise<T> {
+  return oneSharingChangeAtATime(caller.drive, sharingSerialized(caller), async () => {
+    const written = await write();
+    if (!sharingCheckedInProject(caller, path)) return written;
+    const there = await withStorage(() =>
+      readDriveVolume(
+        caller.drive,
+        (volume) =>
+          statVolumeFile(volume, path).then(
+            () => true,
+            (err) => {
+              if (err instanceof DriveStorageError && err.status === 404) return false;
+              throw err;
+            },
+          ),
+        () => false,
       ),
-    () => false,
-  ).catch(async (err) => {
-    await removeFolderGrant(caller.drive, grantId);
-    return withStorage(() => Promise.reject(err));
+    );
+    if (!there) notFound();
+    return written;
   });
-  if (there) return;
-  await removeFolderGrant(caller.drive, grantId);
-  notFound();
 }
 
 async function shareFolderWithPerson(c: DriveContext, caller: Caller, path: string, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
@@ -2035,10 +2050,11 @@ async function shareFolderWithPerson(c: DriveContext, caller: Caller, path: stri
   await refuseReservedName(caller, path);
   need(caller, path, 'manage');
   const principal = await granteeInWorkspace(caller.drive, { type: body.principalType as 'user' | 'group', id: (body.principalId ?? '').trim() });
-  const grantId = await shareFolderWithPeople({ drive: caller.drive, path, principal, level: contentLevel(body.level), grantedBy: caller.userId });
-  // Kortix gave them their access here (a `system` row: their own folder): a share would replace it.
-  if (!grantId) fail(409, `Kortix gives ${principal.type === 'user' ? 'this person' : 'this team'} their access to ${path}, and a share does not change it.`);
-  await shareOnlyWhereFolderIs(caller, path, grantId);
+  const grantId = await shareOnlyWhereFolderIs(caller, path, async () => {
+    const id = await shareFolderWithPeople({ drive: caller.drive, path, principal, level: contentLevel(body.level), grantedBy: caller.userId });
+    // Kortix gave them their access here (a `system` row: their own folder): a share would replace it.
+    return id ?? fail(409, `Kortix gives ${principal.type === 'user' ? 'this person' : 'this team'} their access to ${path}, and a share does not change it.`);
+  });
   return { grantId };
 }
 
@@ -2293,8 +2309,7 @@ async function shareFolderGeneral(c: DriveContext, caller: Caller, path: string)
   }
   await refuseReservedName(caller, path);
   need(caller, path, 'manage');
-  const grantId = await setFolderListRow(caller.drive, path, { grantedBy: caller.userId, source: 'manual' });
-  await shareOnlyWhereFolderIs(caller, path, grantId);
+  const grantId = await shareOnlyWhereFolderIs(caller, path, () => setFolderListRow(caller.drive, path, { grantedBy: caller.userId, source: 'manual' }));
   return { grantId };
 }
 
@@ -2358,14 +2373,15 @@ drivesApp.openapi(
     if (!name) fail(400, 'Name the agent');
     // The agent must be one the project declares (or one that already ran), and one the caller sees.
     const principalId = (await shareAgentIdentity(caller, name)) ?? fail(404, 'No agent by that name in this project');
-    const grantId = await setFolderGrant({
-      drive,
-      path,
-      principal: { type: 'agent', id: principalId },
-      level: contentLevel(body.level),
-      grantedBy: caller.userId,
-    });
-    await shareOnlyWhereFolderIs(caller, path, grantId);
+    const grantId = await shareOnlyWhereFolderIs(caller, path, () =>
+      setFolderGrant({
+        drive,
+        path,
+        principal: { type: 'agent', id: principalId },
+        level: contentLevel(body.level),
+        grantedBy: caller.userId,
+      }),
+    );
     const pendingSessions = await enforceProjectMounts(drive);
     return c.json({ grantId, ...(pendingSessions ? { pendingSessions } : {}) });
   },

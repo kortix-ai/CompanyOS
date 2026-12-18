@@ -190,6 +190,7 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       untrusted_sessions: false,
       artifact_feature_flag: false,
       canvas: false,
+      google_ai_ultra: false,
       review_automation: false,
     },
     experimental_features: [],
@@ -1009,6 +1010,7 @@ describe('envelopes', () => {
       'untrusted_sessions',
       'artifact_feature_flag',
       'canvas',
+      'google_ai_ultra',
       'review_automation',
     ]);
   });

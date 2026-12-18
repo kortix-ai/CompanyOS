@@ -1421,6 +1421,10 @@
           "name": "Tela",
           "description": "Edite pranchetas HTML, notas adesivas, formas e tarefas em uma tela infinita. Os agentes podem atualizá-la com kortix canvas."
         },
+        "google_ai_ultra": {
+          "name": "Login com Google AI Ultra",
+          "description": "Os membros conectam um plano pessoal Google AI Ultra em Provedores → Google e usam modelos Gemini com ele, sem chave de API do Gemini."
+        },
         "change_request_lifecycle": {
           "name": "Ciclo de vida das solicitações de alteração",
           "description": "A Kortix recusa uma solicitação de alteração de um agente quando o kortix.yaml dela não é válido ou o branch dela entra em conflito com o branch base. Uma sessão de agente mantém uma única solicitação de alteração aberta: abri-la de novo a atualiza, e a Kortix a fecha após 7 dias sem atividade. A Kortix ativa, um espaço de trabalho por vez."
@@ -24073,6 +24077,10 @@
     "peopleMore": "Pessoas nesta sessão: {names} e mais {count}",
     "more": "Mais {count} podem abrir esta sessão"
   },
+  "workingSession": {
+    "cta": "Agendar uma sessão de trabalho",
+    "solutions": "Soluções"
+  },
   "demoBooking": {
     "meetingTitle": "Demo da Kortix",
     "stepDetails": "Seus dados",
@@ -26642,7 +26650,7 @@
     "visibilityHint": {
       "private": "Somente você e as pessoas que você adicionar.",
       "project": "Todos neste espaço de trabalho.",
-      "public": "Qualquer pessoa com o link, sem fazer login."
+      "public": "Qualquer pessoa com o link, sem fazer login. Os outros só o veem em Artefatos dentro de uma pasta."
     },
     "actions": "Ações",
     "actionsFor": "Ações para {name}",
@@ -29195,6 +29203,27 @@
     "connectClaude": "Conectar Claude",
     "reconnectClaude": "Reconectar Claude"
   },
+  "googleAiUltra": {
+    "title": "Plano Google AI Ultra",
+    "description": "Use os modelos Gemini com seu plano pessoal Google AI Ultra em vez de uma chave de API do Gemini. Só você pode usar esta conexão.",
+    "signIn": "Entrar com o Google",
+    "cancel": "Cancelar",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Plano Google AI Ultra conectado",
+    "expired": "O login expirou. Entre novamente.",
+    "startError": "Não foi possível iniciar o login do Google. Tente novamente.",
+    "starting": "Abrindo o Google…",
+    "stepApproveTitle": "Aprove no Google",
+    "stepApproveDescription": "Escolha a conta pessoal do Google que tem seu plano Google AI Ultra. Mantenha “Use your Google Account to access generative AI capabilities” marcado.",
+    "stepCopyTitle": "Copie o endereço da página que não carrega",
+    "stepCopyDescription": "Depois que você aprovar, o Google abre uma página 127.0.0.1 que não carrega. Isso é esperado. Copie o endereço completo.",
+    "stepPasteTitle": "Cole o endereço aqui",
+    "stepPasteDescription": "O Google AI Ultra só se conecta depois que você colar o endereço. O login vale por 15 minutos.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Endereço da página que o Google abriu",
+    "connect": "Conectar",
+    "connecting": "Conectando…"
+  },
   "chatgptDeviceCode": {
     "title": "Primeiro, permita códigos de dispositivo no ChatGPT",
     "description": "O ChatGPT recusa este código até que o login por código de dispositivo esteja ativado. No ChatGPT, abra Settings → Security and login e ative “Enable device code sign-in for Codex”. Basta fazer isso uma vez.",
@@ -29579,19 +29608,25 @@
       "count": "{count, plural, one {# função} other {# funções}}",
       "owner": {
         "label": "Proprietário",
-        "blurb": "Controle total: cobrança, pessoas e exclusão do espaço de trabalho."
+        "blurb": "Controle total: cobrança, pessoas e exclusão do espaço de trabalho.",
+        "agents": "Pode criar e alterar agentes."
       },
       "admin": {
         "label": "Administrador",
-        "blurb": "Cobrança e pessoas. Tudo, exceto excluir o espaço de trabalho ou transferir a propriedade."
+        "blurb": "Cobrança e pessoas. Tudo, exceto excluir o espaço de trabalho ou transferir a propriedade.",
+        "agents": "Pode criar e alterar agentes."
       },
       "manager": {
         "label": "Gerente",
-        "blurb": "Personalizar e tudo nele: cada agente, habilidade, conector, segredo e gatilho."
+        "blurb": "Personalizar e tudo nele: cada agente, habilidade, conector, segredo e gatilho.",
+        "agents": "Pode criar e alterar agentes.",
+        "agentsFolder": "A função Gerente pode criar e alterar agentes. O acesso à pasta /Config/agents em Arquivos pode limitar isso."
       },
       "member": {
         "label": "Membro",
-        "blurb": "Trabalha em sessões com os agentes concedidos a ele."
+        "blurb": "Trabalha em sessões com os agentes concedidos a ele.",
+        "agents": "Não pode criar agentes. Escolha Gerente para permitir.",
+        "agentsFolder": "A função Membro não pode criar agentes. O acesso à pasta /Config/agents em Arquivos, uma função personalizada ou um grupo ainda pode permitir."
       }
     },
     "invite": {
@@ -29620,7 +29655,9 @@
       "cancel": "Cancelar",
       "save": "Salvar",
       "savedToast": "{name} agora é {role}",
-      "saveFailed": "Não foi possível alterar a função."
+      "saveFailed": "Não foi possível alterar a função.",
+      "agentsByGrant": "Pode criar agentes por meio de uma função personalizada ou de um grupo, não pela função Membro.",
+      "agentsMemberBaseline": "A função Membro não pode criar agentes. Uma função personalizada ou um grupo ainda pode permitir."
     },
     "splitNotice": {
       "movedTitle": "Agora é um espaço de trabalho próprio",
@@ -31492,14 +31529,7 @@
     "nav": {
       "you": "Você: {text}",
       "unread": "Não lido",
-      "working": "Trabalhando",
-      "workingFor": "Trabalhando · {duration}",
-      "minutes": "{minutes} min",
-      "hours": "{hours} h {minutes} min",
-      "done": "Concluído",
-      "failed": "Falhou",
-      "progress": "{done} de {total}",
-      "untitledTask": "Tarefa sem título"
+      "working": "Trabalhando"
     },
     "home": {
       "title": "Todos os agentes",

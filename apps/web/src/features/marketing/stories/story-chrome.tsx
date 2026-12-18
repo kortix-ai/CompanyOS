@@ -2,6 +2,7 @@
 
 import Link from '@/components/site-link';
 import { useRequestDemo } from '@/features/contact/request-demo-provider';
+import { useWorkingSessionCopy } from '@/features/contact/working-session-copy';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { useAuth } from '@/features/providers/auth-provider';
 import { trackCtaSignupFrom } from '@/lib/analytics/gtm';
@@ -30,13 +31,13 @@ function useStartHref() {
   );
 }
 
-/** Which action a story leads with: "Sign up" (the default) or "Book a call". */
+/** Which action a story leads with: "Sign up" (the default) or booking. */
 export type StoryLead = 'start' | 'call';
 
 /**
  * The two actions every story ends on. "Sign up" is a real anchor
- * (middle-click, copy link) and fires `cta_signup_clicked`. "Book a call"
- * opens the global demo modal (`demo_opened`), and the lead it stores keeps
+ * (middle-click, copy link) and fires `cta_signup_clicked`. The booking CTA
+ * opens the shared working-session modal (`demo_opened`), and the lead it stores keeps
  * the same source. Both name the button as `<source>-<place>`
  * (`story-go-home-end`, `stories-bar`), so each story and each spot on it can
  * be compared in PostHog ("Kortix · Stories").
@@ -59,6 +60,12 @@ export function StoryActions({
   className?: string;
 }) {
   const openDemo = useRequestDemo();
+  const working = useWorkingSessionCopy();
+  const hydrated = useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false,
+  );
   const href = useStartHref();
   const inBar = place === 'bar';
   const variant = (action: StoryLead) => (action === lead ? 'primary' : 'secondary');
@@ -73,9 +80,10 @@ export function StoryActions({
       variant={variant('call')}
       size={size}
       className={classes('call')}
+      disabled={!hydrated}
       onClick={() => openDemo({ source: `${source}-${place}` })}
     >
-      {storyActions.call}
+      {working('cta')}
       {arrow('call')}
     </MarketingButton>
   );

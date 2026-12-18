@@ -32,6 +32,43 @@ describe('TurnClock', () => {
     })
   })
 
+  test('native end measures after first output without changing first-output steps', () => {
+    const clock = fakeClock(1_000)
+    const turn = new TurnClock(clock.now(), clock.now)
+    turn.started()
+    turn.replyStarted({ timestamp: clock.now() }, 'msg_reply')
+    clock.advance(10)
+    turn.outputArrived('text')
+    const first = turn.timing()
+    clock.advance(330)
+    expect(turn.ended()).toEqual({ ...first, first_output_to_native_end_ms: 330 })
+    expect(turn.timing()).toEqual(first)
+    const next = new TurnClock(clock.now(), clock.now)
+    next.started()
+    expect(next.ended()).toEqual({ queue_ms: 0 })
+  })
+
+  test('native end omits untrustworthy and out-of-range elapsed values', () => {
+    const clock = fakeClock(1_000)
+    const turn = new TurnClock(clock.now(), clock.now)
+    expect(turn.ended()).toBeUndefined()
+    turn.started()
+    expect(turn.ended()).toEqual({ queue_ms: 0 })
+    turn.replyStarted({}, 'msg_reply')
+    turn.outputArrived('text')
+    for (const ms of [-1, 86_400_001, Number.NaN]) {
+      const badClock = fakeClock(0)
+      const bad = new TurnClock(0, badClock.now)
+      bad.started()
+      bad.replyStarted({}, 'msg_reply')
+      bad.outputArrived('text')
+      badClock.advance(ms)
+      expect(bad.ended()).not.toHaveProperty('first_output_to_native_end_ms')
+    }
+    clock.advance(86_400_000)
+    expect(turn.ended()).toHaveProperty('first_output_to_native_end_ms', 86_400_000)
+  })
+
   test('a failed attempt is not the reply: the retry is, and its wait counts as prep', () => {
     const clock = fakeClock(0)
     const turn = new TurnClock(clock.now(), clock.now)

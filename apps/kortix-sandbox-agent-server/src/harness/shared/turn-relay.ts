@@ -329,11 +329,18 @@ export async function relayTurnEnd(
   if (sessionTokenPresumedDead()) return false
   // The turn's messages go to the session log first, so apps/api can mark the
   // turn durable when it closes it. Bounded at 3 s; the journal keeps retrying.
+  const flushStartedAt = performance.now()
   await flushSessionLogJournal()
+  const flushWaitMs = performance.now() - flushStartedAt
   let current = frame
   for (let attempt = 1; attempt <= 4; attempt++) {
     try {
-      const response = await postTurnStream(turnEndBody(current))
+      const response = await postTurnStream(turnEndBody({
+        ...current,
+        ...(current.timing && Number.isFinite(flushWaitMs) && flushWaitMs >= 0 && flushWaitMs <= 86_400_000
+          ? { timing: { ...current.timing, journal_flush_wait_ms: flushWaitMs } }
+          : {}),
+      }))
       if (!response) return false
       if (response.ok) {
         const data = (await response.json().catch(() => null)) as {

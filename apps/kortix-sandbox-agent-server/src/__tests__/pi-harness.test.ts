@@ -387,17 +387,18 @@ const prompt = (r: Rig, root: string, body: Record<string, unknown>) =>
   r.user(`/session/${root}/prompt_async`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 describe('pi harness', () => {
-  test('a silent model stall ends with a visible error and a failed turn', async () => {
-    const r = await boot({ script: [{ stall: true }], env: { KORTIX_PI_NO_PROGRESS_MS: '100' } })
+  // A prod session: one model call got no byte for 10 min, and the turn ended
+  // with "The session made no progress. Please try again." and no retry.
+  test('a silent model stall is retried and the turn completes', async () => {
+    const r = await boot({ script: [{ stall: true }, { text: 'recovered' }], env: { KORTIX_PI_NO_PROGRESS_MS: '100', KORTIX_PI_TURN_RETRY_BASE_MS: '5' } })
     const root = r.service.runtime()!.rootId
     const messageID = 'msg_0198e2a4b0f0ABCDEFGHIJKLMN'
-    const events = await r.bearer('/kortix/runtime/events?since=0')
     expect((await prompt(r, root, { messageID, parts: [{ type: 'text', text: 'answer me' }] })).status).toBe(204)
     await waitFor(() => !r.service.runtime()!.busy(), 3_000)
     const probe = (await r.bearer(`/kortix/health?turn=1&turn_message_id=${messageID}`).then((res) => res.json())) as Record<string, unknown>
-    expect(probe.turn_end).toBe('failed')
-    const text = await readSse(events, (value) => value.includes('event: session.error') && value.includes('event: session.idle'))
-    expect(text).toContain('The session made no progress')
+    expect(probe.turn_end).not.toBe('failed')
+    const messages = (await r.user(`/session/${root}/message`).then((res) => res.json())) as Array<{ parts: Array<{ type: string; text?: string }> }>
+    expect(messages.flatMap((m) => m.parts).some((p) => p.type === 'text' && p.text === 'recovered')).toBe(true)
   })
   test('a synthetic prompt part reaches the transcript as harness context (KRTX-2597)', async () => {
     const r = await boot({ script: [{ text: 'done' }] })

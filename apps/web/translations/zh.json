@@ -30758,7 +30758,8 @@
       "allBots": "所有智能体",
       "showBots": "显示智能体",
       "hideBots": "隐藏智能体",
-      "showArchived": "显示已归档"
+      "showArchived": "显示已归档",
+      "compactView": "紧凑视图"
     },
     "home": {
       "templates": "从模板开始",
@@ -31174,6 +31175,8 @@
     "pendingDescription": "可能需要一分钟。请重试。",
     "canceledTitle": "你的试用尚未开始",
     "canceledDescription": "未产生任何扣款。准备好后随时开始 7 天免费试用。",
+    "resumingTitle": "正在打开你的免费试用",
+    "resumingDescription": "今天不会扣款。",
     "startAction": "开始免费试用",
     "retryAction": "重试",
     "offerTitle": "开始你的 {days} 天免费试用",

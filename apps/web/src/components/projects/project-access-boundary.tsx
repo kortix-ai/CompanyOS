@@ -26,7 +26,12 @@ import { formatWorkspaceDate } from '@kortix/ui/workspace/project-selector/proje
 import { errorStatus, prefetchSessionOpen, prefetchWorkspaceShell, useAdminImpersonate, useRestoreWorkspace, useWorkspaceAccess, type WorkspaceAccess } from '@kortix/sdk/react';
 import { prefetchSessionRouteReads } from '@kortix/ui/session/status/session-route-prefetch';
 import { useHomeTypingBuffer } from '@/components/projects/use-home-typing-buffer';
-import { SIGNUP_TRIAL_CANCELED_PARAM, SIGNUP_TRIAL_PARAM, workspaceSeedPending } from '@/features/billing/signup-trial';
+import {
+  SIGNUP_TRIAL_CANCELED_PARAM,
+  SIGNUP_TRIAL_PARAM,
+  SIGNUP_TRIAL_RESUME_PARAM,
+  workspaceSeedPending,
+} from '@/features/billing/signup-trial';
 
 /** Matches the server's own ceiling (apps/api projects access-requests route). */
 const MESSAGE_MAX_LENGTH = 2_000;
@@ -259,7 +264,11 @@ function SignupTrialSettleGate({
 }) {
   const searchParams = useSearchParams();
   const settling = signupTrialSettling({
-    trialReturn: Boolean(searchParams?.has(SIGNUP_TRIAL_PARAM) || searchParams?.has(SIGNUP_TRIAL_CANCELED_PARAM)),
+    trialReturn: Boolean(
+      searchParams?.has(SIGNUP_TRIAL_PARAM) ||
+        searchParams?.has(SIGNUP_TRIAL_CANCELED_PARAM) ||
+        searchParams?.has(SIGNUP_TRIAL_RESUME_PARAM),
+    ),
     errorState,
     metadata,
   });

@@ -38,8 +38,8 @@ import { BotLoadingShell, BotView } from './bot-view';
 import { PixelMarkTile } from '../../internal/components/bot-mark';
 import { BOT_TEMPLATES, botTemplateMarkSlug } from './bot-templates';
 
-const CreateBotDialog = lazy(() =>
-  import('./create-bot-dialog').then((m) => ({ default: m.CreateBotDialog })),
+const QuickAgentDialog = lazy(() =>
+  import('../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
 );
 
 const EMPTY_RUNS: BotRun[] = [];
@@ -99,7 +99,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
 
   const dialog = creating ? (
     <Suspense fallback={null}>
-      <CreateBotDialog
+      <QuickAgentDialog
         projectId={projectId}
         open={creating}
         onOpenChange={setCreating}

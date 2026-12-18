@@ -30758,7 +30758,8 @@
       "allBots": "Todos os agentes",
       "showBots": "Mostrar agentes",
       "hideBots": "Ocultar agentes",
-      "showArchived": "Mostrar arquivados"
+      "showArchived": "Mostrar arquivados",
+      "compactView": "Vista compacta"
     },
     "home": {
       "templates": "Começar com um modelo",
@@ -31174,6 +31175,8 @@
     "pendingDescription": "Isso pode levar um minuto. Tente novamente.",
     "canceledTitle": "Seu teste não começou",
     "canceledDescription": "Nada foi cobrado. Comece o teste grátis de 7 dias quando quiser.",
+    "resumingTitle": "Abrindo seu teste grátis",
+    "resumingDescription": "Nada é cobrado hoje.",
     "startAction": "Começar teste grátis",
     "retryAction": "Tentar de novo",
     "offerTitle": "Comece seu teste grátis de {days} dias",

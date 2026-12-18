@@ -233,8 +233,12 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `billing_modal_shown` | web | the billing modal opened, once per open, when its view is known (`features/billing/global-upgrade-modal.tsx`) | `view` (plans, subscribe, raise, plan, topup, payment_failed, member), `trigger` (what opened it: `UpgradeTrigger` in `upgrade-dialog-store.ts`), `billing_state`, `account_id` when the opener named it |
 | `billing_modal_clicked` | web | a control in the billing modal was pressed | `action` (subscribe, raise, cut, keep, continue_free, talk_to_sales, update_card, top_up_instead, switch_to_monthly, copy_owner_link, portal), `view`, `trigger`, `billing_state`, `account_id`, `amount_usd` for a plan amount |
 | `checkout_started` | API | a Stripe checkout is created | `kind`, `tier`, `amount_usd` |
-| `subscription_activated` | API | a paid plan becomes active (Stripe or app store) | `tier`, `amount_usd`, `store`, `via` |
-| `subscription_cancelled` | API | a paid plan ends | `store`, `previous_tier`, `amount_usd` |
+| `subscription_activated` | API | a plan becomes active (Stripe or app store). With `signup_trial: true` it is **card connected**: a new person put a card in on the signup trial's Checkout (`stripe-checkout-webhooks.ts`). No money yet. One per subscription (`dedupeKey`) | `tier`, `amount_usd` (per month), `store`, `via`, `signup_trial`, `billing_period`, `previous_tier`, `reminders_sent` (signup trial, Checkout opened since 2026-12-17: how many `trial_reminder_sent` emails came before the card; > 0 = came back after a reminder) |
+| `trial_reminder_sent` | API | a reminder email went to a person who left the signup trial Checkout without a card (`billing/services/signup-trial-reminders.ts`, leader job `signup-trial-reminders`): an hour after the Checkout, then a day after reminder 1, never more. One per account and step (`dedupeKey`) | `step` (1, 2) |
+| `trial_reminder_clicked` | web | the reminder email's button landed (`SignupTrialReturnWatcher`, `?signup_trial_resume=<account>&trial_reminder=<step>`), right before the trial Checkout opens again. Sent by beacon | `step`, `account_id` |
+| `trial_converted` | API | a trial's first charge was paid (`webhooks.ts`, `invoice.paid`): the 7-day trial ran out and Stripe billed the plan, or a plan pick ended the trial early. One per subscription | `via` (`trial_end`, `plan_pick`), `tier`, `amount_usd` (charged), `monthly_usd`, `signup_trial`, `store` |
+| `payment_failed` | API | Stripe could not charge a plan's invoice (`webhooks.ts`, `invoice.payment_failed`, the account's current plan only). One per attempt: Stripe retries a declined invoice, and a later retry can still pay. `trial_charge = true` with `attempt = 1` counts each trial whose first charge was declined | `trial_charge`, `via` (`trial_end`, `plan_pick`, null), `attempt`, `will_retry` (false = the last try), `failure_code` (`card_declined`, …), `decline_code` (the bank's reason: `do_not_honor`, `insufficient_funds`, …), `billing_reason`, `tier`, `amount_usd` (due), `monthly_usd`, `signup_trial`, `store` |
+| `subscription_cancelled` | API | a plan ends. A signup trial that ends unpaid (cancelled, or the card declined at the trial's end) has `paid: false`: a lost trial, not churn | `store`, `previous_tier`, `amount_usd`, `signup_trial`, `paid` |
 | `credits_topped_up` | API | a one-off credit purchase is paid. Since 2026-11-09 only Enterprise and accounts with the `canPurchaseCredits` override may buy one | `amount_usd`, `store` |
 | `plan_raised` | API | a paying plan's monthly amount was raised and its prorated charge was paid (`proration-grants.ts`, after the invoice-keyed grant; `setPlan` and `invoice.paid` report it once) | `charged_usd`, `monthly_usd` (the new amount), `store` |
 | `member_joined` | API | a person joins a workspace someone else made | `via` (invite, auto_claim, direct_add, project_invite, access_request), `role` |
@@ -486,11 +490,15 @@ subprocessor: neither sees a signed-in page.
   `ldfdr.optOut()`: it sends nothing while its `ldfdr_opt_out=1` cookie is
   set. Back on a marketing page with consent, the loader calls `optIn()` and
   `pageview()` (`leadfeederStep`).
-- Leadfeeder loads only once `LEADFEEDER_TRACKER_ID` is set. Setup: a
-  Leadfeeder account, then copy the id at the end of the snippet in Settings > Company > Website Tracker >
-  Tracker script into `LEADFEEDER_TRACKER_ID`. Under Account > Traffic
-  filtering, the hostname rules must list `kortix.com` and `www.kortix.com`.
-  Leave its consent mode off: the script loads only after consent anyway. Its
+- `LEADFEEDER_TRACKER_ID` holds the tracker id of the Leadfeeder account
+  (created 2026-12-17 with Google sign-in, website `kortix.com`; a 14-day
+  trial, then the free plan: 100 companies, 7 days of history). `null` turns
+  Leadfeeder off. The id is the argument at the end of its tracker snippet.
+  "Track form submissions" stays OFF: it names the person who sends a form,
+  and the privacy policy says Leadfeeder never learns who you are. Under
+  Traffic filtering, the hostname rules list `kortix.com` and
+  `www.kortix.com`. Leave its consent mode off: the script loads only after
+  consent anyway. Its
   Slack integration posts new companies to a channel; its API
   (api.leadfeeder.com, an `X-Api-Key`) lists them for a later research step.
   The key is a secret: never in this repository.
@@ -619,7 +627,7 @@ README). They follow the design of the closed PR #7144.
 | Where a prompt's wait and a boot's time go, step by step (`reply_started`, `session_started`) | Kortix · Session speed |
 | Visitors, referrers, UTM, landing pages, first-touch signups, sign-up question answers | Kortix · Acquisition |
 | Each scroll story: visitors, how far they scroll (all, phone vs desktop), which button they press, demo opened → requested → booked, signups | Kortix · Stories |
-| Goals, visitor → paid, signup → paid, time to paid, billing gate → paid (by workspace), billing modal → paid (by trigger) | Kortix · Conversion |
+| Cards connected (the number to move: last 7 days, per day, by sign-up source), card → first charge, first charges declined (`payment_failed`), trials that ended unpaid, card page reminder emails (sent → clicked → card, and per day); goals, visitor → paid, signup → paid, time to paid, billing gate → paid (by workspace), billing modal → paid (by trigger) | Kortix · Conversion |
 | Does the setup prompt end in working loops, which coding agent ran it, where onboard stops | Kortix · Setup |
 | One person's journey | PostHog → People → the person → Events |
 

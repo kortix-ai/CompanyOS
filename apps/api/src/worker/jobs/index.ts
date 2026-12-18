@@ -52,6 +52,7 @@ import { startProductUsageWorker, stopProductUsageWorker } from './product-usage
 import { startResidentialProxyBillingWorker, stopResidentialProxyBillingWorker } from './residential-proxy-billing';
 import { startRetentionErasureWorker, stopRetentionErasureWorker } from './retention-erasure';
 import { startReviewRemindersWorker, stopReviewRemindersWorker } from './review-reminders';
+import { startSignupTrialRemindersWorker, stopSignupTrialRemindersWorker } from './signup-trial-reminders';
 import { startReviewStaleDismissWorker, stopReviewStaleDismissWorker } from './review-stale-dismiss';
 import { startSessionLogPurgeWorker, stopSessionLogPurgeWorker } from './session-log-purge';
 import { startStorageBillingWorker, stopStorageBillingWorker } from './storage-billing';
@@ -129,6 +130,8 @@ export const JOBS: readonly Job[] = [
   // Review (flag `review_automation`): reminders about waiting changes on working day 2 and 5,
   // and the dismissal of a change still waiting after `stale_dismiss_days`. Never merges.
   { ticks: { 'review-reminders': 45 * MIN }, start: startReviewRemindersWorker, stop: stopReviewRemindersWorker },
+  // Reminder emails for a signup trial Checkout left without a card: 5 min between ticks, up to 50 sends.
+  { ticks: { 'signup-trial-reminders': 30 * MIN }, start: startSignupTrialRemindersWorker, stop: stopSignupTrialRemindersWorker },
   { ticks: { 'review-stale-dismiss': 3 * HOUR }, start: startReviewStaleDismissWorker, stop: stopReviewStaleDismissWorker },
   // Change requests agent sessions opened, 7 days without activity (flag `change_request_lifecycle`): closed, 100 per tick.
   // Stale limit: 10 min between ticks + up to 100 closes with their notices, with margin.

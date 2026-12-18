@@ -72,6 +72,7 @@ import {
   getDriveVolume,
   isMissingVolume,
   knownVolumeType,
+  mountNotInGuest,
   moveVolumeFile,
   openDriveVolume,
   sandboxMountLimit,
@@ -2209,7 +2210,8 @@ async function attachDriveMount(externalId: string, m: RecordedDriveMount, volum
   const mounts = await sandboxVolumeMounts(externalId);
   if (!mounts) throw new DriveStorageError(503, 'Drive storage is unavailable, try again shortly', 'drive_storage_unavailable');
   const held = mounts.find((x) => x.mountPath === m.mountPath);
-  if (held && held.volume === volume.name && held.readOnly === m.readOnly && subdirOf(held.subdir) === subdirOf(m.subdir)) return;
+  // The same folder is adopted only once the guest has it: a mount Platinum holds `pending` or `failed` is attached again.
+  if (held && !mountNotInGuest(held) && held.volume === volume.name && held.readOnly === m.readOnly && subdirOf(held.subdir) === subdirOf(m.subdir)) return;
   if (held) {
     logger.warn(`[drives] ${externalId}: replacing the mount at ${m.mountPath} (${held.volume}:${held.subdir})`);
     await passDetach(externalId, m.mountPath);
@@ -2243,7 +2245,12 @@ async function applyDriveToRunningSandbox(input: {
   const current = recordedDriveMounts(box.metadata);
   // One read of the box's mounts (null when Platinum cannot say): it sizes the
   // plan and shows which recorded folders Platinum still holds.
-  const held = await sandboxMountPaths(box.externalId);
+  const listed = await sandboxVolumeMounts(box.externalId);
+  const held = listed && listed.map((m) => m.mountPath);
+  // The folders Platinum lists but never put in the guest (`mountNotInGuest`):
+  // the box does not have them, and an attach at their path answers the same
+  // stuck mount, so each one leaves the box before it is attached again.
+  const stuck = new Set((listed ?? []).filter(mountNotInGuest).map((m) => m.mountPath));
   // The record lost or lowered a folder while the box was stopped: its guest
   // may still hold the old mount. Every folder Platinum does not list leaves
   // the guest first; the ones the plan keeps are attached again below (`lost`).
@@ -2262,7 +2269,7 @@ async function applyDriveToRunningSandbox(input: {
   // the record whatever the attach answers: a recorded folder the box lacks is
   // the safe side (its detach answers 404, which counts as done); a folder the
   // box holds that the record lacks would outlive a revocation.
-  const lost = held ? have.filter((h) => !gone.includes(h) && !held.includes(h.mountPath)) : [];
+  const lost = held ? have.filter((h) => !gone.includes(h) && (!held.includes(h.mountPath) || stuck.has(h.mountPath))) : [];
   // A folder Platinum holds that no record names: an attach that landed after
   // its pass gave up on it (a timeout, a pass that lost its lease). It would
   // outlive every revocation, so it leaves the box; a folder the plan keeps
@@ -2272,6 +2279,7 @@ async function applyDriveToRunningSandbox(input: {
   for (const path of orphans) {
     logger.warn(`[drives] ${box.externalId}: detaching ${path}, which Platinum holds and no record names`);
     await passDetach(box.externalId, path);
+    stuck.delete(path);
   }
   let kept = have.filter((h) => !gone.includes(h));
   const placed = fresh.length || lost.length ? [...lost, ...placeNew(plan.drive, fresh, [...others, ...kept])] : [];
@@ -2319,6 +2327,11 @@ async function applyDriveToRunningSandbox(input: {
       let elsewhere = false;
       for (const m of placed) {
         try {
+          if (stuck.has(m.mountPath)) {
+            logger.warn(`[drives] ${box.externalId}: ${m.mountPath} is listed by Platinum but not in the sandbox; attaching it again`);
+            await passDetach(box.externalId, m.mountPath);
+            stuck.delete(m.mountPath);
+          }
           await attachDriveMount(box.externalId, m, volume);
         } catch (err) {
           // Another pass decides the box now: this one stops.
@@ -3154,6 +3167,11 @@ function isAgentOwnMount(m: Pick<RecordedDriveMount, 'mountPath' | 'subdir'>): b
   return m.mountPath === AGENT_MOUNT_PATH && isAgentFolder(m.subdir);
 }
 
+/** A folder the person gave this session from their own folder (`path_access`, AD24): mounted at /drives/me/<path>. */
+function isOwnPickMount(m: Pick<RecordedDriveMount, 'mountPath' | 'role' | 'viaPerson'>): boolean {
+  return m.role !== 'me' && m.viaPerson === true && m.mountPath.startsWith(`${DESKTOP_MOUNT_PATH}/`);
+}
+
 export function renderDriveNotes(
   mounts: SessionDriveView[],
   conflicts: Array<{ mountPath: string; path: string }>,
@@ -3182,7 +3200,9 @@ export function renderDriveNotes(
         `| ${m.mountPath} | ${m.subdir}${
           m.role === 'me'
             ? ' (the user’s own folder, their desktop)'
-            : m.subdir === PROJECT_FOLDER_DIR
+            : isOwnPickMount(m)
+              ? ' (in the user’s own folder: only the user sees it)'
+              : m.subdir === PROJECT_FOLDER_DIR
               ? ' (the workspace’s project folder: everyone who may read the workspace’s files sees it)'
               : isAgentOwnMount(m)
                 ? ' (this agent’s own folder, shared by all its sessions: everyone who may use this agent reads it)'
@@ -3208,16 +3228,27 @@ export function renderDriveNotes(
     );
   }
   const me = mounts.find((m) => m.role === 'me');
+  // With `path_access` on, a session may hold only parts of the user's folder: what they picked, and always their memory.
+  const picks = me ? [] : mounts.filter(isOwnPickMount);
+  // Where the user's memory folder is: in their folder, or the Memory pick a narrowed session always holds (`withOwnMemory`).
+  const memoryHome = me ? me.mountPath : picks.some((m) => m.mountPath === `${DESKTOP_MOUNT_PATH}/${MEMORY_DIR_NAME}`) ? DESKTOP_MOUNT_PATH : null;
   if (me && opts.privateChannel) {
     lines.push(
       `${me.mountPath} is the user’s own folder (also at ~/Desktop), read-only in this thread: this thread is in a private channel.`,
       '',
     );
-  } else if (me) {
-    const shared = mounts.find((m) => m.role !== 'me' && m.subdir !== PROJECT_FOLDER_DIR && !isAgentOwnMount(m));
+  } else if (picks.length && opts.privateChannel) {
     lines.push(
-      `${me.mountPath} is the user’s own folder (also at ~/Desktop): only the user sees it. Save files you make for the user there.`,
-      `Keep what you learn about the user in ${me.mountPath}/${MEMORY_DIR_NAME}/ (load the kortix-user-memory skill).`,
+      `${DESKTOP_MOUNT_PATH} holds only what the user gave this session from their own folder, read-only in this thread: this thread is in a private channel.`,
+      '',
+    );
+  } else if (me || picks.length) {
+    const shared = mounts.find((m) => m.role !== 'me' && !isOwnPickMount(m) && m.subdir !== PROJECT_FOLDER_DIR && !isAgentOwnMount(m));
+    lines.push(
+      me
+        ? `${me.mountPath} is the user’s own folder (also at ~/Desktop): only the user sees it. Save files you make for the user there.`
+        : `${DESKTOP_MOUNT_PATH} holds only what the user gave this session from their own folder: only the user sees it.`,
+      ...(memoryHome ? [`Keep what you learn about the user in ${memoryHome}/${MEMORY_DIR_NAME}/ (load the kortix-user-memory skill).`] : []),
       ...(shared
         ? [
             'A shared Drive is seen by everyone who may use this agent. Put work there only when it is meant for them; never copy the user’s own files there unless the user asks.',

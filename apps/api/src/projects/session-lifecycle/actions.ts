@@ -320,6 +320,9 @@ async function provisionReplacementRuntime(
       : null;
 
   await transitionSession('provision', sessionId, { error: null, sandboxUrl: null });
+  // A new box compiles its agent at boot: a dropped agent is re-pointed first, or the box never starts.
+  const { agentForNewBox } = await import('../../config-releases/repoint');
+  session = { ...session, agentName: await agentForNewBox(loaded.row, { ...session, sessionId }) };
   // A new box takes its env and image from the agent's grant of NOW, both ways.
   // View mode is decided first from the row this request read: in view mode no roster read decides (M1).
   const { access: repositoryAccess, byView: repositoryAccessByView } = await refreshSessionRepositoryVerdict(

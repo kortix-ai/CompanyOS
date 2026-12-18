@@ -80,11 +80,10 @@ export default function ProjectIndexPage() {
   // ProjectHome). This gate runs first and refuses a send the account cannot run.
   const beforeSend = useProjectSendGate(projectId);
 
-  // Review is the workspace home (`resolveHomeLanding`), unless the person
-  // asked for a new session (`?new=1`, `newSessionHref`) or came with a prompt
-  // to send (`?q=`): then the composer, or the person's own space with Spaces
-  // on. Latched at mount: the strip below removes `q`, and the landing must
-  // not flip to Review then.
+  // The workspace URL opens its home (`resolveHomeLanding`), never Review:
+  // Review has its own page. A prompt to send (`?q=`) opens the person's own
+  // space with Spaces on. Latched at mount: the strip below removes `q`, and
+  // the landing must not flip then.
   const [cameWithPrompt] = useState(() => promptFromSearchParams(searchParams) !== null);
   const channels = useFeatureFlag(projectId, 'chat');
   const landing = resolveHomeLanding({
@@ -94,12 +93,7 @@ export default function ProjectIndexPage() {
     promptPending: cameWithPrompt,
     setupPending: projectRow ? !onboarded : null,
   });
-  const landingHref =
-    landing.kind === 'space'
-      ? `${uiRoutes().project(projectId)}/chat`
-      : landing.kind === 'review'
-        ? `${uiRoutes().project(projectId)}/review`
-        : null;
+  const landingHref = landing.kind === 'space' ? `${uiRoutes().project(projectId)}/chat` : null;
 
   // One-time "you're on Free" onboarding pitch. Keyed off the SAME resolved
   // billing state every other surface uses — the old `tier_key === 'free'`

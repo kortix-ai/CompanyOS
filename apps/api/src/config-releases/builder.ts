@@ -30,6 +30,7 @@ import {
 import {
   agentConfigEtag,
   CompileAgentConfigError,
+  EMPTY_GOVERNANCE,
   observeWorkspaceManifest,
   resolveCompiledAgentConfigForSession,
   resolveSelectedAgentConfigForSession,
@@ -414,8 +415,8 @@ export async function storeConfigArchive(
   return outcome;
 }
 
-/** The `none` variant's compiled governance: an empty config object, which kortixd accepts. */
-export const EMPTY_GOVERNANCE = '{}';
+/** The `none` variant's compiled governance. */
+export { EMPTY_GOVERNANCE };
 
 /**
  * The prompt text one governance compile reads in all, in characters. Past it

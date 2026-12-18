@@ -75,7 +75,7 @@ import { resolveLlmGatewayBaseUrl } from '../../llm-gateway/sandbox-base-url';
 import { RuntimeIdentityConflictError } from '../../projects/runtime-identity-error';
 import { instanceStampMetadata } from '../../projects/instance-scope';
 import { withTimeout, configuredTimeoutMs } from '../../shared/with-timeout';
-import { classifySandboxProvisioningFailure } from './sandbox-provisioning-error';
+import { classifySandboxProvisioningFailure, classifySessionSetupFailure } from './sandbox-provisioning-error';
 import { myKortixSessionGrant, recordProvisionTiming } from '../../projects/surface';
 import { devTunnelStamp } from '../dev-tunnel-stamp';
 import { resolveSessionOnBehalfOf } from '../../projects/lib/on-behalf-of';
@@ -791,7 +791,7 @@ export async function provisionSessionSandbox(opts: {
     // closed without one reads as "The sandbox provider could not start this
     // session", which blames the provider for a Kortix-side failure.
     const raw = error instanceof Error ? error.message : String(error);
-    const failure = classifySandboxProvisioningFailure(error);
+    const failure = classifySessionSetupFailure(error);
     await transitionSandbox('failProvisioning', sandbox.sandboxId, {
       metadata: sandboxInitMetadataPatch(sandbox.metadata as Record<string, unknown> | null, {
         initStatus: 'failed',

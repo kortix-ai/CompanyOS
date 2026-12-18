@@ -1629,13 +1629,15 @@ drivesApp.openapi(
 
 /**
  * The stored grants at `path` and below, for a move or a delete, which takes
- * them along. With `path_access` on a session's caller holds only the grants
- * that reach a session (AD12): the shares with people are read here, so a
- * session that may only write a folder does not move or delete one a person
- * shared with another.
+ * them along. With `path_access` on they are read here, the shares with
+ * people included, for every caller: a session's caller or a session-bound
+ * key holds only the grants that reach it (AD12), and a move into the
+ * project folder removes the rows this read did not see as added while it
+ * ran (`moveDriveFolder`). So a caller that may only write a folder does not
+ * move or delete one a person shared with another.
  */
-async function grantsUnder(c: DriveContext, caller: Caller, path: string): Promise<FolderGrant[]> {
-  const stored = caller.subject.pathAccess && callerKortixSessionId(c) ? await listFolderGrants(caller.drive, { people: true }) : caller.grants;
+async function grantsUnder(caller: Caller, path: string): Promise<FolderGrant[]> {
+  const stored = caller.subject.pathAccess ? await listFolderGrants(caller.drive, { people: true }) : caller.grants;
   return stored.filter((g) => g.grantId && pathWithinFolder(g.path, path));
 }
 
@@ -1647,7 +1649,7 @@ async function grantsUnder(c: DriveContext, caller: Caller, path: string): Promi
  * below it (AD82, `listed`) is sharing too: its access route asks manage.
  */
 async function sharingTakenAlong(c: DriveContext, caller: Caller, path: string): Promise<{ shared: FolderGrant[]; listed: boolean }> {
-  const shared = await grantsUnder(c, caller, path);
+  const shared = await grantsUnder(caller, path);
   const listed = caller.listRows.some((r) => pathWithinFolder(r.path, path));
   if (listed || shared.some((g) => g.source !== 'system')) {
     need(caller, path, 'manage');
@@ -1723,10 +1725,11 @@ drivesApp.openapi(
       if (getImpersonationContext()) throw impersonationDeniedError();
       need(caller, to, 'manage');
     }
-    // The check above read the sharing before the move. A share added on `from` since then follows the folder
-    // into the project folder only for a caller who manages `to`, never under act-as; otherwise it is removed.
-    const carrySharing = !intoProject || (!getImpersonationContext() && levelAt(caller, to) === 'manage');
-    const pendingSessions = await withStorage(() => moveDriveFolder(caller.drive, from, to, notFound, { carrySharing, dropStaleAtDestination: intoProject && sharingCheckedInProject(caller, to) }));
+    // The check above read the sharing before the move. With `path_access` on, a share added on `from` since then follows
+    // the folder into the project folder only for a caller who manages `to`, never under act-as; otherwise it is removed.
+    // With it off, every row moves as before: a stored grant in the project folder counts for nothing then.
+    const carrySharing = !intoProject || !caller.subject.pathAccess || (!getImpersonationContext() && levelAt(caller, to) === 'manage');
+    const pendingSessions = await withStorage(() => moveDriveFolder(caller.drive, from, to, notFound, { carrySharing }));
     noteDriveWrite(caller.drive.driveId);
     return c.json({ from, to, ...(pendingSessions ? { pendingSessions } : {}) }, 200);
   },

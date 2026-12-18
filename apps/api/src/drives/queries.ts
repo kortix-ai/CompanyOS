@@ -3,7 +3,7 @@
 // with, and conflict notices. Routes call these; they hold no queries.
 
 import { accountGroups, accountMembers, driveConflicts, projectSessions, roleAssignments, serviceAccounts } from '@kortix/db';
-import { and, eq, inArray, isNotNull, like, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, like, or, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import type { DriveRow } from './service';
 import { projectsView } from '../workspaces/rows';
@@ -41,26 +41,6 @@ export async function moveFolderGrants(drive: DriveRow, from: string, to: string
  */
 export async function dropFolderGrantsLeftBehind(drive: DriveRow, path: string): Promise<number> {
   return (await db.delete(roleAssignments).where(folderGrantsUnder(drive, path)).returning({ id: roleAssignments.assignmentId })).length;
-}
-
-/** The ids of the grants a person or Kortix's sharing made on `path` or below it (not Kortix's own `system` rows). */
-export async function sharedGrantIdsUnder(drive: DriveRow, path: string): Promise<string[]> {
-  const rows = await db
-    .select({ id: roleAssignments.assignmentId })
-    .from(roleAssignments)
-    .where(and(folderGrantsUnder(drive, path), ne(roleAssignments.source, 'system')));
-  return rows.map((r) => r.id);
-}
-
-/** Delete the folder grants `ids` of the drive's project. Answers how many went. */
-export async function deleteFolderGrantIds(drive: DriveRow, ids: readonly string[]): Promise<number> {
-  if (!ids.length) return 0;
-  return (
-    await db
-      .delete(roleAssignments)
-      .where(and(eq(roleAssignments.scopeId, drive.projectId!), eq(roleAssignments.objectType, 'folder'), inArray(roleAssignments.assignmentId, [...ids])))
-      .returning({ id: roleAssignments.assignmentId })
-  ).length;
 }
 
 /** Team names and agent names for the grants a folder shows. */

@@ -1,8 +1,9 @@
 'use client';
 
+import { useFeatureFlag } from '@kortix/sdk/react';
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 
-import { isProjectAdminPath } from '../../internal/layout/project-capability-nav';
+import { isWorkspaceSettingsPath } from '../admin/simple-settings';
 import { useWorkspaceSettingsRailStore } from '../../internal/stores/workspace-settings-rail-store';
 import { cn } from '../../internal/lib/utils';
 import { useUiPathname, useUiSearchParams } from '../../providers/ui-provider';
@@ -39,11 +40,17 @@ export function SettingsReturnTracker({ projectId }: { projectId: string }) {
   const pathname = useUiPathname();
   const search = useUiSearchParams().toString();
   const setReturnTo = useWorkspaceSettingsRailStore((s) => s.setReturnTo);
+  // `simple_workspace`: `/settings/<section>` is the settings page too.
+  const simpleFlag = useFeatureFlag(projectId, 'simple_workspace');
+  const simple = simpleFlag.enabled;
+  const flagLoading = simpleFlag.isLoading;
   useEffect(() => {
+    // While the flag loads, `/settings/<section>` cannot be told from a page: record nothing yet.
+    if (flagLoading) return;
     // A project switch can commit the new id before the new path.
-    if (isProjectAdminPath(pathname) || !pathname?.includes(`/${projectId}`)) return;
+    if (isWorkspaceSettingsPath(pathname, simple) || !pathname?.includes(`/${projectId}`)) return;
     setReturnTo(projectId, search ? `${pathname}?${search}` : pathname);
-  }, [pathname, search, projectId, setReturnTo]);
+  }, [pathname, search, projectId, setReturnTo, simple, flagLoading]);
   return null;
 }
 
@@ -67,6 +74,8 @@ export function SidebarDrill({
   children: ReactNode;
 }) {
   const pathname = useUiPathname();
+  const simple = useFeatureFlag(projectId, 'simple_workspace').enabled;
+  const isSettingsPath = (path: string | null | undefined) => isWorkspaceSettingsPath(path, simple);
   // The swap starts on the click, not when the route commits. The route can
   // take a few hundred milliseconds to load, and a swap that waits for it
   // reads as unrelated to the click, then runs while the settings page
@@ -79,13 +88,13 @@ export function SidebarDrill({
   // in this sidebar (a desktop tab switch, a closed tab, browser Back), and
   // the settings nav stayed over a page outside settings.
   if (intent && intent.at !== pathname) setIntent(null);
-  const drilled = drilledOverride ?? (intent && intent.at === pathname ? intent.drilled : isProjectAdminPath(pathname));
+  const drilled = drilledOverride ?? (intent && intent.at === pathname ? intent.drilled : isSettingsPath(pathname));
   const drillOnClick = (to: boolean) => (event: MouseEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = (event.target as HTMLElement).closest('a[href]');
     if (!link || (link as HTMLAnchorElement).target === '_blank') return;
     const href = link.getAttribute('href') ?? '';
-    if (isProjectAdminPath(href) !== to) return;
+    if (isSettingsPath(href) !== to) return;
     setIntent({ at: pathname, drilled: to });
   };
 

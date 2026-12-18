@@ -28,8 +28,8 @@ export function samePlace(a: RailPlace | null | undefined, b: RailPlace | null |
   return a.kind === b.kind && (a.kind === 'project' || a.name === (b as { name: string }).name);
 }
 
-/** Workspace settings pages. */
-const SETTINGS_SEGMENTS = new Set(['admin', 'customize', 'members']);
+/** Workspace settings pages, including the `simple_workspace` Settings shell (`/settings/*`). */
+const SETTINGS_SEGMENTS = new Set(['admin', 'customize', 'members', 'settings']);
 
 /**
  * The place a route belongs to, when the route alone decides it:

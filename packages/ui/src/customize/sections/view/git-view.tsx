@@ -48,7 +48,8 @@ import { PROVIDER_LABEL, availableGitProviders } from '../../../workspace/git/gi
 import { useGitHostingProviders } from '../../../workspace/git/git-destination-fields';
 import { MigrateGitDialog } from '../../../workspace/git/migrate-git-dialog';
 import { cn } from '../../../internal/lib/utils';
-import { SectionBodySkeleton, useLoadReveal } from '../../shared/capability-skeleton';
+import { Skeleton } from '../../../primitives/skeleton';
+import { SettingsRowsSkeleton, useLoadReveal } from '../../shared/capability-skeleton';
 import {
   getProjectDetail,
   inviteRepoCollaborator,
@@ -1119,6 +1120,33 @@ function RepoCollaboratorInvite({ projectId }: { projectId: string }) {
   );
 }
 
+/**
+ * The loaded Git tab's frame: the repository card (repository, status, base
+ * branch, manifest), Change repository (two rows) and People with access
+ * (the invite row), each section a heading over its keyline card.
+ */
+function GitViewSkeleton() {
+  const heading = (
+    <div className="space-y-1.5" aria-hidden>
+      <Skeleton className="h-3.5 w-36 rounded-md py-0" />
+      <Skeleton className="h-3 w-56 rounded-md py-0" />
+    </div>
+  );
+  return (
+    <div className="space-y-8" aria-busy data-slot="git-view-skeleton">
+      <SettingsRowsSkeleton rows={4} />
+      <div className="space-y-3 pt-5">
+        {heading}
+        <SettingsRowsSkeleton rows={2} />
+      </div>
+      <div className="space-y-3">
+        {heading}
+        <SettingsRowsSkeleton rows={1} />
+      </div>
+    </div>
+  );
+}
+
 export function GitView({ projectId }: { projectId: string }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const detail = useQuery({
@@ -1130,7 +1158,6 @@ export function GitView({ projectId }: { projectId: string }) {
   // its `default_branch`/`manifest_path` from this SAME query rather than firing
   // a second project fetch.
   const project = detail.data?.project;
-  const reveal = useLoadReveal(detail.isLoading);
   // Two leaves, one roundtrip. This used to be a single `project.write` probe
   // reused for BOTH the repository settings and the collaborator invite — but
   // the invite route asserts `project.members.manage`
@@ -1143,6 +1170,10 @@ export function GitView({ projectId }: { projectId: string }) {
   const canManageMembers = cans[PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE]?.allowed === true;
   const canRunExport = cans[PROJECT_ACTIONS.PROJECT_GITOPS_PUSH]?.allowed === true;
   const canPauseExport = cans[PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE]?.allowed === true;
+  // The sections a permission gates (Change repository, People with access)
+  // would appear one by one after the rest painted: the frame waits for both.
+  const loading = detail.isLoading || Object.values(cans).some((can) => can.isLoading);
+  const reveal = useLoadReveal(loading);
   // Managed = Kortix created this repository, so the managed-org admin
   // credential has repo-admin scope on it. False for a BYO repo and for a
   // repository on any provider other than GitHub.
@@ -1168,11 +1199,7 @@ export function GitView({ projectId }: { projectId: string }) {
           section since 2026-09-03, and the section pane already carries that
           title (`project-settings-page.tsx`). */}
 
-      {detail.isLoading ? (
-        <div aria-busy>
-          <SectionBodySkeleton shape="form" />
-        </div>
-      ) : null}
+      {loading && !detail.isError ? <GitViewSkeleton /> : null}
 
       {detail.isError ? (
         <ErrorState
@@ -1188,7 +1215,7 @@ export function GitView({ projectId }: { projectId: string }) {
         />
       ) : null}
 
-      {project ? (
+      {project && !loading ? (
         <div className={cn('space-y-8', reveal)}>
           <RepositoryGroup
             project={project}

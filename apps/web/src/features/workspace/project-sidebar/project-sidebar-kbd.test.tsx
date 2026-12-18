@@ -50,7 +50,7 @@ for (const key of Object.getOwnPropertyNames(win)) {
 }
 
 const translate = Object.assign((key: string) => key, { raw: (key: string) => key });
-const translationsMock = () => ({ useTranslations: () => translate });
+const translationsMock = () => ({ useTranslations: () => translate, useLocale: () => 'en' });
 mock.module('@/i18n/use-translations', translationsMock);
 mock.module('@kortix/ui/i18n', translationsMock);
 let newSessionCalls = 0;
@@ -65,13 +65,24 @@ let channelsOn = false;
 let railOn = false;
 // The `agent_rail` flag: the rail of My Kortix, the primary agents, the shared pages and Customize.
 let agentRailOn = false;
+// The `simple_workspace` flag: the one settings page, opened by a gear instead of Customize.
+let simpleOn = false;
 // Every other flag: a project that turned on every other experiment.
 let otherFlagsOn = false;
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdkReact,
   useFeatureFlag: (_projectId: string, key: string) => ({
-    enabled: key === 'chat' ? channelsOn : key === 'sidebar_rail' ? railOn : key === 'agent_rail' ? agentRailOn : otherFlagsOn,
+    enabled:
+      key === 'chat'
+        ? channelsOn
+        : key === 'sidebar_rail'
+          ? railOn
+          : key === 'agent_rail'
+            ? agentRailOn
+            : key === 'simple_workspace'
+              ? simpleOn
+              : otherFlagsOn,
     isLoading: false,
   }),
   useProjectSpaces: () => ({
@@ -117,7 +128,9 @@ mock.module('@kortix/ui/workspace/sidebar/project-session-list', () => ({
 mock.module('@/features/workspace/project-sidebar/workspace-switcher', () => ({
   WorkspaceSwitcher: () => React.createElement('div', { 'data-testid': 'switcher' }),
 }));
+const realComputerConnect = await import('@kortix/ui/internal/tunnel/computer-connect');
 mock.module('@kortix/ui/internal/tunnel/computer-connect', () => ({
+  ...realComputerConnect,
   ComputerConnectModal: () => null,
   // The sidebar's Apps and extensions window reads it.
   useOwnsPairedComputer: () => ({ isSuccess: true, owns: false, owned: [] }),
@@ -213,6 +226,7 @@ afterEach(async () => {
   channelsOn = false;
   railOn = false;
   agentRailOn = false;
+  simpleOn = false;
   otherFlagsOn = false;
   newSessionCalls = 0;
   reviewAccess = { settled: true, tabs: ['review'] };
@@ -401,6 +415,27 @@ test('sidebar_rail off: every page is a row of the one sidebar', async () => {
   if (fold) await act(async () => fold.click());
   const rows = linkedHrefs(document.querySelector('[data-slot="sidebar-inner"]'));
   for (const href of PAGE_HREFS) expect(rows).toContain(href);
+});
+
+test('simple_workspace on, sidebar_rail off: no Customize row; the footer gear opens /settings/general', async () => {
+  otherFlagsOn = true;
+  simpleOn = true;
+  await mountSidebar(1280, seedAppDeployer);
+  const sidebar = document.querySelector('[data-slot="sidebar-inner"]');
+  const hrefs = linkedHrefs(sidebar);
+  expect(hrefs).toContain('/workspaces/synthetic-project/settings/general');
+  expect(hrefs.some((href) => /\/admin(\/|$)/.test(href))).toBe(false);
+  expect(sidebar?.querySelector('a[aria-label="settings"]')).not.toBeNull();
+});
+
+test('simple_workspace on, sidebar_rail on: the rail gear replaces Customize', async () => {
+  otherFlagsOn = true;
+  simpleOn = true;
+  railOn = true;
+  await mountSidebar(1280, seedAppDeployer);
+  const rail = document.querySelector('nav[aria-label="navigation"]');
+  expect(linkedHrefs(rail)).toContain('/workspaces/synthetic-project/settings/general');
+  expect(linkedHrefs(rail)).not.toContain('/workspaces/synthetic-project/admin');
 });
 
 test('sidebar_rail on: every page stays reachable, on the rail or in its More menu', async () => {

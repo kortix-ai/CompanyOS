@@ -46,6 +46,7 @@ import { KIND_GLYPH, artifactKindOf } from '../../primitives/kind-glyphs';
 import { Skeleton } from '../../primitives/skeleton';
 import { useUiRouter } from '../../providers/ui-provider';
 import { useArtifactCreate } from '../sidebar/footer/project-apps-nav';
+import { keptPageTabHref } from './agent-sections';
 
 /** How many existing items one submenu lists: the newest. The rest are one row away ("All …"). */
 const LISTED = 6;
@@ -224,7 +225,12 @@ export function BotTabs({ projectId, botId }: { projectId: string; botId: string
               type="button"
               title={tab.label}
               aria-current={on ? 'page' : undefined}
-              onClick={() => (showsInFrame(tab) ? setOpen(tab) : router.push(tab.href))}
+              onClick={() =>
+                showsInFrame(tab)
+                  ? setOpen(tab)
+                  : // A Skills, Triggers or Connectors tab kept before they moved opens this Agent's row.
+                    router.push((tab.kind === 'page' && keptPageTabHref(projectId, botId, tab.id)) || tab.href)
+              }
               className={cn(TAB, 'max-w-44', on ? TAB_ON : TAB_OFF)}
             >
               {/* The glyph's 16px slot. It fades out while the remove button shows over it. */}

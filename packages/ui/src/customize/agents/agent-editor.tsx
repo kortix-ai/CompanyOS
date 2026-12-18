@@ -265,6 +265,11 @@ export function agentEditorRows({
   return (simple ? AGENT_EDITOR_ROWS_SIMPLE : AGENT_EDITOR_ROWS).filter(offered);
 }
 
+/** The rows a page that draws only `only` keeps, in nav order. Pure. */
+export function onlyRows(only: readonly AgentEditorRow[] | undefined, rows: AgentEditorRow[]): AgentEditorRow[] {
+  return only ? rows.filter((row) => only.includes(row)) : rows;
+}
+
 /**
  * The Bot API write a `bot`-mode Save sends: the fields it takes that differ
  * from the saved block. Instructions stay out while the prompt file is
@@ -397,6 +402,13 @@ export interface AgentEditorProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Dialog: asks before an embedded screen navigates away from unsaved edits. */
   confirmLeave?: (leave: () => void) => void;
+  /**
+   * Page: the only rows this page draws (an Agent's section, `agent-sections.ts`).
+   * One row draws no nav. Unset: every row the viewer may open.
+   */
+  only?: readonly AgentEditorRow[];
+  /** Page: where a link to a row outside `only` goes. Unset: the workspace agent page. */
+  rowHref?: (row: AgentEditorRow, focus?: AgentEditorFocus) => string | null;
 }
 
 export function AgentEditor({
@@ -414,6 +426,8 @@ export function AgentEditor({
   onLocationChange,
   onDirtyChange,
   confirmLeave,
+  only,
+  rowHref,
 }: AgentEditorProps) {
   const t = useTranslations('agentSettings');
   const tMeta = useTranslations('agentSettings.meta');
@@ -449,7 +463,7 @@ export function AgentEditor({
 
   const rows = useMemo(
     () =>
-      agentEditorRows({
+      onlyRows(only, agentEditorRows({
         mode,
         isBot,
         builtin,
@@ -458,21 +472,38 @@ export function AgentEditor({
         // The dialog links out to the page's Apps screen.
         appsScreen: host === 'dialog' || renderApps !== undefined,
         simple,
-      }),
-    [mode, isBot, builtin, drivesOn, capabilities.loading, capabilities.available.length, host, renderApps, simple],
+      })),
+    [mode, isBot, builtin, drivesOn, capabilities.loading, capabilities.available.length, host, renderApps, simple, only],
   );
   const location =
     host === 'page'
       ? resolveAgentEditorRow({ tab: params.get('tab'), view: params.get('view'), section: params.get('section') }, rows, { simple })
       : resolveAgentEditorRow({ tab: dialogLocation?.row ?? null, view: dialogLocation?.focus ?? null, section: null }, rows, { simple });
+  const pageHref = agentHref(projectId, agent.name);
+  // A row this page draws changes the query; any other row is the host's page for it.
+  const hrefFor = useCallback(
+    (row: AgentEditorRow, focus?: AgentEditorFocus): string => {
+      if (rows.includes(row)) return agentEditorHref(host === 'page' ? pathname : pageHref, row, focus);
+      return rowHref?.(row, focus) ?? agentEditorHref(pageHref, row, focus);
+    },
+    [rows, host, pathname, pageHref, rowHref],
+  );
+  // The page's leave guard (set below, once `dirty` is known): a row outside
+  // `only` is another page, so unsaved edits ask first.
+  const confirmLeaveRef = useRef<((leave: () => void) => void) | null>(null);
   const go = useCallback(
     (row: AgentEditorRow, focus?: AgentEditorFocus) => {
-      if (host === 'page') shallow(agentEditorHref(pathname, row, focus));
-      else onLocationChange?.({ row, focus });
+      if (host === 'page') {
+        if (rows.includes(row)) shallow(agentEditorHref(pathname, row, focus));
+        else {
+          const leave = () => router.push(hrefFor(row, focus));
+          if (confirmLeaveRef.current) confirmLeaveRef.current(leave);
+          else leave();
+        }
+      } else onLocationChange?.({ row, focus });
     },
-    [host, shallow, pathname, onLocationChange],
+    [host, rows, shallow, pathname, router, hrefFor, onLocationChange],
   );
-  const pageHref = agentHref(projectId, agent.name);
 
   // ── The name and the instructions ──────────────────────────────────────
   const name = draftTitle(draft)?.trim() || agentDisplayName(agent.name, agent.title);
@@ -569,6 +600,10 @@ export function AgentEditor({
 
   // Page: a link off the page asks; row links only change the query, so they pass.
   const leaveGuard = useUnsavedChangesGuard(host === 'page' && dirty, pathname);
+  const confirmPageLeave = leaveGuard.confirmLeave;
+  useEffect(() => {
+    confirmLeaveRef.current = confirmPageLeave;
+  }, [confirmPageLeave]);
   useSaveShortcut(host === 'page' && dirty, saveNow);
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -652,7 +687,7 @@ export function AgentEditor({
     confirmLeave(() => router.push(href));
   };
   const linkOut = (row: AgentEditorRow, focus: AgentEditorFocus | undefined, body: string, action: string) => {
-    const href = agentEditorHref(pageHref, row, focus);
+    const href = hrefFor(row, focus);
     return (
       <SettingsRowGroup>
         <SettingsRow label={rowLabel(row)} description={body}>
@@ -767,7 +802,7 @@ export function AgentEditor({
               projectId={projectId}
               agentName={agent.name}
               agentLabel={name}
-              kortixHref={agentEditorHref(host === 'page' ? pathname : pageHref, simple ? 'kortix' : 'rules', 'actions')}
+              kortixHref={hrefFor(simple ? 'kortix' : 'rules', 'actions')}
               onSaved={onConnectionsSaved}
               block={draft}
             />
@@ -1024,7 +1059,7 @@ export function AgentEditor({
       <div className="relative flex h-full min-h-0 flex-1 flex-col">
         {header?.(draft)}
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          {nav}
+          {only && rows.length <= 1 ? null : nav}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">{body}</div>
         </div>
         {saveBar}

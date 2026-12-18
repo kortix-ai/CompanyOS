@@ -955,6 +955,10 @@ const catalog = {
         "review_automation": {
           "name": "Review reminders",
           "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
+        },
+        "simple_workspace": {
+          "name": "Simple workspace",
+          "description": "One Settings page holds the workspace settings and your preferences, at /settings. The Customize button leaves the sidebar; a gear opens Settings."
         }
       },
       "channelsSwitch": {
@@ -1581,7 +1585,14 @@ const catalog = {
     },
     "tasks": "Tasks",
     "tasksCount": "Tasks, {count} waiting",
-    "botTemplates": "Agent templates"
+    "botTemplates": "Agent templates",
+    "agentSwitcher": {
+      "switch": "Switch agent"
+    },
+    "spacesTabs": {
+      "label": "Sidebar sections",
+      "reviewEmpty": "Nothing needs you"
+    }
   },
   "thread": {
     "connectors": "Connectors",
@@ -1735,7 +1746,7 @@ const catalog = {
     "secrets": {
       "unavailableTitle": "Secret access is unavailable",
       "unavailableDescription": "The current secret selection stays unchanged.",
-      "useProjectDefault": "Use the agent default",
+      "useProjectDefault": "Use the Agent default",
       "empty": "No secrets are available for this agent.",
       "loading": "Loading secrets…",
       "yours": "Yours"
@@ -1752,6 +1763,13 @@ const catalog = {
       "connectionAria": "Connection for {connector}",
       "currentConnection": "Current connection",
       "default": "Default"
+    },
+    "layers": {
+      "fromAgent": "From this Agent",
+      "fromYou": "From you",
+      "addYourAccess": "Add your access",
+      "fromYouHint": "Applies to this chat from the next message.",
+      "myKortix": "My Kortix works as you. It can reach everything you can."
     }
   },
   "sessionUi": {
@@ -2017,7 +2035,8 @@ const catalog = {
     "hintSettings": "Press {modifier}, to open settings",
     "hintCompact": "Ask to compact the session when it gets long",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "This session lost its connection to Kortix. Start a new session to continue."
+    "queuedDisconnected": "This session lost its connection to Kortix. Start a new session to continue.",
+    "chatReachTitle": "What this chat can reach"
   },
   "auth": {
     "haveReferralCode": "Have a referral code?",
@@ -3559,7 +3578,7 @@ const catalog = {
       "text264c28cbf01c": "Thinking effort",
       "text26965989cce5": "is off for this workspace",
       "text26b83994dca8": "Wait",
-      "text26ee1166df63": "Changes apply to the next prompt.",
+      "text26ee1166df63": "Changes apply to the next message.",
       "text272f6dbe5a44": "Access granted to {value0}",
       "text2730183d6b77": "Workspaces",
       "text2732406e3be5": "No matching sessions",
@@ -4465,7 +4484,7 @@ const catalog = {
       "text7179ea0035fc": "Clear filters",
       "text7188838c37b5": "Currently",
       "text71bf03ad1f6b": "Select a branch",
-      "text71c0873a1cc2": "The secrets this session can read. By default, everything the agent’s kortix.yaml allows. Narrowing the list only removes access.",
+      "text71c0873a1cc2": "The secrets this session can read. By default, everything the Agent’s kortix.yaml allows. Narrowing the list only removes access.",
       "text71ea14bcd4ab": "Could not reset routing",
       "text72298eb4f45a": "Finish setting up billing",
       "text7251cfc3ceab": "Private key PEM",
@@ -5194,6 +5213,7 @@ const catalog = {
       "textafe9444782eb": "Managed Email is not configured",
       "textaff0766a5290": "Review",
       "textaffaf0c2671a": "usage credits ledger transactions history purchases receipts spend consumption",
+      "textafff11a43d8f": "OAuth apps",
       "textb009c6c5299f": "sk-… (saved as a workspace secret)",
       "textb03a0041ce33": "Couldn't load older messages.",
       "textb080141d6840": "Only these",
@@ -9943,6 +9963,7 @@ const catalog = {
       "editing": "Editing",
       "viewing": "Viewing",
       "zoomLabel": "Zoom",
+      "copyMarkdown": "Copy as Markdown",
       "fit": "Fit",
       "findReplace": "Find and replace",
       "find": "Find",
@@ -12465,6 +12486,7 @@ const catalog = {
     "settings": {
       "title": "Workspace settings",
       "groups": {
+        "personal": "Personal",
         "workspace": "Workspace",
         "agents": "Agents",
         "automation": "Automation",
@@ -12554,6 +12576,7 @@ const catalog = {
         "description": "Keys for scripts, CI and integrations. A key acts as you, an agent or a bot. It works in this workspace unless you pick all your workspaces.",
         "newKey": "New key",
         "count": "{count, plural, one {# key} other {# keys}}",
+        "appCount": "{count, plural, one {# app} other {# apps}}",
         "emptyTitle": "No API keys",
         "emptyDescription": "Create a key for a script, a CI job or an integration.",
         "actsAs": "Acts as",
@@ -12588,7 +12611,22 @@ const catalog = {
         "accessCustomHint": "Only the permissions you pick. Each one must be something the key's principal may do."
       },
       "searchPlaceholder": "Search settings",
-      "searchNoResults": "No settings match"
+      "searchNoResults": "No settings match",
+      "pages": {
+        "account": "Account",
+        "preferences": "Preferences",
+        "connect": "Connect",
+        "keys": "Keys and secrets",
+        "security": "Security"
+      },
+      "tabs": {
+        "keys": "Keys",
+        "folders": "Folders",
+        "rules": "Rules",
+        "files": "Files",
+        "workspace": "Workspace",
+        "templates": "Templates"
+      }
     },
     "models": {
       "yourDefault": "Workspace default",
@@ -13509,10 +13547,7 @@ const catalog = {
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "{name} details",
@@ -13662,7 +13697,8 @@ const catalog = {
         "idle": "Idle",
         "archived": "Archived"
       },
-      "search": "Search agents"
+      "search": "Search agents",
+      "allAgents": "All agents and subagents"
     },
     "header": {
       "settings": "Settings",
@@ -13764,6 +13800,17 @@ const catalog = {
       "open": "Open task {title}, {status}",
       "planning": "Planning the steps…",
       "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
+    },
+    "sections": {
+      "label": "{name} sections",
+      "automations": "Automations",
+      "knowledge": "Knowledge",
+      "connections": "Connections",
+      "backToChat": "Back to chat",
+      "loadError": "This Agent could not load",
+      "retry": "Try again",
+      "emptyTitle": "Nothing to set here",
+      "emptyBody": "You cannot change this part of the Agent."
     }
   },
   "botTasks": {
@@ -14349,7 +14396,7 @@ const catalog = {
     "noneHint": "Only the agent's own view",
     "allHint": "Everything in your folder",
     "chooseHint": "Only the files and folders you pick",
-    "resetDefault": "Reset to agent default"
+    "resetDefault": "Reset to Agent default"
   },
   "grantRequests": {
     "title": "{count, plural, one {# access request} other {# access requests}}",
@@ -14388,6 +14435,17 @@ const catalog = {
       "sent": "Requested — a person who may grant it decides",
       "failed": "The request did not go through."
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "Chat memory",
+    "memoryDescription": "How much of this chat the agent can keep in mind at once.",
+    "showEarlierMessages": "Show earlier messages",
+    "reloadAgentSettings": "Reload agent settings",
+    "startFresh": "Start fresh",
+    "startFreshTitle": "Start fresh?",
+    "startFreshDescription": "The agent clears its memory of this chat and starts over. It can still look up earlier messages when it needs a detail, and the chat stays here as it is.",
+    "myKortixExplained": "My Kortix is your own assistant in Kortix. It works as you, with your access, so it can do what you can: read your files, use your connected apps, run your other agents, and invite people or change settings if you are allowed to. An admin can turn it off in the workspace settings file.",
+    "usage": "Usage"
   }
 };
 

@@ -32,12 +32,15 @@ export function WorkspaceAccessSection({
   onSelectProject,
   rbacEnabled,
   canManageRoles,
+  heading = true,
 }: {
   accountId: string;
   selectedProjectId: string | null;
   onSelectProject: (id: string | null) => void;
   rbacEnabled: boolean;
   canManageRoles: boolean;
+  /** False on the Workspaces page (`simple_workspace`): its page header names the list. */
+  heading?: boolean;
 }) {
   const t = useTranslations('workspaces.settings');
   // The same key and contract as the picker's own list: one request.
@@ -78,6 +81,7 @@ export function WorkspaceAccessSection({
       onSelectProject={onSelectProject}
       rbacEnabled={rbacEnabled}
       canManageRoles={canManageRoles}
+      heading={heading}
     />
   );
 }

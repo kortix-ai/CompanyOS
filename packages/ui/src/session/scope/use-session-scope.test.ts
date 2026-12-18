@@ -279,3 +279,57 @@ describe('project-home makes no request it knows will 403', () => {
     expect(scopeSrc).toContain('enabled: Boolean(projectId) && catalogPermitsResolved');
   });
 });
+
+describe('useSessionScope and the query cache (KRTX-5779)', () => {
+  test('a cache event reads one entry: it never scans every cached query', async () => {
+    const { act, create } = await import('react-test-renderer');
+    const { createElement } = await import('react');
+    const { QueryClientProvider } = await import('@tanstack/react-query');
+    const { useSessionScope } = await import('./use-session-scope');
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const client = new QueryClient();
+    const cache = client.getQueryCache();
+    let scans = 0;
+    const findAll = cache.findAll.bind(cache);
+    cache.findAll = (filters) => {
+      scans += 1;
+      return findAll(filters);
+    };
+    function Probe() {
+      useSessionScope({ projectId: undefined, sessionId: undefined, agentName: undefined });
+      return null;
+    }
+    const tree = await act(async () => create(createElement(QueryClientProvider, { client }, createElement(Probe))));
+    scans = 0;
+    // A session switch adds and removes hundreds of observers and queries: each is a cache event.
+    await act(async () => {
+      for (let i = 0; i < 100; i += 1) client.setQueryData(['synthetic', i], i);
+    });
+    expect(scans).toBe(0);
+    await act(async () => tree.unmount());
+    client.clear();
+  });
+
+  test('the project config read settling still ends the catalog wait', async () => {
+    const { act, create } = await import('react-test-renderer');
+    const { createElement } = await import('react');
+    const { QueryClientProvider } = await import('@tanstack/react-query');
+    const { useSessionScope } = await import('./use-session-scope');
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const loading: boolean[] = [];
+    function Probe() {
+      loading.push(useSessionScope({ projectId: 'project-1', sessionId: undefined, agentName: 'agent-1' }).isCatalogLoading);
+      return null;
+    }
+    // The project read starts while the chat mounts, then fails: the wait must end with it.
+    let fail: (error: Error) => void = () => {};
+    void client.prefetchQuery({ queryKey: qk.project.detail('project-1'), queryFn: () => new Promise((_, reject) => (fail = reject)) });
+    const tree = await act(async () => create(createElement(QueryClientProvider, { client }, createElement(Probe))));
+    expect(loading.at(-1)).toBe(true);
+    await act(async () => fail(new Error('synthetic project read failure')));
+    expect(loading.at(-1)).toBe(false);
+    await act(async () => tree.unmount());
+    client.clear();
+  });
+});

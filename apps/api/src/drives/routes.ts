@@ -1666,7 +1666,7 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Move or rename a file or folder',
     description:
-      'Refuses to overwrite: an existing destination answers 409. A folder’s sharing moves with it, a "Can list" row included: a shared folder needs manage (403 otherwise) and never moves into the project folder (`/Project`) while `path_access` is off: 409 `project_folder_not_shareable`. ' +
+      'Refuses to overwrite: an existing destination answers 409. A folder’s sharing moves with it, a "Can list" row included: a shared folder needs manage (403 otherwise) and never moves into the project folder (`/Project`) while `path_access` is off: 409 `project_folder_not_shareable`. With `path_access` on, it moves there only for a caller who manages the destination, as a share there asks (403 `share_needs_manage`). ' +
       '`/Project`, `/Project/Memory` and `/Project/Apps` are never moved or renamed once the project folder import made them (400).' +
       CONFIG_TREE_DOC,
     ...auth,
@@ -1707,14 +1707,17 @@ drivesApp.openapi(
       if (stat.type !== 'dir') fail(400, 'Put files in a folder');
     }
     const { shared, listed } = await sharingTakenAlong(c, caller, from);
-    // Its sharing moves with it, and no stored grant lands in the project folder while `path_access` is off
-    // (with it on, grants count there, AD98). Read only for a destination in it.
-    if ((shared.length > 0 || listed) && !caller.subject.pathAccess && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
-      fail(
-        409,
-        `${from} is shared, and nothing in ${PROJECT_FOLDER_DIR} is shared: who reaches it follows repository access. Stop sharing ${from} first, or move it elsewhere.`,
-        PROJECT_FOLDER_NOT_SHAREABLE,
-      );
+    // Its sharing moves with it. Into the project folder, it takes the authority the share routes ask there:
+    // a 409 while `path_access` is off (no stored grant lands there), manage with it on (AD98), never only write.
+    if ((shared.length > 0 || listed) && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
+      if (!caller.subject.pathAccess) {
+        fail(
+          409,
+          `${from} is shared, and nothing in ${PROJECT_FOLDER_DIR} is shared: who reaches it follows repository access. Stop sharing ${from} first, or move it elsewhere.`,
+          PROJECT_FOLDER_NOT_SHAREABLE,
+        );
+      }
+      need(caller, to, 'manage');
     }
     const pendingSessions = await withStorage(() => moveDriveFolder(caller.drive, from, to, notFound));
     noteDriveWrite(caller.drive.driveId);

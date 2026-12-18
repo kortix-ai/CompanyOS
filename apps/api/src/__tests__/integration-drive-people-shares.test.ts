@@ -545,6 +545,22 @@ describe('path_access on: /Project is shared like any Files folder (decision AD9
       expect((await d.move(w.token, from, `/Elsewhere${from.replace(/\//g, '-')}`)).status).toBe(400);
     }
   });
+
+  test('moving a shared folder into /Project asks manage there, as sharing it there does: a writer gets 403 share_needs_manage and the sharing stays; an unshared folder moves in on write', async () => {
+    const { w, driveId, reader } = await projectFolderWorkspace();
+    const d = on(driveId);
+    expect((await d.share(w.token, '/Research', 'user', reader.userId, 'manage')).status).toBe(200);
+    expect((await d.share(w.token, '/Project/x', 'user', reader.userId, 'write')).status).toBe(200);
+    const moved = await d.move(reader.token, '/Research', '/Project/x/Research');
+    expect([moved.status, moved.json.code]).toEqual([403, 'share_needs_manage']);
+    expect((await folderShares(w)).map((r) => [r.who, r.path]).sort()).toEqual([
+      [`user:${reader.userId}`, '/Project/x'],
+      [`user:${reader.userId}`, '/Research'],
+    ]);
+    expect((await d.write(reader.token, '/Research/plain/a.md')).status).toBe(200);
+    expect((await d.move(reader.token, '/Research/plain', '/Project/x/plain')).status).toBe(200);
+    expect((await d.access(reader.token, '/Project/x/plain')).json.access).toBe('write');
+  });
 });
 
 describe('path_access off: as before', () => {

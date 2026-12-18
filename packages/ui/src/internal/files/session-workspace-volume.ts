@@ -104,8 +104,10 @@ async function openVolume(fresh: boolean) {
 export function useWorkspaceVolumeSource(
   parked: boolean,
   filePath?: string | null,
-): 'volume' | 'running-volume' | 'pending' | 'other' {
-  const { projectId, sessionId } = useSessionIds();
+  owner?: SessionWorkspaceVolume,
+): 'volume' | 'running-volume' | 'pending' | 'unavailable' | 'other' {
+  const active = useSessionIds();
+  const { projectId, sessionId } = owner ?? active;
   const asks = !!projectId && !!sessionId && (filePath === undefined || (!!filePath && !!workspaceVolumePath(filePath)));
   const query = useQuery({
     ...workspaceVolumeQuery(projectId ?? '', sessionId ?? ''),
@@ -119,7 +121,7 @@ export function useWorkspaceVolumeSource(
   }, [asks, parked, refetch]);
   if (!asks || (!query.isError && query.data === null)) return 'other';
   if (query.data) return offline(query.data.box) ? 'volume' : 'running-volume';
-  return 'pending';
+  return query.isError ? 'unavailable' : 'pending';
 }
 
 /** The active session's /workspace uses its volume even while the computer runs. A lookup failure is not a fallback. */

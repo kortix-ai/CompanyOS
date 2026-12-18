@@ -498,11 +498,14 @@ export function ShowContentRenderer({
   const { data: csvData, isLoading: csvLoading } = useShowText(csvLoadPath, ownerSource, !!owner);
 
   // Static HTML on a volume uses the file client and an opaque-origin frame.
-  // Only a confirmed legacy path may use the active session's preview server.
+  // Only a confirmed legacy path may use its own session's preview server.
   const htmlPath = isHtmlFile || (isHtml && !content) ? sandboxPath : null;
-  const htmlVolume = useWorkspaceVolumeSource(false, owner ? null : htmlPath);
-  const htmlBytesPath = htmlPath && (owner || htmlVolume !== 'other' || sessionDriveMountPath(htmlPath)) ? htmlPath : null;
-  const { data: htmlData, error: htmlError } = useShowText(htmlBytesPath, ownerSource, !!owner);
+  const htmlVolume = useWorkspaceVolumeSource(false, htmlPath, owner);
+  const htmlStatic = htmlPath && htmlVolume === 'other' && !sessionDriveMountPath(htmlPath) ? htmlPath : null;
+  // Wait for classification before fetching: on a legacy session a parallel
+  // body read would start an unnecessary sandbox request before the iframe.
+  const htmlBytesPath = htmlPath && !htmlStatic ? htmlPath : null;
+  const { data: htmlData, error: htmlError } = useShowText(htmlVolume === 'pending' ? null : htmlBytesPath, ownerSource, !!owner);
   const inlineHtml = (isHtml && content) || (htmlBytesPath ? (htmlData?.content ?? '') : '');
 
   // HTML blob URL (inline content, no SDK call).
@@ -631,8 +634,8 @@ export function ShowContentRenderer({
   // Handles: type='file' with .html/.htm extension, OR type='html' with path only
   // ═════════════════════════════════════════════════════════════════════════
   if (htmlBytesPath && htmlError) return <LoadError message={String(htmlError)} />;
-  if (htmlPath && LocalhostPreview && !htmlBytesPath) {
-    const staticUrl = buildStaticFileLocalUrl(htmlPath);
+  if (htmlStatic && LocalhostPreview) {
+    const staticUrl = buildStaticFileLocalUrl(htmlStatic);
     return <LocalhostPreview url={staticUrl} label={title || fileName || undefined} />;
   }
 

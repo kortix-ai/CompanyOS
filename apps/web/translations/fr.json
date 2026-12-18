@@ -29608,19 +29608,25 @@
       "count": "{count, plural, one {# rôle} other {# rôles}}",
       "owner": {
         "label": "Propriétaire",
-        "blurb": "Contrôle total : facturation, personnes et suppression de l'espace de travail."
+        "blurb": "Contrôle total : facturation, personnes et suppression de l'espace de travail.",
+        "agents": "Peut créer et modifier des agents."
       },
       "admin": {
         "label": "Administrateur",
-        "blurb": "Facturation et personnes. Tout sauf supprimer l'espace de travail ou transférer la propriété."
+        "blurb": "Facturation et personnes. Tout sauf supprimer l'espace de travail ou transférer la propriété.",
+        "agents": "Peut créer et modifier des agents."
       },
       "manager": {
         "label": "Gestionnaire",
-        "blurb": "Personnaliser et tout ce qu'il contient : chaque agent, compétence, connecteur, secret et déclencheur."
+        "blurb": "Personnaliser et tout ce qu'il contient : chaque agent, compétence, connecteur, secret et déclencheur.",
+        "agents": "Peut créer et modifier des agents.",
+        "agentsFolder": "Le rôle Gestionnaire peut créer et modifier des agents. L’accès au dossier /Config/agents dans Fichiers peut le limiter."
       },
       "member": {
         "label": "Membre",
-        "blurb": "Travaille dans des sessions avec les agents qui lui sont accordés."
+        "blurb": "Travaille dans des sessions avec les agents qui lui sont accordés.",
+        "agents": "Ne peut pas créer d’agents. Choisissez Gestionnaire pour l’autoriser.",
+        "agentsFolder": "Le rôle Membre ne peut pas créer d’agents. L’accès au dossier /Config/agents dans Fichiers, un rôle personnalisé ou un groupe peut quand même l’autoriser."
       }
     },
     "invite": {
@@ -29649,7 +29655,9 @@
       "cancel": "Annuler",
       "save": "Enregistrer",
       "savedToast": "{name} est maintenant {role}",
-      "saveFailed": "Impossible de modifier le rôle."
+      "saveFailed": "Impossible de modifier le rôle.",
+      "agentsByGrant": "Peut créer des agents grâce à un rôle personnalisé ou à un groupe, pas avec le rôle Membre.",
+      "agentsMemberBaseline": "Le rôle Membre ne peut pas créer d’agents. Un rôle personnalisé ou un groupe peut quand même l’autoriser."
     },
     "splitNotice": {
       "movedTitle": "C'est désormais un espace de travail à part entière",

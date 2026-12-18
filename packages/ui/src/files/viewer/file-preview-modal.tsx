@@ -101,6 +101,8 @@ export interface FilePreviewModalProps extends FilePreviewState {
    * by the session side panel so files open in the panel, not over the page.
    */
   embedded?: boolean;
+  /** A Markdown file reads and edits as a doc (`FileContentRenderer` `docMarkdown`): the artifact editors' flag. */
+  docMarkdown?: boolean;
   /**
    * A column at the right of the file, beside the content (Review's comment
    * rail). Absent: the file takes the full width.
@@ -186,6 +188,7 @@ export function FilePreviewModal({
   positionLabel,
   embedded = false,
   targetLine = null,
+  docMarkdown = false,
   rail,
   contentOverlay,
   onContentElement,
@@ -637,6 +640,7 @@ export function FilePreviewModal({
           <FileContentRenderer
             filePath={selectedFilePath!}
             showCaption
+            docMarkdown={docMarkdown}
             reloadKey={reloadKey}
             onUnsavedChange={setDirty}
             showHeader={!!source.editablePreview}

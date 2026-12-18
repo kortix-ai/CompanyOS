@@ -120,8 +120,8 @@ function pairedReply(
 
 /**
  * The transcript gives `reply` to another prompt: one on screen at Send,
- * another waiting send, or, when it comes after this prompt's message, any
- * other prompt.
+ * another waiting send, one whose reply another send took, or, when it comes
+ * after this prompt's message, any other prompt.
  */
 function othersReply(
   entry: PendingReply,
@@ -133,6 +133,7 @@ function othersReply(
   if (owner === undefined || owner === entry.messageId) return false;
   if (entry.earlierPrompts?.has(owner)) return true;
   for (const other of notes.pending) if (other !== entry && other.messageId === owner) return true;
+  if (messages.some((message) => notes.taken.has(message.message_id) && ownerOf(message, messages) === owner)) return true;
   const prompt = messages.find((message) => message.role === 'user' && message.message_id === entry.messageId);
   return prompt !== undefined && reply.seq > prompt.seq;
 }
@@ -144,8 +145,8 @@ function othersReply(
  * client never saw): the first reply that showed after its Send and that the
  * transcript does not give to another prompt. No guess while a reply first
  * seen during an open POST (`unsure`) may be this prompt's: guessing would
- * time a later message. Sends are matched oldest first, so queued prompts take
- * their replies in order.
+ * time a later message. Sends are matched in Send order, so queued prompts take
+ * their replies in order whatever order their POSTs answer in.
  */
 function replyOf(
   entry: PendingReply,
@@ -271,7 +272,7 @@ export function createReplyTimer(deps: {
         notes.shownAt.set(message.message_id, at);
         if (notes.holds > 0) notes.unsure.add(message.message_id);
       }
-      for (const entry of notes.pending) {
+      for (const entry of [...notes.pending].sort((a, b) => a.enterAtMs - b.enterAtMs)) {
         entry.before ??= new Set(replies.map((message) => message.message_id));
         const match = replyOf(entry, messages, replies, notes);
         if (!match) continue;

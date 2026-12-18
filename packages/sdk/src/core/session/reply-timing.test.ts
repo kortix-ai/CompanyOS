@@ -120,6 +120,17 @@ test('two queued re-minted prompts take the new replies in order, never the same
   nowMs = 5_000;
   t.observe('S', [...first, userMessage('new_y', 3), reply(4, [{ id: 'r', type: 'text', text: 'to y' }], 'new_y')]);
   expect(reports.map((r) => [r.body.message_id, r.body.client_visible_ms])).toEqual([['msg_x', 2_000], ['msg_y', 3_900]]);
+
+  // In Send order, also when the later send's POST answers first.
+  reports = [];
+  const swapped = timer();
+  swapped.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_y', enterAtMs: 1_100, messages: [] });
+  swapped.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_x', enterAtMs: 1_000, messages: [] });
+  nowMs = 3_000;
+  swapped.observe('S', first);
+  nowMs = 5_000;
+  swapped.observe('S', [...first, userMessage('new_y', 3), reply(4, [{ id: 'r', type: 'text', text: 'to y' }], 'new_y')]);
+  expect(reports.map((r) => [r.body.message_id, r.body.client_visible_ms])).toEqual([['msg_x', 2_000], ['msg_y', 3_900]]);
 });
 
 test('a start that names neither the prompt nor first is ignored and takes no reply', () => {
@@ -619,6 +630,26 @@ test("a reply first seen while another send's POST was open is never guessed, no
   nowMs = 2_300;
   unnamedAfter.observe('S', unnamedNext);
   expect(reports).toHaveLength(0);
+
+  // A reply another send took during the POST: its prompt's next step is not a guess either.
+  const took = timer();
+  const releaseG = took.hold('S', []);
+  nowMs = 1_100;
+  took.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_a', enterAtMs: 1_000, messages: [] });
+  releaseG();
+  const releaseH = took.hold('S', []);
+  nowMs = 1_300; // A's turn shows during B's POST, and A takes it
+  const turnA = [userMessage('msg_a', 1), reply(2, [{ id: 'r', type: 'text', text: 'to a' }])];
+  took.observe('S', turnA);
+  nowMs = 1_400;
+  took.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 1_200, messages: [] });
+  releaseH();
+  nowMs = 1_600;
+  const stepA = [...turnA, reply(3, [{ id: 'r', type: 'text', text: 'a step' }])];
+  took.observe('S', stepA);
+  nowMs = 2_000;
+  took.observe('S', [...stepA, userMessage('msg_b', 4), reply(5, [{ id: 'r', type: 'text', text: 'to b' }])]);
+  expect(reports.map((r) => [r.body.message_id, r.body.client_visible_ms])).toEqual([['msg_a', 300], ['msg_b', 800]]);
 });
 
 test('an earlier legacy reply that streams while the POST is open leaves a re-minted send its own reply', () => {

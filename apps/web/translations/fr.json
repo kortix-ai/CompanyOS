@@ -21925,7 +21925,10 @@
       "fileScopeInvalid": "Impossible d’utiliser les fichiers choisis. Choisissez des fichiers dans votre propre dossier.",
       "fileScopeUnavailable": "Le choix de vos fichiers est désactivé dans cet espace de travail. Rechargez et renvoyez.",
       "requestAccess": "Demander l'accès",
-      "requestAccessSent": "Demandé — une personne qui peut l'accorder décide"
+      "requestAccessSent": "Demandé — une personne qui peut l'accorder décide",
+      "text6b6482a28be8": "Rechercher des groupes",
+      "text848b9c5d2fbe": "Rechercher des rôles",
+      "textdf796c655f6f": "Nouveau groupe"
     },
     "publicShareConfirm": {
       "title": "Créer un lien public ?",

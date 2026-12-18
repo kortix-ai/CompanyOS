@@ -21925,7 +21925,10 @@
       "fileScopeInvalid": "Não foi possível usar os arquivos escolhidos. Escolha arquivos dentro da sua própria pasta.",
       "fileScopeUnavailable": "A escolha dos seus arquivos está desativada neste workspace. Recarregue e envie de novo.",
       "requestAccess": "Pedir acesso",
-      "requestAccessSent": "Pedido — uma pessoa que pode concedê-lo decide"
+      "requestAccessSent": "Pedido — uma pessoa que pode concedê-lo decide",
+      "text6b6482a28be8": "Pesquisar grupos",
+      "text848b9c5d2fbe": "Pesquisar funções",
+      "textdf796c655f6f": "Novo grupo"
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",

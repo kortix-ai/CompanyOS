@@ -21971,7 +21971,10 @@
       "fileScopeInvalid": "Could not use the files you picked. Pick files inside your own folder.",
       "fileScopeUnavailable": "Choosing your files is off in this workspace. Reload and send again.",
       "requestAccess": "Request access",
-      "requestAccessSent": "Requested — a person who may grant it decides"
+      "requestAccessSent": "Requested — a person who may grant it decides",
+      "text6b6482a28be8": "Search groups",
+      "text848b9c5d2fbe": "Search roles",
+      "textdf796c655f6f": "New group"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",

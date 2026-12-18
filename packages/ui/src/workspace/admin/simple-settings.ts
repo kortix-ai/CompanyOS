@@ -149,7 +149,7 @@ export function settingsSectionForOverlayTab(tab: string | null | undefined): Se
  * Agent's pages with it on). `evals` lists only with the `evals` flag.
  * `capture` is a link out, `help` the rail's footer. Danger zone and Language
  * are no page's tab: they are parts of General and Appearance
- * (`FOLDED_SECTIONS`). `wide`: a data-heavy page (Models, Workspaces, Audit log,
+ * (`FOLDED_SECTIONS`). `wide`: a data-heavy page (Models, Workspaces, People, Audit log,
  * Billing) uses the wide column (`SETTINGS_PAGE_WIDE_COLUMN`), every other
  * page the form column.
  */
@@ -164,7 +164,7 @@ export const SETTINGS_PAGES = [
   { key: 'keys', group: 'workspace', tabs: ['api-keys', 'secrets', OAUTH_SECTION] },
   { key: 'sandbox', group: 'workspace', tabs: ['sandbox', 'drives'] },
   { key: 'repository', group: 'workspace', tabs: ['repo', 'git', 'versions'] },
-  { key: 'people', group: 'workspace', tabs: ['members', 'groups', 'roles'] },
+  { key: 'people', group: 'workspace', tabs: ['members', 'groups', 'roles'], wide: true },
   { key: 'workspaces', group: 'workspace', tabs: [WORKSPACES_SECTION], wide: true },
   { key: 'security', group: 'workspace', tabs: [SIGN_IN_SECTION, 'identity'] },
   { key: 'audit', group: 'workspace', tabs: ['audit'], wide: true },
@@ -231,7 +231,7 @@ export function isSettingsPageKey(key: string | null | undefined): key is Settin
   return !!key && PAGE_BY_KEY.has(key);
 }
 
-/** True for a data-heavy page (Models, Workspaces, Audit log, Billing): it uses the wide column. */
+/** True for a data-heavy page (Models, Workspaces, People, Audit log, Billing): it uses the wide column. */
 export function isWideSettingsPage(page: string | null | undefined): boolean {
   const entry = page ? PAGE_BY_KEY.get(page) : undefined;
   return !!entry && 'wide' in entry && entry.wide === true;

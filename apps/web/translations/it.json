@@ -21925,7 +21925,10 @@
       "fileScopeInvalid": "Impossibile usare i file scelti. Scegli file nella tua cartella.",
       "fileScopeUnavailable": "La scelta dei tuoi file è disattivata in questo workspace. Ricarica e invia di nuovo.",
       "requestAccess": "Richiedi accesso",
-      "requestAccessSent": "Richiesto — decide una persona che può concederlo"
+      "requestAccessSent": "Richiesto — decide una persona che può concederlo",
+      "text6b6482a28be8": "Cerca gruppi",
+      "text848b9c5d2fbe": "Cerca ruoli",
+      "textdf796c655f6f": "Nuovo gruppo"
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",

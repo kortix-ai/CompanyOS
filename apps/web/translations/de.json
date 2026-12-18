@@ -21925,7 +21925,10 @@
       "fileScopeInvalid": "Die ausgewählten Dateien konnten nicht verwendet werden. Wähle Dateien in deinem eigenen Ordner.",
       "fileScopeUnavailable": "Die Auswahl deiner Dateien ist in diesem Workspace aus. Lade neu und sende erneut.",
       "requestAccess": "Zugriff anfragen",
-      "requestAccessSent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet"
+      "requestAccessSent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet",
+      "text6b6482a28be8": "Gruppen suchen",
+      "text848b9c5d2fbe": "Rollen suchen",
+      "textdf796c655f6f": "Neue Gruppe"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",

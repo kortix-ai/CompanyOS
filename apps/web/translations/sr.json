@@ -21925,7 +21925,10 @@
       "fileScopeInvalid": "Није могуће користити изабране фајлове. Изабери фајлове у својој фасцикли.",
       "fileScopeUnavailable": "Избор твојих фајлова је искључен у овом радном простору. Освежи и пошаљи поново.",
       "requestAccess": "Zatraži pristup",
-      "requestAccessSent": "Zatraženo — odlučuje osoba koja može da ga odobri"
+      "requestAccessSent": "Zatraženo — odlučuje osoba koja može da ga odobri",
+      "text6b6482a28be8": "Претражи групе",
+      "text848b9c5d2fbe": "Претражи улоге",
+      "textdf796c655f6f": "Нова група"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",

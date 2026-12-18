@@ -8,18 +8,12 @@ import { useTranslations } from '@/i18n/use-translations';
 // leave the hub for a standalone route, which dropped the left rail and read
 // as a different product next to the project panel; now it stays in the pane.
 //
-// Each row is the shared `AccessRow`, flattened to a Linear list row — the row every other
-// access surface renders. Only `CreateGroupDialog` stays local: it DEFINES a
+// The list is the Members table (`member-table.tsx`): one toolbar, one head,
+// one row recipe on every People tab. Only `CreateGroupDialog` stays local: it DEFINES a
 // group, it does not grant access, so it is not an `AccessDialog` mode.
 
 import { contract, invalidatePermissionProbes } from '@kortix/sdk/react';
-import {
-  ArrowRightIcon,
-  MagnifyingGlassIcon,
-  PlusIcon,
-  TrashIcon,
-  UsersIcon,
-} from '@phosphor-icons/react';
+import { ArrowRightIcon, TrashIcon, UsersIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useMemo, useState } from 'react';
 
@@ -30,14 +24,7 @@ import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
-import Hint from '@kortix/ui/hint';
 import { Input } from '@kortix/ui/input';
-import {
-  InputGroupSearch,
-  InputGroupSearchClear,
-  InputGroupSearchIcon,
-  InputGroupSearchInput,
-} from '@kortix/ui/input-group';
 import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
 import {
@@ -53,13 +40,14 @@ import { Skeleton } from '@kortix/ui/skeleton';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import { SettingsEmpty } from '@kortix/ui/settings-row';
 import { ErrorState } from '@kortix/ui/error-state';
-import { AccessRow } from '@kortix/ui/access';
-import { RBAC_UPSELL_MESSAGE, pluralize } from '@kortix/ui/access/access/index';
+import { RBAC_UPSELL_MESSAGE } from '@kortix/ui/access/access/index';
+import {
+  MemberTableHead,
+  MemberTableRow,
+  PeopleToolbar,
+  PeopleToolbarAction,
+} from '@/features/accounts/hub/member-table';
 import { type AccountGroup, createGroup, deleteGroup, listGroups } from '@/lib/iam-client';
-
-/** A Linear list row: flat on the page, a hover fill, no border or card.
- *  Overrides `AccessRow`'s card dialect through its `className`. */
-const FLAT_ROW_CLASS = 'hover:bg-hover rounded-lg border-0 bg-transparent px-3 py-2';
 
 interface GroupsTabProps {
   accountId: string;
@@ -193,137 +181,139 @@ function GroupsList({
   // so they can be opened and cleaned up — deleting is never gated.
   const upsellOnly = settled && !rbacEnabled && total === 0;
 
-  const createAction =
-    canCreate && settled && !upsellOnly ? (
-      rbacEnabled ? (
-        <Button onClick={() => setCreateOpen(true)} variant="secondary" className="gap-1.5">
-          <PlusIcon className="size-4" />
-          {tHardcodedUi.raw('i18nComplete.texte3c4877576de')}
-        </Button>
-      ) : (
-        <Hint label={RBAC_UPSELL_MESSAGE} side="top" className="max-w-xs">
-          <span className="inline-flex">
-            <Button variant="secondary" className="gap-1.5" disabled>
-              <PlusIcon className="size-4" />
-              {tHardcodedUi.raw('i18nComplete.texte3c4877576de')}
-            </Button>
-          </span>
-        </Hint>
-      )
-    ) : null;
+  // The toolbar's action, in the same place and style as Members' Invite.
+  // Without `rbac` it stays in place, disabled, with the reason on hover.
+  const createAction = canCreate ? (
+    <PeopleToolbarAction
+      label={tHardcodedUi.raw('i18nComplete.textdf796c655f6f')}
+      onClick={() => setCreateOpen(true)}
+      disabledHint={rbacEnabled ? undefined : RBAC_UPSELL_MESSAGE}
+    />
+  ) : undefined;
 
   // Stays in the hub: the account page turns this into
   // `?tab=groups&group=<id>` and mounts `GroupAccessPanel` in this same pane.
   const openGroup = onSelectGroup;
 
   return (
-    <div className="space-y-4">
+    // The Members recipe (`AccountPane` + `MembersCard`): header, then the
+    // toolbar and the table, so the search field and the action sit at the
+    // same place on every People tab.
+    <div className="space-y-5">
       <SettingsPageHeader
         title={settingsTitle ?? tHardcodedUi.raw('i18nComplete.text39bbb719fa2b')}
         description={tHardcodedUi.raw(
           'autoComponentsIamGroupsTabJsxAttrDescriptionBundleMembersTogether2839aadc',
         )}
-        action={createAction ?? undefined}
       />
 
-      {upsellOnly ? <EnterpriseUpsell feature="groups" accountId={accountId} /> : null}
-
-      {/* Search narrows a list. With no groups there is nothing to narrow. */}
-      {settled && total > 0 ? (
-        <InputGroupSearch>
-          <InputGroupSearchIcon>
-            <MagnifyingGlassIcon />
-          </InputGroupSearchIcon>
-          <InputGroupSearchInput
-            placeholder={tHardcodedUi.raw('i18nComplete.textd16be1a95200')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+      <div className="space-y-3">
+        {groupsQuery.isError ? null : (
+          <PeopleToolbar
+            search={search}
+            onSearchChange={setSearch}
+            placeholder={tHardcodedUi.raw('i18nComplete.text6b6482a28be8')}
+            // Search narrows a list. With no groups there is nothing to narrow.
+            searchDisabled={total === 0}
+            action={createAction}
           />
-          {search ? <InputGroupSearchClear onClick={() => setSearch('')} /> : null}
-        </InputGroupSearch>
-      ) : null}
+        )}
 
-      {groupsQuery.isError && (
-        <ErrorState
-          size="sm"
-          title={tHardcodedUi.raw('i18nComplete.textab76ead329cc')}
-          description={(groupsQuery.error as Error)?.message}
-          action={
-            <Button variant="outline" onClick={() => groupsQuery.refetch()}>
-              {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
-            </Button>
-          }
-        />
-      )}
+        {upsellOnly ? <EnterpriseUpsell feature="groups" accountId={accountId} /> : null}
 
-      {groupsQuery.isLoading && (
-        <div className="space-y-1">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-lg" />
-          ))}
-        </div>
-      )}
+        {groupsQuery.isError && (
+          <ErrorState
+            size="sm"
+            title={tHardcodedUi.raw('i18nComplete.textab76ead329cc')}
+            description={(groupsQuery.error as Error)?.message}
+            action={
+              <Button variant="outline" onClick={() => groupsQuery.refetch()}>
+                {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
+              </Button>
+            }
+          />
+        )}
 
-      {settled && !upsellOnly && filtered.length === 0 && (
-        <SettingsEmpty>
-          {search
-            ? tHardcodedUi.raw('i18nComplete.text912c257cf5b2')
-            : tHardcodedUi.raw('i18nComplete.text07514d065adb')}
-        </SettingsEmpty>
-      )}
+        {groupsQuery.isLoading && (
+          <div className="space-y-1">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-11 w-full rounded-xl" />
+            ))}
+          </div>
+        )}
 
-      {settled && filtered.length > 0 && (
-        // Linear-style list: flat rows on the page, a hover fill, no card per row.
-        <ul className="-mx-2 flex flex-col gap-px">
-          {filtered.map((g) => (
-            <AccessRow
-              key={g.group_id}
-              className={FLAT_ROW_CLASS}
-              leading={<EntityAvatar icon={UsersIcon} size="sm" />}
-              title={g.name}
-              badges={
-                g.source === 'scim' ? (
-                  <Badge
-                    variant="outline"
-                    size="sm"
-                    title={tHardcodedUi.raw('i18nComplete.text2aa5f5cc5cac')}
-                  >
-                    {tHardcodedUi.raw('i18nComplete.text2d83971aa73e')}
-                  </Badge>
-                ) : null
-              }
-              trailing={
-                <span className="tabular-nums">
-                  {[
-                    pluralize(g.member_count ?? 0, 'member'),
-                    pluralize(g.project_count ?? 0, 'project'),
-                  ].join(' · ')}
-                </span>
-              }
-              onClick={() => openGroup(g.group_id)}
-              kebabLabel={tHardcodedUi('i18nComplete.text33da220b1a34', { value0: g.name })}
-              kebab={[
-                {
-                  label: tHardcodedUi.raw('i18nComplete.texted077f3d8125'),
-                  icon: <ArrowRightIcon className="size-3.5" />,
-                  onSelect: () => openGroup(g.group_id),
-                },
-                ...(canCreate
-                  ? [
-                      {
-                        label: tHardcodedUi.raw('i18nComplete.text3f7374ac08ea'),
-                        icon: <TrashIcon className="size-3.5" />,
-                        variant: 'destructive' as const,
-                        separated: true,
-                        onSelect: () => setDeleteTarget(g),
-                      },
-                    ]
-                  : []),
-              ]}
+        {settled && !upsellOnly && filtered.length === 0 && (
+          <SettingsEmpty>
+            {search
+              ? tHardcodedUi.raw('i18nComplete.text912c257cf5b2')
+              : tHardcodedUi.raw('i18nComplete.text07514d065adb')}
+          </SettingsEmpty>
+        )}
+
+        {settled && filtered.length > 0 && (
+          // The Members table: same head, same rows. `-ml-9`: the (empty)
+          // select gutter hangs outside the content edge, so avatars meet the
+          // toolbar's left edge.
+          <div
+            role="table"
+            aria-label={tHardcodedUi.raw('i18nComplete.text39bbb719fa2b')}
+            className="-ml-2 sm:-ml-9"
+          >
+            <MemberTableHead
+              emailHeader={tHardcodedUi.raw('i18nComplete.text1044a4c056d0')}
+              roleHeader={tHardcodedUi.raw('i18nComplete.text04e2a9728af7')}
             />
-          ))}
-        </ul>
-      )}
+            <div role="rowgroup">
+              {filtered.map((g) => (
+                <MemberTableRow
+                  key={g.group_id}
+                  onOpen={() => openGroup(g.group_id)}
+                  openLabel={g.name}
+                  avatar={<EntityAvatar icon={UsersIcon} size="sm" />}
+                  name={g.name}
+                  email={String(g.member_count ?? 0)}
+                  tags={
+                    g.source === 'scim' ? (
+                      <Badge
+                        variant="outline"
+                        size="sm"
+                        title={tHardcodedUi.raw('i18nComplete.text2aa5f5cc5cac')}
+                      >
+                        {tHardcodedUi.raw('i18nComplete.text2d83971aa73e')}
+                      </Badge>
+                    ) : null
+                  }
+                  role={null}
+                  roleCell={
+                    <span className="text-muted-foreground text-sm tabular-nums">
+                      {g.project_count ?? 0}
+                    </span>
+                  }
+                  kebabLabel={tHardcodedUi('i18nComplete.text33da220b1a34', { value0: g.name })}
+                  kebab={[
+                    {
+                      label: tHardcodedUi.raw('i18nComplete.texted077f3d8125'),
+                      icon: <ArrowRightIcon className="size-3.5" />,
+                      onSelect: () => openGroup(g.group_id),
+                    },
+                    ...(canCreate
+                      ? [
+                          {
+                            label: tHardcodedUi.raw('i18nComplete.text3f7374ac08ea'),
+                            icon: <TrashIcon className="size-3.5" />,
+                            variant: 'destructive' as const,
+                            separated: true,
+                            onSelect: () => setDeleteTarget(g),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
 
       <CreateGroupDialog
         open={createOpen}

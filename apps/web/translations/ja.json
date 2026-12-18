@@ -21925,7 +21925,10 @@
       "fileScopeInvalid": "選んだファイルを使えませんでした。自分のフォルダー内のファイルを選んでください。",
       "fileScopeUnavailable": "このワークスペースではファイルの選択がオフです。再読み込みしてもう一度送信してください。",
       "requestAccess": "アクセスをリクエスト",
-      "requestAccessSent": "リクエスト済み — 付与できる人が決定します"
+      "requestAccessSent": "リクエスト済み — 付与できる人が決定します",
+      "text6b6482a28be8": "グループを検索",
+      "text848b9c5d2fbe": "ロールを検索",
+      "textdf796c655f6f": "新しいグループ"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",

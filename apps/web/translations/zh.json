@@ -21925,7 +21925,10 @@
       "fileScopeInvalid": "无法使用你选择的文件。请选择你自己文件夹中的文件。",
       "fileScopeUnavailable": "此工作区已关闭文件选择。请刷新后重新发送。",
       "requestAccess": "请求访问",
-      "requestAccessSent": "已请求 — 由有权授予的人决定"
+      "requestAccessSent": "已请求 — 由有权授予的人决定",
+      "text6b6482a28be8": "搜索群组",
+      "text848b9c5d2fbe": "搜索角色",
+      "textdf796c655f6f": "新建群组"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",

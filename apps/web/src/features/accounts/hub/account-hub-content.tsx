@@ -68,12 +68,6 @@ import Hint from '@kortix/ui/hint';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import { InlineMeta } from '@kortix/ui/inline-meta';
 import { Input } from '@kortix/ui/input';
-import {
-  InputGroupSearch,
-  InputGroupSearchClear,
-  InputGroupSearchIcon,
-  InputGroupSearchInput,
-} from '@kortix/ui/input-group';
 import Loading from '@kortix/ui/loading';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { SETTINGS_ROW_GROUP_CLASS, SettingsEmpty, SettingsRowGroup } from '@kortix/ui/settings-row';
@@ -125,7 +119,6 @@ import {
   resendAccountInvite,
 } from '@kortix/sdk';
 import {
-  MagnifyingGlassIcon as Search,
   TrashIcon,
   UsersIcon as Users,
 } from '@phosphor-icons/react';
@@ -133,7 +126,15 @@ import { useAccountPanelId, useHubSearchParams } from '@kortix/ui/internal/accou
 import { cn } from '@kortix/ui';
 import { AccountPane, AccountPaneSkeleton } from './account-pane';
 import { ListRowsSkeleton, SettingsRowsSkeleton, useLoadReveal } from '@kortix/ui/customize/shared/capability-skeleton';
-import { MemberTableHead, MemberTableRow, ROLE_TONE, memberHandle, type RoleTone } from './member-table';
+import {
+  MemberTableHead,
+  MemberTableRow,
+  PeopleToolbar,
+  PeopleToolbarAction,
+  ROLE_TONE,
+  memberHandle,
+  type RoleTone,
+} from './member-table';
 import { WorkspaceAgentRows } from './workspace-agent-rows';
 import { type AccountSection, localizedAccountPaneMeta, paneWidth } from '@kortix/ui/internal/account-hub/sections';
 import type { AccountPanePart } from '@kortix/ui/workspace/admin/project-admin-dashboard';
@@ -489,7 +490,9 @@ export function AccountHubContent({
                 />
               ) : null}
               {workspaceId && account.project_count <= 1 ? (
-                <div className="mb-8">
+                // `empty:hidden`: with no request the wrapper keeps no margin, so the
+                // toolbar sits where Groups and Roles put theirs.
+                <div className="mb-8 empty:hidden">
                   <WorkspaceAccessRequests
                     workspaceId={workspaceId}
                     canManage={canInviteMember}
@@ -1318,41 +1321,30 @@ function MembersCard({
         <>
           {/* The toolbar: search, a role filter, and Invite pushed right.
               Search filters invites and members alike. */}
-          <div className="flex items-center gap-2">
-            {/* One height across the row: search, role filter and Invite are all h-9. */}
-            <InputGroupSearch className="w-full max-w-90">
-              <InputGroupSearchIcon className="left-2.5">
-                <Search className="size-4" />
-              </InputGroupSearchIcon>
-              <InputGroupSearchInput
-                className="pl-8 text-sm"
-                placeholder={tI18nComplete.raw('text6497fc6f8400')}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {search ? <InputGroupSearchClear onClick={() => setSearch('')} /> : null}
-            </InputGroupSearch>
-            <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as MemberFilter)}>
-              <SelectTrigger className="w-auto shrink-0" aria-label={tI18nComplete.raw('text14736a2eb9f4')}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="start">
-                {MEMBER_FILTERS.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {filterLabel[value]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <div className="ml-auto flex shrink-0 items-center gap-3">
-            {canInvite ? (
-              <Button variant="secondary" className="shrink-0 gap-1.5" onClick={onInvite}>
-                <Plus className="size-3.5" />
-                {tI18nComplete.raw('text1fd9ae1607aa')}
-              </Button>
-            ) : null}
-            </div>
-          </div>
+          <PeopleToolbar
+            search={search}
+            onSearchChange={setSearch}
+            placeholder={tI18nComplete.raw('text6497fc6f8400')}
+            filter={
+              <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as MemberFilter)}>
+                <SelectTrigger className="w-auto shrink-0" aria-label={tI18nComplete.raw('text14736a2eb9f4')}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  {MEMBER_FILTERS.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {filterLabel[value]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
+            action={
+              canInvite ? (
+                <PeopleToolbarAction label={tI18nComplete.raw('text1fd9ae1607aa')} onClick={onInvite} />
+              ) : undefined
+            }
+          />
 
           {/* Bulk actions: the shared selection bar, pinned to the bottom. */}
           {selecting && canBulk ? (

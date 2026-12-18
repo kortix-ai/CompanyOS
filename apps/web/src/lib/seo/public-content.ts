@@ -66,6 +66,13 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
   },
   {
     kind: 'marketing',
+    slug: 'working-session',
+    title: 'Book a working session',
+    description: 'Bring one workflow to a 30-minute session with the Kortix team and map how it would run with an agent.',
+    htmlPath: '/working-session',
+  },
+  {
+    kind: 'marketing',
     slug: 'about',
     title: 'About',
     description:

@@ -6,7 +6,6 @@ import { track } from '@/lib/track';
 
 import { DemoQualifierModal } from './demo-qualifier-modal';
 
-const CAL_LINK = 'team/kortix/demo';
 const CAL_NAMESPACE = 'kortix-demo';
 
 const DEFAULT_SOURCE = 'request-demo';
@@ -40,9 +39,9 @@ export function RequestDemoProvider({ children }: { children: React.ReactNode })
     <RequestDemoContext.Provider value={openDemo}>
       {children}
       <DemoQualifierModal
+        key={source}
         open={open}
         onOpenChange={setOpen}
-        calLink={CAL_LINK}
         calNamespace={CAL_NAMESPACE}
         source={source}
       />

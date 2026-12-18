@@ -1,3 +1,5 @@
+'use client';
+
 /**
  * /workspaces/[id]/settings — the project's settings.
  *
@@ -11,15 +13,27 @@
  *
  * Account tabs keep their deep links: `/workspaces/[id]/settings/[tab]` opens
  * the overlay on that tab.
+ *
+ * With `simple_workspace` on, this URL IS the settings page: the layout
+ * (`simple-settings-layout.tsx`) renders it on General, and this page renders
+ * nothing. The flag is read on the client, so the move to `/admin/general`
+ * waits for it instead of guessing; a skeleton holds the page meanwhile.
  */
 
-import { redirect } from 'next/navigation';
+import { useFeatureFlag } from '@kortix/sdk/react';
+import { useParams, useRouter } from 'next/navigation';
+import { useEffect } from 'react';
 
-export default async function ProjectSettingsPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  redirect(`/workspaces/${id}/admin/general`);
+import { CapabilitiesSkeleton } from '@kortix/ui/customize/shared/capability-skeleton';
+
+export default function ProjectSettingsPage() {
+  const params = useParams<{ id: string }>();
+  const id = params?.id ?? '';
+  const simple = useFeatureFlag(id, 'simple_workspace');
+  const router = useRouter();
+  useEffect(() => {
+    if (!id || simple.isLoading || simple.enabled) return;
+    router.replace(`/workspaces/${id}/admin/general`);
+  }, [id, simple.isLoading, simple.enabled, router]);
+  return simple.enabled ? null : <CapabilitiesSkeleton />;
 }

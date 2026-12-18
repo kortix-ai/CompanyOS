@@ -1,7 +1,7 @@
 'use client';
 
 import type { Agent, FlatModel, ProviderListResponse } from '@kortix/sdk/react';
-import { useProjectConfig } from '@kortix/sdk/react';
+import { useFeatureFlag, useProjectConfig } from '@kortix/sdk/react';
 import { isMyKortixAgentName } from '@kortix/shared';
 import {
   CaretDownIcon,
@@ -246,6 +246,13 @@ export function ChatInputControl({
     isMyKortixAgentName,
   );
   const displayedName = agentChoice.name ?? undefined;
+  // Flag `kortix_v2_ux`: Secrets splits into "From this Agent" and "From you",
+  // as in the session's overrides panel (`session-overrides-toolbar.tsx`).
+  const v2Ux = useFeatureFlag(projectId ?? null, 'kortix_v2_ux').enabled;
+  const secretsLayers = useMemo(
+    () => (v2Ux ? { myKortix: !!displayedName && isMyKortixAgentName(displayedName) } : undefined),
+    [v2Ux, displayedName],
+  );
   const agentLabel = displayedName ? label(displayedName) : t('chatInputAgent');
 
   const effortChoices = useMemo(
@@ -719,7 +726,7 @@ export function ChatInputControl({
       </div>
     );
   } else if (active?.id === 'secrets' && scopeData) {
-    editor = <SecretsPane scope={scopeData} />;
+    editor = <SecretsPane scope={scopeData} layers={secretsLayers} />;
   } else if (active?.id === 'connectors' && scopeData) {
     editor = <ConnectorsPane scope={scopeData} />;
   } else if (active?.id === 'provider-keys' && keyData) {

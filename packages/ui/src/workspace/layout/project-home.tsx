@@ -433,17 +433,20 @@ function ProjectHomeView({
   // project. Memoized because it crosses into a `React.memo`-wrapped composer.
   const draftScope = useMemo<DraftScope>(() => ({ kind: 'project', projectId }), [projectId]);
 
-  // The template chooser lives inside the overrides panel, not on the bar —
-  // the bar keeps only agent + model. Meta takes a fixed sandbox, so it gets
-  // the indicator instead of a picker whose choice would be ignored.
+  // The template chooser is the Sandbox row of the session settings (the
+  // gear, or the `chat_input` control), not on the bar — the bar keeps only
+  // agent + model. Meta takes a fixed sandbox, so it gets the indicator
+  // instead of a picker whose choice would be ignored.
   const resetSandbox = useCallback(() => setSelectedSlug(null), []);
+  const tFileScope = useTranslations('fileScope');
+  const tThreads = useTranslations('threads');
   const sandboxSlot = useMemo(
     () =>
       !metaSelected && showSandboxPicker
         ? {
             summary: selectedSlug
               ? (sandboxItems.find((t) => t.slug === selectedSlug)?.name ?? selectedSlug)
-              : 'Agent default',
+              : tThreads('chatInputAgentDefault'),
             overridden: selectedSlug !== null,
             control: (
               <SandboxPicker
@@ -454,16 +457,15 @@ function ProjectHomeView({
               />
             ),
             onReset: resetSandbox,
-            resetLabel: 'Reset to agent default',
+            resetLabel: tFileScope('resetDefault'),
           }
         : undefined,
-    [metaSelected, showSandboxPicker, selectedSlug, sandboxItems, activeSlug, resetSandbox],
+    [metaSelected, showSandboxPicker, selectedSlug, sandboxItems, activeSlug, resetSandbox, tFileScope, tThreads],
   );
 
   // The Files row of the session settings menu (AD84): untouched it shows the
   // person's saved default for the agent (the API answers none of their files
   // when nothing is saved), and the create sends nothing.
-  const tFileScope = useTranslations('fileScope');
   const fileScopeText = useFileScopeText();
   const savedFileScope = useAgentFileScope(projectId, selectedAgent, { enabled: filesRowShown && fileScope === undefined });
   const shownFileScope =

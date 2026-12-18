@@ -29,6 +29,16 @@ describe('PreferencesTabView', () => {
     expect(headings(html())).toEqual(EXPECTED_HEADINGS);
   });
 
+  test('under Appearance (simple_workspace) it drops the whole keyboard section', () => {
+    const out = renderToStaticMarkup(<PreferencesTabView copy={englishCopy} embedded />);
+    // No pane heading of its own: Appearance is the page. One quiet group heading.
+    expect(headings(out)).toEqual(['h3:Language and motion']);
+    expect(out).not.toContain(englishCopy.modifierKey);
+    expect(out).not.toContain('Ctrl+,');
+    // One id per element: the Language trigger is the anchor an old Language address lands on.
+    expect(out.match(/id="preferences-language"/g)).toHaveLength(1);
+  });
+
   test('the pane title outranks its sections — one h2, the rest h3', () => {
     const found = headings(html());
     expect(found.filter((h) => h.startsWith('h2:'))).toEqual(['h2:Language &amp; shortcuts']);
@@ -153,6 +163,7 @@ describe('PreferencesTabView', () => {
           tabsDescription: 'Отвара сесије, артефакте и странице у картицама на насловној траци.',
           keyboardTitle: 'Пречице на тастатури',
           keyboardDescription: 'Тастер за измену картица и све пречице у апликацији.',
+          languageGroupTitle: 'Језик и покрет',
           modifierKey: 'Тастер модификатора',
           shortcuts: {
             newTab: 'Нова картица',

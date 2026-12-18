@@ -415,7 +415,7 @@ export async function findWorkspaceFiles(
     const selected = query.query?.trim()
       ? searchIndexedWorkspaceEntries(names, query.query, { type: query.type, limit })
       : names.filter((entry) => query.type === undefined || entry.isDir === (query.type === 'directory')).slice(0, limit);
-    return selected.map((entry) => entry.path.slice(MOUNT_PREFIX_LENGTH));
+    return selected.map((entry) => `${entry.path.slice(MOUNT_PREFIX_LENGTH)}${!query.type && entry.isDir ? '/' : ''}`);
   }
 
   const matches: FindMatch[] = [];

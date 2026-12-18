@@ -27,18 +27,19 @@ describe('Roles pane without Enterprise', () => {
     const at = names.map((name) => html.indexOf(`>${name}<`));
     for (const index of at) expect(index).toBeGreaterThan(-1);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(html).toContain('Built-in roles');
+    expect(html).toContain('>Built-in<');
+    expect(html).toContain('Search roles');
     expect(html).toContain('Full control: billing, people, and deleting the workspace.');
     expect(html).toContain('Works in sessions with the agents they are granted.');
   });
 
   test('keeps the custom-roles upsell, under the list', () => {
     expect(html).toContain('Custom roles are an Enterprise feature');
-    expect(html.indexOf('Built-in roles')).toBeLessThan(html.indexOf('Custom roles are an Enterprise feature'));
+    expect(html.indexOf('>Owner<')).toBeLessThan(html.indexOf('Custom roles are an Enterprise feature'));
   });
 
-  test('offers no write control', () => {
-    expect(html).not.toContain('New role');
+  test('keeps New role in the toolbar, disabled, and offers no other write control', () => {
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?New role<\/button>/);
     expect(html).not.toContain('Duplicate');
   });
 });

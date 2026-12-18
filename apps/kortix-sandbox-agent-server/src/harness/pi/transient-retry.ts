@@ -97,6 +97,11 @@ export interface RetryableAgent {
   continue(): Promise<void>
 }
 
+/** An assistant message that ended without a model error. */
+function answeredWithoutError(message: AgentMessage): boolean {
+  return message.role === 'assistant' && (message as AssistantMessage).stopReason !== 'error'
+}
+
 export class TransientRetry {
   private attempts = 0
   private aborted = false
@@ -134,6 +139,15 @@ export class TransientRetry {
     this.attempts = attempt
   }
 
+  /**
+   * A model call answered: the next failure starts the count again. Only
+   * failures in a row use up the budget, so a long turn whose connection drops
+   * now and then is never ended by the sum of its blips.
+   */
+  succeeded(): void {
+    this.attempts = 0
+  }
+
   /** The backoff before a retry. False when a stop ended it early. */
   wait(ms: number): Promise<boolean> {
     return this.sleep(ms)
@@ -163,7 +177,9 @@ export class TransientRetry {
       this.attempts = plan.attempt
       if (!(await this.sleep(plan.delayMs))) return
       dropFailed()
+      const from = agent.state.messages.length
       await agent.continue()
+      if (agent.state.messages.slice(from, -1).some(answeredWithoutError)) this.succeeded()
     }
   }
 

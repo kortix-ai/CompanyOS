@@ -104,6 +104,12 @@ interface State {
   accessFiltersByProject: Record<string, SessionAccessFilter[]>;
   /** Label facet: the list asks the server for sessions carrying EVERY label. */
   labelFiltersByProject: Record<string, string[]>;
+  /**
+   * Agent facet (`kortix_v2_ux`): one Agent's slug. The list then shows the
+   * sessions that Agent made for its chats, which it leaves out otherwise.
+   * Not persisted: a reload lists every session again.
+   */
+  agentFilterByProject: Record<string, string>;
 }
 
 /**
@@ -125,6 +131,8 @@ interface Actions {
   ) => void;
   toggleOwnerFilter: (projectId: string, ownerKey: string, surface?: SessionViewSurface) => void;
   toggleLabelFilter: (projectId: string, label: string, surface?: SessionViewSurface) => void;
+  /** `agent`: one Agent's slug, or null for every session. */
+  setAgentFilter: (projectId: string, agent: string | null, surface?: SessionViewSurface) => void;
   toggleAccessFilter: (
     projectId: string,
     value: SessionAccessFilter,
@@ -179,6 +187,12 @@ export const selectAccessFilters = makeScopedSelector('accessFiltersByProject', 
 export const selectLabelFilters = makeScopedSelector('labelFiltersByProject', EMPTY_LIST);
 
 export const selectHiddenSections = makeScopedSelector('hiddenSectionsByProject', EMPTY_LIST);
+
+/** The Agent whose sessions the list shows, or null. A surface never inherits it: only the sidebar offers the facet. */
+export const selectAgentFilter =
+  (projectId: string, surface: SessionViewSurface = 'sidebar') =>
+  (s: State): string | null =>
+    s.agentFilterByProject[scopeKey(projectId, surface)] || null;
 
 /**
  * The ONE piece of state a surface does not inherit: every section starts
@@ -243,6 +257,13 @@ export const useSessionFilterStore = create<State & Actions>()(
       labelFiltersByProject: {},
       toggleLabelFilter: toggleScoped('labelFiltersByProject'),
 
+      agentFilterByProject: {},
+      setAgentFilter: (projectId, agent, surface = 'sidebar') => {
+        const key = scopeKey(projectId, surface);
+        if ((get().agentFilterByProject[key] || null) === agent) return;
+        set({ agentFilterByProject: { ...get().agentFilterByProject, [key]: agent ?? '' } });
+      },
+
       resetFilters: (projectId, surface = 'sidebar') => {
         const key = scopeKey(projectId, surface);
         set({
@@ -251,6 +272,7 @@ export const useSessionFilterStore = create<State & Actions>()(
           ownerFiltersByProject: { ...get().ownerFiltersByProject, [key]: [] },
           accessFiltersByProject: { ...get().accessFiltersByProject, [key]: [] },
           labelFiltersByProject: { ...get().labelFiltersByProject, [key]: [] },
+          agentFilterByProject: { ...get().agentFilterByProject, [key]: '' },
         });
       },
 

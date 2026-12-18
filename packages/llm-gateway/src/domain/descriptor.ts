@@ -38,7 +38,8 @@ export interface UpstreamDescriptor {
    */
   poolSecretId?: string;
   /**
-   * The login behind `apiKey` can be refreshed (a ChatGPT OAuth login). A 401
+   * The login behind `apiKey` can be refreshed (a ChatGPT, OpenCode or Google
+   * AI Ultra plan OAuth login: Gemini gets it as a bearer, not an API key). A 401
    * asks the host for a fresh descriptor once and retries with it.
    */
   refreshableCredential?: boolean;

@@ -13,8 +13,9 @@
  * The page is the Customize libraries' shell (`CapabilityPageShell`), the
  * same title, search and centered column as Skills and Connectors.
  *
- * New agent opens `CreateAgentModal`; `?new=1` opens it too (the sidebar's
- * New agent row links here).
+ * New agent opens `NewAgentDialog` (one field with `kortix_v2_ux` on, else
+ * `CreateAgentModal`); `?new=1` opens it too (the sidebar's New agent row
+ * links here).
  *
  * Reads `config.agents` off the shared project-detail query, so this page and
  * everything else showing a project's agents agree. The trigger and grant
@@ -69,7 +70,7 @@ import { AgentCoverCard } from './agent-cover-card';
 import { filterAgents } from './agent-filter';
 import { CapabilityPageShell } from '../shared/capability-page-shell';
 import { useLoadReveal } from '../shared/capability-skeleton';
-import { CreateAgentModal } from './create-agent-modal';
+import { NewAgentDialog } from './new-agent-dialog';
 
 type Agent = ProjectConfigSummary['agents'][number];
 
@@ -275,7 +276,7 @@ export function AgentsPage({ projectId }: { projectId: string }) {
         {body}
       </CapabilityPageShell>
       {canWrite ? (
-        <CreateAgentModal open={createOpen} onOpenChange={setCreateOpen} projectId={projectId} config={config} />
+        <NewAgentDialog projectId={projectId} open={createOpen} onOpenChange={setCreateOpen} />
       ) : null}
     </>
   );

@@ -21,6 +21,7 @@ import {
 } from '../../../primitives/sidebar';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../primitives/popover';
 import { UiLink as Link, useUiPathname, useUiSearchParams } from '../../../providers/ui-provider';
+import { MyKortixHoverCard } from '../../bots/my-kortix-hover-card';
 import { ProjectSessionList } from '../project-session-list';
 import {
   AGENT_SETTINGS_MORE,
@@ -32,16 +33,20 @@ import {
   type RailPlace,
 } from './place';
 
-/** The panel's title: the agent's mark and name, or Customize. */
+/** The panel's title: the agent's mark and name, or Settings. */
 export function PlaceTitle({ projectId, place }: { projectId: string; place: RailPlace }) {
   const t = useTranslations('sidebar');
   const config = useProjectConfig(projectId);
   if (place.kind === 'project') {
-    return <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">{t('customize')}</span>;
+    return (
+      <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
+        {t('settings')}
+      </span>
+    );
   }
   const mine = isMyKortixAgentName(place.name);
   const agent = config?.agents.find((a) => a.name === place.name);
-  return (
+  const title = (
     <span className="flex min-w-0 flex-1 items-center gap-2">
       {mine ? (
         <span className="bg-sidebar-accent text-foreground flex size-5 shrink-0 items-center justify-center rounded-md">
@@ -54,6 +59,13 @@ export function PlaceTitle({ projectId, place }: { projectId: string; place: Rai
         {mine ? MY_KORTIX_DISPLAY_NAME : agentDisplayName(place.name, agent?.title)}
       </span>
     </span>
+  );
+  return mine ? (
+    <MyKortixHoverCard projectId={projectId} botId={place.name} side="right" align="start">
+      {title}
+    </MyKortixHoverCard>
+  ) : (
+    title
   );
 }
 

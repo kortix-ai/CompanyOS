@@ -94,6 +94,10 @@ interface HeldCall {
 // Which tool errors are a held call, not a failure. Keyed by the error object, so the card contract stays the same.
 const heldCalls = new WeakMap<KortixToolError, HeldCall>()
 
+/** Refusals of the person's own role. Only an owner or admin changes a role (`member.update`), never a Manager. */
+const ROLE_REFUSALS = new Set(['project_role_insufficient', 'account_role_insufficient'])
+const roleDenials = new WeakSet<KortixToolError>()
+
 /** The last `{"kortix_error":…}` line of a run's stderr. */
 function machineError(stderr: string): MachineError | null {
   const lines = stderr.trim().split('\n').reverse()
@@ -135,7 +139,13 @@ export function cliError(run: CliRun): KortixToolError {
   const message = parsed?.message || lastHumanLine(run.stderr) || `The command exited ${run.code}.`
   if (parsed?.kind === 'denied' || status === 401 || status === 403) {
     const action = parsed?.action ? ` (${parsed.action})` : ''
-    return { kind: 'denied', message: `Kortix refused this: it needs a permission the person does not have${action}.` }
+    // The server's sentence names what is missing and who grants it: the person's role or the agent's grant.
+    const error: KortixToolError = {
+      kind: 'denied',
+      message: parsed?.message ? `Kortix refused this${action}: ${parsed.message}` : `Kortix refused this: it needs a permission the person does not have${action}.`,
+    }
+    if (ROLE_REFUSALS.has(parsed?.code ?? '')) roleDenials.add(error)
+    return error
   }
   if (status === 404) return { kind: 'not_found', message }
   if (status === 400 || status === 409 || status === 422) return { kind: 'invalid', message }
@@ -214,14 +224,18 @@ export async function fail(
       data: { status: 'pending_approval', execution_id: held.executionId, approval_url: held.approvalUrl },
     }
   }
-  const grantors = error.kind === 'denied' ? await projectManagers(context) : []
+  const roleDenial = roleDenials.has(error)
+  const canGrant = roleDenial ? (role?: string | null) => role === 'owner' || role === 'admin' : managesWorkspace
+  const grantors = error.kind === 'denied' ? await projectManagers(context, canGrant) : []
   const withGrantors: KortixToolError = grantors.length > 0 ? { ...error, grantors } : error
   const status: KortixToolCard['status'] = error.kind === 'denied' ? 'denied' : 'error'
   const subtitle =
     error.kind === 'denied'
       ? grantors.length > 0
         ? `${grantors.map((g) => g.name).join(', ')} can grant it.`
-        : 'A workspace manager can grant it.'
+        : roleDenial
+          ? 'A workspace owner or admin can grant it.'
+          : 'A workspace manager can grant it.'
       : error.note
   return {
     ok: false,
@@ -315,12 +329,12 @@ export async function projectRoster(context: PlatformToolContext): Promise<Roste
   return Array.isArray(read.value.members) ? read.value.members : []
 }
 
-/** Who can grant a workspace permission: its owners, admins and managers. */
-export async function projectManagers(context: PlatformToolContext): Promise<KortixGrantor[]> {
+/** Who can grant a workspace permission: its owners, admins and managers, or only those `canGrant` keeps. */
+export async function projectManagers(context: PlatformToolContext, canGrant = managesWorkspace): Promise<KortixGrantor[]> {
   const roster = await projectRoster(context)
   if (!roster) return []
   return roster
-    .filter((m) => managesWorkspace(workspaceRole(m)))
+    .filter((m) => canGrant(workspaceRole(m)))
     .slice(0, 6)
     .map((m) => ({ name: memberName(m), role: workspaceRole(m) ?? 'manager' }))
 }

@@ -110,7 +110,7 @@ export function BotMessageActions({
         onClick={() => void copy(reply ? markdownToPlainText(readable) : text)}
       >
         <span className="relative inline-flex size-3.5 shrink-0 items-center justify-center">
-          <AnimatedCopyIcon copied={copied}>{copied ? <SolidCheckIcon /> : <Copy />}</AnimatedCopyIcon>
+          <AnimatedCopyIcon copied={copied}>{copied ? <SolidCheckIcon /> : <Copy className="size-3.5" />}</AnimatedCopyIcon>
         </span>
       </Button>
     </Hint>

@@ -3,7 +3,7 @@ import { MARKETING_RELEASE_TRANSLATION_KEYS } from '@/i18n/marketing-release-tra
 import { useTranslations } from '@/i18n/use-translations';
 import { localizeUiCatalog } from '@kortix/ui/i18n';
 
-import { useRequestDemo } from '@/features/contact/request-demo-provider';
+import { useWorkingSessionCopy, WORKING_SESSION_PATH } from '@/features/contact/working-session-copy';
 import { CaseStudies } from '@/features/marketing/case-studies/case-studies';
 import { DitherField } from '@/features/marketing/kit/dither-field';
 import { FeatureSplit } from '@/features/marketing/kit/feature-split';
@@ -44,16 +44,16 @@ function JoinButton({
 }) {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
 
-  const openDemo = useRequestDemo();
+  const working = useWorkingSessionCopy();
   if (!CHECKOUT_URL) {
     return (
       <MarketingButton
         size="md"
         variant={variant}
         className={className}
-        onClick={() => openDemo({ source: 'services' })}
+        asChild
       >
-        {tMarketing('text028e666e2c79')}
+        <a href={WORKING_SESSION_PATH}>{working('cta')}</a>
       </MarketingButton>
     );
   }
@@ -89,16 +89,15 @@ function IntroButton({
   variant?: 'primary' | 'secondary';
   className?: string;
 }) {
-  const tMarketing = useTranslations('hardcodedUi.i18nComplete');
-  const openDemo = useRequestDemo();
+  const working = useWorkingSessionCopy();
   return (
     <MarketingButton
       size="md"
       variant={variant}
       className={className}
-      onClick={() => openDemo({ source: 'services' })}
+      asChild
     >
-      {tMarketing('text6def5bd6334e')}
+      <a href={WORKING_SESSION_PATH}>{working('cta')}</a>
     </MarketingButton>
   );
 }

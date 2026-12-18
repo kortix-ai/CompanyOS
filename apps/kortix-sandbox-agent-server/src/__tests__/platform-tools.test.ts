@@ -220,6 +220,34 @@ describe('kortix_agents', () => {
     ])
     expect(result.card.subtitle).toBe('Sam, ada@example.com can grant it.')
   })
+
+  // KRTX-5776: a Member's create was refused by their role. The model read only
+  // "needs a permission the person does not have", and the card named a Manager,
+  // who cannot change a role.
+  test('a role refusal says what is missing and names only the owners and admins', async () => {
+    const message = 'You don\'t have permission to create or change agents. A workspace owner or admin grants "workspace.agent.write" in Settings → People.'
+    fakeKortix(`'agents config writer --json') echo '{"kortix_error":{"kind":"failed","status":404,"message":"No agent writer"}}' >&2; exit 1 ;;
+  'agents config writer --file '*' --json') echo '${JSON.stringify({ kortix_error: { kind: 'denied', status: 403, code: 'project_role_insufficient', action: 'workspace.agent.write', message } }).replaceAll("'", "'\\''")}' >&2; exit 1 ;;
+  ${ROSTER}`)
+    const result = await run('kortix_agents', { action: 'create', name: 'writer', description: 'Writes posts', instructions: 'You write.' })
+    expect(result.card.status).toBe('denied')
+    expect(result.error?.message).toBe(`Kortix refused this (workspace.agent.write): ${message}`)
+    expect(result.error?.grantors).toEqual([{ name: 'ada@example.com', role: 'owner' }])
+    expect(result.card.subtitle).toBe('ada@example.com can grant it.')
+  })
+
+  test("a refusal of the session's own grant says so and keeps the managers, who edit kortix.yaml", async () => {
+    const message = 'This agent session is not granted "workspace.agent.write". Add it to the agent\'s kortix_permissions in kortix.yaml and merge the change.'
+    fakeKortix(`'agents config writer --json') echo '{"kortix_error":{"kind":"failed","status":404,"message":"No agent writer"}}' >&2; exit 1 ;;
+  'agents config writer --file '*' --json') echo '${JSON.stringify({ kortix_error: { kind: 'denied', status: 403, code: 'agent_scope_insufficient', action: 'workspace.agent.write', message } }).replaceAll("'", "'\\''")}' >&2; exit 1 ;;
+  ${ROSTER}`)
+    const result = await run('kortix_agents', { action: 'create', name: 'writer', description: 'Writes posts', instructions: 'You write.' })
+    expect(result.error?.message).toBe(`Kortix refused this (workspace.agent.write): ${message}`)
+    expect(result.error?.grantors).toEqual([
+      { name: 'Sam', role: 'manager' },
+      { name: 'ada@example.com', role: 'owner' },
+    ])
+  })
 })
 
 describe('kortix_connectors', () => {

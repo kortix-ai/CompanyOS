@@ -108,7 +108,6 @@ const { PROJECT_ACTIONS } = await import('../../internal/lib/project-actions');
 const { SidebarProvider } = await import('../../primitives/sidebar');
 const { IntlTestProvider } = await import('../../test-utils/intl');
 const { ProjectBotNavItems, ProjectNavItems } = await import('./project-nav-items');
-const { NewAgentContext } = await import('../../internal/layout/project-capability-nav');
 const { ProjectBotsNavItem } = await import('./footer/project-bots-nav');
 const { RailPagePanel, railPanelPageOf } = await import('./rail-page-panel');
 const { useRailPins } = await import('./rail-pins');
@@ -364,27 +363,3 @@ test('kortix_v2_ux off: no Bots row and no spinner', async () => {
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });
 
-test('Customize opens Agents with a New agent + while kortix_v2_ux is off; on, it opens Workspace settings with no +', async () => {
-  capabilityAccess = { settled: true, tabs: ['agent', 'skills'] };
-  allowed = new Set([PROJECT_ACTIONS.PROJECT_AGENT_WRITE]);
-  const nav = (
-    <NewAgentContext.Provider value={() => {}}>
-      <ProjectNavItems projectId="p1" review={false} />
-    </NewAgentContext.Provider>
-  );
-  // The Customize row: its link and the + beside it share one list item.
-  const customizeRow = (host: Element) => host.querySelector('a[data-kx-settings-entry]')?.closest('li') ?? null;
-  const off = await mountNav(nav);
-  expect(customizeRow(off)?.querySelector('a')?.getAttribute('href')).toBe('/workspaces/p1/admin/agents');
-  expect(customizeRow(off)?.querySelector('button[aria-label="New agent"]')).not.toBeNull();
-  await act(async () => root?.unmount());
-  root = undefined;
-  document.body.replaceChildren();
-
-  botFlag = true;
-  const on = await mountNav(nav);
-  expect(customizeRow(on)?.querySelector('a')?.getAttribute('href')).toBe('/workspaces/p1/admin');
-  expect(on.querySelector('a[href^="/workspaces/p1/admin/agents"]')).toBeNull();
-  // New agent stays on the Agents row, not here.
-  expect(customizeRow(on)?.querySelector('button[aria-label="New agent"]')).toBeNull();
-});

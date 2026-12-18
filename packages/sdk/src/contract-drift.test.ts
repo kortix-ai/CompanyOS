@@ -108,6 +108,7 @@ import type {
 import type { CaptureSearchHit, CaptureSearchResult, CaptureWorkspace } from './core/rest/platform-client/capture';
 import type {
   Bot,
+  BotAvatar,
   BotChannel,
   BotChat,
   BotChatWorker,
@@ -482,6 +483,11 @@ export function contractDrift(): void {
   fits<CaptureSearchResult>(wire<C.CaptureSearchResult>());
   noPhantom<NoPhantom<CaptureSearchResult, C.CaptureSearchResult>>();
   noPhantom<NoPhantom<CaptureSearchHit, C.CaptureSearchHit>>();
+
+  fits<BotAvatar>(wire<C.BotAvatar>());
+  fits<C.BotAvatar>(wire<BotAvatar>());
+  noPhantom<NoPhantom<BotAvatar, C.BotAvatar>>();
+  noPhantom<NoPhantom<C.BotAvatar, BotAvatar>>();
 
   // GET .../log (P4.2). `SessionLogPage` is written out in the SDK (no zod). Its envelope is
   // checked both ways here; the records inside (`SessionLogMessage`, the thread and session

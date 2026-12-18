@@ -105,7 +105,7 @@ export async function agentChatSessionContext(
 }
 
 function fallbackBot(slug: string): BotAgent {
-  return { slug, name: slug, title: null, description: '', color: null, model: null, enabled: true, builtin: false, inlinePrompt: null, promptFile: null };
+  return { slug, name: slug, title: null, description: '', color: null, avatar: null, model: null, enabled: true, builtin: false, inlinePrompt: null, promptFile: null };
 }
 
 /**

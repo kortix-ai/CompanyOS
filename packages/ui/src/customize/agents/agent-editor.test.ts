@@ -225,6 +225,21 @@ describe('botUpdateFromDraft', () => {
     const draft = { ...baseline, behavior: { ...baseline.behavior, prompt: 'new' } } as AgentConfigBlock;
     expect(botUpdateFromDraft(baseline, draft, { instructionsUnavailable: true })).toEqual({});
   });
+  test('diffs avatar order-independently and sends null when cleared', () => {
+    const withAvatar = {
+      ...baseline,
+      behavior: { ...baseline.behavior, avatar: { shape: 'vinyl-neko', finish: 'flat2d', color: '#7c3aed' } },
+    } as AgentConfigBlock;
+    const sameDifferentOrder = {
+      ...baseline,
+      behavior: { ...baseline.behavior, avatar: { color: '#7c3aed', finish: 'flat2d', shape: 'vinyl-neko' } },
+    } as AgentConfigBlock;
+    expect(botUpdateFromDraft(withAvatar, sameDifferentOrder)).toEqual({});
+    expect(botUpdateFromDraft(baseline, withAvatar)).toEqual({
+      avatar: { shape: 'vinyl-neko', finish: 'flat2d', color: '#7c3aed' },
+    });
+    expect(botUpdateFromDraft(withAvatar, baseline)).toEqual({ avatar: null });
+  });
 });
 
 describe('a failed agent-config read: the editor starts from the Bot read', () => {

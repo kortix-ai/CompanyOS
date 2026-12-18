@@ -3932,6 +3932,141 @@
               }
             ]
           },
+          "avatar": {
+            "type": "object",
+            "description": "Sculptured Pixel Bot avatar customization (shape, 2D/3D finish, pixel density, eyes, working animation, LED color, or icon mode).",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "pixel-bot"
+                ]
+              },
+              "shape": {
+                "type": "string",
+                "enum": [
+                  "soft-pod",
+                  "studio-pod",
+                  "halo-crown",
+                  "vinyl-neko",
+                  "sprout-dome",
+                  "fluted-arch",
+                  "faceted-gem",
+                  "puffy-pillow",
+                  "astro-helmet",
+                  "wavy-toy",
+                  "jelly-frame",
+                  "cloud-clover",
+                  "crest-badge",
+                  "stacked-totem",
+                  "soft-diamond",
+                  "aero-capsule",
+                  "bear-vinyl",
+                  "aero-wings",
+                  "crown-crest",
+                  "hex-pill",
+                  "bunny-pod",
+                  "fox-ears",
+                  "dino-crest",
+                  "owl-tuft",
+                  "frog-dome",
+                  "retro-tv",
+                  "pocket-egg",
+                  "deep-diver",
+                  "cozy-beanie",
+                  "boombox-pod",
+                  "saturn-orb",
+                  "crescent-moon",
+                  "samurai-crest",
+                  "star-plush",
+                  "mecha-visor",
+                  "wave-lantern",
+                  "lotus-bloom",
+                  "acorn-cap",
+                  "ribbon-bow",
+                  "twin-antenna"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+              },
+              "finish": {
+                "type": "string",
+                "enum": [
+                  "ceramic",
+                  "voxel",
+                  "dither",
+                  "metal",
+                  "stealth",
+                  "flat2d"
+                ]
+              },
+              "grid_size": {
+                "type": "integer",
+                "enum": [
+                  20,
+                  24,
+                  28,
+                  32,
+                  36
+                ]
+              },
+              "led_color": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "cyan",
+                      "amber",
+                      "mint",
+                      "rose",
+                      "white",
+                      "match"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+                  }
+                ]
+              },
+              "display_mode": {
+                "type": "string",
+                "enum": [
+                  "eyes",
+                  "icon"
+                ]
+              },
+              "eye_style": {
+                "type": "string",
+                "enum": [
+                  "blocks",
+                  "ovals",
+                  "wink",
+                  "happy",
+                  "hearts",
+                  "cat",
+                  "visor",
+                  "chill"
+                ]
+              },
+              "work_style": {
+                "type": "string",
+                "enum": [
+                  "scan",
+                  "wave",
+                  "bounce",
+                  "sweep"
+                ]
+              },
+              "icon_name": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$"
+              }
+            }
+          },
           "hidden": {
             "type": "boolean",
             "deprecated": true,

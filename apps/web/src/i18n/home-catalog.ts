@@ -30,6 +30,7 @@ export function homeCatalog() {
     sidebar: { openMenu: en.sidebar.openMenu, tasks: en.sidebar.tasks, spaces: { channels: en.sidebar.spaces.channels } },
     common, commandPalette, demoBooking, workingSession, mfaStepUp, ssoRequired,
     hardcodedUi: {
+      componentsMarkdownUnifiedMarkdown: hardcodedUi.componentsMarkdownUnifiedMarkdown,
       ...Object.fromEntries(Object.entries(hardcodedUi).filter(([key]) =>
         /^(autoComponentsHome|componentsHome|autoFeaturesContact|componentsAnnouncements)/.test(key))),
       i18nComplete: Object.fromEntries(Object.entries(hardcodedUi.i18nComplete).filter(([key]) => keys.has(key))),

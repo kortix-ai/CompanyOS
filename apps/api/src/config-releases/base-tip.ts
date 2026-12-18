@@ -21,7 +21,7 @@
  */
 
 import { baseTipChecks } from '@kortix/db';
-import { and, eq, isNull, lt, ne, or } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { refreshIntervalMs, refreshMirror, resolveCommitShaAt, type GitBackedProject } from '../projects/surface';
 import { db } from '../shared/db';
 
@@ -53,11 +53,11 @@ export const dbBaseTipStore: BaseTipStore = {
       .returning({ checkedAt: baseTipChecks.checkedAt });
     if (won) return { won: now };
     const [row] = await db
-      .select({ tip: baseTipChecks.tip })
+      .select({ tip: baseTipChecks.tip, provenAt: baseTipChecks.provenAt })
       .from(baseTipChecks)
       .where(and(eq(baseTipChecks.projectId, projectId), eq(baseTipChecks.ref, ref)))
       .limit(1);
-    return { tip: row?.tip ?? null };
+    return { tip: row?.provenAt ? row.tip : null };
   },
   async record(projectId, ref, claimedAt, tip) {
     await db
@@ -65,7 +65,16 @@ export const dbBaseTipStore: BaseTipStore = {
       // The claim time is when this check asked: the tip was current then or later.
       .set(tip ? { tip, provenAt: claimedAt } : { checkedAt: EXPIRED })
       .where(
-        and(eq(baseTipChecks.projectId, projectId), eq(baseTipChecks.ref, ref), eq(baseTipChecks.checkedAt, claimedAt)),
+        and(
+          eq(baseTipChecks.projectId, projectId),
+          eq(baseTipChecks.ref, ref),
+          eq(baseTipChecks.checkedAt, claimedAt),
+          or(
+            isNull(baseTipChecks.provenAt),
+            lt(baseTipChecks.provenAt, claimedAt),
+            and(isNotNull(baseTipChecks.tip), eq(baseTipChecks.provenAt, claimedAt)),
+          ),
+        ),
       );
   },
 };
@@ -107,7 +116,9 @@ export async function sharedBaseTip(
 export async function expireBaseTips(projectId: string): Promise<void> {
   await db
     .update(baseTipChecks)
-    .set({ checkedAt: EXPIRED, provenAt: null })
+    // With no tip, proven_at is an invalidation fence, not a proof. Claims
+    // preserve it so work started before the move cannot repopulate the row.
+    .set({ tip: null, checkedAt: EXPIRED, provenAt: sql`clock_timestamp()` })
     .where(eq(baseTipChecks.projectId, projectId));
 }
 
@@ -143,7 +154,8 @@ export async function storedBaseTipProof(
  * rejects this proof everywhere (`invalidatedAt`). Three rules keep the claim
  * protocol intact: an expired row stays expired (a base move must make the
  * next check ask), a newer proof is never replaced by an older one, and
- * `checked_at` moves only for a new row.
+ * `checked_at` moves only for a new row. Invalidation clears the tip but
+ * keeps its time in `proven_at`, so a new claim cannot erase that fence.
  */
 export async function publishBaseTipProof(projectId: string, ref: string, tip: string, askedAt: number): Promise<void> {
   const at = new Date(askedAt);

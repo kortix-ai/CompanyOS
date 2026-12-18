@@ -1385,6 +1385,18 @@ the root barrel; `@kortix/sdk/react` re-exports them too). They're real classes:
   (`'no_workspace'`): the caller belongs to no workspace. Sign-up creates no
   account; show "Create a workspace or join one" and call `createWorkspace`.
 
+## Workspace event tails
+
+`kortix.workspace(id).events.tail({ after, types, sources, subject, sessionId, root, handled, signal })`
+yields authorized events in journal order. Without `after`, it anchors at the
+current head. It uses `GET /workspaces/:id/events/stream`, scans past hidden
+pages on the server, and resumes after the last delivered event on reconnect.
+`intervalMs` is the reconnect delay (default 2 seconds), not a quiet-log poll.
+Abort the signal or break iteration to close the connection. HTTP refusals,
+stream limits, and servers without the stream endpoint throw and reach the
+configured `onError`; they do not silently fall back to polling. Ordinary
+`events.list()` history pagination is unchanged.
+
 ## Workspaces
 
 A workspace is the one top-level Kortix entity, like a Slack workspace: one

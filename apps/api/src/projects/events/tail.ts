@@ -4,6 +4,42 @@
  * below 0 the client's queue is full.
  */
 
+import { authorize } from '../../iam/authorize';
+import { actorForToken } from '../../iam/actor';
+import { PROJECT_ACTIONS } from '../../iam/actions';
+import { validateAccountTokenById } from '../../repositories/account-tokens';
+import { authorizeProjectAccess, loadProjectRow } from '../lib/project-access';
+import type { EventReader } from './visibility';
+
+/** A long-lived tail asks the ordinary workspace gates again before every raw page. */
+export async function refreshTailReader(reader: EventReader): Promise<EventReader | null> {
+  let actor = reader.loaded.actor;
+  if (!actor) return null;
+  try {
+    const credential = actor.credential;
+    if (credential.kind === 'pat' || credential.kind === 'agent_session') {
+      const token = await validateAccountTokenById(credential.tokenId);
+      if (!token.isValid) return null;
+      actor = await actorForToken(actor.userId, actor.accountId, credential.tokenId, {
+        ctx: actor.ctx, sessionId: token.sessionId,
+        known: { projectId: token.projectId ?? null, agentGrant: token.agentGrant ?? null, serviceAccountId: token.serviceAccountId ?? null, sessionId: token.sessionId, onBehalfOfUserId: token.onBehalfOfUserId, scopes: token.scopes },
+      });
+    }
+    const projectId = reader.loaded.row.projectId;
+    const row = await loadProjectRow(projectId);
+    if (!row) return null;
+    const loaded = await authorizeProjectAccess({
+      userId: reader.loaded.userId, projectId, row, action: 'read', actor,
+      isServiceAccount: credential.kind === 'service_account',
+    });
+    if (!(await authorize(actor, PROJECT_ACTIONS.PROJECT_TRIGGER_READ, { type: 'project', id: projectId })).allowed) return null;
+    return { ...reader, loaded };
+  } catch {
+    // Fail closed; reconnect re-runs HTTP authentication and resumes only delivered rows.
+    return null;
+  }
+}
+
 /**
  * Wait while the client's queue is full. True when there is room again; false
  * when the client read nothing for `stallMs` (the tail then closes it, and the

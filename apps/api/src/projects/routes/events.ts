@@ -31,7 +31,7 @@ import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { emitEvents, eventDetail, handledSummaries, type EventEmitter } from '../events/service';
 import { publicEvent, visibleEvents, type EventReader } from '../events/visibility';
-import { waitForRoom } from '../events/tail';
+import { refreshTailReader, waitForRoom } from '../events/tail';
 import type { RunAuthorizer } from '../events/emit';
 import { assertMayRunAgent } from '../lib/http-agent-access';
 import { handlerAgentName, handlerAppProblem } from '../lib/handler-agent';
@@ -236,8 +236,20 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
           let lastWrite = Date.now();
           controller.enqueue(encoder.encode(`: tail after ${cursor}\n\n`));
           while (!closed) {
-            const page = await listEvents(projectId, { ...query, after: cursor, before: null, limit: 200 }).catch(() => []);
-            const visible = await visibleEvents(reader, page).catch(() => []);
+            const currentReader = await refreshTailReader(reader);
+            if (!currentReader) {
+              close();
+              break;
+            }
+            const scanned = await (async () => {
+              const page = await listEvents(projectId, { ...query, after: cursor, before: null, limit: 200 });
+              return { page, visible: await visibleEvents(currentReader, page) };
+            })().catch(() => null);
+            if (!scanned) {
+              close();
+              break;
+            }
+            const { page, visible } = scanned;
             const summaries = await handledSummaries(reader.loaded.row.projectId, visible.map((event) => event.id)).catch(() => new Map());
             const events = visible.map((event) => ({ ...event, ...summaries.get(event.id) }));
             for (const event of events) {
@@ -251,10 +263,14 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
             if (closed) break;
             // Hidden events move the cursor too: the next page starts after them.
             if (page.length > 0) cursor = page[page.length - 1]!.cursor;
-            if (page.length === 200) continue;
             if (Date.now() - lastWrite >= STREAM_HEARTBEAT_MS && (controller.desiredSize ?? 1) > 0) {
               controller.enqueue(encoder.encode(': heartbeat\n\n'));
               lastWrite = Date.now();
+            }
+            if (page.length === 200) {
+              // Yield between bounded pages, including hidden-only pages, so aborts and other tails run.
+              await new Promise<void>((resolve) => setTimeout(resolve, 0));
+              continue;
             }
             await new Promise<void>((resolve) => {
               const timer = setTimeout(resolve, STREAM_POLL_MS);

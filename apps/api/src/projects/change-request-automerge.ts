@@ -372,7 +372,7 @@ async function runOnce(input: RunInput): Promise<RunResult> {
       );
     }
     const { checkMergeReview } = await import('./review-automation');
-    const review = await checkMergeReview(project, session.sessionId, fresh.baseRef, fresh.headRef, expectedHeadSha);
+    const review = await checkMergeReview(project, session.sessionId, fresh.baseRef, fresh.headRef, expectedHeadSha, fresh.metadata);
     if (typeof review === 'string') return await hold('CR_REVIEW_REQUIRED', review, gate.agent, expectedHeadSha);
     const merged = await mergeChangeRequest({
       caller: { actor: identity.actor, isSessionPrincipal: true, agentGrant: identity.agentGrant, sessionId: session.sessionId },

@@ -6,6 +6,7 @@ import { actorForUser } from '../iam/actor';
 import { authorize, filterAccessibleObjects } from '../iam/authorize';
 import { createGatewayKey, deleteGatewayKey } from '../llm-gateway/gateway-keys';
 import { db } from '../shared/db';
+import { REVIEW_AUTHOR_KEY } from './change-requests';
 import { readRepoFileBytes } from './git/files';
 import { getBranchDiff } from './git/merge';
 import { botPrompts, botPromptScope, loadBotRoster } from './lib/agent-bots/roster';
@@ -27,7 +28,8 @@ const unavailable: Decision = {
   feedback: 'The reviewer could not check all the work. Please review it yourself.',
 };
 
-async function settings(projectId: string, sessionId: string) {
+async function settings(projectId: string, sessionId: string, metadata?: unknown) {
+  const openingAgent = (metadata as Record<string, unknown> | null)?.[REVIEW_AUTHOR_KEY];
   const [entry] = await db
     .select({
       author: projectSessions.agentName,
@@ -37,11 +39,16 @@ async function settings(projectId: string, sessionId: string) {
       policy: agentProfiles.reviewPolicy,
     })
     .from(projectSessions)
-    .innerJoin(
+    .leftJoin(
       agentProfiles,
       and(eq(agentProfiles.projectId, projectSessions.projectId), eq(agentProfiles.agentName, projectSessions.agentName)),
     )
     .where(and(eq(projectSessions.projectId, projectId), eq(projectSessions.sessionId, sessionId)));
+  // A different agent cannot carry forward the original session's authority.
+  // Older requests have no marker and keep their existing session lookup.
+  if (typeof openingAgent === 'string' && entry?.author !== openingAgent) {
+    return { author: openingAgent, userId: null, rule: { mode: 'human' } as Rule };
+  }
   if (!entry?.policy) return null;
   const policy = AgentReviewPolicySchema.parse(entry.policy);
   const override =
@@ -55,8 +62,8 @@ async function settings(projectId: string, sessionId: string) {
 
 // A person may decide directly. An agent must use the reviewed auto-merge path
 // when the originating workflow requires a decision.
-export async function requiresMergeReview(projectId: string, originSessionId: string): Promise<boolean> {
-  const config = await settings(projectId, originSessionId);
+export async function requiresMergeReview(projectId: string, originSessionId: string, metadata: unknown): Promise<boolean> {
+  const config = await settings(projectId, originSessionId, metadata);
   return config !== null && config.rule.mode !== 'automatic';
 }
 
@@ -203,8 +210,9 @@ export async function checkMergeReview(
   base: string,
   head: string,
   sha: string,
+  metadata?: unknown,
 ): Promise<string | null | { baseSha: string }> {
-  const config = await settings(project.projectId, sessionId);
+  const config = await settings(project.projectId, sessionId, metadata);
   if (!config || config.rule.mode === 'automatic') return null;
   if (config.rule.mode === 'human' || !config.userId) return 'A person needs to review this change.';
   const diff = await getBranchDiff(await withProjectGitAuth(project), base, head);
@@ -224,7 +232,7 @@ export async function checkMergeReview(
     async () => diff.patch,
     'Review this proposed change for correctness.',
   );
-  const current = await settings(project.projectId, sessionId);
+  const current = await settings(project.projectId, sessionId, metadata);
   if (JSON.stringify(config) !== JSON.stringify(current)) return 'Review settings changed.';
   return result.verdict === 'approve' ? { baseSha: diff.base_sha } : result.feedback;
 }

@@ -49,6 +49,10 @@ export const SANDBOX_PROVIDER_CAPACITY_MESSAGE =
 export const SANDBOX_PROVIDER_FAILURE_MESSAGE =
   'The sandbox provider could not start this session. Try again.';
 
+/** A failure before the provider was asked: the session's configuration, secrets or credential could not be read. */
+export const SESSION_SETUP_FAILURE_MESSAGE =
+  "Kortix could not read this session's configuration and secrets. Try again.";
+
 export const SANDBOX_PROVIDER_STORAGE_FULL_MESSAGE =
   'The sandbox provider is out of storage, so no new session can start on it. ' +
   'Try again later, or ask a workspace admin to switch the sandbox provider in Customize → Settings → Sandbox.';
@@ -201,4 +205,16 @@ export function classifySandboxProvisioningFailure(error: unknown): SandboxProvi
   }
 
   return failure('sandbox-provider', rawMessage);
+}
+
+/**
+ * A failure before the provider was asked (the box env build). The provider's
+ * generic copy is replaced: the reads that failed (git, secrets, the database)
+ * can succeed on the next `/start`, so it is transient. A specific category keeps its own copy.
+ */
+export function classifySessionSetupFailure(error: unknown): SandboxProvisioningFailure {
+  const failure = classifySandboxProvisioningFailure(error);
+  return failure.userMessage === SANDBOX_PROVIDER_FAILURE_MESSAGE
+    ? { ...failure, userMessage: SESSION_SETUP_FAILURE_MESSAGE, transient: true }
+    : failure;
 }

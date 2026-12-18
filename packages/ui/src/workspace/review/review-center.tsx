@@ -16,6 +16,7 @@ import { useTranslations } from '../../i18n';
  */
 
 import { Badge } from '../../primitives/badge';
+import { CopyButton } from '../../markdown/copy-button';
 import { Checkbox } from '../../primitives/checkbox';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { CountBadge } from '../../primitives/count-badge';
@@ -49,6 +50,7 @@ import Loading from '../../primitives/loading';
 import { Modal, ModalBody, ModalContent, ModalHeader, ModalTitle } from '../../primitives/modal';
 import { Skeleton } from '../../primitives/skeleton';
 import { ReviewPageSkeleton } from './review-skeleton';
+import { useLoadReveal } from '../../primitives/load-reveal';
 import { DiffStat } from '../../primitives/status';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
@@ -108,6 +110,8 @@ import {
   isQuickDecidableApproval,
   resolveBulkOutcome,
 } from './review-actions';
+import { reviewItemLink } from '../../lib/routes';
+import { isAskLink } from '../../session/prompts/ask-deck-model';
 import { reviewArgsSummary } from '../../session/prompts/session-approval-review';
 import { approvalIdentity } from '../../markdown/setup-links/approval-decision';
 import { ConnectorAppMark } from '../../markdown/setup-links/connector-handshake';
@@ -716,7 +720,6 @@ export function ReviewCenter({
   needsYouDeck,
   needsYouRequests,
   sessionAsks = [],
-  onSelectAsk,
   selectedAskId,
   defaultView = 'list',
   deckEnabled = false,
@@ -769,7 +772,8 @@ export function ReviewCenter({
   needsYouRequests?: ReactNode;
   /** Open session asks appear beside review items in the Needs you list. */
   sessionAsks?: readonly SessionAsk[];
-  onSelectAsk?: (id: string) => void;
+  /** The ask the deck shows: its row is highlighted. Opening an ask row puts
+   *  its id in the URL (`?id=question:…`), its shareable Review link. */
   selectedAskId?: string | null;
   /** When provided, the inbox renders real data instead of the mock fixtures. */
   initialItems?: ReviewItem[];
@@ -880,6 +884,7 @@ export function ReviewCenter({
   const deferredQuery = useDeferredValue(query);
   const [searchOpen, setSearchOpen] = useState(false);
   const tPane = useTranslations('hardcodedUi.reviewPane');
+  const tApprovalWaiting = useTranslations('hardcodedUi.approvalWaiting');
   const tPage = useTranslations('hardcodedUi.reviewPage');
   // Two panes from `@3xl` (48rem) of the inbox's own width. CSS lays the panes
   // out; this flag only decides where the asks deck mounts, once.
@@ -1044,9 +1049,21 @@ export function ReviewCenter({
     else infoToast(tRisk('doneSome', { merged, skipped: skipped.size }));
   };
   // Reviews first; questions when no review waits, until the viewer picks.
-  // With no questions there is no switch: the deck is the reviews.
+  // An ask link (open or gone: the asks deck says when it is gone) opens the
+  // questions, on load and on every new link, over an earlier pick: in the
+  // swipe view its questions stack, else the Questions view (the swipe view's
+  // stack switch exists only there). The viewer can still switch after. With
+  // no questions and no ask link the deck is the reviews.
+  const [tabLink, setTabLink] = useState<string | null>(null);
+  if (idParam !== tabLink) {
+    setTabLink(idParam);
+    if (isAskLink(idParam)) {
+      if (cards) setDeckTab('questions');
+      else setQuestionsTab(true);
+    }
+  }
   const deckTab =
-    sessionAsks.length === 0
+    sessionAsks.length === 0 && !isAskLink(idParam)
       ? 'reviews'
       : (deckTabChoice ?? (visible.length === 0 ? 'questions' : 'reviews'));
   // The deck shows one card at a time: as it runs low, read the next page.
@@ -2131,47 +2148,52 @@ export function ReviewCenter({
 
   /** The Review page with nothing to open: the view is empty, or still loading. */
   // Until the list and the Cards/List choice settle, the page is loading, not empty.
-  const focusEmpty =
+  const focusLoading =
     !isError &&
     (((isLoading || isFetching) && visible.length === 0) ||
       !listLoaded ||
       !viewRead ||
       // The list opens its first item on the next effect: no empty flash before it.
-      (!focusCards && !showQuestions && visible.length > 0)) ? (
-      <ReviewPageSkeleton />
-    ) : (
-      <div className="flex min-h-full flex-1 items-center justify-center px-6 py-8">
-        {isError ? (
-          listBody
-        ) : facetCount(facets) > 0 ? (
-          <EmptyState
-            media={<EmptyArt icon={Tray} />}
-            size="sm"
-            title={tPage('filter.emptyTitle')}
-            description={tPage('filter.emptyDescription')}
-            action={
-              <Button variant="outline" size="sm" data-testid="review-filter-empty-clear" onClick={() => setFacets(NO_FACETS)}>
-                {tPage('filter.clear')}
+      (!focusCards && !showQuestions && visible.length > 0));
+  // The page column fades in once, when the change page skeleton gives way on the first load.
+  const reveal = useLoadReveal(
+    !selected && ((focus && focusLoading) || (!!idParam && !listLoaded && !isError)),
+  );
+  const focusEmpty = focusLoading ? (
+    <ReviewPageSkeleton />
+  ) : (
+    <div className="flex min-h-full flex-1 items-center justify-center px-6 py-8">
+      {isError ? (
+        listBody
+      ) : facetCount(facets) > 0 ? (
+        <EmptyState
+          media={<EmptyArt icon={Tray} />}
+          size="sm"
+          title={tPage('filter.emptyTitle')}
+          description={tPage('filter.emptyDescription')}
+          action={
+            <Button variant="outline" size="sm" data-testid="review-filter-empty-clear" onClick={() => setFacets(NO_FACETS)}>
+              {tPage('filter.clear')}
+            </Button>
+          }
+        />
+      ) : (
+        <EmptyState
+          media={<EmptyArt icon={Tray} />}
+          size="sm"
+          title={tPage(`empty.${segment}.title`)}
+          description={tPage(`empty.${segment}.description`)}
+          action={
+            loadMore ? (
+              <Button variant="outline" size="sm" onClick={loadMore.onLoadMore} disabled={loadMore.isLoading}>
+                {tPage('loadMore')}
               </Button>
-            }
-          />
-        ) : (
-          <EmptyState
-            media={<EmptyArt icon={Tray} />}
-            size="sm"
-            title={tPage(`empty.${segment}.title`)}
-            description={tPage(`empty.${segment}.description`)}
-            action={
-              loadMore ? (
-                <Button variant="outline" size="sm" onClick={loadMore.onLoadMore} disabled={loadMore.isLoading}>
-                  {tPage('loadMore')}
-                </Button>
-              ) : undefined
-            }
-          />
-        )}
-      </div>
-    );
+            ) : undefined
+          }
+        />
+      )}
+    </div>
+  );
 
   /** Nothing open: a quiet prompt to pick a row. */
   const paneEmpty = (
@@ -2185,6 +2207,8 @@ export function ReviewCenter({
     </div>
   );
 
+  // An approval's shareable Review link: it opens this approval, and grants nothing.
+  const copyLink = selected ? <CopyButton code={reviewItemLink(pathname, selected.id)} label={tApprovalWaiting('copyLink')} size="sm" /> : null;
   // The detail pane: the open item, else (Needs you, wide) what the agents
   // ask of you, else a quiet prompt to pick a row.
   const detail = selected ? (
@@ -2197,6 +2221,7 @@ export function ReviewCenter({
               {focusCards ? <ClosePaneButton onClick={back} part="back" /> : null}
               <ReviewCrumb viewMenu={viewMenu} title={selected.title} />
               {filterMenu}
+              {copyLink}
               {focusCards ? (
                 <>
                   <span aria-hidden className="bg-border mx-1 hidden h-4 w-px @3xl/inbox:block" />
@@ -2206,7 +2231,8 @@ export function ReviewCenter({
             </header>,
           )
         ) : (
-          <div className="flex h-11 shrink-0 items-center px-4 @3xl/inbox:justify-end">
+          <div className="flex h-11 shrink-0 items-center justify-between px-4 @3xl/inbox:justify-end @3xl/inbox:gap-1">
+            {copyLink}
             <ClosePaneButton onClick={back} />
           </div>
         )}
@@ -2275,7 +2301,8 @@ export function ReviewCenter({
   // The Review page as cards: the deck where the open item would be. It stays
   // mounted (paused, hidden) while a card is open, so a staged verdict keeps
   // its Undo window.
-  const focusDeckShown = focusCards;
+  // Until the list has loaded once, the column shows the change page skeleton, as the route boundary does.
+  const focusDeckShown = focusCards && listLoaded;
   // Nothing to deal (filters hide every card, or Needs you is empty): the empty
   // state shows, and the deck stays mounted behind it so a staged verdict keeps its Undo.
   const deckEmpty = focusCards && visible.length === 0 && !isLoading && !isError && !loadMore;
@@ -2616,10 +2643,7 @@ export function ReviewCenter({
                   'h-auto w-full justify-start gap-2 px-2.5 py-3 text-left whitespace-normal',
                   !selected && selectedAskId === ask.id && 'bg-active',
                 )}
-                onClick={() => {
-                  setSelectedId(null);
-                  onSelectAsk?.(ask.id);
-                }}
+                onClick={() => setSelectedId(ask.id)}
               >
                 <span className="flex size-8 shrink-0 items-center justify-center">
                   <Chats className="text-muted-foreground size-4" />
@@ -2673,6 +2697,7 @@ export function ReviewCenter({
                 'min-h-0 min-w-0 flex-1 flex-col',
                 !cards && '@3xl/inbox:flex',
                 selected || focus ? 'flex' : 'hidden',
+                focus && reveal,
               )}
             >
               {/* The Review page keeps its bar with nothing open: the view switcher. */}

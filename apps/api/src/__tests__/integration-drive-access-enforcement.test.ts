@@ -66,6 +66,12 @@ mock.module('../drives/volumes', () => ({
     if (detachFails) throw new Error('provider did not answer');
   },
   execInSandbox: async () => {},
+  removeVolumeFile: async (_v: unknown, path: string) => {
+    calls.push(`remove ${path}`);
+  },
+  moveVolumeFile: async (_v: unknown, from: string, to: string) => {
+    calls.push(`move ${from} ${to}`);
+  },
   writeVolumeFile: async (_v: string, path: string, body: Uint8Array) => ({ path, size: body.byteLength }),
   readVolumeFile: async () => new Response(null, { status: 416, headers: { 'content-range': 'bytes */10' } }),
   listVolumeFilesPage: async () => ({ entries: [], next_cursor: null }),
@@ -477,6 +483,64 @@ describe('path_access on: a folder shared with a person counts for them; their s
     } finally {
       await setFlags({});
       await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, grantId));
+    }
+  });
+});
+
+describe('path_access on: a synced box never moves or deletes a folder that holds a "Can list" row (AD82)', () => {
+  test('its move and delete of the folder answer 403 and touch nothing; a path with no row still goes', async () => {
+    const { listFolderListRows, setFolderListRow } = await import('../drives/service');
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    await db.update(projects).set({ metadata: { experimental: { volumes: true, shared_drives: true, config_volume: true, path_access: true } } }).where(eq(projects.projectId, PROJECT));
+    await setFolderListRow(drive, `${AGENT_DRIVE}/Listed`, { grantedBy: OWNER, source: 'manual' });
+    clearAuthorizeCaches();
+    try {
+      const del = await asBox(SYNCED, `/files?path=${encodeURIComponent(`${AGENT_DRIVE}/Listed`)}&recursive=true`, { method: 'DELETE' });
+      expect(del.status).toBe(403);
+      const move = await asBox(SYNCED, '/files/move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ src: `${AGENT_DRIVE}/Listed`, dst: `${AGENT_DRIVE}/Moved` }),
+      });
+      expect(move.status).toBe(403);
+      expect((await listFolderListRows(drive)).map((r) => r.path)).toContain(`${AGENT_DRIVE}/Listed`);
+      expect(calls.filter((c) => c.startsWith('remove ') || c.startsWith('move '))).toEqual([]);
+      const plain = await asBox(SYNCED, `/files?path=${encodeURIComponent(`${AGENT_DRIVE}/plain.md`)}`, { method: 'DELETE' });
+      expect(plain.status).toBe(200);
+      expect(calls.filter((c) => c.startsWith('remove '))).toEqual([`remove ${AGENT_DRIVE}/plain.md`]);
+    } finally {
+      for (const r of (await listFolderListRows(drive)).filter((r) => r.path === `${AGENT_DRIVE}/Listed`)) await (await import('../drives/service')).removeFolderGrant(drive, r.grantId);
+      await setFlags({});
+      clearAuthorizeCaches();
+    }
+  });
+});
+
+describe('a synced box never moves or deletes a folder shared with a person, a team or an agent', () => {
+  test('its move and delete of a folder that holds a share answer 403 and touch nothing, path_access on or off', async () => {
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    const grantId = await setFolderGrant({ drive, path: `${AGENT_DRIVE}/Outer/Shared`, principal: { type: 'user', id: OWNER }, level: 'read', grantedBy: OWNER });
+    const before = calls.length;
+    try {
+      for (const pathAccess of [false, true]) {
+        await db.update(projects).set({ metadata: { experimental: { volumes: true, shared_drives: true, config_volume: true, path_access: pathAccess } } }).where(eq(projects.projectId, PROJECT));
+        clearAuthorizeCaches();
+        for (const path of [`${AGENT_DRIVE}/Outer`, `${AGENT_DRIVE}/Outer/Shared`]) {
+          expect([pathAccess, path, (await asBox(SYNCED, `/files?path=${encodeURIComponent(path)}&recursive=true`, { method: 'DELETE' })).status]).toEqual([pathAccess, path, 403]);
+          const move = await asBox(SYNCED, '/files/move', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ src: path, dst: `${AGENT_DRIVE}/Elsewhere` }),
+          });
+          expect([pathAccess, path, move.status]).toEqual([pathAccess, path, 403]);
+        }
+      }
+      expect(calls.slice(before).filter((c) => c.startsWith('remove ') || c.startsWith('move '))).toEqual([]);
+      expect((await listFolderGrants(drive, { people: true })).some((g) => g.grantId === grantId)).toBe(true);
+    } finally {
+      await (await import('../drives/service')).removeFolderGrant(drive, grantId);
+      await setFlags({});
+      clearAuthorizeCaches();
     }
   });
 });

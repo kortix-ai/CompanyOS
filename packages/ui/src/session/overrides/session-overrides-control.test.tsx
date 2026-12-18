@@ -57,7 +57,7 @@ describe('SessionOverridesControlContent', () => {
     expect(html).toContain('agent editor');
     expect(html).not.toContain('secrets editor');
     expect(html).toContain('The agent that answers your next prompt.');
-    expect(html).toContain('Changes apply to the next prompt.');
+    expect(html).toContain('Changes apply to the next message.');
   });
 
   test('every untouched axis reads as the project default, never "none"', () => {
@@ -108,7 +108,7 @@ describe('SessionOverridesControlContent', () => {
       withMessages(<SessionOverridesControl rows={rows()} onSave={() => true} />),
     );
 
-    expect(html).toContain('aria-label="Session overrides"');
+    expect(html).toContain('aria-label="What this chat can reach"');
     expect(html).toContain('type="button"');
   });
 

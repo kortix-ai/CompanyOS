@@ -90,6 +90,13 @@ mock.module('../../internal/lib/use-project-can', () => ({
   ...realCan,
   useProjectCan: (_projectId: string, action: string) => ({ allowed: allowed.has(action), isLoading: false }),
 }));
+// The Customize access rule: unsettled (no Customize row) unless a test says otherwise.
+let capabilityAccess: { settled: boolean; tabs: string[] } = { settled: false, tabs: [] };
+const realSettingsNav = await import('../../internal/layout/project-settings-nav');
+mock.module('../../internal/layout/project-settings-nav', () => ({
+  ...realSettingsNav,
+  useCapabilityAccess: () => capabilityAccess,
+}));
 // A desktop mouse.
 const realMedia = await import('../../hooks/use-media-query');
 mock.module('../../hooks/use-media-query', () => ({ ...realMedia, useMediaQuery: () => true }));
@@ -118,6 +125,7 @@ afterEach(async () => {
   appRead = 'ok';
   artifactRead = 'ok';
   botFlag = false;
+  capabilityAccess = { settled: false, tabs: [] };
   bots = [];
   taskCounts = { needs_you: 0, ready: 0, working: 0, scheduled: 0 };
 });
@@ -302,19 +310,25 @@ test('kortix_v2_ux on: the Bots block lists each live Bot under its heading, My 
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });
 
-test('kortix_v2_ux on: a Bot row shows only an unread dot or nothing, never a needs-you count', async () => {
+test('kortix_v2_ux on: a Bot row shows one signal mark or nothing, never a needs-you count', async () => {
   botFlag = true;
   const access = { use: true, configure: true, share: true };
   bots = [
     { bot_id: 'scout', name: 'Scout', unread: true, needs_you_count: 4, access },
-    { bot_id: 'ledger', name: 'Ledger', needs_you_count: 2, access },
+    { bot_id: 'ledger', name: 'Ledger', unread: true, access },
+    { bot_id: 'quiet', name: 'Quiet', access },
   ];
   const host = await mountNav(<ProjectBotsNavItem projectId="p1" />);
   const scout = host.querySelector('a[href="/workspaces/p1/bot/scout"]')!;
   const ledger = host.querySelector('a[href="/workspaces/p1/bot/ledger"]')!;
-  expect(scout.querySelector('[role="img"][aria-label="Unread"]')).not.toBeNull();
-  expect(scout.textContent).not.toContain('4');
-  expect(ledger.textContent).toBe('Ledger');
+  const quiet = host.querySelector('a[href="/workspaces/p1/bot/quiet"]')!;
+  // Needs you wins over unread (#14647): one mark, never the count.
+  expect(scout.querySelectorAll('[role="img"]')).toHaveLength(1);
+  expect(scout.querySelector('[data-signal="needs_you"]')).not.toBeNull();
+  expect(scout.textContent).toBe('Scout');
+  expect(ledger.querySelector('[role="img"][aria-label="Unread"]')).not.toBeNull();
+  expect(quiet.querySelector('[role="img"]')).toBeNull();
+  expect(quiet.textContent).toBe('Quiet');
 });
 
 test('kortix_v2_ux on: every row shown, no More menu and no Customize sidebar, no Tasks row', async () => {
@@ -348,3 +362,4 @@ test('kortix_v2_ux off: no Bots row and no spinner', async () => {
   expect(mores.every((button) => /^(menu|dialog)$/.test(button.getAttribute('aria-haspopup') ?? ''))).toBe(true);
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });
+

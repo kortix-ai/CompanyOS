@@ -38,6 +38,8 @@ import { requireFeatureFlag } from '../../feature-flags/gate';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { PROJECT_ACTIONS } from '../../iam';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { agentGrantWithoutSession } from '../../drives/caller-grants';
+import { actorFor } from '../../middleware/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { isUuid } from '../../shared/validate';
@@ -77,6 +79,8 @@ async function scopeOf(c: GoalContextC): Promise<Scope | Response> {
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return c.json({ error: 'goal_not_found', message: 'Not found.' }, 404);
   const bound = callerKortixSessionId(c);
+  // A token that acts for an agent grant with no session is neither its person nor a session: it reaches no goal.
+  if (await agentGrantWithoutSession((await actorFor(c, loaded.row.accountId)) ?? null, bound)) return c.json({ error: 'goal_not_found', message: 'Not found.' }, 404);
   const session = isProjectSessionPrincipal(c) && bound ? bound : null;
   // Goal mode needs no flag: a chat session always reaches the routes for the goal it owns.
   const gate = session ? null : requireFeatureFlag(c, loaded.row.metadata, 'goals');

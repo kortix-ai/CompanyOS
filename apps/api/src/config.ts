@@ -513,6 +513,12 @@ const envSchema = z.object({
   // their web search answers 403 data_boundary.
   STAAN_API_URL: optUrl('https://api.staan.ai'),
   STAAN_API_KEY: optStr,
+  // TypeSafe (Jev): picks the thread of a plain agent chat message
+  // (projects/lib/agent-bots/thread-router.ts). It runs in the United States
+  // only, so it is never called for an account inside the EU data boundary.
+  // Unset: the time rules of threads.ts pick the thread.
+  TYPESAFE_API_URL: optUrl('https://api.typesafe.ai'),
+  TYPESAFE_API_KEY: optStr,
 
   // ── Proxy Providers (optional) ───────────────────────────────────────────
   FIRECRAWL_API_URL: optUrl('https://api.firecrawl.dev'),
@@ -1810,6 +1816,8 @@ export const config = {
   SERPER_API_KEY: env.SERPER_API_KEY,
   STAAN_API_URL: env.STAAN_API_URL,
   STAAN_API_KEY: env.STAAN_API_KEY,
+  TYPESAFE_API_URL: env.TYPESAFE_API_URL,
+  TYPESAFE_API_KEY: env.TYPESAFE_API_KEY,
 
   // ─── Proxy Providers ──────────────────────────────────────────────────────
   FIRECRAWL_API_URL: env.FIRECRAWL_API_URL,

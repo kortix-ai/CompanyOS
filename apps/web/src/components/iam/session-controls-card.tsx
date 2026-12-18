@@ -152,11 +152,12 @@ export function SessionControlsCard({ accountId, canManage }: SessionControlsCar
   if (policyQuery.isLoading) {
     return (
       <>
-        <SettingsRow label={tI18nComplete.raw('text3c0cab50c4fa')}>
-          <Skeleton className="h-9 w-24 shrink-0 rounded-lg" />
+        {/* The loaded rows: the same label, help line and unit, the field as a bar. */}
+        <SettingsRow label={tI18nComplete.raw('text3c0cab50c4fa')} description={tI18nComplete.raw('textae91ce96c73d')}>
+          <MinutesSkeleton />
         </SettingsRow>
-        <SettingsRow label={tI18nComplete.raw('text89a0623d0982')}>
-          <Skeleton className="h-9 w-24 shrink-0 rounded-lg" />
+        <SettingsRow label={tI18nComplete.raw('text89a0623d0982')} description={tI18nComplete.raw('text593451c315cf')}>
+          <MinutesSkeleton />
         </SettingsRow>
       </>
     );
@@ -221,6 +222,17 @@ export function SessionControlsCard({ accountId, canManage }: SessionControlsCar
           </Button>
         </div>
       ) : null}
+    </>
+  );
+}
+
+/** `MinutesInput` while the policy loads: the field's box and its unit, so the row keeps its width. */
+function MinutesSkeleton() {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  return (
+    <>
+      <Skeleton className="h-[29px] w-24 shrink-0 rounded-lg py-0" />
+      <span className="text-muted-foreground shrink-0 text-xs">{tI18nComplete.raw('text90e63d85fa1a')}</span>
     </>
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import type { RequestAccessInput } from '@kortix/sdk';
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 
 /**
@@ -50,6 +51,16 @@ export interface BinaryBlobResult {
   blob: Blob | null;
   isLoading: boolean;
   error: string | null;
+}
+
+/**
+ * A read the caller may not make because they see the file by name only
+ * ("Can list", decision AD82: 403 `list_only`), and the access request the
+ * refusal names, sent in workspace `workspaceId`.
+ */
+export interface ListedRefusal {
+  workspaceId: string;
+  request: RequestAccessInput;
 }
 
 /**
@@ -147,6 +158,13 @@ export interface FileSource {
    * it, and the viewer reads the Blob.
    */
   useMediaStream?: (filePath: string | null) => MediaStreamResult;
+  /**
+   * The "Can list" refusal of the read of `filePath` ({@link ListedRefusal}),
+   * or null. The preview then shows Request access in place of the file, and
+   * no Download or History. A source whose files never show by name only
+   * omits it.
+   */
+  useListedRefusal?: (filePath: string | null) => ListedRefusal | null;
 }
 
 export interface MediaStreamResult {

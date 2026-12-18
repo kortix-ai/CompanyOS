@@ -26,6 +26,7 @@ const { accountMembers, iamRoleActions, iamRoles, projectMembers, projects } = a
 const { db } = await import('../shared/db');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { agentDefaultLikeTheSwitch } = await import('./helpers/agent-default-like-the-switch');
 const iam = await import('../iam/assignments');
 const commits = await import('../projects/git/commits');
 const { buildConfigRelease, CONFIG_RELEASE_FORMAT_V3 } = await import('../config-releases/builder');
@@ -83,7 +84,8 @@ async function setUp(label: string) {
     values (${person}::uuid, ${`revoke-${person.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '{}'::jsonb)`);
   await insertIntoView(db, accountMembers, [{ userId: person, accountId, accountRole: 'member' as const, isSuperAdmin: false }]);
   await insertIntoView(db, projectMembers, [{ accountId, projectId: w.projectId, userId: person, projectRole: 'member' }]);
-  const alpha = await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'alpha' });
+  // The role the path_access switch gives an agent with no role: this workspace stores the flag without it.
+  const alpha = await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'alpha' }));
   return { ...w, project: { ...w.project, metadata: ON }, accountId, person, alpha };
 }
 type W = Awaited<ReturnType<typeof setUp>>;

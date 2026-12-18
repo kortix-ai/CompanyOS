@@ -125,6 +125,16 @@ const START_RETRY_CODES: ReadonlySet<string> = new Set([
 ]);
 export const START_RETRY_BACKOFF_MS = 2_000;
 /**
+ * 429 `pool_exceeded`: the org holds all the compute its Platinum pool allows
+ * (min of its tier and its share of the region). Room comes back as the org's
+ * other boxes stop, exactly like a full host, so the start waits for it. A
+ * fresh create already retries this refusal (sandbox-init-state.ts).
+ */
+function isRetryLaterStart(http: { status?: number; code?: unknown }): boolean {
+  if (http.status === 503) return START_RETRY_CODES.has(String(http.code));
+  return http.status === 429 && http.code === 'pool_exceeded';
+}
+/**
  * How long `stop()` waits for Platinum to confirm the VM actually powered
  * off, and the poll interval. Read per-call (not a module-load constant) so
  * tests can shrink both without an env var set before this module is first
@@ -1167,11 +1177,7 @@ export class PlatinumProvider implements SandboxProvider {
           return;
         }
         const http = platinumHttp(error);
-        if (
-          http.status === 503 &&
-          START_RETRY_CODES.has(String(http.code)) &&
-          Date.now() + START_RETRY_BACKOFF_MS < restoreDeadline
-        ) {
+        if (isRetryLaterStart(http) && Date.now() + START_RETRY_BACKOFF_MS < restoreDeadline) {
           await progress('wait');
           await Bun.sleep(START_RETRY_BACKOFF_MS);
           continue;

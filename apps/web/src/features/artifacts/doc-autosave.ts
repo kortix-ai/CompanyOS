@@ -372,11 +372,8 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
         deps.onStatus(refusal);
         failures = 0;
         hand(null);
-        if (closed) after = null;
-        else {
-          queued = queued ?? text;
-          after = CAPACITY_RETRY_MS;
-        }
+        if (!closed) queued = queued ?? text;
+        after = closed ? null : CAPACITY_RETRY_MS;
       } else if (refusal) {
         // No retry can fix it: keep the edit, say why, and wait for the next edit or ⌘S.
         after = null;

@@ -6,6 +6,9 @@
  * download helpers (DOM + JSZip), which consume the SDK's data ops.
  */
 import {
+  assertFilesScope,
+  currentFilesScope,
+  type DriveFilesScope,
   readSessionDriveBlob,
   readSessionDriveContent,
   sessionDriveFileFor,
@@ -78,6 +81,12 @@ export type { UploadResult } from '@kortix/sdk';
 // A /workspace file of the open session goes through its Workspace Volume
 // for all reads and for writes while its computer does not run. While it
 // runs, writes go through the box (`session-workspace-volume`).
+//
+// Each operation takes the open session once, at its start (`owner`), and
+// keeps it across its awaits: the page can switch to another session
+// meanwhile. Its volume and drive steps stay on `owner`. A box step resolves
+// the active runtime, the shown session's, so it runs only while the page
+// still shows `owner` (`FilesScopeChangedError` otherwise).
 
 /** The largest file one volume write carries (the API's request cap); a larger one goes through the box. */
 const VOLUME_WRITE_MAX_BYTES = 64 * 1024 * 1024;
@@ -91,23 +100,31 @@ const VOLUME_WRITE_MAX_BYTES = 64 * 1024 * 1024;
  * `write` null: the volume cannot carry this write (over 64 MiB): the box
  * while it runs, else refused ({@link WorkspaceVolumeTooLargeError}).
  */
-async function viaVolumeOrBox<T>(path: string, write: ((volume: SessionWorkspaceVolume) => Promise<T>) | null, box: (() => Promise<T>) | null): Promise<T> {
-  const target = await volumeForWrite(path);
-  if (target === 'box') return boxOrReload(box);
+async function viaVolumeOrBox<T>(
+  path: string,
+  write: ((volume: SessionWorkspaceVolume) => Promise<T>) | null,
+  box: (() => Promise<T>) | null,
+  owner = currentFilesScope(),
+): Promise<T> {
+  const target = await volumeForWrite(path, owner);
+  if (target === 'box') return boxOrReload(box, owner);
   if (target === 'busy') throw new WorkspaceVolumeBusyError();
   if (!write) throw new WorkspaceVolumeTooLargeError();
   try {
     return await write(target);
   } catch (error) {
     if (!computerStarted(error)) throw error;
-    if ((await volumeForWrite(path)) === 'box') return boxOrReload(box);
+    if ((await volumeForWrite(path, owner)) === 'box') return boxOrReload(box, owner);
     throw new WorkspaceVolumeBusyError();
   }
 }
 
 /** The box write, or, for a write the box cannot carry (`null`: a conditional save on a version read from the volume), a refusal to reload. */
-function boxOrReload<T>(box: (() => Promise<T>) | null): Promise<T> {
-  if (box) return box();
+function boxOrReload<T>(box: (() => Promise<T>) | null, owner: DriveFilesScope | null): Promise<T> {
+  if (box) {
+    assertFilesScope(owner);
+    return box();
+  }
   throw new ApiError('The computer started since you opened this file, and it may have changed. Reload the file, then save again.', {
     status: 409,
     code: 'file_changed',
@@ -120,29 +137,40 @@ function boxOrReload<T>(box: (() => Promise<T>) | null): Promise<T> {
  * for a path outside /workspace or a session confirmed to have no volume.
  * An explicit `baseUrl` reads that box.
  */
-async function readVia<T>(path: string, baseUrl: string | undefined, fromVolume: (volume: SessionWorkspaceVolume) => Promise<T>, fromBox: () => Promise<T>): Promise<T> {
+async function readVia<T>(path: string, baseUrl: string | undefined, owner: DriveFilesScope | null, fromVolume: (volume: SessionWorkspaceVolume) => Promise<T>, fromBox: () => Promise<T>): Promise<T> {
   if (baseUrl) return fromBox();
-  const volume = await volumeForRead(path);
-  return volume ? fromVolume(volume) : fromBox();
+  const volume = await volumeForRead(path, owner);
+  if (volume) return fromVolume(volume);
+  assertFilesScope(owner);
+  return fromBox();
 }
 
 /** One folder level. */
-export async function listFiles(dirPath: string, baseUrl?: string): Promise<FileNode[]> {
-  return readVia(dirPath, baseUrl, (v) => listVolumeFolder(v, dirPath), () => listSandboxFiles(dirPath, baseUrl));
+export function listFiles(dirPath: string, baseUrl?: string): Promise<FileNode[]> {
+  return listFilesOf(currentFilesScope(), dirPath, baseUrl);
+}
+
+function listFilesOf(owner: DriveFilesScope | null, dirPath: string, baseUrl?: string): Promise<FileNode[]> {
+  return readVia(dirPath, baseUrl, owner, (v) => listVolumeFolder(v, dirPath), () => listSandboxFiles(dirPath, baseUrl));
 }
 
 /** Read a file's content (text, or base64 for binaries). */
 export async function readFile(filePath: string, baseUrl?: string): Promise<FileContent> {
-  const drive = baseUrl ? null : await sessionDriveFileFor(filePath);
+  const owner = currentFilesScope();
+  const drive = baseUrl ? null : await sessionDriveFileFor(filePath, owner);
   if (drive) return readSessionDriveContent(drive);
-  return readVia(filePath, baseUrl, (v) => readVolumeContent(v, filePath), () => readSandboxFile(filePath, baseUrl));
+  return readVia(filePath, baseUrl, owner, (v) => readVolumeContent(v, filePath), () => readSandboxFile(filePath, baseUrl));
 }
 
 /** Read a file as a Blob. `signal` aborts the download. */
-export async function readFileAsBlob(filePath: string, baseUrl?: string, signal?: AbortSignal): Promise<Blob> {
-  const drive = baseUrl ? null : await sessionDriveFileFor(filePath);
+export function readFileAsBlob(filePath: string, baseUrl?: string, signal?: AbortSignal): Promise<Blob> {
+  return readBlobOf(currentFilesScope(), filePath, baseUrl, signal);
+}
+
+async function readBlobOf(owner: DriveFilesScope | null, filePath: string, baseUrl?: string, signal?: AbortSignal): Promise<Blob> {
+  const drive = baseUrl ? null : await sessionDriveFileFor(filePath, owner);
   if (drive) return readSessionDriveBlob(drive, signal);
-  return readVia(filePath, baseUrl, (v) => readVolumeBlob(v, filePath, signal), () => readSandboxBlob(filePath, baseUrl, signal));
+  return readVia(filePath, baseUrl, owner, (v) => readVolumeBlob(v, filePath, signal), () => readSandboxBlob(filePath, baseUrl, signal));
 }
 
 /** Upload into `targetPath` (/workspace by default), never over an existing file. */
@@ -203,11 +231,12 @@ export async function createFile(filePath: string): Promise<UploadResult[]> {
   }, () => createSandboxFile(filePath));
 }
 
-/** Copy a file beside `destPath`, never over an existing file. */
+/** Copy a file beside `destPath`, never over an existing file. Source and destination are the same session's, the one open when the copy started. */
 export async function copyFile(sourcePath: string, destPath: string): Promise<UploadResult[]> {
+  const owner = currentFilesScope();
   const slash = destPath.lastIndexOf('/');
-  return viaVolumeOrBox(destPath, async (v) => [await uploadVolumeFile(v, destPath.slice(0, slash) || '/workspace', destPath.slice(slash + 1), await readFileAsBlob(sourcePath))],
-    () => copySandboxFile(sourcePath, destPath));
+  return viaVolumeOrBox(destPath, async (v) => [await uploadVolumeFile(v, destPath.slice(0, slash) || '/workspace', destPath.slice(slash + 1), await readBlobOf(owner, sourcePath))],
+    () => copySandboxFile(sourcePath, destPath), owner);
 }
 
 /** Delete a file, or a folder with everything in it. */
@@ -307,7 +336,8 @@ export async function openFileInNewTab(filePath: string): Promise<void> {
 
 /** Download a single file to the user's machine. */
 export async function downloadFile(filePath: string, fileName?: string): Promise<void> {
-  const blob = await readRuntimeFileWithRetry(filePath, () => readFileAsBlob(filePath));
+  const owner = currentFilesScope();
+  const blob = await readRuntimeFileWithRetry(filePath, () => readBlobOf(owner, filePath));
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -319,12 +349,12 @@ export async function downloadFile(filePath: string, fileName?: string): Promise
 }
 
 /** Recursively collect absolute file paths under a directory. */
-async function listAllFilesRecursive(dirPath: string): Promise<string[]> {
-  const entries = await listFiles(dirPath);
+async function listAllFilesRecursive(owner: DriveFilesScope | null, dirPath: string): Promise<string[]> {
+  const entries = await listFilesOf(owner, dirPath);
   const results = await Promise.all(
     entries.map(async (entry) => {
       if (entry.type === 'file') return [entry.path];
-      if (entry.type === 'directory') return listAllFilesRecursive(entry.path);
+      if (entry.type === 'directory') return listAllFilesRecursive(owner, entry.path);
       return [];
     }),
   );
@@ -360,11 +390,12 @@ export async function downloadFilesAsZip(
   files: Array<{ path: string; name: string }>,
   zipName: string,
 ): Promise<void> {
+  const owner = currentFilesScope();
   const zip = await createZip();
   const names = uniqueZipNames(files.map((f) => f.name));
   await Promise.all(
     files.map(async (f, i) =>
-      zip.file(names[i], await readRuntimeFileWithRetry(f.path, () => readFileAsBlob(f.path))),
+      zip.file(names[i], await readRuntimeFileWithRetry(f.path, () => readBlobOf(owner, f.path))),
     ),
   );
   const blob = await zip.generateAsync({ type: 'blob' });
@@ -384,9 +415,10 @@ export async function downloadDirectory(
   dirName?: string,
   onProgress?: (progress: number) => void,
 ): Promise<void> {
+  const owner = currentFilesScope();
   const zip = await createZip();
   const name = dirName || dirPath.split('/').filter(Boolean).pop() || 'directory';
-  const allFiles = await listAllFilesRecursive(dirPath);
+  const allFiles = await listAllFilesRecursive(owner, dirPath);
 
   if (allFiles.length === 0) {
     zip.file('.gitkeep', '');
@@ -397,7 +429,7 @@ export async function downloadDirectory(
         const relativePath = filePath.startsWith(dirPath + '/')
           ? filePath.slice(dirPath.length + 1)
           : filePath.split('/').pop() || filePath;
-        zip.file(relativePath, await readRuntimeFileWithRetry(filePath, () => readFileAsBlob(filePath)));
+        zip.file(relativePath, await readRuntimeFileWithRetry(filePath, () => readBlobOf(owner, filePath)));
         done++;
         onProgress?.(done / allFiles.length);
       }),

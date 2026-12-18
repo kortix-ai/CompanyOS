@@ -34,7 +34,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useSessionIds } from '../../providers/session-ids';
-import { blobToFileContent, sessionFilesScope, typedDriveBlob } from './session-drive-files';
+import { blobToFileContent, type DriveFilesScope, sessionFilesScope, typedDriveBlob } from './session-drive-files';
 import type { FileContent } from './types';
 
 /** One session's volume, addressed. */
@@ -84,8 +84,9 @@ function workspaceVolumeQuery(projectId: string, sessionId: string) {
   };
 }
 
-async function openVolume(fresh: boolean) {
-  const scope = sessionFilesScope();
+/** `current`: the scope the file operation took at its start. */
+async function openVolume(fresh: boolean, current: DriveFilesScope | null) {
+  const scope = sessionFilesScope(current);
   if (!scope) return null;
   const { projectId, sessionId, queryClient } = scope;
   const query = workspaceVolumeQuery(projectId, sessionId);
@@ -124,10 +125,10 @@ export function useWorkspaceVolumeSource(
   return query.isError ? 'unavailable' : 'pending';
 }
 
-/** The active session's /workspace uses its volume even while the computer runs. A lookup failure is not a fallback. */
-export async function volumeForRead(filePath: string): Promise<SessionWorkspaceVolume | null> {
+/** `current`'s /workspace uses its volume even while the computer runs. A lookup failure is not a fallback. */
+export async function volumeForRead(filePath: string, current: DriveFilesScope | null): Promise<SessionWorkspaceVolume | null> {
   if (!workspaceVolumePath(filePath)) return null;
-  return openVolume(false);
+  return openVolume(false, current);
 }
 
 /** The explicit (owner/child) session follows the same rule, independent of the active session. */
@@ -144,10 +145,10 @@ export async function ownerVolumeForRead(owner: SessionWorkspaceVolume, filePath
  * a `git` volume that a stopped box mounts). A write through the box then would
  * wake the computer; the caller refuses it instead ({@link WorkspaceVolumeBusyError}).
  */
-export async function volumeForWrite(filePath: string): Promise<SessionWorkspaceVolume | 'box' | 'busy'> {
+export async function volumeForWrite(filePath: string, current: DriveFilesScope | null): Promise<SessionWorkspaceVolume | 'box' | 'busy'> {
   if (!workspaceVolumePath(filePath)) return 'box';
   // A lookup that fails throws: it does not say the session has no volume, and a box write could wake it.
-  const volume = await openVolume(true);
+  const volume = await openVolume(true, current);
   if (!volume || volume.box === 'running') return 'box';
   return offline(volume.box) && volume.writable ? volume : 'busy';
 }

@@ -64,7 +64,7 @@ export function resolveSessionDriveFile(
   return { driveId: best.driveId, path: `${stripTrailingSlashes(best.subdir)}${rest}` || '/' };
 }
 
-interface DriveFilesScope {
+export interface DriveFilesScope {
   projectId: string;
   /** The session whose mounts name the folders; null: none is open. */
   sessionId: string | null;
@@ -80,9 +80,34 @@ function hasSession(current: DriveFilesScope | null): current is DriveFilesScope
 }
 
 /** The open session the file client resolves its paths against, or null (none is open: no session page, an Agent chat). */
-export function sessionFilesScope(): (DriveFilesScope & { sessionId: string }) | null {
-  const current = scope;
+export function sessionFilesScope(current: DriveFilesScope | null = scope): (DriveFilesScope & { sessionId: string }) | null {
   return hasSession(current) ? current : null;
+}
+
+/**
+ * The scope the file client resolves paths against now. A file operation that
+ * awaits takes it once, at its start, and keeps it: the page can switch to
+ * another session while it awaits.
+ */
+export function currentFilesScope(): DriveFilesScope | null {
+  return scope;
+}
+
+/** The open session changed while a file operation awaited: what is left of it would reach the other session, so it stopped there. */
+export class FilesScopeChangedError extends Error {
+  constructor() {
+    super('You switched sessions before this finished, so it stopped. Nothing else was changed.');
+    this.name = 'FilesScopeChangedError';
+  }
+}
+
+/**
+ * Refuses ({@link FilesScopeChangedError}) once the page shows another session
+ * than `owner`. Before a step that resolves the active runtime (a box call),
+ * which belongs to the session the page shows now.
+ */
+export function assertFilesScope(owner: DriveFilesScope | null): void {
+  if (scope?.projectId !== owner?.projectId || scope?.sessionId !== owner?.sessionId) throw new FilesScopeChangedError();
 }
 
 /**
@@ -132,12 +157,11 @@ export function SessionDriveFilesScope({ projectId, sessionId, knownMounts }: Pi
 }
 
 /**
- * The drive file behind `filePath` in the open session, or null when the path
+ * The drive file behind `filePath` in `current` (the scope the read took at its start), or null when the path
  * is not under one of its mounts (or no session is open). Only a path under
  * `/drives` costs a lookup, and that one is the cached mounts query.
  */
-export async function sessionDriveFileFor(filePath: string): Promise<SessionDriveFile | null> {
-  const current = scope;
+export async function sessionDriveFileFor(filePath: string, current: DriveFilesScope | null): Promise<SessionDriveFile | null> {
   if (!current || !sessionDriveMountPath(filePath)) return null;
   if (current.knownMounts) {
     const known = resolveSessionDriveFile(filePath, await current.knownMounts().catch(() => []));

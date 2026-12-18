@@ -1709,7 +1709,8 @@ drivesApp.openapi(
     const { shared, listed } = await sharingTakenAlong(c, caller, from);
     // Its sharing moves with it. Into the project folder, it takes the authority the share routes ask there:
     // a 409 while `path_access` is off (no stored grant lands there), manage with it on (AD98), never only write.
-    if ((shared.length > 0 || listed) && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
+    const intoProject = await projectFolderOwnsPath(caller.drive.projectId!, to);
+    if ((shared.length > 0 || listed) && intoProject) {
       if (!caller.subject.pathAccess) {
         fail(
           409,
@@ -1719,7 +1720,10 @@ drivesApp.openapi(
       }
       need(caller, to, 'manage');
     }
-    const pendingSessions = await withStorage(() => moveDriveFolder(caller.drive, from, to, notFound));
+    // The check above read the sharing before the move. A share added on `from` since then follows the folder
+    // into the project folder only for a caller who manages `to`; otherwise it goes with the old path.
+    const carrySharing = !intoProject || levelAt(caller, to) === 'manage';
+    const pendingSessions = await withStorage(() => moveDriveFolder(caller.drive, from, to, notFound, { carrySharing }));
     noteDriveWrite(caller.drive.driveId);
     return c.json({ from, to, ...(pendingSessions ? { pendingSessions } : {}) }, 200);
   },

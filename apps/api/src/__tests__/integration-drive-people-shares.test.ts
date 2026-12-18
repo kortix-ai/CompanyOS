@@ -561,6 +561,33 @@ describe('path_access on: /Project is shared like any Files folder (decision AD9
     expect((await d.move(reader.token, '/Research/plain', '/Project/x/plain')).status).toBe(200);
     expect((await d.access(reader.token, '/Project/x/plain')).json.access).toBe('write');
   });
+
+  test('a share added on a folder while a writer moves it inside /Project does not follow it: it goes with the old path', async () => {
+    const { w, driveId, reader } = await projectFolderWorkspace();
+    const d = on(driveId);
+    const drive = (await getDrive(driveId))!;
+    const other = await person(w);
+    expect((await d.share(w.token, '/Project/x', 'user', reader.userId, 'write')).status).toBe(200);
+    expect((await d.write(reader.token, '/Project/x/sub/a.md')).status).toBe(200);
+    // The share lands between the route's check and the grant sweep: when storage receives the move.
+    const storage = globalThis.fetch;
+    let raced = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!raced && url.endsWith('/files/move') && String(init?.body).includes('"src":"/Project/x/sub"')) {
+        raced = true;
+        await setFolderGrant({ drive, path: '/Project/x/sub', principal: { type: 'user', id: other.userId }, level: 'manage', grantedBy: w.owner, source: 'manual' });
+      }
+      return storage(input, init);
+    }) as typeof fetch;
+    try {
+      expect((await d.move(reader.token, '/Project/x/sub', '/Project/x/sub2')).status).toBe(200);
+    } finally {
+      globalThis.fetch = storage;
+    }
+    expect(raced).toBe(true);
+    expect((await folderShares(w)).map((r) => [r.who, r.path])).toEqual([[`user:${reader.userId}`, '/Project/x']]);
+  });
 });
 
 describe('path_access off: as before', () => {

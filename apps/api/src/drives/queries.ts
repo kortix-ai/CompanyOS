@@ -10,6 +10,16 @@ import { projectsView } from '../workspaces/rows';
 import { objectGrantScoped } from '../iam/workspace-scope';
 import { workspaceMembersAmong } from '../iam/membership-read';
 
+/** The folder grants on `path` or below it ("Can list" rows too). */
+function folderGrantsUnder(drive: DriveRow, path: string) {
+  return and(
+    objectGrantScoped(),
+    eq(roleAssignments.scopeId, drive.projectId!),
+    eq(roleAssignments.objectType, 'folder'),
+    or(eq(roleAssignments.objectId, path), like(roleAssignments.objectId, `${path.replace(/[\\%_]/g, '\\$&')}/%`)),
+  );
+}
+
 /** Grants on `from` or below it follow a moved folder. True when one moved. */
 export async function moveFolderGrants(drive: DriveRow, from: string, to: string): Promise<boolean> {
   const rows = await db
@@ -18,16 +28,19 @@ export async function moveFolderGrants(drive: DriveRow, from: string, to: string
       objectId: sql`${to} || substr(${roleAssignments.objectId}, ${from.length + 1})`,
       updatedAt: new Date(),
     })
-    .where(
-      and(
-        objectGrantScoped(),
-        eq(roleAssignments.scopeId, drive.projectId!),
-        eq(roleAssignments.objectType, 'folder'),
-        or(eq(roleAssignments.objectId, from), like(roleAssignments.objectId, `${from.replace(/[\\%_]/g, '\\$&')}/%`)),
-      ),
-    )
+    .where(folderGrantsUnder(drive, from))
     .returning({ id: roleAssignments.assignmentId });
   return rows.length > 0;
+}
+
+/**
+ * Remove the grants left on `path` or below it after the folder there moved
+ * where its mover may not carry sharing (AD98: into the project folder, which
+ * the mover does not manage). The route refused the move when the folder was
+ * shared, so a row found here was added during the move. Answers how many went.
+ */
+export async function dropFolderGrantsLeftBehind(drive: DriveRow, path: string): Promise<number> {
+  return (await db.delete(roleAssignments).where(folderGrantsUnder(drive, path)).returning({ id: roleAssignments.assignmentId })).length;
 }
 
 /** Team names and agent names for the grants a folder shows. */

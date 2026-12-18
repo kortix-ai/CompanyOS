@@ -93,7 +93,7 @@ import { DRIVE_COPIES_METADATA_KEY, type OwnPicks, type RecordedDriveCopies, rec
 import { type ReachScope, OUTSIDE_SENDER_SOURCES, REACHED_BY_OTHERS, STARTER_DEPTH, STARTER_OF, markReachedSessions, reachScopeCte, sessionReachLockKey } from './session-reach';
 
 export { SESSION_REACH_LOCK } from './session-reach';
-import { moveFolderGrants } from './queries';
+import { dropFolderGrantsLeftBehind, moveFolderGrants } from './queries';
 import {
   PROJECT_FOLDER_DIR,
   PROJECT_FOLDER_MEMORY_PATH,
@@ -3223,11 +3223,19 @@ export async function enforceProjectMounts(drive: DriveRow): Promise<number> {
 /**
  * Move a folder or file and the sharing on it (the Drive move route and a
  * channel rename). Running sessions pick up a moved share at once. `missing`
- * answers a drive with no storage yet. Returns the sessions not in line yet
- * (see {@link enforceProjectMounts}).
+ * answers a drive with no storage yet. `carrySharing: false`: the mover may
+ * not carry sharing to `to`, so a share added on `from` during the move is
+ * removed, never moved (`dropFolderGrantsLeftBehind`). Returns the sessions
+ * not in line yet (see {@link enforceProjectMounts}).
  */
-export async function moveDriveFolder(drive: DriveRow, from: string, to: string, missing: () => void): Promise<number> {
+export async function moveDriveFolder(drive: DriveRow, from: string, to: string, missing: () => void, opts: { carrySharing?: boolean } = {}): Promise<number> {
   await readDriveVolume(drive, (volume) => moveVolumeFile(volume, from, to), missing);
+  if (opts.carrySharing === false) {
+    const dropped = await dropFolderGrantsLeftBehind(drive, from);
+    if (dropped === 0) return 0;
+    logger.warn('[drives] sharing added during a move did not follow the folder: the mover does not manage the destination', { driveId: drive.driveId, from, to, dropped });
+    return enforceProjectMounts(drive);
+  }
   return (await moveFolderGrants(drive, from, to)) ? enforceProjectMounts(drive) : 0;
 }
 

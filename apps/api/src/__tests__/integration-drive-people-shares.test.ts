@@ -602,6 +602,19 @@ describe('path_access on: /Project is shared like any Files folder (decision AD9
     expect((await folderShares(w)).map((r) => [r.who, r.path])).toEqual([[`user:${reader.userId}`, '/Project/z']]);
   });
 
+  test('a drive whose volume was never opened holds nothing: a share there, a person, an agent or "Can list", answers 404 and nothing is stored', async () => {
+    const { w, driveId, reader } = await projectFolderWorkspace();
+    await db.update(drives).set({ platinumVolumeId: null }).where(eq(drives.driveId, driveId));
+    const d = on(driveId);
+    const answers = [
+      await d.share(w.token, '/Research', 'user', reader.userId, 'read'),
+      await d.share(w.token, '/Project/x', 'agent', 'worker', 'write'),
+      await files(w.token, 'PUT', `${driveId}/access`, { path: '/Research', principalType: 'workspace', level: 'list' }),
+    ];
+    expect(answers.map((a) => a.status)).toEqual([404, 404, 404]);
+    expect(await folderShares(w)).toEqual([]);
+  });
+
   test('"Can list" in /Project lands only on a path that is there', async () => {
     const { w, driveId } = await projectFolderWorkspace();
     const list = (path: string) => files(w.token, 'PUT', `${driveId}/access`, { path, principalType: 'workspace', level: 'list' });

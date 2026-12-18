@@ -56,7 +56,7 @@ import {
 } from '@kortix/ui/select';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { SETTINGS_ROW_GROUP_CLASS } from '@kortix/ui/settings-row';
-import { Skeleton } from '@kortix/ui/skeleton';
+import { CountSkeleton, KeylineListSkeleton } from '@kortix/ui/customize/shared/capability-skeleton';
 import { Switch } from '@kortix/ui/switch';
 import { Textarea } from '@kortix/ui/textarea';
 import { errorToast, successToast } from '@kortix/ui/toast';
@@ -221,10 +221,40 @@ export interface OAuthAppsCardProps {
   accountId: string;
   /** `token.create` / `token.revoke` — hides the register action and every row action when false. */
   canManage: boolean;
+  /**
+   * False on the OAuth apps page (`simple_workspace`): its page header names
+   * the list, so the list leads with its count and Register app, as API keys does.
+   */
+  heading?: boolean;
 }
 
-export function OAuthAppsCard({ accountId, canManage }: OAuthAppsCardProps) {
+/** What OAuth apps are, and the guide: the list's description, or the page's. */
+/**
+ * The OAuth apps subtitle with its guide link. `quiet`: the link keeps the
+ * subtitle's muted color (Keys and secrets › OAuth apps, `simple_workspace`).
+ */
+export function OAuthAppsDescription({ quiet = false }: { quiet?: boolean }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  return (
+    <>
+      {tI18nComplete.raw('text04d35c3117b5')}{' '}
+      <Link
+        href="/docs/developers#sign-in-with-kortix"
+        className={
+          quiet
+            ? 'hover:text-foreground decoration-border underline underline-offset-2 transition-colors'
+            : 'text-foreground underline underline-offset-2'
+        }
+      >
+        {tI18nComplete.raw('text83b3b277abbf')}
+      </Link>
+    </>
+  );
+}
+
+export function OAuthAppsCard({ accountId, canManage, heading = true }: OAuthAppsCardProps) {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tKeys = useTranslations('workspaces.settings.keys');
   const queryClient = useQueryClient();
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: OAUTH_CLIENTS_KEY(accountId) });
@@ -290,15 +320,14 @@ export function OAuthAppsCard({ accountId, canManage }: OAuthAppsCardProps) {
   return (
     <section className="space-y-3">
       <SettingsSubsectionHeader
-        title={tI18nComplete.raw('textafff11a43d8f')}
-        description={
-          <>
-            {tI18nComplete.raw('text04d35c3117b5')}{' '}
-            <Link href="/docs/developers#sign-in-with-kortix" className="text-foreground underline underline-offset-2">
-              {tI18nComplete.raw('text83b3b277abbf')}
-            </Link>
-          </>
+        title={
+          heading
+            ? tI18nComplete.raw('textafff11a43d8f')
+            : clientsQuery.isLoading
+              ? <CountSkeleton />
+              : tKeys('appCount', { count: clients.length })
         }
+        description={heading ? <OAuthAppsDescription /> : undefined}
         action={
           canManage ? (
             <Button variant="secondary" className="gap-1.5" onClick={() => openRegister()}>
@@ -310,9 +339,8 @@ export function OAuthAppsCard({ accountId, canManage }: OAuthAppsCardProps) {
       />
 
       {clientsQuery.isLoading ? (
-        <div className="space-y-2">
-          <Skeleton className="h-14 rounded-xl sm:-mx-4" />
-        </div>
+        // One row in the card the list draws, at the empty line's height.
+        <KeylineListSkeleton rows={1} rowClassName="min-h-14 py-0" trailing={false} />
       ) : clientsQuery.error ? (
         <ErrorState
           size="sm"

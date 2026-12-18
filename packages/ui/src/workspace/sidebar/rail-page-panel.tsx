@@ -89,20 +89,10 @@ const SKELETON_WIDTHS = ['w-36', 'w-28', 'w-40', 'w-24'];
  * item, the open one marked, so these pages read like the sessions and the
  * spaces beside them. A long list gets a search field, fixed above the list:
  * only the list scrolls. Rows prefetch on hover only. Agents bring their own
- * panel (`BotRailPanel`): the Agents, what waits on the viewer and the
- * sessions, with the session list's view options drawn in `filterSlot`.
+ * panel (`BotRailPanel`): the Agents and what waits on the viewer.
  */
-export function RailPagePanel({
-  projectId,
-  page,
-  filterSlot,
-}: {
-  projectId: string;
-  page: RailPanelPage;
-  /** The panel title row's slot for the session list's view options (Agents). */
-  filterSlot?: HTMLElement | null;
-}) {
-  if (page === 'bots') return <BotRailPanel projectId={projectId} filterSlot={filterSlot} />;
+export function RailPagePanel({ projectId, page }: { projectId: string; page: RailPanelPage }) {
+  if (page === 'bots') return <BotRailPanel projectId={projectId} />;
   // Keyed by page: a search typed in one list never filters the next one.
   return <RailItemsPanel key={page} projectId={projectId} page={page} />;
 }
@@ -147,22 +137,11 @@ function RailItemsPanel({ projectId, page }: { projectId: string; page: Exclude<
  * Goals opens New goal on the Goals page, Artifacts the Create menu of the Artifacts page, after
  * its sort-and-filter menu. Each create shows only to a caller who may create there. The rail
  * button itself opens the page, so the row has no page link. Agents bring their own
- * (`BotRailActions`): the Agents filter or the session list's view options (`filterSlotRef`), then New agent (+).
+ * (`BotRailActions`): the Agents filter, then New agent (+).
  */
-export function RailPageActions({
-  projectId,
-  page,
-  label,
-  filterSlotRef,
-}: {
-  projectId: string;
-  page: RailPanelPage;
-  label: string;
-  /** Receives the element the Agents panel's session list draws its view options in. */
-  filterSlotRef?: (element: HTMLDivElement | null) => void;
-}) {
+export function RailPageActions({ projectId, page, label }: { projectId: string; page: RailPanelPage; label: string }) {
   if (page === 'bots') {
-    return <BotRailActions projectId={projectId} filterSlotRef={filterSlotRef} leading={<BotRailAgentFilter projectId={projectId} />} allAgents={false} />;
+    return <BotRailActions projectId={projectId} leading={<BotRailAgentFilter projectId={projectId} />} allAgents={false} />;
   }
   return <RailItemActions projectId={projectId} page={page} label={label} />;
 }

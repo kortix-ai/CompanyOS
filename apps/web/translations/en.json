@@ -1275,6 +1275,10 @@
         "review_automation": {
           "name": "Review reminders",
           "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
+        },
+        "simple_workspace": {
+          "name": "Simple workspace",
+          "description": "One Settings page holds the workspace settings and your preferences, at /settings. The Customize button leaves the sidebar; a gear opens Settings."
         }
       },
       "channelsSwitch": {
@@ -1454,6 +1458,7 @@
       "tabsDescription": "Open sessions, artifacts and pages in tabs in the title bar.",
       "keyboardTitle": "Keyboard shortcuts",
       "keyboardDescription": "The modifier key used for tab switching, and every shortcut in the app.",
+      "languageGroupTitle": "Language and motion",
       "modifierKey": "Modifier key",
       "quickEntryTitle": "Quick Entry",
       "quickEntryDescription": "The shortcut that opens the prompt bar from any app.",
@@ -1476,7 +1481,9 @@
         "toggleLeftSidebar": "Toggle left sidebar",
         "toggleRightSidebar": "Toggle right sidebar",
         "toggleSessionActionPanel": "Toggle session action panel"
-      }
+      },
+      "contextRingTitle": "Show chat memory",
+      "contextRingDescription": "A ring next to the message box shows how much of the chat the agent can keep in mind."
     },
     "general": {
       "title": "General settings",
@@ -2115,7 +2122,14 @@
     },
     "tasks": "Tasks",
     "tasksCount": "Tasks, {count} waiting",
-    "botTemplates": "Agent templates"
+    "botTemplates": "Agent templates",
+    "agentSwitcher": {
+      "switch": "Switch agent"
+    },
+    "spacesTabs": {
+      "label": "Sidebar sections",
+      "reviewEmpty": "Nothing needs you"
+    }
   },
   "dashboard": {
     "title": "Dashboard",
@@ -2317,7 +2331,7 @@
     "secrets": {
       "unavailableTitle": "Secret access is unavailable",
       "unavailableDescription": "The current secret selection stays unchanged.",
-      "useProjectDefault": "Use the agent default",
+      "useProjectDefault": "Use the Agent default",
       "empty": "No secrets are available for this agent.",
       "loading": "Loading secrets…",
       "yours": "Yours"
@@ -2334,6 +2348,13 @@
       "connectionAria": "Connection for {connector}",
       "currentConnection": "Current connection",
       "default": "Default"
+    },
+    "layers": {
+      "fromAgent": "From this Agent",
+      "fromYou": "From you",
+      "addYourAccess": "Add your access",
+      "fromYouHint": "Applies to this chat from the next message.",
+      "myKortix": "My Kortix works as you. It can reach everything you can."
     }
   },
   "sessionUi": {
@@ -2699,7 +2720,8 @@
     "hintSettings": "Press {modifier}, to open settings",
     "hintCompact": "Ask to compact the session when it gets long",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "This session lost its connection to Kortix. Start a new session to continue."
+    "queuedDisconnected": "This session lost its connection to Kortix. Start a new session to continue.",
+    "chatReachTitle": "What this chat can reach"
   },
   "billing": {
     "ledger": {
@@ -12302,7 +12324,7 @@
       "text26ce5a84b480": "Failed to revoke session",
       "text26eb1bc45b53": "Deny by default",
       "text26ecc76c0ce9": "Delete this token?",
-      "text26ee1166df63": "Changes apply to the next prompt.",
+      "text26ee1166df63": "Changes apply to the next message.",
       "text27042f4e6eca": "right",
       "text270ba743dc3c": "Cron schedules and signed webhooks start Kortix sessions with nobody present. Each trigger names the agent it runs as, carries a prompt template, and lands its work through a change request a person approves.",
       "text271189ae389a": "Start Time",
@@ -14834,7 +14856,7 @@
       "text719c3c6a2b2f": "GB disk",
       "text71b53d04ac61": "Zero Trust → Access → Applications → Add an application",
       "text71bf03ad1f6b": "Select a branch",
-      "text71c0873a1cc2": "The secrets this session can read. By default, everything the agent’s kortix.yaml allows. Narrowing the list only removes access.",
+      "text71c0873a1cc2": "The secrets this session can read. By default, everything the Agent’s kortix.yaml allows. Narrowing the list only removes access.",
       "text71e68e9c4045": "Quality gates built in",
       "text71ea14bcd4ab": "Could not reset routing",
       "text71f30b5dbccf": "SAML via a PingOne application",
@@ -21949,7 +21971,10 @@
       "fileScopeInvalid": "Could not use the files you picked. Pick files inside your own folder.",
       "fileScopeUnavailable": "Choosing your files is off in this workspace. Reload and send again.",
       "requestAccess": "Request access",
-      "requestAccessSent": "Requested — a person who may grant it decides"
+      "requestAccessSent": "Requested — a person who may grant it decides",
+      "text6b6482a28be8": "Search groups",
+      "text848b9c5d2fbe": "Search roles",
+      "textdf796c655f6f": "New group"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -26773,6 +26798,7 @@
       "editing": "Editing",
       "viewing": "Viewing",
       "zoomLabel": "Zoom",
+      "copyMarkdown": "Copy as Markdown",
       "fit": "Fit",
       "findReplace": "Find and replace",
       "find": "Find",
@@ -29376,6 +29402,7 @@
     "settings": {
       "title": "Workspace settings",
       "groups": {
+        "personal": "Personal",
         "workspace": "Workspace",
         "agents": "Agents",
         "automation": "Automation",
@@ -29465,6 +29492,7 @@
         "description": "Keys for scripts, CI and integrations. A key acts as you, an agent or a bot. It works in this workspace unless you pick all your workspaces.",
         "newKey": "New key",
         "count": "{count, plural, one {# key} other {# keys}}",
+        "appCount": "{count, plural, one {# app} other {# apps}}",
         "emptyTitle": "No API keys",
         "emptyDescription": "Create a key for a script, a CI job or an integration.",
         "actsAs": "Acts as",
@@ -29499,7 +29527,22 @@
         "accessCustomHint": "Only the permissions you pick. Each one must be something the key's principal may do."
       },
       "searchPlaceholder": "Search settings",
-      "searchNoResults": "No settings match"
+      "searchNoResults": "No settings match",
+      "pages": {
+        "account": "Account",
+        "preferences": "Preferences",
+        "connect": "Connect",
+        "keys": "Keys and secrets",
+        "security": "Security"
+      },
+      "tabs": {
+        "keys": "Keys",
+        "folders": "Folders",
+        "rules": "Rules",
+        "files": "Files",
+        "workspace": "Workspace",
+        "templates": "Templates"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "Create a workspace to sign in the CLI",
@@ -30614,10 +30657,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "{name} details",
@@ -30754,7 +30794,8 @@
       "allBots": "All agents",
       "showBots": "Show agents",
       "hideBots": "Hide agents",
-      "showArchived": "Show archived"
+      "showArchived": "Show archived",
+      "compactView": "Compact view"
     },
     "home": {
       "templates": "Start from a template",
@@ -30766,7 +30807,8 @@
         "idle": "Idle",
         "archived": "Archived"
       },
-      "search": "Search agents"
+      "search": "Search agents",
+      "allAgents": "All agents and subagents"
     },
     "header": {
       "settings": "Settings",
@@ -30868,6 +30910,17 @@
       "open": "Open task {title}, {status}",
       "planning": "Planning the steps…",
       "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
+    },
+    "sections": {
+      "label": "{name} sections",
+      "automations": "Automations",
+      "knowledge": "Knowledge",
+      "connections": "Connections",
+      "backToChat": "Back to chat",
+      "loadError": "This Agent could not load",
+      "retry": "Try again",
+      "emptyTitle": "Nothing to set here",
+      "emptyBody": "You cannot change this part of the Agent."
     }
   },
   "botTasks": {
@@ -31170,6 +31223,8 @@
     "pendingDescription": "It can take a minute. Try again.",
     "canceledTitle": "Your trial has not started",
     "canceledDescription": "Nothing was charged. Start the 7-day free trial whenever you are ready.",
+    "resumingTitle": "Opening your free trial",
+    "resumingDescription": "No charge today.",
     "startAction": "Start free trial",
     "retryAction": "Try again",
     "offerTitle": "Start your {days}-day free trial",
@@ -31557,7 +31612,7 @@
     "noneHint": "Only the agent's own view",
     "allHint": "Everything in your folder",
     "chooseHint": "Only the files and folders you pick",
-    "resetDefault": "Reset to agent default"
+    "resetDefault": "Reset to Agent default"
   },
   "grantRequests": {
     "title": "{count, plural, one {# access request} other {# access requests}}",
@@ -31596,5 +31651,16 @@
       "sent": "Requested — a person who may grant it decides",
       "failed": "The request did not go through."
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "Chat memory",
+    "memoryDescription": "How much of this chat the agent can keep in mind at once.",
+    "showEarlierMessages": "Show earlier messages",
+    "reloadAgentSettings": "Reload agent settings",
+    "startFresh": "Start fresh",
+    "startFreshTitle": "Start fresh?",
+    "startFreshDescription": "The agent clears its memory of this chat and starts over. It can still look up earlier messages when it needs a detail, and the chat stays here as it is.",
+    "myKortixExplained": "My Kortix is your own assistant in Kortix. It works as you, with your access, so it can do what you can: read your files, use your connected apps, run your other agents, and invite people or change settings if you are allowed to. An admin can turn it off in the workspace settings file.",
+    "usage": "Usage"
   }
 }

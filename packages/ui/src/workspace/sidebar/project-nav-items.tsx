@@ -22,6 +22,7 @@ import Hint from '../../primitives/hint';
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from '../../primitives/sidebar';
 import { useIsMobile } from '../../internal/hooks';
 import { useTranslations } from '../../i18n';
+import { useFeatureFlag } from '@kortix/sdk/react';
 import { DotsThreeOutlineIcon, PlusIcon } from '@phosphor-icons/react';
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
 import {
@@ -148,7 +149,9 @@ function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonl
   const [open, setOpen] = useState(false);
   const menuMounted = useMountAfterOpen(open);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const hidden = layout.filter((e) => e.visibility === 'never' && meta[e.id]);
+  // `simple_workspace`: Customize is the settings gear, never a More row.
+  const simple = useFeatureFlag(projectId, 'simple_workspace').enabled;
+  const hidden = layout.filter((e) => e.visibility === 'never' && meta[e.id] && !(simple && e.id === 'customize'));
 
   const closeSheet = () => {
     if (isMobile) setOpenMobile(false);
@@ -273,9 +276,17 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
   const openNewAgent = useOpenNewAgent();
   const isMobile = useIsMobile();
   const { setOpenMobile } = useSidebar();
+  // Agent-centric (`kortix_v2_ux`): Agents is its own row with its own +, so
+  // Customize opens Workspace settings on its first row and has no +. Only a
+  // settled yes switches: while the flag loads the row stays as without it.
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  // One settings page (`simple_workspace`): the gear next to Help (or on the
+  // icon rail) opens it, so there is no Customize row. While the flag loads
+  // the row waits too, so it never shows and then leaves.
+  const simple = useFeatureFlag(projectId, 'simple_workspace');
 
-  if (!access.settled || access.tabs.length === 0) return null;
-  const hasAgents = access.tabs.includes('agent');
+  if (simple.enabled || simple.isLoading || !access.settled || access.tabs.length === 0) return null;
+  const hasAgents = access.tabs.includes('agent') && !v2;
   const close = () => {
     if (isMobile) setOpenMobile(false);
   };
@@ -366,6 +377,11 @@ export const ProjectBotNavItems = memo(function ProjectBotNavItems({ projectId }
     </>
   );
 });
+
+/** One nav row with its count, for a host that places rows itself (the Spaces sidebar). */
+export function ProjectNavItem({ id, projectId }: { id: NavRowId; projectId: string }) {
+  return <NavItem id={id} projectId={projectId} counts />;
+}
 
 /** The shown rows with Review moved first; a hidden Review stays hidden. */
 export function reviewFirst(rows: readonly NavRowId[]): NavRowId[] {

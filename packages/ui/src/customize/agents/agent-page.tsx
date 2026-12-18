@@ -65,7 +65,12 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react
 
 import { useLocale, useTranslations as useI18nTranslations } from '../../i18n';
 import { AgentMark, agentDisplayName } from '../../internal/components/agent-mark';
-import { agentConfigQueryKey, useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
+import {
+  agentConfigCanWrite,
+  agentConfigQueryKey,
+  useAgentConfig,
+  useUpdateAgentConfig,
+} from '../../internal/hooks/projects/use-agent-config';
 import { useNewProjectSession } from '../../internal/hooks/projects/use-new-project-session';
 import { AgentCallButton } from '../../session/voice/voice-call';
 import { agentHref, capabilityTabHref } from '../../internal/lib/capability-tab-routes';
@@ -207,7 +212,7 @@ export function AgentPage({
   // change (AD2). No level: the read names none, and the page answers as before.
   // Flag off (no `access`): `project.agent.write` decides, as before.
   const access = configQuery.data?.access;
-  const canWrite = access ? true : agentWrite;
+  const canWrite = agentConfigCanWrite(configQuery.data, agentWrite);
   const editorOptionQueries = agentEditorOptionQueries(projectId);
   useQueries({
     queries: [editorOptionQueries.secrets, editorOptionQueries.connectors, editorOptionQueries.environments].map(

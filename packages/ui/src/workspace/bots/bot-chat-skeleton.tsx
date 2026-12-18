@@ -35,8 +35,8 @@ function Theirs({ lines, card = false }: { lines: string[]; card?: boolean }) {
 
 /**
  * The Agent chat while it loads, in the loaded chat's frame: the day line and
- * the messages from the top of the chat column, the model control and the
- * composer's pill at the bottom. Messages past the fold are cut, as a long
+ * the messages from the top of the chat column and the composer's pill at the
+ * bottom. The model control sits inside that pill, so it has no bar of its own. Messages past the fold are cut, as a long
  * chat is.
  */
 export function BotChatSkeleton() {
@@ -51,8 +51,7 @@ export function BotChatSkeleton() {
         <Mine width="w-44" />
         <Theirs lines={['w-8/12', 'w-1/2']} />
       </div>
-      <div aria-hidden className={cn(COLUMN, 'flex shrink-0 flex-col gap-1 pt-4 pb-4')}>
-        <Skeleton className={cn(BAR, 'h-[29px] w-36 rounded-full')} />
+      <div aria-hidden className={cn(COLUMN, 'shrink-0 pt-4 pb-4')}>
         <Skeleton className={cn(BAR, 'h-11 w-full rounded-full')} />
       </div>
     </div>

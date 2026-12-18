@@ -18,8 +18,17 @@ declare global {
   interface Window {
     /** Set by the RB2B script: cancels its pending timers, so a visit it has not sent yet is never sent. */
     _rb2bCleanup?: () => void;
-    /** Set by the Leadfeeder script once it has loaded. */
-    ldfdr?: { optIn?: () => void; optOut?: () => void; pageview?: () => void };
+    /**
+     * The Leadfeeder snippet's command queue. The loader defines it before the
+     * script: the script starts only on it (without it, it throws and tracks
+     * nothing) and then adds its methods to it.
+     */
+    ldfdr?: ((...args: unknown[]) => void) & {
+      _q?: unknown[][];
+      optIn?: () => void;
+      optOut?: () => void;
+      pageview?: () => void;
+    };
   }
 }
 
@@ -111,6 +120,12 @@ export function VisitorIdentification() {
       return;
     }
     if (!allowed) return;
+    if (!window.ldfdr) {
+      const queue: NonNullable<Window['ldfdr']> = (...args: unknown[]) => {
+        (queue._q ??= []).push(args);
+      };
+      window.ldfdr = queue;
+    }
     const script = document.createElement('script');
     script.id = LEADFEEDER_SCRIPT_ID;
     script.async = true;

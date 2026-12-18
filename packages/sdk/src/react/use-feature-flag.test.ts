@@ -390,6 +390,7 @@ describe('useFeatureFlags', () => {
     'artifact_feature_flag',
     'canvas',
     'review_automation',
+    'simple_workspace',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {

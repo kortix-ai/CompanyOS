@@ -108,6 +108,12 @@ export interface UserPreferences {
    * predate this key: read sites use `!== false`.
    */
   desktopTabs?: boolean;
+  /**
+   * `simple_workspace`: show the chat memory ring next to the composer. Off by
+   * default, so the ring is opt-in; with the flag off the ring always shows.
+   * Legacy persisted preferences predate this key: read sites use `=== true`.
+   */
+  showContextRing?: boolean;
 }
 
 // ============================================================================
@@ -166,6 +172,9 @@ interface UserPreferencesState {
   /** Turn the desktop app's title-bar tabs on or off on this device */
   setDesktopTabs: (enabled: boolean) => void;
 
+  /** Show or hide the chat memory ring under `simple_workspace` */
+  setShowContextRing: (show: boolean) => void;
+
   /** Get the label for the current tab switch modifier (e.g. "Cmd" or "Ctrl") */
   getModifierLabel: () => string;
 }
@@ -181,6 +190,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   reduceMotion: false,
   foldFinishedWork: false,
   desktopTabs: true,
+  showContextRing: false,
 };
 
 export const useUserPreferencesStore = create<UserPreferencesState>()(
@@ -227,6 +237,8 @@ export const useUserPreferencesStore = create<UserPreferencesState>()(
       setFoldFinishedWork: (fold) => get().patchPreferences({ foldFinishedWork: fold }),
 
       setDesktopTabs: (enabled) => get().patchPreferences({ desktopTabs: enabled }),
+
+      setShowContextRing: (show) => get().patchPreferences({ showContextRing: show }),
 
       getModifierLabel: () => {
         const mod = get().preferences.keyboard.tabSwitchModifier;

@@ -93,9 +93,7 @@ const calls: string[] = [];
 let record = recordOf('session/footer');
 /** What the diff route answers. */
 let diffStatus = 200;
-/** What a read of the change request answers. */
-let detailStatus = 200;
-/** This many more reads of the change request answer 500 first. */
+/** This many more reads of the change request answer 500 (`Infinity`: every read). */
 let detailFailuresLeft = 0;
 /** Change request reads wait on this until the test calls `release()`. */
 let release: () => void = () => {};
@@ -118,10 +116,9 @@ configureKortix({
     if (path === 'cr-1/merge-preview') return Response.json(PREVIEW);
     if (path === 'change-requests/cr-1') {
       await held;
-      const status = detailFailuresLeft-- > 0 ? 500 : detailStatus;
-      return status === 200
-        ? Response.json({ change_request: record })
-        : Response.json({ error: 'Internal error' }, { status });
+      return detailFailuresLeft-- > 0
+        ? Response.json({ error: 'Internal error' }, { status: 500 })
+        : Response.json({ change_request: record });
     }
     return Response.json({});
   },
@@ -150,7 +147,6 @@ beforeEach(() => {
   calls.length = 0;
   record = recordOf('session/footer');
   diffStatus = 200;
-  detailStatus = 200;
   detailFailuresLeft = 0;
   held = new Promise((resolve) => {
     release = resolve;
@@ -255,7 +251,7 @@ describe('a cold Review pane for a change', () => {
   });
 
   test('a git change whose record read fails: the diff fails with it and the pane shows no files', async () => {
-    detailStatus = 500;
+    detailFailuresLeft = Infinity;
     await mount('session/footer');
     release();
     await settle();
@@ -266,7 +262,7 @@ describe('a cold Review pane for a change', () => {
   });
 
   test('a git change whose record read keeps failing, with retries on: the diff starts no second retry budget', async () => {
-    detailStatus = 500;
+    detailFailuresLeft = Infinity;
     await mountWithRetries('session/footer');
     expect(client.getQueryState(changeRequestKeys.diff('p1', 'cr-1'))?.status).toBe('error');
     // The pane's 4 tries, which the diff's first try joins, then one record read for each later diff try.

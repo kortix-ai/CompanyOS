@@ -19,7 +19,7 @@ and a live API (0 console errors; terminal/panel inside `SessionWorkspace`).
 
 Source: `src/icons/index.ts`. The glyphs the library draws with its own markup.
 
-Props: each glyph takes SVG props.
+Props: each glyph takes SVG props. `ConnectIcon` takes Phosphor's `IconProps`, so it fits an `Icon` slot.
 
 ```tsx
 import { Button } from '@kortix/ui';
@@ -29,7 +29,7 @@ import { Close } from '@kortix/ui/icons';
 
 File types: `FileTypeIcon` (`name`, any SVG prop) draws a file's type as a 16 × 16 colored page: the color names the family, the mark names the content. `fileTypeKind(name)` returns the `FileTypeKind` (`pdf`, `doc`, `sheet`, `slides`, `web`, `image`, `text`, `code`): no extension reads as `text`, an unknown one as `code`. `FILE_TYPE_TONE` maps each kind to its text color class.
 
-Names: `Close`, `Copy`, `SidebarGlyph`, `SolidRightArrow`, `FileTypeIcon`, `fileTypeKind`, `FILE_TYPE_TONE`, `FileTypeKind`
+Names: `AgentIcon`, `Close`, `ConnectIcon`, `Copy`, `DownloadIcon`, `SidebarGlyph`, `SolidRightArrow`, `FileTypeIcon`, `fileTypeKind`, `FILE_TYPE_TONE`, `FileTypeKind`
 
 ## `@kortix/ui/theme`
 
@@ -135,7 +135,7 @@ import { ProjectFilesView } from '@kortix/ui/workspace';
 <FilePreviewHost /> // Once on pages without a side panel.
 ```
 
-Names: `saveDriveFile`, `useDismissDriveConflict`, `useDriveAvailability`, `useDriveConflicts`, `useDriveFolder`, `useFolderAccess`, `useFolderPrincipals`, `useInvalidateDrives`, `useProjectDrive`, `useShareFolder`, `useUnshareFolder`, `FilesStoreProvider`, `getFileIcon`, `FilePreviewHost`, `ChangeRequestDetailDialog`, `DiffRenderer`, `DriveExplorer`, `DriveUploadTray`, `FileExplorerPage`, `FileThumbnail`, `ProjectFilesProvider`, `useProjectContext`, `FileExplorerSourceProvider`, `ExplorerQueryResult`, `FileExplorerSource`, `gitRefExplorerSource`, `useChangeRequestRecovery`, `changeRequestKeys`, `openChangeRequestListQuery`, `useChangeRequestDiff`, `useChangeRequestMergePreview`, `useCloseChangeRequest`, `useMergeChangeRequest`, `useRequestChangesOnChangeRequest`, `useSelectedVersion`, `workspaceFileSource`, `useWorkspaceSearch`, `SandboxFileExplorer`, `CodeEditor` (the CodeMirror editor, loaded as its own chunk on first render). Files storage: `DriveStorageSummary` (a workspace's storage against its limit, with folder-mount warnings), `StorageMeter`, `StorageNotice`, `StorageTone`, `storageTone`, `formatStorageBytes`, `useDriveUsage`, `useDriveLimitMessage` (the readable message of a storage refusal), `useFolderMountNotice`. Drive URLs: `drivePathToParam`, `drivePathFromParam` (the folder in view as Drive's `?path=` value; the caller's own folder is `~`), `driveUrlWithPath`
+Names: `saveDriveFile`, `useDismissDriveConflict`, `useDriveAvailability`, `useDriveConflicts`, `useDriveFolder`, `useFolderAccess`, `useFolderPrincipals`, `useInvalidateDrives`, `useProjectDrive`, `useShareFolder`, `useUnshareFolder`, `FilesStoreProvider`, `getFileIcon`, `FilePreviewHost`, `ChangeRequestDetailDialog`, `DiffRenderer`, `DriveExplorer`, `DriveUploadTray`, `FileExplorerPage`, `FileThumbnail`, `ProjectFilesProvider`, `useProjectContext`, `FileExplorerSourceProvider`, `ExplorerQueryResult`, `FileExplorerSource`, `gitRefExplorerSource`, `useChangeRequestRecovery`, `changeRequestKeys`, `openChangeRequestListQuery`, `useChangeRequestDiff`, `useChangeRequestMergePreview`, `useCloseChangeRequest`, `useMergeChangeRequest`, `useRequestChangesOnChangeRequest`, `useSelectedVersion`, `workspaceFileSource`, `useWorkspaceSearch`, `SandboxFileExplorer`, `CodeEditor` (the CodeMirror editor, loaded as its own chunk on first render). Files storage: `DriveStorageSummary` (a workspace's storage against its limit, with folder-mount warnings), `StorageMeter`, `StorageNotice`, `StorageTone`, `storageTone`, `formatStorageBytes`, `useDriveUsage`, `useDriveLimitMessage` (the readable message of a storage refusal), `useFolderMountNotice`. Drive URLs: `drivePathToParam`, `drivePathFromParam` (the folder in view as Drive's `?path=` value; the caller's own folder is `~`), `driveUrlWithPath`. Items at "Can list" (the caller sees the name only): `ListedItemDialog` (the Request access dialog for one such item: `node`, `workspaceId`, `request`, `onClose`), `ListedAccessRequest` (what the optional `FileExplorerSource.useListedAccessRequest` returns: `workspaceId` and `requestFor(node)`; without it no item shows by name only)
 
 ## `@kortix/ui/blank-workbook`
 
@@ -155,7 +155,7 @@ import { FileViewer } from '@kortix/ui/file-viewer';
 <FileViewer content={text} fileName="notes.md" />
 ```
 
-Names: `FileContentRenderer`, `FileContentRendererProps`, `FilePreviewModal`, `FilePreviewModalProps`, `FilePreviewState`, `FileSourceProvider`, `useFileSource`, `BinaryBlobResult`, `FileContent`, `FileContentResult`, `FilePatch`, `FilePatchHunk`, `FileSource`, `HtmlPreview`, `PreviewFitProvider`, `isUsableIntrinsicSize`, `SaveAsPdfButton`, `framePolicy`, `getFileCategory`, `getLanguageFromExt`, `FileCategory`, `FrameContent`, `FramePolicy`, `FileViewer`, `ShowCarouselItem`, `FileAnnotationsProvider`, `useFileAnnotations`
+Names: `FileContentRenderer`, `FileContentRendererProps`, `FilePreviewModal`, `FilePreviewModalProps`, `FilePreviewState`, `FileSourceProvider`, `useFileSource`, `BinaryBlobResult`, `FileContent`, `FileContentResult`, `FilePatch`, `FilePatchHunk`, `FileSource`, `HtmlPreview`, `PreviewFitProvider`, `isUsableIntrinsicSize`, `SaveAsPdfButton`, `framePolicy`, `getFileCategory`, `getLanguageFromExt`, `FileCategory`, `FrameContent`, `FramePolicy`, `FileViewer`, `ShowCarouselItem`, `FileAnnotationsProvider`, `useFileAnnotations`, `ListedRefusal` (what the optional `FileSource.useListedRefusal(filePath)` returns for a file the caller sees by name only: `workspaceId` and the access `request`; `FilePreviewModal` then shows Request access in place of the file)
 
 ## `@kortix/ui/terminal`
 

@@ -72,6 +72,7 @@ import {
   getDriveVolume,
   isMissingVolume,
   knownVolumeType,
+  mountNotInGuest,
   moveVolumeFile,
   openDriveVolume,
   sandboxMountLimit,
@@ -743,6 +744,69 @@ export async function shareFolderWithPeople(input: {
   return setFolderGrant({ ...input, source: 'manual' });
 }
 
+/**
+ * One general access row of a Files folder at "Can list" (decision AD82): a
+ * `project` row (everyone in the workspace) with the `folder-lister` role.
+ * It shows the names of its folder and everything below it, and opens
+ * nothing: no content reader ({@link listFolderGrants}) reads it.
+ */
+export interface FolderListRow {
+  grantId: string;
+  path: string;
+  level: 'list';
+  /** `seed`: Kortix wrote it (a new folder, the switch, the one-time step); `manual`: a person set it. */
+  source: string;
+}
+
+/** The system role of a "Can list" row (migration 20261216221816996). */
+export const FOLDER_LIST_ROLE = 'folder-lister';
+
+/** The general access rows at "Can list" of a project's Files ({@link FolderListRow}), oldest first. */
+export async function listFolderListRows(drive: Pick<DriveRow, 'accountId' | 'projectId'>): Promise<FolderListRow[]> {
+  if (!drive.projectId) return [];
+  const rows = await db
+    .select({ assignmentId: roleAssignments.assignmentId, objectId: roleAssignments.objectId, source: roleAssignments.source })
+    .from(roleAssignments)
+    .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
+    .where(
+      and(
+        folderGrantRowsWhere(drive.accountId, drive.projectId),
+        eq(roleAssignments.principalType, 'project'),
+        eq(roleAssignments.principalId, drive.projectId),
+        eq(iamRoles.key, FOLDER_LIST_ROLE),
+      ),
+    )
+    .orderBy(asc(roleAssignments.createdAt));
+  return rows.flatMap((r) => (r.objectId ? [{ grantId: r.assignmentId, path: r.objectId, level: 'list' as const, source: r.source }] : []));
+}
+
+/**
+ * Give everyone in the workspace "Can list" on Files folder `path` (AD82):
+ * one `project` row, `folder-lister`. Idempotent: a second call keeps the
+ * row (the store upserts one row per principal, role and object). The
+ * caller checked who may and that the folder may hold one
+ * (`generalListFolder`).
+ */
+export async function setFolderListRow(drive: DriveRow, path: string, opts: { grantedBy: string | null; source: 'seed' | 'manual' }): Promise<string> {
+  if (!drive.projectId) throw new Error('only a project drive has folder grants');
+  const assignment = await assignRole(SYSTEM_ACTOR, drive.accountId, {
+    principal: { type: 'project', id: drive.projectId },
+    roleKey: FOLDER_LIST_ROLE,
+    scope: { type: 'project', id: drive.projectId },
+    object: { type: 'folder', id: path },
+    source: opts.source,
+    grantedBy: opts.grantedBy,
+  });
+  return assignment.assignmentId;
+}
+
+/** Remove every "Can list" row on `path` and below it: the folder is gone (a delete). */
+export async function removeFolderListRowsUnder(drive: DriveRow, path: string): Promise<number> {
+  const rows = (await listFolderListRows(drive)).filter((r) => pathWithinFolder(r.path, path));
+  for (const r of rows) await removeFolderGrant(drive, r.grantId);
+  return rows.length;
+}
+
 export async function removeFolderGrant(drive: DriveRow, grantId: string): Promise<void> {
   await revokeAssignment(SYSTEM_ACTOR, drive.accountId, grantId, { skipWriterAuthz: true });
 }
@@ -929,8 +993,11 @@ export async function driveSubjectFor(
    * or an agent's.
    */
   human = false,
-  /** The agents the person may use (`filterAccessibleObjects`); absent: none. */
-  usableAgents: () => Promise<readonly string[]> = async () => [],
+  /**
+   * The agents the person may use (`filterAccessibleObjects`); absent: none.
+   * `person`: as AD83 reads them (drives/agent-drives.ts `usableDriveAgents`).
+   */
+  usableAgents: (opts?: { person?: boolean }) => Promise<readonly string[]> = async () => [],
   /**
    * The person's project rights the project folder follows (the request's own
    * credential, `projectCapabilityAllowed`); absent: no person reaches it here.
@@ -949,7 +1016,9 @@ export async function driveSubjectFor(
   const [admin, groupIds, agents] = await Promise.all([
     may('write'),
     groupIdsOf(userId, drive.accountId),
-    !shared ? [] : bound ? sessionFacts(bound).then((s) => (s?.agentName ? [s.agentName] : [])) : usableAgents(),
+    // AD83 (`path_access` on): a person reads what each agent they may use reads, `shared_drives` on or off; a key that
+    // acts as an agent uses none, and an agent whose rules do not read Files passes nothing on.
+    bound ? (shared ? sessionFacts(bound).then((s) => (s?.agentName ? [s.agentName] : [])) : []) : state.pathAccess ? usableAgents({ person: true }) : shared ? usableAgents() : [],
   ]);
   // `path_access` on: a share with the person or a team of theirs counts (A2.6), never for a session-bound credential (AD12).
   const people = { people: state.pathAccess };
@@ -996,7 +1065,8 @@ export async function driveSubjectFor(
       const folder = await sessionAgentFolder(drive.projectId, bound);
       if (folder) grants = [...grants, own(folder, 'write')];
     } else if (!admin) {
-      const usable = shared ? async () => agents : usableAgents;
+      // As AD83 reads them with `path_access` on (`agents`, `shared_drives` on or off); else, without it, as before.
+      const usable = shared || state.pathAccess ? async () => agents : usableAgents;
       for (const g of await agentFolderGrantsFor({ projectId: drive.projectId, userId, usable, mayWriteAgents })) grants = [...grants, own(g.path, g.level)];
     }
   }
@@ -1020,7 +1090,8 @@ export async function driveSubjectFor(
     userId,
     grants,
     personalFolder,
-    subject: { userId, groupIds, agentIds, admin, adminPeople, privateChannelFolders, projectFolderMade, pathAccess },
+    // AD83: a folder granted to an agent the person may use reaches them at read at most.
+    subject: { userId, groupIds, agentIds, admin, adminPeople, privateChannelFolders, projectFolderMade, pathAccess, ...(pathAccess && bound === null ? { agentsReadOnly: true } : {}) },
   };
 }
 
@@ -1298,13 +1369,24 @@ export function sharedDrivesOn(projectId: string): Promise<boolean> {
   return projectFeatureFlagEnabled(projectId, 'shared_drives');
 }
 
-/** The service accounts of `agentNames` that have one (a grant to the agent made it). */
+/**
+ * The active service accounts of `agentNames` that have one (a grant to the
+ * agent made it). A disabled one authenticates and reads nothing, so nothing
+ * is read through it either (as iam/path-access.ts `projectAgentAccounts`).
+ */
 export async function agentServiceAccountIds(accountId: string, projectId: string, agentNames: readonly string[]): Promise<Set<string>> {
   if (agentNames.length === 0) return new Set();
   const rows = await db
     .select({ id: serviceAccounts.serviceAccountId })
     .from(serviceAccounts)
-    .where(and(eq(serviceAccounts.accountId, accountId), eq(serviceAccounts.projectId, projectId), inArray(serviceAccounts.agentName, [...agentNames])));
+    .where(
+      and(
+        eq(serviceAccounts.accountId, accountId),
+        eq(serviceAccounts.projectId, projectId),
+        inArray(serviceAccounts.agentName, [...agentNames]),
+        eq(serviceAccounts.status, 'active'),
+      ),
+    );
   return new Set(rows.map((r) => r.id));
 }
 
@@ -2128,7 +2210,8 @@ async function attachDriveMount(externalId: string, m: RecordedDriveMount, volum
   const mounts = await sandboxVolumeMounts(externalId);
   if (!mounts) throw new DriveStorageError(503, 'Drive storage is unavailable, try again shortly', 'drive_storage_unavailable');
   const held = mounts.find((x) => x.mountPath === m.mountPath);
-  if (held && held.volume === volume.name && held.readOnly === m.readOnly && subdirOf(held.subdir) === subdirOf(m.subdir)) return;
+  // The same folder is adopted only once the guest has it: a mount Platinum holds `pending` or `failed` is attached again.
+  if (held && !mountNotInGuest(held) && held.volume === volume.name && held.readOnly === m.readOnly && subdirOf(held.subdir) === subdirOf(m.subdir)) return;
   if (held) {
     logger.warn(`[drives] ${externalId}: replacing the mount at ${m.mountPath} (${held.volume}:${held.subdir})`);
     await passDetach(externalId, m.mountPath);
@@ -2162,7 +2245,12 @@ async function applyDriveToRunningSandbox(input: {
   const current = recordedDriveMounts(box.metadata);
   // One read of the box's mounts (null when Platinum cannot say): it sizes the
   // plan and shows which recorded folders Platinum still holds.
-  const held = await sandboxMountPaths(box.externalId);
+  const listed = await sandboxVolumeMounts(box.externalId);
+  const held = listed && listed.map((m) => m.mountPath);
+  // The folders Platinum lists but never put in the guest (`mountNotInGuest`):
+  // the box does not have them, and an attach at their path answers the same
+  // stuck mount, so each one leaves the box before it is attached again.
+  const stuck = new Set((listed ?? []).filter(mountNotInGuest).map((m) => m.mountPath));
   // The record lost or lowered a folder while the box was stopped: its guest
   // may still hold the old mount. Every folder Platinum does not list leaves
   // the guest first; the ones the plan keeps are attached again below (`lost`).
@@ -2181,7 +2269,7 @@ async function applyDriveToRunningSandbox(input: {
   // the record whatever the attach answers: a recorded folder the box lacks is
   // the safe side (its detach answers 404, which counts as done); a folder the
   // box holds that the record lacks would outlive a revocation.
-  const lost = held ? have.filter((h) => !gone.includes(h) && !held.includes(h.mountPath)) : [];
+  const lost = held ? have.filter((h) => !gone.includes(h) && (!held.includes(h.mountPath) || stuck.has(h.mountPath))) : [];
   // A folder Platinum holds that no record names: an attach that landed after
   // its pass gave up on it (a timeout, a pass that lost its lease). It would
   // outlive every revocation, so it leaves the box; a folder the plan keeps
@@ -2191,6 +2279,7 @@ async function applyDriveToRunningSandbox(input: {
   for (const path of orphans) {
     logger.warn(`[drives] ${box.externalId}: detaching ${path}, which Platinum holds and no record names`);
     await passDetach(box.externalId, path);
+    stuck.delete(path);
   }
   let kept = have.filter((h) => !gone.includes(h));
   const placed = fresh.length || lost.length ? [...lost, ...placeNew(plan.drive, fresh, [...others, ...kept])] : [];
@@ -2238,6 +2327,11 @@ async function applyDriveToRunningSandbox(input: {
       let elsewhere = false;
       for (const m of placed) {
         try {
+          if (stuck.has(m.mountPath)) {
+            logger.warn(`[drives] ${box.externalId}: ${m.mountPath} is listed by Platinum but not in the sandbox; attaching it again`);
+            await passDetach(box.externalId, m.mountPath);
+            stuck.delete(m.mountPath);
+          }
           await attachDriveMount(box.externalId, m, volume);
         } catch (err) {
           // Another pass decides the box now: this one stops.
@@ -3073,6 +3167,11 @@ function isAgentOwnMount(m: Pick<RecordedDriveMount, 'mountPath' | 'subdir'>): b
   return m.mountPath === AGENT_MOUNT_PATH && isAgentFolder(m.subdir);
 }
 
+/** A folder the person gave this session from their own folder (`path_access`, AD24): mounted at /drives/me/<path>. */
+function isOwnPickMount(m: Pick<RecordedDriveMount, 'mountPath' | 'role' | 'viaPerson'>): boolean {
+  return m.role !== 'me' && m.viaPerson === true && m.mountPath.startsWith(`${DESKTOP_MOUNT_PATH}/`);
+}
+
 export function renderDriveNotes(
   mounts: SessionDriveView[],
   conflicts: Array<{ mountPath: string; path: string }>,
@@ -3101,7 +3200,9 @@ export function renderDriveNotes(
         `| ${m.mountPath} | ${m.subdir}${
           m.role === 'me'
             ? ' (the user’s own folder, their desktop)'
-            : m.subdir === PROJECT_FOLDER_DIR
+            : isOwnPickMount(m)
+              ? ' (in the user’s own folder: only the user sees it)'
+              : m.subdir === PROJECT_FOLDER_DIR
               ? ' (the workspace’s project folder: everyone who may read the workspace’s files sees it)'
               : isAgentOwnMount(m)
                 ? ' (this agent’s own folder, shared by all its sessions: everyone who may use this agent reads it)'
@@ -3127,16 +3228,27 @@ export function renderDriveNotes(
     );
   }
   const me = mounts.find((m) => m.role === 'me');
+  // With `path_access` on, a session may hold only parts of the user's folder: what they picked, and always their memory.
+  const picks = me ? [] : mounts.filter(isOwnPickMount);
+  // Where the user's memory folder is: in their folder, or the Memory pick a narrowed session always holds (`withOwnMemory`).
+  const memoryHome = me ? me.mountPath : picks.some((m) => m.mountPath === `${DESKTOP_MOUNT_PATH}/${MEMORY_DIR_NAME}`) ? DESKTOP_MOUNT_PATH : null;
   if (me && opts.privateChannel) {
     lines.push(
       `${me.mountPath} is the user’s own folder (also at ~/Desktop), read-only in this thread: this thread is in a private channel.`,
       '',
     );
-  } else if (me) {
-    const shared = mounts.find((m) => m.role !== 'me' && m.subdir !== PROJECT_FOLDER_DIR && !isAgentOwnMount(m));
+  } else if (picks.length && opts.privateChannel) {
     lines.push(
-      `${me.mountPath} is the user’s own folder (also at ~/Desktop): only the user sees it. Save files you make for the user there.`,
-      `Keep what you learn about the user in ${me.mountPath}/${MEMORY_DIR_NAME}/ (load the kortix-user-memory skill).`,
+      `${DESKTOP_MOUNT_PATH} holds only what the user gave this session from their own folder, read-only in this thread: this thread is in a private channel.`,
+      '',
+    );
+  } else if (me || picks.length) {
+    const shared = mounts.find((m) => m.role !== 'me' && !isOwnPickMount(m) && m.subdir !== PROJECT_FOLDER_DIR && !isAgentOwnMount(m));
+    lines.push(
+      me
+        ? `${me.mountPath} is the user’s own folder (also at ~/Desktop): only the user sees it. Save files you make for the user there.`
+        : `${DESKTOP_MOUNT_PATH} holds only what the user gave this session from their own folder: only the user sees it.`,
+      ...(memoryHome ? [`Keep what you learn about the user in ${memoryHome}/${MEMORY_DIR_NAME}/ (load the kortix-user-memory skill).`] : []),
       ...(shared
         ? [
             'A shared Drive is seen by everyone who may use this agent. Put work there only when it is meant for them; never copy the user’s own files there unless the user asks.',

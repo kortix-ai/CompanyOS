@@ -225,6 +225,15 @@ export class AgentPrincipalsWorld {
     return sha;
   }
 
+  /**
+   * Adopt a config volume version (`vc_…`, the head `GET config/versions`
+   * returns) as the manifest commit a minted session's grant must resolve at:
+   * a workspace served from its config volume resolves there, never at git.
+   */
+  adoptManifestVersion(version: string): void {
+    this.lastManifestCommit = version;
+  }
+
   /** Write `kortix.yaml` on the default branch. */
   async writeManifest(yaml: string, message = 'agp: governed agents'): Promise<string> {
     return this.commitToMain({ 'kortix.yaml': yaml }, message);

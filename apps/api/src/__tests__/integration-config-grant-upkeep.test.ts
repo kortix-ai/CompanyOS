@@ -84,12 +84,9 @@ describe('a new agent file (AD19, AD27)', () => {
       ['agent:scout', 'read', 'system'],
       [`user:${w.owner}`, 'manage', 'system'],
     ]);
-    // Its list writes everywhere with automerge; the seed rule of a new agent is capped at read.
-    // AD81: every area at read nests into one `/Config` row; the agent's own file keeps its AD19 row.
-    expect(rowsOf(rows, 'scout')).toEqual([
-      ['/Config', 'read'],
-      ['/Config/agents/scout.yaml', 'read'],
-    ]);
+    // Its list writes everywhere, but a new agent starts as member (AD86), and a member reads no file
+    // (`project.file.read`) and writes no agent: its seed rule gives nothing. Its own file keeps its AD19 row.
+    expect(rowsOf(rows, 'scout')).toEqual([['/Config/agents/scout.yaml', 'read']]);
     expect(rows.filter((r) => r.who === 'agent:scout' && r.path !== '/Config/agents/scout.yaml').every((r) => r.source === 'seed')).toBe(true);
   });
 
@@ -359,10 +356,8 @@ describe('the grants of a name used again (T16)', () => {
     await old('/Config/agents', 'manage', 'seed');
     await old('/Config/skills/triage', 'manage', 'system');
     await save(w, [{ path: 'agents/scout.yaml', content: agentFile('scout', LISTS.writer!) }]);
-    expect(rowsOf(await configRows(w), 'scout')).toEqual([
-      ['/Config', 'read'],
-      ['/Config/agents/scout.yaml', 'read'],
-    ]);
+    // None of the old grants stays; a new agent starts as member (AD86), whose seed rule gives nothing.
+    expect(rowsOf(await configRows(w), 'scout')).toEqual([['/Config/agents/scout.yaml', 'read']]);
   });
 });
 

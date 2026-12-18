@@ -46,6 +46,10 @@
  *   right. A file where the version holds a folder (with files, or empty), or
  *   where the change also writes a file under it: 400 `config_path_invalid`,
  *   read from the one stat per changed path.
+ * - With `path_access` on, a base that does not compile confirms only the
+ *   agents its root text declares: a new agent file's name that still holds
+ *   an earlier role (`agent-default`, `manager`) starts as `member` (AD86,
+ *   fail closed).
  *
  * The git store (flag off) is covered by
  * integration-config-change-apply-git.test.ts. No real sleep: the clock of
@@ -1222,6 +1226,47 @@ describe('the governance rule reads governed before, ungoverned after', () => {
   });
 });
 
+describe('role upkeep on a base that does not compile (AD86, fail closed)', () => {
+  test("path_access on, the base imports a missing file: a person's save that repairs it and adds two agent files starts each name as member, though it held agent-default or manager", async () => {
+    const { sql } = await import('drizzle-orm');
+    const { config } = await import('../config');
+    const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+    const { agentDefaultLikeTheSwitch } = await import('./helpers/agent-default-like-the-switch');
+    const { invalidateIamCacheForUsers } = await import('../iam/cache-invalidation');
+    const saved = config.KORTIX_PATH_ACCESS;
+    config.KORTIX_PATH_ACCESS = '';
+    try {
+      const w0 = await workspace();
+      await db.update(projects).set({ metadata: { experimental: { config_volume: true, path_access: true } } }).where(eq(projects.projectId, w0.projectId));
+      const w = { ...w0, project: (await loadProjectRow(w0.projectId))! };
+      const ids = (agentName: string) => ({ accountId: w.project.accountId, projectId: w.projectId, agentName });
+      // Names used before: one holds agent-default (the switch gave it), one an earlier agent's manager role.
+      const scout = await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount(ids('scout')));
+      const probe = await ensureAgentServiceAccount(ids('probe'));
+      await db.execute(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+                           select ${w.project.accountId}, 'service_account', ${probe}, role_id, 'project', ${w.projectId}
+                             from kortix.roles where account_id is null and key = 'manager' and scope_type = 'project'`);
+      await invalidateIamCacheForUsers([probe]);
+      const rolesOf = async (serviceAccountId: string) => {
+        const result = await db.execute(sql`select r.key from kortix.role_assignments ra join kortix.roles r on r.role_id = ra.role_id
+                                            where ra.principal_type = 'service_account' and ra.principal_id = ${serviceAccountId}::uuid
+                                              and ra.object_type is null and (ra.expires_at is null or ra.expires_at > now()) order by r.key`);
+        return ((result as unknown as { rows?: Array<{ key: string }> }).rows ?? (result as unknown as Array<{ key: string }>)).map((r) => r.key);
+      };
+      expect([await rolesOf(scout), await rolesOf(probe)]).toEqual([['agent-default'], ['manager']]);
+      // The base does not compile: its import names a missing file. Its root text declares only `worker`.
+      const root = 'default_agent: worker\nagents:\n  worker:\n    tools: "*"\n';
+      const base = fake.land(w.volumeId, { 'kortix.yaml': `imports: [team/missing.yaml]\n${root}` });
+      const agentFile = (name: string) => `agents:\n  ${name}:\n    description: Synthetic.\n    tools: "*"\n`;
+      const r = await apply(w, w.owner, change({ 'kortix.yaml': `imports: [agents/]\n${root}`, 'agents/scout.yaml': agentFile('scout'), 'agents/probe.yaml': agentFile('probe') }, { base }));
+      expect(r).toMatchObject({ status: 'applied' });
+      expect([await rolesOf(scout), await rolesOf(probe)]).toEqual([['member'], ['member']]);
+    } finally {
+      config.KORTIX_PATH_ACCESS = saved;
+    }
+  });
+});
+
 describe('paths and imports git would read as a pathspec', () => {
   test('a change path with a segment that starts with ":", or a leading "-": 400 config_path_invalid naming it, nothing saved', async () => {
     const w = await workspace();
@@ -1246,12 +1291,16 @@ describe('the message of a change', () => {
 });
 
 describe('a change that removes kortix.yaml', () => {
-  test('asks the section actions, not the path right: an agent writer without file write removes it; a filer without agent write: 403 naming project.agent.write', async () => {
+  test('asks the section actions, not the path right: a filer without agent write: 403 naming project.agent.write; an agent writer without file write passes them, and the grant ceiling refuses it (its agents would run with no restriction); the owner removes it', async () => {
     const w = await workspace();
     const mark = fake.writes.length;
     expect(await apply(w, w.filer, change({}, { removes: ['kortix.yaml'] }))).toMatchObject({ status: 'refused', http_status: 403, action: 'project.agent.write' });
     expect(writesSince(mark)).toEqual([]);
-    expect(await apply(w, w.agentWriter, change({}, { removes: ['kortix.yaml'] }))).toMatchObject({ status: 'applied' });
+    const ungoverned = await apply(w, w.agentWriter, change({}, { removes: ['kortix.yaml'] }));
+    expect(ungoverned).toMatchObject({ status: 'refused', http_status: 403, code: 'grant_exceeds_own_access' });
+    expect(JSON.stringify(ungoverned)).toContain('no agent in its agents map');
+    expect(writesSince(mark)).toEqual([]);
+    expect(await apply(w, w.owner, change({}, { removes: ['kortix.yaml'] }))).toMatchObject({ status: 'applied' });
   });
 });
 
@@ -1274,9 +1323,9 @@ describe('file mode, the file type bits of a listing', () => {
 describe('My Kortix under the grant ceiling', () => {
   const ON = `builtin_agents:\n  my_kortix: true\n${MANIFEST}`;
 
-  // My Kortix's platform grant holds every action: the grant ceiling refuses a governed agent that turns it on. The automerge
-  // rule asks nothing for it: the person who starts a My Kortix session caps it (agents/automerge-grant.ts).
-  test('a governed agent with project.agent.write turns builtin_agents.my_kortix on: 403 agent_grant_escalation, nothing saved; a person: applied; the agent turns it off: applied', async () => {
+  // My Kortix's platform grant holds every action, and a run nobody drives acts as its own service account: both ceilings
+  // refuse a writer that turns it on without holding every agent action. The automerge rule asks nothing for it.
+  test('a governed agent with project.agent.write turns builtin_agents.my_kortix on: 403 agent_grant_escalation, nothing saved; the owner: applied; the agent turns it off: applied', async () => {
     const w = await workspace();
     const mark = fake.writes.length;
     expect(await apply(w, w.agent, change({ 'kortix.yaml': ON }))).toMatchObject({ status: 'refused', http_status: 403, code: 'agent_grant_escalation' });
@@ -1297,12 +1346,15 @@ describe('My Kortix under the grant ceiling', () => {
     expect(headOf(w)).toBe(V1);
   });
 
-  test('a person whose role lacks project.config.automerge turns it on: applied', async () => {
+  test('a person who lacks some agent actions turns it on: 403 grant_exceeds_own_access naming My Kortix, nothing saved', async () => {
     const w = await workspace();
     expect((await authorize(w.editor, 'project.config.automerge', { type: 'project', id: w.projectId })).allowed).toBe(false);
+    const mark = fake.writes.length;
     const r = await apply(w, w.editor, change({ 'kortix.yaml': ON }));
-    expect(r).toMatchObject({ status: 'applied' });
-    expect(await readConfigFile((await findConfigVolume(w.projectId))!, 'kortix.yaml')).toBe(ON);
+    expect(r).toMatchObject({ status: 'refused', http_status: 403, code: 'grant_exceeds_own_access' });
+    expect(r.status === 'refused' ? r.error : '').toContain('My Kortix');
+    expect(writesSince(mark)).toEqual([]);
+    expect(headOf(w)).toBe(V1);
   });
 });
 

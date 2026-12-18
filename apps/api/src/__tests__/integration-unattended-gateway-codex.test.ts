@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { accountMembers, accountSecretGrants, accountSecretResources, projectSessions, serviceAccounts, sessionProviderSecretPools, sessionSandboxes } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { createInternalGatewayRoutes } from '../llm-gateway/internal-routes';
+import { isModelServableForAccount } from '../llm-gateway/resolution/default-model';
 import { createAccountToken } from '../repositories/account-tokens';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { encryptAccountSecret } from '../secrets/account-resource';
@@ -115,5 +116,47 @@ test('a disabled agent cannot resolve the shared login', async () => {
     expect(result).toMatchObject({ candidates: [], resolutionError: { code: 'provider_not_connected' } });
   } finally {
     await db.update(serviceAccounts).set({ status: 'active' }).where(eq(serviceAccounts.serviceAccountId, agentId));
+  }
+});
+
+/**
+ * A session that creates a child session (the factory's merge gate starting a
+ * Codex reviewer) is asked at create time whether the child may run the model.
+ * The probe has no child session yet: the caller's live session is what proves
+ * the service account acts as its own agent.
+ */
+function probeChildModel(callerSessionId?: string) {
+  return isModelServableForAccount({
+    userId: agentId, accountId: workspace.account_id, projectId: workspace.project_id,
+    freeModelsOnly: false, model: `kortix/${model}`, personalUserId: null,
+    ...(callerSessionId ? { callerSessionId } : {}),
+  });
+}
+
+test('a child session started by an unattended session may run the workspace-shared Codex model', async () => {
+  expect(await probeChildModel(sessionId)).toBe(true);
+});
+
+test('without a calling session the agent identity alone reaches no shared Codex login', async () => {
+  expect(await probeChildModel()).toBe(false);
+});
+
+test('a calling session the agent holds no token for does not vouch for it', async () => {
+  const stranger = await seedSession(workspace, owner);
+  await db.insert(sessionSandboxes).values({ sandboxId: stranger, sessionId: stranger,
+    accountId: workspace.account_id, projectId: workspace.project_id, status: 'active' });
+  try {
+    expect(await probeChildModel(stranger)).toBe(false);
+  } finally {
+    await db.delete(sessionSandboxes).where(eq(sessionSandboxes.sessionId, stranger));
+  }
+});
+
+test('a calling session whose sandbox stopped does not vouch for the agent', async () => {
+  await db.update(sessionSandboxes).set({ status: 'stopped' }).where(eq(sessionSandboxes.sessionId, sessionId));
+  try {
+    expect(await probeChildModel(sessionId)).toBe(false);
+  } finally {
+    await db.update(sessionSandboxes).set({ status: 'active' }).where(eq(sessionSandboxes.sessionId, sessionId));
   }
 });

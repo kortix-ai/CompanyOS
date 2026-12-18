@@ -360,11 +360,11 @@ flow(
         });
       });
 
-      await ctx.step('the admin removes the binding; files returns to 200', async () => {
-        const r = await ctx.client.as(admin).del('/v1/accounts/:accountId/iam/assignments/:assignmentId', {
-          params: { accountId: team.id, assignmentId },
-        });
-        r.status([200, 204]);
+      await ctx.step('an agent with no role reaches every agent action, so the admin (who lacks some) cannot remove its only binding → 403 grant_exceeds_own_access; the owner removes it; files returns to 200', async () => {
+        const unbind = (by: Principal) =>
+          ctx.client.as(by).del('/v1/accounts/:accountId/iam/assignments/:assignmentId', { params: { accountId: team.id, assignmentId } });
+        (await unbind(admin)).status(403).body().has('$.code', 'grant_exceeds_own_access');
+        (await unbind(ctx.P.OWNER)).status([200, 204]);
         await eventually('ceiling removal', async () => {
           const files = await filesOf(run, project.id);
           return { ok: files.statusCode === 200, detail: `${files.statusCode} ${files.text().slice(0, 200)}` };

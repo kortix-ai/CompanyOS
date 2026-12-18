@@ -265,6 +265,31 @@ test('a host-saturated 503 is retried until the host has room', async () => {
   expect(renewals).toEqual(['wait']);
 }, 15_000);
 
+// The org holds its whole Platinum pool. A fresh create retries that refusal
+// (sandbox-init-state.ts); a resume failed it at once, and the wake's 5 and
+// 10 min cooldowns outlasted every wait (staging release suite 2026-12-18).
+test('an org pool refusal (429 pool_exceeded) is waited on until the pool has room', async () => {
+  starts = [
+    { status: 429, state: 'stopped', code: 'pool_exceeded' },
+    { status: 429, state: 'stopped', code: 'pool_exceeded' },
+    ok('starting'),
+  ];
+  const renewals: string[] = [];
+  await (await provider()).start('sbx_1', { onProgress: async (kind) => void renewals.push(kind) });
+  expect(events).toEqual(['POST 429', 'POST 429', 'POST 200']);
+  expect(renewals).toEqual(['wait']);
+}, 15_000);
+
+test('a 429 that is not a pool refusal fails the start at once', async () => {
+  starts = [{ status: 429, state: 'stopped', code: 'rate_limited' }];
+  const error = await (await provider()).start('sbx_1').then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(String(error)).toContain('429');
+  expect(events).toEqual(['POST 429']);
+}, 15_000);
+
 test('a 503 that is not a retry-later relocation fails the start at once', async () => {
   starts = [{ status: 503, state: 'stopped', code: 'relocation_snapshot_unavailable' }];
   const error = await (await provider()).start('sbx_1').then(

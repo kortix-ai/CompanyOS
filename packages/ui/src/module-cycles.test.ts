@@ -104,6 +104,8 @@ const KNOWN_UPWARD: string[] = [
   // Migrate repository (KRTX-5409) is one dialog for General › Compliance › Data boundary
   // and Workspace settings › Git; it composes the workspace repository picker.
   'access/iam/data-boundary-card.tsx -> workspace/git/migrate-git-dialog.tsx',
+  // My Kortix › General links to the settings section it explains (#14744).
+  'customize/agents/my-kortix-general-info.tsx -> workspace/admin/simple-settings.ts',
   'customize/connectors/connectors-page.tsx -> workspace/projects/policies-panel.tsx',
   'customize/sections/view/git-view.tsx -> workspace/git/git-destination-fields.tsx',
   'customize/sections/view/git-view.tsx -> workspace/git/git-destination.ts',
@@ -121,6 +123,12 @@ const KNOWN_UPWARD: string[] = [
   'customize/settings/tabs/general-tab.tsx -> workspace/settings/use-leave-workspace.tsx',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-alert-state.ts',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-health.ts',
+  // The `simple_workspace` and `kortix_v2_ux` flags (#14703, #14705) decide which
+  // Customize tabs and schedule links show. The decision lives beside the workspace
+  // admin routes it rewrites, which read `workspace/bots`, so it cannot move down.
+  'customize/shared/customize-tab-bar.tsx -> workspace/admin/simple-settings.ts',
+  'customize/shared/customize-tab-bar.tsx -> workspace/admin/v2-admin-sections.ts',
+  'customize/triggers/schedule-view.tsx -> workspace/admin/simple-settings.ts',
   'customize/triggers/schedule/use-event-app-connect.ts -> workspace/projects/onboarding/connect-app.ts',
   // The workspace settings route resolves the admin sections it opens.
   'internal/account-hub/workspace-settings-route.ts -> customize/project-settings/project-admin-sections.ts',

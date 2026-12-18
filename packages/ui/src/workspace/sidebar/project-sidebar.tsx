@@ -944,14 +944,14 @@ function RailedProjectSidebar({
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
-            ) : (
+            ) : showingPage === 'review' ? null : (
               <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
                 {/* Customize: no title, its search field leads the panel. */}
                 {showingSettings ? null : showingSpaces ? tGroups('heading') : showingPage ? pageLabel : t('sessions')}
               </span>
             )}
             {agentRail || showingSettings ? null : showingPage === 'review' ? (
-              <div ref={setPageTools} className="-mr-1.75 flex shrink-0 items-center" />
+              <div ref={setPageTools} className="-mr-1.75 flex min-w-0 flex-1 items-center justify-between gap-1" />
             ) : showingPage ? (
               <RailPageActions projectId={projectId} page={showingPage} label={pageLabel} />
             ) : showingSpaces ? (

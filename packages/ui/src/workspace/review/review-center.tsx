@@ -17,6 +17,7 @@ import { useTranslations } from '../../i18n';
  * Prototype: mock data, optimistic local actions.
  */
 
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../primitives/collapsible';
 import { Badge } from '../../primitives/badge';
 import { Checkbox } from '../../primitives/checkbox';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
@@ -80,6 +81,7 @@ import type {
 import {
   ArrowLeftIcon as ArrowLeft,
   CardsIcon as Cards,
+  CaretRightIcon,
   ChatsIcon as Chats,
   CheckCircleIcon as CheckCircleSolid,
   ClockCountdownIcon as ClockCountdown,
@@ -1773,9 +1775,12 @@ export function ReviewCenter({
       ).sort((a, b) => (order === 'oldest' ? 1 : -1) * (Date.parse(a.asked_at) - Date.parse(b.asked_at)))
     : [];
   const visibleAsks = matchingAsksFor(sessionFilter);
+  const groupQuestions = panel && !showQuestions && !filtersActive;
+  const questions = groupQuestions ? visibleAsks.filter((ask) => ask.kind === 'question') : [];
+  const inlineAsks = groupQuestions ? visibleAsks.filter((ask) => ask.kind !== 'question') : visibleAsks;
 
   const showInboxAsk = segment === 'needs_you' && !selectedId && !!needsYouDeck &&
-    visibleAsks.length > 0 && (inboxAsk || visible.length === 0);
+    (inboxAsk ? visibleAsks.length > 0 : inlineAsks.length > 0 && visible.length === 0);
   const firstVisibleId = visible[0]?.id ?? null;
   useEffect(() => {
     // Wait for the saved Cards/List choice: Cards opens on the deck, not an item.
@@ -1909,7 +1914,7 @@ export function ReviewCenter({
   const matchCount = filtersActive && !loadMore && !isLoading && !isError && !showQuestions
     ? visible.length + visibleAsks.length
     : undefined;
-  const viewMenu = focus ? (
+  const viewSwitcher = focus ? (
     <ReviewViewMenu
       view={pageView}
       onViewChange={switchView}
@@ -1922,9 +1927,15 @@ export function ReviewCenter({
       }}
       // Only items this view holds open in place; the open one is not recent.
       recent={recent.filter((r) => r.id !== selectedId && sourceItems.some((i) => i.id === r.id)).slice(0, 3)}
-      onOpenRecent={(id) => setSelectedId(id, 'replace')}
+      onOpenRecent={(id) => {
+        setQuestionsTab(false);
+        setSelectedId(id, 'replace');
+      }}
     />
   ) : null;
+
+  const headerTools = railActive && sidebar.pageTools;
+  const viewMenu = headerTools ? null : viewSwitcher;
 
   const renderRow = (item: ReviewItem, idx: number, inGroup: boolean) => {
     const isSelectable = selectableIdSet.has(item.id);
@@ -2106,7 +2117,7 @@ export function ReviewCenter({
     );
   };
 
-  const askRows = visibleAsks.map((ask) => (
+  const renderAsk = (ask: SessionAsk) => (
     <Button
       key={ask.id}
       data-testid="review-ask-row"
@@ -2134,7 +2145,7 @@ export function ReviewCenter({
         {ask.session_title ? <span className="text-muted-foreground block truncate text-xs">{ask.session_title}</span> : null}
       </span>
     </Button>
-  ));
+  );
 
   const listBody =
     isError && items.length === 0 ? (
@@ -2342,7 +2353,7 @@ export function ReviewCenter({
             <header className={REVIEW_BAR}>
               <SidebarToggle />
               {focusCards ? <ClosePaneButton onClick={back} part="back" /> : null}
-              <ReviewCrumb viewMenu={viewMenu} title={selected.title} />
+              <ReviewCrumb inSidebar={!!headerTools} viewMenu={viewMenu} title={selected.title} />
               {filterMenu}
               {focusCards ? (
                 <>
@@ -2401,6 +2412,7 @@ export function ReviewCenter({
         onNext={neighbour(selected.id, 1)}
         lead={!listPaneShown ? listToggle : undefined}
         stepper={!focusCards}
+        inSidebar={!!headerTools}
         viewMenu={viewMenu}
         tools={filterMenu}
         barTarget={focus ? barEl : undefined}
@@ -2442,7 +2454,17 @@ export function ReviewCenter({
       {segment === 'needs_you' && !showQuestions && !filtersActive && needsYouRequests ? (
         <div className="px-1 pt-1 pb-3 empty:hidden">{needsYouRequests}</div>
       ) : null}
-      {askRows}
+      {questions.length > 0 && (
+        <Collapsible>
+          <CollapsibleTrigger className="text-muted-foreground hover:bg-accent hover:text-foreground group flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-sm font-medium">
+            <CaretRightIcon className="size-3.5 group-aria-expanded:rotate-90" />
+            {tPage('view.questions')}
+            <CountBadge count={questions.length} />
+          </CollapsibleTrigger>
+          <CollapsibleContent>{questions.map(renderAsk)}</CollapsibleContent>
+        </Collapsible>
+      )}
+      {inlineAsks.map(renderAsk)}
       {showQuestions && visibleAsks.length === 0 ? (
         <p className="text-muted-foreground px-2 py-6 text-center text-sm">{tPage('filter.emptyTitle')}</p>
       ) : showQuestions ? null : listBody}
@@ -2456,7 +2478,7 @@ export function ReviewCenter({
     // panel. Below `@3xl` one pane shows at a time: the list, or the open item.
     <div ref={rootRef} className="@container/inbox relative flex h-full min-h-0">
       {panel && createPortal(reviewList, panel)}
-      {railActive && sidebar.pageTools && createPortal(queueMenu, sidebar.pageTools)}
+      {headerTools && createPortal(<>{viewSwitcher}{queueMenu}</>, headerTools)}
       {focus ? null : (
         <div
           className={cn(
@@ -2777,7 +2799,7 @@ export function ReviewCenter({
                 description={tI18nComplete.raw('text67735374cc20')}
               />
             ) : null}
-            {!cards && (wide || !showQuestions) ? askRows : null}
+            {!cards && (wide || !showQuestions) ? visibleAsks.map(renderAsk) : null}
             {cards || showQuestions ? null : listBody}
             {visible.length > 0 && loadMore && !cards && !showQuestions ? <div className="pt-2">{loadMoreButton}</div> : null}
           </div>
@@ -2829,7 +2851,13 @@ export function ReviewCenter({
                 ? toBar(
                     <header className={REVIEW_BAR}>
                       <SidebarToggle />
-                      <ReviewCrumb viewMenu={viewMenu} />
+                      <ReviewCrumb
+                        inSidebar={!!headerTools}
+                        viewMenu={viewMenu}
+                        title={headerTools
+                          ? (deckInPane && visibleAsks.find((ask) => ask.id === selectedAskId)?.title) || tPage(`view.${pageView}`)
+                          : undefined}
+                      />
                       {filterMenu}
                     </header>,
                   )
@@ -2841,7 +2869,7 @@ export function ReviewCenter({
                   <div className="peer mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center px-6 py-8 empty:hidden">
                     {needsYouDeck({
                       paused: !!selected || !deckInPane,
-                      visibleAskIds: panel ? visibleAsks.map((ask) => ask.id) : undefined,
+                      visibleAskIds: panel ? (inboxAsk ? visibleAsks : inlineAsks).map((ask) => ask.id) : undefined,
                     })}
                   </div>
                   {/* The deck draws nothing in its Undo window after the last card. */}

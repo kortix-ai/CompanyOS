@@ -63,6 +63,7 @@ async function mount(
   merge?: Pick<NonNullable<Parameters<typeof ReviewCenter>[0]>, 'onMergeLowRisk' | 'listLowRiskReady' | 'lowRiskReadyTotal' | 'loadMore'>,
   rail?: { pagePanel: HTMLDivElement; pageTools: HTMLDivElement },
   extraItems: unknown[] = [],
+  asks: NonNullable<Parameters<typeof ReviewCenter>[0]>['sessionAsks'] = [],
 ) {
   const host = document.createElement('div');
   document.body.append(host);
@@ -78,7 +79,7 @@ async function mount(
           <TestUiHost router={router} pathname="/review" searchParams={searchParams}>
             <ProjectFilesProvider value={{ projectId: 'p1', ref: '', defaultBranch: 'main' }}>
               <SidebarContext.Provider value={rail ? { ...rail, open: true } as React.ContextType<typeof SidebarContext> : null}>
-                <ReviewCenter layout="focus" {...deck} {...merge} onAct={merge ? () => undefined : undefined} initialItems={items as never} needsYouDeck={() => <div>Questions deck</div>} sessionAsks={[]} />
+                <ReviewCenter layout="focus" {...deck} {...merge} onAct={merge ? () => undefined : undefined} initialItems={items as never} needsYouDeck={() => <div>Questions deck</div>} sessionAsks={asks} />
               </SidebarContext.Provider>
             </ProjectFilesProvider>
           </TestUiHost>
@@ -234,7 +235,13 @@ test('the active Review sidebar owns the only list, search, filter and merge con
   const pagePanel = document.createElement('div');
   const pageTools = document.createElement('div');
   document.body.append(pagePanel, pageTools);
-  const { host, root } = await mount('', undefined, { onMergeLowRisk: async () => {} }, { pagePanel, pageTools });
+  const { host, root } = await mount('id=cr%3Aone', undefined, { onMergeLowRisk: async () => {} }, { pagePanel, pageTools }, [], [
+    {
+      id: 'question:q1', kind: 'question', title: 'Which format?',
+      session_id: 's1', surface_session_id: 's1', session_title: null,
+      request_id: 'q1', asked_at: '2026-01-01T00:00:00Z', expires_at: null,
+    },
+  ]);
   try {
     expect(host.querySelector('[data-testid="review-peek-open"]')).toBeNull();
     expect(host.querySelector('[data-testid="review-peek"]')).toBeNull();
@@ -242,6 +249,13 @@ test('the active Review sidebar owns the only list, search, filter and merge con
     expect(pagePanel.textContent).toContain('Make the onboarding plan');
     expect(pagePanel.querySelector('[data-testid="review-merge-all"]')).toBeTruthy();
     expect(pageTools.querySelector('[data-testid="review-filter"]')).toBeTruthy();
+    expect(pageTools.querySelector('[data-testid="review-view-menu"]')?.textContent).toBe('Needs you');
+    expect(host.querySelector('[data-testid="pane-crumb"]')?.textContent).toStartWith('#145');
+    const toggle = pagePanel.querySelector<HTMLButtonElement>('[data-slot="collapsible-trigger"]')!;
+    expect(toggle.textContent).toContain('Questions');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => toggle.click());
+    expect(pagePanel.querySelector('[data-testid="review-ask-row"]')?.textContent).toContain('Which format?');
     expect(host.querySelector('[data-testid="review-filter"]')).toBeNull();
   } finally {
     act(() => root.unmount());

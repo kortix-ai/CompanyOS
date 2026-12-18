@@ -1642,10 +1642,12 @@ export { REVIEW_BAR };
 
 /** "Review / <view> / #145 Title": the trail of the open item. */
 export function ReviewCrumb({
+  inSidebar,
   viewMenu,
   number,
   title,
 }: {
+  inSidebar?: boolean;
   viewMenu?: React.ReactNode;
   number?: number | null;
   title?: string;
@@ -1662,14 +1664,16 @@ export function ReviewCrumb({
       aria-label={tPage('breadcrumb')}
       className="@container/crumb flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm sm:px-0"
     >
-      <span className={cn('text-muted-foreground shrink-0 items-center gap-1.5', viewMenu ? 'hidden @[12rem]/crumb:flex' : 'flex')}>
-        {tPage('review')}
-        {viewMenu && slash}
-      </span>
+      {!inSidebar ? (
+        <span className={cn('text-muted-foreground shrink-0 items-center gap-1.5', viewMenu ? 'hidden @[12rem]/crumb:flex' : 'flex')}>
+          {tPage('review')}
+          {viewMenu && slash}
+        </span>
+      ) : null}
       {viewMenu}
       {title ? (
-        <span className="hidden min-w-0 items-center gap-1.5 @[16rem]/crumb:flex">
-          {slash}
+        <span className={cn('min-w-0 items-center gap-1.5', inSidebar ? 'flex' : 'hidden @[16rem]/crumb:flex')}>
+          {!inSidebar && slash}
           {number != null ? (
             <span className="text-muted-foreground shrink-0 tabular-nums">#{number}</span>
           ) : null}
@@ -1701,6 +1705,7 @@ export function ReviewDetail({
   onPrev,
   onNext,
   stepper = true,
+  inSidebar,
   viewMenu,
   tools,
   lead,
@@ -1712,6 +1717,7 @@ export function ReviewDetail({
   onBack: () => void;
   onResolved: () => void;
   /** The view switcher between "Review" and the item in the breadcrumb (the Review page). */
+  inSidebar?: boolean;
   viewMenu?: React.ReactNode;
   /** False on the Review page, where an item is always open: no back or close. */
   closable?: boolean;
@@ -1990,7 +1996,7 @@ export function ReviewDetail({
           {!closable || barTarget ? <SidebarToggle /> : null}
           {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
           {lead}
-          <ReviewCrumb viewMenu={viewMenu} number={number} title={item.title} />
+          <ReviewCrumb inSidebar={inSidebar} viewMenu={viewMenu} number={number} title={item.title} />
           <div className="flex shrink-0 items-center gap-0.5">
             {tools ? (
               <>

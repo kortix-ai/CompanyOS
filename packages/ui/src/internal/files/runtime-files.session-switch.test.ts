@@ -43,7 +43,9 @@ mock.module('@kortix/sdk', () => ({
   },
   listWorkspaceVolumeFiles: async (_p: string, session: string, path: string) => {
     volumeReads.push(`${session} list ${path}`);
-    return [{ name: 'a.md', path: `${path}/a.md`, type: 'file', size: 1, mtime: 1 }];
+    const file = { name: 'a.md', path: `${path}/a.md`, type: 'file', size: 1, mtime: 1 };
+    // One subfolder below /workspace/out, so a folder download recurses once.
+    return path === '/workspace/out' ? [file, { name: 'sub', path: `${path}/sub`, type: 'directory', size: 0, mtime: 1 }] : [file];
   },
   readWorkspaceVolumeFile: async (_p: string, session: string, path: string) => {
     if (duringRead) {
@@ -67,7 +69,10 @@ mock.module('@kortix/sdk', () => ({
     driveReads.push(`${driveId} ${path}`);
     return { blob: new Blob([`bytes of ${driveId}`]) };
   },
-  readFile: async (path: string) => (boxCalls.push(`read ${path}`), { type: 'text', content: 'box' }),
+  readFile: async (path: string) => {
+    boxCalls.push(`read ${path}`);
+    return { type: 'text', content: 'box' };
+  },
   readBlob: async (path: string, base?: string) => {
     if (slot) {
       slot.reached();
@@ -77,7 +82,10 @@ mock.module('@kortix/sdk', () => ({
     boxCalls.push(`read ${path} @ ${runtime}`);
     return new Blob([`bytes of ${runtime}`]);
   },
-  copyFile: async (from: string, to: string) => (boxCalls.push(`copy ${from} ${to}`), [{ path: to, size: 1 }]),
+  copyFile: async (from: string, to: string) => {
+    boxCalls.push(`copy ${from} ${to}`);
+    return [{ path: to, size: 1 }];
+  },
 }));
 mock.module('jszip', () => ({
   default: class {
@@ -191,11 +199,14 @@ describe('a file operation stays on the session open when it started', () => {
     expect(writes).toEqual([{ session: 'A', path: '/workspace/x.txt', body: 'bytes of http://api.test/v1/p/box-A/8000' }]);
   });
 
-  test('a folder download, the page switched to B during the listing: the zip holds A’s files only', async () => {
+  test('a folder download, the page switched to B during the listing: the zip holds A’s files only, its subfolder’s too', async () => {
     const result = await switchDuring(() => files.downloadDirectory('/workspace/out'), 'stopped');
     expect(result).toEqual({ status: 'fulfilled', value: undefined });
-    expect(volumeReads).toEqual(['A list /workspace/out', 'A /workspace/out/a.md']);
-    expect(await Promise.all(zipped.map(async ({ name, blob }) => `${name}: ${await blob.text()}`))).toEqual(['a.md: bytes of A']);
+    expect(volumeReads.filter((read) => read.includes(' list '))).toEqual(['A list /workspace/out', 'A list /workspace/out/sub']);
+    expect((await Promise.all(zipped.map(async ({ name, blob }) => `${name}: ${await blob.text()}`))).sort()).toEqual([
+      'a.md: bytes of A',
+      'sub/a.md: bytes of A',
+    ]);
   });
 
   test('a write the API refuses because A started, the page switched to B meanwhile: its retry asks A, and A’s box step stops', async () => {

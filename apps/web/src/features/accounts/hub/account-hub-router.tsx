@@ -26,11 +26,7 @@ import { contract, qk } from '@kortix/sdk/react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
-import {
-  isSimpleSettingsPath,
-  resolveSettingsTarget,
-  settingsPageHref,
-} from '@kortix/ui/workspace/admin/simple-settings';
+import { settingsPageHrefForHubHref } from '@kortix/ui/workspace/admin/simple-settings';
 
 import {
   ACCOUNT_PANEL_PARAM,
@@ -104,25 +100,6 @@ async function pickWithReads(
   return named?.project_id === accountId ? accountId : null;
 }
 
-/**
- * On the settings page (`simple_workspace`) a section lives on its page
- * (`/admin/identity` is `/settings/security?tab=identity`). Push the page
- * URL itself: pushing the section URL first rendered it, then redirected, and
- * the page frame blanked between the two (a move inside the Identity wizard
- * flashed an empty pane).
- */
-function onSettingsPage(pathname: string | null, projectId: string, href: string): string {
-  if (!isSimpleSettingsPath(pathname)) return href;
-  const url = new URL(href, 'http://hub.invalid');
-  // The hub builds the Project admin URL (`/admin/<section>`), which redirects to the settings page.
-  const section = url.pathname.match(new RegExp(`^/workspaces/${projectId}/(?:admin|settings)/([^/]+)$`))?.[1];
-  if (!section) return href;
-  const target = resolveSettingsTarget(section, url.searchParams.get('tab'));
-  if (!target || target.anchor) return href;
-  const extra = Object.fromEntries([...url.searchParams.entries()].filter(([key]) => key !== 'tab'));
-  return settingsPageHref(projectId, target.page, target.tab, extra);
-}
-
 export function AccountHubRouter() {
   const router = useRouter();
   const pathname = usePathname();
@@ -134,7 +111,7 @@ export function AccountHubRouter() {
     setAccountHubNavigator((target: HubTarget) => {
       const projectId = pickFromCache(queryClient, target.accountId, routeProjectId);
       if (!projectId) return false;
-      router.push(onSettingsPage(pathname, projectId, workspaceSettingsHref(projectId, target)));
+      router.push(settingsPageHrefForHubHref(pathname, projectId, workspaceSettingsHref(projectId, target)));
       return true;
     });
     return () => setAccountHubNavigator(null);

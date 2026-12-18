@@ -29,7 +29,7 @@ describe('PreferencesTabView', () => {
     expect(headings(html())).toEqual(EXPECTED_HEADINGS);
   });
 
-  test('under Appearance (simple_workspace) it drops the whole keyboard section', () => {
+  test('under Appearance it drops the whole keyboard section', () => {
     const out = renderToStaticMarkup(<PreferencesTabView copy={englishCopy} embedded />);
     // No pane heading of its own: Appearance is the page. One quiet group heading.
     expect(headings(out)).toEqual(['h3:Language and motion']);

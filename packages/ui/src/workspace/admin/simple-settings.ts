@@ -1,5 +1,5 @@
 /**
- * Settings under `simple_workspace`: one page per workspace at
+ * Settings: one page per workspace at
  * `/workspaces/<id>/settings/<page>[?tab=<section>]`. Its rail (the Drill
  * Rail) lists a few pages in two groups, Personal and Workspace; each page
  * hosts the person's own settings (the Preferences overlay's panes) or the
@@ -40,20 +40,20 @@ export type PersonalSettingsSection = (typeof PERSONAL_SETTINGS_SECTIONS)[number
 
 /**
  * General's sign-in rules, key rules and compliance as their own section: the
- * Rules tab of the Security page (`simple_workspace`). Under `/admin` they stay
+ * Rules tab of the Security page. Under `/admin` they stay
  * a part of General (`#general-sign-in`).
  */
 export const SIGN_IN_SECTION = 'sign-in' as const;
 
 /**
  * API keys' OAuth apps as their own section: the OAuth apps tab of Keys and
- * secrets (`simple_workspace`). Under `/admin` they stay a part of API keys.
+ * secrets. Under `/admin` they stay a part of API keys.
  */
 export const OAUTH_SECTION = 'oauth' as const;
 
 /**
  * Members' workspace picker (a legacy account that holds several workspaces)
- * as its own section: the Workspaces page (`simple_workspace`). Under `/admin`
+ * as its own section: the Workspaces page. Under `/admin`
  * it stays below the Members table.
  */
 export const WORKSPACES_SECTION = 'workspaces' as const;
@@ -139,14 +139,15 @@ export function settingsSectionForOverlayTab(tab: string | null | undefined): Se
 }
 
 /**
- * The settings page's rail (`simple_workspace`, the Drill Rail): a few pages
- * in two groups. Each page hosts the sections it merges as tabs, in this
+ * The settings page's rail (the Drill Rail): a few pages
+ * in groups. Each page hosts the sections it merges as tabs, in this
  * order; the first is the default and is left out of the URL. A tab is a
  * section key, so every old `/settings/<section>` and `/admin/<section>`
  * address keeps a home: `/settings/<page>?tab=<section>`.
  *
- * `agents` lists only with `kortix_v2_ux` off (its sections move to each
- * Agent's pages with it on). `evals` lists only with the `evals` flag.
+ * With `kortix_v2_ux` off, the Agents group lists the workspace tools.
+ * With it on, the agent pages own these tools and the empty group disappears.
+ * `evals` lists only with the `evals` flag.
  * `capture` is a link out, `help` the rail's footer. Danger zone and Language
  * are no page's tab: they are parts of General and Appearance
  * (`FOLDED_SECTIONS`). `wide`: a data-heavy page (Models, Workspaces, People, Audit log,
@@ -158,8 +159,11 @@ export const SETTINGS_PAGES = [
   { key: 'appearance', group: 'personal', tabs: ['appearance'] },
   { key: 'notifications', group: 'personal', tabs: ['notifications'] },
   { key: 'connect', group: 'personal', tabs: ['chrome', 'computer', 'mcp', 'personal-keys'] },
+  { key: 'agents', group: 'agents', tabs: ['agents', 'skills'] },
+  { key: 'connectors', group: 'agents', tabs: ['connectors'] },
+  { key: 'triggers', group: 'agents', tabs: ['triggers'] },
+  { key: 'events', group: 'agents', tabs: ['events'] },
   { key: 'general', group: 'workspace', tabs: ['general', 'branding'] },
-  { key: 'agents', group: 'workspace', tabs: ['agents', 'connectors', 'skills', 'triggers', 'events'] },
   { key: 'models', group: 'workspace', tabs: ['models', 'apps'], wide: true },
   { key: 'keys', group: 'workspace', tabs: ['api-keys', 'secrets', OAUTH_SECTION] },
   { key: 'sandbox', group: 'workspace', tabs: ['sandbox', 'drives'] },
@@ -190,7 +194,7 @@ const PAGE_OF_SECTION: ReadonlyMap<string, SettingsPageKey> = new Map(
   SETTINGS_PAGES.flatMap((page) => page.tabs.map((tab) => [tab, page.key] as const)),
 );
 
-/** The anchors of General's sign-in half: under `simple_workspace` they live on Security › Rules. */
+/** The anchors of General's sign-in half: they live on Security › Rules. */
 const SIGN_IN_ANCHORS: ReadonlySet<string> = new Set([
   'general-sign-in',
   'general-sessions',
@@ -217,6 +221,7 @@ export const FOLDED_SECTIONS: Readonly<
  */
 const MOVED_TABS: Readonly<Record<string, readonly SettingsSectionKey[]>> = {
   general: ['feature-flags', 'danger-zone'],
+  agents: ['connectors', 'triggers', 'events'],
   security: ['audit'],
   people: [WORKSPACES_SECTION],
 };
@@ -331,19 +336,34 @@ export function settingsSectionHref(
   return `/workspaces/${projectId}/settings${query ? `?${query}` : ''}`;
 }
 
+/**
+ * The URL the account hub pushes for `href` (a Project admin URL,
+ * `/workspaces/<id>/admin/<section>`) while viewing Settings.
+ * Open the page that hosts the section on its tab. Pushing
+ * the section URL first rendered it, then redirected, and the page frame
+ * blanked between the two (a move inside the Identity wizard flashed an empty
+ * pane). Off the settings page, for a folded section, or for any other href:
+ * `href` unchanged.
+ */
+export function settingsPageHrefForHubHref(pathname: string | null, projectId: string, href: string): string {
+  if (!isSimpleSettingsPath(pathname)) return href;
+  const url = new URL(href, 'http://hub.invalid');
+  const section = url.pathname.match(new RegExp(`^/workspaces/${projectId}/(?:admin|settings)/([^/]+)$`))?.[1];
+  if (!section) return href;
+  const target = resolveSettingsTarget(section, url.searchParams.get('tab'));
+  if (!target || target.anchor) return href;
+  const extra = Object.fromEntries([...url.searchParams.entries()].filter(([key]) => key !== 'tab'));
+  return settingsPageHref(projectId, target.page, target.tab, extra);
+}
+
 /** True for a `/workspaces/<id>/settings` page. The locale prefix the host may not strip is tolerated. */
 export function isSimpleSettingsPath(pathname: string | null | undefined): boolean {
   return !!pathname && /\/(?:workspaces|projects)\/[^/]+\/settings(?:[/?#]|$)/.test(pathname);
 }
 
-/**
- * True when the sidebar shows the settings rail for this path: every `/admin`
- * page, and with `simple_workspace` on, every `/settings` page too. With the
- * flag off a `/settings/<tab>` link only opens the Preferences overlay, so it
- * never drills the sidebar.
- */
-export function isWorkspaceSettingsPath(pathname: string | null | undefined, simple: boolean): boolean {
-  return isProjectAdminPath(pathname) || (simple && isSimpleSettingsPath(pathname));
+/** Both settings and nested admin pages keep the settings rail open. */
+export function isWorkspaceSettingsPath(pathname: string | null | undefined): boolean {
+  return isProjectAdminPath(pathname) || isSimpleSettingsPath(pathname);
 }
 
 /** The raw section segment of an `/admin/<x>` or `/settings/<x>` path. */
@@ -352,7 +372,7 @@ export function settingsSegmentOf(pathname: string | null | undefined): string |
 }
 
 /**
- * Where an `/admin[/<section>]` address goes with `simple_workspace` on. The
+ * Where an `/admin[/<section>]` address goes. The
  * section is read in Workspace settings vocabulary, so an old id keeps its
  * anchor; General's sign-in anchors land on Security › Rules
  * (`/admin/security` → `/settings/security#general-sign-in`). An

@@ -91,7 +91,7 @@ export function CapabilityPageShell({
   const embed = useCapabilityShellEmbed();
   const framed = useInCustomizeFrame();
   const settingsTitle = useSettingsPageTitle();
-  // The settings page's one column (`simple_workspace`) replaces this page's own width.
+  // The settings page's one column replaces this page's own width.
   const settingsColumn = useSettingsPageColumn();
   if (embed?.titled) {
     // Beside the agent page's rail: the view's title left (no sentence under

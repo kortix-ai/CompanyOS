@@ -34,7 +34,6 @@ describe('SettingsPanel mount point', () => {
 
   test('renders nothing while Settings has never been opened', () => {
     useSettingsPanelStore.setState({ open: false });
-    // The panel reads the project's `simple_workspace` flag, as it does under ProjectShell's providers.
     const client = new QueryClient();
     expect(
       renderToStaticMarkup(

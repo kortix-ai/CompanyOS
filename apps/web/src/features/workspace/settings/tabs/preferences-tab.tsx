@@ -62,12 +62,12 @@ export interface PreferencesCopy {
   motionDescription: string;
   tabsTitle: string;
   tabsDescription: string;
-  /** The chat memory ring switch (`embedded`, `simple_workspace`). */
+  /** The chat memory ring switch (`embedded`). */
   contextRingTitle?: string;
   contextRingDescription?: string;
   keyboardTitle: string;
   keyboardDescription: string;
-  /** The heading under Appearance (`embedded`, `simple_workspace`). */
+  /** The heading under Appearance (`embedded`). */
   languageGroupTitle: string;
   modifierKey: string;
   shortcuts: {
@@ -149,7 +149,7 @@ interface PreferencesTabViewProps {
   // Desktop tabs. Desktop app only; null hides the row.
   desktopTabs?: { enabled: boolean; onChange: (enabled: boolean) => void } | null;
 
-  // The chat memory ring next to the composer (`simple_workspace`, opt-in). null hides the row.
+  // The chat memory ring next to the composer (opt-in). null hides the row.
   contextRing?: { enabled: boolean; onChange: (enabled: boolean) => void } | null;
 
   // Keyboard shortcuts
@@ -159,7 +159,7 @@ interface PreferencesTabViewProps {
   /** Desktop app only; null hides the row. */
   quickEntry?: QuickEntryShortcutSetting | null;
   /**
-   * Under Appearance on the settings page (`simple_workspace`): two quiet
+   * Under Appearance on the settings page: two quiet
    * groups (Language and motion; Keyboard: the modifier and Quick Entry),
    * with no page header and no list of shortcuts.
    */
@@ -244,8 +244,7 @@ export function PreferencesTabView({
       {embedded ? null : <SettingsSectionHeader title={copy.title} description={copy.description} className="pb-1" />}
 
       {/* One card of rows: the control beside each label. The Language trigger's
-          id (`preferences-language`) is the anchor an old Language address lands on
-          (`simple_workspace`). */}
+          id (`preferences-language`) is the anchor an old Language address lands on. */}
       <section className="space-y-3">
         {embedded ? <SettingsSubsectionHeader title={copy.languageGroupTitle} /> : null}
         <SettingsRowGroup>
@@ -295,7 +294,7 @@ export function PreferencesTabView({
       </section>
 
       {/* Keyboard shortcuts: a section label over the settings card, then the list.
-          Under Appearance (`embedded`, `simple_workspace`) the whole section is gone. */}
+          Under Appearance (`embedded`) the whole section is gone. */}
       {embedded ? null : (
         <section className="space-y-3">
           <SettingsSubsectionHeader title={copy.keyboardTitle} description={copy.keyboardDescription} />
@@ -420,7 +419,7 @@ export function PreferencesTab({ embedded = false }: { embedded?: boolean } = {}
       reduceMotion={reduceMotion}
       onReduceMotionChange={setReduceMotion}
       desktopTabs={isDesktop() ? { enabled: desktopTabsOn, onChange: setDesktopTabs } : null}
-      // Under Appearance only: `embedded` is the `simple_workspace` settings page.
+      // Under Appearance only: `embedded` is the settings page.
       contextRing={embedded ? { enabled: showContextRing, onChange: setShowContextRing } : null}
       keyboardModifier={keyboardModifier}
       onKeyboardModifierChange={(modifier) =>

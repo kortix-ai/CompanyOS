@@ -39,7 +39,7 @@ export function WorkspaceAccessSection({
   onSelectProject: (id: string | null) => void;
   rbacEnabled: boolean;
   canManageRoles: boolean;
-  /** False on the Workspaces page (`simple_workspace`): its page header names the list. */
+  /** False on the Workspaces page: its page header names the list. */
   heading?: boolean;
 }) {
   const t = useTranslations('workspaces.settings');

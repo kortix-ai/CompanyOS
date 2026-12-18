@@ -18,7 +18,6 @@
  */
 
 import type { AgentConfigBlock, ProjectConfigSummary } from '@kortix/sdk';
-import { useFeatureFlag } from '@kortix/sdk/react';
 import { isMyKortixAgentName } from '@kortix/shared';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 
@@ -87,9 +86,8 @@ export function AgentGeneral({
 }) {
   const t = useTranslations('agentSettings.general');
   const tSimple = useTranslations('sessionSimple');
-  // `simple_workspace`: My Kortix's page says what My Kortix is, in plain words, as its one description.
-  const simpleWorkspace = useFeatureFlag(projectId, 'simple_workspace').enabled;
-  const explainMyKortix = builtin && simpleWorkspace && isMyKortixAgentName(agent.name);
+  // My Kortix's page says what My Kortix is, in plain words, as its one description.
+  const explainMyKortix = builtin && isMyKortixAgentName(agent.name);
   const description = editor.oc.description ?? block.behavior?.description ?? agent.description ?? '';
   const color = editor.oc.color ?? undefined;
 

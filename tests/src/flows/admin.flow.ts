@@ -1198,6 +1198,13 @@ flow(
       "PATCH /v1/accounts/:accountId/automations",
       "GET /v1/accounts/:accountId/automations",
       "POST /v1/accounts/:accountId/members",
+      "POST /v1/workspaces/:workspaceId/agents/:agentName/grants",
+      "POST /v1/workspaces/:workspaceId/resource-grants",
+      "DELETE /v1/workspaces/:workspaceId/resource-grants/:grantId",
+      "POST /v1/workspaces/:workspaceId/group-grants",
+      "POST /v1/workspaces/:workspaceId/access-requests/:requestId/approve",
+      "PUT /v1/workspaces/:workspaceId/secret-resources/:secretId/value",
+      "POST /v1/oauth/authorize/consent",
       "POST /v1/account/request-deletion",
       "POST /v1/account/cancel-deletion",
       "DELETE /v1/account/delete-immediately",
@@ -1332,6 +1339,43 @@ flow(
         { params: { accountId: victim.id }, ...acting() },
       );
       r.status(403).body().has("$.code", "impersonation_invalid");
+    });
+
+    // A grant to an agent is written into kortix.yaml and reaches every later
+    // session of the workspace, after the hour ends. Refused before the handler.
+    await ctx.step("acting-as CANNOT give an agent a grant (POST /agents/:name/grants) → 403", async () => {
+      const r = await admin.post(
+        "/v1/workspaces/:workspaceId/agents/:agentName/grants",
+        { kind: "kortix_permissions", item: "workspace.session.read" },
+        { params: { workspaceId: crypto.randomUUID(), agentName: "imp1-agent" }, ...acting() },
+      );
+      r.status(403).body().has("$.code", "impersonation_invalid");
+    });
+
+    // Who may use an agent is a durable object role row that outlives the hour.
+    await ctx.step("acting-as CANNOT add or remove who may use an agent (POST, DELETE /resource-grants) → 403 each", async () => {
+      const workspaceId = crypto.randomUUID();
+      const add = await admin.post(
+        "/v1/workspaces/:workspaceId/resource-grants",
+        { resource_type: "agent", resource_id: "imp1-agent", principal_type: "member", principal_id: crypto.randomUUID() },
+        { params: { workspaceId }, ...acting() },
+      );
+      add.status(403).body().has("$.code", "impersonation_invalid");
+      const remove = await admin.del("/v1/workspaces/:workspaceId/resource-grants/:grantId", { params: { workspaceId, grantId: crypto.randomUUID() }, ...acting() });
+      remove.status(403).body().has("$.code", "impersonation_invalid");
+    });
+
+    // A team's workspace role, an approved access request (a new member), a shared
+    // provider credential and an OAuth consent (a 30-day token) all outlive the hour.
+    await ctx.step("acting-as CANNOT grant a team a role, approve an access request, write a shared credential or consent to an OAuth client → 403 each", async () => {
+      const workspaceId = crypto.randomUUID();
+      const refusals = [
+        await admin.post("/v1/workspaces/:workspaceId/group-grants", { group_id: crypto.randomUUID(), role: "manager" }, { params: { workspaceId }, ...acting() }),
+        await admin.post("/v1/workspaces/:workspaceId/access-requests/:requestId/approve", {}, { params: { workspaceId, requestId: crypto.randomUUID() }, ...acting() }),
+        await admin.put("/v1/workspaces/:workspaceId/secret-resources/:secretId/value", { value: "imp1-not-stored" }, { params: { workspaceId: victim.id, secretId: crypto.randomUUID() }, ...acting() }),
+        await admin.post("/v1/oauth/authorize/consent", { client_id: "imp1-client", approve: true }, acting()),
+      ];
+      for (const r of refusals) r.status(403).body().has("$.code", "impersonation_invalid");
     });
 
     // Account deletion runs as the REAL caller. Inside the customer's account
@@ -1509,6 +1553,11 @@ flow(
       "GET /v1/workspaces/:projectId/sessions/:sessionId",
       "GET /v1/workspaces/:projectId/apps",
       "GET /v1/accounts/:accountId",
+      "POST /v1/workspaces/:projectId/artifacts",
+      "POST /v1/workspaces/:projectId/sessions",
+      "PUT /v1/workspaces/:projectId/model-access",
+      "GET /v1/workspaces/:projectId/model-access",
+      "POST /v1/workspaces/:projectId/channels/slack/oauth/complete",
     ],
   },
   async (ctx) => {
@@ -1571,6 +1620,35 @@ flow(
         ...asActing(),
       });
       r.status(200).body().has("$.session_id", sessionId);
+    });
+    // A public link needs no sign-in and outlives the hour.
+    await ctx.step("acting-as CANNOT publish an artifact with a public link → 403 impersonation_invalid", async () => {
+      const r = await admin.post(
+        "/v1/workspaces/:projectId/artifacts",
+        { title: "imp2 public", visibility: "public", files: { "index.md": { content: "# imp2\n" } } },
+        { params: { projectId }, ...asActing() },
+      );
+      r.status(403).body().has("$.code", "impersonation_invalid");
+    });
+    // Filing a session into a Space or a group, a fork and a child each share the session past the hour.
+    await ctx.step("acting-as CANNOT start a session in a Space or a group, a fork or a child → 403 impersonation_invalid", async () => {
+      for (const body of [
+        { group_id: crypto.randomUUID() },
+        { space_id: crypto.randomUUID() },
+        { fork_from_session_id: sessionId },
+        { parent_session_id: sessionId },
+      ]) {
+        const r = await admin.post("/v1/workspaces/:projectId/sessions", body, { params: { projectId }, ...asActing() });
+        r.status(403).body().has("$.code", "impersonation_invalid");
+      }
+    });
+    // The model policy and the channels outlive the hour: writes refused, reads open.
+    await ctx.step("acting-as CANNOT change the model access or complete a channel's OAuth → 403 impersonation_invalid; reading the model access → 200", async () => {
+      (await admin.put("/v1/workspaces/:projectId/model-access", { disabled_models: [] }, { params: { projectId }, ...asActing() }))
+        .status(403).body().has("$.code", "impersonation_invalid");
+      (await admin.post("/v1/workspaces/:projectId/channels/slack/oauth/complete", { code: "x", state: "y" }, { params: { projectId }, ...asActing() }))
+        .status(403).body().has("$.code", "impersonation_invalid");
+      (await admin.get("/v1/workspaces/:projectId/model-access", { params: { projectId }, ...asActing() })).status(200);
     });
     await ctx.step("without the header, the same admin still sees nothing → 403 workspace_access_denied", async () => {
       (await admin.get("/v1/workspaces/:projectId/sessions", { params: { projectId } })).status(403).body().has("$.code", "workspace_access_denied");

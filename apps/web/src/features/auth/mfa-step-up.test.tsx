@@ -176,7 +176,7 @@ mock.module('@phosphor-icons/react', () => ({
 // The app's provider wires the SDK on mount; these tests need only its QueryClient.
 mock.module('@/lib/kortix-config', () => ({ ensureKortixConfigured: () => {} }));
 
-const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+const { QueryClient, QueryClientProvider, useMutation } = await import('@tanstack/react-query');
 const { ReactQueryProvider } = await import('@/app/react-query-provider');
 const { MfaStepUpProvider, MfaGate, requestMfaStepUp } = await import('./mfa-step-up');
 const { clearPendingMfaAction } = await import('@kortix/ui/internal/auth/mfa-pending-action');
@@ -463,6 +463,98 @@ describe('MfaGate', () => {
   });
 });
 
+// ─── Under the app's QueryClient ────────────────────────────────────────────
+// KRTX-5811: the app's default mutation `onError` toasts every failed mutation
+// ("Failed to perform action: …"). A wrong code added that toast on top of the
+// inline error. The real `ReactQueryProvider` runs here, so its default
+// `onError` is the one under test.
+// KRTX-5812: the QueryClient sends a failed mutation once more unless it failed
+// with a 4xx (`lib/query-retry.ts`). A wrong code is final: sent again, it
+// counts a second attempt against the verify rate limit and the inline error
+// waits for the retry.
+describe('MfaGate under the app QueryClient', () => {
+  // The provider retries a plain Error once, after a 1 s delay: a fake clock
+  // runs that retry without sleeping.
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  /** Run `ms` of the fake clock in 10 ms steps, flushing React between them. */
+  async function tick(ms = 5_000): Promise<void> {
+    for (let elapsed = 0; elapsed < ms; elapsed += 10) {
+      await act(async () => {
+        jest.advanceTimersByTime(10);
+      });
+    }
+  }
+
+  test('a wrong code shows only the inline error; another failed mutation still toasts', async () => {
+    verifiedTotpAal();
+    challengeAndVerifyResponse = { data: null, error: { message: 'Invalid TOTP code entered' } };
+    let failOther = () => {};
+    function OtherMutation() {
+      const other = useMutation({
+        mutationFn: async () => {
+          throw new Error('rename refused');
+        },
+      });
+      failOther = () => other.mutate();
+      return null;
+    }
+    let root: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      root = create(
+        createElement(ReactQueryProvider, null, createElement(OtherMutation), createElement(MfaGate, null, APP)),
+      );
+    });
+    await tick();
+    const code = input(root);
+    if (!code) throw new Error('no code input');
+    await act(async () => {
+      (code.props?.onChange as (e: { target: { value: string } }) => void)({ target: { value: '111111' } });
+    });
+    const verify = buttons(root).find((b) => textOf(b.props?.children).endsWith('Verify'));
+    if (!verify) throw new Error('no Verify button');
+    await act(async () => {
+      (verify.props?.onClick as () => void)();
+    });
+    await tick();
+
+    expect(serialize(root)).toContain('That code did not work.');
+    expect(toasts).toEqual([]);
+
+    await act(async () => failOther());
+    await tick();
+    expect(toasts).toEqual(['error:Failed to perform action: rename refused']);
+  });
+
+  test('a wrong code reaches the verify route once and shows the inline error without a retry wait', async () => {
+    verifiedTotpAal();
+    challengeAndVerifyResponse = { data: null, error: { message: 'Invalid TOTP code entered' } };
+    let root: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      root = create(createElement(ReactQueryProvider, null, createElement(MfaGate, null, APP)));
+    });
+    await tick(100);
+    const code = input(root);
+    if (!code) throw new Error('no code input');
+    await act(async () => {
+      (code.props?.onChange as (e: { target: { value: string } }) => void)({ target: { value: '111111' } });
+    });
+    const verify = buttons(root).find((b) => textOf(b.props?.children).endsWith('Verify'));
+    if (!verify) throw new Error('no Verify button');
+    await act(async () => {
+      (verify.props?.onClick as () => void)();
+    });
+    // Well inside the 1 s mutation retry delay.
+    await tick(100);
+    expect(serialize(root)).toContain('That code did not work.');
+    expect(challengeAndVerifyCalls).toEqual([{ factorId: 'f-totp', code: '111111' }]);
+
+    // Past every retry delay: still one call.
+    await tick(3_000);
+    expect(challengeAndVerifyCalls).toHaveLength(1);
+  });
+});
+
 // ─── MfaStepUpProvider (the per-action step-up, behavior unchanged) ─────────
 describe('MfaStepUpProvider', () => {
   test('opens the dismissible dialog on kortix:mfa-required and keeps the app rendered', async () => {
@@ -557,52 +649,6 @@ describe('MfaStepUpProvider with no factor enrolled', () => {
     window.dispatchEvent(new CustomEvent('kortix:mfa-verified'));
 
     expect(ran).toEqual([]);
-  });
-});
-
-// ─── Under the app's QueryClient ────────────────────────────────────────────
-// KRTX-5812: the app's QueryClient sends a failed mutation once more unless it
-// failed with a 4xx (`lib/query-retry.ts`). A wrong code is final: sent again,
-// it counts a second attempt against the verify rate limit and the inline
-// error waits for the retry. The real `ReactQueryProvider` runs here.
-describe('MfaGate under the app QueryClient', () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
-  /** Run `ms` of the fake clock in 10 ms steps, flushing React between them. */
-  async function tick(ms: number): Promise<void> {
-    for (let elapsed = 0; elapsed < ms; elapsed += 10) {
-      await act(async () => {
-        jest.advanceTimersByTime(10);
-      });
-    }
-  }
-
-  test('a wrong code reaches the verify route once and shows the inline error without a retry wait', async () => {
-    verifiedTotpAal();
-    challengeAndVerifyResponse = { data: null, error: { message: 'Invalid TOTP code entered' } };
-    let root: ReturnType<typeof create> | undefined;
-    await act(async () => {
-      root = create(createElement(ReactQueryProvider, null, createElement(MfaGate, null, APP)));
-    });
-    await tick(100);
-    const code = input(root);
-    if (!code) throw new Error('no code input');
-    await act(async () => {
-      (code.props?.onChange as (e: { target: { value: string } }) => void)({ target: { value: '111111' } });
-    });
-    const verify = buttons(root).find((b) => textOf(b.props?.children).endsWith('Verify'));
-    if (!verify) throw new Error('no Verify button');
-    await act(async () => {
-      (verify.props?.onClick as () => void)();
-    });
-    // Well inside the 1 s mutation retry delay.
-    await tick(100);
-    expect(serialize(root)).toContain('That code did not work.');
-    expect(challengeAndVerifyCalls).toEqual([{ factorId: 'f-totp', code: '111111' }]);
-
-    // Past every retry delay: still one call.
-    await tick(3_000);
-    expect(challengeAndVerifyCalls).toHaveLength(1);
   });
 });
 

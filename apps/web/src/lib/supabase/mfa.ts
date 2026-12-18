@@ -318,8 +318,8 @@ export const supabaseMFAService = {
         success: true,
       };
     } catch (error: unknown) {
-      console.error('❌ Challenge and verify SMS failed:', error);
-      throw verifyFailure('Failed to challenge and verify SMS', error);
+      console.error('❌ Verify code failed:', error);
+      throw verifyFailure('Failed to verify the code', error);
     }
   },
 

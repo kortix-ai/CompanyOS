@@ -31,7 +31,8 @@ import {
   ShuffleIcon,
 } from '@phosphor-icons/react';
 import { useTheme } from 'next-themes';
-import { memo, useMemo, useState } from 'react';
+import { memo, useContext, useMemo, useState, type ReactNode } from 'react';
+import { AppearanceBeforeDensityContext } from './appearance-slot';
 
 import {
   CommandEmpty,
@@ -290,6 +291,8 @@ interface AppearanceTabViewProps {
   onPresetOverrideChange?: (id: GradientWallpaperId, override: PresetOverride | null) => void;
   conversationDensity?: ConversationDensity;
   onConversationDensityChange?: (density: ConversationDensity) => void;
+  /** Drawn right above Conversation density (the settings page's Language and motion rows). */
+  beforeDensity?: ReactNode;
   genuiEnabled?: boolean;
   onGenuiEnabledChange?: (enabled: boolean) => void;
   foldFinishedWork?: boolean;
@@ -441,6 +444,7 @@ export function AppearanceTabView({
   onPresetOverrideChange = () => {},
   conversationDensity = 'normal',
   onConversationDensityChange = () => {},
+  beforeDensity = null,
   genuiEnabled = true,
   onGenuiEnabledChange = () => {},
   foldFinishedWork = false,
@@ -479,6 +483,8 @@ export function AppearanceTabView({
           />
         </SettingsRow>
       </SettingsRowGroup>
+
+      {beforeDensity}
 
       {/* Conversation density: two preview cards, too wide for a row's control slot. */}
       <section className="space-y-3">
@@ -656,8 +662,11 @@ export function AppearanceTab() {
     [t],
   );
 
+  const beforeDensity = useContext(AppearanceBeforeDensityContext);
+
   return (
     <AppearanceTabView
+      beforeDensity={beforeDensity}
       copy={copy}
       theme={selected}
       onThemeChange={select}

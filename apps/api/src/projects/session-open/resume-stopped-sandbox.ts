@@ -56,6 +56,7 @@ export const RUNTIME_WAKE_CLAIM_CLEARED_KEYS = [
   'preservedExternalId',
   'needsReprovision',
   'runtimeWakeError',
+  'runtimeWakeErrorDetail',
   'runtimeWakeFailedAt',
   'runtimeWakeRetryAfterAt',
   'runtimeStartRetryAfterAt',
@@ -72,6 +73,7 @@ const RUNTIME_WAKE_FINALIZE_CLEARED_KEYS = [
   'runtimeWakeLeaseExpiresAt',
   'runtimeWakeProviderStatus',
   'runtimeWakeError',
+  'runtimeWakeErrorDetail',
   'runtimeWakeFailedAt',
   'runtimeWakeRetryAfterAt',
   'runtimeWakeCleanupUntilAt',
@@ -178,6 +180,8 @@ export async function resumeStoppedSandbox(
   const tl = new ProvisionTimeline(row.sandboxId, 'wake');
   let startPhase = 'provider-start';
   let failReason: string | null = null;
+  // The provider's own refusal: `failReason` is only its class (`start_failed`).
+  let startRefusal: string | null = null;
   // The boot this wake started (its provider-running confirmation): the runtime's
   // first answer records it too (`wake-ready`), and the analytics pairs on it.
   let bootEpochMs: number | null = null;
@@ -233,7 +237,14 @@ export async function resumeStoppedSandbox(
               ),
             );
         },
-      }).finally(() => tl.mark(startPhase)),
+      })
+        // The wake records only `start_failed`: keep the provider's own refusal.
+        .catch((err: unknown) => {
+          startRefusal = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+          logger.warn(`[projects] the provider refused the wake of ${row.sandboxId}`, { error: startRefusal });
+          throw err;
+        })
+        .finally(() => tl.mark(startPhase)),
     stop: () => provider.stop(externalId),
     isMissingError: isMissingRuntimeError,
     finalize: async () => {
@@ -327,6 +338,7 @@ export async function resumeStoppedSandbox(
         .limit(1);
       const failurePatch = {
         runtimeWakeError: reason,
+        runtimeWakeErrorDetail: startRefusal,
         runtimeWakeFailedAt: failedAt.toISOString(),
         stopReason: 'runtime_wake_failed',
         stoppedAt: failedAt.toISOString(),

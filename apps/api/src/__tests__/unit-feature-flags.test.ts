@@ -238,6 +238,11 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     expect(REGISTERED_FEATURE_FLAGS.some((f) => (f.key as string) === 'review_home')).toBe(false);
   });
 
+  test('workspace settings no longer have a switch, even with an old opt-out', () => {
+    const catalog = buildFeatureFlagCatalog({ experimental: { simple_workspace: false } });
+    expect(catalog.some((flag) => (flag.key as string) === 'simple_workspace')).toBe(false);
+  });
+
   test('agent_rail is an experimental, explicit opt-in flag: off by default, a stored true turns the agent rail on', () => {
     expect(findCatalogFlag('agent_rail')).toMatchObject({ name: 'Agent rail', stability: 'experimental', enabled: false, operator_only: false });
     const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'agent_rail')!;

@@ -4,6 +4,7 @@ import { accountDeletionRequests, accountTokens, browserAccountRuns, appDeployme
 import { getSupabase } from '../../shared/supabase';
 import { deleteAccountSiteObjects } from '../../apps/static-site';
 import { removeAvatar } from '../../auth/avatar';
+import type Stripe from 'stripe';
 import { getStripe } from '../../shared/stripe';
 import { config } from '../../config';
 import { db, withDbTransaction } from '../../shared/db';
@@ -23,6 +24,7 @@ import { getCreditAccount } from '../repositories/credit-accounts';
 import { listStripeCustomerIdsByAccountId } from '../repositories/customers';
 import { applyAdminOverride, applyStripeSync } from './account-write-owner';
 import { wallet } from '../wallet';
+import { capturePlanEnded } from './plan-ended-event';
 import {
   getActiveDeletionRequest,
   hasRunningDeletionRequest,
@@ -604,12 +606,13 @@ const ENDED_SUBSCRIPTION_STATUSES = new Set(['canceled', 'incomplete_expired']);
 /**
  * Cancel every subscription of the account that can still bill: each live
  * subscription of each of its Stripe customers, and the stored one. Already
- * gone at Stripe (`resource_missing`) is the state we want.
+ * gone at Stripe (`resource_missing`) is the state we want. Returns the
+ * subscriptions this call cancelled, as Stripe returned them.
  */
 async function cancelLiveStripeSubscriptions(
   accountId: string,
   account: Awaited<ReturnType<typeof getCreditAccount>>,
-): Promise<void> {
+): Promise<Stripe.Subscription[]> {
   const stripe = getStripe();
   const live = new Set<string>();
   if (account?.stripeSubscriptionId && account.stripeSubscriptionStatus !== 'canceled') {
@@ -631,9 +634,10 @@ async function cancelLiveStripeSubscriptions(
       startingAfter = page.data[page.data.length - 1].id;
     }
   }
+  const cancelled: Stripe.Subscription[] = [];
   for (const subscriptionId of live) {
     try {
-      await stripe.subscriptions.cancel(subscriptionId);
+      cancelled.push(await stripe.subscriptions.cancel(subscriptionId));
     } catch (err) {
       if ((err as { code?: string }).code !== 'resource_missing') {
         logger.error(`[AccountDeletion] Failed to cancel Stripe subscription ${subscriptionId} for ${accountId}:`, { error: String(err) });
@@ -641,6 +645,7 @@ async function cancelLiveStripeSubscriptions(
       }
     }
   }
+  return cancelled;
 }
 
 async function performDeletion(accountId: string, userId?: string) {
@@ -661,7 +666,13 @@ async function performDeletion(accountId: string, userId?: string) {
   // the stored one: a legacy machine subscription, a second plan, an
   // Enterprise contract's subscription. A failure aborts the deletion: the
   // request must not read `completed` while the customer is still billed.
-  await cancelLiveStripeSubscriptions(accountId, account);
+  const cancelled = await cancelLiveStripeSubscriptions(accountId, account);
+  // The account closes below, before Stripe's `deleted` webhook arrives, and
+  // that webhook skips a closed account: the plan's end is reported here. A
+  // signup trial a person ends by deleting the workspace is a lost trial.
+  // Awaited: the owner is read while the account's rows still exist.
+  const plan = cancelled.find((subscription) => subscription?.id === account?.stripeSubscriptionId);
+  if (plan) await capturePlanEnded(accountId, plan, account, 'account_closed');
 
   // Record any remaining balance as forfeited and empty every bucket.
   await wallet.forfeit(accountId);

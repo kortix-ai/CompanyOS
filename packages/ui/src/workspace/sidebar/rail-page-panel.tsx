@@ -31,7 +31,8 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '../../primitive
 import { KIND_GLYPH, artifactKindOf } from '../../primitives/kind-glyphs';
 import { Skeleton } from '../../primitives/skeleton';
 import { UiLink as Link, useUiPathname, useUiSearchParams } from '../../providers/ui-provider';
-import { BotRailActions, BotSidebarList } from '../bots/bot-sidebar-list';
+import { BotRailAgentFilter, BotRailPanel } from '../bots/bot-rail-panel';
+import { BotRailActions } from '../bots/bot-sidebar-list';
 import { ArtifactCreateMenu } from './footer/project-apps-nav';
 
 /**
@@ -87,12 +88,11 @@ const SKELETON_WIDTHS = ['w-36', 'w-28', 'w-40', 'w-24'];
  * The panel's list for Bots, Apps, Artifacts or Goals: one sidebar row per
  * item, the open one marked, so these pages read like the sessions and the
  * spaces beside them. A long list gets a search field, fixed above the list:
- * only the list scrolls. Rows prefetch on hover only. Bots bring their own
- * list (`BotSidebarList`), shared with the Bots page's column where the rail
- * is off.
+ * only the list scrolls. Rows prefetch on hover only. Agents bring their own
+ * panel (`BotRailPanel`): the Agents and what waits on the viewer.
  */
 export function RailPagePanel({ projectId, page }: { projectId: string; page: RailPanelPage }) {
-  if (page === 'bots') return <BotSidebarList projectId={projectId} searchClassName={RAIL_SEARCH_CLASS} />;
+  if (page === 'bots') return <BotRailPanel projectId={projectId} />;
   // Keyed by page: a search typed in one list never filters the next one.
   return <RailItemsPanel key={page} projectId={projectId} page={page} />;
 }
@@ -136,11 +136,13 @@ function RailItemsPanel({ projectId, page }: { projectId: string; page: Exclude<
  * The panel title row's actions for a page: create one (+, a ghost button). Apps opens New app,
  * Goals opens New goal on the Goals page, Artifacts the Create menu of the Artifacts page, after
  * its sort-and-filter menu. Each create shows only to a caller who may create there. The rail
- * button itself opens the page, so the row has no page link. Bots bring their own
- * (`BotRailActions`): New bot (+), then the list's ⋯ menu.
+ * button itself opens the page, so the row has no page link. Agents bring their own
+ * (`BotRailActions`): the Agents filter, then New agent (+).
  */
 export function RailPageActions({ projectId, page, label }: { projectId: string; page: RailPanelPage; label: string }) {
-  if (page === 'bots') return <BotRailActions projectId={projectId} />;
+  if (page === 'bots') {
+    return <BotRailActions projectId={projectId} leading={<BotRailAgentFilter projectId={projectId} />} allAgents={false} />;
+  }
   return <RailItemActions projectId={projectId} page={page} label={label} />;
 }
 

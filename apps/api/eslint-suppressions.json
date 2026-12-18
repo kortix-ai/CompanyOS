@@ -914,7 +914,7 @@
   },
   "src/drives/routes.ts": {
     "kortix-api/path-access-decision": {
-      "count": 6
+      "count": 4
     },
     "kortix-api/path-access-read-gate": {
       "count": 2
@@ -1117,11 +1117,8 @@
       "count": 1
     }
   },
-  "src/llm-gateway/credentials/opencode-console.ts": {
+  "src/llm-gateway/credentials/stored-login.ts": {
     "kortix-api/projects-surface": {
-      "count": 1
-    },
-    "kortix-api/replica-local": {
       "count": 1
     }
   },

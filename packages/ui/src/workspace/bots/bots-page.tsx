@@ -1,26 +1,30 @@
 'use client';
 
 import type { Bot, BotRun } from '@kortix/sdk';
-import { useAllBotRuns, useBots, useFeatureFlag } from '@kortix/sdk/react';
+import { useAllBotRuns, useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
 import { PlusIcon } from '@phosphor-icons/react';
 import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 
+import { projectAdminHref } from '../../customize/project-settings/project-admin-sections';
 import { CatalogNoMatch } from '../../customize/shared/catalog/catalog-empty-state';
 import { FeatureGateScreen } from '../../customize/shared/feature-gate-screen';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { useIsMobile } from '../../internal/hooks';
+import { relativeTime } from '../../internal/lib/relative-time';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
-import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
+import { CountBadge } from '../../primitives/count-badge';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import { ExpandableSearch } from '../../primitives/expandable-search';
 import { useLoadReveal } from '../../primitives/load-reveal';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
-import { UiLink as Link, useUiRouter } from '../../providers/ui-provider';
+import { UiLink as Link } from '../../providers/ui-provider';
+import { SessionStatusMark } from '../../session/list/session-status-mark';
 import { BotHomeCard } from './bot-home-card';
+import { needsYouHref } from './bot-needs-you-section';
 import { BOTS_HOME_GRID, BOTS_HOME_PAGE as HOME_PAGE, BotsGridSkeleton } from './bots-home-skeleton';
 import { useTasksHref, useTasksNavCount } from '../sidebar/footer/project-tasks-nav';
 import {
@@ -34,8 +38,8 @@ import { BotLoadingShell, BotView } from './bot-view';
 import { PixelMarkTile } from '../../internal/components/bot-mark';
 import { BOT_TEMPLATES, botTemplateMarkSlug } from './bot-templates';
 
-const CreateBotDialog = lazy(() =>
-  import('./create-bot-dialog').then((m) => ({ default: m.CreateBotDialog })),
+const QuickAgentDialog = lazy(() =>
+  import('../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
 );
 
 const EMPTY_RUNS: BotRun[] = [];
@@ -61,7 +65,6 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
   const isMobile = useIsMobile();
   // Archived Bots come too: the API adds only the ones the viewer can configure (and so unarchive).
   const bots = useBots(flag.enabled ? projectId : null, { archived: true });
-  const router = useUiRouter();
   const [creating, setCreating] = useState(false);
   const startCreating = useCallback(() => setCreating(true), []);
   const activeBots = useMemo(
@@ -95,15 +98,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
 
   const dialog = creating ? (
     <Suspense fallback={null}>
-      <CreateBotDialog
-        projectId={projectId}
-        open={creating}
-        onOpenChange={setCreating}
-        onCreated={(bot) => {
-          const href = uiRoutes().bots?.(projectId, bot.bot_id);
-          if (href) router.push(href);
-        }}
-      />
+      <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
     </Suspense>
   ) : null;
 
@@ -187,8 +182,9 @@ function BotsColumnHeader({ projectId, onCreate }: { projectId: string; onCreate
  * page. No header bar: the title is the page heading, and the sidebar opener
  * floats in the top corner while the sidebar is hidden. Under the title one
  * row: on the left, while any of the caller's tasks needs them, "N tasks need
- * you · Open Tasks"; on the right, search and New agent (the one filled
- * button). Then one grid with every Agent the caller may use, My Kortix and
+ * you · Open Tasks"; on the right, a quiet link to the full agent catalog
+ * (subagents included) for a person who may configure an Agent, search and
+ * New agent (the one filled button). Then one grid with every Agent the caller may use, My Kortix and
  * their own first (`botsInTab` order), with no Personal or Team split.
  * `live`: false while the flag loads, so no read starts before the flag says yes.
  */
@@ -222,6 +218,9 @@ function BotsHome({
   const all = useMemo(() => [...botsInTab(bots, 'personal'), ...botsInTab(bots, 'team')], [bots]);
   const needle = query.trim().toLowerCase();
   const shown = useMemo(() => (needle ? all.filter((bot) => botMatches(bot, needle)) : all), [all, needle]);
+  // The full agent catalog, subagents included: any query keeps `/admin/agents` from moving here.
+  const canConfigure = bots.some((bot) => bot.access.configure);
+  const catalogHref = projectAdminHref(projectId, 'agents', { all: '1' });
   const tasksByBot = useMemo(() => {
     const map = new Map<string, number>();
     for (const group of groupRunsByBot(runs.data ?? EMPTY_RUNS)) map.set(group.botId, group.runs.length);
@@ -286,6 +285,11 @@ function BotsHome({
           ) : null}
           {/* While the list loads, Search and New agent hold their place (hidden), so the row does not move. */}
           <div aria-hidden={!ready || undefined} className={cn('ms-auto flex min-w-0 items-center gap-1', !ready && 'invisible')}>
+            {canConfigure ? (
+              <Link href={catalogHref} className="text-muted-foreground hover:text-foreground me-2 truncate text-sm underline-offset-4 hover:underline">
+                {t('home.allAgents')}
+              </Link>
+            ) : null}
             <ExpandableSearch value={query} onValueChange={setQuery} label={t('home.search')} size="sm" buttonVariant="ghost" className="w-40 sm:w-56" />
             <Button className="gap-1.5" disabled={!ready} onClick={() => onCreate()}>
               <PlusIcon />
@@ -296,9 +300,77 @@ function BotsHome({
         {/* One element from the first load on: a search or a refetch keeps it, so the fade runs once. */}
         <div className={cn(HOME_PAGE, '@container/agents pt-6 pb-20')}>
           <div className={reveal}>{body}</div>
+          {/* Under the Agents: what waits on the caller. Hidden while a search narrows the grid. */}
+          {ready && !needle ? <BotsNeedsYou projectId={projectId} bots={all} /> : null}
         </div>
       </div>
     </div>
+  );
+}
+
+/** Needs you rows shown before "Show more". */
+const NEEDS_YOU_ROWS = 5;
+
+/**
+ * What waits on the caller, across every Agent, under the grid: the session
+ * list's row (the status mark and a one-line title), then the Agent and the
+ * age. A row opens the place that answers it. Nothing waiting: no section.
+ */
+function BotsNeedsYou({ projectId, bots }: { projectId: string; bots: Bot[] }) {
+  const tText = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
+  const feed = useNeedsYou(projectId);
+  const [expanded, setExpanded] = useState(false);
+  const names = useMemo(() => new Map(bots.map((bot) => [bot.bot_id, bot.name])), [bots]);
+  const items = feed.data?.items ?? [];
+  if (items.length === 0) return null;
+  const shown = expanded ? items : items.slice(0, NEEDS_YOU_ROWS);
+  return (
+    <section className="mt-12">
+      <h2 className="text-muted-foreground flex items-center gap-1.5 text-sm font-normal">
+        {tText.raw('text74b6abdf5969')}
+        <CountBadge count={items.length} />
+      </h2>
+      {/* `-mx-2`: the row's hover fill bleeds, so its mark sits on the grid's left edge. */}
+      <ul className="-mx-2 mt-2 flex flex-col gap-px">
+        {shown.map((item) => {
+          const href = needsYouHref(projectId, item);
+          const from = (item.bot_id ? names.get(item.bot_id) : null) ?? item.agent_name;
+          const body = (
+            <>
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                <SessionStatusMark status="needs-you" waitingOn={/^(review|cr):/.test(item.id) ? 'review' : 'answer'} />
+              </span>
+              <span className="text-foreground min-w-0 flex-1 truncate">{item.title}</span>
+              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                {[from, relativeTime(item.created_at, locale)].filter(Boolean).join(' · ')}
+              </span>
+            </>
+          );
+          const row = 'flex h-9 items-center gap-2 rounded-lg px-2 text-sm';
+          return (
+            <li key={item.id}>
+              {href ? (
+                <Link
+                  href={href}
+                  title={item.title}
+                  className={cn(row, 'hover:bg-hover focus-visible:ring-ring duration-fast transition-colors outline-none focus-visible:ring-2')}
+                >
+                  {body}
+                </Link>
+              ) : (
+                <div className={row}>{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {items.length > NEEDS_YOU_ROWS ? (
+        <Button variant="ghost" className="text-muted-foreground mt-1 -ml-2" onClick={() => setExpanded((value) => !value)}>
+          {tText.raw(expanded ? 'text94ea9b1d33a0' : 'textf5c9bd131486')}
+        </Button>
+      ) : null}
+    </section>
   );
 }
 

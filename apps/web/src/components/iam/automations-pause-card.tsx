@@ -50,7 +50,9 @@ export function AutomationsPauseCard({ accountId }: { accountId: string }) {
   const canChange = statusQuery.data?.can_change ?? false;
   const pausedAt = statusQuery.data?.paused_at ? new Date(statusQuery.data.paused_at) : null;
   const description = [
-    canChange ? t('description') : t('readOnlyDescription'),
+    // While the status loads, the help line of the person who can act: the
+    // read-only line would flash for an owner and then be replaced.
+    canChange || statusQuery.isLoading ? t('description') : t('readOnlyDescription'),
     pausedAt ? t('pausedSince', { date: pausedAt.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }) : null,
   ]
     .filter(Boolean)
@@ -60,7 +62,7 @@ export function AutomationsPauseCard({ accountId }: { accountId: string }) {
     <>
       <SettingsRow label={t('label')} description={description}>
         {statusQuery.isLoading ? (
-          <Skeleton className="h-5 w-9 shrink-0 rounded-full" />
+          <Skeleton className="h-5 w-9 shrink-0 rounded-full py-0" />
         ) : (
           <>
             {flipMutation.isPending ? <Loading className="size-3.5 shrink-0" /> : null}

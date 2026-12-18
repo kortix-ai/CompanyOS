@@ -3,7 +3,7 @@
 // and agents, its access view names the role rule (`generalAccess`), every
 // refusal a host branches on reads as one typed value, and a Files write the
 // API holds as a suggestion (202) is never taken for a saved file.
-import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { ApiError } from '../../http/api-client';
 import { configureKortix } from '../../http/config';
 import {
@@ -11,10 +11,13 @@ import {
   deleteDriveFile,
   driveAccessRefusal,
   driveLimitRefusal,
+  driveListOnlyRefusal,
   driveWriteHeld,
   getFolderAccess,
+  listDriveFolder,
   makeDriveFolder,
   moveDriveFile,
+  readDriveFile,
   shareFolder,
   unshareFolder,
   uploadDriveFile,
@@ -22,7 +25,9 @@ import {
   type FolderAccessView,
   type FolderGeneralAccess,
   type FolderGeneralAccessRow,
+  type FolderGeneralLevel,
   type FolderGrant,
+  type FolderListedAccess,
   type FolderShareInput,
 } from './drives';
 import { CONFIG_HOLD_REASON_CODES, type ConfigChangeHeld, type ConfigHoldReasonCode } from './config-versions';
@@ -32,6 +37,12 @@ let calls: Call[] = [];
 let next: { status: number; body: string | null } = { status: 200, body: '{}' };
 const respond = (status: number, body: unknown) => (next = { status, body: body === null ? null : JSON.stringify(body) });
 const reported: unknown[] = [];
+// Put the real fetch back: a later file in the same `bun test` process reads it
+// at import (drives.test.ts opens a real socket with it).
+const realFetch = globalThis.fetch;
+afterAll(() => {
+  globalThis.fetch = realFetch;
+});
 
 beforeEach(() => {
   calls = [];
@@ -431,4 +442,43 @@ test('an AD39 hold (a skill added to an agent that the writer does not read) rea
   const code: ConfigHoldReasonCode | undefined = held?.reason?.code;
   expect(code).toBe('skill_not_readable');
   expect(CONFIG_HOLD_REASON_CODES).toContain('skill_not_readable');
+});
+
+// Decision AD82: "Can list" (`list`) shows a name and opens nothing; it is general access only.
+test('a listing names an item at "Can list", and the general access row and the share carry it', async () => {
+  respond(200, { access: 'list', entries: [{ path: '/Sales/plan.md', name: 'plan.md', type: 'file', size: 0, mtime: 0, access: 'list' }] });
+  const folder = await listDriveFolder(D, '/Sales');
+  const listed: FolderListedAccess = folder.entries[0]!.access;
+  expect(listed).toBe('list');
+  expect(folder.access).toBe('list');
+
+  respond(200, { grantId: 'g-list' });
+  const level: FolderGeneralLevel = 'list';
+  await shareFolder(D, { path: '/Sales', principalType: 'workspace', level });
+  expect(calls.at(-1)!.body).toEqual({ path: '/Sales', principalType: 'workspace', level: 'list' });
+
+  const row: FolderGeneralAccessRow = { grantId: 'g-list', path: '/Sales', inherited: false, principalType: 'workspace', principalId: null, label: 'Everyone in the workspace', level: 'list', source: 'seed' };
+  expect(row.level).toBe('list');
+});
+
+test('opening an item at "Can list" is a typed refusal that carries the access request to send', async () => {
+  const request_access = { resource_type: 'folder', resource_id: `${D}:/Sales/plan.md`, level: 'read' };
+  respond(403, { error: true, message: 'You can see /Sales/plan.md in the list but not open it.', status: 403, code: 'list_only', request_access, ask: 'kortix access ask …' });
+  const err = await getFolderAccess(D, '/Sales/plan.md').catch((e: unknown) => e);
+  const refusal = driveListOnlyRefusal(err);
+  expect(refusal?.requestAccess).toEqual({ resourceType: 'folder', resourceId: `${D}:/Sales/plan.md`, level: 'read' });
+  expect(refusal?.ask).toBe('kortix access ask …');
+  // Not a sharing refusal: the code list a host maps exhaustively stays as it was.
+  expect(driveAccessRefusal(err)).toBeNull();
+  expect(driveListOnlyRefusal(new ApiError('Not found', { status: 404, code: '404' }))).toBeNull();
+});
+
+test('a file read at "Can list" keeps the refusal, so the viewer offers the access request', async () => {
+  const request_access = { resource_type: 'folder', resource_id: `${D}:/Sales/plan.md`, level: 'read' };
+  respond(403, { error: true, message: 'You can see /Sales/plan.md in the list but not open it.', status: 403, code: 'list_only', request_access, ask: 'kortix access ask …' });
+  const err = await caught(readDriveFile(D, '/Sales/plan.md'));
+  expect(err).toBeInstanceOf(ApiError);
+  expect((err as ApiError).status).toBe(403);
+  expect((err as ApiError).message).toBe('You can see /Sales/plan.md in the list but not open it.');
+  expect(driveListOnlyRefusal(err)?.requestAccess).toEqual({ resourceType: 'folder', resourceId: `${D}:/Sales/plan.md`, level: 'read' });
 });

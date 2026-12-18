@@ -120,7 +120,7 @@ export function MfaRequiredCard({ accountId, canManage }: MfaRequiredCardProps) 
         description={tI18nComplete.raw('textd45f25a6299a')}
       >
         {statusQuery.isLoading ? (
-          <Skeleton className="h-5 w-9 shrink-0 rounded-full" />
+          <Skeleton className="h-5 w-9 shrink-0 rounded-full py-0" />
         ) : (
           <>
             {flipMutation.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
@@ -157,8 +157,8 @@ export function MfaRequiredCard({ accountId, canManage }: MfaRequiredCardProps) 
           <ModalBody className="space-y-3">
             {previewQuery.isLoading && (
               <div className="rounded-lg border px-3 py-3">
-                <Skeleton className="h-4 w-3/4" />
-                <Skeleton className="mt-2 h-3 w-1/2" />
+                <Skeleton className="h-4 w-3/4 py-0" />
+                <Skeleton className="mt-2 h-3 w-1/2 py-0" />
               </div>
             )}
 

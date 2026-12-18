@@ -108,9 +108,11 @@ describe('who may give an agent project.config.automerge', () => {
     const before = world.tip('main');
     for (const grant of [['project.gitops.push', 'project.config.automerge'], '*']) {
       const res = await save(editor, 'reviewer', { kortix_permissions: grant });
-      const body = (await res.json()) as { action?: string };
+      const body = (await res.json()) as { action?: string; code?: string };
       expect(res.status, JSON.stringify(body)).toBe(403);
-      expect(body.action).toBe('project.config.automerge');
+      // A person gives an agent only what they hold (iam/agent-grant-ceiling.ts), named in its workspace spelling.
+      expect(body.code).toBe('grant_exceeds_own_access');
+      expect(body.action).toBe('workspace.config.automerge');
     }
     expect(world.tip('main')).toBe(before);
     expect(permissionsOf('reviewer')).toEqual(['project.gitops.push']);

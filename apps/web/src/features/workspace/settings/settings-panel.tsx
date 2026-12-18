@@ -21,11 +21,23 @@
  * once instead, and the idle prefetch swallows the same rejection — a
  * background load must neither reload the page nor log an unhandled
  * rejection; opening the panel recovers.
+ *
+ * Preferences is part of the one settings page:
+ * an open request (the avatar menu, Mod+, a `/settings/<tab>` link, a pane's
+ * `openSettings(tab)`) goes to `/workspaces/<id>/settings/<section>` instead,
+ * and the overlay never draws. Without a project there is no settings page,
+ * so the project-less mount keeps the overlay.
  */
 
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
+import {
+  isSimpleSettingsPath,
+  settingsSectionForOverlayTab,
+  settingsSectionHref,
+} from '@kortix/ui/workspace/admin/simple-settings';
 import { withStaleChunkRecovery } from '@kortix/ui/internal/lib/chunk-reload';
 import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
 import { useSettingsKeyboardShortcut } from './use-settings-shortcut';
@@ -66,8 +78,27 @@ export function SettingsPanel({ projectId }: { projectId?: string }) {
   useEffect(preloadWhenIdle, []);
 
   const open = useSettingsPanelStore((s) => s.open);
-  const [opened, setOpened] = useState(open);
+  const [opened, setOpened] = useState(false);
+  if (projectId) return open ? <OpenSettingsPage projectId={projectId} /> : null;
   if (open && !opened) setOpened(true);
   if (!opened) return null;
   return <SettingsPanelBody projectId={projectId} />;
+}
+
+/**
+ * An open request goes to the settings page, on the
+ * section of the tab it named, and the request is closed. On the settings
+ * page already, the section replaces the current history entry.
+ */
+function OpenSettingsPage({ projectId }: { projectId: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    const { tab, close } = useSettingsPanelStore.getState();
+    close();
+    const href = settingsSectionHref(projectId, settingsSectionForOverlayTab(tab));
+    // Already on the settings page: switch the section without a history entry per request.
+    if (isSimpleSettingsPath(window.location.pathname)) router.replace(href);
+    else router.push(href);
+  }, [projectId, router]);
+  return null;
 }

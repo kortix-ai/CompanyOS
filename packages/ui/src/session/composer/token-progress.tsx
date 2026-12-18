@@ -29,7 +29,7 @@ interface TokenProgressProps {
   models?: FlatModel[];
   selectedModel?: { providerID: string; modelID: string } | null;
   onContextClick?: () => void;
-  /** `simple_workspace`: the card in plain words, without token counts. */
+  /** the card in plain words, without token counts. */
   plain?: boolean;
 }
 
@@ -102,7 +102,7 @@ export function ContextUsageCard({
   modelName: string | null;
   interactive: boolean;
   onViewDetails?: () => void;
-  /** `simple_workspace`: a plain title and one line instead of token counts, breakdown and window. */
+  /** a plain title and one line instead of token counts, breakdown and window. */
   plain?: boolean;
 }) {
   const t = useTranslations('hardcodedUi.featuresSessionComposerTokenProgress');

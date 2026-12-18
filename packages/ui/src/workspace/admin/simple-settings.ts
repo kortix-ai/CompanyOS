@@ -1,5 +1,5 @@
 /**
- * Settings under `simple_workspace`: one page per workspace at
+ * Settings: one page per workspace at
  * `/workspaces/<id>/settings/<page>[?tab=<section>]`. Its rail (the Drill
  * Rail) lists a few pages in two groups, Personal and Workspace; each page
  * hosts the person's own settings (the Preferences overlay's panes) or the
@@ -40,20 +40,20 @@ export type PersonalSettingsSection = (typeof PERSONAL_SETTINGS_SECTIONS)[number
 
 /**
  * General's sign-in rules, key rules and compliance as their own section: the
- * Rules tab of the Security page (`simple_workspace`). Under `/admin` they stay
+ * Rules tab of the Security page. Under `/admin` they stay
  * a part of General (`#general-sign-in`).
  */
 export const SIGN_IN_SECTION = 'sign-in' as const;
 
 /**
  * API keys' OAuth apps as their own section: the OAuth apps tab of Keys and
- * secrets (`simple_workspace`). Under `/admin` they stay a part of API keys.
+ * secrets. Under `/admin` they stay a part of API keys.
  */
 export const OAUTH_SECTION = 'oauth' as const;
 
 /**
  * Members' workspace picker (a legacy account that holds several workspaces)
- * as its own section: the Workspaces page (`simple_workspace`). Under `/admin`
+ * as its own section: the Workspaces page. Under `/admin`
  * it stays below the Members table.
  */
 export const WORKSPACES_SECTION = 'workspaces' as const;
@@ -139,7 +139,7 @@ export function settingsSectionForOverlayTab(tab: string | null | undefined): Se
 }
 
 /**
- * The settings page's rail (`simple_workspace`, the Drill Rail): a few pages
+ * The settings page's rail (the Drill Rail): a few pages
  * in two groups. Each page hosts the sections it merges as tabs, in this
  * order; the first is the default and is left out of the URL. A tab is a
  * section key, so every old `/settings/<section>` and `/admin/<section>`
@@ -190,7 +190,7 @@ const PAGE_OF_SECTION: ReadonlyMap<string, SettingsPageKey> = new Map(
   SETTINGS_PAGES.flatMap((page) => page.tabs.map((tab) => [tab, page.key] as const)),
 );
 
-/** The anchors of General's sign-in half: under `simple_workspace` they live on Security › Rules. */
+/** The anchors of General's sign-in half: they live on Security › Rules. */
 const SIGN_IN_ANCHORS: ReadonlySet<string> = new Set([
   'general-sign-in',
   'general-sessions',
@@ -336,14 +336,9 @@ export function isSimpleSettingsPath(pathname: string | null | undefined): boole
   return !!pathname && /\/(?:workspaces|projects)\/[^/]+\/settings(?:[/?#]|$)/.test(pathname);
 }
 
-/**
- * True when the sidebar shows the settings rail for this path: every `/admin`
- * page, and with `simple_workspace` on, every `/settings` page too. With the
- * flag off a `/settings/<tab>` link only opens the Preferences overlay, so it
- * never drills the sidebar.
- */
-export function isWorkspaceSettingsPath(pathname: string | null | undefined, simple: boolean): boolean {
-  return isProjectAdminPath(pathname) || (simple && isSimpleSettingsPath(pathname));
+/** Both settings and nested admin pages keep the settings rail open. */
+export function isWorkspaceSettingsPath(pathname: string | null | undefined): boolean {
+  return isProjectAdminPath(pathname) || isSimpleSettingsPath(pathname);
 }
 
 /** The raw section segment of an `/admin/<x>` or `/settings/<x>` path. */
@@ -352,7 +347,7 @@ export function settingsSegmentOf(pathname: string | null | undefined): string |
 }
 
 /**
- * Where an `/admin[/<section>]` address goes with `simple_workspace` on. The
+ * Where an `/admin[/<section>]` address goes. The
  * section is read in Workspace settings vocabulary, so an old id keeps its
  * anchor; General's sign-in anchors land on Security › Rules
  * (`/admin/security` → `/settings/security#general-sign-in`). An

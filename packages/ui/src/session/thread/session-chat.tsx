@@ -38,7 +38,6 @@ import {
   sessionLogWithFullTexts,
 } from '@kortix/sdk';
 import {
-  useFeatureFlag,
   useProjectSession,
   useSessionLogOlder,
   useSessionLogRecord,
@@ -4689,8 +4688,7 @@ export function SessionChat({
   );
 
   const handleContextClick = useCallback(() => setContextModalOpen(true), []);
-  // `simple_workspace`: the fresh-start dialog in plain words, as in the header menu.
-  const simpleWorkspace = useFeatureFlag(projectId ?? null, 'simple_workspace').enabled;
+  // the fresh-start dialog in plain words, as in the header menu.
   const handleCompactClick = useCallback(() => setCompactModalOpen(true), []);
 
   const handleCustomAnswer = useCallback((text: string) => {
@@ -5477,7 +5475,7 @@ export function SessionChat({
           sessionId={sessionId}
           open={compactModalOpen}
           onOpenChange={setCompactModalOpen}
-          simple={simpleWorkspace}
+          simple
         />
 
         {/* Change request detail — opened from a turn's outcome card, or from

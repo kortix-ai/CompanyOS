@@ -1,19 +1,15 @@
 'use client';
 
 import { openCommandPalette } from '@kortix/ui/internal/layout/open-command-palette';
-import { useAppsModalStore } from '@kortix/ui/internal/stores/apps-modal-store';
+import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
 import { ProjectSidebar } from '@kortix/ui/workspace';
 import { HelpMenu } from '@/features/layout/help-menu/help-menu';
 import { WORKSPACE_SETTINGS_RAIL_HOST } from '@/features/workspace/project-admin/workspace-settings-host';
 import { WorkspaceSwitcher } from '@/features/workspace/project-sidebar/workspace-switcher';
 import { memo } from 'react';
 
-/**
- * The sidebar's Download app and phone app cards open Apps and extensions,
- * the app's one download surface (KRTX-5116). Module-level, so the sidebar
- * gets one stable callback.
- */
-const openAppsModal = () => useAppsModalStore.getState().setOpen(true);
+// Chrome is the default tab of Connect. The settings host resolves the active workspace.
+const openApps = () => useSettingsPanelStore.getState().openSettings('chrome');
 
 /**
  * The project sidebar, as the project shell mounts it. Memoized on the project:
@@ -26,9 +22,9 @@ export const ProjectShellSidebar = memo(function ProjectShellSidebar({ projectId
     <ProjectSidebar
       projectId={projectId}
       menu={<WorkspaceSwitcher projectId={projectId} />}
-      help={<HelpMenu />}
+      help={<HelpMenu onOpenApps={openApps} />}
       onOpenSearch={openCommandPalette}
-      onOpenDownloadApp={openAppsModal}
+      onOpenDownloadApp={openApps}
       settingsHost={WORKSPACE_SETTINGS_RAIL_HOST}
     />
   );

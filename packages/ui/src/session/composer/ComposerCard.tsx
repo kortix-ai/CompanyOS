@@ -343,9 +343,9 @@ export function ComposerCard({
   // The agent rail (`agent_rail`, desktop): the agent is the one picked on the rail, whose
   // sidebar is open, so the composer offers no second way to change it.
   const agentRailOn = useFeatureFlag(projectId ?? null, 'agent_rail').enabled;
-  // `simple_workspace`: the chat memory ring is opt-in (Settings › Appearance).
-  const contextRing = useContextRingVisible(projectId);
-  const hideContextMeter = hideContextMeterProp || !contextRing.visible;
+  // the chat memory ring is opt-in (Settings › Appearance).
+  const contextRingVisible = useContextRingVisible();
+  const hideContextMeter = hideContextMeterProp || !contextRingVisible;
   const isMobile = useIsMobile();
   const noAgentPicker = hideAgentPicker || (agentRailOn && !isMobile);
   // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
@@ -659,7 +659,7 @@ export function ComposerCard({
                   models={models}
                   selectedModel={availableSelectedModel}
                   onContextClick={hideContextMeter ? undefined : onContextClick}
-                  plainContextCard={contextRing.simple}
+                  plainContextCard
                   agentsSlot={underbarSlot}
                   chatInput={chatInput}
                 />
@@ -760,7 +760,7 @@ export function ComposerCard({
         models={models}
         selectedModel={availableSelectedModel}
         onContextClick={hideContextMeter ? undefined : onContextClick}
-        plainContextCard={contextRing.simple}
+        plainContextCard
         toolbarSlot={toolbarSlot}
         agentsSlot={underbarSlot}
         chatInput={chatInput}

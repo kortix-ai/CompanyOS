@@ -44,7 +44,6 @@ import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import { openExternalRoute } from '@kortix/ui/internal/lib/desktop';
 import { cn, useIsMobile } from '@kortix/ui';
 import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
-import { useAppsModalStore } from '@kortix/ui/internal/stores/apps-modal-store';
 import { type SettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
 
 import { HELP_LINKS, LEGAL_LINKS } from '@/features/layout/user-menu-shared';
@@ -169,7 +168,7 @@ function timelinePosition(index: number, count: number) {
   return 'middle' as const;
 }
 
-export function HelpMenu() {
+export function HelpMenu({ onOpenApps }: { onOpenApps: () => void }) {
   const t = useTranslations('helpMenu');
   const tApps = useTranslations('appsModal');
   const [open, setOpen] = useState(false);
@@ -258,7 +257,7 @@ export function HelpMenu() {
         <DropdownMenuSeparator />
 
         <DropdownMenuGroup>
-          <DropdownMenuItem onSelect={() => afterClose(() => useAppsModalStore.getState().setOpen(true))}>
+          <DropdownMenuItem onSelect={() => afterClose(onOpenApps)}>
             <PuzzlePieceIcon />
             {tApps('title')}
           </DropdownMenuItem>

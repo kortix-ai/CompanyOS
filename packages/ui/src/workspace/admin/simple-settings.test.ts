@@ -137,12 +137,18 @@ describe('hrefs', () => {
 });
 
 describe('paths', () => {
-  test('/settings drills the sidebar only with the flag on', () => {
-    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/settings/general`, true)).toBe(true);
-    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/settings`, true)).toBe(true);
-    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/settings/general`, false)).toBe(false);
-    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/admin/general`, false)).toBe(true);
-    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/sessions`, true)).toBe(false);
+  test('Apps and extensions opens Connect in the current workspace without a tab override', () => {
+    for (const id of ['studio', 'research']) {
+      expect(settingsPageHref(id, 'connect')).toBe(`/workspaces/${id}/settings/connect`);
+    }
+    expect(resolveSettingsTarget('connect')).toEqual({ page: 'connect' });
+  });
+
+  test('/settings always opens the settings rail', () => {
+    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/settings/general`)).toBe(true);
+    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/settings`)).toBe(true);
+    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/admin/general`)).toBe(true);
+    expect(isWorkspaceSettingsPath(`/workspaces/${PID}/sessions`)).toBe(false);
   });
 
   test('settingsSegmentOf reads either base', () => {

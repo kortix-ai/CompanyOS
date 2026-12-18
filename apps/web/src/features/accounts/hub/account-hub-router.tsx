@@ -105,7 +105,7 @@ async function pickWithReads(
 }
 
 /**
- * On the settings page (`simple_workspace`) a section lives on its page
+ * On the settings page a section lives on its page
  * (`/admin/identity` is `/settings/security?tab=identity`). Push the page
  * URL itself: pushing the section URL first rendered it, then redirected, and
  * the page frame blanked between the two (a move inside the Identity wizard

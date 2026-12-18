@@ -103,6 +103,7 @@ import { isDesktop } from '@kortix/ui/internal/lib/desktop';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
 import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
 import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
+import { isSimpleSettingsPath, simpleSettingsHrefForAdminHref } from '@kortix/ui/workspace/admin/simple-settings';
 import {
   canCreateWorkspace,
 } from '@kortix/ui/workspace/project-selector/project-selector-model';
@@ -1464,10 +1465,9 @@ export function CommandPalette({
       if (item.requiresRuntime && !runtimeSupports(runtimeCapabilities, item.requiresRuntime)) continue;
       if (item.requiresProject && !projectId) continue;
       if (item.requiresFlag && !projectFlags[item.requiresFlag]) continue;
+      if (item.hiddenWhenFlag && projectFlags[item.hiddenWhenFlag]) continue;
       // Channels replace New session: a thread starts from a channel's composer.
       if (item.id === 'new-session' && projectFlags.chat) continue;
-      // The v2 sidebar shows every row and has no layout to customize.
-      if (item.id === 'customize-sidebar' && projectFlags.kortix_v2_ux) continue;
       // Token substitution. An href that still holds an UNRESOLVED token after
       // this is dropped, not offered: navigating to a literal
       // `/accounts/{accountId}?tab=billing` is a 404, and offering a row that
@@ -1488,6 +1488,9 @@ export function CommandPalette({
         // the same rule the sidebar row and the tab bar follow.
         const tab = activeCapabilityTab(href.split('?')[0]);
         if (tab && !customizeTabSet.has(tab)) continue;
+        // One settings page: a settings section opens on
+        // `/settings/<section>` directly, not through the `/admin` redirect.
+        href = simpleSettingsHrefForAdminHref(href) ?? href;
       }
       if (href?.includes('{accountId}')) {
         if (!activeAccountId) continue;
@@ -2570,7 +2573,10 @@ export function CommandPalette({
           // See resolveSettingsOverlayHref's doc comment for why a stale
           // `/settings/<graduated-or-unknown-tab>` href must fall through
           // to router.push below instead of opening the overlay.
-          const overlayMatch = resolveSettingsOverlayHref(href);
+          // Workspace settings links always navigate.
+          const overlayMatch = isSimpleSettingsPath(href)
+            ? { opensOverlay: false as const }
+            : resolveSettingsOverlayHref(href);
           if (overlayMatch.opensOverlay) {
             // A tab-less `/settings` href resolves to `tab: undefined`, which
             // `openSettings` reads as "keep whatever was last open" — a

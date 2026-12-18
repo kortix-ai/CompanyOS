@@ -129,6 +129,13 @@ export async function tunnelAnswers(url: string, apiPath = '/v1/health', timeout
  */
 export const TUNNEL_GRACE_MS = 150_000;
 export const TUNNEL_FAILURE_GAP_MS = 60_000;
+/**
+ * How long a tunnel that has never answered may live. Its cloudflared runs and is registered, and only the
+ * hostname is not in DNS yet. Rotating it starts that wait again on a new hostname, so a slow day never ends:
+ * 2026-12-17, hostnames took about 4 min to resolve, the watchdog rotated at 244 s, and three tunnels in a row
+ * died before one answered. Every session start was refused meanwhile.
+ */
+export const TUNNEL_BIRTH_MAX_MS = 600_000;
 
 /** True while the watchdog must not probe the tunnel yet. */
 export function tunnelInGrace(nowMs: number, mintedAtMs: number): boolean {
@@ -137,11 +144,14 @@ export function tunnelInGrace(nowMs: number, mintedAtMs: number): boolean {
 
 /**
  * The watchdog's verdict. `failuresMs` holds the times of the consecutive failed probes (cleared on a success).
+ * `everAnswered`: a probe of this tunnel succeeded once. One that never did is still being born until
+ * TUNNEL_BIRTH_MAX_MS; one that did and then fails twice is dead.
  * Returns why the tunnel is dead, or null when it is alive or too young to judge.
  */
-export function tunnelDeadReason(o: { nowMs: number; mintedAtMs: number; procExited: boolean; failuresMs: number[] }): 'cloudflared exited' | 'no health' | null {
+export function tunnelDeadReason(o: { nowMs: number; mintedAtMs: number; procExited: boolean; failuresMs: number[]; everAnswered: boolean }): 'cloudflared exited' | 'no health' | null {
   if (o.procExited) return 'cloudflared exited';
   if (tunnelInGrace(o.nowMs, o.mintedAtMs)) return null;
+  if (!o.everAnswered && o.nowMs - o.mintedAtMs < TUNNEL_BIRTH_MAX_MS) return null;
   const late = o.failuresMs.filter((t) => t - o.mintedAtMs >= TUNNEL_GRACE_MS);
   if (late.length >= 2 && late[late.length - 1] - late[0] >= TUNNEL_FAILURE_GAP_MS) return 'no health';
   return null;

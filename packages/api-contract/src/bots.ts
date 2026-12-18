@@ -833,8 +833,9 @@ export const PostPersonMessageBodySchema = z.object({
   /** Reply in this thread: the `message_id` of a top-level message of the same chat. Absent: a new thread, or with `continue_thread` the chat's last thread. */
   thread_root_id: z.string().uuid().optional(),
   /**
-   * True, with no `thread_root_id`: the message continues the chat's last thread when that thread can take it
-   * (its worker has not started, or it is idle and recent), and starts a new thread otherwise. The stored
+   * True, with no `thread_root_id`: the server picks the thread. The message continues the chat's last thread
+   * when that thread can take it (its worker has not started, or it is idle and recent), and starts a new
+   * thread otherwise; where a thread router is set up, a follow-up joins the recent thread it is about. The stored
    * message's `thread_root_id` says where it went. Absent: a message with no `thread_root_id` always starts a new thread.
    */
   continue_thread: z.boolean().optional(),

@@ -18,6 +18,7 @@
  */
 
 import type { AgentConfigBlock, ProjectConfigSummary } from '@kortix/sdk';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -29,6 +30,7 @@ import { EditorSectionStyleProvider } from '../sections/view/agent-editor-primit
 import type { AgentDraft } from '../sections/view/agent-editor';
 import { AgentColorField, OverviewSettings } from './agent-overview';
 import { AgentFileScopeSection } from './agent-file-scope-section';
+import { MyKortixGeneralInfo } from './my-kortix-general-info';
 
 type Agent = ProjectConfigSummary['agents'][number];
 
@@ -84,6 +86,11 @@ export function AgentGeneral({
   environment?: ReactNode;
 }) {
   const t = useTranslations('agentSettings.general');
+  const tSimple = useTranslations('sessionSimple');
+  const tMyKortix = useTranslations('botPage.myKortix');
+  // My Kortix's page says what My Kortix is, in plain words, as its one description.
+  const explainMyKortix = builtin && isMyKortixAgentName(agent.name);
+  const showMyKortixInfo = explainMyKortix && simple;
   const description = editor.oc.description ?? block.behavior?.description ?? agent.description ?? '';
   const color = editor.oc.color ?? undefined;
 
@@ -94,7 +101,7 @@ export function AgentGeneral({
           slug={agent.name}
           name={name}
           nameValue={draftTitle(block) ?? name}
-          description={description}
+          description={showMyKortixInfo ? tMyKortix('subtitle') : explainMyKortix ? tSimple('myKortixExplained') : description}
           color={color}
           builtin={builtin}
           meta={meta}
@@ -104,7 +111,9 @@ export function AgentGeneral({
           onColor={(next) => editor.setOc('color', next)}
         />
 
-        {builtin ? (
+        {showMyKortixInfo ? (
+          <MyKortixGeneralInfo projectId={projectId} />
+        ) : explainMyKortix ? null : builtin ? (
           <p className="text-muted-foreground text-sm text-pretty">{t('builtinNote', { name })}</p>
         ) : (
           // A link to the old Workspace row (`?tab=workspace`) scrolls to the environment row.

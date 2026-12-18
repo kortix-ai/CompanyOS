@@ -19,7 +19,8 @@ import {
 } from '../../../primitives/select';
 import { SettingsRow, SettingsRowGroup } from '../../../primitives/settings-row';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
-import { Skeleton } from '../../../primitives/skeleton';
+import { SkeletonText } from '../../../primitives/skeleton';
+import { SettingsRowsSkeleton } from '../../shared/capability-skeleton';
 import { errorToast, successToast } from '../../../primitives/toast';
 import { ErrorState } from '../../../primitives/error-state';
 import { SettingsTabHeader } from '../settings-tab-header';
@@ -79,9 +80,12 @@ export function ChromeConnectionsTab() {
       />
 
       {connections.isPending ? (
-        <div className="space-y-2">
-          <Skeleton className="h-24 rounded-lg" />
-        </div>
+        // The list's frame: its heading, then one browser's keyline card
+        // (the browser, Access, Tabs).
+        <section className="space-y-3" aria-hidden>
+          <SkeletonText className="text-sm" barClassName="w-36" />
+          <SettingsRowsSkeleton rows={3} />
+        </section>
       ) : connections.isError ? (
         <ErrorState
           size="sm"
@@ -139,9 +143,9 @@ function ChromeEmptyTab() {
           </AlertActions>
         </Alert>
       ) : null}
-      <ChromeMock />
+      <ChromeMock className="sm:-mx-4" />
       {unsupported ? null : (
-        <div className="bg-popover flex flex-col gap-5 rounded-lg border px-4 py-5">
+        <div className="bg-popover border-border/60 flex flex-col gap-5 rounded-xl border px-4 py-5 sm:-mx-4">
           <ChromeConnectSteps state={state} showActions={false} />
         </div>
       )}

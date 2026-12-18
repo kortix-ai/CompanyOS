@@ -40,9 +40,12 @@ export function SettingsTabHeader({
   tab,
   action,
   hideDescription = false,
+  actionInTabs = false,
 }: {
   tab: string;
   action?: React.ReactNode;
+  /** On the settings page: the actions sit on the tab strip's row. */
+  actionInTabs?: boolean;
   /** Title only: a pane whose list explains itself (Personal access keys). */
   hideDescription?: boolean;
 }) {
@@ -81,6 +84,7 @@ export function SettingsTabHeader({
         title={pageTitle}
         description={hideDescription ? undefined : item?.description}
         action={actions}
+        actionInTabs={actionInTabs}
       />
     );
   }

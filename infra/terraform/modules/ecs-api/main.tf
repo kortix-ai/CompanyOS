@@ -698,6 +698,11 @@ resource "aws_ecs_service" "this" {
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
 
+  # A new task answers 503 on its readiness path while it boots and warms.
+  # ECS waits this long before it acts on the load balancer's health, so it
+  # never replaces a task that is still starting (variables.tf).
+  health_check_grace_period_seconds = var.health_check_grace_period_seconds
+
   # The AWS provider refuses to update `capacity_provider_strategy` unless
   # `force_new_deployment` is set ("force_new_deployment should be true when
   # capacity_provider_strategy is being updated"). A service whose strategy

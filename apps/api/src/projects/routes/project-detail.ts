@@ -1,6 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
-import { type SQL, eq, sql } from 'drizzle-orm';
+import { type SQL, and, eq, sql } from 'drizzle-orm';
 import { queueProjectFolderRecheck } from '../../drives/service';
 /** One project: read, detail, and update. */
 import { PROJECT_ACTIONS } from '../../iam';
@@ -28,7 +28,10 @@ import { renameAccountOfSoleProject } from '../lib/workspace-name';
 import { normalizeProjectIcon } from '../lib/project-icon';
 import { normalizeProjectGlyph } from '../lib/project-glyph';
 import { workspaceIdParam } from '../../shared/route-params';
+import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
 import { requestConfigWriter } from '../../middleware/config-writer';
+import { servedManifestGrants } from '../agents/grants';
+import { servedRootTip } from '../config-source/served-root-tip';
 import { heldBodyOf } from '../lib/config-save';
 import { HELD_CHANGE_RESPONSE } from '../lib/held-change-response';
 import type { AppEnv } from '../../types';
@@ -93,7 +96,14 @@ export async function readProjectRecord(c: Context<AppEnv>, projectId: string) {
 
 /** A ref made only of hex characters: git reads it as a commit id when no branch has that name. */
 const COMMIT_ID_SHAPE = /^[0-9a-f]{4,64}$/i;
-const DEFAULT_BRANCH_REFUSAL = 'default_branch must name a branch: a session branch or a commit id cannot be the default branch.';
+const DEFAULT_BRANCH_REFUSAL =
+  'default_branch must name a branch by its name: a session branch, a commit id, HEAD or a full ref name (refs/, heads/, tags/, remotes/) cannot be the default branch.';
+/**
+ * A name git reads as another ref (`rev-parse` tries `refs/<name>`, `refs/tags/<name>`, `refs/remotes/<name>/HEAD`):
+ * `refs/heads/main` or `heads/main` names `main` again, `HEAD` and `<remote>/HEAD` a symbolic ref, `tags/`, `remotes/` no
+ * branch. A save on the plain name would not match it, and would skip the checks a default branch takes.
+ */
+const REF_ALIAS_SHAPE = /^(refs|heads|tags|remotes)\/|(^|\/)HEAD$/;
 
 /** `projects.secret_default_strategy`: how a secret with no strategy of its own is delivered. */
 const SECRET_STRATEGIES = ['runtime', 'egress', 'broker', 'denied'] as const satisfies readonly NonNullable<
@@ -198,7 +208,7 @@ export function registerProjectDetailRoutes(): void {
         params: z.object({ workspaceId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
             name: z.string().optional().openapi({ description: 'New project name.' }),
-            default_branch: z.string().optional().openapi({ description: 'New default branch: a branch name. A session branch or a commit id answers 400 DEFAULT_BRANCH_INVALID.' }),
+            default_branch: z.string().optional().openapi({ description: 'New default branch: a branch name. A session branch, a commit id, HEAD or a full ref name (refs/, heads/, tags/, remotes/) answers 400 DEFAULT_BRANCH_INVALID. A manifest there that gives an agent a Kortix permission the caller does not hold answers 403 grant_exceeds_own_access; a branch that moves during the switch answers 409 served_root_moved.' }),
             manifest_path: z.string().optional().openapi({ description: 'New manifest path. A path that starts with "/", holds "\\", a control character or "..", ends with "/", has an empty or "." segment, or is inside a config folder (agents/, skills/, …) answers 400 manifest_path_invalid. With path_access on, a path in any folder (one with "/") answers the same 400: the root manifest stays at the top of the repository, where Files shows it at /Config/<file>. Changing it needs every manifest write permission: the first one missing answers 403 with that action.' }),
             icon: z.string().optional().openapi({ description: 'Project icon name. null clears it.' }),
             icon_glyph: z.string().optional().openapi({ description: 'Project icon glyph. null clears it.' }),
@@ -262,11 +272,28 @@ export async function patchProjectRecord(c: Context<AppEnv>): Promise<Response> 
     // session. So it is never a session branch (a name with a UUID in it), even one the caller may open, and
     // never a commit id (only hex characters, as `validateSha` takes). The rule needs no session lookup, so the
     // answer does not tell whether a UUID is a session.
-    if (uuidsIn(updates.defaultBranch).length > 0 || COMMIT_ID_SHAPE.test(updates.defaultBranch)) {
+    if (uuidsIn(updates.defaultBranch).length > 0 || COMMIT_ID_SHAPE.test(updates.defaultBranch) || REF_ALIAS_SHAPE.test(updates.defaultBranch)) {
       return c.json({ error: DEFAULT_BRANCH_REFUSAL, code: 'DEFAULT_BRANCH_INVALID' }, 400);
     }
   }
   if (manifest.path) updates.manifestPath = manifest.path;
+  // Another default branch or root path makes another manifest the one every
+  // session runs, and no save of it was compared: the grant ceiling of a
+  // manifest save compares it with the one served now, so the writer gives
+  // no agent more than it holds.
+  // The new branch's tip is read before the comparison and again after the
+  // update (`servedRootTip`): a commit in between puts the old root back.
+  const nextBranch = defaultBranch ? validateRef(defaultBranch) : loaded.row.defaultBranch;
+  const nextPath = manifest.path ?? loaded.row.manifestPath;
+  const rootSwitch = nextBranch !== loaded.row.defaultBranch || nextPath !== loaded.row.manifestPath;
+  const checkedTip = rootSwitch ? await servedRootTip(loaded.row, nextBranch) : null;
+  if (rootSwitch) {
+    const [before, after] = await Promise.all([
+      servedManifestGrants(loaded.row),
+      servedManifestGrants({ ...loaded.row, defaultBranch: nextBranch, manifestPath: nextPath }),
+    ]);
+    await assertNoGrantEscalation(c, loaded.actor, projectId, before, after);
+  }
   if ('secret_default_strategy' in body) {
     const strategy = body.secret_default_strategy;
     if (typeof strategy !== 'string' || !(SECRET_STRATEGIES as readonly string[]).includes(strategy)) {
@@ -349,6 +376,14 @@ export async function patchProjectRecord(c: Context<AppEnv>): Promise<Response> 
   const [row] = await updateProjectRowsReturning(eq(projectsView.projectId, projectId), updates);
 
   if (!row || row.status === 'archived') return c.json({ error: 'Not found' }, 404);
+  if (rootSwitch && (await servedRootTip(row, nextBranch)) !== checkedTip) {
+    // The branch moved after the comparison: its new tip was never compared. Put the old root back, if this write is still the row's.
+    await updateProjectRows(
+      and(eq(projectsView.projectId, projectId), eq(projectsView.defaultBranch, nextBranch), eq(projectsView.manifestPath, nextPath))!,
+      { defaultBranch: loaded.row.defaultBranch, manifestPath: loaded.row.manifestPath, updatedAt: new Date() },
+    );
+    return c.json({ error: `Branch ${nextBranch} moved while the workspace switched to it. The default branch and manifest path did not change: try again.`, code: 'served_root_moved' }, 409);
+  }
   // The default branch decides whether a session's change lands without a
   // person, so it is an input of the level at which the session's box mounts
   // the project folder `/Project` (drives/project-folder.ts). Every box that

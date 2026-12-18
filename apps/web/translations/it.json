@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "Accesso ai segreti non disponibile",
       "unavailableDescription": "La selezione attuale dei segreti rimane invariata.",
-      "useProjectDefault": "Usa il predefinito del workspace",
+      "useProjectDefault": "Usa il predefinito dell’agente",
       "empty": "Nessun segreto disponibile per questo agente.",
-      "loading": "Caricamento dei segreti…"
+      "loading": "Caricamento dei segreti…",
+      "yours": "Tuo"
     },
     "connectors": {
       "unavailableTitle": "Accesso ai connettori non disponibile",
@@ -24288,9 +24289,25 @@
     "resultDerived": "Kortix decide chi può aprire questa cartella.",
     "ownFolder": "La sua cartella",
     "level": {
+      "list": "Può elencare",
       "read": "Può vedere",
       "write": "Può modificare",
-      "manage": "Può condividere"
+      "manage": "Può gestire"
+    },
+    "configLevel": {
+      "list": "Può elencare",
+      "read": "Può vedere e proporre modifiche",
+      "write": "Può modificare e unire senza approvazione",
+      "manage": "Può gestire"
+    },
+    "listed": {
+      "mark": "Può elencare",
+      "hint": "Solo il nome. Richiedi l’accesso dal suo menu.",
+      "title": "Richiedi l’accesso a {name}",
+      "fileDescription": "Vedi il nome di questo file ma non puoi aprirlo. Chiunque lo gestisca può darti l’accesso.",
+      "folderDescription": "Vedi i nomi in questa cartella ma non puoi aprirne il contenuto. Chiunque la gestisca può darti l’accesso.",
+      "requestAccess": "Richiedi accesso",
+      "close": "Chiudi"
     },
     "addAccess": "Aggiungi un agente",
     "notGrantable": "Questa cartella tiene insieme la struttura e non può essere condivisa. Condividi una cartella al suo interno.",
@@ -24393,7 +24410,7 @@
       "addPeopleAgents": "Aggiungi persone, team o agenti",
       "addPeople": "Aggiungi persone o team",
       "resultSpecific": "{count, plural, one {I responsabili del workspace e l’elemento scelto possono aprire questa cartella.} other {I responsabili del workspace e i # elementi scelti possono aprire questa cartella.}}",
-      "viewOnly": "Solo chi può condividere questo elemento può cambiare chi ha accesso.",
+      "viewOnly": "Solo chi può gestire questo elemento può cambiare chi ha accesso.",
       "noAccess": "Nessun accesso",
       "everyone": "Tutti nel workspace",
       "everyoneAgentsMeta": "Solo gli agenti che ogni persona può usare",
@@ -24408,14 +24425,15 @@
       "panelConfigDescription": "Persone, team e agenti con accesso raggiungono questo elemento e tutto il suo contenuto. Tutti nel workspace ricevono il livello di accesso generale.",
       "panelDescription": "Persone, team e agenti con accesso ricevono questa cartella e tutto il suo contenuto.",
       "agentsLevel": {
-        "read": "Può vedere gli agenti che usa",
-        "write": "Può modificare gli agenti che usa",
-        "manage": "Può condividere gli agenti che usa"
+        "list": "Può elencare gli agenti che usa",
+        "read": "Può vedere gli agenti che usa e proporre modifiche",
+        "write": "Può modificare gli agenti che usa e unire senza approvazione",
+        "manage": "Può gestire gli agenti che usa"
       },
       "titleAgentUsers": "Chiunque possa usare {agent}: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Solo chi può condividere questo elemento può cambiare chi ha accesso.",
+      "share_needs_manage": "Solo chi può gestire questo elemento può cambiare chi ha accesso.",
       "level_insufficient": "Il tuo accesso qui non consente questa modifica.",
       "principal_not_accepted": "Non è possibile condividerlo con questo tipo di membro.",
       "session_cannot_share": "Una sessione non può cambiare chi ha accesso. Cambialo qui, in File.",
@@ -31152,6 +31170,8 @@
     "pendingDescription": "Può richiedere un minuto. Riprova.",
     "canceledTitle": "La tua prova non è iniziata",
     "canceledDescription": "Non è stato addebitato nulla. Avvia la prova gratuita di 7 giorni quando vuoi.",
+    "resumingTitle": "Apertura della prova gratuita",
+    "resumingDescription": "Oggi non viene addebitato nulla.",
     "startAction": "Inizia la prova gratuita",
     "retryAction": "Riprova",
     "offerTitle": "Inizia la tua prova gratuita di {days} giorni",
@@ -31233,12 +31253,13 @@
     "roleHidden": "Visibile agli amministratori",
     "noIdentity": "Kortix crea l'identità di questo agente alla sua prima sessione.",
     "defaultRole": "Predefinito per gli agenti",
+    "defaultRoleBlurb": "Ogni azione che un agente può avere. Scegli un ruolo per restringerla.",
     "roleSaved": "Ruolo di {agent} salvato.",
     "roleFailed": "Impossibile salvare il ruolo.",
-    "legacyTitle": "Limite in kortix.yaml",
-    "legacyDescription": "{count, plural, one {kortix.yaml consente a questo agente # azione Kortix.} other {kortix.yaml consente a questo agente # azioni Kortix.}} Le azioni elencate vengono eseguite. Tutte le altre sono bloccate.",
-    "legacyListLabel": "Azioni elencate",
-    "legacyListHelp": "Kortix applica questo elenco a ogni chiamata e a ogni git push: un'azione fuori elenco viene rifiutata, qualunque cosa consentano il ruolo e le regole. Modificalo in kortix.yaml.",
+    "legacyTitle": "Azioni di Kortix consentite",
+    "legacyDescription": "{count, plural, one {# azione di Kortix è consentita.} other {# azioni di Kortix sono consentite.}} Ogni altra è bloccata.",
+    "legacyListLabel": "Azioni consentite",
+    "legacyListHelp": "Kortix lo applica a ogni chiamata e a ogni git push: un'azione non consentita qui viene rifiutata, qualunque cosa consentano il ruolo e le altre regole. Modificalo nel file dell'agente.",
     "kortixOff": "Kortix è disattivato per {agent}.",
     "limitedNote": "Limitato da kortix.yaml",
     "dialogTitle": "Ruolo di {agent}",
@@ -31252,9 +31273,9 @@
     "sectionTitle": "Kortix",
     "kortixOn": "Attivo",
     "kortixOffShort": "Disattivo",
-    "builtInAgentsIntro": "Ogni agente ha questo connettore. Scegli qui le regole di ogni agente. Attiva o disattiva l'API Kortix nella pagina Connettori di ogni agente.",
+    "builtInAgentsIntro": "Ogni agente ha questo connettore. Scegli qui le regole di ogni agente. Consenti o blocca l'API di Kortix di ogni agente nella pagina dell'agente.",
     "kortixApi": "API Kortix",
-    "kortixApiHelp": "Disattivato: {agent} non può usare Kortix in alcun modo, né via CLI, MCP o API.",
+    "kortixApiHelp": "La regola per ogni azione di Kortix. Blocca: {agent} non può usare Kortix in alcun modo, né dalla CLI, né da MCP, né dall'API. Il suo ruolo limita ciò che Consenti raggiunge.",
     "rulesTitle": "Regole",
     "rulesDescription": "Cosa viene eseguito, cosa chiede prima e cosa è bloccato.",
     "configureSelf": "Configurare sé stesso",
@@ -31515,9 +31536,6 @@
     "none": "Nessuno dei tuoi file",
     "choose": "Scegli file…",
     "picked": "{count} scelti",
-    "chipAll": "I tuoi file: tutti",
-    "chipNone": "I tuoi file: nessuno",
-    "chipPicked": "I tuoi file: {count} scelti",
     "pickerTitle": "Scegli i tuoi file",
     "pickerSessionDescription": "Questa sessione vede solo ciò che scegli. Memory resta sempre.",
     "pickerAgentDescription": "Le sessioni che avvii con {agent} vedono solo ciò che scegli. Memory resta sempre.",
@@ -31536,7 +31554,12 @@
     "retry": "Riprova",
     "sectionTitle": "Le tue sessioni",
     "rowHelp": "Il tuo predefinito per le sessioni che avvii. Memory resta sempre.",
-    "savedToast": "Predefinito salvato"
+    "savedToast": "Predefinito salvato",
+    "rowDescription": "Quali dei tuoi file vede questa sessione. Fisso quando la sessione parte. Memory resta sempre.",
+    "noneHint": "Solo la vista propria dell’agente",
+    "allHint": "Tutto nella tua cartella",
+    "chooseHint": "Solo i file e le cartelle che scegli",
+    "resetDefault": "Ripristina il predefinito dell’agente"
   },
   "grantRequests": {
     "title": "{count, plural, one {# richiesta di accesso} other {# richieste di accesso}}",

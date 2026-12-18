@@ -13,15 +13,18 @@
  * each area folder of `/Config`, the access view of each area folder and of
  * a path below it, a file read in each area, the project raw read and the config
  * versions (what `kortix config pull` reads), a save of a file in each area
- * (saved, a suggestion, or refused), and a share of a path in each area. Each answer is the same, but the two differences Design B
- * names for day one, each asserted:
+ * (saved, a suggestion, or refused), and a share of a path in each area. Each answer is the same, but the differences Design B
+ * and AD82 name for day one, each asserted:
  * - (a) a custom role that holds a write action without `project.file.read`
  *   (WRITER): the live rule writes through the routes, but the tree shows
  *   nothing; stored, the role's row gives write and the tree shows it;
  * - (b) workspace owners and admins on `/Config` itself, `/Config/skills` and
  *   the rest of `/Config`: the live rule gives write plus share; stored,
  *   manage (AD43). The Files root lists `/Config` at manage in both: the
- *   owner term of the root (AD81) holds for the live rule too.
+ *   owner term of the root (AD81) holds for the live rule too;
+ * - (c) everyone in the workspace lists `/Config` ("Can list", AD82): a
+ *   person who opens less than all of it sees the other names at `list`, and
+ *   a read or a save there answers 403 with the request to send.
  *
  * Principals: the account owner (OWNER), an account admin (ADMIN), a project
  * manager (MANAGER), a project member (PLAIN), a custom role that reads files
@@ -29,7 +32,7 @@
  * (WRITER), READER's role held through a team (GROUPED), a service account
  * whose role reads files and writes skills (SA: it keeps the live rule), and
  * My Kortix started by OWNER (BORROWED: a session that acts as its person,
- * capped at read, AD26). Every fixture is synthetic.
+ * at its person's level, AD85). Every fixture is synthetic.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
@@ -157,7 +160,7 @@ async function answersOf(w: Workspace, as: Workspace, who: Who): Promise<Cell[]>
   return out;
 }
 
-describe('day one: stored general access answers as the live role rule, but the two differences Design B names', () => {
+describe('day one: stored general access answers as the live role rule, but the differences Design B and AD82 name', () => {
   const answers = new Map<Who, Cell[]>();
   let live: Awaited<ReturnType<typeof dayOne>>;
   let stored: Awaited<ReturnType<typeof dayOne>>;
@@ -177,10 +180,13 @@ describe('day one: stored general access answers as the live role rule, but the 
     stored = await dayOne(false);
   });
 
-  test('the switch stored general access: everyone reads /Config/agents; each role that gets more than that has its row (the system Manager role, READER, WRITER and GROUPED roles)', async () => {
+  test('the switch stored general access: everyone lists /Config and reads /Config/agents; each role that gets more than that has its row (the system Manager role, READER, WRITER and GROUPED roles)', async () => {
     const rows = await generalRows(stored.w);
-    // Everyone in the workspace: read on /Config/agents only (a plain member opens nothing in /Config/skills or /Config).
-    expect(rows.filter((r) => r.who === 'workspace')).toEqual([{ who: 'workspace', path: '/Config/agents', level: 'read', source: 'seed' }]);
+    // Everyone in the workspace: "Can list" on /Config (AD82) and read on /Config/agents only (a plain member opens nothing in /Config/skills or /Config).
+    expect(rows.filter((r) => r.who === 'workspace')).toEqual([
+      { who: 'workspace', path: '/Config', level: 'list', source: 'seed' },
+      { who: 'workspace', path: '/Config/agents', level: 'read', source: 'seed' },
+    ]);
     // The system Manager role: write on all of /Config (one row on the root, AD81), manage on /Config/agents (it writes agents).
     expect(rows.filter((r) => r.who === 'role:manager').map((r) => [r.path, r.level])).toEqual([
       ['/Config', 'write'],
@@ -214,7 +220,8 @@ describe('day one: stored general access answers as the live role rule, but the 
   test('the matrix is not vacuous: a plain member reads /Config/agents only and suggests there; the owner saves everywhere; a session never shares', () => {
     const at = (who: Who, surface: string) => answers.get(who)?.find(([s]) => s === surface)?.[1];
     expect(at('PLAIN', 'access /Config/agents')).toEqual([200, 'read', true]);
-    expect(at('PLAIN', 'read /Config/kortix.yaml')).toBe(404);
+    // AD82: a plain member sees kortix.yaml by name ("Can list"), so the read says how to ask.
+    expect(at('PLAIN', 'read /Config/kortix.yaml')).toBe(403);
     expect(at('PLAIN', 'save agents')).toEqual([202, 'held', null]);
     expect(at('READER', 'read /Config/kortix.yaml')).toBe(200);
     expect(at('OWNER', 'save config')).toEqual([200, 'applied', null]);
@@ -236,7 +243,8 @@ type Difference = { surface: string; live: unknown; stored: unknown };
  */
 const ownerOrAdminManages = (workflows: boolean, surfaces: 'tree' | 'tree and access' = 'tree and access'): Difference[] => {
   const config = (level: string, agents: string) =>
-    ['/Config/agents', '/Config/kortix.yaml', '/Config/skills', ...(workflows ? ['/Config/workflows'] : [])].map((p) => `${p}:${p === '/Config/agents' ? agents : level}`);
+    // `/Config/connectors`: the switch moved the root's connector into `connectors/<slug>/connector.yaml` (AD91).
+    ['/Config/agents', '/Config/connectors', '/Config/kortix.yaml', '/Config/skills', ...(workflows ? ['/Config/workflows'] : [])].map((p) => `${p}:${p === '/Config/agents' ? agents : level}`);
   const tree: Difference[] = [
     ...(surfaces === 'tree' ? [{ surface: 'tree /', live: [200, ['/Config:write']], stored: [200, ['/Config:manage']] }] : []),
     { surface: 'tree /Config/skills', live: [200, ['/Config/skills/triage:write']], stored: [200, ['/Config/skills/triage:manage']] },
@@ -250,17 +258,38 @@ const ownerOrAdminManages = (workflows: boolean, surfaces: 'tree' | 'tree and ac
 };
 
 /**
+ * Difference (c), AD82: everyone in the workspace lists `/Config` ("Can
+ * list"). A person who opens less than all of it sees the other names at
+ * `list`: the Files root lists `/Config` at list (live: none, a folder on
+ * the way to `/Config/agents`), a read there answers 403 (live: 404), and a
+ * save of a file that exists there answers 403 `list_only` with the request
+ * to send. `skills`: the person opens nothing in `/Config/skills` (the
+ * listing and the save of `skills/triage/SKILL.md`). A save of a new file
+ * (`save config`) answers as before: no name is listed there.
+ */
+const listedConfig = {
+  root: { surface: 'tree /', live: [200, ['/Config:none']], stored: [200, ['/Config:list']] },
+  skillsTree: { surface: 'tree /Config/skills', live: [404, []], stored: [200, ['/Config/skills/triage:list']] },
+  readSkill: { surface: 'read /Config/skills/triage/SKILL.md', live: 404, stored: 403 },
+  readRoot: { surface: 'read /Config/kortix.yaml', live: 404, stored: 403 },
+  save: (area: 'skills') => ({ surface: `save ${area}`, live: [403, 403, 'project_role_insufficient'], stored: [403, null, 'list_only'] }),
+};
+
+/**
  * The answers stored general access changes on day one (Design B), by
  * principal; every other answer equals the live rule's.
+ * - PLAIN: difference (c) only. It reads `/Config/agents` (everyone's
+ *   read), and lists the rest of `/Config`, the folder of each resource
+ *   collection (`/Config/connectors`, AD91) included.
  * - OWNER, ADMIN: difference (b).
  * - BORROWED (OWNER's My Kortix): (b) in the tree it lists as its person;
- *   its own level stays capped at read (AD26), so the access view, the
- *   saves and the shares do not change.
+ *   the access view, the saves and the shares do not change (it saves at
+ *   OWNER's level both ways, AD85, and a session never shares).
  * - WRITER: difference (a). The live rule shows `/Config` nothing but
  *   everyone's read on `/Config/agents`, and the skill read and save fail the read
  *   gate (no `project.file.read`); stored, its role's row gives manage on
  *   `/Config/agents` and write on `/Config/skills`, and the tree, the read and the save
- *   follow it. The Files root lists `/Config` at none in both.
+ *   follow it. Difference (c) for the rest of `/Config`.
  * - READER, GROUPED: none. Their role reads every area, so its row is one
  *   `/Config` read: the root answers read, as the live rule does.
  */
@@ -268,10 +297,20 @@ const DAY_ONE_DIFFERENCES: Partial<Record<Who, Difference[]>> = {
   OWNER: ownerOrAdminManages(false),
   ADMIN: ownerOrAdminManages(true),
   BORROWED: ownerOrAdminManages(true, 'tree'),
+  PLAIN: [
+    listedConfig.root,
+    listedConfig.skillsTree,
+    { surface: 'tree /Config', live: [200, ['/Config/agents:read']], stored: [200, ['/Config/agents:read', '/Config/connectors:list', '/Config/kortix.yaml:list', '/Config/skills:list', '/Config/workflows:list']] },
+    listedConfig.readSkill,
+    listedConfig.readRoot,
+    listedConfig.save('skills'),
+  ],
   WRITER: [
+    listedConfig.root,
     { surface: 'tree /Config/skills', live: [404, []], stored: [200, ['/Config/skills/triage:write']] },
-    { surface: 'tree /Config', live: [200, ['/Config/agents:read']], stored: [200, ['/Config/agents:manage', '/Config/skills:write']] },
+    { surface: 'tree /Config', live: [200, ['/Config/agents:read']], stored: [200, ['/Config/agents:manage', '/Config/connectors:list', '/Config/kortix.yaml:list', '/Config/skills:write', '/Config/workflows:list']] },
     { surface: 'read /Config/skills/triage/SKILL.md', live: 404, stored: 200 },
+    listedConfig.readRoot,
     { surface: 'save skills', live: [403, 403, 'project_role_insufficient'], stored: [200, 'applied', null] },
   ],
 };

@@ -19,8 +19,10 @@ import {
   withGoalFolder,
   withOwnMemory,
   withinScope,
+  withoutAgentViewScope,
   type RecordedDriveCopies,
 } from './own-files';
+import { renderDriveNotes, type SessionDriveView } from './service';
 
 const OWN = '/Users/ana';
 const grants: FolderGrant[] = [
@@ -44,6 +46,17 @@ describe('the stored scope', () => {
     expect(sessionFileScope({ file_scope: fileScopeMetadata([], 'session') })).toEqual([]);
     expect(sessionFileScope({ file_scope: { paths: ['b.md', 'a.md', 7, '../x'], from: 'default' } })).toEqual(['a.md', 'b.md']);
     expect(sessionFileScope({ file_scope: 'all' })).toBeNull();
+  });
+
+  test("AD84: My Kortix drops only the rule's agent-view scope; a chosen scope stays", () => {
+    const rule: Record<string, unknown> = { file_scope: fileScopeMetadata([], 'agent_view'), other: 1 };
+    expect(sessionFileScope(rule)).toEqual([]);
+    expect(withoutAgentViewScope(rule)).toEqual({ other: 1 });
+    for (const from of ['session', 'default', 'parent'] as const) {
+      const chosen: Record<string, unknown> = { file_scope: fileScopeMetadata([], from) };
+      expect(withoutAgentViewScope(chosen)).toBe(chosen);
+    }
+    expect(withoutAgentViewScope(undefined)).toBeUndefined();
   });
 
   test('a session started from inside another sees no more than it', () => {
@@ -171,5 +184,36 @@ describe('what a box reaches through its copies', () => {
     expect(recordedDriveCopies({ driveCopies: { ...copies, files: [] } })).toBeNull();
     expect(recordedDriveCopies({ driveCopies: 'x' })).toBeNull();
     expect(recordedDriveCopies(null)).toBeNull();
+  });
+});
+
+// Dev 2026-12-17: a session with none of the person's files mounts only their
+// Memory folder, at /drives/me/Memory. The notes file called it "a shared
+// Drive: everyone who may use this agent sees it" and said nothing about
+// where the user's memory goes.
+describe('the notes file names a pick of the person’s own folder as theirs', () => {
+  const pick = (rel: string): SessionDriveView =>
+    ({ mountPath: `/drives/me/${rel}`, subdir: `${OWN}/${rel}`, role: 'drive', viaPerson: true, readOnly: false }) as SessionDriveView;
+  const shared = { mountPath: '/drives/company', subdir: '/Company', role: 'drive', readOnly: false } as SessionDriveView;
+
+  test('none of their files: Memory is the user’s own, private, and where the user’s memory goes', () => {
+    const text = renderDriveNotes([pick('Memory')], []);
+    expect(text).toContain(`| /drives/me/Memory | ${OWN}/Memory (in the user’s own folder: only the user sees it) | read-write |`);
+    expect(text).not.toContain('a shared Drive');
+    expect(text).toContain('/drives/me holds only what the user gave this session from their own folder: only the user sees it.');
+    expect(text).toContain('Keep what you learn about the user in /drives/me/Memory/ (load the kortix-user-memory skill).');
+  });
+
+  test('picked folders beside a shared Drive: each pick is theirs, the shared Drive stays shared', () => {
+    const text = renderDriveNotes([pick('Memory'), pick('notes'), shared], []);
+    expect(text).toContain(`| /drives/me/notes | ${OWN}/notes (in the user’s own folder: only the user sees it) | read-write |`);
+    expect(text).toContain('| /drives/company | /Company (a shared Drive: everyone who may use this agent sees it) | read-write |');
+    expect(text).toContain('A shared Drive is seen by everyone who may use this agent.');
+  });
+
+  test('a pick read-only in a private channel’s thread says so', () => {
+    const text = renderDriveNotes([{ ...pick('Memory'), readOnly: true }], [], null, [], { privateChannel: true });
+    expect(text).toContain('read-only in this thread: this thread is in a private channel');
+    expect(text).not.toContain('Keep what you learn about the user');
   });
 });

@@ -51,9 +51,11 @@ test('flag off: a person without the action saves an agent with * → 403, nothi
   const editor = await world.personToken(world.EDITOR);
   const before = world.tip('main');
   const res = await save(editor, { kortix_permissions: '*' });
-  const body = (await res.json()) as { action?: string };
+  const body = (await res.json()) as { action?: string; code?: string };
   expect(res.status, JSON.stringify(body)).toBe(403);
-  expect(body.action).toBe('project.config.automerge');
+  // A person gives an agent only what they hold (iam/agent-grant-ceiling.ts), named in its workspace spelling.
+  expect(body.code).toBe('grant_exceeds_own_access');
+  expect(body.action).toBe('workspace.config.automerge');
   expect(world.tip('main')).toBe(before);
   expect(manifestOnMain().agents.reviewer!.kortix_permissions).toEqual(['project.gitops.push']);
   expect(await readBack(editor)).toEqual(['project.gitops.push']);
@@ -80,7 +82,7 @@ test('flag off: a person without the action merges a change request that gives i
   expect(manifestOnMain().agents.reviewer!.kortix_permissions).toContain('project.config.automerge');
 });
 
-test('flag off: the manager, who holds the action, saves an agent with * → 200', async () => {
+test('flag off: the manager, who holds the action, gives it → 200; * needs every agent action: the manager → 403, the owner → 200', async () => {
   const manager = await world.personToken(world.MANAGER);
   // Back to push only first: taking the action away needs nothing.
   const editor = await world.personToken(world.EDITOR);
@@ -88,7 +90,21 @@ test('flag off: the manager, who holds the action, saves an agent with * → 200
   expect(back.status, await back.clone().text()).toBe(200);
   expect(await readBack(manager)).toEqual(['project.gitops.push']);
 
-  const res = await save(manager, { kortix_permissions: '*' });
+  const given = await save(manager, { kortix_permissions: ['project.gitops.push', 'project.config.automerge'] });
+  expect(given.status, await given.clone().text()).toBe(200);
+  expect(await readBack(manager)).toEqual(['project.gitops.push', 'project.config.automerge']);
+
+  // `*` gives every action of the agent ceiling (iam/agent-grant-ceiling.ts): a workspace manager lacks the account's.
+  const before = world.tip('main');
+  const wide = await save(manager, { kortix_permissions: '*' });
+  const refusal = (await wide.json()) as { action?: string; code?: string };
+  expect(wide.status, JSON.stringify(refusal)).toBe(403);
+  expect(refusal.code).toBe('grant_exceeds_own_access');
+  expect(refusal.action).toBe('workspace.account.write');
+  expect(world.tip('main')).toBe(before);
+
+  const owner = await world.personToken(world.OWNER);
+  const res = await save(owner, { kortix_permissions: '*' });
   expect(res.status, await res.clone().text()).toBe(200);
   expect(manifestOnMain().agents.reviewer!.kortix_permissions).toBe('*');
   // The read view writes `*` as `all`.

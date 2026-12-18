@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2117,
-  "aliases": 844,
+  "count": 2119,
+  "aliases": 845,
   "routes": [
     {
       "method": "GET",
@@ -4655,6 +4655,11 @@
     },
     {
       "method": "POST",
+      "path": "/v1/projects/:workspaceId/oauth/:provider/complete",
+      "aliasOf": "/v1/workspaces/:workspaceId/oauth/:provider/complete"
+    },
+    {
+      "method": "POST",
       "path": "/v1/projects/:workspaceId/oauth/:provider/poll",
       "aliasOf": "/v1/workspaces/:workspaceId/oauth/:provider/poll"
     },
@@ -8310,6 +8315,10 @@
     {
       "method": "DELETE",
       "path": "/v1/workspaces/:workspaceId/oauth/:provider"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/oauth/:provider/complete"
     },
     {
       "method": "POST",

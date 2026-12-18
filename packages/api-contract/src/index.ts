@@ -104,6 +104,8 @@ export const FeatureFlagMapSchema = z.object({
   artifact_feature_flag: z.boolean(),
   /** Canvas: the canvas artifact type, its editor, its ops API, `kortix canvas` and the kortix-canvas skill. Off by default. */
   canvas: z.boolean(),
+  /** Google AI Ultra plan sign-in: a member connects a personal Google AI Ultra plan for Gemini models, without a Gemini API key. Off by default; available only where the deployment has its Google OAuth client. */
+  google_ai_ultra: z.boolean(),
   /** Review reminders and the stale dismiss of waiting change requests. Off by default. */
   review_automation: z.boolean(),
 });

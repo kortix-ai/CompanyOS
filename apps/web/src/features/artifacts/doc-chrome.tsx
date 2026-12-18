@@ -41,6 +41,7 @@ import {
   XIcon,
   type Icon,
 } from '@phosphor-icons/react';
+import { type DocMode } from '@kortix/ui/markdown/doc-editor/doc-mode';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
@@ -50,7 +51,6 @@ import { clearFind, readFind, replaceAll, replaceCurrent, setFind, stepFind } fr
 import type { DocTab } from './doc-tabs';
 import { BAR_GLYPH, FLOATING_BAR } from './floating-bar';
 
-export type DocMode = 'editing' | 'viewing';
 export type DocZoom = number | 'fit';
 
 export const ZOOM_STEPS = [0.5, 0.75, 0.9, 1, 1.25, 1.5, 2] as const;

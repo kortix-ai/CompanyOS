@@ -165,22 +165,6 @@ export function runsOfBot(runs: readonly BotRun[] | undefined, botId: string): B
   return groupRunsByBot((runs ?? []).filter((run) => run.bot_id === botId))[0]?.runs ?? [];
 }
 
-/** Steps done out of all, for "2 of 5". Null when the session wrote no plan. */
-export function runProgress(run: Pick<BotRun, 'status' | 'steps'>): { done: number; total: number } | null {
-  const steps = run.steps ?? [];
-  if (steps.length === 0) return null;
-  // A finished task counts every step done; a running or failed one counts what its session marked done.
-  const done = run.status === 'done' ? steps.length : steps.filter((step) => step.status === 'completed').length;
-  return { done, total: steps.length };
-}
-
-/** How long a session has worked, in whole minutes (at least 0). */
-export function elapsedMinutes(since: string, now: number): number {
-  const start = Date.parse(since);
-  if (!Number.isFinite(start)) return 0;
-  return Math.max(0, Math.floor((now - start) / 60_000));
-}
-
 /** The second line of a Bot row: the last message ("You: " before the caller's own), else the description, else null. */
 export function botRowPreview(
   bot: Pick<Bot, 'description'> & { last_message?: Bot['last_message'] },

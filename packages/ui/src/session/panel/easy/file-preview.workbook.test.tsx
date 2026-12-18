@@ -26,13 +26,16 @@ mock.module('@kortix/sdk', () => ({
     writes.push({ path, bytes: [...new Uint8Array(await content.arrayBuffer())] });
     return { path, bytes: content.size };
   },
+  // FilePreview's own `useFileContent` shares the open file's query with the Reader below. When its options
+  // were the query's last, Save's re-read ran its query function: the real read, with no runtime URL in a test.
+  readFile: async () => nextRead(),
 }));
 const { useFileSource } = await import('../../../files/viewer/file-source');
-const handed: Array<{ filePath: string; editWorkbook?: boolean; save?: (path: string, file: File) => Promise<unknown> }> = [];
+const handed: Array<{ filePath: string; editWorkbook?: boolean; readOnly?: boolean; save?: (path: string, file: File) => Promise<unknown> }> = [];
 const realRenderer = await import('../../../files/viewer/file-content-renderer');
 mock.module('../../../files/viewer/file-content-renderer', () => ({
   ...realRenderer,
-  FileContentRenderer: (props: { filePath: string; editWorkbook?: boolean }) => {
+  FileContentRenderer: (props: { filePath: string; editWorkbook?: boolean; readOnly?: boolean }) => {
     handed.push({ ...props, save: useFileSource().save });
     return null;
   },
@@ -70,7 +73,7 @@ function Reader({ onState }: { onState: (state: { text?: string; bytes?: string;
   return null;
 }
 
-async function open(flag: boolean | undefined) {
+async function open(flag: boolean | undefined, owner?: { projectId: string; sessionId: string }) {
   flags.artifact_feature_flag = flag;
   handed.length = 0;
   let view: ReturnType<typeof create> | null = null;
@@ -81,6 +84,7 @@ async function open(flag: boolean | undefined) {
           path="/workspace/out/budget.xlsx"
           name="budget.xlsx"
           shareContext={{ projectId: 'p1', sessionId: 's1' }}
+          owner={owner}
           onClose={() => {}}
         />
       </QueryClientProvider>,
@@ -133,6 +137,13 @@ describe('session panel file preview', () => {
       await expect(save(PATH, new File([new Uint8Array([80, 75, 3, 4])], 'budget.xlsx'))).rejects.toThrow('read failed');
     });
     await close();
+  });
+
+  test("another session's file opens read-only, never in the workbook editor, even with the flag on", async () => {
+    const opened = await open(true, { projectId: 'p1', sessionId: 's2' });
+    expect(opened).toMatchObject({ readOnly: true, editWorkbook: false });
+    expect(opened?.save).toBeUndefined();
+    expect(await open(true)).toMatchObject({ readOnly: false, editWorkbook: true });
   });
 
   test('flag off: the plain live source, which saves nothing', async () => {

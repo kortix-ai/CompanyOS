@@ -87,7 +87,7 @@ export function AgentGeneral({
 }) {
   const t = useTranslations('agentSettings.general');
   const tSimple = useTranslations('sessionSimple');
-  // `simple_workspace`: My Kortix's page says what My Kortix is, in plain words.
+  // `simple_workspace`: My Kortix's page says what My Kortix is, in plain words, as its one description.
   const simpleWorkspace = useFeatureFlag(projectId, 'simple_workspace').enabled;
   const explainMyKortix = builtin && simpleWorkspace && isMyKortixAgentName(agent.name);
   const description = editor.oc.description ?? block.behavior?.description ?? agent.description ?? '';
@@ -100,7 +100,7 @@ export function AgentGeneral({
           slug={agent.name}
           name={name}
           nameValue={draftTitle(block) ?? name}
-          description={description}
+          description={explainMyKortix ? tSimple('myKortixExplained') : description}
           color={color}
           builtin={builtin}
           meta={meta}
@@ -110,10 +110,8 @@ export function AgentGeneral({
           onColor={(next) => editor.setOc('color', next)}
         />
 
-        {builtin ? (
-          <p className="text-muted-foreground text-sm text-pretty">
-            {explainMyKortix ? tSimple('myKortixExplained') : t('builtinNote', { name })}
-          </p>
+        {explainMyKortix ? null : builtin ? (
+          <p className="text-muted-foreground text-sm text-pretty">{t('builtinNote', { name })}</p>
         ) : (
           // A link to the old Workspace row (`?tab=workspace`) scrolls to the environment row.
           <OverviewSettings

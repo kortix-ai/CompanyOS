@@ -976,7 +976,7 @@ export class PiRuntime {
             ),
             { reserveMessageId: () => this.adapter!.reserveMessageId(), turnId: () => this.turnParent },
           ),
-          () => this.cfg.piNoProgressMs,
+          () => this.cfg.piModelSilenceMs,
           {
             callStarted: () => {
               this.modelCallsInFlight += 1
@@ -2728,7 +2728,7 @@ export class PiRuntime {
           ),
           { reserveMessageId: () => adapter.reserveMessageId(), turnId: () => messageId, threadId: child.id },
         ),
-        () => this.cfg.piNoProgressMs,
+        () => this.cfg.piModelSilenceMs,
       ),
       toolExecution: 'sequential',
       initialState: {

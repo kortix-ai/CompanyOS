@@ -285,9 +285,12 @@ const DIFF_STALE_MS = 10_000;
  *
  * A cached record (a detail, or a list row of any age) gives the `head_ref`:
  * a git change request never becomes held, so its diff reads alone and pairs
- * no revision. With no cached record, `headRef` (the caller's Review item
- * carries it) gives it instead. A held change, or one with neither, reads its
- * record first. A refetch of this query reads both again, as one pair.
+ * no revision. With no cached record, a git `headRef` (the caller's Review
+ * item carries it) gives it instead: the diff starts at once, beside the
+ * record read, which joins the pane's own detail query (one request). A failed
+ * record read still fails the diff, as when the record was read first. A held
+ * change, or one with neither, reads its record first. A refetch of this query
+ * reads both again, as one pair.
  */
 async function readDiffWithRevision(
   qc: QueryClient,
@@ -298,7 +301,18 @@ async function readDiffWithRevision(
   const cached =
     qc.getQueryData<ChangeRequestDetailResponse>(changeRequestKeys.detail(projectId, crId))?.change_request ??
     cachedChangeRequest(qc, projectId, crId)?.data.change_request;
-  return fetchChangeRequestDiffWithRevision(projectId, crId, cached ? cached.head_ref : headRef);
+  if (cached || !headRef || headRef.startsWith('held:')) {
+    return fetchChangeRequestDiffWithRevision(projectId, crId, cached?.head_ref);
+  }
+  const [read] = await Promise.all([
+    fetchChangeRequestDiffWithRevision(projectId, crId, headRef),
+    qc.fetchQuery({
+      queryKey: changeRequestKeys.detail(projectId, crId),
+      queryFn: () => fetchChangeRequest(projectId, crId),
+      staleTime: 5_000,
+    }),
+  ]);
+  return read;
 }
 
 /**

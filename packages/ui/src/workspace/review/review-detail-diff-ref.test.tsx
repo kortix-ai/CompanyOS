@@ -93,6 +93,8 @@ const calls: string[] = [];
 let record = recordOf('session/footer');
 /** What the diff route answers. */
 let diffStatus = 200;
+/** What a read of the change request answers. */
+let detailStatus = 200;
 /** Change request reads wait on this until the test calls `release()`. */
 let release: () => void = () => {};
 let held: Promise<void> = Promise.resolve();
@@ -114,7 +116,9 @@ configureKortix({
     if (path === 'cr-1/merge-preview') return Response.json(PREVIEW);
     if (path === 'change-requests/cr-1') {
       await held;
-      return Response.json({ change_request: record });
+      return detailStatus === 200
+        ? Response.json({ change_request: record })
+        : Response.json({ error: 'Internal error' }, { status: detailStatus });
     }
     return Response.json({});
   },
@@ -143,6 +147,7 @@ beforeEach(() => {
   calls.length = 0;
   record = recordOf('session/footer');
   diffStatus = 200;
+  detailStatus = 200;
   held = new Promise((resolve) => {
     release = resolve;
   });
@@ -188,6 +193,15 @@ async function mount(headRef: string) {
 
 const count = (path: string) => calls.filter((c) => c === `GET ${path}`).length;
 const text = () => host?.textContent ?? '';
+/** The text the patch preview paints: Pierre draws it in each `diffs-container` shadow root. */
+const patchText = () =>
+  [...(host?.querySelectorAll('diffs-container') ?? [])].map((c) => c.shadowRoot?.textContent ?? '').join('\n');
+/** Pierre highlights the patch asynchronously: wait until it paints `line`. */
+async function patchShows(line: string) {
+  const deadline = Date.now() + 3_000;
+  while (!patchText().includes(line) && Date.now() < deadline) await settle();
+  return patchText();
+}
 const diffEntry = () =>
   client.getQueryData<{ diff: unknown; revision?: number }>(changeRequestKeys.diff('p1', 'cr-1'));
 
@@ -198,7 +212,8 @@ describe('a cold Review pane for a change', () => {
     expect(count('change-requests/cr-1')).toBe(1);
     expect(count('cr-1/diff')).toBe(1);
     expect(count('cr-1/merge-preview')).toBe(1);
-    expect(text()).toContain('footer-links.tsx');
+    // The diff answers with that record read, which it joined: a failed one fails it.
+    expect(text()).not.toContain('footer-links.tsx');
 
     release();
     await settle();
@@ -208,9 +223,24 @@ describe('a cold Review pane for a change', () => {
     // The file list and the counts both come from that diff (the item itself reports no files).
     expect(text()).toContain('footer-links.tsx');
     expect(text()).toContain('1 file+2−1');
-    // The merge control stays; the patch the preview renders is the one read.
+    // The patch preview renders the lines that diff read; the merge control stays.
+    const patch = await patchShows('second line');
+    expect(patch).toContain('old footer');
+    expect(patch).toContain('new footer');
+    expect(patch).toContain('second line');
     expect(text()).toContain('Merge it');
     expect(diffEntry()).toEqual({ diff: DIFF });
+  });
+
+  test('a git change whose record read fails: the diff fails with it and the pane shows no files', async () => {
+    detailStatus = 500;
+    await mount('session/footer');
+    release();
+    await settle();
+    expect(count('change-requests/cr-1')).toBe(1);
+    expect(client.getQueryState(changeRequestKeys.diff('p1', 'cr-1'))?.status).toBe('error');
+    expect(text()).not.toContain('footer-links.tsx');
+    expect(patchText()).toBe('');
   });
 
   test('a suggestion: its record is read before the diff, and the diff pairs that revision', async () => {
@@ -243,6 +273,7 @@ describe('a cold Review pane for a change', () => {
     await settle();
     expect(count('cr-1/diff')).toBe(1);
     expect(text()).toContain('footer-links.tsx');
+    expect(await patchShows('new footer')).toContain('new footer');
   });
 
   test('a cached record keeps its precedence: a cached git detail reads the diff alone', async () => {
@@ -251,6 +282,7 @@ describe('a cold Review pane for a change', () => {
     expect(count('change-requests/cr-1')).toBe(0);
     expect(count('cr-1/diff')).toBe(1);
     expect(text()).toContain('footer-links.tsx');
+    expect(await patchShows('new footer')).toContain('new footer');
   });
 
   test('a cached held record beats a git head ref on the item: the record is read first', async () => {

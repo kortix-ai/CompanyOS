@@ -2,6 +2,7 @@ import type { EnvironmentNetwork } from '@kortix/shared/sandbox';
 import { produceIfWanted, sessionAudience, sessionCreatedEvent } from '../events/producers';
 import { copySessionLog, withForkAttachmentCleanup } from '../session-log-fork';
 import { trustOfMetadata } from '../../shared/session-trust';
+import { getImpersonationContext, IMPERSONATION_INVALID_CODE, sessionCreateSharesBeyondCreator } from '../../shared/impersonation';
 import { platformDefaultModelId } from '../../llm-gateway/models/served-managed-models';
 import { servableProjectCatalog } from '../../llm-gateway/models/servable-catalog';
 import { randomUUID } from 'node:crypto';
@@ -149,6 +150,7 @@ import type { SessionInvocationSource } from '../session-lifecycle/types';
 import { captureProductEvent } from '../../shared/product-analytics';
 import type { AnalyticsSource } from '../../middleware/analytics-source';
 import { markSessionReachedAtCreate } from '../../drives/session-reach';
+import { withoutAgentViewScope } from '../../drives/own-files';
 /** Every status a failed create answers with. Routes that create a session
  *  declare these, so the published spec lists them. */
 export const SESSION_CREATE_ERROR_STATUSES = [400, 402, 403, 404, 409, 415, 429, 500, 503] as const;
@@ -1054,7 +1056,13 @@ async function resolveSessionModel(params: {
           teamsRequiresUserIdentity: config.TEAMS_REQUIRE_USER_IDENTITY !== false,
         })
       : null;
-  const scope = personalUserId === undefined ? {} : { personalUserId };
+  // A child session does not exist yet: its caller's live session shows that
+  // a service account acts as its own agent (the factory's merge gate starts a
+  // Codex reviewer this way), so workspace-shared keys count for the child.
+  const scope = {
+    ...(personalUserId === undefined ? {} : { personalUserId }),
+    ...(input.callerSessionId ? { callerSessionId: input.callerSessionId } : {}),
+  };
 
   // Model: normalize + fail-fast at create. Validate against the same
   // servability resolver the gateway uses and store the runtime ref form
@@ -2125,6 +2133,11 @@ export async function createProjectSession(rawInput: {
   const { project, userId, body } = input;
   const projectId = project.projectId;
   const accountId = project.accountId;
+  // Act-as (shared/impersonation.ts): every create path, not only POST /sessions, keeps the operator's session private
+  // and in no Space. A trigger's run is the trigger's choice.
+  if (getImpersonationContext() && sessionCreateSharesBeyondCreator({ body, visibility: input.visibility, source: input.metadata?.source })) {
+    return { error: { status: 403, body: { error: 'Impersonated requests cannot file a session into a Space, fork one, start a child or share it', code: IMPERSONATION_INVALID_CODE } } };
+  }
   if (!input.callerSessionId && body.parent_session_id !== undefined) {
     const parentId = SessionCreateInputSchema.shape.parent_session_id.safeParse(body.parent_session_id);
     if (!parentId.success || !parentId.data) return { error: { status: 400, body: { error: 'Invalid parent session' } } };
@@ -2224,6 +2237,9 @@ export async function createProjectSession(rawInput: {
   const agent = await resolveSessionAgent({ input, projectId, channelAgents });
   if (agent.error) return { error: agent.error };
   const { loadedAgents, projectDefaultAgent, agentName, platformMetaAgent, repositoryAccess, configVersion } = agent;
+  // AD84: My Kortix acts as its person and sees their whole folder; a create
+  // that named no agent stored the rule's `agent_view` before the agent was known.
+  if (isMyKortixAgentName(agentName)) input = { ...input, metadata: withoutAgentViewScope(input.metadata) };
   const colleagueAccessCheck = await checkColleagueAccessForCreate({ input, projectId, colleague: agent.myKortixColleague });
   if (colleagueAccessCheck.error) return { error: colleagueAccessCheck.error };
   const { colleagueAccess } = colleagueAccessCheck;
@@ -2423,7 +2439,7 @@ export async function createProjectSession(rawInput: {
     : false;
   // A person's chat with a Bot, v1 (`kortix_v2_ux`, agent-bots/): only `ensureAgentChat` passes the
   // `agent_chats` id as `botChatId`. Any other id falls through to the v0 Bot chat below.
-  const agentChatSession = !front && !watcher && marks.botChatId ? await agentChatSessionContext(project, marks.botChatId, input.agentChatThreadRootId ?? null, { agentName, userId: input.userId }) : null;
+  const agentChatSession = !front && !watcher && marks.botChatId ? await agentChatSessionContext(project, marks.botChatId, input.agentChatThreadRootId ?? null) : null;
   // A person's chat with a Bot (`kortix_v2_ux`): only `ensureBotChat` passes `botChatId`; metadata never counts.
   const botContext = !front && !watcher && !agentChatSession && marks.botChatId ? await botSessionRuntimeContext(marks.botChatId, input.userId) : null;
   // Only the platform names a session's Bot: every `kortix.bot.*` key a caller wrote is dropped,
@@ -2539,8 +2555,6 @@ export async function createProjectSession(rawInput: {
       // A worker is titled after its thread (the router's `title`); a session from before threads keeps its chat title.
       title: (input.agentChatThreadRootId ? titleSourceForCreate(body) : null) ?? agentChatSession.title,
       threadRootId: input.agentChatThreadRootId ?? null,
-      // A channel's worker names its agent on its run (threads.ts).
-      agentName: agentChatSession.kind === 'channel' ? agentChatSession.agentName : null,
     });
   }
   // A Bot's chat session (`ensureBotChat` only): its run is recorded before the box boots, so the box mounts `/drives/bot`.

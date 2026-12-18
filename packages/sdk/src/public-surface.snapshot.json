@@ -530,6 +530,7 @@
     "downloadDriveFile",
     "driveAccessRefusal",
     "driveLimitRefusal",
+    "driveListOnlyRefusal",
     "driveWriteHeld",
     "dropClientForUrl",
     "dropPublicClientForUrl",

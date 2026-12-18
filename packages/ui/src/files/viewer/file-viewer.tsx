@@ -23,6 +23,7 @@ import { useTranslations } from '../../i18n';
  */
 
 import { HighlightedCode } from '../../markdown/code';
+import { MarkdownDoc } from '../../markdown/doc-editor/markdown-doc';
 import { MarkdownWithFrontmatter } from '../../markdown/markdown-frontmatter';
 import { ImageRenderer } from '../renderers/image-renderer';
 import { MermaidDiagram } from '../renderers/mermaid/mermaid-diagram';
@@ -96,6 +97,7 @@ export function FileViewer({
   refresh,
   reloadKey,
   className,
+  docMarkdown = false,
 }: {
   content: string;
   fileName: string;
@@ -113,6 +115,8 @@ export function FileViewer({
   /** Reloads the HTML preview in place when it changes. See `HtmlPreview`. */
   reloadKey?: string | number;
   className?: string;
+  /** A Markdown file reads as a doc (`MarkdownDoc`), read-only here: the artifact editors' flag. */
+  docMarkdown?: boolean;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   // Previewable only WITH a path. The preview is the file served by the
@@ -217,6 +221,7 @@ export function FileViewer({
           svg={svg}
           mermaid={mermaid}
           markdown={markdown}
+          docMarkdown={docMarkdown}
           view={view}
           reloadKey={reloadKey}
           onShowSource={() => setView('source')}
@@ -261,6 +266,7 @@ function FileBody({
   svg,
   mermaid,
   markdown,
+  docMarkdown,
   view,
   reloadKey,
   onShowSource,
@@ -272,6 +278,7 @@ function FileBody({
   svg: boolean;
   mermaid: boolean;
   markdown: boolean;
+  docMarkdown: boolean;
   view: View;
   reloadKey?: string | number;
   onShowSource: () => void;
@@ -314,6 +321,10 @@ function FileBody({
   if (mermaid && view === 'preview') {
     return <MermaidDiagram source={content} fileName={fileName} onShowSource={onShowSource} />;
   }
+
+  // Read as a doc: the doc artifacts' viewer, with a leading frontmatter block
+  // as a card above it. This viewer saves nothing, so the file reads only.
+  if (markdown && docMarkdown) return <MarkdownDoc value={content} documentPath={path} />;
 
   if (markdown) {
     // Frontmatter has to come off BEFORE the markdown parser sees it. Handed

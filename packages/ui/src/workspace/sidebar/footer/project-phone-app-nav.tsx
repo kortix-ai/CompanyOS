@@ -27,10 +27,8 @@ function readDismissed(): boolean {
 
 /**
  * "Kortix on your phone": a slide of the sidebar's promo switcher
- * (`project-promo-cards.tsx`), shown until dismissed. `onOpenDownload` opens
- * the host's download surface (in the web app, Apps and extensions: its
- * Phone app row). Without it, there is no slide. The
- * one-time phone pop-up (`mobile-app-promo.tsx`) keeps its own flag.
+ * (`project-promo-cards.tsx`), shown until dismissed. `onOpenDownload` opens the download page.
+ * Without the callback the slide stays hidden.
  */
 export function usePhoneAppPromo(onOpenDownload: (() => void) | undefined): PromoSlide | null {
   const t = useTranslations('sidebar.phonePromo');

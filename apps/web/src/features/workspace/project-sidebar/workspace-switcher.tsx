@@ -77,7 +77,7 @@ import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
 import { isAccountCreationRestricted } from '@/lib/config';
 import { cn } from '@kortix/ui';
 import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
-import { useAppsModalStore } from '@kortix/ui/internal/stores/apps-modal-store';
+import { settingsPageHref } from '@kortix/ui/workspace/admin/simple-settings';
 import { getProject } from '@kortix/sdk';
 import { contract, qk, useNotificationInbox } from '@kortix/sdk/react';
 import { tabUnreadCount } from '@kortix/ui/internal/notifications/notification-rows';
@@ -290,16 +290,12 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
           </DropdownMenuItem>
         );
       case 'apps':
-        // Chrome, the desktop app, your computer, MCP: every way to use
-        // Kortix outside this tab. Also where Download app lives once its
-        // sidebar row is dismissed.
         return (
-          <DropdownMenuItem
-            onSelect={() => deferAfterClose(() => useAppsModalStore.getState().setOpen(true))}
-            size="sm"
-          >
-            <PuzzlePieceIcon />
-            {t('workspace.appsAndExtensions')}
+          <DropdownMenuItem asChild onSelect={() => setMenuOpen(false)} size="sm">
+            <Link href={settingsPageHref(projectId, 'connect')} prefetch>
+              <PuzzlePieceIcon />
+              {t('workspace.appsAndExtensions')}
+            </Link>
           </DropdownMenuItem>
         );
       case 'logout':

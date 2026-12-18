@@ -44,7 +44,6 @@ import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import { openExternalRoute } from '@kortix/ui/internal/lib/desktop';
 import { cn, useIsMobile } from '@kortix/ui';
 import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
-import { useAppsModalStore } from '@kortix/ui/internal/stores/apps-modal-store';
 import { type SettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
 
 import { HELP_LINKS, LEGAL_LINKS } from '@/features/layout/user-menu-shared';
@@ -258,7 +257,7 @@ export function HelpMenu() {
         <DropdownMenuSeparator />
 
         <DropdownMenuGroup>
-          <DropdownMenuItem onSelect={() => afterClose(() => useAppsModalStore.getState().setOpen(true))}>
+          <DropdownMenuItem onSelect={() => openSettings('chrome')}>
             <PuzzlePieceIcon />
             {tApps('title')}
           </DropdownMenuItem>

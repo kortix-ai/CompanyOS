@@ -191,6 +191,7 @@ export {
   creditUsage,
   accountDeletionRequests,
   freeCreditClaims,
+  signupTrialReminders,
   retentionErasures,
   creditPurchases,
   // Mobile push notification device tokens

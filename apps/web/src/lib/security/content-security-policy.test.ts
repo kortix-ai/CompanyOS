@@ -48,6 +48,8 @@ describe('content security policy', () => {
     // RB2B and the LiveIntent script it loads.
     expect(scriptSrc).toContain('https://ddwl4m2hdecbv.cloudfront.net');
     expect(scriptSrc).toContain('https://b-code.liadm.com');
+    // Leadfeeder's tracker script.
+    expect(scriptSrc).toContain('https://sc.lfeeder.com');
     expect(scriptSrc).not.toContain('*');
     expect(scriptSrc).not.toContain('https:');
     expect(policy.get('report-uri')).toEqual([CSP_REPORT_PATH]);

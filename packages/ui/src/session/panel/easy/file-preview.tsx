@@ -30,6 +30,8 @@ import {
 } from '../../../files/viewer';
 import { useContentRevision } from '../../../files/viewer/use-content-revision';
 import { workspaceFileSource } from '../../../files/runtime/file-source';
+import { NO_OWNER, sessionFilesKey, useSessionFileSource } from '../../../files/runtime/session-file-source';
+import type { FileOwner } from '../../../internal/stores/file-preview-store';
 import { useFileContent } from '../../../files/runtime/hooks';
 import { useFileRefresh } from '../../../files/runtime/hooks/use-file-refresh';
 import { getFileIcon } from '../../../files/project/components/file-icon';
@@ -95,6 +97,7 @@ function PreviewShell({
   onPresent,
   copy,
   refresh,
+  download,
   children,
 }: {
   /** The display name shown in the toolbar text — a human title when one
@@ -121,6 +124,8 @@ function PreviewShell({
   copy?: ViewerCopy;
   /** Re-reads the file on demand. See `RefreshButton`. */
   refresh: ViewerRefresh;
+  /** The file source's own download. Absent: the open session's. */
+  download?: FileSource['download'];
   children: React.ReactNode;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -159,7 +164,7 @@ function PreviewShell({
               </Button>
             </Hint>
           )}
-          <ViewerDownloadAction download={{ path, fileName }} />
+          <ViewerDownloadAction download={{ path, fileName, run: download }} />
           <PanelWidthButton isMobile={isMobile} />
           <CloseButton onClose={onClose} />
         </ButtonGroup>
@@ -301,10 +306,13 @@ export function FilePreview({
   name,
   fileName = name,
   shareContext,
+  owner,
   onClose,
   onPresent,
 }: {
   path: string;
+  /** The session whose computer holds the file, when it is not the open one (an Agent chat): read-only. Fixed per mount. */
+  owner?: FileOwner;
   /** Forwarded to the toolbar's share control. See `PreviewShell`. */
   shareContext?: ShareContext;
   /** The display name shown in the toolbar — a human title when the output
@@ -323,7 +331,9 @@ export function FilePreview({
   onPresent?: () => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const rich = isRich(fileName);
+  const ownerSource = useSessionFileSource(owner ?? NO_OWNER, 'wake');
+  // Another session's file: its source reads every kind, through the shared renderer.
+  const rich = !!owner || isRich(fileName);
 
   // Opening at fit-to-page is PDF-only. It is the one renderer here whose zoom
   // is a real mode rather than a scaled stage, so it can meet the fitted column
@@ -332,8 +342,8 @@ export function FilePreview({
   const isPdf = getFileCategory(fileName) === 'pdf';
 
   // With the artifact editors on, an .xlsx edits in place in the workbook grid the Spreadsheet Artifact
-  // uses, and Save writes its bytes over the file in the session's computer.
-  const editWorkbook = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
+  // uses, and Save writes its bytes over the file in the session's computer; a Markdown file reads as a doc.
+  const editorsOn = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
   // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
   // workbook goes through the SDK's atomic overwrite. Save resolves once this file's text and bytes are read
   // again, so the viewer shows what was saved, never an older cached version.
@@ -378,7 +388,10 @@ export function FilePreview({
   // An HTML page reloads on every refetch, not only on changed markup: the
   // stylesheets and scripts it points at are separate files.
   const { refresh: onRefresh, refreshing, reloadKey } = useFileRefresh(path);
-  const refresh: ViewerRefresh = { onRefresh, refreshing };
+  const refresh: ViewerRefresh = {
+    onRefresh: owner ? () => void queryClient.invalidateQueries({ queryKey: sessionFilesKey(owner) }) : onRefresh,
+    refreshing,
+  };
   const fetchRevision = useContentRevision(dataUpdatedAt || undefined);
 
   // A readiness 503 means the sandbox is parked or booting — a pending state,
@@ -417,8 +430,9 @@ export function FilePreview({
         onClose={onClose}
         onPresent={onPresent}
         refresh={refresh}
+        download={owner ? ownerSource.download : undefined}
       >
-        <FileSourceProvider value={editWorkbook ? workbookFileSource : workspaceFileSource}>
+        <FileSourceProvider value={owner ? ownerSource : editorsOn ? workbookFileSource : workspaceFileSource}>
           {/* Inside the source provider, not around it: a renderer that
               measures also fetches, and nesting this way means it never has to
               choose which context it is allowed to have. */}
@@ -441,7 +455,8 @@ export function FilePreview({
               className="h-full"
               fitOnOpen={isPdf}
               onStatusChange={handleStatusChange}
-              editWorkbook={editWorkbook}
+              readOnly={!!owner}
+              editWorkbook={editorsOn && !owner}
             />
           </PreviewFitProvider>
         </FileSourceProvider>
@@ -559,6 +574,7 @@ export function FilePreview({
       onClose={onClose}
       refresh={refresh}
       reloadKey={`${fetchRevision}-${reloadKey}`}
+      docMarkdown={editorsOn}
     />
   );
 }

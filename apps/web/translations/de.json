@@ -672,6 +672,7 @@
       "tabsDescription": "Öffnet Sitzungen, Artefakte und Seiten in Tabs in der Titelleiste.",
       "keyboardTitle": "Tastenkürzel",
       "keyboardDescription": "Die Zusatztaste, die zum Wechseln zwischen Tabs und allen Tastenkombinationen in der App verwendet wird.",
+      "languageGroupTitle": "Sprache und Bewegung",
       "modifierKey": "Modifikatortaste",
       "quickEntryTitle": "Quick Entry",
       "quickEntryDescription": "Das Tastenkürzel, das die Eingabeleiste aus jeder App öffnet.",
@@ -694,7 +695,9 @@
         "toggleLeftSidebar": "Linke Seitenleiste umschalten",
         "toggleRightSidebar": "Rechte Seitenleiste umschalten",
         "toggleSessionActionPanel": "Sitzungsaktionsfeld umschalten"
-      }
+      },
+      "contextRingTitle": "Chat-Gedächtnis anzeigen",
+      "contextRingDescription": "Ein Ring neben dem Eingabefeld zeigt, wie viel vom Chat der Agent im Kopf behalten kann."
     },
     "profile": {
       "profilePicture": "Profilbild",
@@ -1800,6 +1803,15 @@
       "pinTab": "Tab anzeigen",
       "unpinTab": "Tab ausblenden",
       "appsEmpty": "Noch keine Artefakte",
+      "searchApps": "Apps durchsuchen",
+      "noApps": "Noch keine Apps",
+      "sortFilter": "Sortieren und filtern",
+      "sortHeading": "Sortieren",
+      "sortUpdated": "Zuletzt bearbeitet",
+      "sortCreated": "Neueste",
+      "sortName": "Name",
+      "kindHeading": "Typ",
+      "kindAll": "Alle",
       "goalsEmpty": "Noch keine Ziele",
       "loadError": "Diese Liste konnte nicht geladen werden",
       "searchGoals": "Ziele suchen",
@@ -2106,7 +2118,14 @@
     },
     "tasks": "Aufgaben",
     "tasksCount": "Aufgaben, {count} warten",
-    "botTemplates": "Agenten-Vorlagen"
+    "botTemplates": "Agenten-Vorlagen",
+    "agentSwitcher": {
+      "switch": "Agent wechseln"
+    },
+    "spacesTabs": {
+      "label": "Sidebar-Abschnitte",
+      "reviewEmpty": "Nichts wartet auf dich"
+    }
   },
   "dashboard": {
     "title": "Dashboard",
@@ -2308,9 +2327,10 @@
     "secrets": {
       "unavailableTitle": "Zugriff auf Geheimnisse nicht verfügbar",
       "unavailableDescription": "Die aktuelle Auswahl der Geheimnisse bleibt unverändert.",
-      "useProjectDefault": "Workspace-Standard verwenden",
+      "useProjectDefault": "Agent-Standard verwenden",
       "empty": "Für diesen Agenten sind keine Geheimnisse verfügbar.",
-      "loading": "Geheimnisse werden geladen…"
+      "loading": "Geheimnisse werden geladen…",
+      "yours": "Deins"
     },
     "connectors": {
       "unavailableTitle": "Zugriff auf Konnektoren nicht verfügbar",
@@ -2324,6 +2344,13 @@
       "connectionAria": "Verbindung für {connector}",
       "currentConnection": "Aktuelle Verbindung",
       "default": "Standard"
+    },
+    "layers": {
+      "fromAgent": "Von diesem Agent",
+      "fromYou": "Von Ihnen",
+      "addYourAccess": "Ihren Zugriff hinzufügen",
+      "fromYouHint": "Gilt für diesen Chat ab der nächsten Nachricht.",
+      "myKortix": "My Kortix arbeitet als Sie. Es erreicht alles, was Sie erreichen."
     }
   },
   "sessionUi": {
@@ -2689,7 +2716,8 @@
     "collapseQueue": "Wartende Nachrichten einklappen",
     "expandQueue": "Wartende Nachrichten ausklappen",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "Diese Sitzung hat die Verbindung zu Kortix verloren. Starte eine neue Sitzung, um weiterzumachen."
+    "queuedDisconnected": "Diese Sitzung hat die Verbindung zu Kortix verloren. Starte eine neue Sitzung, um weiterzumachen.",
+    "chatReachTitle": "Was dieser Chat erreichen kann"
   },
   "billing": {
     "ledger": {
@@ -4329,6 +4357,17 @@
       "trialDescription": "Teammitglieder teilen die Agenten, Skills und das Gedächtnis dieses Workspace. Jede Person erhält eine E-Mail, sobald deine kostenlose Testphase beginnt.",
       "heldMeta": "Erhält eine E-Mail, sobald deine Testphase beginnt",
       "added": "Hinzugefügt"
+    },
+    "name": {
+      "title": "Workspace benennen",
+      "description": "Ihr Team sieht diesen Namen. Sie können ihn später in den Einstellungen ändern.",
+      "label": "Workspace-Name",
+      "saveFailed": "Der Workspace konnte nicht umbenannt werden. {reason}",
+      "validation": {
+        "nameRequired": "Ein Name ist erforderlich",
+        "nameCharacters": "Verwende nur Buchstaben, Zahlen, Leerzeichen, Bindestriche, Unterstriche oder Punkte",
+        "nameTooLong": "Der Name darf höchstens {max} Zeichen lang sein"
+      }
     },
     "finish": {
       "cta": "Workspace öffnen",
@@ -12235,7 +12274,7 @@
       "text26ce5a84b480": "Sitzung konnte nicht entzogen werden",
       "text26eb1bc45b53": "Standardmäßig verweigern",
       "text26ecc76c0ce9": "Diesen Token löschen?",
-      "text26ee1166df63": "Änderungen gelten für den nächsten Prompt.",
+      "text26ee1166df63": "Änderungen gelten ab der nächsten Nachricht.",
       "text27042f4e6eca": "rechts",
       "text270ba743dc3c": "Cron-Zeitpläne und signierte Webhooks starten Kortix-Sitzungen, ohne dass jemand anwesend ist. Jeder Trigger benennt den Agenten, als der er ausgeführt wird, enthält eine Prompt-Vorlage und bringt seine Arbeit über einen Change Request ein, den eine Person genehmigt.",
       "text271189ae389a": "Startzeit",
@@ -14933,6 +14972,7 @@
       "text765544af41fd": "Workspace erstellen und installieren",
       "text765b240c2900": "Verweigern — nichts gewährt.",
       "text765f388e2ce6": "Welche Tools dieser Agent aufrufen darf. „Erlauben“ führt sie sofort aus, „Fragen“ pausiert für deine Genehmigung, „Verweigern“ blockiert sie.",
+      "textecb48af54c2d": "Welche Tools dieser Agent aufrufen darf. „Erlauben“ führt sie sofort aus, „Nachfragen“ pausiert für deine Genehmigung, „Blockieren“ stoppt sie.",
       "text7673a45d3385": "Geheimnis konnte nicht gelöscht werden",
       "text76768949196e": "Bereich SAML Certificates mit der App Federation Metadata Url",
       "text7689a34422be": "Budget überschritten",
@@ -21881,7 +21921,10 @@
       "fileScopeInvalid": "Die ausgewählten Dateien konnten nicht verwendet werden. Wähle Dateien in deinem eigenen Ordner.",
       "fileScopeUnavailable": "Die Auswahl deiner Dateien ist in diesem Workspace aus. Lade neu und sende erneut.",
       "requestAccess": "Zugriff anfragen",
-      "requestAccessSent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet"
+      "requestAccessSent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet",
+      "text6b6482a28be8": "Gruppen suchen",
+      "text848b9c5d2fbe": "Rollen suchen",
+      "textdf796c655f6f": "Neue Gruppe"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -21974,6 +22017,10 @@
     "askDeck": {
       "label": "Was auf dich wartet",
       "remaining": "{count, plural, one {# wartet auf dich} other {# warten auf dich}}",
+      "copyLink": "Link kopieren",
+      "unavailableTitle": "Diese Anfrage ist nicht mehr offen",
+      "unavailableDescription": "Sie wurde beantwortet, ist abgelaufen oder liegt nicht bei dir.",
+      "showAll": "Zeigen, was auf dich wartet",
       "yes": "Ja",
       "no": "Nein",
       "skip": "Überspringen",
@@ -24267,9 +24314,25 @@
     "resultDerived": "Kortix entscheidet, wer diesen Ordner öffnen kann.",
     "ownFolder": "Eigener Ordner",
     "level": {
+      "list": "Kann auflisten",
       "read": "Kann ansehen",
       "write": "Kann bearbeiten",
-      "manage": "Kann teilen"
+      "manage": "Kann verwalten"
+    },
+    "configLevel": {
+      "list": "Kann auflisten",
+      "read": "Kann ansehen und Änderungen vorschlagen",
+      "write": "Kann bearbeiten und ohne Freigabe übernehmen",
+      "manage": "Kann verwalten"
+    },
+    "listed": {
+      "mark": "Kann auflisten",
+      "hint": "Nur der Name. Zugriff im Menü anfragen.",
+      "title": "Zugriff auf {name} anfragen",
+      "fileDescription": "Sie sehen den Namen dieser Datei, können sie aber nicht öffnen. Alle, die sie verwalten, können Zugriff gewähren.",
+      "folderDescription": "Sie sehen die Namen in diesem Ordner, können die Inhalte aber nicht öffnen. Alle, die ihn verwalten, können Zugriff gewähren.",
+      "requestAccess": "Zugriff anfragen",
+      "close": "Schließen"
     },
     "addAccess": "Agent hinzufügen",
     "notGrantable": "Dieser Ordner hält die Struktur zusammen und kann nicht geteilt werden. Teile einen Ordner darin.",
@@ -24372,7 +24435,7 @@
       "addPeopleAgents": "Personen, Teams oder Agenten hinzufügen",
       "addPeople": "Personen oder Teams hinzufügen",
       "resultSpecific": "{count, plural, one {Workspace-Manager und der gewählte Eintrag können diesen Ordner öffnen.} other {Workspace-Manager und die # gewählten Einträge können diesen Ordner öffnen.}}",
-      "viewOnly": "Nur wer dies teilen kann, kann den Zugriff ändern.",
+      "viewOnly": "Nur wer dies verwalten kann, kann den Zugriff ändern.",
       "noAccess": "Kein Zugriff",
       "everyone": "Alle im Workspace",
       "everyoneAgentsMeta": "Nur die Agenten, die jede Person nutzen darf",
@@ -24387,14 +24450,15 @@
       "panelConfigDescription": "Personen, Teams und Agenten mit Zugriff erreichen dies und alles darin. Alle im Workspace erhalten die Stufe des allgemeinen Zugriffs.",
       "panelDescription": "Personen, Teams und Agenten mit Zugriff erhalten diesen Ordner und alles darin.",
       "agentsLevel": {
-        "read": "Kann die Agenten ansehen, die sie nutzen",
-        "write": "Kann die Agenten bearbeiten, die sie nutzen",
-        "manage": "Kann die Agenten teilen, die sie nutzen"
+        "list": "Kann die Agenten auflisten, die sie nutzen",
+        "read": "Kann die Agenten ansehen, die sie nutzen, und Änderungen vorschlagen",
+        "write": "Kann die Agenten bearbeiten, die sie nutzen, und ohne Freigabe übernehmen",
+        "manage": "Kann die Agenten verwalten, die sie nutzen"
       },
       "titleAgentUsers": "Alle, die {agent} nutzen dürfen: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Nur wer dies teilen kann, kann den Zugriff ändern.",
+      "share_needs_manage": "Nur wer dies verwalten kann, kann den Zugriff ändern.",
       "level_insufficient": "Dein Zugriff hier erlaubt diese Änderung nicht.",
       "principal_not_accepted": "Dies kann nicht mit dieser Art von Mitglied geteilt werden.",
       "session_cannot_share": "Eine Sitzung kann den Zugriff nicht ändern. Ändere ihn hier in Dateien.",
@@ -26219,12 +26283,12 @@
       "colorCustom": "Eigene Farbe",
       "ruleAllow": "Erlauben",
       "ruleAsk": "Fragen",
-      "ruleDeny": "Verweigern",
+      "ruleDeny": "Blockieren",
       "ruleCustom": "Regeln",
-      "approvalTitle": "Freigaberegeln",
+      "approvalTitle": "Tool-Berechtigungen",
       "approvalAsk": "{count, plural, one {# Tool fragt} other {# Tools fragen}} vor der Ausführung.",
-      "approvalDenied": "{list} ist verweigert.",
-      "approvalNone": "Keine Freigaberegeln. Jedes Tool folgt der Standardeinstellung der Laufzeit.",
+      "approvalDenied": "Blockiert: {list}.",
+      "approvalNone": "Keine Regeln. Jedes Tool wird ohne Nachfrage ausgeführt.",
       "editRules": "Regeln bearbeiten",
       "hideRules": "Regeln ausblenden",
       "addConnector": "Connector hinzufügen",
@@ -26613,6 +26677,9 @@
     "bulletList": "Aufzählung",
     "link": "Link",
     "linkPrompt": "Link-URL",
+    "openLink": "Link öffnen",
+    "editLink": "Link bearbeiten",
+    "removeLink": "Link entfernen",
     "fullScreen": "Vollbild",
     "exitFullScreen": "Vollbild beenden",
     "askAgent": "Kortix fragen",
@@ -26734,6 +26801,7 @@
       "editing": "Bearbeiten",
       "viewing": "Ansehen",
       "zoomLabel": "Zoom",
+      "copyMarkdown": "Als Markdown kopieren",
       "fit": "Einpassen",
       "findReplace": "Suchen und ersetzen",
       "find": "Suchen",
@@ -27802,7 +27870,7 @@
     "emptyProjectExtensions": "Keine Workspace-Erweiterungen. Registriere eine unter extensions in kortix.yaml.",
     "allBut": "Alle außer {count}",
     "allExcept": "Alle außer {list}",
-    "rulesTitle": "Freigaberegeln",
+    "rulesTitle": "Regeln",
     "builtinOn": "{on} of {total} on",
     "toolsAccess": "Werkzeugzugriff für diesen Agenten",
     "emptyProjectTools": "Keine Workspace-Werkzeuge. Registriere eines unter tools in kortix.yaml.",
@@ -29204,6 +29272,10 @@
     "cardGithubUser": "GitHub-Konto",
     "cardGithubRepo": "Repository"
   },
+  "markdownSessionLinks": {
+    "working": "Arbeitet",
+    "untitled": "Neue Sitzung"
+  },
   "subscriptionUsage": {
     "fiveHour": "5 Stunden",
     "weekly": "Wöchentlich",
@@ -29333,6 +29405,7 @@
     "settings": {
       "title": "Workspace-Einstellungen",
       "groups": {
+        "personal": "Persönlich",
         "workspace": "Workspace",
         "agents": "Agenten",
         "automation": "Automatisierung",
@@ -29422,6 +29495,7 @@
         "description": "Keys für Scripts, CI und Integrationen. Ein Key wirkt wie du, ein Agent oder ein Bot. Er gilt für diesen Workspace, außer du wählst alle deine Workspaces.",
         "newKey": "Neuer Schlüssel",
         "count": "{count, plural, one {# Schlüssel} other {# Schlüssel}}",
+        "appCount": "{count, plural, one {# App} other {# Apps}}",
         "emptyTitle": "Keine API-Schlüssel",
         "emptyDescription": "Erstellen Sie einen Schlüssel für ein Skript, einen CI-Job oder eine Integration.",
         "actsAs": "Handelt als",
@@ -29456,7 +29530,22 @@
         "accessCustomHint": "Nur die Berechtigungen, die Sie auswählen. Jede muss etwas sein, das der Prinzipal des Schlüssels darf."
       },
       "searchPlaceholder": "Einstellungen durchsuchen",
-      "searchNoResults": "Keine passende Einstellung"
+      "searchNoResults": "Keine passende Einstellung",
+      "pages": {
+        "account": "Konto",
+        "preferences": "Präferenzen",
+        "connect": "Verbinden",
+        "keys": "Schlüssel und Secrets",
+        "security": "Sicherheit"
+      },
+      "tabs": {
+        "keys": "Schlüssel",
+        "folders": "Ordner",
+        "rules": "Regeln",
+        "files": "Dateien",
+        "workspace": "Workspace",
+        "templates": "Vorlagen"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "Erstelle einen Workspace, um die CLI anzumelden",
@@ -30536,7 +30625,7 @@
       "earlierFailed": "Frühere Nachrichten konnten nicht geladen werden.",
       "dismissFailed": "Die Frage konnte nicht verworfen werden. Versuche es erneut.",
       "waitsElsewhere": "{count, plural, one {# Anfrage wartet außerhalb dieses Chats} other {# Anfragen warten außerhalb dieses Chats}}",
-      "threadNeedsInput": "{count, plural, one {Ein Thread braucht deine Eingabe} other {# Threads brauchen deine Eingabe}}",
+      "threadNeedsInput": "{count, plural, one {Braucht deine Eingabe} other {# Dinge brauchen deine Eingabe}}",
       "answerInThread": "Antworten",
       "openAsk": "Öffnen",
       "votedWaiting": "{count, plural, one {Über # Frage abgestimmt · wartet auf andere} other {Über # Fragen abgestimmt · wartet auf andere}}",
@@ -30549,19 +30638,32 @@
       "remindPrompt": "Erinnere mich an: {text}",
       "reminderSet": "Erinnerung für {time} gesetzt",
       "reminderFailed": "Die Erinnerung wurde nicht gesetzt",
-      "threadReplies": "{count, plural, one {# Antwort} other {# Antworten}}",
-      "threadMoreReplies": "{count, plural, one {# weitere Antwort} other {# weitere Antworten}}",
+      "answers": "Antwort auf: {text}",
       "threadWorking": "Arbeitet",
-      "openThread": "Thread öffnen",
-      "threadTitle": "Thread",
-      "closeThread": "Thread schließen",
-      "threadPlaceholder": "Im Thread antworten",
+      "slowStart": "Der Start dauert länger als üblich",
+      "doneCount": "{count, plural, other {# erledigt}}",
+      "workingCount": "{count} in Arbeit",
+      "waitingCount": "{count} wartend",
       "viewWork": "Arbeit ansehen",
-      "threadLimit": "{name} arbeitet bereits an 5 Threads. Antworte in einem davon oder versuche es erneut, wenn einer fertig ist.",
-      "threadsHint": "Jede Nachricht startet einen Thread.",
+      "modelSaveFailed": "Das Modell konnte nicht geändert werden.",
+      "threadLimit": "{name} arbeitet bereits an 25 Aufgaben. Versuche es erneut, wenn eine fertig ist.",
       "driveFilesOnly": "Diese Datei lässt sich hier nicht senden. Sende eine Datei von deinem Gerät, aus deinem Ordner oder aus dem Ordner des Agenten.",
-      "uploadFailed": "Die Datei wurde nicht hochgeladen. Versuche es noch einmal.",
-      "threadLoadFailed": "Dieser Thread konnte nicht geladen werden"
+      "uploadFailed": "Die Datei wurde nicht hochgeladen. Versuche es noch einmal."
+    },
+    "add": {
+      "label": "Add",
+      "tabsLabel": "Agent tabs",
+      "chat": "Chat",
+      "new": "New {kind}",
+      "newGoal": "New goal",
+      "import": "Import",
+      "all": "View all",
+      "remove": "Remove {name}",
+      "drive": "Drive",
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Trigger",
+      "connectors": "Connectoren"
     },
     "panel": {
       "label": "Details zu {name}",
@@ -30698,7 +30800,8 @@
       "allBots": "Alle Agenten",
       "showBots": "Agenten anzeigen",
       "hideBots": "Agenten ausblenden",
-      "showArchived": "Archivierte anzeigen"
+      "showArchived": "Archivierte anzeigen",
+      "compactView": "Kompakte Ansicht"
     },
     "home": {
       "templates": "Mit einer Vorlage starten",
@@ -30710,7 +30813,8 @@
         "idle": "Bereit",
         "archived": "Archiviert"
       },
-      "search": "Agenten durchsuchen"
+      "search": "Agenten durchsuchen",
+      "allAgents": "Alle Agenten und Subagenten"
     },
     "header": {
       "settings": "Einstellungen",
@@ -30731,6 +30835,13 @@
       "nameLabel": "Name",
       "descriptionLabel": "Beschreibung",
       "nameRequired": "Name ist erforderlich"
+    },
+    "files": {
+      "open": "Öffnen",
+      "openFile": "{name} öffnen",
+      "copyLink": "Link kopieren",
+      "copied": "Kopiert",
+      "download": "Herunterladen"
     },
     "media": {
       "empty": "{name} hat noch nichts geteilt",
@@ -30805,6 +30916,33 @@
       "open": "Aufgabe {title} öffnen, {status}",
       "planning": "Schritte werden geplant…",
       "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}"
+    },
+    "sections": {
+      "label": "Bereiche von {name}",
+      "automations": "Automationen",
+      "knowledge": "Wissen",
+      "connections": "Verbindungen",
+      "backToChat": "Zurück zum Chat",
+      "loadError": "Dieser Agent konnte nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "emptyTitle": "Hier gibt es nichts einzustellen",
+      "emptyBody": "Du kannst diesen Teil des Agenten nicht ändern."
+    },
+    "myKortix": {
+      "subtitle": "Dein persönlicher Agent",
+      "title": "My Kortix ist dein eigener Agent.",
+      "worksAsYou": "Er arbeitet in deinem Namen. Er kann alles nutzen, was du auch nutzen kannst: deine verbundenen Konten, Dateien, Apps und Schlüssel.",
+      "showsAsYou": "Alles, was er tut, erscheint als von dir ausgeführt.",
+      "personalOnly": "Andere Personen können ihn nicht nutzen. Erstelle einen separaten Agenten, um Arbeit zu teilen.",
+      "whatCanItReach": "Worauf kann er zugreifen?",
+      "aboutTitle": "So funktioniert My Kortix",
+      "reachTitle": "Worauf er zugreifen kann",
+      "reach": {
+        "connectedAccounts": "Verbundene Konten",
+        "apps": "Apps",
+        "files": "Dateien",
+        "keys": "Schlüssel"
+      }
     }
   },
   "botTasks": {
@@ -31107,6 +31245,8 @@
     "pendingDescription": "Das kann eine Minute dauern. Versuche es erneut.",
     "canceledTitle": "Ihre Testphase hat nicht begonnen",
     "canceledDescription": "Es wurde nichts abgebucht. Starten Sie die 7-tägige kostenlose Testphase, wann immer Sie bereit sind.",
+    "resumingTitle": "Deine kostenlose Testphase wird geöffnet",
+    "resumingDescription": "Heute wird nichts berechnet.",
     "startAction": "Kostenlos testen",
     "retryAction": "Erneut versuchen",
     "offerTitle": "Starte deine {days}-tägige kostenlose Testphase",
@@ -31188,12 +31328,13 @@
     "roleHidden": "Für Admins sichtbar",
     "noIdentity": "Kortix legt die Identität dieses Agenten bei seiner ersten Sitzung an.",
     "defaultRole": "Standard für Agenten",
+    "defaultRoleBlurb": "Jede Aktion, die ein Agent haben kann. Wähle eine Rolle, um sie einzuschränken.",
     "roleSaved": "Rolle von {agent} gespeichert.",
     "roleFailed": "Die Rolle konnte nicht gespeichert werden.",
-    "legacyTitle": "Grenze in kortix.yaml",
-    "legacyDescription": "{count, plural, one {kortix.yaml erlaubt diesem Agenten # Kortix-Aktion.} other {kortix.yaml erlaubt diesem Agenten # Kortix-Aktionen.}} Aufgeführte Aktionen laufen. Alle anderen sind blockiert.",
-    "legacyListLabel": "Aufgeführte Aktionen",
-    "legacyListHelp": "Kortix setzt diese Liste bei jedem Aufruf und jedem Git-Push durch: Eine Aktion außerhalb der Liste wird abgelehnt, was Rolle und Regeln auch erlauben. Ändere sie in kortix.yaml.",
+    "legacyTitle": "Erlaubte Kortix-Aktionen",
+    "legacyDescription": "{count, plural, one {# Kortix-Aktion ist erlaubt.} other {# Kortix-Aktionen sind erlaubt.}} Jede andere ist blockiert.",
+    "legacyListLabel": "Erlaubte Aktionen",
+    "legacyListHelp": "Kortix setzt das bei jedem Aufruf und jedem Git-Push durch: Eine Aktion, die hier nicht erlaubt ist, wird abgelehnt, egal was die Rolle und die anderen Regeln erlauben. Ändere es in der Datei des Agenten.",
     "kortixOff": "Kortix ist für {agent} aus.",
     "limitedNote": "Durch kortix.yaml begrenzt",
     "dialogTitle": "Rolle von {agent}",
@@ -31207,9 +31348,9 @@
     "sectionTitle": "Kortix",
     "kortixOn": "An",
     "kortixOffShort": "Aus",
-    "builtInAgentsIntro": "Jeder Agent hat diesen Connector. Wähle hier die Regeln für jeden Agenten. Die Kortix-API schaltest du auf der Connectors-Seite des Agenten ein oder aus.",
+    "builtInAgentsIntro": "Jeder Agent hat diesen Connector. Wähle hier die Regeln für jeden Agenten. Erlaube oder blockiere die Kortix-API jedes Agenten auf der Seite des Agenten.",
     "kortixApi": "Kortix-API",
-    "kortixApiHelp": "Aus: {agent} kann Kortix gar nicht nutzen, weder über CLI, MCP noch API.",
+    "kortixApiHelp": "Die Regel für jede Kortix-Aktion. Blockieren: {agent} kann Kortix gar nicht nutzen, weder über die CLI noch über MCP oder die API. Seine Rolle begrenzt, was Erlauben erreicht.",
     "rulesTitle": "Regeln",
     "rulesDescription": "Was läuft, was zuerst fragt und was blockiert ist.",
     "configureSelf": "Sich selbst konfigurieren",
@@ -31470,9 +31611,6 @@
     "none": "Keine deiner Dateien",
     "choose": "Dateien auswählen…",
     "picked": "{count} ausgewählt",
-    "chipAll": "Deine Dateien: alle",
-    "chipNone": "Deine Dateien: keine",
-    "chipPicked": "Deine Dateien: {count} ausgewählt",
     "pickerTitle": "Deine Dateien auswählen",
     "pickerSessionDescription": "Diese Session sieht nur, was du auswählst. Memory bleibt immer.",
     "pickerAgentDescription": "Sessions, die du mit {agent} startest, sehen nur, was du auswählst. Memory bleibt immer.",
@@ -31491,7 +31629,12 @@
     "retry": "Nochmal versuchen",
     "sectionTitle": "Deine Sessions",
     "rowHelp": "Dein eigener Standard für Sessions, die du startest. Memory bleibt immer.",
-    "savedToast": "Standard gespeichert"
+    "savedToast": "Standard gespeichert",
+    "rowDescription": "Welche deiner eigenen Dateien diese Session sieht. Fest, sobald die Session startet. Memory bleibt immer.",
+    "noneHint": "Nur die eigene Sicht des Agenten",
+    "allHint": "Alles in deinem Ordner",
+    "chooseHint": "Nur die Dateien und Ordner, die du auswählst",
+    "resetDefault": "Auf Agent-Standard zurücksetzen"
   },
   "grantRequests": {
     "title": "{count, plural, one {# Zugriffsanfrage} other {# Zugriffsanfragen}}",
@@ -31531,35 +31674,15 @@
       "failed": "Die Anfrage wurde nicht gesendet."
     }
   },
-  "board": {
-    "title": "Channels",
-    "description": "Themen-Channels, in denen Menschen und Agenten zusammenarbeiten.",
-    "loadFailed": "Dieser Channel konnte nicht geladen werden.",
-    "listFailed": "Channels konnten nicht geladen werden.",
-    "tryAgain": "Erneut versuchen",
-    "threadLimit": "In diesem Channel arbeiten zu viele Threads. Versuche es erneut, wenn einer fertig ist.",
-    "someone": "Jemand",
-    "people": "Personen",
-    "agents": "Agenten",
-    "placeholder": "Nachricht an {name}",
-    "intro": {
-      "title": "Das ist der Anfang von {name}.",
-      "lead": "{name} beantwortet hier jede Nachricht. Erwähne einen anderen Agenten mit @, um stattdessen ihn zu fragen.",
-      "noAgents": "Füge diesem Channel einen Agenten hinzu, damit er loslegt."
-    },
-    "create": {
-      "title": "Neuer Channel",
-      "name": "Name",
-      "namePlaceholder": "launch-plan",
-      "nameTaken": "Ein Channel mit diesem Namen existiert bereits.",
-      "topic": "Thema",
-      "topicPlaceholder": "Wofür dieser Channel ist",
-      "agents": "Agenten",
-      "agentsLoading": "Agenten werden geladen…",
-      "noAgents": "Noch keine Agenten, die du nutzen kannst.",
-      "cancel": "Abbrechen",
-      "submit": "Erstellen",
-      "failed": "Der Channel wurde nicht erstellt."
-    }
+  "sessionSimple": {
+    "memoryTitle": "Chat-Gedächtnis",
+    "memoryDescription": "Wie viel von diesem Chat der Agent auf einmal im Kopf behalten kann.",
+    "showEarlierMessages": "Frühere Nachrichten anzeigen",
+    "reloadAgentSettings": "Agent-Einstellungen neu laden",
+    "startFresh": "Neu anfangen",
+    "startFreshTitle": "Neu anfangen?",
+    "startFreshDescription": "Der Agent leert sein Gedächtnis für diesen Chat und fängt neu an. Frühere Nachrichten kann er weiter nachschlagen, wenn er ein Detail braucht, und der Chat bleibt hier, wie er ist.",
+    "myKortixExplained": "My Kortix ist dein eigener Assistent in Kortix. Er arbeitet als du, mit deinen Zugriffsrechten, und kann daher, was du kannst: deine Dateien lesen, deine verbundenen Apps nutzen, deine anderen Agenten ausführen und Personen einladen oder Einstellungen ändern, wenn du das darfst. Ein Admin kann ihn in der Einstellungsdatei des Workspace ausschalten.",
+    "usage": "Nutzung"
   }
 }

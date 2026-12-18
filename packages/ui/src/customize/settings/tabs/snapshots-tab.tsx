@@ -1,5 +1,6 @@
 'use client';
 
+import { SETTINGS_ROW_GROUP_CLASS } from '../../../primitives/settings-row';
 import { LONG_AGO, relativeTime } from '../../../internal/lib/relative-time';
 import { FactCell } from './fact-cell';
 
@@ -309,8 +310,7 @@ export function BuildRow({
           chevron meant nothing, so they stopped trying the rows that did hold
           an answer. */}
       <Disclosure
-        className="group/build bg-popover overflow-hidden"
-        variant="outline"
+        className="group/build overflow-hidden"
         transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
       >
         <DisclosureTrigger>
@@ -442,8 +442,7 @@ export function SupersededBuildsRow({
   return (
     <li>
       <Disclosure
-        className="group/superseded bg-popover overflow-hidden"
-        variant="outline"
+        className="group/superseded overflow-hidden"
         transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
       >
         <DisclosureTrigger>
@@ -506,7 +505,7 @@ function EnvironmentSummary({
   const { Icon } = summary;
 
   return (
-    <div className="border-border bg-popover flex items-start gap-3 rounded-lg border px-4 py-3">
+    <div className="border-border/60 bg-popover flex items-start gap-3 rounded-xl border px-4 py-3 sm:-mx-4">
       <span
         className={cn(
           'flex size-9 shrink-0 items-center justify-center rounded-md',
@@ -695,12 +694,11 @@ function HowItWorks({ copy }: { copy: SnapshotMessages }) {
   return (
     <section className="space-y-4">
       <SettingsSubsectionHeader title={copy.faq.title} />
-      <ul className="space-y-2">
+      <ul className={SETTINGS_ROW_GROUP_CLASS}>
         {copy.faq.items.map(({ question, answer }) => (
           <li key={question}>
             <Disclosure
-              className="group/faq bg-popover overflow-hidden"
-              variant="outline"
+              className="group/faq overflow-hidden"
               transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
             >
               <DisclosureTrigger>
@@ -826,11 +824,11 @@ export function SnapshotsTabView({
                 description={copy.view.logDescription}
               />
               {templateBuilds.length === 0 ? (
-                <div className="border-border rounded-lg border">
+                <div className={SETTINGS_ROW_GROUP_CLASS}>
                   <InlinePanelEmpty message={copy.view.empty} />
                 </div>
               ) : (
-                <ul className="space-y-2">
+                <ul className={SETTINGS_ROW_GROUP_CLASS}>
                   {groupBuildLog(templateBuilds, status).map((entry) =>
                     entry.kind === 'superseded' ? (
                       <SupersededBuildsRow

@@ -19,6 +19,8 @@ const { seedProject, seedSession, removeSeeded } = await import('./helpers/integ
 const { buildSessionSandboxEnvVars } = await import('../projects/lib/session-sandbox-env-build');
 const { sessionGovernance } = await import('../projects/lib/session-governance');
 const { buildMyKortixConfig } = await import('../projects/lib/my-kortix-agent');
+const { EMPTY_GOVERNANCE } = await import('../config-releases/builder');
+const { COMPILED_AGENT_CONFIG_ENV } = await import('@kortix/api-contract/compiled-agent-config-env');
 
 const upstream = createLocalGitUpstream('mykortix-box-env', {
   'kortix.yaml': `default_agent: worker
@@ -77,9 +79,24 @@ describe('a My Kortix session in a workspace with declared agents', () => {
     expect(JSON.parse(compiled!).agent.worker).toBeDefined();
   });
 
-  test('an undeclared agent that is not My Kortix still fails closed', async () => {
+  test('an agent the manifest no longer declares boots with no agent and no agent access, as its release does', async () => {
     const row = await rowOf();
     const project = { projectId: row.projectId, repoUrl: row.repoUrl, defaultBranch: row.defaultBranch, manifestPath: row.manifestPath, gitAuthToken: null, metadata: row.metadata };
-    await expect(sessionGovernance(project, { sessionId, agentName: 'ghost', repositoryAccess: false }, row.defaultBranch)).rejects.toThrow('Agent "ghost" is not declared.');
+    expect(await sessionGovernance(project, { sessionId, agentName: 'ghost', repositoryAccess: false }, row.defaultBranch)).toBe(EMPTY_GOVERNANCE);
+    const env = await buildSessionSandboxEnvVars({
+      projectId: row.projectId,
+      accountId: row.accountId,
+      sessionId,
+      userId: crypto.randomUUID(),
+      repoUrl: row.repoUrl,
+      baseRef: row.defaultBranch,
+      agentName: 'ghost',
+      defaultBranch: row.defaultBranch,
+      manifestPath: row.manifestPath,
+      projectMetadata: row.metadata,
+      repositoryAccess: false,
+    });
+    expect(env[COMPILED_AGENT_CONFIG_ENV]).toBe(EMPTY_GOVERNANCE);
+    expect(env.KORTIX_PROJECT_SECRET_NAMES).toBe('');
   });
 });

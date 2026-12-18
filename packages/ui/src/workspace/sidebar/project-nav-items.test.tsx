@@ -90,6 +90,13 @@ mock.module('../../internal/lib/use-project-can', () => ({
   ...realCan,
   useProjectCan: (_projectId: string, action: string) => ({ allowed: allowed.has(action), isLoading: false }),
 }));
+// The Customize access rule: unsettled (no Customize row) unless a test says otherwise.
+let capabilityAccess: { settled: boolean; tabs: string[] } = { settled: false, tabs: [] };
+const realSettingsNav = await import('../../internal/layout/project-settings-nav');
+mock.module('../../internal/layout/project-settings-nav', () => ({
+  ...realSettingsNav,
+  useCapabilityAccess: () => capabilityAccess,
+}));
 // A desktop mouse.
 const realMedia = await import('../../hooks/use-media-query');
 mock.module('../../hooks/use-media-query', () => ({ ...realMedia, useMediaQuery: () => true }));
@@ -118,6 +125,7 @@ afterEach(async () => {
   appRead = 'ok';
   artifactRead = 'ok';
   botFlag = false;
+  capabilityAccess = { settled: false, tabs: [] };
   bots = [];
   taskCounts = { needs_you: 0, ready: 0, working: 0, scheduled: 0 };
 });
@@ -354,3 +362,4 @@ test('kortix_v2_ux off: no Bots row and no spinner', async () => {
   expect(mores.every((button) => /^(menu|dialog)$/.test(button.getAttribute('aria-haspopup') ?? ''))).toBe(true);
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });
+

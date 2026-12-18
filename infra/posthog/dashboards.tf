@@ -55,7 +55,7 @@ locals {
       { key = "paid", value = ["false"], operator = "exact", type = "event" },
     ]
   }
-  # A trial's first charge the bank declined. attempt = 1 counts each trial once; Stripe retries up to 3 more times.
+  # A trial's first charge that failed (the bank declined, or Stripe blocked the card). attempt = 1 counts each trial once; Stripe retries up to 3 more times.
   trial_charge_declined = {
     kind        = "EventsNode"
     event       = "payment_failed"
@@ -2042,7 +2042,7 @@ locals {
         {
           key         = "trial_outcomes"
           name        = "Trials per day: card in, first charge, declined, ended unpaid"
-          description = "Cards connected, first charges after the trial (trial_converted), first charges the bank declined (payment_failed, trial_charge = true, attempt 1: Stripe retries, a later retry can still pay) and trials that ended without a payment (subscription_cancelled, signup_trial = true, paid = false: cancelled, or every retry declined)."
+          description = "Cards connected, first charges after the trial (trial_converted), first charges that failed (payment_failed, trial_charge = true, attempt 1: the bank declined, or Stripe blocked the card; Stripe retries, a later retry can still pay) and trials that ended without a payment (subscription_cancelled, signup_trial = true, paid = false: cancelled, every retry failed, or the workspace was deleted)."
           query = {
             kind = "InsightVizNode"
             source = {

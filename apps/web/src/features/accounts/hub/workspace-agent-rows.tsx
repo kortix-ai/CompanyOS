@@ -28,7 +28,7 @@ import { useState } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
-import { MemberTableRow, ROLE_TONE, type RoleTone } from './member-table';
+import { MemberTableRow, MemberTableSkeletonRows, ROLE_TONE, type RoleTone } from './member-table';
 
 /** The agents whose name matches the search, by name. */
 export function matchingAgents(roles: readonly AgentRole[], search: string): AgentRole[] {
@@ -62,10 +62,12 @@ export function WorkspaceAgentRows({
   const t = useTranslations('agentRole');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const router = useRouter();
-  const { roles, catalog, hidden, setRole } = useAgentRoles(accountId, workspaceId);
+  const { roles, catalog, hidden, isLoading, setRole } = useAgentRoles(accountId, workspaceId);
   const [target, setTarget] = useState<AgentRole | null>(null);
 
   if (hidden) return null;
+  // The agents load after the people: their rows hold the space they will take, so the table does not grow under the reader.
+  if (isLoading) return <MemberTableSkeletonRows rows={2} />;
   const rows = matchingAgents(roles, search);
   const open = (name: string) => router.push(`${workspaceSettingsPath(workspaceId, 'agents')}/${encodeURIComponent(name)}`);
 

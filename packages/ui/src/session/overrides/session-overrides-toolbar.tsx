@@ -4,6 +4,7 @@ import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription 
 import { successToast } from '../../primitives/toast';
 import { useTranslations } from '../../i18n';
 import type { SessionScope } from '@kortix/sdk';
+import { isMyKortixAgentName } from '@kortix/shared';
 import {
   CpuIcon as Cpu,
   FolderIcon,
@@ -16,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import {
   SessionSecretsEditor,
+  type SessionSecretsLayers,
 } from '../scope/session-scope-control';
 import {
   createSessionScopeDraft,
@@ -97,8 +99,6 @@ export interface SessionOverridesToolbarProps {
   onCommittedDraft?: (commit: SessionScopeCommit | undefined) => void;
   providerSecretPools?: Record<string, string[]>;
   onProviderSecretPoolsChange?: (selection: Record<string, string[]>) => void;
-  /** Create-time only. Shown so the session's environment is not a mystery. */
-  sandbox?: { slug: string | null; provider: string | null };
   /**
    * Pre-create only: the sandbox template IS still choosable, so the row gets
    * a real editor instead of the read-only summary.
@@ -155,44 +155,14 @@ function providerPoolSummary(
     : t('projectDefaultShort');
 }
 
-function sandboxRow(
-  slot: SessionOverrideSlot | undefined,
-  sandbox: SessionOverridesToolbarProps['sandbox'],
-  t: ReturnType<typeof useTranslations<'hardcodedUi.i18nComplete'>>,
-): SessionOverrideRow {
-  if (slot) return {
+function sandboxRow(slot: SessionOverrideSlot, t: ReturnType<typeof useTranslations<'hardcodedUi.i18nComplete'>>): SessionOverrideRow {
+  return {
     id: 'sandbox', name: 'Sandbox', icon: Cpu,
     hint: t.raw('text6cc00d310273'), summary: slot.summary,
     overridden: slot.overridden,
     description: slot.description ??
       'The machine image this session will run on. It is fixed once the session starts — by default the agent’s environment, then the project or platform default.',
     editor: slot.control, onReset: slot.onReset, resetLabel: slot.resetLabel,
-  };
-  return {
-    id: 'sandbox', name: 'Sandbox', icon: Cpu,
-    hint: t.raw('text57c8f2cd3dd6'),
-    summary: sandbox?.slug ?? t.raw('text0b1bdec38bf0'),
-    description: t.raw('textf3ad568c3fa6'), readOnly: true,
-    editor: (
-      <dl className="text-sm">
-        <div className="border-border flex items-center justify-between gap-3 border-b py-2">
-          <dt className="text-muted-foreground text-xs">
-            {t.raw('text0575f29df888')}
-          </dt>
-          <dd className="text-foreground truncate text-xs">
-            {sandbox?.slug ?? t.raw('text0b1bdec38bf0')}
-          </dd>
-        </div>
-        <div className="flex items-center justify-between gap-3 py-2">
-          <dt className="text-muted-foreground text-xs">
-            {t.raw('text472590ae974d')}
-          </dt>
-          <dd className="text-foreground truncate text-xs">
-            {sandbox?.provider ?? 'Automatic'}
-          </dd>
-        </div>
-      </dl>
-    ),
   };
 }
 
@@ -202,6 +172,8 @@ function secretsRow(
   loading: string | null,
   disabled: boolean,
   onChange: (draft: SessionScopeDraft) => void,
+  layers: SessionSecretsLayers | undefined,
+  resetLabel: string,
   t: ReturnType<typeof useTranslations<'hardcodedUi.i18nComplete'>>,
 ): SessionOverrideRow {
   return {
@@ -209,8 +181,8 @@ function secretsRow(
     hint: t.raw('textb9967f948f93'),
     summary: loading ?? (catalog.secrets.status === 'ready' ? sessionSecretsSummary(draft) : 'Unavailable'),
     overridden: sessionSecretsAreOverridden(draft),
-    description: t.raw('text71c0873a1cc2'), resetLabel: 'Reset to agent default',
-    editor: <SessionSecretsEditor draft={draft} catalog={catalog} loading={loading !== null} disabled={disabled} onChange={onChange} />,
+    description: t.raw('text71c0873a1cc2'), resetLabel,
+    editor: <SessionSecretsEditor draft={draft} catalog={catalog} loading={loading !== null} disabled={disabled} onChange={onChange} layers={layers} />,
     onReset: () => onChange(resetSessionSecrets(draft)),
   };
 }
@@ -242,7 +214,8 @@ function providerKeysRow(
 
 /**
  * The per-session overrides that have no control of their own, behind one
- * composer control: secrets, connectors, and the sandbox.
+ * composer control: what this chat can reach (secrets, provider keys, files),
+ * and a new session's sandbox template while it can still be picked.
  *
  * It owns the scope draft (secrets + connectors). It deliberately does NOT
  * render agent, model or reasoning effort — each of those is already a live
@@ -252,9 +225,7 @@ function providerKeysRow(
  * branches went with the last caller that passed them. Re-adding one means
  * adding a `SessionOverrideSlot` prop and a `rows` entry — see how `sandboxSlot`
  * does it directly below.
- *
- * The sandbox row is read-only on purpose: a session's environment is fixed at
- * create, and a control that looked editable would be a lie.
+
  */
 export function SessionOverridesToolbar({
   projectId,
@@ -263,7 +234,6 @@ export function SessionOverridesToolbar({
   onCommittedDraft,
   providerSecretPools,
   onProviderSecretPoolsChange,
-  sandbox,
   sandboxSlot,
   filesSlot,
 }: SessionOverridesToolbarProps) {
@@ -275,6 +245,13 @@ export function SessionOverridesToolbar({
   // person's own files, a private session offers its person's own secrets on
   // top of the agent's, and the Provider keys row leaves this menu.
   const pathAccess = useFeatureFlag(projectId, 'path_access').enabled;
+  // Flag `kortix_v2_ux`: the Secrets section splits into "From this Agent"
+  // and "From you". Off, it is one list as before.
+  const v2Ux = useFeatureFlag(projectId, 'kortix_v2_ux').enabled;
+  const secretsLayers = useMemo<SessionSecretsLayers | undefined>(
+    () => (v2Ux ? { myKortix: !!agentName && isMyKortixAgentName(agentName) } : undefined),
+    [v2Ux, agentName],
+  );
   const tDrives = useTranslations('drives');
   const tFileScope = useTranslations('fileScope');
   const fileScopeText = useFileScopeText();
@@ -446,7 +423,7 @@ export function SessionOverridesToolbar({
   const rows = useMemo(() => {
     const list: SessionOverrideRow[] = [];
     if (!secretsDenied) list.push(secretsRow(draft, activeCatalog, secretsLoading,
-      controlsDisabled || saveScope.isPending, onChange, tI18nComplete));
+      controlsDisabled || saveScope.isPending, onChange, secretsLayers, tFileScope('resetDefault'), tI18nComplete));
     // NO Connectors axis. A session used to pin one connection per connector
     // here, and check a connector that had nothing connected — which recorded a
     // requirement the next turn refused on, with no way to authorize from the
@@ -457,7 +434,9 @@ export function SessionOverridesToolbar({
     if (!pathAccess && managesSession && (!secretsDenied || (!!sessionId && providerPools.data?.can_edit === true))) list.push(providerKeysRow(projectId, sessionId,
       providerPoolDraft, providerDrafts, providerPools.isError, providerPools.isLoading,
       saving, onProviderDraftChange, onProviderSecretPoolsChange, tPooled));
-    list.push(sandboxRow(sandboxSlot, sandbox, tI18nComplete));
+    // The Sandbox row only while a new session's template can still be
+    // picked (`sandboxSlot`): a started session's sandbox is fixed.
+    if (sandboxSlot) list.push(sandboxRow(sandboxSlot, tI18nComplete));
     if (!sessionId && filesSlot) {
       list.push({
         id: 'files',
@@ -498,6 +477,7 @@ export function SessionOverridesToolbar({
     return list;
   }, [
     secretsDenied,
+    secretsLayers,
     activeCatalog,
     secretsLoading,
     controlsDisabled,
@@ -514,7 +494,6 @@ export function SessionOverridesToolbar({
     onProviderSecretPoolsChange,
     projectId,
     sessionId,
-    sandbox,
     sandboxSlot,
     filesSlot,
     pathAccess,
@@ -560,7 +539,7 @@ export function SessionOverridesToolbar({
   const chatInputRows = useMemo(() => {
     if (!chatInputStore) return null;
     // A row the session cannot change is not an override: the read-only
-    // sandbox of a started session and the Files list stay out.
+    // Files list stays out.
     const list = rows
       .filter((row) => !row.readOnly)
       .map((row): SessionOverrideRow => {
@@ -654,9 +633,9 @@ export function SessionOverridesToolbar({
   useEffect(() => () => chatInputStore?.set(null), [chatInputStore]);
   if (chatInputStore) return null;
 
-  // Nothing left to change (a member in an existing session: the sandbox row is
-  // read-only and fixed at create). A gear that opens onto a Save button and
-  // "Changes apply to the next prompt" over nothing editable is a dead end.
+  // Nothing left to change (a member in an existing session with no secrets or
+  // keys to pick). A gear that opens onto a Save button and
+  // "Changes apply to the next message" over nothing editable is a dead end.
   // The Files row is read-only too, but what a session can open is worth a gear.
   if (rows.every((row) => row.readOnly && row.id !== 'files')) return null;
 

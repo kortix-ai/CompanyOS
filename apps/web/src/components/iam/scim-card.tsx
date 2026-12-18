@@ -125,7 +125,7 @@ function ProvisioningHealthPanel({
         </Button>
       </div>
       {isLoading ? (
-        <Skeleton className="h-6 w-full rounded-md" />
+        <Skeleton className="h-6 w-full rounded-md py-0" />
       ) : (
         <p className="text-foreground flex items-center gap-1.5 text-xs">
           <Users className="text-muted-foreground size-3.5 shrink-0" />

@@ -17,7 +17,6 @@ import { useProjectSendGate } from '@/hooks/projects/use-project-send-gate';
 import { isBillingEnabled } from '@/lib/config';
 import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
 import { useUpgradeDialogStore } from '@kortix/ui/internal/stores/upgrade-dialog-store';
-import { isFirstChatRequested } from '@kortix/ui/internal/stores/first-chat-store';
 import { getProject } from '@kortix/sdk';
 import { contract, qk, useFeatureFlag } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
@@ -37,7 +36,7 @@ export default function ProjectIndexPage() {
   const searchParams = useSearchParams();
 
   // The bare project row (one database read), never the git-backed detail.
-  const { data: projectRow, isError: projectRowFailed } = useQuery({
+  const { data: projectRow } = useQuery({
     queryKey: qk.project.summary(projectId),
     queryFn: () => getProject(projectId),
     enabled: !!projectId,
@@ -81,34 +80,20 @@ export default function ProjectIndexPage() {
   // ProjectHome). This gate runs first and refuses a send the account cannot run.
   const beforeSend = useProjectSendGate(projectId);
 
-  // Review is the workspace home (`resolveHomeLanding`), unless the setup is
-  // not finished (the home draws its wizard), the person asked for a new
-  // session (`?new=1`, `newSessionHref`) or the first chat (`firstChatHref`),
-  // or came with a prompt to send (`?q=`): then the composer, or the person's
-  // own space with Spaces on. Latched at mount: the strip below removes `q`,
-  // and the landing must not flip to Review then.
+  // The workspace URL opens its home (`resolveHomeLanding`), never Review:
+  // Review has its own page. A prompt to send (`?q=`) opens the person's own
+  // space with Spaces on. Latched at mount: the strip below removes `q`, and
+  // the landing must not flip then.
   const [cameWithPrompt] = useState(() => promptFromSearchParams(searchParams) !== null);
-  // Latched once the row is read: the wizard's exit stamps the row, and the
-  // landing must not flip to Review under its navigation to the first chat. A
-  // failed read lands on Review, as before.
-  const setupNow = projectRow ? !onboarded : projectRowFailed ? false : null;
-  const [setupAtOpen, setSetupAtOpen] = useState(setupNow);
-  if (setupAtOpen === null && setupNow !== null) setSetupAtOpen(setupNow);
   const channels = useFeatureFlag(projectId, 'chat');
   const landing = resolveHomeLanding({
     flagLoading: channels.isLoading,
     channelsOn: channels.enabled,
     newSessionRequested: isNewSessionRequested(searchParams),
-    firstChatRequested: isFirstChatRequested(searchParams),
     promptPending: cameWithPrompt,
-    setupPending: setupAtOpen,
+    setupPending: projectRow ? !onboarded : null,
   });
-  const landingHref =
-    landing.kind === 'space'
-      ? `${uiRoutes().project(projectId)}/chat`
-      : landing.kind === 'review'
-        ? `${uiRoutes().project(projectId)}/review`
-        : null;
+  const landingHref = landing.kind === 'space' ? `${uiRoutes().project(projectId)}/chat` : null;
 
   // One-time "you're on Free" onboarding pitch. Keyed off the SAME resolved
   // billing state every other surface uses — the old `tier_key === 'free'`

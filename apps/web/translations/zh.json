@@ -672,6 +672,7 @@
       "tabsDescription": "在标题栏的标签页中打开会话、工件和页面。",
       "keyboardTitle": "键盘快捷键",
       "keyboardDescription": "用于选项卡切换的修饰键以及应用程序中的每个快捷方式。",
+      "languageGroupTitle": "语言和动效",
       "modifierKey": "修饰键",
       "quickEntryTitle": "Quick Entry",
       "quickEntryDescription": "在任意应用中打开提示栏的快捷键。",
@@ -694,7 +695,9 @@
         "toggleLeftSidebar": "切换左侧边栏",
         "toggleRightSidebar": "切换右侧边栏",
         "toggleSessionActionPanel": "切换会话操作面板"
-      }
+      },
+      "contextRingTitle": "显示对话记忆",
+      "contextRingDescription": "消息框旁的圆环会显示智能体能记住这段对话的多少内容。"
     },
     "profile": {
       "profilePicture": "个人资料图片",
@@ -2115,7 +2118,14 @@
     },
     "tasks": "任务",
     "tasksCount": "任务，{count} 项待处理",
-    "botTemplates": "智能体模板"
+    "botTemplates": "智能体模板",
+    "agentSwitcher": {
+      "switch": "切换智能体"
+    },
+    "spacesTabs": {
+      "label": "侧边栏分区",
+      "reviewEmpty": "没有需要你处理的事项"
+    }
   },
   "dashboard": {
     "title": "仪表板",
@@ -2334,6 +2344,13 @@
       "connectionAria": "{connector} 的连接",
       "currentConnection": "当前连接",
       "default": "默认"
+    },
+    "layers": {
+      "fromAgent": "来自此智能体",
+      "fromYou": "来自你",
+      "addYourAccess": "添加你的访问权限",
+      "fromYouHint": "从下一条消息起适用于此聊天。",
+      "myKortix": "My Kortix 以你的身份工作。你能访问的，它都能访问。"
     }
   },
   "sessionUi": {
@@ -2699,7 +2716,8 @@
     "collapseQueue": "折叠等待中的消息",
     "expandQueue": "展开等待中的消息",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。"
+    "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。",
+    "chatReachTitle": "此聊天可以访问的内容"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12274,7 @@
       "text26ce5a84b480": "撤销会话失败",
       "text26eb1bc45b53": "默认拒绝",
       "text26ecc76c0ce9": "删除此令牌？",
-      "text26ee1166df63": "更改将在下次提示时生效。",
+      "text26ee1166df63": "更改将在下一条消息时生效。",
       "text27042f4e6eca": "右",
       "text270ba743dc3c": "Cron 计划和签名 Webhook 可在无人值守时启动 Kortix 会话。每个触发器都会指定运行它的代理、携带提示模板，并通过人员批准的变更请求提交工作。",
       "text271189ae389a": "开始时间",
@@ -21903,7 +21921,10 @@
       "fileScopeInvalid": "无法使用你选择的文件。请选择你自己文件夹中的文件。",
       "fileScopeUnavailable": "此工作区已关闭文件选择。请刷新后重新发送。",
       "requestAccess": "请求访问",
-      "requestAccessSent": "已请求 — 由有权授予的人决定"
+      "requestAccessSent": "已请求 — 由有权授予的人决定",
+      "text6b6482a28be8": "搜索群组",
+      "text848b9c5d2fbe": "搜索角色",
+      "textdf796c655f6f": "新建群组"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -21996,6 +22017,10 @@
     "askDeck": {
       "label": "等待你处理",
       "remaining": "{count, plural, other {# 项等待你处理}}",
+      "copyLink": "复制链接",
+      "unavailableTitle": "此请求已不再开放",
+      "unavailableDescription": "它已被处理、已过期，或不由你决定。",
+      "showAll": "显示等你处理的事项",
       "yes": "是",
       "no": "否",
       "skip": "跳过",
@@ -26652,6 +26677,9 @@
     "bulletList": "项目符号列表",
     "link": "链接",
     "linkPrompt": "链接地址",
+    "openLink": "打开链接",
+    "editLink": "编辑链接",
+    "removeLink": "移除链接",
     "fullScreen": "全屏",
     "exitFullScreen": "退出全屏",
     "askAgent": "询问 Kortix",
@@ -26773,6 +26801,7 @@
       "editing": "编辑中",
       "viewing": "查看中",
       "zoomLabel": "缩放",
+      "copyMarkdown": "复制为 Markdown",
       "fit": "适应",
       "findReplace": "查找和替换",
       "find": "查找",
@@ -29376,6 +29405,7 @@
     "settings": {
       "title": "工作区设置",
       "groups": {
+        "personal": "个人",
         "workspace": "工作区",
         "agents": "智能体",
         "automation": "自动化",
@@ -29465,6 +29495,7 @@
         "description": "用于脚本、CI 和集成的密钥。密钥以你、某个代理或某个机器人的身份运行。除非你选择所有工作区，否则它只在此工作区生效。",
         "newKey": "新建密钥",
         "count": "{count, plural, other {# 个密钥}}",
+        "appCount": "{count, plural, other {# 个应用}}",
         "emptyTitle": "没有 API 密钥",
         "emptyDescription": "为脚本、CI 任务或集成创建密钥。",
         "actsAs": "运行身份",
@@ -29499,7 +29530,22 @@
         "accessCustomHint": "仅限你选择的权限。每项权限都必须在密钥运行身份的权限范围内。"
       },
       "searchPlaceholder": "搜索设置",
-      "searchNoResults": "没有匹配的设置"
+      "searchNoResults": "没有匹配的设置",
+      "pages": {
+        "account": "账户",
+        "preferences": "偏好设置",
+        "connect": "连接",
+        "keys": "密钥和机密",
+        "security": "安全"
+      },
+      "tabs": {
+        "keys": "密钥",
+        "folders": "文件夹",
+        "rules": "规则",
+        "files": "文件",
+        "workspace": "工作区",
+        "templates": "模板"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "创建工作区以登录 CLI",
@@ -30615,9 +30661,9 @@
       "remove": "Remove {name}",
       "drive": "Drive",
       "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "skills": "技能",
+      "triggers": "触发器",
+      "connectors": "连接器"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -30754,7 +30800,8 @@
       "allBots": "所有智能体",
       "showBots": "显示智能体",
       "hideBots": "隐藏智能体",
-      "showArchived": "显示已归档"
+      "showArchived": "显示已归档",
+      "compactView": "紧凑视图"
     },
     "home": {
       "templates": "从模板开始",
@@ -30766,7 +30813,8 @@
         "idle": "空闲",
         "archived": "已归档"
       },
-      "search": "搜索智能体"
+      "search": "搜索智能体",
+      "allAgents": "所有智能体和子智能体"
     },
     "header": {
       "settings": "设置",
@@ -30868,6 +30916,33 @@
       "open": "打开任务 {title}，{status}",
       "planning": "正在规划步骤…",
       "earlierSteps": "{count, plural, other {# 个之前的步骤}}"
+    },
+    "sections": {
+      "label": "{name} 的分区",
+      "automations": "自动化",
+      "knowledge": "知识",
+      "connections": "连接",
+      "backToChat": "返回聊天",
+      "loadError": "无法加载此智能体",
+      "retry": "重试",
+      "emptyTitle": "这里没有可设置的内容",
+      "emptyBody": "你无法更改智能体的这一部分。"
+    },
+    "myKortix": {
+      "subtitle": "你的个人代理",
+      "title": "My Kortix 是你自己的代理。",
+      "worksAsYou": "它以你的身份工作，可以使用你能使用的一切：已连接的账号、文件、应用和密钥。",
+      "showsAsYou": "它执行的操作会显示为由你完成。",
+      "personalOnly": "其他人无法使用它。如需共享工作，请单独创建一个代理。",
+      "whatCanItReach": "它可以访问什么？",
+      "aboutTitle": "My Kortix 如何工作",
+      "reachTitle": "它可以访问的内容",
+      "reach": {
+        "connectedAccounts": "已连接的账号",
+        "apps": "应用",
+        "files": "文件",
+        "keys": "密钥"
+      }
     }
   },
   "botTasks": {
@@ -31598,5 +31673,16 @@
       "sent": "已请求 — 由有权授予的人决定",
       "failed": "请求未能发送。"
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "对话记忆",
+    "memoryDescription": "智能体一次能记住这段对话的多少内容。",
+    "showEarlierMessages": "显示之前的消息",
+    "reloadAgentSettings": "重新加载智能体设置",
+    "startFresh": "重新开始",
+    "startFreshTitle": "要重新开始吗？",
+    "startFreshDescription": "智能体会清空对这段对话的记忆并重新开始。需要细节时，它仍可以查看之前的消息，这段对话也会原样保留在这里。",
+    "myKortixExplained": "My Kortix 是你在 Kortix 中的专属助手。它以你的身份、用你的权限工作，所以你能做的它都能做：读取你的文件、使用你已连接的应用、运行你的其他智能体，以及在你有权限时邀请成员或更改设置。管理员可以在工作区设置文件中关闭它。",
+    "usage": "用量"
   }
 }

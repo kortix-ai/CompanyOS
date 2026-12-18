@@ -275,10 +275,16 @@ export function createReplyTimer(deps: {
       const replies = shownReplies(messages);
       if (notes.holds > 0) notes.messages = messages;
       for (const message of replies) {
-        if (notes.shownAt.has(message.message_id)) continue;
-        notes.shownAt.set(message.message_id, at);
-        if (notes.holds === 0) continue;
-        notes.unsure.add(message.message_id);
+        if (!notes.shownAt.has(message.message_id)) {
+          notes.shownAt.set(message.message_id, at);
+          if (notes.holds > 0) {
+            notes.unsure.add(message.message_id);
+            // It may be a waiting send's reply under a re-minted id: guessing would time a later message.
+            for (const entry of notes.pending) if (!othersReply(entry, message, messages, notes)) entry.pairedOnly = true;
+          }
+        }
+        // A late echo can give an unsure reply its prompt: that prompt is unsure from then on.
+        if (!notes.unsure.has(message.message_id)) continue;
         const owner = ownerOf(message, messages);
         if (owner) notes.unsure.add(owner);
       }

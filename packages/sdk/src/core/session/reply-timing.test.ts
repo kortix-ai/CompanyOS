@@ -563,7 +563,44 @@ test("a reply first seen while another send's POST was open is never guessed, no
   t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 1_000, messages: [] });
   releaseB();
   nowMs = 2_000;
-  t.observe('S', [userMessage('msg_b_reminted', 1), early]);
+  const echoed = [userMessage('msg_b_reminted', 1), early];
+  t.observe('S', echoed);
+  expect(reports).toHaveLength(0);
+  nowMs = 2_300; // the echo gave the early reply its prompt: that prompt's next step is not a guess either
+  t.observe('S', [...echoed, reply(3, [{ id: 'r', type: 'text', text: 'next step' }], 'msg_b_reminted')]);
+  expect(reports).toHaveLength(0);
+
+  // Nor for a send that comes after both POSTs answered.
+  const after = timer();
+  const releaseFirst = after.hold('S', []);
+  nowMs = 1_300;
+  after.observe('S', [early]);
+  nowMs = 1_600;
+  after.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 1_000, messages: [] });
+  releaseFirst();
+  nowMs = 1_800;
+  const releaseNext = after.hold('S', [early]);
+  after.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_c', enterAtMs: 1_700, messages: [early] });
+  releaseNext();
+  nowMs = 2_300;
+  after.observe('S', [...echoed, reply(3, [{ id: 'r', type: 'text', text: 'next step' }], 'msg_b_reminted')]);
+  expect(reports).toHaveLength(0);
+
+  // An echo that sorts after the early reply never names its prompt: the send it may answer takes only a paired reply.
+  const unnamed = timer();
+  const releaseC = unnamed.hold('S', []);
+  const releaseD = unnamed.hold('S', []);
+  nowMs = 1_100;
+  unnamed.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_a', enterAtMs: 1_000, messages: [] });
+  releaseC();
+  nowMs = 1_300;
+  const first = reply(1, [{ id: 'r', type: 'text', text: 'theirs' }]);
+  unnamed.observe('S', [first]);
+  nowMs = 1_600;
+  unnamed.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 1_000, messages: [] });
+  releaseD();
+  nowMs = 2_300;
+  unnamed.observe('S', [first, userMessage('msg_b_reminted', 2), reply(3, [{ id: 'r', type: 'text', text: 'next step' }], 'msg_b_reminted')]);
   expect(reports).toHaveLength(0);
 });
 

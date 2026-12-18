@@ -333,6 +333,9 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     unqueue();
     const at = known;
     if (text === at.text) {
+      // Nothing waits (an undo back to the saved text): an earlier refusal holds nothing any more.
+      refused = false;
+      blocked = null;
       hand(known);
       deps.onStatus(debounce !== null ? 'unsaved' : 'saved');
       return;
@@ -364,12 +367,16 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
         enterConflict();
       } else if (refusal === 'storageFull' || refusal === 'storageCapacity') {
         // Keep the edit, say why, and try again later: never a quick retry, never "saved".
+        // A closed editor's last try was its last: it never writes on its own again.
         blocked = driveLimitRefusal(err);
-        queued = queued ?? text;
         deps.onStatus(refusal);
-        after = CAPACITY_RETRY_MS;
         failures = 0;
         hand(null);
+        if (closed) after = null;
+        else {
+          queued = queued ?? text;
+          after = CAPACITY_RETRY_MS;
+        }
       } else if (refusal) {
         // No retry can fix it: keep the edit, say why, and wait for the next edit or ⌘S.
         after = null;

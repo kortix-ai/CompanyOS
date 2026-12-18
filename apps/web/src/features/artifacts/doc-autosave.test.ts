@@ -256,6 +256,48 @@ describe('doc autosave', () => {
     expect(statuses.at(-1)).toBe('saved');
   });
 
+  test('a closed editor refused for full storage stops after its last try: it never writes on its own again', async () => {
+    const { clock, file, type, saver, artifactId } = setup();
+    file.write = async (next: string, base: string | null) => {
+      file.writes.push({ text: next, base, startedAt: clock.now() });
+      throw { status: 403, code: 'quota_exceeded' };
+    };
+    type('mine');
+    await clock.advance(AUTOSAVE_MS);
+    expect(file.writes).toHaveLength(1);
+    // Closing sends what waits once more (the last chance), refused again.
+    saver.close();
+    await clock.advance(SAVE_GAP_MS);
+    expect(file.writes).toHaveLength(2);
+    await clock.advance(3 * CAPACITY_RETRY_MS);
+    expect(file.writes).toHaveLength(2);
+    expect(pendingSave(artifactId)).toBeUndefined();
+  });
+
+  test('an edit undone back to the saved text after a refusal clears the refusal: saved, nothing waits, no banner', async () => {
+    for (const err of [
+      { status: 403, code: 'quota_exceeded' },
+      { status: 409, code: 'storage_limit_exceeded' },
+      { status: 403, code: 'forbidden' },
+    ]) {
+      const { clock, file, type, saver, statuses, artifactId } = setup();
+      file.write = async (next: string, base: string | null) => {
+        file.writes.push({ text: next, base, startedAt: clock.now() });
+        throw err;
+      };
+      type('mine');
+      await clock.advance(AUTOSAVE_MS);
+      expect(saver.busy()).toBe(true);
+      type('start');
+      await clock.advance(AUTOSAVE_MS);
+      expect(statuses.at(-1)).toBe('saved');
+      expect(saver.busy()).toBe(false);
+      expect(saveBlock(artifactId)).toBeNull();
+      await clock.advance(CAPACITY_RETRY_MS);
+      expect(file.writes).toHaveLength(1);
+    }
+  });
+
   test('a refusal no retry can fix (too large, no access) stops with its own status; the next edit tries again', async () => {
     for (const [err, status] of [
       [{ status: 413, code: 'file_too_large' }, 'tooLarge'],

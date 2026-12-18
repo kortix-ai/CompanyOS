@@ -43,6 +43,7 @@ export function createStreamSignalBridge(deps: StreamSignalBridgeDeps): (signal:
     switch (signal.type) {
       case 'event': {
         lastEventAt = at;
+        deps.dispatch({ type: 'runtime-event' });
         const cue = cueForEvent(tracker, signal.event as CueEvent, { foreground: deps.isForeground() });
         if (cue) deps.playCue(cue);
         return;

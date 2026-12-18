@@ -7,7 +7,8 @@
  * The reducer, the view and the label are pure (`bun test`). The store below
  * is the one place the stream hook writes its transitions to. The hook
  * reports transitions only, never per frame: `lastEventAt` is written when the
- * connection is lost, so a streaming reply does not re-render its readers.
+ * connection is lost, and a repeat `runtime-event` keeps the same object, so a
+ * streaming reply does not re-render its readers.
  */
 
 import { create } from 'zustand';
@@ -31,6 +32,11 @@ export interface StreamHealth {
   lastEventAt: number | null;
   /** When the stream stopped being connected, epoch ms. `null` while connected. */
   downSince: number | null;
+  /** A runtime event arrived on this connection: the session's computer
+   *  answers. `connected` alone says only that the API answers: on the
+   *  session stream its heartbeats open the connection whatever the computer
+   *  does, so reachability reads this, not the phase. */
+  runtimeAnswered: boolean;
 }
 
 export type StreamHealthEvent =
@@ -38,6 +44,11 @@ export type StreamHealthEvent =
   | { type: 'connecting'; at: number }
   /** The server answered the connect. */
   | { type: 'open'; at: number }
+  /** A runtime event arrived. */
+  | { type: 'runtime-event' }
+  /** The app asked for a fresh connection (Reconnect, back from the
+   *  background): what the old one heard says nothing about the new one. */
+  | { type: 'retry' }
   /** The connection was lost; a retry is scheduled. */
   | { type: 'lost'; at: number; lastEventAt: number | null }
   /** Too many failures in a row: the stream parked. */
@@ -52,6 +63,7 @@ export const INITIAL_STREAM_HEALTH: StreamHealth = {
   pauseReason: null,
   lastEventAt: null,
   downSince: null,
+  runtimeAnswered: false,
 };
 
 /**
@@ -71,7 +83,17 @@ export function reduceStreamHealth(state: StreamHealth, event: StreamHealthEvent
       if (state.phase !== 'idle') return state;
       return { ...state, phase: 'connecting', downSince: event.at };
     case 'open':
-      return { phase: 'connected', pauseReason: null, lastEventAt: event.at, downSince: null };
+      return {
+        phase: 'connected',
+        pauseReason: null,
+        lastEventAt: event.at,
+        downSince: null,
+        runtimeAnswered: state.runtimeAnswered,
+      };
+    case 'runtime-event':
+      return state.runtimeAnswered ? state : { ...state, runtimeAnswered: true };
+    case 'retry':
+      return state.runtimeAnswered ? { ...state, runtimeAnswered: false } : state;
     case 'lost': {
       // A failed parked probe, or a failure after a 401, stays paused.
       if (state.phase === 'paused') return state;
@@ -83,6 +105,7 @@ export function reduceStreamHealth(state: StreamHealth, event: StreamHealthEvent
         phase: 'reconnecting',
         lastEventAt,
         downSince: state.downSince ?? event.at,
+        runtimeAnswered: false,
       };
     }
     case 'parked':
@@ -93,7 +116,13 @@ export function reduceStreamHealth(state: StreamHealth, event: StreamHealthEvent
       if (state.phase === 'paused' && state.pauseReason === pauseReason && state.lastEventAt === lastEventAt) {
         return state;
       }
-      return { phase: 'paused', pauseReason, lastEventAt, downSince: state.downSince ?? event.at };
+      return {
+        phase: 'paused',
+        pauseReason,
+        lastEventAt,
+        downSince: state.downSince ?? event.at,
+        runtimeAnswered: false,
+      };
     }
     case 'stopped':
       return INITIAL_STREAM_HEALTH;

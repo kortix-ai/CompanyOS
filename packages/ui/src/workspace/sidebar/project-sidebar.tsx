@@ -593,7 +593,7 @@ function StandardProjectSidebar({
                       asChild
                       className="group/menu-button text-sidebar-foreground relative"
                     >
-                      {/* The bare workspace URL opens Review: New session names the composer. */}
+                      {/* New session names the composer (`?new=1`), so the link opens it from any workspace page. */}
                       <Link href={newSessionHref(projectId)} prefetch onClick={handleNewSessionClick}>
                         {newSessionRowBody}
                       </Link>

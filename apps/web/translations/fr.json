@@ -22017,6 +22017,10 @@
     "askDeck": {
       "label": "Ce qui vous attend",
       "remaining": "{count, plural, one {# vous attend} other {# vous attendent}}",
+      "copyLink": "Copier le lien",
+      "unavailableTitle": "Cette demande n'est plus ouverte",
+      "unavailableDescription": "Elle a reçu une réponse, a expiré ou ne relève pas de vous.",
+      "showAll": "Afficher ce qui vous attend",
       "yes": "Oui",
       "no": "Non",
       "skip": "Passer",

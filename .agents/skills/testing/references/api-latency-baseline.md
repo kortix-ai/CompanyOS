@@ -28,6 +28,9 @@ whose `parentID` matches the submitted prompt. Reasoning and tool deltas do
 not count. An untyped delta keeps its client receive time only after a typed
 text snapshot identifies it; a non-empty typed snapshot can be the first
 observation itself. Missing, incomplete or failed T1 observations are `null`.
+A matching assistant message's `info.error` (including a native abort without
+`session.error`) excludes its text clocks from canary fields and table rows;
+raw receive clocks and historical outcomes remain unchanged.
 Older JSONL files and the web flow have no new text clocks. The historical
 `canary_cold_ttft_ms` remains `readyMs + firstTokenMs`, which excludes the
 ready-to-send gap and can stop on reasoning. It is not a continuous answer clock.

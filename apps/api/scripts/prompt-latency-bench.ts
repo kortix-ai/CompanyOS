@@ -67,6 +67,8 @@ interface Turn {
   busyMs: number | null; firstTokenMs: number | null; idleMs: number | null; text: string; model: string | null; error?: string; timedOut?: boolean;
   /** API flow only. Continuous client receive clocks; absent in historical JSONL. */
   firstTextMs?: number | null; createToFirstTextMs?: number | null;
+  /** Native message errors (including aborts) invalidate only the additive text metrics. */
+  textFailed?: boolean;
   deliver?: Timeline | null; proxy?: Timeline | null; forwardedMs?: number | null;
   /** Frame types this turn saw, kept only when it failed. */
   seen?: string[];
@@ -184,6 +186,7 @@ async function runTurn(sessionId: string, spec: { label: string; text: string },
       if (type === 'message.part.updated' && payload.part?.type === 'text') texts.set(payload.part.id, { messageId: payload.part.messageID, text: payload.part.text ?? '' });
       if (t >= t0 && type === 'message.updated' && payload.info?.role === 'assistant' && payload.info.parentID === messageId) {
         replying.add(payload.info.id);
+        if (payload.info.error) turn.textFailed = true;
       }
       if (t >= t0 && (type === 'message.part.updated' || type === 'message.part.delta')) {
         const snapshot = type === 'message.part.updated' ? payload.part : null;
@@ -405,7 +408,7 @@ function pct(values: number[], p: number): number | null {
 export function table(sessions: Session[]): string {
   const ok = sessions.filter((s) => canaryEvent(s).canary_boot_outcome === 'succeeded');
   const turns = sessions.flatMap((s) => s.turns.filter((t) => !t.error && !t.timedOut && t.idleMs !== null && t.firstTokenMs !== null));
-  const textTurns = sessions.filter((s) => !s.error && !s.timedOut).flatMap((s) => s.turns.filter((t) => !t.error && !t.timedOut && t.idleMs !== null));
+  const textTurns = sessions.filter((s) => !s.error && !s.timedOut).flatMap((s) => s.turns.filter((t) => !t.error && !t.timedOut && !t.textFailed && t.idleMs !== null));
   const rows: Array<[string, number[]]> = [
     ['POST /sessions wall', ok.map((s) => s.createMs!)],
     ['POST /sessions server total', ok.map((s) => s.createTiming.total?.dur ?? NaN)],
@@ -457,7 +460,7 @@ export function canaryEvent(s: Session) {
     : s.error || s.turns.some((t) => t.error) ? 'failed'
     : boot === 'succeeded' && s.turns.length > 0 && s.turns.every((t) => t.idleMs !== null && t.firstTokenMs !== null) ? 'succeeded' : 'unknown';
   const first = s.turns[0];
-  const textComplete = !s.error && !s.timedOut && first?.idleMs != null && !first.error && !first.timedOut;
+  const textComplete = !s.error && !s.timedOut && first?.idleMs != null && !first.error && !first.timedOut && !first.textFailed;
   return {
     dt: s.at,
     message: `[session-speed] ${s.label} ${outcome}`,

@@ -31171,6 +31171,8 @@
     "pendingDescription": "1分ほどかかる場合があります。もう一度お試しください。",
     "canceledTitle": "トライアルは開始されていません",
     "canceledDescription": "請求は発生していません。準備ができたら 7 日間の無料トライアルを開始してください。",
+    "resumingTitle": "無料トライアルを開いています",
+    "resumingDescription": "本日の請求はありません。",
     "startAction": "無料トライアルを開始",
     "retryAction": "再試行",
     "offerTitle": "{days} 日間の無料トライアルを開始",

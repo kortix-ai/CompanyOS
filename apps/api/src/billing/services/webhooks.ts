@@ -716,20 +716,20 @@ async function handleInvoiceFailed(invoice: Stripe.Invoice) {
 
   await repairStripeSubscriptionAccountMetadata(subscription, accountId);
 
-  await withAccountLock(accountId, async () => {
+  const isCurrentPlan = await withAccountLock(accountId, async () => {
     const account = await getCreditAccount(accountId);
-    if (!account || isClosedBillingAccount(account)) return;
+    if (!account || isClosedBillingAccount(account)) return false;
     // Only the account's current subscription speaks for its plan: a failing
     // legacy machine subscription or an old plan does not mark it past due.
     if (account.stripeSubscriptionId !== subscriptionId) {
       logger.info(`[Webhook] invoice.payment_failed: skipping subscription ${subscriptionId} for ${accountId} (current: ${account.stripeSubscriptionId ?? 'none'})`);
-      return;
+      return false;
     }
     // `subscription` was read now. A failure Stripe already recovered from
     // (a retry paid, the subscription is active again) is a stale event.
     if (isPayingSubscriptionStatus(subscription.status)) {
       logger.info(`[Webhook] invoice.payment_failed: subscription ${subscriptionId} is ${subscription.status} now, ${accountId} stays as it is`);
-      return;
+      return true;
     }
     await applyStripeSync(
       accountId,
@@ -740,7 +740,53 @@ async function handleInvoiceFailed(invoice: Stripe.Invoice) {
       { account, mode: 'update', reason: 'invoice.payment_failed' },
     );
     console.log(`[Webhook] Payment failed for ${accountId}`);
+    return true;
   });
+  if (!isCurrentPlan) return;
+
+  // The attempt failed even when a later retry already paid: it still counts.
+  const via = trialConversionVia(invoice, subscription);
+  captureAccountProductEvent({
+    accountId,
+    event: 'payment_failed',
+    // One per attempt: each Stripe retry raises attempt_count; a redelivered webhook keeps its uuid.
+    dedupeKey: `${invoice.id}:${invoice.attempt_count}`,
+    properties: {
+      store: 'stripe',
+      billing_reason: invoice.billing_reason ?? null,
+      trial_charge: via !== null,
+      via,
+      tier: planForSubscription(subscription) ?? null,
+      amount_usd: invoice.amount_due / 100,
+      monthly_usd: monthlyUsdForSubscription(subscription),
+      signup_trial: subscription.metadata?.signup_trial === 'true',
+      attempt: invoice.attempt_count,
+      will_retry: invoice.next_payment_attempt != null,
+      ...(await invoiceDecline(invoice)),
+    },
+  });
+}
+
+/**
+ * Why Stripe could not charge an invoice, from its PaymentIntent's last error.
+ * `failure_code`: Stripe's code (card_declined, expired_card,
+ * authentication_required, …). `decline_code`: the bank's reason
+ * (do_not_honor, insufficient_funds, …). Null when Stripe gives none or the
+ * read fails: the event still goes out.
+ */
+async function invoiceDecline(
+  invoice: Pick<Stripe.Invoice, 'id' | 'payment_intent'>,
+): Promise<{ failure_code: string | null; decline_code: string | null }> {
+  const ref = invoice.payment_intent;
+  if (!ref) return { failure_code: null, decline_code: null };
+  try {
+    const intent = typeof ref === 'string' ? await getStripe().paymentIntents.retrieve(ref) : ref;
+    const error = intent.last_payment_error;
+    return { failure_code: error?.code ?? null, decline_code: error?.decline_code ?? null };
+  } catch (error) {
+    logger.warn(`[Webhook] invoice.payment_failed: no decline reason for ${invoice.id}: ${error instanceof Error ? error.message : String(error)}`);
+    return { failure_code: null, decline_code: null };
+  }
 }
 
 async function resolveCanonicalStripeAccountId(

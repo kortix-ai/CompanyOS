@@ -31171,6 +31171,8 @@
     "pendingDescription": "Può richiedere un minuto. Riprova.",
     "canceledTitle": "La tua prova non è iniziata",
     "canceledDescription": "Non è stato addebitato nulla. Avvia la prova gratuita di 7 giorni quando vuoi.",
+    "resumingTitle": "Apertura della prova gratuita",
+    "resumingDescription": "Oggi non viene addebitato nulla.",
     "startAction": "Inizia la prova gratuita",
     "retryAction": "Riprova",
     "offerTitle": "Inizia la tua prova gratuita di {days} giorni",

@@ -348,6 +348,11 @@ export function AccountHubContent({
                 description: tCosts('planDescriptionAll'),
               }
           : localizedAccountPaneMeta(tI18nComplete)[activeSection];
+  // The settings page (`simple_workspace`) draws People's tabs under the
+  // title: Members, Groups and Roles carry no subtitle there, so the toolbar
+  // sits at one height on all three tabs.
+  const peopleTabWithoutSubtitle =
+    split && (activeSection === 'members' || activeSection === 'groups' || activeSection === 'roles');
   // `project` / `group` / `member` carry the open detail entity onto the URL
   // (`?tab=groups&group=<id>`) — omit one (or pass null) to drop the param,
   // e.g. switching tabs or backing out to the list. Every other tab switch
@@ -412,7 +417,7 @@ export function AccountHubContent({
     <AccountPane
       companion={companion}
       title={companion ? undefined : (titleOverride ?? paneMeta?.title)}
-      description={companion || titleOverride ? undefined : paneMeta?.description}
+      description={companion || titleOverride || peopleTabWithoutSubtitle ? undefined : paneMeta?.description}
       /* A wizard is a full-width surface wherever it renders — it was a
          `width="full"` page of its own before it became a pane. */
       width={activeSetup && activeSection === 'identity' ? 'full' : paneWidth(activeSection)}

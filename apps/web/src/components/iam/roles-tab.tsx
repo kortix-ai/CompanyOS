@@ -129,7 +129,7 @@ function roleMatches(query: string, name: string, description: string | null | u
 
 /**
  * The roles table: the Members table's head and rows (`member-table.tsx`) on
- * `ROLE_GRID`. Role · Description · Type, the actions behind ⋯ on hover.
+ * `ROLE_GRID`. Role · Scope · Description · Type, the actions behind ⋯ on hover.
  * `-ml-9`: the empty select gutter hangs outside the content edge, so the
  * icons meet the toolbar's left edge, as the member avatars do.
  */
@@ -147,6 +147,9 @@ function RolesTable({ children }: { children: ReactNode }) {
     </div>
   );
 }
+
+/** A built-in role's Scope cell: it holds in every scope it is offered in, so it names none. */
+const NO_SCOPE = '—';
 
 /** The leading slot of a role row, in the place of a member's avatar. */
 const roleAvatar = <EntityAvatar icon={ShieldCheckIcon} size="sm" />;
@@ -196,6 +199,7 @@ export function BuiltInRolesList({ canManage = false }: { canManage?: boolean } 
               name={row.name}
               email={row.blurb}
               emailTitle={row.blurb}
+              scope={NO_SCOPE}
               role={tI18nComplete.raw('text1f43948106d1')}
               roleTone="secondary"
               kebabLabel={tI18nComplete('text33da220b1a34', { value0: row.name })}
@@ -471,12 +475,12 @@ function RoleRow({
       pending={duplicating}
       avatar={roleAvatar}
       name={title}
-      tags={
-        <span className="text-muted-foreground text-xs">
-          {role.resource_type === 'account'
+      scope={
+        role.is_system
+          ? NO_SCOPE
+          : role.resource_type === 'account'
             ? tI18nComplete.raw('text7e1b0d5641f2')
-            : tI18nComplete.raw('text985959785319')}
-        </span>
+            : tI18nComplete.raw('text985959785319')
       }
       email={detail}
       emailTitle={detail}

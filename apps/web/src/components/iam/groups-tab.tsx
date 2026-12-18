@@ -19,7 +19,7 @@ import { FormEvent, useMemo, useState } from 'react';
 
 import { EnterpriseUpsell } from '@/components/iam/enterprise-upsell';
 import { GroupAccessPanel } from '@/components/iam/group-access-panel';
-import { SettingsPageHeader, useSettingsPageTitle } from '@kortix/ui/settings-section-header';
+import { SettingsPageHeader, useSettingsPageColumn, useSettingsPageTitle } from '@kortix/ui/settings-section-header';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
@@ -140,6 +140,7 @@ function GroupsList({
   const tHardcodedUi = useTranslations('hardcodedUi');
   // Inside Workspace settings the h1 is the rail row's label.
   const settingsTitle = useSettingsPageTitle();
+  const onSettingsPage = useSettingsPageColumn() !== null;
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -202,9 +203,13 @@ function GroupsList({
     <div className="space-y-5">
       <SettingsPageHeader
         title={settingsTitle ?? tHardcodedUi.raw('i18nComplete.text39bbb719fa2b')}
-        description={tHardcodedUi.raw(
-          'autoComponentsIamGroupsTabJsxAttrDescriptionBundleMembersTogether2839aadc',
-        )}
+        // The settings page (`simple_workspace`) draws People's tabs under
+        // the title; there the tab carries no subtitle, as Members and Roles.
+        description={
+          onSettingsPage
+            ? undefined
+            : tHardcodedUi.raw('autoComponentsIamGroupsTabJsxAttrDescriptionBundleMembersTogether2839aadc')
+        }
       />
 
       <div className="space-y-3">

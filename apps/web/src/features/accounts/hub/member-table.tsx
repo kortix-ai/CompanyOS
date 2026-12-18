@@ -63,11 +63,18 @@ export const MEMBER_GRID =
   'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_minmax(0,9rem)_2rem] items-center pr-1 @2xl:grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_minmax(0,18rem)_11rem_2rem]';
 
 /**
- * The Roles table on the same row recipe: a narrower name column, and the
- * description takes the free width, so a role's one-line summary reads whole.
+ * The Roles table on the same row recipe: role · scope · description · type ·
+ * actions. The description takes the free width, so a role's one-line summary
+ * reads whole; Type is one badge wide. In a pane narrower than 42rem scope and
+ * description drop, as the email column does.
  */
 export const ROLE_GRID =
-  'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_minmax(0,9rem)_2rem] items-center pr-1 @2xl:grid-cols-[calc(var(--spacing)*7)_minmax(0,13rem)_minmax(0,1fr)_11rem_2rem]';
+  'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_7rem_2rem] items-center pr-1 @2xl:grid-cols-[calc(var(--spacing)*7)_minmax(0,13rem)_minmax(0,8rem)_minmax(0,1fr)_7rem_2rem]';
+
+/** The Roles table has a Scope column after the name; every other People table has not. */
+function hasScopeColumn(grid: string): boolean {
+  return grid === ROLE_GRID;
+}
 
 /**
  * The toolbar of every People tab (Members, Groups, Roles): search on the
@@ -180,7 +187,7 @@ export function MemberTableHead({
   grid = MEMBER_GRID,
 }: {
   select?: MemberSelect;
-  /** The column template: `MEMBER_GRID` (default) or `ROLE_GRID`. */
+  /** The column template: `MEMBER_GRID` (default) or `ROLE_GRID` (adds Scope). */
   grid?: string;
   /** Column titles. Default to "Name", "Email" and "Role". */
   nameHeader?: ReactNode;
@@ -199,6 +206,11 @@ export function MemberTableHead({
       >
         {nameHeader ?? tI18nComplete.raw('textdcd1d5223f73')}
       </span>
+      {hasScopeColumn(grid) ? (
+        <span role="columnheader" className={cn(head, 'pr-4 @max-2xl:hidden')}>
+          {tI18nComplete.raw('textb073f6c68ef8')}
+        </span>
+      ) : null}
       <span role="columnheader" className={cn(head, '@max-2xl:hidden')}>
         {emailHeader ?? tI18nComplete.raw('text969ccbd3cf63')}
       </span>
@@ -221,6 +233,7 @@ export function MemberTableRow({
   name,
   email,
   tags,
+  scope,
   role,
   roleCell,
   roleTone: tone = 'muted',
@@ -246,6 +259,8 @@ export function MemberTableRow({
   name: string;
   email: string;
   tags?: ReactNode;
+  /** The Scope cell of a `ROLE_GRID` row; empty when the role has none. */
+  scope?: ReactNode;
   role: ReactNode;
   /** Replaces the role badge, e.g. Approve and Decline on an access request. */
   roleCell?: ReactNode;
@@ -290,6 +305,11 @@ export function MemberTableRow({
           <span className="relative z-10 flex shrink-0 items-center gap-1.5">{tags}</span>
         ) : null}
       </span>
+      {hasScopeColumn(grid) ? (
+        <span role="cell" className="text-muted-foreground truncate pr-4 text-sm @max-2xl:hidden">
+          {scope}
+        </span>
+      ) : null}
       <span role="cell" title={emailTitle} className="text-muted-foreground truncate pr-4 text-sm @max-2xl:hidden">
         {email}
       </span>
@@ -378,6 +398,11 @@ export function MemberTableSkeletonRows({ rows = 3, grid = MEMBER_GRID }: { rows
             <Skeleton className="size-6 shrink-0 rounded-md py-0" />
             <Skeleton className={cn('h-3.5 rounded-md py-0', SKELETON_NAME_WIDTHS[i % SKELETON_NAME_WIDTHS.length])} />
           </span>
+          {hasScopeColumn(grid) ? (
+            <span className="pr-4 @max-2xl:hidden">
+              <Skeleton className="h-3.5 w-16 rounded-md py-0" />
+            </span>
+          ) : null}
           <span className="pr-4 @max-2xl:hidden">
             <Skeleton className={cn('h-3.5 rounded-md py-0', SKELETON_EMAIL_WIDTHS[i % SKELETON_EMAIL_WIDTHS.length])} />
           </span>

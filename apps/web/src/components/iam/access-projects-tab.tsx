@@ -130,6 +130,7 @@ import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { CountBadge } from '@kortix/ui/count-badge';
 import { SettingsEmpty } from '@kortix/ui/settings-row';
+import { useSettingsPageColumn } from '@kortix/ui/settings-section-header';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { ErrorState } from '@kortix/ui/error-state';
 import Hint from '@kortix/ui/hint';
@@ -968,55 +969,85 @@ export function ProjectAccessPanel({
   }
 
   // ── Grant / edit dialogs ──────────────────────────────────────────────
-  // Grant access opens beside the list in the hub's split sheet: the pane
-  // narrows instead of a modal covering it. The sheet draws the title; the
+  // The settings page (`simple_workspace`) opens Grant access and Edit access
+  // as a centered modal over the page. The account hub opens them beside the
+  // list in its split sheet: the pane narrows, the sheet draws the title, the
   // form draws its fields and a sticky footer.
   const sheet = useAccountHubSheet();
+  const asModal = useSettingsPageColumn() !== null;
+  const [accessModal, setAccessModal] = useState<
+    { kind: 'grant' } | { kind: 'edit'; target: EditTarget } | null
+  >(null);
+  const closeAccessModal = (next: boolean) => {
+    if (!next) setAccessModal(null);
+  };
+
+  function grantForm(onOpenChange: (next: boolean) => void) {
+    return (
+      <AccessDialog
+        open
+        onOpenChange={onOpenChange}
+        accountId={accountId}
+        scope={{ kind: 'project', projectId, projectName }}
+        mode={{ kind: 'grant' }}
+        rbacEnabled={rbacEnabled}
+        canManageRoles={canManageRoles}
+        onDone={invalidateAccess}
+      />
+    );
+  }
+
+  // Keyed by the principal, so a second row's edit replaces the first instead of reusing it.
+  function editForm(target: EditTarget, onOpenChange: (next: boolean) => void) {
+    return (
+      <AccessDialog
+        key={`${target.principal.type}:${target.principal.id}`}
+        open
+        onOpenChange={onOpenChange}
+        accountId={accountId}
+        scope={{ kind: 'project', projectId, projectName }}
+        mode={{ kind: 'edit', principal: target.principal, current: target.current }}
+        rbacEnabled={rbacEnabled}
+        canManageRoles={canManageRoles}
+        inheritedFrom={target.inheritedFrom}
+        onDone={invalidateAccess}
+      />
+    );
+  }
+
+  const closeSheet = (next: boolean) => {
+    if (!next) sheet.close();
+  };
+
   function openGrant() {
+    if (asModal) {
+      setAccessModal({ kind: 'grant' });
+      return;
+    }
     sheet.open({
       title: tI18nComplete.raw('text8693768c7e08'),
       description: projectName,
-      body: (
-        <AccessDialog
-          open
-          onOpenChange={(next) => {
-            if (!next) sheet.close();
-          }}
-          accountId={accountId}
-          scope={{ kind: 'project', projectId, projectName }}
-          mode={{ kind: 'grant' }}
-          rbacEnabled={rbacEnabled}
-          canManageRoles={canManageRoles}
-          onDone={invalidateAccess}
-        />
-      ),
+      body: grantForm(closeSheet),
     });
   }
 
-  // Edit access opens in the same split sheet as Grant access, keyed by the
-  // principal so a second row's edit replaces the first instead of reusing it.
   function openEdit(target: EditTarget) {
+    if (asModal) {
+      setAccessModal({ kind: 'edit', target });
+      return;
+    }
     sheet.open({
       title: tI18nComplete.raw('texta514a684676a'),
       description: target.principal.label,
-      body: (
-        <AccessDialog
-          key={`${target.principal.type}:${target.principal.id}`}
-          open
-          onOpenChange={(next) => {
-            if (!next) sheet.close();
-          }}
-          accountId={accountId}
-          scope={{ kind: 'project', projectId, projectName }}
-          mode={{ kind: 'edit', principal: target.principal, current: target.current }}
-          rbacEnabled={rbacEnabled}
-          canManageRoles={canManageRoles}
-          inheritedFrom={target.inheritedFrom}
-          onDone={invalidateAccess}
-        />
-      ),
+      body: editForm(target, closeSheet),
     });
   }
+
+  const accessModalNode = !accessModal
+    ? null
+    : accessModal.kind === 'grant'
+      ? grantForm(closeAccessModal)
+      : editForm(accessModal.target, closeAccessModal);
 
   const members = accessQuery.data?.members ?? [];
   const groups = accessQuery.data?.group_access ?? [];
@@ -1381,6 +1412,8 @@ export function ProjectAccessPanel({
           rbacEnabled={rbacEnabled}
         />
       ) : null}
+
+      {accessModalNode}
 
       {/* ── Destructive confirms ──────────────────────────────────────── */}
       <ConfirmDialog

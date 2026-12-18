@@ -233,7 +233,7 @@ test('a kept project renders at once while its access read is held, and shell re
   expect(urls.some((url) => url.endsWith('/kept-project/detail'))).toBe(true);
 });
 
-test('stamping the setup keeps the workspace mounted, so the setup can leave for its first chat (KRTX-5809)', async () => {
+test('stamping the setup keeps the workspace mounted, so its exit keeps the first-chat kickoff (KRTX-5809)', async () => {
   jest.useFakeTimers();
   configureKortix({
     backendUrl: 'http://api.test/v1',

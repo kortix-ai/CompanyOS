@@ -313,8 +313,8 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
     errorState === 'notFound' ||
     (metadata !== null && (workspaceSeedPending(metadata) || !metadata.onboarding_completed_at));
   // Once mounted, the gate stays: dropping it when the setup is stamped would
-  // remount the workspace under it, and the setup's exit to the first chat
-  // with it (KRTX-5809).
+  // remount the workspace under it and lose the setup's exit to its first
+  // chat (the kickoff prompt ProjectHome holds in state, KRTX-5809).
   const [trialSettleGate, setTrialSettleGate] = useState(mayNeedTrialSettle);
   if (mayNeedTrialSettle && !trialSettleGate) setTrialSettleGate(true);
 

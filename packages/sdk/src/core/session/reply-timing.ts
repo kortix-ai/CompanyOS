@@ -65,8 +65,6 @@ interface PendingReply {
   before?: Set<string>;
   /** Prompts on screen at Send: a reply that names one is that prompt's. */
   earlierPrompts?: Set<string>;
-  /** Only the transcript's pairing names the reply: a reply nothing paired showed while the POST was open. */
-  pairedOnly?: boolean;
 }
 
 /** One session's notes, kept while a send of it waits for its reply or a prompt POST of it is open. */
@@ -76,7 +74,7 @@ interface SessionNotes {
   taken: Set<string>;
   /** When each reply first showed (-Infinity: on screen at the Send of a held POST). */
   shownAt: Map<string, number>;
-  /** Replies first seen while a POST was open, and the prompts they answer: no guess takes them. */
+  /** Replies first seen while a POST was open: any of them may be a re-minted prompt's. */
   unsure: Set<string>;
   /** Prompt POSTs open, and the latest transcript seen since the first. */
   holds: number;
@@ -143,10 +141,11 @@ function othersReply(
  * The prompt's reply, among replies no other send took: the one the transcript
  * pairs with it. Else, for the first prompt, the first reply. Else a guess for
  * a prompt whose id the drain re-minted (its echo and reply carry an id this
- * client never saw): the first reply that showed after its Send, that the
- * transcript does not give to another prompt, and that no open POST could own
- * (`unsure`). Sends are matched oldest first, so queued prompts take their
- * replies in order.
+ * client never saw): the first reply that showed after its Send and that the
+ * transcript does not give to another prompt. No guess while a reply first
+ * seen during an open POST (`unsure`) may be this prompt's: guessing would
+ * time a later message. Sends are matched oldest first, so queued prompts take
+ * their replies in order.
  */
 function replyOf(
   entry: PendingReply,
@@ -159,14 +158,9 @@ function replyOf(
   const paired = id === null ? undefined : pairedReply(id, messages, free);
   if (paired) return { reply: paired, paired: true };
   if (id === null) return free[0] && { reply: free[0], paired: false };
-  if (entry.pairedOnly) return undefined;
-  const guess = free.find(
-    (message) =>
-      !entry.before?.has(message.message_id) &&
-      !notes.unsure.has(message.message_id) &&
-      !notes.unsure.has(ownerOf(message, messages) ?? '') &&
-      !othersReply(entry, message, messages, notes),
-  );
+  const ours = (message: SessionLogMessage) => !othersReply(entry, message, messages, notes);
+  if (free.some((message) => notes.unsure.has(message.message_id) && ours(message))) return undefined;
+  const guess = free.find((message) => !entry.before?.has(message.message_id) && ours(message));
   return guess && { reply: guess, paired: false };
 }
 
@@ -257,8 +251,6 @@ export function createReplyTimer(deps: {
           send(entry, paired, notes, shownAt(paired));
           return;
         }
-        // An unpaired one may be this prompt's under a re-minted id: guessing would time a later message.
-        entry.pairedOnly = free.some((message) => shownAt(message) >= input.enterAtMs && !othersReply(entry, message, early, notes));
       }
       notes.pending.add(entry);
     },
@@ -275,18 +267,9 @@ export function createReplyTimer(deps: {
       const replies = shownReplies(messages);
       if (notes.holds > 0) notes.messages = messages;
       for (const message of replies) {
-        if (!notes.shownAt.has(message.message_id)) {
-          notes.shownAt.set(message.message_id, at);
-          if (notes.holds > 0) {
-            notes.unsure.add(message.message_id);
-            // It may be a waiting send's reply under a re-minted id: guessing would time a later message.
-            for (const entry of notes.pending) if (!othersReply(entry, message, messages, notes)) entry.pairedOnly = true;
-          }
-        }
-        // A late echo can give an unsure reply its prompt: that prompt is unsure from then on.
-        if (!notes.unsure.has(message.message_id)) continue;
-        const owner = ownerOf(message, messages);
-        if (owner) notes.unsure.add(owner);
+        if (notes.shownAt.has(message.message_id)) continue;
+        notes.shownAt.set(message.message_id, at);
+        if (notes.holds > 0) notes.unsure.add(message.message_id);
       }
       for (const entry of notes.pending) {
         entry.before ??= new Set(replies.map((message) => message.message_id));

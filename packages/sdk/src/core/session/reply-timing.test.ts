@@ -600,7 +600,24 @@ test("a reply first seen while another send's POST was open is never guessed, no
   unnamed.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 1_000, messages: [] });
   releaseD();
   nowMs = 2_300;
-  unnamed.observe('S', [first, userMessage('msg_b_reminted', 2), reply(3, [{ id: 'r', type: 'text', text: 'next step' }], 'msg_b_reminted')]);
+  const unnamedNext = [first, userMessage('msg_b_reminted', 2), reply(3, [{ id: 'r', type: 'text', text: 'next step' }], 'msg_b_reminted')];
+  unnamed.observe('S', unnamedNext);
+  expect(reports).toHaveLength(0);
+
+  // Nor does a send that comes after both POSTs answered.
+  const unnamedAfter = timer();
+  const releaseE = unnamedAfter.hold('S', []);
+  nowMs = 1_300;
+  unnamedAfter.observe('S', [first]);
+  nowMs = 1_600;
+  unnamedAfter.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 1_000, messages: [] });
+  releaseE();
+  nowMs = 1_800;
+  const releaseF = unnamedAfter.hold('S', [first]);
+  unnamedAfter.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_c', enterAtMs: 1_700, messages: [first] });
+  releaseF();
+  nowMs = 2_300;
+  unnamedAfter.observe('S', unnamedNext);
   expect(reports).toHaveLength(0);
 });
 

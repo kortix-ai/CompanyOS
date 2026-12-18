@@ -148,9 +148,6 @@ function RolesTable({ children }: { children: ReactNode }) {
   );
 }
 
-/** A built-in role's Scope cell: it holds in every scope it is offered in, so it names none. */
-const NO_SCOPE = '—';
-
 /** The leading slot of a role row, in the place of a member's avatar. */
 const roleAvatar = <EntityAvatar icon={ShieldCheckIcon} size="sm" />;
 
@@ -199,7 +196,7 @@ export function BuiltInRolesList({ canManage = false }: { canManage?: boolean } 
               name={row.name}
               email={row.blurb}
               emailTitle={row.blurb}
-              scope={NO_SCOPE}
+              scope={tI18nComplete.raw('text985959785319')}
               role={tI18nComplete.raw('text1f43948106d1')}
               roleTone="secondary"
               kebabLabel={tI18nComplete('text33da220b1a34', { value0: row.name })}
@@ -476,9 +473,7 @@ function RoleRow({
       avatar={roleAvatar}
       name={title}
       scope={
-        role.is_system
-          ? NO_SCOPE
-          : role.resource_type === 'account'
+        role.resource_type === 'account'
             ? tI18nComplete.raw('text7e1b0d5641f2')
             : tI18nComplete.raw('text985959785319')
       }

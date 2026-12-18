@@ -328,6 +328,10 @@ const ItemRow = memo(function ItemRow({
   const tBulk = useTranslations('hardcodedUi.reviewBulk');
   const tReview = useTranslations('hardcodedUi.approvalPage');
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
+  const tWork = useTranslations('hardcodedUi.reviewWork');
+  const outcome = item.kind === 'output' && item.detail.work?.events.findLast(
+    (event) => event.kind === 'approve' || event.kind === 'reject',
+  );
   const segment = segmentForStatus(item.status);
   const pending = segment === 'needs_you';
   const number = item.kind === 'change' ? item.detail.number : undefined;
@@ -421,6 +425,12 @@ const ItemRow = memo(function ItemRow({
             <span className="flex min-w-0 items-center gap-1">
               <WarningIcon aria-hidden className="text-kortix-orange size-3.5 shrink-0" />
               <span className="truncate">{tReview('canOnlyBeDenied')}</span>
+            </span>
+          ) : item.kind === 'output' && item.detail.work ? (
+            <span className="truncate">
+              {outcome && outcome.agent_name
+                ? tWork(outcome.kind === 'approve' ? 'approvedBy' : 'rejectedBy', { agent: outcome.agent_name })
+                : tWork('version', { number: item.detail.work.revision })}
             </span>
           ) : mergeNote ? (
             <span className="truncate">{mergeNote}</span>
@@ -847,7 +857,8 @@ export function ReviewCenter({
   const [localSegment, setLocalSegment] = useState<ReviewSegment>('needs_you');
   const segment = segmentProp ?? localSegment;
   const setSegment = onSegmentChange ?? setLocalSegment;
-  // Questions agents ask live in their own tab, apart from the review items.
+  // The inbox and the Questions filter share one live deck and its undo window.
+  const [inboxAsk, setInboxAsk] = useState(false);
   const [questionsTab, setQuestionsTab] = useState(false);
   const showQuestions = questionsTab && !!needsYouDeck;
   const [kindFilter, setKindFilter] = useState<ReviewKind | 'all'>('all');
@@ -855,6 +866,7 @@ export function ReviewCenter({
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const tFail = useTranslations('hardcodedUi.mergeFailure');
   const tChange = useTranslations('sessionUi.changeRequest');
+  const tOutcome = useTranslations('hardcodedUi.reviewWork');
   const [query, setQuery] = useState('');
   // The Review page's bar row sits above the list split, full width: the open
   // item's bar renders into it, so only the content below resizes.
@@ -955,6 +967,7 @@ export function ReviewCenter({
   const listLoaded = !connected || isFetched === true;
   const setSelectedId = useCallback(
     (id: string | null, how?: 'push' | 'replace') => {
+      if (id) setInboxAsk(false);
       setChosen({ id, from: urlId });
       const params = new URLSearchParams(search?.toString() ?? '');
       if (id) params.set('id', id);
@@ -1082,7 +1095,7 @@ export function ReviewCenter({
     const askCount = segment === 'needs_you'
       ? sessionAsks.filter((ask) => sessionFilter === 'all' || ask.surface_session_id === sessionFilter).length
       : 0;
-    const c: Partial<Record<ReviewKind | 'all', number>> = { all: seg.length + askCount };
+    const c: Partial<Record<ReviewKind | 'all', number>> = { all: seg.length + askCount, decision: askCount };
     for (const i of seg) c[i.kind] = (c[i.kind] ?? 0) + 1;
     return c;
   }, [items, segment, sessionFilter, sessionAsks]);
@@ -1389,6 +1402,7 @@ export function ReviewCenter({
   };
 
   const quickPrimary = (item: ReviewItem) => {
+    if (item.kind === 'output' && item.detail.work) return setSelectedId(item.id);
     if (connected && isQuickDecidableApproval(item)) {
       quickDecide(item, 'approve');
       return;
@@ -1410,6 +1424,7 @@ export function ReviewCenter({
   };
 
   const quickAskChanges = (item: ReviewItem) => {
+    if (item.kind === 'output' && item.detail.work) return setSelectedId(item.id);
     if (connected && isQuickDecidableApproval(item)) {
       quickDecide(item, 'deny');
       return;
@@ -1700,13 +1715,23 @@ export function ReviewCenter({
   /* ── The Review page (`layout="focus"`): one item open at a time ── */
   // Nothing open: open the first item of the view. A `?id=` the list holds
   // wins; one it does not hold (gone, or another view's) yields to the first.
+  const matchingAsksFor = (session: string) => segment === 'needs_you' && (kindFilter === 'all' || kindFilter === 'decision') && riskFilter === 'all' && !facetCount(facets)
+    ? sessionAsks.filter((ask) =>
+        (session === 'all' || ask.surface_session_id === session) &&
+        `${ask.title} ${ask.session_title ?? ''}`.toLowerCase().includes(deferredQuery.toLowerCase()),
+      )
+    : [];
+  const visibleAsks = matchingAsksFor(sessionFilter);
+
+  const showInboxAsk = segment === 'needs_you' && !selectedId && !!needsYouDeck &&
+    visibleAsks.length > 0 && (inboxAsk || visible.length === 0);
   const firstVisibleId = visible[0]?.id ?? null;
   useEffect(() => {
     // Wait for the saved Cards/List choice: Cards opens on the deck, not an item.
-    if (!focus || !viewRead || focusCards || showQuestions || selectedId || !listLoaded || !firstVisibleId) return;
+    if (!focus || !viewRead || focusCards || showQuestions || showInboxAsk || selectedId || !listLoaded || !firstVisibleId) return;
     if (idParam === firstVisibleId) return;
     setSelectedId(firstVisibleId, 'replace');
-  }, [focus, viewRead, focusCards, showQuestions, selectedId, listLoaded, firstVisibleId, idParam, setSelectedId]);
+  }, [focus, viewRead, focusCards, showQuestions, showInboxAsk, selectedId, listLoaded, firstVisibleId, idParam, setSelectedId]);
   // The items opened on this page, newest first: the switcher's Recent.
   const [recent, setRecent] = useState<RecentReviewItem[]>([]);
   const openedTitle = selected?.title;
@@ -1719,8 +1744,9 @@ export function ReviewCenter({
   const pageView: ReviewPageView = showQuestions ? 'questions' : segment;
   const switchView = (next: ReviewPageView) => {
     if (next === pageView) return;
+    setInboxAsk(false);
     setQuestionsTab(next === 'questions');
-    if (next !== 'questions') setSegment(next);
+    setSegment(next === 'questions' ? 'needs_you' : next);
     markSeen();
     setSelectedId(null, 'replace');
   };
@@ -1807,7 +1833,10 @@ export function ReviewCenter({
         note={notMerged.get(item.id)}
         mergeNote={
           item.kind === 'change' && item.status === 'approved'
-            ? mergeNote(item.detail, (key, values) => tChange(key as never, values as never))
+            ? mergeNote(item.detail, (key, values) => tChange(key as never, values as never)) ??
+              (item.detail.mergeMode === 'auto'
+                ? item.detail.autoMergeAgent ? tOutcome('autoMergedBy', { agent: item.detail.autoMergeAgent }) : tChange('mergedAutomatically')
+                : null)
             : null
         }
         hasSelection={!!selectMode || isSelectable}
@@ -1964,13 +1993,32 @@ export function ReviewCenter({
     );
   };
 
-  const matchingAsksFor = (session: string) => segment === 'needs_you' && kindFilter === 'all'
-    ? sessionAsks.filter((ask) =>
-        (session === 'all' || ask.surface_session_id === session) &&
-        `${ask.title} ${ask.session_title ?? ''}`.toLowerCase().includes(deferredQuery.toLowerCase()),
-      )
-    : [];
-  const visibleAsks = matchingAsksFor(sessionFilter);
+  const askRows = visibleAsks.map((ask) => (
+    <Button
+      key={ask.id}
+      data-testid="review-ask-row"
+      variant="ghost"
+      aria-pressed={!selected && selectedAskId === ask.id}
+      className={cn(
+        'h-auto w-full justify-start gap-2 px-2.5 py-3 text-left whitespace-normal',
+        !selected && selectedAskId === ask.id && 'bg-active',
+      )}
+      onClick={() => {
+        if (!focus && !wide) setQuestionsTab(true);
+        setInboxAsk(true);
+        setSelectedId(null);
+        onSelectAsk?.(ask.id);
+      }}
+    >
+      <span className="flex size-8 shrink-0 items-center justify-center">
+        <Chats className="text-muted-foreground size-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 text-sm font-medium">{ask.title}</span>
+        {ask.session_title ? <span className="text-muted-foreground block truncate text-xs">{ask.session_title}</span> : null}
+      </span>
+    </Button>
+  ));
 
   const listBody =
     isError && items.length === 0 ? (
@@ -1991,7 +2039,7 @@ export function ReviewCenter({
       // Nothing on the pages read so far matches, and more pages exist:
       // offer them, never the empty state (KRTX-1727).
       <div className="pt-6">{loadMoreButton}</div>
-    ) : visible.length === 0 && segment === 'needs_you' && needsYouDeck && !query && !wide && cards ? (
+    ) : visible.length === 0 && visibleAsks.length > 0 ? null : visible.length === 0 && segment === 'needs_you' && needsYouDeck && !query && !wide && cards ? (
       // Narrow inbox: the deck above owns the Needs you empty state; an empty
       // list under open asks must not say "all caught up". Once the deck
       // draws nothing (`peer-empty`), it does.
@@ -2108,7 +2156,7 @@ export function ReviewCenter({
           <ReviewSwipeDeck
             items={visible}
             allows={verdictAllowed}
-            paused={!!selected || linkPending || deckAwaitsPages || deckTab !== 'reviews'}
+            paused={!!selected || linkPending || deckAwaitsPages || deckTab !== 'reviews' || showInboxAsk}
             onOpen={(item) => setSelectedId(item.id)}
             onDecide={(item, verdict, feedback, reviewed) =>
               actions.resolve(
@@ -2138,7 +2186,7 @@ export function ReviewCenter({
       !listLoaded ||
       !viewRead ||
       // The list opens its first item on the next effect: no empty flash before it.
-      (!focusCards && !showQuestions && visible.length > 0));
+      (!focusCards && !showQuestions && !showInboxAsk && visible.length > 0));
   // The page column fades in once, when the change page skeleton gives way on the first load.
   const reveal = useLoadReveal(
     !selected && ((focus && focusLoading) || (!!idParam && !listLoaded && !isError)),
@@ -2277,7 +2325,8 @@ export function ReviewCenter({
   );
   // Wide inbox, Needs you: the asks deck holds the empty pane. The Review
   // page shows the questions in its one pane at every width.
-  const deckInPane = (focus || wide) && showQuestions && !cards;
+  const mountAskDeck = (focus || wide) && !cards && (showQuestions || segment === 'needs_you') && !!needsYouDeck;
+  const deckInPane = mountAskDeck && (showQuestions || showInboxAsk);
   // The Review page as cards: the deck where the open item would be. It stays
   // mounted (paused, hidden) while a card is open, so a staged verdict keeps
   // its Undo window.
@@ -2613,30 +2662,7 @@ export function ReviewCenter({
                 description={tI18nComplete.raw('text67735374cc20')}
               />
             ) : null}
-            {wide && !cards && showQuestions ? visibleAsks.map((ask) => (
-              <Button
-                key={ask.id}
-                data-testid="review-ask-row"
-                variant="ghost"
-                aria-pressed={!selected && selectedAskId === ask.id}
-                className={cn(
-                  'h-auto w-full justify-start gap-2 px-2.5 py-3 text-left whitespace-normal',
-                  !selected && selectedAskId === ask.id && 'bg-active',
-                )}
-                onClick={() => {
-                  setSelectedId(null);
-                  onSelectAsk?.(ask.id);
-                }}
-              >
-                <span className="flex size-8 shrink-0 items-center justify-center">
-                  <Chats className="text-muted-foreground size-4" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 text-sm font-medium">{ask.title}</span>
-                  {ask.session_title ? <span className="text-muted-foreground block truncate text-xs">{ask.session_title}</span> : null}
-                </span>
-              </Button>
-            )) : null}
+            {!cards && (wide || !showQuestions) ? askRows : null}
             {cards || showQuestions ? null : listBody}
             {visible.length > 0 && loadMore && !cards && !showQuestions ? <div className="pt-2">{loadMoreButton}</div> : null}
           </div>
@@ -2693,12 +2719,12 @@ export function ReviewCenter({
                     </header>,
                   )
                 : null}
-              {deckInPane && needsYouDeck ? (
+              {mountAskDeck && needsYouDeck ? (
                 // Not keyed by the open item and kept mounted while one is open
                 // (`paused`, hidden): a staged answer keeps its Undo window.
-                <div className={cn('min-h-0 flex-1 flex-col overflow-y-auto', selected ? 'hidden' : 'flex')}>
+                <div className={cn('min-h-0 flex-1 flex-col overflow-y-auto', selected || !deckInPane ? 'hidden' : 'flex')}>
                   <div className="peer mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center px-6 py-8 empty:hidden">
-                    {needsYouDeck({ paused: !!selected })}
+                    {needsYouDeck({ paused: !!selected || !deckInPane })}
                   </div>
                   {/* The deck draws nothing in its Undo window after the last card. */}
                   <div className="hidden min-h-full flex-1 peer-empty:flex">{paneEmpty}</div>
@@ -2712,7 +2738,7 @@ export function ReviewCenter({
                 <div
                   className={cn(
                     'min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto',
-                    selected || linkPending || deckEmpty ? 'hidden' : 'flex',
+                    selected || linkPending || deckEmpty || deckInPane ? 'hidden' : 'flex',
                   )}
                 >
                   <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col px-6 py-8">
@@ -2724,7 +2750,7 @@ export function ReviewCenter({
                   </div>
                 </div>
               ) : null}
-              {selected || (focusDeckShown && (linkPending || deckEmpty)) || !(deckInPane || focusDeckShown) ? (
+              {selected || (focusDeckShown && !deckInPane && (linkPending || deckEmpty)) || !(deckInPane || focusDeckShown) ? (
                 // Keyed by the open item: each one opens scrolled to its top.
                 <div key={selected?.id ?? 'none'} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
                   {detail}
@@ -2749,6 +2775,7 @@ export function ReviewCenter({
                   {segment === 'needs_you' && needsYouRequests ? (
                     <div className="px-1 pt-1 pb-3 empty:hidden">{needsYouRequests}</div>
                   ) : null}
+                  {askRows}
                   {listBody}
                   {visible.length > 0 && loadMore ? <div className="pt-2">{loadMoreButton}</div> : null}
                 </ReviewListPane>

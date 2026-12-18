@@ -71,6 +71,8 @@ import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix
 import Loading from '../../primitives/loading';
 import { DiffStat } from '../../primitives/status';
 import { errorToast, infoToast, successToast } from '../../primitives/toast';
+import { WorkPreview } from './work-preview';
+import { WorkReview } from './work-review';
 import { ChangeOutputPreview } from './change-output-preview';
 import { isPreviewableOutput } from './change-output-tiles';
 import { ChangeOutputs, type ChangeOutputFile } from './change-outputs';
@@ -869,6 +871,7 @@ export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output
   const projectId = useProjectContext()?.projectId;
   const sessionId = item.sessionId;
   const d = item.detail;
+  if (d.work && projectId && d.work.files[0]) return <WorkPreview projectId={projectId} file={d.work.files[0]} />;
   const files = d.files ?? [];
   const readable = (path: string) =>
     !!projectId && !!sessionId && sessionDriveMountPath(path) !== null;
@@ -1787,6 +1790,7 @@ export function ReviewDetail({
                 : mergeNote(item.detail, (key, values) => tChange(key as never, values as never));
 
   const change = item.kind === 'change' ? item : null;
+  const versioned = item.kind === 'output' && item.detail.work;
 
   // ── Review v2: reply, choices, risk, Dismiss with a reason ──
   // The server answered 409 CR_NO_SESSION: the change has no session to reply to.
@@ -2032,7 +2036,7 @@ export function ReviewDetail({
             ) : null}
             {change ? (
               <ChangeOverflowMenu item={change} actions={actions} />
-            ) : (
+            ) : versioned ? null : (
               <ActionBar
                 item={item}
                 actions={actions}
@@ -2061,7 +2065,7 @@ export function ReviewDetail({
           actions. Verdicts live in the pill at the bottom. */}
       {barTarget ? createPortal(bar, barTarget) : bar}
 
-      <div className="mx-auto w-full max-w-2xl px-6 pt-8 pb-12">
+      <div className={cn("mx-auto w-full pt-8 pb-12", versioned ? "max-w-4xl px-4 sm:px-6" : "max-w-2xl px-6")}>
         <div className="space-y-3">
           <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
             {item.title}
@@ -2098,6 +2102,8 @@ export function ReviewDetail({
                 talk={talk}
               />
             </>
+          ) : versioned && item.kind === 'output' ? (
+            <WorkReview key={item.id} item={item} projectId={composerProjectId} work={versioned} />
           ) : (
             <div className="space-y-4">
               <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />

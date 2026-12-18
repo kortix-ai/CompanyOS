@@ -353,7 +353,7 @@ function registerBotWriteRoutes(): void {
       description:
         'Needs `configure` (the Personal Bot owner, or `project.agent.write`). `name`, `description`, `instructions`, `model` and `color` change the ' +
         "agent's kortix.yaml block; `visibility` changes its grants (`workspace` needs `project.agent.write`); `drive_enabled` and `capabilities` " +
-        'change its profile. My Kortix takes only `drive_enabled` and `capabilities`. Flag `kortix_v2_ux`.',
+        'change its profile. My Kortix takes `review_policy` and `capabilities`. Flag `kortix_v2_ux`.',
       ...auth,
       request: { params: botParams, body: { content: { 'application/json': { schema: lenientBody(BotUpdateInputSchema.shape) } } } },
       responses: { 200: json(BotSchema, 'The Bot'), ...BOT_ERRORS, ...errors(409) },

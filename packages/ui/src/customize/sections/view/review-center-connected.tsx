@@ -539,13 +539,14 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
         }
       }}
       onMergeLowRiskDone={refreshInbox}
-      verdictAllowed={(item, verdict) => reviewVerdictAllowed(item, verdict, cans)}
+      // Work decisions need the displayed revision. Neither a swipe nor a bulk action carries it.
+      verdictAllowed={(item, verdict) => !(item.kind === 'output' && item.detail.work) && reviewVerdictAllowed(item, verdict, cans)}
       onRefresh={() => void refetch()}
       recoveringCrId={startingCrId}
       onRecoverChange={recoverChange}
       onOpenSession={openSession}
       lowRiskReadyTotal={lowRiskReadyTotal}
-      needsYouTotal={needsYouTotal}
+      needsYouTotal={needsYouTotal == null ? undefined : needsYouTotal + deckAsks.length}
       segmentTotals={segmentTotals}
       listLowRiskReady={listLowRiskReady}
       onPrefetch={(item) => {

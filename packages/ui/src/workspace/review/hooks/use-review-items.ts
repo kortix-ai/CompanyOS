@@ -59,6 +59,7 @@ export function useReviewItemById(projectId: string, id: string | null, enabled:
     queryKey: [...qk.project.reviewItemsScope(projectId), 'item', id ?? ''],
     queryFn: async () => (await getReviewItem(projectId, id!)).review_item,
     enabled: Boolean(projectId) && Boolean(id) && enabled,
+    refetchInterval: (query) => query.state.data?.metadata.work ? 10_000 : false,
     staleTime: 5_000,
     retry: false,
   });

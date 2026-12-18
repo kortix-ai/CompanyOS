@@ -1,0 +1,209 @@
+'use client';
+
+import type { Bot } from '@kortix/sdk';
+import { useBots, useUnifiedTriggers, useUpdateBot } from '@kortix/sdk/react';
+import { useEffect, useState } from 'react';
+import { useTranslations } from '../../i18n';
+import { Button } from '../../primitives/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../primitives/dialog';
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '../../primitives/item';
+import { Textarea } from '../../primitives/textarea';
+
+type Props = { projectId: string; bot: Bot };
+type Policy = NonNullable<Bot['review_policy']>;
+type Rule = NonNullable<Policy['workflows']>[string];
+const selectStyle =
+  'h-10 w-full rounded-lg border border-border bg-popover px-3 text-base focus-visible:ring-2 focus-visible:ring-ring sm:text-sm';
+
+export function ReviewSettings({ projectId, bot, suggest = false }: Props & { suggest?: boolean }) {
+  const t = useTranslations('botPage.reviewSettings');
+  const [open, setOpen] = useState(false);
+  const [show, setShow] = useState(false);
+  const key = 'kortix.review.suggest.' + projectId + '.' + bot.bot_id;
+  useEffect(() => {
+    try {
+      setShow(!localStorage.getItem(key));
+    } catch {
+      setShow(false);
+    }
+  }, [key]);
+  if (!bot.access.configure) return null;
+  const mode = bot.review_policy?.mode ?? 'human';
+  if (suggest && (!show || bot.review_policy || !bot.needs_you_count) && !open) return null;
+  return (
+    <>
+      <Item size="sm" variant={suggest ? 'muted' : 'default'} className={suggest ? 'mb-2' : 'px-0'}>
+        <ItemContent>
+          <ItemTitle>{suggest ? t('suggest') : t('title')}</ItemTitle>
+          <ItemDescription>{suggest ? t('explain') : bot.review_policy?.mode ? t(mode) : t('defaultMode')}</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          {suggest && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setShow(false);
+                try {
+                  localStorage.setItem(key, '1');
+                } catch {
+                  /*Dismiss for this visit.*/
+                }
+              }}
+            >
+              {t('dismiss')}
+            </Button>
+          )}
+          <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+            {suggest ? t('setup') : t('edit')}
+          </Button>
+        </ItemActions>
+      </Item>
+      <Dialog open={open} onOpenChange={setOpen}>
+        {open && <ReviewForm projectId={projectId} bot={bot} close={() => setOpen(false)} />}
+      </Dialog>
+    </>
+  );
+}
+
+function ReviewForm({ projectId, bot, close }: Props & { close: () => void }) {
+  const t = useTranslations('botPage.reviewSettings');
+  const bots = useBots(projectId);
+  const triggers = useUnifiedTriggers(projectId);
+  const update = useUpdateBot(projectId);
+  const [draft, setDraft] = useState<Policy>(bot.review_policy ?? {});
+  const [scope, setScope] = useState('');
+  const workflows = draft.workflows ?? {};
+  const override = scope && Object.hasOwn(workflows, scope) ? workflows[scope] : undefined;
+  const current = override ?? draft;
+  const inherited = !!scope && !override;
+  const candidates = (bots.data ?? []).filter((b) => b.bot_id !== bot.bot_id && b.access.use && !b.archived_at);
+  const sources = new Map(
+    (triggers.data?.triggers ?? [])
+      .filter((a) => a.target.kind === 'agent' && a.target.agent === bot.bot_id)
+      .map((a) => [a.id, a.name]),
+  );
+  for (const id of Object.keys(workflows)) if (!sources.has(id)) sources.set(id, id);
+  function change(rule?: Rule) {
+    if (!scope) {
+      setDraft({ ...rule, workflows });
+      return;
+    }
+    const next = { ...workflows };
+    if (rule) next[scope] = rule;
+    else delete next[scope];
+    setDraft({ ...draft, workflows: next });
+  }
+  const { mode, reviewer, instructions } = current;
+  const missing = !!reviewer && !candidates.some((b) => b.bot_id === reviewer);
+  return (
+    <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-md">
+      <DialogHeader>
+        <DialogTitle>{t('title')}</DialogTitle>
+        <DialogDescription>{t('future', { name: bot.name })}</DialogDescription>
+      </DialogHeader>
+      <form
+        className="grid min-w-0 gap-4 text-sm"
+        aria-busy={update.isPending}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!update.isPending) update.mutate({ botId: bot.bot_id, input: { review_policy: draft } }, { onSuccess: close });
+        }}
+      >
+        {sources.size > 0 && (
+          <label className="grid min-w-0 gap-2">
+            {t('workflow')}
+            <select className={selectStyle} name="scope" value={scope} onChange={(e) => setScope(e.target.value)}>
+              <option value="">{t('default')}</option>
+              {[...sources].map(([id, label]) => (
+                <option value={id} key={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="grid gap-2">
+          {t('mode')}
+          <select
+            className={selectStyle}
+            name="mode"
+            value={inherited ? 'inherit' : (mode ?? 'default')}
+            onChange={(e) => {
+              const value = e.target.value;
+              change(value === 'inherit' || value === 'default' ? undefined : { mode: value as Rule['mode'] });
+            }}
+          >
+            {scope ? (
+              <option value="inherit">{t('inherit', { name: draft.mode ? t(draft.mode) : t('defaultMode') })}</option>
+            ) : (
+              <option value="default">{t('defaultMode')}</option>
+            )}
+            {(['human', 'agent', 'automatic'] as const).map((m) => (
+              <option key={m} value={m}>
+                {t(m)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {mode === 'agent' && !inherited && (
+          <>
+            <label className="grid gap-2">
+              {t('reviewer')}
+              <select
+                name="reviewer"
+                className={selectStyle}
+                value={reviewer ?? ''}
+                onChange={(e) => change({ mode, instructions, reviewer: e.target.value || undefined })}
+              >
+                <option value="">{t('builtin')}</option>
+                {missing && (
+                  <option disabled value={reviewer}>
+                    {t('unavailable')}
+                  </option>
+                )}
+                {candidates.map((b) => (
+                  <option key={b.bot_id} value={b.bot_id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-2">
+              {t('instructions')}
+              <Textarea
+                name="instructions"
+                maxLength={4000}
+                value={instructions ?? ''}
+                onChange={(e) => change({ mode, reviewer, instructions: e.target.value })}
+              />
+            </label>
+          </>
+        )}
+        <p className="text-muted-foreground text-pretty">
+          {!mode
+            ? t('defaultMode')
+            : mode === 'agent'
+              ? t('explain')
+              : mode === 'human'
+                ? t('humanHint')
+                : t('automaticHint')}
+        </p>
+        {update.isError && (
+          <p role="alert" className="text-destructive">
+            {t('failed')}
+          </p>
+        )}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={close}>
+            {t('cancel')}
+          </Button>
+          <Button type="submit" disabled={update.isPending || missing}>
+            {update.isPending ? t('saving') : t('save')}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}

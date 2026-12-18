@@ -126,7 +126,19 @@ export const BotAccessSchema = z.object({
 });
 export type BotAccess = z.infer<typeof BotAccessSchema>;
 
+const reviewRule = z.object({
+  mode: z.enum(['human', 'agent', 'automatic']),
+  reviewer: z.string().trim().min(1).max(128).optional(),
+  instructions: z.string().trim().max(4000).optional(),
+}).strict();
+
+export const AgentReviewPolicySchema = reviewRule.partial({ mode: true }).extend({
+  workflows: z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/i), reviewRule)
+    .refine((rules) => Object.keys(rules).length <= 50).optional(),
+});
+
 export const BotSchema = z.object({
+  review_policy: AgentReviewPolicySchema.optional(),
   bot_id: z.string(),
   project_id: z.string(),
   name: z.string(),
@@ -211,6 +223,7 @@ export type BotCreateInput = z.infer<typeof BotCreateInputSchema>;
 const ConnectorSlugSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/, 'a connector slug');
 
 export const BotUpdateInputSchema = BotCreateInputSchema.partial().extend({
+  review_policy: AgentReviewPolicySchema.optional(),
   /** The full new list (replaces the old one). Needs `configure`. */
   blocked_connectors: z.array(ConnectorSlugSchema).max(BOT_LIMITS.blocked_connectors_max).optional(),
   /** v1: mount the Bot's own Drive folder in its sessions. Needs `configure`. */

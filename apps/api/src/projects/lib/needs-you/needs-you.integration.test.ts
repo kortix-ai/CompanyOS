@@ -205,7 +205,13 @@ describe('review store', () => {
   });
 
   test('the needs_you segment lists open native items to a caller who may act', async () => {
-    const reviewer = { ...caller(null), reviewView: FULL_VIEW, reviewAct: true };
+    const reviewer: NeedsYouCaller = {
+      ...caller(null), reviewView: FULL_VIEW, reviewAct: true,
+      approvalCaller: async () => ({
+        callerUserId: PERSON, callerAuthType: 'supabase', callerSessionId: null,
+        callerCredentialKind: 'jwt', isManager: false,
+      }),
+    };
     const items = await readOpenReview(reviewer);
     expect(items.map((i) => i.id)).toEqual([`review:${open}`]);
     expect(items[0]).toMatchObject({ kind: 'review', title: 'Read the draft', detail: 'Two pages', href: `/review?id=${open}` });

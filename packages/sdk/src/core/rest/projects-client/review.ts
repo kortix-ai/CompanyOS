@@ -20,6 +20,67 @@ export type ReviewItemSource = 'web' | 'slack' | 'agent';
 export type ReviewVerdict = 'approve' | 'reject' | 'changes' | 'answer' | 'dismiss';
 export type ReviewSegment = 'needs_you' | 'waiting' | 'done';
 
+/** A workspace-relative file pinned to a full Git commit. */
+export interface ApiReviewFile {
+  path: string;
+  ref: string;
+}
+
+/** A point on this revision. Image coordinates are fractions of the rendered image. */
+export interface ApiReviewAnchor {
+  path: string;
+  ms?: number;
+  x?: number;
+  y?: number;
+  location?: string;
+}
+
+export interface ApiReviewWorkEvent {
+  id: string;
+  revision: number;
+  kind: 'submitted' | 'changes' | 'approve' | 'reject' | 'ask' | 'comment' | 'takeover' | 'escalate';
+  at: string;
+  actor_id: string;
+  previous_reviewer_id?: string;
+  agent_id?: string;
+  agent_name?: string;
+  feedback?: string;
+  anchor?: ApiReviewAnchor;
+  delivery?: 'pending' | 'sent' | 'failed';
+  files?: ApiReviewFile[];
+  next?: string;
+}
+
+/** Server-owned history and permissions for one versioned output. */
+export interface ApiReviewWork {
+  revision: number;
+  next: string;
+  files: ApiReviewFile[];
+  reviewer_id: string;
+  can_act?: boolean;
+  can_takeover?: boolean;
+  events: ApiReviewWorkEvent[];
+}
+
+export type ReviewWorkSubmission = {
+  /** Keep this key on retries. Use a new key for each replacement. */
+  key: string;
+  next: string;
+  files: ApiReviewFile[];
+  reviewer_id?: string;
+} & (
+  | { review_item_id?: never; expected_revision?: never }
+  | { review_item_id: string; expected_revision: number }
+);
+
+export interface ReviewWorkAction {
+  verdict: Exclude<ApiReviewWorkEvent['kind'], 'submitted' | 'escalate'>;
+  feedback?: string;
+  revision: number;
+  key: string;
+  anchor?: ApiReviewAnchor;
+}
+
 export interface ApiReviewItem {
   review_item_id: string;
   account_id: string;
@@ -37,7 +98,7 @@ export interface ApiReviewItem {
   acted_by: string | null;
   acted_at: string | null;
   feedback: string | null;
-  metadata: Record<string, unknown>;
+  metadata: Record<string, unknown> & { work?: ApiReviewWork };
   created_at: string;
   updated_at: string;
   /** When an adapted connector approval stops being decidable. Null or absent: never. */
@@ -152,6 +213,7 @@ export async function submitReviewItem(
     detail?: Record<string, unknown>;
     agent?: string;
     session_id?: string;
+    work?: ReviewWorkSubmission;
   },
 ) {
   return unwrap(await backendApi.post<ApiReviewItem>(`/workspaces/${projectId}/review/items`, input));
@@ -160,7 +222,7 @@ export async function submitReviewItem(
 export async function actReviewItem(
   projectId: string,
   reviewItemId: string,
-  input: { verdict: ReviewVerdict; feedback?: string },
+  input: { verdict: ReviewVerdict; feedback?: string; revision?: never; key?: never; anchor?: never } | ReviewWorkAction,
 ) {
   return unwrap(
     await backendApi.post<ApiReviewItem>(

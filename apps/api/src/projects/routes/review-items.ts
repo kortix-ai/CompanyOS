@@ -13,12 +13,15 @@ import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { AnyObject, projectsApp } from '../lib/app';
 import { approvalCallerOf } from '../lib/http-approval-caller';
 import { loadVisibleSession } from '../lib/access';
-import { projectReadView } from '../lib/project-read-view';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { inferAuditSource } from '../../shared/audit';
 import { markApprovalCardDecided } from '../../channels/approval-card-relay';
+import { assertMayRunSessionAgent, mayRunSessionAgent } from '../lib/http-session-agent-gate';
+import { projectCapabilityAllowed } from '../lib/http-project-access';
+import { actOnWork, humanReviewer, presentWork, WorkError, workAction, workAnchor, workSubmission, submitWork, type ReviewWork } from '../review-work';
+import { reviewReadView, reviewOrigin, verifyReviewFiles, evidenceOf } from '../review-work-access';
 import { isAdaptedId } from '../review-adapters';
 import {
   REVIEW_PAGE_DEFAULT_LIMIT,
@@ -89,7 +92,7 @@ export function registerReviewItemsRoutes(): void {
         await reviewSummary(
           projectId,
           () => approvalCallerOf(c, loaded, projectId),
-          await projectReadView(c, loaded),
+          await reviewReadView(c, loaded),
         ),
         200,
       );
@@ -164,7 +167,7 @@ export function registerReviewItemsRoutes(): void {
       const after = rawCursor ? decodeInboxCursor(rawCursor) : null;
       if (rawCursor && !after) return c.json({ error: 'Invalid cursor' }, 400);
 
-      const view = await projectReadView(c, loaded);
+      const [view, caller] = await Promise.all([reviewReadView(c, loaded), approvalCallerOf(c, loaded, projectId)]);
       const [page, lowRiskReady] = await Promise.all([
         listInboxItems(
           projectId,
@@ -175,12 +178,25 @@ export function registerReviewItemsRoutes(): void {
             limit,
             after,
           },
-          () => approvalCallerOf(c, loaded, projectId),
+          async () => caller,
           view,
         ),
         // Every page, not only this one: "Low risk N" and Merge all count from it.
         lowRiskReadyTotal(projectId, view).catch(() => null),
       ]);
+      if (page.items.some((item) => item.metadata?.work)) {
+        await presentWork(
+          page.items,
+          caller,
+          await projectCapabilityAllowed(
+            c,
+            loaded.userId,
+            loaded.row.accountId,
+            projectId,
+            PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+          ),
+        );
+      }
       return c.json({
         review_items: page.items,
         next_cursor: page.nextCursor,
@@ -227,9 +243,22 @@ export function registerReviewItemsRoutes(): void {
         projectId,
         c.req.param('reviewItemId'),
         () => approvalCallerOf(c, loaded, projectId),
-        await projectReadView(c, loaded),
+        await reviewReadView(c, loaded, c.req.param('reviewItemId')),
       );
       if (!item) return c.json({ error: 'Review item not found' }, 404);
+      if (item.metadata?.work) {
+        await presentWork(
+          [item],
+          await approvalCallerOf(c, loaded, projectId),
+          await projectCapabilityAllowed(
+            c,
+            loaded.userId,
+            loaded.row.accountId,
+            projectId,
+            PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+          ),
+        );
+      }
       return c.json({ review_item: item });
     },
   );
@@ -254,12 +283,13 @@ export function registerReviewItemsRoutes(): void {
             risk: z.string().optional().openapi({ description: 'Risk level. Default none.' }),
             detail: z.record(z.string(), z.any()).optional().openapi({ description: 'Structured detail shown to the reviewer.' }),
             session_id: z.string().optional().openapi({ description: 'Originating session.' }),
+            work: workSubmission.optional(),
             agent: z.string().optional().openapi({ description: 'Agent that raised it.' }),
           }) } } },
       },
       responses: {
         201: json(AnyObject, 'The created review item'),
-        ...errors(400, 403, 404),
+        ...errors(400, 403, 404, 409),
       },
     }),
     async (c) => {
@@ -296,6 +326,69 @@ export function registerReviewItemsRoutes(): void {
       // The origin session must be one the caller may open: an item raised
       // against another member's private session would surface there.
       const originSessionId: string | null = normalizeString(body.session_id ?? body.sessionId);
+      if (body.work !== undefined) {
+        const parsed = workSubmission.safeParse(body.work);
+        const origin = originSessionId ?? callerKortixSessionId(c);
+        if (!parsed.success || !origin || kind !== 'output' || title.length > 500) {
+          return c.json({ error: 'Provide an output, session and files pinned to full commit IDs.' }, 400);
+        }
+        try {
+          const work = parsed.data;
+          const previous = work.review_item_id
+            ? await getReviewItemById(work.review_item_id, projectId, await reviewReadView(c, loaded, work.review_item_id))
+            : null;
+          if (
+            work.review_item_id &&
+            (!previous?.metadata?.work || previous.originSessionId !== origin || previous.createdBy !== loaded.userId)
+          ) {
+            throw new WorkError(404, 'Review not found.');
+          }
+          const prior = previous?.metadata?.work as ReviewWork | undefined;
+          const { reviewerId, agent } = await reviewOrigin(
+            c,
+            loaded,
+            origin,
+            prior ? [...evidenceOf(prior), ...work.files] : work.files,
+            prior?.reviewer_id ?? work.reviewer_id,
+            !!prior,
+          );
+          await verifyReviewFiles(c, loaded, work.files);
+          const { row, created } = await submitWork({
+            accountId: loaded.row.accountId,
+            projectId,
+            kind,
+            title,
+            agent,
+            summary: normalizeString(body.summary) ?? '',
+            risk: risk as (typeof RISKS)[number],
+            originSessionId: origin,
+            createdBy: loaded.userId,
+            reviewerId,
+            work,
+          });
+          // The idempotency key may replay an item that has since acquired new evidence.
+          if (!created && !await getReviewItemById(row.reviewItemId, projectId, await reviewReadView(c, loaded, row.reviewItemId))) {
+            throw new WorkError(404, 'Review not found.');
+          }
+          if (created) void import('../review-automation').then((m) => m.runWorkReview(row)).catch(console.error);
+          const item = serializeReviewItem(row);
+          await presentWork(
+            [item],
+            await approvalCallerOf(c, loaded, projectId),
+            await projectCapabilityAllowed(
+              c,
+              loaded.userId,
+              loaded.row.accountId,
+              projectId,
+              PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+            ),
+          );
+          return c.json(item, 201);
+        } catch (error) {
+          if (error instanceof WorkError) return c.json({ error: error.message }, error.status);
+          throw error;
+        }
+      }
       if (
         originSessionId &&
         !(await loadVisibleSession(loaded, originSessionId, c.get('sessionId') ?? null, callerKortixSessionId(c)))
@@ -346,7 +439,10 @@ export function registerReviewItemsRoutes(): void {
       request: {
         params: z.object({ workspaceId: z.string(), reviewItemId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
-            verdict: z.enum(['approve', 'reject', 'changes', 'answer', 'dismiss']).openapi({ description: 'Decision on the item.' }),
+            verdict: z.enum(['approve', 'reject', 'changes', 'answer', 'dismiss', 'comment', 'ask', 'takeover']).openapi({ description: 'Decision on the item.' }),
+            revision: z.number().int().positive().optional(),
+            key: z.string().optional(),
+            anchor: workAnchor.optional(),
             feedback: z.string().optional().openapi({ description: 'Comment or answer text.' }),
           }) } } },
       },
@@ -370,20 +466,70 @@ export function registerReviewItemsRoutes(): void {
       );
 
       const verdict = normalizeString(body.verdict);
+      // Adapted items (change requests, connector approvals) act through their own
+      // source flow, not the review act endpoint.
+      if (isAdaptedId(reviewItemId)) {
+        return c.json({ error: 'Act on this item from its source view' }, 409);
+      }
+      const view = await reviewReadView(c, loaded, reviewItemId);
+      const existing = await getReviewItemById(reviewItemId, projectId, view);
+      if (!existing) return c.json({ error: 'Review item not found' }, 404);
+
+      if (
+        !(await view.allows({
+          sessionId: existing.originSessionId,
+          createdBy: existing.metadata?.work ? null : existing.createdBy,
+        }))
+      ) {
+        return c.json({ error: 'Review item not found' }, 404);
+      }
+      if (existing.metadata?.work) {
+        const caller = await approvalCallerOf(c, loaded, projectId);
+        const reply =
+          verdict === 'comment' && !!caller.callerSessionId && caller.callerSessionId === existing.originSessionId;
+        const actorId = reply ? loaded.userId : humanReviewer(caller);
+        if (!actorId) return c.json({ error: 'A person must respond to this review.' }, 403);
+        const parsed = workAction.safeParse(body);
+        if (!parsed.success)
+          return c.json(
+            { error: 'Open the current version and include a request key and any required feedback.' },
+            400,
+          );
+        try {
+          const origin = existing.originSessionId;
+          if (!origin) return c.json({ error: 'Review session unavailable' }, 409);
+          if (parsed.data.verdict === 'approve' || parsed.data.verdict === 'takeover') {
+            await verifyReviewFiles(c, loaded, (existing.metadata.work as ReviewWork).files);
+          }
+          if (['approve', 'changes', 'ask'].includes(parsed.data.verdict)) {
+            await assertMayRunSessionAgent(c, loaded, projectId, origin);
+          }
+          const skipRejectionDelivery =
+            parsed.data.verdict === 'reject' && !(await mayRunSessionAgent(c, loaded, projectId, origin));
+          const row = await actOnWork({
+            row: existing,
+            actorId,
+            input: parsed.data,
+            canTakeOver: caller.isManager,
+            skipRejectionDelivery,
+            ...(reply && { agentId: existing.agent || 'author', agentName: existing.agent || 'Author' }),
+          });
+          const item = serializeReviewItem(row);
+          await presentWork([item], caller, true);
+          return c.json(item);
+        } catch (error) {
+          if (error instanceof WorkError) return c.json({ error: error.message }, error.status);
+          throw error;
+        }
+      }
+      if (body.revision !== undefined || body.anchor !== undefined)
+        return c.json({ error: 'This item has no submitted version.' }, 409);
       if (!isReviewVerdict(verdict)) {
         return c.json(
           { error: 'verdict must be one of approve, reject, changes, answer, dismiss' },
           400,
         );
       }
-      // Adapted items (change requests, connector approvals) act through their own
-      // source flow, not the review act endpoint.
-      if (isAdaptedId(reviewItemId)) {
-        return c.json({ error: 'Act on this item from its source view' }, 409);
-      }
-      const existing = await getReviewItemById(reviewItemId, projectId);
-      if (!existing) return c.json({ error: 'Review item not found' }, 404);
-
       const row = await applyVerdict(reviewItemId, projectId, {
         verdict,
         feedback: normalizeString(body.feedback),
@@ -464,6 +610,7 @@ export function registerReviewItemsRoutes(): void {
       }
 
       const { rows, results } = await bulkActReview(ids, projectId, {
+        view: await reviewReadView(c, loaded),
         verdict,
         accountId: loaded.row.accountId,
         caller: await approvalCallerOf(c, loaded, projectId),

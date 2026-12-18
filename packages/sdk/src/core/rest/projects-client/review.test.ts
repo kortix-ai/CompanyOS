@@ -77,3 +77,19 @@ test('listReviewItems returns low_risk_ready_total over every page', async () =>
   const total: number | undefined = page.low_risk_ready_total;
   expect(total).toBe(45);
 });
+
+test('submitting a replacement and commenting bind the visible review revision', async () => {
+  const { submitReviewItem, actReviewItem } = await import('./review');
+  const bodies: unknown[] = [];
+  const files = [{ path: 'cut.mp4', ref: 'b'.repeat(40) }];
+  globalThis.fetch = mock(async (_url: unknown, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ metadata: { work: { revision: 2 } } });
+  }) as unknown as typeof fetch;
+  const work = { key: 'replace-cut', files, next: 'Save draft', review_item_id: 'rv1', expected_revision: 1 };
+  const item = await submitReviewItem('p', { kind: 'output', title: 'Review cut', session_id: 's', work });
+  const note = { verdict: 'comment', key: 'note-1', revision: 2, feedback: 'Use this frame', anchor: { path: 'cut.mp4', ms: 120 } } as const;
+  await actReviewItem('p', 'rv1', note);
+  expect(item.metadata.work?.revision).toBe(2);
+  expect(bodies).toEqual([{ kind: 'output', title: 'Review cut', session_id: 's', work }, note]);
+});

@@ -48,7 +48,7 @@ const ask: SessionAsk = {
   expires_at: null,
 };
 
-test('an open question sits in the Questions tab, not in Needs you', async () => {
+test('Needs you and the Questions filter open the same session question', async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -70,8 +70,11 @@ test('an open question sits in the Questions tab, not in Needs you', async () =>
         </IntlTestProvider>,
       ),
     );
-    // Needs you holds review items only.
-    expect(host.querySelectorAll('[data-testid="review-ask-row"]').length).toBe(0);
+    const inboxRow = host.querySelector<HTMLButtonElement>('[data-testid="review-ask-row"]');
+    expect(inboxRow?.textContent).toContain(ask.title);
+    await act(async () => inboxRow!.click());
+    expect(selected).toBe(ask.id);
+    selected = '';
     const tab = [...host.querySelectorAll('[role="tab"]')].find((el) => el.textContent?.startsWith('Questions'));
     expect(tab?.textContent).toContain('1');
     await act(async () => {

@@ -35,7 +35,7 @@ import { hiddenSpaceIds } from '../../../shared/space-access';
 import { qualifiedColumn } from '../../../shared/sql-qualified-column';
 import { changeRequestRowsVisible } from '../../change-requests';
 import { changeRequestToReviewItem } from '../../review-adapters';
-import { REVIEW_PAGE_MAX_LIMIT, listInboxItems, serializeReviewItem, statusesForSegment } from '../../review-items';
+import { REVIEW_PAGE_MAX_LIMIT, listInboxItems, reviewRowsVisible, serializeReviewItem, statusesForSegment } from '../../review-items';
 import { type ApprovalCaller, approvalTargetOf, mayResolveApproval } from '../approval-authority';
 import { type AskVisibilityCaller, visibleAskSessionIds } from '../ask-visibility';
 import { describeColleagueAccess } from '../colleague-access';
@@ -399,7 +399,7 @@ export async function readResolvedReview(caller: NeedsYouCaller, since: Date): P
               eq(reviewItems.projectId, caller.projectId),
               inArray(reviewItems.status, statusesForSegment('done')),
               gte(reviewItems.actedAt, since),
-              view.where(reviewItems.originSessionId, reviewItems.createdBy),
+              reviewRowsVisible(view),
             ),
           )
           .orderBy(desc(reviewItems.actedAt))

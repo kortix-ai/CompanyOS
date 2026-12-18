@@ -126,7 +126,8 @@ const RECENT_COMMITS = 20;
  * state, the volume, its mounts and its newest commits (box commits included).
  * Answers `true`, `false`, or the newest commits that did not land, each with
  * the head commit of its time (the newest on the head made before it), whose
- * files the caller compares ({@link sameFiles}) to decide.
+ * files the caller compares ({@link sameFiles}) to decide; for a commit not
+ * among `recent` the caller asks Platinum's health instead.
  */
 function workspaceVolumeWritable(
   box: WorkspaceBoxState,
@@ -269,7 +270,8 @@ async function writeVerdict(sessionId: string, volume: WorkspaceVolume): Promise
   const verdict = workspaceVolumeWritable(box, info, mounts, recent);
   if (typeof verdict === 'boolean') return { box, writable: verdict };
   const read = new Set(recent.map((c) => c.id));
-  const healthy = () => volumeHealth(at).then(({ status }) => status === 'ok');
+  let health: Promise<boolean> | undefined;
+  const healthy = () => (health ??= volumeHealth(at).then(({ status }) => status === 'ok'));
   // A commit older than the commits read: only Platinum knows whether its merge is still queued.
   const same = await Promise.all(verdict.map(({ commit, headThen }) => (read.has(commit) ? sameFiles(at, headThen, commit) : healthy())));
   return { box, writable: same.every(Boolean) };

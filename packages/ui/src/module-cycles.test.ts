@@ -121,6 +121,12 @@ const KNOWN_UPWARD: string[] = [
   'customize/settings/tabs/general-tab.tsx -> workspace/settings/use-leave-workspace.tsx',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-alert-state.ts',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-health.ts',
+  // The `simple_workspace` and `kortix_v2_ux` flags (#14703, #14705) decide which
+  // Customize tabs and schedule links show. The decision lives beside the workspace
+  // admin routes it rewrites, which read `workspace/bots`, so it cannot move down.
+  'customize/shared/customize-tab-bar.tsx -> workspace/admin/simple-settings.ts',
+  'customize/shared/customize-tab-bar.tsx -> workspace/admin/v2-admin-sections.ts',
+  'customize/triggers/schedule-view.tsx -> workspace/admin/simple-settings.ts',
   'customize/triggers/schedule/use-event-app-connect.ts -> workspace/projects/onboarding/connect-app.ts',
   // The workspace settings route resolves the admin sections it opens.
   'internal/account-hub/workspace-settings-route.ts -> customize/project-settings/project-admin-sections.ts',

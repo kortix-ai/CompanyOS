@@ -208,7 +208,6 @@
     "./internal/session-types/index",
     "./internal/session-types/types",
     "./internal/stores/account-panel-store",
-    "./internal/stores/apps-modal-store",
     "./internal/stores/billing-account-context",
     "./internal/stores/browser-recents-store",
     "./internal/stores/chat-send-store",

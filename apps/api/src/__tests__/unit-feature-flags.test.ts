@@ -238,14 +238,9 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     expect(REGISTERED_FEATURE_FLAGS.some((f) => (f.key as string) === 'review_home')).toBe(false);
   });
 
-  test('simple_workspace is an experimental, explicit opt-in flag: off by default, a stored true turns the one Settings page on', () => {
-    expect(findCatalogFlag('simple_workspace')).toMatchObject({ name: 'Simple workspace', stability: 'experimental', enabled: false, operator_only: false });
-    const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'simple_workspace')!;
-    expect(def.enforcement).toBe('ui-only');
-    expect(def.platformDefault()).toBe(false);
-    expect(resolveFeatureFlag({}, 'simple_workspace')).toBe(false);
-    expect(resolveFeatureFlag({ experimental: { simple_workspace: true } }, 'simple_workspace')).toBe(true);
-    expect(resolveFeatureFlag({ experimental: { simple_workspace: false } }, 'simple_workspace')).toBe(false);
+  test('workspace settings no longer have a switch, even with an old opt-out', () => {
+    const catalog = buildFeatureFlagCatalog({ experimental: { simple_workspace: false } });
+    expect(catalog.some((flag) => (flag.key as string) === 'simple_workspace')).toBe(false);
   });
 
   test('agent_rail is an experimental, explicit opt-in flag: off by default, a stored true turns the agent rail on', () => {

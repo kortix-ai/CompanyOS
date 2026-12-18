@@ -1488,9 +1488,9 @@ export function CommandPalette({
         // the same rule the sidebar row and the tab bar follow.
         const tab = activeCapabilityTab(href.split('?')[0]);
         if (tab && !customizeTabSet.has(tab)) continue;
-        // One settings page (`simple_workspace`): a settings section opens on
+        // One settings page: a settings section opens on
         // `/settings/<section>` directly, not through the `/admin` redirect.
-        if (projectFlags.simple_workspace) href = simpleSettingsHrefForAdminHref(href) ?? href;
+        href = simpleSettingsHrefForAdminHref(href) ?? href;
       }
       if (href?.includes('{accountId}')) {
         if (!activeAccountId) continue;
@@ -2573,8 +2573,7 @@ export function CommandPalette({
           // See resolveSettingsOverlayHref's doc comment for why a stale
           // `/settings/<graduated-or-unknown-tab>` href must fall through
           // to router.push below instead of opening the overlay.
-          // A workspace settings page (`/workspaces/<id>/settings/<section>`,
-          // `simple_workspace`) is a route, not the Preferences overlay.
+          // Workspace settings links always navigate.
           const overlayMatch = isSimpleSettingsPath(href)
             ? { opensOverlay: false as const }
             : resolveSettingsOverlayHref(href);

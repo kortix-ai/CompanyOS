@@ -955,10 +955,6 @@ const catalog = {
         "review_automation": {
           "name": "Review reminders",
           "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
-        },
-        "simple_workspace": {
-          "name": "Simple workspace",
-          "description": "One Settings page holds the workspace settings and your preferences, at /settings. The Customize button leaves the sidebar; a gear opens Settings."
         }
       },
       "channelsSwitch": {
@@ -11864,55 +11860,12 @@ const catalog = {
     "details": "Image details"
   },
   "appsModal": {
-    "title": "Apps and extensions",
-    "subtitle": "Use Kortix in your browser, on your computer, on your phone and from your tools.",
-    "allDownloads": "All downloads",
     "mock": {
       "group": "Kortix · Return my order",
       "button": "Start return",
       "working": "Kortix is working",
       "takeOver": "Take over",
       "stop": "Stop"
-    },
-    "chrome": {
-      "name": "Kortix in Chrome",
-      "description": "Kortix opens pages, clicks and fills forms in your own browser, with your logins. You see every step.",
-      "connect": "Connect",
-      "connecting": "Connecting…",
-      "manage": "Manage",
-      "unsupported": "Open Kortix in Chrome, Edge, Brave or Arc to add it. Copy the link to open it there.",
-      "group": "Browser",
-      "manageLabel": "Manage Kortix in Chrome",
-      "summary": "{count, plural, one {# browser} other {# browsers}} · {online} online"
-    },
-    "computer": {
-      "title": "Your devices",
-      "thisComputer": "This computer",
-      "thisComputerDescription": "Let sessions use your files and terminal.",
-      "connected": "Connected",
-      "connect": "Connect",
-      "manage": "Manage",
-      "desktop": "Desktop app",
-      "desktopDescription": "Kortix as an app on your computer.",
-      "desktopRunning": "You are using it.",
-      "download": "Download",
-      "phone": "Phone app",
-      "phoneDescription": "Kortix on iPhone, iPad and Android.",
-      "getPhoneApp": "Get the app",
-      "manageLabel": "Manage this computer",
-      "connectLabel": "Connect this computer"
-    },
-    "developers": {
-      "title": "Developers",
-      "cli": "Terminal (CLI)",
-      "cliDescription": "macOS and Linux, WSL on Windows",
-      "copy": "Copy command",
-      "copied": "Copied",
-      "mcp": "MCP",
-      "mcpDescription": "Use Kortix from Claude, Cursor or Codex.",
-      "connect": "Connect",
-      "connectLabel": "Connect MCP",
-      "copyFailed": "Could not copy the command. Try again."
     }
   },
   "sessionDesktop": {
@@ -13658,7 +13611,10 @@ const catalog = {
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Triggers",
+      "connectors": "Connectors"
     },
     "panel": {
       "label": "{name} details",

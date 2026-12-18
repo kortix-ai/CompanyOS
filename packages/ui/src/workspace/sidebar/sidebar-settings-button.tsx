@@ -11,7 +11,7 @@ import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { isWorkspaceSettingsPath, settingsSectionHref } from '../admin/simple-settings';
 
 /**
- * The sidebar footer's Settings control (`simple_workspace`, no icon rail):
+ * The sidebar footer's Settings control (no icon rail):
  * the gear before Help, sized and styled as the Help trigger. It opens the
  * one settings page on General. It is current on any `/settings` or `/admin`
  * page; it names the place, not one page, so `aria-current` is `true`.
@@ -25,7 +25,7 @@ export const SidebarSettingsButton = memo(function SidebarSettingsButton({
   onNavigate?: () => void;
 }) {
   const t = useTranslations('sidebar');
-  const current = isWorkspaceSettingsPath(useUiPathname(), true);
+  const current = isWorkspaceSettingsPath(useUiPathname());
   return (
     <Hint side="top" label={t('settings')}>
       <Button

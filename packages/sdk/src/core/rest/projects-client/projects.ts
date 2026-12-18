@@ -189,14 +189,14 @@ export type FeatureFlagKey =
   | 'canvas'
   /** Review reminders: people hear about proposed changes that wait for review on working day 2 and 5, and a change still waiting after 7 days is dismissed (work kept; Reopen brings it back). Experimental, off by default. */
   | 'review_automation'
-  /** Simple workspace: Workspace settings and Preferences in one Settings page at /settings; a gear replaces Customize. Client-only, experimental, off by default. */
+  /** @deprecated Settings is permanent. Older clients receive true. */
   | 'simple_workspace'
   /** @deprecated Graduated 2026-12-15 — Review is the workspace home for every project: opening the workspace lands on Review, and Review sits first in the sidebar. The API sends `true` for every project, so `useFeatureFlag(id, 'review_home')` reports `enabled: true`. Removed in the next major. */
   | 'review_home'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
-/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`, `desktop_tabs`, `review_home`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
+/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`, `desktop_tabs`, `review_home`, `simple_workspace`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
 type GraduatedFeatureFlagKey =
   | 'agent_tunnel'
   | 'marketplace'
@@ -231,6 +231,7 @@ type GraduatedFeatureFlagKey =
   | 'desktop_toolbar'
   | 'desktop_tabs'
   | 'review_home'
+  | 'simple_workspace'
   | 'artifacts'
   | 'artifact_comments'
   | 'workspace_volume'
@@ -279,7 +280,6 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'artifact_feature_flag',
   'canvas',
   'review_automation',
-  'simple_workspace',
 ] as const;
 
 /**

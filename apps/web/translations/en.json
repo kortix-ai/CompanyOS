@@ -1275,10 +1275,6 @@
         "review_automation": {
           "name": "Review reminders",
           "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
-        },
-        "simple_workspace": {
-          "name": "Simple workspace",
-          "description": "One Settings page holds the workspace settings and your preferences, at /settings. The Customize button leaves the sidebar; a gear opens Settings."
         }
       },
       "channelsSwitch": {
@@ -30768,7 +30764,10 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Triggers",
+      "connectors": "Connectors"
     },
     "panel": {
       "label": "{name} details",

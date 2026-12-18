@@ -341,7 +341,7 @@ export function SecretsView({
   /** The list resolved. Neither header control means anything before it does. */
   const showContent = !secretsQuery.isLoading && !secretsQuery.isError;
   const reveal = useLoadReveal(secretsQuery.isLoading);
-  // The settings page's one column (`simple_workspace`): the table drops its
+  // The settings page's one column: the table drops its
   // Value and Access columns into the identifier's second line, and the
   // search and New sit in a count row under the tabs, as on API keys.
   const compact = useSettingsPageColumn() !== null;
@@ -747,13 +747,13 @@ function SecretMarks({ row }: { row: SecretRow }) {
 }
 
 /**
- * The identifier cell in the settings page's one column (`simple_workspace`):
+ * The identifier cell in the settings page's one column:
  * it takes the room the other cells leave, and truncates.
  */
 const IDENTIFIER_CELL_COMPACT = 'min-w-0 flex-1';
 
 /**
- * In the settings page's one column (`simple_workspace`) the secrets are rows
+ * In the settings page's one column the secrets are rows
  * of the keyline card (`SETTINGS_ROW_GROUP_CLASS`), as API keys are: a row is
  * an `li`, its cells are blocks. Elsewhere they stay table rows and cells.
  */
@@ -867,7 +867,7 @@ export function SecretTableRow({
   const canManageShared = canManage && !row.system;
   const distinctKey = row.identifier !== row.key;
   const delivery = secretDeliveryPresentation(row.strategy, row.consumer);
-  // The settings page's one column (`simple_workspace`): the identifier takes
+  // The settings page's one column: the identifier takes
   // what the other columns leave, its second line carries the value and the
   // access, and the audience wraps, so the row menu stays inside the column.
   const compact = useSettingsPageColumn() !== null;

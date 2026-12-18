@@ -275,7 +275,7 @@ function ProviderGroup({
   selectedId?: string | null;
   onSelect: (providerId: string) => void;
 }) {
-  // The settings page's one column (`simple_workspace`): the rows sit in the
+  // The settings page's one column: the rows sit in the
   // keyline card every settings list uses, hairlines inset to the text edge.
   const keyline = useSettingsPageColumn() !== null;
   if (rows.length === 0) return null;
@@ -488,7 +488,7 @@ export function ProviderConnect({
   const tPooled = useTranslations('pooledSecrets');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const t = useTranslations('providerSheet');
-  // The settings page's one column (`simple_workspace`): loading draws the list's keyline frame.
+  // The settings page's one column: loading draws the list's keyline frame.
   const keyline = useSettingsPageColumn() !== null;
   const access = useModelAccess(enabled ? projectId : null);
   const managedProvider = useManagedProvider(enabled ? projectId : null);

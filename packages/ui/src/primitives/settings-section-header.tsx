@@ -62,7 +62,7 @@ export function useSettingsPageTitle(): string | null {
 
 /**
  * The tab strip of a settings page that merges several sections
- * (`simple_workspace`: People = Members · Groups · Roles). The dashboard
+ * (People = Members · Groups · Roles). The dashboard
  * provides it; the pane's own page header draws it under its title, so the
  * strip sits in the pane's column whatever its width. Only the first header
  * of a pane draws it (a pane may stack two). `null` everywhere else.
@@ -109,14 +109,14 @@ export function useSettingsPageTabs(): ReactNode {
 export const SETTINGS_PAGE_COLUMN_CLASS = 'w-full px-4 pt-12 pb-20 sm:px-12 [&>*]:mx-auto';
 
 /**
- * The one column width of the settings page (`simple_workspace`): every pane,
+ * The one column width of the settings page: every pane,
  * form, list or table, at General's width, so the title, its tabs and the
  * content share one left edge on every page.
  */
 export const SETTINGS_PAGE_ONE_COLUMN = 'max-w-2xl';
 
 /**
- * The wide column of the settings page (`simple_workspace`): a data-heavy
+ * The wide column of the settings page: a data-heavy
  * page (Models, Audit log, Billing, `wide` in `SETTINGS_PAGES`). The title,
  * its tabs and the content still share one left edge on that page.
  */
@@ -125,7 +125,7 @@ export const SETTINGS_PAGE_WIDE_COLUMN = 'max-w-5xl';
 /**
  * The max-width class every pane of the settings page uses instead of its
  * own (`SETTINGS_PAGE_ONE_COLUMN`). `ProjectAdminDashboard` provides it under
- * `simple_workspace`; a pane that sets a width (`CapabilityPageShell`, the
+ * workspace settings; a pane that sets a width (`CapabilityPageShell`, the
  * account panes) reads it first. `null` everywhere else: each pane keeps its
  * own width.
  */
@@ -190,7 +190,7 @@ export function SettingsPageHeader({
     </header>
   );
   if (!tabs) return header;
-  // A page with tabs (`simple_workspace`): the title, then the strip, then the
+  // A page with tabs: the title, then the strip, then the
   // tab's own line and actions. Each tab has its own subtitle (or none), so
   // the subtitle sits under the strip: the strip never moves between tabs.
   const rowAction = actionInTabs ? action : null;

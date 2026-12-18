@@ -1460,10 +1460,6 @@
         "review_automation": {
           "description": "Personen erfahren von vorgeschlagenen Änderungen, die auf Prüfung warten: am 2. Arbeitstag die Person, die die Sitzung gestartet hat, am 5. auch die Personen, die zusammenführen können. Etwa eine Woche nach der letzten Aktivität und einen Tag nach der letzten Erinnerung wird eine noch wartende Änderung verworfen; ihre Arbeit bleibt erhalten, und Wieder öffnen holt sie zurück und startet die Wartezeit neu. Nichts wird wegen seines Alters zusammengeführt.",
           "name": "Prüf-Erinnerungen"
-        },
-        "simple_workspace": {
-          "description": "Eine Seite Einstellungen enthält die Workspace-Einstellungen und deine Präferenzen, unter /settings. Die Schaltfläche Anpassen verschwindet aus der Seitenleiste; ein Zahnrad öffnet die Einstellungen.",
-          "name": "Einfacher Workspace"
         }
       },
       "channelsSwitch": {
@@ -30669,7 +30665,10 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Trigger",
+      "connectors": "Connectoren"
     },
     "panel": {
       "label": "Details zu {name}",

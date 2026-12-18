@@ -487,7 +487,7 @@ export function settingsSearchHref(result: SettingsSearchResult): string {
   return `${path}?${params.toString()}`;
 }
 
-/** General's account half: under `simple_workspace` it is Security › Rules (`sign-in`). */
+/** General's account half: it is Security › Rules (`sign-in`). */
 const SIGN_IN_ENTRY_IDS: ReadonlySet<string> = new Set([
   'security-mfa',
   'security-session-length',
@@ -501,7 +501,7 @@ const SIGN_IN_ENTRY_IDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Entries that live in another place on the settings page (`simple_workspace`):
+ * Entries that live in another place on the settings page:
  * Danger zone closes General, OAuth apps is a tab of Keys and secrets.
  */
 const SIMPLE_ENTRY_SECTIONS: Readonly<Record<string, string>> = {
@@ -512,7 +512,7 @@ const SIMPLE_ENTRY_SECTIONS: Readonly<Record<string, string>> = {
 
 /**
  * Old names that are no page or tab on the settings page any more
- * (`simple_workspace`), so typing one still finds where it went.
+ *, so typing one still finds where it went.
  */
 export const SIMPLE_ONLY_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'general-danger-zone', section: 'general', label: 'Danger zone', keywords: 'delete leave workspace destroy' },
@@ -532,7 +532,7 @@ export interface SettingsSearchPage extends SettingsSearchSection {
 }
 
 /**
- * The search over the Drill Rail (`simple_workspace`): one section per page,
+ * The search over the Drill Rail: one section per page,
  * and inside it one entry per tab, so an old section name finds its new home
  * ("Groups" → People › Groups, "Drives" → Sandbox › Folders). Every entry of
  * a section that is now a tab moves into its page, with the tab in its query.

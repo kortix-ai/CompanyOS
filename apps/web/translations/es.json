@@ -1460,10 +1460,6 @@
         "review_automation": {
           "description": "Las personas reciben aviso de los cambios propuestos que esperan revisión: el 2.º día laborable quien inició la sesión, el 5.º también quienes pueden fusionar. Aproximadamente una semana después de la última actividad, y un día después del último recordatorio, un cambio que sigue esperando se descarta; su trabajo se conserva y Reabrir lo recupera y reinicia la espera. Nada se fusiona nunca por su antigüedad.",
           "name": "Recordatorios de revisión"
-        },
-        "simple_workspace": {
-          "description": "Una sola página de Configuración reúne la configuración del espacio de trabajo y tus preferencias, en /settings. El botón Personalizar sale de la barra lateral; un engranaje abre Configuración.",
-          "name": "Espacio de trabajo simple"
         }
       },
       "channelsSwitch": {
@@ -30669,7 +30665,10 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Activadores",
+      "connectors": "Conectores"
     },
     "panel": {
       "label": "Detalles de {name}",

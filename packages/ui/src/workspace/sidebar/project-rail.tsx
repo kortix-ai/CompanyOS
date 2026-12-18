@@ -8,7 +8,7 @@ import { useTranslations } from '../../i18n';
 import { SidebarGlyph as PanelLeft } from '../../icons/sidebar-toggle';
 import { Home } from '../../internal/icons/home';
 import { useReviewNeedsYouCount } from '../../internal/hooks/use-review-session-summary';
-import { CustomizeGlyph, useCapabilityAccess } from '../../internal/layout/project-settings-nav';
+import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
 import { adminPath, uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
@@ -107,13 +107,8 @@ export function ProjectRail({
   const botHref = botOn ? (uiRoutes().bots?.(projectId) ?? null) : null;
   const agentsHref = botHref ?? (settled && access.tabs.includes('agent') ? adminPath(projectId, 'agents') : null);
   const onAgents = botHref ? under(pathname, botHref) : under(pathname, agentsHref);
-  // One settings page (`simple_workspace`): the gear opens it on General, for everyone (Personal is theirs).
-  const simple = useFeatureFlag(projectId, 'simple_workspace').enabled;
-  const customizeHref = simple
-    ? settingsSectionHref(projectId, 'general')
-    : settled && access.tabs.length > 0
-      ? adminPath(projectId)
-      : null;
+  // One settings page: the gear opens it on General, for everyone (Personal is theirs).
+  const settingsHref = settingsSectionHref(projectId, 'general');
   const artifactsHref = useArtifactsRowVisible(projectId) ? uiRoutes().artifacts(projectId) : null;
   const reviewPage = reviewHref(projectId);
   const reviewLink = reviewPage && settled && access.tabs.includes('review') ? reviewPage : null;
@@ -165,16 +160,14 @@ export function ProjectRail({
       <div className="mt-auto flex flex-col items-center gap-1">
         {/* The help menu brings its own trigger: sized here to match the rail. */}
         {help ? <div className="[&_button]:size-8 [&_button]:rounded-lg [&_svg]:size-4.5!">{help}</div> : null}
-        {customizeHref ? (
-          <RailButton
-            label={simple ? t('settings') : t('customize')}
-            href={customizeHref}
-            current={settingsOpen && !onAgents}
-            {...hoverShows('customize')}
-          >
-            {simple ? <GearSixIcon /> : <CustomizeGlyph />}
-          </RailButton>
-        ) : null}
+        <RailButton
+          label={t('settings')}
+          href={settingsHref}
+          current={settingsOpen && !onAgents}
+          {...hoverShows('customize')}
+        >
+          <GearSixIcon />
+        </RailButton>
         <RailButton
           label={
             <span className="flex items-center gap-1.5">

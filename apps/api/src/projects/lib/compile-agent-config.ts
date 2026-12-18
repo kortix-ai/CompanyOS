@@ -101,6 +101,9 @@ type CompiledAgentEntry = CompiledAgent & { permission?: PermissionConfigV2 };
 type CompiledAgents = CompiledAgentSet & { agent: Record<string, CompiledAgentEntry> };
 
 /** A manifest the compile could not apply as written — names the agent when one is the cause. */
+/** The compiled config of a session that runs no agent: an empty config object, which kortixd accepts. */
+export const EMPTY_GOVERNANCE = '{}';
+
 export class CompileAgentConfigError extends Error {
   constructor(
     message: string,

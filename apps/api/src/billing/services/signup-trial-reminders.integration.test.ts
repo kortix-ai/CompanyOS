@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'b
 import { accounts, creditAccounts, freeCreditClaims, signupTrialReminders } from '@kortix/db';
 import { eq, inArray, sql } from 'drizzle-orm';
 
-type Sent = { to: string[]; subject: string; html: string; text: string; category: string };
+type Sent = { to: string[]; subject: string; html: string; text: string; category: string; replyTo?: string };
 const sent: Sent[] = [];
 let failNext = false;
 mock.module('../../lib/email/transport', () => ({
@@ -92,8 +92,15 @@ describe('signup trial reminder emails', () => {
     const [mail] = to(left.email);
     expect(mail?.subject).toBe('Start your 7-day free trial on Kortix');
     expect(mail?.category).toBe('signup-trial-reminder');
-    expect(mail?.text).toContain('Your Acme workspace is set up.');
-    expect(mail?.text).toContain('500 credits and managed models. No charge today; after 7 days, $50 a month until you cancel.');
+    expect(mail?.replyTo).toBe('hey@kortix.ai');
+    expect(mail?.text).toContain(
+      'Your Acme workspace is set up. Hand it an outcome; agents plan the work, run it on their own computers at any hour, and learn from it.',
+    );
+    expect(mail?.text).toContain(
+      '500 credits and managed models. No charge today; after 7 days, $50 a month until you cancel. Questions? Reply to this email.',
+    );
+    // The inbox list shows the preview line after the subject.
+    expect(mail?.html).toContain('Your Acme workspace is set up. No charge today.');
     const [workspace] = (await db.execute(
       sql`select workspace_id from kortix.workspaces where legacy_account_id = ${left.accountId}::uuid`,
     )) as unknown as Array<{ workspace_id: string }>;
@@ -162,10 +169,11 @@ describe('signup trial reminder emails', () => {
     expect(to(stale.email)).toHaveLength(0);
   });
 
-  test('a workspace name that already says workspace is not doubled', () => {
+  test('the default name reads "Your workspace", and a name that already says workspace is not doubled', () => {
     const render = (workspaceName: string) =>
       renderSignupTrialReminderEmail({ step: 1, workspaceName, url: 'https://kortix.test/w' }).text;
-    expect(render('My workspace')).toContain('My workspace is set up.');
+    expect(render('My workspace')).toContain('Your workspace is set up.');
+    expect(render('Sales workspace')).toContain('Sales workspace is set up.');
     expect(render('Acme')).toContain('Your Acme workspace is set up.');
     expect(render('  ')).toContain('Your workspace is set up.');
   });

@@ -222,7 +222,7 @@ export interface OAuthAppsCardProps {
   /** `token.create` / `token.revoke` — hides the register action and every row action when false. */
   canManage: boolean;
   /**
-   * False on the OAuth apps page (`simple_workspace`): its page header names
+   * False on the OAuth apps page: its page header names
    * the list, so the list leads with its count and Register app, as API keys does.
    */
   heading?: boolean;
@@ -231,7 +231,7 @@ export interface OAuthAppsCardProps {
 /** What OAuth apps are, and the guide: the list's description, or the page's. */
 /**
  * The OAuth apps subtitle with its guide link. `quiet`: the link keeps the
- * subtitle's muted color (Keys and secrets › OAuth apps, `simple_workspace`).
+ * subtitle's muted color (Keys and secrets › OAuth apps).
  */
 export function OAuthAppsDescription({ quiet = false }: { quiet?: boolean }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');

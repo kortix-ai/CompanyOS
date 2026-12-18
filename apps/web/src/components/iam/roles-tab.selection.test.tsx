@@ -18,8 +18,8 @@ mock.module('@kortix/ui/sheet', () => ({ ...realSheet, Sheet: ({ open, children,
 mock.module('@kortix/ui/hint', () => ({ default: pass, Hint: pass }));
 const realSelect = await import('@kortix/ui/select');
 mock.module('@kortix/ui/select', () => ({ ...realSelect, Select: pass, SelectContent: pass, SelectItem: pass, SelectTrigger: pass, SelectValue: () => null }));
-const access = await import('@kortix/ui/access/access/index');
-mock.module('@kortix/ui/access/access/index', () => ({ ...access, RowKebab: ({ items }: { items: KebabItem[] }) => <>{items.map((item, index) => <button key={index} onClick={item.onSelect}>{item.label}</button>)}</> }));
+const realMenu = await import('@kortix/ui/dropdown-menu');
+mock.module('@kortix/ui/dropdown-menu', () => ({ ...realMenu, DropdownMenu: pass, DropdownMenuTrigger: () => null, DropdownMenuContent: pass, DropdownMenuSeparator: () => null, DropdownMenuItem: ({ children, onSelect }: { children?: React.ReactNode; onSelect?: KebabItem['onSelect'] }) => <button onClick={() => onSelect?.()}>{children}</button> }));
 const { RolesTab } = await import('./roles-tab');
 
 test('create closes and reopens with clean fields', async () => {
@@ -34,7 +34,8 @@ test('create closes and reopens with clean fields', async () => {
     await act(async () => button.props.onClick());
   };
   await click('New role');
-  const inputs = () => tree.root.findAllByType('input');
+  // The dialog's fields, not the toolbar's search.
+  const inputs = () => tree.root.findAllByProps({ 'data-dialog': true })[0]?.findAllByType('input') ?? [];
   expect(inputs()[0]?.props.value).toBe('');
   await act(async () => inputs()[0]?.props.onChange({ target: { value: 'Synthetic draft' } }));
   expect(inputs()[0]?.props.value).toBe('Synthetic draft');

@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@kortix/ui/dropdown-menu';
 import Hint from '@kortix/ui/hint';
+import { CopyButton } from '@kortix/ui/markdown/copy-button';
 import { MENU_INDICATOR_ICON, MENU_SEPARATOR, menuRow } from '@kortix/ui/menu-recipe';
 import { Popover, PopoverContent, PopoverTrigger } from '@kortix/ui/popover';
 import { Switch } from '@kortix/ui/switch';
@@ -68,8 +69,7 @@ export function useModKey() {
 }
 
 /**
- * Top right of the doc: the mode (Editing, or Viewing to read without
- * changing it) and the zoom, whose menu also opens Find and replace.
+ * Top right of the doc: zoom (with Find and replace in its menu) and Copy as Markdown.
  */
 export function DocViewControls({
   canEdit,
@@ -78,6 +78,7 @@ export function DocViewControls({
   fitScale,
   onZoom,
   onFind,
+  getMarkdown,
 }: {
   canEdit: boolean;
   mode: DocMode;
@@ -86,11 +87,12 @@ export function DocViewControls({
   fitScale: number;
   onZoom: (zoom: DocZoom) => void;
   onFind: () => void;
+  getMarkdown: () => string;
 }) {
   const t = useTranslations('artifacts.docPage');
   const mod = useModKey();
   return (
-    <div className="bg-background rounded-lg">
+    <div className="bg-background flex items-center gap-2 rounded-lg">
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button variant="secondary" aria-label={t('zoomLabel')} className="tabular-nums">
@@ -118,6 +120,7 @@ export function DocViewControls({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <CopyButton code={getMarkdown} label={t('copyMarkdown')} variant="secondary" />
     </div>
   );
 }

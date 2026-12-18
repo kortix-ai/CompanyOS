@@ -219,6 +219,12 @@
   }
 }
 
+/* Content that replaces a loading skeleton: opacity only, so the layout the
+   skeleton held does not move. Reduced motion keeps it: no element travels. */
+.kx-fade {
+  animation: kx-fade 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
 /* A mention chip's hover card: its kind, then where it lives (a path, a URL,
    a session id, an email). `mention-chip.tsx`'s `chipTip` writes the two
    data attributes; the composer's chip is plain DOM inside a contenteditable,
@@ -297,3 +303,8 @@
     --kx-shimmer-x: 100vw;
   }
 }
+
+/* The settings page's one column: a settings card hangs
+   `sm:-mx-4` (SETTINGS_ROW_GROUP_CLASS), so the text inside it sits on the same
+   left edge as the page title and the section headings above it: the card's
+   border sits outside the text column (optical alignment). */

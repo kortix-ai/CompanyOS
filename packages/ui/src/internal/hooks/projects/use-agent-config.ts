@@ -25,6 +25,19 @@ export function agentConfigQueryKey(projectId: string, agentName: string) {
 }
 
 /**
+ * Whether a viewer may change one agent's config. With `path_access` on, the
+ * agent-config read names the viewer's level on the agent's file (`access`),
+ * and that level decides (manage saves, write saves or suggests, read
+ * suggests). Without it, `project.agent.write` decides. Pure.
+ */
+export function agentConfigCanWrite(
+  config: Pick<AgentConfigResponse, 'access'> | undefined,
+  agentWrite: boolean,
+): boolean {
+  return config?.access ? true : agentWrite;
+}
+
+/**
  * Keyed on the route's agent name, not on project-detail having listed it, so
  * the agent page runs this read in parallel with detail instead of after it.
  * An agent missing from the manifest answers 404; the global retry policy

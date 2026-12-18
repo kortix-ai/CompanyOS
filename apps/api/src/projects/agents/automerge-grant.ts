@@ -32,8 +32,9 @@ export function grantHolds(grant: AgentGrant | undefined, action: string): boole
  * `platform/services/session-sandbox.ts`). It auto-merges only when that
  * person holds `project.config.automerge` (`automergeGate`,
  * `change-request-automerge.ts`), so turning it on gives no one an action
- * they do not hold. The grant ceiling still covers it: a governed agent that
- * turns it on grants `all` (`assertNoGrantEscalationBy`).
+ * they do not hold. Both writer ceilings still cover it: turning it on gives
+ * `all`, which a run nobody drives holds as My Kortix's own service account
+ * (`assertWriterMayGiveGrants`).
  */
 export function grantNewlyHolds(
   before: ReadonlyMap<string, AgentGrant>,

@@ -50,6 +50,7 @@ import {
   policySetNameError,
   type PolicyArgCondition,
   agentOwnPolicySetName,
+  agentOwnRuleSet,
   areValidConditions,
 } from '@kortix/manifest-schema';
 import { normalizeConditions } from '../connectors/policy';
@@ -326,8 +327,12 @@ export function extractAgentOwnPolicySets(manifest: ParsedManifest): AgentOwnPol
     for (const [key, value] of Object.entries(map as Record<string, unknown>)) {
       if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
       const slug = canonicalConnectorAlias(key.trim());
+      // AD95: a `kortix` set holds the agent's permission rules too. They are no connector rule: left out, and a set
+      // of them only is no rule set, as the grant reads it (`readAgentPolicySets`).
+      const own = agentOwnRuleSet(slug, value);
+      if (!own) continue;
       const path = `${declaredIn}#agents.${agent}.policy_sets.${key}`;
-      const parsed = parseAgentOwnPolicySet(agent, slug, value as Record<string, unknown>, path);
+      const parsed = parseAgentOwnPolicySet(agent, slug, own, path);
       if (mine.has(slug)) {
         out.errors.push({ slug, path, error: `agent "${agent}" gives connector "${slug}" two inline sets; neither applies, and the agent is blocked on it` });
         mine.set(slug, null);

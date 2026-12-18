@@ -20,16 +20,19 @@ import { forgetOnboardingDraft, sendHeldInvites } from '@kortix/ui/workspace/hom
 import { forgetSignupChannel } from '@kortix/ui/workspace/home/workspace-onboarding-steps';
 import { useTranslations } from '@/i18n/use-translations';
 import { fireConfetti } from '@/lib/confetti';
+import { track } from '@/lib/track';
 import {
   SIGNUP_TRIAL_CANCELED_PARAM,
   SIGNUP_TRIAL_PARAM,
+  SIGNUP_TRIAL_RESUME_PARAM,
+  TRIAL_REMINDER_PARAM,
   openSignupTrialCheckout,
   readySignupTrialWorkspace,
   waitForTrialStart,
 } from './signup-trial';
 
 /** What the return shows over the held workspace page. */
-type Screen = 'setting_up' | 'pending' | 'failed' | 'offer' | null;
+type Screen = 'setting_up' | 'pending' | 'failed' | 'offer' | 'resuming' | null;
 
 /**
  * Back from the signup trial's Checkout, on `/workspaces/<id>` (KRTX-5516).
@@ -51,6 +54,12 @@ type Screen = 'setting_up' | 'pending' | 'failed' | 'offer' | null;
  * onboarded opens on its home, and the toast offers the trial again. A first
  * workspace with no repository (a Checkout opened before 2026-12-14) is hidden
  * until it pays, so the offer stays on screen instead.
+ *
+ * `?signup_trial_resume=<account>&trial_reminder=<step>`: the button of a
+ * reminder email (the Checkout was left without a card). The click is
+ * counted (`trial_reminder_clicked`) and the trial Checkout opens again at
+ * once. With no trial to start (the card is in, the trial is off) the
+ * markers go and the workspace opens as usual.
  * Mount once, app-wide, inside Suspense (it reads search params).
  */
 export function SignupTrialReturnWatcher() {
@@ -69,7 +78,9 @@ export function SignupTrialReturnWatcher() {
   const routeId = params?.id;
   const started = searchParams.get(SIGNUP_TRIAL_PARAM);
   const canceled = searchParams.get(SIGNUP_TRIAL_CANCELED_PARAM);
-  const accountId = started ?? canceled;
+  const resumed = searchParams.get(SIGNUP_TRIAL_RESUME_PARAM);
+  const reminderStep = Number(searchParams.get(TRIAL_REMINDER_PARAM)) || 0;
+  const accountId = started ?? canceled ?? resumed;
 
   const finishStarted = useCallback(
     async (account: string, route: string) => {
@@ -140,16 +151,32 @@ export function SignupTrialReturnWatcher() {
     [queryClient, routeId, router, t],
   );
 
+  const resume = useCallback(
+    async (account: string, route: string, step: number) => {
+      setScreen('resuming');
+      track('trial_reminder_clicked', { step, account_id: account }, { beforeNavigation: true });
+      if (await openSignupTrialCheckout(route, account)) return;
+      setScreen(null);
+      stripParam(SIGNUP_TRIAL_RESUME_PARAM);
+      stripParam(TRIAL_REMINDER_PARAM);
+    },
+    [],
+  );
+
   useEffect(() => {
     if (!routeId || !accountId || handled.current === accountId) return;
     handled.current = accountId;
+    if (!started && !canceled) {
+      void resume(accountId, routeId, reminderStep).catch(() => setScreen('offer'));
+      return;
+    }
     if (started) {
       fireConfetti();
       void finishStarted(accountId, routeId).catch(() => setScreen('failed'));
       return;
     }
     void finishCanceled(accountId).catch(() => setScreen('offer'));
-  }, [accountId, finishCanceled, finishStarted, routeId, started]);
+  }, [accountId, canceled, finishCanceled, finishStarted, reminderStep, resume, routeId, started]);
 
   if (!screen || !accountId || !routeId) return null;
 
@@ -169,6 +196,7 @@ export function SignupTrialReturnWatcher() {
     pending: { title: t('pendingTitle'), description: t('pendingDescription') },
     failed: { title: t('setupFailedTitle'), description: t('setupFailedDescription') },
     offer: { title: t('canceledTitle'), description: t('canceledDescription') },
+    resuming: { title: t('resumingTitle'), description: t('resumingDescription') },
   }[screen];
 
   return (
@@ -185,7 +213,7 @@ export function SignupTrialReturnWatcher() {
           <h1 className="text-foreground text-base font-medium">{copy.title}</h1>
           <p className="text-muted-foreground text-sm">{copy.description}</p>
         </div>
-        {screen === 'setting_up' ? <Loading className="size-4" /> : null}
+        {screen === 'setting_up' || screen === 'resuming' ? <Loading className="size-4" /> : null}
         {screen === 'pending' || screen === 'failed' ? (
           <Button type="button" onClick={retry}>
             {t('retryAction')}

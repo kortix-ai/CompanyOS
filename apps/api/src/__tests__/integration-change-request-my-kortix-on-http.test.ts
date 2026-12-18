@@ -1,15 +1,17 @@
 /**
- * Turning My Kortix on (`builtin_agents.my_kortix: true`) asks no
- * `project.config.automerge`. My Kortix acts as the person who starts each of
- * its sessions, and it auto-merges only when that person holds the action
- * (`automergeGate`, change-request-automerge.ts), so turning it on gives no
- * one an action they do not hold. The grant ceiling still refuses a governed
- * agent that turns it on (integration-config-change-apply*.test.ts).
+ * Turning My Kortix on (`builtin_agents.my_kortix: true`) gives its platform
+ * grant (`all`). A session a person drives acts as that person, but a run
+ * nobody drives acts as My Kortix's own service account
+ * (`mintSessionToken`), so the writer ceiling counts My Kortix like any
+ * agent: turning it on needs a writer who holds every action an agent may
+ * hold. `project.config.automerge` is not the reason: the same person turns it
+ * off, and keeps it on in a repair, with no such check.
  *
  *   - A person whose custom role is the Manager's minus
  *     project.config.automerge merges a change request that turns My Kortix
- *     on: 200. The same change through the one config write path
- *     (`applyConfigChange`): applied.
+ *     on: 403 `grant_exceeds_own_access` naming My Kortix, main does not
+ *     move. The same change through the one config write path
+ *     (`applyConfigChange`): refused, 403. The account owner: 200, merged.
  *   - A kortix.yaml that does not parse, with no earlier commit that does:
  *     the project runs only My Kortix (repair mode). A My Kortix session that
  *     person started opens the fix, which keeps My Kortix on, and merges it:
@@ -86,31 +88,40 @@ function replaceMain(w: AutomergeWorld, text: string): string {
   }
 }
 
-describe('turning My Kortix on asks no project.config.automerge', () => {
-  test('a person whose role lacks project.config.automerge merges a change request that turns it on: 200, merged', async () => {
+describe('turning My Kortix on needs a writer who holds every agent action', () => {
+  test('a person whose role lacks some agent actions merges a change request that turns it on: 403 grant_exceeds_own_access naming My Kortix, main does not move; the owner: 200, merged', async () => {
     const w = await world('cr-my-kortix-on-merge');
-    const editor = await w.personToken(w.EDITOR);
+    const before = w.fileOnMain('kortix.yaml');
     const branch = `my-kortix-on-${crypto.randomUUID().slice(0, 8)}`;
     await w.pushBranch(branch, { 'kortix.yaml': ON });
+    const editor = await w.personToken(w.EDITOR);
     const number = await open(w, editor, branch);
 
-    const merged = await w.post(crPath(w, `/${number}/merge`), editor, {});
+    const refused = await w.post(crPath(w, `/${number}/merge`), editor, {});
+    const body = await refused.text();
+    expect(refused.status, body).toBe(403);
+    expect(JSON.parse(body)).toMatchObject({ code: 'grant_exceeds_own_access' });
+    expect(body).toContain('My Kortix');
+    expect(w.fileOnMain('kortix.yaml')).toBe(before);
+
+    const merged = await w.post(crPath(w, `/${number}/merge`), await w.personToken(w.OWNER), {});
     expect(merged.status, await merged.text()).toBe(200);
     expect((await w.row(number)).status).toBe('merged');
     expect(w.fileOnMain('kortix.yaml')).toBe(ON);
   });
 
-  test('the same change through applyConfigChange: applied', async () => {
+  test('the same change through applyConfigChange: refused 403 grant_exceeds_own_access, main does not move', async () => {
     const w = await world('cr-my-kortix-on-apply');
     const project = (await loadProjectRow(w.project.project_id))!;
+    const base = w.tip('main');
     const r = await applyConfigChange(editorActor(w), project, {
       files: [{ path: 'kortix.yaml', content: ON }],
       removes: [],
-      base: w.tip('main'),
+      base,
       message: 'turn My Kortix on',
     });
-    expect(r).toMatchObject({ status: 'applied' });
-    expect(w.fileOnMain('kortix.yaml')).toBe(ON);
+    expect(r).toMatchObject({ status: 'refused', http_status: 403, code: 'grant_exceeds_own_access' });
+    expect(w.tip('main')).toBe(base);
   });
 });
 

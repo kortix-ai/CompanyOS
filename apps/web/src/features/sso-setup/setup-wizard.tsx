@@ -483,7 +483,6 @@ function BackToIdentity({ accountId }: { accountId: string }) {
 function ProviderSelectSkeleton() {
   return (
     <div className="space-y-6" aria-busy>
-      <Skeleton className="h-4 w-20 rounded-md py-0" />
       <div className="space-y-2">
         <Skeleton className="h-4 w-48 rounded-md py-0" />
         <Skeleton className="h-3.5 w-80 max-w-full rounded-md py-0" />
@@ -559,7 +558,6 @@ function ProviderSelect({
 
   return (
     <div className="w-full">
-      <BackToIdentity accountId={accountId} />
       <SettingsSubsectionHeader
         className="mt-6"
         title={flowConfig[flow].heading}
@@ -1724,7 +1722,6 @@ function WizardCore({ accountId, flow }: { accountId: string; flow: Flow }) {
   if (!entitled) {
     return (
       <div className="space-y-6">
-        <BackToIdentity accountId={accountId} />
         <EnterpriseUpsell feature="identity" accountId={accountId} />
       </div>
     );

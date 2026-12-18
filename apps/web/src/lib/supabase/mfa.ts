@@ -1,4 +1,4 @@
-import { verifyMfaCode } from '@/lib/auth/session-api';
+import { AuthRouteError, verifyMfaCode } from '@/lib/auth/session-api';
 
 async function mfaClient() {
   const { createClient } = await import('./client');
@@ -130,6 +130,15 @@ function toErrorMessage(error: unknown): string {
     return String((error as { message?: unknown }).message ?? error);
   }
   return String(error);
+}
+
+/**
+ * A failed code verify, rethrown with the route's status: the QueryClient never
+ * sends a 4xx again (`lib/query-retry.ts`), and a refused code is final.
+ */
+function verifyFailure(prefix: string, error: unknown): Error {
+  const message = `${prefix}: ${toErrorMessage(error)}`;
+  return error instanceof AuthRouteError ? new AuthRouteError(message, error.status, error.code) : new Error(message);
 }
 
 // Cutoff date for new user phone verification requirement
@@ -294,7 +303,7 @@ export const supabaseMFAService = {
       };
     } catch (error: unknown) {
       console.error('❌ Verify challenge failed:', error);
-      throw new Error(`Failed to verify SMS code: ${toErrorMessage(error)}`);
+      throw verifyFailure('Failed to verify SMS code', error);
     }
   },
 
@@ -314,7 +323,7 @@ export const supabaseMFAService = {
       };
     } catch (error: unknown) {
       console.error('❌ Verify code failed:', error);
-      throw new Error(`Failed to verify the code: ${toErrorMessage(error)}`);
+      throw verifyFailure('Failed to verify the code', error);
     }
   },
 

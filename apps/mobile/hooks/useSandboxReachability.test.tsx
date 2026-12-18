@@ -1,6 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, jest, mock, test } from 'bun:test';
 import React from 'react';
-// @ts-ignore -- this app has no @types/react-test-renderer
 import { act, create } from 'react-test-renderer';
 import { configureKortix } from '@kortix/sdk';
 import {

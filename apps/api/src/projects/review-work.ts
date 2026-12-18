@@ -122,9 +122,10 @@ const commandKey = (id: string) => 'review-work:' + id;
 
 /** Resolve receipts for a page with one indexed query. Never equate queue admission with delivery. */
 export async function presentWork(
-  items: { metadata: Record<string, unknown>; status: string; kind: string }[],
+  items: { metadata: Record<string, unknown>; status: string; kind: string; origin_session_id?: string | null }[],
   caller: ApprovalCaller,
   mayAct: boolean,
+  promptable?: ReadonlySet<string>,
 ): Promise<void> {
   const pending: Pick<Event, 'id' | 'delivery'>[] = [];
   const human = humanReviewer(caller);
@@ -142,7 +143,7 @@ export async function presentWork(
         ...work,
         events,
         can_act: mayAct && open && mine,
-        can_takeover: mayAct && open && !mine && !!human && caller.isManager,
+        can_takeover: mayAct && open && !mine && !!human && caller.isManager && !!promptable?.has(item.origin_session_id ?? ''),
       },
     };
     if (open && !mine) item.status = 'waiting';

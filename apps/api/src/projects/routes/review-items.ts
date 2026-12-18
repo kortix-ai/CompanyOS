@@ -21,7 +21,8 @@ import { markApprovalCardDecided } from '../../channels/approval-card-relay';
 import { assertMayRunSessionAgent, mayRunSessionAgent } from '../lib/http-session-agent-gate';
 import { projectCapabilityAllowed } from '../lib/http-project-access';
 import { actOnWork, humanReviewer, presentWork, WorkError, workAction, workAnchor, workSubmission, submitWork, type ReviewWork } from '../review-work';
-import { reviewReadView, reviewOrigin, verifyReviewFiles, evidenceOf } from '../review-work-access';
+import { mayPromptSession } from '../lib/change-request-prompt';
+import { promptableWorkSessions, reviewReadView, reviewOrigin, verifyReviewFiles, evidenceOf } from '../review-work-access';
 import { isAdaptedId } from '../review-adapters';
 import {
   REVIEW_PAGE_DEFAULT_LIMIT,
@@ -195,6 +196,7 @@ export function registerReviewItemsRoutes(): void {
             projectId,
             PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
           ),
+          await promptableWorkSessions(loaded, view, page.items),
         );
       }
       return c.json({
@@ -239,11 +241,12 @@ export function registerReviewItemsRoutes(): void {
       // A native id, `cr:<cr_id>` or a `call:<execution_id>`, in the list's
       // shape: a link to an item does not depend on its page. A connector call
       // reads pending, expired, or decided (approved / denied, with next_step).
+      const view = await reviewReadView(c, loaded, c.req.param('reviewItemId'));
       const item = await getInboxItem(
         projectId,
         c.req.param('reviewItemId'),
         () => approvalCallerOf(c, loaded, projectId),
-        await reviewReadView(c, loaded, c.req.param('reviewItemId')),
+        view,
       );
       if (!item) return c.json({ error: 'Review item not found' }, 404);
       if (item.metadata?.work) {
@@ -257,6 +260,7 @@ export function registerReviewItemsRoutes(): void {
             projectId,
             PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
           ),
+          await promptableWorkSessions(loaded, view, [item]),
         );
       }
       return c.json({ review_item: item });
@@ -352,7 +356,7 @@ export function registerReviewItemsRoutes(): void {
             prior?.reviewer_id ?? work.reviewer_id,
             !!prior,
           );
-          await verifyReviewFiles(c, loaded, work.files);
+          const measuredRisk = await verifyReviewFiles(c, loaded, work.files);
           const { row, created } = await submitWork({
             accountId: loaded.row.accountId,
             projectId,
@@ -360,7 +364,8 @@ export function registerReviewItemsRoutes(): void {
             title,
             agent,
             summary: normalizeString(body.summary) ?? '',
-            risk: risk as (typeof RISKS)[number],
+            // A human may request extra caution. Session labels never decide eligibility.
+            risk: !callerKortixSessionId(c) && (risk === 'high' || risk === 'medium') ? 'high' : measuredRisk,
             originSessionId: origin,
             createdBy: loaded.userId,
             reviewerId,
@@ -498,6 +503,12 @@ export function registerReviewItemsRoutes(): void {
         try {
           const origin = existing.originSessionId;
           if (!origin) return c.json({ error: 'Review session unavailable' }, 409);
+          const canPrompt =
+            !reply && (await view.openableSessionIds([origin])).has(origin) && (await mayPromptSession(c, loaded, origin));
+          // Comments can also reach the agent in a later request for changes.
+          if (!reply && parsed.data.verdict !== 'reject' && !canPrompt) {
+            return c.json({ error: 'You cannot send a response to this session.' }, 403);
+          }
           if (parsed.data.verdict === 'approve' || parsed.data.verdict === 'takeover') {
             await verifyReviewFiles(c, loaded, (existing.metadata.work as ReviewWork).files);
           }
@@ -505,12 +516,12 @@ export function registerReviewItemsRoutes(): void {
             await assertMayRunSessionAgent(c, loaded, projectId, origin);
           }
           const skipRejectionDelivery =
-            parsed.data.verdict === 'reject' && !(await mayRunSessionAgent(c, loaded, projectId, origin));
+            parsed.data.verdict === 'reject' && (!canPrompt || !(await mayRunSessionAgent(c, loaded, projectId, origin)));
           const row = await actOnWork({
             row: existing,
             actorId,
             input: parsed.data,
-            canTakeOver: caller.isManager,
+            canTakeOver: caller.isManager && canPrompt,
             skipRejectionDelivery,
             ...(reply && { agentId: existing.agent || 'author', agentName: existing.agent || 'Author' }),
           });

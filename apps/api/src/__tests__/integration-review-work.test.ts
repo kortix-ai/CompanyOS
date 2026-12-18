@@ -110,7 +110,7 @@ describe('revision-bound review', () => {
     expect((await reviewSummary(projectId, async () => viewer(manager), full)).segment_totals.waiting).toBe(1);
     const page = await listInboxItems(projectId, { segment: 'waiting' }, async () => viewer(manager), full);
     expect(page.items[0].review_item_id).toBe(id);
-    await presentWork(page.items, viewer(manager), true);
+    await presentWork(page.items, viewer(manager), true, new Set([originSessionId]));
     expect(page.items[0].metadata.work).toMatchObject({ can_act: false, can_takeover: true });
 
     const action = { row, actorId: reviewerId, canTakeOver: false };

@@ -8,13 +8,13 @@ import { callerKortixSessionId } from '../middleware/caller-session';
 import { db } from '../shared/db';
 import { isUuid } from '../shared/validate';
 import type { AppEnv } from '../types';
+import { mayPromptSessions } from '../notifications/access';
+import { fileRiskReason, RISK_MAX_LINES } from './change-request-risk';
+import { scanFilePatches } from './secret-scan';
+import { refreshMirror, runGit } from './git/mirror';
 import { readRepoFileBytes, resolveServedCommit } from './git/files';
 import { withProjectGitAuth } from './lib/git';
-import {
-  assertProjectCapability,
-  projectCapabilityAllowed,
-  type loadProjectForUser,
-} from './lib/http-project-access';
+import { assertProjectCapability, projectCapabilityAllowed, type loadProjectForUser } from './lib/http-project-access';
 import { projectReadView, type ProjectReadView } from './lib/project-read-view';
 import { resourceDeniersAtRefs, resourceScopeApplies } from './lib/project-resources';
 import { loadVisibleSession, sessionIsTombstoned } from './lib/session-visibility';
@@ -92,6 +92,43 @@ export async function reviewReadView(
   return { ...view, workWhere };
 }
 
+export async function promptableWorkSessions(
+  loaded: Project,
+  view: ProjectReadView,
+  items: { origin_session_id?: string | null; metadata: Record<string, unknown> }[],
+) {
+  const ids = items.flatMap((item) => (item.metadata?.work && item.origin_session_id ? [item.origin_session_id] : []));
+  const openable = await view.openableSessionIds(ids);
+  return mayPromptSessions(loaded.userId, loaded.row.accountId, [...openable]);
+}
+
+// Only bounded, passive text at the submitted commit can go to an automated reviewer.
+// Missing mode, unreadable text and incomplete checks all require a person.
+async function lowRiskDocument(
+  project: Awaited<ReturnType<typeof withProjectGitAuth>>,
+  manifest: string,
+  path: string,
+  ref: string,
+  bytes: Buffer,
+): Promise<boolean> {
+  if (!/\.(txt|md|markdown|csv|tsv)$/i.test(path) || bytes.length > 60000 || bytes.includes(0)) return false;
+  try {
+    const mirror = await refreshMirror(project, false, { freshRef: ref });
+    const { stdout } = await runGit(['--literal-pathspecs', 'ls-tree', '-z', ref, '--', path], mirror, false);
+    const mode = /^([0-9]+) blob [0-9a-f]+\t/.exec(stdout)?.[1];
+    if (mode !== '100644' || fileRiskReason({ path, status: 'A', oldMode: '000000', newMode: mode }, manifest))
+      return false;
+    const lines = new TextDecoder('utf-8', { fatal: true }).decode(bytes).split('\n');
+    if (lines.length > RISK_MAX_LINES) return false;
+    const scan = scanFilePatches([
+      { path, lines: [`@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => '+' + line)] },
+    ]);
+    return scan.total === 0 && !scan.unscanned;
+  } catch {
+    return false;
+  }
+}
+
 export async function verifyReviewFiles(c: Context<AppEnv>, loaded: Project, files: ReviewWork['files']) {
   const { row, actor, userId } = loaded;
   await assertProjectCapability(c, userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
@@ -102,16 +139,19 @@ export async function verifyReviewFiles(c: Context<AppEnv>, loaded: Project, fil
   );
   if (!readable(files, at)) throw new WorkError(404, 'Review file not found.');
   const project = await withProjectGitAuth(row);
+  let lowRisk = files.length > 0;
   // Read sequentially so the file reader's size limit also bounds peak memory.
   for (const { ref, path } of files) {
     try {
       if ((await resolveServedCommit(project, ref, { freshOnMiss: true, path })) !== ref)
         throw new WorkError(404, 'Commit not found.');
-      await readRepoFileBytes(project, path, ref);
+      const bytes = await readRepoFileBytes(project, path, ref);
+      lowRisk &&= await lowRiskDocument(project, row.manifestPath ?? 'kortix.yaml', path, ref, bytes);
     } catch {
       throw new WorkError(409, 'Could not open the submitted version. Check the file and commit.');
     }
   }
+  return lowRisk ? ('low' as const) : ('high' as const);
 }
 
 export async function reviewOrigin(

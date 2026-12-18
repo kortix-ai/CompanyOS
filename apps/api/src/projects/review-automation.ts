@@ -2,6 +2,7 @@ import { AgentReviewPolicySchema } from '@kortix/api-contract';
 import { agentProfiles, projects, projectSessions } from '@kortix/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { mayPromptSessions } from '../notifications/access';
 import { actorForUser } from '../iam/actor';
 import { authorize, filterAccessibleObjects } from '../iam/authorize';
 import { createGatewayKey, deleteGatewayKey } from '../llm-gateway/gateway-keys';
@@ -154,8 +155,9 @@ export async function runWorkReview(row: ReviewWorkRow): Promise<void> {
       };
     } else {
       const [project] = await db.select().from(projects).where(eq(projects.projectId, row.projectId));
-      if (!project || config.userId !== work.reviewer_id || row.risk === 'high') throw Error('Human required');
+      if (!project || config.userId !== work.reviewer_id || row.risk !== 'low') throw Error('Human required');
       const sessionId = row.originSessionId;
+      if (!(await mayPromptSessions(config.userId, project.accountId, [sessionId])).has(sessionId)) throw Error('Human required');
       const allowed = await assertSenderMayRunAgent(
         { projectId: row.projectId, sessionId, actorUserId: config.userId, payload: { checkSenderAgent: true } },
         () => deliveredAgent(sessionId, undefined),
@@ -171,7 +173,7 @@ export async function runWorkReview(row: ReviewWorkRow): Promise<void> {
           const git = await withProjectGitAuth(project);
           const documents = [];
           for (const file of work.files) {
-            if (!/\.(txt|md|html?|json|csv|css|tsx?|jsx?|py|xml|ya?ml)$/i.test(file.path))
+            if (!/\.(txt|md|markdown|csv|tsv)$/i.test(file.path))
               throw Error('Human inspection needed');
             const bytes = await readRepoFileBytes(git, file.path, file.ref);
             if (bytes.length > 60000) throw Error('Large file');

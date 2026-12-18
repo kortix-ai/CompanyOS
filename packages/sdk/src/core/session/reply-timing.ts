@@ -101,11 +101,6 @@ function freeReplies(replies: readonly SessionLogMessage[], taken: ReadonlySet<s
   return replies.filter((message) => !taken.has(message.message_id));
 }
 
-/** The prompt's message `id` in the transcript. */
-function promptOf(id: string, messages: readonly SessionLogMessage[]): SessionLogMessage | undefined {
-  return messages.find((message) => message.role === 'user' && message.message_id === id);
-}
-
 /** The prompt the transcript gives `reply` to: the one it names, else the nearest prompt before it. */
 function ownerOf(reply: SessionLogMessage, messages: readonly SessionLogMessage[]): string | undefined {
   if (reply.reply_to) return reply.reply_to;
@@ -140,7 +135,7 @@ function othersReply(
   if (owner === undefined || owner === entry.messageId) return false;
   if (entry.earlierPrompts?.has(owner)) return true;
   for (const other of notes.pending) if (other !== entry && other.messageId === owner) return true;
-  const prompt = entry.messageId === null ? undefined : promptOf(entry.messageId, messages);
+  const prompt = messages.find((message) => message.role === 'user' && message.message_id === entry.messageId);
   return prompt !== undefined && reply.seq > prompt.seq;
 }
 

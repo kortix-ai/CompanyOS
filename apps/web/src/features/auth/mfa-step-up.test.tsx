@@ -22,7 +22,7 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, con
  */
 
 // ─── Holders ────────────────────────────────────────────────────────────────
-let authState: { session: unknown; user: unknown; isLoading: boolean };
+let authState: { bootstrapError?: Error; session: unknown; user: unknown; isLoading: boolean };
 let session: unknown;
 let user: { created_at?: string; factors?: Array<Record<string, unknown>> } | null;
 let aal: {
@@ -287,6 +287,13 @@ beforeEach(() => {
 
 // ─── MfaGate ────────────────────────────────────────────────────────────────
 describe('MfaGate', () => {
+  test('a failed session check keeps the retry screen in place of protected content', async () => {
+    authState = { session: null, user: null, isLoading: false, bootstrapError: new Error('Session check failed') };
+    const root = await mount(createElement(MfaGate, null, APP));
+    expect(serialize(root)).toContain('Session check failed');
+    expect(serialize(root)).not.toContain('APP CONTENT');
+  });
+
   test('an aal1 session with a verified TOTP factor gets the challenge instead of the app', async () => {
     verifiedTotpAal();
     const root = await mount(createElement(MfaGate, null, APP));

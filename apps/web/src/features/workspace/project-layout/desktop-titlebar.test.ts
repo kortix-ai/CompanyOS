@@ -338,7 +338,7 @@ describe('nothing re-hard-codes the band', () => {
     // not subtract from it. Blink maps `none` to no-drag, so only `initial`
     // resets the shell's injected rule.
     const reset = css.match(
-      /:where\(body:has\(\[data-kx-titlebar-owner\]\)\)\s*:is\(\s*button,\s*a,\s*input[^)]*\)\s*\{([^}]*)\}/,
+      /:where\(:has\(\[data-kx-titlebar-owner\]\)\)\s*:is\(\s*button,\s*a,\s*input[^)]*\)\s*\{([^}]*)\}/,
     );
     expect(reset?.[1]).toContain('-webkit-app-region: initial');
     expect(reset?.[1]).toContain('app-region: initial');
@@ -363,12 +363,12 @@ describe('nothing re-hard-codes the band', () => {
     // Auth, `/workspaces`, and `/workspaces/new` have no row in the band. The 6px strip was
     // their only drag area.
     expect(css).toMatch(
-      /body:not\(:has\(\[data-kx-titlebar-owner\]\)\) \.kx-desktop-chrome \{\s*height: max\(6px, var\(--kx-titlebar-inset\)\);/,
+      /:not\(:has\(\[data-kx-titlebar-owner\]\)\) body \.kx-desktop-chrome \{\s*height: max\(6px, var\(--kx-titlebar-inset\)\);/,
     );
     // The scroll reset stays scoped to owner pages, so visible controls under
     // the transparent root band keep the shell's no-drag rule.
     expect(css).toMatch(
-      /html\[data-desktop-platform='macos'\]\s*:where\(body:has\(\[data-kx-titlebar-owner\]\)\)\s*:is\(\s*button,\s*a,/,
+      /html\[data-desktop-platform='macos'\]\s*:where\(:has\(\[data-kx-titlebar-owner\]\)\)\s*:is\(\s*button,\s*a,/,
     );
   });
 
@@ -378,7 +378,7 @@ describe('nothing re-hard-codes the band', () => {
     // box. The grown strip and its child must be transparent to that test, or
     // Back is dead on auth, `/workspaces`, `/workspaces/new`, and onboarding.
     const grown = css.match(
-      /html\[data-desktop-platform='macos'\]\s+body:not\(:has\(\[data-kx-titlebar-owner\]\)\)\s+\.kx-desktop-chrome,\s*html\[data-desktop-platform='macos'\]\s+body:not\(:has\(\[data-kx-titlebar-owner\]\)\)\s+\.kx-desktop-chrome\s+>\s+\* \{([^}]*)\}/,
+      /html\[data-desktop-platform='macos'\]:not\(:has\(\[data-kx-titlebar-owner\]\)\)\s+body\s+\.kx-desktop-chrome,\s*html\[data-desktop-platform='macos'\]:not\(:has\(\[data-kx-titlebar-owner\]\)\)\s+body\s+\.kx-desktop-chrome\s+>\s+\* \{([^}]*)\}/,
     );
     expect(grown?.[1]).toContain('pointer-events: none');
     // Back stays below the strip in z-order; only pointer-events makes it

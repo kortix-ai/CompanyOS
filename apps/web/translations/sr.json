@@ -1421,6 +1421,10 @@
           "name": "Platno",
           "description": "Uređujte HTML radne površine, lepljive beleške, oblike i zadatke na beskonačnom platnu. Agenti mogu da ga ažuriraju komandom kortix canvas."
         },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra prijava",
+          "description": "Članovi povezuju lični Google AI Ultra plan u Provajderi → Google i pokreću Gemini modele na njemu, bez Gemini API ključa."
+        },
         "change_request_lifecycle": {
           "name": "Životni ciklus zahteva za izmenu",
           "description": "Kortix odbija zahtev za izmenu agenta kada njegov kortix.yaml nije ispravan ili je njegova grana u konfliktu sa osnovnom granom. Sesija agenta zadržava jedan otvoren zahtev za izmenu: ponovno otvaranje ga ažurira, a Kortix ga zatvara posle 7 dana bez aktivnosti. Kortix ga uključuje, jedan radni prostor po jedan."
@@ -22017,6 +22021,10 @@
     "askDeck": {
       "label": "Šta čeka na tebe",
       "remaining": "{count, plural, one {# čeka na tebe} few {# čekaju na tebe} other {# čeka na tebe}}",
+      "copyLink": "Kopiraj link",
+      "unavailableTitle": "Ovaj zahtev više nije otvoren",
+      "unavailableDescription": "Odgovoreno je, isteklo je ili nije na tebi da odlučiš.",
+      "showAll": "Prikaži šta te čeka",
       "yes": "Da",
       "no": "Ne",
       "skip": "Preskoči",
@@ -24068,6 +24076,10 @@
     "people": "Особе у овој сесији: {names}",
     "peopleMore": "Особе у овој сесији: {names} и још {count}",
     "more": "Još {count} može da otvori ovu sesiju"
+  },
+  "workingSession": {
+    "cta": "Zakažite radnu sesiju",
+    "solutions": "Rešenja"
   },
   "demoBooking": {
     "meetingTitle": "Kortix demo",
@@ -26638,7 +26650,7 @@
     "visibilityHint": {
       "private": "Само ти и особе које додаш.",
       "project": "Сви у овом радном простору.",
-      "public": "Свако са линком, без пријављивања."
+      "public": "Свако са линком, без пријављивања. Други га виде у Артефактима само у фасцикли."
     },
     "actions": "Радње",
     "actionsFor": "Радње за {name}",
@@ -26673,6 +26685,9 @@
     "bulletList": "Листа са тачкама",
     "link": "Линк",
     "linkPrompt": "URL линка",
+    "openLink": "Отвори линк",
+    "editLink": "Уреди линк",
+    "removeLink": "Уклони линк",
     "fullScreen": "Цео екран",
     "exitFullScreen": "Изађи из целог екрана",
     "askAgent": "Pitaj Kortix",
@@ -29188,6 +29203,27 @@
     "connectClaude": "Poveži Claude",
     "reconnectClaude": "Ponovo poveži Claude"
   },
+  "googleAiUltra": {
+    "title": "Google AI Ultra plan",
+    "description": "Pokreći Gemini modele na svom ličnom Google AI Ultra planu umesto Gemini API ključa. Samo ti možeš da koristiš ovu vezu.",
+    "signIn": "Prijavi se preko Google-a",
+    "cancel": "Otkaži",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Google AI Ultra plan je povezan",
+    "expired": "Prijava je istekla. Prijavi se ponovo.",
+    "startError": "Pokretanje Google prijave nije uspelo. Pokušaj ponovo.",
+    "starting": "Otvaranje Google-a…",
+    "stepApproveTitle": "Odobri na Google-u",
+    "stepApproveDescription": "Izaberi lični Google nalog koji ima tvoj Google AI Ultra plan. Ostavi uključeno „Use your Google Account to access generative AI capabilities“.",
+    "stepCopyTitle": "Kopiraj adresu stranice koja se ne učitava",
+    "stepCopyDescription": "Kada odobriš, Google otvara 127.0.0.1 stranicu koja se ne učitava. To je očekivano. Kopiraj celu njenu adresu.",
+    "stepPasteTitle": "Nalepi adresu ovde",
+    "stepPasteDescription": "Google AI Ultra se povezuje tek kada nalepiš adresu. Prijava važi 15 minuta.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Adresa stranice koju je Google otvorio",
+    "connect": "Poveži",
+    "connecting": "Povezivanje…"
+  },
   "chatgptDeviceCode": {
     "title": "Прво дозволите кодове уређаја у ChatGPT-у",
     "description": "ChatGPT одбија овај кôд док пријава кодом уређаја није укључена. У ChatGPT-у отворите Settings → Security and login и укључите „Enable device code sign-in for Codex“. То се ради само једном.",
@@ -29572,19 +29608,25 @@
       "count": "{count, plural, one {# uloga} few {# uloge} other {# uloga}}",
       "owner": {
         "label": "Власник",
-        "blurb": "Потпуна контрола: наплата, људи и брисање радног простора."
+        "blurb": "Потпуна контрола: наплата, људи и брисање радног простора.",
+        "agents": "Може да прави и мења агенте."
       },
       "admin": {
         "label": "Администратор",
-        "blurb": "Наплата и људи. Све осим брисања радног простора или преноса власништва."
+        "blurb": "Наплата и људи. Све осим брисања радног простора или преноса власништва.",
+        "agents": "Може да прави и мења агенте."
       },
       "manager": {
         "label": "Менаџер",
-        "blurb": "Прилагођавање и све у њему: сваки агент, вештина, конектор, тајна и окидач."
+        "blurb": "Прилагођавање и све у њему: сваки агент, вештина, конектор, тајна и окидач.",
+        "agents": "Може да прави и мења агенте.",
+        "agentsFolder": "Улога Менаџер може да прави и мења агенте. Приступ фасцикли /Config/agents у Датотекама то може да ограничи."
       },
       "member": {
         "label": "Члан",
-        "blurb": "Ради у сесијама са агентима који су му додељени."
+        "blurb": "Ради у сесијама са агентима који су му додељени.",
+        "agents": "Не може да прави агенте. Изаберите Менаџер да бисте то дозволили.",
+        "agentsFolder": "Улога Члан не може да прави агенте. Приступ фасцикли /Config/agents у Датотекама, прилагођена улога или група то ипак може да дозволи."
       }
     },
     "invite": {
@@ -29613,7 +29655,9 @@
       "cancel": "Откажи",
       "save": "Сачувај",
       "savedToast": "{name} је сада {role}",
-      "saveFailed": "Улога није могла да се промени."
+      "saveFailed": "Улога није могла да се промени.",
+      "agentsByGrant": "Може да прави агенте преко прилагођене улоге или групе, не преко улоге Члан.",
+      "agentsMemberBaseline": "Улога Члан не може да прави агенте. Прилагођена улога или група то ипак може да дозволи."
     },
     "splitNotice": {
       "movedTitle": "Ово је сада засебан радни простор",
@@ -31485,14 +31529,7 @@
     "nav": {
       "you": "Ти: {text}",
       "unread": "Непрочитано",
-      "working": "Ради",
-      "workingFor": "Ради · {duration}",
-      "minutes": "{minutes} мин",
-      "hours": "{hours} ч {minutes} мин",
-      "done": "Готово",
-      "failed": "Није успело",
-      "progress": "{done} од {total}",
-      "untitledTask": "Задатак без наслова"
+      "working": "Ради"
     },
     "home": {
       "title": "Сви агенти",

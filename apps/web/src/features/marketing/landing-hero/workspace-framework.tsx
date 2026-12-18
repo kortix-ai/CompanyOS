@@ -6,12 +6,12 @@ import { localizeUiCatalog } from '@kortix/ui/i18n';
 import { MANIFEST } from '@/features/marketing/framework/content';
 import { cn } from '@kortix/ui';
 import { PauseIcon, PlayIcon } from '@phosphor-icons/react';
-import { useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { FrameworkWindow, type FrameworkFocus } from './framework-window';
 import { SessionChat } from './session-chat';
 import { H, W } from './session-window';
+import { useWalkthroughReducedMotion } from './use-beats';
 
 /** The 1-based line range of a top-level kortix.yaml block, with the comment
  *  right above it, up to the next top-level key. */
@@ -99,7 +99,7 @@ export function WorkspaceFramework({ mode: pinned }: { mode?: number } = {}) {
   const [entries, setEntries] = useState<Record<Layer, number>>({ session: 0, framework: 0 });
   const [paused, setPaused] = useState(false);
   const [inView, setInView] = useState(false);
-  const reduced = Boolean(useReducedMotion());
+  const reduced = useWalkthroughReducedMotion();
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLSpanElement>(null);
   const timer = useRef<Animation | null>(null);

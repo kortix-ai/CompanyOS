@@ -19,6 +19,7 @@ export const LOCALIZED_ROUTES = [
   '/about',
   '/careers',
   '/contact',
+  '/working-session',
   '/developers',
   '/download',
   '/enterprise',

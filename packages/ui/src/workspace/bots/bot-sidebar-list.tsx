@@ -16,7 +16,7 @@ import Hint from '../../primitives/hint';
 import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
 import { Skeleton } from '../../primitives/skeleton';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } from '../../primitives/sidebar';
-import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
+import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { createSessionOpenIntent } from '../sidebar/session-open-intent';
 import { AgentSectionRows } from './agent-section-nav';
 import { agentSectionFromPath } from './agent-sections';
@@ -317,7 +317,6 @@ export function BotRailActions({
   allAgents?: boolean;
 }) {
   const t = useTranslations('botPage');
-  const router = useUiRouter();
   const [creating, setCreating] = useState(false);
   const createMounted = useMountAfterOpen(creating);
   const href = uiRoutes().bots?.(projectId);
@@ -351,15 +350,7 @@ export function BotRailActions({
       ) : null}
       {onCreate || !createMounted ? null : (
         <Suspense fallback={null}>
-          <QuickAgentDialog
-            projectId={projectId}
-            open={creating}
-            onOpenChange={setCreating}
-            onCreated={(bot) => {
-              const to = uiRoutes().bots?.(projectId, bot.bot_id);
-              if (to) router.push(to);
-            }}
-          />
+          <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
         </Suspense>
       )}
     </div>

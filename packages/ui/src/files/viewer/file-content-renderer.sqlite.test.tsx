@@ -12,8 +12,8 @@ import type { FileSource } from './file-source';
  * A stopped session's SQLite file, edited in the file viewer (KRTX-5763): the real FileContentRenderer, the
  * production volume source, the real SqliteRenderer on real sql.js. Only HTTP storage and the grid are synthetic.
  * A background read while the database holds unsaved edits must neither reload it nor move its save condition.
- * A database opened from the running computer's source (the side panel's and the Files explorer's while it runs)
- * and saved after it stopped saves over the file on the version it read: never a suffixed copy beside it.
+ * A database opened from the running computer's source (the side panel's while it runs) and saved after it stopped
+ * saves over the file on the version it read: never a suffixed copy beside it.
  */
 const host = (tag: string) =>
   function Collaborator({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) {
@@ -82,12 +82,29 @@ function volume() {
   const state = { persisted: database('original'), version: 1, reads: 0, box: 'stopped' };
   const writes: Array<{ ifMatch: string | null; label: unknown; status: number }> = [];
   const copies: string[] = [];
-  configureKortix({ backendUrl: 'http://api.test/v1', getToken: async () => 'test' });
+  let pending: Uint8Array<ArrayBuffer> | null = null;
+  configureKortix({ backendUrl: 'http://api.test/v1', getToken: async () => 'test', sandboxId: 'sbx' });
   const fetch = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     const base = '/v1/workspaces/p1/sessions/s1/workspace-volume';
     if (url.pathname === base) return Response.json({ mount: '/workspace', box: state.box, writable: state.box !== 'running' });
+    if (url.pathname.startsWith('/v1/p/')) {
+      // The running computer's daemon writes the file atomically (an upload, then a rename onto the path); the
+      // volume then holds it at a new version (the API commits a running computer's writes before a read).
+      if (url.pathname.endsWith('/file/upload')) {
+        const part = (await request.formData()).get('file');
+        if (!(part instanceof Blob)) throw new Error('An upload without a file');
+        pending = new Uint8Array(await part.arrayBuffer());
+        return Response.json([{ path: '/workspace/.notes.sqlite.kortix-write', size: pending.length }]);
+      }
+      if (url.pathname.endsWith('/file/rename') && pending) {
+        state.persisted = pending;
+        state.version += 1;
+        pending = null;
+      }
+      return Response.json(true);
+    }
     if (url.pathname !== `${base}/files/content`) throw new Error(`Unexpected request: ${url}`);
     if (request.method === 'PUT' && url.searchParams.get('overwrite') === 'false') {
       if (url.searchParams.get('path') === PATH) return Response.json({ error: 'A file exists at this path', code: 'path_exists' }, { status: 409 });
@@ -286,6 +303,29 @@ describe('a SQLite file opened while the computer ran, saved after it stopped', 
       await viewer.cmdS();
       expect(storage.writes.at(-1)).toEqual({ ifMatch: '"v2"', label: 'again', status: 200 });
       expect(label(storage.state.persisted)).toBe('again');
+    } finally {
+      await viewer.close();
+      storage.restore();
+    }
+  });
+
+  test('saved through the running computer first: the next Save, after it stopped, names the version that save wrote', async () => {
+    const storage = volume();
+    storage.state.box = 'running';
+    const viewer = await openViewer(workspaceFileSource);
+    try {
+      await viewer.edit("UPDATE notes SET label = 'first' WHERE id = 1");
+      await viewer.cmdS();
+      expect(label(storage.state.persisted)).toBe('first');
+      expect(storage.writes).toEqual([]);
+      await viewer.settle(() => JSON.stringify(viewer.rows()).includes('first'));
+      await viewer.edit("UPDATE notes SET label = 'second' WHERE id = 1");
+      storage.state.box = 'stopped';
+      await viewer.refetch();
+      toasts.length = 0;
+      await viewer.cmdS();
+      expect(storage.writes).toEqual([{ ifMatch: '"v2"', label: 'second', status: 200 }]);
+      expect(toasts.some((t) => t.startsWith('ok:'))).toBe(true);
     } finally {
       await viewer.close();
       storage.restore();

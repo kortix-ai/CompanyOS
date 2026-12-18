@@ -669,7 +669,9 @@ export function SqliteRenderer({
         // computer stopped since) a newer file is refused; through the box while it runs, as the box's file.
         const { saveFile } = await import('../../internal/files/runtime-files');
         const saved = await saveFile(filePath, file, revisionRef.current, { overwriteOnBox: true });
+        // A write through the box names no version: read the saved file again for the next Save's condition.
         if (saved.revision) revisionRef.current = saved.revision;
+        else setReloadKey((k) => k + 1);
       }
       setHasUnsavedChanges(false);
       successToast(tHardcodedUi.raw('i18nComplete.text68b444f414fa'));

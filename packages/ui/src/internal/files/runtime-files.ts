@@ -209,8 +209,8 @@ export async function writeFile(filePath: string, content: Blob | File): Promise
  * condition: a computer that started since the read answers 409 `file_changed`
  * (reload, then save). Without one, through the box while it runs, as
  * `writeFile` does. `overwriteOnBox`: a draft opened while the computer ran
- * (its editor always wrote over the box's file) still overwrites through the
- * box while it runs; through the volume it keeps its condition. A volume save
+ * (a workbook or a database) still overwrites the box's file through the box
+ * while it runs; through the volume it keeps its condition. A volume save
  * answers the version it wrote (`revision`).
  */
 export async function saveFile(filePath: string, content: Blob | File, revision?: string, opts: { overwriteOnBox?: boolean } = {}): Promise<WriteFileResult & { revision?: string }> {

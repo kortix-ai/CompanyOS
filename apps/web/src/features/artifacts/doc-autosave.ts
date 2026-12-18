@@ -368,13 +368,13 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       } else if (refusal === 'storageFull' || refusal === 'storageCapacity') {
         // Keep the edit, say why, and try again later: never a quick retry, never "saved".
         // A closed editor's last try was its last: only a newer edit its close queued behind
-        // this save still goes out (once), then it never writes on its own again.
+        // this save still goes out (once), and a next editor of the doc waits for that one.
         blocked = driveLimitRefusal(err);
         deps.onStatus(refusal);
         failures = 0;
-        hand(null);
         if (!closed) queued = queued ?? text;
         after = !closed ? CAPACITY_RETRY_MS : queued !== null ? 0 : null;
+        if (after !== 0) hand(null);
       } else if (refusal) {
         // No retry can fix it: keep the edit, say why, and wait for the next edit or ⌘S.
         after = null;

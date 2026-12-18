@@ -275,7 +275,7 @@ describe('doc autosave', () => {
   });
 
   test('closing behind a save that full storage refuses still sends the newer edit once, then stops', async () => {
-    const { clock, file, type, saver } = setup();
+    const { clock, file, type, saver, artifactId } = setup();
     const write = file.write;
     let full = true;
     file.write = async (...args: Parameters<typeof write>) => {
@@ -290,11 +290,16 @@ describe('doc autosave', () => {
     // A newer edit, then the editor closes before the refusal of the old draft comes back.
     type('newer draft');
     saver.close();
+    const landed = pendingSave(artifactId);
     // Capacity is back by the time the newer draft goes out.
     full = false;
-    await clock.advance(1_000 + SAVE_GAP_MS);
+    // The old draft is refused: a doc reopened now still waits for the newer draft's save.
+    await clock.advance(1_000);
+    expect(pendingSave(artifactId)).toBe(landed);
+    await clock.advance(SAVE_GAP_MS);
     expect(file.writes.map((w) => w.text)).toEqual(['old draft', 'newer draft']);
     expect(file.text).toBe('newer draft');
+    expect(await landed).toMatchObject({ text: 'newer draft', version: file.version() });
     await clock.advance(3 * CAPACITY_RETRY_MS);
     expect(file.writes).toHaveLength(2);
   });
@@ -310,8 +315,13 @@ describe('doc autosave', () => {
     await clock.advance(AUTOSAVE_MS);
     type('newer draft');
     saver.close();
-    await clock.advance(1_000 + SAVE_GAP_MS + 1_000);
+    const landed = pendingSave(artifactId);
+    await clock.advance(1_000);
+    expect(pendingSave(artifactId)).toBe(landed);
+    await clock.advance(SAVE_GAP_MS + 1_000);
     expect(file.writes.map((w) => w.text)).toEqual(['old draft', 'newer draft']);
+    // Nothing reached the file: a reopened doc opens on what it holds.
+    expect(await landed).toBeNull();
     await clock.advance(3 * CAPACITY_RETRY_MS);
     expect(file.writes).toHaveLength(2);
     expect(pendingSave(artifactId)).toBeUndefined();

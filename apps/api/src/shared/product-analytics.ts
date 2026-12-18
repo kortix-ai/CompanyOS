@@ -165,6 +165,13 @@ export type ProductEvent =
    */
   | 'trial_converted'
   /**
+   * Stripe could not charge a plan's invoice. One per attempt (Stripe retries). `trial_charge`: it was a trial's
+   * first charge (`via`: trial_end | plan_pick), `attempt`, `will_retry` (false = the last try), `failure_code`
+   * (card_declined, …), `decline_code` (the bank's reason: do_not_honor, insufficient_funds, …), `billing_reason`,
+   * `tier`, `amount_usd` (due), `monthly_usd`, `signup_trial`, `store`.
+   */
+  | 'payment_failed'
+  /**
    * A plan ended. `store`, `previous_tier`, `amount_usd`. `signup_trial`: it began as the signup trial.
    * `paid`: it ever took a payment (false = a trial that ended unpaid, not churn).
    */

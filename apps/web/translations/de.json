@@ -30793,7 +30793,8 @@
       "allBots": "Alle Agenten",
       "showBots": "Agenten anzeigen",
       "hideBots": "Agenten ausblenden",
-      "showArchived": "Archivierte anzeigen"
+      "showArchived": "Archivierte anzeigen",
+      "compactView": "Kompakte Ansicht"
     },
     "home": {
       "templates": "Mit einer Vorlage starten",

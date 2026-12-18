@@ -30793,7 +30793,8 @@
       "allBots": "Tutti gli agenti",
       "showBots": "Mostra agenti",
       "hideBots": "Nascondi agenti",
-      "showArchived": "Mostra archiviati"
+      "showArchived": "Mostra archiviati",
+      "compactView": "Vista compatta"
     },
     "home": {
       "templates": "Parti da un modello",

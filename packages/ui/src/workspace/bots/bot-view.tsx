@@ -25,7 +25,7 @@ import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
-import { BotAddMenu, BotTabs } from './bot-add-menu';
+import { BotAddMenu, BotTabFrame, BotTabs, useOpenBotTab } from './bot-add-menu';
 import { AGENT_SETTINGS_PARAM, agentSettingsFocusOf, agentSettingsRowOf } from './agent-sections';
 import { BotChatSkeleton } from './bot-chat-skeleton';
 import { BotConversation } from './bot-conversation';
@@ -409,6 +409,8 @@ function BotLayout({
   children: ReactNode;
 }) {
   const sessionPanel = useOptionalSessionPanel();
+  // The kept artifact or App the frame shows in place of the chat (the header's tabs), or null.
+  const { open: openTab, setOpen: setOpenTab } = useOpenBotTab(projectId, bot.bot_id);
   // A chat with threads mounts no session: a file or an artifact it opens shows here (`ChatSidePanel`).
   const opened = useChatSidePanel(sessionPanel ? null : bot.bot_id);
   // A file, an artifact, or the session panel's own views (the browser, the files, the terminal) hold the panel.
@@ -571,8 +573,11 @@ function BotLayout({
           onToggleTasks={toggleTasks}
           onOpenSettings={openSettings}
           threadsWorking={threadsWorking}
+          ruled={openTab !== null}
         />
-        {children}
+        {/* A kept artifact or App takes the frame. The chat stays mounted under it: its scroll place, its draft and its stream hold. */}
+        {openTab ? <BotTabFrame projectId={projectId} tab={openTab} onClose={() => setOpenTab(null)} /> : null}
+        <div className={cn('flex min-h-0 flex-1 flex-col', openTab && 'hidden')}>{children}</div>
       </ResizablePanel>
       {mode ? (
         <>
@@ -634,6 +639,7 @@ function BotHeader({
   onToggleTasks,
   onOpenSettings,
   threadsWorking,
+  ruled = false,
 }: {
   projectId: string;
   bot: Bot;
@@ -642,6 +648,8 @@ function BotHeader({
    * says the chat works.
    */
   threadsWorking?: number;
+  /** A kept artifact or App fills the frame: the bar ends in a rule, since no chat dissolves under it. */
+  ruled?: boolean;
   /** The right panel is open: it holds its own close, so the toggle hides. */
   panelOpen: boolean;
   /** The details panel shows Tasks: the Tasks button reads pressed. */
@@ -672,7 +680,8 @@ function BotHeader({
     // (the conversation's top fade). `kx-titlebar-row` clears the desktop window controls,
     // as on the session header.
     <div
-      className={cn(BOT_BAR, 'relative gap-2 px-2')}
+      // With a kept artifact or App in the frame there is no chat to dissolve under the bar: a rule closes it.
+      className={cn(BOT_BAR, 'relative gap-2 px-2', ruled && 'border-b')}
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
       {v2 ? (
@@ -701,7 +710,7 @@ function BotHeader({
             {/* Chat and what the person keeps beside it, then the "+" that adds more. */}
             <span aria-hidden className="bg-border mx-1 h-4 w-px shrink-0" />
             <BotTabs projectId={projectId} botId={bot.bot_id} />
-            <BotAddMenu projectId={projectId} botId={bot.bot_id} />
+            <BotAddMenu projectId={projectId} botId={bot.bot_id} canConfigure={bot.access.configure} />
             {/* What it works on now, after the name. */}
             {liveStatus ? (
               <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate ps-1 text-xs tabular-nums">

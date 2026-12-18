@@ -26650,7 +26650,7 @@
     "visibilityHint": {
       "private": "あなたと、追加したメンバーのみ。",
       "project": "このワークスペースの全員。",
-      "public": "リンクを知っている人なら誰でも、サインインなしで開けます。"
+      "public": "リンクを知っている人なら誰でも、サインインなしで開けます。他のメンバーのアーティファクトには、フォルダーに入れた場合のみ表示されます。"
     },
     "actions": "アクション",
     "actionsFor": "{name} の操作",
@@ -31521,14 +31521,7 @@
     "nav": {
       "you": "あなた: {text}",
       "unread": "未読",
-      "working": "作業中",
-      "workingFor": "作業中 · {duration}",
-      "minutes": "{minutes}分",
-      "hours": "{hours}時間{minutes}分",
-      "done": "完了",
-      "failed": "失敗",
-      "progress": "{total}件中{done}件",
-      "untitledTask": "無題のタスク"
+      "working": "作業中"
     },
     "home": {
       "title": "すべてのエージェント",

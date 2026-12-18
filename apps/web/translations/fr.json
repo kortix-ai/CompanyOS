@@ -26650,7 +26650,7 @@
     "visibilityHint": {
       "private": "Vous seul et les personnes que vous ajoutez.",
       "project": "Tous les membres de cet espace de travail.",
-      "public": "Toute personne disposant du lien, sans connexion."
+      "public": "Toute personne disposant du lien, sans connexion. Les autres ne le voient dans Artefacts que dans un dossier."
     },
     "actions": "Actions",
     "actionsFor": "Actions pour {name}",
@@ -31521,14 +31521,7 @@
     "nav": {
       "you": "Vous : {text}",
       "unread": "Non lu",
-      "working": "Au travail",
-      "workingFor": "Au travail · {duration}",
-      "minutes": "{minutes} min",
-      "hours": "{hours} h {minutes} min",
-      "done": "Terminé",
-      "failed": "Échec",
-      "progress": "{done} sur {total}",
-      "untitledTask": "Tâche sans titre"
+      "working": "Au travail"
     },
     "home": {
       "title": "Tous les agents",

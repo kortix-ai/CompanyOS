@@ -14334,14 +14334,7 @@ const catalog = {
     "nav": {
       "you": "You: {text}",
       "unread": "Unread",
-      "working": "Working",
-      "workingFor": "Working · {duration}",
-      "minutes": "{minutes}m",
-      "hours": "{hours}h {minutes}m",
-      "done": "Done",
-      "failed": "Failed",
-      "progress": "{done} of {total}",
-      "untitledTask": "Untitled task"
+      "working": "Working"
     },
     "home": {
       "title": "All agents",

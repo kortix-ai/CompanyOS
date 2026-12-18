@@ -1,6 +1,34 @@
 import { describe, expect, test } from 'bun:test';
 
-import { formatBookedSlot, subscribeBookingSuccess, type CalEventApi } from './demo-booking';
+import {
+  formatBookedSlot,
+  SALES_BOOKING_LINK,
+  SALES_BOOKING_URL,
+  subscribeBookingSuccess,
+  subscribeCalendarLoad,
+  type CalEventApi,
+  type CalLoadEventApi,
+} from './demo-booking';
+
+test('the calendar embed and direct fallback use the same team intro event', () => {
+  expect(SALES_BOOKING_URL).toBe('https://cal.com/team/kortix/intro');
+  expect(new URL(SALES_BOOKING_LINK, 'https://cal.com/').href).toBe(SALES_BOOKING_URL);
+});
+
+test('calendar load events report ready or unavailable and are removed on close', () => {
+  const listeners = new Map<string, () => void>();
+  const cal: CalLoadEventApi = (method, { action, callback }) => {
+    if (method === 'on') listeners.set(action, callback);
+    else if (listeners.get(action) === callback) listeners.delete(action);
+  };
+  const changes: string[] = [];
+  const unsubscribe = subscribeCalendarLoad(cal, (state) => changes.push(state));
+  listeners.get('linkFailed')?.();
+  listeners.get('linkReady')?.();
+  expect(changes).toEqual(['unavailable', 'ready']);
+  unsubscribe();
+  expect(listeners.size).toBe(0);
+});
 
 function fakeCal() {
   const listeners = new Set<(e: unknown) => void>();

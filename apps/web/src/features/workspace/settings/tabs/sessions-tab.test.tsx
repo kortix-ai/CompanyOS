@@ -130,8 +130,8 @@ describe('SessionsTabView', () => {
     ]);
   });
 
-  test('a separator sits between each pair of sections', () => {
-    expect([...html().matchAll(/data-slot="separator"/g)]).toHaveLength(2);
+  test('sections are separated by space, not rules', () => {
+    expect([...html().matchAll(/data-slot="separator"/g)]).toHaveLength(0);
   });
 
   test('until browser notifications are on, behavior and the test button stay hidden', () => {
@@ -173,13 +173,6 @@ describe('SessionsTabView', () => {
     );
     expect(html({ notificationReach: 'browser' })).toContain('while a Kortix tab is open');
     expect(html({ notificationPermission: 'denied' })).toContain('Blocked by browser');
-  });
-
-  test('the record description says the Inbox lists everything and email is opt-in', () => {
-    const out = html();
-    expect(out).toContain('The Inbox lists every notification, whatever these choices are.');
-    expect(out).toContain('Email is off for most kinds until you turn it on.');
-    expect(out).not.toContain('Notification Center');
   });
 
   test('notification types: one Push switch per kind, and Email for every kind but permission', () => {

@@ -15,7 +15,10 @@
  */
 
 import { useTranslations } from '../i18n';
+import { useFeatureFlag } from '@kortix/sdk/react';
+
 import { type FileOwner, useFilePreviewStore } from '../internal/stores/file-preview-store';
+import { useSessionIds } from '../providers/session-ids';
 import { getFileIcon } from './project';
 import { workspaceFileSource } from './runtime/file-source';
 import { useSessionFileSource } from './runtime/session-file-source';
@@ -52,13 +55,16 @@ export function FilePreviewDialog() {
 
 function OwnedFilePreview({ owner, path, onClose }: { owner: FileOwner; path: string; onClose: () => void }) {
   const source = useSessionFileSource(owner);
-  return <Preview path={path} onClose={onClose} source={source} />;
+  return <Preview path={path} onClose={onClose} source={source} projectId={owner.projectId} />;
 }
 
-function Preview({ path: filePath, onClose: closePreview, source }: { path: string; onClose: () => void; source: FileSource }) {
+function Preview({ path: filePath, onClose: closePreview, source, projectId }: { path: string; onClose: () => void; source: FileSource; projectId?: string }) {
   const lineNumber = useFilePreviewStore((s) => s.lineNumber);
+  const { projectId: routeProjectId } = useSessionIds();
+  const docMarkdown = useFeatureFlag(projectId ?? routeProjectId, 'artifact_feature_flag').enabled === true;
   return (
     <FilePreviewModal
+      docMarkdown={docMarkdown}
       selectedFilePath={filePath}
       panelMode="viewer"
       // One file: prev/next stay hidden (the modal derives that from the list length).

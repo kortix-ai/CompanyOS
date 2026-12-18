@@ -29,7 +29,9 @@
  * Stored general access (A2.12): two workspaces seeded after the same
  * principals exist, one with the live role rule (seeded before general
  * access) and one with the general access the seed stored; every principal's
- * answer to every change is the same in both (day one).
+ * answer to every change is the same in both (day one), but a member's save
+ * of a config file that exists where they open nothing: the "Can list" row the
+ * seed stores on `/Config` makes it name the access request (AD82).
  *
  * No route writes a config grant yet. The second test stores some by hand
  * (`object_type = 'config'`, a tree path as the object id) to prove the
@@ -39,6 +41,7 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
+import { agentDefaultLikeTheSwitch } from './helpers/agent-default-like-the-switch';
 
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
@@ -163,7 +166,7 @@ async function agentKey(w: Workspace): Promise<string> {
     projectId: w.projectId,
     name: 'synthetic-agent-key',
     agentGrant: { agent: 'worker', permissions: [...AGENT_READS, FILE, AGENT, AUTOMERGE], connectors: [], env: [], apps: [] },
-    serviceAccountId: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' }),
+    serviceAccountId: await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' })),
   });
   return token.secretKey;
 }
@@ -469,7 +472,16 @@ describe('stored general access (A2.12): every answer as the live role rule on d
         answers.stored.push(pick(await send(stored.w, stored.principals[principal]!, principal, change)));
       }
     }
-    expect(answers.stored).toEqual(answers.live);
+    // AD82: the seed lists `/Config` for everyone, so a member's save of a file
+    // that exists where they open nothing names the request to send (403
+    // `list_only`); a new file (`workflows/member.md`) answers as before.
+    const listed = new Set(['member skill', 'member root-section']);
+    for (const a of answers.live.filter((x) => listed.has(`${x.principal} ${x.change}`))) {
+      expect([a.status, a.outcome, a.code, a.action]).toEqual([403, 403, 'project_role_insufficient', 'project.file.read']);
+    }
+    expect(answers.stored).toEqual(
+      answers.live.map((a) => (listed.has(`${a.principal} ${a.change}`) ? { ...a, outcome: null, code: 'list_only', action: null } : a)),
+    );
     // Not vacuous: saves, suggestions and refusals all occur.
     const outcomes = new Set(answers.stored.map((a) => a.outcome));
     expect(['applied', 'held', 'refused'].every((o) => outcomes.has(o))).toBe(true);

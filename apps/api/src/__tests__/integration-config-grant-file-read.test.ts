@@ -90,19 +90,19 @@ const save = (as: Workspace, w: Workspace, files: Record<string, string>) =>
   });
 
 describe('a read grant on /Config/workflows: the member reads there, and only there', () => {
-  test('content and raw of workflows/x.md 200; tools/y.md 403 as before; a save passes the gate and is held as a suggestion', async () => {
+  test('content and raw of workflows/x.md 200; tools/y.md 403 list_only; a save passes the gate and is held as a suggestion', async () => {
     const w = await workspaceAt('seeded', FILES);
     const member = await person(w, 'member');
-    // Before the share: the member has no project.file.read, exactly as today.
-    expect(await content(member.as, 'workflows/x.md')).toMatchObject({ status: 403, body: { action: FILE_READ } });
+    // Before the share: the member has no project.file.read and sees the name ("Can list", AD82): 403 with the request to send.
+    expect(await content(member.as, 'workflows/x.md')).toMatchObject({ status: 403, body: { code: 'list_only', request_access: { level: 'read' } } });
     await share(w, '/Config/workflows', member.userId, 'read');
 
     expect(await content(member.as, 'workflows/x.md')).toMatchObject({ status: 200, body: { path: 'workflows/x.md', content: 'X1\n' } });
     expect((await raw(member.as, 'workflows/x.md')).status).toBe(200);
-    // A path no grant opens: the gate answers as before.
-    expect(await content(member.as, 'tools/y.md')).toMatchObject({ status: 403, body: { action: FILE_READ } });
-    expect(await raw(member.as, 'tools/y.md')).toMatchObject({ status: 403, body: { action: FILE_READ } });
-    expect(await content(member.as, 'kortix.yaml')).toMatchObject({ status: 403, body: { action: FILE_READ } });
+    // A path no grant opens: 403, and the member sees the name ("Can list", AD82), so the answer names the request to send.
+    expect(await content(member.as, 'tools/y.md')).toMatchObject({ status: 403, body: { code: 'list_only', request_access: { level: 'read' } } });
+    expect(await raw(member.as, 'tools/y.md')).toMatchObject({ status: 403, body: { code: 'list_only', request_access: { level: 'read' } } });
+    expect(await content(member.as, 'kortix.yaml')).toMatchObject({ status: 403, body: { code: 'list_only', request_access: { level: 'read' } } });
 
     // A save of the granted path passes the read gate; at read, the write decision holds it for a person (PR4).
     const saved = await save(member.as, w, { 'workflows/x.md': 'X2\n' });
@@ -150,15 +150,16 @@ describe('a config grant opens only config paths, and only at the config volume 
 });
 
 describe('a write grant on /Config/workflows: saves there, refused elsewhere', () => {
-  test('a role with project.gitops.push and no project.file.read saves workflows/x.md; any path outside the grant: 403 project.file.read', async () => {
+  test('a role with project.gitops.push and no project.file.read saves workflows/x.md; any path outside the grant: 403 (list_only for one listed file)', async () => {
     const w = await workspaceAt('seeded', FILES);
     const pusher = await person(w, { actions: ['project.read', 'project.gitops.push'] });
     await share(w, '/Config/workflows', pusher.userId, 'write');
 
     expect(await save(pusher.as, w, { 'workflows/x.md': 'X2\n' })).toMatchObject({ status: 200, body: { status: 'applied' } });
     expect(await content(w, 'workflows/x.md')).toMatchObject({ status: 200, body: { content: 'X2\n' } });
-    // Every path of the change must be open: one outside the grant refuses the whole change, nothing saved.
-    expect(await save(pusher.as, w, { 'tools/y.md': 'Y2\n' })).toMatchObject({ status: 403, body: { action: FILE_READ } });
+    // Every path of the change must be open: one outside the grant refuses the whole change, nothing saved. A file the
+    // pusher sees by name ("Can list", AD82) answers with the request to send.
+    expect(await save(pusher.as, w, { 'tools/y.md': 'Y2\n' })).toMatchObject({ status: 403, body: { code: 'list_only', request_access: { level: 'read' } } });
     expect(await save(pusher.as, w, { 'workflows/x.md': 'X3\n', 'tools/y.md': 'Y3\n' })).toMatchObject({ status: 403, body: { action: FILE_READ } });
     expect(await content(w, 'tools/y.md')).toMatchObject({ status: 200, body: { content: 'Y1\n' } });
 
@@ -202,14 +203,16 @@ describe('a workspace key with a scope acts inside it: a grant never stands for 
     // No key scope: both read through the grant.
     expect(await tree(member.as)).toMatchObject({ status: 200, body: { text: 'X1\n' } });
     expect((await content(member.as, 'workflows/x.md')).status).toBe(200);
-    // `/Config` names the agents folder too: the member reads it through the workspace's general access (AD81).
-    expect(await listed(member.as)).toEqual(['/Config/agents:read', '/Config/workflows:read']);
+    // `/Config` names the agents folder too: the member reads it through the workspace's general access (AD81), and
+    // sees every other name at "Can list" (AD82).
+    expect(await listed(member.as)).toEqual(['/Config/agents:read', '/Config/connectors:list', '/Config/kortix.yaml:list', '/Config/skills:list', '/Config/tools:list', '/Config/workflows:read']);
     // A scope that leaves project.file.read out, and a scope that holds it while the role does not: neither route reads.
     for (const permissions of [['project.session.read'], ['project.file.read']]) {
       const key = await scopedKey(w, member.userId, permissions);
       expect([permissions, (await content(key, 'workflows/x.md')).status]).toEqual([permissions, 403]);
       expect([permissions, (await tree(key)).status]).toEqual([permissions, 404]);
-      // Only the agents folder, which a key reads without project.file.read (grantWithinScope); the grant's folder stays out.
+      // Only the agents folder, which a key reads without project.file.read (grantWithinScope); the grant's folder stays
+      // out, and no "Can list" row stands for such a key either (AD82): it lists no other name.
       expect([permissions, await listed(key)]).toEqual([permissions, ['/Config/agents:read']]);
     }
   });
@@ -266,6 +269,24 @@ describe("an agent's key and a bot's key act inside their scope too: their confi
     expect(await save(wide.as, w, { 'workflows/x.md': 'X3\n' })).toMatchObject({ status: 200, body: { status: 'applied' } });
   });
 
+  test('an agent key whose scope leaves project.file.read out takes no "Can list" row in /Config (AD82); the agent\'s own key does', async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const { loadConfigPrincipal } = await import('../iam/path-access');
+    const { tokenCredential } = await import('../iam/actor');
+    /** The config rows the newest synthetic key's principal sees by name. */
+    const listedFor = async (serviceAccountId: string) => {
+      const [row] = await db.execute<{ token_id: string }>(sql`
+        select t.token_id::text from kortix.account_tokens t
+         where t.account_id = ${w.accountId} and t.name = 'synthetic-principal-key' order by t.created_at desc limit 1`);
+      const actor = { userId: serviceAccountId, accountId: w.accountId, credential: await tokenCredential(row!.token_id, w.accountId, null, undefined, serviceAccountId), ctx: {} };
+      return (await loadConfigPrincipal(actor, w.projectId, { general: true })).listed ?? [];
+    };
+    const open = await principalKey(w, { acts_as: 'agent', agent: 'writer' });
+    expect(await listedFor(open.serviceAccountId)).toEqual(['/Config']);
+    const narrow = await principalKey(w, { acts_as: 'agent', agent: 'writer' }, ['project.read']);
+    expect(await listedFor(narrow.serviceAccountId)).toEqual([]);
+  });
+
   test("a bot key: its creator grant (manage on /Config/agents/writer-edit.yaml) saves the agent's prompt with no key scope, and not with a scope that leaves project.agent.write out", async () => {
     const w = await workspaceAt('seeded', FILES);
     const open = await principalKey(w, { acts_as: 'bot', bot: 'synthetic-bot' });
@@ -295,8 +316,9 @@ describe('a session of the person, and the flag off, get nothing from the grant'
     await share(w, '/Config/workflows', member.userId, 'write');
     expect((await content(member.as, 'workflows/x.md')).status).toBe(200);
     const { bearer } = await fx.myKortixSession(w, member.userId);
-    expect(await content(bearer, 'workflows/x.md')).toMatchObject({ status: 403, body: { action: FILE_READ } });
-    expect(await save(bearer, w, { 'workflows/x.md': 'X2\n' })).toMatchObject({ status: 403, body: { action: FILE_READ } });
+    // The person's grant does not reach the session (AD12); the workspace's "Can list" row does (AD82): it sees the name.
+    expect(await content(bearer, 'workflows/x.md')).toMatchObject({ status: 403, body: { code: 'list_only', request_access: { level: 'read' } } });
+    expect(await save(bearer, w, { 'workflows/x.md': 'X2\n' })).toMatchObject({ status: 403, body: { code: 'list_only', request_access: { level: 'read' } } });
 
     const off = await workspaceAt('off', FILES);
     const offMember = await person(off, { actions: ['project.read', 'project.gitops.push'] });

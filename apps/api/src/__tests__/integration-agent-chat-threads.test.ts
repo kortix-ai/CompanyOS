@@ -908,6 +908,32 @@ describe('one worker per thread', () => {
     expect(new Set(calls.map((call) => call.idempotencyKey))).toEqual(new Set([`${base}:retry-1`]));
     expect((await threadRuns()).filter((run) => run.threadRootId === root)).toHaveLength(1);
   });
+
+  test('a thread whose creates all failed for good starts a worker again once the failures are old: a later message is answered, not left alone', async () => {
+    await quietChat();
+    const root = (await post('Start during the outage.')).body.message.message_id as string;
+    const base = `agent-chat:create:${chatId}:${root}:0`;
+    const series = [base, ...[1, 2, 3, 4, 5].map((n) => `${base}:retry-${n}`)];
+    for (const key of series) await createCommand(key, 'failed', null, 0);
+    const noticesOf = async () => (await messagesOf()).filter((row) => row.source === 'notice' && row.threadRootId === root);
+    // The failures are new: no create runs, and each message is told so, not only the first.
+    const during = (await post('Are you there?', { threadRootId: root })).body.message.message_id as string;
+    let before = createCalls.length;
+    await route(root);
+    await route(during);
+    expect(createCalls.slice(before).filter((call) => call.agentChatThreadRootId === root)).toHaveLength(0);
+    expect((await noticesOf()).map((row) => row.text)).toEqual(['Ledger could not start. Send your message again later.', 'Ledger could not start. Send your message again later.']);
+    // The failures are old (the cause had time to pass): the next message starts the worker under a new key.
+    await db.update(sessionLifecycleCommands).set({ updatedAt: new Date(Date.now() - 10 * 60_000) }).where(inArray(sessionLifecycleCommands.idempotencyKey, series));
+    const later = (await post('And now?', { threadRootId: root })).body.message.message_id as string;
+    before = createCalls.length;
+    await Promise.all([route(later), route(during)]);
+    const calls = createCalls.slice(before).filter((call) => call.agentChatThreadRootId === root);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(new Set(calls.map((call) => call.idempotencyKey))).toEqual(new Set([`${base}:round-1`]));
+    expect((await threadRuns()).filter((run) => run.threadRootId === root)).toHaveLength(1);
+    expect(await noticesOf()).toHaveLength(2);
+  });
 });
 
 describe('a removed channel', () => {

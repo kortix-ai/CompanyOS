@@ -164,6 +164,10 @@ one version stays at the path and the other is saved beside it as
   change request, and a person with write accepts it (`kortix cr ls
   --suggestions`). Tell the user who may give you write (`kortix drive access
   <path>`).
+- Where Drive-style access is on, `ls` may show a name at `list` ("Can
+  list"): you see it and open nothing. `cat` of it exits 1 (403 `list_only`)
+  with the `kortix access ask folder <drive id>:<path>` line. Run that line
+  once with `--reason`, tell the user what waits, and go on.
 - In a private channel's thread `kortix drive` writes only that channel's
   folder; everything else is read-only (403 on a write).
 - `kortix search <words> [--path <folder>] [--json]` finds files by name and

@@ -84,7 +84,7 @@ export function KeyRulesCard({ accountId, canManage }: KeyRulesCardProps) {
       />
 
       {query.isLoading ? (
-        <Skeleton className="h-40 w-full rounded-lg" />
+        <KeyRulesSkeleton canManage={canManage} />
       ) : query.isError || !query.data ? (
         <ErrorState
           size="sm"
@@ -105,6 +105,41 @@ export function KeyRulesCard({ accountId, canManage }: KeyRulesCardProps) {
         />
       )}
     </section>
+  );
+}
+
+/**
+ * The loaded form's frame while the policy loads: the three rows with their
+ * real labels and help lines, the switch and the day fields as bars, and the
+ * Save row under the card.
+ */
+function KeyRulesSkeleton({ canManage }: { canManage?: boolean }) {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const days = (
+    <>
+      <Skeleton className="h-[29px] w-28 shrink-0 rounded-lg py-0" />
+      <span className="text-muted-foreground text-xs">{tI18nComplete.raw('textab51004e9d71')}</span>
+    </>
+  );
+  return (
+    <div className="space-y-3" aria-busy>
+      <SettingsRowGroup>
+        <SettingsRow label={tI18nComplete.raw('textcbb581776dc1')} description={tI18nComplete.raw('textc93b334b170e')}>
+          <Skeleton className="h-5 w-9 shrink-0 rounded-full py-0" />
+        </SettingsRow>
+        <SettingsRow label={tI18nComplete.raw('textbcb9069a33fc')} description={tI18nComplete.raw('textc7f5f12b1dc5')}>
+          {days}
+        </SettingsRow>
+        <SettingsRow label={tI18nComplete.raw('text02707e927e25')} description={tI18nComplete.raw('text329d41e4b529')}>
+          {days}
+        </SettingsRow>
+      </SettingsRowGroup>
+      {canManage ? (
+        <div className="flex justify-end">
+          <Skeleton className="h-[29px] w-14 rounded-lg py-0" />
+        </div>
+      ) : null}
+    </div>
   );
 }
 

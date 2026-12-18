@@ -25,6 +25,8 @@ const { browserSession } = await import('./browser-session');
 const { and, eq, sql } = await import('drizzle-orm');
 const { changeRequests, platformUserRoles, projects } = await import('@kortix/db');
 const { db } = await import('../../shared/db');
+const { ensureAgentServiceAccount } = await import('../../repositories/service-accounts');
+const { bindAgentDefaultRolesFor } = await import('../../iam/agent-default-role');
 const { config } = await import('../../config');
 const { app } = await import('../../index');
 const { setNoticeBatchHoldForTests } = await import('../../projects/session-notice-batch');
@@ -150,6 +152,15 @@ export function pathAccessSeedWorld(prefix: string) {
       .set({ metadata: { experimental: { config_volume: true, change_request_automerge: true, ...(state === 'unseeded' ? { path_access: true } : {}) } } })
       .where(eq(projects.projectId, w.projectId));
     if (state === 'seeded' || state === 'seeded-live') expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    // On without the switch: the agent-role backfill job gives each agent with no role `agent-default`, as the
+    // switch does (AD86: with the flag on, an agent with no role is a member). Its agents' service accounts first.
+    if (state === 'unseeded') {
+      for (const path of Object.keys(files)) {
+        const name = /^agents\/([^/]+)\.yaml$/.exec(path)?.[1];
+        if (name) await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: name });
+      }
+      await bindAgentDefaultRolesFor(w.projectId);
+    }
     if (state === 'seeded-live') await forgetGeneralAccess(w);
     return w;
   }
@@ -200,7 +211,7 @@ export function pathAccessSeedWorld(prefix: string) {
         join kortix.roles r on r.role_id = ra.role_id
         left join kortix.roles audience on ra.principal_type = 'role' and audience.role_id = ra.principal_id
        where ra.object_type = 'config' and ra.scope_id::text = ${w.projectId} and ra.principal_type in ('project', 'role')`);
-    const level = (key: string) => key.replace('folder-', '').replace('reader', 'read').replace('writer', 'write').replace('manager', 'manage');
+    const level = (key: string) => key.replace('folder-', '').replace('reader', 'read').replace('writer', 'write').replace('manager', 'manage').replace('lister', 'list');
     return [...rows]
       .map((r) => ({ who: r.principal_type === 'project' ? 'workspace' : `role:${r.role_key ?? 'deleted'}`, path: r.object_id, level: level(r.key), source: r.source }))
       .sort((a, b) => `${a.who} ${a.path}`.localeCompare(`${b.who} ${b.path}`));

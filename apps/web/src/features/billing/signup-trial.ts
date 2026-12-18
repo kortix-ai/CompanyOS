@@ -21,6 +21,12 @@ import { readOnboardingProfile } from '@kortix/ui/workspace/home/workspace-onboa
  */
 export const SIGNUP_TRIAL_PARAM = 'signup_trial';
 export const SIGNUP_TRIAL_CANCELED_PARAM = 'signup_trial_canceled';
+/**
+ * A reminder email's button (`apps/api/src/billing/services/signup-trial-reminders.ts`):
+ * `?signup_trial_resume=<account>&trial_reminder=<step>` opens the trial Checkout again.
+ */
+export const SIGNUP_TRIAL_RESUME_PARAM = 'signup_trial_resume';
+export const TRIAL_REMINDER_PARAM = 'trial_reminder';
 
 function trialReturnUrls(projectId: string, accountId: string) {
   const url = (param: string) => {

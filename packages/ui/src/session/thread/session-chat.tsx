@@ -4690,6 +4690,7 @@ export function SessionChat({
   );
 
   const handleContextClick = useCallback(() => setContextModalOpen(true), []);
+  // the fresh-start dialog in plain words, as in the header menu.
   const handleCompactClick = useCallback(() => setCompactModalOpen(true), []);
 
   const handleCustomAnswer = useCallback((text: string) => {
@@ -5451,6 +5452,7 @@ export function SessionChat({
             leadingAction={headerLeadingAction}
             parent={parentCrumb}
             live={isServerBusy}
+            onShowUsage={handleContextClick}
           />
         )}
 
@@ -5475,6 +5477,7 @@ export function SessionChat({
           sessionId={sessionId}
           open={compactModalOpen}
           onOpenChange={setCompactModalOpen}
+          simple
         />
 
         {/* Change request detail — opened from a turn's outcome card, or from

@@ -12,7 +12,9 @@
  *   same principal (`source = 'system'`: a later seed leaves it alone);
  * - unless that principal already reaches the new path at that level or
  *   above (a row on `/Config`, or the seed's row on `/Config/triggers`).
- * Rows that cover both paths (`/Config`) already reach the new file.
+ * Rows that cover both paths (`/Config`) already reach the new file. A
+ * "Can list" row (decision AD82) is copied as a general row is, at list:
+ * never wider, and never where its audience reaches the new path already.
  *
  * Where the copies stand:
  * - a collection folder (`/Config/triggers`, `/Config/app-configs`, …) that
@@ -40,10 +42,13 @@
  */
 import { RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS, type ResourceCollection, manifestRootDir } from '@kortix/manifest-schema';
 import { type FolderGrant, type FolderLevel, pathWithinFolder } from '../drives/folders';
-import { CONFIG_TREE, type ConfigGeneralPrincipalType, type GeneralAccessRow, levelTreePath, setConfigGrant, treePath, withConfigGrantLock } from '../iam/path-access';
+import { CONFIG_TREE, type ConfigGeneralPrincipalType, type GeneralAccessRow, type GeneralListRow, levelTreePath, setConfigGrant, treePath, withConfigGrantLock } from '../iam/path-access';
 import type { ResourceMove } from './agent-split-plan';
 
-const RANK: Record<FolderLevel, number> = { read: 1, write: 2, manage: 3 };
+/** A row's level: a content level, or "Can list" (AD82), which names and opens nothing. */
+type CopyLevel = FolderLevel | 'list';
+
+const RANK: Record<CopyLevel, number> = { list: 1, read: 2, write: 3, manage: 4 };
 
 /** A config row's principal as the grant store names it: a person, a team, an agent, or a general audience. */
 export interface CopyPrincipal {
@@ -51,17 +56,19 @@ export interface CopyPrincipal {
   id: string;
 }
 
-/** One row to write: `principal` gets `level` on tree path `path`. */
+/** One row to write: `principal` gets `level` on tree path `path` (`list`: a general audience's "Can list" row, AD82). */
 export interface GrantCopy {
   path: string;
   principal: CopyPrincipal;
-  level: FolderLevel;
+  level: CopyLevel;
 }
 
 /** The project's config rows as `listConfigRows` (iam/path-access.ts) reads them. */
 export interface ConfigRowsRead {
   grants: readonly Pick<FolderGrant, 'path' | 'level' | 'principalType' | 'principalId'>[];
   general: readonly Pick<GeneralAccessRow, 'path' | 'level' | 'audience' | 'roleId'>[];
+  /** The "Can list" rows (AD82): copied as the general rows are, at list, never wider. Absent: none. */
+  listed?: readonly Pick<GeneralListRow, 'path' | 'audience' | 'roleId'>[];
 }
 
 /**
@@ -98,13 +105,12 @@ export function planResourceGrantCopies(input: {
 }): GrantCopy[] {
   const { root, moves } = input;
   const held = [...input.held];
-  const rows: Array<{ path: string; level: FolderLevel; principal: CopyPrincipal }> = [
+  const audience = (r: { audience: 'workspace' | 'role'; roleId: string | null }): CopyPrincipal =>
+    r.audience === 'workspace' ? { type: 'project', id: input.projectId } : { type: 'role', id: r.roleId ?? '' };
+  const rows: Array<{ path: string; level: CopyLevel; principal: CopyPrincipal }> = [
     ...input.rows.grants.map((g) => ({ path: g.path, level: g.level, principal: { type: g.principalType, id: g.principalId } })),
-    ...input.rows.general.map((r) => ({
-      path: r.path,
-      level: r.level,
-      principal: r.audience === 'workspace' ? { type: 'project' as const, id: input.projectId } : { type: 'role' as const, id: r.roleId ?? '' },
-    })),
+    ...input.rows.general.map((r) => ({ path: r.path, level: r.level, principal: audience(r) })),
+    ...(input.rows.listed ?? []).map((r) => ({ path: r.path, level: 'list' as const, principal: audience(r) })),
   ];
   const keyOf = (p: CopyPrincipal) => `${p.type}:${p.id}`;
   const out = new Map<string, GrantCopy>();

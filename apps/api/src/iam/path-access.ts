@@ -108,8 +108,24 @@
  * hidden path. Without the marker every answer is the live rule's, as above.
  */
 import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
-import { iamRoles, roleAssignments, type AgentGrant } from '@kortix/db';
-import { AGENT_FILES_DIR, excludedNamesV3, grantedNamesV3, isEveryGrant, KORTIX_SKILL_PREFIX, KORTIX_TOOL_NAMES, kortixToolRef, parseManifestText, RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS } from '@kortix/manifest-schema';
+import { iamRoles, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
+import {
+  AGENT_FILES_DIR,
+  agentBlockKortixPermissions,
+  excludedNamesV3,
+  grantedNamesV3,
+  isEveryGrant,
+  isHumanOnlyKortixPermission,
+  KORTIX_SKILL_PREFIX,
+  KORTIX_TOOL_NAMES,
+  kortixSetRunsAsRuleSet,
+  kortixToolRef,
+  parseManifestText,
+  policySetsWithoutPermissionRules,
+  RESOURCE_COLLECTIONS,
+  RESOURCE_FILE_FOLDERS,
+  RETIRED_KORTIX_PERMISSIONS,
+} from '@kortix/manifest-schema';
 import { parse as parseYaml } from 'yaml';
 import {
   adminReaches,
@@ -299,9 +315,21 @@ function filesLevel(path: string, { grants, subject }: FilesPathFacts): PathLeve
   let best: PathLevel = subject.admin && adminReaches(path, channels, subject) ? 'manage' : 'none';
   for (const g of grants) {
     if (best === 'manage') break;
-    if (grantCounts(g, subject.projectFolderMade, subject.pathAccess) && grantCovers(g.path, path, channels) && grantReaches(g, subject)) best = maxFolderAccess(best, g.level);
+    if (grantCounts(g, subject.projectFolderMade, subject.pathAccess) && grantCovers(g.path, path, channels) && grantReaches(g, subject)) best = maxFolderAccess(best, throughAgentCap(g, subject));
   }
   return best;
+}
+
+/**
+ * Decision AD83: a grant to an agent that reaches a person only because they
+ * may use that agent (`agentIds`, never their own `agentId`) gives read at
+ * most while `agentsReadOnly` is set (`path_access` on). Write and manage
+ * never pass through an agent: a direct write in Files would skip the
+ * agent's approval rules.
+ */
+function throughAgentCap(g: FolderGrant, subject: FolderSubject): FolderLevel {
+  if (!subject.agentsReadOnly || g.principalType !== 'agent' || g.principalId === subject.agentId) return g.level;
+  return 'read';
 }
 
 /**
@@ -376,6 +404,16 @@ export function configPrincipalKind(credential: Credential, binding: Pick<TokenB
     default:
       return 'person';
   }
+}
+
+/**
+ * {@link configPrincipalKind} for `actor`, a PAT's token binding read: the
+ * config reads' own test ({@link loadConfigPrincipal}). `person` only for a
+ * person's own credential.
+ */
+export async function configPrincipalKindOf(actor: Actor): Promise<ConfigPrincipalKind> {
+  const credential = actor.credential;
+  return configPrincipalKind(credential, credential.kind === 'pat' ? (await actingTokenBinding(actor)).binding : null);
 }
 
 /**
@@ -575,12 +613,13 @@ export interface ConfigAccessFacts {
   /** Every config grant of the project, to whomever (AD28 reads another agent's). Absent: the caller read none. */
   projectGrants?: readonly FolderGrant[];
   /**
-   * Every stored general access row of the project (A2.12), read with the
-   * grants while stored general access is on, for any principal kind: a
-   * removal that clears one needs manage ({@link GENERAL_ROW_REMOVAL_NEEDS_MANAGE}).
-   * Absent: stored general access is off, or the caller read none.
+   * Every stored general access row of the project (A2.12), "Can list"
+   * rows (AD82) included, read with the grants while stored general access
+   * is on, for any principal kind: a removal that clears one needs manage
+   * ({@link GENERAL_ROW_REMOVAL_NEEDS_MANAGE}). Absent: stored general
+   * access is off, or the caller read none.
    */
-  projectGeneral?: readonly GeneralAccessRow[];
+  projectGeneral?: readonly (GeneralAccessRow | GeneralListRow)[];
   /**
    * The workspace was seeded (A2.3, {@link pathAccessSeedOf}): an agent's
    * level is its grants only, never its live rule. Absent or false: the live
@@ -620,6 +659,16 @@ export interface ConfigAccessFacts {
    */
   ownerOrAdmin?: boolean;
   /**
+   * Decision AD82: the tree paths where a general access row at "Can list"
+   * reaches the principal (stored general access on): it sees the names
+   * there and below, and opens nothing. Never a level: no content decision
+   * reads it, only the listings ({@link listedTreePath}). A person and a
+   * borrowed session by their audience; an agent, and a borrowed session
+   * another person reaches ({@link othersReach}), by the workspace's rows (it
+   * sees names so it can ask). Absent: none.
+   */
+  listed?: readonly string[];
+  /**
    * A borrowed session that is not its person's alone: another person
    * reaches it (shared, in a Space they see, the reach mark, a Bot's chat:
    * drives/session-reach.ts `sessionIsPersonsAlone`). It acts for no one
@@ -628,6 +677,17 @@ export interface ConfigAccessFacts {
    * Absent: false.
    */
   othersReach?: boolean;
+}
+
+/**
+ * Whether tree path `tree` is listed for `access` (AD82): a "Can list" row
+ * reaching it covers the path, at its level tree path (an agent's folder
+ * takes its file's). The caller asks it only where the level is none.
+ */
+export function listedTreePath(tree: string, access: Pick<ConfigAccessFacts, 'listed' | 'root'>): boolean {
+  if (!access.listed?.length) return false;
+  const at = levelTreeOf(tree, access.root);
+  return access.listed.some((row) => pathWithinFolder(tree, row) || pathWithinFolder(at, row));
 }
 
 /**
@@ -718,6 +778,20 @@ export interface GeneralAccessRow {
 }
 
 /**
+ * A stored general access row at "Can list" (decision AD82, role
+ * `folder-lister`): it shows names and opens nothing, so it never enters
+ * {@link GeneralAccessRow} or any level. {@link listConfigRows} returns it
+ * apart (`listed`).
+ */
+export type GeneralListRow = Omit<GeneralAccessRow, 'level'> & { level: 'list' };
+
+/** A general access row as a share dialog shows it: a content level, or "Can list" (AD82). */
+export type ShownGeneralRow = GeneralAccessRow | GeneralListRow;
+
+/** The system role of a "Can list" row (migration 20261216221816996_folder_lister_role). */
+export const LIST_ROLE = 'folder-lister';
+
+/**
  * One person's general access in one workspace ({@link loadConfigPrincipal}):
  * whether they are a workspace owner or admin (they manage every config
  * path, AD43), and the general rows that reach them: the workspace's, and
@@ -777,6 +851,17 @@ function generalOf(access: { kind: ConfigPrincipalKind; general?: GeneralAccess 
  */
 export function generalAccessOn(metadata: unknown): boolean {
   return pathAccessGeneralOf(metadata) && resolveFeatureFlag(metadata, 'path_access');
+}
+
+/**
+ * Whether the seed marker of `metadata` says the "Can list" step ran
+ * (decision AD82, projects/path-access-seed.ts `seedListAccess`): it writes
+ * the default rows once per workspace, so a manager's "No access" stays.
+ */
+export function pathAccessListOf(metadata: unknown): boolean {
+  if (!metadata || typeof metadata !== 'object') return false;
+  const marker = (metadata as Record<string, unknown>)[PATH_ACCESS_SEED_KEY];
+  return !!marker && typeof marker === 'object' && (marker as Record<string, unknown>).list === true;
 }
 
 /** Whether the seed marker of `metadata` says the general access rows were written ({@link PathAccessSeedMarker.general}). */
@@ -886,7 +971,7 @@ export async function listGeneralAccess(projectId: string): Promise<GeneralAcces
  * general access rows ({@link GeneralAccessRow}). Any other principal kind is
  * skipped.
  */
-export async function listConfigRows(projectId: string): Promise<{ grants: FolderGrant[]; general: GeneralAccessRow[] }> {
+export async function listConfigRows(projectId: string): Promise<{ grants: FolderGrant[]; general: GeneralAccessRow[]; listed: GeneralListRow[] }> {
   const rows = await db
     .select({
       assignmentId: roleAssignments.assignmentId,
@@ -910,7 +995,14 @@ export async function listConfigRows(projectId: string): Promise<{ grants: Folde
     .orderBy(asc(roleAssignments.createdAt));
   const grants: FolderGrant[] = [];
   const general: GeneralAccessRow[] = [];
+  const listed: GeneralListRow[] = [];
   for (const r of rows) {
+    // AD82: a "Can list" row is general access only; it never counts as a level.
+    if (r.roleKey === LIST_ROLE && r.objectId && (r.principalType === 'project' || r.principalType === 'role')) {
+      const audience = r.principalType === 'project' ? 'workspace' : 'role';
+      listed.push({ grantId: r.assignmentId, path: r.objectId, level: 'list', audience, roleId: audience === 'role' ? r.principalId : null, source: r.source });
+      continue;
+    }
     const level = LEVEL_BY_ROLE[r.roleKey];
     if (!level || !r.objectId) continue;
     if (r.principalType === 'project' || r.principalType === 'role') {
@@ -922,7 +1014,7 @@ export async function listConfigRows(projectId: string): Promise<{ grants: Folde
     if (!principalType) continue;
     grants.push({ grantId: r.assignmentId, path: r.objectId, level, principalType, principalId: r.principalId, source: r.source });
   }
-  return { grants, general };
+  return { grants, general, listed };
 }
 
 /**
@@ -958,13 +1050,16 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
   const scoped = binding?.scopes ? { keyScopes: binding.scopes } : {};
   // A borrowed session another person reaches acts for no one person (AD85 holds only in the person's own).
   const reach = kind === 'borrowed' && (await borrowedSessionReached(actor, binding)) ? { othersReach: true } : {};
-  if (opts.general && GENERAL_ACCESS_KINDS.has(kind)) return { ...(await withGeneralAccess(actor, projectId, kind, agentId, scoped)), ...reach };
+  if (opts.general && GENERAL_ACCESS_KINDS.has(kind)) return { ...(await withGeneralAccess(actor, projectId, kind, agentId, scoped, reach.othersReach === true)), ...reach };
   // A session that acts for its person (`borrowed`) and is no activated agent: the live rule only.
   if (kind === 'borrowed' && agentId === null) return { kind, grants: [], ...reach };
   const rows = await listConfigRows(projectId);
   const grants = rows.grants;
   // An agent or a service account keeps its live rule (AD43), but its removal of a path a general row names still needs manage.
-  const projectGeneral = opts.general ? { projectGeneral: rows.general } : {};
+  // AD82: an agent sees the names the workspace's "Can list" rows show, so it can ask for one (`kortix access ask`); its
+  // workspace key only where it may read files ({@link keyListsFiles}).
+  const listed = opts.general && kind === 'agent' && (await keyListsFiles(actor, projectId, scoped)) ? rows.listed.filter((r) => r.audience === 'workspace').map((r) => r.path) : [];
+  const projectGeneral = opts.general ? { projectGeneral: [...rows.general, ...rows.listed], ...(listed.length ? { listed } : {}) } : {};
   if (grants.length === 0) return { kind, grants, projectGrants: grants, ...projectGeneral, ...scoped };
   let subject: FolderSubject;
   if (agentId !== null) {
@@ -977,16 +1072,29 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
 }
 
 /**
- * Whether the session a borrowed principal acts in is not its person's alone
- * (drives/session-reach.ts `sessionIsPersonsAlone`): its token may still name
- * its creator while another member drives it (a question answer, a reaction),
- * so it acts for no one person. A borrowed key bound to no session: no.
+ * Whether a borrowed principal acts for no one person: the session it acts in
+ * is not its person's alone (drives/session-reach.ts `sessionIsPersonsAlone`):
+ * its token may still name its creator while another member drives it (a
+ * question answer, a reaction). Or a personal token that carries an agent
+ * grant and no session: it acts for its grant, and no session is its person's
+ * (drives/caller-grants.ts `agentGrantWithoutSession`).
  */
 async function borrowedSessionReached(actor: Actor, binding: Pick<TokenBinding, 'sessionId'> | null): Promise<boolean> {
   const credential = actor.credential;
   const sessionId = credential.kind === 'agent_session' ? credential.sessionId : (binding?.sessionId ?? null);
-  if (!sessionId) return false;
+  if (!sessionId) return credential.kind === 'pat';
   return !(await sessionIsPersonsAlone(db, sessionId, actor.userId));
+}
+
+/**
+ * Whether a "Can list" row (AD82) may reach the credential of `actor`. A
+ * workspace key acts inside its scope: as a grant ({@link grantWithinScope}),
+ * a row reaches it only where it may read files, so its scope holds
+ * `project.file.read` and IAM gives it the read. Any other credential: true.
+ */
+async function keyListsFiles(actor: Actor, projectId: string, scoped: { keyScopes?: KeyScopes }): Promise<boolean> {
+  if (!scoped.keyScopes) return true;
+  return (await authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, { type: 'project', id: projectId })).allowed;
 }
 
 /**
@@ -1001,13 +1109,88 @@ async function withGeneralAccess(
   kind: ConfigPrincipalKind,
   agentId: string | null,
   scoped: { keyScopes?: KeyScopes },
+  othersReach = false,
 ): Promise<Omit<ConfigAccessFacts, 'root'>> {
-  const [rows, audience] = await Promise.all([listConfigRows(projectId), configAudienceOf(actor, projectId)]);
+  const [rows, personAudience] = await Promise.all([listConfigRows(projectId), configAudienceOf(actor, projectId)]);
+  // A borrowed session another person reaches acts for no one person and reads nothing at its person's level (AD85):
+  // the workspace's rows reach it, as they reach an agent; its person's roles and owner or admin manage do not.
+  const audience: ConfigAudience = othersReach ? { reaches: personAudience.reaches, ownerOrAdmin: false, roleIds: new Set() } : personAudience;
   const general = generalAccessFor(audience, rows.general);
-  if (kind === 'borrowed' && agentId === null) return { kind, grants: [], general, projectGeneral: rows.general, ...scoped };
+  // AD82: the "Can list" rows that reach the caller, by the same audience as a general row ({@link keyListsFiles}).
+  const listedPaths = (await keyListsFiles(actor, projectId, scoped)) ? generalAccessFor(audience, rows.listed.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path) : [];
+  const listed = listedPaths.length ? { listed: listedPaths } : {};
+  if (kind === 'borrowed' && agentId === null) return { kind, grants: [], general, projectGeneral: [...rows.general, ...rows.listed], ...listed, ...scoped };
   const teams = rows.grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;
   const subject: FolderSubject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };
-  return { kind, grants: rows.grants.filter((g) => grantReaches(g, subject)), projectGrants: rows.grants, general, projectGeneral: rows.general, ...scoped };
+  const reached = rows.grants.filter((g) => grantReaches(g, subject));
+  // AD83: a person who may use agent X reads X's config and every config path X reads; never more than read.
+  const viaAgents = kind === 'person' ? await agentReadGrants(actor, projectId, rows.grants) : [];
+  return { kind, grants: [...reached, ...viaAgents], projectGrants: rows.grants, general, projectGeneral: [...rows.general, ...rows.listed], ...listed, ...scoped };
+}
+
+/**
+ * Decision AD83: the read grants a person gets through the agents they may
+ * use (IAM's agent object rule, `objectRuleFor`): read on each such agent's
+ * file (`/Config/agents/<name>.yaml`; its folder takes the file's level,
+ * {@link levelTreePath}), and read on every config path a config grant
+ * gives that agent's service account and the agent itself reads, as its
+ * session would with no person behind it: a turned-off or undeclared agent
+ * passes nothing on, its own file included; an agent whose rules block or
+ * ask its file read passes no shared path on, in `/Config/agents` too; an
+ * agent whose IAM leaves `project.file.read` out reads no path outside
+ * `/Config/agents` (AD77, {@link grantWithinAgentRules},
+ * config-releases/view.ts `agentsOwnReads`), so nobody reads one through it. Write and manage never pass through an agent: each grant
+ * is capped at read. Synthetic rows (`source = 'via_agent'`, no grant id):
+ * they never show in a share dialog's list of grants, never count as a
+ * share, and nobody removes them; they follow the agent's access live, per
+ * request.
+ */
+async function agentReadGrants(actor: Actor, projectId: string, grants: readonly FolderGrant[]): Promise<FolderGrant[]> {
+  const [rule, agents] = await Promise.all([objectRuleFor(actor, projectId, 'agent'), projectAgentAccounts(projectId)]);
+  const usable = agents.filter((a) => rule.usable(a.agentName));
+  const sharedWith = (serviceAccountId: string) => grants.filter((g) => g.principalType === 'agent' && g.principalId === serviceAccountId);
+  // What each agent reads on its own: nothing while it is off; what is shared with it, only what its rules read; outside
+  // /Config/agents, only what its IAM reads too. Its own file is the person's by IAM's agent rule, while the agent is on.
+  const own = await agentsOwnReads(
+    projectId,
+    usable.map(({ agentName, serviceAccountId }) => {
+      const shared = sharedWith(serviceAccountId);
+      return { agent: agentName, serviceAccountId, shared: shared.length > 0, files: shared.some((g) => !pathWithinFolder(g.path, CONFIG_TREE.agents)) };
+    }),
+  );
+  const out: FolderGrant[] = [];
+  for (const { serviceAccountId, agentName } of usable) {
+    const reads = own.get(agentName);
+    if (!reads) continue;
+    const via = (path: string): FolderGrant => ({ path, level: 'read', principalType: 'agent', principalId: serviceAccountId, source: VIA_AGENT_SOURCE });
+    out.push(via(`${CONFIG_TREE.agents}/${agentName}.yaml`));
+    if (!reads.shared) continue;
+    for (const g of sharedWith(serviceAccountId)) if (grantWithinAgentRules('read', g.path, 'agent', reads.files) !== 'none') out.push(via(g.path));
+  }
+  return out;
+}
+
+/** What the agents of `wanted` read on their own (config-releases/view.ts `agentsOwnReads`); nothing when they cannot be read (fails closed). */
+async function agentsOwnReads(
+  projectId: string,
+  wanted: ReadonlyArray<{ agent: string; serviceAccountId: string; shared: boolean; files: boolean }>,
+): Promise<Map<string, { shared: boolean; files: boolean }>> {
+  if (wanted.length === 0) return new Map();
+  // Loaded here: config-releases/view.ts imports this module.
+  const view = await import('../config-releases/view');
+  return view.agentsOwnReads(projectId, wanted).catch(() => new Map());
+}
+
+/** The source of a read grant a person gets through an agent they may use (AD83, {@link agentReadGrants}): never stored. */
+export const VIA_AGENT_SOURCE = 'via_agent';
+
+/** The agents of a project with a service account: the account and the agent's name (`service_accounts.agent_name`). */
+async function projectAgentAccounts(projectId: string): Promise<Array<{ serviceAccountId: string; agentName: string }>> {
+  const rows = await db
+    .select({ serviceAccountId: serviceAccounts.serviceAccountId, agentName: serviceAccounts.agentName })
+    .from(serviceAccounts)
+    .where(and(eq(serviceAccounts.projectId, projectId), eq(serviceAccounts.status, 'active')));
+  return rows.flatMap((r) => (r.agentName ? [{ serviceAccountId: r.serviceAccountId, agentName: r.agentName }] : []));
 }
 
 // ─── Read gates with path_access on (Drive-style Access Plan A2.11) ─────────
@@ -1437,7 +1620,7 @@ export function pathDecidingActions(permissions: readonly string[] | 'all', norm
   return [...new Set(permissions.map(normalize).filter((a) => PATH_DECIDING_ACTIONS.includes(a)))];
 }
 
-const ROLE_BY_LEVEL: Record<FolderLevel, string> = { read: 'folder-reader', write: 'folder-writer', manage: 'folder-manager' };
+const ROLE_BY_LEVEL: Record<FolderLevel | 'list', string> = { list: LIST_ROLE, read: 'folder-reader', write: 'folder-writer', manage: 'folder-manager' };
 
 /** How the grant store names a principal kind: an agent is its service account; a general access row's audience is `project` or `role` (AD40). */
 export const storedPrincipalType = (type: FolderPrincipalType | ConfigGeneralPrincipalType): 'user' | 'group' | 'service_account' | ConfigGeneralPrincipalType =>
@@ -1458,10 +1641,12 @@ export async function setConfigGrant(input: {
   path: string;
   /** A person, a team, an agent; or a general access audience (AD40): `project` (its id is the project's), `role`. */
   principal: { type: FolderPrincipalType | ConfigGeneralPrincipalType; id: string };
-  level: FolderLevel;
+  /** `list` ("Can list", AD82): general access only, a `project` or a `role` principal. */
+  level: FolderLevel | 'list';
   source: 'manual' | 'system' | 'seed';
   grantedBy: string | null;
 }): Promise<string> {
+  if (input.level === 'list' && input.principal.type !== 'project' && input.principal.type !== 'role') throw new Error('"Can list" is general access only (AD82)');
   const principalType = storedPrincipalType(input.principal.type);
   const assignment = await assignRole(SYSTEM_ACTOR, input.accountId, {
     principal: { type: principalType, id: input.principal.id },
@@ -1902,6 +2087,41 @@ function parseYamlRenamed(text: string): unknown {
   return doc;
 }
 
+/**
+ * An agent block with its Kortix permissions compared by meaning (AD95): the
+ * old `kortix_permissions` list (or `kortix_cli`) and the permission rules of
+ * its `kortix` set are one permission line, so a save that writes the same
+ * permissions in the other form (the switch's conversion) changes none.
+ * Any other change of either key still does, and so do two things the
+ * meaning alone drops but the runtime reads:
+ * - whether the `kortix` set runs as the agent's rule set
+ *   (`kortixSetRunsAsRuleSet`): an empty set asks by default, a set of
+ *   permission rules only is a list;
+ * - a retired or people-only entry of the list: it grants nothing, but the
+ *   runtime keeps it, so the list is not Off.
+ */
+function withKortixPermissionsByMeaning(block: Record<string, unknown>): Record<string, unknown> {
+  const { kortix_permissions: _list, kortix_cli: _cli, policy_sets: sets, ...rest } = block;
+  const policySets = policySetsWithoutPermissionRules(sets);
+  // No set and a set of permission rules only both run no rule set: only a set that runs as one is marked.
+  const kortixSet = sets && typeof sets === 'object' && !Array.isArray(sets) ? (sets as Record<string, unknown>).kortix : undefined;
+  const list = block.kortix_permissions ?? block.kortix_cli;
+  const kept = Array.isArray(list)
+    ? list
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim())
+        .filter((item) => RETIRED_KORTIX_PERMISSIONS.includes(item) || isHumanOnlyKortixPermission(item))
+        .sort()
+    : [];
+  return {
+    ...rest,
+    ...(policySets === undefined ? {} : { policy_sets: policySets }),
+    ...(kortixSet !== undefined && kortixSetRunsAsRuleSet(kortixSet) ? { kortix_set_runs_as_rule_set: true } : {}),
+    kortix_permissions: agentBlockKortixPermissions(block),
+    ...(kept.length > 0 ? { kortix_permissions_kept: kept } : {}),
+  };
+}
+
 /** {@link agentPermissionLinesChanged} for one reading of the text (`agentBlocksOf`). */
 function linesChanged(before: string | null, after: string | null, read: (text: string) => unknown): boolean {
   const was = agentBlocksOf(before, read);
@@ -1910,9 +2130,10 @@ function linesChanged(before: string | null, after: string | null, read: (text: 
   for (const [name, block] of Object.entries(now)) {
     const old = Object.hasOwn(was, name) ? was[name] : undefined;
     if (!old || typeof old !== 'object' || !block || typeof block !== 'object') return true;
-    for (const key of new Set([...Object.keys(old), ...Object.keys(block)])) {
+    const [a, b] = [withKortixPermissionsByMeaning(old), withKortixPermissionsByMeaning(block)];
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
       if (AGENT_CONTENT_KEYS.has(key) || AGENT_WRITE_KEYS.has(key)) continue;
-      if (canonical((old as Record<string, unknown>)[key]) !== canonical((block as Record<string, unknown>)[key])) return true;
+      if (canonical(a[key]) !== canonical(b[key])) return true;
     }
   }
   return false;

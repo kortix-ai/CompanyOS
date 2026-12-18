@@ -21,6 +21,7 @@ import {
   stampHeldRevisions,
 } from '../projects/surface';
 import { refuseReservedDriveNames } from '../drives/reserved-names';
+import { bindAgentDefaultRolesFor } from '../iam/agent-default-role';
 import { isOperatorOnlyFeatureFlag, pathAccessFoldsIn, RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
 import { deleteInertProjectFolderGrants, deleteOldPeopleGrants } from '../drives/service';
@@ -179,7 +180,10 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * split (409 `path_access_root_in_folder`, projects/agent-split.ts).
  * Then each agent's live config rule is written as config grants and the
  * project is marked seeded (projects/path-access-seed.ts, A2.3): a seed that
- * fails throws too, and the flag stays off. Every off→on seeds again. Last,
+ * fails throws too, and the flag stays off. Each agent that holds no role
+ * then gets the explicit `agent-default` row (iam/agent-default-role.ts
+ * `bindAgentDefaultRolesFor`): with the flag on, an agent with no role is a
+ * member, so without it the switch would narrow every such agent. Every off→on seeds again. Last,
  * the workspace's Drive shares with a person or a team made before
  * 2026-11-03 go (drives/service.ts `deleteOldPeopleGrants`, decision AD16):
  * with the flag on, a share with a person counts, and those must not. They
@@ -207,13 +211,16 @@ async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites): P
   await refuseReservedDriveNames(projectId);
   const split = await splitAgentsForPathAccess({ ...row, metadata });
   const seed = await seedPathAccess({ ...row, metadata });
+  // AD86: with the flag on an agent with no role is a member (fail closed). Each agent with none gets the explicit
+  // agent-default row first, the seed having made its service account, so nothing changes at the switch.
+  const agentDefaults = await bindAgentDefaultRolesFor(projectId);
   // With the flag on, a merge of a session's held change names its revision: each open one gets revision 1.
   const stamped = await stampHeldRevisions(projectId);
   const oldPeople = await deleteOldPeopleGrants(projectId);
   // Only what was shared before the first switch: a share made while the flag was on before is the person's choice.
   const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata), seed.reseed ? new Date(seed.seededAt) : null);
   logger.info(
-    `[path-access-switch] project ${projectId}: ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted; ${stamped} open held change(s) given revision 1; ${split.access.moved} access row(s) in the agents' files, ${split.access.skipped} of agents the config does not declare skipped`,
+    `[path-access-switch] project ${projectId}: ${agentDefaults} agent(s) with no role given agent-default; ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted; ${stamped} open held change(s) given revision 1; ${split.access.moved} access row(s) in the agents' files, ${split.access.skipped} of agents the config does not declare skipped`,
   );
   return { accessHash: split.access.hash, versionId: split.versionId };
 }

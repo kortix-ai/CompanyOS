@@ -5,10 +5,28 @@ import {
   INVALID_SECRET_BOUNDARY_POLICY_MESSAGE,
   SANDBOX_PROVIDER_CAPACITY_MESSAGE,
   SANDBOX_PROVIDER_FAILURE_MESSAGE,
+  SESSION_SETUP_FAILURE_MESSAGE,
+  classifySessionSetupFailure,
   SANDBOX_PROVIDER_STORAGE_FULL_MESSAGE,
   classifySandboxProvisioningFailure,
   SNAPSHOT_TOO_LARGE_MESSAGE,
 } from './sandbox-provisioning-error';
+
+describe('classifySessionSetupFailure', () => {
+  // A self-host session whose box env build failed before any provider call
+  // showed "The sandbox provider could not start this session." on every reopen.
+  test('a failure before the provider call never blames the provider, and the next start retries it', () => {
+    const failure = classifySessionSetupFailure(new Error('git read failed: connection reset'));
+    expect(failure.userMessage).toBe(SESSION_SETUP_FAILURE_MESSAGE);
+    expect(failure.transient).toBe(true);
+  });
+
+  test('a specific cause keeps its own copy', () => {
+    const failure = classifySessionSetupFailure(new Error('Authentication failed for repository'));
+    expect(failure.category).toBe('git-auth');
+    expect(failure.userMessage).not.toBe(SESSION_SETUP_FAILURE_MESSAGE);
+  });
+});
 
 describe('classifySandboxProvisioningFailure', () => {
   // Prod 2026-10-06: a project pinned to a second provider (Daytona, since

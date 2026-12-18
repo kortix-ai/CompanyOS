@@ -8,7 +8,11 @@
 import { StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
+import { LIQUID_GLASS_AVAILABLE, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { withAlpha } from '@/lib/utils/theme';
+
+const useGlass =
+  typeof useLiquidGlassAvailable === 'function' ? useLiquidGlassAvailable : () => LIQUID_GLASS_AVAILABLE;
 
 /** The drawer fade's height above the safe-area inset: 16pt gap + 44pt controls + 36pt above them. */
 const DRAWER_FADE_HEIGHT = 16 + 44 + 36;
@@ -39,13 +43,18 @@ export function ComposerBottomFade({
   bottomInset: number;
   testID?: string;
 }) {
+  const glassy = useGlass();
   return (
     <View
       testID={testID}
       pointerEvents="none"
       style={{ position: 'absolute', right: 0, bottom: 0, left: 0, height: (bottomInset + DRAWER_FADE_HEIGHT) * COMPOSER_FADE_SCALE }}>
       <LinearGradient
-        colors={[withAlpha(background, 0), withAlpha(background, 0.85), withAlpha(background, 1)]}
+        colors={
+          glassy
+            ? [withAlpha(background, 0), withAlpha(background, 0.35), withAlpha(background, 0.65)]
+            : [withAlpha(background, 0), withAlpha(background, 0.85), withAlpha(background, 1)]
+        }
         locations={[0, 0.45, 1]}
         style={StyleSheet.absoluteFill}
       />

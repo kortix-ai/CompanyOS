@@ -4,15 +4,14 @@
  * (`NeedsYouButton`). Web's Needs you list (packages/ui bot-needs-you-section)
  * on the Notifications page's layout (`InboxPage`, design.md §15).
  *
- *   header  `SettingsHeader` with the hamburger and "Needs you".
+ *   header  `PageHeader` with the hamburger and "Needs you".
  *   list    One `SettingsGroup` in web's kind order, newest first inside a
  *           kind (`sortNeedsYou`): mark · title · "kind · time". Then
  *           "Resolved today", titled, in muted ink. Pull to refresh.
  *   tap     Where the item is answered (`needsYouTarget`): a session through
  *           the push store's open (the Notifications row's path), a Bot's
- *           chat through `openBotChat`, Review through the tab store. A goal
- *           has no mobile surface: its row is not tappable. The view replaces
- *           this page (useCoveringRoute).
+ *           chat through `openBotChat`, Review or Goals through the tab store.
+ *           The view replaces this page (useCoveringRoute).
  *   counts  The feed reads again each time this page comes on screen; home's
  *           button reads again when home does (`NeedsYouButton`).
  */
@@ -28,7 +27,8 @@ import { useBots, useNeedsYou } from '@kortix/sdk/react';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
-import { SettingsGroup, SettingsHeader, SettingsPage, SettingsRow } from '@/components/kortix/settings-list';
+import { PageHeader } from '@/components/kortix/page-header';
+import { SettingsGroup, SettingsPage, SettingsRow } from '@/components/kortix/settings-list';
 import { useCoveringRoute, useProjectDrawerOpen, useProjectRoute } from '@/components/session/ProjectRoutes';
 import { AgentPixelMark } from '@/components/session/tool/shared/agent-pixel-mark';
 import { needsYouTarget } from '@/lib/bots/bot-rows';
@@ -83,6 +83,11 @@ export function NeedsYouPage() {
         useTabStore.getState().navigateToPage('page:review');
         return;
       }
+      if (target.kind === 'goal') {
+        haptics.tap();
+        useTabStore.getState().navigateToPage('page:goals');
+        return;
+      }
       const bot = bots?.find((candidate) => candidate.bot_id === target.botId);
       if (bot) openBotChat(bot);
     },
@@ -115,7 +120,7 @@ export function NeedsYouPage() {
 
   return (
     <View className="flex-1 bg-background">
-      <SettingsHeader title={t('bots.needsYou.title')} onOpenMenu={openDrawer} />
+      <PageHeader title={t('bots.needsYou.title')} onOpenDrawer={openDrawer} />
       {data && (items.length > 0 || resolved.length > 0) ? (
         <SettingsPage refreshControl={refreshControl}>
           {items.length > 0 ? (
@@ -209,7 +214,8 @@ const NeedsYouRow = React.memo(function NeedsYouRow({
       leading={leading}
       label={item.title}
       labelClassName={muted ? 'text-muted-foreground' : undefined}
-      value={time ? `${kind} · ${time}` : kind}
+      description={kind}
+      value={time || undefined}
       right={null}
       onPress={tappable ? handlePress : undefined}
       accessibilityLabel={t('bots.needsYou.rowLabel', {

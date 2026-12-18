@@ -130,58 +130,100 @@ type Particle = {
 
 /**
  * Renders the 4 sprites once into a CPU surface. `Surface.Make` (not
- * `MakeOffscreen`) so this works before a GPU context exists.
+ * `MakeOffscreen`) so this works before a GPU context exists. Disposes every
+ * temporary Skia JSI object (`SkSurface`, `SkPaint`, `SkShader`, `SkPath`,
+ * `SkPathBuilder`, `SkHostRect`) before returning the snapshot.
  */
 function makeSpriteSheet(palette: Palette): SkImage | null {
   const surface = Skia.Surface.Make(CELL * 4, CELL);
   if (!surface) return null;
-  const canvas = surface.getCanvas();
 
-  const drawStreak = (cell: number, color: string) => {
-    const x0 = cell * CELL + 5;
-    const x1 = cell * CELL + 27;
-    const paint = Skia.Paint();
-    paint.setAntiAlias(true);
-    paint.setStyle(PaintStyle.Stroke);
-    paint.setStrokeWidth(2.4);
-    paint.setStrokeCap(StrokeCap.Round);
-    // Comet: transparent at the tail, full colour at the head.
-    paint.setShader(
-      Skia.Shader.MakeLinearGradient(
+  try {
+    const canvas = surface.getCanvas();
+
+    const drawStreak = (cell: number, color: string) => {
+      const x0 = cell * CELL + 5;
+      const x1 = cell * CELL + 27;
+      const paint = Skia.Paint();
+      const shader = Skia.Shader.MakeLinearGradient(
         Skia.Point(x0, 0),
         Skia.Point(x1, 0),
         [Skia.Color('rgba(0,0,0,0)'), Skia.Color(color)], // hex-allowlist: transparent gradient stop, not themed
         [0, 1],
         TileMode.Clamp
-      )
-    );
-    // Skia 2.14: `SkPath` is immutable; a `PathBuilder` draws it.
-    const path = Skia.PathBuilder.Make().moveTo(x0, CELL / 2).lineTo(x1, CELL / 2).build();
-    canvas.drawPath(path, paint);
-  };
+      );
+      const builder = Skia.PathBuilder.Make().moveTo(x0, CELL / 2).lineTo(x1, CELL / 2);
+      const path = builder.build();
+      try {
+        paint.setAntiAlias(true);
+        paint.setStyle(PaintStyle.Stroke);
+        paint.setStrokeWidth(2.4);
+        paint.setStrokeCap(StrokeCap.Round);
+        // Comet: transparent at the tail, full colour at the head.
+        paint.setShader(shader);
+        // Skia 2.14: `SkPath` is immutable; a `PathBuilder` draws it.
+        canvas.drawPath(path, paint);
+      } finally {
+        path.dispose();
+        builder.dispose();
+        shader.dispose();
+        paint.dispose();
+      }
+    };
 
-  const drawGlow = (cell: number, color: string) => {
-    const cx = cell * CELL + CELL / 2;
-    const paint = Skia.Paint();
-    paint.setAntiAlias(true);
-    paint.setShader(
-      Skia.Shader.MakeRadialGradient(
+    const drawGlow = (cell: number, color: string) => {
+      const cx = cell * CELL + CELL / 2;
+      const paint = Skia.Paint();
+      const shader = Skia.Shader.MakeRadialGradient(
         Skia.Point(cx, CELL / 2),
         CELL / 2,
         [Skia.Color(color), Skia.Color('rgba(0,0,0,0)')], // hex-allowlist: transparent gradient stop, not themed
         [0, 1],
         TileMode.Clamp
-      )
-    );
-    canvas.drawRect(Skia.XYWHRect(cell * CELL, 0, CELL, CELL), paint);
-  };
+      );
+      const rect = Skia.XYWHRect(cell * CELL, 0, CELL, CELL);
+      try {
+        paint.setAntiAlias(true);
+        paint.setShader(shader);
+        canvas.drawRect(rect, paint);
+      } finally {
+        rect.dispose();
+        shader.dispose();
+        paint.dispose();
+      }
+    };
 
-  drawStreak(CELL_AMBIENT, palette.ambient);
-  drawStreak(CELL_AMBIENT_ORANGE, palette.ambientOrange);
-  drawGlow(CELL_GLOW_ORANGE, palette.glowOrange);
-  drawGlow(CELL_GLOW_WHITE, palette.glowNeutral);
+    drawStreak(CELL_AMBIENT, palette.ambient);
+    drawStreak(CELL_AMBIENT_ORANGE, palette.ambientOrange);
+    drawGlow(CELL_GLOW_ORANGE, palette.glowOrange);
+    drawGlow(CELL_GLOW_WHITE, palette.glowNeutral);
 
-  return surface.makeImageSnapshot();
+    return surface.makeImageSnapshot();
+  } finally {
+    surface.dispose();
+  }
+}
+
+/**
+ * Manages the pre-rendered sprite-sheet `SkImage` for `palette`. Disposes the
+ * previous snapshot on theme change and unmount; matching `palette` before
+ * returning ensures `<Atlas>` drops any reference to an outgoing image before
+ * cleanup disposes it.
+ */
+function useSpriteSheet(palette: Palette): SkImage | null {
+  const [entry, setEntry] = React.useState<{ palette: Palette; image: SkImage } | null>(null);
+  React.useEffect(() => {
+    const next = makeSpriteSheet(palette);
+    if (!next) {
+      setEntry(null);
+      return;
+    }
+    setEntry({ palette, image: next });
+    return () => {
+      next.dispose();
+    };
+  }, [palette]);
+  return entry?.palette === palette ? entry.image : null;
 }
 
 /**
@@ -203,20 +245,33 @@ function buildEdgePoints(width: number, height: number, markCenterY: number): nu
   const matrix = Skia.Matrix();
   matrix.translate((width - w) / 2, height * markCenterY - h / 2);
   matrix.scale(scale, scale);
-  const path = Skia.PathBuilder.MakeFromPath(symbol).transform(matrix).build();
-
-  const points: number[] = [];
+  const builder = Skia.PathBuilder.MakeFromPath(symbol);
+  const path = builder.transform(matrix).build();
   const iter = Skia.ContourMeasureIter(path, false, 1);
-  let contour = iter.next();
-  while (contour) {
-    const length = contour.length();
-    for (let d = 0; d < length; d += EDGE_SPACING) {
-      const [pos] = contour.getPosTan(d);
-      points.push(pos.x, pos.y);
+
+  try {
+    const points: number[] = [];
+    let contour = iter.next();
+    while (contour) {
+      try {
+        const length = contour.length();
+        for (let d = 0; d < length; d += EDGE_SPACING) {
+          const [pos] = contour.getPosTan(d);
+          points.push(pos.x, pos.y);
+        }
+      } finally {
+        contour.dispose();
+      }
+      contour = iter.next();
     }
-    contour = iter.next();
+    return points;
+  } finally {
+    iter.dispose();
+    path.dispose();
+    builder.dispose();
+    matrix.dispose();
+    symbol.dispose();
   }
-  return points;
 }
 
 function seedParticles(width: number, height: number, edgePoints: number[]): Particle[] {
@@ -277,7 +332,7 @@ function CurrentsField({
   palette: Palette;
   paused: boolean;
 }) {
-  const image = React.useMemo(() => makeSpriteSheet(palette), [palette]);
+  const image = useSpriteSheet(palette);
   const edgePoints = React.useMemo(
     () => buildEdgePoints(width, height, markCenterY),
     [width, height, markCenterY]
@@ -286,7 +341,15 @@ function CurrentsField({
     () => seedParticles(width, height, edgePoints),
     [width, height, edgePoints]
   );
-  const sprites = React.useMemo(() => buildSprites(seeded), [seeded]);
+  const [spriteState, setSpriteState] = React.useState<{ seeded: Particle[]; sprites: SkRect[] } | null>(null);
+  React.useEffect(() => {
+    const next = buildSprites(seeded);
+    setSpriteState({ seeded, sprites: next });
+    return () => {
+      for (const rect of next) (rect as { dispose?: () => void }).dispose?.();
+    };
+  }, [seeded]);
+  const sprites = spriteState?.seeded === seeded ? spriteState.sprites : null;
 
   // Elapsed animation time. Accumulates frame deltas instead of using time since
   // the first frame, so pausing freezes the field and resuming continues it
@@ -360,7 +423,7 @@ function CurrentsField({
     val.set(scos, ssin, p.x - (scos * a - ssin * a), p.y - (ssin * a + scos * a));
   });
 
-  if (!image) return null;
+  if (!image || !sprites) return null;
 
   return (
     <Canvas style={{ flex: 1 }}>
@@ -382,8 +445,14 @@ function StaticField({
   markCenterY: number;
   palette: Palette;
 }) {
-  const image = React.useMemo(() => makeSpriteSheet(palette), [palette]);
-  const { sprites, transforms } = React.useMemo(() => {
+  const image = useSpriteSheet(palette);
+  const [geometry, setGeometry] = React.useState<{
+    key: string;
+    sprites: SkRect[];
+    transforms: SkRSXform[];
+  } | null>(null);
+  const geoKey = `${width}:${height}:${markCenterY}`;
+  React.useEffect(() => {
     const points = buildEdgePoints(width, height, markCenterY);
     const s: SkRect[] = [];
     const t: SkRSXform[] = [];
@@ -393,15 +462,25 @@ function StaticField({
       s.push(Skia.XYWHRect(cell * CELL, 0, CELL, CELL));
       t.push(Skia.RSXform(GLOW_SCALE, 0, points[i] - half, points[i + 1] - half));
     }
-    return { sprites: s, transforms: t };
-  }, [width, height, markCenterY]);
+    setGeometry({ key: geoKey, sprites: s, transforms: t });
+    return () => {
+      for (const rect of s) (rect as { dispose?: () => void }).dispose?.();
+      for (const xform of t) xform.dispose();
+    };
+  }, [width, height, markCenterY, geoKey]);
+  const activeGeometry = geometry?.key === geoKey ? geometry : null;
 
-  if (!image) return null;
+  if (!image || !activeGeometry) return null;
 
   return (
     <Canvas style={{ flex: 1 }}>
       <Fill color={palette.ink} />
-      <Atlas image={image} sprites={sprites} transforms={transforms} blendMode={palette.blendMode} />
+      <Atlas
+        image={image}
+        sprites={activeGeometry.sprites}
+        transforms={activeGeometry.transforms}
+        blendMode={palette.blendMode}
+      />
     </Canvas>
   );
 }

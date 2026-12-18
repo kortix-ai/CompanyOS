@@ -12,6 +12,7 @@
 
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import {
+  Linking,
   View,
   Pressable,
   type TextInputSelectionChangeEvent,
@@ -22,7 +23,6 @@ import { Button } from '@/components/ui/button';
 import { useColorScheme } from 'nativewind';
 import {
   InfinityIcon,
-  StackIcon,
   XIcon,
   TerminalIcon,
 } from '@/lib/icons';
@@ -57,7 +57,9 @@ import { useRecoverPendingPick } from './useRecoverPendingPick';
 import { usePastedTiles } from './use-pasted-tiles';
 import { openPastedText } from '@/stores/pasted-text-store';
 import { useComposerDraft } from '@/lib/session/use-composer-draft';
-import { AttachSheet, type AttachSheetRef } from './AttachSheet';
+import { useConfirmDialog } from '@/components/kortix/confirm-dialog';
+import { ComposerAttachMenu } from './ComposerAttachMenu';
+import { useAttachmentPicker } from './useAttachmentPicker';
 import { SessionFilesSheet } from './SessionFilesSheet';
 import { useToolFilePreviewStore } from './tool/shared/navigation';
 
@@ -71,7 +73,6 @@ import { type SheetRef } from '@/components/kortix/sheet';
 import { AutoContinueSheet, useAutoContinue } from './autocontinue';
 import { Composer, COMPOSER_CONTROL_HIT_SLOP } from '@/components/kortix/composer';
 import { sessionFileMentionLabel, type SessionFile } from '@/lib/session/session-files';
-import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
 import { ModelPickerSheet } from './ModelPickerSheet';
 import { composerChip, type PickerOption } from '@/lib/session/composer-config';
 import { useLocalConfigStore } from '@/lib/session/local-config';
@@ -266,7 +267,6 @@ function SessionChatInputImpl({
 
   const auto = useAutoContinue(commands, onCommand);
   const [showAutoSheet, setShowAutoSheet] = useState(false);
-  const attachSheetRef = useRef<AttachSheetRef>(null);
   const filesSheetRef = useRef<SheetRef>(null);
 
   // ── File attachments ─────────────────────────────────────────────────────
@@ -506,18 +506,26 @@ function SessionChatInputImpl({
     const trackedMentions = mention.mentions.length > 0 ? [...mention.mentions] : undefined;
 
     if (plan === 'queue' && onEnqueue) {
-      // Keep the draft on a refused write; server acceptance is the durability boundary.
+      // Clear synchronously so characters typed while `onEnqueue` is in flight
+      // are never wiped on resolve; restore the unsent draft on failure only
+      // when the input is still empty.
+      const savedText = text;
+      const savedDraft = pastes.length > 0 ? outgoing : savedText;
+      inFlightTextRef.current = savedText;
+      textRef.current = '';
+      setText('');
+      pasted.clear();
+      mention.reset();
+      skill.reset();
       try {
-        inFlightTextRef.current = text;
         await onEnqueue(outgoing, options, trackedMentions);
         settleLeftSend(draftKey, true);
-        setText('');
-        pasted.clear();
-        mention.reset();
-        skill.reset();
       } catch {
         // The queue handler reports the refusal.
         settleLeftSend(draftKey, false);
+        if (textRef.current.length === 0) {
+          setText(savedDraft);
+        }
       } finally {
         inFlightTextRef.current = null;
       }
@@ -597,8 +605,8 @@ function SessionChatInputImpl({
     [variants, variant, onVariantSet],
   );
 
-  // `+` opens the Add sheet: Camera · Photos · Files, then Recent files. It only
-  // attaches; AutoContinue lives in the model sheet, under Thinking.
+  // `+` opens the native pull-down menu (Camera · Photos · Files, then Recent files).
+  // AutoContinue lives in the model sheet, under Thinking.
   const hasAutoContinue = auto.algorithms.length > 0;
   const autoContinueRow = useMemo(
     () =>
@@ -611,9 +619,32 @@ function SessionChatInputImpl({
         : undefined,
     [hasAutoContinue, auto.mode, auto.current],
   );
-  const handleAddPress = useCallback(() => {
-    attachSheetRef.current?.open();
+  const { confirm: confirmCamera, dialog: cameraDeniedDialog } = useConfirmDialog();
+  const showCameraDenied = useCallback(
+    () =>
+      confirmCamera({
+        title: 'Turn on camera access?',
+        description: 'Allow Camera for Kortix in Settings to take a photo.',
+        confirmLabel: 'Open Settings',
+        onConfirm: () => void Linking.openSettings(),
+      }),
+    [confirmCamera],
+  );
+  const openAttachSource = useAttachmentPicker(attachments.add, showCameraDenied, setPicking);
+  const openFilesSheet = useCallback(() => {
+    filesSheetRef.current?.open();
   }, []);
+  const attachControl = useMemo(
+    () => (
+      <ComposerAttachMenu
+        onPickSource={openAttachSource}
+        onRecentFiles={openFilesSheet}
+        disabled={disabled || waiting}
+        accessibilityLabel="Add"
+      />
+    ),
+    [openAttachSource, openFilesSheet, disabled, waiting],
+  );
   const openAutoSheet = useCallback(() => setShowAutoSheet(true), []);
   const closeAutoSheet = useCallback(() => setShowAutoSheet(false), []);
   const handleClearStagedCommand = useCallback(() => {
@@ -622,19 +653,6 @@ function SessionChatInputImpl({
   }, []);
   const handleRemoveAttachment = attachments.remove;
   const handleRemovePaste = pasted.remove;
-  // One element for the whole mount: the memoized Add sheet skips keystrokes.
-  const attachSheetExtras = useMemo(
-    () => (
-      <SettingsGroup>
-        <SettingsRow
-          icon={StackIcon}
-          label="Recent files"
-          onPress={() => attachSheetRef.current?.closeThen(() => filesSheetRef.current?.open())}
-        />
-      </SettingsGroup>
-    ),
-    [],
-  );
 
   const { addFileMention } = mention;
   const handleSelectSessionFile = useCallback(
@@ -772,8 +790,7 @@ function SessionChatInputImpl({
             header={cardHeader}
             attachments={attachments.files}
             attachmentUploads={attachments.uploads}
-            onAttach={handleAddPress}
-            attachLabel="Add"
+            attachControl={attachControl}
             onRemoveAttachment={handleRemoveAttachment}
             pastes={pasted.pastes}
             onRemovePaste={handleRemovePaste}
@@ -785,10 +802,7 @@ function SessionChatInputImpl({
         </View>
       </View>
 
-      {/* Add sheet — Camera · Photos · Files, then Recent files. */}
-      <AttachSheet ref={attachSheetRef} onPick={attachments.add} onPreparingChange={setPicking}>
-        {attachSheetExtras}
-      </AttachSheet>
+      {cameraDeniedDialog}
 
       {/* Recent files — the files this session produced; a row previews the file, "Add to chat" mentions it. */}
       <SessionFilesSheet

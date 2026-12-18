@@ -75,23 +75,63 @@ export interface NativeMenuSection {
   items: (NativeMenuAction | NativeSubmenu)[];
 }
 
-export type NativeMenuItem = NativeMenuAction | NativeSubmenu | NativeMenuSection;
+/** A standalone menu divider between adjacent items. */
+export interface NativeMenuDivider {
+  kind: 'divider';
+}
+
+export type NativeMenuItem = NativeMenuAction | NativeSubmenu | NativeMenuSection | NativeMenuDivider;
+
+/** Minimum Apple HIG touch target dimension in pt. */
+const MIN_HIT_TARGET_PT = 44;
+
+export interface NativeMenuButtonProps {
+  /** The glyph on the button. */
+  systemImage: SFSymbol;
+  accessibilityLabel: string;
+  /** Flat items (may include `section` groups or `divider` markers). */
+  items?: NativeMenuItem[];
+  /** Grouped sections rendered as SwiftUI `Section`s with native dividers between them. */
+  sections?: NativeMenuItem[][];
+  /** SwiftUI `menuOrder` modifier (`'fixed'` keeps top-to-bottom order when opening upward). */
+  menuOrder?: 'fixed' | 'priority';
+  /** Visual diameter of the control in pt (default `HEADER_BUTTON_PT`). Hit target stays >= 44pt. */
+  size?: number;
+  /** SF Symbol glyph size in pt (default `19`). */
+  iconSize?: number;
+  /** Optional circular background hex (`#rrggbb` or `#rrggbbaa`) drawn behind the glyph. */
+  circleFillHex?: string;
+  disabled?: boolean;
+}
 
 export function NativeMenuButton({
   systemImage,
   accessibilityLabel,
   items,
-}: {
-  /** The glyph on the button. */
-  systemImage: SFSymbol;
-  accessibilityLabel: string;
-  items: NativeMenuItem[];
-}) {
+  sections,
+  menuOrder: menuOrderProp,
+  size = HEADER_BUTTON_PT,
+  iconSize = 19,
+  circleFillHex,
+  disabled: isDisabled = false,
+}: NativeMenuButtonProps) {
   const { colorScheme } = useColorScheme();
   if (!swiftUI) return null;
-  const { Host, Menu, Button, Image, Section, Label, Text } = swiftUI.ui;
-  const { frame, contentShape, shapes, disabled, accessibilityLabel: a11yLabel, foregroundStyle } = swiftUI.modifiers;
+  const { Host, Menu, Button, Image, Section, Divider, Label, Text } = swiftUI.ui;
+  const {
+    frame,
+    contentShape,
+    shapes,
+    disabled,
+    accessibilityLabel: a11yLabel,
+    foregroundStyle,
+    background,
+    menuOrder,
+    opacity,
+  } = swiftUI.modifiers;
   const ink = colorScheme === 'dark' ? 'white' : 'black';
+  const hitSize = Math.max(size, MIN_HIT_TARGET_PT);
+  const hitOverflow = (hitSize - size) / 2;
 
   const action = (item: NativeMenuAction, key: string) => {
     const icon = item.checked ? 'checkmark' : item.systemImage;
@@ -124,30 +164,53 @@ export function NativeMenuButton({
       action(item, `a${key}`)
     );
 
+  const renderItem = (item: NativeMenuItem, key: string): React.ReactNode => {
+    if ('kind' in item) {
+      return <Divider key={`d${key}`} />;
+    }
+    if (item.type === 'section') {
+      return <Section key={`s${key}`}>{item.items.map((child, j) => entry(child, `s${key}-${j}`))}</Section>;
+    }
+    return entry(item, key);
+  };
+
+  const menuModifiers = [
+    ...(menuOrderProp ? [menuOrder(menuOrderProp)] : []),
+    ...(isDisabled ? [disabled(true)] : []),
+  ];
+
+  // Never use `buttonStyle('glass')` inside `<Host>`: SwiftUI clips glass
+  // shadow into a square halo. A plain circular fill keeps native press dimming
+  // and anchors the Liquid Glass pull-down menu cleanly.
+  const labelModifiers = [
+    foregroundStyle(ink),
+    frame({ width: size, height: size }),
+    ...(circleFillHex ? [background(circleFillHex, shapes.circle())] : []),
+    ...(hitSize > size ? [frame({ width: hitSize, height: hitSize })] : []),
+    // The whole >=44pt box takes the tap, not only the glyph.
+    contentShape(shapes.rectangle()),
+    ...(isDisabled ? [opacity(0.5)] : []),
+    a11yLabel(accessibilityLabel),
+  ];
+
   return (
-    <View style={{ width: HEADER_BUTTON_PT, height: HEADER_BUTTON_PT }}>
-      <Host style={{ width: HEADER_BUTTON_PT, height: HEADER_BUTTON_PT }} colorScheme={colorScheme === 'dark' ? 'dark' : 'light'}>
+    <View
+      style={
+        hitOverflow > 0
+          ? { width: hitSize, height: hitSize, margin: -hitOverflow }
+          : { width: hitSize, height: hitSize }
+      }>
+      <Host style={{ width: hitSize, height: hitSize }} colorScheme={colorScheme === 'dark' ? 'dark' : 'light'}>
         <Menu
-          label={
-            <Image
-              systemName={systemImage}
-              size={19}
-              modifiers={[
-                frame({ width: HEADER_BUTTON_PT, height: HEADER_BUTTON_PT }),
-                // The whole 44pt box takes the tap, not only the glyph.
-                contentShape(shapes.rectangle()),
-                foregroundStyle(ink),
-                a11yLabel(accessibilityLabel),
-              ]}
-            />
-          }>
-          {items.map((item, i) =>
-            item.type === 'section' ? (
-              <Section key={`s${i}`}>{item.items.map((child, j) => entry(child, `s${i}-${j}`))}</Section>
-            ) : (
-              entry(item, `${i}`)
-            )
-          )}
+          modifiers={menuModifiers.length > 0 ? menuModifiers : undefined}
+          label={<Image systemName={systemImage} size={iconSize} modifiers={labelModifiers} />}>
+          {sections
+            ? sections
+                .filter((group) => group.length > 0)
+                .map((group, i) => (
+                  <Section key={`g${i}`}>{group.map((item, j) => renderItem(item, `g${i}-${j}`))}</Section>
+                ))
+            : (items ?? []).map((item, i) => renderItem(item, `${i}`))}
         </Menu>
       </Host>
     </View>

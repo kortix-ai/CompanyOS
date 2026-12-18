@@ -139,9 +139,9 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
   const pickedSet = new Set(picked);
 
   return (
-    <View className={fill ? 'flex-1 px-3 pb-2' : 'px-3 pb-2 pt-1'}>
+    <View className={fill ? 'flex-1 px-4 pb-2' : 'px-4 pb-2 pt-1'}>
       <View
-        className={`rounded-3xl border border-border bg-background pb-3 pt-2 shadow-sm shadow-black/5${fill ? ' flex-1' : ''}`}
+        className={`rounded-3xl border border-border bg-background pb-3 pt-2${fill ? ' flex-1' : ''}`}
       >
         {/* Pager on the left, dismiss on the right. No hit slop: neighbours'
             slops overlap and steal taps. */}

@@ -22,6 +22,7 @@
 
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useState, type ComponentProps } from 'react';
 import {
+  Platform,
   StyleSheet,
   View,
   type LayoutChangeEvent,
@@ -60,6 +61,9 @@ const SHIMMER_BASE = {
   light: 'hsl(240 5% 64.9%)', // hex-allowlist: web text-shimmer `#a1a1aa` (zinc-400) = hsl(240 5% 64.9%)
   dark: 'hsl(240 3.8% 46.1%)', // hex-allowlist: web text-shimmer `#71717a` (zinc-500) = hsl(240 3.8% 46.1%)
 } as const;
+
+/** Lower bound for the Android UI-thread opacity pulse (matches base/highlight contrast). */
+const ANDROID_PULSE_MIN_OPACITY = 0.45;
 
 type TextShimmerTone = 'default' | 'muted';
 
@@ -119,19 +123,21 @@ export const TextShimmer = memo(function TextShimmer({
   spread = SHIMMER.spreadPerChar,
   containerStyle,
 }: TextShimmerProps) {
+  const isAndroid = Platform.OS === 'android';
   const { colorScheme } = useColorScheme();
   const { base, highlight } = useMemo(() => shimmerColors(tone, colorScheme === 'dark'), [tone, colorScheme]);
   const toolMotion = useContext(ToolMotionContext);
   const loopMotion = useContext(LoopMotionContext);
   const reduceMotion = useReducedMotion();
   // All hooks run every render: a mounted label's contexts flip when a turn
-  // ends or a segment is appended. With motion off the sweep never starts.
+  // ends or a segment is appended. With motion off the sweep/pulse never starts.
   const motionOn = toolMotion && loopMotion && !reduceMotion;
   const band = shimmerSpread(children, spread);
 
   const [measured, setMeasured] = useState(false);
   const width = useSharedValue(0);
   const progress = useSharedValue(0);
+  const pulseOpacity = useSharedValue(1);
 
   const onLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -142,7 +148,31 @@ export const TextShimmer = memo(function TextShimmer({
   );
 
   useEffect(() => {
-    if (!motionOn) return;
+    if (!motionOn) {
+      if (isAndroid) {
+        cancelAnimation(pulseOpacity);
+        pulseOpacity.value = 1;
+      }
+      return;
+    }
+    if (isAndroid) {
+      // Android avoids RNCMaskedView offscreen bitmap + PorterDuff.DST_IN every
+      // frame during streaming; a UI-thread opacity pulse stays silky at 60/120fps.
+      const halfMs = Math.max(400, Math.round((duration * 1000) / 2));
+      pulseOpacity.value = 1;
+      pulseOpacity.value = withRepeat(
+        withSequence(
+          withTiming(ANDROID_PULSE_MIN_OPACITY, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
+          withTiming(1, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
+        ),
+        -1,
+        false,
+      );
+      return () => {
+        cancelAnimation(pulseOpacity);
+        pulseOpacity.value = 1;
+      };
+    }
     const sweepMs = duration * 1000;
     progress.value = withRepeat(
       withSequence(
@@ -155,11 +185,28 @@ export const TextShimmer = memo(function TextShimmer({
       false,
     );
     return () => cancelAnimation(progress);
-  }, [duration, progress, motionOn]);
+  }, [duration, isAndroid, motionOn, progress, pulseOpacity]);
 
   const bandStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: shimmerBandCenter(progress.value, width.value) - band }],
   }));
+  const pulseStyle = useAnimatedStyle(() => ({
+    opacity: pulseOpacity.value,
+  }));
+
+  if (isAndroid) {
+    return (
+      <Animated.View style={[styles.container, containerStyle, motionOn ? pulseStyle : undefined]}>
+        <Text
+          variant={variant}
+          style={[style, { color: motionOn ? highlight : base }]}
+          numberOfLines={numberOfLines}
+        >
+          {children}
+        </Text>
+      </Animated.View>
+    );
+  }
 
   const animate = motionOn && measured;
 

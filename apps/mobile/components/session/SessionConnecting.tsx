@@ -36,7 +36,7 @@
  */
 
 import React from 'react';
-import { FlatList, ScrollView, View } from 'react-native';
+import { FlatList, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   sessionLogTurns,
@@ -60,6 +60,7 @@ import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-m
 import { SessionTurn } from '@/components/session/SessionTurn';
 import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
 import { ToolFilePreviewHost, useToolFilePreviewStore } from '@/components/session/tool/shared/navigation';
+import { ConnectorHandoffContext } from '@/components/session/tool/shared/connector-handoff-context';
 import { turnTopGap } from '@/lib/session/auto-scroll';
 import { THEME } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
@@ -93,6 +94,7 @@ export function SessionConnecting({
   imageStep = null,
   onCancel,
   onRestart,
+  canManageLifecycle = true,
   restarting,
   showStatus = true,
   thread,
@@ -112,6 +114,8 @@ export function SessionConnecting({
   /** Leaves the failed start and returns to project home. */
   onCancel: () => void;
   onRestart?: () => void;
+  /** Whether the current viewer may restart/recover the session (`can_manage_lifecycle !== false`). */
+  canManageLifecycle?: boolean;
   restarting?: boolean;
   /**
    * Draw the inline status. Hidden while the project drawer covers the view.
@@ -150,11 +154,13 @@ export function SessionConnecting({
     return (
       <SavedThread
         turns={turns}
+        projectId={projectId}
         sessionId={sessionId}
         imageStep={imageStep}
         error={error}
         onCancel={onCancel}
         onRestart={onRestart}
+        canManageLifecycle={canManageLifecycle}
         restarting={restarting}
         participants={participants}
         messageAuthors={messageAuthors}
@@ -221,7 +227,14 @@ export function SessionConnecting({
         ) : null}
         {error ? (
           <View style={{ flex: 1 }} className="justify-center">
-            <ConnectErrorState error={error} onCancel={onCancel} onRestart={onRestart} restarting={restarting} sessionId={sessionId} />
+            <ConnectErrorState
+              error={error}
+              onCancel={onCancel}
+              onRestart={onRestart}
+              canManageLifecycle={canManageLifecycle}
+              restarting={restarting}
+              sessionId={sessionId}
+            />
           </View>
         ) : showStatus && !imageStep ? (
           <View className="pt-4" accessibilityLiveRegion="polite">
@@ -323,16 +336,19 @@ export function ImageStatus({ step }: { step: SessionImageStep }) {
  */
 function SavedThread({
   turns,
+  projectId,
   sessionId,
   imageStep,
   error,
   onCancel,
   onRestart,
+  canManageLifecycle = true,
   restarting,
   participants,
   messageAuthors,
 }: {
   turns: SessionLogTurn[];
+  projectId?: string;
   imageStep?: SessionImageStep | null;
   participants?: SessionParticipants;
   messageAuthors?: SessionMessageAuthors;
@@ -340,13 +356,36 @@ function SavedThread({
   error?: SessionConnectError | null;
   onCancel: () => void;
   onRestart?: () => void;
+  canManageLifecycle?: boolean;
   restarting?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const handoffValue = React.useMemo(
+    () => ({ projectId: projectId ?? null, requestConnect: noop }),
+    [projectId],
+  );
   const scrollRef = React.useRef<FlatList<SessionLogTurn>>(null);
+  // Only auto-scroll on content size changes while the reader stays at the
+  // bottom: dragging up to read earlier messages must never snap back down.
+  const followRef = React.useRef(true);
   const viewerId = participants?.participants.find((person) => person.is_viewer)?.user_id;
   // The floating composer area's height: the newest turn rests above it.
   const [bottomHeight, setBottomHeight] = React.useState(0);
+  const handleScrollBeginDrag = React.useCallback(() => {
+    followRef.current = false;
+  }, []);
+  const handleScrollSettle = React.useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
+    if (distanceFromBottom <= 24) {
+      followRef.current = true;
+    }
+  }, []);
+  const handleContentSizeChange = React.useCallback(() => {
+    if (followRef.current) {
+      scrollRef.current?.scrollToEnd({ animated: false });
+    }
+  }, []);
   const renderTurn = React.useCallback(
     ({ item: turn, index }: { item: SessionLogTurn; index: number }) => {
       const gap = turnTopGap({ index, working: false, pending: false, previousPending: false });
@@ -370,34 +409,46 @@ function SavedThread({
   // (`turnTopGap`), and attachment tiles / file mentions opening the Recent
   // files sheet (`ToolFilePreviewHost`).
   return (
-    <View style={{ flex: 1 }} className="bg-background">
-      <FlatList
-        ref={scrollRef}
-        data={turns}
-        keyExtractor={savedTurnKey}
-        renderItem={renderTurn}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingTop: insets.top + FLOATING_MENU_CLEARANCE, paddingBottom: bottomHeight + 12 }}
-        onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
-      />
+    <ConnectorHandoffContext.Provider value={handoffValue}>
+      <View style={{ flex: 1 }} className="bg-background">
+        <FlatList
+          ref={scrollRef}
+          data={turns}
+          keyExtractor={savedTurnKey}
+          renderItem={renderTurn}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingTop: insets.top + FLOATING_MENU_CLEARANCE, paddingBottom: bottomHeight + 12 }}
+          onScrollBeginDrag={handleScrollBeginDrag}
+          onScrollEndDrag={handleScrollSettle}
+          onMomentumScrollEnd={handleScrollSettle}
+          onContentSizeChange={handleContentSizeChange}
+        />
 
-      <FloatingComposerArea onHeight={setBottomHeight}>
-        {error ? (
-          <View className="px-4 pb-3 pt-1">
-            <ConnectErrorState error={error} onCancel={onCancel} onRestart={onRestart} restarting={restarting} sessionId={sessionId} />
-          </View>
-        ) : (
-          <>
-            {imageStep ? <ImageStatus step={imageStep} /> : null}
+        <FloatingComposerArea onHeight={setBottomHeight}>
+          {error ? (
             <View className="px-4 pb-3 pt-1">
-              <WakingComposer />
+              <ConnectErrorState
+                error={error}
+                onCancel={onCancel}
+                onRestart={onRestart}
+                canManageLifecycle={canManageLifecycle}
+                restarting={restarting}
+                sessionId={sessionId}
+              />
             </View>
-          </>
-        )}
-      </FloatingComposerArea>
+          ) : (
+            <>
+              {imageStep ? <ImageStatus step={imageStep} /> : null}
+              <View className="px-4 pb-3 pt-1">
+                <WakingComposer />
+              </View>
+            </>
+          )}
+        </FloatingComposerArea>
 
-      <ToolFilePreviewHost />
-    </View>
+        <ToolFilePreviewHost />
+      </View>
+    </ConnectorHandoffContext.Provider>
   );
 }
 
@@ -420,12 +471,14 @@ function ConnectErrorState({
   error,
   onCancel,
   onRestart,
+  canManageLifecycle = true,
   restarting,
   sessionId,
 }: {
   error: SessionConnectError;
   onCancel: () => void;
   onRestart?: () => void;
+  canManageLifecycle?: boolean;
   restarting?: boolean;
   /** Picks the restart glyph: the same dot matrix this session shows while it works. */
   sessionId?: string;
@@ -433,22 +486,32 @@ function ConnectErrorState({
   const { colorScheme } = useColorScheme();
   // The glyph draws on the `default` pill: its foreground, not the muted dots.
   const onPrimary = THEME[colorScheme === 'dark' ? 'dark' : 'light'].primaryForeground;
+  const showRestart = Boolean(onRestart) && canManageLifecycle !== false;
   return (
     <View className={COMPOSER_CARD_CLASS} style={{ gap: 12 }}>
       <View className="gap-1 px-2 pt-1">
-        <Text className="text-[15px] font-roobert-medium text-foreground">{error.title}</Text>
-        <Text className="text-[13px] leading-5 text-muted-foreground">{error.message}</Text>
+        <Text className="font-roobert-medium">{error.title}</Text>
+        <Text variant="muted" className="leading-5">
+          {error.message}
+        </Text>
       </View>
       {error.detail ? (
         <View className="w-full rounded-2xl border border-border bg-muted/40 px-3 py-2">
-          <Text className="font-mono text-[12px] leading-5 text-muted-foreground">{error.detail}</Text>
+          <Text variant="code" className="leading-5 text-muted-foreground">
+            {error.detail}
+          </Text>
         </View>
+      ) : null}
+      {!showRestart && canManageLifecycle === false ? (
+        <Text variant="muted" className="px-2 leading-5">
+          Only the session owner or a workspace manager can restart this session.
+        </Text>
       ) : null}
       <View className="flex-row gap-2">
         <Button variant="secondary" onPress={onCancel} className="flex-1 rounded-full">
           <Text>Back to workspace</Text>
         </Button>
-        {onRestart ? (
+        {showRestart ? (
           <Button variant="default" onPress={onRestart} disabled={restarting} className="flex-1 rounded-full">
             {/* Restarting: the session's dot matrix in place of the icon, inside
                 the disabled pill, never a second loader (Jay, 2026-10-02). */}

@@ -63,6 +63,14 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/ui/text': { Text: host('Text') },
   '@/components/ui/button': { Button: host('Button') },
   '@/components/kortix/kortix-loader': { KortixLoader: host('Loader') },
+  '@/components/kortix/pinned-bar': { PinnedBar: host('PinnedBar'), usePinnedBarInset: () => 0 },
+  '@/components/kortix/liquid-glass': {
+    GlassButtons: host('GlassButtons'),
+    GlassGroup: host('GlassGroup'),
+    LiquidGlass: host('LiquidGlass'),
+    LIQUID_GLASS_AVAILABLE: false,
+    useLiquidGlassAvailable: () => false,
+  },
   './DrawerNavRows': { NavPill: (props: any) => { navPills.push(props); return null; } },
   '@/components/session/SessionStatusMark': { SessionStatusMark: () => { renders.mark++; return null; } },
   '@/components/session/SessionTreeParts': {
@@ -90,7 +98,10 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/session/use-refetch-on-open': { useRefetchOnOpen: () => {} },
   '@/lib/utils/index': { cn: (...classes: unknown[]) => classes.filter(Boolean).join(' ') },
   '@/lib/utils/theme': {
-    THEME: { light: { mutedForeground: 'm', foreground: 'f', chromeBackground: 'c' }, dark: { mutedForeground: 'm', foreground: 'f', chromeBackground: 'c' } },
+    THEME: {
+      light: { mutedForeground: 'm', foreground: 'f', chromeBackground: 'c', primary: 'p' },
+      dark: { mutedForeground: 'm', foreground: 'f', chromeBackground: 'c', primary: 'p' },
+    },
     withAlpha: (color: string) => color,
   },
   '@/lib/ui/font-scale': { BUTTON_LABEL_MAX_FONT_SCALE: { sm: 1, lg: 1 }, maxFontScaleForBox: () => 1 },
@@ -241,7 +252,7 @@ describe('ProjectLeftDrawer renders', () => {
     const menus = tree.root.findAll((node: any) => node.type === 'NativeContextMenu');
     expect(menus.length).toBeGreaterThan(0);
     expect(menus[0].props.actions).toBe(nativeActions);
-    expect(menus[0].props.previewCornerRadius).toBe(12);
+    expect(menus[0].props.previewCornerRadius).toBe(14);
     // VoiceOver cannot long-press the menu open: its actions are the row's
     // named actions, and a double tap (`activate`) still opens the session.
     const s1 = rowFor('s-1');
@@ -348,11 +359,17 @@ describe('ProjectLeftDrawer renders', () => {
     expect(selected[0]).toStartWith('Child 6, sub-session of ');
   });
 
-  test('the nav pills are Search, Files, Library and Review: Notifications is the home bell', async () => {
+  test('the nav pills are Files, Library and Review, while Search and New session sit in the bottom bar', async () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title', 'Review']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files', 'library.title', 'Review']);
+    expect(
+      tree.root.findAll((node: any) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Search')
+    ).toHaveLength(1);
+    expect(
+      tree.root.findAll((node: any) => node.type === 'Button' && node.props.accessibilityLabel === 'New session')
+    ).toHaveLength(1);
   });
 
   test('a plain member sees neither Review nor Library; an existing App brings Library back', async () => {
@@ -360,14 +377,14 @@ describe('ProjectLeftDrawer renders', () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files']);
     appCount = 1;
     navPills = [];
     await act(async () => {
       tree.unmount();
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files', 'library.title']);
   });
 
   test('Library follows Files when the project stores a Drive and the caller may read artifacts', async () => {
@@ -375,7 +392,7 @@ describe('ProjectLeftDrawer renders', () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title', 'Review']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files', 'library.title', 'Review']);
   });
 
   test('no Drive, or no read leaf, and no App hides Library', async () => {
@@ -423,6 +440,13 @@ describe('ProjectLeftDrawer closes before it navigates', () => {
     for (const callback of pending) callback();
   };
   const press = async (label: string) => {
+    if (label === 'Search') {
+      const searchPill = tree.root.find(
+        (node: any) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Search'
+      );
+      await act(async () => searchPill.props.onPress());
+      return;
+    }
     const pill = navPills.filter((props) => props.label === label).at(-1);
     if (!pill) throw new Error(`no ${label} pill`);
     await act(async () => pill.onPress());

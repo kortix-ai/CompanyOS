@@ -58,10 +58,23 @@ export function HeldMessageCard({ message, pending, onApprove, onDeny }: HeldMes
           <Text numberOfLines={1} style={[TURN_TYPE.xs, { flex: 1, color: palette.mutedForeground }]}>
             Needs your approval · expires after 5 minutes
           </Text>
-          <Button variant="secondary" size="sm" disabled={pending !== null} onPress={onDeny} accessibilityLabel={`Deny the message from ${from}`}>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="rounded-full"
+            disabled={pending !== null}
+            onPress={onDeny}
+            accessibilityLabel={`Deny the message from ${from}`}
+          >
             <Text>Deny</Text>
           </Button>
-          <Button size="sm" disabled={pending !== null} onPress={onApprove} accessibilityLabel={`Approve the message from ${from}`}>
+          <Button
+            size="sm"
+            className="rounded-full"
+            disabled={pending !== null}
+            onPress={onApprove}
+            accessibilityLabel={`Approve the message from ${from}`}
+          >
             <Text>Approve</Text>
           </Button>
         </View>

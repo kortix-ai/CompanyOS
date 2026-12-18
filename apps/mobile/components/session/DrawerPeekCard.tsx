@@ -26,7 +26,7 @@
  * and closes the drawer on a tap on the peek strip.
  */
 import * as React from 'react';
-import { Platform, StyleSheet } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useDrawerProgress } from 'react-native-drawer-layout';
 import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { useColorScheme } from 'nativewind';
@@ -36,7 +36,42 @@ import { THEME, withAlpha } from '@/lib/utils/theme';
 
 const RADIUS = Platform.OS === 'ios' ? PEEK_CARD_RADIUS.ios : PEEK_CARD_RADIUS.android;
 
-export function DrawerPeekCard({ children }: { children: React.ReactNode }) {
+/**
+ * Android drawer wrapper: avoids toggling full-screen `boxShadow` and rounded
+ * `overflow: 'hidden'` clipping on the live `Stack` (which causes a frame-1
+ * GPU/RenderNode hitch on open/close). Renders a clean left hairline edge and
+ * smooth UI-thread scrim veil instead.
+ */
+function AndroidDrawerPeekCard({ children }: { children: React.ReactNode }) {
+  const progress = useDrawerProgress();
+  const { colorScheme } = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const surface = isDark ? THEME.dark.background : THEME.light.background;
+  const edge = isDark ? THEME.dark.border : THEME.light.border;
+
+  const veilStyle = useAnimatedStyle(() => ({
+    opacity: peekCardFrame(progress.value, 0).veil,
+  }));
+  const edgeStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, progress.value * 4),
+  }));
+
+  return (
+    <View style={[styles.androidCard, { backgroundColor: surface }]}>
+      {children}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { backgroundColor: surface }, veilStyle]}
+      />
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.androidEdge, { backgroundColor: edge }, edgeStyle]}
+      />
+    </View>
+  );
+}
+
+function IosDrawerPeekCard({ children }: { children: React.ReactNode }) {
   const progress = useDrawerProgress();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -77,10 +112,17 @@ export function DrawerPeekCard({ children }: { children: React.ReactNode }) {
   );
 }
 
+export function DrawerPeekCard({ children }: { children: React.ReactNode }) {
+  if (Platform.OS === 'android') return <AndroidDrawerPeekCard>{children}</AndroidDrawerPeekCard>;
+  return <IosDrawerPeekCard>{children}</IosDrawerPeekCard>;
+}
+
 const styles = StyleSheet.create({
   // No fill: the corners outside the clip show the sidebar surface.
   card: { flex: 1, borderRadius: RADIUS },
   clip: { flex: 1, overflow: 'hidden' },
+  androidCard: { flex: 1 },
+  androidEdge: { position: 'absolute', top: 0, bottom: 0, left: 0, width: StyleSheet.hairlineWidth },
   sidebar: { flex: 1 },
   // hex-allowlist: pure black (#000), a dim not a colour; its alpha is SIDEBAR_DIM.
   dim: { backgroundColor: '#000' },

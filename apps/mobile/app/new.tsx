@@ -30,7 +30,7 @@
  */
 
 import * as React from 'react';
-import { AppState, View } from 'react-native';
+import { AppState, ScrollView, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -161,7 +161,14 @@ export default function NewProjectScreen() {
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <View className="flex-1 bg-background px-6" style={{ paddingBottom: insets.bottom + 16 }}>
+      <ScrollView
+        className="flex-1 bg-background"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingHorizontal: 24,
+          paddingBottom: insets.bottom + 16,
+        }}>
         {signOutRow}
 
         {/* Groups by space (better-layout): 32pt between the recovery row, the
@@ -170,7 +177,7 @@ export default function NewProjectScreen() {
         <View className="flex-1 pb-10">
           {/* The home hero (tilt-following dither), centred in the free
               space above the copy. */}
-          <View className="flex-1 items-center justify-center">
+          <View className="flex-1 items-center justify-center" style={{ minHeight: 140 }}>
             <ProjectHero />
           </View>
 
@@ -236,7 +243,7 @@ export default function NewProjectScreen() {
             })}
           </Text>
         ) : null}
-      </View>
+      </ScrollView>
     </>
   );
 }

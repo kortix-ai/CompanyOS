@@ -78,6 +78,8 @@ function markRead(ids: string[], queryClient: QueryClient) {
 
 /** A Yes/No tap that arrived while auth was still loading: answered on sign-in. */
 let pendingAnswer: PushAnswer | null = null;
+/** Notification ids tapped while auth was still loading: marked read once signed in. */
+let pendingReadIds: string[] = [];
 
 /** Post the tapped option to the ask, then refetch the asks. A failure opens the thread to answer there. */
 function sendAnswer(answer: PushAnswer, queryClient: QueryClient) {
@@ -119,7 +121,10 @@ function handleResponse(
   }
   const data = parsePushData(raw);
   if (!data) return;
-  if (data.notificationId) markRead([data.notificationId], queryClient);
+  if (data.notificationId) {
+    if (signedIn.current) markRead([data.notificationId], queryClient);
+    else pendingReadIds.push(data.notificationId);
+  }
   usePushStore.getState().requestOpen(data.projectId, data.sessionId);
 }
 
@@ -198,14 +203,22 @@ export function PushNotificationsBridge() {
     if (!signedOut) return;
     usePushStore.setState({ pendingOpen: null });
     pendingAnswer = null;
+    pendingReadIds = [];
   }, [signedOut]);
 
-  // A Yes/No tap that cold-started the app: answer it once signed in.
+  // A Yes/No tap or inbox read queued during cold start: flush once signed in.
   useEffect(() => {
-    if (!signedIn || !pendingAnswer) return;
-    const answer = pendingAnswer;
-    pendingAnswer = null;
-    sendAnswer(answer, queryClient);
+    if (!signedIn) return;
+    if (pendingAnswer) {
+      const answer = pendingAnswer;
+      pendingAnswer = null;
+      sendAnswer(answer, queryClient);
+    }
+    if (pendingReadIds.length > 0) {
+      const ids = pendingReadIds;
+      pendingReadIds = [];
+      markRead(ids, queryClient);
+    }
   }, [signedIn, queryClient]);
 
   // Channels, handler, and the tap and arrival listeners. The last response
@@ -329,7 +342,6 @@ export function PushNotificationsBridge() {
       targetProjectId: pendingOpen.projectId,
     });
     if (move === 'wait') return;
-    usePushStore.getState().markOpenNavigated();
     try {
       if (move === 'replace-project') {
         // A root-stack replace: router.replace cannot leave one `projects/[id]`
@@ -338,6 +350,7 @@ export function PushNotificationsBridge() {
       } else if (move === 'replace') {
         router.replace(projectHref(pendingOpen.projectId));
       }
+      usePushStore.getState().markOpenNavigated();
     } catch (error) {
       log.warn('[PUSH] Could not open the tapped session:', error);
     }

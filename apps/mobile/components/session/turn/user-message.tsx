@@ -96,6 +96,18 @@ import {
 import { useToast } from '@/components/kortix/toast-provider';
 import { NativeContextMenu, type NativeContextMenuAction } from '@/modules/kortix-context-menu';
 
+// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
+// test harnesses that stub `react-native-reanimated` without it still link.
+const useSafeReducedMotion: () => boolean = (() => {
+  try {
+    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
+    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
+  } catch {
+    // Minimal test stub without react-native-reanimated.
+  }
+  return () => false;
+})();
+
 // ─── Values (web → rendered px) ──────────────────────────────────────────────
 
 /** Shared by the sent/pending bubble, its full-message sheet and the editor. */
@@ -410,13 +422,17 @@ function UserMessageImpl({
   }, [agentNotice, message.blocks]);
 
   // Queued dim: `duration-slow transition-opacity` + `opacity-50`.
+  const reduceMotion = useSafeReducedMotion();
   const dim = useSharedValue(queueState ? 0.5 : 1);
   useEffect(() => {
-    dim.value = withTiming(queueState ? 0.5 : 1, {
-      duration: MOTION.duration.slow,
-      easing: Easing.bezier(...MOTION.easing.default),
-    });
-  }, [queueState, dim]);
+    const target = queueState ? 0.5 : 1;
+    dim.value = reduceMotion
+      ? target
+      : withTiming(target, {
+          duration: MOTION.duration.slow,
+          easing: Easing.bezier(...MOTION.easing.default),
+        });
+  }, [queueState, dim, reduceMotion]);
   const dimStyle = useAnimatedStyle(() => ({ opacity: dim.value }));
 
   const statusLabel = queueState ? queuedPromptStatusLabel(queueState) : null;

@@ -24,6 +24,18 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
+// test harnesses that stub `react-native-reanimated` without it still link.
+const useSafeReducedMotion: () => boolean = (() => {
+  try {
+    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
+    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
+  } catch {
+    // Minimal test stub without react-native-reanimated.
+  }
+  return () => false;
+})();
+
 // ─── Disclosure body ─────────────────────────────────────────────────────────
 
 /**
@@ -59,6 +71,8 @@ export function DisclosureContent({
   // open animation lands — nested opens, streamed steps, and markdown re-layout
   // grow it without waiting on a JS round trip. Content height is re-measured on
   // every layout, so a close always starts from the current height.
+  const reduceMotion = useSafeReducedMotion();
+  const isStill = still || reduceMotion;
   const [mounted, setMounted] = useState(open);
   const [prevOpen, setPrevOpen] = useState(open);
   const progress = useSharedValue(open ? 1 : 0);
@@ -82,7 +96,7 @@ export function DisclosureContent({
       firstRun.current = false;
       return;
     }
-    if (still) {
+    if (isStill) {
       progress.value = open ? 1 : 0;
       if (!open) unmountIfClosed();
       return;
@@ -93,7 +107,7 @@ export function DisclosureContent({
     });
     // `timing` is read when `open` changes; a new object per render must not restart the motion.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, progress, unmountIfClosed, still]);
+  }, [open, progress, unmountIfClosed, isStill]);
 
   const onLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -129,10 +143,12 @@ const CARET_TIMING = {
 };
 
 export function DisclosureCaret({ open, color }: { open: boolean; color: string }) {
+  const reduceMotion = useSafeReducedMotion();
   const rotation = useSharedValue(open ? 90 : 0);
   useEffect(() => {
-    rotation.value = withTiming(open ? 90 : 0, CARET_TIMING);
-  }, [open, rotation]);
+    const target = open ? 90 : 0;
+    rotation.value = reduceMotion ? target : withTiming(target, CARET_TIMING);
+  }, [open, reduceMotion, rotation]);
   const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
   return (
     <Animated.View style={[{ flexShrink: 0 }, style]}>

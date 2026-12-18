@@ -72,7 +72,21 @@
 
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import * as React from 'react';
-import { FlatList, RefreshControl, ScrollView, View, type ListRenderItem } from 'react-native';
+import {
+  FlatList,
+  RefreshControl,
+  ScrollView,
+  View,
+  type LayoutChangeEvent,
+  type ListRenderItem,
+  type ViewProps,
+} from 'react-native';
+import {
+  createAnimatedComponent,
+  useAnimatedStyle,
+  type AnimatedProps,
+  type FlatListPropsWithLayout,
+} from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
@@ -81,7 +95,7 @@ import { directSubsessions } from '@kortix/sdk';
 import { useSessionsNeedingInput } from '@kortix/sdk/react';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
-import { ArchiveIcon, FunnelIcon as Funnel, NavigationArrowIcon, PlusIcon, XIcon } from '@/lib/icons';
+import { ArchiveIcon, FunnelIcon as Funnel, PlusIcon, XIcon } from '@/lib/icons';
 import { BUTTON_LABEL_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
 
 import { Button } from '@/components/ui/button';
@@ -89,8 +103,11 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PixelDeadFlower } from '@/components/kortix/PixelDeadFlower';
-import { PageContent } from '@/components/kortix/page-content';
-import { PageHeader } from '@/components/kortix/page-header';
+import {
+  CollapsibleLargeHeader,
+  CollapsibleLargeTitle,
+  useCollapsibleHeaderScroll,
+} from '@/components/kortix/collapsible-large-header';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
 import { SearchListHeader } from '@/components/kortix/search-list-header';
 import { BottomSearchBar, useBottomSearchInset, usesBottomSearch } from '@/components/kortix/bottom-search-bar';
@@ -162,6 +179,18 @@ const SEARCH_DEBOUNCE_MS = 250;
 
 /** Space between two groups: the settings screens' 18pt. */
 const GROUP_GAP = 18;
+
+const AnimatedSessionFlatList = (
+  typeof createAnimatedComponent === 'function'
+    ? createAnimatedComponent(FlatList) ?? FlatList
+    : FlatList
+) as unknown as React.ComponentType<FlatListPropsWithLayout<SessionListItem>>;
+
+const AnimatedOverlayView = (
+  typeof createAnimatedComponent === 'function'
+    ? createAnimatedComponent(View) ?? View
+    : View
+) as unknown as React.ComponentType<AnimatedProps<ViewProps>>;
 
 // ── Row ──────────────────────────────────────────────────────────────────────
 
@@ -390,6 +419,20 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const { t } = useTranslation();
+  const headerScroll = useCollapsibleHeaderScroll();
+  const scrollY = headerScroll?.scrollY;
+  const headerOnScroll = headerScroll?.onScroll;
+  const headerInset = headerScroll?.headerInset ?? 0;
+  // Seeded with title (~46pt) + scope chip row (~44pt) so rows never overlap
+  // before the single `onLayout` measurement settles.
+  const [topChromeHeight, setTopChromeHeight] = React.useState(90);
+  const onTopChromeLayout = React.useCallback((e: LayoutChangeEvent) => {
+    const next = Math.ceil(e.nativeEvent.layout.height);
+    setTopChromeHeight((prev) => (prev === next ? prev : next));
+  }, []);
+  const topChromeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -(scrollY ? scrollY.value : 0) }],
+  }));
 
   // Poll for provisioning rows only while this page is on top.
   // KRTX-639: the server searches and filters. Top-level sessions, a page (50)
@@ -666,8 +709,9 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
 
   return (
     <View className="flex-1 bg-background">
-      <PageHeader
+      <CollapsibleLargeHeader
         title="Sessions"
+        scrollY={scrollY}
         onOpenDrawer={openDrawer}
         rightActions={
           <Button
@@ -690,71 +734,23 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
         }
       />
 
-      <PageContent>
-        {loading ? (
+      {loading ? (
+        <View className="flex-1" style={{ paddingTop: headerInset }}>
+          <CollapsibleLargeTitle title="Sessions" scrollY={scrollY} />
           <View className="flex-1 items-center justify-center" style={{ paddingBottom: insets.bottom }}>
             {showLoaders ? <KortixLoader /> : null}
           </View>
-        ) : (
-          <>
-            {!bottomSearch && (hasSessions || filterActive || noRowYet) ? (
-              <SearchListHeader
-                value={query}
-                onChangeText={setQuery}
-                placeholder="Search sessions"
-                inputProps={{
-                  accessibilityLabel: 'Search sessions',
-                  autoFocus: autoFocusSearch,
-                  returnKeyType: 'search',
-                }}
-              />
-            ) : null}
-            {/* Scrolls sideways when large text makes the chips wider than the screen. */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              className="grow-0"
-              contentContainerClassName="gap-2 px-4 pb-2"
-              accessibilityRole="tablist">
-              {SESSION_SCOPES.map(({ value, label }) => (
-                <Button
-                  key={value}
-                  variant={storedFilter.scope === value ? 'secondary' : 'ghost'}
-                  size="sm"
-                  className="rounded-full"
-                  onPress={() => {
-                    haptics.selection();
-                    useSessionFilterStore.getState().setScope(projectId, value);
-                  }}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: storedFilter.scope === value }}>
-                  <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}>{label}</Text>
-                </Button>
-              ))}
-            </ScrollView>
-            {sheetFilterActive ? (
-              // The active status filter and the Archived view, visible
-              // without opening the sheet. Tap = Reset (search, statuses,
-              // scope and Archived).
-              <View className="flex-row px-4 pb-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="rounded-full"
-                  onPress={resetFilters}
-                  accessibilityLabel={`Filtered by ${sheetFilterSummary}. Reset`}
-                  accessibilityHint="Shows every session again">
-                  <Text>{sheetFilterSummary}</Text>
-                  <Icon as={XIcon} size={14} className="text-muted-foreground" />
-                </Button>
-              </View>
-            ) : null}
-            {/* Expanded sub-session trees survive virtualisation. */}
-            <SubsessionTreeMemory>
-            <FlatList
+        </View>
+      ) : (
+        <View className="flex-1">
+          {/* Expanded sub-session trees survive virtualisation. */}
+          <SubsessionTreeMemory>
+            <AnimatedSessionFlatList
               data={listItems}
               keyExtractor={sessionListItemKey}
               renderItem={renderItem}
+              onScroll={headerOnScroll}
+              scrollEventThrottle={16}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               showsVerticalScrollIndicator={false}
@@ -771,7 +767,7 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
               contentContainerStyle={{
                 flexGrow: 1,
                 paddingHorizontal: 16,
-                paddingTop: 4,
+                paddingTop: headerInset + topChromeHeight + 4,
                 // The list scrolls under the pinned New session button; its last
                 // row rests above it.
                 paddingBottom: listBottomInset,
@@ -820,14 +816,78 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
                 <RefreshControl
                   refreshing={refreshing}
                   onRefresh={onRefresh}
+                  progressViewOffset={headerInset}
                   tintColor={isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground}
                 />
               }
             />
-            </SubsessionTreeMemory>
-          </>
-        )}
-      </PageContent>
+          </SubsessionTreeMemory>
+
+          {/* In-flow large title + scope/filter controls locked 1:1 to `scrollY`
+              via UI-thread `translateY` so they scroll under the floating header
+              without layout thrash. */}
+          <AnimatedOverlayView
+            pointerEvents="box-none"
+            onLayout={onTopChromeLayout}
+            style={[{ position: 'absolute', top: headerInset, left: 0, right: 0, zIndex: 10 }, topChromeStyle]}>
+            <View pointerEvents="none">
+              <CollapsibleLargeTitle title="Sessions" scrollY={scrollY} />
+            </View>
+            {!bottomSearch && (hasSessions || filterActive || noRowYet) ? (
+              <SearchListHeader
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search sessions"
+                inputProps={{
+                  accessibilityLabel: 'Search sessions',
+                  autoFocus: autoFocusSearch,
+                  returnKeyType: 'search',
+                }}
+              />
+            ) : null}
+            {/* Scrolls sideways when large text makes the chips wider than the screen. */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              className="grow-0"
+              contentContainerClassName="gap-2 px-4 pb-2"
+              accessibilityRole="tablist">
+              {SESSION_SCOPES.map(({ value, label }) => (
+                <Button
+                  key={value}
+                  variant={storedFilter.scope === value ? 'secondary' : 'ghost'}
+                  size="sm"
+                  className="rounded-full"
+                  onPress={() => {
+                    haptics.selection();
+                    useSessionFilterStore.getState().setScope(projectId, value);
+                  }}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: storedFilter.scope === value }}>
+                  <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}>{label}</Text>
+                </Button>
+              ))}
+            </ScrollView>
+            {sheetFilterActive ? (
+              // The active status filter and the Archived view, visible
+              // without opening the sheet. Tap = Reset (search, statuses,
+              // scope and Archived).
+              <View className="flex-row px-4 pb-2" pointerEvents="box-none">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-full"
+                  onPress={resetFilters}
+                  accessibilityLabel={`Filtered by ${sheetFilterSummary}. Reset`}
+                  accessibilityHint="Shows every session again">
+                  <Text>{sheetFilterSummary}</Text>
+                  <Icon as={XIcon} size={14} className="text-muted-foreground" />
+                </Button>
+              </View>
+            ) : null}
+          </AnimatedOverlayView>
+        </View>
+      )}
 
       {/* The project drawer's pinned bar (`PinnedBar`), its New session button at
           the bottom right. Hidden while the page loads. */}
@@ -849,8 +909,7 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
           background={pageBackground}
           className="justify-end px-5">
           <Button size="lg" className="rounded-full" onPress={handleNewSession}>
-            {/* Web's New session glyph, flipped horizontally: tip up-right (the drawer's). */}
-            <Icon as={NavigationArrowIcon} size={20} style={{ transform: [{ scaleX: -1 }] }} />
+            <Icon as={PlusIcon} size={20} className="text-primary-foreground" />
             <Text>New session</Text>
           </Button>
         </PinnedBar>

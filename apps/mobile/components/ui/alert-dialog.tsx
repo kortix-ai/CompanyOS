@@ -4,6 +4,7 @@ import { TextClassContext } from '@/components/ui/text';
 import { cn } from '@/lib/utils/index';
 import * as AlertDialogPrimitive from '@rn-primitives/alert-dialog';
 import * as React from 'react';
+import * as RN from 'react-native';
 import { Platform, View, type ViewProps } from 'react-native';
 import { FullWindowOverlay } from '@/components/kortix/full-window-overlay';
 import { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
@@ -20,6 +21,17 @@ function AlertDialogOverlay({
 }: Omit<React.ComponentProps<typeof AlertDialogPrimitive.Overlay>, 'asChild'> & {
     children?: React.ReactNode;
   }) {
+  const { open, onOpenChange } = AlertDialogPrimitive.useRootContext();
+
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || !open) return;
+    const subscription = RN.BackHandler?.addEventListener?.('hardwareBackPress', () => {
+      onOpenChange(false);
+      return true;
+    });
+    return () => subscription?.remove();
+  }, [open, onOpenChange]);
+
   return (
     <FullWindowOverlay>
       <AlertDialogPrimitive.Overlay
@@ -33,7 +45,7 @@ function AlertDialogOverlay({
         {...props}
         asChild={Platform.OS !== 'web'}>
         <NativeOnlyAnimatedView
-          entering={FadeIn.duration(200).delay(50).reduceMotion(ReduceMotion.System)}
+          entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)}
           exiting={FadeOut.duration(150).reduceMotion(ReduceMotion.System)}
           as="Pressable">
           <>{children}</>

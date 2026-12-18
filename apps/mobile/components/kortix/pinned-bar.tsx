@@ -28,7 +28,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { withAlpha } from '@/lib/utils/theme';
 import { cn } from '@/lib/utils/utils';
+import * as liquidGlass from '@/components/kortix/liquid-glass';
 import { useNativeSheet } from '@/components/kortix/native-sheet-context';
+
+const useGlass = () =>
+  typeof liquidGlass.useLiquidGlassAvailable === 'function'
+    ? liquidGlass.useLiquidGlassAvailable()
+    : liquidGlass.LIQUID_GLASS_AVAILABLE;
 
 type MaskedViewType = React.ComponentType<{
   maskElement: React.ReactElement;
@@ -113,13 +119,17 @@ function ShiftedRoot({ shift, style, children }: { shift: SharedValue<number>; s
 
 export function PinnedBar({ controlHeight, background, className, fade: fadeProp = true, blur = false, dark = false, bottomGap = PINNED_BAR_BOTTOM_GAP, children }: PinnedBarProps) {
   const insets = useSafeAreaInsets();
+  const glassy = useGlass();
   // On the iOS 26 native sheet glass there is no colour to fade to: a fade in
   // the popover colour would draw an opaque band over the glass.
   const nativeSheet = useNativeSheet();
   const fade = fadeProp && !(nativeSheet && nativeSheet.surface === null);
   const shift = React.useContext(PinnedBarShiftContext);
   const barBottom = insets.bottom + bottomGap;
-  const blurred = blur && fade && BLUR != null;
+  // On iOS 26 Liquid Glass, never stack MaskedView + BlurView(24) + 0.92 gradient
+  // behind Liquid Glass buttons: keep a subtle translucent scrim so lists refract cleanly at 120fps.
+  const blurred = blur && fade && !glassy && BLUR != null;
+  const glassFade = blur && fade && glassy;
   // The blur starts higher than the fade: rows soften before they fade.
   const rootStyle = { height: barBottom + controlHeight + (blurred ? PINNED_BAR_BLUR_ABOVE : PINNED_BAR_FADE_ABOVE) };
 
@@ -144,9 +154,11 @@ export function PinnedBar({ controlHeight, background, className, fade: fadeProp
         <LinearGradient
           pointerEvents="none"
           colors={
-            blurred
-              ? [withAlpha(background, 0), withAlpha(background, 0.5), withAlpha(background, 0.92)]
-              : [withAlpha(background, 0), withAlpha(background, 0.85), withAlpha(background, 1)]
+            glassFade
+              ? [withAlpha(background, 0), withAlpha(background, 0.25), withAlpha(background, 0.55)]
+              : blurred
+                ? [withAlpha(background, 0), withAlpha(background, 0.5), withAlpha(background, 0.92)]
+                : [withAlpha(background, 0), withAlpha(background, 0.85), withAlpha(background, 1)]
           }
           locations={[0, 0.45, 1]}
           style={StyleSheet.absoluteFill}

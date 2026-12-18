@@ -1,4 +1,9 @@
-import { createAudioPlayer, setAudioModeAsync, type AudioSource } from 'expo-audio';
+import {
+  createAudioPlayer,
+  setAudioModeAsync,
+  type AudioPlayer,
+  type AudioSource,
+} from 'expo-audio';
 import { useSoundStore, type SoundEvent, type SoundPack } from '@/stores/sound-store';
 import { resolveSoundAsset } from '@/lib/sounds-resolve';
 
@@ -39,32 +44,86 @@ async function ensureAudioMode() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Pooled playback — reuse at most one native AudioPlayer per `SoundEvent` and
+// release idle or errored players automatically so interrupted playback never
+// leaks AVPlayer / ExoPlayer instances.
+// ---------------------------------------------------------------------------
+
+const PLAYER_IDLE_RELEASE_MS = 10_000;
+
+interface PooledPlayer {
+  player: AudioPlayer;
+  asset: AudioSource;
+  releaseTimer: ReturnType<typeof setTimeout> | null;
+}
+
+const playerPool = new Map<SoundEvent, PooledPlayer>();
+
+function releasePooledPlayer(event: SoundEvent) {
+  const entry = playerPool.get(event);
+  if (!entry) return;
+  playerPool.delete(event);
+  if (entry.releaseTimer) clearTimeout(entry.releaseTimer);
+  try {
+    entry.player.remove();
+  } catch {
+    // Ignore double-remove or invalidated native handle errors.
+  }
+}
+
+function scheduleIdleRelease(event: SoundEvent, entry: PooledPlayer) {
+  if (entry.releaseTimer) clearTimeout(entry.releaseTimer);
+  entry.releaseTimer = setTimeout(() => {
+    if (playerPool.get(event) === entry) {
+      releasePooledPlayer(event);
+    }
+  }, PLAYER_IDLE_RELEASE_MS);
+}
+
 /**
  * Dictation takes over the iOS audio session (record category). Call when it
- * ends so the next sound sets the playback mode again.
+ * ends so the next sound sets the playback mode again and drops stale players.
  */
 export function resetAudioMode() {
   audioModeConfigured = false;
+  for (const event of Array.from(playerPool.keys())) {
+    releasePooledPlayer(event);
+  }
 }
 
-// ---------------------------------------------------------------------------
-// Playback — each call creates a fresh player so rapid taps don't conflict.
-// A player is not garbage-collected on its own: `remove()` releases it once
-// playback finishes to avoid leaking native players.
-// ---------------------------------------------------------------------------
-
-async function play(asset: AudioSource, volume: number) {
+async function play(event: SoundEvent, asset: AudioSource, volume: number) {
   await ensureAudioMode();
 
-  const player = createAudioPlayer(asset);
-  player.volume = volume;
-  const subscription = player.addListener('playbackStatusUpdate', (status) => {
-    if (status.didJustFinish) {
-      subscription.remove();
-      player.remove();
+  let entry = playerPool.get(event);
+  if (entry && entry.asset !== asset) {
+    releasePooledPlayer(event);
+    entry = undefined;
+  }
+
+  if (entry) {
+    try {
+      entry.player.volume = volume;
+      await entry.player.seekTo(0);
+      entry.player.play();
+      scheduleIdleRelease(event, entry);
+      return;
+    } catch {
+      releasePooledPlayer(event);
     }
-  });
-  player.play();
+  }
+
+  const player = createAudioPlayer(asset);
+  const fresh: PooledPlayer = { player, asset, releaseTimer: null };
+  playerPool.set(event, fresh);
+  try {
+    player.volume = volume;
+    player.play();
+    scheduleIdleRelease(event, fresh);
+  } catch (err) {
+    releasePooledPlayer(event);
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -81,7 +140,7 @@ export async function playSound(event: SoundEvent) {
   if (!asset) return;
 
   try {
-    await play(asset, preferences.volume);
+    await play(event, asset, preferences.volume);
   } catch {
     // Silently ignore playback errors
   }
@@ -96,7 +155,7 @@ export async function previewSound(event: SoundEvent) {
   if (!asset) return;
 
   try {
-    await play(asset, volume);
+    await play(event, asset, volume);
   } catch {
     // Silently ignore playback errors
   }

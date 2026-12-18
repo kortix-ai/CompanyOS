@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils/index';
 import * as SelectPrimitive from '@rn-primitives/select';
 import { CheckIcon as Check, CaretDownIcon as ChevronDown, CaretUpIcon as ChevronUpIcon } from '@/lib/icons';
 import * as React from 'react';
+import * as RN from 'react-native';
 import { Platform, StyleSheet, View } from 'react-native';
 import { FullWindowOverlay } from '@/components/kortix/full-window-overlay';
 import { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
@@ -74,6 +75,19 @@ function SelectContent({
     className?: string;
     portalHost?: string;
   }) {
+  const { open, onOpenChange, setTriggerPosition, setContentLayout } = SelectPrimitive.useRootContext();
+
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || !open) return;
+    const subscription = RN.BackHandler?.addEventListener?.('hardwareBackPress', () => {
+      setTriggerPosition(null);
+      setContentLayout(null);
+      onOpenChange(false);
+      return true;
+    });
+    return () => subscription?.remove();
+  }, [open, onOpenChange, setTriggerPosition, setContentLayout]);
+
   return (
     <SelectPrimitive.Portal hostName={portalHost}>
       <FullWindowOverlay>

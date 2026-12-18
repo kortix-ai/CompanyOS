@@ -51,7 +51,7 @@ export function PermissionPromptCard({ permission, onReply }: PermissionPromptCa
   const detail = permissionPromptDetail(permission.patterns, permission.metadata);
 
   return (
-    <View className="gap-2 rounded-xl border border-kortix-orange/25 bg-background p-3">
+    <View className="gap-2 rounded-xl border border-kortix-orange/15 p-3">
       <View className="flex-row items-center gap-1.5">
         <Icon as={ShieldWarningIcon} size={14} className="text-kortix-orange" />
         <Text variant="small" className="text-kortix-orange">

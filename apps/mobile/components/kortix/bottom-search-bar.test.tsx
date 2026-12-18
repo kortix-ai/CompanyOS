@@ -15,11 +15,27 @@ const none = () => null;
 
 const platform = { OS: 'ios' as string };
 let keyboardDismissals = 0;
+let reducedMotion = false;
+
+const transitionStub = (kind: string) => ({
+  duration: (ms: number) => ({
+    easing: (ease: unknown) => ({ kind, ms, ease }),
+  }),
+});
 
 mock.module('react-native', () => ({
   View: host('view'),
   Platform: platform,
   Keyboard: { dismiss: () => void keyboardDismissals++ },
+}));
+mock.module('react-native-reanimated', () => ({
+  default: { View: host('animated-view') },
+  Easing: { bezier: (...pts: number[]) => ({ bezier: pts }) },
+  FadeIn: transitionStub('fade-in'),
+  FadeOut: transitionStub('fade-out'),
+  LinearTransition: transitionStub('linear'),
+  LayoutAnimationConfig: ({ children }: HostProps) => React.createElement(React.Fragment, null, children),
+  useReducedMotion: () => reducedMotion,
 }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 34 }) }));
@@ -57,6 +73,7 @@ afterEach(() => {
   tree = undefined;
   platform.OS = 'ios';
   keyboardDismissals = 0;
+  reducedMotion = false;
 });
 
 type Props = React.ComponentProps<typeof import('./bottom-search-bar').BottomSearchBar>;
@@ -180,6 +197,19 @@ describe('BottomSearchBar', () => {
     platform.OS = 'android';
     render(<Page />);
     expect(tree!.toJSON()).toBeNull();
+  });
+
+  test('attaches smooth Reanimated morph transitions and skips them cleanly under Reduce Motion', () => {
+    render(<Page />);
+    const animatedViews = () => tree!.root.findAllByType('animated-view' as never);
+    expect(animatedViews().some((v: any) => v.props.entering?.kind === 'fade-in' && v.props.entering?.ms === 180)).toBe(true);
+    expect(animatedViews().some((v: any) => v.props.exiting?.kind === 'fade-out' && v.props.exiting?.ms === 130)).toBe(true);
+    expect(animatedViews().some((v: any) => v.props.layout?.kind === 'linear' && v.props.layout?.ms === 220)).toBe(true);
+    act(() => tree!.unmount());
+
+    reducedMotion = true;
+    render(<Page />);
+    expect(animatedViews().every((v: any) => v.props.entering === undefined && v.props.exiting === undefined && v.props.layout === undefined)).toBe(true);
   });
 });
 

@@ -145,6 +145,7 @@ export const PAGE_TABS: Record<string, PageTab> = {
   'page:secrets-nav':       { id: 'page:secrets-nav',       label: 'Secrets' },
   'page:schedules':         { id: 'page:schedules',         label: 'Trigger' },
   'page:review':            { id: 'page:review',            label: 'Review' },
+  'page:goals':             { id: 'page:goals',             label: 'Goals' },
   'page:files-nav':         { id: 'page:files-nav',         label: 'Files' },
   'page:settings':          { id: 'page:settings',          label: 'Settings' },
   'page:members':           { id: 'page:members',           label: 'Members' },

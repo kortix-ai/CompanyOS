@@ -22,6 +22,7 @@
 
 import * as React from 'react';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -61,6 +62,8 @@ import {
 } from '@/components/kortix/native-select';
 import { haptics } from '@/lib/haptics';
 import { cn } from '@/lib/utils/index';
+import { withAlpha } from '@/lib/utils/theme';
+import { useThemePalette } from '@/lib/utils/use-theme-palette';
 import { SHEET_ROW_SURFACE, SurfaceContext, rowSurface } from '@/components/kortix/surface-context';
 import { useThemeStore, type ThemePreference } from '@/stores/theme-store';
 
@@ -100,42 +103,32 @@ export function SettingsHeader({
     else router.replace('/'); // the last project (app/index.tsx), never the list
   };
 
-  if (onClose) {
-    return (
-      <View
-        className="flex-row items-center gap-3 bg-background px-4 pb-3"
-        style={{ paddingTop: topPadding, minHeight: 56, zIndex: 1 }}>
-        <View style={{ width: HEADER_BUTTON_PT }}>
-          <CloseButton onPress={onClose} />
-        </View>
-        <Text
-          accessibilityRole="header"
-          className="flex-1 text-center text-[17px] leading-[22px] font-roobert-semibold text-foreground"
-          numberOfLines={1}>
-          {title}
-        </Text>
-        <View className="items-end" style={{ width: HEADER_BUTTON_PT }}>
-          {right ?? null}
-        </View>
-      </View>
-    );
-  }
+  const leftControl = onClose ? (
+    <CloseButton onPress={onClose} />
+  ) : onOpenMenu ? (
+    <MenuButton onPress={onOpenMenu} />
+  ) : (
+    <BackButton onPress={handleBack} />
+  );
 
   return (
     <View
-      className={cn('flex-row items-center gap-3 pb-3 px-4 bg-background')}
+      className="flex-row items-center gap-3 bg-background px-4 pb-3"
       // Above the page below: a pressed glass button grows past the row (the
       // system press response), and the list would draw over it.
       style={{ paddingTop: topPadding, minHeight: 56, zIndex: 1 }}>
-      {onOpenMenu ? <MenuButton onPress={onOpenMenu} /> : (
-        <BackButton onPress={handleBack} />
-      )}
+      <View className="items-start" style={{ minWidth: HEADER_BUTTON_PT }}>
+        {leftControl}
+      </View>
       <Text
-        className="flex-1 text-xl leading-6 font-roobert-medium text-foreground tracking-tight"
+        accessibilityRole="header"
+        className="flex-1 text-center text-[17px] leading-[22px] font-roobert-semibold text-foreground"
         numberOfLines={1}>
         {title}
       </Text>
-      {right ?? null}
+      <View className="items-end" style={{ minWidth: HEADER_BUTTON_PT }}>
+        {right ?? null}
+      </View>
     </View>
   );
 }
@@ -203,10 +196,12 @@ const ROW_PAD_END = 20;
 /** Leading slot width and the gap after it: an icon row's label starts 61pt into the card. */
 const LEADING_SLOT = 20;
 const LEADING_GAP = 19;
-const ROW_MIN_HEIGHT = 53;
+const ROW_MIN_HEIGHT = 52;
 /** A `dense` row (the transcript) keeps the tighter 16pt insets and 12pt leading gap. */
 const DENSE_PAD = 16;
 const DENSE_LEADING_GAP = 12;
+const GROUP_TITLE_STYLE = { fontSize: 13, lineHeight: 18 } as const;
+const TABULAR_NUMS_STYLE = { fontVariant: ['tabular-nums' as const] };
 
 /**
  * The row draws a hairline above itself (a row after the first in its card).
@@ -280,7 +275,10 @@ export function SettingsGroup({
   return (
     <View>
       {title ? (
-        <Text variant="muted" className="mb-2 px-4">
+        <Text
+          variant="muted"
+          className="mb-2 px-4 font-roobert-medium text-muted-foreground"
+          style={GROUP_TITLE_STYLE}>
           {title}
         </Text>
       ) : null}
@@ -418,8 +416,8 @@ export interface SettingsRowProps {
   dense?: boolean;
 }
 
-/** Label and value type in a settings row: 17pt on a 22pt line. */
-const ROW_TEXT = 'text-[17px] leading-[22px]';
+/** Label and value type in a settings row: 16pt on a 22pt line. */
+const ROW_TEXT = 'text-[16px] leading-[22px]';
 const TRAILING_ICON_SIZE = 16;
 const ROW_ICON_SIZE = 22;
 
@@ -455,7 +453,7 @@ export function SettingsRow({
     ) : onPress && !destructive ? (
       <Icon
         as={external ? ArrowUpRight : ChevronRight}
-        className="text-muted-foreground/70"
+        className="text-muted-foreground"
         size={TRAILING_ICON_SIZE}
       />
     ) : null;
@@ -475,14 +473,27 @@ export function SettingsRow({
   // A custom `leading` (a 28pt avatar) can be wider, so its row measures it.
   const separated = React.useContext(RowSeparatorContext);
   const [labelX, setLabelX] = React.useState<number | null>(null);
-  const onLabelLayout = React.useCallback((e: LayoutChangeEvent) => setLabelX(e.nativeEvent.layout.x), []);
+  const onLabelLayout = React.useCallback((e: LayoutChangeEvent) => {
+    const next = Math.round(e.nativeEvent.layout.x);
+    setLabelX((prev) => (prev === next ? prev : next));
+  }, []);
   const padStart = dense ? DENSE_PAD : ROW_PAD_START;
   const padEnd = dense ? DENSE_PAD : ROW_PAD_END;
   const leadingGap = dense ? DENSE_LEADING_GAP : LEADING_GAP;
   const measuresLabel = leading != null;
+  const needsLabelMeasure = separated && measuresLabel;
   const separatorLeft = leadingContent
     ? (measuresLabel ? labelX : null) ?? padStart + LEADING_SLOT + leadingGap
     : padStart;
+
+  const palette = useThemePalette();
+  const androidRipple = React.useMemo(
+    () =>
+      Platform?.OS === 'android' && onPress && !disabled && palette?.foreground
+        ? { color: withAlpha(palette.foreground, 0.06), borderless: false }
+        : undefined,
+    [palette?.foreground, onPress, disabled],
+  );
 
   // Rows inside a card highlight on press (iOS list behaviour) instead of
   // scaling, which would pull them away from the card edges.
@@ -491,6 +502,7 @@ export function SettingsRow({
       onPress={onPress}
       onLongPress={onLongPress}
       disabled={disabled || !onPress}
+      android_ripple={androidRipple}
       // A row with no action of its own but an interactive `right` (a select
       // or a switch) must not group its children: VoiceOver would focus the
       // row and skip the control.
@@ -533,7 +545,9 @@ export function SettingsRow({
           </View>
         ) : null}
 
-        <View className="flex-1" onLayout={separated && measuresLabel ? onLabelLayout : undefined}>
+        <View
+          className={cn('flex-1', value && 'min-w-[96px]')}
+          onLayout={needsLabelMeasure ? onLabelLayout : undefined}>
           <View className="flex-row items-center">
             <Text
               className={cn(
@@ -549,7 +563,7 @@ export function SettingsRow({
             {labelAccessory != null ? <View className="ml-2 shrink-0">{labelAccessory}</View> : null}
             {badge ? (
               <View className="ml-2 rounded-full bg-destructive/15 px-2 py-0.5">
-                <Text className="font-roobert-medium text-[10px] text-destructive">{badge}</Text>
+                <Text className="font-roobert-medium text-xs text-destructive">{badge}</Text>
               </View>
             ) : null}
           </View>
@@ -563,14 +577,16 @@ export function SettingsRow({
         {value ? (
           <Text
             variant="muted"
-            className={cn('ml-3 max-w-[60%]', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
+            className={cn('ml-3 max-w-[48%] shrink tabular-nums', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
+            style={TABULAR_NUMS_STYLE}
+            ellipsizeMode="tail"
             numberOfLines={1}>
             {value}
           </Text>
         ) : null}
         {checked ? (
           <View className="ml-3">
-            <Icon as={Check} className="text-primary" size={TRAILING_ICON_SIZE} />
+            <Icon as={Check} className="text-kortix-base" size={TRAILING_ICON_SIZE} />
           </View>
         ) : null}
         {trailing ? <View className="ml-2.5">{trailing}</View> : null}
@@ -682,7 +698,7 @@ export function SettingsSelectRow<T extends string>({
                 <Text variant="muted" className={ROW_TEXT} numberOfLines={1}>
                   {chosen}
                 </Text>
-                <Icon as={CaretUpDown} size={TRAILING_ICON_SIZE} className="text-muted-foreground/70" />
+                <Icon as={CaretUpDown} size={TRAILING_ICON_SIZE} className="text-muted-foreground" />
               </Pressable>
             )}
           />

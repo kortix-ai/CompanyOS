@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 
 import { InlineCode } from '@/components/markdown/inline-code';
@@ -211,16 +211,20 @@ function MeasuredTable({
   const body = useMemo(() => sections.filter((section) => !section.isHeader), [sections]);
   const headers = sections.find((s) => s.isHeader)?.rows[0] ?? [];
   const label = (col: number) => nodeText(headers[col]).trim() || String(col + 1);
-  const textStyle = { ...TYPE.sm, fontFamily: FONT_FAMILY.regular, color: palette.strong };
+  const textStyle = useMemo(
+    () => ({ ...TYPE.sm, fontFamily: FONT_FAMILY.regular, color: palette.strong }),
+    [palette.strong],
+  );
+  const handleTableLayout = useCallback((e: LayoutChangeEvent) => {
+    const next = e.nativeEvent.layout.width - 2 * MARKDOWN_BORDER_WIDTH;
+    setViewport((prev) => (prev === next ? prev : next));
+  }, []);
   if (colCount === 0) return <View />;
 
   return (
     <View
       testID="markdown-table"
-      onLayout={(e) => {
-        const next = e.nativeEvent.layout.width - 2 * MARKDOWN_BORDER_WIDTH;
-        setViewport((prev) => (prev === next ? prev : next));
-      }}
+      onLayout={handleTableLayout}
       style={{
         borderWidth: MARKDOWN_BORDER_WIDTH,
         borderColor: palette.border,

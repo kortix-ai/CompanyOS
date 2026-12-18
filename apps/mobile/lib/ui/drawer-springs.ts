@@ -33,6 +33,8 @@ export type CubicBezier = readonly [number, number, number, number];
 export const IOS_SHEET_EASING: CubicBezier = [0.32, 0.72, 0, 1];
 /** ease-out-quad: the gentlest ease-out — a fast start, the travel spread out. */
 export const EASE_OUT_QUAD: CubicBezier = [0.25, 0.46, 0.45, 0.94];
+/** Material 3 standard easing (`MOTION.easing.default`). */
+export const MATERIAL_STANDARD_EASING: CubicBezier = [0.2, 0, 0, 1];
 
 export interface DrawerSpring {
   stiffness: number;
@@ -45,18 +47,50 @@ export interface DrawerMotion extends DrawerSpring {
   timing: { duration: number; easing: CubicBezier };
 }
 
-export const DRAWER_OPEN: DrawerMotion = {
+function isAndroidRuntime(): boolean {
+  try {
+    // Loaded lazily so pure unit tests (Bun) can import this module without
+    // mocking `react-native`. Metro resolves `require('react-native')` on device.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Platform } = require('react-native') as { Platform?: { OS?: string } };
+    return Platform?.OS === 'android';
+  } catch {
+    return false;
+  }
+}
+
+export const ANDROID_DRAWER_OPEN: DrawerMotion = {
   stiffness: 300,
   damping: 2 * Math.sqrt(300),
   mass: 1,
-  timing: { duration: 420, easing: IOS_SHEET_EASING },
+  timing: { duration: 260, easing: MATERIAL_STANDARD_EASING },
 };
-export const DRAWER_CLOSE: DrawerMotion = {
+
+export const ANDROID_DRAWER_CLOSE: DrawerMotion = {
   stiffness: 400,
   damping: 40,
   mass: 1,
-  timing: { duration: 320, easing: EASE_OUT_QUAD },
+  timing: { duration: 210, easing: EASE_OUT_QUAD },
 };
+
+const IS_ANDROID = isAndroidRuntime();
+
+export const DRAWER_OPEN: DrawerMotion = IS_ANDROID
+  ? ANDROID_DRAWER_OPEN
+  : {
+      stiffness: 300,
+      damping: 2 * Math.sqrt(300),
+      mass: 1,
+      timing: { duration: 420, easing: IOS_SHEET_EASING },
+    };
+export const DRAWER_CLOSE: DrawerMotion = IS_ANDROID
+  ? ANDROID_DRAWER_CLOSE
+  : {
+      stiffness: 400,
+      damping: 40,
+      mass: 1,
+      timing: { duration: 320, easing: EASE_OUT_QUAD },
+    };
 
 /** A cubic-bezier easing's output at time fraction `x` (Newton's method on x(t)). */
 export function cubicBezierProgress([x1, y1, x2, y2]: CubicBezier, x: number): number {

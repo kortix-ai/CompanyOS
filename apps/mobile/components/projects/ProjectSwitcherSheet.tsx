@@ -7,8 +7,9 @@
  * user belongs to, the current one checked. No account headings, no account
  * tab, no "New account": a workspace is a project and its account, and a
  * legacy account with several projects shows each as its own row
- * (`workspaceRows`, `lib/projects/switcher.ts`). Then two actions: "Create
- * workspace" and, inside a workspace, "Workspace settings".
+ * (`workspaceRows`, `lib/projects/switcher.ts`). Header trailing glass capsule
+ * holds Workspace settings (inside a workspace) and Create workspace (`+`)
+ * once — never duplicated at the bottom of the list.
  *
  * Opened from the drawer's switcher row (`ProjectLeftDrawer` →
  * `onOpenSwitcher`; the sheet itself is mounted once by `ProjectScreen`,
@@ -74,6 +75,12 @@ import { newWorkspaceWebUrl } from '@/lib/projects/web-project-links';
 import { useCurrentAccountStore } from '@/stores/current-account-store';
 import { useCloseThen } from '@/components/kortix/sheet';
 import { useSheetRowLimit } from '@/components/kortix/sheet-settled';
+
+/**
+ * Partial detent so iOS 26 draws the floating Liquid Glass sheet (`KortixBottomSheetModal`
+ * appends the full-height detent automatically via `withFullDetent`).
+ */
+const SWITCHER_SNAP_POINTS = ['85%'];
 
 interface ProjectSwitcherSheetProps {
   open: boolean;
@@ -381,7 +388,7 @@ export function ProjectSwitcherSheet({
             </Button>
           </GlassButtons>
         }
-        snapPoints={['100%']}
+        snapPoints={SWITCHER_SNAP_POINTS}
         enableDynamicSizing={false}
         enablePanDownToClose
         onDismiss={() => {
@@ -416,21 +423,6 @@ export function ProjectSwitcherSheet({
                 currentProjectId={currentProjectId}
                 openWorkspace={openWorkspace}
               />
-              <SettingsGroup>
-                <SettingsRow
-                  icon={PlusIcon}
-                  label={createLabel}
-                  right={null}
-                  onPress={create.webCreate.pending ? undefined : create.openHandoff}
-                />
-                {onOpenWorkspaceSettings && currentProjectId ? (
-                  <SettingsRow
-                    icon={GearSixIcon}
-                    label={t('workspace.settings', 'Workspace settings')}
-                    onPress={openSettings}
-                  />
-                ) : null}
-              </SettingsGroup>
             </SheetScrollView>
           </FadeEdges>
 

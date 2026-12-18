@@ -25,17 +25,18 @@ import * as React from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
-  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
+import { HEADER_BUTTON_SIZE } from '@/components/kortix/header-button';
 import type { SheetRef } from '@/components/kortix/sheet';
 import { useControlFill } from '@/components/kortix/surface-context';
 import type { FloatingTabItem } from '@/components/navigation/FloatingTabBar';
-import { PickerSheet } from '@/components/session/PickerSheet';
+import { PickerSheet, type PickerRowOption } from '@/components/session/PickerSheet';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils/utils';
@@ -58,8 +59,8 @@ const DEFAULT_LEVEL = '__default__';
 
 /** Agent left, Model right — the switcher's order (Account, Projects). */
 const TABS: FloatingTabItem[] = [
-  { key: 'agent', label: 'Agent', icon: <Icon as={RobotIcon} size={20} className="text-foreground" /> },
-  { key: 'model', label: 'Model', icon: <Icon as={CubeIcon} size={20} className="text-foreground" /> },
+  { key: 'agent', label: 'Agent', icon: <Icon as={RobotIcon} size={19} className="text-foreground" /> },
+  { key: 'model', label: 'Model', icon: <Icon as={CubeIcon} size={19} className="text-foreground" /> },
 ];
 const AGENT_TAB = 0;
 const MODEL_TAB = 1;
@@ -108,8 +109,15 @@ export const ModelPickerSheet = React.memo(React.forwardRef<SheetRef, ModelPicke
     const pickerRef = React.useRef<SheetRef>(null);
     const [tab, setTab] = React.useState(MODEL_TAB);
 
-    const agentOptions = React.useMemo<PickerOption[]>(
-      () => (agent?.agents ?? []).filter(isSelectableAgent).map((a) => ({ key: a.name, label: agentDisplayName(a.name, a.title) })),
+    const agentOptions = React.useMemo<PickerRowOption[]>(
+      () =>
+        (agent?.agents ?? [])
+          .filter(isSelectableAgent)
+          .map((a) => ({
+            key: a.name,
+            label: agentDisplayName(a.name, a.title),
+            ...(a.description ? { description: a.description } : null),
+          })),
       [agent?.agents],
     );
     const hasAgentTab = !!agent && (agentOptions.length >= 2 || !!agent.onCreate);
@@ -174,7 +182,7 @@ export const ModelPickerSheet = React.memo(React.forwardRef<SheetRef, ModelPicke
           onAgent && agent?.onCreate ? (
             <Button
               variant="ghost"
-              size="icon"
+              size={HEADER_BUTTON_SIZE}
               className="rounded-full"
               onPress={() => {
                 haptics.tap();
@@ -262,9 +270,9 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
       offset.value = reducedMotion ? target : withSpring(target, { ...SNAP_SPRING, velocity });
       if (index !== hoverIndex.value) {
         hoverIndex.value = index;
-        runOnJS(hover)(index);
+        scheduleOnRN(hover, index);
       }
-      runOnJS(commit)(index);
+      scheduleOnRN(commit, index);
     };
     const pan = Gesture.Pan()
       .activeOffsetX([-6, 6])
@@ -277,7 +285,7 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
         const index = nearestStop(offset.value, travel, count);
         if (index !== hoverIndex.value) {
           hoverIndex.value = index;
-          runOnJS(hover)(index);
+          scheduleOnRN(hover, index);
         }
       })
       .onEnd((e) => settle(nearestStop(offset.value, travel, count), e.velocityX));

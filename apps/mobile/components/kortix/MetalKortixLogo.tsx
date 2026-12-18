@@ -28,7 +28,7 @@
  * renders in the same box.
  *
  * Reduce Motion, an unfocused screen and a backgrounded app draw the rest
- * frame and slow the sensor to 1 Hz.
+ * frame and unmount the IMU rotation sensor completely (0 Hz).
  *
  * **Switching `style` crossfades** (Jay, 2026-09-22): a change of style would
  * otherwise cut instantly, because each style is a different shader over a
@@ -62,7 +62,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { KortixLogo } from '@/components/kortix/KortixLogo';
-import { useTiltMotion } from '@/hooks/useTiltMotion';
+import { TiltSensorDriver } from '@/hooks/useTiltMotion';
 import {
   DITHERING_PARAMS as D,
   DITHERING_REST_TIME,
@@ -121,7 +121,7 @@ interface MetalKortixLogoProps {
 const LOGO_STYLE_CROSSFADE_MS = 260;
 
 export function MetalKortixLogo(props: MetalKortixLogoProps) {
-  const { size, style } = props;
+  const { size, tone, style, palette, front } = props;
   const [previous, setPrevious] = React.useState<{ style: LogoStyleId; props: MetalKortixLogoProps } | null>(null);
   const fade = useSharedValue(1);
   // Plain refs, not state: they only feed the plain-JS comparison below, and
@@ -129,11 +129,8 @@ export function MetalKortixLogo(props: MetalKortixLogoProps) {
   const lastStyleRef = React.useRef(style);
   const lastPropsRef = React.useRef(props);
 
-  // No dependency array: runs after every render, so a style switch is
-  // caught even when it lands between unrelated re-renders (a tone flip, a
-  // palette change). The ref comparison, not React state, is the source of
-  // truth for "did the style just change".
   React.useEffect(() => {
+    const currentProps: MetalKortixLogoProps = { size, tone, style, palette, front };
     if (style !== lastStyleRef.current) {
       setPrevious({ style: lastStyleRef.current, props: lastPropsRef.current });
       fade.value = 0;
@@ -142,8 +139,8 @@ export function MetalKortixLogo(props: MetalKortixLogoProps) {
       });
     }
     lastStyleRef.current = style;
-    lastPropsRef.current = props;
-  });
+    lastPropsRef.current = currentProps;
+  }, [size, tone, style, palette, front, fade]);
 
   const topStyle = useAnimatedStyle(() => ({ opacity: fade.value }));
   const bottomStyle = useAnimatedStyle(() => ({ opacity: 1 - fade.value }));
@@ -165,11 +162,19 @@ export function MetalKortixLogo(props: MetalKortixLogoProps) {
 /** The single shader for one style, with the flat fallback while its texture and shader load. */
 function SingleStyleLogo({ size, tone, style, palette, front }: MetalKortixLogoProps) {
   const image = useImage(style === 'heatmap' ? HEATMAP_TEXTURE : SYMBOL_TEXTURE);
-  const effect = React.useMemo(() => {
+  // Compile in an effect and match against `style` before passing to `<Shader>`
+  // so old `SkRuntimeEffect` objects are always disposed on style change and
+  // unmount without risking a UI-thread use-after-dispose.
+  const [compiled, setCompiled] = React.useState<{ style: LogoStyleId; effect: SkiaEffect | null } | null>(null);
+  React.useEffect(() => {
     const made = Skia.RuntimeEffect.Make(SKSL[style]);
     if (!made && __DEV__) console.warn(`MetalKortixLogo: the ${style} shader did not compile`);
-    return made;
+    setCompiled({ style, effect: made });
+    return () => {
+      made?.dispose();
+    };
   }, [style]);
+  const effect = compiled?.style === style ? compiled.effect : null;
 
   if (!image || !effect) return <KortixLogo size={size} color={tone} />;
 
@@ -181,7 +186,7 @@ function SingleStyleLogo({ size, tone, style, palette, front }: MetalKortixLogoP
 type SkiaImage = NonNullable<ReturnType<typeof useImage>>;
 type SkiaEffect = NonNullable<ReturnType<typeof Skia.RuntimeEffect.Make>>;
 
-/** The texture and shader are ready: read the tilt and draw the chosen style. */
+/** The texture and shader are ready: mount the IMU driver only while running and draw the chosen style. */
 function ShaderLogo({
   size,
   tone,
@@ -195,11 +200,16 @@ function ShaderLogo({
   const isFocused = useIsFocused();
   const appActive = useAppActive();
   const running = isFocused && appActive && !reduceMotion;
-  const motion = useTiltMotion(running);
+  const sweep = useSharedValue(0);
+  const angle = useSharedValue(0);
 
-  const shared = { size, tone, image, effect, ...motion };
-  if (style === 'heatmap') return <HeatmapCanvas {...shared} palette={palette} />;
-  return <DitherCanvas {...shared} front={front} />;
+  const shared = { size, tone, image, effect, sweep, angle };
+  return (
+    <>
+      {running ? <TiltSensorDriver sweep={sweep} angle={angle} /> : null}
+      {style === 'heatmap' ? <HeatmapCanvas {...shared} palette={palette} /> : <DitherCanvas {...shared} front={front} />}
+    </>
+  );
 }
 
 type CanvasProps = {

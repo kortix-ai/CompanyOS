@@ -14,7 +14,7 @@
  */
 
 import * as React from 'react';
-import { View, Platform, useWindowDimensions } from 'react-native';
+import { View, Platform, ScrollView, useWindowDimensions } from 'react-native';
 import { useRouter, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'nativewind';
@@ -42,7 +42,8 @@ export default function AuthScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
-  const heroH = Math.round(screenHeight * 0.8);
+  const heroH = Math.round(screenHeight * 0.68);
+  const contentTopSpace = Math.max(insets.top + 200, Math.round(screenHeight * 0.34));
   // NativeWind's resolved scheme drives the CSS variables behind every
   // Button fill, so the screen's own colors read from the same source.
   const { colorScheme } = useColorScheme();
@@ -79,11 +80,18 @@ export default function AuthScreen() {
     <>
       <Stack.Screen options={{ headerShown: false, gestureEnabled: false }} />
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
-        {/* Hero — the Kortix mark forming out of a flow field (top half) */}
-        <View style={{ height: heroH, width: '100%' }}>
-          {/* The hero runs 80% of the screen, so a centred mark lands near the
-              middle. Bias it up into the field's clear upper half. */}
+      <ScrollView
+        style={{ flex: 1, backgroundColor: colors.background }}
+        contentContainerStyle={{ flexGrow: 1 }}
+        bounces={false}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled">
+        {/* Hero — the Kortix mark forming out of a flow field in the upper half.
+            Positioned behind the scroll content so tall/compact viewports scroll
+            without clipping the sign-in actions. */}
+        <View
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, height: heroH }}
+          pointerEvents="none">
           <KortixCurrents markCenterY={0.4} tone={scheme} paused={!isFocused} />
           {/* Fade the field into the base. Fade to the same color at zero
               alpha, not 'transparent' (black at zero alpha), or the light
@@ -104,8 +112,9 @@ export default function AuthScreen() {
         {/* Bottom content */}
         <View
           style={{
-            flex: 1,
+            flexGrow: 1,
             paddingHorizontal: 24,
+            paddingTop: contentTopSpace,
             paddingBottom: insets.bottom + 14,
             justifyContent: 'flex-end',
           }}>
@@ -193,7 +202,7 @@ export default function AuthScreen() {
             </View>
           </View>
         </View>
-      </View>
+      </ScrollView>
       <DeploymentSheet ref={deploymentSheetRef} />
     </>
   );

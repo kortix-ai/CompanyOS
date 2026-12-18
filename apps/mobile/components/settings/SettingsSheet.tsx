@@ -98,6 +98,7 @@ export function SettingsSheetLayout() {
               screenOptions={{
                 headerShown: false,
                 gestureEnabled: true,
+                fullScreenGestureEnabled: true,
                 contentStyle: { backgroundColor },
               }}>
               <Stack.Screen name="index" />

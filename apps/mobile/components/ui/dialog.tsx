@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils/index';
 import * as DialogPrimitive from '@rn-primitives/dialog';
 import { XIcon as X } from '@/lib/icons';
 import * as React from 'react';
+import * as RN from 'react-native';
 import { Platform, Text, View, type GestureResponderEvent, type ViewProps } from 'react-native';
 import { FullWindowOverlay } from '@/components/kortix/full-window-overlay';
 import { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
@@ -23,7 +24,16 @@ function DialogOverlay({
 }: Omit<React.ComponentProps<typeof DialogPrimitive.Overlay>, 'asChild'> & {
   children?: React.ReactNode;
 }) {
-  const { onOpenChange } = DialogPrimitive.useRootContext();
+  const { open, onOpenChange } = DialogPrimitive.useRootContext();
+
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || !open) return;
+    const subscription = RN.BackHandler?.addEventListener?.('hardwareBackPress', () => {
+      onOpenChange(false);
+      return true;
+    });
+    return () => subscription?.remove();
+  }, [open, onOpenChange]);
 
   function onOverlayPress(event: GestureResponderEvent) {
     onPress?.(event);

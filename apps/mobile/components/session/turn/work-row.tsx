@@ -41,7 +41,7 @@ export function WorkRow({
       accessibilityRole="button"
       accessibilityState={open === undefined ? undefined : { expanded: open }}
       accessibilityHint={open === undefined ? 'Opens the activity' : undefined}
-      hitSlop={{ top: 6 }}
+      hitSlop={WORK_ROW_HIT_SLOP}
       onPress={onPress}
       style={{
         flexDirection: 'row',
@@ -63,3 +63,5 @@ export function WorkRow({
 }
 
 const TABULAR = { fontVariant: ['tabular-nums' as const] };
+/** Expands the 20pt summary row to a >=44pt vertical touch target. */
+const WORK_ROW_HIT_SLOP = { top: 12, bottom: 12 } as const;

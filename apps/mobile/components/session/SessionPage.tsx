@@ -49,8 +49,9 @@ import { Button } from '@/components/ui/button';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CaretDownIcon } from '@/lib/icons';
+import { ArrowCounterClockwiseIcon, CaretDownIcon } from '@/lib/icons';
 import type { SheetRef } from '@/components/kortix/sheet';
+import { COMPOSER_CARD_CLASS } from '@/components/kortix/composer';
 import { FLOATING_MENU_CLEARANCE, FloatingMenuButton } from '@/components/session/FloatingMenuButton';
 import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
 import { ConnectProviderSheet } from '@/components/session/ConnectProviderSheet';
@@ -66,7 +67,7 @@ import { SessionParticipantsSheet } from '@/components/session/SessionParticipan
 import { SubAgentHeaderChip } from '@/components/session/SubAgentHeaderChip';
 import { useComposerModels, useProjectDetail, useSessionMessageAuthors, useSessionParticipants } from '@/lib/projects/hooks';
 import { messageAvatarPerson, messageSessionAuthor, type AvatarPerson } from '@/lib/session/participants';
-import { stopRefusalMessage, turnStoppedBy, viewerMayStop } from '@/lib/session/turn-stop';
+import { stopRefusalMessage, stopSettlementFailed, turnStoppedBy, viewerMayStop } from '@/lib/session/turn-stop';
 import { latestAssistantAgent, threadAgents } from '@/lib/session/composer-config';
 import { agentRunsProgram, isModelUnavailable } from '@/lib/session/composer-model';
 import { offeredModelCount } from '@/lib/session/model-picker';
@@ -74,7 +75,16 @@ import type { SubAgentRelation } from '@/lib/session/sub-agents';
 import { anchorChangeRequests, sessionChangeRequests } from '@/lib/session/session-change-requests';
 import { useQueryClient } from '@tanstack/react-query';
 import { reviewKeys, useReviewItems } from '@/lib/review/use-review';
-import type { ProjectSession } from '@/lib/projects/projects-client';
+import {
+  recoverProjectSession,
+  restartProjectSession,
+  startProjectSession,
+  type ProjectSession,
+} from '@/lib/projects/projects-client';
+import { getUpgradeGate } from '@/lib/billing/upgrade-gate';
+import { useUpgradeSheetStore } from '@/stores/upgrade-sheet-store';
+import { useStreamHealthStore } from '@/lib/session/live-updates';
+import { dispatchStreamEndToHealth } from '@/lib/session/runtime-stream';
 import { haptics } from '@/lib/haptics';
 import { subscribeOnlineStatus } from '@/lib/network/use-online-status';
 import { playSound } from '@/lib/sounds';
@@ -99,7 +109,7 @@ import {
   usePendingQuestions,
   useSessionStatus,
 } from '@/lib/session/session-store';
-import { useSessionRuntime } from '@/components/session/SessionRuntime';
+import { useSessionRuntime, useSessionStreamEnd } from '@/components/session/SessionRuntime';
 import {
   abortRuntimeSession,
   answerPermission,
@@ -128,6 +138,8 @@ import {
 } from '@kortix/sdk/react';
 import {
   createSessionPrompt,
+  getSessionHealth,
+  holdSessionPrompts,
   latestPromptModel,
   notifyHostSignal,
   SESSION_LOG_MINOR,
@@ -220,6 +232,7 @@ import { LiveUpdatesPausedPill } from './LiveUpdatesPausedPill';
 import { useLiveUpdates } from '@/hooks/useLiveUpdates';
 import { OLDER_HOLD_POSITION_MS, olderHistoryControl } from '@/lib/session/older-history';
 import { useRouter } from 'expo-router';
+import type { UserMessageUploadStatus } from './turn/user-message';
 import { SessionTurn } from './SessionTurn';
 import { useAgentRunLayout, type AgentRunLayout, type AgentRunRowProps } from '@/lib/session/agent-runs';
 import { createRowStore, useRowStore, type RowStore } from '@/lib/session/turn-row-store';
@@ -281,7 +294,7 @@ interface SessionPageProps {
   /** The agent the project session was created with (`agent_name`): the composer's agent until a pick. */
   boundAgentName?: string | null;
   /** The project session row. Its model pin is the model the composer opens on. */
-  projectSession?: { metadata?: Record<string, unknown> | null } | null;
+  projectSession?: { metadata?: Record<string, unknown> | null; can_manage_lifecycle?: boolean } | null;
   /** True when the right drawer is currently open — swaps the grid icon for an X */
 }
 
@@ -297,6 +310,7 @@ const EMPTY_SESSIONS = frozenEmpty<Session>();
 const EMPTY_COMMANDS = frozenEmpty<Command>();
 const EMPTY_IDS = frozenEmpty<string>();
 const EMPTY_PROMPTS = frozenEmpty<SessionPrompt>();
+const EMPTY_UPLOAD_STATUS_MAP: ReadonlyMap<string, UserMessageUploadStatus> = new Map();
 /** No failed send to check: nothing to look up. */
 const NOTHING_HELD: ServerHeldSendIds = { messageIds: new Set(), clientMessageIds: new Set() };
 /** No runtime session: `useSessionMessages` reads nothing and never re-renders. */
@@ -362,6 +376,37 @@ const LIST_END_GAP = 12;
  */
 const LIST_DRAWS_UNDER_KEYBOARD = Platform.OS === 'ios' ? ({ overflow: 'visible' } as const) : undefined;
 
+function connectorRefusalFromError(
+  error: unknown,
+): { message: string; connector: { slug: string; name: string } | null } | null {
+  if (!error || typeof error !== 'object') return null;
+  const holder = error as Record<string, unknown>;
+  const body =
+    (['data', 'details', 'body']
+      .map((key) => holder[key])
+      .find((candidate): candidate is Record<string, unknown> => !!candidate && typeof candidate === 'object') ??
+      holder);
+  if (body.code !== 'CONNECTOR_CONNECTION_REQUIRED') return null;
+  const listed = [body.connector_connections, body.connectorConnections].find(Array.isArray) as unknown[] | undefined;
+  let connector: { slug: string; name: string } | null = null;
+  for (const entry of listed ?? []) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    if (typeof item.slug === 'string' && item.slug) {
+      connector = {
+        slug: item.slug,
+        name: typeof item.name === 'string' && item.name ? item.name : item.slug,
+      };
+      break;
+    }
+  }
+  const message =
+    (typeof body.message === 'string' && body.message.trim()) ||
+    (typeof body.error === 'string' && body.error.trim()) ||
+    'Connect the required integration to continue.';
+  return { message, connector };
+}
+
 function readSavedScrollOffset(sessionId: string): number {
   const saved = useTabStore.getState().tabStateById[sessionId] as { scrollOffset?: number } | undefined;
   return typeof saved?.scrollOffset === 'number' ? saved.scrollOffset : 0;
@@ -386,16 +431,41 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // keyboard, the same gap as the project home composer (design.md §5).
   const bottomInset = composerSafeAreaPadding(insets.bottom);
   const { progress: keyboardProgress, height: providerKeyboardHeight } = useReanimatedKeyboardAnimation();
-  const bottomAreaStyle = useAnimatedStyle(() => ({
-    paddingBottom: bottomInset * (1 - keyboardProgress.value),
-  }));
-  // The page pads its bottom by the keyboard's live height, so the composer
-  // always sits on the keyboard (KRTX-1672, `lib/session/keyboard-inset.ts`).
-  // Seeded from the provider before the first paint, and again when a frozen
-  // screen shows: a keyboard that moved meanwhile sent this page no event.
+  // Keyboard height settled after animation ends (updated once on `onEnd`,
+  // never per frame). Keeps list end-padding accurate without Yoga layout
+  // thrashing during keyboard open/close/drag.
+  const [settledKeyboardHeight, setSettledKeyboardHeight] = useState(0);
+  const [composerHeight, setComposerHeight] = useState(0);
+  const settledKeyboardRef = useRef(0);
+  const settleRef = useRef<() => void>(() => {});
+  const settleFrameRef = useRef<number | null>(null);
+  const scheduleSettle = useCallback(() => {
+    if (settleFrameRef.current !== null) return;
+    settleFrameRef.current = requestAnimationFrame(() => {
+      settleFrameRef.current = null;
+      settleRef.current();
+    });
+  }, []);
+  const handleKeyboardSettled = useCallback(
+    (height: number) => {
+      const next = Math.max(0, Math.round(height));
+      if (settledKeyboardRef.current === next) return;
+      settledKeyboardRef.current = next;
+      setSettledKeyboardHeight(next);
+      scheduleSettle();
+    },
+    [scheduleSettle],
+  );
+  // Track keyboard height on the UI thread and lift ONLY the floating composer
+  // via GPU-composited `translateY` (zero per-frame Yoga layout).
   const keyboardInset = useSharedValue(0);
   useLayoutEffect(() => {
-    keyboardInset.value = -providerKeyboardHeight.value;
+    const initial = Math.max(0, Math.round(-providerKeyboardHeight.value));
+    keyboardInset.value = initial;
+    if (initial !== settledKeyboardRef.current) {
+      settledKeyboardRef.current = initial;
+      setSettledKeyboardHeight(initial);
+    }
   }, [keyboardInset, providerKeyboardHeight]);
   useKeyboardHandler(
     {
@@ -413,12 +483,18 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       },
       onEnd: (e) => {
         'worklet';
-        keyboardInset.value = nextKeyboardInset(keyboardInset.value, 'end', e.height);
+        const next = nextKeyboardInset(keyboardInset.value, 'end', e.height);
+        keyboardInset.value = next;
+        scheduleOnRN(handleKeyboardSettled, next);
       },
     },
-    [],
+    [handleKeyboardSettled],
   );
-  const pageStyle = useAnimatedStyle(() => ({ flex: 1, paddingBottom: keyboardInset.value }));
+  const bottomStaticStyle = useMemo(() => ({ paddingBottom: bottomInset }), [bottomInset]);
+  const composerTranslateStyle = useAnimatedStyle(() => {
+    const shift = Math.max(0, keyboardInset.value - bottomInset * keyboardProgress.value);
+    return { transform: [{ translateY: -shift }] };
+  });
   // Height of the composer (or the question card), without the inset above.
   // It is the offset of the list's drag-to-dismiss: the keyboard starts to
   // follow the finger at the top of the composer, as in Messages, not at the
@@ -434,15 +510,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     bottomAreaHeightRef.current = height;
     setGestureOffsetRef.current?.(height);
   }, []);
-  // The composer floats over the list: the list runs to the bottom edge and
-  // scrolls behind it. The list's end padding is the height the composer
-  // covers: the composer area (pill, queue, chips, input) plus the inset
-  // under it, the same expression as `bottomAreaStyle`. It runs on the UI
-  // thread: a line wrap or a keyboard frame renders nothing.
-  const composerAreaHeight = useSharedValue(0);
-  const endPaddingStyle = useAnimatedStyle(() => ({
-    height: composerAreaHeight.value + bottomInset * (1 - keyboardProgress.value) + LIST_END_GAP,
-  }));
+  // Static end padding below the last turn: updated only when the composer
+  // resizes or when the keyboard settles — never per keyboard frame.
+  const endPaddingStyle = useMemo(
+    () => ({ height: composerHeight + Math.max(bottomInset, settledKeyboardHeight) + LIST_END_GAP }),
+    [composerHeight, bottomInset, settledKeyboardHeight],
+  );
   const { sandboxUrl } = useSandboxContext();
   // Declared early: `handleStop` (below) needs it for a failed-abort toast.
   const toast = useToast();
@@ -492,6 +565,143 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // The session stream (R5.3): while it is up, the SDK's tail and ask polls
   // stand down — the box's ring replays what a reconnect missed.
   const streamConnected = useSessionStreamConnected(projectId ?? '', projectSessionId ?? '');
+  const streamEnded = useSessionStreamEnd(projectId ?? '', projectSessionId ?? '');
+  useEffect(() => {
+    if (!streamEnded) return;
+    const store = useStreamHealthStore.getState();
+    dispatchStreamEndToHealth(streamEnded, store.dispatch, store.health.lastEventAt);
+  }, [streamEnded]);
+
+  // Mid-session runtime drop / stop / revocation recovery state. Only active
+  // for root threads bound to a project session; a sub-thread or an unbound
+  // preview renders nothing here.
+  const canManageLifecycle = projectSession?.can_manage_lifecycle !== false;
+  const [recoveringRuntime, setRecoveringRuntime] = useState(false);
+  const midSessionIssue = useMemo<MidSessionIssue | null>(() => {
+    if (isSubThread || !projectId || !projectSessionId) return null;
+    if (streamEnded) {
+      if (streamEnded.reason === 'revoked' || streamEnded.reason === 'forbidden' || streamEnded.reason === 'not_found') {
+        return {
+          kind: 'unavailable',
+          title: 'Session unavailable',
+          message: 'This session was removed or your access to it ended.',
+        };
+      }
+      if (streamEnded.reason === 'unauthorized') {
+        return {
+          kind: 'unauthorized',
+          title: 'Session disconnected',
+          message: 'Your sign-in expired. Reconnect to keep chatting.',
+        };
+      }
+    }
+    if (!runtime) return null;
+    if (runtime.reason === 'runtime_identity_unavailable') {
+      return {
+        kind: 'lost',
+        title: "This session's computer was lost",
+        message: 'Continue the session on a new computer to bring this conversation back.',
+      };
+    }
+    if (runtime.stage === 'stopped') {
+      return {
+        kind: 'stopped',
+        title: 'Session paused',
+        message: runtime.failure?.message ?? 'The session computer stopped. Resume it to continue.',
+      };
+    }
+    if (
+      runtime.stage === 'failed' ||
+      runtime.phase === 'error' ||
+      runtime.isError ||
+      Boolean(runtime.failure) ||
+      Boolean(runtime.startError)
+    ) {
+      return {
+        kind: 'failed',
+        title: 'Session disconnected',
+        message:
+          runtime.failure?.message ??
+          runtime.startError?.message ??
+          'The session computer stopped responding.',
+      };
+    }
+    return null;
+  }, [
+    isSubThread,
+    projectId,
+    projectSessionId,
+    streamEnded,
+    runtime?.reason,
+    runtime?.stage,
+    runtime?.phase,
+    runtime?.isError,
+    runtime?.failure,
+    runtime?.startError,
+  ]);
+
+  const handleMidSessionResume = useCallback(async () => {
+    if (!projectId || !projectSessionId || recoveringRuntime) return;
+    haptics.tap();
+    setRecoveringRuntime(true);
+    try {
+      await startProjectSession(projectId, projectSessionId);
+      runtimeRef.current?.retry();
+      notifyHostSignal('retry');
+    } catch (err) {
+      const gate = getUpgradeGate(err);
+      if (gate) {
+        useUpgradeSheetStore.getState().openUpgradeSheet(gate);
+        return;
+      }
+      log.error('[SessionPage] Mid-session resume failed:', err);
+      toast.error(extractSendErrorMessage(err) || 'Could not resume the session. Try again.');
+    } finally {
+      setRecoveringRuntime(false);
+    }
+  }, [projectId, projectSessionId, recoveringRuntime, toast]);
+
+  const handleMidSessionRestart = useCallback(async () => {
+    if (!projectId || !projectSessionId || recoveringRuntime || !canManageLifecycle) return;
+    haptics.tap();
+    setRecoveringRuntime(true);
+    const lost = midSessionIssue?.kind === 'lost';
+    try {
+      await (lost ? recoverProjectSession : restartProjectSession)(projectId, projectSessionId);
+      runtimeRef.current?.retry();
+      notifyHostSignal('retry');
+    } catch (err) {
+      log.error('[SessionPage] Mid-session restart failed:', err);
+      toast.error(
+        extractSendErrorMessage(err) ||
+          (lost ? 'Could not continue the session. Try again.' : 'Could not restart the session. Try again.'),
+      );
+    } finally {
+      setRecoveringRuntime(false);
+    }
+  }, [projectId, projectSessionId, recoveringRuntime, canManageLifecycle, midSessionIssue?.kind, toast]);
+
+  const handleHealthPress = useCallback(() => {
+    haptics.tap();
+    notifyHostSignal('retry');
+    runtimeRef.current?.retry();
+    if (!sandboxUrl) {
+      toast.info('Reconnecting to session computer…');
+      return;
+    }
+    void getSessionHealth(sandboxUrl.replace(/\/$/, ''), { signal: AbortSignal.timeout(8_000) })
+      .then((result) => {
+        if (result.ok) {
+          toast.info('Session computer is reachable.');
+        } else {
+          toast.error('Session computer is unreachable. Retrying connection…');
+        }
+      })
+      .catch(() => {
+        toast.error('Session computer is unreachable. Retrying connection…');
+      });
+  }, [sandboxUrl, toast]);
+
   const sync = useSessionSync(sessionId, {
     kortixSessionScope,
     streamConnected,
@@ -509,10 +719,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const { retryTranscript } = sync;
   const loadOlderRef = useRef(loadOlder);
   loadOlderRef.current = loadOlder;
-
-  // Live stream health (COR-144): "Last update … ago" in the header and the
-  // "Live updates paused · Reconnect" pill above the composer.
-  const liveUpdates = useLiveUpdates();
 
   // Pull to refresh (Jay, 2026-09-23): re-reads this session's transcript
   // (the SDK's tail reconcile) — the chat refreshes, the page does not
@@ -545,9 +751,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // The prompt inbox. The SDK already merges stamped polls, actions and
   // stream observations; a second list reader could overwrite a fresh frame
   // with a stale snapshot.
-  const { prompts: inboxRows, sent, refetch: refreshQueue, remove: removeQueued, retry: retryQueued } = useSessionPrompts(
-    projectId, projectSessionId, { enabled: !isSubThread },
-  );
+  const {
+    prompts: inboxRows,
+    sent,
+    refetch: refreshQueue,
+    remove: removeQueued,
+    retry: retryQueued,
+    interrupt: interruptQueued,
+  } = useSessionPrompts(projectId, projectSessionId, { enabled: !isSubThread });
   const inbox = useMemo(() => ({ prompts: inboxRows, sent }), [inboxRows, sent]);
   // Without the first prompt's seed once the log holds its echo. The inbox
   // lets the SDK pair a re-minted echo with the bubble sent under the old id,
@@ -621,7 +832,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // question tool (or a gated tool) runs with nothing pending in the store.
   // The SDK's self-heal reads the runtime's rows; they are read only while the
   // stream is down (the only time the self-heal runs), so they cost no render otherwise.
-  const healRows = useSessionMessages(streamConnected ? DETACHED_ROWS : threadSource, {
+  const healRows = useSessionMessages(runtimeReady && !streamConnected ? threadSource : DETACHED_ROWS, {
     throttleMs: TRANSCRIPT_RENDER_INTERVAL_MS,
   });
   useQuestionSelfHeal(sessionId, healRows, { enabled: runtimeReady && !streamConnected });
@@ -755,9 +966,16 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // render, before the old field unmounts. False at the first mount.
   const bottomFieldId = activeQuestion?.id ?? null;
   const [bottomSwap, setBottomSwap] = useState({ id: bottomFieldId, keepKeyboard: false });
-  if (bottomSwap.id !== bottomFieldId) {
-    setBottomSwap({ id: bottomFieldId, keepKeyboard: KeyboardController.isVisible() });
-  }
+  useLayoutEffect(() => {
+    setBottomSwap((current) =>
+      current.id === bottomFieldId
+        ? current
+        : {
+            id: bottomFieldId,
+            keepKeyboard: typeof KeyboardController?.isVisible === 'function' ? KeyboardController.isVisible() : false,
+          },
+    );
+  }, [bottomFieldId]);
 
   // Save input text when question appears, clear after it's restored
   useEffect(() => {
@@ -833,14 +1051,21 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       }
       void playSound('send');
 
-      // The prompt never reached the runtime: the message leaves the
-      // transcript and stays in the thread from the failed-send store, dimmed,
-      // with "Not sent · Try again" (COR-143).
-      const markFailed = () => {
+      // Drop optimistic state without storing as a retryable offline failure
+      // (used for terminal/actionable rejections: 402 billing, missing connector,
+      // 403/404).
+      const clearOptimistic = () => {
         userSentRef.current = false;
         setLocalSessionStatus(sessionId, { type: 'idle' });
         if (receiptSessionId) useSessionWorkingStore.getState().clearSendReceipt(receiptSessionId, messageId);
         removeOptimisticMessage(sessionId, messageId);
+      };
+
+      // The prompt never reached the runtime: the message leaves the
+      // transcript and stays in the thread from the failed-send store, dimmed,
+      // with "Not sent · Try again" (COR-143).
+      const markFailed = () => {
+        clearOptimistic();
         useFailedSendStore.getState().markFailed(sessionId, messageId, {
           text,
           options,
@@ -917,6 +1142,41 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         void requestPushPermissionOnce();
       } catch (err: any) {
         log.error('[SessionPage] Prompt failed:', err?.message || err);
+        const upgradeGate = getUpgradeGate(err);
+        if (upgradeGate) {
+          clearOptimistic();
+          useUpgradeSheetStore.getState().openUpgradeSheet(upgradeGate);
+          return;
+        }
+        const connectorRefusal = connectorRefusalFromError(err);
+        if (connectorRefusal) {
+          clearOptimistic();
+          const connector = connectorRefusal.connector;
+          if (connector && projectId) {
+            requestConnectorConnectRef.current({
+              projectId,
+              slug: connector.slug,
+              label: connector.name,
+              fallbackConnectUrl: '',
+            });
+          } else {
+            toast.error(connectorRefusal.message);
+          }
+          return;
+        }
+        const status = typeof err?.status === 'number' ? err.status : undefined;
+        if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          clearOptimistic();
+          toast.error(
+            extractSendErrorMessage(err) ||
+              (status === 403
+                ? "You don't have permission to send messages in this session."
+                : status === 404
+                  ? 'This session is no longer available.'
+                  : "Couldn't send the message."),
+          );
+          return;
+        }
         markFailed();
       }
     },
@@ -967,34 +1227,57 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   }, [sessionId, handleRetrySend]);
 
   const handleStop = useCallback(async () => {
-    if (!runtimeReady) return;
-    // Optimistic idle, same as the success path always showed. On failure
-    // (network error or a refused abort) the session is still running on the
-    // server — roll the status back and say so, instead of leaving the UI
-    // idle for work that never stopped (COR-146).
-    const previousStatus = readSessionStatus(sessionId);
-    setLocalSessionStatus(sessionId, { type: 'idle' });
-    const failed = (reason: unknown) => {
+    const failed = (reason: unknown, rollbackSubStatus?: SessionStatus) => {
       log.error('[SessionPage] Abort failed:', reason instanceof Error ? reason.message : reason);
-      if (previousStatus) setLocalSessionStatus(sessionId, previousStatus);
+      if (rollbackSubStatus) setLocalSessionStatus(sessionId, rollbackSubStatus);
       // A refused stop (403 `not_turn_prompter`) says who may stop the run.
       toast.error(stopRefusalMessage(reason, t('sessions.stopNotAllowed')) ?? "Couldn't stop. Kortix is still working.");
     };
     try {
       const current = runtimeRef.current;
-      if (isSubThread || !current) {
+      if (isSubThread) {
+        if (!runtimeReady) return;
+        const previousStatus = readSessionStatus(sessionId);
         // A sub-agent's own run: abort that runtime session.
-        await abortRuntimeSession(sessionId);
+        try {
+          await abortRuntimeSession(sessionId);
+        } catch (err) {
+          failed(err, previousStatus);
+        }
+        return;
+      }
+      // Root thread: let `useSessionWorking` / `AbortReceipt` drive optimistic
+      // idle rather than fabricating a local idle status. When the runtime is
+      // not switched in yet, still hold the server prompt inbox so queued
+      // prompts do not launch a turn once the box wakes.
+      if (!runtimeReady || !current) {
+        if (projectId && projectSessionId) {
+          const workingStore = useSessionWorkingStore.getState();
+          workingStore.clearSendReceipt(projectSessionId);
+          workingStore.noteAbortReceipt(projectSessionId, Date.now());
+          await holdSessionPrompts(projectId, projectSessionId, true);
+          workingStore.settleAbortReceipt(projectSessionId, Date.now(), 'aborted');
+          void refreshQueue();
+        }
         return;
       }
       // The session's turn: the SDK holds the prompt inbox first, so a queued
       // prompt does not start the next turn, then aborts the run.
       const settlement = await current.cancel();
-      if (settlement.status === 'failed') failed(settlement.error);
+      if (stopSettlementFailed(settlement)) {
+        if (settlement.status === 'timed-out' && projectSessionId) {
+          useSessionWorkingStore.getState().settleAbortReceipt(projectSessionId, Date.now(), 'timed-out');
+        }
+        failed(
+          settlement.status === 'failed'
+            ? settlement.error
+            : new Error('Stop request timed out'),
+        );
+      }
     } catch (err) {
       failed(err);
     }
-  }, [runtimeReady, isSubThread, sessionId, toast, t]);
+  }, [runtimeReady, isSubThread, sessionId, projectId, projectSessionId, refreshQueue, toast, t]);
 
   const handleQueueSendNow = useCallback(async (promptId: string) => {
     if (!projectId || !projectSessionId) return;
@@ -1005,6 +1288,16 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       toast.error('Could not send this message now. Try again.');
     }
   }, [projectId, projectSessionId, retryQueued, toast]);
+
+  const handleQueueStopAndSend = useCallback(async (promptId: string) => {
+    if (!projectId || !projectSessionId || !interruptQueued) return;
+    try {
+      await interruptQueued(promptId);
+    } catch (error) {
+      log.error('[SessionPage] Could not interrupt turn for queued prompt:', error);
+      toast.error(stopRefusalMessage(error, t('sessions.stopNotAllowed')) ?? 'Could not stop and send now. Try again.');
+    }
+  }, [projectId, projectSessionId, interruptQueued, toast, t]);
 
   // Agent/model/variant config — web's inputs, `@kortix/sdk`'s rules.
   // Agents: the project's own, from the Kortix project config (`threadAgents`,
@@ -1054,6 +1347,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     setConnectorHandoffRequest(request);
     connectorAuthSheetRef.current?.open();
   }, []);
+  const requestConnectorConnectRef = useRef(requestConnectorConnect);
+  requestConnectorConnectRef.current = requestConnectorConnect;
   const connectorHandoffApi = useMemo(
     () => ({ projectId: projectId ?? null, requestConnect: requestConnectorConnect }),
     [projectId, requestConnectorConnect],
@@ -1432,7 +1727,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // The hero stays mounted only while it shows or fades out: its logo shader
   // and tilt sensor run while mounted, even at opacity 0.
   const [heroMounted, setHeroMounted] = useState<boolean>(showFreshHero);
-  if (showFreshHero && !heroMounted) setHeroMounted(true);
+  useLayoutEffect(() => {
+    if (showFreshHero && !heroMounted) setHeroMounted(true);
+  }, [showFreshHero, heroMounted]);
 
   useEffect(() => {
     Animated.timing(heroOpacity, {
@@ -1578,18 +1875,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [setScrollButton],
   );
 
-  const settleRef = useRef<() => void>(() => {});
-  const settleFrameRef = useRef<number | null>(null);
-  // Layout and content-size events of one native layout pass arrive together;
-  // one frame lets them all land before the list is moved.
-  const scheduleSettle = useCallback(() => {
-    if (settleFrameRef.current !== null) return;
-    settleFrameRef.current = requestAnimationFrame(() => {
-      settleFrameRef.current = null;
-      settleRef.current();
-    });
-  }, []);
-
   /** Compare the native extent of a scroll event with the layout (iOS). */
   const checkExtent = useCallback((nativeHeight: number) => {
     if (Platform.OS !== 'ios') return;
@@ -1597,13 +1882,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     if (next === extentInsetRef.current) return;
     extentInsetRef.current = next;
     setExtentInset(next);
-    if (next > 0) {
-      log.error('[SessionPage] native scroll extent short of layout', {
-        laidOutHeight: contentHeightRef.current,
-        nativeHeight,
-        shortfall: next,
-      });
-    }
   }, []);
   // Once the inset is on screen, a following list moves to the laid-out end.
   useEffect(() => {
@@ -1614,10 +1892,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const handleComposerAreaLayout = useCallback(
     (e: LayoutChangeEvent) => {
       const height = Math.round(e.nativeEvent.layout.height);
-      composerAreaHeight.value = height;
+      setComposerHeight((prev) => (prev === height ? prev : height));
       scheduleSettle();
     },
-    [composerAreaHeight, scheduleSettle],
+    [scheduleSettle],
   );
 
   const cancelGlide = useCallback(() => {
@@ -2133,6 +2411,18 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     turnLiveStore.set({ layout: agentRunLayout, status: sessionStatus });
   }, [turnLiveStore, agentRunLayout, sessionStatus]);
 
+  // Memoize per-turn failed-send uploadStatus objects so `React.memo` on
+  // `SessionTurn` stays valid across stream renders.
+  const uploadStatusByTurnId = useMemo(() => {
+    const ids = Object.keys(failedSends);
+    if (ids.length === 0) return EMPTY_UPLOAD_STATUS_MAP;
+    const map = new Map<string, UserMessageUploadStatus>();
+    for (const id of ids) {
+      map.set(id, { state: 'failed', onRetry: () => handleRetrySend(id) });
+    }
+    return map;
+  }, [failedSends, handleRetrySend]);
+
   const renderTurnBody = useCallback<TurnBodyRender>(
     (item, index, runProps, absorbed, isWorkingTurn, status) => {
       const id = item.id;
@@ -2173,7 +2463,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             onEditSend={handleEditSend}
             rewindDisabled={rewindDisabled}
             queueState={interruptedIds.has(id) ? 'interrupted' : null}
-            uploadStatus={failedSends[id] ? { state: 'failed', onRetry: () => handleRetrySend(id) } : undefined}
+            uploadStatus={uploadStatusByTurnId.get(id)}
             sender={senderOf(id)}
             sessionAuthor={sessionAuthorOf(id)}
             stoppedBy={stoppedByOf(id)}
@@ -2186,7 +2476,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         </View>
       );
     },
-    [lastCompactionTurnIndex, suppressWorkingBusy, turnGapAt, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, failedSends, handleRetrySend, senderOf, workingTurnOnScreen, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
+    [lastCompactionTurnIndex, suppressWorkingBusy, turnGapAt, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, uploadStatusByTurnId, senderOf, workingTurnOnScreen, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
   );
 
   const renderTurn = useCallback(
@@ -2227,6 +2517,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // — above the queue panel in the same top slot, so it is never missed
   // off-screen while a tool call waits on it.
   const pinnedPermissionRequest = useMemo(() => pinnedPermission(pendingPermissions), [pendingPermissions]);
+  const hasInterrupt = typeof interruptQueued === 'function';
   const inputSlot = useMemo(() => {
     const slots: React.ReactNode[] = [];
     if (pinnedPermissionRequest) {
@@ -2245,6 +2536,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           messages={queuedMessages}
           onRemove={handleRemoveQueued}
           onSendNow={handleQueueSendNow}
+          onStopAndSend={hasInterrupt && isBusy && canStop ? handleQueueStopAndSend : undefined}
           senderOf={queuedSender}
           actionsOf={queuedActions}
         />,
@@ -2258,6 +2550,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     sessionId,
     handleRemoveQueued,
     handleQueueSendNow,
+    hasInterrupt,
+    isBusy,
+    canStop,
+    handleQueueStopAndSend,
     queuedSender,
     queuedActions,
   ]);
@@ -2333,7 +2629,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           {projectId && projectSessionId ? <HeldMessages projectId={projectId} sessionId={projectSessionId} live={isBusy} /> : null}
         </View>
         {/* The height the floating composer covers. */}
-        <Reanimated.View testID="session-list-end-padding" style={endPaddingStyle} />
+        <View testID="session-list-end-padding" style={endPaddingStyle} />
       </View>
     ),
     [isCompacting, hasCompactionTurn, hasTurns, showTranscriptBusyRow, sessionId, projectId, projectSessionId, isBusy, endPaddingStyle],
@@ -2353,7 +2649,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [pulling, handlePullRefresh, listTopInset],
   );
 
-  const title = sessionTitle ?? (session?.title || 'New Session');
+  const title = sessionTitle ?? (session?.title || 'New session');
 
   // ── Sub-agent relationship (COR-162) ────────────────────────────────────
   // The same relation as the session list (`metadata.spawned_by_session`,
@@ -2380,7 +2676,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   }, [headerRelation, onOpenProjectSession, onOpenSubAgents]);
 
   return (
-    <Reanimated.View style={pageStyle} className="bg-background">
+    <View style={FILL} className="bg-background">
       {/* Floating menu button — opens the project drawer (every project page
           shows it, Jay 2026-09-16). `fade`: turns scroll under the button and
           the status bar, so they fade out there instead of showing through.
@@ -2394,11 +2690,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         onPress={onOpenDrawer}
         fade
         title={
-          <SessionThreadTitle
+          <LiveSessionThreadTitle
             title={title}
             leading={sessionTitleLeading}
             onPress={onRenamePress}
-            status={liveUpdates.paused ? liveUpdates.statusLabel : null}
           />
         }
       >
@@ -2438,7 +2733,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           textInputNativeID={composerInputNativeID}>
         <ConnectorHandoffContext.Provider value={connectorHandoffApi}>
         <MarkdownActionsProvider value={markdownActions}>
-        <SessionChangeRequestsProvider projectId={projectId} sessionId={projectSessionId} busy={isBusy}>
+        <SessionChangeRequestsProvider
+          projectId={projectId}
+          sessionId={projectSessionId}
+          busy={isBusy}
+          changeCount={sessionChanges.length}
+        >
         <FlatList
           ref={flatListRef}
           style={LIST_DRAWS_UNDER_KEYBOARD}
@@ -2450,9 +2750,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           viewabilityConfig={VIEWABILITY_CONFIG}
           initialNumToRender={INITIAL_TURNS_TO_RENDER}
           maxToRenderPerBatch={5}
-          // 7 screens (3 above, 3 below the viewport): a turn is a tall
-          // render unit, so 11 kept far more mounted turns than a fling needs.
-          windowSize={7}
+          // 5 screens (2 above, 2 below the viewport): a turn is a tall
+          // render unit; keep memory and virtualization work bounded.
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
           updateCellsBatchingPeriod={32}
           contentContainerStyle={listContentContainerStyle}
           ListHeaderComponent={olderHistoryHeader ?? undefined}
@@ -2480,14 +2781,17 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         </ConnectorHandoffContext.Provider>
         </ComposerGestureArea>
 
-        {/* The composer floats over the list, at the bottom of this view: the
-            keyboard's `padding` above lifts the view, so the composer rides
-            on the keyboard. `box-none`: taps reach the list everywhere but
-            on the composer. */}
+        {/* The composer floats over the list at the bottom of this view:
+            GPU-composited `translateY` lifts it with the keyboard without
+            triggering per-frame Yoga layout. `box-none`: taps reach the list
+            everywhere but on the composer. */}
         <View pointerEvents="box-none" style={COMPOSER_OVERLAY}>
         <ComposerBottomFade testID="session-composer-fade" background={pageBackground} bottomInset={insets.bottom} />
-        <View pointerEvents="box-none" style={FILL}>
-        {heroMounted && !hasQuestion ? <FreshSessionHero opacity={heroOpacity} visible={showFreshHero} /> : null}
+        <View
+          pointerEvents="box-none"
+          style={[FILL, settledKeyboardHeight > 0 ? { paddingBottom: settledKeyboardHeight } : undefined]}
+        >
+        {(heroMounted || showFreshHero) && !hasQuestion ? <FreshSessionHero opacity={heroOpacity} visible={showFreshHero} /> : null}
         {placeholder !== 'none' && !isBusy && queuedMessages.length === 0 && !hasQuestion ? (
           <TranscriptPlaceholder state={placeholder} onRetry={retryTranscriptLoad} />
         ) : null}
@@ -2507,23 +2811,38 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
               fill
             />
           </View>
-        ) : (
-          <ScrollToBottomButton visible={scrollButtonVisible} reduceMotion={reduceMotion} onPress={jumpToEnd} />
-        )}
+        ) : null}
         </View>
 
       {/* No fill of its own: the fade behind it is the project drawer's. */}
-      <Reanimated.View testID="session-composer-block" style={bottomAreaStyle}>
+      <Reanimated.View
+        testID="session-composer-block"
+        pointerEvents="box-none"
+        style={[bottomStaticStyle, composerTranslateStyle]}
+      >
+        {!hasQuestion ? (
+          <ScrollToBottomButton visible={scrollButtonVisible} reduceMotion={reduceMotion} onPress={jumpToEnd} />
+        ) : null}
       {/* The composer area, without the inset: the list's end padding. */}
       <View testID="session-composer-area" onLayout={handleComposerAreaLayout}>
+      {/* Mid-session recovery bar when the sandbox stopped, died, or was revoked mid-session. */}
+      {midSessionIssue ? (
+        <MidSessionRecoveryBar
+          issue={midSessionIssue}
+          canManageLifecycle={canManageLifecycle}
+          recovering={recoveringRuntime}
+          onResume={handleMidSessionResume}
+          onRestart={handleMidSessionRestart}
+          onBack={onBack}
+        />
+      ) : null}
       {/* Sandbox health pill — full-width row immediately above the chat
           input. Self-hides (returns null) when the sandbox is reachable,
           so it takes no layout space the rest of the time. */}
-      {!hasQuestion && (
+      {!hasQuestion && !midSessionIssue && (
         <SandboxHealthPill
-          whenReachable={
-            liveUpdates.paused ? <LiveUpdatesPausedPill onReconnect={liveUpdates.reconnect} /> : null
-          }
+          onHealth={handleHealthPress}
+          whenReachable={<LiveUpdatesPausedSlot />}
         />
       )}
 
@@ -2538,6 +2857,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
               streamConnected={streamConnected}
             />
           ) : null}
+          {midSessionIssue?.kind === 'unavailable' ? null : (
           <SessionChatInput
             // A new field per question: the draft typed before it waits (and
             // comes back after), and the keyboard stays as it was. A new field
@@ -2576,19 +2896,22 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             // Files go through the prompt inbox, which delivers to the
             // session's root: a sub-agent's thread sends text only.
             canAttach={Boolean(projectId && projectSessionId) && !isSubThread && !hasQuestion}
-            disabled={subThreadReadOnly}
+            disabled={subThreadReadOnly || Boolean(midSessionIssue)}
             placeholder={
               subThreadReadOnly
                 ? 'This sub-agent takes no messages'
-                : hasQuestion
-                  ? 'Have a question? Ask for clarification'
-                  : undefined
+                : midSessionIssue
+                  ? 'Resume this session to send messages'
+                  : hasQuestion
+                    ? 'Have a question? Ask for clarification'
+                    : undefined
             }
             onEnqueue={hasQuestion ? undefined : handleEnqueue}
             commands={hasQuestion ? undefined : composerCommands}
             onCommand={hasQuestion ? undefined : handleCommand}
             inputSlot={inputSlot}
           />
+          )}
         </View>
       </View>
       </Reanimated.View>
@@ -2614,7 +2937,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       {/* Given the connector hand-off so a Connect inside it dismisses the
           activity sheet before the auth sheet opens (never two overlays). */}
       <ActivitySheetHost sessionId={sessionId} markdownActions={markdownActions} connectorHandoff={connectorHandoffApi} />
-    </Reanimated.View>
+    </View>
   );
 }
 
@@ -2625,6 +2948,107 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 export const SessionPage = React.memo(SessionPageImpl);
 
 const FILL = { flex: 1 } as const;
+
+/** Leaf wrapper so 30s `useLiveUpdates` ticks re-render only the title, never `SessionPageImpl`. */
+const LiveSessionThreadTitle = React.memo(function LiveSessionThreadTitle({
+  title,
+  leading,
+  onPress,
+}: {
+  title: string;
+  leading?: React.ReactNode;
+  onPress?: () => void;
+}) {
+  const liveUpdates = useLiveUpdates();
+  return (
+    <SessionThreadTitle
+      title={title}
+      leading={leading}
+      onPress={onPress}
+      status={liveUpdates.paused ? liveUpdates.statusLabel : null}
+    />
+  );
+});
+
+/** Leaf wrapper so `useLiveUpdates` ticks re-render only the paused pill slot, never `SessionPageImpl`. */
+const LiveUpdatesPausedSlot = React.memo(function LiveUpdatesPausedSlot() {
+  const liveUpdates = useLiveUpdates();
+  return liveUpdates.paused ? <LiveUpdatesPausedPill onReconnect={liveUpdates.reconnect} /> : null;
+});
+
+interface MidSessionIssue {
+  kind: 'unavailable' | 'unauthorized' | 'lost' | 'stopped' | 'failed';
+  title: string;
+  message: string;
+}
+
+const MidSessionRecoveryBar = React.memo(function MidSessionRecoveryBar({
+  issue,
+  canManageLifecycle,
+  recovering,
+  onResume,
+  onRestart,
+  onBack,
+}: {
+  issue: MidSessionIssue;
+  canManageLifecycle: boolean;
+  recovering: boolean;
+  onResume: () => void;
+  onRestart: () => void;
+  onBack: () => void;
+}) {
+  return (
+    <View className="px-4 pb-2" accessibilityLiveRegion="polite">
+      <View className={COMPOSER_CARD_CLASS} style={{ gap: 10 }}>
+        <View className="gap-0.5 px-2 pt-1">
+          <Text className="font-roobert-medium">{issue.title}</Text>
+          <Text variant="muted" className="leading-5">
+            {issue.message}
+          </Text>
+        </View>
+        <View className="flex-row gap-2">
+          {issue.kind === 'unavailable' ? (
+            <Button variant="secondary" size="sm" className="flex-1 rounded-full" onPress={onBack}>
+              <Text>Back to workspace</Text>
+            </Button>
+          ) : issue.kind === 'lost' ? (
+            <>
+              <Button variant="secondary" size="sm" className="flex-1 rounded-full" onPress={onBack}>
+                <Text>Back to workspace</Text>
+              </Button>
+              {canManageLifecycle ? (
+                <Button variant="default" size="sm" className="flex-1 rounded-full" disabled={recovering} onPress={onRestart}>
+                  <Icon as={ArrowCounterClockwiseIcon} size={14} />
+                  <Text>{recovering ? 'Continuing…' : 'Continue session'}</Text>
+                </Button>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <Button variant="default" size="sm" className="flex-1 rounded-full" disabled={recovering} onPress={onResume}>
+                <Text>
+                  {recovering
+                    ? 'Resuming…'
+                    : issue.kind === 'unauthorized'
+                      ? 'Reconnect'
+                      : issue.kind === 'stopped'
+                        ? 'Resume session'
+                        : 'Try again'}
+                </Text>
+              </Button>
+              {canManageLifecycle && issue.kind !== 'unauthorized' ? (
+                <Button variant="secondary" size="sm" className="flex-1 rounded-full" disabled={recovering} onPress={onRestart}>
+                  <Icon as={ArrowCounterClockwiseIcon} size={14} />
+                  <Text>{recovering ? 'Restarting…' : 'Restart'}</Text>
+                </Button>
+              ) : null}
+            </>
+          )}
+        </View>
+      </View>
+    </View>
+  );
+});
 /** The question card starts under the floating header row: its 8pt offset, the button, and an 8pt gap. */
 const QUESTION_TOP_GAP = 8 + HEADER_BUTTON_PT + 8;
 /** Fills its parent: the overlay over the message area. */
@@ -2708,7 +3132,7 @@ const SCROLL_BUTTON_EASING = ReanimatedEasing.bezier(0.23, 1, 0.32, 1);
 /**
  * ScrollToBottomButton — apps/web `session-chat.tsx`'s chevron: a round glass
  * button at the bottom-right corner, directly above the composer, shown once the reader is more than 120pt
- * of content away from the end. In: opacity + scale 0.97 → 1 on a ~200 ms
+ * of content away from the end. In: opacity + scale 0.94 → 1 on a ~200 ms
  * critically damped spring (no bounce). Out: `duration-fast` on the web
  * ease-out. Reduce Motion: opacity only, no scale. Tapping glides to the end
  * and follows from there.
@@ -2736,50 +3160,70 @@ function ScrollToBottomButton({
   reduceMotion: boolean;
   onPress: () => void;
 }) {
-  const progress = useSharedValue(0);
-  // Touch and screen-reader state follow the shared value: one re-render of
-  // this button per flip, never of the page.
-  const [visible, setVisible] = useState(false);
+  const progress = useSharedValue(visibleValue.value);
+  // Conditionally mount the glass view ONLY while visible or fading out:
+  // a permanently mounted `GlassView` at `opacity: 0` runs a permanent 120Hz
+  // `CADisplayLink` loop on the iOS main thread (`GlassView.swift`).
+  const [mounted, setMounted] = useState(() => visibleValue.value === 1);
+  const [visible, setVisible] = useState(() => visibleValue.value === 1);
 
   useAnimatedReaction(
     () => visibleValue.value,
     (next, previous) => {
       if (next === previous) return;
       const fade = { duration: MOTION.duration.fast, easing: SCROLL_BUTTON_EASING };
-      if (previous === null) {
-        // First run (a remount after a question card): the current state, no motion.
-        progress.value = next;
-      } else if (next === 1 && !reduceMotion) {
-        progress.value = withSpring(1, SCROLL_BUTTON_SPRING);
+      if (next === 1) {
+        scheduleOnRN(setMounted, true);
+        scheduleOnRN(setVisible, true);
+        if (previous === null) {
+          progress.value = 1;
+        } else if (!reduceMotion) {
+          progress.value = withSpring(1, SCROLL_BUTTON_SPRING);
+        } else {
+          progress.value = withTiming(1, fade);
+        }
       } else {
-        // The exit, and the entrance under Reduce Motion: a fade (the style drops the scale).
-        progress.value = withTiming(next, fade);
+        scheduleOnRN(setVisible, false);
+        if (previous === null) {
+          progress.value = 0;
+          scheduleOnRN(setMounted, false);
+        } else {
+          progress.value = withTiming(0, fade, (finished) => {
+            'worklet';
+            if (finished && visibleValue.value === 0) {
+              scheduleOnRN(setMounted, false);
+            }
+          });
+        }
       }
-      scheduleOnRN(setVisible, next === 1);
     },
     [reduceMotion],
   );
 
   const style = useAnimatedStyle(() => ({
     opacity: progress.value,
-    transform: [{ scale: reduceMotion ? 1 : 0.97 + 0.03 * progress.value }],
+    transform: [{ scale: reduceMotion ? 1 : 0.94 + 0.06 * progress.value }],
   }));
+
+  if (!mounted) return null;
+
+  const isLiquidGlass = LIQUID_GLASS_AVAILABLE === true;
 
   return (
     <Reanimated.View
       pointerEvents={visible ? 'box-none' : 'none'}
       accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
-      // Bottom-right, directly above the composer: the 16pt project edge
+      // Bottom-right, directly above the composer block: the 16pt project edge
       // (`px-4`) on the right; 10pt above the composer's top edge, over the
       // list (`zIndex`).
-      style={[{ position: 'absolute', right: 16, bottom: 10, zIndex: 20 }, style]}
+      style={[{ position: 'absolute', right: 16, bottom: '100%', marginBottom: 10, zIndex: 20 }, style]}
     >
-      <GlassButtons>
+      <GlassButtons radius={20}>
         <Button
-          variant={LIQUID_GLASS_AVAILABLE ? 'ghost' : 'secondary'}
+          variant={isLiquidGlass ? 'ghost' : 'secondary'}
           size="icon"
-          className={LIQUID_GLASS_AVAILABLE ? 'rounded-full' : 'rounded-full border border-border'}
+          className={isLiquidGlass ? 'rounded-full' : 'rounded-full border border-border'}
           accessibilityLabel="Scroll to bottom"
           onPress={onPress}
         >
@@ -2805,7 +3249,7 @@ function TranscriptPlaceholder({ state, onRetry }: { state: 'loading' | 'slow' |
       ) : (
         <View className="items-center gap-3">
           <Text variant="muted">{state === 'error' ? "Couldn't load messages" : 'Still loading messages'}</Text>
-          <Button variant="secondary" size="sm" onPress={onRetry}>
+          <Button variant="secondary" size="sm" className="rounded-full" onPress={onRetry}>
             <Text>Try again</Text>
           </Button>
         </View>
@@ -2836,19 +3280,23 @@ function FreshSessionHero({
   opacity: Animated.Value;
   visible: boolean;
 }) {
-  const translateY = useRef(new Animated.Value(10)).current;
+  const reduceMotion = useReducedMotion();
+  const translateY = useRef(new Animated.Value(reduceMotion ? 0 : 10)).current;
 
   useEffect(() => {
-    if (visible) {
-      translateY.setValue(10);
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 380,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
+    if (!visible) return;
+    if (reduceMotion) {
+      translateY.setValue(0);
+      return;
     }
-  }, [visible, translateY]);
+    translateY.setValue(10);
+    Animated.timing(translateY, {
+      toValue: 0,
+      duration: 200,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [visible, reduceMotion, translateY]);
 
   return (
     <Animated.View
@@ -2864,7 +3312,7 @@ function FreshSessionHero({
         opacity,
       }}
     >
-      <Animated.View style={{ transform: [{ translateY }] }}>
+      <Animated.View style={reduceMotion ? undefined : { transform: [{ translateY }] }}>
         <ProjectHero />
       </Animated.View>
     </Animated.View>

@@ -44,6 +44,18 @@ import {
 import { webSpace } from '@/lib/session/user-message';
 import { MOTION, THEME, withAlpha } from '@/lib/utils/theme';
 
+// Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
+// test harnesses that stub `react-native-reanimated` without it still link.
+const useSafeReducedMotion: () => boolean = (() => {
+  try {
+    const mod = require('react-native-reanimated') as { useReducedMotion?: () => boolean };
+    if (typeof mod?.useReducedMotion === 'function') return mod.useReducedMotion;
+  } catch {
+    // Minimal test stub without react-native-reanimated.
+  }
+  return () => false;
+})();
+
 /** `text-xs tracking-wide` (0.025em). */
 const PILL_LABEL_TYPE = { ...TURN_TYPE.xs, letterSpacing: TURN_TYPE.xs.fontSize * 0.025 } as const;
 
@@ -143,26 +155,30 @@ function SummaryPill({
   children: React.ReactNode;
 }) {
   const palette = useTurnPalette();
+  const reduceMotion = useSafeReducedMotion();
   const { onPressIn, onPressOut, animatedStyle } = usePressScale(0.96);
   const caretTurn = useSharedValue(open ? 1 : 0);
   useEffect(() => {
+    const target = open ? 1 : 0;
     // `transition-transform`: 150ms cubic-bezier(0.4, 0, 0.2, 1).
-    caretTurn.value = withTiming(open ? 1 : 0, {
-      duration: MOTION.duration.normal,
-      easing: Easing.bezier(...MOTION.easing.inOut),
-    });
-  }, [caretTurn, open]);
+    caretTurn.value = reduceMotion
+      ? target
+      : withTiming(target, {
+          duration: MOTION.duration.normal,
+          easing: Easing.bezier(...MOTION.easing.inOut),
+        });
+  }, [caretTurn, open, reduceMotion]);
   const caretStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${caretTurn.value * 180}deg` }] }));
 
   return (
-    <Animated.View style={animatedStyle}>
+    <Animated.View style={reduceMotion ? undefined : animatedStyle}>
       <PressableSurface
         accessibilityRole="button"
         accessibilityLabel={open ? 'Hide compaction summary' : 'Show compaction summary'}
         accessibilityState={{ expanded: open }}
         onPress={onPress}
-        onPressIn={onPressIn}
-        onPressOut={onPressOut}
+        onPressIn={reduceMotion ? undefined : onPressIn}
+        onPressOut={reduceMotion ? undefined : onPressOut}
         hitSlop={4}
         style={({ pressed }) => [PILL_BOX, { backgroundColor: pressed ? pressedBackground : background }]}
       >

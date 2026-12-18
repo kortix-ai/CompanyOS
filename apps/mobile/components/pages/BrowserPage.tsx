@@ -14,6 +14,7 @@ import {
 } from '@/lib/icons';
 import { Button } from '@/components/ui/button';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
+import { GlassButtons, GlassGroup, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
 import { Text } from '@/components/ui/text';
 import { Icon } from '@/components/ui/icon';
@@ -255,26 +256,31 @@ export function BrowserPage({ page, onBack, onOpenDrawer }: BrowserPageProps) {
 
       {/* The project drawer's bottom bar layout (Jay, 2026-09-23): 44pt
           controls at the two edges (`justify-between px-5`), 16pt above the
-          safe area — with NO fade: the opaque capsules float straight over the
-          site. Left: Back · Forward. Right: Reload/Stop · Open in browser. */}
+          safe area — with NO fade: on iOS 26 the Liquid Glass capsules float
+          straight over the site inside a shared GlassGroup; elsewhere opaque
+          capsules. Left: Back · Forward. Right: Reload/Stop · Open in browser. */}
       <PinnedBar
         controlHeight={TOOLBAR_CONTROL_HEIGHT}
         background={background}
         fade={false}
         className="justify-between px-5">
-        <ToolbarPill>
-          <ToolbarButton icon={ArrowLeft} label="Back" disabled={!canGoBack} onPress={handleGoBack} />
-          <ToolbarButton icon={ArrowRight} label="Forward" disabled={!canGoForward} onPress={handleGoForward} />
-        </ToolbarPill>
-        <ToolbarPill>
-          <ToolbarButton
-            icon={isLoading ? X : RefreshCw}
-            label={isLoading ? 'Stop loading' : 'Reload'}
-            disabled={!hasPage}
-            onPress={isLoading ? handleStop : handleRefresh}
-          />
-          <ToolbarButton icon={ExternalLink} label="Open in browser" disabled={!currentUrl} onPress={handleOpenExternal} />
-        </ToolbarPill>
+        <GlassGroup
+          spacing={12}
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <ToolbarPill>
+            <ToolbarButton icon={ArrowLeft} label="Back" disabled={!canGoBack} onPress={handleGoBack} />
+            <ToolbarButton icon={ArrowRight} label="Forward" disabled={!canGoForward} onPress={handleGoForward} />
+          </ToolbarPill>
+          <ToolbarPill>
+            <ToolbarButton
+              icon={isLoading ? X : RefreshCw}
+              label={isLoading ? 'Stop loading' : 'Reload'}
+              disabled={!hasPage}
+              onPress={isLoading ? handleStop : handleRefresh}
+            />
+            <ToolbarButton icon={ExternalLink} label="Open in browser" disabled={!currentUrl} onPress={handleOpenExternal} />
+          </ToolbarPill>
+        </GlassGroup>
       </PinnedBar>
     </View>
   );
@@ -283,8 +289,18 @@ export function BrowserPage({ page, onBack, onOpenDrawer }: BrowserPageProps) {
 /** `Button size="lg"` (h-11): the drawer's New session pill and avatar. */
 const TOOLBAR_CONTROL_HEIGHT = 44;
 
-/** A 44pt `secondary` capsule holding two 40pt icon buttons, 2pt from its ends. */
+/** A 44pt capsule holding two 40pt icon buttons: shared Liquid Glass on iOS 26, `secondary` elsewhere. */
 function ToolbarPill({ children }: { children: React.ReactNode }) {
+  const glassy = useLiquidGlassAvailable();
+  if (glassy) {
+    return (
+      <GlassButtons shared radius={TOOLBAR_CONTROL_HEIGHT / 2}>
+        <View className="flex-row items-center px-0.5" style={{ height: TOOLBAR_CONTROL_HEIGHT }}>
+          {children}
+        </View>
+      </GlassButtons>
+    );
+  }
   return (
     <View className="flex-row items-center rounded-full bg-secondary px-0.5" style={{ height: TOOLBAR_CONTROL_HEIGHT }}>
       {children}

@@ -42,6 +42,9 @@ const TRAILING_SLOT = 'min-w-7 shrink-0 items-center';
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 /** The drawer's section headers grow their target 4pt up and down (ProjectLeftDrawer). */
 const SECTION_HEADER_HIT_SLOP = { top: 4, bottom: 4 } as const;
+const SECTION_HEADER_TEXT_STYLE = { fontSize: 13, lineHeight: 18, letterSpacing: -0.05 } as const;
+const ROW_TITLE_STYLE = { fontSize: 15.5, lineHeight: 21, letterSpacing: -0.1 } as const;
+const ROW_HIT_SLOP = { top: 1, bottom: 1 } as const;
 
 export interface DrawerBotsSectionProps {
   projectId: string;
@@ -64,8 +67,10 @@ export const DrawerBotsSection = React.memo(function DrawerBotsSection({
   onOpenSession,
 }: DrawerBotsSectionProps) {
   const { t } = useTranslation();
-  const flag = useFeatureFlag(projectId, 'kortix_bot');
-  const botsProject = flag.enabled ? projectId : null;
+  const v2Flag = useFeatureFlag(projectId, 'kortix_v2_ux');
+  const legacyFlag = useFeatureFlag(projectId, 'kortix_bot');
+  const botsEnabled = v2Flag.enabled || legacyFlag.enabled;
+  const botsProject = botsEnabled ? projectId : null;
   const bots = useBots(botsProject);
   const feed = useNeedsYou(botsProject);
   const prefetchBot = usePrefetchBot(botsProject);
@@ -77,7 +82,7 @@ export const DrawerBotsSection = React.memo(function DrawerBotsSection({
     haptics.selection();
     setChoice(openKey, !open);
   }, [setChoice, openKey, open]);
-  if (!flag.enabled || rows.length === 0) return null;
+  if (!botsEnabled || rows.length === 0) return null;
   const byBot = feed.data?.by_bot;
 
   return (
@@ -88,11 +93,14 @@ export const DrawerBotsSection = React.memo(function DrawerBotsSection({
         accessibilityLabel={`${t('bots.section')}, ${open ? 'collapse' : 'expand'}`}
         accessibilityState={{ expanded: open }}
         hitSlop={SECTION_HEADER_HIT_SLOP}
-        className="flex-row items-center gap-1 pb-1 pt-3">
-        <Text variant="muted" className="pl-4">
+        className="flex-row items-center justify-between px-4 pt-5 pb-1.5">
+        <Text
+          className="font-roobert-medium text-muted-foreground"
+          style={SECTION_HEADER_TEXT_STYLE}
+          numberOfLines={1}>
           {t('bots.section')}
         </Text>
-        <Icon as={open ? CaretDownIcon : CaretRightIcon} size={12} className="text-muted-foreground" />
+        <Icon as={open ? CaretDownIcon : CaretRightIcon} size={13} className="text-muted-foreground" />
       </Pressable>
       {(open ? rows : []).map((bot) => (
         <React.Fragment key={bot.bot_id}>
@@ -103,24 +111,32 @@ export const DrawerBotsSection = React.memo(function DrawerBotsSection({
             onPressIn={() => prefetchBot(bot.bot_id)}
             onPress={() => onOpenBot(bot)}
           />
-          {botSessionAsks(feed.data?.items, bot.bot_id, hideSessionIds).map((ask) => (
-            <Pressable
-              key={ask.sessionId}
-              onPress={() => onOpenSession(ask.sessionId)}
-              accessibilityRole="button"
-              accessibilityLabel={t('bots.askLabel', { title: ask.title })}
-              accessibilityState={{ selected: ask.sessionId === activeSessionId }}
-              style={{ marginLeft: NESTED_SESSION_INDENT }}
-              className={cn(
-                'flex-row items-center gap-3 rounded-xl px-4 py-2 active:bg-foreground/5',
-                ask.sessionId === activeSessionId && 'bg-accent'
-              )}>
-              <SessionStatusMark status="needs-you" waitingOn="answer" />
-              <Text className="flex-1" numberOfLines={1}>
-                {ask.title}
-              </Text>
-            </Pressable>
-          ))}
+          {botSessionAsks(feed.data?.items, bot.bot_id, hideSessionIds).map((ask) => {
+            const askActive = ask.sessionId === activeSessionId;
+            return (
+              <Pressable
+                key={ask.sessionId}
+                onPress={() => onOpenSession(ask.sessionId)}
+                hitSlop={ROW_HIT_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel={t('bots.askLabel', { title: ask.title })}
+                accessibilityState={{ selected: askActive }}
+                style={{ marginLeft: NESTED_SESSION_INDENT }}
+                className={cn(
+                  'flex-row items-center gap-3 rounded-[14px] px-4 py-2.5 active:bg-sidebar-accent',
+                  askActive && 'bg-sidebar-accent'
+                )}>
+                <SessionStatusMark status="needs-you" waitingOn="answer" />
+                <Text
+                  className={cn('flex-1 text-foreground', askActive ? 'font-roobert-medium' : 'font-roobert')}
+                  style={ROW_TITLE_STYLE}
+                  numberOfLines={1}>
+                  {ask.title}
+                </Text>
+                <View pointerEvents="none" accessible={false} className="h-2 w-2 shrink-0 rounded-full bg-kortix-base" />
+              </Pressable>
+            );
+          })}
         </React.Fragment>
       ))}
     </View>
@@ -151,14 +167,21 @@ function BotRow({
     <Pressable
       onPress={onPress}
       onPressIn={onPressIn}
+      hitSlop={ROW_HIT_SLOP}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: active }}
-      className={cn('flex-row items-center gap-3 rounded-xl px-4 py-2 active:bg-foreground/5', active && 'bg-accent')}>
+      className={cn(
+        'flex-row items-center gap-3 rounded-[14px] px-4 py-2.5 active:bg-sidebar-accent',
+        active && 'bg-sidebar-accent'
+      )}>
       <View className="w-5 shrink-0 items-center" pointerEvents="none">
         <AgentPixelMark slug={botMarkSlug(bot)} />
       </View>
-      <Text className="flex-1" numberOfLines={1}>
+      <Text
+        className={cn('flex-1 text-foreground', active ? 'font-roobert-medium' : 'font-roobert')}
+        style={ROW_TITLE_STYLE}
+        numberOfLines={1}>
         {bot.name}
       </Text>
       {status ? (

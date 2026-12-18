@@ -56,12 +56,9 @@ import {
 } from '@kortix/shared';
 import { useArtifact } from '@kortix/sdk/react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Pressable, View, type TextInputInstance } from 'react-native';
+import { Keyboard, Linking, Pressable, View, type TextInputInstance } from 'react-native';
 import { useIsFocused, useRouter } from 'expo-router';
-import {
-  KeyboardAvoidingView,
-  useReanimatedKeyboardAnimation,
-} from 'react-native-keyboard-controller';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -70,6 +67,7 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 
 import { Composer } from '@/components/kortix/composer';
+import { useConfirmDialog } from '@/components/kortix/confirm-dialog';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import type { SheetRef } from '@/components/kortix/sheet';
 import { useToast } from '@/components/kortix/toast-provider';
@@ -79,7 +77,8 @@ import { NeedsYouButton } from '@/components/bots/NeedsYouButton';
 import { ConnectProviderSheet } from '@/components/session/ConnectProviderSheet';
 import { ModelPickerSheet } from '@/components/session/ModelPickerSheet';
 import { ProjectHero } from '@/components/session/ProjectHero';
-import { AttachSheet, type AttachSheetRef } from '@/components/session/AttachSheet';
+import { ComposerAttachMenu } from '@/components/session/ComposerAttachMenu';
+import { useAttachmentPicker } from '@/components/session/useAttachmentPicker';
 import { useComposerAttachments } from '@/components/session/useComposerAttachments';
 import { useRecoverPendingPick } from '@/components/session/useRecoverPendingPick';
 import { usePastedTiles } from '@/components/session/use-pasted-tiles';
@@ -111,6 +110,8 @@ import { useArtifactChatStore } from '@/stores/artifact-chat-store';
 
 /** One identity while the project detail loads, so the sheet's agent memo does not churn. */
 const EMPTY_AGENTS: Agent[] = [];
+/** Shared empty draft when none was handed back from a cancelled connect. */
+const EMPTY_DRAFT: { text: string; files: AttachedFile[] } = { text: '', files: [] };
 
 /** The thread composer's own bottom padding (SessionChatInput's `pb-3`), so
  *  this composer rests at the same distance from the safe-area bottom. `pb-3`
@@ -163,6 +164,12 @@ export interface ProjectHomeProps {
   /** A cancelled connection's immutable draft, acknowledged after the composer commits. */
   initialDraft?: { text: string; files: AttachedFile[] };
   consumeInitialDraft?: (draft: { text: string; files: AttachedFile[] }) => void;
+  /**
+   * Increments when the view finishes covering home (or a cancelled start
+   * restores a draft): resets ONLY `HomeComposer` and staged attachments
+   * without tearing down `ProjectHome`, its Skia hero, sheets, or queries.
+   */
+  composerResetKey?: number;
 }
 
 export function ProjectHome({
@@ -174,16 +181,18 @@ export function ProjectHome({
   onOpenNeedsYou,
   initialDraft: initialDraftProp,
   consumeInitialDraft,
+  composerResetKey = 0,
 }: ProjectHomeProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const toast = useToast();
   const { t } = useTranslation();
-  // Snapshot at mount; an abandoned render must not consume the parent's draft.
-  const [initialDraft] = React.useState(initialDraftProp ?? { text: '', files: [] });
+  // Read on render without mutating the parent; acknowledged in useEffect
+  // after commit so an abandoned Suspense render never drops a restored draft.
+  const activeDraft = initialDraftProp ?? EMPTY_DRAFT;
   React.useEffect(() => {
-    consumeInitialDraft?.(initialDraft);
-  }, [initialDraft, consumeInitialDraft]);
+    if (initialDraftProp) consumeInitialDraft?.(initialDraftProp);
+  }, [initialDraftProp, consumeInitialDraft]);
   // The first project, just created on `/new` (COR-161), or the drawer's New
   // session before home mounted: open with the keyboard up. One-shot, read
   // once at mount.
@@ -252,14 +261,29 @@ export function ProjectHome({
       />
     ) : null;
 
-  const attachments = useComposerAttachments(projectId, { initialFiles: initialDraft.files });
+  const attachments = useComposerAttachments(projectId, { initialFiles: activeDraft.files });
   useRecoverPendingPick(attachments.add);
   const files = attachments.files;
+  // Reset (or restore cancelled-send) attachments when `composerResetKey` bumps,
+  // without unmounting `ProjectHome`, its Skia hero, or its sheets.
+  const attachmentsRef = React.useRef(attachments);
+  attachmentsRef.current = attachments;
+  const activeDraftFilesRef = React.useRef(activeDraft.files);
+  activeDraftFilesRef.current = activeDraft.files;
+  const prevComposerResetKeyRef = React.useRef(composerResetKey);
+  React.useEffect(() => {
+    if (composerResetKey === prevComposerResetKeyRef.current) return;
+    prevComposerResetKeyRef.current = composerResetKey;
+    attachmentsRef.current.clearAfterSend();
+    const restoredFiles = activeDraftFilesRef.current;
+    if (restoredFiles.length > 0) {
+      attachmentsRef.current.add(restoredFiles.map((f) => ({ ...f, uploadId: undefined })));
+    }
+  }, [composerResetKey]);
   // Waiting for the uploads before the create: the send slot shows the loader.
   const [preparing, setPreparing] = React.useState(false);
   const modelSheetRef = React.useRef<SheetRef>(null);
   const connectSheetRef = React.useRef<SheetRef>(null);
-  const attachSheetRef = React.useRef<AttachSheetRef>(null);
 
   // Agent: web's order (`resolveComposerAgent`): the pick made here, else the
   // project default, else — only when the project declares none — the last
@@ -392,7 +416,6 @@ export function ProjectHome({
   const openConnectSheet = React.useCallback(() => {
     connectSheetRef.current?.open();
   }, []);
-  const openAttachSheet = React.useCallback(() => attachSheetRef.current?.open(), []);
   const openModelSheet = React.useCallback(() => modelSheetRef.current?.open(), []);
   const handleModelSelect = React.useCallback(
     (key: string) => {
@@ -405,20 +428,48 @@ export function ProjectHome({
 
   // The card rests on the safe-area line, as in the thread (KRTX-2930): the
   // inset already holds the home indicator's clearance, so the 12pt is not stacked on it.
+  // GPU-composited translateY tracks the keyboard frame-by-frame with zero Yoga relayout.
   const restingGap = Math.max(insets.bottom, COMPOSER_BOTTOM_GAP);
-  const { progress } = useReanimatedKeyboardAnimation();
+  const { height: keyboardHeight, progress } = useReanimatedKeyboardAnimation();
+  const heroShiftStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: (keyboardHeight?.value ?? 0) / 2 }],
+  }));
   const composerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: progress.value * (restingGap - KEYBOARD_GAP) }],
+    transform: [
+      { translateY: Math.min(0, (keyboardHeight?.value ?? 0) + progress.value * (restingGap - KEYBOARD_GAP)) },
+    ],
   }));
 
   // Nothing is cleared on send. A successful send pushes the connecting state
-  // over this screen, and the project stack remounts this screen once it is
-  // covered (ProjectRoutes `homeKey`). A failed or gated send (upload,
+  // over this screen, and `composerResetKey` resets `HomeComposer` once it is
+  // covered without unmounting `ProjectHome`. A failed or gated send (upload,
   // credits, network) leaves the prompt and files in place, and hands the
   // uploads back to the composer. Web does the same (`clearOnSend={false}` on
   // the home composer).
   const [picking, setPicking] = React.useState(false);
   const isSending = sending || preparing || picking;
+  const { confirm: confirmCamera, dialog: cameraDeniedDialog } = useConfirmDialog();
+  const showCameraDenied = React.useCallback(
+    () =>
+      confirmCamera({
+        title: 'Turn on camera access?',
+        description: 'Allow Camera for Kortix in Settings to take a photo.',
+        confirmLabel: 'Open Settings',
+        onConfirm: () => void Linking.openSettings(),
+      }),
+    [confirmCamera],
+  );
+  const openAttachSource = useAttachmentPicker(attachments.add, showCameraDenied, setPicking);
+  const attachControl = React.useMemo(
+    () => (
+      <ComposerAttachMenu
+        onPickSource={openAttachSource}
+        disabled={isSending}
+        accessibilityLabel="Add photos or files"
+      />
+    ),
+    [openAttachSource, isSending],
+  );
   const submitNow = React.useCallback(async (draft: string, pastes: PastedContent[]) => {
     // Every paste tile inline, then the text: what the session's first prompt carries.
     const text = serializePromptWithPastes(draft.trim(), pastes);
@@ -521,43 +572,43 @@ export function ProjectHome({
         ) : null}
       </FloatingMenuButton>
 
-      <KeyboardAvoidingView className="flex-1" behavior="padding">
-        <View className="flex-1">
-          {/* Tap outside the field to close the keyboard. Not a control. */}
-          <Pressable className="flex-1" onPress={Keyboard.dismiss} accessible={false} />
+      <View className="flex-1">
+        {/* Tap outside the field to close the keyboard. Not a control. */}
+        <Pressable className="flex-1" onPress={Keyboard.dismiss} accessible={false} />
 
-          {/* `box-none`: only the symbol takes touches (its hidden 5-second
-              press); the space around it still reaches the Pressable above. */}
-          <View
-            pointerEvents="box-none"
-            className="absolute inset-0 items-center justify-center">
-            <ProjectHero />
-          </View>
+        {/* `box-none`: only the symbol takes touches (its hidden 5-second
+            press); the space around it still reaches the Pressable above. */}
+        <Reanimated.View
+          pointerEvents="box-none"
+          className="absolute inset-0 items-center justify-center"
+          style={heroShiftStyle}>
+          <ProjectHero />
+        </Reanimated.View>
 
-          <Reanimated.View className="px-4" style={[{ paddingBottom: restingGap }, composerStyle]}>
-            <HomeComposer
-              projectId={projectId}
-              initialText={initialDraft.text}
-              commands={homeCommands}
-              onSubmit={submitNow}
-              autoFocus={focusComposer}
-              inputRef={composerInputRef}
-              disabled={isSending}
-              sending={isSending}
-              attachments={files}
-              attachmentUploads={attachments.uploads}
-              onAttach={openAttachSheet}
-              onRemoveAttachment={attachments.remove}
-              onPasteFile={attachments.add}
-              chip={chip}
-              onChipPress={openModelSheet}
-              header={artifactChip}
-            />
-          </Reanimated.View>
-        </View>
-      </KeyboardAvoidingView>
+        <Reanimated.View className="px-4" style={[{ paddingBottom: restingGap }, composerStyle]}>
+          <HomeComposer
+            key={composerResetKey}
+            projectId={projectId}
+            initialText={activeDraft.text}
+            commands={homeCommands}
+            onSubmit={submitNow}
+            autoFocus={focusComposer}
+            inputRef={composerInputRef}
+            disabled={isSending}
+            sending={isSending}
+            attachments={files}
+            attachmentUploads={attachments.uploads}
+            attachControl={attachControl}
+            onRemoveAttachment={attachments.remove}
+            onPasteFile={attachments.add}
+            chip={chip}
+            onChipPress={openModelSheet}
+            header={artifactChip}
+          />
+        </Reanimated.View>
+      </View>
 
-      <AttachSheet ref={attachSheetRef} onPick={attachments.add} onPreparingChange={setPicking} />
+      {cameraDeniedDialog}
 
       <ModelPickerSheet
         ref={modelSheetRef}
@@ -603,7 +654,7 @@ function HomeComposer({
   sending: boolean;
   attachments: AttachedFile[];
   attachmentUploads: React.ComponentProps<typeof Composer>['attachmentUploads'];
-  onAttach: () => void;
+  attachControl: React.ReactNode;
   onRemoveAttachment: (index: number) => void;
   chip: React.ComponentProps<typeof Composer>['chip'];
   onChipPress: () => void;

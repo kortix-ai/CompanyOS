@@ -18,9 +18,10 @@
  */
 
 import * as React from 'react';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CommonActions, useNavigation } from 'expo-router/react-navigation';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { KortixLoader } from '@/components/kortix/kortix-loader';
@@ -69,6 +70,7 @@ function Message({ title, body, children }: { title: string; body?: string; chil
 
 export default function InviteScreen() {
   const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const navigation = useNavigation();
   const queryClient = useQueryClient();
@@ -275,5 +277,19 @@ export default function InviteScreen() {
     );
   }
 
-  return <View className="flex-1 items-center justify-center bg-background px-8">{content}</View>;
+  return (
+    <ScrollView
+      className="flex-1 bg-background"
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={{
+        flexGrow: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 32,
+        paddingTop: insets.top + 24,
+        paddingBottom: insets.bottom + 24,
+      }}>
+      {content}
+    </ScrollView>
+  );
 }

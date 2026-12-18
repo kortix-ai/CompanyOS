@@ -96,7 +96,7 @@ function WorkflowRunLink({ run }: { run: WorkflowRun }) {
   const palette = useTurnPalette();
   const { enabled, openSession } = useToolNavigation();
   const handoff = useContext(ConnectorHandoffContext);
-  const runner = run.background?.sessionId ?? null;
+  const runner = typeof run.background?.sessionId === 'string' ? run.background.sessionId : null;
   const row = useProjectSession(handoff?.projectId ?? null, runner).data;
   const ended = runnerOutcome(row ? agentSessionDisplay(row) : null);
   const title = run.title || run.name || 'Workflow';
@@ -148,7 +148,7 @@ function WorkflowRunCard({
   const { enabled, openSession } = useToolNavigation();
   const [showResult, setShowResult] = useState(false);
   const model = useMemo(() => workflowCardModel(run, { live, now, settled }), [run, live, now, settled]);
-  const runner = run.background?.sessionId;
+  const runner = typeof run.background?.sessionId === 'string' ? run.background.sessionId : null;
   const open = (sessionId: string | null) => (enabled && sessionId ? () => openSession(sessionId) : undefined);
 
   return (
@@ -182,13 +182,18 @@ function WorkflowRunCard({
             accessibilityRole="button"
             accessibilityState={{ expanded: showResult }}
             onPress={() => setShowResult((value) => !value)}
-            hitSlop={webSpace(3)}
+            hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
           >
             <Text style={[TURN_TYPE.xs, { color: palette.foreground }]}>Result</Text>
           </Pressable>
         ) : null}
         {runner && model.headerOnly ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Open the run's session" onPress={open(runner)} hitSlop={webSpace(3)}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open the run's session"
+            onPress={open(runner)}
+            hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
+          >
             <Text style={[TURN_TYPE.xs, { color: palette.foreground }]}>Open run</Text>
           </Pressable>
         ) : null}

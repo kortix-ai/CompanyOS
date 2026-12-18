@@ -35,7 +35,7 @@
  * `sessionLogTurnSegments`. The rows live beside this file: turn/* and tool/*.
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { LoopMotionContext } from '@/components/kortix/text-shimmer';
 import { useColorScheme } from 'nativewind';
@@ -199,6 +199,76 @@ interface SessionTurnProps {
 
 const EMPTY_QUESTIONS: QuestionRequest[] = Object.freeze([]) as unknown as QuestionRequest[];
 const EMPTY_PERMISSIONS: PermissionRequest[] = Object.freeze([]) as unknown as PermissionRequest[];
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+const EMPTY_IMAGE_GEN_RUNS: ReadonlyMap<string, ToolCallBlock[]> = new Map();
+
+function sameImageGenRuns(
+  prev: ReadonlyMap<string, ToolCallBlock[]>,
+  next: ReadonlyMap<string, ToolCallBlock[]>,
+): boolean {
+  if (prev === next) return true;
+  if (prev.size !== next.size) return false;
+  for (const [key, nextList] of next) {
+    const prevList = prev.get(key);
+    if (!prevList || prevList.length !== nextList.length) return false;
+    for (let i = 0; i < nextList.length; i++) {
+      if (prevList[i] !== nextList[i]) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Isolated 1s countdown leaf: `useRetrySecondsLeft` runs a 1s interval, so
+ * keeping it out of `SessionTurnImpl` stops retry ticks from re-rendering the
+ * whole turn.
+ */
+const TurnRetryDisplay = React.memo(function TurnRetryDisplay({
+  message,
+  retryInfo,
+}: {
+  message: string;
+  retryInfo: NonNullable<ReturnType<typeof getRetryInfo>>;
+}) {
+  const retrySecondsLeft = useRetrySecondsLeft(retryInfo);
+  return (
+    <SessionRetryDisplay
+      message={message}
+      attempt={retryInfo.attempt}
+      secondsLeft={retrySecondsLeft}
+      details={retryInfo.details}
+    />
+  );
+});
+
+/**
+ * Isolated busy-status leaf: `useTurnBusyStatus` runs a 1s elapsed/stall clock,
+ * so keeping it in a leaf component prevents 1s ticks from re-rendering the
+ * turn's markdown and tool rows.
+ */
+const TurnBusyIndicator = React.memo(function TurnBusyIndicator({
+  sessionId,
+  blocks,
+  working,
+  hasAssistantContent,
+  retryLabel,
+}: {
+  sessionId?: string;
+  blocks: SessionLogTurn['blocks'];
+  working: boolean;
+  hasAssistantContent: boolean;
+  retryLabel?: string;
+}) {
+  const { statusText, elapsedLabel } = useTurnBusyStatus({ blocks, working, hasAssistantContent });
+  return (
+    <SessionBusyIndicator
+      sessionId={sessionId}
+      statusText={statusText}
+      elapsedLabel={elapsedLabel}
+      retryLabel={retryLabel}
+    />
+  );
+});
 
 function SessionTurnImpl({
   turn,
@@ -304,20 +374,32 @@ function SessionTurnImpl({
   // Keyed by its content so the context keeps one identity across stream frames.
   const imageGenPathsKey = useMemo(() => [...imagePathsDrawnByImageGen(segments)].join('\n'), [segments]);
   const imageGenPaths = useMemo(
-    () => new Set(imageGenPathsKey ? imageGenPathsKey.split('\n') : []),
+    () => (imageGenPathsKey ? new Set(imageGenPathsKey.split('\n')) : EMPTY_STRING_SET),
     [imageGenPathsKey],
   );
   // R38: the same bytes at another path (a Drive copy) count too, by sha256.
   const imageGenDigestsKey = useMemo(() => [...imageDigestsDrawnByImageGen(segments)].join('\n'), [segments]);
   const imageGenDigests = useMemo(
-    () => new Set(imageGenDigestsKey ? imageGenDigestsKey.split('\n') : []),
+    () => (imageGenDigestsKey ? new Set(imageGenDigestsKey.split('\n')) : EMPTY_STRING_SET),
     [imageGenDigestsKey],
   );
   // R38: consecutive image_gen deliverables draw as one grid at the first call, live and settled.
-  const imageGenRuns = useMemo(
-    () => sessionLogImageGenRuns(segments, { paths: imageGenPaths, digests: imageGenDigests }),
-    [segments, imageGenPaths, imageGenDigests],
-  );
+  // Structurally memoized: returns module-level EMPTY_IMAGE_GEN_RUNS when no
+  // image-gen parts exist and preserves the previous Map when entries match so
+  // ImageGenRunsContext never invalidates every 64ms streaming frame.
+  const prevImageGenRunsRef = useRef<ReadonlyMap<string, ToolCallBlock[]>>(EMPTY_IMAGE_GEN_RUNS);
+  const imageGenRuns = useMemo(() => {
+    const computed = sessionLogImageGenRuns(segments, { paths: imageGenPaths, digests: imageGenDigests });
+    if (computed.size === 0) {
+      prevImageGenRunsRef.current = EMPTY_IMAGE_GEN_RUNS;
+      return EMPTY_IMAGE_GEN_RUNS;
+    }
+    if (sameImageGenRuns(prevImageGenRunsRef.current, computed)) {
+      return prevImageGenRunsRef.current;
+    }
+    prevImageGenRunsRef.current = computed;
+    return computed;
+  }, [segments, imageGenPaths, imageGenDigests]);
   // KRTX-2113: settled, the work folds behind one "Worked for" row; `null` while working.
   // A run member draws no row of its own: the split only says which half it draws.
   const workSplit = useMemo(
@@ -339,8 +421,11 @@ function SessionTurnImpl({
   }, [workSplit, sessionId, onFileMention, onPermissionReply, durationMs]);
   // A turn seen live keeps its (now hidden) work mounted, so nothing remounts at settle.
   // An agent run's fold renders its members' work on the first open.
-  const [workMounted, setWorkMounted] = useState(working || workOpen);
-  if (!workMounted && (working || workOpen)) setWorkMounted(true);
+  const [workWasMounted, setWorkWasMounted] = useState(working || workOpen);
+  useLayoutEffect(() => {
+    if (!workWasMounted && (working || workOpen)) setWorkWasMounted(true);
+  }, [workWasMounted, working, workOpen]);
+  const workMounted = workWasMounted || working || workOpen;
 
   // ── Errors, retry, status ──
   const turnError = useMemo(() => turnErrorText(turn), [turn]);
@@ -355,9 +440,6 @@ function SessionTurnImpl({
     () => (working ? getRetryMessage(sessionStatus) : undefined),
     [sessionStatus, working],
   );
-  const retrySecondsLeft = useRetrySecondsLeft(retryInfo);
-  // Throttled status + stall clock; "Thinking" until the turn has an assistant message.
-  const { statusText, elapsedLabel } = useTurnBusyStatus({ blocks: turn.blocks, working, hasAssistantContent });
 
   const costInfo = working ? undefined : (turn.cost ?? undefined);
 
@@ -623,19 +705,13 @@ function SessionTurnImpl({
   ) {
     body.push(
       <View key="busy" style={{ gap: SMALL_STACK_GAP }}>
-        {retryInfo && retryMessage ? (
-          <SessionRetryDisplay
-            message={retryMessage}
-            attempt={retryInfo.attempt}
-            secondsLeft={retrySecondsLeft}
-            details={retryInfo.details}
-          />
-        ) : null}
+        {retryInfo && retryMessage ? <TurnRetryDisplay message={retryMessage} retryInfo={retryInfo} /> : null}
         <LoopMotionContext.Provider value={onScreen}>
-          <SessionBusyIndicator
+          <TurnBusyIndicator
             sessionId={sessionId}
-            statusText={statusText}
-            elapsedLabel={elapsedLabel}
+            blocks={turn.blocks}
+            working={working}
+            hasAssistantContent={hasAssistantContent}
             retryLabel={retryInfo ? BUSY_RETRY_LABEL : undefined}
           />
         </LoopMotionContext.Provider>

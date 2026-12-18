@@ -6,14 +6,7 @@ import { ROOBERT_FONTS } from '@/lib/utils/fonts';
 import { NAV_THEME, THEME } from '@/lib/utils/theme';
 // Initialises i18n synchronously (English, bundled) before the first render.
 import '@/lib/utils/i18n';
-import {
-  AuthProvider,
-  LanguageProvider,
-  BillingProvider,
-  AdvancedFeaturesProvider,
-  TrackingProvider,
-  useAuthContext,
-} from '@/contexts';
+import { AuthProvider, LanguageProvider, useAuthContext } from '@/contexts';
 import { SandboxProvider } from '@/contexts/SandboxContext';
 import {
   QueryClient,
@@ -26,7 +19,7 @@ import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { ThemeProvider } from 'expo-router/react-navigation';
 import { PortalHost } from '@rn-primitives/portal';
 import { OVERLAY_PORTAL_HOST } from '@/lib/ui/portal-hosts';
-import { ToastProvider } from '@/components/kortix/toast-provider';
+import { ToastProvider, useToast } from '@/components/kortix/toast-provider';
 import { OfflineBanner } from '@/components/kortix/OfflineBanner';
 import { SessionEndedDialog } from '@/components/kortix/SessionEndedDialog';
 import { SsoRequiredSignOut } from '@/components/auth/SsoRequiredSignOut';
@@ -52,7 +45,7 @@ import React, { useEffect, useState } from 'react';
 import { useColorScheme } from 'nativewind';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
-import { Platform, LogBox, AppState, View } from 'react-native';
+import { Platform, LogBox, AppState, Appearance, StatusBar as RNStatusBar, View } from 'react-native';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import { supabase } from '@/api/supabase';
 import { log } from '@/lib/logger';
@@ -137,7 +130,7 @@ configureReanimatedLogger({
   strict: false,
 });
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 /** Hide the native splash once; screens own their loaders from then on. */
 function hideSplash() {
@@ -147,11 +140,37 @@ function hideSplash() {
   SplashScreen.hideAsync().catch(() => {});
 }
 
-export { ErrorBoundary } from 'expo-router';
+const ROOT_STACK_SCREEN_OPTIONS = {
+  headerShown: false,
+  gestureEnabled: true,
+  freezeOnBlur: true,
+} as const;
+
+export { ErrorBoundary } from '@/components/kortix/ErrorBoundary';
+
+function decodeAuthErrorDescription(raw: string): string {
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, ' '));
+  } catch {
+    return raw.replace(/\+/g, ' ');
+  }
+}
+
+function isLegacyResetPasswordUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'kortix:' &&
+      ((parsed.hostname === 'auth' && parsed.pathname === '/reset-password') ||
+        (parsed.hostname === '' && parsed.pathname === '/auth/reset-password'))
+    );
+  } catch {
+    return false;
+  }
+}
 
 export default function RootLayout() {
   const { colorScheme } = useColorScheme();
-  const router = useRouter();
 
   const [queryClient] = useState(() => {
     const client = new QueryClient({
@@ -169,11 +188,6 @@ export default function RootLayout() {
     return client;
   });
 
-  const queryClientRef = React.useRef(queryClient);
-  React.useEffect(() => {
-    queryClientRef.current = queryClient;
-  }, [queryClient]);
-
   const [fontsLoaded, fontError] = useFonts(ROOBERT_FONTS);
 
   useEffect(() => {
@@ -182,14 +196,12 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (Platform.OS === 'ios') {
-      const activeScheme = colorScheme ?? 'light';
-      // Nearest THEME tokens to the old literals (light: --muted L=96.1% is an
-      // exact match for F5F5F5; the dark surface token (L=7.8%) is the closest achromatic
-      // match to 121215's ~18,18,21 — see the (settings) layout for the same pair).
-      const backgroundColor = activeScheme === 'dark' ? THEME.dark.surface : THEME.light.muted;
-      SystemUI.setBackgroundColorAsync(backgroundColor);
-    }
+    const activeScheme = colorScheme ?? 'light';
+    // Nearest THEME tokens to the old literals (light: --muted L=96.1% is an
+    // exact match for F5F5F5; the dark surface token (L=7.8%) is the closest achromatic
+    // match to 121215's ~18,18,21 — see the (settings) layout for the same pair).
+    const backgroundColor = activeScheme === 'dark' ? THEME.dark.surface : THEME.light.muted;
+    SystemUI.setBackgroundColorAsync(backgroundColor).catch(() => {});
   }, [colorScheme]);
 
   // The splash stays until the start route resolves (`SplashGate`); this is
@@ -218,26 +230,197 @@ export default function RootLayout() {
   //   the activity attach is lost, the icons keep Expo Go's previous colour
   //   (white on our light header) and the bar reads as empty on some phones.
   //   Re-applying shortly after mount lands once the activity exists.
+  const activeColorScheme = colorScheme ?? 'light';
+  const themePreference = useThemeStore((s) => s.preference);
+  const useSystemStatusBarIOS = Platform.OS === 'ios' && themePreference === 'system';
+  const desiredStatusBarRef = React.useRef<'light' | 'dark'>(
+    activeColorScheme === 'dark' ? 'light' : 'dark'
+  );
+  desiredStatusBarRef.current = activeColorScheme === 'dark' ? 'light' : 'dark';
+
   useEffect(() => {
-    const desired: 'light' | 'dark' = (colorScheme ?? 'light') === 'dark' ? 'light' : 'dark';
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const schedule = (fn: () => void, ms: number) => {
+      const id = setTimeout(() => {
+        timers.delete(id);
+        fn();
+      }, ms);
+      timers.add(id);
+    };
     const apply = () => {
       StatusBar.setHidden(false);
-      setStatusBarStyle(desired, false);
+      if (useSystemStatusBarIOS) {
+        // Let UIKit track Light/Dark natively via UIStatusBarStyleDefault so
+        // live appearance flips, formSheet modals, and SwiftUI Menus never
+        // desync status bar contrast on iOS 26.
+        RNStatusBar.setBarStyle('default', false);
+        return;
+      }
+      const target = desiredStatusBarRef.current;
+      setStatusBarStyle(target, false);
       // Android navigation buttons follow the same contrast. Takes effect on
       // 3-button phones once the contrast scrim is off (`enforceContrast:
       // false` in app.json — dev and store builds, not Expo Go).
-      if (Platform.OS === 'android') NavigationBar.setStyle(desired);
+      if (Platform.OS === 'android') NavigationBar.setStyle(target);
     };
     apply();
-    const retries = [150, 600, 1500].map((ms) => setTimeout(apply, ms));
-    const sub = AppState.addEventListener('change', (state) => {
+    // Android: KeyboardProvider's StatusBar compat module drops calls before currentActivity attaches.
+    // iOS: re-apply once after trait/sheet transitions settle.
+    const retryDelays = Platform.OS === 'android' ? [150, 600, 1500] : [150, 400];
+    for (const ms of retryDelays) schedule(apply, ms);
+    const appSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') apply();
     });
+    const appearanceSub = Appearance.addChangeListener(({ colorScheme: sys }) => {
+      const { preference } = useThemeStore.getState();
+      if (preference === 'system' && (sys === 'dark' || sys === 'light')) {
+        desiredStatusBarRef.current = sys === 'dark' ? 'light' : 'dark';
+      }
+      apply();
+      schedule(apply, 150);
+      schedule(apply, 400);
+    });
     return () => {
-      retries.forEach(clearTimeout);
-      sub.remove();
+      timers.forEach(clearTimeout);
+      timers.clear();
+      appSub.remove();
+      appearanceSub.remove();
     };
-  }, [colorScheme]);
+  }, [activeColorScheme, useSystemStatusBarIOS]);
+
+  const fontsReady = fontsLoaded || Boolean(fontError);
+  // Keep providers, auth restore, and cache hydration running while fonts load,
+  // but wait for fonts (or the safety timeout) before mounting the Stack so
+  // initial screens never lay out in fallback system fonts (Android Fabric
+  // caches single-line Roboto widths and clips wider Roobert glyphs).
+  const navigatorReady = fontsReady || splashTimedOut;
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <KeyboardProvider statusBarTranslucent navigationBarTranslucent preserveEdgeToEdge enabled>
+          <LanguageProvider>
+            <AuthProvider>
+              <SandboxProvider>
+                <ToastProvider>
+                  <BottomSheetModalProvider>
+                    <ThemeProvider value={NAV_THEME[activeColorScheme]}>
+                      {useSystemStatusBarIOS ? (
+                        <RNStatusBar barStyle="default" />
+                      ) : (
+                        <StatusBar
+                          style={activeColorScheme === 'dark' ? 'light' : 'dark'}
+                        />
+                      )}
+                      <View className="flex-1">
+                        <DeepLinkHandler />
+                        <QueryCachePersistence />
+                        <AnalyticsScreens />
+                        <SplashGate fontsReady={fontsReady} />
+                        {navigatorReady ? (
+                          <AuthProtection>
+                            {/* Every stack is the native Stack with the platform default
+                                push/pop on iOS and Android. `index` only redirects, so it
+                                does not animate.
+                                `freezeOnBlur`: a covered screen does not re-render. On the
+                                New Architecture the stack freezes only screens two or more
+                                below the top (project → Billing → Plans freezes the
+                                project); the screen under the top stays live for the back
+                                gesture. A frozen screen keeps its state and its effects, its
+                                stores keep updating, and it renders the latest state when it
+                                shows again. The stream, its cues and push run above the
+                                stack (`SandboxProvider`, this layout), so they never freeze. */}
+                            <Stack screenOptions={ROOT_STACK_SCREEN_OPTIONS}>
+                              <Stack.Screen name="index" options={{ animation: 'none' }} />
+                              {/* First run (COR-161): the upgrade screen, then
+                                  the first project. Both open with replace from
+                                  `index`; nothing sits under them to swipe to. */}
+                              <Stack.Screen
+                                name="welcome"
+                                options={{ gestureEnabled: false, animation: bootAnimation }}
+                              />
+                              <Stack.Screen
+                                name="new"
+                                options={{ gestureEnabled: false, animation: bootAnimation }}
+                              />
+                              {/* The Projects list: a plain page, no tab bar. */}
+                              <Stack.Screen
+                                name="projects/index"
+                                options={{ gestureEnabled: false }}
+                              />
+                              <Stack.Screen
+                                name="auth"
+                                options={{ gestureEnabled: false, animation: bootAnimation }}
+                              />
+                              <Stack.Screen
+                                name="projects/[id]"
+                                // Back never leaves a project: no swipe-back.
+                                // Only the project menu's All projects opens the
+                                // list (ProjectLeftDrawer). The project stack has
+                                // no swipe-back either: its left edge opens the
+                                // project drawer on every project page.
+                                options={{ gestureEnabled: false, animation: bootAnimation }}
+                              />
+                              <Stack.Screen
+                                name="(settings)"
+                                options={{
+                                  presentation: 'card',
+                                  fullScreenGestureEnabled: true,
+                                }}
+                              />
+                              <Stack.Screen name="plans" options={{ fullScreenGestureEnabled: true }} />
+                              <Stack.Screen name="billing" options={{ fullScreenGestureEnabled: true }} />
+                              <Stack.Screen
+                                name="accounts/[id]"
+                                options={{ fullScreenGestureEnabled: true }}
+                              />
+                              {/* An invite (KRTX-1731): replaced in from `index`
+                                  (the first screen at boot) or pushed from the
+                                  switcher sheet. Accept resets the stack to the
+                                  project it lands in. */}
+                              <Stack.Screen
+                                name="invites/[id]"
+                                options={{ animation: bootAnimation }}
+                              />
+                            </Stack>
+                          </AuthProtection>
+                        ) : null}
+                      </View>
+                      <OtaUpdateManager />
+                      <LazyGlobalUpgradeSheet />
+                      {/* A "Pasted text" tile's full text: sent messages and composers (`openPastedText`). */}
+                      <PastedTextSheet />
+                      <PortalHost />
+                      <OfflineBanner />
+                      <SessionEndedDialog />
+                      <SsoRequiredSignOut />
+                      <PushNotificationsBridge />
+                      <ShareIntentBridge />
+                    </ThemeProvider>
+                  </BottomSheetModalProvider>
+                  {/* Above every bottom sheet: dropdowns opened from inside a sheet. */}
+                  <PortalHost name={OVERLAY_PORTAL_HOST} />
+                  {/* Last, outside the sheet provider: covers the navigator, every bottom sheet and the overlay portal when this build is below the API's minimum version. */}
+                  <UpdateRequiredGate />
+                </ToastProvider>
+              </SandboxProvider>
+            </AuthProvider>
+          </LanguageProvider>
+        </KeyboardProvider>
+      </GestureHandlerRootView>
+    </QueryClientProvider>
+  );
+}
+
+/**
+ * Handles incoming deep links (`kortix://auth/callback`, universal auth links,
+ * password reset links, and public share links). Mounted inside `ToastProvider`
+ * so expired or rejected auth links can surface a toast to the user.
+ */
+function DeepLinkHandler() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const toast = useToast();
 
   useEffect(() => {
     const scope = createDeepLinkScope();
@@ -254,249 +437,257 @@ export default function RootLayout() {
       }
       isHandlingDeepLink = true;
 
-      const url = event.url;
-      if (closeBrowserOnAppOpen(url, Platform.OS, WebBrowser)) {
-        isHandlingDeepLink = false;
-        return;
-      }
-      const parsedUrl = Linking.parse(url);
-      const shareUrl = resolveShareLinkUrl(url);
+      try {
+        const url = event.url;
+        if (closeBrowserOnAppOpen(url, Platform.OS, WebBrowser)) {
+          return;
+        }
+        const parsedUrl = Linking.parse(url);
+        const shareUrl = resolveShareLinkUrl(url);
 
-      log.log('🔗 Deep link received:', {
-        hostname: parsedUrl.hostname,
-        path: parsedUrl.path,
-        scheme: parsedUrl.scheme,
-        hasQuery: Boolean(parsedUrl.queryParams && Object.keys(parsedUrl.queryParams).length),
-        hasFragment: url.includes('#'),
-      });
+        log.log('🔗 Deep link received:', {
+          hostname: parsedUrl.hostname,
+          path: parsedUrl.path,
+          scheme: parsedUrl.scheme,
+          hasQuery: Boolean(parsedUrl.queryParams && Object.keys(parsedUrl.queryParams).length),
+          hasFragment: url.includes('#'),
+        });
 
-      // Handle custom scheme callbacks and verified HTTPS universal links.
-      if (isMobileAuthCallbackUrl(url)) {
-        log.log('📧 Auth callback received, processing...');
+        // Handle custom scheme callbacks and verified HTTPS universal links.
+        if (isMobileAuthCallbackUrl(url) || isLegacyResetPasswordUrl(url)) {
+          log.log('📧 Auth callback received, processing...');
 
-        try {
-          // Extract hash fragment first to check for errors
-          const hashIndex = url.indexOf('#');
-          let hashFragment = '';
-          if (hashIndex !== -1) {
-            hashFragment = url.substring(hashIndex + 1);
-          }
-          let callbackState =
-            typeof parsedUrl.queryParams?.state === 'string' ? parsedUrl.queryParams.state : null;
-          if (!callbackState && hashFragment) {
-            try {
-              callbackState = new URLSearchParams(hashFragment).get('state');
-            } catch {
-              callbackState = null;
+          try {
+            // Extract hash fragment first to check for errors
+            const hashIndex = url.indexOf('#');
+            let hashFragment = '';
+            if (hashIndex !== -1) {
+              hashFragment = url.substring(hashIndex + 1);
             }
-          }
+            let callbackState =
+              typeof parsedUrl.queryParams?.state === 'string' ? parsedUrl.queryParams.state : null;
+            if (!callbackState && hashFragment) {
+              try {
+                callbackState = new URLSearchParams(hashFragment).get('state');
+              } catch {
+                callbackState = null;
+              }
+            }
 
-          // Check for errors in hash fragment first
-          if (hashFragment) {
-            try {
-              const hashParams = new URLSearchParams(hashFragment);
-              const error = hashParams.get('error');
-              const errorCode = hashParams.get('error_code');
-              const errorDescription = hashParams.get('error_description');
+            // Check for errors in hash fragment first
+            if (hashFragment) {
+              try {
+                const hashParams = new URLSearchParams(hashFragment);
+                const error = hashParams.get('error');
+                const errorCode = hashParams.get('error_code');
+                const errorDescription = hashParams.get('error_description');
 
-              if (error) {
-                log.log('⚠️ Auth callback error detected:', { error, errorCode, errorDescription });
+                if (error) {
+                  log.log('⚠️ Auth callback error detected:', { error, errorCode, errorDescription });
 
-                // Handle expired OTP/link
-                if (errorCode === 'otp_expired' || error === 'access_denied') {
-                  const errorMessage = errorDescription
-                    ? decodeURIComponent(errorDescription.replace(/\+/g, ' '))
-                    : 'This email link has expired. Please request a new one.';
+                  // Handle expired OTP/link
+                  if (errorCode === 'otp_expired' || error === 'access_denied') {
+                    const errorMessage = errorDescription
+                      ? decodeAuthErrorDescription(errorDescription)
+                      : 'This email link has expired. Please request a new one.';
 
-                  // Navigate to auth screen - user can try again there
-                  log.log('⚠️ Link expired, redirecting to auth');
+                    log.log('⚠️ Link expired, redirecting to auth');
+                    toast.error(errorMessage);
+                    replace('/auth');
+                    return;
+                  }
+
+                  // Other errors - surface description when present and redirect to auth
+                  log.error('❌ Auth callback error:', error);
+                  if (errorDescription) {
+                    toast.error(decodeAuthErrorDescription(errorDescription));
+                  }
                   replace('/auth');
-                  isHandlingDeepLink = false;
                   return;
                 }
+              } catch (hashParseError) {
+                log.warn('⚠️ Error parsing hash fragment for errors:', hashParseError);
+              }
+            }
 
-                // Other errors - just redirect to auth
-                log.error('❌ Auth callback error:', error);
-                isHandlingDeepLink = false;
+            // Check for error in query params
+            const errorParam = parsedUrl.queryParams?.error;
+            if (errorParam) {
+              const errorDescription =
+                typeof parsedUrl.queryParams?.error_description === 'string'
+                  ? decodeAuthErrorDescription(parsedUrl.queryParams.error_description)
+                  : null;
+              const errorCode =
+                typeof parsedUrl.queryParams?.error_code === 'string'
+                  ? parsedUrl.queryParams.error_code
+                  : null;
+              log.error('❌ Auth callback error in query params:', errorParam);
+              if (errorCode === 'otp_expired' || errorParam === 'access_denied') {
+                toast.error(errorDescription ?? 'This email link has expired. Please request a new one.');
+              } else if (errorDescription) {
+                toast.error(errorDescription);
+              }
+              replace('/auth');
+              return;
+            }
+
+            // Check for terms_accepted in query params
+            const termsAccepted = parsedUrl.queryParams?.terms_accepted === 'true';
+            // Default to index (splash) screen - it will route based on user state
+            // Only use explicit returnUrl if provided (e.g., from web redirect)
+            const returnUrl = (parsedUrl.queryParams?.returnUrl as string) || '/';
+
+            // Extract tokens - check query params first (from smart redirect), then hash fragment (legacy)
+            let access_token: string | null = null;
+            let refresh_token: string | null = null;
+            const code =
+              typeof parsedUrl.queryParams?.code === 'string' ? parsedUrl.queryParams.code : null;
+
+            // Method 1: Query params (from smart redirect page)
+            if (parsedUrl.queryParams?.access_token && parsedUrl.queryParams?.refresh_token) {
+              access_token = parsedUrl.queryParams.access_token as string;
+              refresh_token = parsedUrl.queryParams.refresh_token as string;
+              log.log('🔑 Tokens found in query params');
+            }
+
+            // Method 2: Hash fragment (legacy Supabase direct redirect)
+            if (!access_token || !refresh_token) {
+              if (hashFragment) {
+                log.log('🔍 Checking hash fragment for tokens...');
+
+                try {
+                  const hashParams = new URLSearchParams(hashFragment);
+                  access_token = access_token || hashParams.get('access_token');
+                  refresh_token = refresh_token || hashParams.get('refresh_token');
+
+                  // Also try parsing as JSON (some formats)
+                  if (!access_token && hashFragment.startsWith('{')) {
+                    const hashData = JSON.parse(decodeURIComponent(hashFragment));
+                    access_token = hashData.access_token || hashData.accessToken;
+                    refresh_token = hashData.refresh_token || hashData.refreshToken;
+                  }
+                } catch (parseError) {
+                  log.warn('⚠️ Error parsing hash fragment:', parseError);
+                  // Try direct extraction
+                  const accessTokenMatch = hashFragment.match(/access_token=([^&]+)/);
+                  const refreshTokenMatch = hashFragment.match(/refresh_token=([^&]+)/);
+                  access_token =
+                    access_token ||
+                    (accessTokenMatch ? decodeURIComponent(accessTokenMatch[1]) : null);
+                  refresh_token =
+                    refresh_token ||
+                    (refreshTokenMatch ? decodeURIComponent(refreshTokenMatch[1]) : null);
+                }
+              }
+            }
+
+            log.log('🔑 Token extraction result:', {
+              hasAccessToken: !!access_token,
+              hasRefreshToken: !!refresh_token,
+              hasCode: !!code,
+              termsAccepted,
+              returnUrl,
+            });
+
+            if ((access_token && refresh_token) || code) {
+              const stateOk = await consumeAuthCallbackState(callbackState);
+              if (!stateOk) {
+                log.warn('⚠️ Auth callback rejected: missing or invalid state');
                 replace('/auth');
                 return;
               }
-            } catch (hashParseError) {
-              log.warn('⚠️ Error parsing hash fragment for errors:', hashParseError);
-            }
-          }
 
-          // Check for error in query params
-          const errorParam = parsedUrl.queryParams?.error;
-          if (errorParam) {
-            log.error('❌ Auth callback error in query params:', errorParam);
-            isHandlingDeepLink = false;
-            replace('/auth');
-            return;
-          }
-
-          // Check for terms_accepted in query params
-          const termsAccepted = parsedUrl.queryParams?.terms_accepted === 'true';
-          // Default to index (splash) screen - it will route based on user state
-          // Only use explicit returnUrl if provided (e.g., from web redirect)
-          const returnUrl = (parsedUrl.queryParams?.returnUrl as string) || '/';
-
-          // Extract tokens - check query params first (from smart redirect), then hash fragment (legacy)
-          let access_token: string | null = null;
-          let refresh_token: string | null = null;
-          const code =
-            typeof parsedUrl.queryParams?.code === 'string' ? parsedUrl.queryParams.code : null;
-
-          // Method 1: Query params (from smart redirect page)
-          if (parsedUrl.queryParams?.access_token && parsedUrl.queryParams?.refresh_token) {
-            access_token = parsedUrl.queryParams.access_token as string;
-            refresh_token = parsedUrl.queryParams.refresh_token as string;
-            log.log('🔑 Tokens found in query params');
-          }
-
-          // Method 2: Hash fragment (legacy Supabase direct redirect)
-          if (!access_token || !refresh_token) {
-            if (hashFragment) {
-              log.log('🔍 Checking hash fragment for tokens...');
-
-              try {
-                const hashParams = new URLSearchParams(hashFragment);
-                access_token = access_token || hashParams.get('access_token');
-                refresh_token = refresh_token || hashParams.get('refresh_token');
-
-                // Also try parsing as JSON (some formats)
-                if (!access_token && hashFragment.startsWith('{')) {
-                  const hashData = JSON.parse(decodeURIComponent(hashFragment));
-                  access_token = hashData.access_token || hashData.accessToken;
-                  refresh_token = hashData.refresh_token || hashData.refreshToken;
-                }
-              } catch (parseError) {
-                log.warn('⚠️ Error parsing hash fragment:', parseError);
-                // Try direct extraction
-                const accessTokenMatch = hashFragment.match(/access_token=([^&]+)/);
-                const refreshTokenMatch = hashFragment.match(/refresh_token=([^&]+)/);
-                access_token =
-                  access_token ||
-                  (accessTokenMatch ? decodeURIComponent(accessTokenMatch[1]) : null);
-                refresh_token =
-                  refresh_token ||
-                  (refreshTokenMatch ? decodeURIComponent(refreshTokenMatch[1]) : null);
+              if (isMobileRegistrationHandoffUrl(url)) {
+                await grantWebRegistrationHandoff();
               }
-            }
-          }
+              // A sign-in finishes in this launch: the person's provider names its method.
+              analytics.authStarted();
 
-          log.log('🔑 Token extraction result:', {
-            hasAccessToken: !!access_token,
-            hasRefreshToken: !!refresh_token,
-            hasCode: !!code,
-            termsAccepted,
-            returnUrl,
+              let callbackUser: {
+                email?: string | null;
+                user_metadata?: Record<string, unknown>;
+              } | null = null;
+              let sessionError: Error | null = null;
+
+              if (access_token && refresh_token) {
+                log.log('✅ Setting session with tokens...');
+                const { data, error } = await supabase.auth.setSession({
+                  access_token,
+                  refresh_token,
+                });
+                callbackUser = data.user;
+                sessionError = error;
+              } else if (code) {
+                log.log('✅ Exchanging auth callback code...');
+                const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+                callbackUser = data.user;
+                sessionError = error;
+              }
+
+              if (sessionError) {
+                await clearWebRegistrationHandoff();
+                log.error('❌ Failed to establish session:', sessionError);
+                replace('/auth');
+                return;
+              }
+
+              log.log('✅ Session set! User logged in:', callbackUser?.email);
+
+              // Immediately invalidate React Query cache to fetch fresh account state
+              log.log('🔄 Invalidating cache to fetch fresh account state');
+              queryClient.invalidateQueries({ queryKey: ['account-state'] });
+
+              // Save terms acceptance date if terms were accepted and not already saved
+              if (termsAccepted && callbackUser) {
+                const currentMetadata = callbackUser.user_metadata || {};
+                if (!currentMetadata.terms_accepted_at) {
+                  try {
+                    await supabase.auth.updateUser({
+                      data: {
+                        ...currentMetadata,
+                        terms_accepted_at: new Date().toISOString(),
+                      },
+                    });
+                    log.log('✅ Terms acceptance date saved to metadata');
+                  } catch (updateError) {
+                    log.warn('⚠️ Failed to save terms acceptance:', updateError);
+                  }
+                }
+              }
+
+              // Small delay to ensure auth state propagates
+              if (!(await scope.pause(100))) return;
+
+              // Always navigate to splash screen - it will determine the correct destination
+              // This ensures smooth transition with loader while checking account state
+              log.log('🚀 Navigating to splash screen to determine next step...');
+              replace('/');
+            } else {
+              // No tokens found - could be an error we didn't catch or a malformed URL
+              log.warn('⚠️ No tokens found in URL - redirecting to auth');
+              replace('/auth');
+            }
+          } catch (err) {
+            await clearWebRegistrationHandoff();
+            log.error('❌ Error handling auth callback:', err);
+            replace('/auth');
+          }
+        } else if (shareUrl) {
+          // No in-app share screen: open the web share page in the in-app
+          // browser. `+native-intent.ts` keeps the router from navigating.
+          log.log('🔗 Share link received, opening in the in-app browser');
+          WebBrowser.openBrowserAsync(shareUrl, {
+            ...IN_APP_BROWSER_OPTIONS,
+            presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
+          }).catch((error) => {
+            log.warn('⚠️ Failed to open share link:', error);
           });
-
-          if ((access_token && refresh_token) || code) {
-            const stateOk = await consumeAuthCallbackState(callbackState);
-            if (!stateOk) {
-              log.warn('⚠️ Auth callback rejected: missing or invalid state');
-              isHandlingDeepLink = false;
-              replace('/auth');
-              return;
-            }
-
-            if (isMobileRegistrationHandoffUrl(url)) {
-              await grantWebRegistrationHandoff();
-            }
-            // A sign-in finishes in this launch: the person's provider names its method.
-            analytics.authStarted();
-
-            let callbackUser: {
-              email?: string | null;
-              user_metadata?: Record<string, unknown>;
-            } | null = null;
-            let sessionError: Error | null = null;
-
-            if (access_token && refresh_token) {
-              log.log('✅ Setting session with tokens...');
-              const { data, error } = await supabase.auth.setSession({
-                access_token,
-                refresh_token,
-              });
-              callbackUser = data.user;
-              sessionError = error;
-            } else if (code) {
-              log.log('✅ Exchanging auth callback code...');
-              const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-              callbackUser = data.user;
-              sessionError = error;
-            }
-
-            if (sessionError) {
-              await clearWebRegistrationHandoff();
-              log.error('❌ Failed to establish session:', sessionError);
-              isHandlingDeepLink = false;
-              replace('/auth');
-              return;
-            }
-
-            log.log('✅ Session set! User logged in:', callbackUser?.email);
-
-            // Immediately invalidate React Query cache to fetch fresh account state
-            log.log('🔄 Invalidating cache to fetch fresh account state');
-            queryClientRef.current.invalidateQueries({ queryKey: ['account-state'] });
-
-            // Save terms acceptance date if terms were accepted and not already saved
-            if (termsAccepted && callbackUser) {
-              const currentMetadata = callbackUser.user_metadata || {};
-              if (!currentMetadata.terms_accepted_at) {
-                try {
-                  await supabase.auth.updateUser({
-                    data: {
-                      ...currentMetadata,
-                      terms_accepted_at: new Date().toISOString(),
-                    },
-                  });
-                  log.log('✅ Terms acceptance date saved to metadata');
-                } catch (updateError) {
-                  log.warn('⚠️ Failed to save terms acceptance:', updateError);
-                }
-              }
-            }
-
-            // Small delay to ensure auth state propagates
-            if (!(await scope.pause(100))) return;
-
-            // Always navigate to splash screen - it will determine the correct destination
-            // This ensures smooth transition with loader while checking account state
-            log.log('🚀 Navigating to splash screen to determine next step...');
-            replace('/');
-
-            scope.schedule(() => {
-              isHandlingDeepLink = false;
-            }, 1000);
-          } else {
-            // No tokens found - could be an error we didn't catch or a malformed URL
-            log.warn('⚠️ No tokens found in URL - redirecting to auth');
-            isHandlingDeepLink = false;
-            replace('/auth');
-          }
-        } catch (err) {
-          await clearWebRegistrationHandoff();
-          log.error('❌ Error handling auth callback:', err);
-          isHandlingDeepLink = false;
-          replace('/auth');
+        } else {
+          log.log('ℹ️ Not an auth callback, path:', parsedUrl.path);
         }
-      } else if (shareUrl) {
-        // No in-app share screen: open the web share page in the in-app
-        // browser. `+native-intent.ts` keeps the router from navigating.
-        log.log('🔗 Share link received, opening in the in-app browser');
-        isHandlingDeepLink = false;
-        WebBrowser.openBrowserAsync(shareUrl, {
-          ...IN_APP_BROWSER_OPTIONS,
-          presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
-        }).catch((error) => {
-          log.warn('⚠️ Failed to open share link:', error);
-        });
-      } else {
-        log.log('ℹ️ Not an auth callback, path:', parsedUrl.path);
+      } catch (err) {
+        log.error('❌ Unexpected deep-link error:', err);
+      } finally {
         isHandlingDeepLink = false;
       }
     };
@@ -504,150 +695,25 @@ export default function RootLayout() {
     const subscription = Linking.addEventListener('url', handleDeepLink);
 
     // Handle initial URL (app opened via deep link)
-    Linking.getInitialURL().then((url) => {
-      if (url) {
-        log.log('🔗 Initial URL found');
-        // Small delay to ensure app is ready
-        scope.schedule(() => {
-          handleDeepLink({ url });
-        }, 500);
-      }
-    });
+    Linking.getInitialURL()
+      .then((url) => {
+        if (url) {
+          log.log('🔗 Initial URL found');
+          // Small delay to ensure app is ready
+          scope.schedule(() => {
+            void handleDeepLink({ url });
+          }, 500);
+        }
+      })
+      .catch(() => {});
 
     return () => {
       scope.dispose();
       subscription.remove();
     };
-  }, [router]);
+  }, [queryClient, router, toast]);
 
-  const fontsReady = fontsLoaded || Boolean(fontError);
-  // Keep providers, auth restore, and cache hydration running while fonts load,
-  // but wait for fonts (or the safety timeout) before mounting the Stack so
-  // initial screens never lay out in fallback system fonts.
-  const navigatorReady = fontsReady || splashTimedOut;
-  const activeColorScheme = colorScheme ?? 'light';
-
-  return (
-    <QueryClientProvider client={queryClient}>
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <KeyboardProvider statusBarTranslucent navigationBarTranslucent enabled>
-          <TrackingProvider>
-            <LanguageProvider>
-              <AuthProvider>
-                <SandboxProvider>
-                  <BillingProvider>
-                    <AdvancedFeaturesProvider>
-                      <ToastProvider>
-                        <BottomSheetModalProvider>
-                          <ThemeProvider value={NAV_THEME[activeColorScheme]}>
-                            <StatusBar
-                              style={activeColorScheme === 'dark' ? 'light' : 'dark'}
-                            />
-                            <View className="flex-1">
-                              <QueryCachePersistence />
-                              <AnalyticsScreens />
-                              <SplashGate fontsReady={fontsReady} />
-                              {navigatorReady ? (
-                                <AuthProtection>
-                                  {/* Every stack is the native Stack with the platform default
-                                      push/pop on iOS and Android. `index` only redirects, so it
-                                      does not animate.
-                                      `freezeOnBlur`: a covered screen does not re-render. On the
-                                      New Architecture the stack freezes only screens two or more
-                                      below the top (project → Billing → Plans freezes the
-                                      project); the screen under the top stays live for the back
-                                      gesture. A frozen screen keeps its state and its effects, its
-                                      stores keep updating, and it renders the latest state when it
-                                      shows again. The stream, its cues and push run above the
-                                      stack (`SandboxProvider`, this layout), so they never freeze. */}
-                                  <Stack
-                                    screenOptions={{
-                                      headerShown: false,
-                                      gestureEnabled: true,
-                                      freezeOnBlur: true,
-                                    }}>
-                                    <Stack.Screen name="index" options={{ animation: 'none' }} />
-                                    {/* First run (COR-161): the upgrade screen, then
-                                        the first project. Both open with replace from
-                                        `index`; nothing sits under them to swipe to. */}
-                                    <Stack.Screen
-                                      name="welcome"
-                                      options={{ gestureEnabled: false, animation: bootAnimation }}
-                                    />
-                                    <Stack.Screen
-                                      name="new"
-                                      options={{ gestureEnabled: false, animation: bootAnimation }}
-                                    />
-                                    {/* The Projects list: a plain page, no tab bar. */}
-                                    <Stack.Screen
-                                      name="projects/index"
-                                      options={{ gestureEnabled: false }}
-                                    />
-                                    <Stack.Screen
-                                      name="auth"
-                                      options={{ gestureEnabled: false, animation: bootAnimation }}
-                                    />
-                                    <Stack.Screen
-                                      name="projects/[id]"
-                                      // Back never leaves a project: no swipe-back.
-                                      // Only the project menu's All projects opens the
-                                      // list (ProjectLeftDrawer). The project stack has
-                                      // no swipe-back either: its left edge opens the
-                                      // project drawer on every project page.
-                                      options={{ gestureEnabled: false, animation: bootAnimation }}
-                                    />
-                                    <Stack.Screen
-                                      name="(settings)"
-                                      options={{
-                                        presentation: 'card',
-                                        fullScreenGestureEnabled: true,
-                                      }}
-                                    />
-                                    <Stack.Screen name="plans" />
-                                    <Stack.Screen name="billing" />
-                                    <Stack.Screen
-                                      name="accounts/[id]"
-                                      options={{ fullScreenGestureEnabled: true }}
-                                    />
-                                    {/* An invite (KRTX-1731): replaced in from `index`
-                                        (the first screen at boot) or pushed from the
-                                        switcher sheet. Accept resets the stack to the
-                                        project it lands in. */}
-                                    <Stack.Screen
-                                      name="invites/[id]"
-                                      options={{ animation: bootAnimation }}
-                                    />
-                                  </Stack>
-                                </AuthProtection>
-                              ) : null}
-                            </View>
-                            <OtaUpdateManager />
-                            <LazyGlobalUpgradeSheet />
-                            {/* A "Pasted text" tile's full text: sent messages and composers (`openPastedText`). */}
-                            <PastedTextSheet />
-                            <PortalHost />
-                            <OfflineBanner />
-                            <SessionEndedDialog />
-                            <SsoRequiredSignOut />
-                            <PushNotificationsBridge />
-                            <ShareIntentBridge />
-                          </ThemeProvider>
-                        </BottomSheetModalProvider>
-                        {/* Above every bottom sheet: dropdowns opened from inside a sheet. */}
-                        <PortalHost name={OVERLAY_PORTAL_HOST} />
-                        {/* Last, outside the sheet provider: covers the navigator, every bottom sheet and the overlay portal when this build is below the API's minimum version. */}
-                        <UpdateRequiredGate />
-                      </ToastProvider>
-                    </AdvancedFeaturesProvider>
-                  </BillingProvider>
-                </SandboxProvider>
-              </AuthProvider>
-            </LanguageProvider>
-          </TrackingProvider>
-        </KeyboardProvider>
-      </GestureHandlerRootView>
-    </QueryClientProvider>
-  );
+  return null;
 }
 
 /**

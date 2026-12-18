@@ -19,6 +19,10 @@ const buttons: Array<Record<string, unknown>> = [];
 let tree: ReactTestRenderer | undefined;
 
 mock.module('react-native', () => ({
+  AccessibilityInfo: {
+    isReduceTransparencyEnabled: () => Promise.resolve(false),
+    addEventListener: () => ({ remove: () => {} }),
+  },
   Platform: { OS: 'android', select: (o: Record<string, unknown>) => o.android ?? o.default },
   View: host('view'),
   TextInput: host('text-input'),
@@ -222,5 +226,18 @@ describe('composer control row', () => {
   test('no kept recording, no recovery row', () => {
     render({ value: '', onChangeText: () => {}, onSubmit: () => {} });
     expect(buttons.some((b) => b.accessibilityLabel === 'Transcribe recording again')).toBe(false);
+  });
+
+  test('attachControl replaces the plain + button while keeping the send button intact', () => {
+    render({
+      value: '',
+      onChangeText: () => {},
+      onSubmit: () => {},
+      onAttach: () => {},
+      attachControl: React.createElement('custom-attach-menu'),
+    });
+    expect(tree!.root.findAll((n) => (n.type as string) === 'custom-attach-menu')).toHaveLength(1);
+    expect(buttons.some((b) => b.accessibilityLabel === 'Add photos or files')).toBe(false);
+    expect(buttons.some((b) => b.accessibilityLabel === 'Send')).toBe(true);
   });
 });

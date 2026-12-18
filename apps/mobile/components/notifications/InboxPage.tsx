@@ -3,8 +3,8 @@
  * at `/projects/[id]/inbox`: the bell at the top right of project home. Layout rules:
  * apps/mobile/design.md → Notifications page.
  *
- *   header  `SettingsHeader` with the hamburger, "Notifications", and
- *           "Mark all as read" while a notification is unread.
+ *   header  `PageHeader` with the hamburger, "Notifications", and
+ *           a "Mark all as read" action while a notification is unread.
  *   list    One `SettingsGroup`, newest first (the newest 50): unread dot ·
  *           title over "kind · project" · time. Pull to refresh.
  *   tap     Marks the row read and opens its session, or its project for an
@@ -20,13 +20,17 @@ import type { InboxNotification } from '@kortix/sdk';
 import { useNotificationInbox } from '@kortix/sdk/react';
 
 import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
+import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
-import { SettingsGroup, SettingsHeader, SettingsPage, SettingsRow } from '@/components/kortix/settings-list';
+import { PageHeader } from '@/components/kortix/page-header';
+import { SettingsGroup, SettingsPage, SettingsRow } from '@/components/kortix/settings-list';
 import { useToast } from '@/components/kortix/toast-provider';
 import { useCoveringRoute, useProjectDrawerOpen, useProjectRoute } from '@/components/session/ProjectRoutes';
 import { useAuthContext } from '@/contexts';
 import { haptics } from '@/lib/haptics';
+import { ListChecksIcon } from '@/lib/icons';
 import {
   NOTIFICATION_INBOX_LIMIT,
   inboxOpenTarget,
@@ -126,15 +130,21 @@ export function InboxPage() {
 
   return (
     <View className="flex-1 bg-background">
-      <SettingsHeader
+      <PageHeader
         title="Notifications"
-        onOpenMenu={openDrawer}
-        right={
+        onOpenDrawer={openDrawer}
+        rightActions={
           inbox.unreadCount > 0 ? (
-            <Button variant="ghost" size="sm" className="rounded-full" onPress={markAllRead}>
-              <Text>Mark all as read</Text>
+            <Button
+              variant="ghost"
+              size={HEADER_BUTTON_SIZE}
+              className="rounded-full"
+              onPress={markAllRead}
+              accessibilityLabel="Mark all as read"
+              hitSlop={{ top: 10, bottom: 10 }}>
+              <Icon as={ListChecksIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
             </Button>
-          ) : null
+          ) : undefined
         }
       />
       {rows.length > 0 ? (

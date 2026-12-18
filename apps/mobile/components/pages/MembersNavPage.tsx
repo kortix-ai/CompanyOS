@@ -26,7 +26,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import {
-  UserPlusIcon as UserPlus,
   EnvelopeIcon as Mail,
   ArrowClockwiseIcon as RefreshCw,
   XIcon as X,
@@ -40,7 +39,7 @@ import { PageHeader } from '@/components/kortix/page-header';
 import { PageContent } from '@/components/kortix/page-content';
 import { PageList } from '@/components/kortix/page-list';
 import { SettingsGroup, SettingsRow, SettingsSelectRow } from '@/components/kortix/settings-list';
-import { SearchPill } from '@/components/kortix/search-pill';
+import { SheetTextInput } from '@/components/kortix/SheetInput';
 import { useToast } from '@/components/kortix/toast-provider';
 import { useConfirmDialog, type ConfirmRequest } from '@/components/kortix/confirm-dialog';
 import { KortixBottomSheetModal } from '@/components/kortix/sheet';
@@ -122,7 +121,7 @@ function Avatar({ email }: { email: string | null }) {
 function LeadingIcon({ icon }: { icon: AppIcon }) {
   return (
     <View className="items-center justify-center rounded-full bg-secondary" style={{ width: LEADING, height: LEADING }}>
-      <Icon as={icon} size={15} className="text-foreground/80" />
+      <Icon as={icon} size={15} className="text-foreground" />
     </View>
   );
 }
@@ -197,26 +196,20 @@ function InviteSheet({ projectId, onClose }: { projectId: string; onClose: () =>
 
   return (
     <SheetBody>
-      {/* The list pages' search pill (`SearchPill`), with the envelope: one
-          input look across the app. A row holds it: the pill is `flex-1`. */}
-      <View className="flex-row">
-        <SearchPill
-          value={email}
-          onChangeText={setEmail}
-          placeholder="Email"
-          icon={Mail}
-          clearLabel="Clear email"
-          inputProps={{
-            accessibilityLabel: 'Email',
-            autoFocus: true,
-            keyboardType: 'email-address',
-            textContentType: 'emailAddress',
-            returnKeyType: 'send',
-            onSubmitEditing: submit,
-            editable: !invite.isPending,
-          }}
-        />
-      </View>
+      <SheetTextInput
+        value={email}
+        onChangeText={setEmail}
+        placeholder="Email"
+        accessibilityLabel="Email"
+        autoFocus
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="email-address"
+        textContentType="emailAddress"
+        returnKeyType="send"
+        onSubmitEditing={submit}
+        editable={!invite.isPending}
+      />
       <SettingsGroup>
         <SettingsSelectRow
           label="Role"
@@ -424,9 +417,6 @@ export function MembersNavPage({
             ) : null}
 
             <SettingsGroup title="People">
-              {canManage ? (
-                <SettingsRow leading={<LeadingIcon icon={UserPlus} />} label="Invite member" onPress={() => open({ kind: 'invite' })} />
-              ) : null}
               {members.map((m) => {
                 // Only a direct project grant is editable here.
                 const tappable = canManage && !m.has_implicit_access && !!m.project_role;
@@ -450,8 +440,8 @@ export function MembersNavPage({
       <KortixBottomSheetModal
         ref={sheetRef}
         title={sheetTitle}
-        snapPoints={sheet?.kind === 'pending' ? ['42%'] : sheet?.kind === 'invite' ? ['58%'] : ['52%']}
-        enableDynamicSizing={false}
+        enableDynamicSizing
+        enablePanDownToClose
         onDismiss={() => setSheet(null)}
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore">

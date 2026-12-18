@@ -340,15 +340,17 @@ export default function EmailAuthScreen() {
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
 
       <View className="flex-1 bg-background">
-        {/* Header — back button + title */}
-        <View className="flex-row items-center gap-3 px-5 pb-2" style={{ paddingTop: insets.top + 8 }}>
+        {/* Header — clean borderless back button + title */}
+        <View
+          className="flex-row items-center gap-3 px-4 pb-3"
+          style={{ paddingTop: Math.max(insets.top, 10) + 6, minHeight: 56 }}>
           <Button
-            variant="outline"
+            variant="secondary"
             size="icon"
             className="rounded-full"
             accessibilityLabel={awaitingLink ? 'Back to email' : 'Back'}
             onPress={handleBack}>
-            <Icon as={ChevronLeft} size={20} />
+            <Icon as={ChevronLeft} size={20} className="text-foreground" />
           </Button>
           <Text variant="large" className="flex-1" numberOfLines={1}>
             {title}
@@ -479,7 +481,12 @@ export default function EmailAuthScreen() {
           <View className="flex-1" />
           <View className="pt-8">
             {!awaitingLink && !ssoOnly && (
-              <Button size="lg" className="rounded-full" disabled={busy} onPress={toggleMode}>
+              <Button
+                size="lg"
+                variant="secondary"
+                className="rounded-full"
+                disabled={busy}
+                onPress={toggleMode}>
                 <Text>{isSignup ? 'Sign in' : 'Create account'}</Text>
               </Button>
             )}

@@ -29,10 +29,10 @@ export const GLIDE_MAX_MS = 1200;
 export const SEND_GLIDE_ARM_MS = 1000;
 /**
  * How long after an instant programmatic scroll a scroll event still counts as
- * ours. Web uses 80ms (one frame of slack); React Native delivers scroll events
- * asynchronously from the native side, so mobile keeps its measured 300ms.
+ * ours. Tightened from 300ms to 120ms so streaming auto-scroll does not swallow
+ * an intentional user drag-up while still covering async native scroll delivery.
  */
-export const OWN_SCROLL_MS = 300;
+export const OWN_SCROLL_MS = 120;
 
 /** Web `mt-12` between turns: 12 × 0.23rem = 44.16px. */
 export const TURN_GAP_PX = 44;

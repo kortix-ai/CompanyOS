@@ -10,50 +10,98 @@
  *   Roobert and `chevron.up.chevron.down`; the iOS Settings pattern,
  *   Jay, 2026-12-08). `SettingsSelectRow` in `settings-list` draws that row.
  *   `ios.field` draws a full-width form field.
- * - Android: a Material 3 dropdown (`DropdownMenuPopup` through `@expo/ui`),
- *   anchored to the React Native trigger the caller draws (`renderTrigger`),
- *   the chosen row selected.
+ * - Android: an anchored dropdown through `@/components/ui/select`
+ *   (`@rn-primitives/select`), rendered in `OVERLAY_PORTAL_HOST` over the
+ *   React Native trigger the caller draws (`renderTrigger`), with the chosen
+ *   row checked. Zero `@expo/ui` or Jetpack Compose is loaded on Android.
  *
- * `@expo/ui` is required, not imported, and only where the binary has the
- * `ExpoUI` native module, so bun tests and an older binary never load it.
- * Without it the trigger steps to the next value on each press: still usable,
- * never a dead control. `SettingsSelectRow` never uses that fallback: it
- * lists the choices as checked rows instead (`NATIVE_SELECT_AVAILABLE`).
+ * `@expo/ui` is required, not imported, and only on iOS where the binary has
+ * the `ExpoUI` native module, so Android, bun tests, and older iOS binaries
+ * never load it. Without a dropdown, the trigger steps to the next value on
+ * each press: still usable, never a dead control. `SettingsSelectRow` never
+ * uses that fallback: it lists the choices as checked rows instead
+ * (`NATIVE_SELECT_AVAILABLE`).
  */
 import * as React from 'react';
-import { Platform, View } from 'react-native';
+import * as RN from 'react-native';
+import { Platform, ScrollView, View } from 'react-native';
 import { useColorScheme } from 'nativewind';
 
 import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
+import { useControlFill } from '@/components/kortix/surface-context';
 
 type SwiftUIModule = typeof import('@expo/ui/swift-ui');
 type SwiftUIModifiers = typeof import('@expo/ui/swift-ui/modifiers');
-type ComposeModule = typeof import('@expo/ui/jetpack-compose');
+type ThemeModule = typeof import('@/lib/utils/theme');
+type LiquidGlassModule = typeof import('@/components/kortix/liquid-glass');
+type SelectUIModule = typeof import('@/components/ui/select');
+type SelectPrimitiveModule = typeof import('@rn-primitives/select');
+type SafeAreaModule = typeof import('react-native-safe-area-context');
+type PortalHostsModule = typeof import('@/lib/ui/portal-hosts');
 type SFSymbol = NonNullable<React.ComponentProps<SwiftUIModule['Image']>['systemName']>;
 
-const native: { ios: { ui: SwiftUIModule; modifiers: SwiftUIModifiers } | null; android: ComposeModule | null } = (() => {
+const native: {
+  ios: {
+    ui: SwiftUIModule;
+    modifiers: SwiftUIModifiers;
+    theme: ThemeModule;
+    liquidGlass: LiquidGlassModule | null;
+  } | null;
+  android: {
+    select: SelectUIModule;
+    primitive: SelectPrimitiveModule;
+    safeArea: SafeAreaModule;
+    portalHosts: PortalHostsModule;
+  } | null;
+} = (() => {
   const none = { ios: null, android: null };
   const os = Platform?.OS;
-  if (os !== 'ios' && os !== 'android') return none;
+  if (os === 'android') {
+    try {
+      return {
+        ios: null,
+        android: {
+          select: require('@/components/ui/select') as SelectUIModule,
+          primitive: require('@rn-primitives/select') as SelectPrimitiveModule,
+          safeArea: require('react-native-safe-area-context') as SafeAreaModule,
+          portalHosts: require('@/lib/ui/portal-hosts') as PortalHostsModule,
+        },
+      };
+    } catch {
+      return none;
+    }
+  }
+  if (os !== 'ios') return none;
   try {
     const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
     if (requireOptionalNativeModule('ExpoUI') == null) return none;
-    if (os === 'ios') {
-      return {
-        ios: {
-          ui: require('@expo/ui/swift-ui') as SwiftUIModule,
-          modifiers: require('@expo/ui/swift-ui/modifiers') as SwiftUIModifiers,
-        },
-        android: null,
-      };
+    let liquidGlass: LiquidGlassModule | null = null;
+    try {
+      liquidGlass = require('@/components/kortix/liquid-glass') as LiquidGlassModule;
+    } catch {
+      liquidGlass = null;
     }
-    return { ios: null, android: require('@expo/ui/jetpack-compose') as ComposeModule };
+    return {
+      ios: {
+        ui: require('@expo/ui/swift-ui') as SwiftUIModule,
+        modifiers: require('@expo/ui/swift-ui/modifiers') as SwiftUIModifiers,
+        // Hoisted out of render; lazy-loaded only on iOS with `ExpoUI` so
+        // bun tests never pull expo-router via `lib/utils/theme`.
+        theme: require('@/lib/utils/theme') as ThemeModule,
+        liquidGlass,
+      },
+      android: null,
+    };
   } catch {
     return none;
   }
 })();
 
-/** True where `NativeSelect` opens a platform dropdown (iOS or Android with `ExpoUI`), not the step-through fallback. */
+function useNoLiquidGlass(): boolean {
+  return false;
+}
+
+/** True where `NativeSelect` opens a dropdown (iOS with `ExpoUI`, or Android), not the step-through fallback. */
 export const NATIVE_SELECT_AVAILABLE = native.ios != null || native.android != null;
 export const IOS_NATIVE_SELECT_AVAILABLE = native.ios != null;
 
@@ -99,18 +147,15 @@ export function IosNativeSelect<T extends string>(props: Omit<NativeSelectProps<
 
 function IosSelect<T extends string>({ value, options, onChange, accessibilityLabel, ios }: Omit<NativeSelectProps<T>, 'renderTrigger'>) {
   const { colorScheme } = useColorScheme();
-  // The Picker keeps its own selection; a pick the caller refuses (a failed
-  // role change) would leave it checked. A new key per pick remounts it on
-  // the caller's `value`.
-  const [pickKey, setPickKey] = React.useState(0);
-  const { Host, Menu, Picker, Label, Image, HStack, Spacer, Text } = native.ios!.ui;
-  const m = native.ios!.modifiers;
+  const controlFill = useControlFill();
+  const iosNative = native.ios!;
+  const { Host, Menu, Picker, Label, Image, HStack, Spacer, Text } = iosNative.ui;
+  const m = iosNative.modifiers;
+  const { THEME, toHexColor } = iosNative.theme;
+  const useGlass = iosNative.liquidGlass?.useLiquidGlassAvailable ?? useNoLiquidGlass;
+  const glassy = useGlass();
   const ink = colorScheme === 'dark' ? 'white' : 'black';
-  const glass = Number.parseInt(String(Platform.Version), 10) >= 26;
 
-  // Required here, not imported: the theme module loads expo-router, which a
-  // bun test that renders a screen with this control never mocks.
-  const { THEME, toHexColor } = require('@/lib/utils/theme') as typeof import('@/lib/utils/theme');
   const scheme = colorScheme === 'dark' ? 'dark' : 'light';
   const theme = THEME[scheme];
   const muted = toHexColor(theme.mutedForeground);
@@ -156,19 +201,38 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
         ]}
       />
     ) : (
-      <HStack spacing={6} modifiers={[m.foregroundStyle(ink), m.accessibilityLabel(accessibilityLabel)]}>
+      <HStack
+        spacing={6}
+        modifiers={[
+          ...(glassy
+            ? [
+                m.padding({ horizontal: 16 }),
+                m.frame({ height: VALUE_TRIGGER_HEIGHT }),
+                m.contentShape(m.shapes.capsule()),
+              ]
+            : []),
+          m.foregroundStyle(ink),
+          m.accessibilityLabel(accessibilityLabel),
+        ]}>
         {ios.systemImage ? <Image systemName={ios.systemImage} size={15} /> : null}
-        <Text>{ios.title}</Text>
+        <Text modifiers={[m.font({ family: 'Roobert-Medium', size: 15 }), m.lineLimit(1), m.fixedSize({ horizontal: true })]}>
+          {ios.title}
+        </Text>
         <Image systemName="chevron.down" size={11} />
       </HStack>
     );
 
+  // Never use `m.buttonStyle('glass')` inside `<Host matchContents>`: SwiftUI's
+  // glass button draws a ~17pt shadow that the Host clips into a square halo.
+  // On iOS 26, wrap the plain menu label in UIKit `LiquidGlass` instead.
   const menu = (
     <Menu
       label={label}
       modifiers={
         ios.kind === 'label'
-          ? [m.buttonStyle(glass ? 'glass' : 'bordered'), m.controlSize('large')]
+          ? glassy
+            ? [m.buttonStyle('plain'), m.menuIndicator('hidden')]
+            : [m.buttonStyle('bordered'), m.controlSize('large')]
           : ios.kind === 'value'
             ? // A choice list keeps its order when the menu opens upward (a row low on the page).
               [m.menuOrder('fixed')]
@@ -185,11 +249,9 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
       {/* An inline Picker: iOS draws the checkmark on the chosen row and
           VoiceOver reads it as selected. */}
       <Picker
-        key={pickKey}
         label={accessibilityLabel}
         selection={value}
         onSelectionChange={(next) => {
-          setPickKey((k) => k + 1);
           if (typeof next === 'string') onChange(next as T);
         }}
         modifiers={[m.pickerStyle('inline'), m.labelsHidden()]}>
@@ -204,7 +266,7 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
     // Yoga owns the field dimensions, so the menu does not reflow the form
     // when a longer value is picked or while the native sheet presents.
     return (
-      <View className="overflow-hidden rounded-xl bg-secondary" style={{ height: VALUE_TRIGGER_HEIGHT }}>
+      <View className={`overflow-hidden rounded-xl ${controlFill}`} style={{ height: VALUE_TRIGGER_HEIGHT }}>
         <Host style={{ flex: 1 }} colorScheme={scheme}>
           {menu}
         </Host>
@@ -220,6 +282,16 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
       </View>
     );
   }
+  if (ios.kind === 'label' && glassy && iosNative.liquidGlass) {
+    const { LiquidGlass } = iosNative.liquidGlass;
+    return (
+      <LiquidGlass radius={VALUE_TRIGGER_HEIGHT / 2} style={{ height: VALUE_TRIGGER_HEIGHT }}>
+        <Host matchContents colorScheme={scheme}>
+          {menu}
+        </Host>
+      </LiquidGlass>
+    );
+  }
   return (
     <Host matchContents colorScheme={scheme}>
       {menu}
@@ -227,37 +299,110 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
   );
 }
 
-function AndroidSelect<T extends string>({ value, options, onChange, renderTrigger }: NativeSelectProps<T>) {
-  const { colorScheme } = useColorScheme();
-  const [open, setOpen] = React.useState(false);
-  const { Host, Box, RNHostView, DropdownMenuPopup, DropdownMenuGroup, SelectableDropdownMenuItem, Text } = native.android!;
-  const count = options.length;
+function AndroidSelectAnchor({
+  optionCount,
+  renderTrigger,
+  useRootContext,
+  onResolveSide,
+}: {
+  optionCount: number;
+  renderTrigger: (open: () => void) => React.ReactElement;
+  useRootContext: SelectPrimitiveModule['useRootContext'];
+  onResolveSide: (side: 'top' | 'bottom') => void;
+}) {
+  const { open, onOpenChange, setTriggerPosition, setContentLayout } = useRootContext();
+  const anchorRef = React.useRef<React.ComponentRef<typeof View>>(null);
+
+  const openMenu = React.useCallback(() => {
+    if (optionCount === 0) return;
+    if (open) {
+      setTriggerPosition(null);
+      setContentLayout(null);
+      onOpenChange(false);
+      return;
+    }
+    const node = anchorRef.current;
+    if (node && typeof node.measure === 'function') {
+      node.measure((_x, _y, width, height, pageX, pageY) => {
+        const windowHeight = RN.Dimensions?.get?.('window')?.height ?? 800;
+        const spaceBelow = windowHeight - (pageY + height);
+        onResolveSide(spaceBelow < 240 && pageY > spaceBelow ? 'top' : 'bottom');
+        setTriggerPosition({ width, height, pageX, pageY });
+        onOpenChange(true);
+      });
+    } else {
+      onResolveSide('bottom');
+      setTriggerPosition({ width: 120, height: 44, pageX: 0, pageY: 0 });
+      onOpenChange(true);
+    }
+  }, [optionCount, open, onOpenChange, onResolveSide, setTriggerPosition, setContentLayout]);
 
   return (
-    <Host matchContents colorScheme={colorScheme === 'dark' ? 'dark' : 'light'}>
-      {/* The popup anchors to its parent: the Box around the trigger. */}
-      <Box>
-        <RNHostView matchContents>{renderTrigger(() => setOpen(true))}</RNHostView>
-        <DropdownMenuPopup expanded={open} onDismissRequest={() => setOpen(false)}>
-          <DropdownMenuGroup shapes={{ index: 0, count: 1 }}>
-            {options.map((option, index) => (
-              <SelectableDropdownMenuItem
-                key={option.value}
-                selected={option.value === value}
-                shapes={{ index, count }}
-                onClick={() => {
-                  setOpen(false);
-                  onChange(option.value);
-                }}>
-                <SelectableDropdownMenuItem.Text>
-                  <Text>{option.label}</Text>
-                </SelectableDropdownMenuItem.Text>
-              </SelectableDropdownMenuItem>
-            ))}
-          </DropdownMenuGroup>
-        </DropdownMenuPopup>
-      </Box>
-    </Host>
+    <View ref={anchorRef} collapsable={false}>
+      {renderTrigger(openMenu)}
+    </View>
+  );
+}
+
+function AndroidSelect<T extends string>({
+  value,
+  options,
+  onChange,
+  accessibilityLabel,
+  renderTrigger,
+  ios,
+}: NativeSelectProps<T>) {
+  const androidNative = native.android!;
+  const { Select, SelectContent, SelectItem } = androidNative.select;
+  const { useRootContext } = androidNative.primitive;
+  const { useSafeAreaInsets } = androidNative.safeArea;
+  const { OVERLAY_PORTAL_HOST } = androidNative.portalHosts;
+  const insets = useSafeAreaInsets();
+  const [side, setSide] = React.useState<'top' | 'bottom'>('bottom');
+
+  const selected = React.useMemo(() => {
+    const match = options.find((option) => option.value === value);
+    return match ? { value: match.value, label: match.label } : undefined;
+  }, [options, value]);
+
+  const align = ios.kind === 'value' || ios.kind === 'icon' ? 'end' : 'start';
+
+  return (
+    <Select
+      value={selected}
+      onValueChange={(next) => {
+        if (!next || next.value === value) return;
+        onChange(next.value as T);
+      }}>
+      <AndroidSelectAnchor
+        optionCount={options.length}
+        renderTrigger={renderTrigger}
+        useRootContext={useRootContext}
+        onResolveSide={setSide}
+      />
+      <SelectContent
+        portalHost={OVERLAY_PORTAL_HOST}
+        side={side}
+        align={align}
+        sideOffset={6}
+        insets={{ top: insets.top + 8, bottom: insets.bottom + 12, left: 16, right: 16 }}
+        accessibilityLabel={accessibilityLabel}
+        className="min-w-[180px] max-w-[280px] rounded-2xl">
+        <ScrollView
+          style={{ maxHeight: 320 }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}>
+          {options.map((option) => (
+            <SelectItem
+              key={option.value}
+              value={option.value}
+              label={option.label}
+              className="rounded-xl py-2.5 pl-3 pr-9"
+            />
+          ))}
+        </ScrollView>
+      </SelectContent>
+    </Select>
   );
 }
 

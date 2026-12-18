@@ -74,7 +74,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { isInheritedFromGroupOnly } from '@/components/iam/iam-display-helpers';
 import { ProjectAgentAccessList } from '@/components/iam/project-agent-access-list';
-import { STICKY_PANE_BAR_CLASS } from '@/features/accounts/hub/account-pane';
+import { STICKY_PANE_BAR_CLASS, useStickyPaneBar } from '@/features/accounts/hub/account-pane';
 import {
   MemberTableHead,
   MemberTableRow,
@@ -702,6 +702,7 @@ export function ProjectAccessPanel({
   /** Replaces the project's avatar and name above the table (a one-workspace account). */
   heading?: ReactNode;
 }) {
+  const stickyBar = useStickyPaneBar<HTMLDivElement>();
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tSharing = useTranslations('accessSharing');
   const locale = useLocale();
@@ -1091,7 +1092,7 @@ export function ProjectAccessPanel({
       {/* "‹ Projects" above the project's tile: the same link the member and
           group pages draw (`AccessDetailShell`). The breadcrumb stays too.
           The bar stays at the top while the people below scroll. */}
-      <div className={cn('space-y-4', STICKY_PANE_BAR_CLASS)}>
+      <div ref={stickyBar} className={cn('space-y-4', STICKY_PANE_BAR_CLASS)}>
         {onBack ? (
           <button
             type="button"

@@ -48,7 +48,7 @@ import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
-import { STICKY_PANE_BAR_CLASS } from '@/features/accounts/hub/account-pane';
+import { STICKY_PANE_BAR_CLASS, useStickyPaneBar } from '@/features/accounts/hub/account-pane';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useAccountState } from '@kortix/ui/internal/billing/use-account-state';
 import { getEnv } from '@/lib/env-config';
@@ -1643,6 +1643,7 @@ function StepBody({
 // ─── The wizard ────────────────────────────────────────────────────────────
 
 function WizardCore({ accountId, flow }: { accountId: string; flow: Flow }) {
+  const stickyBar = useStickyPaneBar<HTMLDivElement>();
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const flowConfig = useLocalizedUiCatalog(FLOW_CONFIG);
   // The wizard is a pane of the account hub, which writes `accountProvider` on
@@ -1803,7 +1804,7 @@ function WizardCore({ accountId, flow }: { accountId: string; flow: Flow }) {
     <div className="w-full space-y-8">
       {/* The bar stays at the top while a long step scrolls: the way out,
           the provider, and the two ways to begin again. */}
-      <div className={cn('space-y-4', STICKY_PANE_BAR_CLASS)}>
+      <div ref={stickyBar} className={cn('space-y-4', STICKY_PANE_BAR_CLASS)}>
         <BackToIdentity accountId={accountId} />
         <div className="flex min-w-0 items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">

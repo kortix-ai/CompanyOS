@@ -17,7 +17,7 @@
  */
 
 import { ArrowLeftIcon } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
+import { useCallback, type ReactNode } from 'react';
 
 import { Button } from '@kortix/ui/button';
 import { SettingsPageHeader, useSettingsPageColumn } from '@kortix/ui/settings-section-header';
@@ -44,10 +44,11 @@ const WIDTH_CLASS: Record<AccountPaneWidth, string> = {
  * scrolls. The canvas and the bottom hairline reach past the column to both
  * edges of the scrolling pane: box shadows paint them, so they add no
  * horizontal scroll, and each clip keeps its shadow to its own height (the
- * bar's, and the hairline's 1px).
+ * bar's, and the hairline's 1px). The hairline shows only while the bar is
+ * stuck (`data-stuck`, set by `useStickyPaneBar`).
  */
 export const STICKY_PANE_BAR_CLASS =
-  'bg-background sticky top-0 z-10 py-3 shadow-[0_0_0_100vmax_var(--background)] [clip-path:inset(0_-100vmax)] after:bg-border after:absolute after:inset-x-0 after:bottom-0 after:h-px after:shadow-[0_0_0_100vmax_var(--border)] after:[clip-path:inset(0_-100vmax)]';
+  'bg-background sticky top-0 z-10 py-3 shadow-[0_0_0_100vmax_var(--background)] [clip-path:inset(0_-100vmax)] after:bg-border after:absolute after:inset-x-0 after:bottom-0 after:h-px after:opacity-0 after:shadow-[0_0_0_100vmax_var(--border)] after:[clip-path:inset(0_-100vmax)] data-[stuck]:after:opacity-100';
 
 export interface AccountPaneProps {
   /** The one way out of this pane — rendered below `md` only, where the
@@ -151,4 +152,28 @@ export function AccountPaneSkeleton({ withTitle = false }: { withTitle?: boolean
       </section>
     </div>
   );
+}
+
+/**
+ * Marks a `STICKY_PANE_BAR_CLASS` bar `data-stuck` while the page has scrolled
+ * under it, so its bottom hairline shows only then. Pass the returned ref to
+ * the bar.
+ */
+export function useStickyPaneBar<T extends HTMLElement>() {
+  return useCallback((el: T | null) => {
+    if (!el) return;
+    let pane: HTMLElement | null = el.parentElement;
+    while (pane && !/(auto|scroll)/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
+    if (!pane) return;
+    const scroller = pane;
+    const update = () => {
+      const stuck =
+        scroller.scrollTop > 0 && el.getBoundingClientRect().top <= scroller.getBoundingClientRect().top + 1;
+      el.toggleAttribute('data-stuck', stuck);
+    };
+    update();
+    scroller.addEventListener('scroll', update, { passive: true });
+    // React 19: the cleanup a ref callback returns runs when the node goes away.
+    return () => scroller.removeEventListener('scroll', update);
+  }, []);
 }

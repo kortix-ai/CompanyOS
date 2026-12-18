@@ -24073,6 +24073,10 @@
     "peopleMore": "Persone in questa sessione: {names} e altre {count}",
     "more": "Altri {count} possono aprire questa sessione"
   },
+  "workingSession": {
+    "cta": "Prenota una sessione di lavoro",
+    "solutions": "Soluzioni"
+  },
   "demoBooking": {
     "meetingTitle": "Demo di Kortix",
     "stepDetails": "I tuoi dati",

@@ -24073,6 +24073,10 @@
     "peopleMore": "此会话中的成员：{names}，另有 {count} 人",
     "more": "另有 {count} 人可以打开此会话"
   },
+  "workingSession": {
+    "cta": "预约工作会议",
+    "solutions": "解决方案"
+  },
   "demoBooking": {
     "meetingTitle": "Kortix 演示",
     "stepDetails": "你的信息",

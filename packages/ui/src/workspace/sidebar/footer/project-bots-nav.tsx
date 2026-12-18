@@ -18,7 +18,7 @@ import { CountBadge } from '../../../primitives/count-badge';
 import Hint from '../../../primitives/hint';
 import { Skeleton } from '../../../primitives/skeleton';
 import { SidebarMenuButton, SidebarMenuItem } from '../../../primitives/sidebar';
-import { UiLink as Link, useUiPathname, useUiRouter } from '../../../providers/ui-provider';
+import { UiLink as Link, useUiPathname } from '../../../providers/ui-provider';
 import { sidebarBotRows } from '../../bots/bot-nav-model';
 import { AgentSectionRows } from '../../bots/agent-section-nav';
 import { agentSectionFromPath } from '../../bots/agent-sections';
@@ -102,7 +102,6 @@ export function ProjectBotsNavItem({
   const t = useTranslations('sidebar.iconRail');
   const tBot = useTranslations('botPage');
   const pathname = useUiPathname();
-  const router = useUiRouter();
   const flag = useFeatureFlag(projectId, 'kortix_v2_ux');
   // The headless New agent row shows to the people the switcher shows it to (`agent-switcher.tsx`).
   const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
@@ -262,15 +261,7 @@ export function ProjectBotsNavItem({
       )}
       {flag.enabled && createMounted ? (
         <Suspense fallback={null}>
-          <QuickAgentDialog
-            projectId={projectId}
-            open={creating}
-            onOpenChange={setCreating}
-            onCreated={(bot) => {
-              const to = uiRoutes().bots?.(projectId, bot.bot_id);
-              if (to) router.push(to);
-            }}
-          />
+          <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
         </Suspense>
       ) : null}
     </>

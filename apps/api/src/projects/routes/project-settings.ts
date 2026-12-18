@@ -9,6 +9,7 @@ import { releaseProjectEventSubscriptions } from '../trigger-events/subscription
 import { releaseProjectChannels } from '../../channels/install-store';
 import { ACCOUNT_ACTIONS, PROJECT_ACTIONS, assertAuthorized, authorize } from '../../iam';
 import { actorFor, actorOf } from '../../iam/actor';
+import { assertMayBringAgentsInto, assertMayLeaveAgentWithoutRole } from '../../iam/assignments';
 import { approvedOperationPerson } from '../../iam/approved-operation-person';
 import { PERSON_APPROVED_OPERATION } from '../../iam/kortix-rules';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
@@ -636,6 +637,10 @@ export function registerProjectSettingsRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Transfer the project to another account',
+      description:
+        'The project moves with its project-scoped system role rows. Custom-role, group and pending rows of the source account are dropped. ' +
+        'An agent left with no role by that reaches every action an agent may hold: the transfer then needs a caller who holds every one, else 403 grant_exceeds_own_access names the agent. Give it a system role first. ' +
+        'The workspace becomes the target account\'s one workspace, and its agents act on that account: the caller must also hold, in the target account, every account action an agent may hold (of the built-in roles, owner), else 403 grant_exceeds_own_access.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -686,12 +691,17 @@ export function registerProjectSettingsRoutes(): void {
       const verdict = targetActor
         ? await authorize(targetActor, ACCOUNT_ACTIONS.PROJECT_CREATE)
         : { allowed: false as const, reason: 'not_a_member' as const };
-      if (!verdict.allowed) {
+      if (!verdict.allowed || !targetActor) {
         return c.json(
           { error: 'You do not have permission to create projects in the target account' },
           403,
         );
       }
+      // Gate 3 — the workspace becomes the target's one workspace, and its
+      // agents act on the account that holds it: the caller holds there every
+      // account action an agent may hold (iam/assignments.ts
+      // `assertMayBringAgentsInto`), else 403 grant_exceeds_own_access.
+      await assertMayBringAgentsInto(targetActor);
       // The target must be able to take one more project, exactly as a fresh
       // create there: 409 `workspace_has_project` when it already holds its one
       // active project (Workspaces 1:1), else 403 at the plan's project cap.
@@ -703,12 +713,23 @@ export function registerProjectSettingsRoutes(): void {
       // new owner and break that repository's access.
       await assertGitHostingSourceDeletable({ projectId });
 
+      // A plain transfer drops the project's custom-role rows: an agent left with no role reaches every agent action,
+      // so that needs a caller who holds every one (iam/assignments.ts `assertMayLeaveAgentWithoutRole`).
+      const sourceActor = await actorFor(c, loaded.row.accountId);
+      if (!sourceActor) return c.json({ error: 'Not found' }, 404);
       try {
-        const result = await transferProjectOwnership({
-          projectId,
-          fromAccountId: loaded.row.accountId,
-          toAccountId: targetAccountId,
-        });
+        const result = await transferProjectOwnership(
+          {
+            projectId,
+            fromAccountId: loaded.row.accountId,
+            toAccountId: targetAccountId,
+          },
+          {
+            mayEndAgentRoles: async (agents) => {
+              for (const agent of agents) await assertMayLeaveAgentWithoutRole(sourceActor, projectId, agent.agentName);
+            },
+          },
+        );
         return c.json({ ok: true, project_id: result.projectId, account_id: result.accountId }, 200);
       } catch (error) {
         // A create in the target won the race past the check above.

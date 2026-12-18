@@ -12,7 +12,7 @@
  * prints as one plain sentence
  * ({@link driveRefusalLine}) and exits 1.
  */
-import { type DriveAccessRefusal, type FolderGeneralAudience, type FolderLevel, type FolderPrincipalType, listFolderPrincipals } from '@kortix/sdk';
+import { type DriveAccessRefusal, type FolderGeneralAudience, type FolderGeneralLevel, type FolderLevel, type FolderPrincipalType, listFolderPrincipals } from '@kortix/sdk';
 import { terminalName } from '../terminal-text.ts';
 
 /**
@@ -46,7 +46,7 @@ export function shareRequest(flags: {
   everyone: boolean;
   write: boolean;
   level?: string;
-}): { error: string } | { kind: SharePrincipal['type']; value: string; level: FolderLevel } {
+}): { error: string } | { kind: SharePrincipal['type']; value: string; level: FolderGeneralLevel } {
   const named = (
     [
       ['agent', flags.agent],
@@ -58,10 +58,15 @@ export function shareRequest(flags: {
   ).filter(([, value]) => value !== undefined);
   if (named.length === 0) return { error: NAME_A_PRINCIPAL };
   if (named.length > 1) return { error: 'Pass one of --agent, --user, --team, --role or --everyone.' };
-  if (flags.level !== undefined && !LEVELS.includes(flags.level as FolderLevel)) return { error: '--level takes read, write or manage.' };
+  // "Can list" (`list`) is general access only (decision AD82): --everyone or --role.
+  const general = named[0]![0] === 'workspace' || named[0]![0] === 'role';
+  if (flags.level === 'list' && !general) return { error: '--level list is general access: pass --everyone or --role.' };
+  if (flags.level !== undefined && flags.level !== 'list' && !LEVELS.includes(flags.level as FolderLevel)) {
+    return { error: general ? '--level takes list, read, write or manage.' : '--level takes read, write or manage.' };
+  }
   if (flags.write && flags.level !== undefined && flags.level !== 'write') return { error: 'Pass --write or --level, not both.' };
   const [kind, value] = named[0]!;
-  return { kind, value: value!.trim(), level: (flags.level as FolderLevel | undefined) ?? (flags.write ? 'write' : 'read') };
+  return { kind, value: value!.trim(), level: (flags.level as FolderGeneralLevel | undefined) ?? (flags.write ? 'write' : 'read') };
 }
 
 /**
@@ -116,7 +121,7 @@ export function driveRefusalLine(refusal: DriveAccessRefusal, at: { path: string
   switch (refusal.code) {
     case 'principal_not_accepted':
       if (at.principal?.type === 'workspace' || at.principal?.type === 'role') {
-        return `General access is set on a config path (/Config and below) once Drive-style access is on for this workspace; share ${path} with an agent (--agent <name>).`;
+        return `General access is set on a config path (/Config and below), and on a Files folder at list only (--everyone --level list), once Drive-style access is on for this workspace; share ${path} with an agent (--agent <name>).`;
       }
       return `People and teams can be given ${path} once Drive-style access is on for this workspace and covers it; share it with an agent (--agent <name>).`;
     case 'share_needs_manage':

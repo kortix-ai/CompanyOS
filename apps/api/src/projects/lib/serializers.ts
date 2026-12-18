@@ -393,6 +393,7 @@ export function serializeProject(
       desktop_toolbar: true,
       desktop_tabs: true,
       review_home: true,
+      simple_workspace: true,
       warm_sessions: false,
       volumes: isPlatinumConfigured(),
       drives: isPlatinumConfigured(),

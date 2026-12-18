@@ -21,7 +21,7 @@
  * nothing removes it.
  */
 import { PROJECT_FOLDER_DIR } from '@kortix/shared';
-import type { FolderAccessView, FolderGeneralAccessRow, FolderGrant, FolderLevel, FolderShareInput } from '@kortix/sdk';
+import type { FolderAccessView, FolderGeneralAccessRow, FolderGeneralLevel, FolderGrant, FolderLevel, FolderShareInput } from '@kortix/sdk';
 
 /**
  * Who opens the folder. `derived`: nothing is shared on it, and a grant Kortix
@@ -74,7 +74,8 @@ export interface FolderAccessDraft {
 
 /** What one Save writes: shares (a new grant or a new level) first, then the grants it stops. */
 export interface FolderAccessPlan {
-  put: Array<{ principalType: FolderShareInput['principalType']; principalId?: string; level: FolderLevel }>;
+  /** `list` ("Can list", AD82) only for general access: everyone in the workspace or a role. */
+  put: Array<{ principalType: FolderShareInput['principalType']; principalId?: string; level: FolderGeneralLevel }>;
   remove: string[];
 }
 
@@ -161,15 +162,16 @@ export function planFolderAccess(current: FolderAudience, draft: FolderAccessDra
 
 // ─── With `path_access` on (Drive-style Access Plan A6.2) ──────────────────
 
-const LEVEL_RANK: Record<FolderLevel | 'none', number> = { none: 0, read: 1, write: 2, manage: 3 };
+/** AD82: none < list < read < write < manage. "Can list" shows names and opens nothing. */
+const LEVEL_RANK: Record<FolderGeneralLevel | 'none', number> = { none: 0, list: 1, read: 2, write: 3, manage: 4 };
 
-/** The higher of two levels; `none` is below `read`. */
-export function maxLevel<L extends FolderLevel | 'none'>(a: L, b: L): L {
+/** The higher of two levels; `none` is below `list`, `list` below `read`. */
+export function maxLevel<L extends FolderGeneralLevel | 'none'>(a: L, b: L): L {
   return LEVEL_RANK[a] >= LEVEL_RANK[b] ? a : b;
 }
 
-/** `a` is below `b`; `none` is below `read`. */
-export function levelBelow(a: FolderLevel | 'none', b: FolderLevel | 'none'): boolean {
+/** `a` is below `b`; `none` is below `list`, `list` below `read`. */
+export function levelBelow(a: FolderGeneralLevel | 'none', b: FolderGeneralLevel | 'none'): boolean {
   return LEVEL_RANK[a] < LEVEL_RANK[b];
 }
 
@@ -240,9 +242,40 @@ export function generalAudienceAt(path: string): GeneralAudience {
   return agent ? { kind: 'agentUsers', agent } : { kind: 'workspace' };
 }
 
-/** The server answered `view` for a config path: only a config path carries general access. */
-export function isConfigAccess(view: Pick<FolderAccessView, 'generalAccess' | 'general'>): boolean {
-  return view.generalAccess !== undefined || view.general !== undefined;
+/**
+ * The server answered `view` for a config path. A Files folder carries
+ * general access too since AD82 (its "Can list" rows), so the path decides.
+ */
+export function isConfigAccess(view: Pick<FolderAccessView, 'path' | 'generalAccess' | 'general'>): boolean {
+  return isConfigTreePath(view.path) && (view.generalAccess !== undefined || view.general !== undefined);
+}
+
+/**
+ * A Files folder's "Can list" for everyone in the workspace (AD82), as the
+ * share dialog edits it: `takes` when the server serves the folder's general
+ * access rows (`path_access` on, a folder that takes one); this folder's own
+ * row; and the nearest row above, which a folder below cannot take away.
+ */
+export function filesListAudience(view: Pick<FolderAccessView, 'path' | 'general'>): {
+  takes: boolean;
+  own: FolderGeneralAccessRow | null;
+  inherited: FolderGeneralAccessRow | null;
+} {
+  const rows = isConfigTreePath(view.path) ? undefined : view.general;
+  const list = (rows ?? []).filter((r) => r.principalType === 'workspace' && r.level === 'list');
+  return {
+    takes: rows !== undefined,
+    own: list.find((r) => !r.inherited) ?? null,
+    // The nearest folder above: the longest path.
+    inherited: list.filter((r) => r.inherited).sort((a, b) => b.path.length - a.path.length)[0] ?? null,
+  };
+}
+
+/** What Save writes for a Files folder's "Can list" (AD82): add this folder's row, or remove it. */
+export function planFilesList(current: ReturnType<typeof filesListAudience>, listed: boolean): FolderAccessPlan {
+  if (listed && !current.own && !current.inherited) return { put: [{ principalType: 'workspace', level: 'list' }], remove: [] };
+  if (!listed && current.own?.grantId) return { put: [], remove: [current.own.grantId] };
+  return { put: [], remove: [] };
 }
 
 /** Whom the share picker offers. */
@@ -269,7 +302,7 @@ export interface GeneralAccessDraft {
   /** The role id; null for everyone in the workspace. */
   roleId: string | null;
   label: string;
-  level: FolderLevel;
+  level: FolderGeneralLevel;
   /** Set when the row is stored on this path. */
   grantId?: string;
 }
@@ -277,8 +310,8 @@ export interface GeneralAccessDraft {
 /** A config path's access, as the dialog edits it. */
 export interface ConfigAccessDraft {
   named: NamedAccess[];
-  /** Everyone in the workspace: the level of this path's own row, `none` without one. */
-  workspace: FolderLevel | 'none';
+  /** Everyone in the workspace: the level of this path's own row, `none` without one. `list` is "Can list" (AD82). */
+  workspace: FolderGeneralLevel | 'none';
   /** The roles that get more here: this path's own rows (only where {@link isGeneralRoleTree} holds). */
   roles: GeneralAccessDraft[];
 }
@@ -289,7 +322,7 @@ interface ConfigAudience extends ConfigAccessDraft {
   /** This path's own row for everyone in the workspace. */
   workspaceGrantId: string | null;
   /** What everyone in the workspace gets from a folder above, and where. */
-  workspaceInherited: { level: FolderLevel | 'none'; path: string | null };
+  workspaceInherited: { level: FolderGeneralLevel | 'none'; path: string | null };
   /** Role rows set on a folder above. */
   rolesInherited: FolderGeneralAccessRow[];
   /** Grants made on folders above, nearest first. */
@@ -335,7 +368,7 @@ export function configAudience(view: Pick<FolderAccessView, 'grants' | 'general'
 }
 
 /** What everyone in the workspace gets on the path: its own row, or the best row above. */
-export function workspaceLevel(audience: Pick<ConfigAudience, 'workspace' | 'workspaceInherited'>): FolderLevel | 'none' {
+export function workspaceLevel(audience: Pick<ConfigAudience, 'workspace' | 'workspaceInherited'>): FolderGeneralLevel | 'none' {
   return maxLevel(audience.workspace, audience.workspaceInherited.level);
 }
 
@@ -344,7 +377,7 @@ export function workspaceLevel(audience: Pick<ConfigAudience, 'workspace' | 'wor
  * when a folder above gives it already (rows only add, so a row here at or
  * below that level changes nothing).
  */
-export function workspaceRowFor(audience: Pick<ConfigAudience, 'workspaceInherited'>, level: FolderLevel | 'none'): FolderLevel | 'none' {
+export function workspaceRowFor(audience: Pick<ConfigAudience, 'workspaceInherited'>, level: FolderGeneralLevel | 'none'): FolderGeneralLevel | 'none' {
   return levelBelow(audience.workspaceInherited.level, level) ? level : 'none';
 }
 
@@ -383,7 +416,7 @@ export function planConfigAccess(current: ConfigAudience, draft: ConfigAccessDra
  */
 export function warnsAgentEdit(path: string, plan: Pick<FolderAccessPlan, 'put'>): boolean {
   const holdsDefinitions = path === CONFIG_TREE_ROOT || isAgentDefinitionPath(path);
-  return holdsDefinitions && plan.put.some((p) => p.principalType !== 'agent' && p.level !== 'read');
+  return holdsDefinitions && plan.put.some((p) => p.principalType !== 'agent' && p.level !== 'read' && p.level !== 'list');
 }
 
 /**
@@ -418,4 +451,16 @@ export function generalRoleId(role: Pick<ListedRole, 'role_id' | 'key' | 'is_sys
  */
 export function rowNamesRole(row: Pick<GeneralAccessDraft, 'roleId' | 'label'>, role: ListedRole): boolean {
   return row.roleId === role.role_id || row.roleId === generalRoleId(role) || (role.is_system && row.label === role.name);
+}
+
+/**
+ * The path whose access decides a listed item, as the API's `list_only`
+ * refusal names it (apps/api/src/iam/path-access.ts `levelTreePath`): any
+ * other entry of an agent in `/Config/agents` takes its file's,
+ * `/Config/agents/<name>.yaml`. Every other path decides itself.
+ */
+export function listedDecidingPath(path: string): string {
+  const m = /^\/Config\/agents\/([^/]+)(\/.*)?$/.exec(path);
+  if (!m || (!m[2] && m[1]!.endsWith('.yaml'))) return path;
+  return `/Config/agents/${m[1]!.split('.')[0]}.yaml`;
 }

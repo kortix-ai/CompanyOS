@@ -6,6 +6,7 @@ import { cn } from "../../lib/utils";
 import { SolidCheckIcon } from "../icons/solid-check-icon";
 import { AnimatedCopyIcon } from "../../animated-copy-icon";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "../../primitives/button";
 import Hint from "../../primitives/hint";
 import { errorToast, successToast } from "../../primitives/toast";
 
@@ -15,12 +16,15 @@ export function CopyButton({
   size,
   hintSide = "bottom",
   label,
+  variant,
 }: {
-  code: string;
-  /** The button's accessible name. Defaults to "Copy code". */
+  /** Read lazily when the source is held in an editor. */
+  code: string | (() => string);
+  /** The button's accessible name and hint. Defaults to "Copy code" / "Copy". */
   label?: string;
   className?: string;
   size?: "sm" | "md" | "lg";
+  variant?: "secondary";
   hintSide?: "top" | "bottom" | "left" | "right";
 }) {
   const tI18nComplete = useTranslations("hardcodedUi.i18nComplete");
@@ -45,7 +49,7 @@ export function CopyButton({
     setCopied(false);
     setAnnouncement("");
     try {
-      await navigator.clipboard.writeText(code);
+      await navigator.clipboard.writeText(typeof code === "function" ? code() : code);
       setCopied(true);
       setAnnouncement(copiedLabel);
       successToast(copiedLabel);
@@ -61,14 +65,18 @@ export function CopyButton({
     }
   }, [code, copiedLabel, copyError]);
 
+  const secondary = variant === "secondary";
+  const Control = secondary ? Button : "button";
+
   return (
     <>
       <Hint
-        label={copied ? copiedLabel : tI18nComplete.raw("texte21f935f11d7")}
+        label={copied ? copiedLabel : (label ?? tI18nComplete.raw("texte21f935f11d7"))}
         side={hintSide}
         align="center"
       >
-        <button
+        <Control
+          {...(secondary && { variant, size: size === "sm" ? "icon-xs" : size === "lg" ? "icon-lg" : "icon" } as const)}
           type="button"
           onClick={handleCopy}
           aria-label={
@@ -76,7 +84,7 @@ export function CopyButton({
               ? copiedLabel
               : (label ?? tI18nComplete.raw("text49a0053f3b0d"))
           }
-          className={cn(
+          className={secondary ? cn("hit-area-3", className) : cn(
             "inline-flex items-center justify-center rounded-lg",
             "text-foreground hover:text-foreground hover:bg-muted-foreground/10",
             "cursor-pointer transition-colors motion-safe:active:scale-[0.96]",
@@ -94,7 +102,7 @@ export function CopyButton({
               )}
             </AnimatedCopyIcon>
           </span>
-        </button>
+        </Control>
       </Hint>
       <span
         role="status"

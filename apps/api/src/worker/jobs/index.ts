@@ -52,6 +52,7 @@ import { startProductUsageWorker, stopProductUsageWorker } from './product-usage
 import { startResidentialProxyBillingWorker, stopResidentialProxyBillingWorker } from './residential-proxy-billing';
 import { startRetentionErasureWorker, stopRetentionErasureWorker } from './retention-erasure';
 import { startReviewRemindersWorker, stopReviewRemindersWorker } from './review-reminders';
+import { startSignupTrialRemindersWorker, stopSignupTrialRemindersWorker } from './signup-trial-reminders';
 import { startReviewStaleDismissWorker, stopReviewStaleDismissWorker } from './review-stale-dismiss';
 import { startSessionLogPurgeWorker, stopSessionLogPurgeWorker } from './session-log-purge';
 import { startStorageBillingWorker, stopStorageBillingWorker } from './storage-billing';
@@ -70,6 +71,7 @@ import { startTunnelForwardExpiry, stopTunnelForwardExpiry } from './tunnel-forw
 import { startWorkspaceIdFillWorker, stopWorkspaceIdFillWorker } from './workspace-id-fill';
 import { startWorkspaceSplitWorker, stopWorkspaceSplitWorker } from './workspace-split';
 import { startLegacyCredentialBackfillWorker, stopLegacyCredentialBackfillWorker } from './legacy-credential-backfill';
+import { startAgentRoleBackfillWorker, stopAgentRoleBackfillWorker } from './agent-role-backfill';
 
 import { startSalesOutbox, stopSalesOutbox } from './sales-outbox';
 
@@ -95,6 +97,9 @@ export const JOBS: readonly Job[] = [
   // Move legacy LLM keys and connector rows to their canonical stores: at
   // boot, then daily. On by default on self-host, off on Kortix cloud.
   { ticks: { 'legacy-credential-backfill': 26 * HOUR }, start: startLegacyCredentialBackfillWorker, stop: stopLegacyCredentialBackfillWorker },
+  // AD86: every agent with no role gets the agent-default role: an hour after
+  // the term starts (the old replicas have drained), then daily.
+  { ticks: { 'agent-role-backfill': 26 * HOUR }, start: startAgentRoleBackfillWorker, stop: stopAgentRoleBackfillWorker },
   // Resume durable sandbox-provider migrations a stop left mid-flight.
   { ticks: { 'provider-transition': 30 * MIN }, start: startProviderTransitionWorker, stop: stopProviderTransitionWorker },
   { ticks: { 'app-deployments': 60 * MIN }, start: startAppDeploymentWorker, stop: stopAppDeploymentWorker },
@@ -125,6 +130,8 @@ export const JOBS: readonly Job[] = [
   // Review (flag `review_automation`): reminders about waiting changes on working day 2 and 5,
   // and the dismissal of a change still waiting after `stale_dismiss_days`. Never merges.
   { ticks: { 'review-reminders': 45 * MIN }, start: startReviewRemindersWorker, stop: stopReviewRemindersWorker },
+  // Reminder emails for a signup trial Checkout left without a card: 5 min between ticks, up to 50 sends.
+  { ticks: { 'signup-trial-reminders': 30 * MIN }, start: startSignupTrialRemindersWorker, stop: stopSignupTrialRemindersWorker },
   { ticks: { 'review-stale-dismiss': 3 * HOUR }, start: startReviewStaleDismissWorker, stop: stopReviewStaleDismissWorker },
   // Change requests agent sessions opened, 7 days without activity (flag `change_request_lifecycle`): closed, 100 per tick.
   // Stale limit: 10 min between ticks + up to 100 closes with their notices, with margin.

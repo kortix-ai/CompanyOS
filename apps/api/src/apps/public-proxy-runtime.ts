@@ -309,6 +309,22 @@ export async function ensureAppRuntimeRunning(
 
     return await publishWake(app, loaded, leased, owner, hosting);
   } catch (error) {
+    if (!(error instanceof Response)) {
+      logger.warn('[apps] App wake failed; queueing a replacement machine', {
+        appId: app.appId,
+        runtimeId: loaded.runtime.runtimeId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      // Loaded on demand: deployment-worker's import graph is large, and the
+      // proxy's narrow test stubs must not load it.
+      await import('./deployment-worker')
+        .then(({ enqueueCurrentAppRuntime }) =>
+          enqueueCurrentAppRuntime(app, loaded.deployment, new Date(), { replaceFailedMachine: true }))
+        .catch((queueErr) => logger.error('[apps] could not queue a replacement machine', {
+          appId: app.appId,
+          error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+        }));
+    }
     const stoppedAt = await stopWakingRuntime(loaded.runtime.runtimeId, owner);
     await pauseComputeSession(loaded.runtime.runtimeId, stoppedAt).catch((pauseErr) =>
       // compute-invariant-sweep closes it later; until then the window bills.

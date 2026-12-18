@@ -18,7 +18,9 @@
  *
  * A crash between 3 and 5 is the only `unknown` window. The held input never
  * leaves this module: only `output_preview` (≤ 4 KB, redacted) and error text
- * (≤ 500 chars) go to the outcome, the resume text and the audit event.
+ * (≤ 500 chars) go to the outcome, the resume text and the audit event. The
+ * resume text also names when the session asked and the redacted arguments
+ * reviewers saw (`approvalRequestLine`), so the agent can match it to its call.
  */
 import { connectorCalls, connectorHeldCalls, connectors, sessionLifecycleCommands } from '@kortix/db';
 import { and, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
@@ -29,6 +31,7 @@ import { db } from '../shared/db';
 import { registerJobHandler } from '../shared/job-queue';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { CALLER_ONLY_KEY, buildArgsPreviewDetails } from './args-preview';
+import { approvalRequestLine } from './approval-request-line';
 import { approvalRunAuditEvent } from './call-audit';
 import { rebuildHeldCallPrincipal } from './db-deps-principal';
 import { makeDbGatewayDeps } from './db-deps-gateway';
@@ -73,6 +76,9 @@ interface HeldRunRow {
   requestDigest: string | null;
   approvedBy: string | null;
   chatDecider: Record<string, unknown> | null;
+  /** When the session asked, and the gate's redacted args preview: the resume text names both. */
+  requestedAt: Date;
+  requestSummary: unknown;
 }
 
 const TERMINAL = new Set(['ok', 'error', 'refused', 'unknown', 'cancelled']);
@@ -233,6 +239,8 @@ async function loadHeldRun(executionId: string): Promise<HeldRunRow | null> {
       requestDigest: connectorCalls.requestDigest,
       approvedBy: connectorCalls.approvedBy,
       chatDecider: connectorHeldCalls.chatDecider,
+      requestedAt: connectorCalls.createdAt,
+      requestSummary: connectorCalls.resultSummary,
     })
     .from(connectorHeldCalls)
     .innerJoin(connectorCalls, eq(connectorCalls.executionId, connectorHeldCalls.executionId))
@@ -310,23 +318,37 @@ async function withholdsCallerOnly(connectorId: string | null): Promise<boolean>
   }
 }
 
-/** The prompt that tells the agent what its approved call did. `withheld`: its caller-only values were kept out. */
-export function heldRunResumeText(actionPath: string, outcome: HeldRunOutcome, callerOnly: string | null = null, withheld = false): string {
+/** What the resume prompt adds to the outcome. */
+export interface HeldRunResumeExtras {
+  /** The caller-only output field as JSON (`callerOnlyText`). */
+  callerOnly?: string | null;
+  /** The caller-only values were kept out (the Browser connector's CDP URL). */
+  withheld?: boolean;
+  /** When the session asked and with which arguments (`approvalRequestLine`). */
+  request?: string;
+}
+
+/** The prompt that tells the agent what its approved call did. */
+export function heldRunResumeText(actionPath: string, outcome: HeldRunOutcome, extras: HeldRunResumeExtras = {}): string {
+  const { callerOnly = null, withheld = false, request = '' } = extras;
+  const asked = request ? `\n${request}` : '';
   switch (outcome.status) {
     case 'ok':
       return (
-        `Your approved call ${actionPath} ran once. Do not repeat it. Result:\n${outcome.output_preview ?? 'null'}` +
+        `Your approved call ${actionPath} ran once. Do not repeat it.${asked}\nResult:\n${outcome.output_preview ?? 'null'}` +
         (callerOnly ? `\n${CALLER_ONLY_KEY} (for you only, not shown to reviewers):\n${callerOnly}` : '') +
         (withheld ? '\nIts connection details are not shown: agent-browser in this session drives that browser.' : '')
       );
     case 'error':
-      return `Your approved call ${actionPath} ran, but failed: ${outcome.message ?? 'unknown error'}. Check its effect before you repeat it.`;
+      return `Your approved call ${actionPath} ran, but failed: ${outcome.message ?? 'unknown error'}. Check its effect before you repeat it.${asked}`;
     case 'unknown':
-      return `Your approved call ${actionPath} may have run: Kortix lost track of it. Check its effect before you repeat it.`;
+      return `Your approved call ${actionPath} may have run: Kortix lost track of it. Check its effect before you repeat it.${asked}`;
     case 'refused':
-      return outcome.reason === 'content_changed'
-        ? `Your approved call ${actionPath} did not run: the content changed after approval. A new approval ${outcome.new_execution_id ?? ''} is waiting for a human. Do not repeat the call.`
-        : `Your approved call ${actionPath} did not run: ${outcome.message ?? outcome.reason ?? 'refused'}. Repeat the call to ask for approval again.`;
+      return (
+        (outcome.reason === 'content_changed'
+          ? `Your approved call ${actionPath} did not run: the content changed after approval. A new approval ${outcome.new_execution_id ?? ''} is waiting for a human. Do not repeat the call.`
+          : `Your approved call ${actionPath} did not run: ${outcome.message ?? outcome.reason ?? 'refused'}. Repeat the call to ask for approval again.`) + asked
+      );
   }
 }
 
@@ -375,7 +397,14 @@ async function settle(
             accountId: row.accountId,
             sessionId: row.sessionId,
             actorUserId: row.approvedBy,
-            text: withReplyTarget(heldRunResumeText(row.actionPath, outcome, callerOnly, withheld), row.chatDecider),
+            text: withReplyTarget(
+              heldRunResumeText(row.actionPath, outcome, {
+                callerOnly,
+                withheld,
+                request: approvalRequestLine({ createdAt: row.requestedAt, resultSummary: row.requestSummary }),
+              }),
+              row.chatDecider,
+            ),
             executionId: row.executionId,
             availableAt: now,
             idempotencyKey,

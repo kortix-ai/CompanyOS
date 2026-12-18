@@ -3229,6 +3229,17 @@ export async function enforceProjectMounts(drive: DriveRow): Promise<number> {
 }
 
 /**
+ * Remove the sharing a move or a delete left on `path` or below it: rows
+ * added while it ran, after the route read the sharing it takes along
+ * (AD98). Answers how many went; each is logged.
+ */
+export async function removeSharingLeftOn(drive: DriveRow, path: string): Promise<number> {
+  const dropped = await dropFolderGrantsLeftBehind(drive, path);
+  if (dropped > 0) logger.warn('[drives] sharing added while its folder moved or was deleted is removed: it stays on no path the folder left', { driveId: drive.driveId, path, dropped });
+  return dropped;
+}
+
+/**
  * Move a folder or file and the sharing on it (the Drive move route and a
  * channel rename). Running sessions pick up a moved share at once. `missing`
  * answers a drive with no storage yet. `carrySharing: false`: the mover may
@@ -3238,12 +3249,7 @@ export async function enforceProjectMounts(drive: DriveRow): Promise<number> {
  */
 export async function moveDriveFolder(drive: DriveRow, from: string, to: string, missing: () => void, opts: { carrySharing?: boolean } = {}): Promise<number> {
   await readDriveVolume(drive, (volume) => moveVolumeFile(volume, from, to), missing);
-  if (opts.carrySharing === false) {
-    const dropped = await dropFolderGrantsLeftBehind(drive, from);
-    if (dropped === 0) return 0;
-    logger.warn('[drives] sharing added during a move did not follow the folder: the mover does not manage the destination', { driveId: drive.driveId, from, to, dropped });
-    return enforceProjectMounts(drive);
-  }
+  if (opts.carrySharing === false) return (await removeSharingLeftOn(drive, from)) ? enforceProjectMounts(drive) : 0;
   return (await moveFolderGrants(drive, from, to)) ? enforceProjectMounts(drive) : 0;
 }
 

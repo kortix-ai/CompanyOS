@@ -34,10 +34,10 @@ export async function moveFolderGrants(drive: DriveRow, from: string, to: string
 }
 
 /**
- * Remove the grants left on `path` or below it after the folder there moved
- * where its mover may not carry sharing (AD98: into the project folder, which
- * the mover does not manage). The route refused the move when the folder was
- * shared, so a row found here was added during the move. Answers how many went.
+ * Remove the grants on `path` or below it ("Can list" rows too) after the
+ * folder there moved or was deleted (AD98, `removeSharingLeftOn`). The route
+ * read the sharing it takes along before, so a row found here was added
+ * while the move or the delete ran. Answers how many went.
  */
 export async function dropFolderGrantsLeftBehind(drive: DriveRow, path: string): Promise<number> {
   return (await db.delete(roleAssignments).where(folderGrantsUnder(drive, path)).returning({ id: roleAssignments.assignmentId })).length;

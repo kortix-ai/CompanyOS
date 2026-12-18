@@ -75,13 +75,20 @@ async function expectDescriptor(commit: string): Promise<string> {
   return body.release_id;
 }
 
-for (const latePublisher of [false, true]) {
-  test(`held post-move winner, late publisher=${latePublisher}: HTTP returns B's commit and blob, never A`, async () => {
+for (const { latePublisher, coldRef } of [
+  { latePublisher: false, coldRef: false },
+  { latePublisher: true, coldRef: false },
+  { latePublisher: true, coldRef: true },
+]) {
+  test(`held post-move winner, late publisher=${latePublisher}, cold ref=${coldRef}: HTTP returns B's commit and blob, never A`, async () => {
     git('update-ref', `refs/heads/${REF}`, seed);
     await expireBaseTips(projectId);
     await expectDescriptor(seed);
+    if (coldRef) await db.delete(baseTipChecks).where(and(
+      eq(baseTipChecks.projectId, projectId), eq(baseTipChecks.ref, REF),
+    ));
     const beforeMove = Date.now();
-    const next = upstream.push({ 'AGENTS.md': `Config B ${latePublisher}.\n` }, 'update config');
+    const next = upstream.push({ 'AGENTS.md': `Config B ${latePublisher}, cold ref ${coldRef}.\n` }, 'update config');
     // Only the non-default ref moves for this session. The permission read on main cannot prove release.
     git('update-ref', `refs/heads/${REF}`, next);
     git('update-ref', 'refs/heads/main', seed);

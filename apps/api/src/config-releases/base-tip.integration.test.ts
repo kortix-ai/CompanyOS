@@ -195,6 +195,61 @@ describe('sharedBaseTip', () => {
     expect((await storedBaseTipProof(projectId, 'release'))?.tip).toBe(TIP_B);
   });
 
+  test('invalidation fences a previously absent ref while its first fresh claim is held', async () => {
+    await tip('main');
+    const beforeMove = clock.getTime();
+    await expireBaseTips(projectId);
+    clock = new Date(Date.now() + 10);
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const winner = sharedBaseTip(project(), 'release', {
+      ...deps,
+      ask: async () => { entered.resolve(); await resume.promise; return TIP_B; },
+    });
+    await entered.promise;
+    try {
+      await publishBaseTipProof(projectId, 'release', TIP_A, beforeMove);
+      upstream = TIP_B;
+      expect(await tip('release')).toBe(TIP_B);
+      expect(await storedBaseTipProof(projectId, 'release')).toBeNull();
+    } finally {
+      resume.resolve();
+      await winner;
+    }
+    expect((await storedBaseTipProof(projectId, 'release'))?.tip).toBe(TIP_B);
+  });
+
+  test('a late first publisher cannot populate an absent ref after project invalidation', async () => {
+    // No ref row exists, including the default branch.
+    const beforeMove = clock.getTime();
+    await expireBaseTips(projectId);
+    await publishBaseTipProof(projectId, 'release', TIP_A, beforeMove);
+    expect(await storedBaseTipProof(projectId, 'release')).toBeNull();
+    upstream = TIP_B;
+    clock = new Date(Date.now() + 10);
+    expect(await tip('release')).toBe(TIP_B);
+    expect((await storedBaseTipProof(projectId, 'release'))?.tip).toBe(TIP_B);
+  });
+
+  test('a fresh first publisher can populate an absent ref after project invalidation', async () => {
+    await expireBaseTips(projectId);
+    clock = new Date(Date.now() + 10);
+    await publishBaseTipProof(projectId, 'release', TIP_B, clock.getTime());
+    expect(await tip('release')).toBe(TIP_B);
+    expect(asks).toBe(0);
+    expect(await storedBaseTipProof(projectId, 'release')).toEqual({ tip: TIP_B, provenAt: clock.getTime() });
+    expect(await storedBaseTipProof(projectId, 'main')).toBeNull();
+  });
+
+  test('a second invalidation fences work started after the first move on an absent ref', async () => {
+    await expireBaseTips(projectId);
+    const [fence] = await db.select().from(baseTipChecks).where(eq(baseTipChecks.projectId, projectId));
+    expect(fence?.provenAt).toBeInstanceOf(Date);
+    await expireBaseTips(projectId);
+    await publishBaseTipProof(projectId, 'release', TIP_A, fence?.provenAt?.getTime() ?? 0);
+    expect(await storedBaseTipProof(projectId, 'release')).toBeNull();
+  });
+
   test('an old winner finishing after invalidation cannot overwrite the new proof', async () => {
     const entered = Promise.withResolvers<void>();
     const resume = Promise.withResolvers<void>();

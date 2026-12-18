@@ -11,9 +11,11 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
-const { pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
+const { CONFIG, pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
+const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
+const { KORTIX_CONNECTOR_SLUG } = await import('../iam/kortix-rules');
 const { eq } = await import('drizzle-orm');
-const { projects } = await import('@kortix/db');
+const { configGitExports, configVolumes, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { pathAccessSeedOf } = await import('../iam/path-access');
@@ -26,8 +28,20 @@ beforeAll(() => world.setup('integration-path-access-fold'));
 afterAll(() => world.teardown());
 
 /** A workspace on git only (config_volume off), with `path_access` stored as `stored` (absent: no choice). */
+/**
+ * The fixture as a workspace split before (AD91): the Kortix connector in its
+ * own file. The switch then moves nothing and makes no version git lacks, so
+ * a switch back off waits for no export (`flushConfigExportBeforeOff`).
+ */
+const CONNECTOR_FILE = `connectors/${KORTIX_CONNECTOR_SLUG}/connector.yaml`;
+const SPLIT: Record<string, string> = {
+  ...CONFIG,
+  'kortix.yaml': CONFIG['kortix.yaml']!.replace(`connectors:\n${KORTIX_AGENTS_RULE_ENTRY}\n`, '').replace('  - agents/\n', `  - agents/\n  - ${CONNECTOR_FILE}\n`),
+  [CONNECTOR_FILE]: `connectors:\n${KORTIX_AGENTS_RULE_ENTRY}\n`,
+};
+
 async function offTheVolume(stored?: boolean) {
-  const w = await workspaceAt('off');
+  const w = await workspaceAt('off', SPLIT);
   await db
     .update(projects)
     .set({ metadata: { experimental: { config_volume: false, change_request_automerge: true, ...(stored === undefined ? {} : { path_access: stored }) } } })
@@ -73,6 +87,10 @@ describe('the fold (A8.5): path_access is the switched state of config_volume', 
     const w = await offTheVolume();
     expect((await operatorPut(w.projectId, 'config_volume', true)).status).toBe(200);
     const seeded = pathAccessSeedOf(await metadataOf(w));
+    // The switch wrote a version (each agent's Kortix permissions as rules, AD95): the export job delivered it to git,
+    // so going off does not wait for an export this suite runs no job for.
+    const [volume] = await db.select({ head: configVolumes.headVersionId }).from(configVolumes).where(eq(configVolumes.projectId, w.projectId));
+    await db.insert(configGitExports).values({ projectId: w.projectId, status: 'ok', attempts: 0, lastVersionId: volume!.head! });
     expect((await operatorPut(w.projectId, 'config_volume', false)).status).toBe(200);
     expect(resolveFeatureFlag(await metadataOf(w), 'path_access')).toBe(false);
     expect((await operatorPut(w.projectId, 'config_volume', true)).status).toBe(200);

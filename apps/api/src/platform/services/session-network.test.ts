@@ -13,7 +13,7 @@ mock.module('../../llm-gateway/sandbox-base-url', () => ({
   resolveLlmGatewayBaseUrl: () => 'https://gateway.kortix.test/v1',
 }));
 
-const { resolveSessionNetwork, providerNetworkOption } = await import('./session-network');
+const { resolveSessionNetwork, providerNetworkOption, recordedSessionNetwork } = await import('./session-network');
 
 describe('resolveSessionNetwork', () => {
   test('omitted network is open internet: no policy', async () => {
@@ -46,4 +46,15 @@ describe('resolveSessionNetwork', () => {
 test('providerNetworkOption maps the compiled modes', () => {
   expect(providerNetworkOption({ mode: 'open' })).toBeUndefined();
   expect(providerNetworkOption({ mode: 'allow', allow: ['a.example.com'] })).toEqual({ allowOut: ['a.example.com'], denyOut: ['0.0.0.0/0'] });
+});
+
+// Postgres jsonb stores shorter keys first, so the recorded policy reads back as
+// {denyOut, allowOut}. The no-op check compares JSON text: a reordered read made every
+// base move re-apply an unchanged policy, and each apply resets the box's open connections.
+test('recordedSessionNetwork reads a jsonb-reordered policy back equal to the desired one', () => {
+  const desired = providerNetworkOption({ mode: 'allow', allow: ['a.example.com'] });
+  const fromJsonb = { network_policy: { denyOut: ['0.0.0.0/0'], allowOut: ['a.example.com'] } };
+  expect(JSON.stringify(recordedSessionNetwork(fromJsonb))).toBe(JSON.stringify(desired));
+  expect(recordedSessionNetwork({ network_policy: null })).toBeNull();
+  expect(recordedSessionNetwork({})).toBeUndefined();
 });

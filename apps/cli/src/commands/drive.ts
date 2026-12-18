@@ -4,6 +4,7 @@ import {
   deleteDriveFile,
   type Drive,
   driveAccessRefusal,
+  driveListOnlyRefusal,
   driveWriteHeld,
   type FolderAccessView,
   type FolderGrant,
@@ -64,11 +65,13 @@ Subcommands:
         [--level read|write|manage] Give an agent, a person or a team access
                                     (default: read). An agent's sessions mount
                                     a Files folder shared with it.
-  share <path> --everyone | --role <key|id> [--level read|write|manage]
+  share <path> --everyone | --role <key|id> [--level list|read|write|manage]
                                     Set a config path's general access: what
                                     everyone in the workspace gets there, or
                                     what everyone with a role gets on /Config
                                     or on a file or folder directly in it.
+                                    On a Files folder: --everyone --level list
+                                    only. "No access" is unshare of the row.
   unshare <path> <grantId>          Stop one share or general access row (the
                                     id from \`access\`).
 
@@ -79,7 +82,8 @@ Options:
   --team <name|id>   share: a team of the account.
   --role <key|id>    share: a workspace role (manager, or a custom role's key).
   --everyone         share: everyone in the workspace (general access).
-  --level <level>    share: read (default), write or manage.
+  --level <level>    share: read (default), write or manage; list (names
+                     only) for --everyone or --role.
   --write            share: the same as --level write.
   --json             Emit the API payload as JSON.
   --workspace <id>   Operate on this workspace id (default: linked).
@@ -93,9 +97,13 @@ access says what everyone in the workspace, or everyone with a role, gets
 there. Workspace owners and admins manage every config path. A config change
 on a path you may only read is not saved: it becomes a suggestion that a
 person with write accepts (kortix cr ls --suggestions), and the command
-prints its change request and exits 3. A Files folder is not shared with the
-whole workspace. Sharing from inside a session works only in your own
-private session, and never on a config path.
+prints its change request and exits 3. Where Drive-style access is on,
+everyone in the workspace can list each ordinary folder and /Config by
+default ("Can list", \`list\` in \`ls\`): they see names and open nothing.
+Opening such an item fails with the \`kortix access ask\` command to send. A
+Files folder is not otherwise shared with the whole workspace. Sharing from
+inside a session works only in your own private session, and never on a
+config path.
 `;
 
 /** Paths in Files are absolute: `Agents/sales/x` means `/Agents/sales/x`. */
@@ -218,6 +226,10 @@ export async function runDrive(argv: string[]): Promise<number> {
     // A config write the API held as a suggestion: nothing saved, the change request, exit 3.
     const held = driveWriteHeld(err);
     if (held) return surfaceApiError(new HeldChangeError(held));
+    // "Can list" (AD82): the item shows by name only; the API's sentence names the `kortix access ask` command.
+    // One line: the path in it is another member's choice, so each break and escape sequence prints as '?'.
+    const listOnly = driveListOnlyRefusal(err);
+    if (listOnly) return refuse(403, 'list_only', terminalName(listOnly.message || `Ask for access: ${listOnly.ask}`));
     const refusal = verb ? driveAccessRefusal(err) : null;
     if (refusal) return refuse(refusal.status, refusal.code, driveRefusalLine(refusal, refused));
     return surfaceApiError(err);
@@ -264,9 +276,10 @@ async function driveLs(drive: Drive, path: string, json: boolean): Promise<numbe
     process.stdout.write(`  ${C.dim}${path} is empty.${C.reset}\n`);
     return 0;
   }
+  // An entry name is another member's choice: each escape sequence and line break prints as '?'.
   for (const e of folder.entries) {
-    const name = e.type === 'dir' ? `${e.name}/` : e.name;
-    process.stdout.write(`  ${pad(name, 40)} ${C.faded}${e.access}${e.shared ? ' · shared' : ''}${C.reset}\n`);
+    const name = terminalName(e.type === 'dir' ? `${e.name}/` : e.name);
+    process.stdout.write(`  ${pad(name, 40)} ${C.faded}${terminalName(String(e.access))}${e.shared ? ' · shared' : ''}${C.reset}\n`);
   }
   return 0;
 }
@@ -277,12 +290,12 @@ async function driveAccess(driveId: string, path: string, json: boolean): Promis
     emitJson(view);
     return 0;
   }
-  process.stdout.write(`  ${C.dim}${view.path} · your access: ${view.access}${C.reset}\n`);
+  process.stdout.write(`  ${C.dim}${terminalName(view.path)} · your access: ${terminalName(String(view.access))}${C.reset}\n`);
   // A config path of a workspace that stores general access (A2.12): its rows, then each grant.
   if (view.general) {
     process.stdout.write(`  General access (workspace owners and admins manage every config path):\n`);
     for (const r of view.general) {
-      const from = r.inherited ? ` ${C.faded}(from ${r.path})${C.reset}` : '';
+      const from = r.inherited ? ` ${C.faded}(from ${terminalName(r.path)})${C.reset}` : '';
       process.stdout.write(`  ${pad(GENERAL_KIND[r.principalType] ?? 'role', 8)} ${pad(terminalName(r.label), 32)} ${pad(r.level, 7)} ${C.faded}${r.grantId}${C.reset}${from}\n`);
     }
   }
@@ -291,9 +304,9 @@ async function driveAccess(driveId: string, path: string, json: boolean): Promis
   const configPath = !!view.general || !!view.generalAccess;
   const width = view.general ? 8 : 7;
   for (const g of view.grants) {
-    const from = g.inherited ? ` ${C.faded}(from ${g.path})${C.reset}` : '';
+    const from = g.inherited ? ` ${C.faded}(from ${terminalName(g.path)})${C.reset}` : '';
     const kind = configPath ? `${pad(GRANT_KIND[g.principalType], width)} ` : '';
-    process.stdout.write(`  ${kind}${pad(g.label, 32)} ${pad(g.level, 7)} ${C.faded}${g.grantId ?? derivedFrom(g)}${C.reset}${from}\n`);
+    process.stdout.write(`  ${kind}${pad(terminalName(g.label), 32)} ${pad(g.level, 7)} ${C.faded}${g.grantId ?? derivedFrom(g)}${C.reset}${from}\n`);
   }
   return 0;
 }

@@ -12,7 +12,7 @@ import { Fragment, Suspense, useState, type ReactNode } from 'react';
 
 import { TERMS_LAST_UPDATED, TERMS_OF_SERVICE } from './terms-of-service';
 
-const LEGAL_LAST_UPDATED = 'December 15, 2026';
+const LEGAL_LAST_UPDATED = 'December 17, 2026';
 
 type LegalTab = 'imprint' | 'terms' | 'privacy';
 
@@ -339,6 +339,16 @@ function PrivacyPolicy() {
             app.retention.com/optout
           </a>
           .
+        </P>
+        <P>
+          On our marketing website we also use Leadfeeder, a service of Dealfront in the European
+          Union, to learn which companies visit us. Leadfeeder tells us the company behind a visit,
+          matched from its IP address, never who you are. It receives your IP address, the address
+          and title of the page you open, the page that sent you there and the identifier in its
+          cookie. It follows the same rules as RB2B: in the European Economic Area, the United
+          Kingdom and Switzerland it loads only after you accept advertising cookies in the cookie
+          banner; in other countries it loads when you visit. It never loads on signed-in pages of
+          the Services.
         </P>
       </Section>
 

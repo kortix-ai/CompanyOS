@@ -2317,9 +2317,10 @@
     "secrets": {
       "unavailableTitle": "Zugriff auf Geheimnisse nicht verfügbar",
       "unavailableDescription": "Die aktuelle Auswahl der Geheimnisse bleibt unverändert.",
-      "useProjectDefault": "Workspace-Standard verwenden",
+      "useProjectDefault": "Agent-Standard verwenden",
       "empty": "Für diesen Agenten sind keine Geheimnisse verfügbar.",
-      "loading": "Geheimnisse werden geladen…"
+      "loading": "Geheimnisse werden geladen…",
+      "yours": "Deins"
     },
     "connectors": {
       "unavailableTitle": "Zugriff auf Konnektoren nicht verfügbar",
@@ -4338,6 +4339,17 @@
       "trialDescription": "Teammitglieder teilen die Agenten, Skills und das Gedächtnis dieses Workspace. Jede Person erhält eine E-Mail, sobald deine kostenlose Testphase beginnt.",
       "heldMeta": "Erhält eine E-Mail, sobald deine Testphase beginnt",
       "added": "Hinzugefügt"
+    },
+    "name": {
+      "title": "Workspace benennen",
+      "description": "Ihr Team sieht diesen Namen. Sie können ihn später in den Einstellungen ändern.",
+      "label": "Workspace-Name",
+      "saveFailed": "Der Workspace konnte nicht umbenannt werden. {reason}",
+      "validation": {
+        "nameRequired": "Ein Name ist erforderlich",
+        "nameCharacters": "Verwende nur Buchstaben, Zahlen, Leerzeichen, Bindestriche, Unterstriche oder Punkte",
+        "nameTooLong": "Der Name darf höchstens {max} Zeichen lang sein"
+      }
     },
     "finish": {
       "cta": "Workspace öffnen",
@@ -24277,9 +24289,25 @@
     "resultDerived": "Kortix entscheidet, wer diesen Ordner öffnen kann.",
     "ownFolder": "Eigener Ordner",
     "level": {
+      "list": "Kann auflisten",
       "read": "Kann ansehen",
       "write": "Kann bearbeiten",
-      "manage": "Kann teilen"
+      "manage": "Kann verwalten"
+    },
+    "configLevel": {
+      "list": "Kann auflisten",
+      "read": "Kann ansehen und Änderungen vorschlagen",
+      "write": "Kann bearbeiten und ohne Freigabe übernehmen",
+      "manage": "Kann verwalten"
+    },
+    "listed": {
+      "mark": "Kann auflisten",
+      "hint": "Nur der Name. Zugriff im Menü anfragen.",
+      "title": "Zugriff auf {name} anfragen",
+      "fileDescription": "Sie sehen den Namen dieser Datei, können sie aber nicht öffnen. Alle, die sie verwalten, können Zugriff gewähren.",
+      "folderDescription": "Sie sehen die Namen in diesem Ordner, können die Inhalte aber nicht öffnen. Alle, die ihn verwalten, können Zugriff gewähren.",
+      "requestAccess": "Zugriff anfragen",
+      "close": "Schließen"
     },
     "addAccess": "Agent hinzufügen",
     "notGrantable": "Dieser Ordner hält die Struktur zusammen und kann nicht geteilt werden. Teile einen Ordner darin.",
@@ -24382,7 +24410,7 @@
       "addPeopleAgents": "Personen, Teams oder Agenten hinzufügen",
       "addPeople": "Personen oder Teams hinzufügen",
       "resultSpecific": "{count, plural, one {Workspace-Manager und der gewählte Eintrag können diesen Ordner öffnen.} other {Workspace-Manager und die # gewählten Einträge können diesen Ordner öffnen.}}",
-      "viewOnly": "Nur wer dies teilen kann, kann den Zugriff ändern.",
+      "viewOnly": "Nur wer dies verwalten kann, kann den Zugriff ändern.",
       "noAccess": "Kein Zugriff",
       "everyone": "Alle im Workspace",
       "everyoneAgentsMeta": "Nur die Agenten, die jede Person nutzen darf",
@@ -24397,14 +24425,15 @@
       "panelConfigDescription": "Personen, Teams und Agenten mit Zugriff erreichen dies und alles darin. Alle im Workspace erhalten die Stufe des allgemeinen Zugriffs.",
       "panelDescription": "Personen, Teams und Agenten mit Zugriff erhalten diesen Ordner und alles darin.",
       "agentsLevel": {
-        "read": "Kann die Agenten ansehen, die sie nutzen",
-        "write": "Kann die Agenten bearbeiten, die sie nutzen",
-        "manage": "Kann die Agenten teilen, die sie nutzen"
+        "list": "Kann die Agenten auflisten, die sie nutzen",
+        "read": "Kann die Agenten ansehen, die sie nutzen, und Änderungen vorschlagen",
+        "write": "Kann die Agenten bearbeiten, die sie nutzen, und ohne Freigabe übernehmen",
+        "manage": "Kann die Agenten verwalten, die sie nutzen"
       },
       "titleAgentUsers": "Alle, die {agent} nutzen dürfen: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Nur wer dies teilen kann, kann den Zugriff ändern.",
+      "share_needs_manage": "Nur wer dies verwalten kann, kann den Zugriff ändern.",
       "level_insufficient": "Dein Zugriff hier erlaubt diese Änderung nicht.",
       "principal_not_accepted": "Dies kann nicht mit dieser Art von Mitglied geteilt werden.",
       "session_cannot_share": "Eine Sitzung kann den Zugriff nicht ändern. Ändere ihn hier in Dateien.",
@@ -31141,6 +31170,8 @@
     "pendingDescription": "Das kann eine Minute dauern. Versuche es erneut.",
     "canceledTitle": "Ihre Testphase hat nicht begonnen",
     "canceledDescription": "Es wurde nichts abgebucht. Starten Sie die 7-tägige kostenlose Testphase, wann immer Sie bereit sind.",
+    "resumingTitle": "Deine kostenlose Testphase wird geöffnet",
+    "resumingDescription": "Heute wird nichts berechnet.",
     "startAction": "Kostenlos testen",
     "retryAction": "Erneut versuchen",
     "offerTitle": "Starte deine {days}-tägige kostenlose Testphase",
@@ -31222,12 +31253,13 @@
     "roleHidden": "Für Admins sichtbar",
     "noIdentity": "Kortix legt die Identität dieses Agenten bei seiner ersten Sitzung an.",
     "defaultRole": "Standard für Agenten",
+    "defaultRoleBlurb": "Jede Aktion, die ein Agent haben kann. Wähle eine Rolle, um sie einzuschränken.",
     "roleSaved": "Rolle von {agent} gespeichert.",
     "roleFailed": "Die Rolle konnte nicht gespeichert werden.",
-    "legacyTitle": "Grenze in kortix.yaml",
-    "legacyDescription": "{count, plural, one {kortix.yaml erlaubt diesem Agenten # Kortix-Aktion.} other {kortix.yaml erlaubt diesem Agenten # Kortix-Aktionen.}} Aufgeführte Aktionen laufen. Alle anderen sind blockiert.",
-    "legacyListLabel": "Aufgeführte Aktionen",
-    "legacyListHelp": "Kortix setzt diese Liste bei jedem Aufruf und jedem Git-Push durch: Eine Aktion außerhalb der Liste wird abgelehnt, was Rolle und Regeln auch erlauben. Ändere sie in kortix.yaml.",
+    "legacyTitle": "Erlaubte Kortix-Aktionen",
+    "legacyDescription": "{count, plural, one {# Kortix-Aktion ist erlaubt.} other {# Kortix-Aktionen sind erlaubt.}} Jede andere ist blockiert.",
+    "legacyListLabel": "Erlaubte Aktionen",
+    "legacyListHelp": "Kortix setzt das bei jedem Aufruf und jedem Git-Push durch: Eine Aktion, die hier nicht erlaubt ist, wird abgelehnt, egal was die Rolle und die anderen Regeln erlauben. Ändere es in der Datei des Agenten.",
     "kortixOff": "Kortix ist für {agent} aus.",
     "limitedNote": "Durch kortix.yaml begrenzt",
     "dialogTitle": "Rolle von {agent}",
@@ -31241,9 +31273,9 @@
     "sectionTitle": "Kortix",
     "kortixOn": "An",
     "kortixOffShort": "Aus",
-    "builtInAgentsIntro": "Jeder Agent hat diesen Connector. Wähle hier die Regeln für jeden Agenten. Die Kortix-API schaltest du auf der Connectors-Seite des Agenten ein oder aus.",
+    "builtInAgentsIntro": "Jeder Agent hat diesen Connector. Wähle hier die Regeln für jeden Agenten. Erlaube oder blockiere die Kortix-API jedes Agenten auf der Seite des Agenten.",
     "kortixApi": "Kortix-API",
-    "kortixApiHelp": "Aus: {agent} kann Kortix gar nicht nutzen, weder über CLI, MCP noch API.",
+    "kortixApiHelp": "Die Regel für jede Kortix-Aktion. Blockieren: {agent} kann Kortix gar nicht nutzen, weder über die CLI noch über MCP oder die API. Seine Rolle begrenzt, was Erlauben erreicht.",
     "rulesTitle": "Regeln",
     "rulesDescription": "Was läuft, was zuerst fragt und was blockiert ist.",
     "configureSelf": "Sich selbst konfigurieren",
@@ -31504,9 +31536,6 @@
     "none": "Keine deiner Dateien",
     "choose": "Dateien auswählen…",
     "picked": "{count} ausgewählt",
-    "chipAll": "Deine Dateien: alle",
-    "chipNone": "Deine Dateien: keine",
-    "chipPicked": "Deine Dateien: {count} ausgewählt",
     "pickerTitle": "Deine Dateien auswählen",
     "pickerSessionDescription": "Diese Session sieht nur, was du auswählst. Memory bleibt immer.",
     "pickerAgentDescription": "Sessions, die du mit {agent} startest, sehen nur, was du auswählst. Memory bleibt immer.",
@@ -31525,7 +31554,12 @@
     "retry": "Nochmal versuchen",
     "sectionTitle": "Deine Sessions",
     "rowHelp": "Dein eigener Standard für Sessions, die du startest. Memory bleibt immer.",
-    "savedToast": "Standard gespeichert"
+    "savedToast": "Standard gespeichert",
+    "rowDescription": "Welche deiner eigenen Dateien diese Session sieht. Fest, sobald die Session startet. Memory bleibt immer.",
+    "noneHint": "Nur die eigene Sicht des Agenten",
+    "allHint": "Alles in deinem Ordner",
+    "chooseHint": "Nur die Dateien und Ordner, die du auswählst",
+    "resetDefault": "Auf Agent-Standard zurücksetzen"
   },
   "grantRequests": {
     "title": "{count, plural, one {# Zugriffsanfrage} other {# Zugriffsanfragen}}",

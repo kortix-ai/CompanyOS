@@ -295,7 +295,7 @@ export function messageAttachments(
     const files = blocks.flatMap((b): MessageAttachment[] => {
       if (b.type === 'attachment') {
         if (b.source_path && tagPaths.has(b.source_path)) return [];
-        return [{ key: b.id, filename: b.name || 'File', mime: b.mime, src: b.url, localUri: localUriOf(b.id) }];
+        return [{ key: b.id, filename: b.name || 'File', mime: b.mime, src: isSessionAttachmentRef(b.ref) ? b.ref : b.url, localUri: localUriOf(b.id) }];
       }
       if (b.type !== 'harness' || b.kind !== 'file') return [];
       const data = (b.data ?? {}) as FileData;

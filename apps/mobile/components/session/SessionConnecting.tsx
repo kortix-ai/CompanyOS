@@ -35,6 +35,8 @@
  * for that long reads as a hang (Marko, 2026-11-02). It is the one timer here.
  */
 
+import { useAuthContext } from '@/contexts/AuthContext';
+import { SessionFileScope, useOpenSessionFile } from './SessionFileScope';
 import React from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -59,7 +61,7 @@ import { AttachmentTile } from '@/components/session/attachment-tile';
 import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-message';
 import { SessionTurn } from '@/components/session/SessionTurn';
 import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
-import { ToolFilePreviewHost, useToolFilePreviewStore } from '@/components/session/tool/shared/navigation';
+import { ToolFilePreviewHost } from '@/components/session/tool/shared/navigation';
 import { turnTopGap } from '@/lib/session/auto-scroll';
 import { THEME } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
@@ -134,6 +136,7 @@ export function SessionConnecting({
 }) {
   const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
+  const { user } = useAuthContext();
   const participants = useSessionParticipants(projectId, projectSessionId).data;
   const messageAuthors = useSessionMessageAuthors(projectId, projectSessionId).data;
   const isDark = colorScheme === 'dark';
@@ -148,17 +151,19 @@ export function SessionConnecting({
 
   if (turns.length > 0) {
     return (
-      <SavedThread
-        turns={turns}
-        sessionId={sessionId}
-        imageStep={imageStep}
-        error={error}
-        onCancel={onCancel}
-        onRestart={onRestart}
-        restarting={restarting}
-        participants={participants}
-        messageAuthors={messageAuthors}
-      />
+      <SessionFileScope projectId={projectId} sessionId={projectSessionId} userId={user?.id}>
+        <SavedThread
+          turns={turns}
+          sessionId={sessionId}
+          imageStep={imageStep}
+          error={error}
+          onCancel={onCancel}
+          onRestart={onRestart}
+          restarting={restarting}
+          participants={participants}
+          messageAuthors={messageAuthors}
+        />
+      </SessionFileScope>
     );
   }
 
@@ -344,6 +349,7 @@ function SavedThread({
 }) {
   const insets = useSafeAreaInsets();
   const scrollRef = React.useRef<FlatList<SessionLogTurn>>(null);
+  const openFilePreview = useOpenSessionFile();
   const viewerId = participants?.participants.find((person) => person.is_viewer)?.user_id;
   // The floating composer area's height: the newest turn rests above it.
   const [bottomHeight, setBottomHeight] = React.useState(0);
@@ -363,7 +369,7 @@ function SavedThread({
         </View>
       );
     },
-    [messageAuthors, sessionId, viewerId],
+    [messageAuthors, sessionId, viewerId, openFilePreview],
   );
   // Laid out exactly as `SessionPage`'s list: no list-level side padding (each
   // turn pads itself, `px-4` in `SessionTurn`), web's `mt-12` between turns
@@ -405,9 +411,6 @@ function savedTurnKey(turn: SessionLogTurn) {
   return turn.id;
 }
 
-function openFilePreview(path: string) {
-  useToolFilePreviewStore.getState().openPreview(path);
-}
 
 /**
  * The failure: the composer card's surface, the words on top, and Back to

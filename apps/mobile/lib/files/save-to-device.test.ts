@@ -1,6 +1,8 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import type { SaveToDeviceResult } from './save-to-device';
+
 /**
  * The save-to-device copy contract (`lib/files/save-to-device`): the cached
  * source streams into the picked target with the FS layer's native transfer,
@@ -169,9 +171,15 @@ class RecordingFile {
   }
 }
 
-/** `downloadAsync` of `expo-file-system/legacy`: the status it answers with, and every download it started. */
+/**
+ * `downloadAsync` of `expo-file-system/legacy`: the status it answers with,
+ * every download it started, the body seed per URL (default 41) and, per
+ * call in order, an optional gate the transfer waits on before it writes.
+ */
 let downloadStatus = 200;
 let downloads: Array<{ url: string; target: string; headers: Record<string, string> }> = [];
+let downloadBodies = new Map<string, number>();
+let downloadGates: Array<Promise<void>> = [];
 let deletedCacheFiles: string[] = [];
 
 mock.module('react-native', () => ({ Platform: platform }));
@@ -193,9 +201,13 @@ mock.module('expo-file-system', () => ({
 }));
 mock.module('expo-file-system/legacy', () => ({
   cacheDirectory: 'file:///cache/',
+  makeDirectoryAsync: async (uri: string) => {
+    folderOps.push(`create ${uri}`);
+  },
   downloadAsync: async (url: string, target: string, options: { headers: Record<string, string> }) => {
     downloads.push({ url, target, headers: options.headers });
-    sources.set(target, [chunkOf(2_048, 41)]);
+    await downloadGates.shift();
+    sources.set(target, [chunkOf(2_048, downloadBodies.get(url) ?? 41)]);
     return { status: downloadStatus, uri: target };
   },
   deleteAsync: async (target: string) => {
@@ -232,6 +244,8 @@ beforeEach(async () => {
   platform.OS = 'android';
   downloadStatus = 200;
   downloads = [];
+  downloadBodies = new Map();
+  downloadGates = [];
   deletedCacheFiles = [];
   await AsyncStorage.removeItem(FOLDER_KEY);
   addFolder(PICKER_URI, 'Downloads');
@@ -402,14 +416,23 @@ test('an iOS binary without the export module keeps the folder picker', async ()
   expect(await AsyncStorage.getItem(FOLDER_KEY)).toBeNull();
 });
 
-test('downloadToDevice streams the authenticated request to the cache, then saves those bytes', async () => {
+const folderOf = (uri: string): string => uri.slice(0, uri.lastIndexOf('/') + 1);
+
+test('downloadToDevice streams the authenticated request to the cache, saves those bytes, then removes its cache folder', async () => {
   const request = { url: 'https://api.test/v1/workspaces/w1/files/raw?path=a.png', headers: { authorization: 'Bearer t' } };
 
   const result = await downloadToDevice(request, 'a.png');
 
   expect(result).toEqual({ status: 'saved', name: 'a.png', folder: 'Downloads' });
-  expect(downloads).toEqual([{ url: request.url, target: 'file:///cache/a.png', headers: request.headers }]);
-  expect(concatChunks(lastTargetIn(PICKER_URI).receivedChunks)).toEqual(concatChunks(sources.get('file:///cache/a.png') ?? []));
+  const [download] = downloads;
+  expect(download).toEqual({
+    url: request.url,
+    target: expect.stringMatching(/^file:\/\/\/cache\/download-\d+-\d+\/a\.png$/),
+    headers: request.headers,
+  });
+  const saved = concatChunks(lastTargetIn(PICKER_URI).receivedChunks);
+  expect(saved).toEqual(concatChunks(sources.get(download?.target ?? '') ?? []));
+  expect(deletedCacheFiles).toEqual([folderOf(download?.target ?? '')]); // saved: its cache copy goes
 });
 
 test('downloadToDevice never saves an error body: it deletes it and throws the message', async () => {
@@ -418,7 +441,33 @@ test('downloadToDevice never saves an error body: it deletes it and throws the m
   await expect(downloadToDevice({ url: 'https://api.test/x', headers: {} }, 'gone.zip')).rejects.toThrow(
     'Not found in this version. Refresh and try again.',
   );
-  expect(deletedCacheFiles).toEqual(['file:///cache/gone.zip']);
+  expect(deletedCacheFiles).toEqual([folderOf(downloads[0]?.target ?? '')]);
   expect(pickerCalls).toEqual(0);
   expect(createdFiles).toEqual([]);
+});
+
+test('two downloads of one name at once each save their own bytes', async () => {
+  const first = { url: 'https://api.test/x/report.pdf', headers: {} };
+  const second = { url: 'https://api.test/y/report.pdf', headers: {} };
+  downloadBodies.set(first.url, 1).set(second.url, 2);
+  const release: Array<() => void> = [];
+  downloadGates = [0, 1].map(() => new Promise<void>((resolve) => release.push(resolve)));
+
+  const saves = [downloadToDevice(first, 'report.pdf'), downloadToDevice(second, 'report.pdf')];
+  for (let tick = 0; downloads.length < 2 && tick < 50; tick += 1) await Promise.resolve();
+  // Both transfers finish before either save copies its file.
+  for (const done of release) done();
+  const results = await Promise.all(saves);
+
+  const [firstTarget = '', secondTarget = ''] = downloads.map((download) => download.target);
+  expect(firstTarget).not.toEqual(secondTarget);
+  const savedTargets = folders.get(PICKER_URI)?.children ?? [];
+  const bytesOf = (result: SaveToDeviceResult | undefined) =>
+    concatChunks(
+      savedTargets.find((target) => result?.status === 'saved' && target.name === result.name)
+        ?.receivedChunks ?? [],
+    );
+  expect(bytesOf(results[0])).toEqual(chunkOf(2_048, 1));
+  expect(bytesOf(results[1])).toEqual(chunkOf(2_048, 2));
+  expect(deletedCacheFiles.sort()).toEqual([folderOf(firstTarget), folderOf(secondTarget)].sort());
 });

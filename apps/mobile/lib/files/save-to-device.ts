@@ -128,28 +128,31 @@ export async function saveFileToDevice(sourceUri: string, name: string): Promise
   return { status: 'saved', name: saved, folder: folder.name };
 }
 
+let downloadSeq = 0;
+
 /**
  * Stream an authenticated download (`{ url, headers }` from the SDK) to the
- * cache, then save it on the device. `downloadAsync` writes the body whatever
- * the status, so a 401 or 404 body used to be saved as the file (COR-155): a
- * non-2xx status deletes the cache file and throws the message to show.
+ * cache, then save it on the device. Each download gets a cache folder of its
+ * own, so two downloads of one name never write the same file, and that
+ * folder goes once the save ends, whatever the outcome. `downloadAsync`
+ * writes the body whatever the status, so a 401 or 404 body used to be saved
+ * as the file (COR-155): a non-2xx status throws the message to show.
  */
 export async function downloadToDevice(
   request: { url: string; headers: Record<string, string> },
   name: string,
 ): Promise<SaveToDeviceResult> {
-  const target = `${LegacyFileSystem.cacheDirectory}${name}`;
-  let status: number | undefined;
+  const folder = `${LegacyFileSystem.cacheDirectory}download-${Date.now()}-${++downloadSeq}/`;
+  const target = `${folder}${name}`;
   try {
-    status = (await LegacyFileSystem.downloadAsync(request.url, target, { headers: request.headers })).status;
-  } catch (error) {
-    await LegacyFileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
-    throw error;
+    await LegacyFileSystem.makeDirectoryAsync(folder, { intermediates: true });
+    const { status } = await LegacyFileSystem.downloadAsync(request.url, target, {
+      headers: request.headers,
+    });
+    const failure = downloadFailureMessage(status);
+    if (failure) throw new Error(failure);
+    return await saveFileToDevice(target, name);
+  } finally {
+    await LegacyFileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
   }
-  const failure = downloadFailureMessage(status);
-  if (failure) {
-    await LegacyFileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
-    throw new Error(failure);
-  }
-  return saveFileToDevice(target, name);
 }

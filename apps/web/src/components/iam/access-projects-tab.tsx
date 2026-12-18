@@ -125,6 +125,7 @@ import {
   type KebabItem,
   type RoleValue,
 } from '@kortix/ui/access/access/index';
+import { AvatarGroup, AvatarGroupCount } from '@kortix/ui/avatar';
 import { Badge } from '@kortix/ui/badge';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
@@ -222,6 +223,9 @@ const GROUP_INHERITED_HINT =
 const PROJECT_GRID =
   'grid grid-cols-[minmax(0,1fr)_6rem_1rem] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_6rem_1rem]';
 const TABLE_HEAD = 'text-muted-foreground truncate text-xs font-medium';
+
+/** Faces in a project row's member stack before the rest collapse into a count. */
+const MEMBER_STACK_LIMIT = 3;
 
 /** Why a role cannot be edited here. A sentence, not a label: a hover card. */
 function RoleHint({ children, hint }: { children: ReactNode; hint: string }) {
@@ -587,7 +591,8 @@ function ProjectListRow({ project, onSelect }: { project: KortixProject; onSelec
     enabled: canSeePendingRequests,
   });
 
-  const memberCount = accessQuery.data?.members.length;
+  const members = accessQuery.data?.members;
+  const memberCount = members?.length;
   const locale = useLocale();
 
   const pendingCount =
@@ -622,16 +627,39 @@ function ProjectListRow({ project, onSelect }: { project: KortixProject; onSelec
         ) : null}
       </span>
       {/* Unknown (loading, or a project this viewer cannot read) shows nothing. */}
+      {/* The members as a face stack, as the session header draws its people:
+          three faces, then a count. The cell names the count for a screen reader. */}
       <span
         role="cell"
-        className="text-muted-foreground truncate text-sm tabular-nums max-sm:hidden"
+        aria-label={memberCount != null ? pluralize(memberCount, 'member') : undefined}
+        className="flex min-w-0 items-center max-sm:hidden"
       >
-        {memberCount != null ? pluralize(memberCount, 'member') : null}
+        {members && members.length > 0 ? (
+          <AvatarGroup className="-space-x-1.5">
+            {members.slice(0, MEMBER_STACK_LIMIT).map((m) => (
+              <UserAvatar
+                key={m.user_id}
+                size="sm"
+                name={m.name ?? null}
+                email={m.email ?? ''}
+                avatarUrl={m.avatar_url ?? null}
+              />
+            ))}
+            {members.length > MEMBER_STACK_LIMIT ? (
+              <AvatarGroupCount className="h-6 w-auto min-w-6 px-1.5 text-xs tabular-nums">
+                +{members.length - MEMBER_STACK_LIMIT}
+              </AvatarGroupCount>
+            ) : null}
+          </AvatarGroup>
+        ) : null}
       </span>
       <span role="cell" className="text-muted-foreground truncate text-sm tabular-nums">
         {relativeTime(project.updated_at, locale)}
       </span>
-      <CaretRightIcon aria-hidden className="text-muted-foreground size-3.5 justify-self-end" />
+      <CaretRightIcon
+        aria-hidden
+        className="text-muted-foreground size-3.5 justify-self-end opacity-0 transition-opacity group-hover/project:opacity-100 group-focus-within/project:opacity-100"
+      />
     </div>
   );
 }

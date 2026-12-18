@@ -262,9 +262,9 @@ describe('the Drill Rail: pages and their tabs', () => {
     expect(simpleSettingsHrefForAdminSection(PID, 'oauth')).toBe(`/workspaces/${PID}/settings/keys?tab=oauth`);
   });
 
-  test('Models, Audit log and Billing use the wide column; every other page the form column', () => {
+  test('Models, Workspaces, Audit log and Billing use the wide column; every other page the form column', () => {
     const wide = SETTINGS_PAGES.map((page) => page.key).filter((key) => isWideSettingsPage(key));
-    expect(wide.sort()).toEqual(['audit', 'billing', 'models']);
+    expect(wide.sort()).toEqual(['audit', 'billing', 'models', 'workspaces']);
     expect(isWideSettingsPage('keys')).toBe(false);
     expect(isWideSettingsPage(undefined)).toBe(false);
   });

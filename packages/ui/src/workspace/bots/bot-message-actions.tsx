@@ -2,7 +2,7 @@
 
 import { useCreateSessionReminder, useFeatureFlag } from '@kortix/sdk/react';
 import { ArrowBendUpLeftIcon, ArrowUpRightIcon, BellSimpleIcon, DotsThreeIcon, MarkdownLogoIcon } from '@phosphor-icons/react';
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { AnimatedCopyIcon } from '../../animated-copy-icon';
 import { useLocale, useTranslations } from '../../i18n';
@@ -29,73 +29,11 @@ import { errorToast, successToast } from '../../primitives/toast';
 import { useSessionIds } from '../../providers/session-ids';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { markdownToPlainText } from '../spaces/space-timeline';
-import { messageTime, postWords, replyExcerpt } from './bot-conversation-items';
+import { postWords, replyExcerpt } from './bot-conversation-items';
 import { remindPresets, type RemindPreset } from './tasks/task-model';
 
 /** A small round ghost icon button beside a bubble. */
 const ACTION = 'text-muted-foreground hover:text-foreground rounded-full';
-
-/**
- * One clock for every age label on the page: a single 1s interval while any
- * label is mounted, so a long chat does not run a timer per message.
- */
-const clockListeners = new Set<() => void>();
-let clockNow = Date.now();
-let clockTimer: ReturnType<typeof setInterval> | undefined;
-function subscribeClock(listener: () => void) {
-  clockListeners.add(listener);
-  if (!clockTimer) {
-    clockNow = Date.now();
-    clockTimer = setInterval(() => {
-      clockNow = Date.now();
-      clockListeners.forEach((l) => l());
-    }, 1000);
-  }
-  return () => {
-    clockListeners.delete(listener);
-    if (clockListeners.size === 0 && clockTimer) {
-      clearInterval(clockTimer);
-      clockTimer = undefined;
-    }
-  };
-}
-
-/**
- * How long ago a message was sent: "12 sec ago", "5 min ago", "3 hr ago",
- * "2 days ago", then the date past a month. English drops the abbreviation's
- * period ("sec." → "sec"); other languages keep their own short form.
- */
-export function messageAge(at: string, locale: string, now: number): string {
-  const then = Date.parse(at);
-  if (!Number.isFinite(then)) return '';
-  const s = Math.max(0, Math.round((now - then) / 1000));
-  const rtf = new Intl.RelativeTimeFormat(locale, { style: 'short', numeric: 'always' });
-  const [value, unit]: [number, Intl.RelativeTimeFormatUnit] =
-    s < 60 ? [s, 'second'] : s < 3600 ? [Math.floor(s / 60), 'minute'] : s < 86400 ? [Math.floor(s / 3600), 'hour'] : [Math.floor(s / 86400), 'day'];
-  if (unit === 'day' && value >= 30) return new Date(then).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
-  const label = rtf.format(-value, unit);
-  return locale.toLowerCase().startsWith('en') ? label.replace(/\.(?=\s)/g, '') : label;
-}
-
-/** Now (ms) from the page's one age clock: it moves each second while any age label is mounted. 0 on the server. */
-export function useAgeClock(): number {
-  return useSyncExternalStore(subscribeClock, () => clockNow, () => 0);
-}
-
-export function MessageAge({ at, align }: { at: string; align: 'start' | 'end' }) {
-  const locale = useLocale();
-  const now = useAgeClock();
-  const iso = messageTime(at);
-  if (!now) return null;
-  return (
-    <time
-      dateTime={iso}
-      className={cn('text-muted-foreground px-1.5 text-xs leading-none whitespace-nowrap tabular-nums', align === 'end' && 'text-right')}
-    >
-      {messageAge(iso, locale, now)}
-    </time>
-  );
-}
 
 /**
  * A message as markdown a person can read: its ```openui blocks become tables
@@ -136,7 +74,6 @@ export function BotMessageActions({
   remind,
   onReply,
   time,
-  at,
   side = reply ? 'start' : 'end',
   workHref,
   remindSessionId,
@@ -150,8 +87,6 @@ export function BotMessageActions({
   onReply?: () => void;
   /** When the message was sent, shown as the first line of the More menu. */
   time?: ReactNode;
-  /** When the message was sent: its age ("12 sec ago") shows under the actions. */
-  at?: string;
   /** Which side of the bubble the actions sit on: `start` right of it (a reply, someone else's message), `end` left of it (your own). */
   side?: 'start' | 'end';
   /** The page of the session that wrote this reply (the menu adds "View work"), or that works on your message (a button). Absent: no such session. */
@@ -175,7 +110,7 @@ export function BotMessageActions({
         onClick={() => void copy(reply ? markdownToPlainText(readable) : text)}
       >
         <span className="relative inline-flex size-3.5 shrink-0 items-center justify-center">
-          <AnimatedCopyIcon copied={copied}>{copied ? <SolidCheckIcon /> : <Copy />}</AnimatedCopyIcon>
+          <AnimatedCopyIcon copied={copied}>{copied ? <SolidCheckIcon /> : <Copy className="size-3.5" />}</AnimatedCopyIcon>
         </span>
       </Button>
     </Hint>
@@ -252,7 +187,6 @@ export function BotMessageActions({
       )}
     >
       <div className="flex items-center">{actions}</div>
-      {at ? <MessageAge at={at} align={side} /> : null}
       {/* Announces the copy to a screen reader: the check is visual only. */}
       <span role="status" aria-live="polite" className="sr-only">
         {copied ? t('chat.copied') : ''}

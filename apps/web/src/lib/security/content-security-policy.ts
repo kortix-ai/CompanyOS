@@ -47,10 +47,12 @@ export const SCRIPT_SRC_HOSTS = [
   // Consent banner and Meta pixel, both loaded by GTM.
   'https://cdn-cookieyes.com',
   'https://connect.facebook.net',
-  // RB2B visitor identification on marketing pages (lib/analytics/rb2b.ts) and
-  // the LiveIntent script it loads (`b-code.liadm.com/lc2.js`).
+  // Visitor identification on marketing pages (lib/analytics/visitor-identification.ts):
+  // RB2B and the LiveIntent script it loads (`b-code.liadm.com/lc2.js`), and
+  // Leadfeeder's tracker script.
   'https://ddwl4m2hdecbv.cloudfront.net',
   'https://b-code.liadm.com',
+  'https://sc.lfeeder.com',
   // Cal.com booking embed in the demo modal (features/contact/demo-qualifier-modal.tsx).
   'https://app.cal.com',
   // Embedded checkout (app/[locale]/(app)/checkout).

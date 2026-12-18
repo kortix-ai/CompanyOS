@@ -58,6 +58,7 @@ import { eq } from 'drizzle-orm';
 import type { AgentGrant } from '@kortix/db';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { actorForUser } from '../iam/actor';
+import { bindAgentDefaultRolesFor } from '../iam/agent-default-role';
 import { agentPrincipalMay, authorize, configAudienceOf } from '../iam/authorize';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS, isConfigRoleAudience } from '../iam/assignments';
@@ -289,6 +290,9 @@ export async function seedPathAccess(
 export async function startPathAccess(project: ProjectRow, creatorId: string): Promise<void> {
   await splitAgentsForPathAccess(project);
   await seedPathAccess(project, { general: 'none' });
+  // AD86: the starter's agents keep the reach a new workspace's agents had: their explicit agent-default row (with
+  // the flag on, an agent with no role is a member). An agent added after this starts as member.
+  await bindAgentDefaultRolesFor(project.projectId);
   // Manage on `/Config`, the whole repository (AD81): it covers the agent and skills folders below it.
   await withConfigGrantLock(project.projectId, async () => {
     await setConfigGrant({

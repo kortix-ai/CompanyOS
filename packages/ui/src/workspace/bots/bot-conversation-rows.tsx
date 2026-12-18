@@ -2,7 +2,7 @@
 
 import type { BotRun, BotTask, ToolCallBlock } from '@kortix/sdk';
 import { useBotTasks, useBotThreadLiveReply, usePrefetchBotTask, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
-import { ArrowBendUpRightIcon, BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
+import { BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
 import { Fragment, memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
@@ -239,15 +239,15 @@ function AnswersLine({ answers, onShow, align }: { answers: AnswersMessage; onSh
       onClick={() => onShow?.(answers.messageId)}
       aria-label={t('answers', { text: answers.text })}
       className={cn(
-        'group/answers text-muted-foreground focus-visible:ring-ring relative mt-1 flex items-center gap-1.5 rounded-sm px-3.5 text-xs outline-none focus-visible:ring-2',
-        // One text line: the hit area reaches past it, as tall as a control.
-        'after:absolute after:inset-x-0 after:-inset-y-1',
-        BUBBLE_WIDTH,
+        // A pill with the unread hue as its dashed ring; the words stay meta ink and turn to title ink on hover.
+        'border-kortix-blue text-muted-foreground focus-visible:ring-ring relative mt-1 flex h-8 items-center rounded-full border border-dashed px-3.5 text-xs outline-none focus-visible:ring-2',
+        'enabled:hover:text-foreground transition-colors duration-(--duration-fast)',
+        // One quoted line: narrower than a bubble, so it reads as a reference and not as a message.
+        'max-w-sm min-w-0',
         align === 'end' && 'self-end',
       )}
     >
-      <ArrowBendUpRightIcon aria-hidden className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate underline-offset-2 group-enabled/answers:group-hover/answers:underline">{answers.text}</span>
+      <span className="min-w-0 truncate">{answers.text}</span>
     </button>
   );
 }
@@ -352,7 +352,8 @@ function BotItem({
       </div>
     );
     return (
-      <div key={index} className="flex w-full items-center gap-1">
+      // The actions stand at the bubble's bottom edge, beside its last line.
+      <div key={index} className="flex w-full items-end gap-1">
         {part.kind === 'block' ? (
           // The block brings its own margins and edges: none here, so it is never a box in a box.
           <div className={cn('w-full py-1 [&_[data-genui-block]]:my-0', BUBBLE_WIDTH)}>{markdown}</div>
@@ -367,7 +368,10 @@ function BotItem({
   };
   const message =
     parts.length > 0 ? (
-      <div data-item-key={item.key} className={cn('group/message flex w-full flex-col gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}>
+      <div
+        data-item-key={item.key}
+        className={cn('group/message flex w-full flex-col gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}
+      >
         {parts.map(draw)}
       </div>
     ) : null;
@@ -579,21 +583,27 @@ function PersonItem({
   const { projectId } = useSessionIds();
   // Debugging only (`debugWorkLinks`): the hidden session that works on this message.
   const workHref = debugWorkLinks() && item.workSessionId && projectId ? uiRoutes().session(projectId, item.workSessionId) : undefined;
-  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} at={item.at} side={own ? 'end' : 'start'} workHref={workHref} />;
+  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} side={own ? 'end' : 'start'} workHref={workHref} />;
   const bubble = quote || text;
   return (
-    <div data-item-key={item.key} className={cn('group/message flex w-full items-center gap-1', ITEM_SCROLL_MARGIN, own && 'justify-end', entering && ENTER)}>
-      {own ? actions : null}
-      {files.length > 0 ? (
-        // The files sit above the text, on the bubble's side, as in the session transcript.
-        <div className={cn('flex min-w-0 flex-col gap-1', BUBBLE_WIDTH, own ? 'items-end' : 'items-start')}>
-          <MessageAttachments attachments={files} />
-          {bubble ? <PersonBubble align={align} edge={edge} shape={shape} quote={quote} text={text} width="max-w-full min-w-0" /> : null}
-        </div>
-      ) : (
-        <PersonBubble align={align} edge={edge} shape={shape} quote={quote} text={text} width={BUBBLE_WIDTH} />
-      )}
-      {own ? null : actions}
+    <div
+      data-item-key={item.key}
+      className={cn('group/message flex w-full flex-col gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}
+    >
+      {/* The actions stand at the bubble's bottom edge, beside its last line. */}
+      <div className={cn('flex w-full items-end gap-1', own && 'justify-end')}>
+        {own ? actions : null}
+        {files.length > 0 ? (
+          // The files sit above the text, on the bubble's side, as in the session transcript.
+          <div className={cn('flex min-w-0 flex-col gap-1', BUBBLE_WIDTH, own ? 'items-end' : 'items-start')}>
+            <MessageAttachments attachments={files} />
+            {bubble ? <PersonBubble align={align} edge={edge} shape={shape} quote={quote} text={text} width="max-w-full min-w-0" /> : null}
+          </div>
+        ) : (
+          <PersonBubble align={align} edge={edge} shape={shape} quote={quote} text={text} width={BUBBLE_WIDTH} />
+        )}
+        {own ? null : actions}
+      </div>
     </div>
   );
 }

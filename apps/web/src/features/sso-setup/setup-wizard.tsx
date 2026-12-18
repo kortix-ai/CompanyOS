@@ -15,6 +15,7 @@ import { errorToast, successToast, warningToast } from '@kortix/ui/toast';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import {
   ArrowLeftIcon as ArrowLeft,
+  CaretLeftIcon as CaretLeft,
   ArrowRightIcon as ArrowRight,
   CheckIcon as Check,
   CaretRightIcon as ChevronRight,
@@ -46,6 +47,8 @@ import {
 import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
 import { Skeleton } from '@kortix/ui/skeleton';
+import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
+import { STICKY_PANE_BAR_CLASS, useStickyPaneBar } from '@/features/accounts/hub/account-pane';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useAccountState } from '@kortix/ui/internal/billing/use-account-state';
 import { getEnv } from '@/lib/env-config';
@@ -355,7 +358,7 @@ function ClaimsTable({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
-    <div className="border-border bg-popover overflow-hidden rounded-lg border">
+    <div className="border-border bg-popover overflow-hidden rounded-lg border sm:-mx-4">
       <div className="border-border text-muted-foreground grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b px-4 py-2 text-xs font-medium">
         <span>{tI18nComplete.raw('textdcd1d5223f73')}</span>
         <span>{tI18nComplete.raw('text20f25bdb24b4')}</span>
@@ -446,12 +449,86 @@ function SpValueRows({
   const entityRow = <CopyRow label={entityIdLabel} value={urls.entityId} />;
   const acsRow = <CopyRow label={acsLabel} value={urls.acsUrl} />;
   return (
-    <div className="border-border bg-popover space-y-3 rounded-lg border p-4">
+    <div className="border-border bg-popover space-y-3 rounded-lg border sm:-mx-4 p-4">
       {acsFirst ? acsRow : entityRow}
       {acsFirst ? entityRow : acsRow}
       {includeSignOnUrl && signOnUrl && (
         <CopyRow label={tI18nComplete.raw('text8a0b88c0ea43')} value={signOnUrl} />
       )}
+    </div>
+  );
+}
+
+// ─── The wizard's frame ─────────────────────────────────────────────────────
+
+/**
+ * "‹ Identity": the way out of the wizard, on the content's left edge. It
+ * returns to the Identity tab of the same page, so the page title and its
+ * tabs never move.
+ */
+function BackToIdentity({ accountId }: { accountId: string }) {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  return (
+    <HubLink
+      to={hubTarget(accountId, { tab: 'identity' })}
+      className="text-muted-foreground hover:text-foreground flex w-fit items-center gap-1 text-sm transition-colors"
+    >
+      <CaretLeft className="size-4" />
+      {tI18nComplete.raw('text999f23fcd7be')}
+    </HubLink>
+  );
+}
+
+/** The provider picker before the account state loads: its heading, search and rows. */
+function ProviderSelectSkeleton() {
+  return (
+    <div className="space-y-6" aria-busy>
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-48 rounded-md py-0" />
+        <Skeleton className="h-3.5 w-80 max-w-full rounded-md py-0" />
+      </div>
+      <div className="space-y-3">
+        <Skeleton className="h-8 w-full rounded-lg py-0" />
+        <div className="bg-popover border-border/60 divide-border/40 divide-y overflow-hidden rounded-xl border sm:-mx-4">
+          {Array.from({ length: 5 }, (_, i) => (
+            <div key={i} className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+              <Skeleton className="size-8 shrink-0 rounded-lg py-0" />
+              <Skeleton className="h-3.5 w-32 rounded-md py-0" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A provider's steps before the account state loads: the header bar, the step rail and a step. */
+function ProviderStepsSkeleton() {
+  return (
+    <div className="space-y-8" aria-busy>
+      <div className={cn('space-y-4', STICKY_PANE_BAR_CLASS)}>
+        <Skeleton className="h-4 w-20 rounded-md py-0" />
+        <div className="flex items-center gap-2.5">
+          <Skeleton className="size-8 shrink-0 rounded-lg py-0" />
+          <Skeleton className="h-4 w-40 rounded-md py-0" />
+        </div>
+      </div>
+      <div className="grid gap-8 @xl:grid-cols-[11rem_minmax(0,1fr)]">
+        <div className="space-y-3">
+          {Array.from({ length: 5 }, (_, i) => (
+            <div key={i} className="flex items-center gap-3">
+              <Skeleton className="size-5 shrink-0 rounded-full py-0" />
+              <Skeleton className="h-3.5 w-28 rounded-md py-0" />
+            </div>
+          ))}
+        </div>
+        <div className="space-y-4">
+          <Skeleton className="h-5 w-56 rounded-md py-0" />
+          <Skeleton className="h-3.5 w-full rounded-md py-0" />
+          <Skeleton className="h-3.5 w-4/5 rounded-md py-0" />
+          <Skeleton className="h-32 w-full rounded-lg py-0" />
+        </div>
+      </div>
     </div>
   );
 }
@@ -480,13 +557,12 @@ function ProviderSelect({
   }, [all, query]);
 
   return (
-    <div className="mx-auto w-full max-w-xl">
-      <h1 className="text-foreground text-center text-xl font-semibold text-balance">
-        {flowConfig[flow].heading}
-      </h1>
-      <p className="text-muted-foreground mt-1.5 text-center text-sm text-pretty">
-        {flowConfig[flow].subheading}
-      </p>
+    <div className="w-full">
+      <SettingsSubsectionHeader
+        className="mt-6"
+        title={flowConfig[flow].heading}
+        description={flowConfig[flow].subheading}
+      />
       {flow === 'scim' && !ssoConnected && (
         <div className="mt-6">
           <BannerAlert variant="default" ><BannerAlertTitle>{tI18nComplete.raw('text65716e73a7c3')}</BannerAlertTitle><BannerAlertDescription>
@@ -500,7 +576,7 @@ function ProviderSelect({
       )}
       {/* Search above the list, the list in one card: the same shape as
           every other searchable settings list. */}
-      <InputGroupSearch className="mt-8">
+      <InputGroupSearch className="mt-6">
         <InputGroupSearchIcon>
           <Search />
         </InputGroupSearchIcon>
@@ -513,7 +589,7 @@ function ProviderSelect({
         />
         {query ? <InputGroupSearchClear onClick={() => setQuery('')} /> : null}
       </InputGroupSearch>
-      <div className="bg-popover border-border/60 mt-3 overflow-hidden rounded-xl border">
+      <div className="bg-popover border-border/60 mt-3 overflow-hidden rounded-xl border sm:-mx-4">
         {guides.length === 0 ? (
           <p className="text-muted-foreground px-4 py-6 text-center text-sm">
             {tI18nComplete.raw('text1f97b1d85d84')}
@@ -588,7 +664,7 @@ function MetadataInputStep({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:-mx-4 sm:grid-cols-2">
         {
           // Google (and any xml-preferred IdP) hosts NO metadata URL, so the
           // 'url' card would send a rule-following admin to a dead input.
@@ -635,7 +711,7 @@ function MetadataInputStep({
         }
       </div>
 
-      <div className="border-border bg-popover space-y-1.5 rounded-lg border p-4">
+      <div className="border-border bg-popover space-y-1.5 rounded-lg border sm:-mx-4 p-4">
         <Label htmlFor="sso-idp-metadata">
           {mode === 'url'
             ? tI18nComplete.raw('text98b2093683f0')
@@ -667,7 +743,7 @@ function MetadataInputStep({
         )}
       </div>
 
-      <div className="border-border bg-popover flex items-center justify-between gap-3 rounded-lg border py-3 pr-3 pl-4">
+      <div className="border-border bg-popover flex items-center justify-between gap-3 rounded-lg border sm:-mx-4 py-3 pr-3 pl-4">
         <span className="flex min-w-0 items-center gap-2.5">
           <span
             className={cn(
@@ -1027,13 +1103,13 @@ function ScimTokenStep({
 
   return (
     <div className="space-y-4">
-      <div className="border-border bg-popover space-y-3 rounded-lg border p-4">
+      <div className="border-border bg-popover space-y-3 rounded-lg border sm:-mx-4 p-4">
         <CopyRow label={tI18nComplete.raw('text097fe0b10cc3')} value={tenantUrl} />
         <p className="text-muted-foreground text-xs">{tI18nComplete.raw('text4755e88f3955')}</p>
       </div>
 
       {minted ? (
-        <div className="border-border bg-popover space-y-3 rounded-lg border p-4">
+        <div className="border-border bg-popover space-y-3 rounded-lg border sm:-mx-4 p-4">
           <CopyRow label={tI18nComplete.raw('textd1598dde2f63')} value={minted.secret} />
           <p className="text-muted-foreground text-xs">
             {tI18nComplete.raw('texta5d97cacb6f4')}
@@ -1132,7 +1208,7 @@ function ScimValuesPanel({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
-    <div className="border-border bg-popover space-y-3 rounded-lg border p-4">
+    <div className="border-border bg-popover space-y-3 rounded-lg border sm:-mx-4 p-4">
       <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
         <KeyRound className="size-3.5 shrink-0" />
         {tI18nComplete.raw('textc09407a43df3')}
@@ -1194,7 +1270,7 @@ function SsoTestStatusPanel({
   );
 
   return (
-    <div className="border-border bg-popover space-y-3 rounded-lg border p-4">
+    <div className="border-border bg-popover space-y-3 rounded-lg border sm:-mx-4 p-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
           <span className="bg-kortix-green relative flex size-1.5 shrink-0 rounded-full">
@@ -1284,7 +1360,7 @@ function ProvisionedStatusPanel({
   const freshness = scimSyncFreshness(lastSyncAt);
 
   return (
-    <div className="border-border bg-popover space-y-3 rounded-lg border p-4">
+    <div className="border-border bg-popover space-y-3 rounded-lg border sm:-mx-4 p-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
           <span className="bg-kortix-green relative flex size-1.5 shrink-0 rounded-full">
@@ -1543,7 +1619,7 @@ function StepBody({
       ) : (
         // Vercel-style completion bar: the step's outcome as a checkable
         // statement + Continue.
-        <div className="border-border bg-popover flex items-center justify-between gap-3 rounded-lg border py-3 pr-3 pl-4">
+        <div className="border-border bg-popover flex items-center justify-between gap-3 rounded-lg border sm:-mx-4 py-3 pr-3 pl-4">
           <span className="flex min-w-0 items-center gap-2.5">
             <span className="bg-kortix-green/15 flex size-6 shrink-0 items-center justify-center rounded-full">
               <Check className="text-kortix-green size-3.5" />
@@ -1565,6 +1641,7 @@ function StepBody({
 // ─── The wizard ────────────────────────────────────────────────────────────
 
 function WizardCore({ accountId, flow }: { accountId: string; flow: Flow }) {
+  const stickyBar = useStickyPaneBar<HTMLDivElement>();
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const flowConfig = useLocalizedUiCatalog(FLOW_CONFIG);
   // The wizard is a pane of the account hub, which writes `accountProvider` on
@@ -1637,12 +1714,14 @@ function WizardCore({ accountId, flow }: { accountId: string; flow: Flow }) {
     setActiveStep(firstOpen === -1 ? source.steps.length - 1 : firstOpen);
   }, [accountId, flow, providerId]);
 
+  // Loading draws the shape of the screen that loads: the picker, or a
+  // provider's steps. Never one block for both.
   if (accountStateQuery.isLoading) {
-    return <Skeleton className="mx-auto h-96 w-full max-w-3xl rounded-lg" />;
+    return providerId ? <ProviderStepsSkeleton /> : <ProviderSelectSkeleton />;
   }
   if (!entitled) {
     return (
-      <div className="mx-auto w-full max-w-xl">
+      <div className="space-y-6">
         <EnterpriseUpsell feature="identity" accountId={accountId} />
       </div>
     );
@@ -1719,40 +1798,45 @@ function WizardCore({ accountId, flow }: { accountId: string; flow: Flow }) {
   const completedSet = new Set(completed);
 
   return (
-    <div className="mx-auto w-full max-w-5xl">
-      {/* Back sits above the provider, where a person looks to leave. */}
-      <Button
-        variant="ghost"
-        className="-ml-2 mb-3 gap-1.5"
-        onClick={() => (hasProgress ? setConfirmAction('change') : goChangeProvider())}
-      >
-        <ArrowLeft className="size-3.5 shrink-0" />
-        {tI18nComplete.raw('textc8d2a9446813')}
-      </Button>
-      <div className="mb-8 flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <ProviderLogo id={guide.id} />
-          <span className="text-foreground truncate text-base font-medium">{guide.name}</span>
-          <span className="text-muted-foreground shrink-0 text-sm">
-            {flow === 'sso'
-              ? tI18nComplete.raw('text405e739d53d2')
-              : tI18nComplete.raw('textea18bba8cbdb')}
-          </span>
+    <div className="w-full space-y-8">
+      {/* The bar stays at the top while a long step scrolls: the way out,
+          the provider, and the two ways to begin again. */}
+      <div ref={stickyBar} className={cn('space-y-4', STICKY_PANE_BAR_CLASS)}>
+        <BackToIdentity accountId={accountId} />
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <ProviderLogo id={guide.id} />
+            <span className="text-foreground truncate text-base font-medium">{guide.name}</span>
+            <span className="text-muted-foreground shrink-0 text-sm">
+              {flow === 'sso'
+                ? tI18nComplete.raw('text405e739d53d2')
+                : tI18nComplete.raw('textea18bba8cbdb')}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => (hasProgress ? setConfirmAction('reset') : startOver())}
+              className="gap-1.5"
+            >
+              <RotateCcw className="size-3.5 shrink-0" />
+              {tI18nComplete.raw('text5eed7e9fc8f3')}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => (hasProgress ? setConfirmAction('change') : goChangeProvider())}
+            >
+              {tI18nComplete.raw('textc8d2a9446813')}
+            </Button>
+          </div>
         </div>
-        <Button
-          variant="ghost"
-          onClick={() => (hasProgress ? setConfirmAction('reset') : startOver())}
-          className="gap-1.5"
-        >
-          <RotateCcw className="size-3.5 shrink-0" />
-          {tI18nComplete.raw('text5eed7e9fc8f3')}
-        </Button>
       </div>
 
-      <div className="grid gap-10 md:grid-cols-[240px_minmax(0,1fr)]">
+      <div className="grid gap-8 @xl:grid-cols-[11rem_minmax(0,1fr)]">
         {/* Vercel-style rail: no connector line — soft-green done circles,
             solid active circle, muted upcoming. Whole row is the target. */}
-        <nav aria-label={tI18nComplete.raw('text1eba90226b10')} className="space-y-1 self-start">
+        {/* `-ml-2`: the rows' hover fill hangs outside the text edge, so the step numbers meet it. */}
+        <nav aria-label={tI18nComplete.raw('text1eba90226b10')} className="-ml-2 space-y-1 self-start">
           {guide.steps.map((s, i) => {
             const isDone = completedSet.has(s.id);
             const isActive = i === activeStep;
@@ -1794,7 +1878,7 @@ function WizardCore({ accountId, flow }: { accountId: string; flow: Flow }) {
         </nav>
 
         <div className="min-w-0">
-          <h2 className="text-foreground text-xl font-semibold text-balance">{step.title}</h2>
+          <h2 className="text-foreground text-base font-medium text-balance">{step.title}</h2>
           <div className="mt-4">
             <StepBody
               flow={flow}

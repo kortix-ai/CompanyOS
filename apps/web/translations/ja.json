@@ -672,6 +672,7 @@
       "tabsDescription": "セッション、アーティファクト、ページをタイトルバーのタブで開きます。",
       "keyboardTitle": "キーボードショートカット",
       "keyboardDescription": "タブの切り替えとアプリ内のすべてのショートカットに使用される修飾キー。",
+      "languageGroupTitle": "言語とモーション",
       "modifierKey": "修飾キー",
       "quickEntryTitle": "Quick Entry",
       "quickEntryDescription": "どのアプリからでもプロンプトバーを開くショートカット。",
@@ -694,7 +695,9 @@
         "toggleLeftSidebar": "左側のサイドバーを切り替えます",
         "toggleRightSidebar": "右サイドバーを切り替えます",
         "toggleSessionActionPanel": "セッションアクションパネルの切り替え"
-      }
+      },
+      "contextRingTitle": "チャットの記憶を表示",
+      "contextRingDescription": "メッセージ入力欄の横のリングに、エージェントがチャットをどれだけ覚えておけるかが表示されます。"
     },
     "profile": {
       "profilePicture": "プロフィール写真",
@@ -1418,6 +1421,10 @@
           "name": "キャンバス",
           "description": "無限のキャンバスで HTML アートボード、付箋、図形、タスクを編集できます。エージェントは kortix canvas で内容を更新できます。"
         },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra サインイン",
+          "description": "メンバーはプロバイダー → Google で個人の Google AI Ultra プランを接続し、Gemini API キーなしで Gemini モデルを実行します。"
+        },
         "change_request_lifecycle": {
           "name": "変更リクエストのライフサイクル",
           "description": "エージェントの変更リクエストは、kortix.yaml が有効でない場合、またはブランチがベースブランチと競合する場合に Kortix が拒否します。エージェントのセッションが開いておける変更リクエストは 1 件です。もう一度開くとそのリクエストが更新され、7 日間アクティビティがないと Kortix が閉じます。Kortix がワークスペースごとにオンにします。"
@@ -2115,7 +2122,14 @@
     },
     "tasks": "タスク",
     "tasksCount": "タスク、{count} 件待ち",
-    "botTemplates": "エージェントのテンプレート"
+    "botTemplates": "エージェントのテンプレート",
+    "agentSwitcher": {
+      "switch": "エージェントを切り替え"
+    },
+    "spacesTabs": {
+      "label": "サイドバーのセクション",
+      "reviewEmpty": "対応が必要な項目はありません"
+    }
   },
   "dashboard": {
     "title": "ダッシュボード",
@@ -2317,7 +2331,7 @@
     "secrets": {
       "unavailableTitle": "シークレットにアクセスできません",
       "unavailableDescription": "現在のシークレット選択は変更されません。",
-      "useProjectDefault": "エージェントのデフォルトを使用",
+      "useProjectDefault": "エージェントの既定を使用",
       "empty": "このエージェントで利用できるシークレットはありません。",
       "loading": "シークレットを読み込み中…",
       "yours": "あなたの"
@@ -2334,6 +2348,13 @@
       "connectionAria": "{connector} の接続",
       "currentConnection": "現在の接続",
       "default": "デフォルト"
+    },
+    "layers": {
+      "fromAgent": "このエージェントから",
+      "fromYou": "あなたから",
+      "addYourAccess": "あなたのアクセスを追加",
+      "fromYouHint": "次のメッセージからこのチャットに適用されます。",
+      "myKortix": "My Kortix はあなたとして動作します。あなたがアクセスできるものすべてにアクセスできます。"
     }
   },
   "sessionUi": {
@@ -2699,7 +2720,8 @@
     "collapseQueue": "待機中のメッセージを折りたたむ",
     "expandQueue": "待機中のメッセージを展開",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "このセッションは Kortix への接続を失いました。続けるには新しいセッションを開始してください。"
+    "queuedDisconnected": "このセッションは Kortix への接続を失いました。続けるには新しいセッションを開始してください。",
+    "chatReachTitle": "このチャットがアクセスできるもの"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12278,7 @@
       "text26ce5a84b480": "セッションの取り消しに失敗しました",
       "text26eb1bc45b53": "デフォルトで拒否",
       "text26ecc76c0ce9": "このトークンを削除しますか？",
-      "text26ee1166df63": "変更は次のプロンプトに適用されます。",
+      "text26ee1166df63": "変更は次のメッセージに適用されます。",
       "text27042f4e6eca": "右",
       "text270ba743dc3c": "Cronスケジュールと署名付きWebhookにより、誰もいない状態でKortixセッションを開始できます。各トリガーは実行するエージェント、プロンプトテンプレートを指定し、作業を人が承認する変更リクエストとして反映します。",
       "text271189ae389a": "開始時刻",
@@ -21903,7 +21925,10 @@
       "fileScopeInvalid": "選んだファイルを使えませんでした。自分のフォルダー内のファイルを選んでください。",
       "fileScopeUnavailable": "このワークスペースではファイルの選択がオフです。再読み込みしてもう一度送信してください。",
       "requestAccess": "アクセスをリクエスト",
-      "requestAccessSent": "リクエスト済み — 付与できる人が決定します"
+      "requestAccessSent": "リクエスト済み — 付与できる人が決定します",
+      "text6b6482a28be8": "グループを検索",
+      "text848b9c5d2fbe": "ロールを検索",
+      "textdf796c655f6f": "新しいグループ"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -21996,6 +22021,10 @@
     "askDeck": {
       "label": "あなたの対応待ち",
       "remaining": "{count, plural, other {# 件が対応待ち}}",
+      "copyLink": "リンクをコピー",
+      "unavailableTitle": "このリクエストはもう開いていません",
+      "unavailableDescription": "回答済み、期限切れ、またはあなたが判断するものではありません。",
+      "showAll": "あなたを待っているものを表示",
       "yes": "はい",
       "no": "いいえ",
       "skip": "スキップ",
@@ -24047,6 +24076,10 @@
     "people": "このセッションの参加者: {names}",
     "peopleMore": "このセッションの参加者: {names} ほか{count}人",
     "more": "ほか{count}人がこのセッションを開けます"
+  },
+  "workingSession": {
+    "cta": "ワーキングセッションを予約",
+    "solutions": "ソリューション"
   },
   "demoBooking": {
     "meetingTitle": "Kortix デモ",
@@ -26617,7 +26650,7 @@
     "visibilityHint": {
       "private": "あなたと、追加したメンバーのみ。",
       "project": "このワークスペースの全員。",
-      "public": "リンクを知っている人なら誰でも、サインインなしで開けます。"
+      "public": "リンクを知っている人なら誰でも、サインインなしで開けます。他のメンバーのアーティファクトには、フォルダーに入れた場合のみ表示されます。"
     },
     "actions": "アクション",
     "actionsFor": "{name} の操作",
@@ -26652,6 +26685,9 @@
     "bulletList": "箇条書き",
     "link": "リンク",
     "linkPrompt": "リンクURL",
+    "openLink": "リンクを開く",
+    "editLink": "リンクを編集",
+    "removeLink": "リンクを削除",
     "fullScreen": "全画面",
     "exitFullScreen": "全画面を終了",
     "askAgent": "Kortix に聞く",
@@ -26773,6 +26809,7 @@
       "editing": "編集中",
       "viewing": "閲覧中",
       "zoomLabel": "ズーム",
+      "copyMarkdown": "Markdown としてコピー",
       "fit": "合わせる",
       "findReplace": "検索と置換",
       "find": "検索",
@@ -29166,6 +29203,27 @@
     "connectClaude": "Claude を接続",
     "reconnectClaude": "Claude を再接続"
   },
+  "googleAiUltra": {
+    "title": "Google AI Ultra プラン",
+    "description": "Gemini API キーの代わりに、個人の Google AI Ultra プランで Gemini モデルを実行します。この接続はあなただけが使えます。",
+    "signIn": "Google でサインイン",
+    "cancel": "キャンセル",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Google AI Ultra プランを接続しました",
+    "expired": "サインインの有効期限が切れました。もう一度サインインしてください。",
+    "startError": "Google のサインインを開始できませんでした。もう一度お試しください。",
+    "starting": "Google を開いています…",
+    "stepApproveTitle": "Google で承認する",
+    "stepApproveDescription": "Google AI Ultra プランのある個人の Google アカウントを選びます。「Use your Google Account to access generative AI capabilities」はオンのままにします。",
+    "stepCopyTitle": "読み込まれないページのアドレスをコピーする",
+    "stepCopyDescription": "承認すると、Google は読み込まれない 127.0.0.1 のページを開きます。これは想定どおりです。そのアドレス全体をコピーします。",
+    "stepPasteTitle": "ここにアドレスを貼り付ける",
+    "stepPasteDescription": "アドレスを貼り付けるまで Google AI Ultra は接続されません。サインインは 15 分間有効です。",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Google が開いたページのアドレス",
+    "connect": "接続",
+    "connecting": "接続しています…"
+  },
   "chatgptDeviceCode": {
     "title": "先に ChatGPT でデバイスコードを許可してください",
     "description": "デバイスコードでのサインインを有効にするまで、ChatGPT はこのコードを受け付けません。ChatGPT で Settings → Security and login を開き、「Enable device code sign-in for Codex」をオンにしてください。設定は一度だけで済みます。",
@@ -29376,6 +29434,7 @@
     "settings": {
       "title": "ワークスペースの設定",
       "groups": {
+        "personal": "個人",
         "workspace": "ワークスペース",
         "agents": "エージェント",
         "automation": "自動化",
@@ -29465,6 +29524,7 @@
         "description": "スクリプト、CI、連携用のキー。キーはあなた、エージェント、またはボットとして動作します。すべてのワークスペースを選ばない限り、このワークスペースでのみ使えます。",
         "newKey": "新しいキー",
         "count": "{count, plural, other {# 個のキー}}",
+        "appCount": "{count, plural, other {# 個のアプリ}}",
         "emptyTitle": "API キーがありません",
         "emptyDescription": "スクリプト、CI ジョブ、または連携用のキーを作成します。",
         "actsAs": "実行主体",
@@ -29499,7 +29559,22 @@
         "accessCustomHint": "選択した権限のみ。各権限は、キーの実行主体が行える操作でなければなりません。"
       },
       "searchPlaceholder": "設定を検索",
-      "searchNoResults": "一致する設定はありません"
+      "searchNoResults": "一致する設定はありません",
+      "pages": {
+        "account": "アカウント",
+        "preferences": "環境設定",
+        "connect": "接続",
+        "keys": "キーとシークレット",
+        "security": "セキュリティ"
+      },
+      "tabs": {
+        "keys": "キー",
+        "folders": "フォルダー",
+        "rules": "ルール",
+        "files": "ファイル",
+        "workspace": "ワークスペース",
+        "templates": "テンプレート"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "CLI にサインインするにはワークスペースを作成してください",
@@ -29533,19 +29608,25 @@
       "count": "{count, plural, other {# 件のロール}}",
       "owner": {
         "label": "オーナー",
-        "blurb": "すべての操作: 請求、メンバー、ワークスペースの削除。"
+        "blurb": "すべての操作: 請求、メンバー、ワークスペースの削除。",
+        "agents": "エージェントを作成・変更できます。"
       },
       "admin": {
         "label": "管理者",
-        "blurb": "請求とメンバー。ワークスペースの削除とオーナー権限の移譲以外のすべて。"
+        "blurb": "請求とメンバー。ワークスペースの削除とオーナー権限の移譲以外のすべて。",
+        "agents": "エージェントを作成・変更できます。"
       },
       "manager": {
         "label": "マネージャー",
-        "blurb": "カスタマイズとそのすべて: すべてのエージェント、スキル、コネクター、シークレット、トリガー。"
+        "blurb": "カスタマイズとそのすべて: すべてのエージェント、スキル、コネクター、シークレット、トリガー。",
+        "agents": "エージェントを作成・変更できます。",
+        "agentsFolder": "マネージャーのロールではエージェントを作成・変更できます。ファイルの /Config/agents フォルダーへのアクセスによって制限される場合があります。"
       },
       "member": {
         "label": "メンバー",
-        "blurb": "付与されたエージェントでセッションを利用します。"
+        "blurb": "付与されたエージェントでセッションを利用します。",
+        "agents": "エージェントは作成できません。許可するにはマネージャーを選んでください。",
+        "agentsFolder": "メンバーのロールではエージェントを作成できません。ファイルの /Config/agents フォルダーへのアクセス、カスタムロール、またはグループで許可されている場合は作成できます。"
       }
     },
     "invite": {
@@ -29574,7 +29655,9 @@
       "cancel": "キャンセル",
       "save": "保存",
       "savedToast": "{name} は {role} になりました",
-      "saveFailed": "ロールを変更できませんでした。"
+      "saveFailed": "ロールを変更できませんでした。",
+      "agentsByGrant": "カスタムロールまたはグループによってエージェントを作成できます。メンバーのロールによるものではありません。",
+      "agentsMemberBaseline": "メンバーのロールではエージェントを作成できません。カスタムロールまたはグループで許可されている場合は作成できます。"
     },
     "splitNotice": {
       "movedTitle": "独立したワークスペースになりました",
@@ -30615,9 +30698,9 @@
       "remove": "Remove {name}",
       "drive": "Drive",
       "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "skills": "スキル",
+      "triggers": "トリガー",
+      "connectors": "コネクタ"
     },
     "panel": {
       "label": "{name} の詳細",
@@ -30754,7 +30837,8 @@
       "allBots": "すべてのエージェント",
       "showBots": "エージェントを表示",
       "hideBots": "エージェントを非表示",
-      "showArchived": "アーカイブ済みを表示"
+      "showArchived": "アーカイブ済みを表示",
+      "compactView": "コンパクト表示"
     },
     "home": {
       "templates": "テンプレートから始める",
@@ -30766,7 +30850,8 @@
         "idle": "待機中",
         "archived": "アーカイブ済み"
       },
-      "search": "エージェントを検索"
+      "search": "エージェントを検索",
+      "allAgents": "すべてのエージェントとサブエージェント"
     },
     "header": {
       "settings": "設定",
@@ -30868,6 +30953,33 @@
       "open": "タスク「{title}」を開く、{status}",
       "planning": "手順を計画しています…",
       "earlierSteps": "{count, plural, other {以前のステップ#件}}"
+    },
+    "sections": {
+      "label": "{name} のセクション",
+      "automations": "オートメーション",
+      "knowledge": "ナレッジ",
+      "connections": "接続",
+      "backToChat": "チャットに戻る",
+      "loadError": "このエージェントを読み込めませんでした",
+      "retry": "再試行",
+      "emptyTitle": "ここで設定する項目はありません",
+      "emptyBody": "エージェントのこの部分は変更できません。"
+    },
+    "myKortix": {
+      "subtitle": "あなた専用のエージェント",
+      "title": "My Kortix はあなた専用のエージェントです。",
+      "worksAsYou": "あなたの代わりに動作します。接続済みアカウント、ファイル、アプリ、キーなど、あなたが使えるすべてを利用できます。",
+      "showsAsYou": "実行した操作はあなたが行ったものとして記録されます。",
+      "personalOnly": "他の人は使えません。作業を共有するには別のエージェントを作成してください。",
+      "whatCanItReach": "アクセスできる対象は？",
+      "aboutTitle": "My Kortix の仕組み",
+      "reachTitle": "アクセスできる対象",
+      "reach": {
+        "connectedAccounts": "接続済みアカウント",
+        "apps": "アプリ",
+        "files": "ファイル",
+        "keys": "キー"
+      }
     }
   },
   "botTasks": {
@@ -31170,6 +31282,8 @@
     "pendingDescription": "1分ほどかかる場合があります。もう一度お試しください。",
     "canceledTitle": "トライアルは開始されていません",
     "canceledDescription": "請求は発生していません。準備ができたら 7 日間の無料トライアルを開始してください。",
+    "resumingTitle": "無料トライアルを開いています",
+    "resumingDescription": "本日の請求はありません。",
     "startAction": "無料トライアルを開始",
     "retryAction": "再試行",
     "offerTitle": "{days} 日間の無料トライアルを開始",
@@ -31251,12 +31365,13 @@
     "roleHidden": "管理者に表示",
     "noIdentity": "Kortix はこのエージェントの ID を最初のセッションで作成します。",
     "defaultRole": "エージェントの既定",
+    "defaultRoleBlurb": "エージェントが持てるすべてのアクションです。絞り込むにはロールを選んでください。",
     "roleSaved": "{agent} のロールを保存しました。",
     "roleFailed": "ロールを保存できませんでした。",
-    "legacyTitle": "kortix.yaml の制限",
-    "legacyDescription": "{count, plural, other {kortix.yaml はこのエージェントに # 件の Kortix アクションを許可しています。}} リストのアクションは実行され、それ以外はすべてブロックされます。",
-    "legacyListLabel": "リストのアクション",
-    "legacyListHelp": "Kortix はすべての呼び出しとすべての git push でこのリストを適用します。ロールやルールが許可していても、リストにない操作は拒否されます。kortix.yaml で変更してください。",
+    "legacyTitle": "許可された Kortix アクション",
+    "legacyDescription": "{count, plural, other {# 件の Kortix アクションが許可されています。}} それ以外はすべてブロックされます。",
+    "legacyListLabel": "許可されたアクション",
+    "legacyListHelp": "Kortix はすべての呼び出しと git push でこれを適用します。ここで許可されていないアクションは、ロールや他のルールが何を許可していても拒否されます。エージェントのファイルで変更してください。",
     "kortixOff": "{agent} の Kortix はオフです。",
     "limitedNote": "kortix.yaml で制限",
     "dialogTitle": "{agent} のロール",
@@ -31270,9 +31385,9 @@
     "sectionTitle": "Kortix",
     "kortixOn": "オン",
     "kortixOffShort": "オフ",
-    "builtInAgentsIntro": "すべてのエージェントがこのコネクタを持っています。ここで各エージェントのルールを選びます。Kortix API のオン・オフは各エージェントのコネクタページで切り替えます。",
+    "builtInAgentsIntro": "すべてのエージェントがこのコネクターを持ちます。各エージェントのルールはここで選びます。各エージェントの Kortix API の許可またはブロックは、エージェントのページで設定します。",
     "kortixApi": "Kortix API",
-    "kortixApiHelp": "オフ: {agent} は CLI、MCP、API のいずれでも Kortix を使えません。",
+    "kortixApiHelp": "すべての Kortix アクションに対するルールです。ブロック: {agent} は CLI、MCP、API のいずれからも Kortix を使えません。許可が届く範囲はロールが上限になります。",
     "rulesTitle": "ルール",
     "rulesDescription": "実行するもの、先に確認するもの、ブロックするもの。",
     "configureSelf": "自身を設定",
@@ -31414,14 +31529,7 @@
     "nav": {
       "you": "あなた: {text}",
       "unread": "未読",
-      "working": "作業中",
-      "workingFor": "作業中 · {duration}",
-      "minutes": "{minutes}分",
-      "hours": "{hours}時間{minutes}分",
-      "done": "完了",
-      "failed": "失敗",
-      "progress": "{total}件中{done}件",
-      "untitledTask": "無題のタスク"
+      "working": "作業中"
     },
     "home": {
       "title": "すべてのエージェント",
@@ -31595,5 +31703,16 @@
       "sent": "リクエスト済み — 付与できる人が決定します",
       "failed": "リクエストを送信できませんでした。"
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "チャットの記憶",
+    "memoryDescription": "このチャットのうち、エージェントが一度に覚えておける量です。",
+    "showEarlierMessages": "以前のメッセージを表示",
+    "reloadAgentSettings": "エージェント設定を再読み込み",
+    "startFresh": "最初からやり直す",
+    "startFreshTitle": "最初からやり直しますか？",
+    "startFreshDescription": "エージェントはこのチャットの記憶をリセットして、最初からやり直します。詳細が必要なときは以前のメッセージを見返せます。チャットはこのまま残ります。",
+    "myKortixExplained": "My Kortix は Kortix の中のあなた専用のアシスタントです。あなたとして、あなたのアクセス権で動くので、あなたにできることができます。ファイルを読む、接続済みのアプリを使う、ほかのエージェントを実行する、許可があればメンバーを招待したり設定を変えたりする、などです。管理者はワークスペースの設定ファイルでオフにできます。",
+    "usage": "使用状況"
   }
 }

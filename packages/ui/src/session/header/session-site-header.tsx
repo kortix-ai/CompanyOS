@@ -86,6 +86,7 @@ import {
   CaretDownIcon,
   CodeSimpleIcon as Code2,
   FolderSimpleIcon,
+  GaugeIcon,
   AppWindowIcon,
   StackIcon as Layers,
   PencilSimpleIcon,
@@ -127,6 +128,8 @@ interface SessionSiteHeaderProps {
   parent?: { onOpen: () => void };
   /** The session works now: its child list polls every 5 s instead of every 30 s. */
   live?: boolean;
+  /** Opens the session's usage details (the ring's "View details" modal). */
+  onShowUsage?: () => void;
 }
 
 export const SessionSiteHeader = memo(function SessionSiteHeader({
@@ -136,6 +139,7 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
   leadingAction,
   parent,
   live = false,
+  onShowUsage,
 }: SessionSiteHeaderProps) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tHardcodedUi = useTranslations('hardcodedUi');
@@ -170,7 +174,6 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
   const canCompact = useRuntimeSupports('session.compact');
   // A runtime with the context record starts a fresh context: nothing is summarized.
   const contextRecord = useRuntimeSupports('session.context_record');
-  const tReset = useTranslations('contextReset');
   const [shareOpen, setShareOpen] = useState(false);
   const { ShareSessionModal } = useUiComponents();
   // The name edits in place: the name button swaps for a field. The menu's
@@ -191,6 +194,8 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
   const projectId = sessionIds.projectId ?? projectRoute?.[1];
   const projectSessionId = sessionIds.sessionId ?? projectRoute?.[2];
   const isProjectSession = !!projectId && !!projectSessionId;
+  // plain menu labels, and a Usage item, since the ring is opt-in there.
+  const tSimple = useTranslations('sessionSimple');
 
   // The header needs ONE session — the one in the URL. It used to fetch the
   // project's whole session list and find that row in it, which broke the
@@ -353,7 +358,6 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
   // P5.6: show or hide the messages outside the agent's context (a failed attempt), per
   // session. Listed only while the transcript on screen holds one: otherwise it changes nothing.
   const historyKey = projectSessionId || sessionId;
-  const tHistory = useTranslations('sessionUi.history');
   const outOfContextPresent = useSessionHistoryViewStore((s) => !!s.outOfContext[historyKey]);
   const outOfContextHidden = useSessionHistoryViewStore((s) => s.hidden.includes(historyKey));
   const setOutOfContextHidden = useSessionHistoryViewStore((s) => s.setHidden);
@@ -412,7 +416,7 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
                 onClick={() => reloadConfig.reload()}
               >
                 {reloadConfig.isPending ? <Loading /> : <ArrowsClockwiseIcon />}
-                {tI18nHardcoded.raw('i18nComplete.textb4b21a20cc58')}
+                {tSimple('reloadAgentSettings')}
               </DropdownMenuItem>
               {canStop && (
                 <DropdownMenuItem
@@ -509,13 +513,20 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
         </>
       )}
 
+      {onShowUsage && (
+        <DropdownMenuItem className="cursor-pointer" onClick={onShowUsage}>
+          <GaugeIcon />
+          {tSimple('usage')}
+        </DropdownMenuItem>
+      )}
+
       {outOfContextPresent && (
         <DropdownMenuCheckboxItem
           className="cursor-pointer"
           checked={!outOfContextHidden}
           onCheckedChange={(checked) => setOutOfContextHidden(historyKey, !checked)}
         >
-          {tHistory('showOutOfContext')}
+          {tSimple('showEarlierMessages')}
         </DropdownMenuCheckboxItem>
       )}
 
@@ -525,7 +536,9 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
           onClick={() => setCompactOpen(true)}
         >
           <Layers />
-          {contextRecord ? tReset('dialogAction') : tI18nHardcoded.raw('i18nComplete.textca838377bb5a')}
+          {contextRecord
+            ? tSimple('startFresh')
+            : tI18nHardcoded.raw('i18nComplete.textca838377bb5a')}
         </DropdownMenuItem>
       )}
 
@@ -865,7 +878,7 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
         {isProjectSession && <PreviousRepositoryNotice />}
       </div>
 
-      <CompactModal sessionId={sessionId} open={compactOpen} onOpenChange={setCompactOpen} />
+      <CompactModal sessionId={sessionId} open={compactOpen} onOpenChange={setCompactOpen} simple />
 
       {isProjectSession && (
         <>

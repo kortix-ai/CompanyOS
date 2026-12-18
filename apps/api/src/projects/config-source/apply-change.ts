@@ -88,7 +88,9 @@
  *    or to the `default` session (`default_agent`), and leaves no governed
  *    manifest ungoverned (`assertNoGrantEscalationBy`). A side that does not
  *    compile is governed, its default session denied. 403
- *    `agent_grant_escalation`. Before it, with `path_access` on: a private
+ *    `agent_grant_escalation`. Every other writer but Kortix itself, a
+ *    person included, gives an agent only the Kortix permissions it holds
+ *    (`kortixPermissionsBeyondCaller`): 403 `grant_exceeds_own_access`. Before it, with `path_access` on: a private
  *    account an agent's `accounts` gains, or whose rules or default change,
  *    needs its owner, acting with their full identity (account-owner.ts);
  *    else 403 `account_owner_only`. An agent session's change is held for a
@@ -215,7 +217,7 @@ import { featureFlagDef, resolveFeatureFlag } from '../../feature-flags/registry
 import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { actingPrincipal, type Actor } from '../../iam/actor';
-import { assertNoGrantEscalationBy } from '../../iam/agent-grant-ceiling';
+import { assertNoGrantEscalationBy, callerBeyondMessage, kortixPermissionsBeyondCaller } from '../../iam/agent-grant-ceiling';
 import { authorize, objectRuleFor, workspaceRoleFor, type Verdict } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import {
@@ -268,7 +270,7 @@ import { logger } from '../../lib/logger';
 import { boundedIssues } from '../../openapi';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { grantNewlyHolds } from '../agents/automerge-grant';
-import { grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
+import { declaredAgentNamesOfManifestText, grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
 import { agentFilePath, entryIds } from '../agent-files';
 import { bytesOutsideSectionsChanged, ownFileAgents, requiredManifestActions } from '../change-request-policy';
 import {
@@ -1536,6 +1538,13 @@ async function checkChange(
     }
     throw err;
   }
+  // Every other writer, a person included, gives an agent only the Kortix permissions it holds; Kortix itself is not asked.
+  if (!governed && owner !== 'system') {
+    const beyond = await kortixPermissionsBeyondCaller(actor, projectId, grantsBefore, grantsAfter);
+    if (beyond) {
+      return { refused: refused(403, 'grant_exceeds_own_access', callerBeyondMessage(beyond), { action: beyond.action }), access: false, holdable: false };
+    }
+  }
   return null;
 }
 
@@ -2692,6 +2701,10 @@ async function keepGrantsAfterSave(
   const { planned, atBase, before, compiled } = change;
   const root = compiled.manifest?.path ?? before.manifest?.path ?? change.manifestPath ?? 'kortix.yaml';
   const grantsAfter = grantsOf(compiled);
+  // Every agent the base declares, a disabled one too. Fail closed: a base that does not compile (its imports unresolved:
+  // the text is the root alone) confirms only the names its root declares, and one that does not read confirms none.
+  // A name it does not confirm is a new agent or a rename target: it starts as member, or takes the renamed role.
+  const declared = declaredAgentNamesOfManifestText(before.manifest?.content ?? null);
   try {
     await keepConfigGrantsInLine({
       project,
@@ -2714,6 +2727,9 @@ async function keepGrantsAfterSave(
         opts.system || actor.credential.kind === 'sandbox'
           ? null
           : async () => (await import('../config-share')).sharesAsOwner(actor, project.projectId),
+      declaredBefore: (name) => declared !== null && declared.has(name),
+      // A renamed agent's roles move only for a writer who may assign them (AD86); Kortix itself moves them.
+      mayChangeRoles: opts.system ? null : async (ids) => (await import('../../iam/assignments')).writerMayChangeRolesOf(actor, project.accountId, ids),
     });
     // An earlier save's upkeep failed: every stale grant goes now, after this save's own upkeep (so a rename in it
     // still moves its grants), and the mark is cleared.

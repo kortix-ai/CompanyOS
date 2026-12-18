@@ -30,6 +30,10 @@ describe('routePlace', () => {
       expect(routePlace(`/workspaces/${P}/${page}`, P)).toEqual(PROJECT_PLACE);
   });
 
+  test('the Settings shell is the project', () => {
+    expect(routePlace(`/workspaces/${P}/settings/general`, P)).toEqual(PROJECT_PLACE);
+  });
+
   test('shared pages, the home and another project decide nothing', () => {
     for (const page of ['sessions', 'review', 'drive', 'files', 'apps', 'artifacts', 'goals'])
       expect(routePlace(`/workspaces/${P}/${page}`, P)).toBeNull();

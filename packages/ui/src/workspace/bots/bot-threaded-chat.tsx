@@ -370,13 +370,13 @@ export function BotThreadedChat({
       background,
       history,
       composer: (props) => (
-        <>
-          {/* Outside the card, over its plus: the model is the Agent's, not a part of one message. */}
-          <div className="flex min-w-0 pb-1">
-            <BotModelSwitcher projectId={projectId} bot={bot} />
-          </div>
-          <AgentMessageComposer projectId={projectId} agentFolder={agentFolder} {...props} />
-        </>
+        // The Agent's model sits inside the card, before the voice button.
+        <AgentMessageComposer
+          projectId={projectId}
+          agentFolder={agentFolder}
+          modelSwitcher={<BotModelSwitcher projectId={projectId} bot={bot} />}
+          {...props}
+        />
       ),
     }),
     [bot, chat.workers, chat.waiting_thread_root_ids, chat.member_count, t, history, projectId, agentFolder, background],
@@ -761,8 +761,11 @@ function AgentMessageComposer({
   disabled,
   history,
   onSend,
+  modelSwitcher,
 }: ThreadComposerProps & {
   projectId: string;
+  /** The Agent's model control, drawn in the card before the voice button. */
+  modelSwitcher?: ReactNode;
   /** The Agent's Drive folder its sessions mount at `/drives/agent`; null: none (off). */
   agentFolder: string | null;
 }) {
@@ -838,6 +841,7 @@ function AgentMessageComposer({
       hideAgentPicker
       hideModelPicker
       hideContextMeter
+      toolbarSlot={modelSwitcher}
       hideUpload={!drivesOn}
       disabled={disabled}
       promptHistory={history}

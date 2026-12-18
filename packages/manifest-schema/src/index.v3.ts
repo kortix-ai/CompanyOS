@@ -20,6 +20,7 @@
 
 import { parseTriggerReaders, type TriggerReaders } from './trigger-readers';
 import { validateAgentAccounts, validateAgentPolicySetRefs } from './policy-sets';
+import { validateKortixPermissionRules } from './kortix-permission-rules';
 import {
   CODEMODE_VALUES,
   CONTEXT_VALUES,
@@ -543,6 +544,7 @@ export function validateManifestBody(parsed: Record<string, unknown>, issues: Ma
   validateDefaultAgentV3(parsed.default_agent, 'default_agent', agents, myKortixDeclaredOn(parsed.builtin_agents), issues);
   validateTriggerAgentRefsV2(parsed.triggers, 'triggers', [...agents.keys()], issues);
   validateAgentPolicySetRefs(parsed.agents, parsed.connectors, 'agents', issues);
+  validateKortixPermissionRules(parsed.agents, 'agents', issues);
   validateAgentAccounts(parsed.agents, parsed.connectors, 'agents', issues);
   validateEvals(parsed.evals, 'evals', issues, [...agents.keys()]);
   issues.push(...nonCanonicalPathIssues(parsed, issues));

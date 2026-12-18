@@ -307,6 +307,12 @@ export async function isModelServableForAccount(params: {
   personalUserId?: string | null;
   /** `false`: a pool that is cooling down counts as unservable (a fallback asks "can it serve NOW?"). */
   restingIsServable?: boolean;
+  /**
+   * The live session that creates the session this check is for. A service
+   * account's child does not exist yet, so its caller shows that the account
+   * acts as its own agent and may use workspace-shared keys.
+   */
+  callerSessionId?: string;
 }): Promise<boolean> {
   if (params.model === 'auto' || params.model === 'kortix/auto') return false;
   // A Claude subscription model runs through Claude Code on a Claude account:
@@ -339,7 +345,11 @@ export async function isModelServableForAccount(params: {
         ...(params.personalUserId !== undefined ? { personalUserId: params.personalUserId } : {}),
       },
       wire,
-      { providerSecretPools: params.providerSecretPools, probe: true },
+      {
+        providerSecretPools: params.providerSecretPools,
+        probe: true,
+        ...(params.callerSessionId ? { callerSessionId: params.callerSessionId } : {}),
+      },
     );
     return candidates.length > 0;
   } catch (err) {
@@ -375,6 +385,8 @@ export async function resolveEffectiveModel(params: {
   sessionId?: string;
   providerSecretPools?: Record<string, string[]>;
   personalUserId?: string | null;
+  /** As in `isModelServableForAccount`: the live session that creates this one. */
+  callerSessionId?: string;
 }): Promise<{ model: string | null; source: ModelSource }> {
   if (params.explicit) {
     const servable = await isModelServableForAccount({
@@ -386,6 +398,7 @@ export async function resolveEffectiveModel(params: {
       sessionId: params.sessionId,
       providerSecretPools: params.providerSecretPools,
       ...(params.personalUserId !== undefined ? { personalUserId: params.personalUserId } : {}),
+      ...(params.callerSessionId ? { callerSessionId: params.callerSessionId } : {}),
     });
     if (servable) return { model: toWireModel(params.explicit), source: 'explicit' };
   }
@@ -413,6 +426,7 @@ export async function resolveEffectiveModel(params: {
       sessionId: params.sessionId,
       providerSecretPools: params.providerSecretPools,
       ...(params.personalUserId !== undefined ? { personalUserId: params.personalUserId } : {}),
+      ...(params.callerSessionId ? { callerSessionId: params.callerSessionId } : {}),
     });
   const personalUserId = params.personalUserId === undefined ? params.userId : params.personalUserId;
   const member = { accountId: params.accountId, userId: params.userId, grantUserId: personalUserId };

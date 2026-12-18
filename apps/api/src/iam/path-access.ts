@@ -109,7 +109,23 @@
  */
 import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { iamRoles, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
-import { AGENT_FILES_DIR, excludedNamesV3, grantedNamesV3, isEveryGrant, KORTIX_SKILL_PREFIX, KORTIX_TOOL_NAMES, kortixToolRef, parseManifestText, RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS } from '@kortix/manifest-schema';
+import {
+  AGENT_FILES_DIR,
+  agentBlockKortixPermissions,
+  excludedNamesV3,
+  grantedNamesV3,
+  isEveryGrant,
+  isHumanOnlyKortixPermission,
+  KORTIX_SKILL_PREFIX,
+  KORTIX_TOOL_NAMES,
+  kortixSetRunsAsRuleSet,
+  kortixToolRef,
+  parseManifestText,
+  policySetsWithoutPermissionRules,
+  RESOURCE_COLLECTIONS,
+  RESOURCE_FILE_FOLDERS,
+  RETIRED_KORTIX_PERMISSIONS,
+} from '@kortix/manifest-schema';
 import { parse as parseYaml } from 'yaml';
 import {
   adminReaches,
@@ -1040,8 +1056,9 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
   const rows = await listConfigRows(projectId);
   const grants = rows.grants;
   // An agent or a service account keeps its live rule (AD43), but its removal of a path a general row names still needs manage.
-  // AD82: an agent sees the names the workspace's "Can list" rows show, so it can ask for one (`kortix access ask`).
-  const listed = opts.general && kind === 'agent' ? rows.listed.filter((r) => r.audience === 'workspace').map((r) => r.path) : [];
+  // AD82: an agent sees the names the workspace's "Can list" rows show, so it can ask for one (`kortix access ask`); its
+  // workspace key only where it may read files ({@link keyListsFiles}).
+  const listed = opts.general && kind === 'agent' && (await keyListsFiles(actor, projectId, scoped)) ? rows.listed.filter((r) => r.audience === 'workspace').map((r) => r.path) : [];
   const projectGeneral = opts.general ? { projectGeneral: [...rows.general, ...rows.listed], ...(listed.length ? { listed } : {}) } : {};
   if (grants.length === 0) return { kind, grants, projectGrants: grants, ...projectGeneral, ...scoped };
   let subject: FolderSubject;
@@ -1070,6 +1087,17 @@ async function borrowedSessionReached(actor: Actor, binding: Pick<TokenBinding, 
 }
 
 /**
+ * Whether a "Can list" row (AD82) may reach the credential of `actor`. A
+ * workspace key acts inside its scope: as a grant ({@link grantWithinScope}),
+ * a row reaches it only where it may read files, so its scope holds
+ * `project.file.read` and IAM gives it the read. Any other credential: true.
+ */
+async function keyListsFiles(actor: Actor, projectId: string, scoped: { keyScopes?: KeyScopes }): Promise<boolean> {
+  if (!scoped.keyScopes) return true;
+  return (await authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, { type: 'project', id: projectId })).allowed;
+}
+
+/**
  * {@link loadConfigPrincipal} with stored general access, for a person or a
  * borrowed session: one read of the config rows, and the audience from IAM's
  * memos. A person reaches the grants to them and their teams; a borrowed
@@ -1088,8 +1116,8 @@ async function withGeneralAccess(
   // the workspace's rows reach it, as they reach an agent; its person's roles and owner or admin manage do not.
   const audience: ConfigAudience = othersReach ? { reaches: personAudience.reaches, ownerOrAdmin: false, roleIds: new Set() } : personAudience;
   const general = generalAccessFor(audience, rows.general);
-  // AD82: the "Can list" rows that reach the caller, by the same audience as a general row.
-  const listedPaths = generalAccessFor(audience, rows.listed.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path);
+  // AD82: the "Can list" rows that reach the caller, by the same audience as a general row ({@link keyListsFiles}).
+  const listedPaths = (await keyListsFiles(actor, projectId, scoped)) ? generalAccessFor(audience, rows.listed.map((r) => ({ ...r, level: 'read' as const }))).rows.map((r) => r.path) : [];
   const listed = listedPaths.length ? { listed: listedPaths } : {};
   if (kind === 'borrowed' && agentId === null) return { kind, grants: [], general, projectGeneral: [...rows.general, ...rows.listed], ...listed, ...scoped };
   const teams = rows.grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;
@@ -2059,6 +2087,41 @@ function parseYamlRenamed(text: string): unknown {
   return doc;
 }
 
+/**
+ * An agent block with its Kortix permissions compared by meaning (AD95): the
+ * old `kortix_permissions` list (or `kortix_cli`) and the permission rules of
+ * its `kortix` set are one permission line, so a save that writes the same
+ * permissions in the other form (the switch's conversion) changes none.
+ * Any other change of either key still does, and so do two things the
+ * meaning alone drops but the runtime reads:
+ * - whether the `kortix` set runs as the agent's rule set
+ *   (`kortixSetRunsAsRuleSet`): an empty set asks by default, a set of
+ *   permission rules only is a list;
+ * - a retired or people-only entry of the list: it grants nothing, but the
+ *   runtime keeps it, so the list is not Off.
+ */
+function withKortixPermissionsByMeaning(block: Record<string, unknown>): Record<string, unknown> {
+  const { kortix_permissions: _list, kortix_cli: _cli, policy_sets: sets, ...rest } = block;
+  const policySets = policySetsWithoutPermissionRules(sets);
+  // No set and a set of permission rules only both run no rule set: only a set that runs as one is marked.
+  const kortixSet = sets && typeof sets === 'object' && !Array.isArray(sets) ? (sets as Record<string, unknown>).kortix : undefined;
+  const list = block.kortix_permissions ?? block.kortix_cli;
+  const kept = Array.isArray(list)
+    ? list
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim())
+        .filter((item) => RETIRED_KORTIX_PERMISSIONS.includes(item) || isHumanOnlyKortixPermission(item))
+        .sort()
+    : [];
+  return {
+    ...rest,
+    ...(policySets === undefined ? {} : { policy_sets: policySets }),
+    ...(kortixSet !== undefined && kortixSetRunsAsRuleSet(kortixSet) ? { kortix_set_runs_as_rule_set: true } : {}),
+    kortix_permissions: agentBlockKortixPermissions(block),
+    ...(kept.length > 0 ? { kortix_permissions_kept: kept } : {}),
+  };
+}
+
 /** {@link agentPermissionLinesChanged} for one reading of the text (`agentBlocksOf`). */
 function linesChanged(before: string | null, after: string | null, read: (text: string) => unknown): boolean {
   const was = agentBlocksOf(before, read);
@@ -2067,9 +2130,10 @@ function linesChanged(before: string | null, after: string | null, read: (text: 
   for (const [name, block] of Object.entries(now)) {
     const old = Object.hasOwn(was, name) ? was[name] : undefined;
     if (!old || typeof old !== 'object' || !block || typeof block !== 'object') return true;
-    for (const key of new Set([...Object.keys(old), ...Object.keys(block)])) {
+    const [a, b] = [withKortixPermissionsByMeaning(old), withKortixPermissionsByMeaning(block)];
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
       if (AGENT_CONTENT_KEYS.has(key) || AGENT_WRITE_KEYS.has(key)) continue;
-      if (canonical((old as Record<string, unknown>)[key]) !== canonical((block as Record<string, unknown>)[key])) return true;
+      if (canonical(a[key]) !== canonical(b[key])) return true;
     }
   }
   return false;

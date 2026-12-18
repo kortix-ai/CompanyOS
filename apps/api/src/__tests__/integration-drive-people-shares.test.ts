@@ -722,6 +722,66 @@ describe('path_access on: /Project is shared like any Files folder (decision AD9
       await operator.dispose();
     }
   });
+
+  test('act-as writes no lasting sharing row: a new top-level folder (its "Can list" seed) answers 403 impersonation_invalid and nothing is made; each sharing writer refuses the operator as its grantor', async () => {
+    const { w, driveId, reader } = await projectFolderWorkspace();
+    const d = on(driveId);
+    const operatorId = crypto.randomUUID();
+    await db.insert(platformUserRoles).values({ accountId: operatorId, role: 'admin' });
+    const operator = await browserSession(operatorId);
+    try {
+      const minted = await app.request('/v1/admin/api/impersonate', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${operator.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ account_id: w.accountId, reason: 'synthetic: act-as mkdir' }),
+      });
+      expect(minted.status).toBe(200);
+      const { grant_id: grantId } = (await minted.json()) as { grant_id: string };
+      const mkdir = (path: string) =>
+        app.request(`/v1/drives/${driveId}/files/mkdir`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${operator.token}`, 'content-type': 'application/json', 'x-kortix-impersonate': grantId },
+          body: JSON.stringify({ path }),
+        });
+      const listRows = async () =>
+        ((await db.execute(sql`
+          select ra.object_id from kortix.role_assignments ra join kortix.roles r on r.role_id = ra.role_id
+           where ra.scope_id = ${w.projectId} and ra.object_type = 'folder' and r.key = 'folder-lister' order by ra.object_id`)) as unknown as Array<{ object_id: string }>).map((r) => r.object_id);
+      const before = await listRows();
+      for (const path of ['/Ops', '/Project']) {
+        const refused = await mkdir(path);
+        expect([path, refused.status, ((await refused.json()) as { code?: string }).code]).toEqual([path, 403, 'impersonation_invalid']);
+      }
+      expect(await listRows()).toEqual(before);
+      expect((await d.list(w.token, '/')).json.entries?.map((e: { path: string }) => e.path) ?? []).not.toContain('/Ops');
+      // A folder inside a folder seeds nothing: it is made under act-as, as any Files write is.
+      expect((await mkdir('/Research/notes')).status).toBe(200);
+      expect(await listRows()).toEqual(before);
+      // The floor under every route: a share, a "Can list" row and a config share named for the operator are refused.
+      const { runWithContext } = await import('../lib/request-context');
+      const { setImpersonationContext } = await import('../shared/impersonation');
+      const { setFolderListRow } = await import('../drives/service');
+      const { setConfigGrant } = await import('../iam/path-access');
+      const drive = (await getDrive(driveId))!;
+      const refusals = await runWithContext('PUT', '/synthetic', async () => {
+        setImpersonationContext({ grantId, targetAccountId: w.accountId, impersonatorUserId: operatorId });
+        const tries = [
+          () => setFolderGrant({ drive, path: '/Research', principal: { type: 'user', id: reader.userId }, level: 'read', grantedBy: operatorId }),
+          () => setFolderListRow(drive, '/Research', { grantedBy: operatorId, source: 'manual' }),
+          () => setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path: '/Config/agents', principal: { type: 'user', id: reader.userId }, level: 'read', source: 'manual', grantedBy: operatorId }),
+        ];
+        const out: number[] = [];
+        for (const t of tries) out.push(await t().then(() => 200, (err: { status?: number }) => err.status ?? 500));
+        // Kortix's own row (no grantor) is not an operator's decision: it lands.
+        out.push(await setFolderListRow(drive, '/Research', { grantedBy: null, source: 'seed' }).then(() => 200, (err: { status?: number }) => err.status ?? 500));
+        return out;
+      });
+      expect(refusals).toEqual([403, 403, 403, 200]);
+      expect((await folderShares(w)).filter((r) => r.by === operatorId)).toEqual([]);
+    } finally {
+      await operator.dispose();
+    }
+  });
 });
 
 describe('path_access off: as before', () => {

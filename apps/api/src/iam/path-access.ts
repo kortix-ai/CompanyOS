@@ -146,7 +146,7 @@ import type { TokenBinding } from '../types';
 import { PROJECT_ACTIONS } from './actions';
 import { actingTokenBinding, type Actor, type Credential } from './actor';
 import { AGENT_DEFAULT_CEILING } from './agent-principal';
-import { assignRole, revokeAssignment, SYSTEM_ACTOR } from './assignments';
+import { assignRole, refuseImpersonatedGrantor, revokeAssignment, SYSTEM_ACTOR } from './assignments';
 import { authorize, type ConfigAudience, configAudienceOf, objectRuleFor, resolvePrincipal, workspaceRoleFor, type ObjectRule, type Verdict } from './authorize';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { findGrantEscalation } from './grant-escalation';
@@ -1667,6 +1667,7 @@ export async function setConfigGrant(input: {
   grantedBy: string | null;
 }): Promise<string> {
   if (input.level === 'list' && input.principal.type !== 'project' && input.principal.type !== 'role') throw new Error('"Can list" is general access only (AD82)');
+  refuseImpersonatedGrantor(input.grantedBy, input.accountId);
   const principalType = storedPrincipalType(input.principal.type);
   const assignment = await assignRole(SYSTEM_ACTOR, input.accountId, {
     principal: { type: principalType, id: input.principal.id },

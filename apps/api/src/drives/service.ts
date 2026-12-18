@@ -27,7 +27,7 @@ import { type SQL, and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, 
 import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
 import { hasAccountSessionOversight } from '../iam/session-oversight';
 import { resolveProjectSandboxRegion } from '../platform/services/sandbox-region';
-import { SYSTEM_ACTOR, assignRole, revokeAssignment, type Writer } from '../iam/assignments';
+import { SYSTEM_ACTOR, assignRole, refuseImpersonatedGrantor, revokeAssignment, type Writer } from '../iam/assignments';
 import { resolvePrincipal } from '../iam/authorize';
 import { config } from '../config';
 import { runAfterCommit } from '../shared/after-commit';
@@ -673,6 +673,7 @@ export async function setFolderGrant(input: {
 }): Promise<string> {
   const { drive } = input;
   if (!drive.projectId) throw new Error('only a project drive has folder grants');
+  refuseImpersonatedGrantor(input.grantedBy, drive.accountId);
   const principalType = storePrincipalType(input.principal.type);
   const assignment = await assignRole(SYSTEM_ACTOR, drive.accountId, {
     principal: { type: principalType, id: input.principal.id },
@@ -790,6 +791,7 @@ export async function listFolderListRows(drive: Pick<DriveRow, 'accountId' | 'pr
  */
 export async function setFolderListRow(drive: DriveRow, path: string, opts: { grantedBy: string | null; source: 'seed' | 'manual' }): Promise<string> {
   if (!drive.projectId) throw new Error('only a project drive has folder grants');
+  refuseImpersonatedGrantor(opts.grantedBy, drive.accountId);
   const assignment = await assignRole(SYSTEM_ACTOR, drive.accountId, {
     principal: { type: 'project', id: drive.projectId },
     roleKey: FOLDER_LIST_ROLE,

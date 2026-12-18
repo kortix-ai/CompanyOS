@@ -1594,7 +1594,7 @@ drivesApp.openapi(
     summary: 'Create a folder',
     description:
       'A new top-level folder needs a project admin; inside a folder, write access to it. A config folder holds files: save one in it instead (400 `config_tree_folder_needs_file`). ' +
-      'With `path_access` on, a new top-level folder made by a person who may manage it starts with general access "Can list" for everyone in the workspace (`general` of `GET access`): they see its names and open nothing until someone shares it. A folder made again by a person who may only write it, or by a session, keeps the general access it has.' +
+      'With `path_access` on, a new top-level folder made by a person who may manage it starts with general access "Can list" for everyone in the workspace (`general` of `GET access`): they see its names and open nothing until someone shares it. A folder made again by a person who may only write it, or by a session, keeps the general access it has. Under an act-as grant such a folder is refused (403 `impersonation_invalid`), as a share is: its "Can list" row would outlive the grant.' +
       CONFIG_TREE_DOC,
     ...auth,
     request: {
@@ -1618,6 +1618,9 @@ drivesApp.openapi(
     // folder again (its marker gone) does not undo a manager's "No access". Decided before the write.
     const lists =
       caller.subject.pathAccess && parentOf(path) === '/' && generalListFolder(path) && !caller.session && !callerKortixSessionId(c) && levelAt(caller, path) === 'manage';
+    // That row outlives an act-as grant, as a share does (the access routes are refused, shared/impersonation.ts):
+    // under act-as no such folder is made, before the write, so no folder lands without the access it starts with.
+    if (lists && getImpersonationContext()) throw impersonationDeniedError();
     await withStorage(() =>
       writeDriveVolume(caller.drive, (volume) =>
         writeVolumeFile(volume, `${path}/${FOLDER_MARKER}`, new Uint8Array(), { overwrite: false }),

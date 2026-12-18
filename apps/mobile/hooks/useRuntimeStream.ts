@@ -28,14 +28,8 @@ export function useRuntimeStream(): void {
         isForeground: () => AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
       }),
     );
-    // The SDK replaces the connection on a retry without reporting a loss:
-    // forget what the old one heard of the computer first.
-    const retry = () => {
-      useStreamHealthStore.getState().dispatch({ type: 'retry' });
-      notifyHostSignal('retry');
-    };
     // The pill's Reconnect.
-    const stopReconnect = health.registerReconnect(retry);
+    const stopReconnect = health.registerReconnect(() => notifyHostSignal('retry'));
     // React Native has no `visibilitychange` or `online` event: report both.
     // The SDK reconnects on `visible` only after a minute of silence, so a
     // longer stay in the background also asks for a fresh connection
@@ -47,10 +41,7 @@ export function useRuntimeStream(): void {
         return;
       }
       if (next !== 'active') return;
-      for (const signal of resumeSignals(backgroundedAtMs, Date.now())) {
-        if (signal === 'retry') retry();
-        else notifyHostSignal(signal);
-      }
+      for (const signal of resumeSignals(backgroundedAtMs, Date.now())) notifyHostSignal(signal);
       backgroundedAtMs = null;
     });
     // The status source notifies only on a change, so `true` is always an

@@ -46,9 +46,6 @@ export type StreamHealthEvent =
   | { type: 'open'; at: number }
   /** A runtime event arrived. */
   | { type: 'runtime-event' }
-  /** The app asked for a fresh connection (Reconnect, back from the
-   *  background): what the old one heard says nothing about the new one. */
-  | { type: 'retry' }
   /** The connection was lost; a retry is scheduled. */
   | { type: 'lost'; at: number; lastEventAt: number | null }
   /** Too many failures in a row: the stream parked. */
@@ -92,8 +89,6 @@ export function reduceStreamHealth(state: StreamHealth, event: StreamHealthEvent
       };
     case 'runtime-event':
       return state.runtimeAnswered ? state : { ...state, runtimeAnswered: true };
-    case 'retry':
-      return state.runtimeAnswered ? { ...state, runtimeAnswered: false } : state;
     case 'lost': {
       // A failed parked probe, or a failure after a 401, stays paused.
       if (state.phase === 'paused') return state;

@@ -101,9 +101,7 @@ describe('reduceStreamHealth', () => {
     expect(reduceStreamHealth(answered, { type: 'runtime-event' })).toBe(answered);
     // A heartbeat reopen of the same connection keeps it.
     expect(reduceStreamHealth(answered, { type: 'open', at: 2_000 }).runtimeAnswered).toBe(true);
-    // A retry replaces the connection; a loss or a pause ends it: each forgets it.
-    expect(reduceStreamHealth(answered, { type: 'retry' }).runtimeAnswered).toBe(false);
-    expect(reduceStreamHealth(connected, { type: 'retry' })).toBe(connected);
+    // A loss or a pause ends the connection, and what it heard with it.
     expect(reduceStreamHealth(answered, { type: 'lost', at: 3_000, lastEventAt: 2_000 }).runtimeAnswered).toBe(false);
     expect(reduceStreamHealth(answered, { type: 'parked', at: 3_000, lastEventAt: 2_000 }).runtimeAnswered).toBe(false);
     expect(reduceStreamHealth(answered, { type: 'auth-failed', at: 3_000, lastEventAt: 2_000 }).runtimeAnswered).toBe(

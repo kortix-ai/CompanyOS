@@ -60,10 +60,6 @@ const signal = createStreamSignalBridge({
   dispatch: (event) => useStreamHealthStore.getState().dispatch(event),
   playCue: () => {},
   isForeground: () => true,
-  defer: (run) => {
-    run();
-    return () => {};
-  },
 });
 /** Any runtime event: one the cues ignore. */
 const runtimeEvent = {
@@ -132,10 +128,16 @@ describe('useSandboxReachability with the live stream', () => {
     await elapse(3_000 + 30_000);
     expect(latest?.connection).toBe('live');
 
-    // Reconnect replaces the connection: what the old one heard no longer counts.
-    await act(async () => useStreamHealthStore.getState().dispatch({ type: 'retry' }));
+    // Reconnect, or the app back from the background: the SDK closes the
+    // stream and opens a fresh one. What the old one heard no longer counts.
+    await act(async () => {
+      signal({ type: 'closed' });
+      signal({ type: 'connecting' });
+      signal({ type: 'open' });
+    });
     await elapse(30_000);
     expect(latest?.connection).toBe('unreachable');
+    expect(pill()).toBe(false);
 
     // The computer answers on the new connection: live at once.
     await act(async () => signal(runtimeEvent));

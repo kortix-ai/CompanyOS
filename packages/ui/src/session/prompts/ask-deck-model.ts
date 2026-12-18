@@ -9,6 +9,11 @@ export const ASK_DECK_TRAY_CLASS = 'bg-card flex w-full flex-col rounded-2xl bor
  */
 export const DECK_KINDS: ReadonlySet<SessionAsk['kind']> = new Set(['question', 'permission', 'access', 'grant']);
 
+/** Whether a Review link's `?id=` names an ask (`question:…`), not a review item. */
+export function isAskLink(id: string | null): boolean {
+  return id !== null && [...DECK_KINDS].some((kind) => id.startsWith(`${kind}:`));
+}
+
 /** The deck's order: oldest first, skipped asks after the rest. Pure; exported for tests. */
 export function deckOrder(
   asks: readonly SessionAsk[],

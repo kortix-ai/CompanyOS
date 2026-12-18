@@ -22017,6 +22017,10 @@
     "askDeck": {
       "label": "O que espera por você",
       "remaining": "{count, plural, one {# espera por você} other {# esperam por você}}",
+      "copyLink": "Copiar link",
+      "unavailableTitle": "Este pedido já não está aberto",
+      "unavailableDescription": "Foi respondido, expirou ou não cabe a você decidir.",
+      "showAll": "Mostrar o que espera por você",
       "yes": "Sim",
       "no": "Não",
       "skip": "Pular",
@@ -26685,6 +26689,9 @@
     "bulletList": "Lista com marcadores",
     "link": "Link",
     "linkPrompt": "URL do link",
+    "openLink": "Abrir link",
+    "editLink": "Editar link",
+    "removeLink": "Remover link",
     "fullScreen": "Tela cheia",
     "exitFullScreen": "Sair da tela cheia",
     "askAgent": "Perguntar ao Kortix",
@@ -30932,6 +30939,22 @@
       "retry": "Tentar novamente",
       "emptyTitle": "Nada para configurar aqui",
       "emptyBody": "Você não pode alterar esta parte do agente."
+    },
+    "myKortix": {
+      "subtitle": "Seu agente pessoal",
+      "title": "My Kortix é o seu próprio agente.",
+      "worksAsYou": "Ele trabalha como você. Pode usar tudo o que você pode usar: suas contas conectadas, arquivos, apps e chaves.",
+      "showsAsYou": "O que ele faz aparece como feito por você.",
+      "personalOnly": "Outras pessoas não podem usá-lo. Crie um Agente separado para compartilhar trabalho.",
+      "whatCanItReach": "O que ele pode acessar?",
+      "aboutTitle": "Como o My Kortix funciona",
+      "reachTitle": "O que ele pode acessar",
+      "reach": {
+        "connectedAccounts": "Contas conectadas",
+        "apps": "Apps",
+        "files": "Arquivos",
+        "keys": "Chaves"
+      }
     }
   },
   "botTasks": {

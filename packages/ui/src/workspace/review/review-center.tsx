@@ -19,6 +19,7 @@ import { useTranslations } from '../../i18n';
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../primitives/collapsible';
 import { Badge } from '../../primitives/badge';
+import { CopyButton } from '../../markdown/copy-button';
 import { Checkbox } from '../../primitives/checkbox';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { CountBadge } from '../../primitives/count-badge';
@@ -113,6 +114,8 @@ import {
   isQuickDecidableApproval,
   resolveBulkOutcome,
 } from './review-actions';
+import { reviewItemLink } from '../../lib/routes';
+import { isAskLink } from '../../session/prompts/ask-deck-model';
 import { reviewArgsSummary } from '../../session/prompts/session-approval-review';
 import { approvalIdentity } from '../../markdown/setup-links/approval-decision';
 import { ConnectorAppMark } from '../../markdown/setup-links/connector-handshake';
@@ -731,7 +734,6 @@ export function ReviewCenter({
   needsYouDeck,
   needsYouRequests,
   sessionAsks = [],
-  onSelectAsk,
   selectedAskId,
   defaultView = 'list',
   deckEnabled = false,
@@ -784,7 +786,8 @@ export function ReviewCenter({
   needsYouRequests?: ReactNode;
   /** Open session asks appear beside review items in the Needs you list. */
   sessionAsks?: readonly SessionAsk[];
-  onSelectAsk?: (id: string) => void;
+  /** The ask the deck shows: its row is highlighted. Opening an ask row puts
+   *  its id in the URL (`?id=question:…`), its shareable Review link. */
   selectedAskId?: string | null;
   /** When provided, the inbox renders real data instead of the mock fixtures. */
   initialItems?: ReviewItem[];
@@ -862,7 +865,6 @@ export function ReviewCenter({
   const segment = segmentProp ?? localSegment;
   const setSegment = onSegmentChange ?? setLocalSegment;
   // The inbox and the Questions filter share one live deck and its undo window.
-  const [inboxAsk, setInboxAsk] = useState(false);
   const [questionsTab, setQuestionsTab] = useState(false);
   const showQuestions = questionsTab && !!needsYouDeck;
   const [kindFilter, setKindFilter] = useState<ReviewKind | 'all'>('all');
@@ -897,6 +899,7 @@ export function ReviewCenter({
   const deferredQuery = useDeferredValue(query);
   const [searchOpen, setSearchOpen] = useState(false);
   const tPane = useTranslations('hardcodedUi.reviewPane');
+  const tApprovalWaiting = useTranslations('hardcodedUi.approvalWaiting');
   const tPage = useTranslations('hardcodedUi.reviewPage');
   // Two panes from `@3xl` (48rem) of the inbox's own width. CSS lays the panes
   // out; this flag only decides where the asks deck mounts, once.
@@ -976,7 +979,6 @@ export function ReviewCenter({
   const listLoaded = !connected || isFetched === true;
   const setSelectedId = useCallback(
     (id: string | null, how?: 'push' | 'replace') => {
-      if (id) setInboxAsk(false);
       setChosen({ id, from: urlId });
       const params = new URLSearchParams(search?.toString() ?? '');
       if (id) params.set('id', id);
@@ -1081,9 +1083,21 @@ export function ReviewCenter({
     else infoToast(tRisk('doneSome', { merged, skipped: skipped.size }));
   };
   // Reviews first; questions when no review waits, until the viewer picks.
-  // With no questions there is no switch: the deck is the reviews.
+  // An ask link (open or gone: the asks deck says when it is gone) opens the
+  // questions, on load and on every new link, over an earlier pick: in the
+  // swipe view its questions stack, else the Questions view (the swipe view's
+  // stack switch exists only there). The viewer can still switch after. With
+  // no questions and no ask link the deck is the reviews.
+  const [tabLink, setTabLink] = useState<string | null>(null);
+  if (idParam !== tabLink) {
+    setTabLink(idParam);
+    if (isAskLink(idParam)) {
+      if (cards) setDeckTab('questions');
+      else setQuestionsTab(true);
+    }
+  }
   const deckTab =
-    sessionAsks.length === 0
+    sessionAsks.length === 0 && !isAskLink(idParam)
       ? 'reviews'
       : (deckTabChoice ?? (visible.length === 0 ? 'questions' : 'reviews'));
   // The deck shows one card at a time: as it runs low, read the next page.
@@ -1780,7 +1794,7 @@ export function ReviewCenter({
   const inlineAsks = groupQuestions ? visibleAsks.filter((ask) => ask.kind !== 'question') : visibleAsks;
 
   const showInboxAsk = segment === 'needs_you' && !selectedId && !!needsYouDeck &&
-    (inboxAsk ? visibleAsks.length > 0 : inlineAsks.length > 0 && visible.length === 0);
+    inlineAsks.length > 0 && visible.length === 0;
   const firstVisibleId = visible[0]?.id ?? null;
   useEffect(() => {
     // Wait for the saved Cards/List choice: Cards opens on the deck, not an item.
@@ -1800,7 +1814,6 @@ export function ReviewCenter({
   const pageView: ReviewPageView = showQuestions ? 'questions' : segment;
   const switchView = (next: ReviewPageView) => {
     if (next === pageView) return;
-    setInboxAsk(false);
     if (panel && next === 'questions') {
       setFacets(NO_FACETS);
       setKindFilter('all');
@@ -2128,12 +2141,7 @@ export function ReviewCenter({
         panel ? 'gap-1.5 py-1.5' : 'py-3',
         !selected && selectedAskId === ask.id && 'bg-active',
       )}
-      onClick={() => {
-        if (!focus && !wide) setQuestionsTab(true);
-        setInboxAsk(true);
-        setSelectedId(null);
-        onSelectAsk?.(ask.id);
-      }}
+      onClick={() => setSelectedId(ask.id)}
     >
       <span className="flex size-8 shrink-0 items-center justify-center">
         <Chats className="text-muted-foreground size-4" />
@@ -2343,6 +2351,8 @@ export function ReviewCenter({
     </div>
   );
 
+  // An approval's shareable Review link: it opens this approval, and grants nothing.
+  const copyLink = selected ? <CopyButton code={reviewItemLink(pathname, selected.id)} label={tApprovalWaiting('copyLink')} size="sm" /> : null;
   // The detail pane: the open item, else (Needs you, wide) what the agents
   // ask of you, else a quiet prompt to pick a row.
   const detail = selected ? (
@@ -2355,6 +2365,7 @@ export function ReviewCenter({
               {focusCards ? <ClosePaneButton onClick={back} part="back" /> : null}
               <ReviewCrumb inSidebar={!!headerTools} viewMenu={viewMenu} title={selected.title} />
               {filterMenu}
+              {copyLink}
               {focusCards ? (
                 <>
                   <span aria-hidden className="bg-border mx-1 hidden h-4 w-px @3xl/inbox:block" />
@@ -2364,7 +2375,8 @@ export function ReviewCenter({
             </header>,
           )
         ) : (
-          <div className="flex h-11 shrink-0 items-center px-4 @3xl/inbox:justify-end">
+          <div className="flex h-11 shrink-0 items-center justify-between px-4 @3xl/inbox:justify-end @3xl/inbox:gap-1">
+            {copyLink}
             <ClosePaneButton onClick={back} />
           </div>
         )}
@@ -2430,8 +2442,7 @@ export function ReviewCenter({
   );
   // Wide inbox, Needs you: the asks deck holds the empty pane. The Review
   // page shows the questions in its one pane at every width.
-  const mountAskDeck = (focus || wide) && !cards && (showQuestions || segment === 'needs_you') && !!needsYouDeck;
-  const deckInPane = mountAskDeck && (showQuestions || showInboxAsk);
+  const deckInPane = (focus || wide) && !cards && (showQuestions || showInboxAsk);
   // The Review page as cards: the deck where the open item would be. It stays
   // mounted (paused, hidden) while a card is open, so a staged verdict keeps
   // its Undo window.
@@ -2862,14 +2873,14 @@ export function ReviewCenter({
                     </header>,
                   )
                 : null}
-              {mountAskDeck && needsYouDeck ? (
+              {deckInPane && needsYouDeck ? (
                 // Not keyed by the open item and kept mounted while one is open
                 // (`paused`, hidden): a staged answer keeps its Undo window.
-                <div className={cn('min-h-0 flex-1 flex-col overflow-y-auto', selected || !deckInPane ? 'hidden' : 'flex')}>
+                <div className={cn('min-h-0 flex-1 flex-col overflow-y-auto', selected ? 'hidden' : 'flex')}>
                   <div className="peer mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center px-6 py-8 empty:hidden">
                     {needsYouDeck({
-                      paused: !!selected || !deckInPane,
-                      visibleAskIds: panel ? (inboxAsk ? visibleAsks : inlineAsks).map((ask) => ask.id) : undefined,
+                      paused: !!selected,
+                      visibleAskIds: panel && segment === 'needs_you' ? inlineAsks.map((ask) => ask.id) : undefined,
                     })}
                   </div>
                   {/* The deck draws nothing in its Undo window after the last card. */}

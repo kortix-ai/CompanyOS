@@ -208,7 +208,7 @@ function DialogBody({
       initial={configQuery.data?.block ?? agentBlockFromScope(agent)}
       mode={agentEditorMode({ canWriteConfig: canWrite && configQuery.data?.editable === true, bot })}
       bot={bot}
-      configError={configQuery.isError ? { retry: () => void configQuery.refetch() } : null}
+      configError={bot.builtin ? null : configQuery.isError ? { retry: () => void configQuery.refetch() } : null}
       location={location}
       onLocationChange={onLocationChange}
       onDirtyChange={onDirtyChange}

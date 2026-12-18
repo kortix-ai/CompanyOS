@@ -191,7 +191,7 @@ export type FeatureFlagKey =
   | 'review_automation'
   /** @deprecated Settings is permanent. Older clients receive true. */
   | 'simple_workspace'
-  /** @deprecated Graduated 2026-12-15 — Review is the workspace home for every project: opening the workspace lands on Review, and Review sits first in the sidebar. The API sends `true` for every project, so `useFeatureFlag(id, 'review_home')` reports `enabled: true`. Removed in the next major. */
+  /** @deprecated Graduated 2026-12-15 — Review sits first in the sidebar for every project. Since 2026-12-18 opening the workspace lands on the workspace home, not Review. The API sends `true` for every project, so `useFeatureFlag(id, 'review_home')` reports `enabled: true`. Removed in the next major. */
   | 'review_home'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';

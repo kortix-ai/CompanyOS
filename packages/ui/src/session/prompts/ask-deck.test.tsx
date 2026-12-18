@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import type { SessionAsk, SessionAskAnswer } from '@kortix/sdk';
-import { afterEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, describe, expect, jest, mock, test } from 'bun:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Window } from 'happy-dom';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -251,6 +251,144 @@ test('selecting an inbox ask opens its card instead of the oldest card', async (
   }
 });
 
+test('an ask card copies the Review link of the ask on show', async () => {
+  asks = [accessAsk, questionAsk];
+  const copied: string[] = [];
+  Object.defineProperty(win.navigator, 'clipboard', {
+    value: { writeText: async (link: string) => void copied.push(link) },
+    configurable: true,
+  });
+  const renderer = await mountDeck({ selectedAskId: questionAsk.id });
+  try {
+    const copy = renderer.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'Copy link');
+    // The button sits in a tooltip trigger, which reads the click's native event.
+    await act(async () => copy.props.onClick({ nativeEvent: new win.MouseEvent('click') }));
+    expect(copied).toEqual([`${win.location.origin}/workspaces/project-1/review?${new URLSearchParams({ id: questionAsk.id })}`]);
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+});
+
+describe('a Review link names one exact ask', () => {
+  const decisionButtons = (renderer: ReactTestRenderer) =>
+    renderer.root.findAllByType('button').map(text).filter((label) => label === 'Allow' || label === 'Deny');
+
+  test('a link to an ask that is gone shows it is unavailable, never another ask', async () => {
+    asks = [accessAsk];
+    const current: { id?: string | null } = {};
+    let cleared = 0;
+    const renderer = await mountDeck({
+      selectedAskId: 'question:already-resolved',
+      onCurrentAskChange: (id) => { current.id = id; },
+      onClearSelection: () => { cleared += 1; },
+    });
+    try {
+      expect(text(renderer.root)).toContain('This request is no longer open');
+      expect(text(renderer.root)).not.toContain('Invoice check');
+      expect(decisionButtons(renderer)).toEqual([]);
+      expect(current.id).toBe(null);
+      const showAll = renderer.root.findAllByType('button').find((node) => text(node) === 'Show what waits on you');
+      if (!showAll) throw new Error('Missing Show what waits on you');
+      await act(async () => showAll.props.onClick());
+      expect(cleared).toBe(1);
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+  });
+
+  test('the linked ask answered elsewhere (gone on a poll) turns unavailable, not into the next ask', async () => {
+    const secondAsk = { ...accessAsk, id: 'access:a2', asked_at: '2026-11-09T11:00:00.000Z', access: { colleague: 'Report check', connectors: [], secrets: [] } } as SessionAsk;
+    asks = [accessAsk, secondAsk];
+    const client = new QueryClient();
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <AskDeck projectId="project-1" selectedAskId="access:a2" />
+      </QueryClientProvider>
+    );
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(tree()); });
+    try {
+      expect(text(renderer.root)).toContain('Report check');
+      asks = [accessAsk];
+      await act(async () => renderer.update(tree()));
+      expect(text(renderer.root)).toContain('This request is no longer open');
+      expect(text(renderer.root)).not.toContain('Invoice check');
+      expect(decisionButtons(renderer)).toEqual([]);
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+  });
+
+  test('deciding the linked ask here moves on to the next card, not to unavailable', async () => {
+    const secondAsk = { ...accessAsk, id: 'access:a2', asked_at: '2026-11-09T11:00:00.000Z', access: { colleague: 'Report check', connectors: [], secrets: [] } } as SessionAsk;
+    asks = [accessAsk, secondAsk];
+    // The host clears the link a beat later; until then the deck still gets the decided id.
+    const renderer = await mountDeck({ selectedAskId: 'access:a2', onClearSelection: () => undefined });
+    try {
+      const allow = renderer.root.findAllByType('button').find((node) => text(node) === 'Allow');
+      if (!allow) throw new Error('Missing Allow');
+      await act(async () => allow.props.onClick());
+      expect(text(renderer.root)).toContain('Invoice check');
+      expect(text(renderer.root)).not.toContain('This request is no longer open');
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+  });
+
+  test('a host that keeps the link after a decision shows the linked ask is no longer open', async () => {
+    const secondAsk = { ...accessAsk, id: 'access:a2', asked_at: '2026-11-09T11:00:00.000Z', access: { colleague: 'Report check', connectors: [], secrets: [] } } as SessionAsk;
+    asks = [accessAsk, secondAsk];
+    // No `onClearSelection`: the link stays on the decided ask.
+    const renderer = await mountDeck({ selectedAskId: 'access:a2' });
+    try {
+      const allow = renderer.root.findAllByType('button').find((node) => text(node) === 'Allow');
+      if (!allow) throw new Error('Missing Allow');
+      await act(async () => allow.props.onClick());
+      expect(text(renderer.root)).toContain('This request is no longer open');
+      expect(decisionButtons(renderer)).toEqual([]);
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+  });
+
+  test('reopening the link of an ask decided here shows it is unavailable, not the next ask', async () => {
+    const secondAsk = { ...accessAsk, id: 'access:a2', asked_at: '2026-11-09T11:00:00.000Z', access: { colleague: 'Report check', connectors: [], secrets: [] } } as SessionAsk;
+    asks = [accessAsk, secondAsk];
+    const client = new QueryClient();
+    const tree = (selectedAskId: string | null) => (
+      <QueryClientProvider client={client}>
+        <AskDeck projectId="project-1" selectedAskId={selectedAskId} onClearSelection={() => undefined} />
+      </QueryClientProvider>
+    );
+    let renderer!: ReactTestRenderer;
+    jest.useFakeTimers();
+    await act(async () => { renderer = create(tree('access:a2')); });
+    try {
+      const allow = renderer.root.findAllByType('button').find((node) => text(node) === 'Allow');
+      if (!allow) throw new Error('Missing Allow');
+      await act(async () => allow.props.onClick());
+      // The Undo window passes: the answer is sent.
+      await act(async () => {
+        jest.advanceTimersByTime(5_000);
+      });
+      expect(sent).toEqual([{ askId: 'access:a2', answer: { decision: 'allow' } }]);
+      // The host cleared the link, then a poll no longer lists the decided ask.
+      await act(async () => renderer.update(tree(null)));
+      asks = [accessAsk];
+      await act(async () => renderer.update(tree(null)));
+      expect(text(renderer.root)).toContain('Invoice check');
+      // The same link, opened again in the same Review page.
+      await act(async () => renderer.update(tree('access:a2')));
+      expect(text(renderer.root)).toContain('This request is no longer open');
+      expect(text(renderer.root)).not.toContain('Invoice check');
+      expect(decisionButtons(renderer)).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+      await act(async () => renderer.unmount());
+    }
+  });
+});
+
 test('a staged answer hides its inbox row until Undo restores it', async () => {
   asks = [accessAsk];
   let hidden: ReadonlySet<string> = new Set();
@@ -289,7 +427,7 @@ test('the inbox highlight follows the default card and Skip', async () => {
   }
 });
 
-test('Review cannot answer a previously selected ask outside the filtered queue', async () => {
+test('a filtered-out Review link cannot substitute another question', async () => {
   asks = [accessAsk, {
     ...accessAsk,
     id: 'access:a2',
@@ -297,7 +435,8 @@ test('Review cannot answer a previously selected ask outside the filtered queue'
   }];
   const renderer = await mountDeck({ selectedAskId: accessAsk.id, visibleAskIds: ['access:a2'] });
   try {
-    expect(text(renderer.root)).toContain('Report check');
+    expect(text(renderer.root)).toContain('This request is no longer open');
+    expect(text(renderer.root)).not.toContain('Report check');
     expect(text(renderer.root)).not.toContain('Invoice check');
   } finally {
     await act(async () => renderer.unmount());

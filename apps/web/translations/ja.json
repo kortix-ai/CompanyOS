@@ -22017,6 +22017,10 @@
     "askDeck": {
       "label": "あなたの対応待ち",
       "remaining": "{count, plural, other {# 件が対応待ち}}",
+      "copyLink": "リンクをコピー",
+      "unavailableTitle": "このリクエストはもう開いていません",
+      "unavailableDescription": "回答済み、期限切れ、またはあなたが判断するものではありません。",
+      "showAll": "あなたを待っているものを表示",
       "yes": "はい",
       "no": "いいえ",
       "skip": "スキップ",
@@ -26685,6 +26689,9 @@
     "bulletList": "箇条書き",
     "link": "リンク",
     "linkPrompt": "リンクURL",
+    "openLink": "リンクを開く",
+    "editLink": "リンクを編集",
+    "removeLink": "リンクを削除",
     "fullScreen": "全画面",
     "exitFullScreen": "全画面を終了",
     "askAgent": "Kortix に聞く",
@@ -30932,6 +30939,22 @@
       "retry": "再試行",
       "emptyTitle": "ここで設定する項目はありません",
       "emptyBody": "エージェントのこの部分は変更できません。"
+    },
+    "myKortix": {
+      "subtitle": "あなた専用のエージェント",
+      "title": "My Kortix はあなた専用のエージェントです。",
+      "worksAsYou": "あなたの代わりに動作します。接続済みアカウント、ファイル、アプリ、キーなど、あなたが使えるすべてを利用できます。",
+      "showsAsYou": "実行した操作はあなたが行ったものとして記録されます。",
+      "personalOnly": "他の人は使えません。作業を共有するには別のエージェントを作成してください。",
+      "whatCanItReach": "アクセスできる対象は？",
+      "aboutTitle": "My Kortix の仕組み",
+      "reachTitle": "アクセスできる対象",
+      "reach": {
+        "connectedAccounts": "接続済みアカウント",
+        "apps": "アプリ",
+        "files": "ファイル",
+        "keys": "キー"
+      }
     }
   },
   "botTasks": {

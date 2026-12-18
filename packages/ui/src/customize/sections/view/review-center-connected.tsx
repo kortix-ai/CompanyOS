@@ -46,7 +46,7 @@ import {
 } from '@kortix/sdk';
 import { clearStartStash, contract, qk, reviewItemsOf, useFeatureFlag, useSessionAsks } from '@kortix/sdk/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useUiRouter, useUiSearchParams } from '../../../providers/ui-provider';
+import { useUiPathname, useUiRouter, useUiSearchParams } from '../../../providers/ui-provider';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   invalidateReviewInbox,
@@ -64,7 +64,7 @@ import {
   isApprovalExpiredError,
   itemDeepLink,
 } from '../../../workspace/review/review-actions';
-import { DECK_KINDS, deckOrder } from '../../../session/prompts/ask-deck-model';
+import { DECK_KINDS, deckOrder, isAskLink } from '../../../session/prompts/ask-deck-model';
 import { ReviewCenter } from '../../../workspace/review/review-center';
 import { readMergeError, isStillMerging } from '../../../files/project/merge-failure';
 import {
@@ -112,12 +112,9 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   // sit beside rows that do wait, so the pane shows "Select an item" instead.
   // Same query as the deck's own: a cache hit, not a second request.
   const asks = useSessionAsks(projectId, { enabled: Boolean(projectId) });
-  const [selectedAskId, setSelectedAskId] = useState<string | null>(null);
   const [currentAskId, setCurrentAskId] = useState<string | null>(null);
   const [hiddenAskIds, setHiddenAskIds] = useState<ReadonlySet<string>>(() => new Set());
   const deckAsks = deckOrder((asks.data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), [], hiddenAskIds);
-  const deckShows =
-    asks.isLoading || asks.isError || (asks.data?.asks ?? []).some((ask) => DECK_KINDS.has(ask.kind));
   const qc = useQueryClient();
   const router = useUiRouter();
   const closeCustomize = useSettingsPanelStore((s) => s.close);
@@ -140,10 +137,25 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   const lowRiskReadyTotal = segment === 'needs_you' ? data?.pages[0]?.low_risk_ready_total : undefined;
   // A link names one item (`?id=cr:…` from a session's change list). It may be
   // in another segment or past the loaded pages: read it by id.
-  const idParam = useUiSearchParams()?.get('id') ?? null;
+  const search = useUiSearchParams();
+  const pathname = useUiPathname();
+  const idParam = search?.get('id') ?? null;
+  // An ask's Review link (`?id=question:…`) opens its card in the deck. An
+  // ask is not a review item: it has no by-id read.
+  const askParam = isAskLink(idParam) ? idParam : null;
+  // A link to an ask shows the deck even when no ask is open: the deck says
+  // the linked one is no longer open instead of showing nothing.
+  const deckShows =
+    Boolean(askParam) || asks.isLoading || asks.isError || (asks.data?.asks ?? []).some((ask) => DECK_KINDS.has(ask.kind));
   const linkedMissing = Boolean(
-    idParam && isFetched && !rows.some((row) => row.review_item_id === idParam),
+    idParam && !askParam && isFetched && !rows.some((row) => row.review_item_id === idParam),
   );
+  // Answered or skipped: the link no longer names the card on show.
+  const clearAskLink = () => {
+    const params = new URLSearchParams(search?.toString() ?? '');
+    params.delete('id');
+    router.replace(params.size > 0 ? `${pathname}?${params}` : pathname, { scroll: false });
+  };
   // An opened connector approval is read by id too, even when it is on the
   // page: that read loads its content once (a legacy row's draft or pull
   // request). The list item shows until it answers, then its detail swaps in.
@@ -469,7 +481,6 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       sessionAsks={deckAsks}
       needsYouRequests={projectId ? <GrantRequestsSection workspaceId={projectId} sessionlessOnly /> : undefined}
       selectedAskId={currentAskId}
-      onSelectAsk={setSelectedAskId}
       needsYouDeck={
         projectId && deckShows
           ? ({ paused, visibleAskIds }) => (
@@ -485,8 +496,8 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
                   visibleAskIds={visibleAskIds}
                   onCurrentAskChange={setCurrentAskId}
                   onHiddenAskIdsChange={setHiddenAskIds}
-                  selectedAskId={selectedAskId}
-                  onClearSelection={() => setSelectedAskId(null)}
+                  selectedAskId={askParam}
+                  onClearSelection={askParam ? clearAskLink : undefined}
                 />
               </Suspense>
             )

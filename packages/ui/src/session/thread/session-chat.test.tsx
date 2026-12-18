@@ -1,11 +1,11 @@
 import { IntlTestProvider } from '../../test-utils/intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, mock, test } from 'bun:test';
-import { createElement, useSyncExternalStore, type ComponentProps } from 'react';
+import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { SidebarProvider } from '../../primitives/sidebar';
-import type { ChangeRequest, CreateSessionPromptInput, SessionPrompt, SessionSentPrompt, SessionTurnOutcome } from '@kortix/sdk';
+import type { ChangeRequest, CreateSessionPromptInput, SessionLogMessage, SessionLogPage, SessionPrompt, SessionSentPrompt, SessionTurnOutcome } from '@kortix/sdk';
 import { defaultUiMessages as enMessages } from '../../i18n';
 import { TestUiHost } from '../../test-utils/ui-host';
 import { sessionAuditKey } from '../panel/session-audit-shared';
@@ -34,26 +34,16 @@ const baseFixtureMessages = [
   },
 ];
 let fixtureMessages: any[] = baseFixtureMessages;
-// The mounted tests stream by swapping `fixtureMessages` and calling `streamMessages`.
-const messageListeners = new Set<() => void>();
-const readFixtureMessages = () => fixtureMessages;
-const useFixtureMessages = () =>
-  useSyncExternalStore(
-    (listener) => { messageListeners.add(listener); return () => messageListeners.delete(listener); },
-    readFixtureMessages,
-    readFixtureMessages,
-  );
-const streamMessages = (next: typeof fixtureMessages) => {
-  fixtureMessages = next;
-  for (const listener of messageListeners) listener();
-};
 const userFixture = (id: string, text: string) => ({
   info: { id, role: 'user', time: { created: 1 } },
   parts: [{ id: `${id}-text`, type: 'text', text }],
 });
 let inboxPrompts: SessionPrompt[] = [];
-/** False: the inbox query has no data yet, so the hook answers `query.data ?? []`, a new array per render. */
-let inboxLoaded = true;
+/** True: the chat reads the real inbox (`useSessionPrompts`: its query cache and control stream). */
+let realInbox = false;
+// Kept before `mock.module` below rewrites the namespace in place.
+const realUseSessionPrompts = realSdk.useSessionPrompts;
+let runtimeSession: { data: { id: string; directory?: string }; isFetched: boolean } = { data: { id: 'session-fixture' }, isFetched: true };
 let enqueuePrompt = async (_input: CreateSessionPromptInput): Promise<unknown> => undefined;
 let readInboxPrompts = async (): Promise<{ prompts: SessionPrompt[]; sent?: SessionSentPrompt[] }> => ({ prompts: [] });
 const rootSdk = await import('@kortix/sdk');
@@ -78,9 +68,9 @@ const RUNTIME_PROVIDERS = { data: [], isLoading: false };
 mock.module('@kortix/sdk/react', () => ({
   ...realSdk,
   useSessionTurnOutcome: () => persistedOutcome,
-  useSessionMessages: () => useFixtureMessages(),
+  useSessionMessages: () => fixtureMessages,
   useSessionSync: () => ({
-    messages: useFixtureMessages(),
+    messages: fixtureMessages,
     freshness: 'fresh',
     isLoading: false,
     hasOlder: false,
@@ -88,7 +78,7 @@ mock.module('@kortix/sdk/react', () => ({
     loadOlder: async () => {},
   }),
   useRuntimeReady: () => true,
-  useRuntimeSession: () => ({ data: { id: 'session-fixture' }, isFetched: true }),
+  useRuntimeSession: () => runtimeSession,
   useRuntimeAgents: (opts?: { directory?: string; projectId?: string | null }) => {
     runtimeAgentsArgs = opts;
     return RUNTIME_AGENTS;
@@ -100,7 +90,10 @@ mock.module('@kortix/sdk/react', () => ({
   useRuntimeSessions: () => ({ data: [] }),
   useRuntimeConfig: () => ({ data: {} }),
   useProjectConfig: () => ({}),
-  useSessionPrompts: () => ({ prompts: inboxLoaded ? inboxPrompts : [], refetch: async () => {}, enqueue: (input: CreateSessionPromptInput) => enqueuePrompt(input) }),
+  useSessionPrompts: (projectId?: string, sessionId?: string) =>
+    realInbox
+      ? realUseSessionPrompts(projectId, sessionId)
+      : { prompts: inboxPrompts, refetch: async () => {}, enqueue: (input: CreateSessionPromptInput) => enqueuePrompt(input) },
   useSessionMessageAuthors: () => ({ data: undefined }),
   useFeatureFlag: () => ({ enabled: true, isLoading: false }),
   useSessionWorking: () => ({
@@ -1131,28 +1124,50 @@ test.each([
 // While the trailing answer streams, the settled turns above it must not
 // render again: each frame used to hand `SettledTurnsList` a new empty prompt
 // lookup and a new retry sender, so every historical row reconciled per frame.
+// The transcript is a native v2 session log in the sync store, streamed with
+// `log.*` frames, and the inbox is the real `useSessionPrompts`: its query
+// cache, its `GET …/prompts` read and its control stream's queue frames.
 describe('SessionChat settled turns while the answer streams', () => {
+  const LOG = 'project-session-fixture';
+  const THREAD = 'ses_runtime_fixture';
+  const PROMPTS_KEY = realSdk.qk.project.sessionPrompts('project-fixture', LOG);
   const HISTORY = ['h1', 'h2', 'h3'];
+  const at = (seq: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seq)).toISOString();
+  const logMessage = (message_id: string, seq: number, role: 'user' | 'assistant', text: string, status: 'streaming' | 'complete' = 'complete'): SessionLogMessage => ({
+    schema: sdk.SESSION_LOG_SCHEMA, v: sdk.SESSION_LOG_MINOR, message_id, thread_id: THREAD, seq, role, kind: 'turn', status, in_context: true,
+    agent: 'build', model: role === 'assistant' ? { provider: 'mock', model: 'mock-model' } : null, usage: null,
+    finish: role === 'assistant' && status === 'complete' ? 'stop' : null, error: null,
+    created_at: at(seq), completed_at: status === 'complete' ? at(seq) : null,
+    producer: { harness: 'pi', harness_version: '0', adapter_version: '0' },
+    blocks: [{ type: 'text', id: 'b0', text }],
+  });
   const settledHistory = HISTORY.flatMap((id, i) => [
-    { info: { id: `user-${id}`, role: 'user', time: { created: 10 + i * 2 } }, parts: [{ id: `user-${id}-text`, type: 'text', text: `synthetic question ${id}` }] },
-    {
-      info: { id: `assistant-${id}`, role: 'assistant', parentID: `user-${id}`, agent: 'build', time: { created: 11 + i * 2, completed: 11 + i * 2 } },
-      parts: [{ id: `assistant-${id}-text`, type: 'text', text: `synthetic answer ${id}` }],
-    },
+    logMessage(`user-${id}`, i * 2 + 1, 'user', `synthetic question ${id}`),
+    logMessage(`assistant-${id}`, i * 2 + 2, 'assistant', `synthetic answer ${id}`),
   ]);
-  const trailingUser = { info: { id: 'user-fixture', role: 'user', time: { created: 100 } }, parts: [{ id: 'user-fixture-text', type: 'text', text: 'synthetic live question' }] };
-  /** The transcript after `words` streamed words of the trailing answer; the history keeps its objects, as the store does. */
-  const streamedTranscript = (words: number, completed?: number) => [
-    ...settledHistory,
-    trailingUser,
-    {
-      info: { id: 'assistant-live', role: 'assistant', parentID: 'user-fixture', agent: 'build', time: completed ? { created: 101, completed } : { created: 101 } },
-      parts: [{ id: 'assistant-live-text', type: 'text', text: Array.from({ length: words }, (_, i) => `word${i + 1}`).join(' ') }],
-    },
-  ];
+  const head = { schema: sdk.SESSION_LOG_SCHEMA, v: sdk.SESSION_LOG_MINOR };
+  const page: SessionLogPage = {
+    generation: 1,
+    session: { ...head, title: null, created_at: at(0), restore_grade: 'native', harness: { current: 'pi', history: [] }, selection: { agent: null, model: null }, todos: [], pending: { questions: [], permissions: [] } },
+    threads: [{ ...head, thread_id: THREAD, parent_thread_id: null, spawned_by: null, agent: 'build', title: null, created_at: at(0) }],
+    thread_id: THREAD,
+    messages: [...settledHistory, logMessage('user-fixture', 7, 'user', 'synthetic live question'), logMessage('assistant-live', 8, 'assistant', 'word1', 'streaming')],
+    has_more: false,
+  };
   const settledRenders = () => HISTORY.map((id) => rowRenders.get(`user-${id}`) ?? 0);
+  /** An inbox row the drain re-minted: the bubble painted as `user-h2` waits under `m-reminted`, with its file. */
+  const remintedRow = (state: SessionPrompt['state'], filename: string): SessionPrompt => ({
+    prompt_id: 'reminted', client_message_id: 'c-reminted', message_id: 'm-reminted', wire_message_id: 'user-h2',
+    text: 'synthetic question h2', full_text: 'synthetic question h2', state, placement: 'transcript', reason: null,
+    attempts: 0, last_error: null, attachments: [{ filename, mime: 'text/plain' }],
+    created_at: at(0), available_at: at(0),
+  });
 
-  async function mountStreaming() {
+  /**
+   * `inbox`: the rows the cache already holds and `GET …/prompts` answers, or
+   * `'unanswered'`: no cached read, and the read never answers.
+   */
+  async function mountStreaming(inbox: SessionPrompt[] | 'unanswered') {
     const { Window } = await import('happy-dom');
     const browser = new Window();
     Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
@@ -1162,35 +1177,88 @@ describe('SessionChat settled turns while the answer streams', () => {
     }
     const { act, create } = await import('react-test-renderer');
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-    busy = true;
-    fixtureMessages = streamedTranscript(1);
-    const client = new QueryClient();
-    let mounted: ReturnType<typeof create> | undefined;
-    await act(async () => {
-      mounted = create(<QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>);
-    });
-    rowRenders.clear();
-    return {
-      /** Streams `frames` more words of the trailing answer, one commit each. */
-      stream: async (frames: number, from = 2) => {
-        for (let words = from; words < from + frames; words++) {
-          await act(async () => { streamMessages(streamedTranscript(words)); });
+    const originalFetch = globalThis.fetch;
+    const posted: Array<{ client_message_id?: string; parts?: unknown; overrides?: { directory?: string } }> = [];
+    globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method !== 'POST' || !new URL(request.url).pathname.endsWith('/prompts')) return new Response(null, { status: 404 });
+      const body = await request.json();
+      posted.push(body);
+      return Response.json({ ...remintedRow('queued', 'none'), prompt_id: 'posted', client_message_id: body.client_message_id, message_id: body.message_id, wire_message_id: body.message_id, attachments: [] });
+    }, { preconnect: originalFetch.preconnect });
+    // `GET …/prompts`: the hook lists through `listSessionPrompts`, which this file routes to `readInboxPrompts`.
+    readInboxPrompts = inbox === 'unanswered' ? () => new Promise(() => {}) : async () => ({ prompts: inbox });
+    // The control stream: `queue` pushes a `kortix.control.queue` frame.
+    const frames: Array<Record<string, unknown>> = [];
+    let wake = () => {};
+    const push = (frame: Record<string, unknown>) => { frames.push(frame); wake(); };
+    configureKortix({
+      backendUrl: 'http://synthetic.local/v1',
+      getToken: async () => 'synthetic-token',
+      eventStreamTransport: async function* (request) {
+        let open = true;
+        request.signal.addEventListener('abort', () => { open = false; wake(); });
+        while (open) {
+          if (frames.length === 0) await new Promise<void>((resolve) => (wake = resolve));
+          const frame = frames.shift();
+          if (frame) yield { data: JSON.stringify(frame) };
         }
       },
-      /** Ends the trailing turn with `words` words. */
-      settle: async (words: number) => {
+    });
+    realInbox = true;
+    busy = true;
+    fixtureMessages = [];
+    const store = realSdk.useSessionStateStore.getState();
+    // Earlier tests leave their optimistic sends in the store: start from a clean one.
+    store.reset();
+    store.applySessionLogPage(LOG, page);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    if (inbox !== 'unanswered') client.setQueryData(PROMPTS_KEY, inbox);
+    let mounted: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      mounted = create(<QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId={THREAD} projectId="project-fixture" projectSessionId={LOG} /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>);
+    });
+    let cseq = 0;
+    await act(async () => { push({ type: 'kortix.stream.hello', channel: 'stream' }); });
+    // A frame within the 50 ms transcript pace would join the next one: wait it out.
+    const nextFrame = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+    await nextFrame();
+    rowRenders.clear();
+    let seq = 1;
+    return {
+      posted,
+      /** Streams `frames` more words of the trailing answer, one `log.block.delta` and one commit each. */
+      stream: async (count: number) => {
+        for (let i = 0; i < count; i++) {
+          seq += 1;
+          await act(async () => store.applySessionLogEvent(LOG, { type: 'log.block.delta', properties: { thread_id: THREAD, message_id: 'assistant-live', block_id: 'b0', delta: ` word${seq}` } }));
+          await nextFrame();
+        }
+      },
+      /** The inbox changes on the server: a queue frame on the control stream. */
+      queue: async (prompts: SessionPrompt[]) => {
+        cseq += 1;
+        await act(async () => push({ channel: 'control', cepoch: 'capi_fixture', cseq, type: 'kortix.control.queue', at: 1, payload: { known: true, prompts, held: false, observed_at: at(10 + cseq) } }));
+        await nextFrame();
+      },
+      /** The trailing turn ends: its final record replaces the streaming one. */
+      settle: async () => {
         busy = false;
-        await act(async () => { streamMessages(streamedTranscript(words, 102)); });
+        const text = Array.from({ length: seq }, (_, i) => `word${i + 1}`).join(' ');
+        await act(async () => store.applySessionLogEvent(LOG, { type: 'log.message', properties: { rev: 1, message: logMessage('assistant-live', 8, 'assistant', text) } }));
+        await nextFrame();
       },
       text: () => JSON.stringify(mounted?.toJSON()),
       act,
       unmount: async () => {
         await act(async () => mounted?.unmount());
         client.clear();
+        store.dropSessionLog(LOG);
+        globalThis.fetch = originalFetch;
+        readInboxPrompts = async () => ({ prompts: [] });
+        realInbox = false;
         busy = false;
-        inboxLoaded = true;
-        inboxPrompts = [];
-        enqueuePrompt = async () => undefined;
+        runtimeSession = { data: { id: 'session-fixture' }, isFetched: true };
         fixtureMessages = baseFixtureMessages;
         rowRenders.clear();
         lastRowProps.clear();
@@ -1199,11 +1267,10 @@ describe('SessionChat settled turns while the answer streams', () => {
   }
 
   test.each([
-    { inbox: 'an already-read empty inbox', loaded: true },
-    { inbox: 'an inbox that has not answered yet', loaded: false },
-  ])('with $inbox, streaming renders no settled row again', async ({ loaded }) => {
-    inboxLoaded = loaded;
-    const chat = await mountStreaming();
+    { inbox: 'an already-read empty inbox', rows: [] as SessionPrompt[] },
+    { inbox: 'an inbox whose read has not answered', rows: 'unanswered' as const },
+  ])('with $inbox, streaming renders no settled row again', async ({ rows }) => {
+    const chat = await mountStreaming(rows);
     try {
       await chat.stream(8);
       expect(settledRenders()).toEqual([0, 0, 0]);
@@ -1211,8 +1278,8 @@ describe('SessionChat settled turns while the answer streams', () => {
       expect(rowRenders.get('user-fixture')).toBeGreaterThanOrEqual(8);
       expect(JSON.stringify(lastRowProps.get('user-fixture')?.turn)).toContain('word9');
       // The turn ends: the whole reply and every settled answer are on screen.
-      await chat.settle(9);
-      expect(chat.text()).toContain('word9');
+      await chat.settle();
+      for (let i = 1; i <= 9; i++) expect(chat.text()).toContain(`word${i}`);
       for (const id of HISTORY) expect(chat.text()).toContain(`synthetic answer ${id}`);
     } finally {
       await chat.unmount();
@@ -1220,22 +1287,13 @@ describe('SessionChat settled turns while the answer streams', () => {
   });
 
   test('a re-minted inbox row still updates the attachment of its settled bubble', async () => {
-    // The drain re-minted the prompt: the bubble painted as `user-h2` waits
-    // under `message_id` `m-reminted`, and the row carries its file.
-    const row = (state: SessionPrompt['state'], filename: string): SessionPrompt => ({
-      prompt_id: 'reminted', client_message_id: 'c-reminted', message_id: 'm-reminted', wire_message_id: 'user-h2',
-      text: 'synthetic question h2', full_text: 'synthetic question h2', state, placement: 'transcript', reason: null,
-      attempts: 0, last_error: null, attachments: [{ filename, mime: 'text/plain' }],
-      created_at: '2026-01-01T00:00:00.000Z', available_at: '2026-01-01T00:00:00.000Z',
-    });
-    inboxPrompts = [row('queued', 'synthetic-notes.txt')];
-    const chat = await mountStreaming();
+    const chat = await mountStreaming([remintedRow('queued', 'synthetic-notes.txt')]);
     try {
       await chat.stream(2);
       expect(lastRowProps.get('user-h2')?.pendingAttachments).toEqual([{ filename: 'synthetic-notes.txt', mime: 'text/plain' }]);
       // The inbox moves on mid-stream: the settled bubble reads the new row.
-      inboxPrompts = [row('delivering', 'synthetic-notes-v2.txt')];
-      await chat.stream(1, 4);
+      await chat.queue([remintedRow('delivering', 'synthetic-notes-v2.txt')]);
+      await chat.stream(1);
       expect(lastRowProps.get('user-h2')?.pendingAttachments).toEqual([{ filename: 'synthetic-notes-v2.txt', mime: 'text/plain' }]);
       expect(chat.text()).toContain('synthetic-notes-v2.txt');
     } finally {
@@ -1243,35 +1301,36 @@ describe('SessionChat settled turns while the answer streams', () => {
     }
   });
 
-  test('Retry on a retained failed send, from a row painted before the stream, sends once for this session', async () => {
+  test('Retry on a retained failed send, from a row painted before the stream, sends once with the latest session state', async () => {
     const { useHeldSendFailureStore } = await import('../composer/stores/session-composer-handoff-store');
     const { captureAttachmentSubmission } = await import('../composer/attachment-submission');
     const controller = { attachments: [], reclaim: () => {}, submit: () => {}, retry: () => {}, forget: () => {}, whenReady: async () => [] };
     const submission = captureAttachmentSubmission([], controller);
     if (!submission) throw new Error('no attachment submission');
-    const sent: CreateSessionPromptInput[] = [];
-    enqueuePrompt = async (input) => { sent.push(input); return { state: 'pending' }; };
-    const chat = await mountStreaming();
+    runtimeSession = { data: { id: 'session-fixture', directory: '/synthetic/before' }, isFetched: true };
+    const chat = await mountStreaming([]);
     try {
       await chat.act(async () => {
-        useHeldSendFailureStore.getState().setHeldSendFailure('ses_runtime_fixture', 'user-h1', {
+        useHeldSendFailureStore.getState().setHeldSendFailure(THREAD, 'user-h1', {
           message: 'synthetic upload failure',
-          send: {
-            text: 'synthetic question h1',
-            attachments: submission,
-            overrides: { clientMessageId: 'c-held-h1' },
-          },
+          send: { text: 'synthetic question h1', attachments: submission, overrides: { clientMessageId: 'c-held-h1' } },
         });
       });
       const painted = lastRowProps.get('user-h1');
       rowRenders.clear();
-      await chat.stream(4, 3);
+      // The sender's input changes after the row painted: the runtime session moved.
+      runtimeSession = { data: { id: 'session-fixture', directory: '/synthetic/after' }, isFetched: true };
+      await chat.stream(4);
       expect(settledRenders()).toEqual([0, 0, 0]);
       await chat.act(async () => { painted?.uploadStatus?.onRetry?.(); });
-      for (let i = 0; i < 50 && sent.length === 0; i++) await chat.act(async () => { await new Promise((resolve) => setTimeout(resolve, 1)); });
-      expect(sent).toHaveLength(1);
-      expect({ parts: sent[0]?.parts, clientMessageId: sent[0]?.clientMessageId }).toEqual({ parts: [{ type: 'text', text: 'synthetic question h1' }], clientMessageId: 'c-held-h1' });
-      expect(useHeldSendFailureStore.getState().failuresBySession.ses_runtime_fixture?.['user-h1']).toBeUndefined();
+      for (let i = 0; i < 50 && chat.posted.length === 0; i++) await chat.act(async () => { await new Promise((resolve) => setTimeout(resolve, 1)); });
+      expect(chat.posted).toHaveLength(1);
+      expect({ parts: chat.posted[0]?.parts, clientMessageId: chat.posted[0]?.client_message_id, directory: chat.posted[0]?.overrides?.directory }).toEqual({
+        parts: [{ type: 'text', text: 'synthetic question h1' }],
+        clientMessageId: 'c-held-h1',
+        directory: '/synthetic/after',
+      });
+      expect(useHeldSendFailureStore.getState().failuresBySession[THREAD]?.['user-h1']).toBeUndefined();
     } finally {
       await chat.unmount();
     }

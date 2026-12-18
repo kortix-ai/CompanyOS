@@ -13500,7 +13500,10 @@ const catalog = {
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Triggers",
+      "connectors": "Connectors"
     },
     "panel": {
       "label": "{name} details",

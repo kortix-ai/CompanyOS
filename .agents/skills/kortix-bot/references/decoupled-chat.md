@@ -121,7 +121,10 @@ work. The thread router (`thread-router.ts`, `routeThread`) reads the message. I
   2. A thread is about the message's subject (≥ 0.5): that thread, also when the message stands by itself
      (`routerSubjectThread`). Of several, the newest within 0.15 of the likeliest. A person's questions on
      one subject share one session. The thread's state does not count: not started, starting, at work, or
-     idle with its box stopped (the delivery starts the box again).
+     idle with its box stopped (the delivery starts the box again). A subject is as wide as a topic
+     (`SUBJECT_CRITERIA`): a second question about one game, one language or one product is about the
+     thread's subject, also when it shares only the topic's name with it. 2026-12-18: read as narrowly as
+     one question, the same wording gave a second question on a topic 0.02 to 0.18, and it opened a thread.
   3. Continues ≥ 0.5 with no clear pick: the time rules.
   4. A light message (≥ 0.7) about no thread reuses the newest thread where the time rules would start one.
      Light means social only: a greeting, thanks, an acknowledgement, small talk, or a question about the chat,

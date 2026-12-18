@@ -24,7 +24,7 @@ import { ProjectManifestIssuesAlert } from './footer/project-manifest-issues-ale
 import { ProjectSandboxAlert } from './footer/project-sandbox-alert';
 import { ProjectRepositoryDisconnectedAlert } from '../repository-disconnected';
 import { NewAgentModalProvider } from './new-agent-modal-provider';
-import { ProjectBotNavItems, ProjectNavItem, ProjectNavItems } from './project-nav-items';
+import { ProjectBotNavItems, ProjectNavItems } from './project-nav-items';
 import { ProjectBotsNavItem } from './footer/project-bots-nav';
 import { botIdForAgentChat, chatSidebarLayout } from '../bots/bot-nav-model';
 import { CustomizeSidebarModal } from './customize-sidebar-modal';
@@ -42,8 +42,8 @@ import { useIsMobile } from '../../internal/hooks';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
 import { useBillingAccountId } from '../../internal/stores/billing-account-context';
+import { useSettingsPanelStore } from '../../internal/stores/settings-panel-store';
 import { useFeatureFlag } from '@kortix/sdk/react';
-import { useAppsModalStore } from '../../internal/stores/apps-modal-store';
 import {
   ArrowUpRightIcon,
   GitPullRequestIcon,
@@ -72,9 +72,6 @@ const ComputerConnectModal = lazy(() =>
 const ConnectMcpModal = lazy(() =>
   import('../../internal/layout/connect-mcp-modal').then((m) => ({ default: m.ConnectMcpModal })),
 );
-const AppsModal = lazy(() =>
-  import('../../internal/apps-and-extensions/apps-modal').then((m) => ({ default: m.AppsModal })),
-);
 const SpaceFormModal = lazy(() =>
   import('../session-spaces/space-form-modal').then((m) => ({ default: m.SpaceFormModal })),
 );
@@ -96,9 +93,8 @@ const modSymbol = isMac ? '⌘' : 'Ctrl';
 const CENTERED_COMPOSER_ROUTE = /\/workspaces\/[^/]+(?:\/setup|\/sessions\/[^/]+(?:\/.*)?|\/bot(?:\/[^/]+)?)?\/?$/;
 /** Workspace pages whose composer runs to the right edge: chat, DMs, channels, Spaces. */
 const FULL_COMPOSER_ROUTE = /\/workspaces\/[^/]+\/(?:c|chat|dm|spaces)(?:\/.*)?$/;
-/** Workspace settings (`/workspaces/<id>/admin/…`): pages with a Save bar. */
 
-const openAppsModalFromSidebar = () => useAppsModalStore.getState().setOpen(true);
+const openChromeSettings = () => useSettingsPanelStore.getState().openSettings('chrome');
 
 const FloatingPromoCards = memo(function FloatingPromoCards({
   projectId,
@@ -114,14 +110,14 @@ const FloatingPromoCards = memo(function FloatingPromoCards({
   onOpenDownloadApp?: () => void;
 }) {
   const pathname = useUiPathname();
-  // No promo cards over any settings page: `/admin/*`, and `/settings/*` (it redirects away when `simple_workspace` is off).
-  if (isWorkspaceSettingsPath(pathname, true)) return null;
+  // No promo cards over any settings page: `/admin/*`, and `/settings/*`.
+  if (isWorkspaceSettingsPath(pathname)) return null;
   return (
     <ProjectPromoCards
       projectId={projectId}
       onOpenMcp={onOpenMcp}
       onOpenComputer={onOpenComputer}
-      onOpenChrome={chrome ? openAppsModalFromSidebar : undefined}
+      onOpenChrome={chrome ? openChromeSettings : undefined}
       onOpenDownloadApp={onOpenDownloadApp}
       variant="floating"
       composer={
@@ -165,7 +161,7 @@ const ProjectSidebarConnectRows = memo(function ProjectSidebarConnectRows({
               projectId={projectId}
               onOpenMcp={onOpenMcp}
               onOpenComputer={onOpenComputer}
-              onOpenChrome={chrome ? openAppsModalFromSidebar : undefined}
+              onOpenChrome={chrome ? openChromeSettings : undefined}
               onOpenDownloadApp={onOpenDownloadApp}
             />
           ) : null}
@@ -259,8 +255,7 @@ export function ProjectSidebar({
    */
   help?: ReactNode;
   /**
-   * Opens the host's download surface (the Kortix web app: Apps and
-   * extensions). Without it, the promo cards have no desktop or phone app slide.
+   * Opens the host's download surface. Without it, the promo cards have no desktop or phone app slide.
    */
   onOpenDownloadApp?: () => void;
   /**
@@ -348,11 +343,6 @@ export function ProjectSidebar({
           />
         </Suspense>
       ) : null}
-      <LazyAppsModalHost
-        chrome={chrome}
-        onOpenComputer={openComputerConnect}
-        onOpenMcp={openConnectMcp}
-      />
       {connectMcpMounted ? (
         <Suspense fallback={null}>
           <ConnectMcpModal open={connectMcpOpen} onOpenChange={setConnectMcpOpen} />
@@ -400,10 +390,9 @@ function StandardProjectSidebar({
   const handleDrilledNavigate = useCallback(() => {
     if (isMobile) setOpenMobile(false);
   }, [isMobile, setOpenMobile]);
-  // One settings page (`simple_workspace`): a gear before Help opens it, and
+  // One settings page: a gear before Help opens it, and
   // the Customize row is gone.
-  const simple = useFeatureFlag(projectId, 'simple_workspace').enabled;
-  const gear = simple ? <SidebarSettingsButton projectId={projectId} onNavigate={handleDrilledNavigate} /> : null;
+  const gear = <SidebarSettingsButton projectId={projectId} onNavigate={handleDrilledNavigate} />;
 
   const newSession = useNewProjectSession(projectId);
   const creatingSession = useIsCreatingProjectSession(projectId);
@@ -621,20 +610,7 @@ function StandardProjectSidebar({
             </SidebarMenu>
           </SidebarGroup>
 
-          {spaces ? (
-            <>
-              <SidebarSpaces projectId={projectId} />
-              {/* Customize is the one row the tabs leave out: last, above the status rows.
-                  With `simple_workspace` the footer's gear replaces it. */}
-              {simple ? null : (
-                <SidebarGroup className="mt-auto py-0 pt-2">
-                  <SidebarMenu>
-                    <ProjectNavItem id="customize" projectId={projectId} />
-                  </SidebarMenu>
-                </SidebarGroup>
-              )}
-            </>
-          ) : null}
+          {spaces ? <SidebarSpaces projectId={projectId} /> : null}
 
           {kortixBot && !spaces ? (
             // Many Agents scroll in their own block: the session list below keeps at least 40% of the column.
@@ -767,8 +743,7 @@ function RailedProjectSidebar({
   const sessionsGroupRef = useRef<HTMLDivElement>(null);
   const railPlace = useRailPlace(projectId);
   const [peekPlace, setPeekPlace] = useState<RailPlace | null>(null);
-  const simple = useFeatureFlag(projectId, 'simple_workspace').enabled;
-  const settingsOpen = isWorkspaceSettingsPath(pathname, simple);
+  const settingsOpen = isWorkspaceSettingsPath(pathname);
   const [peekSection, setPeekSection] = useState<'home' | 'spaces' | 'customize' | RailPanelPage>('home');
   const preview = useRailPreview(isExpanded);
   const peeking = isExpanded ? preview.on : peek;
@@ -1107,30 +1082,6 @@ function RailedProjectSidebar({
         </Suspense>
       ) : null}
     </>
-  );
-}
-
-function LazyAppsModalHost({
-  chrome,
-  onOpenComputer,
-  onOpenMcp,
-}: {
-  chrome: boolean;
-  onOpenComputer: () => void;
-  onOpenMcp: () => void;
-}) {
-  const open = useAppsModalStore((s) => s.open);
-  const [everOpened, setEverOpened] = useState(open);
-  if (open && !everOpened) setEverOpened(true);
-  if (!everOpened) return null;
-  return (
-    <Suspense fallback={null}>
-      <AppsModal
-        chrome={chrome}
-        onOpenComputer={onOpenComputer}
-        onOpenMcp={onOpenMcp}
-      />
-    </Suspense>
   );
 }
 

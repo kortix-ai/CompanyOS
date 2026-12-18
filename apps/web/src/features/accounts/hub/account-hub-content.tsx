@@ -188,11 +188,11 @@ export function AccountHubContent({
   /** Drawn under a project pane in the same section: no title, no account name. */
   companion?: boolean;
   /**
-   * One part of the tab on a settings page of its own (`simple_workspace`):
+   * One part of the tab on a settings page of its own:
    * API keys' OAuth apps, Members' workspace picker.
    */
   part?: AccountPanePart;
-  /** The settings page (`simple_workspace`): leave out the parts that have a page of their own. */
+  /** The settings page: leave out the parts that have a page of their own. */
   split?: boolean;
   /** The section label, when the pane stands alone in a section a project pane would lead. */
   title?: string;
@@ -350,7 +350,7 @@ export function AccountHubContent({
                 description: tCosts('planDescriptionAll'),
               }
           : localizedAccountPaneMeta(tI18nComplete)[activeSection];
-  // The settings page (`simple_workspace`) draws a page's tabs under the
+  // The settings page draws a page's tabs under the
   // title: People's Members, Groups and Roles carry no subtitle there, so the
   // toolbar sits at one height on all three tabs; Identity carries none.
   const tabWithoutSubtitle =
@@ -561,7 +561,7 @@ export function AccountHubContent({
             ? // The rail's rule for the Workspaces row (an account that names no workspace), so the page is never empty.
               account.workspace_id === null || account.project_count > 1
             : !split && account.project_count > 1) ? (
-            // The settings page (`simple_workspace`) gives the picker a page of its
+            // The settings page gives the picker a page of its
             // own (Workspaces): the page header names it, so the picker draws none.
             <div className={part === 'workspaces' ? undefined : 'mt-10'}>
               <WorkspaceAccessSection
@@ -670,7 +670,7 @@ export function AccountHubContent({
               (`can_manage_principals`). A person's personal keys (bound to no
               workspace) stay in Preferences › Personal keys. */}
           {activeSection === 'tokens' && sectionVisible.tokens && part === 'oauth' ? (
-            // OAuth apps as a tab of Keys and secrets (`simple_workspace`): the page header names them.
+            // OAuth apps as a tab of Keys and secrets: the page header names them.
             canCreateToken === true ? <OAuthAppsCard accountId={account.account_id} canManage heading={false} /> : null
           ) : null}
           {activeSection === 'tokens' && sectionVisible.tokens && part !== 'oauth' ? (

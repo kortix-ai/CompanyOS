@@ -43,17 +43,15 @@ export const NETWORK_POLICY_PLATINUM_ONLY_MESSAGE =
   `${NETWORK_POLICY_PREFIX}This agent's environment restricts its network, which only Platinum enforces, and this session's sandbox provider is not Platinum, so it did not start. ` +
   'Switch the sandbox provider to Platinum, or remove `network` from the environment.';
 
-/** `compile-agent-config.ts`: the session's agent is missing from, or off in, the workspace's kortix.yaml. */
-const DROPPED_AGENT_PATTERN = /^Agent ".+" is (?:not declared|off)\b/;
-const DROPPED_AGENT_ADVICE =
-  "The workspace's kortix.yaml no longer runs this session's agent, and the session could not move to a default agent. " +
-  'Declare the agent again, set a default agent you may run, or start a new session.';
-
 export const SANDBOX_PROVIDER_CAPACITY_MESSAGE =
   'The sandbox provider is at capacity right now. Try again in a minute.';
 
 export const SANDBOX_PROVIDER_FAILURE_MESSAGE =
   'The sandbox provider could not start this session. Try again.';
+
+/** A failure before the provider was asked: the session's configuration, secrets or credential could not be read. */
+export const SESSION_SETUP_FAILURE_MESSAGE =
+  "Kortix could not read this session's configuration and secrets. Try again.";
 
 export const SANDBOX_PROVIDER_STORAGE_FULL_MESSAGE =
   'The sandbox provider is out of storage, so no new session can start on it. ' +
@@ -183,12 +181,6 @@ export function classifySandboxProvisioningFailure(error: unknown): SandboxProvi
   if (rawMessage.startsWith(NETWORK_POLICY_PREFIX)) {
     return failure('sandbox-provider', rawMessage, rawMessage.slice(NETWORK_POLICY_PREFIX.length), false);
   }
-  // The manifest no longer declares (or turned off) the session's agent, and
-  // the session could not be moved to the default agent. Not the provider's
-  // fault, and the same open fails the same way every time.
-  if (DROPPED_AGENT_PATTERN.test(rawMessage)) {
-    return failure('sandbox-provider', rawMessage, `${rawMessage} ${DROPPED_AGENT_ADVICE}`, false);
-  }
   const isStorageFull = STORAGE_FULL_PATTERN.test(rawMessage);
   const isCapacity = isStorageFull || CAPACITY_PATTERN.test(rawMessage);
   const isGitAuth = !isCapacity && GIT_AUTH_PATTERN.test(rawMessage);
@@ -213,4 +205,16 @@ export function classifySandboxProvisioningFailure(error: unknown): SandboxProvi
   }
 
   return failure('sandbox-provider', rawMessage);
+}
+
+/**
+ * A failure before the provider was asked (the box env build). The provider's
+ * generic copy is replaced: the reads that failed (git, secrets, the database)
+ * can succeed on the next `/start`, so it is transient. A specific category keeps its own copy.
+ */
+export function classifySessionSetupFailure(error: unknown): SandboxProvisioningFailure {
+  const failure = classifySandboxProvisioningFailure(error);
+  return failure.userMessage === SANDBOX_PROVIDER_FAILURE_MESSAGE
+    ? { ...failure, userMessage: SESSION_SETUP_FAILURE_MESSAGE, transient: true }
+    : failure;
 }

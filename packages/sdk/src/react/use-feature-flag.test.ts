@@ -261,6 +261,12 @@ describe('useFeatureFlag', () => {
     expect(useFeatureFlag(null, 'desktop_toolbar').enabled).toBe(true);
   });
 
+  test('workspace settings stay on even with an old opt-out or no project data', () => {
+    withDetail({ simple_workspace: false });
+    expect(useFeatureFlag('p', 'simple_workspace').enabled).toBe(true);
+    expect(useFeatureFlag(null, 'simple_workspace').enabled).toBe(true);
+  });
+
   test('review_home graduated: Review is the workspace home for every project', () => {
     // 2026-12-15. A stored `review_home: false` from the flag era is inert.
     withDetail({ review_home: false });
@@ -390,7 +396,6 @@ describe('useFeatureFlags', () => {
     'artifact_feature_flag',
     'canvas',
     'review_automation',
-    'simple_workspace',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {

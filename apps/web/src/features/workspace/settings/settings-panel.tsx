@@ -22,14 +22,13 @@
  * background load must neither reload the page nor log an unhandled
  * rejection; opening the panel recovers.
  *
- * With `simple_workspace` on, Preferences is part of the one settings page:
+ * Preferences is part of the one settings page:
  * an open request (the avatar menu, Mod+, a `/settings/<tab>` link, a pane's
  * `openSettings(tab)`) goes to `/workspaces/<id>/settings/<section>` instead,
  * and the overlay never draws. Without a project there is no settings page,
  * so the project-less mount keeps the overlay.
  */
 
-import { useFeatureFlag } from '@kortix/sdk/react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -79,20 +78,15 @@ export function SettingsPanel({ projectId }: { projectId?: string }) {
   useEffect(preloadWhenIdle, []);
 
   const open = useSettingsPanelStore((s) => s.open);
-  const simpleFlag = useFeatureFlag(projectId, 'simple_workspace');
-  const simple = simpleFlag.enabled && !!projectId;
-  // Wait for the flag: an open request goes to the page or the overlay, never both.
-  const flagPending = !!projectId && simpleFlag.isLoading;
   const [opened, setOpened] = useState(false);
-  if (flagPending) return null;
-  if (open && !opened && !simple) setOpened(true);
-  if (simple && projectId) return open ? <OpenSettingsPage projectId={projectId} /> : null;
+  if (projectId) return open ? <OpenSettingsPage projectId={projectId} /> : null;
+  if (open && !opened) setOpened(true);
   if (!opened) return null;
   return <SettingsPanelBody projectId={projectId} />;
 }
 
 /**
- * `simple_workspace`: an open request goes to the settings page, on the
+ * An open request goes to the settings page, on the
  * section of the tab it named, and the request is closed. On the settings
  * page already, the section replaces the current history entry.
  */

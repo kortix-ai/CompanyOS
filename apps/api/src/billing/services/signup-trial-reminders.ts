@@ -48,6 +48,16 @@ export const STALE_AFTER = '3 days';
 /** At most this many emails per tick. */
 const BATCH = 50;
 
+/** Replies to a reminder reach this inbox, where a person reads them; the sender stays noreply@. */
+export const REMINDER_REPLY_TO = 'hey@kortix.ai';
+
+/**
+ * What Kortix does, in the words of the "Outcome loop" proof point
+ * (`.agents/skills/kortix-brand/references/verbal/claims.md`), shortened by
+ * deletion only.
+ */
+const WHAT_KORTIX_DOES = 'Hand it an outcome; agents plan the work, run it on their own computers at any hour, and learn from it.';
+
 export const SIGNUP_TRIAL_RESUME_PARAM = 'signup_trial_resume';
 export const TRIAL_REMINDER_PARAM = 'trial_reminder';
 
@@ -157,12 +167,14 @@ export function renderSignupTrialReminderEmail(opts: { step: 1 | 2; workspaceNam
   const credits = Math.round(SIGNUP_TRIAL.creditsUsd * 100).toLocaleString('en-US');
   const title = `Start your ${days}-day free trial`;
   const cta = 'Start free trial';
-  const name = opts.workspaceName.trim();
-  // "Acme" reads "Your Acme workspace"; a name that already says workspace
-  // (the default "My workspace") stands alone.
+  // The default name "My workspace" would read as Kortix's own: it becomes
+  // "Your workspace". "Acme" reads "Your Acme workspace"; a name that already
+  // says workspace ("Sales workspace") stands alone.
+  const given = opts.workspaceName.trim();
+  const name = /^my workspace$/i.test(given) ? '' : given;
   const subject = !name ? 'Your workspace' : /\bworkspace$/i.test(name) ? name : `Your ${name} workspace`;
   const ready = opts.step === 1 ? `${subject} is set up.` : `${subject} is still set up and waiting.`;
-  const terms = `Add a card to start the trial and get ${credits} credits and managed models. No charge today; after ${days} days, $${monthlyUsd} a month until you cancel.`;
+  const terms = `Add a card to start the trial and get ${credits} credits and managed models. No charge today; after ${days} days, $${monthlyUsd} a month until you cancel. Questions? Reply to this email.`;
   const note = opts.step === 1
     ? 'You get this email because you signed up for Kortix and have not started the trial. We send one more reminder, then stop. If you do not want a trial, you can ignore this email.'
     : 'This is the last reminder about your trial. If you do not want a trial, you can ignore this email.';
@@ -170,14 +182,16 @@ export function renderSignupTrialReminderEmail(opts: { step: 1 | 2; workspaceNam
     ? escapeHtml(ready).replace(escapeHtml(name), `<span style="${S.strong}">${escapeHtml(name)}</span>`)
     : escapeHtml(ready);
   const body = `
-    <p style="${S.p}">${readyHtml} ${escapeHtml(terms)}</p>
+    <p style="${S.p}">${readyHtml} ${escapeHtml(WHAT_KORTIX_DOES)}</p>
+    <p style="${S.p}">${escapeHtml(terms)}</p>
     ${actionButton(opts.url, cta)}
     <p style="${S.smallNote}">${escapeHtml(note)}</p>
   `;
   return {
     subject: opts.step === 1 ? `${title} on Kortix` : `Last reminder: ${title.charAt(0).toLowerCase()}${title.slice(1)}`,
-    html: renderEmail({ title, body }),
-    text: renderText({ title, paragraphs: [`${ready} ${terms}`], cta: { url: opts.url, label: cta }, note }),
+    // The inbox list shows this line after the subject.
+    html: renderEmail({ title, body, preview: `${ready} No charge today.` }),
+    text: renderText({ title, paragraphs: [`${ready} ${WHAT_KORTIX_DOES}`, terms], cta: { url: opts.url, label: cta }, note }),
   };
 }
 
@@ -205,7 +219,12 @@ export async function runSignupTrialRemindersTick(): Promise<{ sent: number; clo
       workspaceName: workspace.name,
       url: signupTrialResumeUrl(workspace.workspaceId, row.account_id, step),
     });
-    const result = await sendEmail({ to: [email], ...message, category: 'signup-trial-reminder' }).catch((error) => {
+    const result = await sendEmail({
+      to: [email],
+      ...message,
+      category: 'signup-trial-reminder',
+      replyTo: REMINDER_REPLY_TO,
+    }).catch((error) => {
       logger.warn('[signup trial reminders] send threw', { accountId: row.account_id, step, error: String(error) });
       return null;
     });

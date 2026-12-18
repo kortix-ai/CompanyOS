@@ -1460,10 +1460,6 @@
         "review_automation": {
           "description": "Les personnes sont prévenues des changements proposés qui attendent une revue : le 2e jour ouvré la personne qui a lancé la session, le 5e aussi les personnes qui peuvent fusionner. Environ une semaine après la dernière activité, et un jour après le dernier rappel, un changement toujours en attente est ignoré ; son travail est conservé, et Rouvrir le ramène et relance l’attente. Rien n’est jamais fusionné en raison de son ancienneté.",
           "name": "Rappels de revue"
-        },
-        "simple_workspace": {
-          "description": "Une seule page Paramètres regroupe les paramètres de l'espace de travail et vos préférences, à /settings. Le bouton Personnaliser quitte la barre latérale ; une roue dentée ouvre les Paramètres.",
-          "name": "Espace de travail simple"
         }
       },
       "channelsSwitch": {

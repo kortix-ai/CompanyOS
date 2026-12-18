@@ -36,7 +36,7 @@ import {
  * subagent has no Bot page, and a viewer cannot open the Bot's settings, so
  * their editor stays here. The address waits for the roster.
  *
- * With `simple_workspace` on, a section root (`/admin`, `/admin/<section>`)
+ * A section root (`/admin`, `/admin/<section>`)
  * moves to the one settings page, `/settings/<section>`, after the
  * `kortix_v2_ux` move above. The deep pages below a section (an agent, a
  * connector, an eval job) stay here.
@@ -52,7 +52,6 @@ export function AdminLayoutShell({
   const router = useRouter();
   const searchParams = useSearchParams();
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux');
-  const simple = useFeatureFlag(projectId, 'simple_workspace');
   const section = segments[0] ? decodeSegment(segments[0]) : undefined;
   const detail = segments[1] ? decodeSegment(segments[1]) : undefined;
   const hasDetailSegment = segments.length > 1;
@@ -89,17 +88,17 @@ export function AdminLayoutShell({
   })();
   const isDeepDetail = hasDetailSegment && isValidDatasetDetail;
   const agentPage = section === 'agents' && isDeepDetail;
-  // Where a section root goes under `simple_workspace`; null for a deep page or a retired section.
+  // Where a section root goes; null for a deep page or a retired section.
   const simpleHref = isDeepDetail ? null : simpleSettingsHrefForAdminSection(projectId, section, searchParams?.toString());
   const v2Moves = !!v2Href && (v2.isLoading || v2.enabled);
   useEffect(() => {
-    if (v2Moves || simple.isLoading || !simple.enabled || !simpleHref) return;
+    if (v2Moves || !simpleHref) return;
     router.replace(`${simpleHref}${simpleHref.includes('#') ? '' : window.location.hash}`);
-  }, [v2Moves, simple.isLoading, simple.enabled, simpleHref, router]);
+  }, [v2Moves, simpleHref, router]);
 
   // Wait for the flag on an address that may move: the old page never flashes.
   if (v2Moves) return <CapabilitiesSkeleton />;
-  if (simpleHref && (simple.isLoading || simple.enabled)) return <CapabilitiesSkeleton />;
+  if (simpleHref) return <CapabilitiesSkeleton />;
 
   return (
     <>

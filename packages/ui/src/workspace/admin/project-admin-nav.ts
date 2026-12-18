@@ -21,7 +21,7 @@ export function buildProjectAdminNav(state: {
   membersTab: MembersTab;
   accountId?: string;
   navigateTo: (href: string) => void;
-  /** The settings page is `/settings/<section>` (`simple_workspace`). */
+  /** The settings page is `/settings/<section>`. */
   simple?: boolean;
 }): SettingsNav {
   const href = (key: ProjectAdminSectionKey, extra?: Record<string, string>) =>

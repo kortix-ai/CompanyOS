@@ -20,6 +20,7 @@ import { isUuid } from '../../shared/validate';
 import { handleChargeRefunded, handleDisputeClosed, handleDisputeCreated } from './refund-clawback';
 import { planKeyFromMetadata, activateSubscriptionForAccount, grantSignupTrial, isSignupTrial } from './stripe-checkout-webhooks';
 import { captureAccountProductEvent } from '../../iam/account-analytics';
+import { capturePlanEnded } from './plan-ended-event';
 
 export async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
   const accountId = session.metadata?.account_id;
@@ -458,22 +459,7 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
     const restored = await tryRestoreOtherActiveSubscription(accountId, subscription, account);
     if (restored) return;
     await revertToFree(accountId, subscription.id, account);
-    // A free plan's $0 subscription ends on every upgrade; only a paid plan ending is churn.
-    if (account?.tier && account.tier !== 'free') {
-      captureAccountProductEvent({
-        accountId,
-        event: 'subscription_cancelled',
-        dedupeKey: subscription.id,
-        properties: {
-          store: 'stripe',
-          previous_tier: account.tier,
-          amount_usd: Number(account.planMonthlyUsd ?? 0) || null,
-          // A signup trial that ends unpaid is a lost trial, not churn.
-          signup_trial: subscription.metadata?.signup_trial === 'true',
-          paid: subscriptionTookPayment(subscription, account),
-        },
-      });
-    }
+    void capturePlanEnded(accountId, subscription, account);
   });
 }
 
@@ -638,20 +624,6 @@ function trialConversionVia(
   const opensAtTrialEnd = (invoice.lines?.data ?? []).some((line) =>
     line.type === 'subscription' && !line.proration && line.period.start === trialEnd);
   return opensAtTrialEnd ? 'plan_pick' : null;
-}
-
-/**
- * Whether a subscription that ended ever took a payment. A plan without a
- * trial paid at its start. A trial paid when a period opened at or after its
- * end: `grantPaidPeriod` records that period's start, activation records the
- * trial's own start.
- */
-function subscriptionTookPayment(
-  subscription: Pick<Stripe.Subscription, 'trial_end'>,
-  account: Awaited<ReturnType<typeof getCreditAccount>>,
-): boolean {
-  if (!subscription.trial_end) return true;
-  return (account?.lastRenewalPeriodStart ?? 0) >= subscription.trial_end;
 }
 
 /**

@@ -203,7 +203,7 @@ function GroupsList({
     <div className="space-y-5">
       <SettingsPageHeader
         title={settingsTitle ?? tHardcodedUi.raw('i18nComplete.text39bbb719fa2b')}
-        // The settings page (`simple_workspace`) draws People's tabs under
+        // The settings page draws People's tabs under
         // the title; there the tab carries no subtitle, as Members and Roles.
         description={
           onSettingsPage

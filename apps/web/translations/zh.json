@@ -30657,7 +30657,10 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "技能",
+      "triggers": "触发器",
+      "connectors": "连接器"
     },
     "panel": {
       "label": "{name} 的详情",

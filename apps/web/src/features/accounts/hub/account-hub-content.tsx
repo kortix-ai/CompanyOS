@@ -281,6 +281,7 @@ export function AccountHubContent({
   const [inviteDialogTarget, setInviteDialogTarget] = useState<AccountDetail | null>(null);
   // The page's own query (`?invite=1`), not the hub's mapped params.
   const pageSearchParams = useUiSearchParams();
+  const router = useUiRouter();
   // The workspace's own name for the invite title; the account name is the
   // fallback (they are kept equal on a 1:1 workspace).
   const workspaceName = useWorkspace(workspaceId).data?.name;
@@ -364,7 +365,6 @@ export function AccountHubContent({
   // e.g. switching tabs or backing out to the list. Every other tab switch
   // keeps calling `navigate(section)` as before, which drops all three
   // implicitly.
-  const router = useUiRouter();
   const navigate = (
     section: AccountSection,
     opts?: { project?: string | null; group?: string | null; member?: string | null },

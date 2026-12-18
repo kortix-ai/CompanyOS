@@ -30657,7 +30657,10 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Déclencheurs",
+      "connectors": "Connecteurs"
     },
     "panel": {
       "label": "Détails de {name}",

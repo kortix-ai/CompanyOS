@@ -124,6 +124,9 @@ work. The thread router (`thread-router.ts`, `routeThread`) reads the message. I
      idle with its box stopped (the delivery starts the box again).
   3. Continues ≥ 0.5 with no clear pick: the time rules.
   4. A light message (≥ 0.7) about no thread reuses the newest thread where the time rules would start one.
+     Light means social only: a greeting, thanks, an acknowledgement, small talk, or a question about the chat,
+     the agent or the person. A question on a subject of its own is not light, also a short one that general
+     knowledge answers: it gets a new thread (2026-12-18: three such questions on new subjects joined one thread).
   5. Continues ≤ 0.3: a new thread. Only a message no thread is about gets here.
   6. Anything else: the time rules. So doubt moves nothing.
 - **Under the lock** (`plainMessageThread`). A thread the agent has not answered since the person's last
@@ -169,6 +172,10 @@ work. The thread router (`thread-router.ts`, `routeThread`) reads the message. I
   `agentChatThreadRootId`, records the `thread` run and writes the worker's chat note.
 - The create key is per thread generation: `agent-chat:create:<chat>:<root>:<n>`, then `…:<n>:retry-<k>` after
   a failed create. Every job of a thread computes the same key, so one thread never gets two workers.
+- A round is the key and its 5 retries. When every create of a round failed for good, the thread waits 2 min
+  after the newest failure, then the next message starts a new round (`…:<n>:round-<r>`, at most 20 rounds).
+  During the wait each message gets its own notice ("could not start. Send your message again later."). A
+  thread whose creates failed during an outage therefore starts again after it; before, it never did.
 - A worker still starting: the job retries. On its last attempt it re-enqueues itself (`…:wait-<n>`, 60 s,
   at most 6 times). A message that joined a thread by itself (job payload `continued`) is put back for 3 s
   instead, no attempt counted, while it is younger than 2 min: it reaches the worker seconds after it exists.

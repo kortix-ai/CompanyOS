@@ -8,6 +8,7 @@ import {
   GlobeSimpleIcon,
   HardDrivesIcon,
   LightningIcon,
+  MagnifyingGlassIcon,
   PlugsConnectedIcon,
   PlusIcon,
   TargetIcon,
@@ -16,7 +17,7 @@ import {
   XIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { useCallback, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import { AppIcon } from '../../apps/app-icon';
 import { AppPreview } from '../../apps/app-preview';
@@ -40,6 +41,7 @@ import {
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import Hint from '../../primitives/hint';
+import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
 import { KIND_GLYPH, artifactKindOf } from '../../primitives/kind-glyphs';
 import { Skeleton } from '../../primitives/skeleton';
 import { useUiRouter } from '../../providers/ui-provider';
@@ -330,7 +332,7 @@ export function BotAddMenu({ projectId, botId, canConfigure }: { projectId: stri
             <DropdownMenuSubTrigger>
               <CardsThreeIcon /> {tArtifacts('title')}
             </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
+            <DropdownMenuSubContent className="w-64">
               <ArtifactRows projectId={projectId} href={artifactsHref} go={router.push} onKeep={add} />
             </DropdownMenuSubContent>
           </DropdownMenuSub>
@@ -387,35 +389,45 @@ function Kept({ children }: { children: ReactNode[] }) {
   );
 }
 
+/**
+ * The Artifacts list: a search field, every artifact the viewer can open (the list scrolls), and one
+ * "Create" row that opens the ways to make one.
+ */
 function ArtifactRows({ projectId, href, go, onKeep }: RowsProps) {
   const t = useTranslations('botPage.add');
   const tApps = useTranslations('appsList');
+  const tArtifacts = useTranslations('artifacts');
   const make = useArtifactCreate(projectId, go);
   const artifacts = useArtifacts(projectId, { scope: 'all' });
-  const listed = (artifacts.data ?? []).slice(0, LISTED);
+  const [query, setQuery] = useState('');
+  const all = artifacts.data ?? [];
+  const needle = query.trim().toLowerCase();
+  const listed = needle ? all.filter((artifact: Artifact) => artifact.title.toLowerCase().includes(needle)) : all;
   const Doc = KIND_GLYPH.doc;
   const Sheet = KIND_GLYPH.sheet;
   const Deck = KIND_GLYPH.slides;
   return (
     <>
-      {make.allowed ? (
-        <>
-          <DropdownMenuItem onSelect={() => void make.newDoc()} disabled={make.pending}>
-            <Doc /> {t('new', { kind: tApps('kind.doc') })}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void make.newSheet()} disabled={make.pending}>
-            <Sheet /> {t('new', { kind: tApps('kind.sheet') })}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => go(`${href}?create=deck`)} disabled={make.pending}>
-            <Deck /> {t('new', { kind: tApps('kind.slides') })}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => go(`${href}?create=import`)}>
-            <UploadSimpleIcon /> {t('import')}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-        </>
-      ) : null}
-      <Kept>
+      <InputGroupSearch className="mb-1">
+        <InputGroupSearchIcon>
+          <MagnifyingGlassIcon />
+        </InputGroupSearchIcon>
+        <InputGroupSearchInput
+          type="text"
+          autoFocus
+          autoComplete="off"
+          placeholder={tArtifacts('search')}
+          aria-label={tArtifacts('search')}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          // The menu reads letters as type-ahead and moves focus to a row: keep them in the field.
+          // Arrow down, Escape and Tab stay the menu's.
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowDown' && event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
+          }}
+        />
+      </InputGroupSearch>
+      <div className="max-h-64 overflow-y-auto">
         {listed.map((artifact: Artifact) => {
           const Glyph = KIND_GLYPH[artifactKindOf(artifact)];
           return (
@@ -423,14 +435,36 @@ function ArtifactRows({ projectId, href, go, onKeep }: RowsProps) {
               key={artifact.artifact_id}
               onSelect={() => onKeep({ kind: 'artifact', id: artifact.artifact_id, label: artifact.title, href: `${href}/${encodeURIComponent(artifact.artifact_id)}` })}
             >
-              <Glyph /> <span className="max-w-56 truncate">{artifact.title}</span>
+              <Glyph /> <span className="truncate">{artifact.title}</span>
             </DropdownMenuItem>
           );
         })}
-      </Kept>
-      <DropdownMenuItem onSelect={() => go(href)}>
-        <CardsThreeIcon /> {t('all')}
-      </DropdownMenuItem>
+        {artifacts.data && listed.length === 0 ? <p className="text-muted-foreground px-2 py-1.5 text-sm">{tArtifacts(needle ? 'emptyFiltered' : 'empty')}</p> : null}
+      </div>
+      {make.allowed ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <PlusIcon /> {tApps('createMenu')}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuItem onSelect={() => void make.newDoc()} disabled={make.pending}>
+                <Doc /> {t('new', { kind: tApps('kind.doc') })}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void make.newSheet()} disabled={make.pending}>
+                <Sheet /> {t('new', { kind: tApps('kind.sheet') })}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => go(`${href}?create=deck`)} disabled={make.pending}>
+                <Deck /> {t('new', { kind: tApps('kind.slides') })}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => go(`${href}?create=import`)}>
+                <UploadSimpleIcon /> {t('import')}
+              </DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        </>
+      ) : null}
     </>
   );
 }

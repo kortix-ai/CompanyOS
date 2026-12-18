@@ -35,7 +35,7 @@ import { BOT_LIMITS } from '@kortix/api-contract';
 import { jobQueue, projectSessions, sessionLifecycleCommands, sessionSandboxes, sessionTurns } from '@kortix/db';
 import { agentChatMessages, agentChatRuns, agentChats } from '@kortix/db/schema';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, like, lt, or, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
@@ -94,6 +94,15 @@ const WAIT_DELAY_MS = 60_000;
 const WAIT_MAX = 6;
 /** Creates of one worker that failed for good before the thread gets a notice instead. */
 const CREATE_RETRIES_MAX = 5;
+/**
+ * After a whole round of creates failed for good, the thread waits this long
+ * and then tries again under a new round of keys. Without it a thread whose
+ * creates failed during an outage never started a worker again: every later
+ * message joined it and got no reply (2026-12-17, a local tunnel outage).
+ */
+const CREATE_ROUND_COOLDOWN_MS = 2 * 60_000;
+/** Rounds of creates one worker generation gets: a thread that can never start stops asking. */
+const CREATE_ROUNDS_MAX = 20;
 /** A plain message joins the chat's last thread only while that thread's newest message is at most this old. */
 export const CONTINUE_THREAD_IDLE_MS = 15 * 60_000;
 /**
@@ -735,25 +744,52 @@ interface WorkerCreate {
   quotedSeq: number;
 }
 
+/** The keys of one round of a worker generation's creates. Round 0 keeps the first keys this series had. */
+function createRoundKeys(base: string, round: number): string[] {
+  const first = round === 0 ? base : `${base}:round-${round}`;
+  return [first, ...Array.from({ length: CREATE_RETRIES_MAX }, (_, i) => `${first}:retry-${i + 1}`)];
+}
+
 /**
- * The create of a thread's worker generation `base`: the first key of the
- * series `base`, `base:retry-1`, … that did not fail for good. Every job of
- * the thread reads the same series, so two jobs never create two workers.
- * Null when {@link CREATE_RETRIES_MAX} creates failed for good.
+ * The create of a thread's worker generation `base`: the first key, in round
+ * order, that did not fail for good. Every job of the thread reads the same
+ * keys, so two jobs never create two workers. A round opens only when every
+ * key of the round before failed and the newest of those failures is older
+ * than {@link CREATE_ROUND_COOLDOWN_MS}. Null while that wait runs, and after
+ * {@link CREATE_ROUNDS_MAX} rounds.
  */
 async function currentWorkerCreate(projectId: string, base: string): Promise<WorkerCreate | null> {
-  const keys = [base, ...Array.from({ length: CREATE_RETRIES_MAX }, (_, i) => `${base}:retry-${i + 1}`)];
   const rows = await db
-    .select({ key: sessionLifecycleCommands.idempotencyKey, status: sessionLifecycleCommands.status, sessionId: sessionLifecycleCommands.sessionId, payload: sessionLifecycleCommands.payload })
+    .select({
+      key: sessionLifecycleCommands.idempotencyKey,
+      status: sessionLifecycleCommands.status,
+      sessionId: sessionLifecycleCommands.sessionId,
+      payload: sessionLifecycleCommands.payload,
+      updatedAt: sessionLifecycleCommands.updatedAt,
+    })
     .from(sessionLifecycleCommands)
-    .where(and(inArray(sessionLifecycleCommands.idempotencyKey, keys), eq(sessionLifecycleCommands.projectId, projectId), eq(sessionLifecycleCommands.commandType, 'create_session')));
+    .where(
+      and(
+        // `:r` matches `:retry-n` and `:round-n`, never another generation (`:10` beside `:1`).
+        or(eq(sessionLifecycleCommands.idempotencyKey, base), like(sessionLifecycleCommands.idempotencyKey, `${base}:r%`)),
+        eq(sessionLifecycleCommands.projectId, projectId),
+        eq(sessionLifecycleCommands.commandType, 'create_session'),
+      ),
+    );
   const byKey = new Map(rows.map((row) => [row.key, row]));
-  for (const key of keys) {
-    const row = byKey.get(key);
-    if (!row) return { key, status: null, sessionId: null, quotedSeq: 0 };
-    if (row.status === 'failed' || row.status === 'dead_lettered') continue;
-    const payload = (row.payload ?? {}) as Record<string, unknown>;
-    return { key, status: row.status, sessionId: row.sessionId ?? (typeof payload.sessionId === 'string' ? payload.sessionId : null), quotedSeq: quotedSeqOf(payload.metadata) };
+  for (let round = 0; round < CREATE_ROUNDS_MAX; round += 1) {
+    let lastFailureMs = 0;
+    for (const key of createRoundKeys(base, round)) {
+      const row = byKey.get(key);
+      if (!row) return { key, status: null, sessionId: null, quotedSeq: 0 };
+      if (row.status === 'failed' || row.status === 'dead_lettered') {
+        lastFailureMs = Math.max(lastFailureMs, row.updatedAt?.getTime() ?? 0);
+        continue;
+      }
+      const payload = (row.payload ?? {}) as Record<string, unknown>;
+      return { key, status: row.status, sessionId: row.sessionId ?? (typeof payload.sessionId === 'string' ? payload.sessionId : null), quotedSeq: quotedSeqOf(payload.metadata) };
+    }
+    if (Date.now() - lastFailureMs < CREATE_ROUND_COOLDOWN_MS) return null;
   }
   return null;
 }
@@ -835,7 +871,8 @@ async function routeMessage(
   const earlier = await threadWorkerCount(chat.chatId, root);
   const create = await currentWorkerCreate(project.projectId, `agent-chat:create:${chat.chatId}:${root}:${earlier}`);
   if (!create) {
-    await postNotice(chat.chatId, root, `create-exhausted:${root}:${earlier}`, `${agentName} could not start. Send your message again later.`);
+    // One notice a message: a later message of the same thread is told too, not left with no reply and no word.
+    await postNotice(chat.chatId, root, `create-exhausted:${message.messageId}`, `${agentName} could not start. Send your message again later.`);
     return;
   }
   if (create.status === 'succeeded' && create.sessionId) {

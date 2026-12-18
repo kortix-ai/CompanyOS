@@ -222,10 +222,12 @@ export function routerRequest(model: string, input: RouterInput): Record<string,
       },
       light: {
         type: 'noul',
-        instructions: 'Can the agent answer the new `message` in one or two sentences, with no tools, files, research or building?',
+        instructions:
+          'Is the new `message` only social talk, or a question about this chat, the agent or the person, with no subject or task of its own?',
         criteria: {
-          true: 'A greeting, thanks, an acknowledgement, small talk, or a quick question answered from general knowledge or from the chat itself.',
-          false: 'A task or question that needs tools, files, connected accounts, research, writing or building.',
+          true: 'A greeting, thanks, an acknowledgement, small talk, or a question about the chat, the agent or the person themselves (a name, the time, "are you there").',
+          false:
+            'A request, or a question about a subject of its own, also a short one that general knowledge answers. Anything that needs tools, files, connected accounts, research, writing or building.',
         },
       },
       ...(input.threads.length > 1

@@ -9252,7 +9252,8 @@ const catalog = {
       "storage": "Check the folder in Files, then resume it.",
       "flag_off": "Turn on Goals for this workspace, then resume it.",
       "setup": "This finishes by itself within a minute."
-    }
+    },
+    "search": "Search goals"
   },
   "agentEditor": {
     "manage": "Manage",

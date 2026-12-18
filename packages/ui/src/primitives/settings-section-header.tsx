@@ -152,6 +152,7 @@ export function SettingsPageHeader({
   titleAccessory,
   description,
   action,
+  actionInTabs = false,
   className,
 }: {
   title: ReactNode;
@@ -160,6 +161,8 @@ export function SettingsPageHeader({
   description?: ReactNode;
   /** The page's controls (search, a primary button), one group on the right. */
   action?: ReactNode;
+  /** On a page with tabs: the actions sit on the tab strip's row, on its right. */
+  actionInTabs?: boolean;
   className?: string;
 }) {
   const navTitle = useSettingsPageTitle();
@@ -190,20 +193,29 @@ export function SettingsPageHeader({
   // A page with tabs (`simple_workspace`): the title, then the strip, then the
   // tab's own line and actions. Each tab has its own subtitle (or none), so
   // the subtitle sits under the strip: the strip never moves between tabs.
-  const below = description || titleAccessory || action;
+  const rowAction = actionInTabs ? action : null;
+  const belowAction = actionInTabs ? null : action;
+  const below = description || titleAccessory || belowAction;
   return (
     <div className={cn('flex min-w-0 flex-col gap-4', className)}>
       <header className="flex min-h-9 min-w-0 items-center">
         <h1 className={SETTINGS_PAGE_TITLE_CLASS}>{navTitle ?? title}</h1>
       </header>
-      {tabs}
+      {rowAction ? (
+        <div className="flex min-w-0 items-center justify-between gap-4">
+          <div className="min-w-0">{tabs}</div>
+          <div className="flex min-w-0 shrink-0 items-center gap-2">{rowAction}</div>
+        </div>
+      ) : (
+        tabs
+      )}
       {below ? (
         <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="flex min-w-0 items-center gap-1.5">
             {description ? <p className="text-muted-foreground max-w-xl text-sm text-pretty">{description}</p> : null}
             {titleAccessory}
           </div>
-          {action ? <div className="flex min-w-0 shrink-0 items-center gap-2">{action}</div> : null}
+          {belowAction ? <div className="flex min-w-0 shrink-0 items-center gap-2">{belowAction}</div> : null}
         </div>
       ) : null}
     </div>

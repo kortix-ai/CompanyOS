@@ -312,7 +312,7 @@ function TemplateCard({
 
   return (
     <>
-      <li className="bg-popover overflow-hidden rounded-lg border sm:-mx-4">
+      <li className="bg-popover border-border/60 overflow-hidden rounded-xl border sm:-mx-4">
         {/* One left edge for the whole card. The header used to lead with a
             `size-9` tile, which pushed the name and status to x=64px while the
             spec grid below started at x=16px — two competing left edges inside
@@ -521,7 +521,7 @@ export function SandboxTabView({
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <div className="space-y-8">
-        <SettingsTabHeader tab="sandbox" action={headerAction} />
+        <SettingsTabHeader tab="sandbox" action={headerAction} actionInTabs hideDescription />
         {isLoading ? (
           <div className="space-y-2" aria-busy aria-hidden>
             {TEMPLATE_SKELETON_ROWS.map((row) => (

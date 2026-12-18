@@ -65,7 +65,7 @@ describe('kortix-api/path-access-decision: passes', () => {
 
   test('every home', async () => {
     const use = "a(PROJECT_ACTIONS.PROJECT_FILE_WRITE);\nb('project.agent.write');\nfolderAccess(g, s, '/x');";
-    for (const home of ['iam/path-access.ts', 'drives/folders.ts', 'iam/actions.ts', 'iam/agent-grant-ceiling.ts', 'projects/change-request-policy.ts']) {
+    for (const home of ['iam/path-access.ts', 'drives/folders.ts', 'iam/actions.ts', 'iam/denial-message.ts', 'iam/agent-grant-ceiling.ts', 'projects/change-request-policy.ts']) {
       expect(await hits(use, home)).toBe(0);
     }
   });

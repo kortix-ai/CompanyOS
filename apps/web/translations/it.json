@@ -26650,7 +26650,7 @@
     "visibilityHint": {
       "private": "Solo tu e le persone che aggiungi.",
       "project": "Tutti i membri di questo workspace.",
-      "public": "Chiunque abbia il link, senza accedere."
+      "public": "Chiunque abbia il link, senza accedere. Gli altri lo vedono in Artefatti solo in una cartella."
     },
     "actions": "Azioni",
     "actionsFor": "Azioni per {name}",
@@ -29616,19 +29616,25 @@
       "count": "{count, plural, one {# ruolo} other {# ruoli}}",
       "owner": {
         "label": "Proprietario",
-        "blurb": "Controllo completo: fatturazione, persone ed eliminazione del workspace."
+        "blurb": "Controllo completo: fatturazione, persone ed eliminazione del workspace.",
+        "agents": "Può creare e modificare agenti."
       },
       "admin": {
         "label": "Amministratore",
-        "blurb": "Fatturazione e persone. Tutto tranne eliminare il workspace o trasferirne la proprietà."
+        "blurb": "Fatturazione e persone. Tutto tranne eliminare il workspace o trasferirne la proprietà.",
+        "agents": "Può creare e modificare agenti."
       },
       "manager": {
         "label": "Manager",
-        "blurb": "Personalizza e tutto ciò che contiene: ogni agente, competenza, connettore, segreto e trigger."
+        "blurb": "Personalizza e tutto ciò che contiene: ogni agente, competenza, connettore, segreto e trigger.",
+        "agents": "Può creare e modificare agenti.",
+        "agentsFolder": "Il ruolo Manager può creare e modificare agenti. L’accesso alla cartella /Config/agents in File può limitarlo."
       },
       "member": {
         "label": "Membro",
-        "blurb": "Lavora nelle sessioni con gli agenti che gli sono concessi."
+        "blurb": "Lavora nelle sessioni con gli agenti che gli sono concessi.",
+        "agents": "Non può creare agenti. Scegli Manager per consentirlo.",
+        "agentsFolder": "Il ruolo Membro non può creare agenti. L’accesso alla cartella /Config/agents in File, un ruolo personalizzato o un gruppo può comunque consentirlo."
       }
     },
     "invite": {
@@ -29657,7 +29663,9 @@
       "cancel": "Annulla",
       "save": "Salva",
       "savedToast": "{name} ora è {role}",
-      "saveFailed": "Impossibile cambiare il ruolo."
+      "saveFailed": "Impossibile cambiare il ruolo.",
+      "agentsByGrant": "Può creare agenti tramite un ruolo personalizzato o un gruppo, non con il ruolo Membro.",
+      "agentsMemberBaseline": "Il ruolo Membro non può creare agenti. Un ruolo personalizzato o un gruppo può comunque consentirlo."
     },
     "splitNotice": {
       "movedTitle": "Ora è un workspace a sé",
@@ -31529,14 +31537,7 @@
     "nav": {
       "you": "Tu: {text}",
       "unread": "Non letto",
-      "working": "Al lavoro",
-      "workingFor": "Al lavoro · {duration}",
-      "minutes": "{minutes} min",
-      "hours": "{hours} h {minutes} min",
-      "done": "Fatto",
-      "failed": "Non riuscito",
-      "progress": "{done} di {total}",
-      "untitledTask": "Attività senza titolo"
+      "working": "Al lavoro"
     },
     "home": {
       "title": "Tutti gli agenti",

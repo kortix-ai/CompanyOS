@@ -26650,7 +26650,7 @@
     "visibilityHint": {
       "private": "Solo tú y las personas que añadas.",
       "project": "Todos los miembros de este espacio de trabajo.",
-      "public": "Cualquiera con el enlace, sin iniciar sesión."
+      "public": "Cualquiera con el enlace, sin iniciar sesión. Los demás solo lo ven en Artefactos dentro de una carpeta."
     },
     "actions": "Acciones",
     "actionsFor": "Acciones para {name}",
@@ -29616,19 +29616,25 @@
       "count": "{count, plural, one {# rol} other {# roles}}",
       "owner": {
         "label": "Propietario",
-        "blurb": "Control total: facturación, personas y eliminación del espacio de trabajo."
+        "blurb": "Control total: facturación, personas y eliminación del espacio de trabajo.",
+        "agents": "Puede crear y cambiar agentes."
       },
       "admin": {
         "label": "Administrador",
-        "blurb": "Facturación y personas. Todo excepto eliminar el espacio de trabajo o transferir la propiedad."
+        "blurb": "Facturación y personas. Todo excepto eliminar el espacio de trabajo o transferir la propiedad.",
+        "agents": "Puede crear y cambiar agentes."
       },
       "manager": {
         "label": "Gestor",
-        "blurb": "Personalizar y todo lo que contiene: cada agente, habilidad, conector, secreto y activador."
+        "blurb": "Personalizar y todo lo que contiene: cada agente, habilidad, conector, secreto y activador.",
+        "agents": "Puede crear y cambiar agentes.",
+        "agentsFolder": "El rol Gestor puede crear y cambiar agentes. El acceso a la carpeta /Config/agents en Archivos puede limitarlo."
       },
       "member": {
         "label": "Miembro",
-        "blurb": "Trabaja en sesiones con los agentes que se le conceden."
+        "blurb": "Trabaja en sesiones con los agentes que se le conceden.",
+        "agents": "No puede crear agentes. Elige Gestor para permitirlo.",
+        "agentsFolder": "El rol Miembro no puede crear agentes. El acceso a la carpeta /Config/agents en Archivos, un rol personalizado o un grupo aún puede permitirlo."
       }
     },
     "invite": {
@@ -29657,7 +29663,9 @@
       "cancel": "Cancelar",
       "save": "Guardar",
       "savedToast": "{name} ahora es {role}",
-      "saveFailed": "No se pudo cambiar el rol."
+      "saveFailed": "No se pudo cambiar el rol.",
+      "agentsByGrant": "Puede crear agentes mediante un rol personalizado o un grupo, no con el rol Miembro.",
+      "agentsMemberBaseline": "El rol Miembro no puede crear agentes. Un rol personalizado o un grupo aún puede permitirlo."
     },
     "splitNotice": {
       "movedTitle": "Ahora es un espacio de trabajo propio",
@@ -31529,14 +31537,7 @@
     "nav": {
       "you": "Tú: {text}",
       "unread": "Sin leer",
-      "working": "Trabajando",
-      "workingFor": "Trabajando · {duration}",
-      "minutes": "{minutes} min",
-      "hours": "{hours} h {minutes} min",
-      "done": "Hecho",
-      "failed": "Falló",
-      "progress": "{done} de {total}",
-      "untitledTask": "Tarea sin título"
+      "working": "Trabajando"
     },
     "home": {
       "title": "Todos los agentes",

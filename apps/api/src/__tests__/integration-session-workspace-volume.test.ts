@@ -251,6 +251,10 @@ describe('session workspace volume', () => {
     const names = await call(ownerSecret, s, '/files/find?query=report&type=file');
     expect(names.status).toBe(200);
     expect(await names.json()).toEqual(['notes/report.txt']);
+    const mixed = await call(ownerSecret, s, '/files/find?query=notes');
+    expect(await mixed.json()).toContain('notes/');
+    const directories = await call(ownerSecret, s, '/files/find?query=notes&type=directory');
+    expect(await directories.json()).toEqual(['notes']);
     const text = await call(ownerSecret, s, '/files/find?pattern=wo.ld');
     expect(text.status).toBe(200);
     expect(await text.json()).toEqual([{
@@ -258,7 +262,7 @@ describe('session workspace volume', () => {
       submatches: [{ start: 6, end: 11 }],
     }]);
     expect(calls.map((request) => request.path)).toEqual([
-      `/v1/volumes/kws-${s}/files`, `/v1/volumes/kws-${s}/files`, `/v1/volumes/kws-${s}/files/content`,
+      ...Array.from({ length: 4 }, () => `/v1/volumes/kws-${s}/files`), `/v1/volumes/kws-${s}/files/content`,
     ]);
   });
 

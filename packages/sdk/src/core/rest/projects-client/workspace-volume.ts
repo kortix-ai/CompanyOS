@@ -83,7 +83,7 @@ export function workspaceVolumeRawResponse(projectId: string, sessionId: string,
   }, Boolean(options?.range));
 }
 
-/** Ranked workspace-relative paths; never starts the computer. */
+/** Ranked workspace-relative paths; directories in mixed results end in `/`. Never starts the computer. */
 export async function findWorkspaceVolumeFiles(projectId: string, sessionId: string, query: string, options?: { type?: 'file' | 'directory'; limit?: number }): Promise<string[]> {
   const params = q({ query });
   if (options?.type) params.set('type', options.type);

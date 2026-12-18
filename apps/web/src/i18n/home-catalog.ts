@@ -19,6 +19,7 @@ export function homeCatalog() {
   for (const name of ['agents-landing', 'marketing-release', 'site-config', 'footer']) {
     collect(`src/i18n/${name}-translation-keys.generated.ts`);
   }
+  collect('src/components/pwa/pwa-client.tsx');
   collect('src/components/projects/project-pending-screen.tsx');
   collect('../../packages/ui/src/internal/layout/sidebar-opener.ts');
   collect('../../packages/ui/src/internal/lib/web-notifications.ts');
@@ -32,7 +33,7 @@ export function homeCatalog() {
     hardcodedUi: {
       componentsMarkdownUnifiedMarkdown: hardcodedUi.componentsMarkdownUnifiedMarkdown,
       ...Object.fromEntries(Object.entries(hardcodedUi).filter(([key]) =>
-        /^(autoComponentsHome|componentsHome|autoFeaturesContact|componentsAnnouncements)/.test(key))),
+        /^(autoComponentsPwa|autoComponentsHome|componentsHome|autoFeaturesContact|componentsAnnouncements)/.test(key))),
       i18nComplete: Object.fromEntries(Object.entries(hardcodedUi.i18nComplete).filter(([key]) => keys.has(key))),
     },
   };

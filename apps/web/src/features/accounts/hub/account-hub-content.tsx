@@ -125,12 +125,20 @@ import {
 import { useAccountPanelId, useHubSearchParams } from '@kortix/ui/internal/account-hub/account-hub-location';
 import { cn } from '@kortix/ui';
 import { AccountPane, AccountPaneSkeleton } from './account-pane';
-import { ListRowsSkeleton, SettingsRowsSkeleton, useLoadReveal } from '@kortix/ui/customize/shared/capability-skeleton';
+import {
+  CountSkeleton,
+  KeylineListSkeleton,
+  ListRowsSkeleton,
+  SettingsRowsSkeleton,
+  useLoadReveal,
+} from '@kortix/ui/customize/shared/capability-skeleton';
 import {
   MemberTableHead,
   MemberTableRow,
+  MemberTableSkeleton,
   PeopleToolbar,
   PeopleToolbarAction,
+  ROLE_GRID,
   ROLE_TONE,
   memberHandle,
   type RoleTone,
@@ -421,7 +429,9 @@ export function AccountHubContent({
           }
         />
       ) : accountQuery.isLoading ? (
-        <div aria-busy>{paneWidth(activeSection) === 'list' ? <ListRowsSkeleton /> : <AccountPaneSkeleton />}</div>
+        <div aria-busy>
+          <AccountSectionSkeleton section={activeSection} />
+        </div>
       ) : account ? (
         /* Keyed remount on section switch, no transition: a settings tab is
            switched many times a session, and a rise on every switch read as
@@ -563,7 +573,11 @@ export function AccountHubContent({
 
           {activeSection === 'groups' && sectionVisible.groups ? (
             entitlementsLoading ? (
-              <ListRowsSkeleton />
+              <MemberTableSkeleton
+                rows={3}
+                emailHeader={tI18nComplete.raw('text1044a4c056d0')}
+                roleHeader={tI18nComplete.raw('text04e2a9728af7')}
+              />
             ) : (
               <GroupsTab
                 accountId={account.account_id}
@@ -586,7 +600,13 @@ export function AccountHubContent({
 
           {activeSection === 'roles' && sectionVisible.roles ? (
             entitlementsLoading ? (
-              <ListRowsSkeleton />
+              <MemberTableSkeleton
+                rows={4}
+                grid={ROLE_GRID}
+                nameHeader={tI18nComplete.raw('text14736a2eb9f4')}
+                emailHeader={tI18nComplete.raw('text526e0087cc3f')}
+                roleHeader={tI18nComplete.raw('textbaaddf70fb5d')}
+              />
             ) : (
               <RolesTab
                 accountId={account.account_id}
@@ -805,7 +825,7 @@ function GitHubConnectionCard({
       />
 
       {installationsQuery.isLoading ? (
-        <Skeleton className="h-15 w-full rounded-xl" />
+        <KeylineListSkeleton rows={1} leading rowClassName="min-h-15" />
       ) : installationsQuery.isError ? (
         <BannerAlert variant="warning" ><BannerAlertMedia><Github /></BannerAlertMedia><BannerAlertTitle>{tI18nComplete.raw('textd3a118da5b46')}</BannerAlertTitle><BannerAlertDescription>
           {(installationsQuery.error as Error).message}
@@ -1311,24 +1331,17 @@ function MembersCard({
         />
       ) : null}
 
-      {isLoading ? (
-        <div className="space-y-1">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-xl" />
-          ))}
-        </div>
-      ) : null}
-
-      {!isLoading && !isError ? (
-        <>
-          {/* The toolbar: search, a role filter, and Invite pushed right.
-              Search filters invites and members alike. */}
-          <PeopleToolbar
-            search={search}
-            onSearchChange={setSearch}
-            placeholder={tI18nComplete.raw('text6497fc6f8400')}
-            filter={
-              <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as MemberFilter)}>
+      {!isError ? (
+        // The toolbar: search, a role filter, and Invite pushed right. Search
+        // filters invites and members alike. Drawn while the list loads too,
+        // inert, so the table paints under a toolbar that does not move.
+        <PeopleToolbar
+          search={search}
+          onSearchChange={setSearch}
+          placeholder={tI18nComplete.raw('text6497fc6f8400')}
+          searchDisabled={isLoading}
+          filter={
+            <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as MemberFilter)} disabled={isLoading}>
                 <SelectTrigger className="w-auto shrink-0" aria-label={tI18nComplete.raw('text14736a2eb9f4')}>
                   <SelectValue />
                 </SelectTrigger>
@@ -1347,7 +1360,12 @@ function MembersCard({
               ) : undefined
             }
           />
+      ) : null}
 
+      {isLoading ? <MemberTableSkeleton rows={4} /> : null}
+
+      {!isLoading && !isError ? (
+        <>
           {/* Bulk actions: the shared selection bar, pinned to the bottom. */}
           {selecting && canBulk ? (
             <AccountHubSelectionBar
@@ -1823,4 +1841,54 @@ function PendingInvitesSection({
       />
     </>
   );
+}
+
+/**
+ * The frame of a section while its account loads, the shape the loaded
+ * section draws: the count row over the keyline card (API keys, OAuth apps),
+ * the People toolbar over its table (Members, Groups, Roles), else the
+ * generic list or form frame.
+ */
+function AccountSectionSkeleton({ section }: { section: AccountSection }) {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  if (section === 'tokens') {
+    return (
+      <section className="mx-auto w-full max-w-2xl space-y-3">
+        <SettingsSubsectionHeader
+          title={<CountSkeleton />}
+          action={<Skeleton className="h-[29px] w-24 rounded-lg py-0" />}
+        />
+        <KeylineListSkeleton rows={1} rowClassName="min-h-14 py-0" trailing={false} />
+      </section>
+    );
+  }
+  if (section === 'members' || section === 'groups' || section === 'roles') {
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-[29px] w-full max-w-90 rounded-lg py-0" />
+          <Skeleton className="ml-auto h-[29px] w-20 shrink-0 rounded-lg py-0" />
+        </div>
+        {/* Each table's own column titles (`GroupsTab`, `RolesTable`); Members uses the defaults. */}
+        {section === 'roles' ? (
+          <MemberTableSkeleton
+            rows={4}
+            grid={ROLE_GRID}
+            nameHeader={tI18nComplete.raw('text14736a2eb9f4')}
+            emailHeader={tI18nComplete.raw('text526e0087cc3f')}
+            roleHeader={tI18nComplete.raw('textbaaddf70fb5d')}
+          />
+        ) : section === 'groups' ? (
+          <MemberTableSkeleton
+            rows={3}
+            emailHeader={tI18nComplete.raw('text1044a4c056d0')}
+            roleHeader={tI18nComplete.raw('text04e2a9728af7')}
+          />
+        ) : (
+          <MemberTableSkeleton rows={4} />
+        )}
+      </div>
+    );
+  }
+  return paneWidth(section) === 'list' ? <ListRowsSkeleton /> : <AccountPaneSkeleton />;
 }

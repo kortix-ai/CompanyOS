@@ -56,7 +56,7 @@ import {
 import { Skeleton } from '../../primitives/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { UiLink as Link, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
-import { CapabilitiesSkeleton } from '../../customize/shared/capability-skeleton';
+import { CapabilitiesSkeleton, SettingsRowsSkeleton } from '../../customize/shared/capability-skeleton';
 
 import { EmbeddedAccountHubProvider } from '../../internal/account-hub/account-hub-location';
 import { AccountHubSheetProvider } from '../../internal/account-hub/hub-sheet';
@@ -661,7 +661,16 @@ export function ProjectAdminDashboard({
                   <div className={cn('w-full', columnClass)}>{tabsNode}</div>
                 </div>
               ) : null}
-              <Suspense key={active} fallback={<CapabilitiesSkeleton />}>
+              <Suspense
+                key={active}
+                fallback={
+                  pageMode && activePage ? (
+                    <SettingsPageLoading title={activePage.label} columnClass={columnClass} />
+                  ) : (
+                    <CapabilitiesSkeleton />
+                  )
+                }
+              >
                 {SignInPage && accountId ? (
                   <div className="min-h-0 flex-1 overflow-y-auto">
                     <div className={SETTINGS_PAGE_COLUMN_CLASS}>
@@ -858,6 +867,32 @@ function AdminAccessCheckFailed({ onRetry }: { onRetry: () => void }) {
           </Button>
         }
       />
+    </div>
+  );
+}
+
+/**
+ * The settings page (`simple_workspace`) while a tab's code loads: the page's
+ * own title, its tab strip (the header claims it), a subtitle bar and one
+ * keyline card of rows, on the page's column — the frame the tab will draw.
+ */
+function SettingsPageLoading({ title, columnClass }: { title: string; columnClass: string }) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto" aria-busy data-slot="settings-page-loading">
+      <div className={SETTINGS_PAGE_COLUMN_CLASS}>
+        <div className={cn('flex w-full flex-col space-y-6', columnClass)}>
+          <SettingsPageHeader
+            title={title}
+            description={
+              <span
+                aria-hidden
+                className="bg-primary/10 inline-block h-3.5 w-72 max-w-full animate-pulse rounded-md align-middle motion-reduce:animate-none"
+              />
+            }
+          />
+          <SettingsRowsSkeleton rows={3} />
+        </div>
+      </div>
     </div>
   );
 }

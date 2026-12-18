@@ -81,6 +81,7 @@ import {
 import {
   MemberTableHead,
   MemberTableRow,
+  MemberTableSkeleton,
   PeopleToolbar,
   PeopleToolbarAction,
   ROLE_GRID,
@@ -290,11 +291,14 @@ function RolesSection({ accountId, canManage, rbacEnabled }: RolesTabProps) {
           }
         />
       ) : rolesQuery.isLoading ? (
-        <div className="space-y-1">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-xl" />
-          ))}
-        </div>
+        // The loaded table's head and rows (the four built-in roles), so the roles paint in place.
+        <MemberTableSkeleton
+          rows={4}
+          grid={ROLE_GRID}
+          nameHeader={tI18nComplete.raw('text14736a2eb9f4')}
+          emailHeader={tI18nComplete.raw('text526e0087cc3f')}
+          roleHeader={tI18nComplete.raw('textbaaddf70fb5d')}
+        />
       ) : roles.length === 0 ? (
         <SettingsEmpty>{tI18nComplete.raw('text7ff860eb111a')}</SettingsEmpty>
       ) : visible.length === 0 ? (

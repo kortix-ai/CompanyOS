@@ -71,12 +71,11 @@ describe('SecretTableRow: a secret with no value', () => {
 });
 
 describe('SecretTableRow: in the settings page one column (simple_workspace)', () => {
-  test('folds Value and Access into the identifier cell, so the row has three cells', () => {
+  test('is a row of the keyline card: Value and Access fold into the identifier, three cells', () => {
     const noop = () => {};
     const out = renderToStaticMarkup(
       <SettingsPageColumnProvider value="max-w-2xl">
-        <table>
-          <tbody>
+        <ul>
             <SecretTableRow
               row={unset}
               canManage
@@ -87,12 +86,13 @@ describe('SecretTableRow: in the settings page one column (simple_workspace)', (
               onDelete={noop}
               onDeleteMine={noop}
             />
-          </tbody>
-        </table>
+        </ul>
       </SettingsPageColumnProvider>,
     );
-    // Identifier (with its value and delivery line), who can use it, the menu.
-    expect(out.match(/<td\b/g)).toHaveLength(3);
+    // A list item, not a table row: identifier (with its value and delivery line), who can use it, the menu.
+    expect(out).toMatch(/^<ul><li data-slot="secret-row"/);
+    expect(out).not.toMatch(/<t[rd]\b/);
+    expect(out.match(/data-slot="secret-cell"/g)).toHaveLength(3);
     expect(out).toContain('Not set');
     expect(out).toMatch(/<button[^>]*>Set value<\/button>/);
   });

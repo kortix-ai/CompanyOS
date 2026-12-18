@@ -56,7 +56,7 @@ import {
 } from '@kortix/ui/select';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { SETTINGS_ROW_GROUP_CLASS } from '@kortix/ui/settings-row';
-import { Skeleton } from '@kortix/ui/skeleton';
+import { CountSkeleton, KeylineListSkeleton } from '@kortix/ui/customize/shared/capability-skeleton';
 import { Switch } from '@kortix/ui/switch';
 import { Textarea } from '@kortix/ui/textarea';
 import { errorToast, successToast } from '@kortix/ui/toast';
@@ -320,7 +320,13 @@ export function OAuthAppsCard({ accountId, canManage, heading = true }: OAuthApp
   return (
     <section className="space-y-3">
       <SettingsSubsectionHeader
-        title={heading ? tI18nComplete.raw('textafff11a43d8f') : tKeys('appCount', { count: clients.length })}
+        title={
+          heading
+            ? tI18nComplete.raw('textafff11a43d8f')
+            : clientsQuery.isLoading
+              ? <CountSkeleton />
+              : tKeys('appCount', { count: clients.length })
+        }
         description={heading ? <OAuthAppsDescription /> : undefined}
         action={
           canManage ? (
@@ -333,9 +339,8 @@ export function OAuthAppsCard({ accountId, canManage, heading = true }: OAuthApp
       />
 
       {clientsQuery.isLoading ? (
-        <div className="space-y-2">
-          <Skeleton className="h-14 rounded-xl sm:-mx-4" />
-        </div>
+        // One row in the card the list draws, at the empty line's height.
+        <KeylineListSkeleton rows={1} rowClassName="min-h-14 py-0" trailing={false} />
       ) : clientsQuery.error ? (
         <ErrorState
           size="sm"

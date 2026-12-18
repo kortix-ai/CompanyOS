@@ -12,8 +12,9 @@ import {
 } from '@kortix/ui/breadcrumb';
 import { Button } from '@kortix/ui/button';
 import { Modal, ModalClose, ModalContent, ModalTitle } from '@kortix/ui/modal';
-import { SettingsSectionHeader } from '@kortix/ui/settings-section-header';
-import { Skeleton } from '@kortix/ui/skeleton';
+import { SettingsSectionHeader, useSettingsPageTitle } from '@kortix/ui/settings-section-header';
+import { SkeletonText } from '@kortix/ui/skeleton';
+import { SettingsRowsSkeleton } from '@kortix/ui/customize/shared/capability-skeleton';
 import { Tabs, TabsContent } from '@kortix/ui/tabs';
 import { SETTINGS_SIDEBAR_WIDTH_PX } from '@kortix/ui/internal/components/nav-rail';
 import { Close } from '@kortix/ui/icons';
@@ -183,17 +184,21 @@ export async function preloadSettingsTab(tab: SettingsTab): Promise<void> {
   await TAB_PRELOADERS[tab]?.();
 }
 
+/**
+ * A pane's chunk is loading: its header and one keyline card of rows, the
+ * shape every Personal pane opens on. On the settings page the page draws
+ * the title and the tab strip, so the fallback starts at the pane's own
+ * subtitle line.
+ */
 function SettingsTabFallback() {
+  const onSettingsPage = useSettingsPageTitle() !== null;
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-6" aria-hidden>
-      <div className="space-y-2">
-        <Skeleton className="h-6 w-40" />
-        <Skeleton className="h-4 w-72" />
+    <div className="mx-auto w-full max-w-2xl space-y-8" aria-hidden>
+      <div className="space-y-1">
+        {onSettingsPage ? null : <SkeletonText className="text-xl" barClassName="w-40" />}
+        <SkeletonText className="text-sm" barClassName="w-72 max-w-full" />
       </div>
-      <div className="space-y-3">
-        <Skeleton className="h-24 w-full rounded-xl" />
-        <Skeleton className="h-24 w-full rounded-xl" />
-      </div>
+      <SettingsRowsSkeleton rows={3} />
     </div>
   );
 }

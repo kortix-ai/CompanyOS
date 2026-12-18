@@ -130,8 +130,8 @@ describe('SessionsTabView', () => {
     ]);
   });
 
-  test('a separator sits between each pair of sections', () => {
-    expect([...html().matchAll(/data-slot="separator"/g)]).toHaveLength(2);
+  test('sections are separated by space, not rules', () => {
+    expect([...html().matchAll(/data-slot="separator"/g)]).toHaveLength(0);
   });
 
   test('until browser notifications are on, behavior and the test button stay hidden', () => {

@@ -29,6 +29,7 @@ import {
 } from '@kortix/ui/input-group';
 import { Plus } from '@kortix/ui/internal/icons/plus';
 import Loading from '@kortix/ui/loading';
+import { Skeleton } from '@kortix/ui/skeleton';
 import { DotsThreeIcon as DotsThree, MagnifyingGlassIcon } from '@phosphor-icons/react';
 
 export type RoleTone = NonNullable<ComponentProps<typeof Badge>['variant']>;
@@ -355,5 +356,60 @@ function MemberKebab({ items, label }: { items: KebabItem[]; label: string }) {
         })}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+const SKELETON_NAME_WIDTHS = ['w-28', 'w-36', 'w-24', 'w-32', 'w-40'];
+const SKELETON_EMAIL_WIDTHS = ['w-44', 'w-36', 'w-48', 'w-40', 'w-32'];
+
+/**
+ * Rows of a People table that has not loaded: the row recipe of
+ * `MemberTableRow` (the same grid, `h-11`, an avatar, a name, the second
+ * column and a role badge), so the loaded rows paint in place. Rows only: the
+ * caller draws them under its `MemberTableHead`, or after loaded rows.
+ */
+export function MemberTableSkeletonRows({ rows = 3, grid = MEMBER_GRID }: { rows?: number; grid?: string }) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} aria-hidden data-slot="member-row-skeleton" className={cn(grid, 'h-11 px-2')}>
+          <span />
+          <span className="flex min-w-0 items-center gap-3 pr-3">
+            <Skeleton className="size-6 shrink-0 rounded-md py-0" />
+            <Skeleton className={cn('h-3.5 rounded-md py-0', SKELETON_NAME_WIDTHS[i % SKELETON_NAME_WIDTHS.length])} />
+          </span>
+          <span className="pr-4 @max-2xl:hidden">
+            <Skeleton className={cn('h-3.5 rounded-md py-0', SKELETON_EMAIL_WIDTHS[i % SKELETON_EMAIL_WIDTHS.length])} />
+          </span>
+          <span className="flex min-w-0">
+            <Skeleton className="h-5 w-16 rounded-md py-0" />
+          </span>
+          <span />
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** A People table that has not loaded: its head and skeleton rows, on the table's own edge. */
+export function MemberTableSkeleton({
+  rows = 3,
+  grid = MEMBER_GRID,
+  nameHeader,
+  emailHeader,
+  roleHeader,
+}: {
+  rows?: number;
+  grid?: string;
+  nameHeader?: ReactNode;
+  emailHeader?: ReactNode;
+  roleHeader?: ReactNode;
+}) {
+  return (
+    // `-ml-9`: the (empty) select gutter hangs outside the content edge, as in the loaded table.
+    <div aria-busy className="-ml-2 sm:-ml-9">
+      <MemberTableHead grid={grid} nameHeader={nameHeader} emailHeader={emailHeader} roleHeader={roleHeader} />
+      <MemberTableSkeletonRows rows={rows} grid={grid} />
+    </div>
   );
 }

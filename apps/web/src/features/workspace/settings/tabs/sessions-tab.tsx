@@ -10,12 +10,12 @@ import {
 } from '@phosphor-icons/react';
 import { useEffect, useMemo } from 'react';
 
+import { cn } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { Field, FieldContent, FieldDescription, FieldTitle } from '@kortix/ui/field';
 import Hint from '@kortix/ui/hint';
 import { RadioGroup, RadioGroupItem } from '@kortix/ui/radio-group';
-import { Separator } from '@kortix/ui/separator';
-import { SettingsEmpty, SettingsRowGroup } from '@kortix/ui/settings-row';
+import { SETTINGS_ROW_GROUP_CLASS, SettingsEmpty, SettingsRow, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { Slider } from '@kortix/ui/slider';
@@ -174,6 +174,15 @@ export function SessionsTabView({
           // says nothing. Sounds is the other kind.
           title={copy.notifications}
           description={copy.notificationsDescription}
+          // The test sits on the section's own line, beside what it tests,
+          // not as a loose button under the cards.
+          action={
+            notificationsSupported && notificationPreferences.enabled ? (
+              <Button onClick={onSendTestNotification} variant="secondary">
+                {copy.sendTestNotification}
+              </Button>
+            ) : undefined
+          }
         />
         {!notificationsSupported ? (
           <SettingsEmpty>{copy.unsupported}</SettingsEmpty>
@@ -232,17 +241,11 @@ export function SessionsTabView({
                     ))}
                   </SettingsRowGroup>
                 </div>
-
-                <Button onClick={onSendTestNotification} variant="outline">
-                  {copy.sendTestNotification}
-                </Button>
               </>
             )}
           </div>
         )}
       </section>
-
-      <Separator />
 
       {/* The person's record, not this browser's: visible whether or not this
           browser shows notifications, because it also decides what the phone
@@ -317,21 +320,21 @@ export function SessionsTabView({
         )}
       </section>
 
-      <Separator />
-
       {/* Sounds */}
       <section className="space-y-3">
         <SettingsSubsectionHeader title={copy.sounds} description={copy.soundsDescription} />
         <RadioGroup
           value={soundPack}
           onValueChange={(value) => onSoundPackChange(value as SoundPack)}
-          // The keyline: each option pads 16px, so the group hangs 16px.
-          className="space-y-2 sm:-mx-4"
+          // One keyline card, one row per pack, like every other choice on
+          // the page: the rows pad 16px, so the card hangs 16px.
+          className={cn(SETTINGS_ROW_GROUP_CLASS, 'gap-0')}
         >
           {SOUND_PACKS.map((pack) => (
             <RadioGroupItem
               size="lg"
-              variant="outline"
+              // The dot marks the choice; the row keeps the card's fill.
+              className="has-data-[state=checked]:hover:bg-foreground/3 rounded-none has-data-[state=checked]:bg-transparent"
               key={pack.id}
               value={pack.id}
               id={`pref-sound-pack-${pack.id}`}
@@ -343,22 +346,24 @@ export function SessionsTabView({
 
         {soundPack !== 'off' && (
           <>
-            <div className="flex items-center gap-3">
-              <Volume2 className="text-muted-foreground size-4 shrink-0" />
-              <Slider
-                min={0}
-                max={100}
-                value={[Math.round(soundVolume * 100)]}
-                thumbLabel={copy.volume}
-                formatValue={(value) => `${value}%`}
-                onValueChange={(value) => onSoundVolumeChange(value[0] / 100)}
-              />
-              <span className="text-muted-foreground w-8 text-right text-xs tabular-nums">
-                {Math.round(soundVolume * 100)}%
-              </span>
-            </div>
-
+            {/* Volume leads the events' card: a row like the rest, the slider
+                where every other row keeps its control. */}
             <SettingsRowGroup>
+              <SettingsRow label={copy.volume}>
+                <div className="flex w-56 items-center gap-3">
+                  <Slider
+                    min={0}
+                    max={100}
+                    value={[Math.round(soundVolume * 100)]}
+                    thumbLabel={copy.volume}
+                    formatValue={(value) => `${value}%`}
+                    onValueChange={(value) => onSoundVolumeChange(value[0] / 100)}
+                  />
+                  <span className="text-muted-foreground w-8 shrink-0 text-right text-xs tabular-nums">
+                    {Math.round(soundVolume * 100)}%
+                  </span>
+                </div>
+              </SettingsRow>
               {SOUND_EVENTS.map((event) => {
                 const enabled = soundEvents[event.id] !== false;
                 return (

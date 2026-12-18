@@ -6,6 +6,9 @@ import { railGroups, railItemForTab } from '@kortix/ui/customize/settings/rail';
 import { SettingsRailCopyProvider, type SettingsRailChromeCopy } from '@kortix/ui/customize/settings/rail-copy-context';
 import type { SettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
 
+import { SettingsRowsSkeleton } from '@kortix/ui/customize/shared/capability-skeleton';
+import { SkeletonText } from '@kortix/ui/skeleton';
+
 import { useTranslations as useI18nTranslations } from '@/i18n/use-translations';
 import { SettingsTabPane } from './settings-panel-body';
 
@@ -54,11 +57,19 @@ export function WorkspacePersonalPane({
       {/* Appearance closes with the Preferences rows (Language, Reduce motion):
           the settings page has no Preferences row, and no keyboard shortcuts. */}
       {tab === 'appearance' ? (
-        <Suspense fallback={null}>
-          <div className="mt-8">
+        <div className="mx-auto mt-8 w-full max-w-2xl">
+          <Suspense
+            fallback={
+              // The rows' frame: their heading, then three keyline rows.
+              <div className="space-y-3" aria-hidden>
+                <SkeletonText className="text-sm" barClassName="w-36" />
+                <SettingsRowsSkeleton rows={3} />
+              </div>
+            }
+          >
             <PreferencesRows />
-          </div>
-        </Suspense>
+          </Suspense>
+        </div>
       ) : null}
     </SettingsRailCopyProvider>
   );

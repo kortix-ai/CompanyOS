@@ -36,7 +36,6 @@ import {
   ModalHeader,
   ModalTitle,
 } from '@kortix/ui/modal';
-import { Skeleton } from '@kortix/ui/skeleton';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import { SettingsEmpty } from '@kortix/ui/settings-row';
 import { ErrorState } from '@kortix/ui/error-state';
@@ -44,6 +43,7 @@ import { RBAC_UPSELL_MESSAGE } from '@kortix/ui/access/access/index';
 import {
   MemberTableHead,
   MemberTableRow,
+  MemberTableSkeleton,
   PeopleToolbar,
   PeopleToolbarAction,
 } from '@/features/accounts/hub/member-table';
@@ -235,11 +235,12 @@ function GroupsList({
         )}
 
         {groupsQuery.isLoading && (
-          <div className="space-y-1">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} className="h-11 w-full rounded-xl" />
-            ))}
-          </div>
+          // The loaded table's head and rows, so the groups paint in place.
+          <MemberTableSkeleton
+            rows={3}
+            emailHeader={tHardcodedUi.raw('i18nComplete.text1044a4c056d0')}
+            roleHeader={tHardcodedUi.raw('i18nComplete.text04e2a9728af7')}
+          />
         )}
 
         {settled && !upsellOnly && filtered.length === 0 && (

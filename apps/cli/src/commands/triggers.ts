@@ -590,7 +590,10 @@ async function triggersFire(
     return fail(`--wait must be a duration like 30s or 5m (got "${waitFlag}")`);
   }
 
-  const watch = waitSeconds > 0 ? await triggerRunOutcome(ctx, slug, waitSeconds) : null;
+  // An App call or thread notice can finish in the fire request itself.
+  // Require explicit nulls so older responses still take the existing watch.
+  const completedInline = fired && resp.session_id === null && resp.command_id === null;
+  const watch = waitSeconds > 0 && !completedInline ? await triggerRunOutcome(ctx, slug, waitSeconds) : null;
   if (watch?.outcome === 'failed') {
     process.stderr.write(
       `${status.err(`Trigger ${C.bold}${slug}${C.reset} run failed: ${watch.error}`)}\n`,

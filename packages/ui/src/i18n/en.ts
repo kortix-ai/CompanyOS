@@ -9815,7 +9815,7 @@ const catalog = {
     "visibilityHint": {
       "private": "Only you and the people you add.",
       "project": "Everyone in this workspace.",
-      "public": "Anyone with the link, without signing in."
+      "public": "Anyone with the link, without signing in. Others see it in Artifacts only in a folder."
     },
     "actions": "Actions",
     "actionsFor": "Actions for {name}",
@@ -12625,19 +12625,25 @@ const catalog = {
       "count": "{count, plural, one {# role} other {# roles}}",
       "owner": {
         "label": "Owner",
-        "blurb": "Full control: billing, people, and deleting the workspace."
+        "blurb": "Full control: billing, people, and deleting the workspace.",
+        "agents": "Can create and change agents."
       },
       "admin": {
         "label": "Admin",
-        "blurb": "Billing and people. Can't delete the workspace."
+        "blurb": "Billing and people. Can't delete the workspace.",
+        "agents": "Can create and change agents."
       },
       "manager": {
         "label": "Manager",
-        "blurb": "Agents, skills, connectors, secrets and triggers."
+        "blurb": "Agents, skills, connectors, secrets and triggers.",
+        "agents": "Can create and change agents.",
+        "agentsFolder": "The Manager role can create and change agents. Access to the /Config/agents folder in Files can limit it."
       },
       "member": {
         "label": "Member",
-        "blurb": "Works in sessions with the agents they are granted."
+        "blurb": "Works in sessions with the agents they are granted.",
+        "agents": "Can't create agents. Choose Manager to allow it.",
+        "agentsFolder": "The Member role can't create agents. Access to the /Config/agents folder in Files, a custom role or a group can still allow it."
       }
     },
     "invite": {
@@ -12666,7 +12672,9 @@ const catalog = {
       "cancel": "Cancel",
       "save": "Save",
       "savedToast": "{name} is now {role}",
-      "saveFailed": "Could not change the role."
+      "saveFailed": "Could not change the role.",
+      "agentsByGrant": "Can create agents through a custom role or group, not the Member role.",
+      "agentsMemberBaseline": "The Member role can't create agents. A custom role or group can still allow it."
     },
     "splitNotice": {
       "movedTitle": "This is its own workspace now",
@@ -14334,14 +14342,7 @@ const catalog = {
     "nav": {
       "you": "You: {text}",
       "unread": "Unread",
-      "working": "Working",
-      "workingFor": "Working · {duration}",
-      "minutes": "{minutes}m",
-      "hours": "{hours}h {minutes}m",
-      "done": "Done",
-      "failed": "Failed",
-      "progress": "{done} of {total}",
-      "untitledTask": "Untitled task"
+      "working": "Working"
     },
     "home": {
       "title": "All agents",

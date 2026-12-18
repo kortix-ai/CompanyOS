@@ -26650,7 +26650,7 @@
     "visibilityHint": {
       "private": "Somente você e as pessoas que você adicionar.",
       "project": "Todos neste espaço de trabalho.",
-      "public": "Qualquer pessoa com o link, sem fazer login."
+      "public": "Qualquer pessoa com o link, sem fazer login. Os outros só o veem em Artefatos dentro de uma pasta."
     },
     "actions": "Ações",
     "actionsFor": "Ações para {name}",
@@ -29608,19 +29608,25 @@
       "count": "{count, plural, one {# função} other {# funções}}",
       "owner": {
         "label": "Proprietário",
-        "blurb": "Controle total: cobrança, pessoas e exclusão do espaço de trabalho."
+        "blurb": "Controle total: cobrança, pessoas e exclusão do espaço de trabalho.",
+        "agents": "Pode criar e alterar agentes."
       },
       "admin": {
         "label": "Administrador",
-        "blurb": "Cobrança e pessoas. Tudo, exceto excluir o espaço de trabalho ou transferir a propriedade."
+        "blurb": "Cobrança e pessoas. Tudo, exceto excluir o espaço de trabalho ou transferir a propriedade.",
+        "agents": "Pode criar e alterar agentes."
       },
       "manager": {
         "label": "Gerente",
-        "blurb": "Personalizar e tudo nele: cada agente, habilidade, conector, segredo e gatilho."
+        "blurb": "Personalizar e tudo nele: cada agente, habilidade, conector, segredo e gatilho.",
+        "agents": "Pode criar e alterar agentes.",
+        "agentsFolder": "A função Gerente pode criar e alterar agentes. O acesso à pasta /Config/agents em Arquivos pode limitar isso."
       },
       "member": {
         "label": "Membro",
-        "blurb": "Trabalha em sessões com os agentes concedidos a ele."
+        "blurb": "Trabalha em sessões com os agentes concedidos a ele.",
+        "agents": "Não pode criar agentes. Escolha Gerente para permitir.",
+        "agentsFolder": "A função Membro não pode criar agentes. O acesso à pasta /Config/agents em Arquivos, uma função personalizada ou um grupo ainda pode permitir."
       }
     },
     "invite": {
@@ -29649,7 +29655,9 @@
       "cancel": "Cancelar",
       "save": "Salvar",
       "savedToast": "{name} agora é {role}",
-      "saveFailed": "Não foi possível alterar a função."
+      "saveFailed": "Não foi possível alterar a função.",
+      "agentsByGrant": "Pode criar agentes por meio de uma função personalizada ou de um grupo, não pela função Membro.",
+      "agentsMemberBaseline": "A função Membro não pode criar agentes. Uma função personalizada ou um grupo ainda pode permitir."
     },
     "splitNotice": {
       "movedTitle": "Agora é um espaço de trabalho próprio",
@@ -31521,14 +31529,7 @@
     "nav": {
       "you": "Você: {text}",
       "unread": "Não lido",
-      "working": "Trabalhando",
-      "workingFor": "Trabalhando · {duration}",
-      "minutes": "{minutes} min",
-      "hours": "{hours} h {minutes} min",
-      "done": "Concluído",
-      "failed": "Falhou",
-      "progress": "{done} de {total}",
-      "untitledTask": "Tarefa sem título"
+      "working": "Trabalhando"
     },
     "home": {
       "title": "Todos os agentes",

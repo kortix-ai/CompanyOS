@@ -507,3 +507,93 @@ test('a send answered after the 10-minute limit is dropped, even with a reply sh
   release();
   expect(reports).toHaveLength(0);
 });
+
+test('a send answered first guesses no reply while another POST of the session is open', () => {
+  for (const [first, second] of [['msg_a', 'msg_b'], ['msg_b', 'msg_a']] as const) {
+    reports = [];
+    const t = timer();
+    const releases = { msg_a: t.hold('S', []), msg_b: t.hold('S', []) };
+    nowMs = 1_100;
+    t.start({ projectId: 'P', sessionId: 'S', messageId: first, enterAtMs: 1_000, messages: [] });
+    releases[first]();
+    nowMs = 1_300; // the other send's turn shows; its POST has not answered yet
+    const secondTurn = [userMessage(second, 1), reply(2, [{ id: 'r', type: 'text', text: 'second' }], second)];
+    t.observe('S', secondTurn);
+    expect(reports).toHaveLength(0);
+    nowMs = 1_600;
+    t.start({ projectId: 'P', sessionId: 'S', messageId: second, enterAtMs: 1_000, messages: [] });
+    releases[second]();
+    nowMs = 2_000;
+    t.observe('S', [...secondTurn, userMessage(first, 3), reply(4, [{ id: 'r', type: 'text', text: 'first' }], first)]);
+    expect(reports.map((r) => [r.body.message_id, r.body.client_visible_ms])).toEqual([[second, 300], [first, 1_000]]);
+  }
+});
+
+test("a reply first seen while another send's POST was open is never guessed, nor are the later steps of its prompt", () => {
+  for (const [first, second] of [['msg_a', 'msg_b'], ['msg_b', 'msg_a']] as const) {
+    reports = [];
+    const t = timer();
+    const releases = { msg_a: t.hold('S', []), msg_b: t.hold('S', []) };
+    nowMs = 1_100;
+    t.start({ projectId: 'P', sessionId: 'S', messageId: first, enterAtMs: 1_000, messages: [] });
+    releases[first]();
+    nowMs = 1_300; // the other send's re-minted turn shows while its POST is open
+    const reminted = [userMessage(`${second}_reminted`, 1), reply(2, [{ id: 'r', type: 'text', text: 'theirs' }], `${second}_reminted`)];
+    t.observe('S', reminted);
+    nowMs = 1_600;
+    t.start({ projectId: 'P', sessionId: 'S', messageId: second, enterAtMs: 1_000, messages: [] });
+    releases[second]();
+    nowMs = 2_000;
+    t.observe('S', [...reminted, reply(3, [{ id: 'r', type: 'text', text: 'next step' }], `${second}_reminted`)]);
+    expect(reports).toHaveLength(0);
+  }
+
+  // A reply that shows before any prompt: the echo that comes later does not make it a guess.
+  reports = [];
+  const t = timer();
+  const releaseA = t.hold('S', []);
+  const releaseB = t.hold('S', []);
+  nowMs = 1_100;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_a', enterAtMs: 1_000, messages: [] });
+  releaseA();
+  nowMs = 1_300;
+  const early = reply(2, [{ id: 'r', type: 'text', text: 'theirs' }]);
+  t.observe('S', [early]);
+  nowMs = 1_600;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 1_000, messages: [] });
+  releaseB();
+  nowMs = 2_000;
+  t.observe('S', [userMessage('msg_b_reminted', 1), early]);
+  expect(reports).toHaveLength(0);
+});
+
+test('an earlier legacy reply that streams while the POST is open leaves a re-minted send its own reply', () => {
+  const t = timer();
+  const atSend = [userMessage('msg_0', 1)];
+  const release = t.hold('S', atSend);
+  nowMs = 1_200;
+  const streaming = [...atSend, reply(2, [{ id: 'r', type: 'text', text: 'old answer' }])];
+  t.observe('S', streaming);
+  nowMs = 1_500;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_arrival', enterAtMs: 1_000, messages: atSend });
+  release();
+  nowMs = 3_000;
+  t.observe('S', [...streaming, userMessage('msg_delivered', 3), reply(4, [{ id: 'r', type: 'text', text: 'new' }], 'msg_delivered')]);
+  expect(reports.map((r) => r.body)).toEqual([{ message_id: 'msg_arrival', client_visible_ms: 2_000 }]);
+});
+
+test("a new session's first prompt is timed when its reply shows, while the next send's POST is open", () => {
+  const t = timer();
+  t.start({ projectId: 'P', sessionId: 'S', first: true, enterAtMs: 1_000, messages: [] });
+  const release = t.hold('S', []);
+  nowMs = 1_300;
+  const firstTurn = [userMessage('msg_first', 1), reply(2, [{ id: 'r', type: 'text', text: 'first' }], 'msg_first')];
+  t.observe('S', firstTurn);
+  nowMs = 1_400;
+  const both = [...firstTurn, userMessage('msg_next', 3), reply(4, [{ id: 'r', type: 'text', text: 'next' }], 'msg_next')];
+  t.observe('S', both);
+  nowMs = 1_600;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_next', enterAtMs: 1_100, messages: [] });
+  release();
+  expect(reports.map((r) => r.body)).toEqual([{ first: true, client_visible_ms: 300 }, { message_id: 'msg_next', client_visible_ms: 300 }]);
+});

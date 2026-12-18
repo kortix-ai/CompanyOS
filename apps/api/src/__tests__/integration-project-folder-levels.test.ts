@@ -46,9 +46,10 @@ import {
   WRITER,
 } from './helpers/project-folder-access';
 
-const { sessionSandboxes } = await import('@kortix/db');
+const { eq } = await import('drizzle-orm');
+const { driveMountRevocations, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
-const { getDrive, removeFolderGrant, renderDriveNotes } = await import('../drives/service');
+const { DRIVE_MOUNTS_METADATA_KEY, followAccessChange, followPendingMountPass, getDrive, removeFolderGrant, renderDriveNotes } = await import('../drives/service');
 const { putFakeFile } = await import('./helpers/config-import');
 
 installProjectFolderAccessSuite('project-folder-levels');
@@ -182,6 +183,45 @@ describe('path_access on: the session levels (AD98)', () => {
     expect([byWriter.status, ((await byWriter.json()) as { code?: string }).code]).toEqual([403, 'share_needs_manage']);
     const bySession = await as(MERGES, `/v1/drives/${driveId}/access`, { method: 'PUT', body: JSON.stringify({ path: '/Project/Apps/b', principalType: 'agent', principalId: 'helper', level: 'write' }) });
     expect(bySession.status).toBe(403);
+  });
+});
+
+describe('path_access on: a box that mounts only a folder shared inside /Project (AD98)', () => {
+  /** The box of `sessionId` records `mounts` alone, as its last pass left it; no pass is pending. */
+  async function recordBox(sessionId: string, mounts: object[]) {
+    await db.update(sessionSandboxes).set({ metadata: { [DRIVE_MOUNTS_METADATA_KEY]: mounts } }).where(eq(sessionSandboxes.sessionId, sessionId));
+    await db.delete(driveMountRevocations).where(eq(driveMountRevocations.sandboxId, sessionId));
+  }
+  const recorded = async (sessionId: string) => {
+    const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId));
+    return (((row?.metadata ?? {}) as Record<string, unknown>)[DRIVE_MOUNTS_METADATA_KEY] ?? []) as Array<{ subdir: string; readOnly: boolean }>;
+  };
+  const turn = (sessionId: string) => followPendingMountPass(sessionId).then(() => 'ran', (err: Error) => err.name);
+  // As after a stopped share whose detach failed: the box still writes `/Project/Apps/a`, and `/Project` is not mounted.
+  const SHARED_A = { driveId, kind: 'project', mountPath: '/drives/a', readOnly: false, subdir: '/Project/Apps/a', role: 'drive' };
+
+  test('its turn is refused while it writes a folder no share gives it now; with the share it runs', async () => {
+    await setProject({ configVolume: true, made: true, pathAccess: true });
+    try {
+      await recordBox(BLIND, [SHARED_A]);
+      expect(await turn(BLIND)).toBe('ProjectFolderStayed');
+      expect(await shareWithHelper('/Project/Apps/a', 'write')).toMatchObject({ status: 200 });
+      await recordBox(BLIND, [SHARED_A]);
+      expect(await turn(BLIND)).toBe('ran');
+    } finally {
+      await recordBox(BLIND, []);
+    }
+  });
+
+  test('an access change brings it in line: the folder no share gives it now leaves its record', async () => {
+    await setProject({ configVolume: true, made: true, pathAccess: true });
+    try {
+      await recordBox(BLIND, [SHARED_A]);
+      await followAccessChange({ sessionId: BLIND });
+      expect((await recorded(BLIND)).map((m) => m.subdir)).not.toContain('/Project/Apps/a');
+    } finally {
+      await recordBox(BLIND, []);
+    }
   });
 });
 

@@ -2812,8 +2812,8 @@ export async function followAccessChange(scope: { accountId: string } | { projec
  *   removes the box, so no box goes live or stays stopped with it. When the
  *   box row is gone (the session was deleted), `write` runs without the lease
  *   and finds no row.
- * - Once written, a box that mounted `/Project` follows the level of now,
- *   lower only (`followAccessChange`). A lowering after the write finds the
+ * - Once written, a box that mounted `/Project` or a folder in it follows
+ *   the level of now, lower only (`followAccessChange`). A lowering after the write finds the
  *   record itself.
  * With neither in `booted`, nothing is read.
  */
@@ -2835,7 +2835,7 @@ export async function recordBootedBox<T>(
       written = await write(kept);
     }));
   if (!leased) written = await write(booted);
-  if (written !== null && kept.some((m) => m.subdir === PROJECT_FOLDER_DIR)) await followAccessChange({ sessionId });
+  if (written !== null && kept.some((m) => pathWithinFolder(m.subdir, PROJECT_FOLDER_DIR))) await followAccessChange({ sessionId });
   return written;
 }
 
@@ -2878,7 +2878,7 @@ async function followAccessChangeNow(scope: { accountId: string } | { projectId:
       .select({ sandboxId: sessionSandboxes.sandboxId, sessionId: sessionSandboxes.sessionId, accountId: projectSessions.accountId, projectId: projectSessions.projectId, metadata: sessionSandboxes.metadata, passRunning: mountLeaseLive })
       .from(sessionSandboxes)
       .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
-      .where(and(where, or(sql`${sessionSandboxes.metadata} -> ${DRIVE_MOUNTS_METADATA_KEY} @> ${JSON.stringify([{ subdir: PROJECT_FOLDER_DIR }])}::jsonb`, mountLeaseLive)));
+      .where(and(where, or(recordsProjectSubtree(), mountLeaseLive)));
   } catch (err) {
     logger.error('[drives] REVOCATION: finding the boxes that hold the project folder failed:', { error: err instanceof Error ? err.message : String(err) });
     return;
@@ -2908,6 +2908,12 @@ async function followAccessChangeNow(scope: { accountId: string } | { projectId:
 
 type ProjectFolderBox = { sandboxId: string; sessionId: string; accountId: string; projectId: string; metadata: unknown; passRunning: boolean };
 
+/** The box row records a mount of `/Project` or of a folder in it ({@link projectSubtreeRecords}). */
+function recordsProjectSubtree() {
+  const path = `$[*] ? (@.subdir == ${JSON.stringify(PROJECT_FOLDER_DIR)} || @.subdir starts with ${JSON.stringify(`${PROJECT_FOLDER_DIR}/`)})`;
+  return sql`coalesce(jsonb_path_exists(${sessionSandboxes.metadata} -> ${DRIVE_MOUNTS_METADATA_KEY}, ${path}::jsonpath), false)`;
+}
+
 /**
  * Does the box hold `/Project` above its session's level today: the plan
  * would drop it or make it read-only? A level that cannot be read counts as
@@ -2916,17 +2922,18 @@ type ProjectFolderBox = { sandboxId: string; sessionId: string; accountId: strin
  */
 async function projectFolderLowered(box: ProjectFolderBox): Promise<boolean> {
   if (box.passRunning) return true;
-  const held = recordedDriveMounts(box.metadata).find((m) => m.subdir === PROJECT_FOLDER_DIR);
-  if (!held) return false;
+  // Every recorded mount in `/Project`, as the turn backstop reads them (`boxAboveLevelOfNow`).
+  const records = projectSubtreeRecords(box.metadata);
+  if (!records.length) return false;
   try {
     const session = await sessionFacts(box.sessionId);
     const state = session ? await projectDriveState(box.projectId) : null;
-    if (session && state && projectFolderLive(state) && state.pathAccess) return heldAbove(projectSubtreeRecords(box.metadata), await projectSubtreeNow(box, session, state));
+    if (session && state && projectFolderLive(state) && state.pathAccess) return heldAbove(records, await projectSubtreeNow(box, session, state));
     const level =
       session && state && projectFolderLive(state)
         ? ((await sessionProjectFolderLevels({ accountId: box.accountId, projectId: box.projectId, sessionId: box.sessionId, session, pathAccess: false }))?.base ?? null)
         : null;
-    return level === null || (level === 'read' && !held.readOnly);
+    return level === null || (level === 'read' && records.some((m) => !m.readOnly));
   } catch (err) {
     logger.error(`[drives] REVOCATION: the project folder level of session ${box.sessionId} could not be read; bringing its box in line:`, { error: err instanceof Error ? err.message : String(err) });
     return true;
@@ -3185,15 +3192,16 @@ export class ProjectFolderStayed extends Error {
  */
 async function boxAboveLevelOfNow(sessionId: string, box: { accountId: string; projectId: string; metadata: unknown }): Promise<boolean> {
   if (guestStaleMark(box.metadata)) return true;
-  const held = recordedDriveMounts(box.metadata).find((m) => m.subdir === PROJECT_FOLDER_DIR);
-  if (!held) return false;
+  // Every recorded mount in `/Project`: with `path_access` on, a box may mount a folder shared with its agent and not `/Project` itself (AD98).
+  const records = projectSubtreeRecords(box.metadata);
+  if (!records.length) return false;
   const state = await projectDriveState(box.projectId);
   if (!projectFolderLive(state)) return true;
   try {
     const session = await sessionFacts(sessionId);
-    if (session && state.pathAccess) return heldAbove(projectSubtreeRecords(box.metadata), await projectSubtreeNow({ ...box, sessionId }, session, state));
+    if (session && state.pathAccess) return heldAbove(records, await projectSubtreeNow({ ...box, sessionId }, session, state));
     const level = session ? ((await sessionProjectFolderLevels({ accountId: box.accountId, projectId: box.projectId, sessionId, session, pathAccess: false }))?.base ?? null) : null;
-    return level === null || (level === 'read' && !held.readOnly);
+    return level === null || (level === 'read' && records.some((m) => !m.readOnly));
   } catch (err) {
     logger.warn(`[drives] the project folder level of session ${sessionId} could not be read before its turn; the turn is refused:`, { error: err instanceof Error ? err.message : String(err) });
     return true;

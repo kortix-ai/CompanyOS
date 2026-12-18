@@ -1,5 +1,6 @@
 'use client';
 
+import { ConnectIcon } from '../../icons/connect';
 import { getProject } from '@kortix/sdk';
 import { contract, qk, useCaptureWorkspace, useFeatureFlag } from '@kortix/sdk/react';
 import {
@@ -15,7 +16,6 @@ import {
   MonitorPlayIcon,
   NetworkIcon,
   PaintBrushIcon,
-  PlugIcon,
   QuestionIcon,
   ScrollIcon,
   ShieldCheckIcon,
@@ -496,7 +496,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
 /** The Drill Rail's glyphs. A page not named here takes its first tab's glyph. */
 const PAGE_ICONS: Partial<Record<SettingsPageKey, Icon>> = {
   account: UserIcon,
-  connect: PlugIcon,
+  connect: ConnectIcon,
   general: GearSixIcon,
   models: CpuIcon,
   keys: KeyIcon,

@@ -8,6 +8,9 @@ import type { SessionLogMessage } from '../session-log/types';
  * `observeReplyTiming`. When the prompt's reply shows its first text,
  * reasoning, tool call or attachment, the steps go to the API once
  * (`reportPromptTiming`), which adds them to the prompt's speed record.
+ * A running session can show the whole reply before the POST answers: a host
+ * that holds the session over its POST (`holdReplyTiming`) keeps when each
+ * reply first showed, and the report, sent at the answer, starts from then.
  *
  * The notes live at module level, so a send from one screen (a new session from
  * the home composer) is timed by the session screen it navigates to. A prompt
@@ -40,6 +43,7 @@ export interface ReplyTimingStart {
 
 /** @internal The timer behind `startReplyTiming` / `observeReplyTiming`, with its clock and transport injectable. */
 export interface ReplyTimer {
+  hold(sessionId: string): () => void;
   start(input: ReplyTimingStart): void;
   observe(sessionId: string, messages: readonly SessionLogMessage[] | undefined): void;
 }
@@ -72,13 +76,27 @@ function shownReplies(messages: readonly SessionLogMessage[] | undefined): Sessi
   return (messages ?? []).filter((message) => message.role === 'assistant' && showsContent(message));
 }
 
+/** Replies no other send took. */
+function freeReplies(replies: readonly SessionLogMessage[], taken: ReadonlySet<string>): SessionLogMessage[] {
+  return replies.filter((message) => !taken.has(message.message_id));
+}
+
+/** The reply the transcript pairs with prompt `id`: one that names the prompt or comes after its message. */
+function pairedReply(
+  id: string,
+  messages: readonly SessionLogMessage[],
+  free: readonly SessionLogMessage[],
+): SessionLogMessage | undefined {
+  const prompt = messages.find((message) => message.role === 'user' && message.message_id === id);
+  return free.find((message) => message.reply_to === id || (prompt !== undefined && message.seq > prompt.seq));
+}
+
 /**
- * The prompt's reply, among replies no other send took: one that names the
- * prompt or comes after its message; for the first prompt, the first reply.
- * The drain may re-mint a prompt's id, so its echo and reply carry an id this
- * client never saw: then the prompt takes the first reply that showed after
- * its Send. Sends are matched oldest first, so queued prompts take their
- * replies in order.
+ * The prompt's reply, among replies no other send took: the paired one; for
+ * the first prompt, the first reply. The drain may re-mint a prompt's id, so
+ * its echo and reply carry an id this client never saw: then the prompt takes
+ * the first reply that showed after its Send. Sends are matched oldest first,
+ * so queued prompts take their replies in order.
  */
 function replyOf(
   pending: PendingReply,
@@ -87,13 +105,9 @@ function replyOf(
   taken: ReadonlySet<string>,
 ): SessionLogMessage | undefined {
   const id = pending.messageId;
-  const free = replies.filter((message) => !taken.has(message.message_id));
+  const free = freeReplies(replies, taken);
   if (id === null) return free[0];
-  const prompt = messages.find((message) => message.role === 'user' && message.message_id === id);
-  return (
-    free.find((message) => message.reply_to === id || (prompt !== undefined && message.seq > prompt.seq)) ??
-    free.find((message) => !pending.before?.has(message.message_id))
-  );
+  return pairedReply(id, messages, free) ?? free.find((message) => !pending.before?.has(message.message_id));
 }
 
 function reportOf(pending: PendingReply, visibleAtMs: number): PromptTimingReport {
@@ -119,26 +133,65 @@ export function createReplyTimer(deps: {
   const pending = new Set<PendingReply>();
   // Replies a send already took, so no later send takes them. Cleared when no send waits.
   const taken = new Set<string>();
+  // Sessions with a prompt POST open: when each reply first showed, and the latest transcript.
+  const held = new Map<string, { holds: number; shownAt: Map<string, number>; messages?: readonly SessionLogMessage[] }>();
+
+  const send = (entry: PendingReply, visibleAtMs: number) => {
+    try {
+      report(entry.projectId, entry.sessionId, reportOf(entry, visibleAtMs)).catch(() => undefined);
+    } catch {
+      // A transport that throws before it returns a promise: timing is never worth a crash.
+    }
+  };
 
   return {
+    hold(sessionId) {
+      const hold = held.get(sessionId) ?? { holds: 0, shownAt: new Map<string, number>() };
+      hold.holds += 1;
+      held.set(sessionId, hold);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        hold.holds -= 1;
+        if (hold.holds === 0) held.delete(sessionId);
+      };
+    },
     start(input) {
       const messageId = input.first ? null : input.messageId;
       if (messageId === undefined || messageId === '') return;
       const { requestAtMs } = input;
-      pending.add({
+      const entry: PendingReply = {
         projectId: input.projectId,
         sessionId: input.sessionId,
         messageId,
         enterAtMs: input.enterAtMs,
         ...(requestAtMs !== undefined ? { requestAtMs, answeredAtMs: input.answeredAtMs ?? now() } : {}),
         ...(input.messages ? { before: new Set(shownReplies(input.messages).map((message) => message.message_id)) } : {}),
-      });
+      };
+      // The reply already showed while the POST was open: only the transcript's own pairing names it.
+      const hold = held.get(input.sessionId);
+      const early = messageId !== null && hold?.messages
+        ? pairedReply(messageId, hold.messages, freeReplies(shownReplies(hold.messages), taken))
+        : undefined;
+      const shownAt = early && hold?.shownAt.get(early.message_id);
+      if (early && shownAt !== undefined) {
+        taken.add(early.message_id);
+        send(entry, shownAt);
+        return;
+      }
+      pending.add(entry);
     },
     observe(sessionId, messages) {
       // Runs on every transcript change, streaming deltas included.
-      if (pending.size === 0) return;
+      if (pending.size === 0 && held.size === 0) return;
       const at = now();
       const replies = shownReplies(messages);
+      const hold = held.get(sessionId);
+      if (hold && messages) {
+        hold.messages = messages;
+        for (const message of replies) if (!hold.shownAt.has(message.message_id)) hold.shownAt.set(message.message_id, at);
+      }
       for (const entry of pending) {
         if (at - entry.enterAtMs > REPLY_TIMING_TTL_MS) {
           pending.delete(entry);
@@ -150,18 +203,25 @@ export function createReplyTimer(deps: {
         if (!reply) continue;
         taken.add(reply.message_id);
         pending.delete(entry);
-        try {
-          report(entry.projectId, entry.sessionId, reportOf(entry, at)).catch(() => undefined);
-        } catch {
-          // A transport that throws before it returns a promise: timing is never worth a crash.
-        }
+        send(entry, at);
       }
-      if (pending.size === 0) taken.clear();
+      if (pending.size === 0 && held.size === 0) taken.clear();
     },
   };
 }
 
 const replyTimer = createReplyTimer();
+
+/**
+ * Hold a session while a timed send's prompt POST is open, so a reply that
+ * shows before the POST answers keeps the time it first showed. Call it before
+ * the POST; call the returned release once the POST settles, after
+ * `startReplyTiming` when the POST accepted the prompt. A refused send just
+ * releases: it reports nothing.
+ */
+export function holdReplyTiming(sessionId: string): () => void {
+  return replyTimer.hold(sessionId);
+}
 
 /** Note a send whose reply this client times. Call it when the prompt POST answers. */
 export function startReplyTiming(input: ReplyTimingStart): void {

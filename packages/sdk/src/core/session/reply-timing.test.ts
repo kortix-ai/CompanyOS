@@ -139,3 +139,137 @@ test('request steps on a clock that ran backwards are left out, never negative',
   t.observe('S', [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'ok' }])]);
   expect(reports[0]?.body).toEqual({ message_id: 'msg_1', client_visible_ms: 500 });
 });
+
+// A running session can stream a whole reply before its prompt POST answers.
+// A hold opened before the POST keeps when each reply first showed; the report
+// still goes once, after the POST accepts the prompt.
+test('a reply shown in full before the POST answers is reported once, at the answer, from when it showed', () => {
+  const t = timer();
+  const release = t.hold('S');
+  nowMs = 1_400;
+  const early = [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'Hello' }], 'msg_1')];
+  t.observe('S', early);
+  expect(reports).toHaveLength(0); // not before the POST accepts the prompt
+
+  nowMs = 1_900; // the POST answers; the transcript does not change again
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, requestAtMs: 1_020, messages: early });
+  release();
+  expect(reports).toEqual([
+    { projectId: 'P', sessionId: 'S', body: { message_id: 'msg_1', client_send_ms: 20, client_post_ms: 880, client_visible_ms: 400 } },
+  ]);
+
+  nowMs = 2_500; // a later chunk neither replaces the first observation nor reports again
+  t.observe('S', [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'Hello world' }], 'msg_1')]);
+  expect(reports).toHaveLength(1);
+});
+
+test('the first text before the answer is kept when more text follows after it', () => {
+  const t = timer();
+  const release = t.hold('S');
+  nowMs = 1_300;
+  t.observe('S', [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'He' }])]);
+  nowMs = 1_600;
+  const later = [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'Hello' }])];
+  t.observe('S', later);
+  nowMs = 1_900;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, requestAtMs: 1_000, messages: later });
+  release();
+  nowMs = 2_400;
+  t.observe('S', [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'Hello there' }])]);
+  expect(reports.map((r) => r.body)).toEqual([{ message_id: 'msg_1', client_send_ms: 0, client_post_ms: 900, client_visible_ms: 300 }]);
+});
+
+test('controls: a reply after the answer, and a first prompt, report as without a hold', () => {
+  const t = timer();
+  const release = t.hold('S');
+  nowMs = 1_200;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, requestAtMs: 1_000, messages: [] });
+  release();
+  expect(reports).toHaveLength(0);
+  nowMs = 1_700;
+  t.observe('S', [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'ok' }], 'msg_1')]);
+  expect(reports.map((r) => r.body)).toEqual([{ message_id: 'msg_1', client_send_ms: 0, client_post_ms: 200, client_visible_ms: 700 }]);
+
+  // A first prompt never takes the early path: it reports on the next look, as before.
+  reports = [];
+  const first = timer();
+  const held = first.hold('N');
+  nowMs = 2_000;
+  const shown = [userMessage('msg_reminted', 1), reply(2, [{ id: 'r', type: 'text', text: 'ready' }])];
+  first.observe('N', shown);
+  nowMs = 2_500;
+  first.start({ projectId: 'P', sessionId: 'N', first: true, enterAtMs: 1_000 });
+  held();
+  expect(reports).toHaveLength(0);
+  nowMs = 3_000;
+  first.observe('N', [...shown]);
+  expect(reports.map((r) => r.body)).toEqual([{ first: true, client_visible_ms: 2_000 }]);
+});
+
+test("an earlier reply, another person's reply and a re-minted reply shown before the answer are not this prompt's", () => {
+  const t = timer();
+  const release = t.hold('S');
+  const earlier = [userMessage('msg_0', 1), reply(2, [{ id: 'r', type: 'text', text: 'old answer' }], 'msg_0')];
+  nowMs = 1_200;
+  const pendingAck = [
+    ...earlier,
+    userMessage('msg_other', 3),
+    reply(4, [{ id: 'r', type: 'text', text: 'their answer' }], 'msg_other'),
+    userMessage('msg_reminted', 5),
+    reply(6, [{ id: 'r', type: 'text', text: 'unproven answer' }], 'msg_reminted'),
+  ];
+  t.observe('S', pendingAck);
+  nowMs = 1_500;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, messages: pendingAck });
+  release();
+  expect(reports).toHaveLength(0);
+});
+
+test('a send the POST refused never reports, and its observations do not outlive the hold', () => {
+  const t = timer();
+  const refused = t.hold('S');
+  nowMs = 1_200;
+  const shown = [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'ok' }], 'msg_1')];
+  t.observe('S', shown);
+  refused();
+  expect(reports).toHaveLength(0);
+
+  // A later hold starts empty: the refused send's observation is not reused.
+  const retry = t.hold('S');
+  nowMs = 2_000;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_900, messages: shown });
+  retry();
+  expect(reports).toHaveLength(0);
+});
+
+test('an observation in one session never times a send in another', () => {
+  const t = timer();
+  const releaseA = t.hold('A');
+  const releaseB = t.hold('B');
+  nowMs = 1_200;
+  t.observe('A', [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'in A' }], 'msg_1')]);
+  nowMs = 1_500;
+  t.start({ projectId: 'P', sessionId: 'B', messageId: 'msg_1', enterAtMs: 1_000, messages: [] });
+  releaseB();
+  releaseA();
+  expect(reports).toHaveLength(0);
+});
+
+test('concurrent sends each take their own early reply, not the earliest text', () => {
+  const t = timer();
+  const releaseA = t.hold('S');
+  const releaseB = t.hold('S');
+  nowMs = 1_200; // B's reply shows first
+  const bFirst = [userMessage('msg_b', 1), reply(2, [{ id: 'r', type: 'text', text: 'to b' }], 'msg_b')];
+  t.observe('S', bFirst);
+  nowMs = 1_400;
+  const both = [...bFirst, userMessage('msg_a', 3), reply(4, [{ id: 'r', type: 'text', text: 'to a' }], 'msg_a')];
+  t.observe('S', both);
+  nowMs = 1_800;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_a', enterAtMs: 1_000, messages: both });
+  releaseA();
+  nowMs = 2_000;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 1_100, messages: both });
+  releaseB();
+  expect(reports.map((r) => [r.body.message_id, r.body.client_visible_ms])).toEqual([['msg_a', 400], ['msg_b', 100]]);
+});

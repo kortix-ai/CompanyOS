@@ -243,7 +243,7 @@ import { openTabAndNavigate, useTabStore } from '../../internal/stores/tab-store
 import { projectSessionHref } from '../../internal/lib/navigation/session-href';
 import { type Command, type PermissionRequest, type QuestionRequest, getRetryInfo } from '../../internal/session-types';
 import { useModelPricingLookup } from '../../internal/lib/model-pricing';
-import { isAbortError, latestPromptModel, observeReplyTiming, SESSION_NOTICE, startReplyTiming, turnEndNotice } from '@kortix/sdk';
+import { holdReplyTiming, isAbortError, latestPromptModel, observeReplyTiming, SESSION_NOTICE, startReplyTiming, turnEndNotice } from '@kortix/sdk';
 import {
   failureShownByTurn,
   failurePredatesModelChange,
@@ -3933,6 +3933,9 @@ export function SessionChat({
         // send that has not left the page.
         const heldOffline = !networkOnlineRef.current;
         if (!heldOffline) noteSendReceipt(messageID, receiptTurnId);
+        // A running session can show the whole reply before the POST answers:
+        // the hold keeps when it showed, for the timing `startReplyTiming` reports.
+        const releaseReplyTiming = projectSessionId ? holdReplyTiming(projectSessionId) : undefined;
         const result = await (async () => {
           try {
             if (!projectId || !projectSessionId) {
@@ -4018,7 +4021,7 @@ export function SessionChat({
             });
             return { ok: false, cause, error } as const;
           }
-        })();
+        })().finally(() => releaseReplyTiming?.());
         if (!result.ok) {
           if (!result.error) {
             // The message stays. A row the inbox holds means the POST landed and

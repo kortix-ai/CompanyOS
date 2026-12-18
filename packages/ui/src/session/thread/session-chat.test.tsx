@@ -1,6 +1,6 @@
 import { IntlTestProvider } from '../../test-utils/intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { describe, expect, mock, test } from 'bun:test';
+import { describe, expect, mock, spyOn, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -1091,5 +1091,77 @@ test.each([
     enqueuePrompt = async () => undefined;
     busy = false;
     client.clear();
+  }
+});
+
+// A running session can stream a whole reply before its prompt POST answers.
+// The composer's send must still report the reply's first content, timed from
+// when it showed, once the POST accepts the prompt (KRTX-5844).
+test('a running-session reply shown in full before the prompt ACK is reported once, from when it showed', async () => {
+  const { Window } = await import('happy-dom');
+  const browser = new Window();
+  Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: browser.document, configurable: true });
+  for (const name of ['Element', 'HTMLElement', 'Node', 'ShadowRoot']) {
+    Object.defineProperty(globalThis, name, { value: Reflect.get(browser, name), configurable: true });
+  }
+  const { act, create } = await import('react-test-renderer');
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  let clock = 50_000;
+  const now = spyOn(Date, 'now').mockImplementation(() => clock);
+  const timings: unknown[] = [];
+  const originalFetch = globalThis.fetch;
+  configureKortix({ backendUrl: 'http://synthetic.local/v1', getToken: async () => 'synthetic-token' });
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).pathname.endsWith('/prompt-timings')) timings.push(await request.json());
+    return Response.json({ ok: true, turns: {}, models: [], providers: [], sessions: [], prompts: [] });
+  }, { preconnect: originalFetch.preconnect });
+  const posted = Promise.withResolvers<CreateSessionPromptInput>();
+  const ack = Promise.withResolvers<void>();
+  enqueuePrompt = async (input) => {
+    posted.resolve(input);
+    await ack.promise;
+    return { state: 'pending', message_id: input.messageId };
+  };
+  busy = true;
+  const client = new QueryClient();
+  const tree = () => <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
+  const replyFixture = (to: string, text: string) => ({
+    info: { id: 'assistant-early', role: 'assistant', parentID: to, agent: 'build', time: { created: 4 } },
+    parts: [{ id: 'assistant-early-text', type: 'text', text }],
+  });
+  let mounted: ReturnType<typeof create> | undefined;
+  let sending: Promise<unknown> | undefined;
+  try {
+    await act(async () => { mounted = create(tree()); });
+    clock = 51_000; // Enter
+    await act(async () => { sending = Promise.resolve(composerProps?.onSend?.('synthetic timed prompt', [])); });
+    const wire = await posted.promise;
+    // The whole reply shows while the POST is still open.
+    clock = 51_400;
+    fixtureMessages = [...baseFixtureMessages, userFixture(wire.messageId, 'synthetic timed prompt'), replyFixture(wire.messageId, 'synthetic early reply')];
+    await act(async () => { mounted?.update(tree()); });
+    expect(timings).toEqual([]);
+    // The ACK arrives; the transcript does not change again.
+    clock = 51_900;
+    await act(async () => { ack.resolve(); await sending; });
+    for (let i = 0; i < 50 && timings.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(timings).toEqual([{ message_id: wire.messageId, client_send_ms: 0, client_post_ms: 900, client_visible_ms: 400 }]);
+    // A later chunk neither replaces the first observation nor reports again.
+    clock = 52_500;
+    fixtureMessages = [...baseFixtureMessages, userFixture(wire.messageId, 'synthetic timed prompt'), replyFixture(wire.messageId, 'synthetic early reply, continued')];
+    await act(async () => { mounted?.update(tree()); });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(timings).toHaveLength(1);
+  } finally {
+    ack.resolve();
+    await act(async () => mounted?.unmount());
+    now.mockRestore();
+    enqueuePrompt = async () => undefined;
+    busy = false;
+    client.clear();
+    globalThis.fetch = originalFetch;
+    fixtureMessages = baseFixtureMessages;
   }
 });

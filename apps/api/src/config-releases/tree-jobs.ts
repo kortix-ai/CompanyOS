@@ -23,10 +23,12 @@
  *   them: `TreeJobBusyError`. Nothing is cached for it: the caller asks again.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { beginStage } from '../lib/server-timing';
 import { startProcess, type ProcessSpec, type ReleaseTreeObjects, type StartedProcess } from './release-tree-git';
 import {
   asBuffer,
@@ -119,10 +121,13 @@ interface Job {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   waitTimer?: ReturnType<typeof setTimeout>;
+  endQueue: () => void;
+  beginWork: () => () => void;
 }
 
 interface RunningJob extends Job {
   id: number;
+  endWork: () => void;
   /** Requests the thread waits on: its clock stops while any is open. */
   open: number;
   workLeft: number;
@@ -213,11 +218,18 @@ export class TreeJobs {
       return Promise.reject(new TreeJobBusyError(projectId));
     }
     return new Promise<TreeOpResult<K>>((resolve, reject) => {
-      const job: Job = { projectId, op, args, resolve: resolve as (value: unknown) => void, reject };
+      const job: Job = {
+        projectId, op, args, resolve: resolve as (value: unknown) => void, reject,
+        endQueue: beginStage('tree_queue'),
+        // A different request's completion can pump this job. Open its work
+        // interval in the admitting scope, never in the request freeing a slot.
+        beginWork: AsyncLocalStorage.bind(() => beginStage('tree_work')),
+      };
       job.waitTimer = setTimeout(() => {
         const at = this.waiting.indexOf(job);
         if (at < 0) return;
         this.waiting.splice(at, 1);
+        job.endQueue();
         reject(new TreeJobBusyError(projectId));
       }, this.options.maxWaitMillis);
       this.waiting.push(job);
@@ -259,6 +271,7 @@ export class TreeJobs {
           // No thread can start (a broken install): the job fails now, not at its wait bound.
           const [job] = this.waiting.splice(at, 1);
           clearTimeout(job!.waitTimer);
+          job!.endQueue();
           job!.reject(error instanceof Error ? error : new Error(String(error)));
           continue;
         }
@@ -300,8 +313,10 @@ export class TreeJobs {
 
   private start(slot: Slot, job: Job): void {
     clearTimeout(job.waitTimer);
+    job.endQueue();
     const running: RunningJob = {
       ...job,
+      endWork: job.beginWork(),
       id: (this.lastJob += 1),
       open: 0,
       workLeft: this.options.jobMillis,
@@ -386,6 +401,7 @@ export class TreeJobs {
   }
 
   private finish(slot: Slot, job: RunningJob): void {
+    job.endWork();
     clearTimeout(job.workTimer);
     clearTimeout(job.wallTimer);
     slot.job = null;

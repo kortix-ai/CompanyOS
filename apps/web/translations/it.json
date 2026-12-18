@@ -29171,12 +29171,14 @@
       "manager": {
         "label": "Manager",
         "blurb": "Personalizza e tutto ciò che contiene: ogni agente, competenza, connettore, segreto e trigger.",
-        "agents": "Può creare e modificare agenti."
+        "agents": "Può creare e modificare agenti.",
+        "agentsFolder": "Il ruolo Manager può creare e modificare agenti. L’accesso alla cartella Agenti in File può limitarlo."
       },
       "member": {
         "label": "Membro",
         "blurb": "Lavora nelle sessioni con gli agenti che gli sono concessi.",
-        "agents": "Non può creare agenti. Scegli Manager per consentirlo."
+        "agents": "Non può creare agenti. Scegli Manager per consentirlo.",
+        "agentsFolder": "Il ruolo Membro non può creare agenti. L’accesso alla cartella Agenti in File, un ruolo personalizzato o un gruppo può comunque consentirlo."
       }
     },
     "invite": {

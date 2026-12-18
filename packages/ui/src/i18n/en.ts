@@ -12237,12 +12237,14 @@ const catalog = {
       "manager": {
         "label": "Manager",
         "blurb": "Agents, skills, connectors, secrets and triggers.",
-        "agents": "Can create and change agents."
+        "agents": "Can create and change agents.",
+        "agentsFolder": "The Manager role can create and change agents. Access to the Agents folder in Files can limit it."
       },
       "member": {
         "label": "Member",
         "blurb": "Works in sessions with the agents they are granted.",
-        "agents": "Can't create agents. Choose Manager to allow it."
+        "agents": "Can't create agents. Choose Manager to allow it.",
+        "agentsFolder": "The Member role can't create agents. Access to the Agents folder in Files, a custom role or a group can still allow it."
       }
     },
     "invite": {

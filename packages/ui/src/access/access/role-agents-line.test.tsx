@@ -35,10 +35,14 @@ afterAll(() => {
 });
 
 // The server's verdict on the person, as the dialog reads it: the workspace's
-// account, then `project.agent.write` for that user on the workspace.
-function clientWithVerdict(allowed: boolean): QueryClient {
+// row (its account and the `path_access` flag), then `project.agent.write` for
+// that user on the workspace.
+function clientWithVerdict(allowed: boolean, pathAccess = false): QueryClient {
   const client = new QueryClient();
-  client.setQueryData(qk.project.summary('ws_synthetic'), { account_id: 'acct_synthetic' });
+  client.setQueryData(qk.project.summary('ws_synthetic'), {
+    account_id: 'acct_synthetic',
+    experimental: { path_access: pathAccess },
+  });
   client.setQueryData(
     permissionProbeKey('acct_synthetic', 'user_synthetic', 'project.agent.write', {
       resourceType: 'project',
@@ -68,8 +72,8 @@ const roleDialog = (role: 'member' | 'manager' | 'admin' | null) => (
 
 const line = (testId: string) => document.querySelector(`[data-testid="${testId}"]`)?.textContent;
 
-async function pickRole(label: string): Promise<void> {
-  await act(async () => document.getElementById('workspace-role')?.click());
+async function pickRole(label: string, trigger = '#workspace-role'): Promise<void> {
+  await act(async () => document.querySelector<HTMLElement>(trigger)?.click());
   const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.startsWith(label));
   await act(async () => option?.click());
 }
@@ -117,4 +121,41 @@ test('changing a Manager to Member says other grants can keep agent rights', asy
   expect(line('workspace-role-agents')).toBe(
     "The Member role can't create agents. A custom role or group can still allow it.",
   );
+});
+
+// With `path_access` on, the access on the Agents folder in Files decides
+// beside the role: a share or a role's general access there lets a Member
+// create an agent the IAM probe refuses, and a lowered general access holds a
+// Manager's save. Only an owner or admin manages every config path.
+const MEMBER_FOLDER =
+  "The Member role can't create agents. Access to the Agents folder in Files, a custom role or a group can still allow it.";
+const MANAGER_FOLDER = 'The Manager role can create and change agents. Access to the Agents folder in Files can limit it.';
+
+for (const allowed of [false, true]) {
+  test(`with path access, a Member the role probe ${allowed ? 'allows' : 'refuses'} is told the Agents folder decides too`, async () => {
+    await render(roleDialog('member'), clientWithVerdict(allowed, true));
+    expect(line('workspace-role-agents')).toBe(MEMBER_FOLDER);
+  });
+}
+
+test('with path access, a Manager is told the Agents folder can limit agent rights', async () => {
+  await render(roleDialog('manager'), clientWithVerdict(true, true));
+  expect(line('workspace-role-agents')).toBe(MANAGER_FOLDER);
+});
+
+test('with path access, an Admin still creates agents: no folder setting lowers an owner or admin', async () => {
+  await render(roleDialog('admin'), clientWithVerdict(true, true));
+  expect(line('workspace-role-agents')).toBe('Can create and change agents.');
+});
+
+test('with path access, the invite says the Agents folder decides beside the Member and Manager roles', async () => {
+  await render(
+    <InvitePeopleDialog workspaceId="ws_synthetic" workspaceName="Synthetic" open onOpenChange={() => {}} canGrantAdmin />,
+    clientWithVerdict(false, true),
+  );
+  expect(line('invite-role-agents')).toBe(MEMBER_FOLDER);
+  await pickRole('Manager', '[data-testid="invite-role"]');
+  expect(line('invite-role-agents')).toBe(MANAGER_FOLDER);
+  await pickRole('Admin', '[data-testid="invite-role"]');
+  expect(line('invite-role-agents')).toBe('Can create and change agents.');
 });

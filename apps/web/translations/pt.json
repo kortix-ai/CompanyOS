@@ -29171,12 +29171,14 @@
       "manager": {
         "label": "Gerente",
         "blurb": "Personalizar e tudo nele: cada agente, habilidade, conector, segredo e gatilho.",
-        "agents": "Pode criar e alterar agentes."
+        "agents": "Pode criar e alterar agentes.",
+        "agentsFolder": "A função Gerente pode criar e alterar agentes. O acesso à pasta Agentes em Arquivos pode limitar isso."
       },
       "member": {
         "label": "Membro",
         "blurb": "Trabalha em sessões com os agentes concedidos a ele.",
-        "agents": "Não pode criar agentes. Escolha Gerente para permitir."
+        "agents": "Não pode criar agentes. Escolha Gerente para permitir.",
+        "agentsFolder": "A função Membro não pode criar agentes. O acesso à pasta Agentes em Arquivos, uma função personalizada ou um grupo ainda pode permitir."
       }
     },
     "invite": {

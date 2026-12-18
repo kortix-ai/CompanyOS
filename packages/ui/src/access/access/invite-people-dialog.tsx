@@ -25,6 +25,7 @@ import { ExpiryPicker } from './access-dialog';
 import { Modal, ModalBody, ModalContent, ModalHeader, ModalTitle } from '../../primitives/modal';
 import { endOfLocalDayIso } from './access-shared';
 import { isInviteEmail } from './principal-picker';
+import { useRoleAgentsKey } from './workspace-role-dialog';
 import { ShareAddField, ShareSection, type ShareCandidate } from '../share-dialog';
 
 /** The roles an invite can carry, lowest first. */
@@ -81,6 +82,7 @@ export function InvitePeopleDialog({
   const t = useTranslations('workspaces.invite');
   const tRoles = useTranslations('workspaces.roles');
   const [role, setRole] = useState<InviteRole>('member');
+  const agentsKey = useRoleAgentsKey(workspaceId, role).key;
   const [expires, setExpires] = useState('');
   const [failures, setFailures] = useState<Array<{ email: string; message: string }>>([]);
   const [invalid, setInvalid] = useState<string[]>([]);
@@ -172,7 +174,7 @@ export function InvitePeopleDialog({
               controls={roleSelect}
             />
             <p className="text-muted-foreground -mt-3 text-xs" data-testid="invite-role-agents">
-              {tRoles(`${role}.agents`)}
+              {tRoles(agentsKey)}
             </p>
             {invalid.length > 0 ? (
               <p role="alert" className="text-destructive -mt-3 text-xs">

@@ -8,7 +8,7 @@
  */
 
 import { updateWorkspaceMemberRole, type WorkspaceRole } from '@kortix/sdk';
-import { useCan } from '@kortix/sdk/react';
+import { useCan, useFeatureFlag } from '@kortix/sdk/react';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -38,6 +38,24 @@ export function assignableWorkspaceRoles(input: { viewerIsOwner: boolean; canGra
   );
 }
 
+/**
+ * The line that says what a workspace role lets a person do with agents
+ * (KRTX-5776), under `workspaces.roles`. With `path_access` on, the access on
+ * the Agents folder in Files decides beside the role: a share or a role's
+ * general access there lets a Member create an agent, and a lowered general
+ * access holds a Manager's save. No setting there lowers an owner or an admin.
+ * While the flag loads, the line says so too. `folderAccess`: that rule holds.
+ */
+export function useRoleAgentsKey(workspaceId: string, role: WorkspaceRole) {
+  const flag = useFeatureFlag(workspaceId, 'path_access');
+  const folderAccess = flag.enabled || flag.isLoading;
+  const key =
+    folderAccess && (role === 'member' || role === 'manager')
+      ? (`${role}.agentsFolder` as const)
+      : (`${role}.agents` as const);
+  return { folderAccess, key };
+}
+
 export interface WorkspaceRoleDialogProps {
   workspaceId: string;
   target: { userId: string; label: string; role: WorkspaceRole } | null;
@@ -60,18 +78,19 @@ export function WorkspaceRoleDialog({
   const [picked, setPicked] = useState<WorkspaceRole | null>(null);
   const role = picked ?? target?.role ?? 'member';
   const roles = assignableWorkspaceRoles({ viewerIsOwner, canGrantAdmin });
-  // A custom role or a group grant can allow agents beyond the Member role, and
-  // a change to Member keeps it. The server answers for a person who is a
-  // Member now; for anyone else (or before it answers) Member is the baseline.
-  const memberAgents = useCan(
-    { projectId: target?.role === 'member' ? workspaceId : undefined },
-    'project.agent.write',
-    { userId: target?.userId },
-  );
-  const memberVerdictKnown = target?.role === 'member' && !memberAgents.isLoading && !memberAgents.isError;
+  const agents = useRoleAgentsKey(workspaceId, role);
+  // Without folder access, a custom role or a group grant can allow agents
+  // beyond the Member role, and a change to Member keeps it. The server answers
+  // for a person who is a Member now; for anyone else (or before it answers)
+  // Member is the baseline. With folder access the probe answers IAM only.
+  const probeMember = target?.role === 'member' && !agents.folderAccess;
+  const memberAgents = useCan({ projectId: probeMember ? workspaceId : undefined }, 'project.agent.write', {
+    userId: target?.userId,
+  });
+  const memberVerdictKnown = probeMember && !memberAgents.isLoading && !memberAgents.isError;
   const agentsLine =
-    role !== 'member'
-      ? tRoles(`${role}.agents`)
+    role !== 'member' || agents.folderAccess
+      ? tRoles(agents.key)
       : !memberVerdictKnown
         ? t('agentsMemberBaseline')
         : memberAgents.allowed

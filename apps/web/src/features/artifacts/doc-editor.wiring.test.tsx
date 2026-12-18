@@ -127,7 +127,7 @@ for (const editable of [false, true]) {
       value: { ...globalThis.navigator, clipboard: { writeText: async (text: string) => { writes.push(text); } } },
     });
     try {
-      await act(async () => root.render(<DocEditor projectId="project" artifact={artifact(`copy-${editable}`)} editable onStatus={() => {}} onReload={() => {}} page={{}} />));
+      await act(async () => root.render(<DocEditor projectId="project" artifact={artifact(`copy-${editable}`)} editable={editable} onStatus={() => {}} onReload={() => {}} page={{}} />));
       const copy = container.querySelector<TestButton>('button[aria-label="Copy as Markdown"]')!;
       expect(copy.previousElementSibling?.getAttribute('aria-label')).toBe('Zoom');
       expect(copy.getAttribute('data-variant')).toBe('secondary');

@@ -9815,7 +9815,7 @@ const catalog = {
     "visibilityHint": {
       "private": "Only you and the people you add.",
       "project": "Everyone in this workspace.",
-      "public": "Anyone with the link, without signing in."
+      "public": "Anyone with the link, without signing in. Others see it in Artifacts only in a folder."
     },
     "actions": "Actions",
     "actionsFor": "Actions for {name}",

@@ -148,6 +148,13 @@ export function registerChangeRequestActionsRoutes(): void {
         );
       }
 
+      if (!held && cr.originSessionId && (isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId)))) {
+        const { requiresMergeReview } = await import('../review-automation');
+        if (await requiresMergeReview(projectId, cr.originSessionId)) {
+          return c.json({ code: 'CR_REVIEW_REQUIRED', error: 'This change needs review before it can merge.' }, 403);
+        }
+      }
+
       // `max_risk: 'low'` (Review's Merge all): a held config change is a config change, never rated low.
       if (held && body.max_risk === 'low') {
         return c.json(

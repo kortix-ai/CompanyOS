@@ -53,6 +53,13 @@ async function settings(projectId: string, sessionId: string) {
   return { author: entry.author, userId: entry.userId, rule };
 }
 
+// A person may decide directly. An agent must use the reviewed auto-merge path
+// when the originating workflow requires a decision.
+export async function requiresMergeReview(projectId: string, originSessionId: string): Promise<boolean> {
+  const config = await settings(projectId, originSessionId);
+  return config !== null && config.rule.mode !== 'automatic';
+}
+
 // Each evaluation gets only the submitted content. No tools, chat history or merge credentials.
 async function evaluate(
   project: ProjectRow,

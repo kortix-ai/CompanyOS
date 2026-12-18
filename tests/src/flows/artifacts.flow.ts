@@ -420,7 +420,8 @@ flow(
         (await asMember.get(LIST, { params: p, query })).status(200).json<{ artifacts: Detail[] }>().artifacts.some((x) => x.artifact_id === doc);
       (await asMember.get(ONE, one())).status(200);
       if ((await get(a.public_content_url!)).status !== 200) throw new Error('the public link does not serve');
-      for (const query of [{}, { scope: 'shared' }, { q: 'Churn' }]) {
+      const unlisted: Record<string, string>[] = [{}, { scope: 'shared' }, { q: 'Churn' }];
+      for (const query of unlisted) {
         if (await listed(query)) throw new Error(`a public link alone lists it for the member: ${JSON.stringify(query)}`);
       }
       const mine = (await owner.get(LIST, { params: p, query: { scope: 'mine' } })).status(200).json<{ artifacts: Detail[] }>().artifacts;
@@ -430,7 +431,8 @@ flow(
       (await owner.patch(ONE, { shared_with_user_ids: [] }, one())).status(200);
       const folder = (await owner.post(FOLDERS, { name: 'Shared reports' }, { params: p })).status(201).json<{ folder_id: string }>().folder_id;
       (await owner.patch(ONE, { folder_id: folder }, one())).status(200);
-      for (const query of [{}, { scope: 'shared' }, { folder_id: folder }]) {
+      const filed: Record<string, string>[] = [{}, { scope: 'shared' }, { folder_id: folder }];
+      for (const query of filed) {
         if (!(await listed(query))) throw new Error(`a public artifact in a folder is not listed: ${JSON.stringify(query)}`);
       }
       (await owner.patch(ONE, { visibility: 'private' }, one())).status(200);

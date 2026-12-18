@@ -46,6 +46,7 @@ import {
   buildSandboxInitFailureMetadata,
   buildSandboxInitSuccessMetadata,
   isSnapshotStillBuilding,
+  isStaleCreateKey,
   retrySandboxProvisionCreate,
   SANDBOX_INIT_MAX_ATTEMPTS,
   sandboxInitMetadataPatch,
@@ -446,6 +447,8 @@ interface SessionProvisionState {
   lastProvisionAttempt: number;
   lastProvisionMaxAttempts: number;
   platinumCreateAttempt: number;
+  /** Attempts advanced past a key Platinum had used for another create body. */
+  staleCreateKeySkips: number;
   // Drives mount on Platinum only: resolved on the first Platinum attempt and
   // reused by every later one, so a retry keeps the same create body. The
   // provider drops them itself when Platinum refuses the create over them.
@@ -647,6 +650,7 @@ export async function provisionSessionSandbox(opts: {
     lastProvisionAttempt: SANDBOX_INIT_MAX_ATTEMPTS,
     lastProvisionMaxAttempts: SANDBOX_INIT_MAX_ATTEMPTS,
     platinumCreateAttempt: 0,
+    staleCreateKeySkips: 0,
     driveMounts: undefined,
     driveMountsResolved: false,
     workspaceVolume: undefined,
@@ -1213,6 +1217,16 @@ async function createAttemptSandbox(
       // different template id is about to be booted) — advance so the
       // next create gets a fresh Idempotency-Key/name instead of reusing
       // the pinned-template attempt's.
+      state.platinumCreateAttempt += 1;
+      providerCreateInput.createAttempt = state.platinumCreateAttempt;
+      return null;
+    }
+    // S1: Platinum already used this attempt's key for another create body: an
+    // earlier box of this session (a row inserted fresh after a recover or a
+    // restart counts from 1 again). That create is not this one, so the next
+    // attempt gets a fresh key. Bounded: a session has few earlier creates.
+    if (isStaleCreateKey(createErr) && state.staleCreateKeySkips < 5) {
+      state.staleCreateKeySkips += 1;
       state.platinumCreateAttempt += 1;
       providerCreateInput.createAttempt = state.platinumCreateAttempt;
       return null;

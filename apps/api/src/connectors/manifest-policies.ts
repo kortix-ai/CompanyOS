@@ -1,4 +1,4 @@
-import { AGENT_OWN_POLICY_SET_PREFIX, areValidConditions, isValidMatcher, MAX_POLICY_SETS_PER_CONNECTOR, MAX_RULES_PER_POLICY_SET, OWN_POLICY_SET_REF, POLICY_SETS_UNSUPPORTED_PROVIDERS, policySetNameError } from '@kortix/manifest-schema';
+import { AGENT_OWN_POLICY_SET_PREFIX, agentOwnRuleSet, areValidConditions, isValidMatcher, MAX_POLICY_SETS_PER_CONNECTOR, MAX_RULES_PER_POLICY_SET, OWN_POLICY_SET_REF, POLICY_SETS_UNSUPPORTED_PROVIDERS, policySetNameError } from '@kortix/manifest-schema';
 import type { AgentGrant } from '@kortix/db';
 import { ConfigVolumeNoManifestError, synthesizeBlankManifest, type DefaultMode, type ProjectPolicySpec, configReaderAt, extractProjectPolicies, projectPoliciesToManifestEntries, projectPolicySettingsToManifest, type ConnectorPolicyAction, type ConnectorPolicySpec, extractConnectors, extractAgents, grantsByAgent, loadManifestForEdit, type ConfigWriterRef } from '../projects/surface';
 import { type RulesMatrix, rulesMatrix } from './agent-rules-matrix';
@@ -103,7 +103,10 @@ export async function getConnectorPoliciesFromManifest(
   return { policies: rulesFromManifest(set?.policies), policySetFound: set !== undefined };
 }
 
-/** Agent `agent`'s own set on connector `slug`, inline in its block (`policy_sets.<slug>` as a table, AD41), else null. */
+/**
+ * Agent `agent`'s own set on connector `slug`, inline in its block (`policy_sets.<slug>` as a table, AD41), else null.
+ * On `kortix`, without its permission rules, and null for a set of permission rules only (AD95, `agentOwnRuleSet`).
+ */
 export function agentOwnSetIn(manifest: { raw: Record<string, unknown> }, slug: string, agent: string): Record<string, unknown> | null {
   const agents = manifest.raw.agents;
   // An own key of `agents` only: an inherited name (`__proto__`, `constructor`) is no agent.
@@ -112,8 +115,7 @@ export function agentOwnSetIn(manifest: { raw: Record<string, unknown> }, slug: 
   if (!sets || typeof sets !== 'object' || Array.isArray(sets)) return null;
   const wanted = canonicalConnectorAlias(slug);
   const key = Object.keys(sets).find((candidate) => canonicalConnectorAlias(candidate.trim()) === wanted);
-  const set = key === undefined ? null : (sets as Record<string, unknown>)[key];
-  return set && typeof set === 'object' && !Array.isArray(set) ? (set as Record<string, unknown>) : null;
+  return key === undefined ? null : agentOwnRuleSet(wanted, (sets as Record<string, unknown>)[key]);
 }
 
 /** Validate an API rule list. Returns the clean manifest rules or a 400. */

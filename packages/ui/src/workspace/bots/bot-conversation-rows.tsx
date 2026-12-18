@@ -579,7 +579,7 @@ function PersonItem({
   const { projectId } = useSessionIds();
   // Debugging only (`debugWorkLinks`): the hidden session that works on this message.
   const workHref = debugWorkLinks() && item.workSessionId && projectId ? uiRoutes().session(projectId, item.workSessionId) : undefined;
-  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} at={item.at} side={own ? 'end' : 'start'} workHref={workHref} />;
+  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} side={own ? 'end' : 'start'} workHref={workHref} />;
   const bubble = quote || text;
   return (
     <div data-item-key={item.key} className={cn('group/message flex w-full items-center gap-1', ITEM_SCROLL_MARGIN, own && 'justify-end', entering && ENTER)}>

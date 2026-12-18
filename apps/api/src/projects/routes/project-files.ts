@@ -43,7 +43,8 @@ import {
 } from '../git/files';
 import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser, type ConfigVolumeRequest } from '../lib/access';
-import { assertConfigRead, sessionReadsConfigOnly } from '../lib/http-project-access';
+import { actorOf } from '../../iam/actor';
+import { assertConfigRead, refuseConfigListed, sessionReadsConfigOnly } from '../lib/http-project-access';
 import { resourceDenierAtRef } from '../lib/project-resources';
 import { viewHistoryHides, withViewHides } from '../lib/workspace-git-access';
 import { CommitSchema, projectsApp } from '../lib/app';
@@ -63,6 +64,7 @@ import { RepoFileNotFoundError, rankFileNameMatches } from '../git/files';
 import { CONFIG_VOLUME_SERVED_CODE } from '../manifest-io';
 import { levelReadRules, refusedServedConfigPaths, servedConfigWriteRule, volumeServedWriteRule } from '../lib/config-volume-head';
 import { levelOpensPath } from '../config-source/config-paths';
+import { assertFileSaveGivesNoGrant } from '../config-source/file-save-grants';
 import { configFolderOf } from '../../shared/config-folders';
 import type { ProjectRow } from '../lib/serializers';
 import { revisionConflictMessage, saveConfigChange } from '../lib/config-save';
@@ -523,11 +525,17 @@ export function registerProjectFilesRoutes(): void {
       const syntaxError = body.ref === loaded.row.defaultBranch ? manifestSyntaxErrorOf(path, body.content, loaded.row.manifestPath) : null;
       if (syntaxError) return c.json({ error: syntaxError, code: 'manifest_invalid' }, 409);
       if (target.store === 'volume') return saveFileOnVolume(c, loaded, target.head, path, body.content, body.expected_revision);
+      // The commit lands on the default branch with no merge: the grant ceiling of the shared config save runs here,
+      // at the branch tip, and the commit lands on that tip only.
+      const checkedTip = body.ref === loaded.row.defaultBranch
+        ? await assertFileSaveGivesNoGrant(loaded.actor, target.project, body.ref, { path, content: body.content })
+        : undefined;
       try {
         const result = await commitFileToBranch(target.project, {
           path, content: body.content, branch: body.ref,
           message: `Edit ${path}`,
           expectedFileRevision: { path, sha: body.expected_revision },
+          ...(checkedTip === undefined ? {} : { expectedCommit: checkedTip }),
         });
         // A commit to a session's own branch: recorded as that session's own
         // move when it wrote it, else a mark on that session (flag on only).
@@ -923,7 +931,11 @@ export function registerProjectFilesRoutes(): void {
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
     if (store.kind !== 'git') {
       const denier = await resourceDenierAtRef(denierContext(loaded, projectId, fileRead), servedVersion(store, ref));
-      if (denier?.isDenied(treePath)) return c.json({ error: 'File not found' }, 404);
+      if (denier?.isDenied(treePath)) {
+        // AD82: a file seen by name ("Can list") answers 403 with the access request, never 404.
+        await refuseConfigListed(await actorOf(c, loaded.row.accountId), projectId, loaded.row, treePath);
+        return c.json({ error: 'File not found' }, 404);
+      }
       try {
         const files = volumeFilesOf(store, ref);
         const bytes = Buffer.from(await files.source.readFileBytes(treePath, { at: files.at }));
@@ -1006,7 +1018,11 @@ export function registerProjectFilesRoutes(): void {
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
     if (store.kind !== 'git') {
       const denier = await resourceDenierAtRef(denierContext(loaded, projectId, fileRead), servedVersion(store, ref));
-      if (denier?.isDenied(treePath)) return c.json({ error: 'File not found' }, 404);
+      if (denier?.isDenied(treePath)) {
+        // AD82: a file seen by name ("Can list") answers 403 with the access request, never 404.
+        await refuseConfigListed(await actorOf(c, loaded.row.accountId), projectId, loaded.row, treePath);
+        return c.json({ error: 'File not found' }, 404);
+      }
       try {
         const files = volumeFilesOf(store, ref);
         const bytes = await files.source.readFileBytes(treePath, { at: files.at });

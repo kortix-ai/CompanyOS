@@ -41,6 +41,8 @@ interface Scope {
   selected?: string;
   /** The shell has not resolved its workspace yet. */
   resolving?: boolean;
+  /** Account state another surface already cached for the primary account. */
+  primary?: Account;
 }
 
 function card(
@@ -52,6 +54,7 @@ function card(
   // The card asks for the account state of the session's workspace, else of
   // the selected account, else of the primary account (a null id).
   const owner = scope.workspace ?? scope.selected ?? null;
+  if (scope.primary) client.setQueryData(accountStateKeys.state(null), scope.primary);
   if (account !== undefined) client.setQueryData(accountStateKeys.state(owner), account);
   const banner = <TurnErrorDisplay errorText={errorText} />;
   return (
@@ -221,16 +224,30 @@ describe('the out-of-credits actions', () => {
     expect(state.accountId).toBe('workspace-b');
   });
 
-  test('while the workspace is still resolving, the card offers no action on the selected account', async () => {
+  // Until the shell knows its workspace, no cached account is the blocked one:
+  // not the selected account's, and not the primary account's that another
+  // surface already loaded (a disabled query still returns its cached slot).
+  test('while the workspace is still resolving, the card offers no action on any cached account', async () => {
     useCurrentAccountStore.setState({ selectedAccountId: 'workspace-a' });
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
-    await act(async () => root.render(card(ENTITLED, undefined, { selected: 'workspace-a', resolving: true })));
-    const labels = Array.from(host.querySelectorAll('button')).map((b) => b.textContent);
+    const scope = { selected: 'workspace-a', resolving: true, primary: ENTITLED };
+    await act(async () => root.render(card(ENTITLED, undefined, scope)));
+    const text = host.textContent ?? '';
+    const buttons = host.querySelectorAll('button').length;
     await act(async () => root.unmount());
-    expect(labels).not.toContain('Buy credits');
-    expect(labels).not.toContain('Enable auto top-up');
+    expect(text).toContain('You ran out of credits');
+    expect(buttons).toBe(0);
+    expect(text).not.toContain('Only a workspace owner or admin can add credits');
+  });
+
+  test('while the workspace is still resolving, the usage-limit card links to no account', () => {
+    const markup = renderToStaticMarkup(
+      card(undefined, 'Free usage exceeded, subscribe to Go', { resolving: true, primary: ENTITLED }),
+    );
+    expect(markup).toContain('Free usage exceeded');
+    expect(markup).not.toContain('<a ');
   });
 
   test('outside a workspace, the dialog opens on the selected account', async () => {

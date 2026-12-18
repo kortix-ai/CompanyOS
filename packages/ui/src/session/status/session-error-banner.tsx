@@ -172,21 +172,21 @@ function isUsageLimitError(text: string): boolean {
  * The account a session's billing stop belongs to: the workspace the session
  * runs in (its shell's billing context), else the account the user selected.
  * The selection can name another workspace, or none at all, which would bill
- * the primary account instead of the one that ran out. While the shell still
- * resolves its workspace there is no answer yet: `undefined` holds the
- * account-state query, so the card offers no action until it knows.
+ * the primary account instead of the one that ran out. `resolved` is false
+ * while the shell still resolves its workspace: there is no answer yet, so the
+ * card shows no account data and offers no action until it knows.
  */
-function useBlockedAccountId(): string | undefined {
+function useBlockedAccount(): { accountId: string | undefined; resolved: boolean } {
   const selectedAccountId = useCurrentAccountStore((s) => s.selectedAccountId);
   const workspaceAccountId = useBillingAccountId();
-  const workspaceResolved = useBillingAccountResolved();
-  if (!workspaceResolved) return undefined;
-  return workspaceAccountId ?? selectedAccountId ?? undefined;
+  const resolved = useBillingAccountResolved();
+  if (!resolved) return { accountId: undefined, resolved };
+  return { accountId: workspaceAccountId ?? selectedAccountId ?? undefined, resolved };
 }
 
 function UsageLimitCard({ errorText, className }: { errorText: string; className?: string }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const accountId = useBlockedAccountId();
+  const { accountId, resolved } = useBlockedAccount();
   const billingTo = accountSettingsTarget({ tab: 'billing', accountId });
 
   return (
@@ -199,14 +199,16 @@ function UsageLimitCard({ errorText, className }: { errorText: string; className
             already the headline — no second line restating it. */}
         <ItemTitle className="w-full text-pretty wrap-anywhere">{errorText}</ItemTitle>
       </ItemContent>
-      <ItemActions className={ROW_ACTIONS}>
-        <Button asChild className="active:scale-[0.96]">
-          <HubLink to={billingTo}>
-            <LightningIcon className="size-3.5 shrink-0" />
-            {tI18nComplete.raw('text39b7ec1e8402')}
-          </HubLink>
-        </Button>
-      </ItemActions>
+      {resolved ? (
+        <ItemActions className={ROW_ACTIONS}>
+          <Button asChild className="active:scale-[0.96]">
+            <HubLink to={billingTo}>
+              <LightningIcon className="size-3.5 shrink-0" />
+              {tI18nComplete.raw('text39b7ec1e8402')}
+            </HubLink>
+          </Button>
+        </ItemActions>
+      ) : null}
     </ErrorRow>
   );
 }
@@ -222,12 +224,15 @@ function InsufficientCreditsCard({
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const locale = useLocale();
-  const accountId = useBlockedAccountId();
+  const { accountId, resolved } = useBlockedAccount();
   const openUpgradeDialog = useUpgradeDialogStore((s) => s.openUpgradeDialog);
   // KRTX-1720: a member cannot buy credits (`billing.write`). Say who can act
   // instead. Until the account state loads, the card offers neither: no
   // purchase action before the answer, and no "ask an owner" to an owner.
-  const accountState = useAccountState({ accountId }).data;
+  // A held query still returns its cached slot (the primary account's while
+  // the id is unknown): no account's state is the blocked one until resolved.
+  const accountStateQuery = useAccountState({ accountId });
+  const accountState = resolved ? accountStateQuery.data : undefined;
   const mayManageBilling = canManageBilling(accountState);
   // KRTX-5777: one-off credits and auto top-up need the plan's entitlement
   // too; every other plan gets more credits by raising the plan.

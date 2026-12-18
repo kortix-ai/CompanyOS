@@ -8,6 +8,7 @@ import {
   resolveSettingsTarget,
   SETTINGS_PAGES,
   settingsPageHref,
+  settingsPageHrefForHubHref,
   settingsPageOf,
   settingsPageTabs,
   parseSettingsSection,
@@ -133,6 +134,26 @@ describe('hrefs', () => {
     expect(simpleSettingsHrefForAdminHref(`/workspaces/${PID}/admin/agents/helper`)).toBeNull();
     expect(simpleSettingsHrefForAdminHref(`/workspaces/${PID}/files`)).toBeNull();
     expect(simpleSettingsHrefForAdminHref(`/accounts/a1?tab=billing`)).toBeNull();
+  });
+});
+
+describe('settingsPageHrefForHubHref', () => {
+  const onPage = `/workspaces/${PID}/settings/security`;
+
+  test('on the settings page, a hub move lands on the page that hosts the section, with its query', () => {
+    expect(settingsPageHrefForHubHref(onPage, PID, `/workspaces/${PID}/admin/identity?provider=entra`)).toBe(
+      `/workspaces/${PID}/settings/security?provider=entra&tab=identity`,
+    );
+  });
+
+  test('off the settings page, for a folded section, or for another href, the href stays', () => {
+    const admin = `/workspaces/${PID}/admin/identity?provider=entra`;
+    expect(settingsPageHrefForHubHref(`/workspaces/${PID}/admin/identity`, PID, admin)).toBe(admin);
+    expect(settingsPageHrefForHubHref(null, PID, admin)).toBe(admin);
+    const folded = `/workspaces/${PID}/admin/danger-zone`;
+    expect(settingsPageHrefForHubHref(onPage, PID, folded)).toBe(folded);
+    const files = `/workspaces/${PID}/files`;
+    expect(settingsPageHrefForHubHref(onPage, PID, files)).toBe(files);
   });
 });
 

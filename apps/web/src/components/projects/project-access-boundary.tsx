@@ -252,7 +252,7 @@ function SessionRoutePrefetcher({ projectId, enabled }: { projectId: string; ena
   return null;
 }
 
-/** Mounted only when a workspace could still be settling from signup trial checkout, avoiding `useSearchParams()` on onboarded workspaces. */
+/** Mounted once a workspace could still be settling from signup trial checkout, and kept until it unmounts; a workspace onboarded before it opened never reads `useSearchParams()`. */
 function SignupTrialSettleGate({
   errorState,
   metadata,

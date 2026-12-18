@@ -1460,10 +1460,6 @@
         "review_automation": {
           "description": "As pessoas são avisadas sobre alterações propostas que aguardam revisão: no 2.º dia útil quem iniciou a sessão, no 5.º também quem pode mesclar. Cerca de uma semana após a última atividade, e um dia após o último lembrete, uma alteração ainda pendente é descartada; o trabalho é mantido, e Reabrir a traz de volta e reinicia a espera. Nada é mesclado por causa da idade.",
           "name": "Lembretes de revisão"
-        },
-        "simple_workspace": {
-          "description": "Uma única página de Configurações reúne as configurações do workspace e suas preferências, em /settings. O botão Personalizar sai da barra lateral; uma engrenagem abre as Configurações.",
-          "name": "Workspace simples"
         }
       },
       "channelsSwitch": {

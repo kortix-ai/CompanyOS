@@ -11,7 +11,7 @@ export interface WorkspaceSettingsRailRow {
   /** Leaves Workspace settings (Capture): never the active row. */
   linkOut?: boolean;
   /**
-   * The tabs of a settings page (`simple_workspace`): the sections the page
+   * The tabs of a settings page: the sections the page
    * hosts, which the rail search finds by name (`Groups` opens People › Groups).
    */
   tabs?: WorkspaceSettingsRailTab[];

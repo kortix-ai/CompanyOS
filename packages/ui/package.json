@@ -359,7 +359,6 @@
     "./internal/session-types/index": "./src/internal/session-types/index.ts",
     "./internal/session-types/types": "./src/internal/session-types/types.ts",
     "./internal/stores/account-panel-store": "./src/internal/stores/account-panel-store.ts",
-    "./internal/stores/apps-modal-store": "./src/internal/stores/apps-modal-store.ts",
     "./internal/stores/billing-account-context": "./src/internal/stores/billing-account-context.tsx",
     "./internal/stores/browser-recents-store": "./src/internal/stores/browser-recents-store.ts",
     "./internal/stores/chat-send-store": "./src/internal/stores/chat-send-store.ts",
@@ -1944,10 +1943,6 @@
       "./internal/stores/account-panel-store": {
         "types": "./dist/internal/stores/account-panel-store.d.ts",
         "import": "./dist/internal/stores/account-panel-store.js"
-      },
-      "./internal/stores/apps-modal-store": {
-        "types": "./dist/internal/stores/apps-modal-store.d.ts",
-        "import": "./dist/internal/stores/apps-modal-store.js"
       },
       "./internal/stores/billing-account-context": {
         "types": "./dist/internal/stores/billing-account-context.d.ts",

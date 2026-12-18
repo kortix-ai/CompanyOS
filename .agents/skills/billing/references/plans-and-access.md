@@ -193,6 +193,9 @@ runs and new workspaces stay on Free.
   `subscription_activated`. The email's button opens
   `/workspaces/<id>?signup_trial_resume=<account>&trial_reminder=<step>`,
   which goes straight back to the Checkout (`SignupTrialReturnWatcher`).
+  The email comes from the usual sender, and replies go to hey@kortix.ai
+  (`REMINDER_REPLY_TO`, decision 2026-12-18). The default workspace name
+  "My workspace" reads "Your workspace" in it.
   There is no reminder before the first charge (decision 2026-12-17).
 - While it trials (`status: trialing`, the marker set): the plan is
   `credits` (managed models), and the activation grant is the trial's own

@@ -1460,10 +1460,6 @@
         "review_automation": {
           "description": "Le persone vengono avvisate delle modifiche proposte in attesa di revisione: il 2° giorno lavorativo chi ha avviato la sessione, il 5° anche chi può unire. Circa una settimana dopo l’ultima attività, e un giorno dopo l’ultimo promemoria, una modifica ancora in attesa viene ignorata; il suo lavoro resta e Riapri la riporta indietro e fa ripartire l’attesa. Nulla viene mai unito per la sua età.",
           "name": "Promemoria di revisione"
-        },
-        "simple_workspace": {
-          "description": "Una sola pagina Impostazioni contiene le impostazioni del workspace e le tue preferenze, in /settings. Il pulsante Personalizza lascia la barra laterale; un ingranaggio apre le Impostazioni.",
-          "name": "Workspace semplice"
         }
       },
       "channelsSwitch": {

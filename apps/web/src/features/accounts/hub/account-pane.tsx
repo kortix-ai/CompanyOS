@@ -78,7 +78,7 @@ export function AccountPane({
   className,
   children,
 }: AccountPaneProps) {
-  // The settings page's one column (`simple_workspace`) replaces the pane's own width.
+  // The settings page's one column replaces the pane's own width.
   const widthClass = useSettingsPageColumn() ?? WIDTH_CLASS[width];
   if (companion) {
     return <div className={cn('@container mx-auto w-full space-y-10', widthClass, className)}>{children}</div>;

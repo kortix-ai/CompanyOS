@@ -157,7 +157,7 @@ function SettingsSearchWithActive({
   // visit ended on. A segment the rail does not list (a legacy id, a link-out
   // row) falls back to the page's own pick.
   const pathname = useUiPathname();
-  // `/settings/<section>` (`simple_workspace`) reads Personal slugs first.
+  // `/settings/<section>` reads Personal slugs first.
   const segment = settingsSegmentOf(pathname);
   const simplePath = isSimpleSettingsPath(pathname);
   // The Drill Rail lists pages: a page key names its row, an old section the page that hosts it.
@@ -333,7 +333,7 @@ function SettingsSearch({
   };
 
   // Every section the caller may open, in rail order, with its glyph. The
-  // Drill Rail (`simple_workspace`) searches its pages and, inside each, the
+  // Drill Rail searches its pages and, inside each, the
   // tabs and settings it hosts.
   const { sections, entries, icons } = useMemo(() => {
     const rows = [...rail.groups, ...(rail.footer ? [rail.footer] : [])]

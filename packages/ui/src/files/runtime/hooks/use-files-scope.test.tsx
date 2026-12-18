@@ -6,17 +6,13 @@
  * and opening session B showed session A's cached bytes for the same path
  * without reading B.
  */
+import { configureKortix } from '@kortix/sdk';
+import { useRuntimeStore } from '@kortix/sdk/react';
 import { afterEach, expect, mock, test } from 'bun:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 const reads: string[] = [];
-let runtimeUrl = '';
-const realSdkReact = await import('@kortix/sdk/react');
-mock.module('@kortix/sdk/react', () => ({
-  ...realSdkReact,
-  useRuntimeStore: (pick: (s: { getActiveServerUrl: () => string }) => string) => pick({ getActiveServerUrl: () => runtimeUrl }),
-}));
 const { sessionFilesScope, setSessionDriveFilesScope } = await import('../../../internal/files/session-drive-files');
 mock.module('../../../internal/files/runtime-files', () => ({
   readFile: async (path: string) => {
@@ -33,14 +29,15 @@ let root: ReactTestRenderer | null = null;
 afterEach(() => {
   act(() => root?.unmount());
   reads.length = 0;
-  runtimeUrl = '';
 });
 
+// The SDK's own runtime resolution, no runtime bound: cloud resolves none, self-host its default sandbox.
 test.each([
-  ['no runtime bound', ''],
-  ['the default sandbox URL (self-hosted, no runtime bound)', 'http://localhost:8008/v1/p/kortix-sandbox/8000'],
-])('%s: switching from session A to B reads B, never answers with A’s cached bytes', async (_, url) => {
-  runtimeUrl = url;
+  ['cloud', { billingEnabled: true }, ''],
+  ['self-hosted', { billingEnabled: false, sandboxId: 'kortix-sandbox' }, 'http://api.test/v1/p/kortix-sandbox/8000'],
+])('%s: switching from session A to B reads B, never answers with A’s cached bytes', async (_, config, runtime) => {
+  configureKortix({ backendUrl: 'http://api.test/v1', getToken: async () => 'tok', ...config });
+  expect(useRuntimeStore.getState().getActiveServerUrl()).toBe(runtime);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const seen: Array<string | undefined> = [];
   function Probe() {

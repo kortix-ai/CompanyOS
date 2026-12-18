@@ -289,8 +289,9 @@ const DIFF_STALE_MS = 10_000;
  * item carries it) gives it instead: the diff starts at once, beside the
  * record read, which joins the pane's own detail query (one request). A failed
  * record read still fails the diff, as when the record was read first. A held
- * change, or one with neither, reads its record first. A refetch of this query
- * reads both again, as one pair.
+ * change, one with neither, or one whose record read failed (a retry of this
+ * query: the detail query already spent its own retries) reads its record
+ * first. A refetch of this query reads both again, as one pair.
  */
 async function readDiffWithRevision(
   qc: QueryClient,
@@ -298,16 +299,17 @@ async function readDiffWithRevision(
   crId: string,
   headRef?: string,
 ): Promise<ChangeRequestDiffWithRevision> {
+  const detailKey = changeRequestKeys.detail(projectId, crId);
   const cached =
-    qc.getQueryData<ChangeRequestDetailResponse>(changeRequestKeys.detail(projectId, crId))?.change_request ??
+    qc.getQueryData<ChangeRequestDetailResponse>(detailKey)?.change_request ??
     cachedChangeRequest(qc, projectId, crId)?.data.change_request;
-  if (cached || !headRef || headRef.startsWith('held:')) {
+  if (cached || !headRef || headRef.startsWith('held:') || qc.getQueryState(detailKey)?.status === 'error') {
     return fetchChangeRequestDiffWithRevision(projectId, crId, cached?.head_ref);
   }
   const [read] = await Promise.all([
     fetchChangeRequestDiffWithRevision(projectId, crId, headRef),
     qc.fetchQuery({
-      queryKey: changeRequestKeys.detail(projectId, crId),
+      queryKey: detailKey,
       queryFn: () => fetchChangeRequest(projectId, crId),
       staleTime: 5_000,
     }),

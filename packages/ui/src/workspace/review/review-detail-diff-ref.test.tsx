@@ -95,6 +95,8 @@ let record = recordOf('session/footer');
 let diffStatus = 200;
 /** What a read of the change request answers. */
 let detailStatus = 200;
+/** This many more reads of the change request answer 500 first. */
+let detailFailuresLeft = 0;
 /** Change request reads wait on this until the test calls `release()`. */
 let release: () => void = () => {};
 let held: Promise<void> = Promise.resolve();
@@ -116,9 +118,10 @@ configureKortix({
     if (path === 'cr-1/merge-preview') return Response.json(PREVIEW);
     if (path === 'change-requests/cr-1') {
       await held;
-      return detailStatus === 200
+      const status = detailFailuresLeft-- > 0 ? 500 : detailStatus;
+      return status === 200
         ? Response.json({ change_request: record })
-        : Response.json({ error: 'Internal error' }, { status: detailStatus });
+        : Response.json({ error: 'Internal error' }, { status });
     }
     return Response.json({});
   },
@@ -148,6 +151,7 @@ beforeEach(() => {
   record = recordOf('session/footer');
   diffStatus = 200;
   detailStatus = 200;
+  detailFailuresLeft = 0;
   held = new Promise((resolve) => {
     release = resolve;
   });
@@ -189,6 +193,24 @@ async function mount(headRef: string) {
     );
   });
   await settle();
+}
+
+/** Mounts with the web app's retries for a 5xx (`apps/web/src/lib/query-retry.ts`: three more tries, here with no
+ * wait), releases the reads, and waits until the diff and the record settle. */
+async function mountWithRetries(headRef: string) {
+  client = new QueryClient({ defaultOptions: { queries: { retry: (failures) => failures < 3, retryDelay: 0 } } });
+  await mount(headRef);
+  release();
+  const settled = (key: readonly unknown[]) => {
+    const state = client.getQueryState(key);
+    return state !== undefined && state.status !== 'pending' && state.fetchStatus === 'idle';
+  };
+  const deadline = Date.now() + 3_000;
+  while (
+    !(settled(changeRequestKeys.diff('p1', 'cr-1')) && settled(changeRequestKeys.detail('p1', 'cr-1'))) &&
+    Date.now() < deadline
+  )
+    await settle();
 }
 
 const count = (path: string) => calls.filter((c) => c === `GET ${path}`).length;
@@ -241,6 +263,28 @@ describe('a cold Review pane for a change', () => {
     expect(client.getQueryState(changeRequestKeys.diff('p1', 'cr-1'))?.status).toBe('error');
     expect(text()).not.toContain('footer-links.tsx');
     expect(patchText()).toBe('');
+  });
+
+  test('a git change whose record read keeps failing, with retries on: the diff starts no second retry budget', async () => {
+    detailStatus = 500;
+    await mountWithRetries('session/footer');
+    expect(client.getQueryState(changeRequestKeys.diff('p1', 'cr-1'))?.status).toBe('error');
+    // The pane's 4 tries, which the diff's first try joins, then one record read for each later diff try.
+    // On dev, before the head ref hint: 8 (the pane's 4, and the diff's own read on each of its 4 tries).
+    expect(count('change-requests/cr-1')).toBe(7);
+    expect(count('cr-1/diff')).toBe(1);
+    expect(text()).not.toContain('footer-links.tsx');
+  });
+
+  test('a git change whose record read fails until the pane gives up: the next diff try reads it and shows the files', async () => {
+    detailFailuresLeft = 4;
+    await mountWithRetries('session/footer');
+    expect(client.getQueryState(changeRequestKeys.diff('p1', 'cr-1'))?.status).toBe('success');
+    // The pane's 4 failed tries, then the diff's second try: the record, then the diff.
+    expect(count('change-requests/cr-1')).toBe(5);
+    expect(count('cr-1/diff')).toBe(2);
+    expect(text()).toContain('footer-links.tsx');
+    expect(await patchShows('new footer')).toContain('new footer');
   });
 
   test('a suggestion: its record is read before the diff, and the diff pairs that revision', async () => {

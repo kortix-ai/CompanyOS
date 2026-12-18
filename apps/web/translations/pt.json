@@ -1421,6 +1421,10 @@
           "name": "Tela",
           "description": "Edite pranchetas HTML, notas adesivas, formas e tarefas em uma tela infinita. Os agentes podem atualizá-la com kortix canvas."
         },
+        "google_ai_ultra": {
+          "name": "Login com Google AI Ultra",
+          "description": "Os membros conectam um plano pessoal Google AI Ultra em Provedores → Google e usam modelos Gemini com ele, sem chave de API do Gemini."
+        },
         "change_request_lifecycle": {
           "name": "Ciclo de vida das solicitações de alteração",
           "description": "A Kortix recusa uma solicitação de alteração de um agente quando o kortix.yaml dela não é válido ou o branch dela entra em conflito com o branch base. Uma sessão de agente mantém uma única solicitação de alteração aberta: abri-la de novo a atualiza, e a Kortix a fecha após 7 dias sem atividade. A Kortix ativa, um espaço de trabalho por vez."
@@ -29206,6 +29210,27 @@
     "codeError": "Não foi possível conectar o Claude com esse código. Entre de novo e cole o novo código.",
     "connectClaude": "Conectar Claude",
     "reconnectClaude": "Reconectar Claude"
+  },
+  "googleAiUltra": {
+    "title": "Plano Google AI Ultra",
+    "description": "Use os modelos Gemini com seu plano pessoal Google AI Ultra em vez de uma chave de API do Gemini. Só você pode usar esta conexão.",
+    "signIn": "Entrar com o Google",
+    "cancel": "Cancelar",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Plano Google AI Ultra conectado",
+    "expired": "O login expirou. Entre novamente.",
+    "startError": "Não foi possível iniciar o login do Google. Tente novamente.",
+    "starting": "Abrindo o Google…",
+    "stepApproveTitle": "Aprove no Google",
+    "stepApproveDescription": "Escolha a conta pessoal do Google que tem seu plano Google AI Ultra. Mantenha “Use your Google Account to access generative AI capabilities” marcado.",
+    "stepCopyTitle": "Copie o endereço da página que não carrega",
+    "stepCopyDescription": "Depois que você aprovar, o Google abre uma página 127.0.0.1 que não carrega. Isso é esperado. Copie o endereço completo.",
+    "stepPasteTitle": "Cole o endereço aqui",
+    "stepPasteDescription": "O Google AI Ultra só se conecta depois que você colar o endereço. O login vale por 15 minutos.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Endereço da página que o Google abriu",
+    "connect": "Conectar",
+    "connecting": "Conectando…"
   },
   "chatgptDeviceCode": {
     "title": "Primeiro, permita códigos de dispositivo no ChatGPT",

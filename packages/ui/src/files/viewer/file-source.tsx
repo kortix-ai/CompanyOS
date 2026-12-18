@@ -1,7 +1,7 @@
 'use client';
 
 import type { RequestAccessInput } from '@kortix/sdk';
-import { createContext, useCallback, useContext, useState, type ComponentType, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 
 /**
  * Minimal file-content shape the renderer needs. Mirrors each feature's
@@ -228,15 +228,19 @@ export function useHeldFileSource(
   current: FileSource,
   onUnsavedChange?: (unsaved: boolean) => void,
 ): { source: FileSource; onUnsavedChange: (unsaved: boolean) => void } {
-  const [unsaved, setUnsaved] = useState(false);
-  const [held, setHeld] = useState(current);
-  if (!unsaved && held !== current) setHeld(current);
+  // Set only when the viewer reports, never while rendering: a source built anew on each render must not loop.
+  const [held, setHeld] = useState<FileSource | null>(null);
+  const source = held ?? current;
+  const shown = useRef(source);
+  useLayoutEffect(() => {
+    shown.current = source;
+  });
   const report = useCallback(
     (value: boolean) => {
-      setUnsaved(value);
+      setHeld(value ? (prev) => prev ?? shown.current : null);
       onUnsavedChange?.(value);
     },
     [onUnsavedChange],
   );
-  return { source: unsaved ? held : current, onUnsavedChange: report };
+  return { source, onUnsavedChange: report };
 }

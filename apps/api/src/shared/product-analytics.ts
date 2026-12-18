@@ -149,13 +149,28 @@ export type ProductEvent =
   /**
    * A plan became active. `tier`, `amount_usd` per month, `store`, `via`. `signup_trial: true` is the
    * signup trial's card going in on Checkout ("card connected"): no money yet, `trial_converted` is its first charge.
+   * `reminders_sent` (signup trial only, when the Checkout opened after 2026-12-17): how many `trial_reminder_sent`
+   * emails the person got before the card; > 0 = came back after a reminder.
    */
   | 'subscription_activated'
+  /**
+   * A reminder email went to a person who left the signup trial Checkout without a card
+   * (billing/services/signup-trial-reminders.ts). `step`: 1 (an hour after) | 2 (a day after reminder 1).
+   * The web's `trial_reminder_clicked` is its button landing.
+   */
+  | 'trial_reminder_sent'
   /**
    * A trial's first charge was paid. Once per subscription. `via`: trial_end (the trial ran out) | plan_pick
    * (a plan pick ended it early), `tier`, `amount_usd` (charged), `monthly_usd`, `signup_trial`, `store`.
    */
   | 'trial_converted'
+  /**
+   * Stripe could not charge a plan's invoice. One per attempt (Stripe retries). `trial_charge`: it was a trial's
+   * first charge (`via`: trial_end | plan_pick), `attempt`, `will_retry` (false = the last try), `failure_code`
+   * (card_declined, …), `decline_code` (the bank's reason: do_not_honor, insufficient_funds, …), `billing_reason`,
+   * `tier`, `amount_usd` (due), `monthly_usd`, `signup_trial`, `store`.
+   */
+  | 'payment_failed'
   /**
    * A plan ended. `store`, `previous_tier`, `amount_usd`. `signup_trial`: it began as the signup trial.
    * `paid`: it ever took a payment (false = a trial that ended unpaid, not churn).

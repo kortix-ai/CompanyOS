@@ -226,6 +226,82 @@ describe('signup trial webhooks', () => {
     }
   });
 
+  /** The trial-end invoice the bank declined: still open, Stripe retries it. */
+  const declinedTrialEndInvoice = (attempt: number, willRetry: boolean) => ({
+    ...trialEndInvoice(),
+    status: 'open',
+    amount_paid: 0,
+    amount_due: 5000,
+    attempt_count: attempt,
+    next_payment_attempt: willRetry ? NOW + 86400 : null,
+    payment_intent: 'pi_trial_end',
+  });
+  const declineAs = (code: string, declineCode: string) => {
+    mockRegistry.stripeClient.paymentIntents = {
+      retrieve: async (id: string) => ({ id, status: 'requires_payment_method', last_payment_error: { code, decline_code: declineCode } }),
+    };
+  };
+
+  test('a declined first charge at the trial end sends payment_failed with the bank reason, once per attempt', async () => {
+    mockRegistry.getCreditAccount = async () => createMockCreditAccount({
+      tier: 'credits', planMonthlyUsd: '50', stripeSubscriptionId: 'sub_trial_1', lastRenewalPeriodStart: NOW,
+    });
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => ({ ...convertedAtTrialEnd(), status: 'past_due' });
+    declineAs('card_declined', 'do_not_honor');
+
+    await deliver('invoice.payment_failed', declinedTrialEndInvoice(1, true));
+    // Stripe redelivers the same attempt: the same key, so PostHog keeps one event.
+    await deliver('invoice.payment_failed', declinedTrialEndInvoice(1, true));
+    // Stripe's last retry fails too: a second attempt, a second key.
+    declineAs('card_declined', 'insufficient_funds');
+    await deliver('invoice.payment_failed', declinedTrialEndInvoice(4, false));
+
+    const base = {
+      store: 'stripe', billing_reason: 'subscription_cycle', trial_charge: true, via: 'trial_end',
+      tier: 'credits', amount_usd: 50, monthly_usd: 50, signup_trial: true, failure_code: 'card_declined',
+    };
+    const expected: Record<string, SentEvent> = {
+      'in_trial_end:1': { accountId: ACCOUNT, event: 'payment_failed', dedupeKey: 'in_trial_end:1', properties: { ...base, attempt: 1, will_retry: true, decline_code: 'do_not_honor' } },
+      'in_trial_end:4': { accountId: ACCOUNT, event: 'payment_failed', dedupeKey: 'in_trial_end:4', properties: { ...base, attempt: 4, will_retry: false, decline_code: 'insufficient_funds' } },
+    };
+    const failed = sent('payment_failed');
+    expect([...new Set(failed.map((row) => row.dedupeKey))]).toEqual(['in_trial_end:1', 'in_trial_end:4']);
+    for (const row of failed) expect(row).toEqual(expected[row.dedupeKey!]);
+    expect(sent('trial_converted')).toHaveLength(0);
+  });
+
+  test('a declined renewal a month after the trial is a payment_failed, not a trial charge; a failed reason read still sends', async () => {
+    mockRegistry.getCreditAccount = async () => createMockCreditAccount({
+      tier: 'credits', planMonthlyUsd: '50', stripeSubscriptionId: 'sub_trial_1', lastRenewalPeriodStart: TRIAL_END,
+    });
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => ({ ...convertedAtTrialEnd(), status: 'past_due' });
+    mockRegistry.stripeClient.paymentIntents = { retrieve: async () => { throw new Error('stripe down'); } };
+
+    await deliver('invoice.payment_failed', {
+      ...declinedTrialEndInvoice(1, true),
+      id: 'in_month_2',
+      period_start: TRIAL_END,
+      period_end: TRIAL_END + 30 * 86400,
+    });
+
+    expect(sent('payment_failed')).toEqual([expect.objectContaining({
+      dedupeKey: 'in_month_2:1',
+      properties: expect.objectContaining({ trial_charge: false, via: null, failure_code: null, decline_code: null, attempt: 1 }),
+    })]);
+  });
+
+  test('a failure on a subscription that is not the account plan sends nothing', async () => {
+    mockRegistry.getCreditAccount = async () => createMockCreditAccount({
+      tier: 'credits', planMonthlyUsd: '50', stripeSubscriptionId: 'sub_other', lastRenewalPeriodStart: NOW,
+    });
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => ({ ...convertedAtTrialEnd(), status: 'past_due' });
+    declineAs('card_declined', 'do_not_honor');
+
+    await deliver('invoice.payment_failed', declinedTrialEndInvoice(1, true));
+
+    expect(sent('payment_failed')).toHaveLength(0);
+  });
+
   test('the renewal a month after the trial is no conversion', async () => {
     mockRegistry.getCreditAccount = async () => createMockCreditAccount({
       tier: 'credits', planMonthlyUsd: '50', stripeSubscriptionId: 'sub_trial_1', lastRenewalPeriodStart: TRIAL_END,

@@ -31,7 +31,6 @@ import { CustomizeSidebarModal } from './customize-sidebar-modal';
 import { ProjectSessionList } from './project-session-list';
 import { ProjectSpacesNav } from './project-spaces-nav';
 import { SIDEBAR_PEEK_CLOSE_DELAY_MS, SIDEBAR_PEEK_OPEN_DELAY_MS } from '../../primitives/sidebar-peek';
-import { BotRailTabs } from '../bots/bot-rail-panel';
 import { isRailPanelPage, RailPageActions, RailPagePanel, railPanelPageOf, type RailPanelPage } from './rail-page-panel';
 import { SidebarMoreGroup } from './sidebar-more-group';
 import { useIsCreatingProjectSession } from '../../internal/hooks/projects/new-session-guard';
@@ -855,8 +854,6 @@ function RailedProjectSidebar({
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
-            ) : showingPage === 'bots' ? (
-              <BotRailTabs />
             ) : (
               <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
                 {/* Customize: no title, its search field leads the panel. */}
@@ -864,7 +861,7 @@ function RailedProjectSidebar({
               </span>
             )}
             {agentRail || showingSettings ? null : showingPage ? (
-              <RailPageActions projectId={projectId} page={showingPage} label={pageLabel} filterSlotRef={setSessionsFilterSlot} />
+              <RailPageActions projectId={projectId} page={showingPage} label={pageLabel} />
             ) : showingSpaces ? (
               <div className="-mr-1.75 flex shrink-0 items-center gap-0.5">
                 {spacesHref ? (
@@ -971,7 +968,7 @@ function RailedProjectSidebar({
 
                 <SidebarGroup className="min-h-0 flex-1 flex-col py-0" ref={sessionsGroupRef}>
                   {showingPage ? (
-                    <RailPagePanel projectId={projectId} page={showingPage} filterSlot={sessionsFilterSlot} />
+                    <RailPagePanel projectId={projectId} page={showingPage} />
                   ) : chat ? (
                     chatTab === 'sessions' ? (
                       <ProjectSessionList projectId={projectId} hideSpaces filterSlot={sessionsFilterSlot} />

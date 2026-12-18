@@ -26773,6 +26773,7 @@
       "editing": "編集中",
       "viewing": "閲覧中",
       "zoomLabel": "ズーム",
+      "copyMarkdown": "Markdown としてコピー",
       "fit": "合わせる",
       "findReplace": "検索と置換",
       "find": "検索",
@@ -30754,7 +30755,8 @@
       "allBots": "すべてのエージェント",
       "showBots": "エージェントを表示",
       "hideBots": "エージェントを非表示",
-      "showArchived": "アーカイブ済みを表示"
+      "showArchived": "アーカイブ済みを表示",
+      "compactView": "コンパクト表示"
     },
     "home": {
       "templates": "テンプレートから始める",
@@ -31170,6 +31172,8 @@
     "pendingDescription": "1分ほどかかる場合があります。もう一度お試しください。",
     "canceledTitle": "トライアルは開始されていません",
     "canceledDescription": "請求は発生していません。準備ができたら 7 日間の無料トライアルを開始してください。",
+    "resumingTitle": "無料トライアルを開いています",
+    "resumingDescription": "本日の請求はありません。",
     "startAction": "無料トライアルを開始",
     "retryAction": "再試行",
     "offerTitle": "{days} 日間の無料トライアルを開始",

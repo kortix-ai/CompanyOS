@@ -26773,6 +26773,7 @@
       "editing": "Uređivanje",
       "viewing": "Pregled",
       "zoomLabel": "Zum",
+      "copyMarkdown": "Копирај као Markdown",
       "fit": "Uklopi",
       "findReplace": "Pronađi i zameni",
       "find": "Pronađi",
@@ -30754,7 +30755,8 @@
       "allBots": "Сви агенти",
       "showBots": "Прикажи агенте",
       "hideBots": "Сакриј агенте",
-      "showArchived": "Prikaži arhivirane"
+      "showArchived": "Prikaži arhivirane",
+      "compactView": "Kompaktan prikaz"
     },
     "home": {
       "templates": "Počni od šablona",
@@ -31170,6 +31172,8 @@
     "pendingDescription": "Može potrajati minut. Pokušaj ponovo.",
     "canceledTitle": "Пробни период није почео",
     "canceledDescription": "Ништа није наплаћено. Покрени бесплатни 7-дневни пробни период кад будеш спреман.",
+    "resumingTitle": "Otvaramo tvoj besplatni probni period",
+    "resumingDescription": "Danas se ništa ne naplaćuje.",
     "startAction": "Покрени бесплатни пробни период",
     "retryAction": "Покушај поново",
     "offerTitle": "Покрени бесплатни {days}-дневни пробни период",

@@ -26773,6 +26773,7 @@
       "editing": "Editing",
       "viewing": "Viewing",
       "zoomLabel": "Zoom",
+      "copyMarkdown": "Copy as Markdown",
       "fit": "Fit",
       "findReplace": "Find and replace",
       "find": "Find",
@@ -30754,7 +30755,8 @@
       "allBots": "All agents",
       "showBots": "Show agents",
       "hideBots": "Hide agents",
-      "showArchived": "Show archived"
+      "showArchived": "Show archived",
+      "compactView": "Compact view"
     },
     "home": {
       "templates": "Start from a template",
@@ -31170,6 +31172,8 @@
     "pendingDescription": "It can take a minute. Try again.",
     "canceledTitle": "Your trial has not started",
     "canceledDescription": "Nothing was charged. Start the 7-day free trial whenever you are ready.",
+    "resumingTitle": "Opening your free trial",
+    "resumingDescription": "No charge today.",
     "startAction": "Start free trial",
     "retryAction": "Try again",
     "offerTitle": "Start your {days}-day free trial",

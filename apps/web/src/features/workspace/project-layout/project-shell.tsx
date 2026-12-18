@@ -22,6 +22,7 @@ import { SidebarEdgePeek, useSidebar } from '@kortix/ui/sidebar';
 import { useBrandingScope } from '@kortix/ui/internal/branding/branding-provider';
 import { AppProviders } from '@/features/layout/app-providers';
 import { useAuth } from '@/features/providers/auth-provider';
+import { settingsPageHref } from '@kortix/ui/workspace/admin/simple-settings';
 import { useCustomizePrefetch } from '@kortix/ui/customize/shared/use-customize-prefetch';
 import { parseSidebarStateCookie } from '@kortix/ui/workspace/layout/sidebar-cookie';
 import { useDesktopShell } from '@kortix/ui/internal/layout/sidebar-opener';
@@ -82,8 +83,8 @@ function readSidebarOpenCookie(): boolean | undefined {
   return parseSidebarStateCookie(document.cookie);
 }
 
-/** Isolated sibling so `useSearchParams()` (`?customize=` redirect) does not re-render `ProjectShell` on every route change. */
-function LegacyCustomizeRedirect({
+/** Isolated sibling so `useSearchParams()` (legacy settings links) does not re-render `ProjectShell` on every route change. */
+function LegacySettingsRedirect({
   projectId,
   projectAccountId,
 }: {
@@ -98,6 +99,10 @@ function LegacyCustomizeRedirect({
   const shellAccountId = useSettingsAccountId(projectAccountId);
 
   useEffect(() => {
+    if (searchParams.get('apps') === '1') {
+      router.replace(settingsPageHref(projectId, 'connect'));
+      return;
+    }
     const raw = searchParams.get('customize');
     if (!raw) return;
     if (isAccountGraduatedSection(raw) && !shellAccountId) return;
@@ -233,7 +238,7 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
       accountId={projectAccountId ?? null}
       resolved={!!projectAccountId}
     >
-      <LegacyCustomizeRedirect projectId={projectId} projectAccountId={projectAccountId} />
+      <LegacySettingsRedirect projectId={projectId} projectAccountId={projectAccountId} />
       <ActiveSessionTabTracker projectId={projectId} />
       <AppProviders
         showSidebar
@@ -319,10 +324,11 @@ const ProjectSheelLayout = ({
   // The desktop window's tab strip owns the title-bar band; every project view
   // renders below it. Every window width, down to the 720 × 480 minimum (where
   // the sidebar is a sheet and the shell's toggle still opens it).
-  // Behind the project's `desktop_tabs` flag. A strip that throws turns
-  // itself off for this window (`stripFailed`), and the title bar is back.
+  // Behind the person's Tabs preference (Settings > Preferences, on by
+  // default). A strip that throws turns itself off for this window
+  // (`stripFailed`), and the title bar is back.
   const [stripFailed, setStripFailed] = useState(false);
-  const tabsEnabled = useDesktopTabsEnabled(projectId);
+  const tabsEnabled = useDesktopTabsEnabled();
   const tabs = !!desktopShell && tabsEnabled && !stripFailed;
   const tabsVisible = useDesktopTabsVisible(projectId);
   return (

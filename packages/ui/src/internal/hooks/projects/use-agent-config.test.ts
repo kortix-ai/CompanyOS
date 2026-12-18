@@ -4,7 +4,20 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { agentConfigQueryKey, applyAgentConfigSaveResponse } from './use-agent-config';
+import { agentConfigCanWrite, agentConfigQueryKey, applyAgentConfigSaveResponse } from './use-agent-config';
+
+describe('agentConfigCanWrite', () => {
+  test('a level on the agent file (path_access on) decides, whatever project.agent.write says', () => {
+    const access = { level: 'write' } as unknown as NonNullable<AgentConfigResponse['access']>;
+    expect(agentConfigCanWrite({ access }, false)).toBe(true);
+  });
+  test('without a level, project.agent.write decides', () => {
+    expect(agentConfigCanWrite({}, false)).toBe(false);
+    expect(agentConfigCanWrite({}, true)).toBe(true);
+    expect(agentConfigCanWrite(undefined, true)).toBe(true);
+    expect(agentConfigCanWrite(undefined, false)).toBe(false);
+  });
+});
 
 describe('applyAgentConfigSaveResponse', () => {
   test('replaces a stale all-secrets grant with the explicit saved list', () => {

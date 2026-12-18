@@ -1,7 +1,7 @@
 /**
  * Sharing a path of the config tree (Drive-style Access Plan A2.5, decision
  * AD18), for the Drive access routes (drives/routes.ts) while `path_access`
- * is on: `/Agents`, `/Skills`, `/Config` and every path below them.
+ * is on: `/Config/agents`, `/Config/skills`, `/Config` and every path below them.
  *
  * - A share is a config grant (`object_type = 'config'`, iam/path-access.ts
  *   `setConfigGrant`), to a person, a team or an agent, at read, write or
@@ -12,18 +12,18 @@
  *   (a key never exceeds its scope; the owner's role does not widen it).
  * - A path takes the level of its level tree path (iam/path-access.ts
  *   `levelTreeOf`): `/Config/agents/<n>.md` is decided at
- *   `/Agents/<n>.yaml`, so it is shared there, never on its own path.
+ *   `/Config/agents/<n>.yaml`, so it is shared there, never on its own path.
  * - The agent and skill read scope applies: a path of an agent or a skill
  *   IAM closes to the caller, with no grant that opens it, is at none and
  *   answers 404, owner and admin aside (IAM closes nothing to them). A
- *   caller to whom IAM closes an agent never manages `/Agents` by its
+ *   caller to whom IAM closes an agent never manages `/Config/agents` by its
  *   role: a share of it would open that agent.
  * - The path must exist at the config head: a file or a folder the served
  *   version holds, or a top folder of the tree.
  * - The listing shows the grants on the path and on every folder above it,
  *   and the role rule as "general access", computed per request and never
  *   stored (like `/Project`): who holds the path's write action gets write
- *   (manage in `/Agents`), everyone else with project access reads it.
+ *   (manage in `/Config/agents`), everyone else with project access reads it.
  * - Stored general access (Drive-style Access Plan A2.12, decisions AD38,
  *   AD40, AD43; iam/path-access.ts `generalAccessOn`): the listing also
  *   shows the general access rows on the path and above it
@@ -56,6 +56,7 @@ import {
   configShareLevel,
   configTreeWriteAction,
   type GeneralAccessRow,
+  type ShownGeneralRow,
   generalAccessOn,
   grantLevel,
   levelTreeOf,
@@ -92,14 +93,18 @@ export interface ConfigShareView {
   grants: ConfigGrantRow[];
   /**
    * The role rule at the path: who holds `action` has `level`; everyone else with project access (a plain member) has
-   * `others` (`configRoleRuleOthersLevel`: read in `/Agents`, none in `/Skills` and `/Config`). With stored general
+   * `others` (`configRoleRuleOthersLevel`: read in `/Config/agents`, none in `/Config/skills` and `/Config`). With stored general
    * access ({@link generalLegacyOf}): computed from `generalRows`.
    */
   general: { action: ConfigWriteAction; level: FolderLevel; others: 'read' | 'none' };
   /** Stored general access decides a person's rule in the workspace (A2.12, iam/path-access.ts `generalAccessOn`). */
   generalOn: boolean;
-  /** With `generalOn`: the general access rows on `decidedAt` and on every folder above it. Empty otherwise. */
-  generalRows: GeneralAccessRow[];
+  /**
+   * With `generalOn`: the general access rows on `decidedAt` and on every
+   * folder above it, the rows at "Can list" (AD82) among them. Empty
+   * otherwise.
+   */
+  generalRows: ShownGeneralRow[];
 }
 
 /**
@@ -136,21 +141,26 @@ export async function configShareView(actor: Actor, projectId: string, tree: str
     authorize(actor, action, project),
     authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, project),
     workspaceRoleFor(actor, projectId),
-    generalOn ? listConfigRows(projectId) : listConfigGrants(projectId).then((grants) => ({ grants, general: [] as GeneralAccessRow[] })),
+    generalOn ? listConfigRows(projectId) : listConfigGrants(projectId).then((grants) => ({ grants, general: [] as GeneralAccessRow[], listed: [] })),
     objectRuleFor(actor, projectId, 'agent'),
     objectRuleFor(actor, projectId, 'skill'),
   ]);
   const all = rows.grants;
-  const generalRows = rows.general.filter((r) => pathWithinFolder(at, r.path));
+  // A borrowed session another person reaches acts for no one person (AD85, iam/path-access.ts `withGeneralAccess`):
+  // the workspace's rows only, and no owner or admin.
+  const seen = (r: { path: string; audience: string }) => pathWithinFolder(at, r.path) && (!principal.othersReach || r.audience === 'workspace');
+  const generalRows = rows.general.filter(seen);
   const general = generalOn ? { action, ...generalLegacyOf(generalRows, at) } : ruleGeneral;
+  // AD82: the "Can list" rows show beside the others; they give no level, so `general` above leaves them out.
+  const listedRows = rows.listed.filter(seen);
   const seeded = pathAccessSeedOf(row.metadata) !== null;
   const may = (a: string) => (a === action && writes.allowed) || (a === PROJECT_ACTIONS.PROJECT_FILE_READ && reads.allowed);
   // The read scope (projects/lib/project-resources.ts): the agent or the skill a path belongs to, by name.
   const closed = closedName(at, (name) => !agents.usable(name), (slug) => !skills.usable(slug));
-  const raw = configShareLevel(at, root, may, { ...principal, seeded }, { closed, holdsClosed: at === CONFIG_TREE.agents && !agents.everyUsable });
+  const raw = configShareLevel(at, root, may, { ...principal, seeded }, { closed, holdsClosed: holdsClosedAgents(at, agents.everyUsable) });
   // A session that acts as its person (My Kortix) reads at most (OQ1).
   const level: PathLevel = principal.kind === 'borrowed' && raw !== 'none' ? 'read' : raw;
-  const ownerOrAdmin = role === 'owner' || role === 'admin';
+  const ownerOrAdmin = !principal.othersReach && (role === 'owner' || role === 'admin');
   // A workspace key changes who reaches a path only where its scope holds the path's write action.
   const inScope = !principal.keyScopes || keyScopeAllows(principal.keyScopes, action);
   return {
@@ -163,7 +173,7 @@ export async function configShareView(actor: Actor, projectId: string, tree: str
     grants: all.filter((g): g is ConfigGrantRow => g.grantId !== undefined && g.source !== undefined && pathWithinFolder(at, g.path)),
     general,
     generalOn,
-    generalRows,
+    generalRows: [...generalRows, ...listedRows],
   };
 }
 
@@ -200,7 +210,7 @@ export async function shareableTrees(actor: Actor, projectId: string, trees: rea
     if (!writes.has(action)) writes.set(action, (await authorize(actor, action, project)).allowed);
     const may = (a: string) => (a === action && writes.get(action) === true) || (a === PROJECT_ACTIONS.PROJECT_FILE_READ && reads.allowed);
     const closed = closedName(at, (name) => !agents.usable(name), (slug) => !skills.usable(slug));
-    const raw = configShareLevel(at, root, may, { ...principal, seeded }, { closed, holdsClosed: at === CONFIG_TREE.agents && !agents.everyUsable });
+    const raw = configShareLevel(at, root, may, { ...principal, seeded }, { closed, holdsClosed: holdsClosedAgents(at, agents.everyUsable) });
     const level: PathLevel = principal.kind === 'borrowed' && raw !== 'none' ? 'read' : raw;
     const inScope = !principal.keyScopes || keyScopeAllows(principal.keyScopes, action);
     if (inScope && (level === 'manage' || ownerOrAdmin)) out.add(tree);
@@ -221,9 +231,19 @@ export async function sharesAsOwner(actor: Actor, projectId: string): Promise<bo
 }
 
 /**
+ * Whether folder `at` holds the agent files while IAM closes an agent to the
+ * caller (`everyUsable` false): `/Config/agents`, and `/Config` above it
+ * (decision AD81). A share there would open what the caller cannot see, so
+ * the rule gives it write at most.
+ */
+function holdsClosedAgents(at: string, everyUsable: boolean): boolean {
+  return !everyUsable && pathWithinFolder(CONFIG_TREE.agents, at);
+}
+
+/**
  * Whether level tree path `at` belongs to an agent or a skill the read scope
- * closes: `/Agents/<name>.yaml` (or `.yml`) of a closed agent name, and
- * `/Skills/<slug>` or a path below it of a closed skill slug (`skillIdsOfTree`). A top folder
+ * closes: `/Config/agents/<name>.yaml` (or `.yml`) of a closed agent name, and
+ * `/Config/skills/<slug>` or a path below it of a closed skill slug (`skillIdsOfTree`). A top folder
  * belongs to none.
  */
 function closedName(at: string, closedAgent: (name: string) => boolean, closedSkill: (slug: string) => boolean): boolean {
@@ -280,9 +300,10 @@ export async function configGrantById(projectId: string, grantId: string): Promi
  * such row, or stored general access is off there (iam/path-access.ts
  * `generalAccessOn`, read from the row: no query while it is off).
  */
-export async function configGeneralRowById(project: { projectId: string; metadata: unknown }, grantId: string): Promise<GeneralAccessRow | null> {
+export async function configGeneralRowById(project: { projectId: string; metadata: unknown }, grantId: string): Promise<ShownGeneralRow | null> {
   if (!generalAccessOn(project.metadata)) return null;
-  return (await listConfigRows(project.projectId)).general.find((r) => r.grantId === grantId) ?? null;
+  const rows = await listConfigRows(project.projectId);
+  return rows.general.find((r) => r.grantId === grantId) ?? rows.listed.find((r) => r.grantId === grantId) ?? null;
 }
 
 /**
@@ -299,7 +320,8 @@ export async function setGeneralAccess(input: {
   projectId: string;
   path: string;
   audience: { type: 'workspace' } | { type: 'role'; id: string };
-  level: FolderLevel;
+  /** `list` ("Can list", AD82): the audience sees names there and below, and opens nothing. */
+  level: FolderLevel | 'list';
   grantedBy: string;
 }): Promise<string> {
   const principal = input.audience.type === 'workspace' ? { type: 'project' as const, id: input.projectId } : { type: 'role' as const, id: input.audience.id };
@@ -326,7 +348,7 @@ export async function generalRoleIdOf(accountId: string, value: string): Promise
 }
 
 /** The label of each general access row of `rows` by its grant id: "Everyone in the workspace", or the role's name. Reads the account's custom roles only when a row names a role. */
-export async function generalRowLabels(accountId: string, rows: readonly GeneralAccessRow[]): Promise<Map<string, string>> {
+export async function generalRowLabels(accountId: string, rows: readonly ShownGeneralRow[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const roles = rows.filter((r) => r.audience === 'role');
   const [system, custom] = roles.length > 0 ? await Promise.all([loadSystemRoles(), accountCustomRoles(accountId)]) : [null, []];

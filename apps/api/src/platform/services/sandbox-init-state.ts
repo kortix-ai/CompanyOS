@@ -73,6 +73,14 @@ const PROVISION_RETRY_POLICY = {
 };
 
 /** Which retry policy applies: the failure class of one refused create. */
+/**
+ * Platinum's 422 for an Idempotency-Key an earlier create of this session used
+ * with another body (S1 create dedup, providers/platinum.ts).
+ */
+export function isStaleCreateKey(error: unknown): boolean {
+  return /\bidempotency_key_reused\b/.test(error instanceof Error ? error.message : String(error));
+}
+
 function provisionRetryClass(error: unknown): keyof typeof PROVISION_RETRY_POLICY {
   if (isSnapshotStillBuilding(error)) return 'snapshot-building';
   if (!classifySandboxProvisioningFailure(error).isCapacity) return 'generic';
@@ -238,6 +246,11 @@ export async function retrySandboxProvisionCreate(
       // name-boot immediately, rather than burning retries on an id that is gone.
       if (error instanceof WarmRuntimeUnavailableError || error instanceof SandboxTemplateNotFoundError) {
         await hooks.onAttemptFailure?.(attempt, error, false, currentMaxAttempts);
+        throw error;
+      }
+      // The same key fails the same way: the caller moves to the next attempt's key.
+      if (isStaleCreateKey(error)) {
+        await hooks.onAttemptFailure?.(attempt, error, true, currentMaxAttempts);
         throw error;
       }
       const retry = PROVISION_RETRY_POLICY[provisionRetryClass(error)];

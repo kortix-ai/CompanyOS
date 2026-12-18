@@ -54,8 +54,10 @@ import {
   turnEndWorkDue,
 } from '../session-turn-ledger';
 import { onPeerTurnEnded } from '../peer-messages/service';
-import { autoPostTurnReply } from '../lib/agent-bots/messages';
-import { notifyParentOfSubagentTurn } from '../subagent-notice';
+import { settleTurnReply } from '../lib/agent-bots/messages';
+import { agentChatOwnerOfSession } from '../lib/agent-bots/runs';
+import { settleThreadWorkerTurn } from '../lib/agent-bots/threads';
+import { notifyParentOfSubagentTurn, notifyTaskReady } from '../subagent-notice';
 
 /** The relay request body, shape only — the route parses JSON into this. */
 export type TurnStreamBody = Partial<TurnStreamRelayBody>;
@@ -469,7 +471,10 @@ async function publishTurnEnd(
   });
   if (pushType) {
     const turnMessageId = typeof body.turn_message_id === 'string' ? body.turn_message_id : null;
-    void notifySessionEvent(
+    // A thread worker of an Agent chat is hidden: its answer posts to the chat, and the chat's unread dot
+    // announces it. Its completion push would open the hidden session, so it sends none. A failure still does.
+    void (pushType === 'completion' ? agentChatOwnerOfSession(sessionId).then((owner) => owner?.trigger === 'thread', () => false) : Promise.resolve(false))
+      .then((threadWorker) => threadWorker ? undefined : notifySessionEvent(
       { type: pushType, sessionId, projectId, turnMessageId, errorMessage: errorInfo?.message ?? null },
       {
         context: () =>
@@ -484,9 +489,10 @@ async function publishTurnEnd(
             turnMessageId,
           ),
       },
-    ).catch((err) =>
-      console.warn('[push] turn-end notification failed', err instanceof Error ? err.message : err),
-    );
+    ))
+      .catch((err) =>
+        console.warn('[push] turn-end notification failed', err instanceof Error ? err.message : err),
+      );
   }
   // The turn end in the workspace event log: a handler can follow a session's work
   // (`on: { event: "session.turn.*", subject: "<session id>" }`). Only an end that
@@ -622,11 +628,28 @@ async function publishTurnEnd(
         promotedPromptKey: promotedPromptId,
       }),
     );
-    // A Bot chat's turn ended: its last visible text is posted to the person's DM, unless the agent
-    // already posted it this turn (`kortix board post`). One row per turn, so a re-sent end writes
-    // nothing. Only a chat's own session (a task session never posts), only while `kortix_bot` is on.
-    // Tracked, never awaited, never throws.
-    trackDetached(autoPostTurnReply({ sessionId, status, finalText, turnMessageId }));
+    // An Agent chat's turn ended. The agent answers with its own post (`kortix board post`); a turn that
+    // posted nothing for a person who asked gets the safety net (`settleTurnReply`). One row per turn, so
+    // a re-sent end writes nothing. Only a chat's own session (a task session never posts), only while
+    // `kortix_v2_ux` is on. Tracked, never awaited, never throws.
+    // A thread's worker then settles: it is no longer working (unless a queued prompt runs next), and a task's
+    // thread reaches Ready for review with a push (agent-bots/threads.ts).
+    const aborted = status === 'error' && Boolean(errorInfo?.name && ABORT_END_ERROR_NAMES.includes(errorInfo.name));
+    const endedAt = new Date();
+    trackDetached(
+      settleTurnReply({ sessionId, status, finalText, turnMessageId }).then(async (posted) => {
+        const reply = posted ?? finalText;
+        const ready = await settleThreadWorkerTurn(sessionId, {
+          promoted: promotedPromptId !== null,
+          failed: status === 'error' && !aborted,
+          stopped: aborted,
+          reply,
+          turnMessageId,
+          endedAt,
+        });
+        if (ready) await notifyTaskReady(ready, reply ?? '');
+      }),
+    );
   }
   return c.json({
     ok,

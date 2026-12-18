@@ -80,6 +80,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'feedback',
     'chrome_connections',
     'free_credit_claims',
+    // Signup trial reminder emails (2026-12-17): the account's one trial, short-lived.
+    'signup_trial_reminders',
     // Records that outlive the workspace.
     'workspace_name_backups',
     'retention_erasures',
@@ -185,6 +187,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'agent_connector_access',
     // The files a person picks for new sessions of an agent (2026-12-13, #14462): project_id only.
     'agent_file_defaults',
+    // Board channels (2026-12-15, #14620): a channel's name and topic carry project_id only.
+    'agent_chat_channels',
     // Bots v1 (2026-12-11): a primary agent's profile switches and each person's 1:1 chat with it.
     'agent_chats',
     'agent_profiles',

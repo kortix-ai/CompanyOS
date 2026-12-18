@@ -31,10 +31,8 @@ function readHidden(): boolean {
 /**
  * "Get the desktop app": a slide of the sidebar's promo switcher
  * (`project-promo-cards.tsx`), shown until dismissed and never inside the
- * desktop app. `onOpenDownload` opens the host's download surface (in the
- * web app, Apps and extensions); without it, there is no slide. After a
- * dismiss, Apps and extensions in the workspace and help menus still offers
- * the download.
+ * desktop app. `onOpenDownload` opens the download page.
+ * Without the callback the slide stays hidden.
  */
 export function useDesktopAppPromo(onOpenDownload: (() => void) | undefined): PromoSlide | null {
   const t = useTranslations('sidebar.desktopPromo');

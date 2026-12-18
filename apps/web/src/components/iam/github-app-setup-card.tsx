@@ -312,8 +312,8 @@ export function GitHubAppSetupCard() {
     return (
       <div className="space-y-4">
         <div className="space-y-1.5">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-3 w-72" />
+          <Skeleton className="h-4 w-32 py-0" />
+          <Skeleton className="h-3 w-72 py-0" />
         </div>
         <Skeleton className="h-44 w-full rounded-lg" />
       </div>

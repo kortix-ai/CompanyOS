@@ -78,6 +78,10 @@ export { repositoryAccessFromSessionMetadata } from './lib/session-sandbox-metad
 export { refusesSelfMerge, resolveChangeRequestBase } from './change-request-policy';
 // The person whose own resources a session reaches (consumed by the Browser connector's create_account).
 export { resolveSessionPersonalOwner } from './lib/personal-resources';
+// A person's own secrets on top of the agent's in their private session (AD97).
+export { sessionGrantWithOwnSecrets } from './lib/session-own-secrets';
+// A session holding values only its person may use (consumed by the Slack thread admission).
+export { sessionHoldingPersonOnlySecretsIn } from './lib/secret-audience';
 
 // Idle sessions off a fallback model (consumed by worker/jobs/session-model-fallback).
 export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert';
@@ -192,11 +196,11 @@ export async function stampHeldRevisions(projectId: string): Promise<number> {
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 
-// Bots (`kortix_bot`): a Bot's two memory layers (consumed by memory/layers.ts) a Bot turn's memory list (memory/turn-context.ts), and a Bot session's folder mount (drives/service.ts).
+// Bots (`kortix_v2_ux`): a Bot's two memory layers (consumed by memory/layers.ts) a Bot turn's memory list (memory/turn-context.ts), and a Bot session's folder mount (drives/service.ts).
 export { botFolderGrantsFor, botMemoryLayer, botSessionFolder, botTurnMemory, parseBotMemoryLayerKey } from './lib/bots/memory';
 export { sweepStaleBotRuns } from './lib/bots/runs';
 export { sweepStaleAgentChatRuns } from './lib/agent-bots/runs';
-// Bots over iMessage (`kortix_bot` + a configured provider): the gate, the `switch` list and the prompt the channel module (channels/imessage) calls per text.
+// Bots over iMessage (`kortix_v2_ux` + a configured provider): the gate, the `switch` list and the prompt the channel module (channels/imessage) calls per text.
 export { imessageBotGate, imessageSwitchBots, promptBotChatFromImessage } from './lib/bots/imessage';
 export type { ImessageBotGate, ImessagePromptInput, ImessagePromptResult } from './lib/bots/imessage';
 
@@ -263,6 +267,7 @@ export {
   configGrantById,
   configGranteeInWorkspace,
   configShareView,
+  GENERAL_WORKSPACE_LABEL,
   generalRoleIdOf,
   generalRowLabels,
   setGeneralAccess,
@@ -492,6 +497,7 @@ export { noteOldDaemonView, scheduleViewPurgeReplacement } from './lib/view-purg
 export {
   CONFIG_TREE_PATH_INVALID_CODE,
   configTreeAccess,
+  configTreeListedFile,
   configTreeShown,
   configTreeTopEntries,
   configTreeWriter,
@@ -576,3 +582,6 @@ export {
   recordBootRelayTiming,
   recordProvisionTiming,
 } from './speed/session-timings';
+
+// Review automation (flag `review_automation`): the reminder and dismiss passes (consumed by worker/jobs/review-*).
+export { runReviewRemindersTick, runReviewStaleDismissTick } from './review-waiting-tick';

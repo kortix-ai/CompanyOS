@@ -37,22 +37,8 @@ export function botsInTab<
 }
 
 /**
- * The caller's own Bots, in both tabs: one they created as Personal (shared
- * or not) or one they own. My Kortix never counts. They decide the first-Bot
- * shortcuts, so sharing the only Bot one has does not bring them back.
- */
-export function ownBotCount(
-  bots: readonly (Pick<Bot, 'bot_id'> & { builtin?: boolean; personal?: boolean; owner_user_id?: string })[],
-  viewerId: string | undefined,
-): number {
-  return bots.filter(
-    (bot) => !isMyKortixBot(bot) && (bot.personal === true || (!!viewerId && bot.owner_user_id === viewerId)),
-  ).length;
-}
-
-/**
  * Whether the sidebar draws the `chat` layout (the Spaces list). With
- * `kortix_bot` on the sidebar has one layout, and `/chat` and `/dm/<agent>`
+ * `kortix_v2_ux` on the sidebar has one layout, and `/chat` and `/dm/<agent>`
  * open the Bot instead, so `chat` no longer changes the sidebar.
  */
 export function chatSidebarLayout(flags: { chat: boolean; kortixBot: boolean }): boolean {
@@ -65,22 +51,29 @@ export function tasksNavCount(counts: Pick<BotTaskCounts, 'needs_you' | 'ready'>
   return Math.max(0, counts.needs_you) + Math.max(0, counts.ready);
 }
 
+/** What a Bot row reports in its trailing lane, most urgent first. */
+export const BOT_ROW_SIGNALS = ['needs_you', 'unread', 'working'] as const;
+export type BotRowSignal = (typeof BOT_ROW_SIGNALS)[number];
+
 /**
- * A Bot row's one signal in its trailing lane: `unread` (the Bot wrote since
- * the caller last read the chat), else `working` (one of its tasks works),
- * else none. Never a count: the Tasks row counts task work. Pure.
+ * A Bot row's one signal in its trailing lane: `needs_you` (a question, an
+ * approval or a permission waits for the caller), else `unread` (the Bot wrote
+ * since the caller last read the chat: a result is ready), else `working` (one
+ * of its tasks works), else none. Never a count: the Tasks row counts task
+ * work. Pure.
  */
 export function botRowSignal(
-  bot: Pick<Bot, 'status'> & { archived_at?: string | null; unread?: boolean; working_count?: number },
-): 'unread' | 'working' | null {
+  bot: Pick<Bot, 'status'> & { archived_at?: string | null; unread?: boolean; working_count?: number; needs_you_count?: number },
+): BotRowSignal | null {
   if (bot.archived_at) return null;
+  if ((bot.needs_you_count ?? 0) > 0 || bot.status === 'waiting') return 'needs_you';
   if (bot.unread) return 'unread';
   if ((bot.working_count ?? 0) > 0 || bot.status === 'working') return 'working';
   return null;
 }
 
 /**
- * The Bot an agent's chat route opens with `kortix_bot` on: `/chat` (no name:
+ * The Bot an agent's chat route opens with `kortix_v2_ux` on: `/chat` (no name:
  * My Kortix) and `/dm/<agent>` go to that agent's Bot. Every primary agent is
  * a Bot, and a Bot's id is its agent name; My Kortix's legacy name maps to its
  * current one. Null for a blank name. Pure.

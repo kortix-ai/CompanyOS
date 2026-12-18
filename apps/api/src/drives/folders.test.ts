@@ -5,8 +5,11 @@ import {
   adminOnlyPersonalFolder,
   folderAccess,
   folderKnownToTree,
+  folderListed,
   folderVisible,
+  generalListFolder,
   grantableFolder,
+  listedAccess,
   grantCounts,
   grantReachesSessions,
   grantsCovering,
@@ -350,7 +353,7 @@ describe('a Space folder is reserved like a private channel folder', () => {
   });
 });
 
-describe('a Bot folder (kortix_bot)', () => {
+describe('a Bot folder (kortix_v2_ux)', () => {
   const BOT = '/Bots/3f2a0c1e-0000-4000-8000-000000000002';
   const grants: FolderGrant[] = [{ path: '/Users/ana', level: 'manage', principalType: 'user', principalId: 'ana', source: 'system' }];
   const plan = (botFolder: string | null, extra: FolderGrant[] = []) =>
@@ -546,5 +549,53 @@ describe('a person-run session mounts only the folders its person picked (A5.3, 
       `${own}/Shared /drives/shared`,
     ]);
     expect(plan(picks(['notes'])).mounts.map((m) => m.mountPath)).toEqual(['/drives/me/Memory', '/drives/me/notes', '/drives/company', '/drives/shared']);
+  });
+});
+
+// Decision AD82: "Can list" shows a name and opens nothing. Decision AD83: a
+// folder granted to an agent reaches the people who may use it at read only.
+describe('"Can list" (AD82) and read through an agent (AD83)', () => {
+  const on = { userId: 'u-member', groupIds: new Set<string>(), pathAccess: true, projectFolderMade: false };
+  const rows = [{ path: '/Sales' }];
+
+  test('a "Can list" row shows the folder and what is below it by name, at list', () => {
+    expect(folderListed('/Sales', rows, on)).toBe(true);
+    expect(folderListed('/Sales/q1/plan.md', rows, on)).toBe(true);
+    expect(listedAccess('/Sales/q1/plan.md', [], rows, on)).toBe('list');
+    expect(folderListed('/Finance', rows, on)).toBe(false);
+  });
+
+  test('it never opens content: the content level stays none', () => {
+    expect(folderAccess('/Sales/q1/plan.md', [], on)).toBe('none');
+    expect(folderVisible('/Sales/q1/plan.md', [], on)).toBe(false);
+  });
+
+  test('a content grant wins over the list row', () => {
+    const grants: FolderGrant[] = [{ path: '/Sales/q1', level: 'read', principalType: 'user', principalId: 'u-member', source: 'manual', createdAt: new Date() } as FolderGrant];
+    expect(listedAccess('/Sales/q1/plan.md', grants, rows, on)).toBe('read');
+    expect(listedAccess('/Sales/q2', grants, rows, on)).toBe('list');
+  });
+
+  test('flag off: no list at all', () => {
+    expect(folderListed('/Sales', rows, { ...on, pathAccess: false })).toBe(false);
+    expect(listedAccess('/Sales', [], rows, { ...on, pathAccess: false })).toBe('none');
+  });
+
+  test('roots that take no general access never list', () => {
+    for (const path of ['/Users/ana', '/Project/notes.md', '/Agents/sales', '/Bots/b1', '/Config/agents', '/Spaces/s1', '/Company', '/Company/Channels/general/Memory']) {
+      expect(generalListFolder(path)).toBe(false);
+      expect(folderListed(path, [{ path }], on)).toBe(false);
+    }
+    expect(generalListFolder('/Sales')).toBe(true);
+    expect(generalListFolder('/')).toBe(false);
+  });
+
+  test('AD83: an agent’s write grant reaches a person who may use the agent at read only', () => {
+    const grants: FolderGrant[] = [{ path: '/Ops', level: 'write', principalType: 'agent', principalId: 'sa-ops', source: 'manual', createdAt: new Date() } as FolderGrant];
+    const person = { userId: 'u-member', groupIds: new Set<string>(), agentIds: new Set(['sa-ops']), pathAccess: true, projectFolderMade: false };
+    expect(folderAccess('/Ops/run.md', grants, { ...person, agentsReadOnly: true })).toBe('read');
+    // Without the cap (a session's own agent): the grant's level.
+    expect(folderAccess('/Ops/run.md', grants, person)).toBe('write');
+    expect(folderAccess('/Ops/run.md', grants, { agentId: 'sa-ops', pathAccess: true, agentsReadOnly: true, projectFolderMade: false })).toBe('write');
   });
 });

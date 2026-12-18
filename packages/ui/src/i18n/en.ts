@@ -880,10 +880,6 @@ const catalog = {
           "name": "Evals",
           "description": "Run your agents on a list of tasks and score the results. A task is an instruction, a sandbox and a test script that writes a score (the Harbor task format). Declare a set of tasks under `evals:` in kortix.yaml, run it against any agent and model, and compare runs to see whether a change made the agent better or worse."
         },
-        "desktop_tabs": {
-          "name": "Desktop tabs",
-          "description": "The desktop app shows browser-style tabs in the title bar: each session, artifact and page opens in its own tab, and ⌘T, ⌘W and ⌘1–9 work like a browser. The web app is unchanged."
-        },
         "review_swipe": {
           "name": "Review cards",
           "description": "The Review page's Needs you opens as a swipe deck: one item per card. Swipe right to approve or merge, left to send it back to the agent with what should change."
@@ -948,13 +944,17 @@ const catalog = {
           "name": "Phone channel",
           "description": "Agents get phone numbers on Telnyx: they send texts, make calls and talk live, and people reach them by text or call. Work in progress."
         },
-        "kortix_bot": {
-          "name": "Kortix Bot",
-          "description": "A Bot page under Home in the sidebar rail. Each person chats with a bot in private. The bot works in the background, asks when it needs you and brings back the result."
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "The agent-first workspace: Agents you chat with one to one, and Channels where every message starts a thread and an @mentioned agent works on it. Off: today's product."
         },
-        "library": {
-          "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
+        "kortix_bot": {
+          "name": "Agents",
+          "description": "An Agents page under Home in the sidebar rail. Each person chats with an agent in private. The agent works in the background, asks when it needs you and brings back the result."
+        },
+        "review_automation": {
+          "name": "Review reminders",
+          "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
         }
       },
       "channelsSwitch": {
@@ -1266,11 +1266,20 @@ const catalog = {
       "pinTab": "Show tab",
       "unpinTab": "Hide tab",
       "appsEmpty": "No artifacts yet",
+      "searchApps": "Search apps",
+      "noApps": "No apps yet",
+      "sortFilter": "Sort and filter",
+      "sortHeading": "Sort",
+      "sortUpdated": "Last updated",
+      "sortCreated": "Newest",
+      "sortName": "Name",
+      "kindHeading": "Type",
+      "kindAll": "All",
       "goalsEmpty": "No goals yet",
       "loadError": "Could not load this list",
       "searchGoals": "Search goals",
       "noMatches": "No matches",
-      "bot": "Bots"
+      "bot": "Agents"
     },
     "customize": "Customize",
     "sessions": "Sessions",
@@ -1572,7 +1581,14 @@ const catalog = {
     },
     "tasks": "Tasks",
     "tasksCount": "Tasks, {count} waiting",
-    "botTemplates": "Agent templates"
+    "botTemplates": "Agent templates",
+    "agentSwitcher": {
+      "switch": "Switch agent"
+    },
+    "spacesTabs": {
+      "label": "Sidebar sections",
+      "reviewEmpty": "Nothing needs you"
+    }
   },
   "thread": {
     "connectors": "Connectors",
@@ -1726,9 +1742,10 @@ const catalog = {
     "secrets": {
       "unavailableTitle": "Secret access is unavailable",
       "unavailableDescription": "The current secret selection stays unchanged.",
-      "useProjectDefault": "Use the workspace default",
+      "useProjectDefault": "Use the Agent default",
       "empty": "No secrets are available for this agent.",
-      "loading": "Loading secrets…"
+      "loading": "Loading secrets…",
+      "yours": "Yours"
     },
     "connectors": {
       "unavailableTitle": "Connector access is unavailable",
@@ -1742,6 +1759,13 @@ const catalog = {
       "connectionAria": "Connection for {connector}",
       "currentConnection": "Current connection",
       "default": "Default"
+    },
+    "layers": {
+      "fromAgent": "From this Agent",
+      "fromYou": "From you",
+      "addYourAccess": "Add your access",
+      "fromYouHint": "Applies to this chat from the next message.",
+      "myKortix": "My Kortix works as you. It can reach everything you can."
     }
   },
   "sessionUi": {
@@ -1860,7 +1884,7 @@ const catalog = {
       "merge": "Merge",
       "merging": "Merging…",
       "moreActions": "More actions",
-      "close": "Close change request",
+      "close": "Dismiss",
       "openInReview": "Open in Review",
       "resolveConflict": "Resolve conflict",
       "open": "Open",
@@ -1868,9 +1892,9 @@ const catalog = {
       "closed": "Closed",
       "conflicts": "{count, plural, one {# conflict} other {# conflicts}}",
       "mergedToast": "Change request #{number} merged",
-      "closedToast": "Change request #{number} closed",
+      "closedToast": "Change request #{number} dismissed",
       "mergeFailed": "Could not merge the change request.",
-      "closeFailed": "Could not close the change request.",
+      "closeFailed": "Could not dismiss the change request.",
       "files": "{count, plural, one {# file} other {# files}}",
       "into": "into {branch}",
       "number": "Change request #{number}",
@@ -1878,7 +1902,7 @@ const catalog = {
       "mergeInto": "Merge into {branch}",
       "readyToMerge": "ready to merge",
       "mergedInto": "Merged into {branch}",
-      "closedNote": "Closed without merging",
+      "closedNote": "Dismissed without merging",
       "mergedAutomatically": "Merged automatically",
       "reverted": "Reverted",
       "checking": "Checking",
@@ -1891,7 +1915,9 @@ const catalog = {
       "revertDescription": "A new commit on {branch} takes back what this change request merged. Later commits stay.",
       "revertedToast": "Change request #{number} reverted",
       "revertFailed": "Could not revert the change request.",
-      "suggestionChanged": "This suggestion changed: review it again before you accept it."
+      "suggestionChanged": "This suggestion changed: review it again before you accept it.",
+      "reopenFailed": "Could not restore the change request.",
+      "autoDismissed": "Dismissed automatically after {days, plural, one {# day} other {# days}}"
     }
   },
   "agents": {
@@ -2005,7 +2031,8 @@ const catalog = {
     "hintSettings": "Press {modifier}, to open settings",
     "hintCompact": "Ask to compact the session when it gets long",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "This session lost its connection to Kortix. Start a new session to continue."
+    "queuedDisconnected": "This session lost its connection to Kortix. Start a new session to continue.",
+    "chatReachTitle": "What this chat can reach"
   },
   "auth": {
     "haveReferralCode": "Have a referral code?",
@@ -2465,7 +2492,8 @@ const catalog = {
       "capture_device_down": "Capture computer stopped",
       "capture_device_recovered": "Capture computer recording again",
       "channel_failed": "Channel failing",
-      "channel_recovered": "Channel working again"
+      "channel_recovered": "Channel working again",
+      "review_waiting": "Changes waiting for review"
     },
     "kindDescription": {
       "turn_done": "A turn ends.",
@@ -2478,7 +2506,8 @@ const catalog = {
       "capture_device_down": "A Kortix Capture computer is not recording. Sent to people who manage Capture.",
       "capture_device_recovered": "A Kortix Capture computer that stopped records again.",
       "channel_failed": "An email inbox or a chat app starts no session from its messages. Sent to people who manage the workspace.",
-      "channel_recovered": "A failing channel starts sessions again."
+      "channel_recovered": "A failing channel starts sessions again.",
+      "review_waiting": "Changes wait for your review. At most one message a day."
     },
     "inbox": {
       "title": "Inbox",
@@ -2590,6 +2619,17 @@ const catalog = {
       "trialDescription": "Teammates share this workspace's agents, skills and memory. Each one gets an email once your free trial starts.",
       "heldMeta": "Gets an email once your trial starts",
       "added": "Added"
+    },
+    "name": {
+      "title": "Name your workspace",
+      "description": "Your team sees this name. You can change it later in Settings.",
+      "label": "Workspace name",
+      "saveFailed": "Could not rename the workspace. {reason}",
+      "validation": {
+        "nameRequired": "Name is required",
+        "nameCharacters": "Use only letters, numbers, spaces, hyphens, underscores or dots",
+        "nameTooLong": "Name must be {max} characters or fewer"
+      }
     },
     "finish": {
       "cta": "Open workspace",
@@ -3534,7 +3574,7 @@ const catalog = {
       "text264c28cbf01c": "Thinking effort",
       "text26965989cce5": "is off for this workspace",
       "text26b83994dca8": "Wait",
-      "text26ee1166df63": "Changes apply to the next prompt.",
+      "text26ee1166df63": "Changes apply to the next message.",
       "text272f6dbe5a44": "Access granted to {value0}",
       "text2730183d6b77": "Workspaces",
       "text2732406e3be5": "No matching sessions",
@@ -4440,7 +4480,7 @@ const catalog = {
       "text7179ea0035fc": "Clear filters",
       "text7188838c37b5": "Currently",
       "text71bf03ad1f6b": "Select a branch",
-      "text71c0873a1cc2": "The secrets this session can read. By default, everything the agent’s kortix.yaml allows. Narrowing the list only removes access.",
+      "text71c0873a1cc2": "The secrets this session can read. By default, everything the Agent’s kortix.yaml allows. Narrowing the list only removes access.",
       "text71ea14bcd4ab": "Could not reset routing",
       "text72298eb4f45a": "Finish setting up billing",
       "text7251cfc3ceab": "Private key PEM",
@@ -4499,6 +4539,7 @@ const catalog = {
       "text764d25f38250": "Workspace · Members",
       "text765b240c2900": "Deny — nothing granted.",
       "text765f388e2ce6": "Which tools this agent may call. Allow runs it straight away, Ask pauses for your approval, Deny blocks it.",
+      "textecb48af54c2d": "Which tools this agent may call. Allow runs it straight away, Ask pauses for your approval, Block stops it.",
       "text7673a45d3385": "Could not delete secret",
       "text7689a34422be": "Budget exceeded",
       "text768b4b146c74": "Read the Markdown representation of a Kortix public page.",
@@ -5168,6 +5209,7 @@ const catalog = {
       "textafe9444782eb": "Managed Email is not configured",
       "textaff0766a5290": "Review",
       "textaffaf0c2671a": "usage credits ledger transactions history purchases receipts spend consumption",
+      "textafff11a43d8f": "OAuth apps",
       "textb009c6c5299f": "sk-… (saved as a workspace secret)",
       "textb03a0041ce33": "Couldn't load older messages.",
       "textb080141d6840": "Only these",
@@ -5727,6 +5769,7 @@ const catalog = {
       "textd9d0b4384a58": "Set all",
       "textd9d167d882e5": "General knowledge worker — full tool access; codes, researches, writes and runs ops end-to-end in an isolated sandbox.",
       "textd9fa05c93112": "The record",
+      "textda2e5dc515b1": "Everyone",
       "textda39954e705a": "{value0} {value1} its own review — open {value2} to ship.",
       "textda3e4af8062b": "Could not load connector surfaces",
       "textda404deb110f": "Denied",
@@ -5860,7 +5903,7 @@ const catalog = {
       "texte62f2148a64d": "Triggers",
       "texte630a4b77462": "Pause Trigger",
       "texte640da5d14fd": "Unset — each tool follows the runtime default.",
-      "texte648ea58ae80": "Sent to the agent — it'll revise and update this change.",
+      "texte648ea58ae80": "Sent to the agent. It will revise and update this change.",
       "texte654b63c8098": "Create managed Email inbox",
       "texte65afdeb4024": "Couldn't reach the preview server. The sandbox may still be starting up.",
       "texte65f8a02d565": "Could not load the changes",
@@ -6689,6 +6732,10 @@ const catalog = {
     "askDeck": {
       "label": "What waits on you",
       "remaining": "{count, plural, one {# waits on you} other {# wait on you}}",
+      "copyLink": "Copy link",
+      "unavailableTitle": "This request is no longer open",
+      "unavailableDescription": "It was answered, it expired, or it is not yours to decide.",
+      "showAll": "Show what waits on you",
       "yes": "Yes",
       "no": "No",
       "skip": "Skip",
@@ -6750,6 +6797,53 @@ const catalog = {
       "reasonForbidden": "not allowed",
       "reasonNotFound": "not found",
       "reasonNotBulkActionable": "decide individually"
+    },
+    "reviewRisk": {
+      "filter": "Risk",
+      "any": "Any risk",
+      "level": {
+        "none": "No risk",
+        "low": "Low risk",
+        "medium": "Medium risk",
+        "high": "High risk"
+      },
+      "sectionTitle": "Low risk",
+      "sectionHint": "Ready to merge. Each one only edits documents, data or images.",
+      "mergeAll": "Merge all",
+      "merging": "Merging {done} of {total}",
+      "stop": "Stop",
+      "confirmTitle": "{count, plural, one {Merge # change?} other {Merge # changes?}}",
+      "confirmDescription": "Kortix checks each one again before it merges. A change that is no longer low risk is skipped.",
+      "confirmAction": "{count, plural, one {Merge # change} other {Merge # changes}}",
+      "doneAll": "{count, plural, one {# merged} other {# merged}}",
+      "doneSome": "{merged} merged · {skipped} not merged",
+      "stopped": "Stopped. {merged} merged, {left} not started.",
+      "notMerged": "Not merged: {reason}",
+      "reason": {
+        "governed_manifest": "Changes what an agent may do or start on its own",
+        "grant_change": "Changes what an agent is allowed to do",
+        "secret_found": "Contains a password or key",
+        "scan_incomplete": "Kortix could not finish its safety check",
+        "steers_agent": "Changes an agent's instructions",
+        "runs_code": "Changes code that runs",
+        "config": "Changes configuration",
+        "special_file": "Adds a link or a runnable file",
+        "deletes_files": "{count, plural, one {Deletes # file} other {Deletes # files}}",
+        "large": "Large change: {count, plural, one {# file} other {# files}}",
+        "unknown_type": "Has a file type Kortix does not rate"
+      },
+      "blocked": {
+        "conflict": "{count, plural, one {Edits the same file as a newer change} other {Edits the same # files as a newer change}}",
+        "nothing_to_merge": "Already in the workspace"
+      },
+      "checking": "Checking risk…",
+      "files": "{count, plural, one {# file} other {# files}}",
+      "guidance": {
+        "low": "Safe to merge without reading",
+        "medium": "Read what changed",
+        "high": "Ask someone who knows this area, or open the session"
+      },
+      "notRated": "Not rated yet"
     },
     "approvalWaiting": {
       "byManager": "Waiting for anyone who manages this workspace to approve or deny it.",
@@ -6848,6 +6942,288 @@ const catalog = {
       "cancel": "Cancel",
       "reviews": "Reviews",
       "questions": "Questions"
+    },
+    "mergeFailure": {
+      "nothingMerged": "Nothing was merged.",
+      "nothingUndone": "Nothing was undone.",
+      "stillMerging": "Still merging…",
+      "stillUndoing": "Still undoing…",
+      "stillHint": "Kortix checks the change again in a moment.",
+      "notFinished": "The merge did not finish.",
+      "notFinishedHint": "Open the change and try again.",
+      "conflict": "{count, plural, =0 {This change and a newer one edit the same files.} one {This change and a newer one edit the same file.} other {This change and a newer one edit the same # files.}}",
+      "headMoved": "The agent updated this change after you opened it.",
+      "alreadyInWorkspace": "This change is already in the workspace.",
+      "alreadyMerged": "Someone already merged this change.",
+      "alreadyDismissed": "Someone already dismissed this change.",
+      "headGone": "The work for this change was deleted.",
+      "secret": "{count, plural, =0 {This change contains a password or key.} one {This change contains a password or key in # place.} other {This change contains a password or key in # places.}}",
+      "secretHint": "Kortix does not merge it.",
+      "scanIncomplete": "Kortix could not finish its safety check.",
+      "manifest": "{count, plural, =0 {The workspace configuration in this change has errors.} one {The workspace configuration in this change has # error.} other {The workspace configuration in this change has # errors.}}",
+      "governanceUnverified": "Kortix could not check what this change lets agents do.",
+      "disconnected": "Kortix lost its connection to your repository.",
+      "pushRejected": "Your repository refused the change because of a rule set there.",
+      "unavailable": "The repository did not answer.",
+      "riskNotLow": "Not merged: this change is no longer low risk.",
+      "selfMerge": "An agent cannot merge a change it opened.",
+      "forbidden": "You do not have permission to merge here.",
+      "undoForbidden": "You do not have permission to undo this merge.",
+      "forbiddenHint": "Anyone who manages this workspace can do it.",
+      "generic": "Could not merge this change.",
+      "undoGeneric": "Could not undo the merge.",
+      "notMerged": "This change is not merged.",
+      "alreadyUndone": "Someone already undid this merge.",
+      "undoConflict": "{count, plural, =0 {Later changes edit the same files.} one {A later change edits the same file.} other {Later changes edit the same # files.}}",
+      "undoNotAttributable": "This change was merged as part of another one.",
+      "undoNotAttributableHint": "Undo the merge of that change instead.",
+      "undoEmpty": "The files are already as they were before this merge.",
+      "personOnly": "Only a person can undo a merge.",
+      "action": {
+        "solveWithAgent": "Solve with agent",
+        "fixWithAgent": "Fix with agent",
+        "askAgent": "Ask the agent to remove it",
+        "reconnect": "Reconnect",
+        "repositorySettings": "Open repository settings",
+        "tryAgain": "Try again",
+        "dismiss": "Dismiss",
+        "open": "Open"
+      }
+    },
+    "reviewUndo": {
+      "undoMerge": "Undo merge",
+      "confirmTitle": "Undo the merge of #{number}?",
+      "confirmTitleUnnumbered": "Undo this merge?",
+      "confirmDescription": "Undo restores the files. It cannot take back a trigger that already ran.",
+      "undoneToast": "Merge of #{number} undone",
+      "undoneToastUnnumbered": "Merge undone",
+      "mergedToastUnnumbered": "Change merged"
+    },
+    "reviewV2": {
+      "composer": {
+        "label": "Reply to the agent",
+        "placeholder": "What should the agent do next?",
+        "placeholderChanges": "Describe the changes you want…",
+        "modeLabel": "Reply as",
+        "ask": "Ask",
+        "changes": "Ask for changes",
+        "sent": "Sent to the session",
+        "openSession": "Open session",
+        "noSession": "This change has no session to reply to.",
+        "notOpen": "This change is no longer open.",
+        "failed": "Could not send the reply. Try again.",
+        "textOnly": "A review reply sends text only. The files were not sent.",
+        "askHint": "A question. Nothing is recorded.",
+        "changesHint": "The agent revises this change."
+      },
+      "choices": {
+        "title": "Choose",
+        "recommended": "Recommended",
+        "cannotMerge": "You cannot merge this change.",
+        "sentFallback": "Sent your choice to the agent."
+      },
+      "risk": {
+        "label": "Risk level",
+        "setBy": "Set by {name}",
+        "setByPerson": "Set by a person",
+        "computed": "Kortix rated it {level}."
+      },
+      "riskRefused": {
+        "notRated": "Kortix has not rated this change yet. Try again in a moment.",
+        "highReason": "This change touches secrets, permissions or configuration. Its risk cannot be lowered.",
+        "notContent": "Only a change to documents, tables or images can be lowered.",
+        "headMoved": "The agent updated this change. Open it again.",
+        "generic": "Could not change the risk level."
+      },
+      "dismiss": {
+        "title": "Why didn't this need you?",
+        "reason": {
+          "agent_could_merge": "The agent could have merged it",
+          "not_my_area": "Not my area",
+          "duplicate": "Duplicate",
+          "not_wanted": "Not wanted"
+        },
+        "note": "Add a note (optional)",
+        "confirm": "Dismiss"
+      },
+      "comments": {
+        "title": "Comments",
+        "hint": "Click a page, slide, cell or line to add a comment.",
+        "mode": "Comment",
+        "remove": "Remove comment",
+        "note": "Comment {n}",
+        "notePlaceholder": "What should change here?",
+        "send": "{count, plural, one {Send # comment as Ask for changes} other {Send # comments as Ask for changes}}",
+        "sent": "{count, plural, one {Sent # comment to the agent} other {Sent # comments to the agent}}",
+        "requestText": "{count, plural, one {Please address my comment on the outputs.} other {Please address my # comments on the outputs.}}",
+        "page": "Page {n}",
+        "slide": "Slide {n}",
+        "sheetCell": "{sheet}, cell {cell}",
+        "cell": "Cell {cell}",
+        "line": "Line {n}",
+        "file": "Whole file"
+      },
+      "help": {
+        "openChange": "In an open change",
+        "merge": "Merge",
+        "ask": "Ask",
+        "changes": "Ask for changes",
+        "dismiss": "Dismiss",
+        "choose": "Pick a choice",
+        "close": "Close"
+      },
+      "mergeConfirm": {
+        "title": "Merge #{number}?",
+        "titleNoNumber": "Merge this change?",
+        "high": "It is rated high risk: {reason}.",
+        "highNoReason": "It is rated high risk.",
+        "merge": "Merge",
+        "cancel": "Cancel"
+      },
+      "asked": {
+        "page": "page {n}",
+        "slide": "slide {n}",
+        "line": "line {n}"
+      }
+    },
+    "reviewOutcome": {
+      "openPreview": "Open preview",
+      "whatChanged": "What changed",
+      "checked": "What was checked",
+      "reportedByAgent": "Reported by the agent",
+      "review": "Review",
+      "moreActions": "More actions",
+      "openSession": "Open session",
+      "dismiss": "Dismiss",
+      "dismissHint": "Close without merging. You can reopen it.",
+      "copyBranch": "Copy branch name",
+      "branchCopied": "Copied branch name",
+      "branchCopyFailed": "Couldn't copy branch name",
+      "status": {
+        "open": "Open",
+        "merged": "Merged",
+        "dismissed": "Dismissed"
+      },
+      "changes": "Changes",
+      "into": "into",
+      "moreFiles": "{count, plural, one {# more file} other {# more files}}",
+      "moreOutputs": "+{count} more",
+      "showChanges": "Show the changes to {name}",
+      "previewFile": "Preview {name}",
+      "position": "{index} of {total}",
+      "copyLink": "Copy link",
+      "linkCopied": "Copied link",
+      "copyFailed": "Could not copy"
+    },
+    "reviewPage": {
+      "review": "Review",
+      "breadcrumb": "Breadcrumb",
+      "previous": "Previous item",
+      "next": "Next item",
+      "mergeIt": "Merge it",
+      "fixConflicts": "Fix conflicts",
+      "closeIt": "Close it",
+      "openSession": "Open session",
+      "reply": "Reply",
+      "collapseReply": "Close reply",
+      "q": {
+        "ready": "Ready for you. Merge it?",
+        "readFirst": "{count, plural, one {Read # file first, then merge?} other {Read # files first, then merge?}}",
+        "conflicts": "{count, plural, one {# file conflicts with {base}. Fix it first?} other {# files conflict with {base}. Fix them first?}}",
+        "nothingToMerge": "This is already in {base}. Close it?",
+        "revising": "{agent} is making your changes.",
+        "merged": "Merged into {base}.",
+        "reverted": "This merge was undone.",
+        "dismissed": "Dismissed. The work is kept."
+      },
+      "why": {
+        "conflicts": "A newer change edited the same lines in {base}. The agent can solve it in its session, then this change comes back here.",
+        "nothingToMerge": "Every line of this change is in the base branch already. Closing it changes nothing."
+      },
+      "youAsked": "You asked for changes",
+      "round": "Round {count}",
+      "conflict": "Conflict",
+      "deletes": "{count, plural, one {Deletes # file · Show} other {Deletes # files · Show}}",
+      "webPage": "Web page",
+      "more": "{count, plural, one {# more} other {# more}}",
+      "readFirst": "Read first",
+      "everythingElse": "Everything else",
+      "rootFolder": "Top level",
+      "files": "{count, plural, one {# file} other {# files}}",
+      "openFullDiff": "Open full diff",
+      "hideFullDiff": "Hide full diff",
+      "kind": {
+        "document": "Documents",
+        "page": "Web pages",
+        "image": "Images",
+        "video": "Videos and sound",
+        "code": "Code and text"
+      },
+      "browseAll": "Browse all {count}",
+      "browseTitle": "{count} files",
+      "search": "Search files",
+      "noMatch": "No file matches.",
+      "showing": "Showing {shown} of {total}. Search to narrow it.",
+      "view": {
+        "needs_you": "Needs you",
+        "questions": "Questions",
+        "waiting": "Waiting",
+        "done": "Done"
+      },
+      "recent": "Recent",
+      "loadMore": "Load more",
+      "empty": {
+        "needs_you": {
+          "title": "Nothing needs you",
+          "description": "New work from your agents shows up here."
+        },
+        "waiting": {
+          "title": "Nothing is waiting",
+          "description": "Changes you send back to an agent show up here."
+        },
+        "done": {
+          "title": "Nothing done yet",
+          "description": "Merged and dismissed work shows up here."
+        }
+      },
+      "filter": {
+        "title": "Filter",
+        "active": "{count, plural, one {# filter on} other {# filters on}}",
+        "clear": "Clear filters",
+        "emptyTitle": "Nothing matches",
+        "emptyDescription": "No item in this view matches these filters.",
+        "risk": {
+          "title": "Risk",
+          "high": "High risk",
+          "medium": "Medium risk",
+          "low": "Low risk"
+        },
+        "state": {
+          "title": "State",
+          "conflict": "Has conflicts",
+          "ready": "Ready to merge",
+          "nothing": "Nothing to merge"
+        },
+        "output": {
+          "title": "Output",
+          "pdf": "PDF",
+          "doc": "Doc",
+          "sheet": "Sheet",
+          "slides": "Slides",
+          "web": "Web page",
+          "image": "Image",
+          "video": "Video",
+          "code": "Code",
+          "config": "Config",
+          "other": "Other files"
+        }
+      },
+      "peek": {
+        "show": "Show list",
+        "hide": "Hide list",
+        "title": "Review list",
+        "search": "Search changes"
+      }
     }
   },
   "commandPalette": {
@@ -7246,7 +7622,8 @@ const catalog = {
     "enabledToast": "Admins can now open private sessions, channels and folders",
     "disabledToast": "Private work is owner-only again",
     "failedToast": "Could not update this setting",
-    "shareDisclosure": "Workspace owners and admins can read the chat of every session in this workspace, whatever you choose here."
+    "shareDisclosure": "Workspace owners and admins can read the chat of every session in this workspace, whatever you choose here.",
+    "shareSaveUnconfirmed": "Could not confirm the access change. Reload the page and check who has access before saving again."
   },
   "dataBoundary": {
     "label": "EU data boundary",
@@ -8536,9 +8913,25 @@ const catalog = {
     "resultDerived": "Kortix decides who can open this folder.",
     "ownFolder": "Their own folder",
     "level": {
+      "list": "Can list",
       "read": "Can view",
       "write": "Can edit",
-      "manage": "Can share"
+      "manage": "Can manage"
+    },
+    "configLevel": {
+      "list": "Can list",
+      "read": "Can view and propose changes",
+      "write": "Can edit and merge without approval",
+      "manage": "Can manage"
+    },
+    "listed": {
+      "mark": "Can list",
+      "hint": "Name only. Request access from its menu.",
+      "title": "Request access to {name}",
+      "fileDescription": "You can see this file's name but not open it. Anyone who manages it can grant access.",
+      "folderDescription": "You can see the names in this folder but not open its content. Anyone who manages it can grant access.",
+      "requestAccess": "Request access",
+      "close": "Close"
     },
     "addAccess": "Add an agent",
     "notGrantable": "This folder holds the tree together and can't be shared. Share a folder inside it.",
@@ -8641,7 +9034,7 @@ const catalog = {
       "addPeopleAgents": "Add people, teams or agents",
       "addPeople": "Add people or teams",
       "resultSpecific": "{count, plural, one {Workspace managers and the one you picked can open this folder.} other {Workspace managers and the # you picked can open this folder.}}",
-      "viewOnly": "Only someone who can share this can change who has access.",
+      "viewOnly": "Only someone who can manage this can change who has access.",
       "noAccess": "No access",
       "everyone": "Everyone in the workspace",
       "everyoneAgentsMeta": "Only the agents each person may use",
@@ -8656,20 +9049,21 @@ const catalog = {
       "panelConfigDescription": "People, teams and agents with access reach this and everything in it. Everyone in the workspace gets the general access level.",
       "panelDescription": "People, teams and agents with access get this folder and everything in it.",
       "agentsLevel": {
-        "read": "Can view the agents they use",
-        "write": "Can edit the agents they use",
-        "manage": "Can share the agents they use"
+        "list": "Can list the agents they use",
+        "read": "Can view and propose changes to the agents they use",
+        "write": "Can edit the agents they use and merge without approval",
+        "manage": "Can manage the agents they use"
       },
       "titleAgentUsers": "Everyone who may use {agent}: {level}"
     },
     "refusal": {
-      "share_needs_manage": "Only someone who can share this can change who has access.",
+      "share_needs_manage": "Only someone who can manage this can change who has access.",
       "level_insufficient": "Your access here doesn't allow this change.",
       "principal_not_accepted": "This can't be shared with that kind of member.",
       "session_cannot_share": "A session can't change who has access. Change it here in Files.",
       "key_scope_insufficient": "Your access key doesn't allow changes to who has access here.",
       "grantee_not_in_workspace": "That person isn't in this workspace. Add them to the workspace first, then share.",
-      "config_path_follows_agent": "Access to this file follows its agent's definition. Share the agent's file in /Agents instead.",
+      "config_path_follows_agent": "Access to this file follows its agent's definition. Share the agent's file in /Config/agents instead.",
       "project_folder_not_shareable": "/Project follows repository access and can't be shared here.",
       "project_folder_follows_repository": "/Project follows repository access. Share it with an agent, or change the person's repository access.",
       "agent_view_follows_release": "This agent's view follows its released version. Change the agent instead.",
@@ -8678,7 +9072,7 @@ const catalog = {
       "config_tree_folder_needs_file": "A folder of the workspace setup shows once it holds a file. Save a file in it.",
       "config_tree_block_upload": "A file of the workspace setup is saved whole. Open it and save it instead of uploading.",
       "general_access_not_stored": "This workspace doesn't store general access yet. Ask a workspace owner to turn path access off and on again.",
-      "general_role_top_folder_only": "A role's access is set on /Agents, /Skills or /Config only."
+      "general_role_top_folder_only": "A role's access is set only on /Config or on a file or folder directly in it."
     },
     "suggestion": {
       "sent": "Sent as a suggestion",
@@ -8845,6 +9239,7 @@ const catalog = {
     "you": "You",
     "anotherMember": "A teammate",
     "newGoal": "New goal",
+    "working": "In progress",
     "paused": "Paused",
     "criteriaMet": "{met} of {total} done criteria met",
     "state": {
@@ -8858,6 +9253,8 @@ const catalog = {
       "working": "In progress. Next check {time}.",
       "workingNoWake": "In progress."
     },
+    "updated": "updated {time}",
+    "properties": "Properties",
     "blocked": {
       "credits": "It ran out of credits, so no wake can start.",
       "wake_cap": "It used all {max} wakes for today.",
@@ -8875,7 +9272,8 @@ const catalog = {
       "storage": "Check the folder in Files, then resume it.",
       "flag_off": "Turn on Goals for this workspace, then resume it.",
       "setup": "This finishes by itself within a minute."
-    }
+    },
+    "search": "Search goals"
   },
   "agentEditor": {
     "manage": "Manage",
@@ -9081,12 +9479,12 @@ const catalog = {
       "colorCustom": "Custom color",
       "ruleAllow": "Allow",
       "ruleAsk": "Ask",
-      "ruleDeny": "Deny",
+      "ruleDeny": "Block",
       "ruleCustom": "Rules",
-      "approvalTitle": "Approval rules",
-      "approvalAsk": "{count, plural, one {# tool asks} other {# tools ask}} before it runs.",
-      "approvalDenied": "{list} is denied.",
-      "approvalNone": "No approval rules. Every tool follows the runtime default.",
+      "approvalTitle": "Tool permissions",
+      "approvalAsk": "{count, plural, one {# tool asks before it runs.} other {# tools ask before they run.}}",
+      "approvalDenied": "Blocked: {list}.",
+      "approvalNone": "No rules. Every tool runs without asking.",
       "editRules": "Edit rules",
       "hideRules": "Hide rules",
       "addConnector": "Add connector",
@@ -9213,7 +9611,9 @@ const catalog = {
       "noLimit": "No limit",
       "steps": "steps",
       "jsonNotSet": "JSON · not set",
-      "jsonSet": "JSON · set"
+      "jsonSet": "JSON · set",
+      "tuning": "Tuning",
+      "optionsNotApplied": "Provider options are set in kortix.yaml. This runtime does not apply them."
     }
   },
   "agentSettings": {
@@ -9225,7 +9625,7 @@ const catalog = {
         "work": "Work",
         "boundary": "Boundary",
         "build": "Build",
-        "bot": "Bot"
+        "access": "Access"
       },
       "rows": {
         "general": "General",
@@ -9247,8 +9647,7 @@ const catalog = {
         "commands": "Commands",
         "workspace": "Workspace",
         "advanced": "Advanced"
-      },
-      "botLabel": "Bot settings"
+      }
     },
     "meta": {
       "default": "Default",
@@ -9285,10 +9684,7 @@ const catalog = {
       "instructionsTitle": "Instructions",
       "noInstructions": "No instructions yet",
       "instructionsUnavailable": "The instructions file could not be read. Try again later.",
-      "usesTitle": "What it can use",
-      "botPersonal": "Personal Bot",
-      "botTeam": "Team Bot",
-      "botDefault": "Default Bot"
+      "usesTitle": "What it can use"
     },
     "people": {
       "manage": "Manage access",
@@ -9305,11 +9701,7 @@ const catalog = {
       "ownedHint": "You own {name}. Everyone granted it can use it, each in their own chat.",
       "grantsTitle": "Who can use it",
       "grantsHint": "People granted {name} can use it, each in their own chat.",
-      "grantsCount": "Granted to {count, plural, =0 {no one yet} one {# person or group} other {# people or groups}}. Each gets their own chat with {name}.",
-      "botTeamTitle": "Team Bot",
-      "botShareDescription": "Everyone in the workspace can use {name}, each in their own chat. It becomes a Team Bot.",
-      "botShared": "{name} is now a Team Bot",
-      "botShareFailed": "Could not share the bot"
+      "grantsCount": "Granted to {count, plural, =0 {no one yet} one {# person or group} other {# people or groups}}. Each gets their own chat with {name}."
     },
     "identity": {
       "failed": "Could not change the setting",
@@ -9454,6 +9846,9 @@ const catalog = {
     "bulletList": "Bulleted list",
     "link": "Link",
     "linkPrompt": "Link URL",
+    "openLink": "Open link",
+    "editLink": "Edit link",
+    "removeLink": "Remove link",
     "fullScreen": "Full screen",
     "exitFullScreen": "Exit full screen",
     "askAgent": "Ask Kortix",
@@ -9571,6 +9966,7 @@ const catalog = {
       "editing": "Editing",
       "viewing": "Viewing",
       "zoomLabel": "Zoom",
+      "copyMarkdown": "Copy as Markdown",
       "fit": "Fit",
       "findReplace": "Find and replace",
       "find": "Find",
@@ -11387,55 +11783,12 @@ const catalog = {
     "details": "Image details"
   },
   "appsModal": {
-    "title": "Apps and extensions",
-    "subtitle": "Use Kortix in your browser, on your computer, on your phone and from your tools.",
-    "allDownloads": "All downloads",
     "mock": {
       "group": "Kortix · Return my order",
       "button": "Start return",
       "working": "Kortix is working",
       "takeOver": "Take over",
       "stop": "Stop"
-    },
-    "chrome": {
-      "name": "Kortix in Chrome",
-      "description": "Kortix opens pages, clicks and fills forms in your own browser, with your logins. You see every step.",
-      "connect": "Connect",
-      "connecting": "Connecting…",
-      "manage": "Manage",
-      "unsupported": "Open Kortix in Chrome, Edge, Brave or Arc to add it. Copy the link to open it there.",
-      "group": "Browser",
-      "manageLabel": "Manage Kortix in Chrome",
-      "summary": "{count, plural, one {# browser} other {# browsers}} · {online} online"
-    },
-    "computer": {
-      "title": "Your devices",
-      "thisComputer": "This computer",
-      "thisComputerDescription": "Let sessions use your files and terminal.",
-      "connected": "Connected",
-      "connect": "Connect",
-      "manage": "Manage",
-      "desktop": "Desktop app",
-      "desktopDescription": "Kortix as an app on your computer.",
-      "desktopRunning": "You are using it.",
-      "download": "Download",
-      "phone": "Phone app",
-      "phoneDescription": "Kortix on iPhone, iPad and Android.",
-      "getPhoneApp": "Get the app",
-      "manageLabel": "Manage this computer",
-      "connectLabel": "Connect this computer"
-    },
-    "developers": {
-      "title": "Developers",
-      "cli": "Terminal (CLI)",
-      "cliDescription": "macOS and Linux, WSL on Windows",
-      "copy": "Copy command",
-      "copied": "Copied",
-      "mcp": "MCP",
-      "mcpDescription": "Use Kortix from Claude, Cursor or Codex.",
-      "connect": "Connect",
-      "connectLabel": "Connect MCP",
-      "copyFailed": "Could not copy the command. Try again."
     }
   },
   "sessionDesktop": {
@@ -11582,7 +11935,7 @@ const catalog = {
     "emptyProjectExtensions": "No workspace extensions. Register one under extensions in kortix.yaml.",
     "allBut": "All but {count}",
     "allExcept": "All except {list}",
-    "rulesTitle": "Approval rules",
+    "rulesTitle": "Rules",
     "builtinOn": "{on} of {total} on",
     "toolsAccess": "Tool access for this agent",
     "emptyProjectTools": "No workspace tools. Register one under tools in kortix.yaml.",
@@ -11969,6 +12322,10 @@ const catalog = {
     "cardGithubUser": "GitHub account",
     "cardGithubRepo": "Repository"
   },
+  "markdownSessionLinks": {
+    "working": "Working",
+    "untitled": "New session"
+  },
   "subscriptionUsage": {
     "fiveHour": "5-hour",
     "weekly": "Weekly",
@@ -12089,6 +12446,7 @@ const catalog = {
     "settings": {
       "title": "Workspace settings",
       "groups": {
+        "personal": "Personal",
         "workspace": "Workspace",
         "agents": "Agents",
         "automation": "Automation",
@@ -12178,6 +12536,7 @@ const catalog = {
         "description": "Keys for scripts, CI and integrations. A key acts as you, an agent or a bot. It works in this workspace unless you pick all your workspaces.",
         "newKey": "New key",
         "count": "{count, plural, one {# key} other {# keys}}",
+        "appCount": "{count, plural, one {# app} other {# apps}}",
         "emptyTitle": "No API keys",
         "emptyDescription": "Create a key for a script, a CI job or an integration.",
         "actsAs": "Acts as",
@@ -12212,7 +12571,22 @@ const catalog = {
         "accessCustomHint": "Only the permissions you pick. Each one must be something the key's principal may do."
       },
       "searchPlaceholder": "Search settings",
-      "searchNoResults": "No settings match"
+      "searchNoResults": "No settings match",
+      "pages": {
+        "account": "Account",
+        "preferences": "Preferences",
+        "connect": "Connect",
+        "keys": "Keys and secrets",
+        "security": "Security"
+      },
+      "tabs": {
+        "keys": "Keys",
+        "folders": "Folders",
+        "rules": "Rules",
+        "files": "Files",
+        "workspace": "Workspace",
+        "templates": "Templates"
+      }
     },
     "models": {
       "yourDefault": "Workspace default",
@@ -12879,7 +13253,6 @@ const catalog = {
     },
     "columnKind": "Kind",
     "filterBy": "Filter: {scope}",
-    "library": "Library",
     "createMore": "More ways to create",
     "folderMore": "+{count} more",
     "typeSection": "Type",
@@ -13009,16 +13382,16 @@ const catalog = {
     "trigger": "Trigger"
   },
   "botPage": {
-    "title": "Bots",
-    "description": "A bot works in the background and brings you the result.",
-    "newBot": "New Bot",
+    "title": "Agents",
+    "description": "An agent works in the background and brings you the result.",
+    "newBot": "New agent",
     "pickDescription": "Your private chat with it opens here.",
-    "loadFailed": "Could not load bots",
-    "botLoadFailed": "Could not load this bot",
-    "botLoadFailedDescription": "The bot keeps working in the background.",
-    "notFoundTitle": "This bot is gone",
+    "loadFailed": "Could not load agents",
+    "botLoadFailed": "Could not load this agent",
+    "botLoadFailedDescription": "The agent keeps working in the background.",
+    "notFoundTitle": "This agent is gone",
     "notFoundDescription": "It was removed, or you cannot use it.",
-    "backToBots": "Back to bots",
+    "backToBots": "Back to agents",
     "tryAgain": "Try again",
     "archivedGroup": "Archived",
     "status": {
@@ -13027,30 +13400,30 @@ const catalog = {
       "archived": "Archived"
     },
     "create": {
-      "title": "New Bot",
-      "description": "A bot works in the background and brings you the result.",
+      "title": "New agent",
+      "description": "An agent works in the background and brings you the result.",
       "nameLabel": "Name",
       "namePlaceholder": "Release notes",
       "nameRequired": "Name is required",
       "instructionsLabel": "Instructions",
-      "instructionsPlaceholder": "Leave empty and the bot works out its job from its name",
+      "instructionsPlaceholder": "Leave empty and the agent works out its job from its name",
       "visibilityLabel": "Who can use it",
       "visibilityPrivate": "Only me",
       "visibilityWorkspace": "Everyone in the workspace",
-      "submit": "Create Bot",
+      "submit": "Create agent",
       "cancel": "Cancel",
-      "created": "Bot created",
-      "failed": "Could not create the bot. Try again.",
+      "created": "Agent created",
+      "failed": "Could not create the agent. Try again.",
       "descriptionLabel": "Description",
       "descriptionPlaceholder": "One line on what it does",
-      "pickTitle": "What should your bot do?",
+      "pickTitle": "What should your agent do?",
       "pickDescription": "Start from a template or from scratch. You can edit everything on the next step.",
       "searchPlaceholder": "Search templates",
       "clearSearch": "Clear search",
       "templatesLabel": "Templates",
       "scratchName": "Start from scratch",
       "scratchTagline": "A name is enough to start",
-      "scratchDescription": "An empty bot. Give it a name and add instructions now or later.",
+      "scratchDescription": "An empty agent. Give it a name and add instructions now or later.",
       "previewInstructions": "Instructions",
       "noMatch": "No template matches your search",
       "continue": "Continue",
@@ -13062,14 +13435,14 @@ const catalog = {
         "operations": "Operations"
       },
       "showAll": "Show all templates",
-      "customTitle": "A bot of your own"
+      "customTitle": "An agent of your own"
     },
     "chat": {
       "privateHint": "Private chat. Only you see it.",
       "placeholder": "Message {name}",
       "openFailed": "Could not open the chat",
-      "openFailedDescription": "The bot keeps its work and memory.",
-      "startFailed": "Could not start the bot",
+      "openFailedDescription": "The agent keeps its work and memory.",
+      "startFailed": "Could not start the agent",
       "newMessages": "New messages",
       "earlier": "Show earlier messages",
       "today": "Today {time}",
@@ -13098,7 +13471,7 @@ const catalog = {
       "notSent": "Not sent",
       "retry": "Retry",
       "reattachToRetry": "Attach the file again to retry",
-      "noAccessLine": "You can no longer chat with this bot.",
+      "noAccessLine": "You can no longer chat with this agent.",
       "sendFailed": "Could not send the message",
       "reply": "Reply",
       "replyingTo": "Replying to {name}",
@@ -13107,6 +13480,8 @@ const catalog = {
       "earlierFailed": "Could not load earlier messages.",
       "dismissFailed": "Could not dismiss the question. Try again.",
       "waitsElsewhere": "{count, plural, one {# ask waits outside this chat} other {# asks wait outside this chat}}",
+      "threadNeedsInput": "{count, plural, one {Needs your input} other {# things need your input}}",
+      "answerInThread": "Answer",
       "openAsk": "Open",
       "votedWaiting": "{count, plural, one {Voted on # question · waiting for others} other {Voted on # questions · waiting for others}}",
       "reminder": "Reminder",
@@ -13117,7 +13492,33 @@ const catalog = {
       "remindTomorrow": "Tomorrow",
       "remindPrompt": "Remind me about: {text}",
       "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "The reminder was not set"
+      "reminderFailed": "The reminder was not set",
+      "answers": "In reply to: {text}",
+      "threadWorking": "Working",
+      "slowStart": "Taking longer than usual to start",
+      "doneCount": "{count, plural, other {# done}}",
+      "workingCount": "{count} working",
+      "waitingCount": "{count} waiting",
+      "viewWork": "View work",
+      "modelSaveFailed": "Could not change the model.",
+      "threadLimit": "{name} is already working on 25 things. Try again when one finishes.",
+      "driveFilesOnly": "This file can't be sent here. Send a file from your device, your folder, or the Agent's folder.",
+      "uploadFailed": "The file did not upload. Try again."
+    },
+    "add": {
+      "label": "Add",
+      "tabsLabel": "Agent tabs",
+      "chat": "Chat",
+      "new": "New {kind}",
+      "newGoal": "New goal",
+      "import": "Import",
+      "all": "View all",
+      "remove": "Remove {name}",
+      "drive": "Drive",
+      "review": "Review",
+      "skills": "Skills",
+      "triggers": "Triggers",
+      "connectors": "Connectors"
     },
     "panel": {
       "label": "{name} details",
@@ -13246,27 +13647,29 @@ const catalog = {
     },
     "startFromTemplate": "Or start from a template",
     "sidebar": {
-      "search": "Search bots",
-      "noMatch": "No bots match",
-      "empty": "No bots yet",
-      "loadFailed": "Could not load bots",
+      "search": "Search agents",
+      "noMatch": "No agents match",
+      "empty": "No agents yet",
+      "loadFailed": "Could not load agents",
       "archived": "Archived",
-      "allBots": "All bots",
-      "showBots": "Show bots",
-      "hideBots": "Hide bots",
-      "showArchived": "Show archived"
+      "allBots": "All agents",
+      "showBots": "Show agents",
+      "hideBots": "Hide agents",
+      "showArchived": "Show archived",
+      "compactView": "Compact view"
     },
     "home": {
       "templates": "Start from a template",
-      "loadFailed": "Could not load bots",
-      "loadFailedDescription": "Bots keep working in the background.",
+      "loadFailed": "Could not load agents",
+      "loadFailedDescription": "Agents keep working in the background.",
       "groups": {
         "needsYou": "Needs you",
         "working": "Working",
         "idle": "Idle",
         "archived": "Archived"
       },
-      "search": "Search bots"
+      "search": "Search agents",
+      "allAgents": "All agents and subagents"
     },
     "header": {
       "settings": "Settings",
@@ -13280,13 +13683,20 @@ const catalog = {
       "empty": "No apps connected in this workspace",
       "connect": "Connect apps",
       "loadFailed": "Apps did not load",
-      "lockedNote": "Apps the bot {agent} cannot use stay off.",
-      "editAgent": "Edit bot"
+      "lockedNote": "Apps the agent {agent} cannot use stay off.",
+      "editAgent": "Edit agent"
     },
     "details": {
       "nameLabel": "Name",
       "descriptionLabel": "Description",
       "nameRequired": "Name is required"
+    },
+    "files": {
+      "open": "Open",
+      "openFile": "Open {name}",
+      "copyLink": "Copy link",
+      "copied": "Copied",
+      "download": "Download"
     },
     "media": {
       "empty": "{name} has not shared anything yet",
@@ -13299,7 +13709,7 @@ const catalog = {
       "navPeople": "People",
       "navChannels": "Channels",
       "groupBehavior": "Behavior",
-      "navAgent": "Bot",
+      "navAgent": "Agent",
       "navApps": "Apps",
       "navMemory": "Memory",
       "instructions": "Instructions",
@@ -13338,14 +13748,14 @@ const catalog = {
     },
     "viewTemplates": "View templates",
     "templates": {
-      "title": "Bot templates",
-      "fact": "{count, plural, one {# template} other {# templates}}. Each one fills in a new bot's name, description and instructions.",
+      "title": "Agent templates",
+      "fact": "{count, plural, one {# template} other {# templates}}. Each one fills in a new agent's name, description and instructions.",
       "categories": "Categories",
       "all": "All",
       "featured": "Featured",
       "allTemplates": "All templates",
       "create": "Use template",
-      "createFrom": "Create a bot from {name}"
+      "createFrom": "Create an agent from {name}"
     },
     "tasks": {
       "app": "Live app",
@@ -13361,6 +13771,33 @@ const catalog = {
       "open": "Open task {title}, {status}",
       "planning": "Planning the steps…",
       "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
+    },
+    "sections": {
+      "label": "{name} sections",
+      "automations": "Automations",
+      "knowledge": "Knowledge",
+      "connections": "Connections",
+      "backToChat": "Back to chat",
+      "loadError": "This Agent could not load",
+      "retry": "Try again",
+      "emptyTitle": "Nothing to set here",
+      "emptyBody": "You cannot change this part of the Agent."
+    },
+    "myKortix": {
+      "subtitle": "Your personal agent",
+      "title": "My Kortix is your own agent.",
+      "worksAsYou": "It works as you. It can use everything you can: your connected accounts, files, apps and keys.",
+      "showsAsYou": "What it does shows up as done by you.",
+      "personalOnly": "Other people cannot use it. Make a separate Agent to share work.",
+      "whatCanItReach": "What can it reach?",
+      "aboutTitle": "How My Kortix works",
+      "reachTitle": "What it can reach",
+      "reach": {
+        "connectedAccounts": "Connected accounts",
+        "apps": "Apps",
+        "files": "Files",
+        "keys": "Keys"
+      }
     }
   },
   "botTasks": {
@@ -13407,14 +13844,14 @@ const catalog = {
     "add": {
       "label": "Add a task",
       "placeholder": "Add a task and {bot} starts on it",
-      "yourBot": "your bot",
-      "botPicker": "Choose the bot",
-      "botPicked": "Bot: {bot}. Choose another",
-      "botSearch": "Search bots"
+      "yourBot": "your agent",
+      "botPicker": "Choose the agent",
+      "botPicked": "Agent: {bot}. Choose another",
+      "botSearch": "Search agents"
     },
     "filter": {
-      "label": "Show the tasks of one bot",
-      "all": "All bots"
+      "label": "Show the tasks of one agent",
+      "all": "All agents"
     },
     "empty": {
       "title": "No tasks yet",
@@ -13716,12 +14153,13 @@ const catalog = {
     "roleHidden": "Visible to admins",
     "noIdentity": "Kortix creates this agent's identity on its first session.",
     "defaultRole": "Default for agents",
+    "defaultRoleBlurb": "Every action an agent can hold. Pick a role to narrow it.",
     "roleSaved": "Role of {agent} saved.",
     "roleFailed": "Could not save the role.",
-    "legacyTitle": "Limit in kortix.yaml",
-    "legacyDescription": "{count, plural, one {kortix.yaml lets this agent use # Kortix action.} other {kortix.yaml lets this agent use # Kortix actions.}} Listed actions run. Every other one is blocked.",
-    "legacyListLabel": "Listed actions",
-    "legacyListHelp": "Kortix enforces this list on every call and every git push: an action off the list is refused, whatever the role and the rules allow. Change it in kortix.yaml.",
+    "legacyTitle": "Allowed Kortix actions",
+    "legacyDescription": "{count, plural, one {# Kortix action is allowed.} other {# Kortix actions are allowed.}} Every other one is blocked.",
+    "legacyListLabel": "Allowed actions",
+    "legacyListHelp": "Kortix enforces this on every call and every git push: an action not allowed here is refused, whatever the role and the other rules allow. Change it in the agent's file.",
     "kortixOff": "Kortix is off for {agent}.",
     "limitedNote": "Limited by kortix.yaml",
     "dialogTitle": "Role of {agent}",
@@ -13735,9 +14173,9 @@ const catalog = {
     "sectionTitle": "Kortix",
     "kortixOn": "On",
     "kortixOffShort": "Off",
-    "builtInAgentsIntro": "Every agent holds this connector. Pick the rules each agent gets here. Turn the Kortix API on or off on each agent's Connectors page.",
+    "builtInAgentsIntro": "Every agent holds this connector. Pick the rules each agent gets here. Allow or block each agent's Kortix API on the agent's page.",
     "kortixApi": "Kortix API",
-    "kortixApiHelp": "Off: {agent} cannot use Kortix at all, through the CLI, MCP or the API.",
+    "kortixApiHelp": "The rule on every Kortix action. Block: {agent} cannot use Kortix at all, through the CLI, MCP or the API. Its role caps what Allow reaches.",
     "rulesTitle": "Rules",
     "rulesDescription": "What runs, what asks you first, and what is blocked.",
     "configureSelf": "Configure itself",
@@ -13889,30 +14327,25 @@ const catalog = {
       "untitledTask": "Untitled task"
     },
     "home": {
-      "title": "All bots",
-      "tabs": "Bot groups",
+      "title": "All agents",
+      "tabs": "Agent groups",
       "personal": "Personal",
       "team": "Team",
-      "createBot": "New Bot",
+      "createBot": "New agent",
       "needsYou": "Needs you",
       "sessions": "Tasks",
-      "emptyPersonalTitle": "No personal bots yet",
-      "emptyPersonalDescription": "Create a bot that only you can use.",
-      "emptyTeamTitle": "No team bots yet",
-      "emptyTeamDescription": "Bots shared with the workspace show here.",
+      "emptyPersonalTitle": "No personal agents yet",
+      "emptyPersonalDescription": "Create an agent that only you can use.",
+      "emptyTeamTitle": "No team agents yet",
+      "emptyTeamDescription": "Agents shared with the workspace show here.",
       "activityLoadFailed": "Agent activity did not load",
       "tasksNeedYou": "{count, plural, one {# task needs you} other {# tasks need you}}",
       "openTasks": "Open Tasks"
     },
-    "create": {
-      "nameTaken": "Another agent already has this name. Pick another.",
-      "personal": "Only you",
-      "team": "Everyone in the workspace"
-    },
     "page": {
       "files": {
         "tab": "Folder",
-        "label": "Bot files",
+        "label": "Agent files",
         "off": "{name}'s folder is off. Turn it on in its settings.",
         "loadFailed": "Files did not load",
         "empty": "{name} has not saved a file yet.",
@@ -13927,9 +14360,6 @@ const catalog = {
     "none": "None of your files",
     "choose": "Choose files…",
     "picked": "{count} picked",
-    "chipAll": "Your files: all",
-    "chipNone": "Your files: none",
-    "chipPicked": "Your files: {count} picked",
     "pickerTitle": "Choose your files",
     "pickerSessionDescription": "This session sees only what you pick. Memory always stays.",
     "pickerAgentDescription": "Sessions you start with {agent} see only what you pick. Memory always stays.",
@@ -13948,7 +14378,12 @@ const catalog = {
     "retry": "Try again",
     "sectionTitle": "Your sessions",
     "rowHelp": "Your own default for sessions you start. Memory always stays.",
-    "savedToast": "Default saved"
+    "savedToast": "Default saved",
+    "rowDescription": "Which of your own files this session sees. Fixed once the session starts. Memory always stays.",
+    "noneHint": "Only the agent's own view",
+    "allHint": "Everything in your folder",
+    "chooseHint": "Only the files and folders you pick",
+    "resetDefault": "Reset to Agent default"
   },
   "grantRequests": {
     "title": "{count, plural, one {# access request} other {# access requests}}",
@@ -13987,6 +14422,17 @@ const catalog = {
       "sent": "Requested — a person who may grant it decides",
       "failed": "The request did not go through."
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "Chat memory",
+    "memoryDescription": "How much of this chat the agent can keep in mind at once.",
+    "showEarlierMessages": "Show earlier messages",
+    "reloadAgentSettings": "Reload agent settings",
+    "startFresh": "Start fresh",
+    "startFreshTitle": "Start fresh?",
+    "startFreshDescription": "The agent clears its memory of this chat and starts over. It can still look up earlier messages when it needs a detail, and the chat stays here as it is.",
+    "myKortixExplained": "My Kortix is your own assistant in Kortix. It works as you, with your access, so it can do what you can: read your files, use your connected apps, run your other agents, and invite people or change settings if you are allowed to. An admin can turn it off in the workspace settings file.",
+    "usage": "Usage"
   }
 };
 

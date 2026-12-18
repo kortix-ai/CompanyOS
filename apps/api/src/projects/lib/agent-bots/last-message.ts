@@ -1,6 +1,6 @@
 /**
  * The last message of a person's Bot chat, for the sidebar row, and whether
- * the Bot wrote after the person last read the chat (v1, flag `kortix_bot`).
+ * the Bot wrote after the person last read the chat (v1, flag `kortix_v2_ux`).
  *
  * A chat with a stored DM (`agent_chat_messages`) reads its newest message
  * there (`loadChatMessageTails`), so a post from `kortix board post` or a task
@@ -14,6 +14,7 @@
  */
 import type { BotLastMessage } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
+import { genuiToMarkdown } from '@kortix/sdk/genui';
 import { isBotHandoff, parseBotSender } from '@kortix/shared';
 import { sql } from 'drizzle-orm';
 import { db } from '../../../shared/db';
@@ -140,7 +141,8 @@ export async function loadChatMessageTails(chatIds: readonly string[]): Promise<
   const list = Array.isArray(rows) ? rows : ((rows as { rows?: unknown[] }).rows ?? []);
   for (const row of list as Array<{ chat_id: string; author: string; text: string; files: unknown; created_at: Date | string; last_agent_at: Date | string | null }>) {
     const files = Array.isArray(row.files) ? (row.files as Array<{ path?: unknown }>).map((file) => String(file.path ?? '').split('/').pop()).filter(Boolean) : [];
-    const text = (row.text ?? '').replace(/\s+/g, ' ').trim() || files.join(', ');
+    // A preview is words: an ```openui block reads as its markdown, never as its source.
+    const text = genuiToMarkdown(row.text ?? '').replace(/\s+/g, ' ').trim() || files.join(', ');
     tails.set(row.chat_id, {
       lastMessage: text ? { text: cut(text), at: new Date(row.created_at).toISOString(), from: row.author === 'agent' ? 'bot' : 'person' } : null,
       lastBotAt: row.last_agent_at ? new Date(row.last_agent_at) : null,

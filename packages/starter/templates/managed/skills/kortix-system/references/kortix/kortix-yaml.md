@@ -40,7 +40,7 @@ defaults keep today's behavior, so a valid file stays valid.
 | `model`, `variant` | Model id and reasoning tier. Omitted: the workspace default. |
 | `temperature`, `top_p`, `steps` | Sampling, and the most model steps in one turn. |
 | `mode`, `hidden` | Deprecated. `mode: primary` reads as `primary: true`; `mode: all`, `mode: subagent` and `hidden` change nothing. `kortix validate --fix` rewrites them. (`color` and `options` validate; pi ignores them.) |
-| `permission` | Tool rules (`../pi.md` → Permissions): `allow`, `ask` or `deny`; `"*"` and `all` also mean `allow`. Omitted: `allow`. No `skill` or `task` key. |
+| `tool_permissions` | Tool rules (`../pi.md` → Permissions): `allow`, `ask` or `deny`; `"*"` and `all` also mean `allow`. Omitted: `allow`. No `skill` or `task` key. The old name `permission` reads the same, with a warning; `kortix validate --fix` renames it. |
 | `enabled` | `false`: no session can start with this agent. Default `true`. |
 | `codemode` | `on` (default), `only`, `off`. |
 | `tools` | `"*"`, `none`, a list, or `{ exclude: [names] }`. Set it on every agent: omitted is every tool, with a warning. |
@@ -48,8 +48,8 @@ defaults keep today's behavior, so a valid file stays valid.
 | `commands` | `"*"`, `none` (default) or registered names. |
 | `subagents` | Deprecated: grants nothing. Which agents an agent may call is a rule on its Kortix page (`@call`). `kortix validate --fix` deletes it. |
 | `connectors`, `secrets`, `apps` | `"*"`, `none` (default) or names. |
-| `policy_sets` | Connector slug → policy set name for this agent. |
-| `kortix_permissions` | `"*"`, `none` (default) or a list of `workspace.*` values (`project.*` names still validate). |
+| `policy_sets` | Connector slug → policy set name for this agent, or its own set inline. With Drive-style access, its Kortix permissions are rules there (below). |
+| `kortix_permissions` | `"*"`, `none` (default) or a list of `workspace.*` values (`project.*` names still validate). The older form of the Kortix permissions (below). |
 | `environment` | The `environments` entry its sessions run in, or `default` (the Kortix image, open internet). Omitted: `default_environment`. A name `environments` does not declare is a sandbox template made in the dashboard (a warning). |
 | `space` | Work in progress: the space the agent works in. Grouping only, never a grant. |
 
@@ -89,25 +89,15 @@ agents:
 
 ## kortix_permissions
 
-What an agent may do to the workspace through the CLI, the API and Git.
+What an agent may do to the workspace (CLI, API, Git), capped by its role (Member, Manager or custom; none: every permission an agent may hold).
 
-- `kortix validate --scopes` prints every grantable value. Write the
-  `workspace.*` names. `"*"` (alias `all`) is every grantable value. The older
-  `project.*` names still validate and grant the same action; `kortix validate
-  --fix` rewrites them to their `workspace.*` names and keeps `"*"`.
-- Every workspace action is grantable except the people-only ones: minting
-  credentials (`workspace.token.create`, `workspace.token.personal.create`,
-  `workspace.credentials.issue`, `workspace.gateway.keys.manage`) and moving
-  money (`workspace.billing.write`, `workspace.account.delete`,
-  `workspace.delete`). No agent session holds them, whatever its grant.
-- Your effective grant is your `kortix_permissions` within your ceiling role.
-  `workspace.read` in your own workspace is always granted.
-- You grant only what you hold, in the agent editor, a scope route or a
-  merged CR.
+- `kortix validate --scopes` prints every value. Write `workspace.*` names; `"*"` (alias `all`) is all. `project.*` names still grant the same; `--fix` renames them.
+- People-only actions (credentials, billing, deleting the workspace) are not grantable. `workspace.read` in your own workspace is always granted. You grant only what you hold.
+- Drive-style access on: the permissions are rules in `policy_sets.kortix`, and Kortix saves them so: `{ kortix: { policies: [{ match: workspace.gitops.read, action: always_run }] } }`. A `workspace.` match names permissions (`*` any run); the first match decides (`always_run` or `block`); none is Block. `"*"` is an Allow on `workspace.*`; a list is an Allow each, then a Block on `workspace.*`. The switch converts every key; elsewhere write `kortix_permissions`. Readers take both; never write both.
 
 | `403` code | Meaning | Do |
 | --- | --- | --- |
-| `agent_scope_insufficient` | The action (`workspace_action` in the body) is not in your `kortix_permissions`. | Ask for it: `kortix access ask permission <action> --reason "…"`. |
+| `agent_scope_insufficient` | The action (`workspace_action` in the body) is not in your Kortix permissions. | Ask for it: `kortix access ask permission <action> --reason "…"`. |
 | `agent_app_not_granted` | The App is not in your `apps`. | Ask for it: `kortix access ask app <slug> --reason "…"`. |
 | `connector_not_assigned` | The connector is not in your `connectors`. | Ask for it: the `ask` line in the body (`kortix access ask connector <slug>`). |
 | `connector_not_shared` | A shared account is narrowed to others. | Ask for it: the `ask` line in the body (`kortix access ask connector <connection id>`). |
@@ -122,12 +112,7 @@ What an agent may do to the workspace through the CLI, the API and Git.
 `kortix whoami --token-only` prints your grant. It says `none` right after a
 `kortix.yaml` change? The change broke your grant: revert it first.
 
-Where Drive-style access is on, each agent's file (`/Agents/<name>.yaml` in
-Files) has its own read, write and manage. Its permission lines (every key but
-`title`, `description`, `color`, `primary`, `prompt`, `model`, `variant`,
-`temperature`, `top_p`, `steps`, `context`) need manage on that file: from
-write, a change to them becomes a suggestion a person accepts. `kortix
-validate` names the agent files that have them.
+Where Drive-style access is on, each agent's file (`/Config/agents/<name>.yaml` in Files) has its own read, write and manage. Its permission lines (every key but `title`, `description`, `color`, `primary`, `prompt`, `model`, `variant`, `temperature`, `top_p`, `steps`, `context`) need manage on that file: from write, a change to them becomes a suggestion a person accepts. `kortix validate` names the agent files that have them.
 
 ## imports
 
@@ -143,12 +128,9 @@ imports:
   `environments`, `apps`, `tools`, `skills`, `commands`, `extensions` and
   `imports`.
 - One name lives in one file. A duplicate fails the whole manifest.
-- A dashboard, CLI or API edit lands in the file that declares the entry;
-  a new entry lands in `kortix.yaml`.
-- One file per agent: `agents/<name>.yaml` (or `.yml`) beside `kortix.yaml`
-  holds only `agents: { <name>: ... }`, prompt and permission lines included.
-  Any other key or agent in it is a warning. Write a multi-line `prompt` as a
-  literal block (`prompt: |`); Kortix saves it that way too.
+- A dashboard, CLI or API edit lands in the file that declares the entry; a new entry lands in `kortix.yaml`, or with Drive-style access on, in its own file.
+- One file per agent: `agents/<name>.yaml` (or `.yml`) beside `kortix.yaml` holds only `agents: { <name>: ... }`, prompt and permission lines included. Any other key or agent in it is a warning. Write a multi-line `prompt` as a literal block (`prompt: |`); Kortix saves it that way too.
+- With Drive-style access on, every entry has its own file and `kortix.yaml` keeps root keys and `imports:`: `agents/<name>.yaml`, `connectors/<slug>/connector.yaml` (imported by its path), `triggers/<slug>.yaml`, `app-configs/<slug>.yaml`, and `<name>.yaml` in `environments/`, `tools/`, `commands/`, `extensions/`. Declared anywhere else: `422 config_agent_file_invalid` (an agent) or `422 config_resource_file_invalid`, whose `belongs_in` names the file.
 
 ## env
 

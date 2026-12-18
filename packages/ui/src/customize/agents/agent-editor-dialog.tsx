@@ -5,7 +5,8 @@
  * opened the old Bot settings modal) opens the same editor the workspace
  * settings page shows (`agent-editor.tsx`, host `dialog`).
  *
- * About 980 × 700 on a desktop, a full-screen sheet below `md`. The open row
+ * Up to 1180 × 860 on a desktop (92% of the window height when shorter), a
+ * full-screen sheet below `md`. The open row
  * is local state held by the opener (`row`), so a host can open it on any row.
  * Escape closes it, except while a menu, a select or a field has focus: then
  * the first Escape leaves that. Every way out (Escape, the ×, a click outside,
@@ -18,7 +19,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
-import { useAgentConfig } from '../../internal/hooks/projects/use-agent-config';
+import { agentConfigCanWrite, useAgentConfig } from '../../internal/hooks/projects/use-agent-config';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
 import { cn } from '../../internal/lib/utils';
@@ -50,6 +51,7 @@ export function AgentEditorDialog({
   projectId,
   bot,
   row,
+  initialFocus,
   onRowChange,
   onOpenChange,
 }: {
@@ -57,12 +59,14 @@ export function AgentEditorDialog({
   bot: Bot;
   /** The open row; null: the dialog is closed. */
   row: AgentEditorRow | null;
+  /** The sub-section the row opens scrolled to (a link's `?view=`); read once, when the dialog mounts. */
+  initialFocus?: AgentEditorFocus;
   onRowChange: (row: AgentEditorRow) => void;
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useTranslations('agentSettings.dialog');
   const open = row !== null;
-  const [focus, setFocus] = useState<AgentEditorFocus | undefined>(undefined);
+  const [focus, setFocus] = useState<AgentEditorFocus | undefined>(initialFocus);
   const dirty = useRef(false);
   // The exit a person must confirm while edits are unsaved: a close, or a link away.
   const [pendingExit, setPendingExit] = useState<(() => void) | null>(null);
@@ -158,7 +162,7 @@ function DialogBody({
 }) {
   const t = useTranslations('agentSettings.dialog');
   const accountId = useProjectAccountId(projectId);
-  const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, { accountId }).allowed === true;
+  const agentWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, { accountId }).allowed === true;
   const detail = useQuery({
     queryKey: qk.project.detail(projectId),
     queryFn: () => getProjectDetail(projectId),
@@ -167,6 +171,8 @@ function DialogBody({
   const config = detail.data?.config ?? null;
   const agent = toArray(config?.agents).find((entry) => entry.name === bot.bot_id) ?? null;
   const configQuery = useAgentConfig(projectId, bot.bot_id);
+  // The agent page's rule (`agent-page.tsx`): with `path_access` on, a level on the agent's file decides.
+  const canWrite = agentConfigCanWrite(configQuery.data, agentWrite);
 
   if (detail.isPending || configQuery.isPending) {
     return (
@@ -202,7 +208,7 @@ function DialogBody({
       initial={configQuery.data?.block ?? agentBlockFromScope(agent)}
       mode={agentEditorMode({ canWriteConfig: canWrite && configQuery.data?.editable === true, bot })}
       bot={bot}
-      configError={configQuery.isError ? { retry: () => void configQuery.refetch() } : null}
+      configError={bot.builtin ? null : configQuery.isError ? { retry: () => void configQuery.refetch() } : null}
       location={location}
       onLocationChange={onLocationChange}
       onDirtyChange={onDirtyChange}

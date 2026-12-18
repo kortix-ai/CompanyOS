@@ -3,7 +3,9 @@
 /**
  * The one agent editor's General row: the agent's name, description and
  * one line of fact, then its switches (Properties). Everything else has its
- * own row in the nav: Instructions, People, Channels, Files, Identity.
+ * own row in the nav: Instructions, People, Channels, Files, Identity. With
+ * `kortix_v2_ux` on (`simple`) Properties also holds the sandbox environment
+ * (`environment`), and no group has a card around it.
  *
  *   ┌ ▣  Scout                                   [Edit] ┐
  *   │    Finds leads and drafts the first email.        │
@@ -16,7 +18,8 @@
  */
 
 import type { AgentConfigBlock, ProjectConfigSummary } from '@kortix/sdk';
-import { type KeyboardEvent, useState } from 'react';
+import { isMyKortixAgentName } from '@kortix/shared';
+import { type KeyboardEvent, type ReactNode, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
@@ -27,6 +30,7 @@ import { EditorSectionStyleProvider } from '../sections/view/agent-editor-primit
 import type { AgentDraft } from '../sections/view/agent-editor';
 import { AgentColorField, OverviewSettings } from './agent-overview';
 import { AgentFileScopeSection } from './agent-file-scope-section';
+import { MyKortixGeneralInfo } from './my-kortix-general-info';
 
 type Agent = ProjectConfigSummary['agents'][number];
 
@@ -50,9 +54,12 @@ export function AgentGeneral({
   canEditIdentity,
   canEditSettings,
   builtin,
+  onDelete,
   meta,
   showSpace,
   sourcePath,
+  simple = false,
+  environment,
 }: {
   projectId: string;
   agent: Agent;
@@ -67,23 +74,34 @@ export function AgentGeneral({
   /** Enabled, In sidebar and Space write the draft: only the kortix.yaml save carries them. */
   canEditSettings: boolean;
   builtin: boolean;
+  /** Ask for the agent to be deleted (a kortix.yaml writer, never a built-in agent). */
+  onDelete?: () => void;
   /** The one muted line under the description. */
   meta: string;
   showSpace: boolean;
   sourcePath: string;
+  /** The editor with `kortix_v2_ux` on: no card around a group. */
+  simple?: boolean;
+  /** The environment rows (`EnvironmentRows`), in Properties. Only a kortix.yaml writer gets them. */
+  environment?: ReactNode;
 }) {
   const t = useTranslations('agentSettings.general');
+  const tSimple = useTranslations('sessionSimple');
+  const tMyKortix = useTranslations('botPage.myKortix');
+  // My Kortix's page says what My Kortix is, in plain words, as its one description.
+  const explainMyKortix = builtin && isMyKortixAgentName(agent.name);
+  const showMyKortixInfo = explainMyKortix && simple;
   const description = editor.oc.description ?? block.behavior?.description ?? agent.description ?? '';
   const color = editor.oc.color ?? undefined;
 
   return (
-    <EditorSectionStyleProvider value="panel">
+    <EditorSectionStyleProvider value={simple ? 'flush' : 'panel'}>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-10">
         <IdentityHero
           slug={agent.name}
           name={name}
           nameValue={draftTitle(block) ?? name}
-          description={description}
+          description={showMyKortixInfo ? tMyKortix('subtitle') : explainMyKortix ? tSimple('myKortixExplained') : description}
           color={color}
           builtin={builtin}
           meta={meta}
@@ -93,9 +111,12 @@ export function AgentGeneral({
           onColor={(next) => editor.setOc('color', next)}
         />
 
-        {builtin ? (
+        {showMyKortixInfo ? (
+          <MyKortixGeneralInfo projectId={projectId} />
+        ) : explainMyKortix ? null : builtin ? (
           <p className="text-muted-foreground text-sm text-pretty">{t('builtinNote', { name })}</p>
         ) : (
+          // A link to the old Workspace row (`?tab=workspace`) scrolls to the environment row.
           <OverviewSettings
             agent={agent}
             config={config}
@@ -105,6 +126,8 @@ export function AgentGeneral({
             sourcePath={sourcePath}
             projectId={projectId}
             identityElsewhere
+            environment={environment}
+            onDelete={onDelete}
           />
         )}
         <AgentFileScopeSection projectId={projectId} agentName={agent.name} agentLabel={name} />

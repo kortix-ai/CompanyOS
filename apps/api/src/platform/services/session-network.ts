@@ -96,7 +96,11 @@ const RESIDENTIAL_PROXY_KEY = 'residential_proxy_option';
 export function recordedSessionNetwork(metadata: unknown): SessionNetworkOption | null | undefined {
   if (!metadata || typeof metadata !== 'object' || !(NETWORK_POLICY_KEY in metadata)) return undefined;
   const value = (metadata as Record<string, unknown>)[NETWORK_POLICY_KEY];
-  return value && typeof value === 'object' ? (value as SessionNetworkOption) : null;
+  if (!value || typeof value !== 'object') return null;
+  // jsonb reads keys back shortest first ({denyOut, allowOut}). Rebuild the order
+  // providerNetworkOption writes, so the no-op check in session-network-apply matches.
+  const { allowOut, denyOut } = value as SessionNetworkOption;
+  return { allowOut, denyOut };
 }
 
 /** The residential IP option a box was created with, resent with every policy update (Platinum replaces the whole policy). */

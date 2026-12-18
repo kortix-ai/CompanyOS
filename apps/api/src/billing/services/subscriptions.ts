@@ -19,8 +19,8 @@ import { grantPaidPeriod } from './period-grant';
 import { withAccountLock } from './webhook-concurrency';
 import Stripe from 'stripe';
 import { createHash } from 'node:crypto';
-import { config } from '../../config';
-import { freeCreditClaimAccount } from './free-credit-claims';
+import { signupTrialEligible } from './signup-trial-eligibility';
+import { recordSignupTrialCheckout } from './signup-trial-reminders';
 
 /**
  * True for Stripe's "No such <object>" (resource_missing): the id does not
@@ -339,18 +339,6 @@ async function convertTrial(params: {
  * priced from Stripe's own proration preview, so coupons and the exact period
  * length count; `credits_now` sums the same proration lines the grant sums.
  */
-/**
- * Whether `accountId` may start the signup trial: the trial is on, it is the
- * workspace that holds `userId`'s free credits (`free_credit_claims`, so once
- * per person), and it is on Free with no subscription ever (a cancelled trial
- * leaves its subscription id, so it never trials twice).
- */
-async function signupTrialEligible(accountId: string, userId: string): Promise<boolean> {
-  if (!config.KORTIX_SIGNUP_TRIAL_ENABLED) return false;
-  const [account, claimed] = await Promise.all([getCreditAccount(accountId), freeCreditClaimAccount(userId)]);
-  return claimed === accountId && account?.tier === 'free' && !account.stripeSubscriptionId;
-}
-
 /** The signup trial's terms, as the account state reports them (`signup_trial`). */
 export interface SignupTrialOffer {
   days: number;
@@ -403,7 +391,10 @@ export async function startSignupTrial(params: {
     // expired one can no longer start a subscription.
     const open = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 100 });
     const pending = open.data.find((s) => s.metadata?.signup_trial === 'true' && s.metadata?.account_id === accountId);
-    if (pending?.url) return { status: 'checkout_created' as const, checkout_url: pending.url };
+    if (pending?.url) {
+      await recordSignupTrialCheckout(accountId, userId);
+      return { status: 'checkout_created' as const, checkout_url: pending.url };
+    }
     const metadata = { account_id: accountId, tier_key: 'credits', plan_key: 'credits', signup_trial: 'true' };
     // Same request, same key: a retried create returns Stripe's first session.
     const request = createHash('sha256').update(JSON.stringify([successUrl, cancelUrl, locale ?? ''])).digest('hex').slice(0, 16);
@@ -423,6 +414,7 @@ export async function startSignupTrial(params: {
       },
       ...(locale ? { locale: locale as Stripe.Checkout.SessionCreateParams.Locale } : {}),
     }, { returnToBilling: false, idempotencyKey: `signup-trial:${accountId}:${request}` });
+    await recordSignupTrialCheckout(accountId, userId);
     return { status: 'checkout_created' as const, checkout_url: session.url };
   });
 }

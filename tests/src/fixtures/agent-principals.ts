@@ -54,12 +54,17 @@
  * Generic fixtures only (`example-org`, `example.test`); no customer names.
  */
 import { randomUUID } from 'node:crypto';
+import type { FeatureFlagKey } from '@kortix/api-contract';
 import { mintAccountToken, type Client } from '../core/client';
 import { fail } from '../core/expect';
 import type { FlowContext, Principal } from '../core/types';
 import { sleep } from '../core/poll';
+import { setFeatureAsOperator } from './feature-flags';
 import { withTransientGitRetry } from './git-transient';
 import { lockProjectFirst } from './token-binding-lock';
+
+/** Flags only a platform operator may turn on, while a project admin may still turn them off (`adminMayTurnOff`). */
+const OPERATOR_TURNS_ON: ReadonlySet<string> = new Set(['channels']);
 
 export interface Db {
   query<R = any>(sql: string, params?: unknown[]): Promise<{ rows: R[]; rowCount: number | null }>;
@@ -220,13 +225,32 @@ export class AgentPrincipalsWorld {
     return sha;
   }
 
+  /**
+   * Adopt a config volume version (`vc_…`, the head `GET config/versions`
+   * returns) as the manifest commit a minted session's grant must resolve at:
+   * a workspace served from its config volume resolves there, never at git.
+   */
+  adoptManifestVersion(version: string): void {
+    this.lastManifestCommit = version;
+  }
+
   /** Write `kortix.yaml` on the default branch. */
   async writeManifest(yaml: string, message = 'agp: governed agents'): Promise<string> {
     return this.commitToMain({ 'kortix.yaml': yaml }, message);
   }
 
-  /** Enable (or clear) one project feature flag through the product route. */
+  /**
+   * Enable (or clear) one project feature flag through the product route.
+   * Turning the legacy `channels` flag on is operator-only since #14620
+   * (registry `catalogHidden` + `adminMayTurnOff`): that one write goes through
+   * the operator route as the run's platform admin. Off and reset stay on the
+   * product route, which a project admin may still use.
+   */
   async setFeature(feature: string, enabled: boolean | null): Promise<void> {
+    if (enabled === true && OPERATOR_TURNS_ON.has(feature)) {
+      await setFeatureAsOperator(this.ctx, this.projectId, feature as FeatureFlagKey, true);
+      return;
+    }
     const r = await this.owner.patch(
       '/v1/projects/:projectId/features',
       { feature, enabled },

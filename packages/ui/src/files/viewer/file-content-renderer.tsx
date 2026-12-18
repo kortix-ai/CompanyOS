@@ -5,6 +5,7 @@ import { useTranslations } from '../../i18n';
 import { ErrorBoundary } from '../../primitives/error-boundary';
 import { CodeEditor } from '../editor/lazy-code-editor';
 import { MarkdownWithFrontmatter } from '../../markdown/markdown-frontmatter';
+import { MarkdownDoc } from '../../markdown/doc-editor/markdown-doc';
 import { Badge } from '../../primitives/badge';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
@@ -205,7 +206,7 @@ export interface FileContentRendererProps {
   imageControls?: 'hover' | 'always' | 'none';
   /** PDF only: start the zoom plugin at fit-to-page instead of the numeric
    *  default. No effect on any other file category. */
-  fitOnOpen?: boolean;
+  fitOnOpen?: boolean | 'width';
   /** PDF only: search for this text once the file opens. Hits are highlighted and
    *  the first one is scrolled into view (a citation's quote, for example). */
   findText?: string;
@@ -223,6 +224,11 @@ export interface FileContentRendererProps {
    */
   showCaption?: boolean;
   /**
+   * Draw the file alone, with no viewer toolbar (PDF, DOCX, XLSX, CSV): a
+   * thumbnail of the file, such as a Review output tile.
+   */
+  compact?: boolean;
+  /**
    * An `.xlsx` opens editable in the workbook grid, and Save writes its bytes
    * through the source. Only for a host whose source keeps written bytes
    * intact (a sandbox upload, not a text commit) and only while the artifact
@@ -230,6 +236,14 @@ export interface FileContentRendererProps {
    * stays read-only (Save writes `.xlsx` bytes only).
    */
   editWorkbook?: boolean;
+  /**
+   * A Markdown file's Preview reads and edits it as a doc (`MarkdownDoc`, the
+   * doc artifacts' editor), saved through the header's Save and ⌘S. For the
+   * full viewers a person opens a file in (the preview modal, the panel's
+   * file preview); every embedded render (a thumbnail, a `show` card, a share
+   * page) keeps the light renderer.
+   */
+  docMarkdown?: boolean;
 }
 
 /** What a saved workbook is, for the source that stores it. */
@@ -255,7 +269,9 @@ export function FileContentRenderer({
   codeEditorEditorClassName,
   reloadKey = 0,
   showCaption = false,
+  compact = false,
   editWorkbook = false,
+  docMarkdown = false,
 }: FileContentRendererProps) {
   const {
     source, Breadcrumbs, fileContent, isLoading, error, suggests,
@@ -338,15 +354,15 @@ export function FileContentRenderer({
   // ---------------------------------------------------------------------------
   // Shared CodeEditor props — keeps edit & read-only paths DRY
   // ---------------------------------------------------------------------------
-  // IMPORTANT: Always pass fileContent.content as both `content` and
-  // `originalContent`. CodeEditor manages its own localContent internally.
-  // When the user edits, localContent diverges from savedContent.current.
-  // After save + refetch, originalContent updates → CodeEditor's effect
-  // syncs savedContent.current → hasChanges clears automatically.
-  // Passing latestContentRef.current as content was causing a desync where
-  // CodeEditor's savedContent never updated and hasChanges stayed true.
+  // IMPORTANT: `originalContent` is always fileContent.content. CodeEditor
+  // manages its own localContent internally. When the user edits, localContent
+  // diverges from savedContent.current. After save + refetch, originalContent
+  // updates → CodeEditor's effect syncs savedContent.current → hasChanges
+  // clears automatically. `content` is the file too, except while a draft is
+  // unsaved: Source then opens on the draft (one written in Preview's doc, or
+  // in Source before a trip to Preview), not on the file under it.
   const codeEditorProps = {
-    content: fileContent?.content ?? '',
+    content: hasUnsavedChanges ? latestContentRef.current : (fileContent?.content ?? ''),
     originalContent: fileContent?.content ?? '',
     fileName,
     onSave: readOnly ? undefined : handleSave,
@@ -357,6 +373,12 @@ export function FileContentRenderer({
     fontSize: 'text-sm' as const,
     diagnostics: fileDiagnostics,
     targetLine,
+  };
+
+  // The doc's edits are the draft the header's Save and ⌘S write; back to the file's own text, nothing is unsaved.
+  const editMarkdown = (next: string) => {
+    handleEditorChange(next);
+    setHasUnsavedChanges(next !== displayContent);
   };
 
   const discardLabel: string = tHardcodedUi.raw(
@@ -494,6 +516,7 @@ export function FileContentRenderer({
                 fitOnOpen={fitOnOpen}
                 findText={findText}
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
@@ -506,6 +529,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
@@ -531,6 +555,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
                 {...(workbookEditable ? { onSave: saveWorkbook, onUnsavedChange: setHasUnsavedChanges } : {})}
               />
             </Suspense>
@@ -558,6 +583,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
@@ -703,6 +729,14 @@ export function FileContentRenderer({
                     onShowSource={() => setIsMarkdownPreview(false)}
                     className="h-full"
                   />
+                ) : isMarkdownPreview && isMarkdownFile && docMarkdown ? (
+                  <div key={`${filePath}-${discardKey}`} className="h-full w-full overflow-auto">
+                    <MarkdownDoc
+                      value={hasUnsavedChanges ? latestContentRef.current : displayContent}
+                      documentPath={filePath}
+                      onChange={readOnly ? undefined : editMarkdown}
+                    />
+                  </div>
                 ) : isMarkdownPreview && isMarkdownFile ? (
                   // Markdown is prose, so it gets a measure. The markdown root
                   // renders at text-base (16px); full-bleed on a wide viewport that

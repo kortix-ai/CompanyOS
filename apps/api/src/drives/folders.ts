@@ -43,6 +43,12 @@ export const NO_PRIVATE_CHANNEL_FOLDERS: PrivateChannelFolders = new Set();
 
 export type FolderLevel = 'read' | 'write' | 'manage';
 export type FolderAccess = 'none' | FolderLevel;
+/**
+ * What a listing and a share dialog answer (decision AD82): a content level,
+ * or `list` where only a general access row at "Can list" reaches the caller.
+ * The ladder: none < list < read < write < manage.
+ */
+export type ListedAccess = FolderAccess | 'list';
 
 const RANK: Record<FolderAccess, number> = { none: 0, read: 1, write: 2, manage: 3 };
 
@@ -104,6 +110,13 @@ export interface FolderSubject {
    * agents reaches them too. Access to a Drive follows access to its agents.
    */
   agentIds?: ReadonlySet<string>;
+  /**
+   * Decision AD83 (`path_access` on, a person): a grant that reaches the
+   * subject only through an agent they may use (`agentIds`) gives read at
+   * most. Write and manage never pass through an agent: a person gets them
+   * only from their own grants. Absent (a session's own agent): the grant's level.
+   */
+  agentsReadOnly?: boolean;
   /** Project admin: manage everywhere except in private channels' folders, and in people's own folders only with `adminPeople`. */
   admin?: boolean;
   /**
@@ -295,6 +308,42 @@ export function folderVisible(path: string, grants: readonly FolderGrant[], subj
   return grants.some((g) => g.path !== path && pathWithinFolder(g.path, path) && grantCounts(g, subject.projectFolderMade, subject.pathAccess) && grantReaches(g, subject));
 }
 
+/**
+ * The roots whose folders take no general access row (decision AD82): a
+ * person's own folder (`/Users`), the project folder (it follows repository
+ * access), a private channel's and a Space's (membership is their key), the
+ * public channels' (`/Company`: project admins and the agents granted it,
+ * shared with no one else), an agent's and a Bot's own folder (using the
+ * agent or the Bot is their key). `/Config` is the config tree's: its
+ * general access is a config row.
+ */
+export const GENERAL_LIST_EXCLUDED_ROOTS: readonly string[] = [USERS_DIR, PROJECT_FOLDER_DIR, PRIVATE_CHANNELS_DIR, SESSION_GROUPS_DIR, '/Company', '/Agents', '/Bots', '/Config'];
+
+/** Whether Files folder `path` may hold a general access row at "Can list" (AD82): an ordinary folder outside {@link GENERAL_LIST_EXCLUDED_ROOTS}. */
+export function generalListFolder(path: string): boolean {
+  return path !== '/' && !GENERAL_LIST_EXCLUDED_ROOTS.some((root) => pathWithinFolder(path, root));
+}
+
+/**
+ * Decision AD82 (`path_access` on): `subject` sees the name of `path` and
+ * nothing of its content: a general access row at "Can list" (`rows`, the
+ * project's `project` rows with `folder-lister`) covers it. A person's own
+ * folder and a private channel's below a row stay out (`grantCovers`), as
+ * does every root of {@link GENERAL_LIST_EXCLUDED_ROOTS}. The caller asks it
+ * only where the content level is none.
+ */
+export function folderListed(path: string, rows: readonly Pick<FolderGrant, 'path'>[], subject: Pick<FolderSubject, 'pathAccess' | 'privateChannelFolders'>): boolean {
+  if (!subject.pathAccess || rows.length === 0 || !generalListFolder(path)) return false;
+  const channels = subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS;
+  return rows.some((r) => grantCovers(r.path, path, channels));
+}
+
+/** The level a listing shows: the content level, else `list` where {@link folderListed}. */
+export function listedAccess(path: string, grants: readonly FolderGrant[], rows: readonly Pick<FolderGrant, 'path'>[], subject: FolderSubject): ListedAccess {
+  const access = folderAccess(path, grants, subject);
+  return access === 'none' && folderListed(path, rows, subject) ? 'list' : access;
+}
+
 /** The grants that reach `subject` and cover `path`, nearest folder first. */
 export function grantsCovering(path: string, grants: readonly FolderGrant[], channels: PrivateChannelFolders): FolderGrant[] {
   return grants
@@ -313,7 +362,7 @@ export interface FolderMountCandidate {
   desktop?: boolean;
   /** The mount reaches the session through its person (their folder or a share with them), not its agent. */
   viaPerson?: boolean;
-  /** The agent's own folder (`/Agents/<agent>`, Bots `kortix_bot`): always mounted at {@link AGENT_MOUNT_PATH}. */
+  /** The agent's own folder (`/Agents/<agent>`, Bots `kortix_v2_ux`): always mounted at {@link AGENT_MOUNT_PATH}. */
   agentOwn?: boolean;
   /**
    * A folder the session's person picked from their own folder (its file
@@ -344,7 +393,7 @@ export const BOTS_DIR = '/Bots';
 const RESERVED_MOUNT_NAMES = new Set(['me', 'readme-md', 'bot']);
 
 /**
- * Agents' own folders (Bots v1, flag `kortix_bot`): `/Agents/<agent>`, where
+ * Agents' own folders (Bots v1, flag `kortix_v2_ux`): `/Agents/<agent>`, where
  * `<agent>` is the agent's key in kortix.yaml. The same place the fold of the
  * old per-agent Drives used (drives/fold.ts), so a folder made then becomes
  * the agent's own.
@@ -374,7 +423,7 @@ export function agentFolderEligible(agentName: string, primary: ReadonlySet<stri
 }
 
 /**
- * Whose own folder a session mounts at /drives/agent (pure; flag `kortix_bot`
+ * Whose own folder a session mounts at /drives/agent (pure; flag `kortix_v2_ux`
  * on, checked by the caller), or null:
  *
  * - the nearest session on the server-written spawn chain, the session
@@ -404,7 +453,7 @@ export function agentFolderOwner(input: {
 }
 
 /**
- * A person's computed reach on agents' own folders (pure; flag `kortix_bot`
+ * A person's computed reach on agents' own folders (pure; flag `kortix_v2_ux`
  * on, checked by the caller). Never stored, so sharing an agent or changing
  * its owner takes effect on the next request:
  *
@@ -592,13 +641,13 @@ export function sessionMountCandidates(
      */
     projectFolder?: { path: string; level: FolderLevel; priority: number } | null;
     /**
-     * With `kortix_bot` on, the folder of the Bot the session belongs to
+     * With `kortix_v2_ux` on, the folder of the Bot the session belongs to
      * (`/Bots/<bot_id>`: a Bot chat, or a child it started), mounted
      * read-write at /drives/bot: the Bot reads and writes its own memory there.
      */
     botFolder?: string | null;
     /**
-     * With `kortix_bot` on, the session's agent's own folder (`/Agents/<agent>`,
+     * With `kortix_v2_ux` on, the session's agent's own folder (`/Agents/<agent>`,
      * {@link agentFolderOwner}), mounted read-write at /drives/agent: every
      * session of the agent, and the work its chats start, share it.
      */

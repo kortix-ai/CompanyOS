@@ -23,23 +23,26 @@ import {
 import { PrincipalPicker } from '@kortix/ui/access';
 import { useFolderAccess } from '@kortix/ui/files';
 import { useTranslations } from '@/i18n/use-translations';
-import type { FolderGrant, FolderLevel } from '@kortix/sdk';
+import type { FolderAccessView, FolderGrant } from '@kortix/sdk';
 import { useFeatureFlag } from '@kortix/sdk/react';
-import { LockIcon, XIcon } from '@phosphor-icons/react';
+import { EntityAvatar } from '@kortix/ui/entity-avatar';
+import { LockIcon, UsersThreeIcon, XIcon } from '@phosphor-icons/react';
 import { useId, useMemo, useState } from 'react';
 
-import { AccessRow, DerivedAccessRow, GrantAvatar, LevelSelect, NotGrantableNote, folderName } from './access-rows';
+import { AccessRow, DerivedAccessRow, GrantAvatar, LevelSelect, NotGrantableNote, folderName, levelKey } from './access-rows';
 import { ConfigAccessForm } from './config-access-form';
 import {
   type FolderAccessDraft,
   type FolderShareMode,
   type NamedAccess,
   type SharePrincipalKind,
+  filesListAudience,
   folderAudience,
   grantKey,
   isConfigAccess,
   isConfigTreePath,
   namedKey,
+  planFilesList,
   planFolderAccess,
   sharePrincipalKinds,
 } from './folder-audience';
@@ -57,7 +60,7 @@ export { AccessRow, DerivedAccessRow, GrantAvatar, NotGrantableNote, folderName 
  *   and everyone who may use that agent can open it.
  * - `path_access` on, a Files folder: people and teams too (agents while
  *   `shared_drives` is on). `/Project` follows repository access: agents only.
- * - `path_access` on, a config path (`/Agents`, `/Skills`, `/Config`): its
+ * - `path_access` on, a config path (`/Config` and everything in it): its
  *   people, teams and agents, and its general access ({@link ConfigAccessForm}).
  *
  * Nothing is written until Save, and the server checks every write.
@@ -117,6 +120,7 @@ export function FolderAccessDialog({
             projectId={projectId}
             path={path}
             grants={access.data!.grants}
+            view={access.data!}
             canManage={access.data!.access === 'manage' && access.data!.grantable}
             grantable={access.data!.grantable}
             kinds={kinds}
@@ -138,6 +142,7 @@ function FolderAccessForm({
   projectId,
   path,
   grants,
+  view,
   canManage,
   grantable,
   kinds,
@@ -148,6 +153,8 @@ function FolderAccessForm({
   projectId: string;
   path: string;
   grants: FolderGrant[];
+  /** The access read: its "Can list" rows (AD82) when the folder takes general access. */
+  view: FolderAccessView;
   canManage: boolean;
   grantable: boolean;
   /** Whom the picker offers. */
@@ -177,7 +184,13 @@ function FolderAccessForm({
   const people = kinds.includes('member');
   const withAgents = kinds.includes('agent');
 
-  const plan = planFolderAccess(current, draft);
+  // AD82: "Can list" for everyone in the workspace, on a folder that takes general access.
+  const list = useMemo(() => filesListAudience(view), [view]);
+  const [listed, setListed] = useState<boolean | null>(null);
+  const listedNow = listed ?? !!(list.own ?? list.inherited);
+  const listPlan = planFilesList(list, listedNow);
+  const named = planFolderAccess(current, draft);
+  const plan = { put: [...named.put, ...listPlan.put], remove: [...named.remove, ...listPlan.remove] };
   const dirty = plan.put.length + plan.remove.length > 0;
   const locked = !canManage || saving;
 
@@ -304,7 +317,7 @@ function FolderAccessForm({
                               </Button>
                             </div>
                           ) : (
-                            <span className="text-muted-foreground shrink-0 text-xs">{t(`level.${n.level}`)}</span>
+                            <span className="text-muted-foreground shrink-0 text-xs">{t(levelKey(n.level, isConfigTreePath(path)))}</span>
                           )
                         }
                       />
@@ -330,6 +343,37 @@ function FolderAccessForm({
               </Field>
             ) : null}
 
+            {list.takes ? (
+              <Field className="gap-1.5">
+                <FieldLabel>{t('folderShare.generalTitle')}</FieldLabel>
+                <ul className="space-y-2" data-testid="files-general-access">
+                  <AccessRow
+                    avatar={<EntityAvatar icon={UsersThreeIcon} label={t('folderShare.everyone')} size="sm" />}
+                    label={t('folderShare.everyone')}
+                    // A folder above lists it: a folder below cannot take that away.
+                    meta={list.inherited ? t('inheritedFrom', { path: list.inherited.path }) : undefined}
+                    action={
+                      canManage && !list.inherited ? (
+                        <LevelSelect<'list' | 'none'>
+                          allowNone
+                          allowList
+                          only={['none', 'list']}
+                          value={listedNow ? 'list' : 'none'}
+                          disabled={locked}
+                          label={t('levelFor', { name: t('folderShare.everyone') })}
+                          onChange={(level) => setListed(level === 'list')}
+                        />
+                      ) : (
+                        <span className="text-muted-foreground shrink-0 text-xs">
+                          {listedNow ? t('level.list') : t('folderShare.noAccess')}
+                        </span>
+                      )
+                    }
+                  />
+                </ul>
+              </Field>
+            ) : null}
+
             {current.inherited.length > 0 ? (
               <Field className="gap-1.5">
                 <FieldLabel>{t('inheritedTitle')}</FieldLabel>
@@ -341,7 +385,7 @@ function FolderAccessForm({
                       avatar={<GrantAvatar type={g.principalType} label={g.label} />}
                       label={g.principalType === 'agent' ? t('agentLabel', { name: g.label }) : g.label}
                       meta={t('inheritedFrom', { path: g.path })}
-                      action={<span className="text-muted-foreground shrink-0 text-xs">{t(`level.${g.level}`)}</span>}
+                      action={<span className="text-muted-foreground shrink-0 text-xs">{t(levelKey(g.level, isConfigTreePath(path)))}</span>}
                     />
                   ))}
                 </ul>

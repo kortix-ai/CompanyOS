@@ -2,6 +2,7 @@ import * as P from '../rest/projects-client';
 export function bindAccounts() {
   return {
     list: P.listAccounts,
+    reviewInbox: P.listAccountReviewInbox,
     get: P.getAccount,
     create: P.createAccount,
     subscriptions: {

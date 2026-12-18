@@ -1078,6 +1078,19 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'BRANCHES: the head branch of an automatically dismissed change request is kept 90 days after it closed (maintenance.ts), flag on or off. ' +
       'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
+  {
+    key: 'review_v2',
+    name: 'Review inbox',
+    description: 'See decisions assigned to you in one inbox. Review submitted work, request changes and approve a specific version.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'The project inbox and versioned item endpoints require this flag. The account inbox includes only enabled projects. ' +
+      'The Review page and agent board read the assigned inbox only while enabled.',
+  },
 ];
 
 const FLAG_BY_KEY: Record<FeatureFlagKey, FeatureFlagDef> = Object.fromEntries(

@@ -320,6 +320,11 @@ export {
   reviewItemStatusEnum,
   reviewItemRiskEnum,
   reviewItemSourceEnum,
+  reviewInboxItems,
+  reviewRevisions,
+  reviewArtifacts,
+  reviewEvents,
+  reviewIdempotency,
   reviewItems,
   reviewItemsRelations,
   // IAM

@@ -191,6 +191,7 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       artifact_feature_flag: false,
       canvas: false,
       review_automation: false,
+      review_v2: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
@@ -1010,6 +1011,7 @@ describe('envelopes', () => {
       'artifact_feature_flag',
       'canvas',
       'review_automation',
+      'review_v2',
     ]);
   });
 

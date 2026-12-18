@@ -142,6 +142,7 @@ export const WORKSPACE_KEY_CLASSES = {
     'project_trigger_event_subscriptions',
     'prompt_attachments',
     'provider_transitions',
+    'review_inbox_items',
     'review_items',
     'rooms',
     'session_colleague_access',
@@ -183,6 +184,7 @@ export const WORKSPACE_KEY_CLASSES = {
     'usage_events',
   ],
   project_only: [
+    'review_idempotency',
     // An agent's access to a connector account (kortix-surface, 2026-12-03).
     'agent_connector_access',
     // The files a person picks for new sessions of an agent (2026-12-13, #14462): project_id only.

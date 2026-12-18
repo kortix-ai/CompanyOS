@@ -1085,6 +1085,7 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'artifact_feature_flag',
     'canvas',
     'review_automation',
+    'review_v2',
   ];
   expect([...FEATURE_FLAG_KEYS].sort()).toEqual(expected.sort());
   expect(new Set(FEATURE_FLAG_KEYS).size).toBe(FEATURE_FLAG_KEYS.length);

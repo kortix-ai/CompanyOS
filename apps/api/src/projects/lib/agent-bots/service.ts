@@ -31,6 +31,7 @@ import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
 import { agentFolderNamesOnDrive, onAgentDriveSwitch } from '../../../drives/agent-folder';
+import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { filterAccessibleObjects } from '../../../iam/authorize';
 import { db } from '../../../shared/db';
 import { personalFolderOf } from '../bots/context';
@@ -269,6 +270,7 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
     capabilities: resolveAgentCapabilities(project.metadata, profile.capabilities),
     capabilities_limited: profile.capabilities !== null,
     model: bot.model,
+    review_policy: resolveFeatureFlag(project.metadata, 'review_v2') && accessOf(bot, actor, facts).configure ? profile.reviewPolicy : undefined,
   };
 }
 
@@ -431,7 +433,7 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
   }
 }
 
-/** Change a Bot. Needs `configure`. My Kortix takes only `capabilities`. */
+/** Change a Bot. Needs `configure`. My Kortix takes `capabilities` and `review_policy`. */
 export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId: string, input: BotUpdateInput): Promise<Bot> {
   const { bot, facts } = await visibleAgentBot(project, actor, botId);
   const profile = profileOf(facts.profiles, bot.slug);
@@ -443,6 +445,20 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
   }
   if (input.blocked_connectors && input.blocked_connectors.length > 0) {
     throw botInvalid("Change the agent's connectors in its settings, under Connections.");
+  }
+  if (input.review_policy) {
+    if (!resolveFeatureFlag(project.metadata, 'review_v2')) throw botForbidden('Review is unavailable.');
+    const rules = [input.review_policy, ...Object.values(input.review_policy.workflows ?? {})];
+    const reviewers = new Set(rules.flatMap(rule => rule.mode === 'agent' && rule.reviewer && rule.reviewer !== 'kortix-reviewer' ? [rule.reviewer] : []));
+    if (reviewers.size) {
+      if (reviewers.has(bot.slug)) throw botInvalid('Choose a different reviewer.');
+      const roster = await loadBotRoster(project);
+      const bots = roster.bots.filter(candidate => candidate.enabled && reviewers.has(candidate.slug));
+      const access = await loadBotAccessFacts(project, actor, { ...roster, bots });
+      if (bots.length !== reviewers.size || bots.some(candidate => !accessOf(candidate, actor, access).use)) {
+        throw botInvalid('Choose an available reviewer.');
+      }
+    }
   }
   const visibilityChange = input.visibility !== undefined && input.visibility !== botVisibilityOf(facts.grants.get(bot.slug)) ? input.visibility : null;
   if (visibilityChange === 'workspace' && !actor.mayWriteAgents) throw botForbidden('Only a person who may edit agents makes an agent a Team agent.');
@@ -470,7 +486,7 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
     if (visibilityChange === 'private') await setAgentProfileOwnerIfNone(project.projectId, bot.slug, ownerUserId);
   }
   const capabilities = input.capabilities === undefined ? undefined : capabilityListToStore(project.metadata, input.capabilities, profile.capabilities);
-  await upsertAgentProfileSwitches(project.projectId, bot.slug, { driveEnabled: input.drive_enabled, capabilities });
+  await upsertAgentProfileSwitches(project.projectId, bot.slug, { driveEnabled: input.drive_enabled, capabilities, reviewPolicy: input.review_policy });
   const driveSwitched = input.drive_enabled !== undefined && input.drive_enabled !== profile.driveEnabled;
   // Made Personal: the people who lost the workspace grant lose the folder in their running sessions too.
   if (driveSwitched || visibilityChange === 'private') {

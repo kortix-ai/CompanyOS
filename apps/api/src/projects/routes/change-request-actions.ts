@@ -1,9 +1,11 @@
 /** Change request resolution: merge, revert, close, and reopen. Each reads the request first, as GET does (`readableCr`). */
 import { createRoute, z } from '@hono/zod-openapi';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { PROJECT_ACTIONS } from '../../iam';
 import { getAgentGrant, isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { agentListAllows } from '../../iam/kortix-rules';
 import { refusesSelfMerge } from '../change-request-policy';
+import { scheduleChangeRequestRisk } from '../change-request-risk-compute';
 import { mergeChangeRequest } from '../change-request-merge';
 import { alreadyRevertedRefusal, revertChangeRequest } from '../change-request-revert';
 import { annotateAuditEvent } from '../../shared/audit-scope';
@@ -23,6 +25,9 @@ import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
 import { DISMISS_REASONS, dismissalOf, parseDismissInput } from '../change-request-dismissal';
 
+const reviewedTip = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+const reviewPins = z.object({ expected_head_sha: reviewedTip, expected_base_sha: reviewedTip });
+
 export function registerChangeRequestActionsRoutes(): void {
   // POST /v1/projects/:projectId/change-requests/:crId/merge
   // Body: { message?: string }
@@ -41,6 +46,8 @@ export function registerChangeRequestActionsRoutes(): void {
         params: z.object({ workspaceId: z.string(), crId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
             message: z.string().optional().openapi({ description: 'Merge commit message. Optional; the body itself is optional.' }),
+            expected_head_sha: reviewedTip.optional().openapi({ description: 'The reviewed head commit. Pair with expected_base_sha.' }),
+            expected_base_sha: reviewedTip.optional().openapi({ description: 'The reviewed base commit. Pair with expected_head_sha.' }),
             max_risk: z.enum(['low']).optional().openapi({
               description:
                 "Merge only if the server rates the change low risk for the exact commits it lands; else 409 `CR_RISK_NOT_LOW` and nothing is merged. Review's Merge all sends it.",
@@ -160,6 +167,12 @@ export function registerChangeRequestActionsRoutes(): void {
           409,
         );
       }
+      const pinRequired = body.max_risk === 'low' && resolveFeatureFlag(loaded.row.metadata, 'review_v2');
+      const pinned = pinRequired || body.expected_head_sha !== undefined || body.expected_base_sha !== undefined;
+      const pins = pinned ? reviewPins.safeParse(body) : null;
+      if (pins && (!pins.success || held)) {
+        return c.json({ code: 'CR_REVIEW_PINS_REQUIRED', error: 'Refresh Review and confirm the current base and head commits.' }, 400);
+      }
       // In view mode, for a caller without `project.file.read` (M1, `viewHistoryHides`): no answer names a path, an
       // agent or a skill the request's diff or record leaves out for them. Null, with no query, outside view mode.
       const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
@@ -194,6 +207,7 @@ export function registerChangeRequestActionsRoutes(): void {
             message: normalizeString(body.message),
             allowSecrets: body.allow_secrets === true,
             ...(body.max_risk === 'low' ? { maxRisk: 'low' as const } : {}),
+            ...(pins?.success ? { expectedHeadSha: pins.data.expected_head_sha, reviewedBaseSha: pins.data.expected_base_sha } : {}),
             mode: 'manual',
             mergedBy: loaded.userId,
             // A session token's merge notice reaches only a session it may message.
@@ -205,6 +219,9 @@ export function registerChangeRequestActionsRoutes(): void {
           });
       if (!merged.ok) {
         if (merged.rethrow) throw merged.rethrow;
+        // Refresh the inbox for the next human decision. A stale confirmation
+        // never retries the merge using the new assessment.
+        if (pinRequired && merged.status === 409) scheduleChangeRequestRisk(crId);
         // Header inline, never `c.header(...)` first — same race as the
         // journal 429 (KRTX-2737): the deadline may have answered already.
         return c.json(merged.body, merged.status, merged.headers);

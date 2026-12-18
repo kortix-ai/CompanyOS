@@ -143,15 +143,17 @@ export interface MergeChangeRequestInput {
   /** Merged into the row's metadata with the merge (auto-merge's record). */
   metadataPatch?: Record<string, unknown>;
   /**
-   * Auto-merge: the head this check is for. It merges only when the branch tip
+   * Auto-merge and pinned reviews: the head this check is for. It merges only when the branch tip
    * is exactly this commit. When the mirror shows another tip, it is refreshed
    * once; a tip still different refuses: `CR_HEAD_MOVED` when it contains the
    * commit (a later push wrote it, and that push has its own run),
    * `CR_HEAD_NOT_PUSHED` when it does not. When git cannot say whether the tip
    * contains it, the change counts as unread: `CR_GOVERNANCE_UNVERIFIED`.
-   * Absent for a person's merge, which checks the tip as it is.
+   * Optional for an individual merge that checks the current tip.
    */
   expectedHeadSha?: string | null;
+  /** A pinned decision covers this base only, including on retries. */
+  reviewedBaseSha?: string;
   /**
    * Auto-merge: the tip the origin session's own latest push through Kortix
    * recorded on its branch; null when none is recorded. Once the branch tip is
@@ -614,6 +616,9 @@ async function landMerge(
     const checked = await checkAttempt(input, projectForGit);
     if (!('change' in checked)) return checked;
     const { change } = checked;
+    if (input.reviewedBaseSha && input.reviewedBaseSha !== change.baseSha) {
+      return refuse(409, 'CR_REVIEW_REQUIRED', { code: 'CR_REVIEW_REQUIRED', error: 'The base changed. Review the updated change.' });
+    }
     const risky = await maxRiskRefusal(input, projectForGit, change);
     if (risky) return risky;
     let secrets: Record<string, unknown> | undefined;

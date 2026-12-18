@@ -1,7 +1,9 @@
 'use client';
 
+import { AssignedLinks } from '../review/assigned-links';
+import { useReviewFeed } from '../review/hooks/use-assigned-reviews';
 import type { NeedsYouItem } from '@kortix/sdk';
-import { useBots, useNeedsYou } from '@kortix/sdk/react';
+import { useBots } from '@kortix/sdk/react';
 import { GitPullRequestIcon } from '@phosphor-icons/react';
 import { useState, useSyncExternalStore } from 'react';
 
@@ -70,8 +72,8 @@ export function SidebarSpaces({ projectId }: { projectId: string }) {
     writeTab(next);
   };
   // The badge counts the rows the Review tab lists: one source, one number.
-  const feed = useNeedsYou(review ? projectId : null);
-  const reviewCount = (feed.data?.items ?? []).filter((item) => needsYouHref(projectId, item)).length;
+  const feed = useReviewFeed(review ? projectId : null);
+  const reviewCount = feed.assigned?.counts.needs_you ?? (feed.data?.items ?? []).filter((item) => needsYouHref(projectId, item)).length;
 
   return (
     <Tabs value={tab} onValueChange={(value) => selectTab(value as SpacesTab)} className="min-h-0 flex-1 gap-0">
@@ -138,7 +140,7 @@ function NeedsYouRows({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar');
   const tRail = useTranslations('sidebar.iconRail');
   const { isMobile, setOpenMobile } = useSidebar();
-  const feed = useNeedsYou(projectId);
+  const feed = useReviewFeed(projectId);
   // The Agents block's cache entry: no request of its own.
   const bots = useBots(projectId, { archived: true }).data ?? [];
 
@@ -146,6 +148,7 @@ function NeedsYouRows({ projectId }: { projectId: string }) {
   if (feed.isError) return <QuietLine>{tRail('loadError')}</QuietLine>;
   const items = feed.data?.items ?? [];
   if (items.length === 0) return <QuietLine>{t('spacesTabs.reviewEmpty')}</QuietLine>;
+  if (feed.assigned) return <AssignedLinks feed={feed} onOpen={() => { if (isMobile) setOpenMobile(false); }} />;
   return (
     <>
       {items.map((item) => {

@@ -293,6 +293,9 @@ export async function mergeChangeRequest(
      * read again just before the merge. Ignored for any other request.
      */
     expected_revision?: number;
+    /** Commit pair shown before a bulk merge. Refuse a changed head or base. */
+    expected_head_sha?: string;
+    expected_base_sha?: string;
   },
 ) {
   return unwrap(

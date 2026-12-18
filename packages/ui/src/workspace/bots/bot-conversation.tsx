@@ -1,5 +1,6 @@
 'use client';
 
+import { useReviewFeed } from '../review/hooks/use-assigned-reviews';
 import { botLiveReply, type Bot, type SessionLogBlock } from '@kortix/sdk';
 import {
   classifySendError,
@@ -8,7 +9,6 @@ import {
   useBotRuns,
   useFeatureFlag,
   useMarkBotRead,
-  useNeedsYou,
   useSessionLogThread,
   useSessionPrompts,
   type KortixSendError,
@@ -614,7 +614,7 @@ export function useMarkReadWhenSeen(
  */
 export function ElsewhereAsks({ projectId, sessionId, botId }: { projectId: string; sessionId: string | null; botId: string }) {
   const t = useTranslations('botPage');
-  const items = useNeedsYou(projectId, { bot: botId }).data?.items;
+  const items = useReviewFeed(projectId, { bot: botId }).data?.items;
   // The approvals the chat's approval card draws: the same audit read as `BotAsks`. No session: no card here.
   const { data: audit } = useSessionAudit(projectId, sessionId ?? undefined);
   const drawnHere = useMemo(() => new Set(approvalNoticeRows(audit?.actions ?? [], {}).map((row) => `call:${row.action.execution_id}`)), [audit]);

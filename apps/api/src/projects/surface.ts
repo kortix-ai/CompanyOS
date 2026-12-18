@@ -583,5 +583,8 @@ export {
   recordProvisionTiming,
 } from './speed/session-timings';
 
+// Authorized Review pages across workspaces in the same account.
+export { accountReviewInbox } from './lib/review-v2-http';
+
 // Review automation (flag `review_automation`): the reminder and dismiss passes (consumed by worker/jobs/review-*).
 export { runReviewRemindersTick, runReviewStaleDismissTick } from './review-waiting-tick';

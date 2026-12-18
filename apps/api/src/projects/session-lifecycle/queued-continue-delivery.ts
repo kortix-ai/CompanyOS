@@ -1,10 +1,11 @@
 import { recordPromptDelivery } from '../speed/session-timings';
-import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
+import { projectSessions, reviewEvents, reviewInboxItems, sessionLifecycleCommands } from '@kortix/db';
 import { goalPromptRefusal } from '../goals/admission';
 
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
+import { isUuid } from '../../shared/validate';
 import { ProvisionTimeline } from '../../platform/services/provision-timeline';
 import { clearOpenQuestions } from '../lib/pending-questions';
 import { markTriggerRuntimeDelivered } from '../trigger-execution-store';
@@ -55,6 +56,8 @@ async function settleDelivery(row: SessionLifecycleCommandRow, delivery: Exclude
   return retryable ? 'queued' : 'failed';
 }
 
+const REVIEW_OUTPUT_PREFIX = 'review-output:';
+
 async function markDelivered(row: SessionLifecycleCommandRow, payload: QueuedContinueSessionPayload, wireMessageId: string | undefined, tl: ProvisionTimeline, noReply: boolean, joinedLiveTurn: boolean): Promise<void> {
   if (wireMessageId) await markCommandForwarded(row, row.sessionId!, wireMessageId, noReply ? { noReply } : undefined);
   else await markCommandSucceeded(row, { status: 'delivered' }, row.sessionId);
@@ -65,7 +68,8 @@ async function markDelivered(row: SessionLifecycleCommandRow, payload: QueuedCon
   // on nobody (KRTX-1739). One asked after it belongs to the turn this starts.
   // A prompt that joined a live turn started none: the runtime queues it
   // behind that turn's question, which still waits. The turn end closes it.
-  if (!joinedLiveTurn) {
+  // An output decision answers only that review. Other asks remain actionable.
+  if (!joinedLiveTurn && !row.idempotencyKey?.startsWith(REVIEW_OUTPUT_PREFIX)) {
     await clearOpenQuestions(row.sessionId!, { askedBefore: row.createdAt, keepParked: true }).catch((err) =>
       logger.warn('[session-lifecycle] open questions not closed after a delivered prompt', {
         session_id: row.sessionId, command_id: row.commandId, error: err instanceof Error ? err.message : String(err),
@@ -142,11 +146,32 @@ export async function continuationOverrides(
   };
 }
 
+class StaleReviewDecision extends Error {}
+
+// A resubmission can supersede feedback while the runtime is unavailable.
+// Bind both the event and the command to this session's current revision.
+async function checkReviewDecision(row: SessionLifecycleCommandRow) {
+  if (!row.idempotencyKey?.startsWith(REVIEW_OUTPUT_PREFIX)) return;
+  const eventId = row.idempotencyKey.slice(REVIEW_OUTPUT_PREFIX.length);
+  if (!isUuid(eventId) || !row.sessionId) throw new StaleReviewDecision();
+  const [current] = await db.select({ id: reviewEvents.id }).from(reviewEvents)
+    .innerJoin(reviewInboxItems, eq(reviewInboxItems.id, reviewEvents.itemId))
+    .where(and(
+      eq(reviewEvents.id, eventId), eq(reviewEvents.deliveryId, row.commandId),
+      eq(reviewInboxItems.projectId, row.projectId), eq(reviewInboxItems.accountId, row.accountId),
+      eq(reviewInboxItems.originSessionId, row.sessionId), eq(reviewInboxItems.kind, 'output'),
+      eq(reviewInboxItems.currentRevision, reviewEvents.revision),
+      sql`${reviewInboxItems.phase} <> 'expired'`,
+    ));
+  if (!current) throw new StaleReviewDecision();
+}
+
 export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, payload: QueuedContinueSessionPayload,
   text: string, wireId: string | undefined, placedIntoLiveTurn: boolean, underPlaced: boolean,
   tl: ProvisionTimeline, noReply = false): Promise<Status> {
   let wireMessageId = wireId;
   try {
+    await checkReviewDecision(row);
     const overrides = await continuationOverrides(row.sessionId!, payload.overrides ?? undefined);
     // Admission holds every other row until no turn is live. A direct
     // follow-up skips it, so read before the POST whether it joins one. A
@@ -181,6 +206,8 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
         const refusal = await goalPromptRefusal(row.sessionId!, { source: row.source, text });
         if (refusal) throw new PromptDeliveryRefused(409, 'goal_not_running', refusal);
         if (payload.clientMessageId) await assertInboxDeliveryActive(row);
+        // The box may have taken minutes to wake since the first check.
+        await checkReviewDecision(row);
       });
       tl.mark('delivered');
       if (delivery !== 'delivered') break;
@@ -208,6 +235,10 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
     }
     return delivery === 'delivered' ? 'succeeded' : settleDelivery(row, delivery);
   } catch (e) {
+    if (e instanceof StaleReviewDecision) {
+      await markCommandSucceeded(row, { status: 'skipped', reason: 'stale_review' }, row.sessionId);
+      return 'succeeded';
+    }
     if (e instanceof InboxDeliveryPaused) {
       await returnClaimToQueue(row);
       return 'queued';

@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2115,
-  "aliases": 843,
+  "count": 2118,
+  "aliases": 844,
   "routes": [
     {
       "method": "GET",
@@ -993,6 +993,10 @@
       "method": "PATCH",
       "path": "/v1/accounts/:workspaceId/members/:userId",
       "aliasOf": "/v1/workspaces/:workspaceId/members/:userId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/accounts/:workspaceId/review/inbox"
     },
     {
       "method": "GET",
@@ -4735,6 +4739,11 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/review/inbox",
+      "aliasOf": "/v1/workspaces/:workspaceId/review/inbox"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/review/items",
       "aliasOf": "/v1/workspaces/:workspaceId/review/items"
     },
@@ -8369,6 +8378,10 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/review/bulk"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/review/inbox"
     },
     {
       "method": "GET",

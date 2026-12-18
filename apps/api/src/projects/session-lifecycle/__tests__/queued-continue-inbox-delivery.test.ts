@@ -18,7 +18,7 @@
 // process-global in bun:test, so this file must run on its own (the repo's
 // `--isolate` test runner already guarantees that).
 import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
-import { projectSessions, projects, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
+import { projectSessions, projects, reviewEvents, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
 import type { SessionLifecycleCommandRow } from '../store';
 import { isWireIdAheadOf, mintWireMessageId, wireIdTime } from '../../wire-message-id';
 
@@ -143,6 +143,14 @@ mock.module('../../../config', () => ({
   KNOWN_PROVIDERS: ['platinum'],
 }));
 
+let reviewChecksLeft = 0;
+let questionClosures = 0;
+const realQuestions = await import('../../lib/pending-questions');
+mock.module('../../lib/pending-questions', () => ({
+  ...realQuestions,
+  clearOpenQuestions: async () => { questionClosures++; },
+}));
+
 mock.module('../../../shared/db', () => ({
   withDbTransaction: async <T>(action: () => Promise<T>) => action(),
   afterDbCommit: (action: () => void) => action(),
@@ -150,6 +158,7 @@ mock.module('../../../shared/db', () => ({
   db: {
     select: (projection?: Record<string, unknown>) => ({
       from: (table: unknown) => ({
+        innerJoin: () => ({ where: async () => table === reviewEvents && reviewChecksLeft-- > 0 ? [{ id: 'current' }] : [] }),
         where: () => {
           const limit = async () => {
             if (projection && 'result' in projection && 'payload' in projection) {
@@ -510,6 +519,8 @@ function baseRow(overrides: Partial<SessionLifecycleCommandRow> = {}): SessionLi
 }
 
 beforeEach(() => {
+  reviewChecksLeft = 0;
+  questionClosures = 0;
   serviceKeyAvailable = true;
   envSyncCalls = 0;
   pauseAfterPosts = null;
@@ -701,6 +712,32 @@ describe('executeQueuedContinue — what actually goes on the wire', () => {
     expect(await executeQueuedContinue(reply)).toBe('succeeded');
     expect(requeues).toHaveLength(1);
     expect(capturedBodies).toHaveLength(1);
+  });
+
+  test('an output decision leaves an unrelated question open while a normal follow-up supersedes it', async () => {
+    reviewChecksLeft = Infinity;
+    const decision = baseRow({
+      idempotencyKey: 'review-output:' + crypto.randomUUID(),
+      payload: { text: 'Changes requested', directFollowUp: true },
+    });
+    expect(await executeQueuedContinue(decision)).toBe('succeeded');
+    expect(capturedBodies).toHaveLength(1);
+    expect(questionClosures).toBe(0);
+    const followUp = baseRow({ commandId: 'next', payload: { text: 'Continue', directFollowUp: true } });
+    expect(await executeQueuedContinue(followUp)).toBe('succeeded');
+    expect(questionClosures).toBe(1);
+  });
+
+  test('a revision that changes while the box wakes skips the pending decision before the POST', async () => {
+    reviewChecksLeft = 1;
+    const decision = baseRow({
+      idempotencyKey: 'review-output:' + crypto.randomUUID(),
+      payload: { text: 'Changes requested', directFollowUp: true },
+    });
+    expect(await executeQueuedContinue(decision)).toBe('succeeded');
+    expect(capturedBodies).toHaveLength(0);
+    expect(succeededCalls[0]?.result).toEqual({ status: 'skipped', reason: 'stale_review' });
+    expect(questionClosures).toBe(0);
   });
 
   // Every Quick Queue row below is an owner's send (`mayStopAnyTurn`): only a

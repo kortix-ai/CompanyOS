@@ -12,6 +12,7 @@ import { auditRouter } from './audit';
 import { registerTokenRoutes } from './core/tokens';
 import { registerWorkspaceKeyRoutes } from './core/workspace-keys';
 import { registerDeviceRoutes } from './core/devices';
+import { registerAccountReviewInbox } from './core/review-inbox';
 import { registerAccountRoutes } from './core/accounts';
 import { registerMemberRoutes } from './core/members';
 import { registerTopUpRequestRoutes } from './core/top-up-requests';
@@ -46,6 +47,7 @@ registerDeviceRoutes();
 registerTokenRoutes();
 // Workspace settings › API keys: one list, keys that act as you, an agent or a bot.
 registerWorkspaceKeyRoutes();
+registerAccountReviewInbox();
 registerAccountRoutes();
 registerMemberRoutes();
 // A member out of credits asks the owners: /:accountId/top-up-requests.

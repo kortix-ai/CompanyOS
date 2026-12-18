@@ -572,6 +572,7 @@ export const KORTIX_SKILL_NAMES = [
   'kortix-onboarding',
   'kortix-payments',
   'kortix-program-agents',
+  'kortix-review',
   'kortix-slack',
   'kortix-slides',
   'kortix-system',

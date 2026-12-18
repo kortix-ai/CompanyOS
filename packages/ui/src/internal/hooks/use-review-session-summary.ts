@@ -1,5 +1,6 @@
 'use client';
 
+import { useAssignedReviews } from '../../workspace/review/hooks/use-assigned-reviews';
 import type { SessionsNeedingInputResponse } from '@kortix/sdk';
 import { useBotTaskCounts, useFeatureFlag, useReviewSummary, useSessionAsks, useSessionsNeedingInput } from '@kortix/sdk/react';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -36,20 +37,28 @@ export function useReviewSessionSummary(
   projectId: string,
   options?: { enabled?: boolean },
 ): ReviewSessionSummary {
+  const flag = useFeatureFlag(projectId, 'review_v2');
+  const { page } = useAssignedReviews(projectId, { enabled: flag.enabled && options?.enabled !== false });
   const { data } = useReviewSummary(projectId, {
-    enabled: options?.enabled,
+    enabled: !flag.enabled && !flag.isLoading && options?.enabled !== false,
     refetchInterval: 60_000,
   });
   return useMemo(
-    () =>
-      data
+    () => {
+      if (flag.enabled) return page ? {
+        totalNeedsYou: page.counts.needs_you,
+        needsYouBySession: page.counts.by_session ?? {},
+        segmentTotals: { waiting: page.counts.waiting, done: page.counts.done },
+      } : EMPTY_SUMMARY;
+      return data
         ? {
             totalNeedsYou: data.needs_you_total,
             needsYouBySession: data.needs_you_by_session,
             segmentTotals: data.segment_totals,
           }
-        : EMPTY_SUMMARY,
-    [data],
+        : EMPTY_SUMMARY;
+    },
+    [data, flag.enabled, page],
   );
 }
 
@@ -120,8 +129,9 @@ export function useIsNeedsInputPoller(projectId: string): boolean {
 export function useSessionNeedsYouCounts(projectId: string): Record<string, number> {
   const { needsYouBySession } = useReviewSessionSummary(projectId);
   const poller = useIsNeedsInputPoller(projectId);
-  const { data: needsInput } = useSessionsNeedingInput(projectId, { enabled: poller });
-  return useMemo(() => withNeedsInput(needsYouBySession, needsInput), [needsYouBySession, needsInput]);
+  const flag = useFeatureFlag(projectId, 'review_v2');
+  const { data: needsInput } = useSessionsNeedingInput(projectId, { enabled: poller && !flag.enabled && !flag.isLoading });
+  return useMemo(() => flag.enabled ? needsYouBySession : withNeedsInput(needsYouBySession, needsInput), [flag.enabled, needsYouBySession, needsInput]);
 }
 
 /**
@@ -165,8 +175,10 @@ export function reviewNeedsYouTotal(
  */
 export function useReviewNeedsYouCount(projectId: string): number {
   const reviewNeedsYou = useReviewSessionSummary(projectId, { enabled: !!projectId }).totalNeedsYou;
-  const asks = useSessionAsks(projectId, { enabled: !!projectId }).data?.asks;
+  const flag = useFeatureFlag(projectId, 'review_v2');
+  const legacy = !!projectId && !flag.isLoading && !flag.enabled;
+  const asks = useSessionAsks(projectId, { enabled: legacy }).data?.asks;
   const botOn = useFeatureFlag(projectId, 'kortix_v2_ux').enabled;
-  const readyTasks = useBotTaskCounts(projectId, { enabled: !!projectId && botOn }).data?.ready;
-  return reviewNeedsYouTotal(reviewNeedsYou, asks, botOn ? readyTasks : undefined);
+  const readyTasks = useBotTaskCounts(projectId, { enabled: legacy && botOn }).data?.ready;
+  return legacy ? reviewNeedsYouTotal(reviewNeedsYou, asks, botOn ? readyTasks : undefined) : reviewNeedsYou;
 }

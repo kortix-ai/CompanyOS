@@ -1,5 +1,5 @@
 /**
- * Review Center — per-project human-in-the-loop inbox. Maps to spec §11b (RV-1..10).
+ * Review Center — per-project human-in-the-loop inbox. Maps to spec §11b (RV-1..11).
  *
  * Scope: native items (output/decision/batch). We assert the read endpoints, the
  * submit + act + bulk validation surfaces, and the access boundaries — all against
@@ -11,6 +11,7 @@
  *
  * RV-9 and RV-10 cover the review v2 person actions (#13410): the workspace
  * review policy, and a person's risk level and reply on a real change request.
+ * RV-11 exercises versioned outputs behind the separate review_v2 flag.
  */
 import { assert } from '../core/expect';
 import { flow } from '../core/flow';
@@ -18,6 +19,7 @@ import { waitFor } from '../core/poll';
 import { assertDenial } from '../fixtures/agent-principals';
 import { createDatabaseSession } from '../fixtures/database-project';
 import { dbSsl } from '../fixtures/db-ssl';
+import { setFeatureAsOperator } from '../fixtures/feature-flags';
 
 const RANDOM_UUID = '00000000-0000-4000-a000-0000000000d1';
 
@@ -861,6 +863,208 @@ flow(
       await db.query('DELETE FROM kortix.session_lifecycle_commands WHERE session_id = $1', [sessionId]).catch(() => undefined);
       rmSync(work, { recursive: true, force: true });
       await db.end();
+    }
+  },
+);
+
+// This flow verifies the durable handoff to the origin. The local profile runs no sandbox.
+flow(
+  'RV-11',
+  {
+    domain: 'review',
+    requires: ['database'],
+    timeoutMs: 120_000,
+    routes: [
+      'PUT /v1/admin/api/projects/:id/features',
+      'GET /v1/workspaces/:projectId/review/inbox',
+      'GET /v1/accounts/:accountId/review/inbox',
+      'POST /v1/workspaces/:projectId/review/items',
+      'GET /v1/workspaces/:projectId/review/items/:reviewItemId',
+      'POST /v1/workspaces/:projectId/review/items/:reviewItemId/act',
+    ],
+  },
+  async (ctx) => {
+    if (ctx.env.target !== 'local') return;
+    const { execFileSync } = await import('node:child_process');
+    const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { Client: PgClient } = await import('pg');
+    const team = await ctx.fixtures.team();
+    const project = await team.project({ managedGit: true });
+    const member = await team.addMember('member');
+    await team.grantProjectRole(project.id, member.userId!, 'member');
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const ownerId = ctx.P.OWNER.userId!;
+    const params = { projectId: project.id };
+    const session = await createDatabaseSession(ctx.env, {
+      projectId: project.id, accountId: team.id, userId: ownerId, visibility: 'private',
+    });
+    ctx.track('session', session, params);
+    const db = new PgClient({ connectionString: ctx.env.databaseUrl!, ssl: dbSsl(ctx.env.databaseUrl) });
+    await db.connect();
+    const work = mkdtempSync(join(tmpdir(), 'ke2e-rv11-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: work, stdio: 'pipe' }).toString().trim();
+    const path = 'swatch.png';
+    const commit = (png: string) => {
+      writeFileSync(join(work, path), Buffer.from(png, 'base64'));
+      git('add', path);
+      git('-c', 'user.name=KE2E', '-c', 'user.email=ke2e@kortix.invalid', 'commit', '-qm', 'Update swatch');
+      return git('rev-parse', 'HEAD');
+    };
+    const projectInbox = '/v1/workspaces/:projectId/review/inbox';
+    const accountInbox = '/v1/accounts/:accountId/review/inbox';
+    const account = { accountId: team.id };
+    const items = '/v1/workspaces/:projectId/review/items';
+    const detail = `${items}/:reviewItemId`;
+    const query = { v: 2 };
+    const submit = (body: object) => owner.post(items, body, { params, query });
+    let itemId = '';
+    const at = () => ({ ...params, reviewItemId: itemId });
+    const act = (key: string, expected_revision: number, verdict: string, feedback?: string) =>
+      owner.post(`${detail}/act`, { key, expected_revision, verdict, feedback }, { params: at(), query });
+    const expectInboxes = async (status: 'needs_you' | 'waiting' | 'done', ref: string) => {
+      const filter = { status, kind: 'output', session_id: session };
+      for (const page of [
+        await owner.get(projectInbox, { params, query: filter }),
+        await owner.get(accountInbox, { params: account, query: filter }),
+      ]) {
+        page.status(200).body().has('$.counts.needs_you', Number(status === 'needs_you'))
+          .has('$.counts.waiting', Number(status === 'waiting')).has('$.counts.done', Number(status === 'done'))
+          .has('$.items[0].id', itemId).has('$.items[0].main_visual.ref', ref).has('$.items[0].status', status);
+        const { items, counts } = page.json<{
+          items: Record<string, unknown>[];
+          counts: { by_agent: Record<string, number>; by_session: Record<string, number> };
+        }>();
+        check('one summary without history', items.length === 1 && !('events' in items[0]) && !('parts' in items[0]), 1, items.length);
+        if (status === 'needs_you') {
+          check('one assigned item per agent and session', counts.by_agent.mykortix === 1 && counts.by_session[session] === 1, 1, counts);
+        }
+      }
+    };
+    try {
+      await db.query("UPDATE kortix.project_sessions SET agent_name = 'mykortix' WHERE session_id = $1", [session]);
+      const { rows } = await db.query('SELECT repo_url FROM kortix.projects WHERE project_id = $1', [project.id]);
+      git('clone', '-q', rows[0].repo_url, '.');
+      const black = commit('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==');
+      const white = commit('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWP4//8/AAX+Av5Y8msOAAAAAElFTkSuQmCC');
+      git('push', '-q', 'origin', `HEAD:refs/heads/session/${session}`);
+      const first = {
+        kind: 'output', subject_key: 'swatch', key: 'swatch-1', ask: 'Use the black swatch?',
+        origin_session_id: session, parts: [{ type: 'image', path, ref: black }], main_index: 0,
+      };
+      await ctx.step('The disabled project rejects reads and writes and contributes no account inbox', async () => {
+        (await owner.get(projectInbox, { params })).status(403);
+        (await submit(first)).status(403);
+        (await owner.get(accountInbox, { params: account })).status(404);
+        await setFeatureAsOperator(ctx, project.id, 'review_v2', true);
+      });
+      await ctx.step('Reject an invalid ask, a missing or nonvisual main part, and a mislabeled video', async () => {
+        (await submit({ ...first, ask: 'First line\nSecond line' })).status(400);
+        (await submit({ ...first, main_index: undefined })).status(400);
+        (await submit({ ...first, parts: [{ type: 'diff', base: black, head: white }] })).status(400);
+        (await submit({ ...first, parts: [{ type: 'video', path, ref: black }] })).status(422);
+      });
+      await ctx.step('Submit a pinned image once, then retry and check conflicting keys and subjects', async () => {
+        const created = (await submit(first)).status(201);
+        created.body().has('$.item.current_revision', 1).has('$.item.phase', 'human_review')
+          .has('$.item.reviewer_id', ownerId).has('$.item.main_visual.mime', 'image/png').has('$.receipt.revision', 1);
+        const { receipt } = created.json<{ receipt: { item_id: string; event_id: string } }>();
+        itemId = receipt.item_id;
+        (await submit(first)).status(201).body().has('$.receipt.event_id', receipt.event_id);
+        (await submit({ ...first, ask: 'Different content?' })).status(409);
+        (await submit({ ...first, key: 'other' })).status(409);
+        await expectInboxes('needs_you', black);
+      });
+      await ctx.step('A member cannot inspect the private item or learn its existence through either count', async () => {
+        const other = ctx.client.as(member);
+        (await other.get(detail, { params: at(), query })).status(404);
+        (await other.post(`${detail}/act`, { key: 'member', expected_revision: 1, verdict: 'approve' }, { params: at(), query })).status([403, 404]);
+        for (const page of [
+          await other.get(projectInbox, { params }),
+          await other.get(accountInbox, { params: account }),
+        ]) {
+          page.status(200).body().has('$.counts.needs_you', 0).has('$.counts.waiting', 0).has('$.counts.done', 0);
+          const result = page.json<{ items: unknown[] }>();
+          check('empty member inbox', result.items.length === 0, 0, result.items.length);
+        }
+        (await ctx.client.as(ctx.P.NONMEMBER).get(projectInbox, { params })).status([403, 404]);
+        (await ctx.client.as(ctx.P.ANON).get(projectInbox, { params })).status(401);
+      });
+      await ctx.step('A comment keeps review open. Requesting changes moves the item to Waiting once', async () => {
+        (await act('comment', 1, 'comment', 'Check the contrast.')).status(200).body().has('$.item.phase', 'human_review');
+        const change = () => act('changes', 1, 'changes', 'Use white.');
+        const sent = (await change()).status(200);
+        sent.body().has('$.item.phase', 'changes_requested');
+        const { receipt } = sent.json<{ receipt: { event_id: string } }>();
+        (await change()).status(200).body().has('$.receipt.event_id', receipt.event_id);
+        await expectInboxes('waiting', black);
+      });
+      await ctx.step('Resubmit the corrected image against v1. Preserve v1 and reject its stale approval', async () => {
+        const second = {
+          ...first, review_item_id: itemId, expected_revision: 1, key: 'swatch-2', ask: 'Use the white swatch?',
+          parts: [{ type: 'image', path, ref: white }],
+        };
+        (await submit(second)).status(201).body().has('$.receipt.item_id', itemId).has('$.receipt.revision', 2)
+          .has('$.item.main_visual.ref', white).has('$.item.ask', second.ask);
+        (await owner.get(detail, { params: at(), query: { ...query, revision: 1 } })).status(200).body()
+          .has('$.item.ask', first.ask).has('$.item.main_visual.ref', black).has('$.item.current_revision', 2);
+        (await act('stale', 1, 'approve')).status(409);
+        await expectInboxes('needs_you', white);
+      });
+      await ctx.step('Two concurrent approvals yield one receipt. Retrying the winner leaves one Done item', async () => {
+        const keys = ['approve-a', 'approve-b'];
+        const responses = await Promise.all(keys.map(key => act(key, 2, 'approve')));
+        const statuses = responses.map(r => r.statusCode).sort();
+        check('one success and one conflict', canonical(statuses) === '[200,409]', [200, 409], statuses);
+        const winner = responses.findIndex(r => r.statusCode === 200);
+        const result = responses[winner].json<{ receipt: { event_id: string } }>();
+        (await act(keys[winner], 2, 'approve')).status(200).body().has('$.receipt.event_id', result.receipt.event_id)
+          .has('$.item.phase', 'done').has('$.item.outcome', 'approved');
+        await expectInboxes('done', white);
+      });
+      await ctx.step('The timeline contains five events and exactly two callbacks scoped to the origin', async () => {
+        const { rows } = await db.query(`
+          SELECT e.revision, e.event_type, c.session_id, c.command_type, c.payload->>'text' AS message,
+            c.payload #>> '{overrides,agent}' AS agent, c.idempotency_key = 'review-output:' || e.id AS matches_event
+          FROM kortix.review_events e
+          LEFT JOIN kortix.session_lifecycle_commands c ON c.command_id::text = e.delivery_id
+            AND c.project_id = $2 AND c.account_id = $3
+          WHERE e.item_id = $1 ORDER BY e.revision, e.created_at, e.id`, [itemId, project.id, team.id]);
+        const events = rows.map(row => [row.revision, row.event_type]);
+        const wanted = [[1, 'submitted'], [1, 'comment'], [1, 'changes'], [2, 'submitted'], [2, 'approve']];
+        check('version history', canonical(events) === canonical(wanted), wanted, events);
+        const callbacks = rows.filter(row => row.session_id !== null);
+        const types = callbacks.map(row => row.event_type);
+        check('only changes and approval send a callback', canonical(types) === canonical(['changes', 'approve']), ['changes', 'approve'], types);
+        for (const row of callbacks) {
+          const decision = JSON.stringify({
+            review_item_id: itemId, revision: row.revision, verdict: row.event_type,
+            ...(row.event_type === 'changes' ? { feedback: 'Use white.' } : {}),
+          });
+          check('the callback delivers this decision to the origin session', row.session_id === session && row.agent === 'mykortix'
+            && row.command_type === 'continue_session' && row.matches_event && row.message.includes(decision), decision, row);
+        }
+      });
+      await ctx.step('A sessionless connector request follows the acting user. A call with no launcher needs a manager.', async () => {
+        await db.query(
+          `INSERT INTO kortix.connector_calls(project_id,account_id,acting_user_id,action_path,status)
+             VALUES ($1,$2,$3,'calendar.create','pending_approval'),($1,$2,NULL,'calendar.delete','pending_approval')`,
+          [project.id, team.id, ownerId],
+        );
+        const filter = { kind: 'connector', status: 'needs_you' };
+        (await owner.get(projectInbox, { params, query: filter })).status(200).body().has('$.counts.needs_you', 2);
+        (await owner.get(accountInbox, { params: account, query: filter })).status(200).body().has('$.counts.needs_you', 2);
+        (await ctx.client.as(member).get(projectInbox, { params, query: filter })).status(200).body().has('$.counts.needs_you', 0);
+      });
+      await ctx.step('Disabling the flag hides the private history and its account count', async () => {
+        await setFeatureAsOperator(ctx, project.id, 'review_v2', false);
+        (await owner.get(detail, { params: at(), query })).status(403);
+        (await owner.get(accountInbox, { params: account })).status(404);
+      });
+    } finally {
+      await db.end();
+      rmSync(work, { force: true, recursive: true });
     }
   },
 );

@@ -211,6 +211,13 @@ export function bindProjectOperationsReview(projectId: string) {
 
     /** Review Center — the per-project human-in-the-loop inbox (change requests, tool approvals, agent outputs/decisions). */
     review: {
+      /** The assigned inbox for workspaces with review_v2 enabled. */
+      inbox: (query?: P.ReviewInboxQuery) => P.listReviewInbox(projectId, query),
+      v2: {
+        get: (id: string, revision?: number) => P.getReviewInboxItem(projectId, id, revision),
+        submit: (input: P.ReviewInboxSubmission) => P.submitReviewInboxItem(projectId, input),
+        act: (id: string, input: P.ReviewInboxAction) => P.actReviewInboxItem(projectId, id, input),
+      },
       recoverChangeRequest: (...args: DropFirst<Parameters<typeof P.recoverChangeRequest>>) =>
         P.recoverChangeRequest(projectId, ...args),
       /** One page of the inbox. Walk the rest with `next_cursor` → `cursor`. */

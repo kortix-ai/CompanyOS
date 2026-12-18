@@ -328,6 +328,8 @@ flow(
     };
     const idOf = (created: Awaited<ReturnType<typeof open>>) => created.change_request ?? { cr_id: created.cr_id!, number: created.number! };
     try {
+      await setFeatureAsOperator(ctx, project.id, "review_v2", true);
+      const tip = (ref: string) => execFileSync("git", ["rev-parse", ref], { cwd: work, encoding: "utf8" }).trim();
       let stackedLow = { cr_id: "", number: 0 };
       let stackedTop = { cr_id: "", number: 0 };
       let unrelated = { cr_id: "", number: 0 };
@@ -356,10 +358,23 @@ flow(
         unrelated = idOf(await open("ke2e-cr14-c"));
       });
 
+      await ctx.step("Review refuses missing or outdated merge pins before landing a change", async () => {
+        const merge = (pins: Record<string, string>) => owner.post(
+          "/v1/workspaces/:projectId/change-requests/:crId/merge",
+          { max_risk: "low", ...pins },
+          { params: { ...params, crId: stackedTop.cr_id } },
+        );
+        (await merge({})).status(400).body().has("$.code", "CR_REVIEW_PINS_REQUIRED");
+        (await merge({ expected_base_sha: tip("ke2e-cr14-a"), expected_head_sha: tip("ke2e-cr14-b") }))
+          .status(409).body().has("$.code", "CR_REVIEW_REQUIRED");
+        (await merge({ expected_base_sha: tip("ke2e-cr14-a~1"), expected_head_sha: tip("ke2e-cr14-a") }))
+          .status(409).body().has("$.code", "CR_HEAD_MOVED");
+      });
+
       await ctx.step("merging b names a's request in also_merged; a reads merged, c stays open", async () => {
         const merged = await owner.post(
           "/v1/workspaces/:projectId/change-requests/:crId/merge",
-          {},
+          { max_risk: "low", expected_head_sha: tip("ke2e-cr14-b"), expected_base_sha: tip("ke2e-cr14-a~1") },
           { params: { ...params, crId: stackedTop.cr_id } },
         );
         merged.status(200).body().has("$.change_request.status", "merged");
@@ -375,6 +390,14 @@ flow(
           .has("$.change_request.status", "merged")
           .has("$.change_request.merge_commit_sha", result.merge.merge_commit_sha);
         (await read(unrelated.cr_id)).status(200).body().has("$.change_request.status", "open");
+        const mergeNext = (base: string) => owner.post(
+          "/v1/workspaces/:projectId/change-requests/:crId/merge",
+          { max_risk: "low", expected_head_sha: tip("ke2e-cr14-c"), expected_base_sha: base },
+          { params: { ...params, crId: unrelated.cr_id } },
+        );
+        (await mergeNext(tip("ke2e-cr14-a~1"))).status(409).body().has("$.code", "CR_REVIEW_REQUIRED");
+        (await read(unrelated.cr_id)).status(200).body().has("$.change_request.status", "open");
+        (await mergeNext(result.merge.merge_commit_sha)).status(200).body().has("$.change_request.status", "merged");
       });
     } finally {
       rmSync(work, { recursive: true, force: true });

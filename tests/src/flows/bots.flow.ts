@@ -679,3 +679,50 @@ flow('BOT-4', flowMeta('spaces', ['POST /v1/webhooks/imessage'], { timeoutMs: 90
     await world.close();
   }
 });
+
+flow('BOT-5', flowMeta('spaces', [
+  'GET /v1/projects/:projectId/bots/:botId',
+  'PATCH /v1/projects/:projectId/bots/:botId',
+  'PATCH /v1/projects/:projectId/features',
+], { timeoutMs: 60_000 }), async (ctx) => {
+  const { team, project, world } = await openWorld(ctx, { features: ['kortix_v2_ux'] });
+  const params = { projectId: project.id, botId: 'ledger' };
+  const override = { workflows: { weekly: { mode: 'agent', require_human: true, instructions: 'Check totals.' } } };
+  try {
+    await world.writeManifest(MANIFEST, 'ke2e: output review policy');
+    await waitFor(() => world.owner.get(BOT, { params }), { until: r => r.statusCode === 200, intervalMs: 500, timeoutMs: 20_000 });
+    await ctx.step('a disabled review policy cannot be written', async () => {
+      (await world.owner.patch(BOT, { review_policy: override }, { params }))
+        .status(403).body().has('$.feature', 'review_v2');
+    });
+    await world.setFeature('review_v2', true);
+    await ctx.step('an independent reviewer is required and a workflow override leaves the default unset', async () => {
+      for (const reviewer of ['ledger', 'no-such-reviewer']) {
+        (await world.owner.patch(BOT, { review_policy: { mode: 'agent', reviewer } }, { params }))
+          .status(400).body().has('$.code', 'bot_invalid');
+      }
+      (await world.owner.patch(BOT, { review_policy: override }, { params }))
+        .status(200).body().schema(BotSchema).has('$.review_policy', override);
+      (await world.owner.get(BOT, { params })).status(200).body().has('$.review_policy', override);
+    });
+    await ctx.step('a person with only use rights cannot read or change the policy', async () => {
+      const member = await team.addMember('member');
+      await team.grantProjectRole(project.id, member.userId!, 'member');
+      await world.grantRun('ledger', member);
+      const client = ctx.client.as(member);
+      const response = await waitFor(() => client.get(BOT, { params }), { until: r => r.statusCode === 200, intervalMs: 500, timeoutMs: 15_000 });
+      response.body().has('$.access.configure', false);
+      if ('review_policy' in response.json<Bot>()) throw new Error('Policy visible without configure rights');
+      (await client.patch(BOT, { review_policy: { mode: 'automatic' } }, { params }))
+        .status(403).body().has('$.code', 'bot_forbidden');
+    });
+    await world.setFeature('review_v2', false);
+    await ctx.step('turning off review hides the saved policy', async () => {
+      const response = await world.owner.get(BOT, { params });
+      response.status(200).body().schema(BotSchema);
+      if ('review_policy' in response.json<Bot>()) throw new Error('Policy visible with Review disabled');
+    });
+  } finally {
+    await world.close();
+  }
+});

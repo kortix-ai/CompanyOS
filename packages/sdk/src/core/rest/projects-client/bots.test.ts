@@ -741,3 +741,25 @@ describe('sendBotMessage (a person message to the chat)', () => {
   });
 });
 
+
+test('agent review defaults and workflow overrides travel together', async () => {
+  const calls: Call[] = [];
+  const review_policy = {
+    mode: 'human',
+    workflows: { digest: { mode: 'agent', reviewer: 'editor', require_human: true, instructions: 'Check the date.' } },
+  } as const;
+  serve({ 'PATCH /workspaces/p1/bots/b1': { status: 200, body: { ...BOT, review_policy } } }, calls);
+  const agent = await updateBot('p1', 'b1', { review_policy });
+  expect(agent.review_policy).toEqual(review_policy);
+  expect(agent.review_policy?.workflows?.digest?.require_human).toBe(true);
+  expect(calls[0]?.body).toEqual({ review_policy });
+});
+
+test('a workflow override can leave the default merge policy untouched', async () => {
+  const calls: Call[] = [];
+  const review_policy = { workflows: { digest: { mode: 'human' } } } as const;
+  serve({ 'PATCH /workspaces/p1/bots/b1': { status: 200, body: { ...BOT, review_policy } } }, calls);
+  const agent = await updateBot('p1', 'b1', { review_policy });
+  expect(agent.review_policy?.mode).toBeUndefined();
+  expect(calls[0]?.body).toEqual({ review_policy });
+});

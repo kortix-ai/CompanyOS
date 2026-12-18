@@ -106,6 +106,13 @@ function startServer(): string {
         );
       }
 
+      if (url.pathname === `${base}/review/inbox`) {
+        return Response.json({ items: [], counts: { needs_you: 0, waiting: 0, done: 0 }, next_cursor: null });
+      }
+      if (url.searchParams.get('v') === '2') {
+        return Response.json({ item: { id: 'one', ask: 'Check the caption', status: 'waiting', current_revision: 2, main_visual: { type: 'image', path: 'title.png' } }, receipt: { revision: 2 } });
+      }
+
       if (paged && url.pathname === `${base}/review/items` && req.method === 'GET') {
         const second = url.searchParams.get('cursor') === 'c2';
         return Response.json({
@@ -181,7 +188,7 @@ async function runCli(args: string[], configFile?: string, ambient: Record<strin
     KORTIX_DISABLE_SANDBOX_ENV_FILE: '1',
     KORTIX_CONFIG_FILE: configFile,
   };
-  for (const key of ['KORTIX_API_URL', 'KORTIX_CLI_TOKEN', 'KORTIX_FRONTEND_URL', 'KORTIX_PROJECT_ID', 'KORTIX_TOKEN', 'KORTIX_SESSION_ID', 'BASH_ENV']) {
+  for (const key of ['KORTIX_API_URL', 'KORTIX_CLI_TOKEN', 'KORTIX_FRONTEND_URL', 'KORTIX_PROJECT_ID', 'KORTIX_TOKEN', 'KORTIX_SESSION_ID', 'KORTIX_WORKSPACE_ID', 'KORTIX_FEATURE_FLAGS', 'BASH_ENV']) {
     delete env[key];
   }
   Object.assign(env, ambient);
@@ -235,6 +242,171 @@ describe('kortix review', () => {
     const r = await runCli([]);
     expect(r.code).toBe(2);
     expect(r.stdout).toContain('Usage: kortix review');
+  });
+
+  test('v2 submits the ordered evidence and explicitly pins the version being replaced', async () => {
+    const config = writeConfig(startServer());
+    const head = 'a'.repeat(40);
+    const base = 'b'.repeat(40);
+    const id = crypto.randomUUID();
+    const r = await runCli(
+      [
+        'submit',
+        '--v2',
+        '--ask',
+        'Check the caption',
+        '--subject',
+        'launch',
+        '--key',
+        'launch-v2',
+        '--diff',
+        `${base}..${head}`,
+        '--video',
+        `cut.mp4@${head}`,
+        '--image',
+        `image@2x.png@${head}`,
+        '--capture',
+        `app.png@${head}`,
+        '--artifact',
+        id,
+        '--reviewer-agent',
+        'kortix-reviewer',
+        '--require-human',
+        '--item',
+        id,
+        '--revision',
+        '1',
+        '--workspace',
+        PROJECT,
+        '--json',
+      ],
+      config,
+      { KORTIX_FEATURE_FLAGS: 'review_v2', KORTIX_SESSION_ID: 'origin' },
+    );
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout).receipt.revision).toBe(2);
+    expect(calls).toEqual([
+      {
+        method: 'POST',
+        path: `/v1/workspaces/${PROJECT}/review/items?v=2`,
+        body: {
+          kind: 'output',
+          key: 'launch-v2',
+          subject_key: 'launch',
+          ask: 'Check the caption',
+          reviewer_agent: 'kortix-reviewer',
+          require_human: true,
+          origin_session_id: 'origin',
+          review_item_id: id,
+          expected_revision: 1,
+          main_index: 1,
+          parts: [
+            { type: 'diff', base, head },
+            { type: 'video', path: 'cut.mp4', ref: head },
+            { type: 'image', path: 'image@2x.png', ref: head },
+            { type: 'capture', path: 'app.png', ref: head },
+            { type: 'kortix_doc', artifact_id: id },
+          ],
+        },
+      },
+    ]);
+  });
+
+  test('the CLI entry point routes an initial output to v2 and prints a readable receipt', async () => {
+    entry = join(CLI_ROOT, 'src', 'index.ts');
+    const config = writeConfig(startServer());
+    const ref = 'c'.repeat(40);
+    const result = await runCli(
+      [
+        '--workspace',
+        PROJECT,
+        'review',
+        'submit',
+        '--v2',
+        '--session',
+        'origin',
+        '--key',
+        'draft-v1',
+        '--ask',
+        'Check the caption',
+        '--subject',
+        'draft',
+        '--image',
+        `title.png@${ref}`,
+      ],
+      config,
+      { KORTIX_FEATURE_FLAGS: 'review_v2' },
+    );
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('Check the caption  title.png');
+    expect(calls).toEqual([
+      {
+        method: 'POST',
+        path: `/v1/workspaces/${PROJECT}/review/items?v=2`,
+        body: {
+          kind: 'output',
+          key: 'draft-v1',
+          subject_key: 'draft',
+          ask: 'Check the caption',
+          origin_session_id: 'origin',
+          main_index: 0,
+          parts: [{ type: 'image', path: 'title.png', ref }],
+        },
+      },
+    ]);
+  });
+
+  test('v2 reads a page, inspects a version and reports changes against that version', async () => {
+    const config = writeConfig(startServer());
+    const id = crypto.randomUUID();
+    const invoke = (args: string[]) =>
+      runCli([...args, '--v2', '--workspace', PROJECT, '--json'], config, { KORTIX_FEATURE_FLAGS: 'review_v2' });
+    expect((await invoke(['list', '--status', 'needs_you'])).code).toBe(0);
+    expect((await invoke(['show', id, '--revision', '2'])).code).toBe(0);
+    expect(
+      (await invoke(['act', id, 'changes', '--message', 'Fix the date', '--key', 'revise', '--revision', '2'])).code,
+    ).toBe(0);
+    const base = `/v1/workspaces/${PROJECT}/review`;
+    expect(calls.map((c) => c.path)).toEqual([
+      `${base}/inbox?status=needs_you`,
+      `${base}/items/${id}?v=2&revision=2`,
+      `${base}/items/${id}/act?v=2`,
+    ]);
+    expect(calls[2]!.body).toEqual({
+      key: 'revise',
+      expected_revision: 2,
+      verdict: 'changes',
+      feedback: 'Fix the date',
+    });
+  });
+
+  test('v2 refuses missing evidence, unpinned approvals and disabled boxes without a legacy fallback', async () => {
+    const config = writeConfig(startServer());
+    const enabled = { KORTIX_FEATURE_FLAGS: 'review_v2' };
+    const submit = [
+      'submit',
+      '--v2',
+      '--workspace',
+      PROJECT,
+      '--ask',
+      'Check',
+      '--key',
+      'draft-1',
+      '--subject',
+      'draft',
+    ];
+    expect((await runCli(['act', 'one', 'approve', '--key', 'k', '--workspace', PROJECT], config, enabled)).code).toBe(
+      2,
+    );
+    expect((await runCli([...submit, '--artifact', crypto.randomUUID()], config, enabled)).code).toBe(2);
+    expect((await runCli([...submit, '--image', 'cut.png@main'], config, enabled)).code).toBe(2);
+    expect(
+      (await runCli(['act', 'one', 'approve', '--key', 'k', '--v2', '--workspace', PROJECT], config, enabled)).code,
+    ).toBe(2);
+    expect(
+      (await runCli(['list', '--v2', '--workspace', PROJECT], config, { KORTIX_FEATURE_FLAGS: '' })).code,
+    ).not.toBe(0);
+    expect(calls).toEqual([]);
   });
 
   test('ls sends segment + kind as query params and prints a row per item', async () => {

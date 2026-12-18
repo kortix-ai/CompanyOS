@@ -41,11 +41,27 @@ import {
 } from '../review-items';
 import { workspaceIdParam } from '../../shared/route-params';
 
+import { reviewResponse, reviewScope } from '../lib/review-v2-http';
+import { reviewDetail, reviewInbox } from '../review-v2-inbox';
+import { actOnOutput, submitOutput } from '../review-v2';
+
 const KINDS = ['change', 'approval', 'output', 'decision', 'batch'] as const;
 const RISKS = ['none', 'low', 'medium', 'high'] as const;
 const SEGMENTS = ['needs_you', 'waiting', 'done'] as const;
 
 export function registerReviewItemsRoutes(): void {
+  projectsApp.openapi(createRoute({
+    method: 'get', path: '/{workspaceId}/review/inbox', operationId: 'review.inbox',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_REVIEW_READ, 'x-kortix-exposure': 'agent',
+    tags: ['review'], summary: 'Read decisions and counts from the project inbox', ...auth,
+    request: { params: z.object({ workspaceId: z.string() }) },
+    responses: { 200: json(AnyObject, 'Inbox page'), ...errors(400,403,404) },
+  }), async c => {
+    const loaded = await loadProjectForUser(c, workspaceIdParam(c), 'read');
+    if (!loaded) return c.json({ error: 'Not found' }, 404);
+    return c.json(await reviewResponse(async () => reviewInbox([await reviewScope(c, loaded)], c.req.query())), 200);
+  });
+
   // GET /v1/projects/:projectId/review/summary
   projectsApp.openapi(
     createRoute({
@@ -204,7 +220,7 @@ export function registerReviewItemsRoutes(): void {
         params: z.object({ workspaceId: z.string(), reviewItemId: z.string() }),
       },
       responses: {
-        200: json(z.object({ review_item: AnyObject }), 'Review item'),
+        200: json(z.union([z.object({ review_item: AnyObject }), z.object({ item: AnyObject })]), 'Review item'),
         ...errors(400, 403, 404),
       },
     }),
@@ -220,6 +236,12 @@ export function registerReviewItemsRoutes(): void {
         PROJECT_ACTIONS.PROJECT_REVIEW_READ,
       );
 
+      if (c.req.query('v') === '2') {
+        const revision = c.req.query('revision');
+        const item = await reviewResponse(async () => reviewDetail(await reviewScope(c, loaded),
+          c.req.param('reviewItemId'), revision === undefined ? undefined : Number(revision)));
+        return c.json({ item }, 200);
+      }
       // A native id, `cr:<cr_id>` or a `call:<execution_id>`, in the list's
       // shape: a link to an item does not depend on its page. A connector call
       // reads pending, expired, or decided (approved / denied, with next_step).
@@ -277,6 +299,9 @@ export function registerReviewItemsRoutes(): void {
         PROJECT_ACTIONS.PROJECT_REVIEW_SUBMIT,
       );
 
+      if (c.req.query('v') === '2') {
+        return c.json(await reviewResponse(async () => submitOutput(await reviewScope(c, loaded), body)), 201);
+      }
       const kind = normalizeString(body.kind);
       if (!isSubmittableKind(kind)) {
         return c.json({ error: 'kind must be one of output, decision, batch' }, 400);
@@ -369,6 +394,9 @@ export function registerReviewItemsRoutes(): void {
         PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
       );
 
+      if (c.req.query('v') === '2') {
+        return c.json(await reviewResponse(async () => actOnOutput(await reviewScope(c, loaded), reviewItemId, body)), 200);
+      }
       const verdict = normalizeString(body.verdict);
       if (!isReviewVerdict(verdict)) {
         return c.json(

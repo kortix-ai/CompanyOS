@@ -1,7 +1,9 @@
 'use client';
 
+import { AssignedLinks } from '../review/assigned-links';
+import { useReviewFeed } from '../review/hooks/use-assigned-reviews';
 import type { Bot, BotRun } from '@kortix/sdk';
-import { useAllBotRuns, useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
+import { useAllBotRuns, useBots, useFeatureFlag } from '@kortix/sdk/react';
 import { PlusIcon } from '@phosphor-icons/react';
 import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 
@@ -329,7 +331,7 @@ const NEEDS_YOU_ROWS = 5;
 function BotsNeedsYou({ projectId, bots }: { projectId: string; bots: Bot[] }) {
   const tText = useTranslations('hardcodedUi.i18nComplete');
   const locale = useLocale();
-  const feed = useNeedsYou(projectId);
+  const feed = useReviewFeed(projectId);
   const [expanded, setExpanded] = useState(false);
   const names = useMemo(() => new Map(bots.map((bot) => [bot.bot_id, bot.name])), [bots]);
   const items = feed.data?.items ?? [];
@@ -339,11 +341,11 @@ function BotsNeedsYou({ projectId, bots }: { projectId: string; bots: Bot[] }) {
     <section className="mt-12">
       <h2 className="text-muted-foreground flex items-center gap-1.5 text-sm font-normal">
         {tText.raw('text74b6abdf5969')}
-        <CountBadge count={items.length} />
+        <CountBadge count={feed.assigned?.counts.needs_you ?? items.length} />
       </h2>
       {/* `-mx-2`: the row's hover fill bleeds, so its mark sits on the grid's left edge. */}
       <ul className="-mx-2 mt-2 flex flex-col gap-px">
-        {shown.map((item) => {
+        {feed.assigned ? <AssignedLinks feed={feed} limit={expanded ? undefined : NEEDS_YOU_ROWS} /> : shown.map((item) => {
           const href = needsYouHref(projectId, item);
           const from = (item.bot_id ? names.get(item.bot_id) : null) ?? item.agent_name;
           const body = (

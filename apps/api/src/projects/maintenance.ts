@@ -17,6 +17,7 @@ import { type GitBackedProject, deleteRemoteSessionBranch } from './git';
 import { retireMonitorBoxes } from './lib/monitor-retire';
 import { SESSION_PUSHED_TIP_KEY } from './lib/session-foreign-push';
 import { purgeFiredAppRuns } from './lib/app-runs';
+import { expireReviewInboxItems } from './review-inbox-expiry';
 import { SESSION_DELETE_ROWS_DAYS } from './session-log-purge';
 import { purgeExpiredTriggerRuns } from './trigger-execution-store';
 import { settleTriggerRunsFromTurns } from './lib/trigger-run-outcome';
@@ -511,6 +512,7 @@ function runMaintenanceSweeps() {
     // A `provisioning` row whose restart/recovery owner is gone is converged
     // to the provider's state; nothing else ever acts on such a row.
     stuckProvisioning: () => sweepOrEmpty(() => convergeStuckProvisioningRuntimes(), '[project-maintenance] stuck-provisioning converge failed:', () => ({ examined: 0, activated: 0, parked: 0, lost: 0, archived: 0, errors: 1 })),
+    reviewsExpired: () => sweepOrEmpty(expireReviewInboxItems, '[project-maintenance] review expiry failed:', () => 0),
     // Trigger run history (KRTX-1743): non-cron runs 30 days, rejected runs 7.
     triggerRunsPurged: () => purgeExpiredTriggerRuns().catch((err) => {
       logger.warn('[project-maintenance] trigger-run retention failed', { error: err instanceof Error ? err.message : String(err) });
@@ -558,6 +560,7 @@ function logMaintenanceCycle(
     monitorEventsPurged,
     archivedRemovals,
     stuckProvisioning,
+    reviewsExpired,
     triggerRunsPurged,
     triggerRunsSettled,
     idleVolumeRetires,
@@ -605,6 +608,7 @@ function logMaintenanceCycle(
       archivedRemovals.failed ||
       stuckProvisioning.examined ||
       stuckProvisioning.errors ||
+      reviewsExpired ||
       triggerRunsPurged ||
       triggerRunsSettled ||
       idleVolumeRetires.retired ||
@@ -632,6 +636,7 @@ function logMaintenanceCycle(
       monitorEventsPurged,
       archivedRemovals,
       stuckProvisioning,
+      reviewsExpired,
       triggerRunsPurged,
       triggerRunsSettled,
       idleVolumeRetires,

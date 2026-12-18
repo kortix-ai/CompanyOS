@@ -353,7 +353,7 @@ function registerBotWriteRoutes(): void {
       description:
         'Needs `configure` (the Personal Bot owner, or `project.agent.write`). `name`, `description`, `instructions`, `model` and `color` change the ' +
         "agent's kortix.yaml block; `visibility` changes its grants (`workspace` needs `project.agent.write`); `drive_enabled` and `capabilities` " +
-        'change its profile. My Kortix takes only `drive_enabled` and `capabilities`. Flag `kortix_v2_ux`.',
+        'change its profile. My Kortix takes `review_policy` and `capabilities`. Flag `kortix_v2_ux`.',
       ...auth,
       request: { params: botParams, body: { content: { 'application/json': { schema: lenientBody(BotUpdateInputSchema.shape) } } } },
       responses: { 200: json(BotSchema, 'The Bot'), ...BOT_ERRORS, ...errors(409) },
@@ -361,6 +361,11 @@ function registerBotWriteRoutes(): void {
     handler(async (c, scope) => {
       const body = await parseBody(c, BotUpdateInputSchema);
       if (body instanceof Response) return body;
+      if (body.review_policy) {
+        const gate = requireFeatureFlag(c, scope.project.metadata, 'review_v2');
+        if (gate) return gate;
+        if (!scope.person) return c.json({ error: 'Only a person may configure review.', code: 'bot_forbidden' }, 403);
+      }
       return c.json(await bots.updateAgentBot(scope.project, scope.actor, param(c, 'botId'), body), 200);
     }),
   );

@@ -1,7 +1,7 @@
 'use client';
 
-import { useNeedsYou } from '@kortix/sdk/react';
-
+import { AssignedLinks } from '../review/assigned-links';
+import { useReviewFeed } from '../review/hooks/use-assigned-reviews';
 import { useLocale, useTranslations } from '../../i18n';
 import { relativeTime } from '../../internal/lib/relative-time';
 import { ErrorState } from '../../primitives/error-state';
@@ -19,7 +19,7 @@ const ROW = 'flex min-w-0 flex-col gap-0.5 rounded-lg px-2 py-2';
 export function BotNeedsYouList({ projectId, botId }: { projectId: string; botId: string }) {
   const t = useTranslations('botPage.inbox');
   const locale = useLocale();
-  const feed = useNeedsYou(projectId, { bot: botId });
+  const feed = useReviewFeed(projectId, { bot: botId });
   const items = (feed.data?.items ?? []).filter((item) => item.bot_id === botId);
 
   if (feed.isLoading) {
@@ -36,6 +36,8 @@ export function BotNeedsYouList({ projectId, botId }: { projectId: string; botId
   }
   if (feed.isError && items.length === 0) return <ErrorState size="sm" title={t('loadFailed')} />;
   if (items.length === 0) return <p className="text-muted-foreground px-4 py-2 text-sm">{t('emptyTitle')}</p>;
+
+  if (feed.assigned) return <ul className="flex flex-col gap-px px-2 pb-4"><AssignedLinks feed={feed} /></ul>;
 
   return (
     <ul className="flex flex-col gap-px px-2 pb-4">

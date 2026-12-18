@@ -1,3 +1,5 @@
+import { boxFeatureFlags } from '../feature-flags.ts';
+import { REVIEW_INBOX_HELP, runReviewInbox } from './review-inbox.ts';
 import { splitHelp } from '../command-argv.ts';
 import {
   emitJson,
@@ -136,8 +138,12 @@ Examples:
 `;
 
 export async function runReview(argv: string[]): Promise<number> {
-  const helpCode = splitHelp(argv, HELP);
+  if (argv.includes('--v2')) return runReviewInbox(argv);
+  const helpCode = splitHelp(argv, boxFeatureFlags()?.has('review_v2') ? HELP + REVIEW_INBOX_HELP : HELP);
   if (helpCode !== null) return helpCode;
+  if (argv.some(arg => /^--(?:key|item|ask|subject|reviewer-id|reviewer-agent|require-human|image|video|capture|diff|artifact)(?:=|$)/.test(arg))) {
+    return fail('Use --v2 with versioned review options.');
+  }
 
   const sub = argv[0];
   const rest = argv.slice(1);

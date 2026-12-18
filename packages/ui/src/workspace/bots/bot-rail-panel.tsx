@@ -1,7 +1,9 @@
 'use client';
 
+import { AssignedLinks } from '../review/assigned-links';
+import { useReviewFeed } from '../review/hooks/use-assigned-reviews';
 import type { Bot } from '@kortix/sdk';
-import { useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
+import { useBots, useFeatureFlag } from '@kortix/sdk/react';
 import {
   ArrowsDownUpIcon,
   CheckCircleIcon,
@@ -356,7 +358,7 @@ function SectionHeading({ children, count, open, onToggle }: { children: ReactNo
  */
 function NeedsYouSection({ projectId, botId }: { projectId: string; botId: string | null }) {
   const tText = useTranslations('hardcodedUi.i18nComplete');
-  const feed = useNeedsYou(projectId, botId ? { bot: botId } : undefined);
+  const feed = useReviewFeed(projectId, botId ? { bot: botId } : undefined);
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState(true);
   const items = (feed.data?.items ?? []).filter((item) => !botId || item.bot_id === botId);
@@ -367,11 +369,11 @@ function NeedsYouSection({ projectId, botId }: { projectId: string; botId: strin
       {/* A rule between the Agents and what waits, from one edge of the panel to the other. */}
       <div role="separator" className="border-border -mx-2 border-t" />
       <section>
-      <SectionHeading count={items.length} open={open} onToggle={() => setOpen((value) => !value)}>
+      <SectionHeading count={feed.assigned?.counts.needs_you ?? items.length} open={open} onToggle={() => setOpen((value) => !value)}>
         {tText.raw('text74b6abdf5969')}
       </SectionHeading>
       <SidebarMenu className={cn('gap-px', !open && 'hidden')}>
-        {shown.map((item) => {
+        {feed.assigned ? <AssignedLinks feed={feed} limit={expanded ? undefined : SECTION_ROWS} /> : shown.map((item) => {
           const href = needsYouHref(projectId, item);
           const body = (
             <>

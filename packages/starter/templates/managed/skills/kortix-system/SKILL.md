@@ -97,6 +97,15 @@ A change request (CR) is the only way to the default branch. Do every step:
 - Never commit a key or token: a merge that adds one gets `409 CR_SECRET_DETECTED` (file:line). Store it (`<credentials>`), rewrite the branch, force-push.
   For people: https://kortix.com/docs/developers#change-requests
 </change-requests>
+<review>
+## Request a decision
+When the live skill list includes `kortix-review`, open it to submit an output.
+Ask one question about one version. Include the main image, video or capture.
+For missing information use the question tool. For a permission, connector call
+or change request, keep its original approval step. Never submit a second copy.
+The decision returns to this session. Only the accepted version is approved.
+Keep independent work moving. Resubmit corrections with the same review ID.
+</review>
 <cli>
 ## The `kortix` CLI in the sandbox
 `kortix` is on `$PATH` and signed in: `$KORTIX_TOKEN` is this session's workspace-scoped token, `$KORTIX_API_URL` its API.

@@ -1,5 +1,6 @@
 'use client';
 
+import { useReviewFeed } from '../review/hooks/use-assigned-reviews';
 import {
   ApiError,
   uploadDriveFile,
@@ -16,7 +17,6 @@ import {
   useBotMessages,
   useBotRuns,
   useFeatureFlag,
-  useNeedsYou,
   useSendBotMessage,
   useSession,
   type BotMessageDraft,
@@ -665,7 +665,7 @@ function newestAgentKey(messages: readonly BotMessage[]): string | null {
  * a session that is no worker here) waits on its own page (`elsewhere`).
  */
 function useThreadAsks(projectId: string, botId: string, workers: BotChat['workers']) {
-  const items = useNeedsYou(projectId, { bot: botId }).data?.items;
+  const items = useReviewFeed(projectId, { bot: botId }).data?.items;
   return useMemo(() => {
     const rootBySession = new Map((workers ?? []).map((worker) => [worker.session_id, worker.thread_root_id]));
     const byRoot = new Map<string, string>();

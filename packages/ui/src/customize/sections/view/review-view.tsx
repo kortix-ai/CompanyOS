@@ -2,7 +2,9 @@
 
 import { ProjectFilesProvider } from '../../../files/project';
 import { ReviewCenterConnected } from './review-center-connected';
-import { useProjectName } from '@kortix/sdk/react';
+import { AssignedInbox } from '../../../workspace/review/assigned-inbox';
+import { ReviewPageSkeleton } from '../../../workspace/review/review-skeleton';
+import { useFeatureFlag, useProjectName } from '@kortix/sdk/react';
 
 /**
  * The Review Center inbox — the per-project human-in-the-loop inbox wired
@@ -17,10 +19,15 @@ export function ReviewView({ projectId }: { projectId: string }) {
   // request for data the parent already holds.
   const projectName = useProjectName(projectId) ?? '';
 
+  const flag = useFeatureFlag(projectId, 'review_v2');
+  if (flag.isLoading) return <ReviewPageSkeleton />;
+
   return (
     <div className="bg-background flex h-full min-h-0 flex-col">
       <ProjectFilesProvider value={{ projectId, ref: '', defaultBranch: '' }}>
-        <ReviewCenterConnected projectName={projectName} />
+        {flag.enabled
+          ? <AssignedInbox key={projectId} projectId={projectId} projectName={projectName} />
+          : <ReviewCenterConnected projectName={projectName} />}
       </ProjectFilesProvider>
     </div>
   );

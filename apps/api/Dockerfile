@@ -240,6 +240,7 @@ ENV KORTIX_COMMIT=${KORTIX_COMMIT}
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     docker.io \
+    ffmpeg \
     git \
     openssh-client \
     tini && \

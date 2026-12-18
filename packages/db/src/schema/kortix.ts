@@ -7772,6 +7772,106 @@ export const changeRequestsRelations = relations(changeRequests, ({ one }) => ({
 // requests and connector/tunnel approvals are folded in by adapters in a later
 // pass — they keep their own source-of-truth tables.)
 
+// V2 stores the decision envelope separately from its immutable evidence.
+// Only the API database role accesses these rows. Source gates retain their own authority.
+export const reviewInboxItems = kortixSchema.table('review_inbox_items', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  accountId: uuid('account_id').notNull().references(() => accounts.accountId, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),
+  sourceKey: text('source_key').notNull(),
+  subjectKey: text('subject_key').notNull(),
+  originAgent: text('origin_agent').notNull(),
+  originSessionId: text('origin_session_id'),
+  requesterId: uuid('requester_id'),
+  reviewerId: uuid('reviewer_id'),
+  reviewerAgent: text('reviewer_agent'),
+  requireHuman: boolean('require_human').default(true).notNull(),
+  phase: text('phase').notNull(),
+  outcome: text('outcome'),
+  risk: text('risk').default('medium').notNull(),
+  ask: text('ask').notNull(),
+  mainVisual: jsonb('main_visual').$type<Record<string, unknown>>().notNull(),
+  currentRevision: integer('current_revision').default(1).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+}, (t) => [
+  unique('review_inbox_source').on(t.projectId, t.kind, t.sourceKey),
+  unique('review_inbox_project_item').on(t.projectId, t.id),
+  uniqueIndex('review_inbox_open_subject').on(t.projectId, t.originAgent, t.subjectKey)
+    .where(sql`${t.kind} = 'output' AND ${t.phase} IN ('human_review','agent_review','changes_requested')`),
+  index('review_inbox_project_page').on(t.projectId, t.updatedAt.desc(), t.id.desc()),
+  index('review_inbox_account_page').on(t.accountId, t.updatedAt.desc(), t.id.desc()),
+  index('review_inbox_reviewer_page').on(t.reviewerId, t.phase, t.updatedAt.desc(), t.id.desc()),
+  index('review_inbox_origin_session').on(t.projectId, t.originSessionId),
+  index('review_inbox_pending_agent').on(t.updatedAt, t.id).where(sql`${t.phase} = 'agent_review'`),
+  index('review_inbox_expiry').on(t.expiresAt).where(sql`${t.expiresAt} IS NOT NULL AND ${t.phase} IN ('human_review','agent_review','changes_requested')`),
+  check('review_inbox_kind', sql`${t.kind} IN ('output','change_request','connector','tool','question','permission')`),
+  check('review_inbox_phase', sql`${t.phase} IN ('human_review','agent_review','changes_requested','done','dismissed','expired')`),
+  check('review_inbox_risk', sql`${t.risk} IN ('none','low','medium','high')`),
+  check('review_inbox_revision', sql`${t.currentRevision} > 0`),
+  check('review_inbox_ask', sql`btrim(${t.ask}) <> '' AND ${t.ask} !~ '[[:cntrl:]]'`),
+  check('review_inbox_visual', sql`coalesce(${t.mainVisual}->>'type','') IN ('image','video','capture')`),
+]).enableRLS();
+
+export const reviewRevisions = kortixSchema.table('review_revisions', {
+  itemId: uuid('item_id').notNull().references(() => reviewInboxItems.id, { onDelete: 'cascade' }),
+  revision: integer('revision').notNull(),
+  ask: text('ask').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  createdBy: uuid('created_by'),
+}, (t) => [
+  primaryKey({ columns: [t.itemId, t.revision] }),
+  check('review_revision_positive', sql`${t.revision} > 0`),
+]).enableRLS();
+
+export const reviewArtifacts = kortixSchema.table('review_artifacts', {
+  itemId: uuid('item_id').notNull(),
+  revision: integer('revision').notNull(),
+  ordinal: integer('ordinal').notNull(),
+  part: jsonb('part').$type<Record<string, unknown>>().notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.itemId, t.revision, t.ordinal] }),
+  foreignKey({ name: 'review_artifacts_revision_fk', columns: [t.itemId, t.revision],
+    foreignColumns: [reviewRevisions.itemId, reviewRevisions.revision] }).onDelete('cascade'),
+  check('review_artifact_ordinal', sql`${t.ordinal} >= 0`),
+]).enableRLS();
+
+export const reviewEvents = kortixSchema.table('review_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  itemId: uuid('item_id').notNull(),
+  revision: integer('revision').notNull(),
+  actorId: uuid('actor_id'),
+  actorAgent: text('actor_agent'),
+  eventType: text('event_type').notNull(),
+  body: text('body'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  deliveryId: text('delivery_id'),
+}, (t) => [
+  foreignKey({ name: 'review_events_revision_fk', columns: [t.itemId, t.revision],
+    foreignColumns: [reviewRevisions.itemId, reviewRevisions.revision] }).onDelete('cascade'),
+  unique('review_event_receipt').on(t.itemId, t.revision, t.id),
+  index('review_events_timeline').on(t.itemId, t.createdAt.desc(), t.id.desc()),
+]).enableRLS();
+
+export const reviewIdempotency = kortixSchema.table('review_idempotency', {
+  projectId: uuid('project_id').notNull(),
+  principal: text('principal').notNull(),
+  key: text('key').notNull(),
+  hash: text('hash').notNull(),
+  itemId: uuid('item_id').notNull(),
+  revision: integer('revision').notNull(),
+  eventId: uuid('event_id').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.projectId, t.principal, t.key] }),
+  foreignKey({ name: 'review_request_item_fk', columns: [t.projectId, t.itemId],
+    foreignColumns: [reviewInboxItems.projectId, reviewInboxItems.id] }).onDelete('cascade'),
+  foreignKey({ name: 'review_request_receipt_fk', columns: [t.itemId, t.revision, t.eventId],
+    foreignColumns: [reviewEvents.itemId, reviewEvents.revision, reviewEvents.id] }).onDelete('cascade'),
+  index('review_request_event').on(t.itemId, t.revision, t.eventId),
+]).enableRLS();
+
 export const reviewItemKindEnum = kortixSchema.enum('review_item_kind', [
   'change',
   'approval',
@@ -12007,6 +12107,7 @@ export const agentProfiles = kortixSchema.table(
      * (api-contract bots.ts); a stored value outside it (an old `email` or `phone`) is ignored. Null: no per-agent limit, today's behavior (every
      * capability whose workspace flag is on). A Bot created in the Bots area starts with `[]`.
      */
+    reviewPolicy: jsonb('review_policy'),
     capabilities: jsonb('capabilities').$type<string[]>(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

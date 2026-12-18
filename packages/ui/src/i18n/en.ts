@@ -13767,6 +13767,22 @@ const catalog = {
       "retry": "Try again",
       "emptyTitle": "Nothing to set here",
       "emptyBody": "You cannot change this part of the Agent."
+    },
+    "myKortix": {
+      "subtitle": "Your personal agent",
+      "title": "My Kortix is your own agent.",
+      "worksAsYou": "It works as you. It can use everything you can: your connected accounts, files, apps and keys.",
+      "showsAsYou": "What it does shows up as done by you.",
+      "personalOnly": "Other people cannot use it. Make a separate Agent to share work.",
+      "whatCanItReach": "What can it reach?",
+      "aboutTitle": "How My Kortix works",
+      "reachTitle": "What it can reach",
+      "reach": {
+        "connectedAccounts": "Connected accounts",
+        "apps": "Apps",
+        "files": "Files",
+        "keys": "Keys"
+      }
     }
   },
   "botTasks": {

@@ -30920,6 +30920,22 @@
       "retry": "Réessayer",
       "emptyTitle": "Rien à régler ici",
       "emptyBody": "Vous ne pouvez pas modifier cette partie de l’agent."
+    },
+    "myKortix": {
+      "subtitle": "Votre agent personnel",
+      "title": "My Kortix est votre propre agent.",
+      "worksAsYou": "Il agit en votre nom. Il peut utiliser tout ce que vous pouvez utiliser : vos comptes connectés, fichiers, apps et clés.",
+      "showsAsYou": "Ce qu'il fait apparaît comme effectué par vous.",
+      "personalOnly": "Les autres personnes ne peuvent pas l'utiliser. Créez un Agent séparé pour partager du travail.",
+      "whatCanItReach": "À quoi peut-il accéder ?",
+      "aboutTitle": "Comment fonctionne My Kortix",
+      "reachTitle": "Ce à quoi il peut accéder",
+      "reach": {
+        "connectedAccounts": "Comptes connectés",
+        "apps": "Apps",
+        "files": "Fichiers",
+        "keys": "Clés"
+      }
     }
   },
   "botTasks": {

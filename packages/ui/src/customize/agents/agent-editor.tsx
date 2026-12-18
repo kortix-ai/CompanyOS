@@ -48,6 +48,7 @@ import {
   readProjectFile,
 } from '@kortix/sdk';
 import { useFeatureFlag, useUpdateBot } from '@kortix/sdk/react';
+import { isMyKortixAgentName } from '@kortix/shared';
 import {
   AppWindowIcon,
   ChatsCircleIcon,
@@ -456,7 +457,7 @@ export function AgentEditor({
   const canManageMembers = useCanManageMembers(projectId);
   const counts = useAgentUseCounts(projectId, agent.name, config);
   const channels = useAgentChannelRows(projectId, agent.name);
-  const builtin = !!bot?.builtin;
+  const builtin = !!bot?.builtin || isMyKortixAgentName(agent.name);
   const isBot = !!bot;
   const writes = mode !== 'read';
   const { draft, set } = editor;
@@ -636,19 +637,22 @@ export function AgentEditor({
     identity: identityActive.length > 0 ? identityActive.map((kind) => tIdentity(`${kind}.title`)).join(', ') : tMeta('none'),
   };
 
-  const metaLine = [
-    bot ? (bot.personal && bot.visibility !== 'workspace' ? t('general.personal') : t('general.team')) : null,
-    bot?.personal ? t('general.ownedByYou') : null,
-    isPrimaryAgent(draft.behavior ?? {})
-      ? counts.peopleCount !== undefined && bot?.visibility !== 'workspace'
-        ? t('general.inSidebarFor', { count: counts.peopleCount })
-        : t('general.inSidebar')
-      : null,
-    config.default_agent === agent.name ? t('general.defaultAgent') : null,
-    draft.enabled === false ? t('general.off') : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const metaLine =
+    builtin && simple && isMyKortixAgentName(agent.name)
+      ? ''
+      : [
+          bot ? (bot.personal && bot.visibility !== 'workspace' ? t('general.personal') : t('general.team')) : null,
+          bot?.personal ? t('general.ownedByYou') : null,
+          isPrimaryAgent(draft.behavior ?? {})
+            ? counts.peopleCount !== undefined && bot?.visibility !== 'workspace'
+              ? t('general.inSidebarFor', { count: counts.peopleCount })
+              : t('general.inSidebar')
+            : null,
+          config.default_agent === agent.name ? t('general.defaultAgent') : null,
+          draft.enabled === false ? t('general.off') : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
 
   // ── Focus: a link that names a section scrolls it into view ────────────
   const paneRef = useRef<HTMLDivElement>(null);

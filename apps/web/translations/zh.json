@@ -30920,6 +30920,22 @@
       "retry": "重试",
       "emptyTitle": "这里没有可设置的内容",
       "emptyBody": "你无法更改智能体的这一部分。"
+    },
+    "myKortix": {
+      "subtitle": "你的个人代理",
+      "title": "My Kortix 是你自己的代理。",
+      "worksAsYou": "它以你的身份工作，可以使用你能使用的一切：已连接的账号、文件、应用和密钥。",
+      "showsAsYou": "它执行的操作会显示为由你完成。",
+      "personalOnly": "其他人无法使用它。如需共享工作，请单独创建一个代理。",
+      "whatCanItReach": "它可以访问什么？",
+      "aboutTitle": "My Kortix 如何工作",
+      "reachTitle": "它可以访问的内容",
+      "reach": {
+        "connectedAccounts": "已连接的账号",
+        "apps": "应用",
+        "files": "文件",
+        "keys": "密钥"
+      }
     }
   },
   "botTasks": {

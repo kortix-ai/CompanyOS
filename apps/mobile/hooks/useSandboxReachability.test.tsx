@@ -3,7 +3,11 @@ import React from 'react';
 // @ts-ignore -- this app has no @types/react-test-renderer
 import { act, create } from 'react-test-renderer';
 import { configureKortix } from '@kortix/sdk';
-import { liveUpdatesView, STREAM_STALLED_MS, useStreamHealthStore } from '@/lib/session/live-updates';
+import {
+  liveUpdatesView,
+  STREAM_STALLED_MS,
+  useStreamHealthStore,
+} from '@/lib/session/live-updates';
 import { createStreamSignalBridge } from '@/lib/session/runtime-stream';
 
 /**
@@ -42,7 +46,7 @@ beforeEach(() => {
         ? Response.json({ status: 'ok', runtimeReady: true })
         : new Response('Bad Gateway', { status: healthStatus });
     },
-    { preconnect: originalFetch.preconnect },
+    { preconnect: originalFetch.preconnect }
   );
 });
 
@@ -64,7 +68,11 @@ const signal = createStreamSignalBridge({
 /** Any runtime event: one the cues ignore. */
 const runtimeEvent = {
   type: 'event',
-  event: { id: 'e1', type: 'lsp.client.diagnostics', properties: { serverID: 'ts', path: '/a.ts' } },
+  event: {
+    id: 'e1',
+    type: 'lsp.client.diagnostics',
+    properties: { serverID: 'ts', path: '/a.ts' },
+  },
 } as const;
 
 let latest: ReturnType<typeof useSandboxReachability> | null = null;

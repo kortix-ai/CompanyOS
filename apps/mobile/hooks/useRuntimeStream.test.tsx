@@ -19,7 +19,11 @@ mock.module('react-native', () => ({
     currentState: 'active',
     addEventListener: (_: string, listener: (next: string) => void) => {
       appStateListener = listener;
-      return { remove: () => (appStateListener = null) };
+      return {
+        remove: () => {
+          appStateListener = null;
+        },
+      };
     },
   },
 }));

@@ -511,6 +511,8 @@ const TRANSCRIPT_THROTTLE_MS = 50;
 const DETACHED_SESSION_MESSAGES = { projectId: '', sessionId: '', runtimeSessionId: null };
 
 const NO_FULL_TEXTS: ReadonlyMap<string, string> = new Map();
+/** The prompt lookup of an empty inbox: one object, so a streamed frame never hands the settled turns a new one. */
+const NO_PROMPTS: ReadonlyMap<string, SessionPrompt> = new Map();
 const EMPTY_FULL_TEXT_STATE: Record<string, FullTextState> = {};
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 const EMPTY_SETTLED_TURNS: SessionLogTurn[] = [];
@@ -1923,6 +1925,7 @@ export function SessionChat({
   // original wire id AND, after a re-mint, the echo — so a painted bubble can
   // find its own row and draw the files that row carries.
   const inboxRowsByMessageId = useMemo(() => {
+    if (promptInbox.prompts.length === 0) return NO_PROMPTS;
     const store = useSessionStateStore.getState();
     const byId = new Map<string, SessionPrompt>();
     for (const prompt of promptInbox.prompts) {
@@ -2833,6 +2836,7 @@ export function SessionChat({
   // Inbox rows keyed by every id a bubble can be on screen under, because the
   // drain re-mints `message_id` while the tab still paints `wire_message_id`.
   const pendingPromptsByMessageId = useMemo(() => {
+    if (agentPrompts.length === 0) return NO_PROMPTS;
     const byId = new Map<string, SessionPrompt>();
     for (const prompt of agentPrompts) {
       if (!waitsInTranscript(prompt)) continue;
@@ -4092,10 +4096,8 @@ export function SessionChat({
    * store outlives this component, as the painted bubble does.
    */
   const heldSendFailures = useHeldSendFailureStore((state) => state.failuresBySession[sessionId]);
-  const resendHeldSend = useCallback(
-    (send: HeldSend) =>
-      handleSend(send.text, send.files, send.mentions, send.attachments, send.overrides),
-    [handleSend],
+  const resendHeldSend = useStableCallback((send: HeldSend) =>
+    handleSend(send.text, send.files, send.mentions, send.attachments, send.overrides),
   );
 
   // Expose this session's canonical sender so sibling surfaces (e.g. the

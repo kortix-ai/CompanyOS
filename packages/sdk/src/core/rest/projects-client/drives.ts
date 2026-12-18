@@ -171,7 +171,8 @@ export interface AccountStorageUsage {
  * - `payload_too_large` (413): one request body over its cap.
  * - `sub_path_too_large` (422): a write that takes a folder sessions mount past the folder-mount cap.
  * - `transfer_limit_exceeded` (429): storage is busy; send again after `Retry-After`.
- * - `quota_exceeded` (403): the storage behind Kortix is at capacity.
+ * - `quota_exceeded` (403): the storage behind Kortix is at capacity, not the plan's Files
+ *   (`limit: stored_bytes` for one project's stored bytes with history and recent uploads).
  */
 export const DRIVE_LIMIT_CODES = [
   'storage_limit_exceeded',
@@ -188,7 +189,7 @@ export type DriveLimitCode = (typeof DRIVE_LIMIT_CODES)[number];
 export interface DriveLimitRefusal {
   code: DriveLimitCode;
   status?: number;
-  /** The limit: `project_bytes`, `account_bytes`, `file_bytes`, `request_bytes`, `sub_path_bytes`, `volume_bytes`, `transfer_bytes`. */
+  /** The limit: `project_bytes`, `account_bytes`, `file_bytes`, `request_bytes`, `sub_path_bytes`, `volume_bytes`, `stored_bytes`, `transfer_bytes`. */
   limit?: string;
   max?: number;
   used?: number;

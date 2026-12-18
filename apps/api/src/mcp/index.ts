@@ -269,9 +269,13 @@ export async function callSandbox(
       const s = await callApi(ctx, 'POST', `${sandbox.session}/start`, { body: {} });
       if (s.status >= 400) return s;
       const booted = JSON.parse(s.body);
+      const firstRead = method === 'GET' && !sandbox.base;
       sandbox.base ??= daemonPath(booted.runtime_url);
       reason = typeof booted.reason === 'string' ? booted.reason : '';
       started = true;
+      // A fresh observation lets a first read use the newly resolved URL now.
+      // A sticky 'ready' response alone may mean the runtime did not answer.
+      if (firstRead && sandbox.base && booted.stage === 'ready' && booted.observation?.runtime?.state === 'ready') continue;
     }
     await Bun.sleep(2_000);
   }

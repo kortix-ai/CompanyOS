@@ -136,30 +136,95 @@ test('a hung begin leaves an early no_active_turn unsettled at the bounded deadl
 })
 
 
-test('late adoption reconciliation never re-reads or closes a newer turn', async () => {
-  const received = Promise.withResolvers<void>()
-  const release = Promise.withResolvers<void>()
-  let ends = 0
-  let rereads = 0
-  server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
-    const body = await request.json() as { kind: string; turn_message_id: string }
-    expect(body.turn_message_id).toBe('finished')
-    if (body.kind === 'turn_begin') {
-      received.resolve()
-      await release.promise
-      return Response.json({ ok: true, outcome: 'adopted' })
+for (const lost of [false, true]) {
+  test(`late adoption reconciliation never re-reads or closes a newer turn (lost=${lost})`, async () => {
+    const received = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    let ends = 0
+    let rereads = 0
+    let begins = 0
+    server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+      const body = await request.json() as { kind: string; turn_message_id: string }
+      expect(body.turn_message_id).toBe('finished')
+      if (body.kind === 'turn_begin') {
+        received.resolve()
+        await release.promise
+        begins++
+        if (lost && begins === 1) return new Response('response lost', { status: 502 })
+        return Response.json({ ok: true, outcome: lost ? 'known_message' : 'adopted' })
+      }
+      ends++
+      release.resolve()
+      return Response.json({ ok: true, turn_completion: { outcome: ends === 1 ? 'no_active_turn' : 'identity_mismatch' } })
+    } })
+    process.env.KORTIX_API_URL = `http://127.0.0.1:${server.port}`
+    const begin = relayTurnBegin('root', 'finished')
+    await received.promise
+    expect(await relayTurnEnd({ runtimeSessionId: 'root', messageId: 'finished', status: 'idle' }, {
+      reread: async () => { rereads++; return { runtimeSessionId: 'root', messageId: 'newer', status: 'idle' } },
+    })).toBe(false)
+    await begin
+    expect(rereads).toBe(0)
+    expect(ends).toBe(5)
+  })
+}
+
+for (const failure of ['502', 'network', 'refused-retry']) {
+  test(`a lost adoption acknowledgement is not treated as a definitive refusal (${failure})`, async () => {
+    const received = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const posts: string[] = []
+    let active = false
+    let begins = 0
+    let closes = 0
+    let rereads = 0
+    server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
+      const body = await request.json() as { kind: string; runtime_session_id: string; turn_message_id: string }
+      expect(body.runtime_session_id).toBe('lost-root')
+      expect(body.turn_message_id).toBe('finished')
+      posts.push(body.kind)
+      if (body.kind === 'turn_begin') {
+        begins++
+        if (begins === 1) {
+          received.resolve()
+          await release.promise
+          active = true
+          return new Response('adoption committed; response lost', { status: 502 })
+        }
+        if (failure === 'refused-retry') return new Response('refused', { status: 403 })
+        return Response.json({ ok: true, outcome: 'known_message' })
+      }
+      const outcome = active ? 'closed' : 'no_active_turn'
+      if (active) closes++
+      active = false
+      release.resolve()
+      return Response.json({ ok: true, turn_completion: { outcome } })
+    } })
+    process.env.KORTIX_API_URL = `http://127.0.0.1:${server.port}`
+    const realFetch = globalThis.fetch
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await realFetch(input, init)
+      if (failure === 'network' && response.status === 502) throw new TypeError('response lost')
+      return response
+    }, { preconnect: realFetch.preconnect }))
+    try {
+      const begin = relayTurnBegin('lost-root', 'finished')
+      await received.promise
+      const frame = { runtimeSessionId: 'lost-root', messageId: 'finished', status: 'idle' } as const
+      const end = relayTurnEnd(frame, {
+        reread: async () => { rereads++; return { ...frame, messageId: 'newer' } },
+      })
+      expect(relayTurnEnd(frame)).toBe(end)
+      const refused = failure === 'refused-retry'
+      expect(await end).toBe(!refused)
+      await begin
+      expect(active).toBe(refused)
+      expect(closes).toBe(refused ? 0 : 1)
+      expect(rereads).toBe(0)
+      expect(posts).toEqual(refused ? ['turn_begin', 'end', 'turn_begin'] : ['turn_begin', 'end', 'turn_begin', 'end'])
+    } finally {
+      fetch.mockRestore()
+      release.resolve()
     }
-    ends++
-    release.resolve()
-    return Response.json({ ok: true, turn_completion: { outcome: ends === 1 ? 'no_active_turn' : 'identity_mismatch' } })
-  } })
-  process.env.KORTIX_API_URL = `http://127.0.0.1:${server.port}`
-  const begin = relayTurnBegin('root', 'finished')
-  await received.promise
-  expect(await relayTurnEnd({ runtimeSessionId: 'root', messageId: 'finished', status: 'idle' }, {
-    reread: async () => { rereads++; return { runtimeSessionId: 'root', messageId: 'newer', status: 'idle' } },
-  })).toBe(false)
-  await begin
-  expect(rereads).toBe(0)
-  expect(ends).toBe(5)
-})
+  })
+}

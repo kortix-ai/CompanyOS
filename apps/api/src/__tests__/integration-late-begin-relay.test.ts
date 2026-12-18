@@ -15,8 +15,8 @@ const push = await import('../notifications/session-push');
 mock.module('../notifications/session-push', () => ({ ...push, notifySessionEvent: async () => { completions++; notified.resolve(); } }));
 const { app } = await import('../index');
 
-for (const late of [false, true]) {
-  test(`a Pi turn ends exactly once after ${late ? 'late' : 'ordered'} begin adoption`, async () => {
+for (const mode of ['ordered', 'late', 'lost-response']) {
+  test(`a Pi turn ends exactly once after ${mode} begin adoption`, async () => {
     completions = 0;
     notified = Promise.withResolvers<void>();
     const project = await seedProject('late-begin-relay');
@@ -32,6 +32,7 @@ for (const late of [false, true]) {
     const release = Promise.withResolvers<void>();
     const outcomes: string[] = [];
     let beginCount = 0;
+    const beginOutcomes: string[] = [];
     const server = Bun.serve({
       hostname: '127.0.0.1', port: 0, idleTimeout: 0,
       async fetch(request) {
@@ -39,10 +40,16 @@ for (const late of [false, true]) {
         const body = request.url.endsWith('/turn-stream') ? await request.clone().json() as { kind?: string } : null;
         if (body?.kind === 'turn_begin') {
           beginCount++;
-          if (late) await release.promise;
+          if (mode !== 'ordered') await release.promise;
         }
         const response = await app.fetch(request);
         expect(response.status, await response.clone().text()).toBe(200);
+        if (body?.kind === 'turn_begin') {
+          const result = await response.clone().json() as { outcome: string };
+          beginOutcomes.push(result.outcome);
+          // Adoption committed, but the daemon cannot see its acknowledgement.
+          if (mode === 'lost-response' && beginCount === 1) return new Response('upstream response lost', { status: 502 });
+        }
         if (body?.kind === 'end') {
           const result = await response.clone().json() as { turn_completion: { outcome: string } };
           outcomes.push(result.turn_completion.outcome);
@@ -64,11 +71,12 @@ for (const late of [false, true]) {
         stdout.split('\n').map((line) => { try { return JSON.parse(line); } catch { return null; } }).find((row) => row?.complete),
       );
       expect(result?.settled).toBe(true);
-      expect(beginCount).toBe(1);
+      expect(beginCount).toBe(mode === 'lost-response' ? 2 : 1);
+      expect(beginOutcomes).toEqual(mode === 'lost-response' ? ['adopted', 'known_message'] : ['adopted']);
       const turns = await db.execute(sql`SELECT message_id, state FROM kortix.session_turns WHERE session_id = ${sessionId}`);
       expect(turns).toHaveLength(1);
       expect(turns[0]).toMatchObject({ message_id: result.messageId, state: 'ended' });
-      expect(outcomes).toEqual(late ? ['no_active_turn', 'closed'] : ['closed']);
+      expect(outcomes).toEqual(mode === 'ordered' ? ['closed'] : ['no_active_turn', 'closed']);
       const replies = await db.execute(sql`SELECT message_id FROM kortix.session_log_messages WHERE session_id = ${sessionId} AND role = 'assistant' AND deleted_at IS NULL`);
       expect(replies).toHaveLength(1);
       // A repeated callback uses the normal API idempotency guard; it cannot close or notify twice.

@@ -183,6 +183,7 @@ export async function relayTurnBegin(runtimeSessionId: string, messageId: string
 async function sendTurnBegin(runtimeSessionId: string, messageId: string): Promise<boolean | null> {
   if (!sandboxRelayContext() || relayedTurnBegins.get(runtimeSessionId) === messageId) return false
   if (sessionTokenPresumedDead()) return false
+  let uncertain = false
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const response = await postTurnStream({ kind: 'turn_begin', runtime_session_id: runtimeSessionId, turn_message_id: messageId })
@@ -192,16 +193,19 @@ async function sendTurnBegin(runtimeSessionId: string, messageId: string): Promi
         relayedTurnBegins.set(runtimeSessionId, messageId)
         const data = (await response.json().catch(() => null)) as { outcome?: string } | null
         if (data?.outcome === 'adopted') logger.info('[turn-relay] box-initiated turn adopted', { runtimeSessionId, messageId })
-        return data?.outcome ? data.outcome === 'adopted' : null
+        // A retry can see the row an earlier attempt adopted without delivering
+        // its acknowledgement. Ordinary known-message begins still need no retry.
+        return data?.outcome ? data.outcome === 'adopted' || (uncertain && data.outcome === 'known_message') : null
       }
       const text = await response.text().catch(() => '')
       noteControlPlaneResponse(response.status, text)
       logger.warn('[turn-relay] turn-begin relay non-ok', { status: response.status, attempt, body: text.slice(0, 200) })
       // A non-5xx is definitive (KRTX-4456); same rule as relaySteerRead.
-      if (response.status < 500) return false
+      if (response.status < 500) return uncertain ? null : false
     } catch (err) {
       logger.warn('[turn-relay] turn-begin relay fetch failed', { err: (err as Error).message, attempt })
     }
+    uncertain = true
     if (attempt < 2) await Bun.sleep(1_000)
   }
   return null
@@ -339,7 +343,8 @@ function turnEndBody(frame: TurnEndFrame): TurnStreamFrame {
  * settle (`turn_completion.outcome` other than closed, already closed or no
  * active turn) retries too, after `reread` re-observes the turn; a settled
  * answer or a non-ok status is definitive. A no-active-turn answer waits for
- * an outstanding same-message begin, then reconciles its adoption once.
+ * an outstanding same-message begin, then reconciles a confirmed or possible
+ * adoption once.
  * Resolves true only when settled.
  */
 export function relayTurnEnd(
@@ -383,8 +388,9 @@ async function sendTurnEnd(
         } | null
         const outcome = data?.turn_completion?.outcome
         if (outcome === 'no_active_turn' && pendingBegin && !reconciledBegin && current.runtimeSessionId === frame.runtimeSessionId && current.messageId === frame.messageId) {
-          // The ordering wait expired, not the begin request. Only its same-message
-          // adoption authorizes one reconciliation; never re-read a newer turn.
+          // The ordering wait expired, not the begin request. A confirmed adoption
+          // or a lost acknowledgement gets one same-message reconciliation. The API
+          // still checks its identity; never re-read a newer turn.
           const adopted = await Promise.race([pendingBegin, delay(31_000, null, { ref: false })])
           if (adopted === null) return false
           if (adopted) {

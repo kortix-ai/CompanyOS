@@ -26,6 +26,7 @@ const { __resetPlatinumSandboxOriginsForTests } = await import('../shared/platin
 const OWNER = crypto.randomUUID();
 const STRANGER = crypto.randomUUID();
 const PT = 'https://api.platinum.test';
+const US = 'https://us-east.api.platinum.test';
 
 const original = {
   PLATINUM_API_URL: config.PLATINUM_API_URL,
@@ -33,7 +34,7 @@ const original = {
   ALLOWED_SANDBOX_PROVIDERS: config.ALLOWED_SANDBOX_PROVIDERS,
 };
 const realFetch = globalThis.fetch;
-let calls: Array<{ method: string; path: string; query: string; headers: Headers; body: string }> = [];
+let calls: Array<{ method: string; origin: string; path: string; query: string; headers: Headers; body: string }> = [];
 /** Platinum's volume record: its sync mode and live mounts. */
 let volumeInfo: { sync_mode: string; live_mounts: number } = { sync_mode: 'drive', live_mounts: 0 };
 /** Platinum's mounts of the volume and its newest commits, box (`side`) commits included. */
@@ -90,13 +91,14 @@ beforeAll(async () => {
   config.ALLOWED_SANDBOX_PROVIDERS = ['platinum'];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-    if (url.origin !== PT) return realFetch(input, init);
+    if (url.origin !== PT && url.origin !== US) return realFetch(input, init);
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : typeof init?.body === 'string' ? init.body : '';
-    calls.push({ method, path: url.pathname, query: url.search, headers: new Headers(init?.headers), body });
+    calls.push({ method, origin: url.origin, path: url.pathname, query: url.search, headers: new Headers(init?.headers), body });
     const custom = answer(url.pathname, method, url.searchParams);
     if (custom) return custom;
     if (method === 'GET' && /^\/v1\/volumes\/[^/]+$/.test(url.pathname)) return Response.json({ name: url.pathname.split('/').pop(), type: 'block', region: 'eu-west', ...volumeInfo });
+    if (method === 'GET' && url.pathname.endsWith('/health')) return Response.json({ status: 'ok' });
     if (method === 'GET' && url.pathname.endsWith('/mounts')) return Response.json({ mounts });
     if (method === 'GET' && url.pathname.endsWith('/commits')) return Response.json({ commits });
     if (method === 'GET' && url.pathname.endsWith('/diff')) return Response.json({ changes: diffChanges, next_cursor: null });
@@ -219,7 +221,7 @@ describe('session workspace volume', () => {
     await box(stopped, 'stopped');
     calls = [];
     await call(ownerSecret, stopped, '/files?path=%2Fworkspace');
-    expect(calls.map((c) => c.method)).toEqual(['GET']);
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`GET /v1/volumes/kws-${stopped}/health`, `GET /v1/volumes/kws-${stopped}/files`]);
   });
 
   test('a removed sandbox leaves its recorded volume readable, with no request to a sandbox or commit', async () => {
@@ -231,7 +233,113 @@ describe('session workspace volume', () => {
     const read = await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Freport.pdf');
     expect(read.status).toBe(200);
     expect(await read.text()).toBe('%PDF-removed-box');
-    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`GET /v1/volumes/kws-${s}/files/content`]);
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`GET /v1/volumes/kws-${s}/health`, `GET /v1/volumes/kws-${s}/files/content`]);
+  });
+
+  test('a regional fork uses its verified copy ID for all reads', async () => {
+    const s = await volumeSession();
+    const id = 'vol_fork_own';
+    const name = `kws-${s}`;
+    await db.update(projectSessions).set({ metadata: { workspace_volume: { name, location: 'us-east', copyId: id } } }).where(eq(projectSessions.sessionId, s));
+    await box(s, 'active');
+    let region = 'us-east';
+    answer = (path) => {
+      if (path === `/v1/volumes/${id}`) return Response.json({ id, name, region, type: 'block' });
+      if (path.endsWith('/files/content')) return new Response('fork file');
+      return undefined;
+    };
+    expect(await (await call(ownerSecret, s, '')).json()).toMatchObject({ name, region });
+    expect((await call(ownerSecret, s, '/files?path=%2Fworkspace')).status).toBe(200);
+    expect(await (await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Ffile')).text()).toBe('fork file');
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((c) => c.origin === US && (c.path === `/v1/volumes/${id}` || c.path.startsWith(`/v1/volumes/${id}/`)))).toBe(true);
+    calls = [];
+    region = 'eu-west';
+    expect((await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Ffile')).status).toBe(503);
+    expect(calls.map((c) => c.path)).toEqual([`/v1/volumes/${id}`]);
+  });
+
+  test('a malformed workspace volume record is not a legacy session', async () => {
+    const s = await volumeSession();
+    for (const workspace_volume of [null, { name: 'another-volume' }, { name: `kws-${s}`, location: 42 }, { name: `kws-${s}`, copyId: '' }]) {
+      await db.update(projectSessions).set({ metadata: { workspace_volume } }).where(eq(projectSessions.sessionId, s));
+      const response = await call(ownerSecret, s, '');
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ code: 'workspace_volume_invalid' });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test.each([202, 503])('a running commit pending with HTTP %i does not read before its command finishes', async (status) => {
+    const s = await volumeSession();
+    await box(s, 'active');
+    let committed = false;
+    answer = (path, method) => {
+      if (method === 'POST' && path.endsWith('/commit')) {
+        const body = JSON.parse(calls.at(-1)?.body ?? '{}');
+        if (!body.command_ids) return Response.json({ state: 'pending', reason: 'commit_pending', command_ids: ['cmd_1'] }, { status });
+        expect(body.command_ids).toEqual(['cmd_1']);
+        committed = true;
+        return Response.json({ head_commit_id: 'vc_current' });
+      }
+      if (path.endsWith('/files/content')) return new Response(committed ? 'current' : 'stale');
+      return undefined;
+    };
+    const response = await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Ffile');
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('current');
+  });
+
+  test('an untrackable pending commit refuses the read instead of taking an unproven snapshot', async () => {
+    const s = await volumeSession();
+    await box(s, 'active');
+    answer = (path) => path.endsWith('/commit')
+      ? Response.json({ reason: 'commit_pending' }, { status: 503 })
+      : new Response('stale');
+    const response = await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Ffile');
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'workspace_volume_sync_pending' });
+    expect(calls.map((c) => c.path)).toEqual([`/v1/volumes/kws-${s}/commit`]);
+  });
+
+  test.each(['stopped', 'archived'] as const)('a %s box whose final merge is pending refuses both reads until it lands', async (status) => {
+    const s = await volumeSession();
+    await box(s, 'active');
+    let pending = true;
+    answer = (path) => {
+      if (path.endsWith('/health')) return Response.json(pending ? { status: 'degraded', reason: 'merge_pending' } : { status: 'ok' });
+      if (path.endsWith('/files/content')) return new Response(pending ? 'stale' : 'current');
+      if (path.endsWith('/files')) return Response.json({ entries: [{ path: '/fresh.txt', type: 'file' }] });
+      return undefined;
+    };
+    await db.update(sessionSandboxes).set({ status, metadata: status === 'archived' ? { providerRemovedAt: new Date().toISOString() } : {} }).where(eq(sessionSandboxes.sessionId, s));
+    const path = '/files/content?path=%2Fworkspace%2Ffile';
+    for (const request of [path, '/files?path=%2Fworkspace']) {
+      const response = await call(ownerSecret, s, request);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ code: 'workspace_volume_sync_pending' });
+    }
+    expect(calls.map((c) => c.path)).toEqual(Array(2).fill(`/v1/volumes/kws-${s}/health`));
+    pending = false;
+    expect(await (await call(ownerSecret, s, path)).text()).toBe('current');
+    expect((await call(ownerSecret, s, '/files?path=%2Fworkspace')).status).toBe(200);
+  });
+
+  test('a read that began running does not serve the old head if the box stopped during its checkpoint', async () => {
+    const s = await volumeSession();
+    await box(s, 'active');
+    answer = async (path, method) => {
+      if (method === 'POST' && path.endsWith('/commit')) {
+        await db.update(sessionSandboxes).set({ status: 'stopped' }).where(eq(sessionSandboxes.sessionId, s));
+        return Response.json({ head_commit_id: 'vc_before_stop' });
+      }
+      if (path.endsWith('/health')) return Response.json({ status: 'degraded', reason: 'final mount changes have not landed' });
+      return Response.json({ entries: [] });
+    };
+    const response = await call(ownerSecret, s, '/files?path=%2Fworkspace');
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'workspace_volume_sync_pending' });
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`POST /v1/volumes/kws-${s}/commit`, `GET /v1/volumes/kws-${s}/health`]);
   });
 
   test('a box that runs: a read that begins while an older commit is in flight waits for a commit that started after it', async () => {

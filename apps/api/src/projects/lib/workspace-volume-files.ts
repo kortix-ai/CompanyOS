@@ -6,8 +6,8 @@
  *
  * Reads never need a box: a session whose box never started, is stopped, or
  * failed to boot still lists, previews and downloads its files. A box saves
- * its writes to the volume when it stops (measured on Platinum, 2026-12-14:
- * a file the box wrote just before the stop read back at once).
+ * its writes to the volume when it stops. Before reading a stopped volume,
+ * wait for a healthy snapshot by refusing the read while the merge is pending.
  *
  * While a box runs, every read is from the volume too. A running box's writes
  * reach the volume only when it commits, so a read first commits them
@@ -43,7 +43,6 @@ import { sessionSandboxes } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 
 import {
-  commitVolume,
   DriveStorageError,
   type DriveVolume,
   getDriveVolume,
@@ -52,14 +51,16 @@ import {
   listVolumeMounts,
   type VolumeCommit,
   type VolumeMount,
-  volumeChangesBetween,
   makeVolumeFolder,
   moveVolumeFile,
   readVolumeFile,
   removeVolumeFile,
+  volumeChangesBetween,
+  volumeHealth,
   writeVolumeFile,
 } from '../../drives/volumes';
-import { recordedWorkspaceVolume, WORKSPACE_VOLUME_MOUNT, type WorkspaceVolume } from '../../platform/services/workspace-volume';
+import { checkWorkspaceIdentity, commitWorkspace } from '../../platform/services/workspace-checkpoint';
+import { recordedWorkspaceVolume, volumeOrigin, WORKSPACE_VOLUME_MOUNT, WORKSPACE_VOLUME_SESSION_KEY, type WorkspaceVolume } from '../../platform/services/workspace-volume';
 import { db } from '../../shared/db';
 import { assertUploadName, assertUploadType, UPLOAD_SNIFF_BYTES } from '../../shared/upload-type-policy';
 import { PROVIDER_REMOVED_KEY } from '../reaping/archived-box-removal';
@@ -87,11 +88,12 @@ interface WorkspaceVolumeView {
 /** A refusal the routes answer with: status, stable code, sentence. */
 export class WorkspaceVolumeFilesError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409,
+    readonly status: 400 | 404 | 409 | 503,
     readonly code: string,
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'WorkspaceVolumeFilesError';
   }
 }
@@ -99,9 +101,12 @@ export class WorkspaceVolumeFilesError extends Error {
 const WORKSPACE_VOLUME_MOUNTED_MESSAGE =
   'This session’s computer has its workspace open. Change its files through the computer while it runs.';
 
-/** The box state of one `session_sandboxes` row (none for no row). */
-function workspaceBoxState(row: { status: string; metadata: Record<string, unknown> | null } | undefined): WorkspaceBoxState {
-  if (!row) return 'none';
+function syncPending(cause?: unknown): WorkspaceVolumeFilesError {
+  return new WorkspaceVolumeFilesError(503, 'workspace_volume_sync_pending', 'The workspace volume is not ready to read yet. Try again shortly.', { cause });
+}
+
+/** The public box state of one `session_sandboxes` row. */
+function workspaceBoxState(row: { status: string; metadata: Record<string, unknown> | null }): WorkspaceBoxState {
   if (row.status === 'provisioning' || row.status === 'active') return 'running';
   // An archived box mounts the volume until Platinum confirms it removed.
   if (row.status === 'archived' && row.metadata?.[PROVIDER_REMOVED_KEY]) return 'none';
@@ -161,19 +166,33 @@ async function sameFiles(at: DriveVolume, from: string | null, to: string): Prom
   return true;
 }
 
-async function readBoxState(sessionId: string): Promise<WorkspaceBoxState> {
+async function readBoxState(sessionId: string): Promise<WorkspaceBoxState | null> {
   const [row] = await db
     .select({ status: sessionSandboxes.status, metadata: sessionSandboxes.metadata })
     .from(sessionSandboxes)
     .where(eq(sessionSandboxes.sessionId, sessionId))
     .limit(1);
-  return workspaceBoxState(row);
+  return row ? workspaceBoxState(row) : null;
 }
 
-/** The volume a session records, or a 404 refusal for a session without one (a box-disk or My Kortix session). */
-function volumeOf(sessionId: string, sessionMetadata: unknown): WorkspaceVolume {
-  const volume = recordedWorkspaceVolume(sessionId, sessionMetadata);
-  if (!volume) throw new WorkspaceVolumeFilesError(404, 'no_workspace_volume', 'This session keeps its files on its computer, not on a workspace volume.');
+/** Only absence of the server-managed record means a legacy session. A bad record cannot select the box. */
+async function volumeOf(sessionId: string, metadata: unknown): Promise<WorkspaceVolume> {
+  if (!(metadata && typeof metadata === 'object' && WORKSPACE_VOLUME_SESSION_KEY in metadata)) {
+    throw new WorkspaceVolumeFilesError(404, 'no_workspace_volume', 'This session keeps its files on its computer, not on a workspace volume.');
+  }
+  const record = metadata[WORKSPACE_VOLUME_SESSION_KEY];
+  const volume = recordedWorkspaceVolume(sessionId, metadata);
+  const hasCopyId = record !== null && typeof record === 'object' && 'copyId' in record;
+  if (!volume || (hasCopyId && (!volume.copyId || volume.copyId.trim() !== volume.copyId))) {
+    throw new WorkspaceVolumeFilesError(503, 'workspace_volume_invalid', 'This session’s workspace volume record is invalid.');
+  }
+  if (volume.copyId) {
+    try {
+      await checkWorkspaceIdentity(volume.name, volume.copyId, volumeOrigin(volume), volume.location ?? undefined);
+    } catch (error) {
+      throw new WorkspaceVolumeFilesError(503, 'workspace_volume_unavailable', 'This session’s workspace volume could not be verified.', { cause: error });
+    }
+  }
   return volume;
 }
 
@@ -185,10 +204,17 @@ const commits = new Map<string, CommitSlot>();
 
 /** Start a commit of the volume; it is the one in flight until it settles. */
 function startCommit(volume: WorkspaceVolume): Promise<void> {
-  const slot: CommitSlot = { startedAt: performance.now(), running: commitVolume(storage(volume)) };
-  commits.set(volume.name, slot);
+  const at = storage(volume);
+  const key = commitKey(at);
+  const startedAt = performance.now();
+  const running = commitWorkspace(at.name, volumeOrigin(volume)).then(
+    () => undefined,
+    (error: unknown) => { throw syncPending(error); },
+  );
+  const slot: CommitSlot = { startedAt, running };
+  commits.set(key, slot);
   const clear = () => {
-    if (commits.get(volume.name) === slot) commits.delete(volume.name);
+    if (commits.get(key) === slot) commits.delete(key);
   };
   slot.running.then(clear, clear);
   return slot.running;
@@ -204,23 +230,37 @@ function startCommit(volume: WorkspaceVolume): Promise<void> {
  * is never answered as the current files.
  */
 async function freshen(sessionId: string, volume: WorkspaceVolume, requestedAt: number): Promise<void> {
-  if ((await readBoxState(sessionId)) !== 'running') return;
-  const slot = commits.get(volume.name);
-  if (!slot) return startCommit(volume);
-  if (slot.startedAt >= requestedAt) return slot.running;
-  const next = () => startCommit(volume);
-  slot.next ??= slot.running.then(next, next);
-  return slot.next;
+  let box = await readBoxState(sessionId);
+  const at = storage(volume);
+  if (box === 'running') {
+    const slot = commits.get(commitKey(at));
+    if (!slot) await startCommit(volume);
+    else if (slot.startedAt >= requestedAt) await slot.running;
+    else {
+      const next = () => startCommit(volume);
+      await (slot.next ??= slot.running.then(next, next));
+    }
+    box = await readBoxState(sessionId);
+  }
+  // The provider health check is read-only and knows about the final merge
+  // even after stop or removal. With no sandbox row there is no final commit.
+  if (box !== null && box !== 'running' && (await volumeHealth(at)).status !== 'ok') {
+    throw syncPending();
+  }
 }
 
-/** The storage address: the volume in its region, outside the Files write fence (no drive row names it). */
+/** The same identity and control plane that the box uses for its mount. */
 function storage(volume: WorkspaceVolume): DriveVolume {
-  return { name: volume.name, region: volume.location, unfenced: true };
+  return { name: volume.copyId ?? volume.name, region: volume.location, unfenced: true };
 }
 
-/** The box state and the write verdict. A box that runs answers without asking Platinum. */
+function commitKey(at: DriveVolume): string {
+  return `${at.region ?? ''}/${at.name}`;
+}
+
+/** The box state and write verdict. A running box cannot accept a direct volume write. */
 async function writeVerdict(sessionId: string, volume: WorkspaceVolume): Promise<{ box: WorkspaceBoxState; writable: boolean }> {
-  const box = await readBoxState(sessionId);
+  const box = (await readBoxState(sessionId)) ?? 'none';
   if (box === 'running') return { box, writable: false };
   const at = storage(volume);
   const [info, mounts, recent] = await Promise.all([getDriveVolume(at), listVolumeMounts(at), listVolumeCommits(at, RECENT_COMMITS, { includeSide: true, signal: AbortSignal.timeout(15_000) })]);
@@ -231,7 +271,7 @@ async function writeVerdict(sessionId: string, volume: WorkspaceVolume): Promise
 }
 
 export async function workspaceVolumeView(sessionId: string, sessionMetadata: unknown): Promise<WorkspaceVolumeView> {
-  const volume = volumeOf(sessionId, sessionMetadata);
+  const volume = await volumeOf(sessionId, sessionMetadata);
   const { box, writable } = await writeVerdict(sessionId, volume);
   return { name: volume.name, region: volume.location, mount: WORKSPACE_VOLUME_MOUNT, box, writable };
 }
@@ -274,7 +314,7 @@ const HIDDEN_AT_ROOT = new Set(['/lost+found']);
 const LIST_TIMEOUT_MS = 30_000;
 
 export async function listWorkspaceFiles(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined, requestedAt: number): Promise<WorkspaceFileEntry[]> {
-  const volume = volumeOf(sessionId, sessionMetadata);
+  const volume = await volumeOf(sessionId, sessionMetadata);
   const path = volumePath(rawPath, { allowRoot: true });
   await freshen(sessionId, volume, requestedAt);
   let entries;
@@ -299,7 +339,7 @@ export async function listWorkspaceFiles(sessionId: string, sessionMetadata: unk
 }
 
 export async function readWorkspaceFile(sessionId: string, sessionMetadata: unknown, rawPath: string | undefined, requestedAt: number, range?: string): Promise<{ path: string; response: Response }> {
-  const volume = volumeOf(sessionId, sessionMetadata);
+  const volume = await volumeOf(sessionId, sessionMetadata);
   const path = volumePath(rawPath, { allowRoot: false });
   await freshen(sessionId, volume, requestedAt);
   return { path, response: await readVolumeFile(storage(volume), path, range) };
@@ -307,7 +347,7 @@ export async function readWorkspaceFile(sessionId: string, sessionMetadata: unkn
 
 /** The volume of a write, refused unless {@link workspaceVolumeWritable}. */
 async function writableVolume(sessionId: string, sessionMetadata: unknown): Promise<DriveVolume> {
-  const volume = volumeOf(sessionId, sessionMetadata);
+  const volume = await volumeOf(sessionId, sessionMetadata);
   if (!(await writeVerdict(sessionId, volume)).writable) {
     throw new WorkspaceVolumeFilesError(409, 'workspace_volume_mounted', WORKSPACE_VOLUME_MOUNTED_MESSAGE);
   }

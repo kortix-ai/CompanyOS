@@ -11,7 +11,8 @@ import { setSessionDriveFilesScope } from '../../../internal/files/session-drive
  * preview, the sandbox explorer source, the production volume source, the real SqliteRenderer on real sql.js. Only
  * HTTP storage and the grid are synthetic. A computer that starts while the database holds unsaved edits swaps the
  * explorer's source (volume → box); the preview keeps the source the edits were opened from until they are saved or
- * discarded, so it neither remounts nor reloads them away.
+ * discarded, so it neither remounts nor reloads them away. While the computer runs the explorer shows a database
+ * read-only, so no draft opened then outlives a stop (the side panel's can: file-content-renderer.sqlite.test.tsx).
  */
 const host = (tag: string) =>
   function Collaborator({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) {
@@ -77,18 +78,24 @@ async function settle(until: () => boolean, ticks = 100) {
   for (let i = 0; i < ticks && !until(); i++) await act(async () => new Promise((r) => setTimeout(r, 10)));
 }
 
-/** A session whose volume serves one SQLite file; `box` is what the volume says of the computer. */
+/** A session whose volume serves one SQLite file; `box` is what the volume says of the computer. `writes` records each write. */
 function volume() {
   const persisted = database('original');
+  const writes: string[] = [];
   configureKortix({ backendUrl: 'http://api.test/v1', getToken: async () => 'test' });
   const fetch = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(new Request(input, init).url);
+    const request = new Request(input, init);
+    const url = new URL(request.url);
     const base = '/v1/workspaces/p1/sessions/s1/workspace-volume';
     if (url.pathname === base) return Response.json({ mount: '/workspace', box, writable: box !== 'running' });
+    if (request.method !== 'GET') {
+      writes.push(`${request.method} ${url.pathname}`);
+      return Response.json({});
+    }
     if (url.pathname === `${base}/files/content` && url.searchParams.get('path') === PATH) return new Response(persisted.slice(), { headers: { etag: '"v1"' } });
     throw new Error(`Unexpected request: ${url}`);
   }, { preconnect: globalThis.fetch.preconnect }));
-  return { restore: () => fetch.mockRestore() };
+  return { writes, restore: () => fetch.mockRestore() };
 }
 
 async function openViewer() {
@@ -135,6 +142,12 @@ async function openViewer() {
     discard: async () => {
       await act(async () => button('componentsFileRenderersSqliteRenderer.line806JsxAttrTitleDiscardChanges').props.onClick());
     },
+    save: async () => {
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true }));
+      });
+      await settle(() => false, 10);
+    },
     close: async () => {
       await act(async () => view?.unmount());
       undoScope();
@@ -162,6 +175,29 @@ test('a computer that starts while the database holds unsaved edits keeps them; 
     await viewer.discard();
     await settle(() => viewer.source() === 'sandbox-workspace');
     expect(viewer.source()).toBe('sandbox-workspace');
+  } finally {
+    await viewer.close();
+    storage.restore();
+  }
+});
+
+test('a database opened while the computer runs is read-only here: no draft outlives a stop, Save writes nothing', async () => {
+  useRuntimeConnectionStore.setState({ status: 'connected', healthy: true, parked: false });
+  box = 'running';
+  const storage = volume();
+  const viewer = await openViewer();
+  try {
+    expect(viewer.source()).toBe('sandbox-workspace');
+    await viewer.edit("UPDATE notes SET label = 'edited' WHERE id = 1");
+    expect(viewer.rows()).toEqual([{ id: 1, label: 'original' }]);
+    box = 'stopped';
+    await act(async () => {
+      await viewer.queryClient.refetchQueries({ queryKey: ['workspace-volume'] });
+    });
+    await settle(() => viewer.source() === 'sandbox-workspace-volume');
+    expect(viewer.source()).toBe('sandbox-workspace-volume');
+    await viewer.save();
+    expect(storage.writes).toEqual([]);
   } finally {
     await viewer.close();
     storage.restore();

@@ -5,12 +5,15 @@ import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { create, type ReactTestRenderer } from 'react-test-renderer';
 import { setSessionDriveFilesScope } from '../../internal/files/session-drive-files';
-import { volumeFileSource } from '../runtime/file-source';
+import { volumeFileSource, workspaceFileSource } from '../runtime/file-source';
+import type { FileSource } from './file-source';
 
 /**
  * A stopped session's SQLite file, edited in the file viewer (KRTX-5763): the real FileContentRenderer, the
  * production volume source, the real SqliteRenderer on real sql.js. Only HTTP storage and the grid are synthetic.
  * A background read while the database holds unsaved edits must neither reload it nor move its save condition.
+ * A database opened from the running computer's source (the side panel's and the Files explorer's while it runs)
+ * and saved after it stopped saves over the file on the version it read: never a suffixed copy beside it.
  */
 const host = (tag: string) =>
   function Collaborator({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) {
@@ -70,17 +73,28 @@ async function settle(until: () => boolean, ticks = 100) {
   for (let i = 0; i < ticks && !until(); i++) await act(async () => new Promise((r) => setTimeout(r, 10)));
 }
 
-/** A stopped session whose volume serves one SQLite file at `"v<version>"`; a write must name the current version. */
+/**
+ * A session whose volume serves one SQLite file at `"v<version>"`; a write must name the current version. `box` is
+ * what the volume says of the computer. A write that may not overwrite lands beside the file (`copies`), as an
+ * upload does.
+ */
 function volume() {
-  const state = { persisted: database('original'), version: 1, reads: 0 };
+  const state = { persisted: database('original'), version: 1, reads: 0, box: 'stopped' };
   const writes: Array<{ ifMatch: string | null; label: unknown; status: number }> = [];
+  const copies: string[] = [];
   configureKortix({ backendUrl: 'http://api.test/v1', getToken: async () => 'test' });
   const fetch = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     const base = '/v1/workspaces/p1/sessions/s1/workspace-volume';
-    if (url.pathname === base) return Response.json({ mount: '/workspace', box: 'stopped', writable: true });
-    if (url.pathname !== `${base}/files/content` || url.searchParams.get('path') !== PATH) throw new Error(`Unexpected request: ${url}`);
+    if (url.pathname === base) return Response.json({ mount: '/workspace', box: state.box, writable: state.box !== 'running' });
+    if (url.pathname !== `${base}/files/content`) throw new Error(`Unexpected request: ${url}`);
+    if (request.method === 'PUT' && url.searchParams.get('overwrite') === 'false') {
+      if (url.searchParams.get('path') === PATH) return Response.json({ error: 'A file exists at this path', code: 'path_exists' }, { status: 409 });
+      copies.push(url.searchParams.get('path') ?? '');
+      return Response.json({ path: url.searchParams.get('path'), size: 1, version: 'v1' });
+    }
+    if (url.searchParams.get('path') !== PATH) throw new Error(`Unexpected request: ${url}`);
     if (request.method === 'GET') {
       state.reads += 1;
       return new Response(state.persisted.slice(), { headers: { etag: `"v${state.version}"` } });
@@ -95,17 +109,17 @@ function volume() {
     state.persisted = body;
     return Response.json({ path: PATH, size: body.length, version: `v${++state.version}` });
   }, { preconnect: globalThis.fetch.preconnect }));
-  return { state, writes, restore: () => fetch.mockRestore() };
+  return { state, writes, copies, restore: () => fetch.mockRestore() };
 }
 
-async function openViewer() {
+async function openViewer(source: FileSource = volumeFileSource) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const undoScope = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient });
   let view: ReactTestRenderer | null = null;
   await act(async () => {
     view = create(
       <QueryClientProvider client={queryClient}>
-        <FileSourceProvider value={volumeFileSource}>
+        <FileSourceProvider value={source}>
           <FileContentRenderer filePath={PATH} showHeader={false} />
         </FileSourceProvider>
       </QueryClientProvider>,
@@ -222,6 +236,56 @@ describe('a stopped session SQLite file with unsaved edits', () => {
       await viewer.refetch();
       await settle(() => JSON.stringify(viewer.rows()).includes('agent'));
       expect(viewer.rows()).toEqual([{ id: 1, label: 'agent' }]);
+    } finally {
+      await viewer.close();
+      storage.restore();
+    }
+  });
+});
+
+describe('a SQLite file opened while the computer ran, saved after it stopped', () => {
+  test('another writer saved meanwhile: Save is refused on the version it read, the edits stay, no copy is written', async () => {
+    const storage = volume();
+    storage.state.box = 'running';
+    const viewer = await openViewer(workspaceFileSource);
+    try {
+      expect(viewer.rows()).toEqual([{ id: 1, label: 'original' }]);
+      await viewer.edit("UPDATE notes SET label = 'edited' WHERE id = 1");
+      storage.state.box = 'stopped';
+      storage.state.persisted = database('agent');
+      storage.state.version = 2;
+      await viewer.refetch();
+
+      toasts.length = 0;
+      await viewer.cmdS();
+      expect(storage.writes).toEqual([{ ifMatch: '"v1"', label: 'edited', status: 409 }]);
+      expect(storage.copies).toEqual([]);
+      expect(label(storage.state.persisted)).toBe('agent');
+      expect(toasts.some((t) => t.startsWith('failed:'))).toBe(true);
+      expect(viewer.rows()).toEqual([{ id: 1, label: 'edited' }]);
+    } finally {
+      await viewer.close();
+      storage.restore();
+    }
+  });
+
+  test('nothing newer: Save writes over the file on its version, and the next Save on the version it wrote', async () => {
+    const storage = volume();
+    storage.state.box = 'running';
+    const viewer = await openViewer(workspaceFileSource);
+    try {
+      await viewer.edit("UPDATE notes SET label = 'edited' WHERE id = 1");
+      storage.state.box = 'stopped';
+      await viewer.refetch();
+      toasts.length = 0;
+      await viewer.cmdS();
+      expect(storage.writes).toEqual([{ ifMatch: '"v1"', label: 'edited', status: 200 }]);
+      expect(storage.copies).toEqual([]);
+      expect(toasts.some((t) => t.startsWith('ok:'))).toBe(true);
+      await viewer.edit("UPDATE notes SET label = 'again' WHERE id = 1");
+      await viewer.cmdS();
+      expect(storage.writes.at(-1)).toEqual({ ifMatch: '"v2"', label: 'again', status: 200 });
+      expect(label(storage.state.persisted)).toBe('again');
     } finally {
       await viewer.close();
       storage.restore();

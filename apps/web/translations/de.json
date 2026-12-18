@@ -24481,7 +24481,8 @@
       "config_tree_folder_needs_file": "Ein Ordner der Workspace-Einrichtung erscheint, sobald er eine Datei enthält. Speichere eine Datei darin.",
       "config_tree_block_upload": "Eine Datei der Workspace-Einrichtung wird als Ganzes gespeichert. Öffne und speichere sie, statt sie hochzuladen.",
       "general_access_not_stored": "Dieser Workspace speichert den allgemeinen Zugriff noch nicht. Bitte eine Workspace-Inhaberin oder einen Inhaber, den Pfadzugriff aus- und wieder einzuschalten.",
-      "general_role_top_folder_only": "Der Zugriff einer Rolle wird nur auf /Config oder auf einer Datei oder einem Ordner direkt darin festgelegt."
+      "general_role_top_folder_only": "Der Zugriff einer Rolle wird nur auf /Config oder auf einer Datei oder einem Ordner direkt darin festgelegt.",
+      "folder_busy": "Dieser Ordner wird gerade verschoben oder gelöscht. Versuche es gleich noch einmal."
     },
     "suggestion": {
       "sent": "Als Vorschlag gesendet",

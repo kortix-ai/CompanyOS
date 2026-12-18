@@ -24481,7 +24481,8 @@
       "config_tree_folder_needs_file": "A folder of the workspace setup shows once it holds a file. Save a file in it.",
       "config_tree_block_upload": "A file of the workspace setup is saved whole. Open it and save it instead of uploading.",
       "general_access_not_stored": "This workspace doesn't store general access yet. Ask a workspace owner to turn path access off and on again.",
-      "general_role_top_folder_only": "A role's access is set only on /Config or on a file or folder directly in it."
+      "general_role_top_folder_only": "A role's access is set only on /Config or on a file or folder directly in it.",
+      "folder_busy": "A move or a delete of this folder is running. Try again in a moment."
     },
     "suggestion": {
       "sent": "Sent as a suggestion",

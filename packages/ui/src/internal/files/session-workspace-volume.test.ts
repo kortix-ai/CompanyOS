@@ -78,7 +78,9 @@ afterEach(() => {
 
 function openSession(state: Volume | Error) {
   volume = state;
-  undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient: new QueryClient() });
+  const queryClient = new QueryClient();
+  undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient });
+  return queryClient;
 }
 
 async function everyOperation() {
@@ -224,6 +226,17 @@ describe('session workspace volume routing', () => {
     await expect(files.readFile('/workspace/a.txt')).rejects.toBe(error);
     expect(volumeCalls).toEqual([]);
     expect(boxCalls).toEqual([]);
+  });
+
+  test('a failed refresh cannot reuse a cached legacy result to send reads to the box', async () => {
+    const client = openSession(new ApiError('no volume', { status: 404, code: 'no_workspace_volume' }));
+    const queryKey = ['workspace-volume', 'p1', 's1'];
+    await files.readFile('/workspace/report.pdf');
+    const error = new ApiError('lookup failed', { status: 503 });
+    volume = error;
+    await expect(client.fetchQuery({ queryKey, staleTime: 0, queryFn: () => Promise.reject(error) })).rejects.toBe(error);
+    await expect(files.readFileAsBlob('/workspace/report.pdf')).rejects.toBe(error);
+    expect(boxCalls).toEqual(['read /workspace/report.pdf']);
   });
 
   test('an embedded preview of another session reads its volume whatever its computer does', async () => {

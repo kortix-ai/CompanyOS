@@ -88,7 +88,9 @@ async function openVolume(fresh: boolean) {
   const scope = sessionFilesScope();
   if (!scope) return null;
   const { projectId, sessionId, queryClient } = scope;
-  const volume = await queryClient.fetchQuery({ ...workspaceVolumeQuery(projectId, sessionId), ...(fresh ? { staleTime: 0 } : {}) });
+  const query = workspaceVolumeQuery(projectId, sessionId);
+  const failed = queryClient.getQueryState(query.queryKey)?.status === 'error';
+  const volume = await queryClient.fetchQuery({ ...query, ...(fresh || failed ? { staleTime: 0 } : {}) });
   return volume ? { projectId, sessionId, box: volume.box, writable: volume.writable === true } : null;
 }
 

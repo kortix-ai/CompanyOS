@@ -423,3 +423,87 @@ test('an earlier turn that streams while the POST is open leaves a re-minted sen
   t.observe('S', [...streaming, userMessage('msg_delivered', 3), reply(4, [{ id: 'r', type: 'text', text: 'new' }], 'msg_delivered')]);
   expect(reports.map((r) => r.body)).toEqual([{ message_id: 'msg_arrival', client_visible_ms: 2_000 }]);
 });
+
+test('a reply that names no prompt belongs to the nearest prompt before it', () => {
+  const t = timer();
+  const release = t.hold('S', undefined);
+  nowMs = 1_200;
+  const theirs = [userMessage('msg_1', 1), userMessage('msg_other', 2), reply(3, [{ id: 'r', type: 'text', text: 'their answer' }])];
+  t.observe('S', theirs);
+  nowMs = 1_500;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, messages: [] });
+  release();
+  nowMs = 1_800;
+  t.observe('S', theirs);
+  expect(reports).toHaveLength(0);
+  // The same with no hold: a send noted at its answer.
+  const acked = timer();
+  acked.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, messages: [] });
+  acked.observe('S', theirs);
+  expect(reports).toHaveLength(0);
+
+  // Two sends: each takes the unparented reply after its own prompt, whatever the ACK order.
+  const both = timer();
+  const releaseA = both.hold('S', undefined);
+  const releaseB = both.hold('S', undefined);
+  nowMs = 2_100; // B's reply shows first; A's reply has no content yet
+  const queued = (aText: string) => [
+    userMessage('msg_a', 1),
+    reply(2, [{ id: 'r', type: 'text', text: aText }]),
+    userMessage('msg_b', 3),
+    reply(4, [{ id: 'r', type: 'text', text: 'to b' }]),
+  ];
+  both.observe('S', queued(''));
+  nowMs = 2_400;
+  both.observe('S', queued('to a'));
+  nowMs = 2_600;
+  both.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 2_000, messages: [] });
+  releaseB();
+  both.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_a', enterAtMs: 2_000, messages: [] });
+  releaseA();
+  expect(reports.map((r) => [r.body.message_id, r.body.client_visible_ms])).toEqual([['msg_b', 100], ['msg_a', 400]]);
+});
+
+test('an early reply the transcript pairs only later is reported from when it first showed', () => {
+  const t = timer();
+  const release = t.hold('S', []);
+  nowMs = 1_200; // the reply shows before its prompt's echo: nothing pairs it yet
+  const early = [reply(3, [{ id: 'r', type: 'text', text: 'answer' }])];
+  t.observe('S', early);
+  nowMs = 1_500;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, messages: [] });
+  release();
+  expect(reports).toHaveLength(0);
+  nowMs = 2_000; // the echo arrives: the reply now comes after the prompt's message
+  t.observe('S', [userMessage('msg_1', 1), ...early]);
+  expect(reports.map((r) => r.body)).toEqual([{ message_id: 'msg_1', client_visible_ms: 200 }]);
+
+  // The reply shows after the answer, still before its prompt's echo: the time it showed is kept too.
+  reports = [];
+  const later = timer();
+  const held = later.hold('S', []);
+  nowMs = 1_200; // a reply nothing pairs shows while the POST is open: only the pairing may name one now
+  const unproven = reply(2, [{ id: 'r', type: 'text', text: 'unproven' }]);
+  later.observe('S', [unproven]);
+  nowMs = 1_500;
+  later.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, messages: [] });
+  held();
+  nowMs = 1_700;
+  const own = reply(4, [{ id: 'r', type: 'text', text: 'own' }]);
+  later.observe('S', [unproven, own]);
+  expect(reports).toHaveLength(0);
+  nowMs = 2_000;
+  later.observe('S', [unproven, userMessage('msg_1', 3), own]);
+  expect(reports.map((r) => r.body)).toEqual([{ message_id: 'msg_1', client_visible_ms: 700 }]);
+});
+
+test('a send answered after the 10-minute limit is dropped, even with a reply shown before', () => {
+  const t = timer();
+  const release = t.hold('S', []);
+  nowMs = 1_000 + 10 * 60_000 + 1;
+  t.observe('S', [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'late' }], 'msg_1')]);
+  nowMs += 1_000;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, messages: [] });
+  release();
+  expect(reports).toHaveLength(0);
+});

@@ -21,6 +21,7 @@ export function homeCatalog() {
   }
   collect('src/components/pwa/pwa-client.tsx');
   collect('src/components/projects/project-pending-screen.tsx');
+  collect('../../packages/ui/src/internal/components/copy-button.tsx');
   collect('../../packages/ui/src/internal/layout/sidebar-opener.ts');
   collect('../../packages/ui/src/internal/lib/web-notifications.ts');
   function collect(file: string) {

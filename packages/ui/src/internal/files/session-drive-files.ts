@@ -93,7 +93,11 @@ export function currentFilesScope(): DriveFilesScope | null {
   return scope;
 }
 
-/** The open session changed while a file operation awaited: what is left of it would reach the other session, so it stopped there. */
+/**
+ * The open session changed while a file operation awaited: what is left of it
+ * would reach the other session, so it stopped there. No status: the explorer
+ * reads a 409 as "already exists". A read retry never clears it (`shouldRetryFileRead`).
+ */
 export class FilesScopeChangedError extends Error {
   constructor() {
     super('You switched sessions before this finished, so it stopped. Nothing else was changed.');

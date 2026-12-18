@@ -16,9 +16,19 @@ const boxCalls: string[] = [];
 const writes: Array<{ session: string; path: string; body: string }> = [];
 const zipped: Array<{ name: string; blob: Blob }> = [];
 let held: { session: string; reached: () => void; release: Promise<void> } | null = null;
+/** A box read waits here for a read slot, as the SDK's `readBlob` does before it resolves a runtime itself. */
+let slot: { reached: () => void; free: Promise<void> } | null = null;
+/** Runs once at the next volume write (or read), which then fails as the API refuses it: the computer started (a read: a transient 503). */
+let duringWrite: (() => void) | null = null;
+let duringRead: (() => void) | null = null;
 
 const realSdk = await import('@kortix/sdk');
-const { ApiError } = realSdk;
+const { ApiError, configureKortix, WORKSPACE_VOLUME_MOUNTED_CODE } = realSdk;
+const { useRuntimeStore } = await import('@kortix/sdk/react');
+/** Self-hosted with no runtime bound: the active runtime is the default sandbox's, named here per session. */
+const selectRuntimeOf = (session: string) =>
+  configureKortix({ backendUrl: 'http://api.test/v1', getToken: async () => 'tok', billingEnabled: false, sandboxId: `box-${session}` });
+selectRuntimeOf('A');
 mock.module('@kortix/sdk', () => ({
   ...realSdk,
   getWorkspaceVolume: async (_p: string, session: string) => {
@@ -36,10 +46,20 @@ mock.module('@kortix/sdk', () => ({
     return [{ name: 'a.md', path: `${path}/a.md`, type: 'file', size: 1, mtime: 1 }];
   },
   readWorkspaceVolumeFile: async (_p: string, session: string, path: string) => {
+    if (duringRead) {
+      duringRead();
+      duringRead = null;
+      throw new ApiError('unavailable', { status: 503 });
+    }
     volumeReads.push(`${session} ${path}`);
     return { blob: new Blob([`bytes of ${session}`]), version: '"v1"' };
   },
   writeWorkspaceVolumeFile: async (_p: string, session: string, path: string, body: Blob) => {
+    if (duringWrite) {
+      duringWrite();
+      duringWrite = null;
+      throw new ApiError('started', { status: 409, code: WORKSPACE_VOLUME_MOUNTED_CODE });
+    }
     writes.push({ session, path, body: await body.text() });
     return { path, size: body.size, version: 'v2' };
   },
@@ -48,7 +68,15 @@ mock.module('@kortix/sdk', () => ({
     return { blob: new Blob([`bytes of ${driveId}`]) };
   },
   readFile: async (path: string) => (boxCalls.push(`read ${path}`), { type: 'text', content: 'box' }),
-  readBlob: async (path: string) => (boxCalls.push(`read ${path}`), new Blob(['box'])),
+  readBlob: async (path: string, base?: string) => {
+    if (slot) {
+      slot.reached();
+      await slot.free;
+    }
+    const runtime = base ?? useRuntimeStore.getState().getActiveServerUrl();
+    boxCalls.push(`read ${path} @ ${runtime}`);
+    return new Blob([`bytes of ${runtime}`]);
+  },
   copyFile: async (from: string, to: string) => (boxCalls.push(`copy ${from} ${to}`), [{ path: to, size: 1 }]),
 }));
 mock.module('jszip', () => ({
@@ -77,6 +105,10 @@ afterEach(() => {
   while (undos.length) undos.pop()?.();
   queryClient.clear();
   held = null;
+  slot = null;
+  duringWrite = null;
+  duringRead = null;
+  selectRuntimeOf('A');
   for (const list of [lookups, volumeReads, driveReads, boxCalls, writes, zipped]) list.length = 0;
 });
 
@@ -143,11 +175,52 @@ describe('a file operation stays on the session open when it started', () => {
     expect(volumeReads).toEqual(['A /workspace/a.md']);
   });
 
+  test('Copy from outside /workspace, the page and runtime switched to B while the box read waits for a slot: it reads A’s box', async () => {
+    open('A', 'stopped');
+    let free!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      slot = { reached: resolve, free: new Promise<void>((done) => (free = done)) };
+    });
+    const copy = files.copyFile('/tmp/x.txt', '/workspace/x.txt');
+    await reached;
+    open('B', 'stopped');
+    selectRuntimeOf('B');
+    free();
+    await copy;
+    expect(boxCalls).toEqual(['read /tmp/x.txt @ http://api.test/v1/p/box-A/8000']);
+    expect(writes).toEqual([{ session: 'A', path: '/workspace/x.txt', body: 'bytes of http://api.test/v1/p/box-A/8000' }]);
+  });
+
   test('a folder download, the page switched to B during the listing: the zip holds A’s files only', async () => {
     const result = await switchDuring(() => files.downloadDirectory('/workspace/out'), 'stopped');
     expect(result).toEqual({ status: 'fulfilled', value: undefined });
     expect(volumeReads).toEqual(['A list /workspace/out', 'A /workspace/out/a.md']);
     expect(await Promise.all(zipped.map(async ({ name, blob }) => `${name}: ${await blob.text()}`))).toEqual(['a.md: bytes of A']);
+  });
+
+  test('a write the API refuses because A started, the page switched to B meanwhile: its retry asks A, and A’s box step stops', async () => {
+    queryClient.clear();
+    open('A', 'stopped');
+    duringWrite = () => {
+      boxes.A = 'running';
+      open('B', 'stopped');
+    };
+    const write = files.writeFile('/workspace/a.md', new Blob(['new']));
+    expect(await write.then(() => null, (error: unknown) => error)).toBeInstanceOf(FilesScopeChangedError);
+    expect(lookups).toEqual(['A', 'A']);
+    expect(writes).toEqual([]);
+    expect(boxCalls).toEqual([]);
+  });
+
+  test('a download whose read is retried after the page switched to B retries A’s file', async () => {
+    for (const download of [() => files.downloadFile('/workspace/a.md'), () => files.downloadFilesAsZip([{ path: '/workspace/a.md', name: 'a.md' }], 'out')]) {
+      queryClient.clear();
+      open('A', 'stopped');
+      duringRead = () => open('B', 'stopped');
+      await download();
+    }
+    expect(volumeReads).toEqual(['A /workspace/a.md', 'A /workspace/a.md']);
+    expect(lookups).not.toContain('B');
   });
 
   test('without a switch the same operations still go through: the guard stops only a switched one', async () => {

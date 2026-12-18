@@ -52,7 +52,7 @@ import {
   type WriteFileResult,
   writeFile as writeSandboxFile,
 } from '@kortix/sdk';
-import { getActiveStaticFilePreviewUrl } from '@kortix/sdk/react';
+import { getActiveStaticFilePreviewUrl, useRuntimeStore } from '@kortix/sdk/react';
 import { readRuntimeFileWithRetry } from './runtime-file-read';
 import type { FileContent } from './types';
 
@@ -84,9 +84,11 @@ export type { UploadResult } from '@kortix/sdk';
 //
 // Each operation takes the open session once, at its start (`owner`), and
 // keeps it across its awaits: the page can switch to another session
-// meanwhile. Its volume and drive steps stay on `owner`. A box step resolves
-// the active runtime, the shown session's, so it runs only while the page
-// still shows `owner` (`FilesScopeChangedError` otherwise).
+// meanwhile. Its volume and drive steps stay on `owner`. A box step uses the
+// active runtime, which follows the page, so it runs only while the page still
+// shows `owner` (`FilesScopeChangedError` otherwise), and takes that runtime
+// at the same moment: a box read can wait for a read slot before it would
+// resolve one itself. The SDK's box writes resolve theirs as they start.
 
 /** The largest file one volume write carries (the API's request cap); a larger one goes through the box. */
 const VOLUME_WRITE_MAX_BYTES = 64 * 1024 * 1024;
@@ -137,12 +139,12 @@ function boxOrReload<T>(box: (() => Promise<T>) | null, owner: DriveFilesScope |
  * for a path outside /workspace or a session confirmed to have no volume.
  * An explicit `baseUrl` reads that box.
  */
-async function readVia<T>(path: string, baseUrl: string | undefined, owner: DriveFilesScope | null, fromVolume: (volume: SessionWorkspaceVolume) => Promise<T>, fromBox: () => Promise<T>): Promise<T> {
-  if (baseUrl) return fromBox();
+async function readVia<T>(path: string, baseUrl: string | undefined, owner: DriveFilesScope | null, fromVolume: (volume: SessionWorkspaceVolume) => Promise<T>, fromBox: (base: string) => Promise<T>): Promise<T> {
+  if (baseUrl) return fromBox(baseUrl);
   const volume = await volumeForRead(path, owner);
   if (volume) return fromVolume(volume);
   assertFilesScope(owner);
-  return fromBox();
+  return fromBox(useRuntimeStore.getState().getActiveServerUrl());
 }
 
 /** One folder level. */
@@ -151,7 +153,7 @@ export function listFiles(dirPath: string, baseUrl?: string): Promise<FileNode[]
 }
 
 function listFilesOf(owner: DriveFilesScope | null, dirPath: string, baseUrl?: string): Promise<FileNode[]> {
-  return readVia(dirPath, baseUrl, owner, (v) => listVolumeFolder(v, dirPath), () => listSandboxFiles(dirPath, baseUrl));
+  return readVia(dirPath, baseUrl, owner, (v) => listVolumeFolder(v, dirPath), (base) => listSandboxFiles(dirPath, base));
 }
 
 /** Read a file's content (text, or base64 for binaries). */
@@ -159,7 +161,7 @@ export async function readFile(filePath: string, baseUrl?: string): Promise<File
   const owner = currentFilesScope();
   const drive = baseUrl ? null : await sessionDriveFileFor(filePath, owner);
   if (drive) return readSessionDriveContent(drive);
-  return readVia(filePath, baseUrl, owner, (v) => readVolumeContent(v, filePath), () => readSandboxFile(filePath, baseUrl));
+  return readVia(filePath, baseUrl, owner, (v) => readVolumeContent(v, filePath), (base) => readSandboxFile(filePath, base));
 }
 
 /** Read a file as a Blob. `signal` aborts the download. */
@@ -170,7 +172,7 @@ export function readFileAsBlob(filePath: string, baseUrl?: string, signal?: Abor
 async function readBlobOf(owner: DriveFilesScope | null, filePath: string, baseUrl?: string, signal?: AbortSignal): Promise<Blob> {
   const drive = baseUrl ? null : await sessionDriveFileFor(filePath, owner);
   if (drive) return readSessionDriveBlob(drive, signal);
-  return readVia(filePath, baseUrl, owner, (v) => readVolumeBlob(v, filePath, signal), () => readSandboxBlob(filePath, baseUrl, signal));
+  return readVia(filePath, baseUrl, owner, (v) => readVolumeBlob(v, filePath, signal), (base) => readSandboxBlob(filePath, base, signal));
 }
 
 /** Upload into `targetPath` (/workspace by default), never over an existing file. */

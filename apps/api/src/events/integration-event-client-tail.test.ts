@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { accountMembers, accountTokens } from '@kortix/db';
+import { accountMembers, accountTokens, oauthAccessTokens, oauthClients } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { createScopedKortix } from '../../../../packages/sdk/src/node/server';
 import type { WorkspaceEvent as ClientEvent } from '../../../../packages/sdk/src/index';
@@ -10,6 +10,7 @@ import { db, withDbTransaction } from '../shared/db';
 import { invalidateIamCacheForUser } from '../iam/cache-invalidation';
 import { startConfigBaseMoveBroadcast, stopConfigBaseMoveBroadcast } from '../shared/pg-broadcast';
 import { createAccountToken } from '../repositories/account-tokens';
+import { hashSecretKey } from '../shared/crypto';
 import { appendEvent, appendEvents, listEvents } from './log';
 import { localTestDatabaseUrl, removeSeeded, seedProject, type SeededProject } from '../__tests__/helpers/integration-fixtures';
 import { deleteFromView, insertIntoView } from '../__tests__/helpers/compat-views';
@@ -192,6 +193,35 @@ test('a revoked token cannot keep an already-open tail reading new public events
   } finally {
     clearTimeout(timer); controller.abort(); await iterator.return(undefined);
     await db.update(accountTokens).set({ status: 'active', revokedAt: null }).where(eq(accountTokens.tokenId, tokenId));
+  }
+});
+
+test.each(['revoked', 'expired', 'inactive client', 'deleted'] as const)('an OAuth tail stops reading when its credential is %s', async state => {
+  const clientId = crypto.randomUUID();
+  const accessId = crypto.randomUUID();
+  const access = `kortix_oat_${crypto.randomUUID().replaceAll('-', '')}`;
+  await db.insert(oauthClients).values({ clientId, accountId: project.account_id, name: 'tail-fixture', clientSecretHash: 'synthetic', clientType: 'public', scopes: ['kortix'] });
+  await db.insert(oauthAccessTokens).values({ id: accessId, clientId, userId, accountId: project.account_id, tokenHash: hashSecretKey(access), scopes: ['kortix'], expiresAt: new Date(Date.now() + 3600_000) });
+  const controller = new AbortController();
+  const f = await fixture(0);
+  const client = createScopedKortix({ backendUrl: `${server.url.origin}/v1`, getToken: async () => access });
+  const iterator = client.workspace(project.project_id).events.tail({ after: f.after, subject: f.subject, signal: controller.signal, intervalMs: 1 });
+  const timer = setTimeout(() => controller.abort(), 6500);
+  try {
+    for (const expected of f.expected) expect((await iterator.next()).value?.id).toBe(expected.id);
+    if (state === 'revoked') await db.update(oauthAccessTokens).set({ revokedAt: new Date() }).where(eq(oauthAccessTokens.id, accessId));
+    if (state === 'expired') await db.update(oauthAccessTokens).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(oauthAccessTokens.id, accessId));
+    if (state === 'inactive client') await db.update(oauthClients).set({ active: false }).where(eq(oauthClients.clientId, clientId));
+    if (state === 'deleted') await db.delete(oauthAccessTokens).where(eq(oauthAccessTokens.id, accessId));
+    const response = await fetch(`${server.url.origin}/v1/workspaces/${project.project_id}/events`, { headers: { authorization: `Bearer ${access}` } });
+    expect(response.status).toBe(401);
+    const next = iterator.next();
+    await appendEvent(project.project_id, { type: 'fixture.live.after-oauth-change', source: 'fixture', subject: f.subject });
+    await expect(next).rejects.toMatchObject({ status: 401 });
+  } finally {
+    clearTimeout(timer); controller.abort(); await iterator.return(undefined);
+    await db.delete(oauthAccessTokens).where(eq(oauthAccessTokens.clientId, clientId));
+    await db.delete(oauthClients).where(eq(oauthClients.clientId, clientId));
   }
 });
 

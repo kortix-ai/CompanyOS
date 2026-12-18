@@ -36,6 +36,8 @@ export interface EventReader {
   loaded: { row: ProjectRow; userId: string; actor?: Parameters<typeof loadVisibleSessionsForList>[0]['actor'] };
   /** The session credential the reader calls with, if any. */
   binding: string | null;
+  /** OAuth credential row retained for long-lived tail revalidation, never its secret. */
+  oauthTokenId?: string;
 }
 
 type Grants = { users: string[]; sessions: string[]; threads: string[]; apps: string[]; perms: string[]; runs: boolean };

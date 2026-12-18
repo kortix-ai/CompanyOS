@@ -133,7 +133,7 @@ export const limitEventEmitBody: MiddlewareHandler<AppEnv> = (c, next) =>
 
 /** Who reads: the person, and the session credential they call with. */
 function readerOf(c: Context<AppEnv>, loaded: Loaded): EventReader {
-  return { loaded, binding: callerKortixSessionId(c) };
+  return { loaded, binding: callerKortixSessionId(c), oauthTokenId: c.get('oauthTokenId') };
 }
 
 function csv(value: string | undefined): string[] | undefined {

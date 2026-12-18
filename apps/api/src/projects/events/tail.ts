@@ -8,6 +8,7 @@ import { authorize } from '../../iam/authorize';
 import { actorForToken } from '../../iam/actor';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { validateAccountTokenById } from '../../repositories/account-tokens';
+import { readOAuthAccessTokenState } from '../../oauth/access-token';
 import { authorizeProjectAccess, loadProjectRow } from '../lib/project-access';
 import type { EventReader } from './visibility';
 
@@ -16,6 +17,10 @@ export async function refreshTailReader(reader: EventReader): Promise<EventReade
   let actor = reader.loaded.actor;
   if (!actor) return null;
   try {
+    if (reader.oauthTokenId) {
+      const token = await readOAuthAccessTokenState(reader.oauthTokenId);
+      if (!token || token.revokedAt || token.expiresAt < new Date() || !token.clientActive) return null;
+    }
     const credential = actor.credential;
     if (credential.kind === 'pat' || credential.kind === 'agent_session') {
       const token = await validateAccountTokenById(credential.tokenId);

@@ -504,11 +504,11 @@ test('a workspace artifact gets its own pane and the change stays reachable', as
   const { host, unmount } = await mount(change('needs_you', 'low', { previewUrl }), actions(), project);
   try {
     const tabs = host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
-    expect(tabs[1]?.textContent).toBe('Changes');
-    expect(host.textContent).not.toContain('workspace.example.test');
-    await act(async () => tabs[1]!.click());
     expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(tabs[0]?.textContent).toBe('Changes');
+    expect(host.textContent).not.toContain('workspace.example.test');
+    await act(async () => tabs[0]!.click());
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
     expect(pill(host)).toBe('Merge');
   } finally {
     unmount();

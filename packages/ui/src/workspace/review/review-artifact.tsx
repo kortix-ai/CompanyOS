@@ -40,13 +40,13 @@ function ArtifactTabs({ url, children, risk }: Props & { url: string }) {
     <Tabs value={view} onValueChange={setView} className="flex min-h-0 min-w-0 flex-1 flex-col gap-0">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
         <TabsList variant="secondary" size="sm" className="min-w-0 max-w-full">
-          <TabsTrigger value="artifact" title={name} className="min-w-0 flex-initial gap-1.5">
-            <Glyph className="size-4 shrink-0" />
-            <span className="truncate">{name}</span>
-          </TabsTrigger>
           <TabsTrigger value="changes" className="flex-none gap-1.5">
             <GitDiffIcon className="size-4" />
             {copy.changes}
+          </TabsTrigger>
+          <TabsTrigger value="artifact" title={name} className="min-w-0 flex-initial gap-1.5">
+            <Glyph className="size-4 shrink-0" />
+            <span className="truncate">{name}</span>
           </TabsTrigger>
         </TabsList>
         {view === 'artifact' && risk}

@@ -27,7 +27,7 @@ function readDismissed(): boolean {
 
 /**
  * "Kortix on your phone": a slide of the sidebar's promo switcher
- * (`project-promo-cards.tsx`), shown until dismissed. `onOpenDownload` opens Connect, which links to all downloads.
+ * (`project-promo-cards.tsx`), shown until dismissed. `onOpenDownload` opens the download page.
  * Without the callback the slide stays hidden.
  */
 export function usePhoneAppPromo(onOpenDownload: (() => void) | undefined): PromoSlide | null {

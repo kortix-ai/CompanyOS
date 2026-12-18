@@ -31,7 +31,7 @@ function readHidden(): boolean {
 /**
  * "Get the desktop app": a slide of the sidebar's promo switcher
  * (`project-promo-cards.tsx`), shown until dismissed and never inside the
- * desktop app. `onOpenDownload` opens Connect, which links to all downloads.
+ * desktop app. `onOpenDownload` opens the download page.
  * Without the callback the slide stays hidden.
  */
 export function useDesktopAppPromo(onOpenDownload: (() => void) | undefined): PromoSlide | null {

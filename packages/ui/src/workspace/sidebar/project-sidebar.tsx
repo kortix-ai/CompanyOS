@@ -42,6 +42,7 @@ import { useIsMobile } from '../../internal/hooks';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
 import { useBillingAccountId } from '../../internal/stores/billing-account-context';
+import { useSettingsPanelStore } from '../../internal/stores/settings-panel-store';
 import { useFeatureFlag } from '@kortix/sdk/react';
 import {
   ArrowUpRightIcon,
@@ -93,6 +94,8 @@ const CENTERED_COMPOSER_ROUTE = /\/workspaces\/[^/]+(?:\/setup|\/sessions\/[^/]+
 /** Workspace pages whose composer runs to the right edge: chat, DMs, channels, Spaces. */
 const FULL_COMPOSER_ROUTE = /\/workspaces\/[^/]+\/(?:c|chat|dm|spaces)(?:\/.*)?$/;
 
+const openChromeSettings = () => useSettingsPanelStore.getState().openSettings('chrome');
+
 const FloatingPromoCards = memo(function FloatingPromoCards({
   projectId,
   chrome,
@@ -114,7 +117,7 @@ const FloatingPromoCards = memo(function FloatingPromoCards({
       projectId={projectId}
       onOpenMcp={onOpenMcp}
       onOpenComputer={onOpenComputer}
-      onOpenChrome={chrome ? onOpenDownloadApp : undefined}
+      onOpenChrome={chrome ? openChromeSettings : undefined}
       onOpenDownloadApp={onOpenDownloadApp}
       variant="floating"
       composer={
@@ -158,7 +161,7 @@ const ProjectSidebarConnectRows = memo(function ProjectSidebarConnectRows({
               projectId={projectId}
               onOpenMcp={onOpenMcp}
               onOpenComputer={onOpenComputer}
-              onOpenChrome={chrome ? onOpenDownloadApp : undefined}
+              onOpenChrome={chrome ? openChromeSettings : undefined}
               onOpenDownloadApp={onOpenDownloadApp}
             />
           ) : null}
@@ -252,7 +255,7 @@ export function ProjectSidebar({
    */
   help?: ReactNode;
   /**
-   * Opens the host's download surface (Connect on the web). Without it, the promo cards have no desktop or phone app slide.
+   * Opens the host's download surface. Without it, the promo cards have no desktop or phone app slide.
    */
   onOpenDownloadApp?: () => void;
   /**

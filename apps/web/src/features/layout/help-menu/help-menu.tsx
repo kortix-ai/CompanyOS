@@ -168,7 +168,7 @@ function timelinePosition(index: number, count: number) {
   return 'middle' as const;
 }
 
-export function HelpMenu({ onOpenApps }: { onOpenApps: () => void }) {
+export function HelpMenu() {
   const t = useTranslations('helpMenu');
   const tApps = useTranslations('appsModal');
   const [open, setOpen] = useState(false);
@@ -257,7 +257,7 @@ export function HelpMenu({ onOpenApps }: { onOpenApps: () => void }) {
         <DropdownMenuSeparator />
 
         <DropdownMenuGroup>
-          <DropdownMenuItem onSelect={() => afterClose(onOpenApps)}>
+          <DropdownMenuItem onSelect={() => openSettings('chrome')}>
             <PuzzlePieceIcon />
             {tApps('title')}
           </DropdownMenuItem>

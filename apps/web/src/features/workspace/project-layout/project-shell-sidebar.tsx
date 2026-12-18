@@ -1,15 +1,12 @@
 'use client';
 
 import { openCommandPalette } from '@kortix/ui/internal/layout/open-command-palette';
-import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
+import { startDownload } from '@kortix/ui/internal/lib/desktop';
 import { ProjectSidebar } from '@kortix/ui/workspace';
 import { HelpMenu } from '@/features/layout/help-menu/help-menu';
 import { WORKSPACE_SETTINGS_RAIL_HOST } from '@/features/workspace/project-admin/workspace-settings-host';
 import { WorkspaceSwitcher } from '@/features/workspace/project-sidebar/workspace-switcher';
 import { memo } from 'react';
-
-// Chrome is the default tab of Connect. The settings host resolves the active workspace.
-const openApps = () => useSettingsPanelStore.getState().openSettings('chrome');
 
 /**
  * The project sidebar, as the project shell mounts it. Memoized on the project:
@@ -22,9 +19,9 @@ export const ProjectShellSidebar = memo(function ProjectShellSidebar({ projectId
     <ProjectSidebar
       projectId={projectId}
       menu={<WorkspaceSwitcher projectId={projectId} />}
-      help={<HelpMenu onOpenApps={openApps} />}
+      help={<HelpMenu />}
       onOpenSearch={openCommandPalette}
-      onOpenDownloadApp={openApps}
+      onOpenDownloadApp={startDownload}
       settingsHost={WORKSPACE_SETTINGS_RAIL_HOST}
     />
   );

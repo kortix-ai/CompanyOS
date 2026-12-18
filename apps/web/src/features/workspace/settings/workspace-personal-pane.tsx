@@ -1,7 +1,6 @@
 'use client';
 
-import Link from 'next/link';
-import { DESKTOP_DOWNLOAD_URL } from '@kortix/ui/internal/lib/desktop';
+import { DESKTOP_DOWNLOAD_URL, openExternalRoute } from '@kortix/ui/internal/lib/desktop';
 import { lazy, Suspense, useMemo } from 'react';
 
 import { railGroups, railItemForTab } from '@kortix/ui/customize/settings/rail';
@@ -79,9 +78,17 @@ export function WorkspacePersonalPane({
       >
         <SettingsTabPane item={item} projectId={projectId} accountId={accountId} />
         {tab === 'chrome' || tab === 'computer' ? (
-          <Link href={DESKTOP_DOWNLOAD_URL} className="text-muted-foreground hover:text-foreground mt-4 inline-flex text-sm underline underline-offset-4">
+          <a
+            href={DESKTOP_DOWNLOAD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(event) => {
+              if (openExternalRoute(DESKTOP_DOWNLOAD_URL)) event.preventDefault();
+            }}
+            className="text-muted-foreground hover:text-foreground mt-4 inline-flex text-sm underline underline-offset-4"
+          >
             {tApps('allDownloads')}
-          </Link>
+          </a>
         ) : null}
       </AppearanceBeforeDensityContext.Provider>
     </SettingsRailCopyProvider>

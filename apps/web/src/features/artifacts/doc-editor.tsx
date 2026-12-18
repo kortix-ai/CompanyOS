@@ -674,6 +674,11 @@ export function DocEditor({
                 fitScale={fitScale}
                 onZoom={setZoom}
                 onFind={openFind}
+                getMarkdown={() => {
+                  const docSaver = saver.current;
+                  // Keep the file's original Markdown unless the editor has unsaved changes.
+                  return docSaver?.busy() ? fileText(editor) : docSaver?.known().text ?? loaded.start.text;
+                }}
               />
             </div>
             </div>

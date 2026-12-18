@@ -39,6 +39,16 @@ const WIDTH_CLASS: Record<AccountPaneWidth, string> = {
   fluid: 'max-w-none',
 };
 
+/**
+ * A detail view's header bar that stays at the top of the pane while the page
+ * scrolls. The canvas and the bottom hairline reach past the column to both
+ * edges of the scrolling pane: box shadows paint them, so they add no
+ * horizontal scroll, and each clip keeps its shadow to its own height (the
+ * bar's, and the hairline's 1px).
+ */
+export const STICKY_PANE_BAR_CLASS =
+  'bg-background sticky top-0 z-10 py-3 shadow-[0_0_0_100vmax_var(--background)] [clip-path:inset(0_-100vmax)] after:bg-border after:absolute after:inset-x-0 after:bottom-0 after:h-px after:shadow-[0_0_0_100vmax_var(--border)] after:[clip-path:inset(0_-100vmax)]';
+
 export interface AccountPaneProps {
   /** The one way out of this pane — rendered below `md` only, where the
    *  sidebar is a sheet. Omit on the pane that IS the way out. */

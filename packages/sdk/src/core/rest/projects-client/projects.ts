@@ -189,6 +189,8 @@ export type FeatureFlagKey =
   | 'canvas'
   /** Review reminders: people hear about proposed changes that wait for review on working day 2 and 5, and a change still waiting after 7 days is dismissed (work kept; Reopen brings it back). Experimental, off by default. */
   | 'review_automation'
+  /** Simple workspace: Workspace settings and Preferences in one Settings page at /settings; a gear replaces Customize. Client-only, experimental, off by default. */
+  | 'simple_workspace'
   /** @deprecated Graduated 2026-12-15 — Review is the workspace home for every project: opening the workspace lands on Review, and Review sits first in the sidebar. The API sends `true` for every project, so `useFeatureFlag(id, 'review_home')` reports `enabled: true`. Removed in the next major. */
   | 'review_home'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
@@ -277,6 +279,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'artifact_feature_flag',
   'canvas',
   'review_automation',
+  'simple_workspace',
 ] as const;
 
 /**

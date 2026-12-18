@@ -9,6 +9,7 @@ import {
   SETTINGS_PAGE_COLUMN_CLASS,
   SettingsPageHeader,
   SettingsSectionHeader,
+  useSettingsPageColumn,
   useSettingsPageTitle,
 } from '../../primitives/settings-section-header';
 import { CapabilityScrollRootProvider, useCapabilityScrollRootRef } from './capability-scroll-root';
@@ -90,6 +91,8 @@ export function CapabilityPageShell({
   const embed = useCapabilityShellEmbed();
   const framed = useInCustomizeFrame();
   const settingsTitle = useSettingsPageTitle();
+  // The settings page's one column (`simple_workspace`) replaces this page's own width.
+  const settingsColumn = useSettingsPageColumn();
   if (embed?.titled) {
     // Beside the agent page's rail: the view's title left (no sentence under
     // it, the Settings dialect), its grant control (`filters`) right; search
@@ -148,7 +151,7 @@ export function CapabilityPageShell({
     return (
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         <div className={SETTINGS_PAGE_COLUMN_CLASS}>
-          <div className={cn('w-full space-y-5', wide ? 'max-w-7xl' : 'max-w-5xl')}>
+          <div className={cn('w-full space-y-5', settingsColumn ?? (wide ? 'max-w-7xl' : 'max-w-5xl'))}>
             <SettingsPageHeader
               title={title}
               titleAccessory={titleAddon}

@@ -182,7 +182,7 @@ async function readBoxState(sessionId: string): Promise<WorkspaceBoxState | null
 }
 
 /** Only absence of the server-managed record means a legacy session. A bad record cannot select the box. */
-async function volumeOf(sessionId: string, metadata: unknown): Promise<WorkspaceVolume> {
+export async function volumeOf(sessionId: string, metadata: unknown): Promise<WorkspaceVolume> {
   if (!(metadata && typeof metadata === 'object' && WORKSPACE_VOLUME_SESSION_KEY in metadata)) {
     throw new WorkspaceVolumeFilesError(404, 'no_workspace_volume', 'This session keeps its files on its computer, not on a workspace volume.');
   }

@@ -1,5 +1,9 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
+import { setCookie } from 'hono/cookie';
+import { getRequestContext } from '../../lib/request-context';
+import { authSessionLive } from '../../shared/jwt-liveness';
+import { mintWorkspacePreview, WORKSPACE_PREVIEW_COOKIE, WORKSPACE_PREVIEW_MAX_AGE, workspacePreviewPath } from '../lib/workspace-volume-preview';
 import { MAX_DRIVE_REQUEST_BYTES } from '../../drives/limits';
 import { DriveStorageError } from '../../drives/volumes';
 import { callerKortixSessionId } from '../../middleware/caller-session';
@@ -17,6 +21,7 @@ import {
   readWorkspaceFile,
   removeWorkspaceFile,
   statWorkspaceFile,
+  volumeOf,
   workspaceVolumeView,
   WorkspaceVolumeFilesError,
   writeWorkspaceFile,
@@ -134,6 +139,37 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       }
     },
   );
+
+  projectsApp.openapi(createRoute({
+    method: 'post',
+    path: `${base}/preview`,
+    ...meta('sessions.workspace_volume.preview', 'Open a workspace HTML preview', 'Issues a short-lived navigation cookie bound to this session and its preview path.'),
+    'x-kortix-exposure': 'human',
+    request: { params: Params, body: { content: { 'application/json': { schema: z.object({ path: z.string() }) } }, required: true } },
+    responses: { 200: json(z.object({ path: z.string() }), 'Authenticated preview address'), ...ERRORS },
+  }), async (c) => {
+    const authSessionId = getRequestContext()?.authSessionId;
+    const userId = c.get('userId');
+    if (c.get('authType') !== 'supabase' || c.get('impersonationGrantId') || !isUuid(authSessionId) || !isUuid(userId) ||
+      !(await authSessionLive(userId, authSessionId))) {
+      return c.json({ error: 'A live browser sign-in is required' }, 403);
+    }
+    const raw = c.req.valid('json').path;
+    const path = raw.startsWith('/workspace/') ? workspacePreviewPath(raw.slice('/workspace/'.length)) : null;
+    if (!path || !/\.html?$/i.test(path)) return c.json({ error: 'Invalid HTML path' }, 400);
+    const s = await sessionFor(c, false);
+    if (isRefusal(s)) return refuse(c, s);
+    try {
+      await volumeOf(s.sessionId, s.metadata);
+      const ticket = mintWorkspacePreview({ projectId: workspaceIdParam(c), sessionId: s.sessionId, path, userId,
+        authSessionId, mfaAal: c.get('mfaAal'), sessionIat: c.get('sessionIat') });
+      const cookie = { httpOnly: true, secure: true, sameSite: 'None', path: `${ticket.prefix}/`, maxAge: WORKSPACE_PREVIEW_MAX_AGE } as const;
+      setCookie(c, WORKSPACE_PREVIEW_COOKIE, ticket.ticket, cookie);
+      setCookie(c, WORKSPACE_PREVIEW_COOKIE, ticket.ticket, { ...cookie, partitioned: true });
+      c.header('Cache-Control', 'private, no-store');
+      return c.json({ path: ticket.path }, 200);
+    } catch (error) { return refuse(c, refusalOf(error)); }
+  });
 
   // GET …/workspace-volume/files?path=
   projectsApp.openapi(

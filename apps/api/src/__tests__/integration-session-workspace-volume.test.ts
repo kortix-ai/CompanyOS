@@ -114,6 +114,7 @@ beforeAll(async () => {
   project = await seedProject('session-workspace-volume');
   await insertIntoView(db, accountMembers, [{ userId: OWNER, accountId: project.account_id, accountRole: 'owner', isSuperAdmin: false }]);
   await insertIntoView(db, projectMembers, [{ accountId: project.account_id, projectId: project.project_id, userId: OWNER, projectRole: 'manager' }]);
+  await db.execute(sql`insert into auth.users (id, email) values (${OWNER}::uuid, 'volume-preview@example.test')`);
   const owner = await createAccountToken({ accountId: project.account_id, userId: OWNER, name: 'workspace-volume-files-owner' });
   minted.push(owner.tokenId);
   ownerSecret = owner.secretKey;
@@ -139,9 +140,50 @@ afterAll(async () => {
   globalThis.fetch = realFetch;
   Object.assign(config, original);
   for (const tokenId of minted) await db.execute(sql`delete from kortix.account_tokens where token_id = ${tokenId}`);
+  await db.execute(sql`delete from auth.users where id = ${OWNER}::uuid`);
 });
 
 describe('session workspace volume', () => {
+  test('HTML navigation requires a live web session, not a generic file credential', async () => {
+    const s = await volumeSession();
+    const minted = await call(ownerSecret, s, '/preview', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: '/workspace/site/index.html' }),
+    });
+    expect(minted.status).toBe(403);
+    expect(calls).toEqual([]);
+    const anonymous = await app.request(`/v1/workspace-preview/${project.project_id}/${s}/${crypto.randomUUID()}/site/index.html`);
+    expect(anonymous.status).toBe(401);
+    expect(calls).toEqual([]);
+  });
+
+  test('an HTML ticket reads a relative asset only while its browser session is live', async () => {
+    const { mintWorkspacePreview } = await import('../projects/lib/workspace-volume-preview');
+    const s = await volumeSession();
+    const authSessionId = crypto.randomUUID();
+    await db.execute(sql`insert into auth.sessions (id, user_id) values (${authSessionId}::uuid, ${OWNER}::uuid)`);
+    try {
+      const ticket = mintWorkspacePreview({ projectId: project.project_id, sessionId: s, userId: OWNER, authSessionId,
+        path: 'site/index.html', mfaAal: 'aal1', sessionIat: Math.floor(Date.now() / 1000) });
+      const init = { headers: { cookie: `__kortix_workspace_preview=${ticket.ticket}` } };
+      answer = (path, method, query) => method === 'GET' && path.endsWith('/files/content') && query.get('path') === '/site/sub dir/literal%2F.css'
+        ? new Response('body { color: red }') : undefined;
+      const asset = `${ticket.prefix}/site/sub%20dir/literal%252F.css`;
+      const result = await app.request(asset, init);
+      expect(result.status).toBe(200);
+      expect(result.headers.get('content-type')).toBe('text/css; charset=utf-8');
+      expect(result.headers.get('content-security-policy')).toMatch(/^sandbox /);
+      expect(result.headers.get('content-security-policy')).not.toContain('allow-same-origin');
+      expect(await result.text()).toBe('body { color: red }');
+      expect((await app.request(asset.replace(ticket.prefix, ticket.prefix.replace(s, crypto.randomUUID())), init)).status).toBe(401);
+      await db.execute(sql`delete from auth.sessions where id = ${authSessionId}::uuid`);
+      expect((await app.request(asset, init)).status).toBe(401);
+      expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`GET /v1/volumes/kws-${s}/files/content`]);
+    } finally {
+      await db.execute(sql`delete from auth.sessions where id = ${authSessionId}::uuid`);
+    }
+  });
+
   test('a session whose box never started: the view names the volume, and every file operation reaches Platinum without a box', async () => {
     const s = await volumeSession();
     const view = await call(ownerSecret, s, '');

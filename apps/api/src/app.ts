@@ -58,7 +58,7 @@ import { oauthApp } from './oauth';
 import { opsApp } from './ops';
 import { platformApp } from './platform';
 import { sandboxWebhooksApp } from './platform/webhooks/routes';
-import { projectWebhooksApp, projectsApp, registerAllProjectRoutes, registerSessionLookupRoutes, sessionsApp } from './projects';
+import { projectWebhooksApp, projectsApp, registerAllProjectRoutes, registerSessionLookupRoutes, sessionsApp, registerWorkspaceVolumePreviewRoutes, workspaceVolumePreviewApp } from './projects';
 import { router } from './router';
 import { runtimeAssetsApp } from './runtime-assets';
 import { sandboxProxyApp } from './sandbox-proxy';
@@ -413,6 +413,8 @@ app.route('/v1/qualiloop', qualiloopApp); // POST /v1/qualiloop/chat
 // /v1/projects/:id/artifacts*) or a public artifact's id is the capability;
 // every page is served as a CSP sandbox. See artifacts/content-routes.ts.
 import { artifactContentApp, registerArtifactContentRoutes } from './artifacts/content-routes';
+registerWorkspaceVolumePreviewRoutes();
+app.route('/v1/workspace-preview', workspaceVolumePreviewApp);
 registerArtifactContentRoutes();
 app.route('/v1/artifacts', artifactContentApp); // GET /v1/artifacts/{s/:token,p/:artifactId}/*
 

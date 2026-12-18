@@ -50,6 +50,8 @@ export interface AuthVariables {
   tokenProjectId?: string;
   /** Set for session-scoped sandbox connector PATs. */
   sessionId?: string;
+  /** Issue time of the verified browser JWT, for the account session policy. */
+  sessionIat?: number;
   /** PAT token identity for the IAM engine (token-as-principal evaluation). */
   iamTokenId?: string;
   /** The token's IAM binding, set by `middleware/auth-principal.ts` when the validated

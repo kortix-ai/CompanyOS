@@ -18,6 +18,7 @@ export type ChannelStatePurpose =
   | 'teams-install'
   | 'discord-install'
   | 'artifact-view'
+  | 'workspace-preview'
   | 'app-icon'
   | 'phone-media'
   | 'phone-action'

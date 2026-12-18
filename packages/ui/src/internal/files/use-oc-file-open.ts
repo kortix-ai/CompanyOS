@@ -2,6 +2,8 @@
 
 import { readRuntimeFileWithRetry } from './runtime-file-read';
 import { useKortixComputerStore } from '../stores/kortix-computer-store';
+import { sessionFilesScope, useSessionFilesScopeId } from './session-drive-files';
+import { workspaceVolumePath } from './session-workspace-volume';
 import { useFilePreview } from '../stores/file-preview-store';
 import {
   getRuntimePathInfo,
@@ -157,6 +159,7 @@ async function discoverPrefixViaFileApi(absPath: string): Promise<string | null>
  */
 export async function resolveRuntimePath(filePath: string): Promise<string> {
   if (!filePath.startsWith('/')) return filePath;
+  if (sessionFilesScope() && (filePath === '/workspace' || filePath.startsWith('/workspace/'))) return workspaceVolumePath(filePath) ?? filePath;
 
   const pfx = await fetchPrefixesFromSdk();
   if (pfx.length > 0) {
@@ -176,11 +179,12 @@ export function useOcFileOpen() {
   const openFileInComputer = useKortixComputerStore((s) => s.openFileInComputer);
   const { embedded, openPreview } = useFilePreview();
   const queryClient = useQueryClient();
+  const sessionScope = useSessionFilesScopeId();
   const [prefixes, setPrefixes] = useState<string[]>(cachedPrefixes || []);
 
   // Fetch prefixes on mount — reads from React Query cache first
   useEffect(() => {
-    if (embedded) return;
+    if (embedded || sessionScope) return;
     if (cachedPrefixes && cachedPrefixes.length > 0) {
       setPrefixes(cachedPrefixes);
       return;
@@ -194,7 +198,7 @@ export function useOcFileOpen() {
     return () => {
       cancelled = true;
     };
-  }, [queryClient, embedded]);
+  }, [queryClient, embedded, sessionScope]);
 
   /** Sync: convert absolute → relative for display */
   const toDisplayPath = useCallback(
@@ -222,14 +226,14 @@ export function useOcFileOpen() {
     async (filePath: string): Promise<string> => {
       // Warm component state from the shared prefix cache before delegating,
       // so `toDisplayPath` re-renders with the resolved form.
-      await getPrefixes();
+      if (!sessionScope) await getPrefixes();
       const resolved = await resolveRuntimePath(filePath);
       if (cachedPrefixes && cachedPrefixes.length > 0) {
         setPrefixes([...cachedPrefixes]);
       }
       return resolved;
     },
-    [getPrefixes],
+    [getPrefixes, sessionScope],
   );
 
   /** Open a single file — resolves to relative path first */

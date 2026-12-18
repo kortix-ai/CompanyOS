@@ -33,6 +33,7 @@ export const workspaceFileSource: FileSource = {
   useRefresh: useFileRefresh,
   useSharedImage: useViewerImage,
   useMediaStream,
+  workspacePreview: true,
 };
 
 /**

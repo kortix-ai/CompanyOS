@@ -10,6 +10,7 @@ import {
   probeFileAvailability,
   type FileAvailability,
 } from '../../internal/files/file-availability';
+import { useSessionFilesScopeId } from '../../internal/files/session-drive-files';
 import { resolveRuntimePath } from '../../internal/files/use-oc-file-open';
 import { useSandboxProxy } from '../../internal/hooks/use-sandbox-proxy';
 import { useOpenPreviewLink } from '../../internal/hooks/use-open-preview-link';
@@ -65,7 +66,10 @@ function FilePathCode({ text, children }: { text: string; children: React.ReactN
   // once it does, without waiting for the message to re-render for other
   // reasons.
   const sessionId = useSessionBrowserStore((s) => s.activeSessionId);
-  const [status, setStatus] = useState<FileAvailability>(() => embedded ? 'unknown' : peekFileAvailability(text));
+  const scope = useSessionFilesScopeId() || sessionId || '';
+  const [probeState, setProbeState] = useState<{ scope: string; path: string; status: FileAvailability }>();
+  const status = embedded ? 'unknown' : probeState?.scope === scope && probeState.path === text
+    ? probeState.status : peekFileAvailability(text, scope);
 
   const alive = useRef(true);
   useEffect(() => {
@@ -79,30 +83,30 @@ function FilePathCode({ text, children }: { text: string; children: React.ReactN
   // pages the target is the preview modal and there is nothing to probe — so
   // stay optimistic there rather than condemning every path on a network
   // error that says nothing about the file.
-  const canProbe = Boolean(sessionId) && !embedded;
+  const canProbe = Boolean(scope) && !embedded;
   const missing = status === 'missing';
 
   // Pointer/keyboard intent, not render. A message with forty paths in it
   // issues zero requests until the reader reaches for one.
   const probe = useCallback(() => {
-    if (!canProbe || peekFileAvailability(text) !== 'unknown') return;
-    void probeFileAvailability(text).then((verdict) => {
-      if (alive.current) setStatus(verdict);
+    if (!canProbe || peekFileAvailability(text, scope) !== 'unknown') return;
+    void probeFileAvailability(text, undefined, scope).then((verdict) => {
+      if (alive.current) setProbeState({ scope, path: text, status: verdict });
     });
-  }, [canProbe, text]);
+  }, [canProbe, text, scope]);
 
   const open = useCallback(async () => {
     if (missing) return;
     // Covers the fast click that beat the hover probe home.
     if (canProbe) {
-      const verdict = await probeFileAvailability(text);
+      const verdict = await probeFileAvailability(text, undefined, scope);
       if (verdict === 'missing') {
-        if (alive.current) setStatus('missing');
+        if (alive.current) setProbeState({ scope, path: text, status: 'missing' });
         return;
       }
     }
     openPreview(embedded ? text : await resolveRuntimePath(text));
-  }, [canProbe, missing, openPreview, text, embedded]);
+  }, [canProbe, missing, openPreview, text, embedded, scope]);
 
   if (missing) {
     // Inert: no `role`, no handler, no pointer. Losing the affordances IS the

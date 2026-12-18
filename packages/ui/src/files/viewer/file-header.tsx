@@ -54,6 +54,7 @@ interface FileHeaderProps {
   isMarkdownPreview: boolean;
   setIsMarkdownPreview: (next: boolean | ((prev: boolean) => boolean)) => void;
   headerActions: ReactNode;
+  htmlTab?: ReactNode;
   handleDownload: () => Promise<void>;
   blobUrl: string | null;
   rawBlob: Blob | null;
@@ -88,6 +89,7 @@ export function FileHeader({
   isMarkdownPreview,
   setIsMarkdownPreview,
   headerActions,
+  htmlTab,
   handleDownload,
   blobUrl,
   rawBlob,
@@ -232,6 +234,7 @@ export function FileHeader({
           <div className="flex shrink-0 items-center gap-1">
             {status}
             {editActions}
+            {htmlTab}
           </div>,
           headerSlot,
         )

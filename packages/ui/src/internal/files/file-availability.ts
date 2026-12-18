@@ -26,7 +26,8 @@
  * verdict has normally landed; `probeNow` covers the case where it has not.
  */
 
-import { readRuntimeTextFile } from '@kortix/sdk/react';
+import { ApiError } from '@kortix/sdk';
+import { readFile } from './runtime-files';
 
 import { readRuntimeFileWithRetry } from './runtime-file-read';
 import { resolveRuntimePath } from './use-oc-file-open';
@@ -49,15 +50,15 @@ export interface ProbeDeps {
 
 const defaultDeps: ProbeDeps = {
   resolve: resolveRuntimePath,
-  read: (path) => readRuntimeFileWithRetry(path, () => readRuntimeTextFile(path)),
+  read: (path) => readRuntimeFileWithRetry(path, () => readFile(path)),
 };
 
 const verdicts = new Map<string, Exclude<FileAvailability, 'unknown'>>();
 const inFlight = new Map<string, Promise<FileAvailability>>();
 
 /** The cached verdict, or `unknown`. Synchronous — safe during render. */
-export function peekFileAvailability(path: string): FileAvailability {
-  return verdicts.get(path) ?? 'unknown';
+export function peekFileAvailability(path: string, scope = ''): FileAvailability {
+  return verdicts.get(`${scope}\0${path}`) ?? 'unknown';
 }
 
 /** Test seam. Clearing between cases keeps verdicts from leaking across tests. */
@@ -83,26 +84,28 @@ export function resetFileAvailability(): void {
 export function probeFileAvailability(
   path: string,
   deps: ProbeDeps = defaultDeps,
+  scope = '',
 ): Promise<FileAvailability> {
-  const cached = verdicts.get(path);
+  const key = `${scope}\0${path}`;
+  const cached = verdicts.get(key);
   if (cached) return Promise.resolve(cached);
 
-  const pending = inFlight.get(path);
+  const pending = inFlight.get(key);
   if (pending) return pending;
 
   const probe = (async (): Promise<FileAvailability> => {
-    let verdict: Exclude<FileAvailability, 'unknown'>;
+    let verdict: FileAvailability;
     try {
       await deps.read(await deps.resolve(path));
       verdict = 'available';
-    } catch {
-      verdict = 'missing';
+    } catch (error) {
+      verdict = scope && !(error instanceof ApiError && error.status === 404) ? 'unknown' : 'missing';
     }
-    verdicts.set(path, verdict);
-    inFlight.delete(path);
+    if (verdict !== 'unknown') verdicts.set(key, verdict);
+    inFlight.delete(key);
     return verdict;
   })();
 
-  inFlight.set(path, probe);
+  inFlight.set(key, probe);
   return probe;
 }

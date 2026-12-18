@@ -1241,6 +1241,16 @@ const nextConfig = (): NextConfig => ({
         source: '/api/session-attachment-media/:path*',
         headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" }],
       },
+      {
+        source: '/api/session-workspace-media/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" }],
+      },
+      // A document served in its own tab has no iframe sandbox. Omit
+      // allow-same-origin here as well, including on the web rewrite path.
+      {
+        source: '/v1/workspace-preview/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: "sandbox allow-scripts allow-forms allow-popups allow-downloads; object-src 'none'; base-uri 'none'; frame-ancestors 'self'" }],
+      },
       // The session page is framed by host pages for a living (the Share
       // dialog's Embed snippet). Its rule must come after the global
       // `/:path*` rule: for the same header key, the LAST matching rule wins,

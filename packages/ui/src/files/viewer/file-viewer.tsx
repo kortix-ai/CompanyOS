@@ -27,7 +27,8 @@ import { MarkdownWithFrontmatter } from '../../markdown/markdown-frontmatter';
 import { ImageRenderer } from '../renderers/image-renderer';
 import { MermaidDiagram } from '../renderers/mermaid/mermaid-diagram';
 import { isMermaidFile } from '../renderers/mermaid/mermaid-utils';
-import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
+import { useWorkspaceHtmlRequest, WorkspaceHtmlOpenTab } from './workspace-html-preview';
+import { HtmlDocumentFrame, HtmlPreview, WorkspaceHtmlPreview } from './html-preview';
 import { SaveAsPdfButton } from './save-as-pdf-button';
 import { getFileCategory, getLanguageFromExt } from './preview-policy';
 import { getFileIcon } from '../project/components/file-icon';
@@ -128,6 +129,7 @@ export function FileViewer({
   // to serve there is no rendered form — and therefore no second view to
   // toggle to. `FilePreview` always passes one.
   const html = isHtml(fileName) && !!path;
+  const volumeHtmlRequest = useWorkspaceHtmlRequest(html && bytesOnly ? path : null, true);
   const svg = isSvg(fileName);
   const markdown = isMarkdown(fileName);
   const mermaid = isMermaidFile(fileName);
@@ -200,6 +202,7 @@ export function FileViewer({
               iconClassName="size-3.5"
             />
           )}
+          <WorkspaceHtmlOpenTab request={volumeHtmlRequest} />
           <ViewerDownloadAction variant="ghost" download={path ? { path, fileName } : undefined} />
           <PanelWidthButton variant="ghost" isMobile={isMobile} />
           {onClose && <CloseButton variant="ghost" onClose={onClose} />}
@@ -228,6 +231,7 @@ export function FileViewer({
           view={view}
           reloadKey={reloadKey}
           bytesOnly={bytesOnly}
+          volumeHtmlRequest={volumeHtmlRequest}
           onShowSource={() => setView('source')}
         />
       </div>
@@ -273,6 +277,7 @@ function FileBody({
   view,
   reloadKey,
   bytesOnly,
+  volumeHtmlRequest,
   onShowSource,
 }: {
   content: string;
@@ -285,6 +290,7 @@ function FileBody({
   view: View;
   reloadKey?: string | number;
   bytesOnly: boolean;
+  volumeHtmlRequest: string | null;
   onShowSource: () => void;
 }) {
   const svgUrl = useSvgObjectUrl(content, svg && view === 'preview');
@@ -300,15 +306,14 @@ function FileBody({
   // `HtmlPreview` owns the whole exchange, and is the same component the files
   // viewer uses — one answer to "what does an HTML file look like".
   if (html && path && view === 'preview') {
+    if (volumeHtmlRequest) return <WorkspaceHtmlPreview request={volumeHtmlRequest} path={path} fileName={fileName} reloadKey={reloadKey} />;
     if (bytesOnly) return <HtmlDocumentFrame key={`html-document-${path}-${reloadKey ?? ''}`} html={content} fileName={fileName} />;
     return <HtmlPreview path={path} fileName={fileName} reloadKey={reloadKey} />;
   }
 
   // SVG stays inline, and stays inert: loaded through `<img>` it renders in the
   // browser's secure static mode — no script execution, no external fetches, no
-  // interactivity. That matters here because an agent wrote this file, and
-  // `isBrowserViewable` already refuses to open SVG in a real tab for exactly
-  // that reason. HTML earns a real browser (see `HtmlPreview`) because a page
+  // interactivity. Agent-written SVG never opens as an active document. HTML earns a real browser (see `HtmlPreview`) because a page
   // without its scripts is a screenshot; an SVG without its scripts is the
   // picture, whole.
   //

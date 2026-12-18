@@ -120,7 +120,7 @@ export function DocViewControls({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <CopyButton code={getMarkdown} label={t('copyMarkdown')} className="focus-visible:ring-ring focus-visible:ring-2" />
+      <CopyButton code={getMarkdown} label={t('copyMarkdown')} variant="secondary" />
     </div>
   );
 }

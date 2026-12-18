@@ -4,7 +4,7 @@
  * One YAML file (split with `imports:`) defines every agent. The project
  * REGISTERS what exists (`skills`, `tools`, `commands`, `extensions`, plus
  * `connectors`, `apps`, `env` names, `sandbox` templates); each AGENT is the
- * only unit of behavior (prompt, model, `permission`) and ENABLES registered
+ * only unit of behavior (prompt, model, `tool_permissions`) and ENABLES registered
  * things by name. Nothing is project-wide behavior, and nothing
  * harness-specific lives outside `extensions`. Unknown keys are errors
  * (`unknownKey`: a running project ignores them, see `usableManifest`).
@@ -20,6 +20,7 @@
 
 import { parseTriggerReaders, type TriggerReaders } from './trigger-readers';
 import { validateAgentAccounts, validateAgentPolicySetRefs } from './policy-sets';
+import { validateKortixPermissionRules } from './kortix-permission-rules';
 import {
   CODEMODE_VALUES,
   CONTEXT_VALUES,
@@ -82,6 +83,7 @@ import {
   TOOLS_UNSET_WARNING,
   validateAgentMdFrontmatter,
   validateAppGrantList,
+  validatePermissionConfig,
   validateRequiredConnectorFields,
   validateRuntimeV2,
   validateTriggerAgentRefsV2,
@@ -177,8 +179,14 @@ export interface AgentBlockV3 {
   run?: string;
   /** A program agent's run limit, a duration (`"30m"`, `"2h"`). Default `30m`, at most `6h`. */
   timeout?: string;
-  /** Tool policy. Omitted: `allow`. `skill` belongs to `skills`; `task` is no rule (which agents an agent calls is the agent boundary's `@call`). */
-  permission?: PermissionConfigV2;
+  /**
+   * Tool permissions: which tool calls run, ask a person, or never run (AD93;
+   * the deprecated name is `permission`, deprecation `agent-tool-permissions`).
+   * Omitted: `allow`. `skill` belongs to `skills`; `task` is no rule (which
+   * agents an agent calls is the agent boundary's `@call`). The compiled agent
+   * the box receives keeps the wire key `permission`.
+   */
+  tool_permissions?: PermissionConfigV2;
   /** Default `true`. */
   enabled?: boolean;
   /** pi's codemode tool. The session agent defaults to `on`; a subagent has none unless its own agent sets this. */
@@ -407,7 +415,7 @@ const RETIRED_TOP_LEVEL_KEYS_V3: Record<string, string> = {
   opencode: 'v3 reads no harness config folder. Declare agents, commands and permissions in kortix.yaml, and plugins under `extensions`.',
   pi: 'v3 reads no harness config folder. Declare pi packages under `extensions` and enable them on an agent.',
   harnesses: 'register each plugin or pi package under `extensions` and enable it on an agent (`agents.<name>.extensions`); set `codemode` on the agent.',
-  permission: 'permission is per agent: set `agents.<name>.permission`.',
+  permission: 'tool permissions are per agent: set `agents.<name>.tool_permissions`.',
   channels: 'channel routing is managed in the dashboard; the channel connection is a connector (provider: channel).',
   sandboxes: 'use `environments` (`kortix validate --fix` rewrites it).',
   sandbox: 'use `environments` and `default_environment` (`kortix validate --fix` rewrites it).',
@@ -424,7 +432,7 @@ const BEHAVIOR_KEYS_V3 = [
   'options',
   'color',
   'hidden',
-  'permission',
+  'tool_permissions',
 ] as const;
 
 /** Every key an `agents.<name>` block may hold. The agent page maps each to a row. */
@@ -467,6 +475,8 @@ const RETIRED_AGENT_KEYS_V3: Record<string, string> = {
   env: 'use `secrets`.',
   kortix_cli: 'use `kortix_permissions`.',
   connectors_personal: 'use `connectors_required`.',
+  // AD93. Read as `tool_permissions` (deprecation `agent-tool-permissions`); left only when both keys disagree.
+  permission: 'use `tool_permissions`.',
   sandbox: 'use `environment` (`kortix validate --fix` rewrites it).',
   workspace: 'set `repos` and `setup` on an `environments` entry and point `environment` at it (`kortix validate --fix` rewrites it).',
   network_egress: 'set `network` on the agent\'s environment (`environments.<name>.network`).',
@@ -534,6 +544,7 @@ export function validateManifestBody(parsed: Record<string, unknown>, issues: Ma
   validateDefaultAgentV3(parsed.default_agent, 'default_agent', agents, myKortixDeclaredOn(parsed.builtin_agents), issues);
   validateTriggerAgentRefsV2(parsed.triggers, 'triggers', [...agents.keys()], issues);
   validateAgentPolicySetRefs(parsed.agents, parsed.connectors, 'agents', issues);
+  validateKortixPermissionRules(parsed.agents, 'agents', issues);
   validateAgentAccounts(parsed.agents, parsed.connectors, 'agents', issues);
   validateEvals(parsed.evals, 'evals', issues, [...agents.keys()]);
   issues.push(...nonCanonicalPathIssues(parsed, issues));
@@ -866,14 +877,15 @@ function validateAgentBlockV3(
 
   // Behavior: the same field rules as a v2 agent `.md` frontmatter.
   const behavior: Record<string, unknown> = {};
-  for (const key of BEHAVIOR_KEYS_V3) if (entry[key] !== undefined) behavior[key] = entry[key];
+  for (const key of BEHAVIOR_KEYS_V3) if (entry[key] !== undefined && key !== 'tool_permissions') behavior[key] = entry[key];
   validateAgentMdFrontmatter(behavior, where, issues);
-  if (isTable(entry.permission)) {
-    if (entry.permission.skill !== undefined) {
-      issues.push({ path: `${where}.permission.skill`, message: 'use `skills` on the agent instead.', severity: 'error' });
+  validatePermissionConfig(entry.tool_permissions, `${where}.tool_permissions`, issues);
+  if (isTable(entry.tool_permissions)) {
+    if (entry.tool_permissions.skill !== undefined) {
+      issues.push({ path: `${where}.tool_permissions.skill`, message: 'use `skills` on the agent instead.', severity: 'error' });
     }
-    if (entry.permission.task !== undefined) {
-      issues.push({ path: `${where}.permission.task`, message: "changes nothing: which agents an agent calls is set under Call other agents on the agent's Kortix page.", severity: 'error' });
+    if (entry.tool_permissions.task !== undefined) {
+      issues.push({ path: `${where}.tool_permissions.task`, message: "changes nothing: which agents an agent calls is set under Call other agents on the agent's Kortix page.", severity: 'error' });
     }
   }
 

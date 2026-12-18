@@ -940,9 +940,11 @@ const SPLIT_START: Record<string, string> = {
 
 /** An agent config read without `block.file`, the prompt file it names: the split moves the prompt inline and nothing else. */
 // `access` (the reader's level on the agent's file) is served only with path_access on: it is read apart.
+// `block.kortix_permissions` is read apart too: after the split the permissions are rules (AD95), served in their workspace spelling.
 const withoutPromptFile = (read: Record<string, unknown>): string => {
   const block = { ...(read.block as Record<string, unknown>) };
   delete block.file;
+  delete block.kortix_permissions;
   const { access: _access, ...rest } = read;
   return JSON.stringify({ ...rest, block });
 };
@@ -1019,7 +1021,14 @@ flow(
         const alpha = (await w.content("agents/alpha.yaml")) ?? "";
         check(alpha.startsWith("agents:\n  alpha:\n"), "agents/alpha.yaml declares alpha", alpha);
         check(alpha.includes("prompt: |") && alpha.includes("      You are alpha.\n") && alpha.includes("      Answer in one line.\n"), "the prompt is a literal block", alpha);
-        check(!alpha.includes("prompt_file") && alpha.includes("kortix_permissions: all"), "no prompt_file, the permissions kept", alpha);
+        // AD95: the split writes `kortix_permissions: all` as the `kortix` policy set, every action allowed.
+        check(
+          !alpha.includes("prompt_file") &&
+            !alpha.includes("kortix_permissions") &&
+            alpha.includes("    policy_sets:\n      kortix:\n        policies:\n          - match: workspace.*\n            action: always_run\n"),
+          "no prompt_file, the permissions kept as the kortix policy set",
+          alpha,
+        );
         const beta = (await w.content("agents/beta.yaml")) ?? "";
         check(beta.startsWith("agents:\n  beta:\n") && beta.includes("      You are beta.\n") && !beta.includes("prompt_file"), "agents/beta.yaml declares beta, prompt inline", beta);
         const root = (await w.content("kortix.yaml")) ?? "";
@@ -1028,9 +1037,16 @@ flow(
         check((await w.content("agents/alpha.md")) === null && (await w.content("prompts/beta.md")) === null, "the old prompt files are gone", null);
       });
 
-      await ctx.step("OWNER reads alpha's and beta's config again → the same answer as before the split, but `block.file` (the prompt file) is gone and `access` names the owner's level, manage", async () => {
+      await ctx.step("OWNER reads alpha's and beta's config again → the same answer as before the split, but `block.file` (the prompt file) is gone, the same permissions read in their workspace spelling, and `access` names the owner's level, manage", async () => {
+        const permissions = {
+          alpha: { before: "all", after: "all" },
+          beta: { before: ["project.read", "project.file.read"], after: ["workspace.read", "workspace.file.read"] },
+        };
+        const permissionsOf = (read: unknown) => JSON.stringify((read as { block: { kortix_permissions?: unknown } }).block.kortix_permissions);
         for (const [name, file] of [["alpha", "agents/alpha.md"], ["beta", "prompts/beta.md"]] as const) {
           const after = await agentConfig(name);
+          check(permissionsOf(before[name]) === JSON.stringify(permissions[name].before), `${name}'s permissions before`, before[name]);
+          check(permissionsOf(after) === JSON.stringify(permissions[name].after), `${name}'s permissions after, the same in their workspace spelling`, after);
           check((before[name] as { block: { file?: string } }).block.file === file, `${name}'s config named ${file} before`, before[name]);
           check((after as { block: { file?: string } }).block.file === undefined, `${name}'s config names no prompt file after`, after);
           const a = withoutPromptFile(before[name] as Record<string, unknown>);

@@ -22,7 +22,7 @@ import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { agentListAllows, getAgentGrant } from '../../iam/agent-scope';
 import { actorFor } from '../../middleware/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
-import { adminRuleReaches } from '../../drives/caller-grants';
+import { adminRuleReaches, agentGrantWithoutSession } from '../../drives/caller-grants';
 import { privateChannelFoldersFor, sessionPrivateChannelFolder } from '../../drives/service';
 import { driveStorageAvailable } from '../../drives/volumes';
 import { artifactSight, canManage, getArtifact, mayWrite, type Viewer } from '../../artifacts/service';
@@ -37,6 +37,10 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
   // project.session.start, which artifacts do not use).
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return { ok: false as const, response: c.json({ error: 'Not found' }, 404) };
+  // A token that acts for an agent grant with no session reaches no Files, so no artifact (they live in Files).
+  if (await agentGrantWithoutSession((await actorFor(c, loaded.row.accountId)) ?? null, callerKortixSessionId(c))) {
+    return { ok: false as const, response: c.json({ error: 'Not found' }, 404) };
+  }
   if (!driveStorageAvailable()) {
     return { ok: false as const, response: c.json({ error: 'Artifacts live in the Drive, and this Kortix stores no Drive.', code: 'feature_disabled', feature: 'artifacts' }, 403) };
   }

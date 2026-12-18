@@ -99,14 +99,23 @@ function freeReplies(replies: readonly SessionLogMessage[], taken: ReadonlySet<s
   return replies.filter((message) => !taken.has(message.message_id));
 }
 
+/** Each message's nearest prompt before it, by transcript: one pass per transcript, as observe runs on every delta. */
+const nearestPrompts = new WeakMap<readonly SessionLogMessage[], Map<string, string | undefined>>();
+
 /** The prompt the transcript gives `reply` to: the one it names, else the nearest prompt before it. */
 function ownerOf(reply: SessionLogMessage, messages: readonly SessionLogMessage[]): string | undefined {
   if (reply.reply_to) return reply.reply_to;
-  let owner: SessionLogMessage | undefined;
-  for (const message of messages) {
-    if (message.role === 'user' && message.seq < reply.seq && (!owner || message.seq > owner.seq)) owner = message;
+  let nearest = nearestPrompts.get(messages);
+  if (!nearest) {
+    nearest = new Map();
+    let prompt: string | undefined;
+    for (const message of [...messages].sort((a, b) => a.seq - b.seq)) {
+      if (message.role === 'user') prompt = message.message_id;
+      else nearest.set(message.message_id, prompt);
+    }
+    nearestPrompts.set(messages, nearest);
   }
-  return owner?.message_id;
+  return nearest.get(reply.message_id);
 }
 
 /** The reply the transcript pairs with prompt `id`. */

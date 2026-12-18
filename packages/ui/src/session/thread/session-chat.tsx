@@ -832,16 +832,46 @@ function renderTranscriptTurnEntry(
 }
 
 /**
- * The settled turns the first commit of a chat renders. A session opens at its
- * end, so the newest turns fill the screen; the rest render in the deferred pass
+ * The settled rows the first commit of a chat renders. A session opens at its
+ * end, so the newest rows fill the screen; the rest render in the deferred pass
  * right after that paint (`allTurnsRendered` in `SessionChat`).
  */
 export const FIRST_PAINT_SETTLED_TURNS = 8;
 
+/**
+ * Where the first commit's slice of `turns` starts: the newest `rows` turns that
+ * draw a row, and the host row of every turn from there on (and of `trailingId`)
+ * that folds into an earlier row: an agent's report draws its answer there
+ * (`hostAgentRuns`), so a slice without the host shows no answer.
+ */
+export function firstPaintStart(
+  turns: readonly SessionLogTurn[],
+  rows: number,
+  layout: Pick<AgentRunLayoutValue, 'absorbed' | 'anchorOf'>,
+  trailingId: string | undefined,
+): number {
+  const at = new Map(turns.map((turn, i) => [turn.id, i] as const));
+  let floor = turns.length;
+  const reach = (id: string) => {
+    const host = at.get(layout.anchorOf.get(id) ?? '');
+    if (host !== undefined && host < floor) floor = host;
+  };
+  if (trailingId) reach(trailingId);
+  let first = turns.length;
+  let shown = 0;
+  while (first > 0 && (shown < rows || first > floor)) {
+    first -= 1;
+    const id = turns[first].id;
+    if (layout.absorbed.has(id)) reach(id);
+    else shown += 1;
+  }
+  return first;
+}
+
 interface SettledTurnsListProps extends TurnRowRenderContext {
   turns: readonly SessionLogTurn[];
-  /** Render only the newest `newest` turns, each at its index in the whole list. */
-  newest?: number;
+  /** Render the turns from this index on, each at its index in the whole list. */
+  first: number;
 }
 
 /**
@@ -849,8 +879,7 @@ interface SettledTurnsListProps extends TurnRowRenderContext {
  * Receives reference-stabilized props so live streaming tokens on the trailing
  * active turn skip reconciling all 50–200 historical turns entirely.
  */
-const SettledTurnsList = memo(function SettledTurnsList({ turns, newest, ...ctx }: SettledTurnsListProps) {
-  const first = newest === undefined ? 0 : Math.max(0, turns.length - newest);
+const SettledTurnsList = memo(function SettledTurnsList({ turns, first, ...ctx }: SettledTurnsListProps) {
   return (
     <>
       {turns.slice(first).map((turn, i) =>
@@ -5719,7 +5748,11 @@ export function SessionChat({
                           <SettledTurnsList
                             turns={settledTurns}
                             // A view that opens at its start shows the oldest turns first: all of them at once.
-                            newest={allTurnsRendered || initialScrollTop ? undefined : FIRST_PAINT_SETTLED_TURNS}
+                            first={
+                              allTurnsRendered || initialScrollTop
+                                ? 0
+                                : firstPaintStart(settledTurns, FIRST_PAINT_SETTLED_TURNS, agentRunLayout, trailingTurn?.id)
+                            }
                             lastCompactionTurnIndex={lastCompactionTurnIndex}
                             activeTurnId={activeTurnId}
                             pendingDelivery={!!working.pendingDelivery}

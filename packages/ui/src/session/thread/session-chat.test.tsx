@@ -1094,7 +1094,11 @@ test.each([
   }
 });
 
-test('opening a session commits its newest turns first and renders the older ones right after (KRTX-5779)', async () => {
+/**
+ * Mounts the chat the way a navigation does, inside a transition, and reads what its
+ * first commit shows (what the reader sees after the click) and the settled DOM after.
+ */
+async function mountLikeANavigation(messages: unknown[]) {
   const { Window } = await import('happy-dom');
   const browser = new Window();
   Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
@@ -1116,33 +1120,22 @@ test('opening a session commits its newest turns first and renders the older one
   }
   const { act, startTransition, useLayoutEffect } = await import('react');
   const { createRoot } = await import('react-dom/client');
-  const { FIRST_PAINT_SETTLED_TURNS } = await import('./session-chat');
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  const TURNS = 30;
-  fixtureMessages = Array.from({ length: TURNS }, (_, t) => [
-    { info: { id: `user-${t}`, role: 'user', time: { created: t * 10 + 1 } }, parts: [{ id: `user-${t}-text`, type: 'text', text: `synthetic question ${t}` }] },
-    {
-      info: { id: `assistant-${t}`, role: 'assistant', parentID: `user-${t}`, agent: 'build', time: { created: t * 10 + 2, completed: t * 10 + 3 } },
-      parts: [{ id: `answer-${t}`, type: 'text', text: `synthetic answer ${t}` }],
-    },
-  ]).flat();
+  fixtureMessages = messages;
   const host = document.createElement('div');
   document.body.appendChild(host);
   const turnsInDom = () => host.querySelectorAll('[data-turn-id]').length;
-  // Runs in the commit that first shows the chat: what the reader sees after the click.
-  let firstCommit = -1;
-  let firstCommitText = '';
+  const first = { turns: -1, text: '' };
   function FirstCommit() {
     useLayoutEffect(() => {
-      firstCommit = turnsInDom();
-      firstCommitText = host.textContent ?? '';
+      first.turns = turnsInDom();
+      first.text = host.textContent ?? '';
     }, []);
     return null;
   }
   const client = new QueryClient();
   const root = createRoot(host);
   try {
-    // A navigation renders the destination inside a transition.
     await act(async () => {
       startTransition(() => {
         root.render(
@@ -1153,19 +1146,57 @@ test('opening a session commits its newest turns first and renders the older one
         );
       });
     });
-    // The newest settled turns plus the trailing one, never the whole history.
-    expect(firstCommit).toBe(FIRST_PAINT_SETTLED_TURNS + 1);
-    expect(firstCommitText).toContain(`synthetic answer ${TURNS - 1}`);
-    expect(firstCommitText).toContain(`synthetic answer ${TURNS - 1 - FIRST_PAINT_SETTLED_TURNS}`);
-    expect(firstCommitText).not.toContain(`synthetic answer ${TURNS - 2 - FIRST_PAINT_SETTLED_TURNS}`);
-    // The deferred pass brings every older turn, in order.
-    expect(turnsInDom()).toBe(TURNS);
-    const answers = Array.from(host.textContent?.matchAll(/synthetic answer (\d+)/g) ?? [], (m) => Number(m[1]));
-    expect(answers).toEqual(Array.from({ length: TURNS }, (_, t) => t));
+    return { first, after: { turns: turnsInDom(), text: host.textContent ?? '' } };
   } finally {
     await act(async () => root.unmount());
     host.remove();
     fixtureMessages = baseFixtureMessages;
     client.clear();
   }
+}
+
+const exchange = (id: string, at: number, question: string, answer: string, synthetic = false) => [
+  { info: { id, role: 'user', time: { created: at } }, parts: [{ id: `${id}-text`, type: 'text', text: question, ...(synthetic ? { synthetic } : {}) }] },
+  {
+    info: { id: `${id}-a`, role: 'assistant', parentID: id, agent: 'build', time: { created: at + 1, completed: at + 2 } },
+    parts: [{ id: `${id}-a-text`, type: 'text', text: answer }],
+  },
+];
+
+test('opening a session commits its newest turns first and renders the older ones right after (KRTX-5779)', async () => {
+  const { FIRST_PAINT_SETTLED_TURNS } = await import('./session-chat');
+  const TURNS = 30;
+  const { first, after } = await mountLikeANavigation(
+    Array.from({ length: TURNS }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat(),
+  );
+  // The newest settled turns plus the trailing one, never the whole history.
+  expect(first.turns).toBe(FIRST_PAINT_SETTLED_TURNS + 1);
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1}`);
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1 - FIRST_PAINT_SETTLED_TURNS}`);
+  expect(first.text).not.toContain(`synthetic answer ${TURNS - 2 - FIRST_PAINT_SETTLED_TURNS}`);
+  // The deferred pass brings every older turn, in order.
+  expect(after.turns).toBe(TURNS);
+  const answers = Array.from(after.text.matchAll(/synthetic answer (\d+)/g), (m) => Number(m[1]));
+  expect(answers).toEqual(Array.from({ length: TURNS }, (_, t) => t));
+});
+
+test('the first commit keeps the person\'s turn that hosts the newest agent reports (KRTX-5779)', async () => {
+  // One prompt, then 29 sub-agent reports: every report folds into the prompt's row (`hostAgentRuns`).
+  const REPORTS = 29;
+  const notice = (n: number) =>
+    [
+      'A background subagent you started has finished. This message is from the platform, not from the user.',
+      `task_id: ${String(n).padStart(8, '0')}-0b7c-4000-8000-2f1e00000000`,
+      'status: completed',
+      '',
+      `<task_result>\nReport ${n}: synthetic result.\n</task_result>`,
+    ].join('\n');
+  const { first, after } = await mountLikeANavigation([
+    ...exchange('prompt', 1, 'synthetic prompt for the agents', 'synthetic kickoff'),
+    ...Array.from({ length: REPORTS }, (_, n) => exchange(`report-${n}`, n * 10 + 10, notice(n), `synthetic report answer ${n}`, true)).flat(),
+  ]);
+  // The host row draws the newest reports' answers in the first commit, not an empty fold.
+  expect(first.text).toContain('synthetic prompt for the agents');
+  expect(first.text).toContain(`synthetic report answer ${REPORTS - 1}`);
+  expect(after.text).toContain(`synthetic report answer ${REPORTS - 1}`);
 });

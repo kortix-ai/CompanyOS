@@ -348,6 +348,14 @@ test("a reply that names another person's prompt is never this prompt's, before 
   t.observe('S', [...foreign, reply(4, [{ id: 'r', type: 'text', text: 'mine' }], 'msg_1')]);
   expect(reports.map((r) => r.body)).toEqual([{ message_id: 'msg_1', client_visible_ms: 1_000 }]);
 
+  // The same with no hold: a send noted at its answer.
+  reports = [];
+  const acked = timer();
+  acked.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, messages: [] });
+  nowMs = 1_500;
+  acked.observe('S', foreign);
+  expect(reports).toHaveLength(0);
+
   // An earlier prompt still running at Send: its reply names it, so a re-minted send waits for its own.
   reports = [];
   const running = timer();
@@ -378,6 +386,13 @@ test('a reply one session took does not hide a reply with the same id from the n
   t.start({ projectId: 'P', sessionId: 'B', messageId: 'msg_1', enterAtMs: 2_000, messages: [] });
   nowMs = 2_300;
   t.observe('B', shown);
+  // Session A again, its log started over (the same reply id): A's settled send no longer holds it.
+  const restarted = t.hold('A', undefined);
+  nowMs = 2_350;
+  t.observe('A', shown);
+  nowMs = 2_400;
+  t.start({ projectId: 'P', sessionId: 'A', messageId: 'msg_1', enterAtMs: 2_300, messages: [] });
+  restarted();
   // And session A again, after its earlier send settled.
   const releaseAgain = t.hold('A', shown);
   nowMs = 2_600;
@@ -389,6 +404,22 @@ test('a reply one session took does not hide a reply with the same id from the n
   expect(reports.map((r) => [r.sessionId, r.body.message_id, r.body.client_visible_ms])).toEqual([
     ['A', 'msg_1', 200],
     ['B', 'msg_1', 300],
+    ['A', 'msg_1', 50],
     ['A', 'msg_2', 100],
   ]);
+});
+
+test('an earlier turn that streams while the POST is open leaves a re-minted send its own reply', () => {
+  const t = timer();
+  const atSend = [userMessage('msg_0', 1)];
+  const release = t.hold('S', atSend);
+  nowMs = 1_200;
+  const streaming = [...atSend, reply(2, [{ id: 'r', type: 'text', text: 'old answer' }], 'msg_0')];
+  t.observe('S', streaming);
+  nowMs = 1_500;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_arrival', enterAtMs: 1_000, messages: atSend });
+  release();
+  nowMs = 3_000;
+  t.observe('S', [...streaming, userMessage('msg_delivered', 3), reply(4, [{ id: 'r', type: 'text', text: 'new' }], 'msg_delivered')]);
+  expect(reports.map((r) => r.body)).toEqual([{ message_id: 'msg_arrival', client_visible_ms: 2_000 }]);
 });

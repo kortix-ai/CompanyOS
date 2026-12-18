@@ -72,7 +72,7 @@ interface SessionNotes {
   pending: Set<PendingReply>;
   /** Replies a send already took, so no later send takes them. */
   taken: Set<string>;
-  /** Prompt POSTs open. While one is: when each reply first showed (-Infinity: on screen at Send), and the latest transcript. */
+  /** Prompt POSTs open. Since the first: when each reply first showed (-Infinity: on screen at Send), and the latest transcript. */
   holds: number;
   shownAt: Map<string, number>;
   messages?: readonly SessionLogMessage[];
@@ -114,8 +114,9 @@ function pairedReply(
 }
 
 /**
- * The transcript names another prompt for `reply`: a prompt on screen at Send,
- * another send still waiting, or a prompt after this one's message.
+ * The transcript gives `reply` to another prompt: it names a prompt on screen
+ * at Send or another waiting send, or it comes after this prompt's message and
+ * names a different one.
  */
 function othersReply(
   entry: PendingReply,
@@ -206,10 +207,6 @@ export function createReplyTimer(deps: {
         if (released) return;
         released = true;
         notes.holds -= 1;
-        if (notes.holds === 0) {
-          notes.shownAt.clear();
-          delete notes.messages;
-        }
         settle(sessionId, notes);
       };
     },

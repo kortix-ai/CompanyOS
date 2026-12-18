@@ -761,7 +761,7 @@ function defineSessionParity(desktop: boolean): void {
         await expect(page.getByRole('menuitem', { name: 'Manage access' })).toBeVisible();
         await page.keyboard.press('Escape');
         await page.goto(`${baseURL}/workspaces/${project.id}`);
-        await page.getByRole('button', { name: 'Session overrides' }).click();
+        await page.getByRole('button', { name: 'What this chat can reach' }).click();
         await page.getByRole('button', { name: /Provider keys/ }).click();
         await expect(page.getByRole('checkbox', { name: 'Desktop pooled key' })).toBeVisible();
       } finally {

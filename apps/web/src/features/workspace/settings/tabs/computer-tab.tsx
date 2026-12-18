@@ -22,6 +22,8 @@ import { Button } from '@kortix/ui/button';
 import Loading from '@kortix/ui/loading';
 import { SettingsRow, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
+import { SkeletonText } from '@kortix/ui/skeleton';
+import { SettingsRowsSkeleton } from '@kortix/ui/customize/shared/capability-skeleton';
 import { Download } from '@kortix/ui/internal/icons/download';
 import { SolidCheckIcon } from '@kortix/ui/internal/icons/solid-check-icon';
 import {
@@ -69,6 +71,15 @@ export function ComputerTab({ projectId }: { projectId: string }) {
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <SettingsTabHeader tab="computer" />
 
+      {/* Until the machines answer, the section the page opens on: its heading
+          and the two ways in (desktop app, command line) as keyline rows. */}
+      {paired.isPending ? (
+        <section className="space-y-3" aria-hidden>
+          <SkeletonText className="text-sm" barClassName="w-40" />
+          <SettingsRowsSkeleton rows={2} />
+        </section>
+      ) : null}
+
       {paired.owned.length > 0 ? (
         <section className="space-y-3">
           <SettingsSubsectionHeader title={t('yourComputersTitle')} />
@@ -105,6 +116,7 @@ export function ComputerTab({ projectId }: { projectId: string }) {
         </section>
       ) : null}
 
+      {paired.isPending ? null : (
       <section className="space-y-3">
         <SettingsSubsectionHeader
           title={paired.owns ? t('connectAnother') : t('connectYourComputer')}
@@ -159,10 +171,11 @@ export function ComputerTab({ projectId }: { projectId: string }) {
           </SettingsRow>
         </SettingsRowGroup>
       </section>
+      )}
 
       {/* Before the first pairing, what a computer gives Kortix. After it, each
           computer's own controls hold the same list as switches. */}
-      {paired.owns ? null : (
+      {paired.owns || paired.isPending ? null : (
         <section className="space-y-3">
           <SettingsSubsectionHeader title={t('capabilitiesTitle')} />
           <SettingsRowGroup className="px-4 py-0">

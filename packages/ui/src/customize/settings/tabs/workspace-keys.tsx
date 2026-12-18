@@ -56,7 +56,7 @@ import Loading from '../../../primitives/loading';
 import { Modal, ModalBody, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '../../../primitives/modal';
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '../../../primitives/select';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
-import { Skeleton } from '../../../primitives/skeleton';
+import { CountSkeleton, KeylineListSkeleton } from '../../shared/capability-skeleton';
 import { errorToast, successToast } from '../../../primitives/toast';
 import { PermissionPicker, localizedRelativeTime } from './tokens-tab';
 import { cn } from '../../../internal/lib/utils';
@@ -148,9 +148,9 @@ export function WorkspaceKeysSection({
 
   let body: ReactNode;
   if (keysQuery.isLoading) {
-    body = (
-      <Skeleton className="h-14 rounded-xl sm:-mx-4" />
-    );
+    // One row in the card the list draws, at the loaded row's height: an
+    // empty list (one line) and a first key both paint in place.
+    body = <KeylineListSkeleton rows={1} rowClassName="min-h-14 py-0" trailing={false} />;
   } else if (keysQuery.isError) {
     body = isMfaRequired(keysQuery.error) ? (
       <BannerAlert variant="warning" ><BannerAlertTitle>{tTokens('confirmIdentity')}</BannerAlertTitle><BannerAlertDescription>
@@ -251,7 +251,10 @@ export function WorkspaceKeysSection({
       {heading ? (
         <SettingsSubsectionHeader title={t('title')} description={t('description')} action={newKeyButton('secondary')} />
       ) : (
-        <SettingsSubsectionHeader title={t('count', { count: keys.length })} action={newKeyButton('secondary')} />
+        <SettingsSubsectionHeader
+          title={keysQuery.isLoading ? <CountSkeleton /> : t('count', { count: keys.length })}
+          action={newKeyButton('secondary')}
+        />
       )}
       {body}
       <CreateWorkspaceKeyDialog

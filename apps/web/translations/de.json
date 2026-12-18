@@ -672,6 +672,7 @@
       "tabsDescription": "Öffnet Sitzungen, Artefakte und Seiten in Tabs in der Titelleiste.",
       "keyboardTitle": "Tastenkürzel",
       "keyboardDescription": "Die Zusatztaste, die zum Wechseln zwischen Tabs und allen Tastenkombinationen in der App verwendet wird.",
+      "languageGroupTitle": "Sprache und Bewegung",
       "modifierKey": "Modifikatortaste",
       "quickEntryTitle": "Quick Entry",
       "quickEntryDescription": "Das Tastenkürzel, das die Eingabeleiste aus jeder App öffnet.",
@@ -694,7 +695,9 @@
         "toggleLeftSidebar": "Linke Seitenleiste umschalten",
         "toggleRightSidebar": "Rechte Seitenleiste umschalten",
         "toggleSessionActionPanel": "Sitzungsaktionsfeld umschalten"
-      }
+      },
+      "contextRingTitle": "Chat-Gedächtnis anzeigen",
+      "contextRingDescription": "Ein Ring neben dem Eingabefeld zeigt, wie viel vom Chat der Agent im Kopf behalten kann."
     },
     "profile": {
       "profilePicture": "Profilbild",
@@ -1457,6 +1460,10 @@
         "review_automation": {
           "description": "Personen erfahren von vorgeschlagenen Änderungen, die auf Prüfung warten: am 2. Arbeitstag die Person, die die Sitzung gestartet hat, am 5. auch die Personen, die zusammenführen können. Etwa eine Woche nach der letzten Aktivität und einen Tag nach der letzten Erinnerung wird eine noch wartende Änderung verworfen; ihre Arbeit bleibt erhalten, und Wieder öffnen holt sie zurück und startet die Wartezeit neu. Nichts wird wegen seines Alters zusammengeführt.",
           "name": "Prüf-Erinnerungen"
+        },
+        "simple_workspace": {
+          "description": "Eine Seite Einstellungen enthält die Workspace-Einstellungen und deine Präferenzen, unter /settings. Die Schaltfläche Anpassen verschwindet aus der Seitenleiste; ein Zahnrad öffnet die Einstellungen.",
+          "name": "Einfacher Workspace"
         }
       },
       "channelsSwitch": {
@@ -2115,7 +2122,14 @@
     },
     "tasks": "Aufgaben",
     "tasksCount": "Aufgaben, {count} warten",
-    "botTemplates": "Agenten-Vorlagen"
+    "botTemplates": "Agenten-Vorlagen",
+    "agentSwitcher": {
+      "switch": "Agent wechseln"
+    },
+    "spacesTabs": {
+      "label": "Sidebar-Abschnitte",
+      "reviewEmpty": "Nichts wartet auf dich"
+    }
   },
   "dashboard": {
     "title": "Dashboard",
@@ -2334,6 +2348,13 @@
       "connectionAria": "Verbindung für {connector}",
       "currentConnection": "Aktuelle Verbindung",
       "default": "Standard"
+    },
+    "layers": {
+      "fromAgent": "Von diesem Agent",
+      "fromYou": "Von Ihnen",
+      "addYourAccess": "Ihren Zugriff hinzufügen",
+      "fromYouHint": "Gilt für diesen Chat ab der nächsten Nachricht.",
+      "myKortix": "My Kortix arbeitet als Sie. Es erreicht alles, was Sie erreichen."
     }
   },
   "sessionUi": {
@@ -2699,7 +2720,8 @@
     "collapseQueue": "Wartende Nachrichten einklappen",
     "expandQueue": "Wartende Nachrichten ausklappen",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "Diese Sitzung hat die Verbindung zu Kortix verloren. Starte eine neue Sitzung, um weiterzumachen."
+    "queuedDisconnected": "Diese Sitzung hat die Verbindung zu Kortix verloren. Starte eine neue Sitzung, um weiterzumachen.",
+    "chatReachTitle": "Was dieser Chat erreichen kann"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12278,7 @@
       "text26ce5a84b480": "Sitzung konnte nicht entzogen werden",
       "text26eb1bc45b53": "Standardmäßig verweigern",
       "text26ecc76c0ce9": "Diesen Token löschen?",
-      "text26ee1166df63": "Änderungen gelten für den nächsten Prompt.",
+      "text26ee1166df63": "Änderungen gelten ab der nächsten Nachricht.",
       "text27042f4e6eca": "rechts",
       "text270ba743dc3c": "Cron-Zeitpläne und signierte Webhooks starten Kortix-Sitzungen, ohne dass jemand anwesend ist. Jeder Trigger benennt den Agenten, als der er ausgeführt wird, enthält eine Prompt-Vorlage und bringt seine Arbeit über einen Change Request ein, den eine Person genehmigt.",
       "text271189ae389a": "Startzeit",
@@ -21903,7 +21925,10 @@
       "fileScopeInvalid": "Die ausgewählten Dateien konnten nicht verwendet werden. Wähle Dateien in deinem eigenen Ordner.",
       "fileScopeUnavailable": "Die Auswahl deiner Dateien ist in diesem Workspace aus. Lade neu und sende erneut.",
       "requestAccess": "Zugriff anfragen",
-      "requestAccessSent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet"
+      "requestAccessSent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet",
+      "text6b6482a28be8": "Gruppen suchen",
+      "text848b9c5d2fbe": "Rollen suchen",
+      "textdf796c655f6f": "Neue Gruppe"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -26777,6 +26802,7 @@
       "editing": "Bearbeiten",
       "viewing": "Ansehen",
       "zoomLabel": "Zoom",
+      "copyMarkdown": "Als Markdown kopieren",
       "fit": "Einpassen",
       "findReplace": "Suchen und ersetzen",
       "find": "Suchen",
@@ -29380,6 +29406,7 @@
     "settings": {
       "title": "Workspace-Einstellungen",
       "groups": {
+        "personal": "Persönlich",
         "workspace": "Workspace",
         "agents": "Agenten",
         "automation": "Automatisierung",
@@ -29469,6 +29496,7 @@
         "description": "Keys für Scripts, CI und Integrationen. Ein Key wirkt wie du, ein Agent oder ein Bot. Er gilt für diesen Workspace, außer du wählst alle deine Workspaces.",
         "newKey": "Neuer Schlüssel",
         "count": "{count, plural, one {# Schlüssel} other {# Schlüssel}}",
+        "appCount": "{count, plural, one {# App} other {# Apps}}",
         "emptyTitle": "Keine API-Schlüssel",
         "emptyDescription": "Erstellen Sie einen Schlüssel für ein Skript, einen CI-Job oder eine Integration.",
         "actsAs": "Handelt als",
@@ -29503,7 +29531,22 @@
         "accessCustomHint": "Nur die Berechtigungen, die Sie auswählen. Jede muss etwas sein, das der Prinzipal des Schlüssels darf."
       },
       "searchPlaceholder": "Einstellungen durchsuchen",
-      "searchNoResults": "Keine passende Einstellung"
+      "searchNoResults": "Keine passende Einstellung",
+      "pages": {
+        "account": "Konto",
+        "preferences": "Präferenzen",
+        "connect": "Verbinden",
+        "keys": "Schlüssel und Secrets",
+        "security": "Sicherheit"
+      },
+      "tabs": {
+        "keys": "Schlüssel",
+        "folders": "Ordner",
+        "rules": "Regeln",
+        "files": "Dateien",
+        "workspace": "Workspace",
+        "templates": "Vorlagen"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "Erstelle einen Workspace, um die CLI anzumelden",
@@ -30618,10 +30661,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "Details zu {name}",
@@ -30771,7 +30811,8 @@
         "idle": "Bereit",
         "archived": "Archiviert"
       },
-      "search": "Agenten durchsuchen"
+      "search": "Agenten durchsuchen",
+      "allAgents": "Alle Agenten und Subagenten"
     },
     "header": {
       "settings": "Einstellungen",
@@ -30873,6 +30914,17 @@
       "open": "Aufgabe {title} öffnen, {status}",
       "planning": "Schritte werden geplant…",
       "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}"
+    },
+    "sections": {
+      "label": "Bereiche von {name}",
+      "automations": "Automationen",
+      "knowledge": "Wissen",
+      "connections": "Verbindungen",
+      "backToChat": "Zurück zum Chat",
+      "loadError": "Dieser Agent konnte nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "emptyTitle": "Hier gibt es nichts einzustellen",
+      "emptyBody": "Du kannst diesen Teil des Agenten nicht ändern."
     }
   },
   "botTasks": {
@@ -31603,5 +31655,16 @@
       "sent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet",
       "failed": "Die Anfrage wurde nicht gesendet."
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "Chat-Gedächtnis",
+    "memoryDescription": "Wie viel von diesem Chat der Agent auf einmal im Kopf behalten kann.",
+    "showEarlierMessages": "Frühere Nachrichten anzeigen",
+    "reloadAgentSettings": "Agent-Einstellungen neu laden",
+    "startFresh": "Neu anfangen",
+    "startFreshTitle": "Neu anfangen?",
+    "startFreshDescription": "Der Agent leert sein Gedächtnis für diesen Chat und fängt neu an. Frühere Nachrichten kann er weiter nachschlagen, wenn er ein Detail braucht, und der Chat bleibt hier, wie er ist.",
+    "myKortixExplained": "My Kortix ist dein eigener Assistent in Kortix. Er arbeitet als du, mit deinen Zugriffsrechten, und kann daher, was du kannst: deine Dateien lesen, deine verbundenen Apps nutzen, deine anderen Agenten ausführen und Personen einladen oder Einstellungen ändern, wenn du das darfst. Ein Admin kann ihn in der Einstellungsdatei des Workspace ausschalten.",
+    "usage": "Nutzung"
   }
 }

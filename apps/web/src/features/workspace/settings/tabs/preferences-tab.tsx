@@ -62,8 +62,13 @@ export interface PreferencesCopy {
   motionDescription: string;
   tabsTitle: string;
   tabsDescription: string;
+  /** The chat memory ring switch (`embedded`, `simple_workspace`). */
+  contextRingTitle?: string;
+  contextRingDescription?: string;
   keyboardTitle: string;
   keyboardDescription: string;
+  /** The heading under Appearance (`embedded`, `simple_workspace`). */
+  languageGroupTitle: string;
   modifierKey: string;
   shortcuts: {
     newTab: string;
@@ -144,12 +149,21 @@ interface PreferencesTabViewProps {
   // Desktop tabs. Desktop app only; null hides the row.
   desktopTabs?: { enabled: boolean; onChange: (enabled: boolean) => void } | null;
 
+  // The chat memory ring next to the composer (`simple_workspace`, opt-in). null hides the row.
+  contextRing?: { enabled: boolean; onChange: (enabled: boolean) => void } | null;
+
   // Keyboard shortcuts
   keyboardModifier?: TabSwitchModifier;
   onKeyboardModifierChange?: (value: TabSwitchModifier) => void;
   modifierLabel?: string;
   /** Desktop app only; null hides the row. */
   quickEntry?: QuickEntryShortcutSetting | null;
+  /**
+   * Under Appearance on the settings page (`simple_workspace`): two quiet
+   * groups (Language and motion; Keyboard: the modifier and Quick Entry),
+   * with no page header and no list of shortcuts.
+   */
+  embedded?: boolean;
 }
 
 /** Presentational only — no hooks, no store read. */
@@ -161,126 +175,146 @@ export function PreferencesTabView({
   reduceMotion = false,
   onReduceMotionChange = () => {},
   desktopTabs = null,
+  contextRing = null,
   keyboardModifier = 'ctrl',
   onKeyboardModifierChange = () => {},
   modifierLabel = 'Ctrl',
   quickEntry = null,
+  embedded = false,
 }: PreferencesTabViewProps) {
   const shortcuts = shortcutList(modifierLabel, copy.shortcuts);
+  const quickEntryRow = quickEntry ? (
+    <SettingsRow
+      label={quickEntry.copy.title}
+      description={
+        quickEntry.state.inUse ? (
+          <span className="text-destructive">{quickEntry.copy.inUse}</span>
+        ) : (
+          quickEntry.copy.description
+        )
+      }
+    >
+      <Select
+        value={quickEntry.state.shortcut ?? QUICK_ENTRY_OFF}
+        onValueChange={(value) => quickEntry.onChange(value === QUICK_ENTRY_OFF ? null : value)}
+      >
+        <SelectTrigger
+          id="preferences-quick-entry"
+          aria-label={quickEntry.copy.title}
+          className="w-48 shrink-0"
+        >
+          <SelectValue>
+            {quickEntry.state.choices.find((choice) => choice.value === quickEntry.state.shortcut)
+              ?.label ?? quickEntry.copy.off}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {quickEntry.state.choices.map((choice) => (
+            <SelectItem key={choice.value} value={choice.value}>
+              {choice.label}
+            </SelectItem>
+          ))}
+          <SelectItem value={QUICK_ENTRY_OFF}>{quickEntry.copy.off}</SelectItem>
+        </SelectContent>
+      </Select>
+    </SettingsRow>
+  ) : null;
+  const modifierRow = (
+    <SettingsRow label={copy.modifierKey}>
+      <RadioGroup
+        value={keyboardModifier}
+        onValueChange={(value) => onKeyboardModifierChange(value as TabSwitchModifier)}
+        aria-label={copy.modifierKey}
+        className="grid w-fit grid-cols-2 items-center gap-2"
+      >
+        {MODIFIER_OPTIONS.map((mod) => (
+          <RadioGroupItem
+            key={mod.value}
+            value={mod.value}
+            id={`pref-mod-${mod.value}`}
+            label={mod.label}
+          />
+        ))}
+      </RadioGroup>
+    </SettingsRow>
+  );
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
-      <SettingsSectionHeader title={copy.title} description={copy.description} className="pb-1" />
+      {embedded ? null : <SettingsSectionHeader title={copy.title} description={copy.description} className="pb-1" />}
 
-      {/* One card of rows: the control beside each label. */}
-      <SettingsRowGroup>
-        <SettingsRow label={copy.languageTitle} description={copy.languageDescription}>
-          <Select value={locale} onValueChange={(value) => onLocaleChange(value as Locale)}>
-            <SelectTrigger id="preferences-language" aria-label={copy.languageTitle} className="w-48">
-              <SelectValue>{localeNames[locale] ?? locale}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {availableLocales.map((l) => (
-                <SelectItem key={l} value={l}>
-                  {localeNames[l]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </SettingsRow>
-        <SettingsRow label={copy.motionTitle} description={copy.motionDescription}>
-          <Switch
-            id="preferences-reduce-motion"
-            checked={reduceMotion}
-            onCheckedChange={onReduceMotionChange}
-            aria-label={copy.motionTitle}
-          />
-        </SettingsRow>
-        {desktopTabs ? (
-          <SettingsRow label={copy.tabsTitle} description={copy.tabsDescription}>
+      {/* One card of rows: the control beside each label. The Language trigger's
+          id (`preferences-language`) is the anchor an old Language address lands on
+          (`simple_workspace`). */}
+      <section className="space-y-3">
+        {embedded ? <SettingsSubsectionHeader title={copy.languageGroupTitle} /> : null}
+        <SettingsRowGroup>
+          <SettingsRow label={copy.languageTitle} description={copy.languageDescription}>
+            <Select value={locale} onValueChange={(value) => onLocaleChange(value as Locale)}>
+              <SelectTrigger id="preferences-language" aria-label={copy.languageTitle} className="w-48">
+                <SelectValue>{localeNames[locale] ?? locale}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {availableLocales.map((l) => (
+                  <SelectItem key={l} value={l}>
+                    {localeNames[l]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </SettingsRow>
+          <SettingsRow label={copy.motionTitle} description={copy.motionDescription}>
             <Switch
-              id="preferences-desktop-tabs"
-              checked={desktopTabs.enabled}
-              onCheckedChange={desktopTabs.onChange}
-              aria-label={copy.tabsTitle}
+              id="preferences-reduce-motion"
+              checked={reduceMotion}
+              onCheckedChange={onReduceMotionChange}
+              aria-label={copy.motionTitle}
             />
           </SettingsRow>
-        ) : null}
-      </SettingsRowGroup>
-
-      {/* Keyboard shortcuts: a section label over the settings card, then the list. */}
-      <section className="space-y-3">
-        <SettingsSubsectionHeader
-          title={copy.keyboardTitle}
-          description={copy.keyboardDescription}
-        />
-        <SettingsRowGroup>
-          {quickEntry ? (
-            <SettingsRow
-              label={quickEntry.copy.title}
-              description={
-                quickEntry.state.inUse ? (
-                  <span className="text-destructive">{quickEntry.copy.inUse}</span>
-                ) : (
-                  quickEntry.copy.description
-                )
-              }
-            >
-              <Select
-                value={quickEntry.state.shortcut ?? QUICK_ENTRY_OFF}
-                onValueChange={(value) => quickEntry.onChange(value === QUICK_ENTRY_OFF ? null : value)}
-              >
-                <SelectTrigger
-                  id="preferences-quick-entry"
-                  aria-label={quickEntry.copy.title}
-                  className="w-48 shrink-0"
-                >
-                  <SelectValue>
-                    {quickEntry.state.choices.find((choice) => choice.value === quickEntry.state.shortcut)
-                      ?.label ?? quickEntry.copy.off}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {quickEntry.state.choices.map((choice) => (
-                    <SelectItem key={choice.value} value={choice.value}>
-                      {choice.label}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value={QUICK_ENTRY_OFF}>{quickEntry.copy.off}</SelectItem>
-                </SelectContent>
-              </Select>
+          {desktopTabs ? (
+            <SettingsRow label={copy.tabsTitle} description={copy.tabsDescription}>
+              <Switch
+                id="preferences-desktop-tabs"
+                checked={desktopTabs.enabled}
+                onCheckedChange={desktopTabs.onChange}
+                aria-label={copy.tabsTitle}
+              />
             </SettingsRow>
           ) : null}
-          <SettingsRow label={copy.modifierKey}>
-            <RadioGroup
-              value={keyboardModifier}
-              onValueChange={(value) => onKeyboardModifierChange(value as TabSwitchModifier)}
-              aria-label={copy.modifierKey}
-              className="grid w-fit grid-cols-2 items-center gap-2"
-            >
-              {MODIFIER_OPTIONS.map((mod) => (
-                <RadioGroupItem
-                  key={mod.value}
-                  value={mod.value}
-                  id={`pref-mod-${mod.value}`}
-                  label={mod.label}
-                />
-              ))}
-            </RadioGroup>
-          </SettingsRow>
-        </SettingsRowGroup>
-
-        <SettingsRowGroup>
-          {shortcuts.map((s) => (
-            <div key={s.label} className="flex items-center justify-between gap-4 px-4 py-3">
-              <span className="text-foreground text-sm">{s.label}</span>
-              <kbd className="bg-muted text-muted-foreground inline-flex h-6 items-center rounded-md border px-2 font-mono text-xs whitespace-nowrap">
-                {s.keys}
-              </kbd>
-            </div>
-          ))}
+          {contextRing ? (
+            <SettingsRow label={copy.contextRingTitle} description={copy.contextRingDescription}>
+              <Switch
+                id="preferences-context-ring"
+                checked={contextRing.enabled}
+                onCheckedChange={contextRing.onChange}
+                aria-label={copy.contextRingTitle}
+              />
+            </SettingsRow>
+          ) : null}
         </SettingsRowGroup>
       </section>
+
+      {/* Keyboard shortcuts: a section label over the settings card, then the list.
+          Under Appearance (`embedded`, `simple_workspace`) the whole section is gone. */}
+      {embedded ? null : (
+        <section className="space-y-3">
+          <SettingsSubsectionHeader title={copy.keyboardTitle} description={copy.keyboardDescription} />
+          <SettingsRowGroup>
+            {quickEntryRow}
+            {modifierRow}
+          </SettingsRowGroup>
+          <SettingsRowGroup>
+            {shortcuts.map((s) => (
+              <div key={s.label} className="flex items-center justify-between gap-4 px-4 py-3">
+                <span className="text-foreground text-sm">{s.label}</span>
+                <kbd className="bg-muted text-muted-foreground inline-flex h-6 items-center rounded-md border px-2 font-mono text-xs whitespace-nowrap">
+                  {s.keys}
+                </kbd>
+              </div>
+            ))}
+          </SettingsRowGroup>
+        </section>
+      )}
     </div>
   );
 }
@@ -288,7 +322,7 @@ export function PreferencesTabView({
 /** Container: owns every hook (the preferences store, `useLanguage`) and
  *  renders `PreferencesTabView` with real data + handlers. Only ever mounted
  *  while this tab is active. */
-export function PreferencesTab() {
+export function PreferencesTab({ embedded = false }: { embedded?: boolean } = {}) {
   const t = useTranslations('settings.preferences');
   const keyboardModifier = useUserPreferencesStore((s) => s.preferences.keyboard.tabSwitchModifier);
   const setKeyboardPreferences = useUserPreferencesStore((s) => s.setKeyboardPreferences);
@@ -297,6 +331,8 @@ export function PreferencesTab() {
   const setReduceMotion = useUserPreferencesStore((s) => s.setReduceMotion);
   const desktopTabsOn = useUserPreferencesStore((s) => s.preferences.desktopTabs !== false);
   const setDesktopTabs = useUserPreferencesStore((s) => s.setDesktopTabs);
+  const showContextRing = useUserPreferencesStore((s) => s.preferences.showContextRing === true);
+  const setShowContextRing = useUserPreferencesStore((s) => s.setShowContextRing);
 
   // `useLanguage` reads the signed-in user (via `useAuth`) for its persisted
   // locale, so this container only ever runs this read while mounted, i.e.
@@ -327,8 +363,11 @@ export function PreferencesTab() {
       motionDescription: t('motionDescription'),
       tabsTitle: t('tabsTitle'),
       tabsDescription: t('tabsDescription'),
+      contextRingTitle: t('contextRingTitle'),
+      contextRingDescription: t('contextRingDescription'),
       keyboardTitle: t('keyboardTitle'),
       keyboardDescription: t('keyboardDescription'),
+      languageGroupTitle: t('languageGroupTitle'),
       modifierKey: t('modifierKey'),
       shortcuts: {
         newTab: t('shortcuts.newTab'),
@@ -381,12 +420,15 @@ export function PreferencesTab() {
       reduceMotion={reduceMotion}
       onReduceMotionChange={setReduceMotion}
       desktopTabs={isDesktop() ? { enabled: desktopTabsOn, onChange: setDesktopTabs } : null}
+      // Under Appearance only: `embedded` is the `simple_workspace` settings page.
+      contextRing={embedded ? { enabled: showContextRing, onChange: setShowContextRing } : null}
       keyboardModifier={keyboardModifier}
       onKeyboardModifierChange={(modifier) =>
         setKeyboardPreferences({ tabSwitchModifier: modifier, closeTabModifier: modifier })
       }
       modifierLabel={modifierLabel}
       quickEntry={quickEntry}
+      embedded={embedded}
     />
   );
 }

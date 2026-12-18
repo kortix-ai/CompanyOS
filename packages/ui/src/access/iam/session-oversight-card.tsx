@@ -58,10 +58,11 @@ export function SessionOversightCard({ accountId }: { accountId: string }) {
     <>
       <SettingsRow
         label={t.raw('label')}
-        description={canChange ? t.raw('description') : t.raw('ownerOnlyDescription')}
+        // While the status loads, the owner's line: the read-only line would flash and be replaced.
+        description={canChange || statusQuery.isLoading ? t.raw('description') : t.raw('ownerOnlyDescription')}
       >
         {statusQuery.isLoading ? (
-          <Skeleton className="h-5 w-9 shrink-0 rounded-full" />
+          <Skeleton className="h-5 w-9 shrink-0 rounded-full py-0" />
         ) : (
           <>
             {flipMutation.isPending ? <Loading className="size-3.5 shrink-0" /> : null}

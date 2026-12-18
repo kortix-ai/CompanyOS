@@ -303,3 +303,8 @@
     --kx-shimmer-x: 100vw;
   }
 }
+
+/* The settings page's one column (`simple_workspace`): a settings card hangs
+   `sm:-mx-4` (SETTINGS_ROW_GROUP_CLASS), so the text inside it sits on the same
+   left edge as the page title and the section headings above it: the card's
+   border sits outside the text column (optical alignment). */

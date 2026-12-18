@@ -106,6 +106,8 @@ export const FeatureFlagMapSchema = z.object({
   canvas: z.boolean(),
   /** Review reminders and the stale dismiss of waiting change requests. Off by default. */
   review_automation: z.boolean(),
+  /** Simple workspace: Workspace settings and Preferences in one Settings page; a gear replaces Customize. Client-only, off by default. */
+  simple_workspace: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 

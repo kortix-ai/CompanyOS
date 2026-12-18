@@ -35,27 +35,41 @@
  * stack a second full-viewport `Modal` on the same store — and closing the
  * overlay from THIS route used to leave a blank page, since nothing else was
  * ever rendered here. Redirecting away fixes both.
+ *
+ * With `simple_workspace` on, `/settings/<section>` is the one settings page
+ * (`simple-settings-layout.tsx` renders it). A segment that names a section
+ * renders nothing here; any other segment still goes through the legacy
+ * redirect, else to `/settings` (General). The page waits for the flag, so
+ * neither path runs on a guess.
  */
 
+import { useFeatureFlag } from '@kortix/sdk/react';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
 import { parseSettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
+import { resolveSettingsTarget } from '@kortix/ui/workspace/admin/simple-settings';
 import { useLegacySectionRedirect } from '@/features/workspace/settings/use-account-section-redirect';
 import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
 
 export default function ProjectSettingsTabPage() {
   const params = useParams<{ id: string; tab: string }>();
   const projectId = params?.id ?? '';
-  const tab = parseSettingsTab(params?.tab);
+  const simple = useFeatureFlag(projectId, 'simple_workspace');
+  // Under `simple_workspace` a section of the settings page is not an overlay tab.
+  // A page (`people`) or a section it hosts (`groups`).
+  const section = simple.enabled ? resolveSettingsTarget(params?.tab) : null;
+  const tab = simple.enabled ? null : parseSettingsTab(params?.tab);
   const router = useRouter();
   // Called unconditionally, and passed the raw segment even when it parses to
   // a live tab — a hook cannot sit behind the `if (!tab)` branch below. It
   // does no work for a segment that is not account-scoped.
-  const legacy = useLegacySectionRedirect(projectId, tab ? null : params?.tab);
+  const legacy = useLegacySectionRedirect(projectId, tab || section ? null : params?.tab);
 
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || simple.isLoading) return;
+    // The settings page renders this section (`simple-settings-layout.tsx`).
+    if (section) return;
     if (!tab) {
       // Hold rather than fall back: `pending` means an account-scoped id is
       // still waiting on its account id, and replacing now would send a
@@ -72,7 +86,7 @@ export default function ProjectSettingsTabPage() {
     }
     useSettingsPanelStore.getState().openSettings(tab);
     router.replace(`/workspaces/${projectId}`);
-  }, [projectId, tab, legacy.href, legacy.pending, router]);
+  }, [projectId, simple.isLoading, section, tab, legacy.href, legacy.pending, router]);
 
   return null;
 }

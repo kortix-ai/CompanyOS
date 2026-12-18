@@ -227,6 +227,7 @@ export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGrou
   review_swipe: 'experience',
   session_groups: 'experience',
   sidebar_rail: 'experience',
+  simple_workspace: 'experience',
   voice_call: 'experience',
   agent_payments: 'identity',
   agent_vault: 'identity',

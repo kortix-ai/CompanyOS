@@ -9,6 +9,7 @@
 import React, { useMemo } from 'react';
 import { View, ScrollView, Platform } from 'react-native';
 import { MermaidBlock } from '@/components/markdown/mermaid/MermaidBlock';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
 import { Icon } from '@/components/ui/icon';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
@@ -191,6 +192,7 @@ function HtmlPreview({
 
 /**
  * Text Preview Component. Also the "Pasted text" sheet's body (`PastedTextSheet`).
+ * `MarkdownText`: on iOS a long press selects a range, not only the whole text.
  */
 export function TextPreview({ content }: { content: string }) {
   const { colorScheme } = useColorScheme();
@@ -204,7 +206,7 @@ export function TextPreview({ content }: { content: string }) {
       contentContainerStyle={{ paddingBottom: bottomInset }}
       style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
     >
-      <Text
+      <MarkdownText
         style={{
           color: isDark ? THEME.dark.foreground : THEME.light.foreground,
           fontFamily: MONO_FONT_FAMILY,
@@ -214,7 +216,7 @@ export function TextPreview({ content }: { content: string }) {
         selectable
       >
         {content}
-      </Text>
+      </MarkdownText>
     </ScrollView>
   );
 }

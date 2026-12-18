@@ -34,8 +34,8 @@ esac
 const env = () => ({ PATH: `${bin}:/usr/bin:/bin`, KORTIX_PROJECT_ID: 'proj_1' })
 RUN_NOW_WAIT.pollMs = 1
 
-const run = async (name: string, args: Record<string, unknown>) =>
-  JSON.parse(await runTool({ ...PLATFORM_TOOLS[name]!, name }, args, { sessionId: 'ses_1', agent: 'meta', directory: bin, env: env(), signal: new AbortController().signal })) as KortixToolResult
+const run = async (name: string, args: Record<string, unknown>, signal = new AbortController().signal) =>
+  JSON.parse(await runTool({ ...PLATFORM_TOOLS[name]!, name }, args, { sessionId: 'ses_1', agent: 'meta', directory: bin, env: env(), signal })) as KortixToolResult
 const argvs = () => readFileSync(calls, 'utf8').trim().split('\n')
 
 const ROSTER = `'access ls --json') echo '{"can_manage":false,"members":[{"user_id":"u_sam","name":"Sam","account_role":"member","effective_project_role":"manager"},{"user_id":"u_ada","email":"ada@example.com","account_role":"owner","effective_project_role":"manager"},{"user_id":"u_me","name":"Lee","account_role":"member","effective_project_role":"member"}],"group_access":[]}' ;;`
@@ -1553,6 +1553,33 @@ describe('kortix_schedules resume after run_now', () => {
     const started = await run('kortix_schedules', { action: 'run_now', id: 'trigger.dddddddddddd' })
     expect(started.card.title).toBe('The test run finished')
     expect((await run('kortix_schedules', { action: 'resume', id: 'trigger.dddddddddddd' })).ok).toBe(true)
+  })
+
+  test('run_now stops waiting between history reads when its turn is aborted', async () => {
+    schedule('{"runs":[{"status":"queued","started_at":"2026-11-27T13:00:04.000Z"}]}')
+    const controller = new AbortController()
+    const interval = RUN_NOW_WAIT.pollMs
+    RUN_NOW_WAIT.pollMs = 2_500
+    const pending = run('kortix_schedules', { action: 'run_now', id: 'trigger.dddddddddddd' }, controller.signal)
+    try {
+      const history = 'triggers runs trigger.dddddddddddd --limit=5 --json'
+      const readinessDeadline = performance.now() + 1_000
+      while (!argvs().includes(history) && performance.now() < readinessDeadline) await Bun.sleep(5)
+      expect(argvs()).toContain(history)
+      // Let the subprocess close and its queued output reach the inter-poll delay.
+      await Bun.sleep(100)
+      const abortedAt = performance.now()
+      controller.abort()
+      const result = await pending
+      expect(result.card.title).toBe('The test run is still running')
+      expect(result.data).toMatchObject({ status: 'queued', settled: false })
+      expect(argvs()).toEqual(['triggers run trigger.dddddddddddd', history])
+      expect(performance.now() - abortedAt).toBeLessThan(1_000)
+    } finally {
+      controller.abort()
+      await pending
+      RUN_NOW_WAIT.pollMs = interval
+    }
   })
 
   // Agent Evals on dev: replies ended with "the test is running, I'll check in 5 minutes" and no outcome.

@@ -44,13 +44,13 @@ import {
   InputGroupSearchInput,
 } from '../../primitives/input-group';
 import Loading from '../../primitives/loading';
-import { Skeleton } from '../../primitives/skeleton';
 import { SplitSheet, SplitSheetMain } from '../../primitives/split-sheet';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { errorToast, successToast } from '../../primitives/toast';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import { CapabilityPageShell } from '../shared/capability-page-shell';
+import { ListRowsSkeleton, useLoadReveal } from '../shared/capability-skeleton';
 import {
   NewEntityMenu,
   RICH_ROW_CLASS,
@@ -134,6 +134,7 @@ import { ActionBarDock } from '../../primitives/action-bar';
 import { type BulkVerb, TriggerSelectionBar } from './schedule/trigger-selection-bar';
 import type { ResourceScope } from '../shared/agent-resource-scope';
 import { legacyEventsRedirect, workspaceEventHref } from './events/events-href';
+import { isSimpleSettingsPath } from '../../workspace/admin/simple-settings';
 
 /** Tab label per filter: the three kinds reuse the page's existing words. */
 const FILTER_LABEL_KEY: Record<TriggerFilter, string> = {
@@ -365,6 +366,7 @@ export function ScheduleView({
     ...contract('config'),
     refetchInterval: 10_000,
   });
+  const reveal = useLoadReveal(triggersQuery.isLoading);
 
   // Runtime triggers (loops included) list below the kortix.yaml ones (`RuntimeTriggers`).
   const hasRuntime = runtimeRowsFor(useUnifiedTriggers(projectId).data?.triggers ?? [], agentName).length > 0;
@@ -385,8 +387,9 @@ export function ScheduleView({
   const configure = useConfigureThread(projectId);
   const searchParams = useUiSearchParams();
   // `?id=<trigger id>[&tab=runs]` is the open trigger: a link, Back and Forward all open it.
-  // On an agent's page `?tab=` is the agent's tab: the sheet keeps its own tab in `?sheet=`.
-  const sheetTabParam: TriggerSheetTabParam = agentName ? 'sheet' : 'tab';
+  // On an agent's page `?tab=` is the agent's tab, and on a `/settings/<page>` page it is the
+  // page's tab (`?tab=triggers`): the sheet keeps its own tab in `?sheet=` there.
+  const sheetTabParam: TriggerSheetTabParam = agentName || isSimpleSettingsPath(pathname) ? 'sheet' : 'tab';
   const sheet = readTriggerSheet(searchParams, sheetTabParam);
   // `?view=events` was the Events tab of this page; the Events page took it over. An old link lands there.
   const legacyEvents = agentName ? null : legacyEventsRedirect(projectId, searchParams?.toString() ?? '');
@@ -768,11 +771,8 @@ export function ScheduleView({
             )}
 
             {triggersQuery.isLoading ? (
-              <div className="space-y-1">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length placeholder
-                  <Skeleton key={i} className="h-10 rounded-lg" />
-                ))}
+              <div aria-busy>
+                <ListRowsSkeleton />
               </div>
             ) : isForbidden ? (
               <Alert variant="warning">
@@ -826,6 +826,7 @@ export function ScheduleView({
                 <span className="text-foreground font-medium">{debouncedQuery}</span>.
               </p>
             ) : (
+              <div className={reveal}>
               <TriggerList
                 triggers={filtered}
                 groups={appGroups}
@@ -849,6 +850,7 @@ export function ScheduleView({
                     : null
                 }
               />
+              </div>
             )}
 
 

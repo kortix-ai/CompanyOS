@@ -1,5 +1,6 @@
 "use client";
 
+import { RequestAccess } from "../../access/grant-requests/request-access";
 import { Button } from "../../primitives/button";
 import { ButtonGroup } from "../../primitives/button-group";
 import Hint from "../../primitives/hint";
@@ -21,6 +22,7 @@ import {
   ClockCounterClockwiseIcon as History,
   ArrowsOutSimpleIcon as Maximize2,
   ArrowsInSimpleIcon as Minimize2,
+  LockSimpleIcon,
   XIcon as X,
 } from "@phosphor-icons/react";
 import {
@@ -39,6 +41,7 @@ import {
   FileSourceProvider,
   type FileRefreshResult,
   type FileSource,
+  type ListedRefusal,
 } from "./file-source";
 import { getLanguageFromExt } from "./preview-policy";
 import { SaveAsPdfButton } from "./save-as-pdf-button";
@@ -98,6 +101,8 @@ export interface FilePreviewModalProps extends FilePreviewState {
    * by the session side panel so files open in the panel, not over the page.
    */
   embedded?: boolean;
+  /** A Markdown file reads and edits as a doc (`FileContentRenderer` `docMarkdown`): the artifact editors' flag. */
+  docMarkdown?: boolean;
   /**
    * A column at the right of the file, beside the content (Review's comment
    * rail). Absent: the file takes the full width.
@@ -122,6 +127,30 @@ const NO_REFRESH: FileRefreshResult = {
   refreshing: false,
   reloadKey: 0,
 };
+
+/** A source whose files never show by name only. */
+function useNoListedRefusal(_filePath: string | null): ListedRefusal | null {
+  return null;
+}
+
+/**
+ * A file the caller sees by name only ("Can list", decision AD82), in place
+ * of its content: the request for access the Files grid opens for it, as the
+ * other states of the viewer show (a file not found).
+ */
+function ListedFileState({ fileName, refusal }: { fileName: string; refusal: ListedRefusal }) {
+  const t = useTranslations("drives.listed");
+  return (
+    <div data-testid="listed-file" className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+      <div className="bg-muted/50 flex h-12 w-12 items-center justify-center rounded-md">
+        <LockSimpleIcon className="text-muted-foreground h-6 w-6" />
+      </div>
+      <p className="text-muted-foreground text-sm font-medium">{t("title", { name: fileName })}</p>
+      <p className="text-muted-foreground max-w-sm text-xs">{t("fileDescription")}</p>
+      <RequestAccess workspaceId={refusal.workspaceId} request={refusal.request} />
+    </div>
+  );
+}
 
 /**
  * The single full-screen file preview modal shared by every surface (the
@@ -159,6 +188,7 @@ export function FilePreviewModal({
   positionLabel,
   embedded = false,
   targetLine = null,
+  docMarkdown = false,
   rail,
   contentOverlay,
   onContentElement,
@@ -197,6 +227,10 @@ export function FilePreviewModal({
   // renders — the same pattern `FileContentRenderer` uses for `useFileContent`.
   const useRefresh = source.useRefresh ?? useNoRefresh;
   const { refresh, refreshing, reloadKey } = useRefresh(selectedFilePath);
+  // "Can list" (AD82): the read of a file seen by name only answers 403 `list_only`. The preview asks for access in
+  // place of the file, with nothing to download and no history to browse.
+  const useListedRefusal = source.useListedRefusal ?? useNoListedRefusal;
+  const listed = useListedRefusal(selectedFilePath);
   const [markdownPreview, setMarkdownPreview] = useState(true);
   // Markdown and Mermaid files both open rendered, with a Source toggle.
   const isMarkdownFile = ["markdown", "mermaid"].includes(
@@ -413,7 +447,7 @@ export function FilePreviewModal({
       <div className="flex shrink-0 items-center gap-1">
         {/* The editor's unsaved state, Save and Discard (FileContentRenderer portals them here). */}
         <div ref={editSlotRef} className="flex items-center empty:hidden" />
-        {isMarkdownFile && (
+        {isMarkdownFile && !listed && (
           <Hint
             label={
               markdownPreview
@@ -500,6 +534,7 @@ export function FilePreviewModal({
           </ButtonGroup>
           </>
         )}
+        {listed ? null : (
         <ButtonGroup>
           {HistoryContent ? (
           <Hint label={historyLabel} side="bottom">
@@ -538,6 +573,7 @@ export function FilePreviewModal({
               tI18nHardcoded.raw("i18nComplete.textd6eafe823591")}
           </Button>
         </ButtonGroup>
+        )}
         {extraActions}
         {embedded && (
           <Hint
@@ -596,10 +632,15 @@ export function FilePreviewModal({
     <>
       {/* Breathing room on every side, so line numbers and content never touch the frame. */}
       <div className="h-full w-full overflow-hidden px-3 pt-3 pb-2">
+        {listed ? (
+          // A fresh form per file: a request sent for one never reads as sent for the next.
+          <ListedFileState key={selectedFilePath} fileName={fileName} refusal={listed} />
+        ) : (
         <FileSourceProvider value={source}>
           <FileContentRenderer
             filePath={selectedFilePath!}
             showCaption
+            docMarkdown={docMarkdown}
             reloadKey={reloadKey}
             onUnsavedChange={setDirty}
             showHeader={!!source.editablePreview}
@@ -610,6 +651,7 @@ export function FilePreviewModal({
             onMarkdownPreviewChange={setMarkdownPreview}
           />
         </FileSourceProvider>
+        )}
       </div>
 
       {historyPath && HistoryContent && (

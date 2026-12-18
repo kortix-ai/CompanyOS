@@ -7,13 +7,24 @@ import { UserAvatar } from '@kortix/ui/user-avatar';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useTranslations } from '@/i18n/use-translations';
 import { cn } from '@kortix/ui';
-import type { FolderGrant, FolderLevel, FolderPrincipalType } from '@kortix/sdk';
+import type { FolderGeneralLevel, FolderGrant, FolderLevel, FolderPrincipalType } from '@kortix/sdk';
 import { UsersIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 
-import { derivedFrom, grantKey, inProjectFolder, isDerivedGrant, levelBelow } from './folder-audience';
+import { derivedFrom, grantKey, inProjectFolder, isConfigTreePath, isDerivedGrant, levelBelow } from './folder-audience';
 
 const FOLDER_LEVELS: FolderLevel[] = ['read', 'write', 'manage'];
+
+/**
+ * The catalog key of a level's label (decision AD96). A config path names a
+ * level by what a save does there: read is "Can view and propose changes",
+ * write "Can edit and merge without approval". A Files folder has no
+ * suggestions, so it keeps "Can view" and "Can edit". Both name manage
+ * "Can manage" and list "Can list".
+ */
+export function levelKey(level: FolderGeneralLevel, config: boolean): `level.${FolderGeneralLevel}` | `configLevel.${FolderGeneralLevel}` {
+  return config ? `configLevel.${level}` : `level.${level}`;
+}
 
 export function folderName(path: string, root: string): string {
   return path === '/' ? root : (path.split('/').filter(Boolean).pop() ?? root);
@@ -68,7 +79,7 @@ export function DerivedAccessRow({ grant }: { grant: FolderGrant }) {
       avatar={<GrantAvatar type={grant.principalType} label={grant.label} />}
       label={grant.principalId === user?.id ? t('you') : grant.label}
       meta={t(derivedFrom(grant) === 'repository' ? 'followsRepository' : 'givenByKortix')}
-      action={<span className="text-muted-foreground shrink-0 text-xs">{t(`level.${grant.level}`)}</span>}
+      action={<span className="text-muted-foreground shrink-0 text-xs">{t(levelKey(grant.level, isConfigTreePath(grant.path)))}</span>}
     />
   );
 }
@@ -96,38 +107,53 @@ export function NotGrantableNote({ path, grants, textClassName }: { path: string
 }
 
 /**
- * A grant's level: Can view, Can edit, Can share. `allowNone` adds No access
- * first (a general access row); `floor` disables the levels below what a
- * folder above already gives. `wide` fits every label (the config dialog).
+ * A grant's level: Can view, Can edit, Can manage. `allowNone` adds No access
+ * first (a general access row), `allowList` adds Can list after it (AD82:
+ * general access only); `only` limits the choice to the levels it names.
+ * `floor` disables the levels below what a folder above already gives.
+ * `config` names the levels as a config path does (AD96) and fits its
+ * longer labels; `wide` fits every Files label.
  */
-export function LevelSelect<L extends FolderLevel | 'none' = FolderLevel>({
+export function LevelSelect<L extends FolderGeneralLevel | 'none' = FolderLevel>({
   value,
   onChange,
   disabled,
   label,
   allowNone = false,
+  allowList = false,
+  only,
   floor = 'none',
   wide = false,
+  config = false,
 }: {
   value: L;
   onChange: (level: L) => void;
   disabled?: boolean;
   label: string;
   allowNone?: boolean;
-  floor?: FolderLevel | 'none';
+  allowList?: boolean;
+  only?: ReadonlyArray<FolderGeneralLevel | 'none'>;
+  floor?: FolderGeneralLevel | 'none';
   wide?: boolean;
+  config?: boolean;
 }) {
   const t = useTranslations('drives');
-  const options: Array<FolderLevel | 'none'> = allowNone ? ['none', ...FOLDER_LEVELS] : FOLDER_LEVELS;
+  const all: Array<FolderGeneralLevel | 'none'> = [...(allowNone ? ['none' as const] : []), ...(allowList ? ['list' as const] : []), ...FOLDER_LEVELS];
+  const options = only ? all.filter((l) => only.includes(l)) : all;
   return (
     <Select value={value} onValueChange={(v) => onChange(v as L)} disabled={disabled}>
-      <SelectTrigger size="md" className={cn(wide ? 'w-32' : 'w-28', 'shrink-0')} aria-label={label}>
+      <SelectTrigger
+        size="md"
+        // The general row's "No access" is longer than a grant's labels in most locales: it fits its text.
+        className={cn(config ? 'w-auto max-w-64' : allowList ? 'w-auto max-w-64 min-w-28' : wide ? 'w-32' : 'w-28', 'shrink-0')}
+        aria-label={label}
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {options.map((l) => (
           <SelectItem key={l} value={l} disabled={levelBelow(l, floor)}>
-            {l === 'none' ? t('folderShare.noAccess') : t(`level.${l}`)}
+            {l === 'none' ? t('folderShare.noAccess') : t(levelKey(l, config))}
           </SelectItem>
         ))}
       </SelectContent>

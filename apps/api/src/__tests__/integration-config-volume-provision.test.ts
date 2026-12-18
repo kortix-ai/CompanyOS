@@ -701,7 +701,7 @@ describe('created with path_access on: the workspace starts closed (AD55)', () =
   const read = async (secret: string, projectId: string, path: string) =>
     (await call(secret, 'GET', `/v1/projects/${projectId}/files/content?path=${path}`)).status;
 
-  test('one file per agent, no general access row; the creator manages, a member and a project manager read nothing until it is shared; the choice is stored', async () => {
+  test('one file per agent, general access at "Can list" only; the creator manages, a member opens nothing until it is shared, a project manager reads what the agents they may run read; the choice is stored', async () => {
     const o = await owner();
     const created = await provision(o.secret, { name: 'Closed', starter_template: 'minimal' });
     expect(created.status).toBe(201);
@@ -720,7 +720,8 @@ describe('created with path_access on: the workspace starts closed (AD55)', () =
     expect(metadata.default_agent).toBeTruthy();
 
     const grants = await grantsOf(projectId);
-    expect(grants.filter((g) => /^(project|role):/.test(g))).toEqual([]);
+    // Everyone in the workspace sees the names in /Config ("Can list", AD82) and opens nothing there; no role row.
+    expect(grants.filter((g) => /^(project|role):/.test(g))).toEqual([`project:${projectId} /Config folder-lister seed`]);
     // One grant on /Config, the root: it covers the agents and skills folders too (AD55, AD81).
     expect(grants.filter((g) => g.startsWith('user:'))).toEqual([`user:${o.userId} /Config folder-manager system`]);
     for (const file of agentFiles) {
@@ -735,25 +736,32 @@ describe('created with path_access on: the workspace starts closed (AD55)', () =
       expect([name, covering.length > 0]).toEqual([name, true]);
     }
 
-    // The project manager role reads files (404: hidden by level); the member role has no `project.file.read` (403).
+    // A member sees the names in /Config ("Can list", AD82) and opens nothing there; IAM closes each agent to them, so an
+    // agent's file answers as a free name (AD45). A project manager may run the starter agent, so they read what it reads
+    // (AD83): its seed row on /Config.
     const manager = await person(o.accountId, projectId, 'manager');
     const member = await person(o.accountId, projectId, 'member');
+    const answer = async (secret: string, path: string) => {
+      const r = await call(secret, 'GET', `/v1/projects/${projectId}/files/content?path=${path}`);
+      return [r.status, r.body.code];
+    };
     expect(await read(o.secret, projectId, 'kortix.yaml')).toBe(200);
-    for (const path of ['kortix.yaml', agentFiles[0]!]) {
-      expect([path, await read(manager.secret, projectId, path), await read(member.secret, projectId, path)]).toEqual([path, 404, 403]);
-    }
-
-    // Shared like a Drive folder: that folder opens, the rest stays closed.
-    const { driveId } = await (await import('../drives/service')).ensureProjectDrive(o.accountId, projectId);
-    const share = await call(o.secret, 'PUT', `/v1/drives/${driveId}/access`, { path: '/Config/agents', principalType: 'user', principalId: manager.userId, level: 'read' });
-    expect(share.status).toBe(200);
+    expect(await read(manager.secret, projectId, 'kortix.yaml')).toBe(200);
     expect(await read(manager.secret, projectId, agentFiles[0]!)).toBe(200);
-    expect(await read(manager.secret, projectId, 'kortix.yaml')).toBe(404);
+    expect(await answer(member.secret, 'kortix.yaml')).toEqual([403, 'list_only']);
+    expect(await answer(member.secret, agentFiles[0]!)).toEqual([403, 'project_role_insufficient']);
 
-    // The platform default goes away: the workspace stays closed.
+    // Shared like a Drive folder: that folder opens, the rest stays at "Can list".
+    const { driveId } = await (await import('../drives/service')).ensureProjectDrive(o.accountId, projectId);
+    const share = await call(o.secret, 'PUT', `/v1/drives/${driveId}/access`, { path: '/Config/agents', principalType: 'user', principalId: member.userId, level: 'read' });
+    expect(share.status).toBe(200);
+    expect(await read(member.secret, projectId, agentFiles[0]!)).toBe(200);
+    expect(await answer(member.secret, 'kortix.yaml')).toEqual([403, 'list_only']);
+
+    // The platform default goes away: the workspace keeps its stored choice.
     config.KORTIX_PATH_ACCESS = '';
-    expect(await read(manager.secret, projectId, 'kortix.yaml')).toBe(404);
-    expect(await read(member.secret, projectId, 'kortix.yaml')).toBe(403);
+    expect(await read(member.secret, projectId, agentFiles[0]!)).toBe(200);
+    expect(await answer(member.secret, 'kortix.yaml')).toEqual([403, 'list_only']);
   });
 
   test('the save of the split fails: 502, no project and no grant left', async () => {

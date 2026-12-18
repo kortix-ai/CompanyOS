@@ -39,7 +39,7 @@ import { db } from '../../shared/db';
 import { resolveTemplateBySlug } from '../../snapshots/templates';
 import { extractAgents, agentNotDeclaredError, grantsByAgent } from '../agents';
 import { builtinAgentConfigView, builtinAgentWriteRefusal, enabledBuiltinAgentKey, projectBuiltinAgents } from '../lib/my-kortix-agent';
-import { changedPolicySet } from '../../iam/agent-grant-ceiling';
+import { changedPolicySet, kortixPermissionBeyondCaller } from '../../iam/agent-grant-ceiling';
 import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
 import { isRepoFileNotFoundError } from '../git';
 import { configReaderAt, configReferences, rethrowConfigVolumeUnavailable, type ConfigRefReader } from '../config-source';
@@ -485,14 +485,22 @@ export function registerAgentConfigRoutes(): void {
         const issues: ManifestIssue[] = [{ path: 'default_agent', message: `"${agentName}" is not a declared agent.`, severity: 'error' }];
         return c.json({ error: `default_agent: "${agentName}" is not a declared agent.`, code: 'invalid_config', ...boundedIssues(issues) }, 400);
       }
-      // A governed agent points the `default` session only at an agent whose
-      // grant it holds: every `default` session runs with that grant
+      // A writer points the `default` session only at an agent whose grant it
+      // holds (a governed agent: the whole grant; a person: its Kortix
+      // permissions): every `default` session runs with that grant
       // (iam/agent-grant-ceiling.ts). Checked before anything is written: here
       // on git; on the config volume by the write path (check 4, the same
       // rule and the same default-session target), which holds an agent's
       // escalation for a person (202, Config Volume Plan P4.4).
       if (!isVolumeVersion(manifest.commit)) {
-        await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })));
+        // With `builtin_agents` read: a `default_agent` that names My Kortix runs its platform grant.
+        await assertNoGrantEscalation(
+          c,
+          loaded.actor,
+          projectId,
+          grantsByAgent({ ...extractAgents(manifest), builtinAgents: projectBuiltinAgents(manifest.raw) }),
+          grantsByAgent({ ...extractAgents({ ...manifest, raw: applied.raw }), builtinAgents: projectBuiltinAgents(applied.raw) }),
+        );
       }
 
       manifest.raw = applied.raw;
@@ -563,6 +571,7 @@ export function registerAgentConfigRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Set an agent\'s configuration',
+      description: 'A Kortix permission the save adds to the agent needs the caller to hold it (403 `grant_exceeds_own_access` naming it), as `POST /agents/{agentName}/grants` asks.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string(), agentName: z.string() }),
@@ -723,6 +732,12 @@ export function registerAgentConfigRoutes(): void {
       // Changing which policy set an agent runs under is a rule edit: a name, an inline set's content, or its accounts (`changedPolicySet`).
       const grantBefore = grantsByAgent(extractAgents(manifest)).get(agentName);
       const grantAfter = grantsByAgent(parsedCheck).get(agentName);
+      // Any caller, a person included, gives the agent only Kortix permissions it holds: the rule of
+      // `POST /agents/:name/grants`. On the config volume the write path asks it of every writer (check 4).
+      const beyond = checkedByStore ? null : await kortixPermissionBeyondCaller(loaded.actor, projectId, grantBefore, grantAfter);
+      if (beyond) {
+        return c.json({ error: `You do not hold ${beyond} yourself, so you cannot give it to an agent.`, code: 'grant_exceeds_own_access', action: beyond }, 403);
+      }
       if (!checkedByStore && grantAfter && changedPolicySet(grantBefore, grantAfter) !== null) {
         await assertProjectCapability(
           c,
@@ -738,8 +753,8 @@ export function registerAgentConfigRoutes(): void {
       if (!checkedByStore && (writtenBlock?.environment ?? null) !== environmentBefore) {
         await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
       }
-      // An agent grants only what it holds (iam/agent-grant-ceiling.ts).
-      if (!checkedByStore) await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
+      // A writer grants only what it holds, to this agent and to the `default` session (iam/agent-grant-ceiling.ts).
+      if (!checkedByStore) await assertNoGrantEscalation(c, loaded.actor, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
       // `project.config.automerge` lets the agent's change requests merge with
       // no review where the project flag `change_request_automerge` is on.
       // A save after which the agent newly holds it (an entry, a group

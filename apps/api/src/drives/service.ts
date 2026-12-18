@@ -93,7 +93,7 @@ import { DRIVE_COPIES_METADATA_KEY, type OwnPicks, type RecordedDriveCopies, rec
 import { type ReachScope, OUTSIDE_SENDER_SOURCES, REACHED_BY_OTHERS, STARTER_DEPTH, STARTER_OF, markReachedSessions, reachScopeCte, sessionReachLockKey } from './session-reach';
 
 export { SESSION_REACH_LOCK } from './session-reach';
-import { dropFolderGrantsLeftBehind, moveFolderGrants } from './queries';
+import { deleteFolderGrantIds, dropFolderGrantsLeftBehind, moveFolderGrants, sharedGrantIdsUnder } from './queries';
 import {
   PROJECT_FOLDER_DIR,
   PROJECT_FOLDER_MEMORY_PATH,
@@ -3244,13 +3244,26 @@ export async function removeSharingLeftOn(drive: DriveRow, path: string): Promis
  * channel rename). Running sessions pick up a moved share at once. `missing`
  * answers a drive with no storage yet. `carrySharing: false`: the mover may
  * not carry sharing to `to`, so a share added on `from` during the move is
- * removed, never moved (`dropFolderGrantsLeftBehind`). Returns the sessions
- * not in line yet (see {@link enforceProjectMounts}).
+ * removed, never moved (`dropFolderGrantsLeftBehind`).
+ * `dropStaleAtDestination`: shares stored under `to` before the move go, as
+ * no folder held them. Returns the sessions not in line yet (see
+ * {@link enforceProjectMounts}).
  */
-export async function moveDriveFolder(drive: DriveRow, from: string, to: string, missing: () => void, opts: { carrySharing?: boolean } = {}): Promise<number> {
+export async function moveDriveFolder(
+  drive: DriveRow,
+  from: string,
+  to: string,
+  missing: () => void,
+  opts: { carrySharing?: boolean; dropStaleAtDestination?: boolean } = {},
+): Promise<number> {
+  // A share stored where nothing was (before AD98 asked a share in `/Project` to name a path that exists) belongs to no folder:
+  // read before the rename, and removed once the rename proved `to` free. A share of the folder after the rename stays.
+  const stale = opts.dropStaleAtDestination ? await sharedGrantIdsUnder(drive, to) : [];
   await readDriveVolume(drive, (volume) => moveVolumeFile(volume, from, to), missing);
-  if (opts.carrySharing === false) return (await removeSharingLeftOn(drive, from)) ? enforceProjectMounts(drive) : 0;
-  return (await moveFolderGrants(drive, from, to)) ? enforceProjectMounts(drive) : 0;
+  const dropped = await deleteFolderGrantIds(drive, stale);
+  if (dropped > 0) logger.warn('[drives] sharing stored on a path no folder held is removed: a folder moved there', { driveId: drive.driveId, path: to, dropped });
+  if (opts.carrySharing === false) return (await removeSharingLeftOn(drive, from)) || dropped ? enforceProjectMounts(drive) : 0;
+  return (await moveFolderGrants(drive, from, to)) || dropped ? enforceProjectMounts(drive) : 0;
 }
 
 // ─── The notes file agents read ────────────────────────────────────────────

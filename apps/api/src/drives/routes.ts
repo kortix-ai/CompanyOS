@@ -1726,7 +1726,7 @@ drivesApp.openapi(
     // The check above read the sharing before the move. A share added on `from` since then follows the folder
     // into the project folder only for a caller who manages `to`, never under act-as; otherwise it is removed.
     const carrySharing = !intoProject || (!getImpersonationContext() && levelAt(caller, to) === 'manage');
-    const pendingSessions = await withStorage(() => moveDriveFolder(caller.drive, from, to, notFound, { carrySharing }));
+    const pendingSessions = await withStorage(() => moveDriveFolder(caller.drive, from, to, notFound, { carrySharing, dropStaleAtDestination: intoProject && sharingCheckedInProject(caller, to) }));
     noteDriveWrite(caller.drive.driveId);
     return c.json({ from, to, ...(pendingSessions ? { pendingSessions } : {}) }, 200);
   },
@@ -2290,7 +2290,9 @@ async function shareFolderGeneral(c: DriveContext, caller: Caller, path: string)
   }
   await refuseReservedName(caller, path);
   need(caller, path, 'manage');
-  return { grantId: await setFolderListRow(caller.drive, path, { grantedBy: caller.userId, source: 'manual' }) };
+  const grantId = await setFolderListRow(caller.drive, path, { grantedBy: caller.userId, source: 'manual' });
+  await shareOnlyWhereFolderIs(caller, path, grantId);
+  return { grantId };
 }
 
 // PUT /v1/drives/:driveId/access

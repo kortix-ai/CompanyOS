@@ -599,6 +599,19 @@ describe('path_access on: /Project is shared like any Files folder (decision AD9
     expect((await folderShares(w)).map((r) => [r.who, r.path])).toEqual([[`user:${reader.userId}`, '/Project/z']]);
   });
 
+  test('"Can list" in /Project lands only on a path that is there, and a folder moved onto a path that held a stale share does not take it', async () => {
+    const { w, driveId, reader } = await projectFolderWorkspace();
+    const d = on(driveId);
+    const drive = (await getDrive(driveId))!;
+    const list = (path: string) => files(w.token, 'PUT', `${driveId}/access`, { path, principalType: 'workspace', level: 'list' });
+    expect([(await list('/Project/nope')).status, (await list('/Project/x')).status]).toEqual([404, 200]);
+    // A share stored where no folder is, as one could be before a share there had to name a path that exists.
+    await setFolderGrant({ drive, path: '/Project/stale', principal: { type: 'user', id: reader.userId }, level: 'write', grantedBy: w.owner, source: 'manual' });
+    expect((await d.move(w.token, '/Project/y', '/Project/stale')).status).toBe(200);
+    expect((await d.access(reader.token, '/Project/stale')).json.access).toBe('read');
+    expect((await folderShares(w)).map((r) => [r.who, r.path])).toEqual([[`project:${w.projectId}`, '/Project/x']]);
+  });
+
   test('a share added on a folder while a writer moves it inside /Project does not follow it: written before the rename it is removed, asked after it answers 404', async () => {
     const { w, driveId, reader } = await projectFolderWorkspace();
     const d = on(driveId);

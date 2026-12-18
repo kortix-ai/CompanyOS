@@ -40,7 +40,7 @@ import { projectSessionMetadataMerge } from '../lib/session-metadata-merge';
 import { resolveAndAuthorizeAgent } from '../lib/agent-access';
 import { SESSION_CREATE_ERROR_STATUSES, sendSessionCreateError } from '../lib/sessions';
 import { sessionHasPersonalConnectorBinding } from '../lib/session-connector-bindings';
-import { sessionPersonOnlyPlaintextSecrets } from '../lib/secret-audience';
+import { personalSecretRefusal, sessionHoldingPersonOnlySecretsIn } from '../lib/secret-audience';
 import { notifySessionShared } from '../lib/notification-recipients';
 import { createSession, deleteSession, restoreSession } from '../session-lifecycle';
 import { sessionRestoreUntil } from '../session-log-purge';
@@ -55,7 +55,7 @@ import { admitSessionSharingChange } from '../lib/session-model-keys';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { loadLifecycleSession, readOnlySessionResponse } from './lib/route-bindings';
 import { projectReadView } from '../lib/project-read-view';
-import { getImpersonationContext } from '../../shared/impersonation';
+import { getImpersonationContext, IMPERSONATION_INVALID_CODE, sessionCreateSharesBeyondCreator } from '../../shared/impersonation';
 import { peekSessionListPollEtag, storeSessionListPollEtag } from '../lib/session-list-poll-memo';
 import type { ProjectSessionListScope } from '../lib/session-inventory';
 import { loadProjectSessionInventory, sessionRowMatchesSearch } from '../lib/session-list';
@@ -240,6 +240,10 @@ export function registerProjectSessionsRoutes(): void {
     }
     const loaded = await loadProjectForUser(c, projectId, 'session');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
+    // Act-as: a session filed into a Space or a group, a fork or a child shares past the hour (shared/impersonation.ts).
+    if (getImpersonationContext() && sessionCreateSharesBeyondCreator({ body })) {
+      return c.json({ error: 'Impersonated requests cannot file a session into a Space, fork one or start a child', code: IMPERSONATION_INVALID_CODE }, 403);
+    }
     // A child's multi-agent metadata (`agent_handle`, `team_lead`): a session
     // names only its own teammates, and a handle is unique among its children.
     const teamError = await teamCreateMetadataError({
@@ -787,7 +791,7 @@ export function registerProjectSessionsRoutes(): void {
       tags: ['sessions'],
       summary: 'Set who can see a session',
       description:
-        'A personal drive leaves the sandbox of the session, and of each session it started, before a share is written: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and the session stays private. A session that started a chain of more than 32 sessions: 409 `SESSION_CHAIN_TOO_DEEP`, and the session stays private. Once another person could reach a session, it never mounts its creator\'s personal folders again, even after it is made private.',
+        'A personal drive leaves the sandbox of the session, and of each session it started, before a share is written: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and the session stays private. A session that started a chain of more than 32 sessions: 409 `SESSION_CHAIN_TOO_DEEP`, and the session stays private. Once another person could reach a session, it never mounts its creator\'s personal folders again, even after it is made private. A session that holds a value only its person may use (narrowed to them, their own value of a secret, or their own secret added on top of the agent\'s), or that started a session that does: 409 `PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`, with `session_id` and `secrets` only for the person who created that session.',
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string(), sessionId: z.string() }),
@@ -866,25 +870,17 @@ export function registerProjectSessionsRoutes(): void {
       );
     }
 
-    // A value shared only with this session's person sits in the sandbox as
+    // A value only this session's person may use sits in the sandbox as
     // plaintext; sharing the session would hand it to every new viewer, and an
     // env var cannot be taken back out of a running box (secret-audience.ts).
+    // Others then prompt the sessions it started through its agent too.
     if (intent.mode !== 'private') {
-      const held = await sessionPersonOnlyPlaintextSecrets({
+      const held = await sessionHoldingPersonOnlySecretsIn({
         accountId: loaded.row.accountId,
         projectId,
-        sessionId,
+        scope: { sessionAndStarted: sessionId, projectId },
       });
-      if (held.length > 0) {
-        return c.json(
-          {
-            error: `This session holds ${held.join(', ')}, shared only with you. Sharing it would let others read ${held.length === 1 ? 'it' : 'them'}. Start a new session to share, or share ${held.length === 1 ? 'that secret' : 'those secrets'} with everyone first.`,
-            code: 'PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION',
-            secrets: held,
-          },
-          409,
-        );
-      }
+      if (held) return c.json(personalSecretRefusal(held, loaded.userId, sessionId), 409);
     }
 
     // Sharing takes the owner's personal keys away from the session (spec

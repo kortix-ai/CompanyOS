@@ -29,7 +29,45 @@ locals {
   }
   # screen_ready measured from the browser's navigation start (a full page load).
   screen_load = [{ key = "navigation", value = ["load"], operator = "exact", type = "event" }]
-  tags        = ["kortix", "terraform"]
+  # The signup trial's card on Checkout ("card connected") is a subscription_activated
+  # with signup_trial = true: no money yet. trial_converted is its first charge.
+  card_trial     = [{ key = "signup_trial", value = ["true"], operator = "exact", type = "event" }]
+  not_card_trial = [{ key = "signup_trial", value = ["true"], operator = "is_not", type = "event" }]
+  # Funnel steps carry no math; the trend series add math = "total".
+  card_connected_step = {
+    kind        = "EventsNode"
+    event       = "subscription_activated"
+    name        = "subscription_activated"
+    custom_name = "Card connected"
+    properties  = local.card_trial
+  }
+  trial_converted_step = { kind = "EventsNode", event = "trial_converted", name = "trial_converted", custom_name = "First charge after the trial" }
+  card_connected       = merge(local.card_connected_step, { math = "total" })
+  trial_converted      = merge(local.trial_converted_step, { math = "total" })
+  trial_lost = {
+    kind        = "EventsNode"
+    event       = "subscription_cancelled"
+    name        = "subscription_cancelled"
+    custom_name = "Trial ended unpaid"
+    math        = "total"
+    properties = [
+      { key = "signup_trial", value = ["true"], operator = "exact", type = "event" },
+      { key = "paid", value = ["false"], operator = "exact", type = "event" },
+    ]
+  }
+  # A trial's first charge that failed (the bank declined, or Stripe blocked the card). attempt = 1 counts each trial once; Stripe retries up to 3 more times.
+  trial_charge_declined = {
+    kind        = "EventsNode"
+    event       = "payment_failed"
+    name        = "payment_failed"
+    custom_name = "First charge declined"
+    math        = "total"
+    properties = [
+      { key = "trial_charge", value = ["true"], operator = "exact", type = "event" },
+      { key = "attempt", value = ["1"], operator = "exact", type = "event" },
+    ]
+  }
+  tags = ["kortix", "terraform"]
   # The steps of reply_started and session_started, in the order they happen (apps/api/src/projects/speed/session-timings.ts).
   prompt_steps = ["client_send_ms", "queue_ms", "sandbox_wait_ms", "handoff_ms", "box_queue_ms", "box_prep_ms", "gateway_prep_ms", "model_first_byte_ms", "box_model_wait_ms", "first_output_ms", "network_and_render_ms"]
   boot_steps   = ["row_ms", "image_ms", "volume_open_ms", "platinum_ms", "platinum_vm_ms", "rows_ms", "box_until_daemon_ms", "box_daemon_start_ms", "box_config_ms", "box_runtime_start_ms", "box_ready_ms", "ready_seen_ms"]
@@ -1652,7 +1690,7 @@ locals {
         {
           key         = "setup_steps"
           name        = "New people: where the setup loses them (30 days)"
-          description = "People who signed up, and how many of them reached each step of the setup, the trial Checkout and a started trial. Steps depend on the person (Slack or Teams only when /signup heard so, sign-in only with an app picked), so compare the counts, not each step with the one above it."
+          description = "People who signed up, and how many of them reached each step of the setup, the trial Checkout, a connected card and the first charge after the 7-day trial. Steps depend on the person (Slack or Teams only when /signup heard so, sign-in only with an app picked), so compare the counts, not each step with the one above it."
           query = {
             kind = "DataTableNode"
             source = {
@@ -1669,11 +1707,12 @@ locals {
                     groupUniqArray(multiIf(
                       event = 'signup_question_answered', concat('q:', toString(properties.question)),
                       event = 'onboarding_step_viewed', concat('s:', toString(properties.step)),
+                      event = 'subscription_activated', if(properties.signup_trial = true, 'card', 'paid_checkout'),
                       event
                     )) AS reached
                   FROM events
                   WHERE {filters}
-                    AND event IN ('user_signed_up', 'signup_question_answered', 'onboarding_step_viewed', 'checkout_started', 'subscription_activated')
+                    AND event IN ('user_signed_up', 'signup_question_answered', 'onboarding_step_viewed', 'checkout_started', 'subscription_activated', 'trial_converted')
                   GROUP BY person_id
                   HAVING has(reached, 'user_signed_up')
                 )
@@ -1686,7 +1725,8 @@ locals {
                   ('s:connect', '6. Saw: sign in to tools'),
                   ('s:invite', '7. Saw: invite team'),
                   ('checkout_started', '8. Opened the card page'),
-                  ('subscription_activated', '9. Started the trial')
+                  ('card', '9. Connected a card'),
+                  ('trial_converted', '10. Paid after the trial')
                 ] AS stage
                 GROUP BY stage
                 ORDER BY toInt(splitByChar('.', step)[1])
@@ -1696,8 +1736,8 @@ locals {
         },
         {
           key         = "self_reported_source_to_trial"
-          name        = "Heard from → trial started (90 days)"
-          description = "People per answer to \"How did you hear about Kortix?\", and how many of them put in a card. A person who changed the answer counts under the last one."
+          name        = "Heard from → card connected (90 days)"
+          description = "People per answer to \"How did you hear about Kortix?\", and how many of them put a card in on the signup trial. A person who changed the answer counts under the last one."
           query = {
             kind = "DataTableNode"
             source = {
@@ -1707,17 +1747,17 @@ locals {
                 SELECT
                   answer,
                   count() AS people,
-                  countIf(trial) AS started_trial,
-                  round(100 * started_trial / people, 1) AS pct
+                  countIf(card) AS connected_card,
+                  round(100 * connected_card / people, 1) AS pct
                 FROM (
                   SELECT
                     person_id,
                     argMaxIf(toString(properties.answer), timestamp, event = 'signup_question_answered') AS answer,
                     countIf(event = 'signup_question_answered') > 0 AS answered,
-                    countIf(event = 'subscription_activated') > 0 AS trial
+                    countIf(event = 'subscription_activated') > 0 AS card
                   FROM events
                   WHERE {filters}
-                    AND (event = 'subscription_activated' OR (event = 'signup_question_answered' AND properties.question = 'heard_from'))
+                    AND ((event = 'subscription_activated' AND properties.signup_trial = true) OR (event = 'signup_question_answered' AND properties.question = 'heard_from'))
                   GROUP BY person_id
                 )
                 WHERE answered
@@ -1949,9 +1989,130 @@ locals {
 
     conversion = {
       name        = "Kortix · Conversion"
-      description = "Conversion goals (signed up, activated, subscribed, topped up, paid) and the funnels between them."
-      intro       = "## Conversion\nGoals are PostHog actions (Data → Actions, also selectable as Web analytics conversion goals): **Signed up**, **Activated** (first prompt), **Subscribed**, **Topped up**, **Paid** (any of subscription_activated, credits_topped_up, plan_raised). Since 2026-11-09 one-off top-ups exist only for Enterprise, so a blocked account pays by subscribing or raising its plan. Funnels count unique people unless the tile says by workspace; the window is stated per tile."
+      description = "Cards connected on the signup trial, the trial's first charge, conversion goals (signed up, activated, card connected, subscribed, topped up, paid) and the funnels between them."
+      intro       = "## Conversion\n**Card connected** is the number to move: a new person puts a card in on the signup trial's Checkout (`subscription_activated` with `signup_trial = true`, from the Stripe webhook). No money yet. Seven days later the trial's first charge is `trial_converted`; a declined charge is `payment_failed` (`trial_charge = true`, `decline_code` = the bank's reason, one event per Stripe attempt); a trial that ends unpaid is `subscription_cancelled` with `signup_trial = true, paid = false`.\nGoals are PostHog actions (Data → Actions, also selectable as Web analytics conversion goals): **Signed up**, **Activated** (first prompt), **Card connected**, **Subscribed** (a paid checkout or a trial's first charge, never the card alone), **Topped up**, **Paid** (money in: Subscribed, plan_raised or credits_topped_up). Since 2026-11-09 one-off top-ups exist only for Enterprise. Funnels count unique people unless the tile says by workspace; the window is stated per tile."
       insights = [
+        {
+          key         = "cards_7d"
+          name        = "Cards connected (7 days)"
+          description = "New people who put a card in on the signup trial's Checkout in the last 7 days, against the 7 days before. subscription_activated with signup_trial = true."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_7d
+              series             = [local.card_connected]
+              compareFilter      = { compare = true }
+              trendsFilter       = { display = "BoldNumber" }
+            }
+          }
+        },
+        {
+          key         = "cards_per_day"
+          name        = "Cards connected per day"
+          description = "Signup-trial cards per day (subscription_activated, signup_trial = true). One per subscription."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series             = [local.card_connected]
+              trendsFilter       = { display = "ActionsBar", showValuesOnSeries = true }
+            }
+          }
+        },
+        {
+          key         = "card_to_first_charge"
+          name        = "Card connected → first charge (14-day window)"
+          description = "Of the people who put a card in, how many paid the first charge when the 7-day trial ended or picked a plan before it (trial_converted). Cards from the last 7 days are still in their trial."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "FunnelsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_90d
+              series             = [local.card_connected_step, local.trial_converted_step]
+              funnelsFilter      = { funnelVizType = "steps", funnelWindowInterval = 14, funnelWindowIntervalUnit = "day" }
+            }
+          }
+        },
+        {
+          key         = "trial_outcomes"
+          name        = "Trials per day: card in, first charge, declined, ended unpaid"
+          description = "Cards connected, first charges after the trial (trial_converted), first charges that failed (payment_failed, trial_charge = true, attempt 1: the bank declined, or Stripe blocked the card; Stripe retries, a later retry can still pay) and trials that ended without a payment (subscription_cancelled, signup_trial = true, paid = false: cancelled, every retry failed, or the workspace was deleted)."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series             = [local.card_connected, local.trial_converted, local.trial_charge_declined, local.trial_lost]
+              trendsFilter       = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "cards_by_source"
+          name        = "Cards connected by sign-up source (30 days)"
+          description = "Signup-trial cards split by the person's signup_source: the campaign's utm_source, else the site that sent them, else direct. None: not known (an app sign-up, or a visitor who rejected analytics)."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              series             = [local.card_connected]
+              breakdownFilter    = { breakdown = "signup_source", breakdown_type = "person" }
+              trendsFilter       = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "card_page_reminders_funnel"
+          name        = "Card page reminder emails: sent → clicked → card (7-day window)"
+          description = "People who left the signup trial's Checkout without a card get a reminder email an hour later and a last one a day after (trial_reminder_sent, from the API). Clicked: the email's button landed (trial_reminder_clicked, web). Card: the card went in within 7 days of the email."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "FunnelsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              series = [
+                { kind = "EventsNode", event = "trial_reminder_sent", name = "trial_reminder_sent", custom_name = "Reminder sent" },
+                { kind = "EventsNode", event = "trial_reminder_clicked", name = "trial_reminder_clicked", custom_name = "Reminder clicked" },
+                local.card_connected_step,
+              ]
+              funnelsFilter = { funnelVizType = "steps", funnelWindowInterval = 7, funnelWindowIntervalUnit = "day" }
+            }
+          }
+        },
+        {
+          key         = "card_page_reminders_daily"
+          name        = "Card page reminder emails per day: sent, clicked, cards after one"
+          description = "Reminder emails sent and clicked per day, and cards connected by people who got at least one reminder first (subscription_activated with reminders_sent > 0). Cards whose Checkout opened before 2026-12-17 carry no reminders_sent."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series = [
+                { kind = "EventsNode", event = "trial_reminder_sent", name = "trial_reminder_sent", custom_name = "Reminders sent", math = "total" },
+                { kind = "EventsNode", event = "trial_reminder_clicked", name = "trial_reminder_clicked", custom_name = "Reminders clicked", math = "total" },
+                merge(local.card_connected, {
+                  custom_name = "Cards after a reminder"
+                  properties  = concat(local.card_trial, [{ key = "reminders_sent", value = 0, operator = "gt", type = "event" }])
+                }),
+              ]
+              trendsFilter = { display = "ActionsBar" }
+            }
+          }
+        },
         {
           key         = "goals_per_day"
           name        = "Conversion goals per day"
@@ -1966,6 +2127,7 @@ locals {
               series = [
                 { kind = "ActionsNode", id = posthog_action.goal["signed_up"].id, name = "Signed up", math = "dau" },
                 { kind = "ActionsNode", id = posthog_action.goal["activated"].id, name = "Activated", math = "dau" },
+                { kind = "ActionsNode", id = posthog_action.goal["card_connected"].id, name = "Card connected", math = "dau" },
                 { kind = "ActionsNode", id = posthog_action.goal["subscribed"].id, name = "Subscribed", math = "dau" },
                 { kind = "ActionsNode", id = posthog_action.goal["topped_up"].id, name = "Topped up", math = "dau" },
               ]
@@ -2119,7 +2281,7 @@ locals {
         {
           key         = "revenue_events"
           name        = "Subscriptions, raises, top-ups and cancellations per week"
-          description = "Counts of subscription_activated, plan_raised, credits_topped_up and subscription_cancelled."
+          description = "Paid plans started (a paid checkout, or a trial's first charge: trial_converted), plan_raised, credits_topped_up and subscription_cancelled of plans that took a payment. Trial cards and unpaid trial ends are on the trial tiles."
           query = {
             kind = "InsightVizNode"
             source = {
@@ -2128,10 +2290,11 @@ locals {
               dateRange          = local.last_90d
               interval           = "week"
               series = [
-                { kind = "EventsNode", event = "subscription_activated", name = "subscription_activated", math = "total" },
+                { kind = "EventsNode", event = "subscription_activated", name = "subscription_activated", custom_name = "Paid checkout", math = "total", properties = local.not_card_trial },
+                local.trial_converted,
                 { kind = "EventsNode", event = "plan_raised", name = "plan_raised", math = "total" },
                 { kind = "EventsNode", event = "credits_topped_up", name = "credits_topped_up", math = "total" },
-                { kind = "EventsNode", event = "subscription_cancelled", name = "subscription_cancelled", math = "total" },
+                { kind = "EventsNode", event = "subscription_cancelled", name = "subscription_cancelled", math = "total", properties = [{ key = "paid", value = ["false"], operator = "is_not", type = "event" }] },
               ]
               trendsFilter = { display = "ActionsBar" }
             }
@@ -2263,13 +2426,24 @@ locals {
 
   # Conversion goals: PostHog actions, one event each. Reused by the Conversion
   # dashboard (ActionsNode) and selectable as Web analytics conversion goals.
+  # A goal matches any one of its steps. A card on the signup trial's Checkout
+  # is not money: Subscribed and Paid count a paid checkout or the trial's
+  # first charge (trial_converted), never the card alone.
+  paid_plan_started = [
+    { event = "subscription_activated", properties = local.not_card_trial },
+    { event = "trial_converted" },
+  ]
   goals = {
-    signed_up  = { name = "Goal · Signed up", description = "A person created their account (user_signed_up).", events = ["user_signed_up"] }
-    activated  = { name = "Goal · Activated", description = "A person sent their first prompt (prompt_sent).", events = ["prompt_sent"] }
-    subscribed = { name = "Goal · Subscribed", description = "A subscription became active (subscription_activated).", events = ["subscription_activated"] }
-    topped_up  = { name = "Goal · Topped up", description = "Credits were purchased (credits_topped_up).", events = ["credits_topped_up"] }
-    # Any payment: a step per event, and PostHog matches any one step.
-    paid = { name = "Goal · Paid", description = "A subscription started, a plan was raised, or credits were purchased.", events = ["subscription_activated", "plan_raised", "credits_topped_up"] }
+    signed_up      = { name = "Goal · Signed up", description = "A person created their account (user_signed_up).", steps_json = jsonencode([{ event = "user_signed_up" }]) }
+    activated      = { name = "Goal · Activated", description = "A person sent their first prompt (prompt_sent).", steps_json = jsonencode([{ event = "prompt_sent" }]) }
+    card_connected = { name = "Goal · Card connected", description = "A new person put a card in on the signup trial's Checkout (subscription_activated, signup_trial = true). No money yet: the first charge is trial_converted.", steps_json = jsonencode([{ event = "subscription_activated", properties = local.card_trial }]) }
+    subscribed     = { name = "Goal · Subscribed", description = "A paid plan started: a paid checkout (subscription_activated, not the signup trial) or a trial's first charge (trial_converted).", steps_json = jsonencode(local.paid_plan_started) }
+    topped_up      = { name = "Goal · Topped up", description = "Credits were purchased (credits_topped_up).", steps_json = jsonencode([{ event = "credits_topped_up" }]) }
+    paid = {
+      name        = "Goal · Paid"
+      description = "Money came in: a paid plan started (a paid checkout or a trial's first charge), a plan was raised, or credits were purchased. A trial card alone is not paid."
+      steps_json  = jsonencode(concat(local.paid_plan_started, [{ event = "plan_raised" }, { event = "credits_topped_up" }]))
+    }
   }
 
   # "<dashboard>/<insight key>" => insight + its dashboard and position.
@@ -2285,7 +2459,7 @@ resource "posthog_action" "goal" {
   name        = each.value.name
   description = each.value.description
   tags        = local.tags
-  steps_json  = jsonencode([for event in each.value.events : { event = event }])
+  steps_json  = each.value.steps_json
 }
 
 resource "posthog_dashboard" "this" {

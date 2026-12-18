@@ -177,6 +177,8 @@ export function groupOwnedComputers(machines: readonly TunnelConnection[]): {
  *  connect dialog's own 5 s observer takes over while it is open. */
 export function useOwnsPairedComputer(): {
   isSuccess: boolean;
+  /** The first read of the machines is in flight. */
+  isPending: boolean;
   owns: boolean;
   /** The machines the caller paired, the live ones first. */
   owned: TunnelConnection[];
@@ -189,7 +191,7 @@ export function useOwnsPairedComputer(): {
     ownedBy(queryClient.getQueryData<TunnelConnection[]>(tunnelKeys.connections())).length > 0;
   const machines = useTunnelConnections({ refetchInterval: known ? false : 60_000 });
   const owned = ownedBy(machines.data).sort((a, b) => Number(b.isLive) - Number(a.isLive));
-  return { isSuccess: machines.isSuccess, owns: owned.length > 0, owned };
+  return { isSuccess: machines.isSuccess, isPending: machines.isPending, owns: owned.length > 0, owned };
 }
 
 /**

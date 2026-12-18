@@ -37,6 +37,7 @@ import { buildSessionParticipants, sessionAudienceIds } from '../lib/session-aud
 import { DriveStorageError, legacyDriveStatus } from '../../drives/volumes';
 import { ARTIFACT_KIND_KEYS, ARTIFACT_TYPES, ARTIFACT_TYPE_KEYS, resolveArtifactKind } from '../../artifacts/formats';
 import { BINDING_AGENT_RE, SPACE_SLUG_RE } from '@kortix/shared/app-config';
+import { IMPERSONATION_INVALID_CODE, getImpersonationContext } from '../../shared/impersonation';
 import {
   ARTIFACT_VISIBILITIES,
   ArtifactError,
@@ -226,7 +227,12 @@ async function serialize(rows: ArtifactRow[], viewer: Viewer) {
 
 /** A public link needs project.artifact.public (the role and an agent's grant): 403 otherwise. */
 async function refusePublic(c: Context, access: { can: (leaf: string) => Promise<boolean> | boolean }, visibility: string | undefined) {
-  if (visibility !== 'public' || (await access.can(PROJECT_ACTIONS.PROJECT_ARTIFACT_PUBLIC))) return null;
+  if (visibility !== 'public') return null;
+  // A public link needs no sign-in and outlives an act-as hour (shared/impersonation.ts).
+  if (getImpersonationContext()) {
+    return c.json({ error: 'Impersonated requests cannot give an artifact a public link', code: IMPERSONATION_INVALID_CODE }, 403);
+  }
+  if (await access.can(PROJECT_ACTIONS.PROJECT_ARTIFACT_PUBLIC)) return null;
   return c.json({ error: 'You cannot give an artifact a public link (project.artifact.public)', code: 'public_link_forbidden' }, 403);
 }
 

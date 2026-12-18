@@ -24308,7 +24308,7 @@
     "followsRepository": "Segue l’accesso al repository",
     "givenByKortix": "Concesso da Kortix",
     "projectFolderNotGrantable": "Questa cartella segue l’accesso al repository: chi può leggere il repository del workspace la apre, e chi può fare push la modifica. Non si può condividere qui.",
-    "audienceRepositoryDescription": "Chi può leggere il repository la apre. Nessun agente la riceve finché non ne aggiungi uno.",
+    "audienceRepositoryDescription": "La aprono le persone e gli agenti il cui ruolo nello spazio di lavoro consente di leggere i file. Aggiungi un agente con «Può modificare» perché possa cambiare questa cartella.",
     "resultRepository": "Chi può leggere il repository del workspace può aprire questa cartella.",
     "audienceDerivedDescription": "Kortix decide chi la apre. Nessun agente la riceve finché non ne aggiungi uno.",
     "resultDerived": "Kortix decide chi può aprire questa cartella.",

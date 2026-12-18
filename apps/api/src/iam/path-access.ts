@@ -1324,6 +1324,26 @@ export function projectFolderLevelOf(held: { read: boolean; write: boolean; push
   return held.read ? 'read' : null;
 }
 
+/**
+ * A session credential's levels on the project folder while `path_access` is
+ * on (decision AD98; drives/project-folder.ts `sessionProjectFolderLevels`),
+ * from its kind and the project actions it holds. `base` covers `/Project`,
+ * `memory` covers `/Project/Memory`. Null: no grant.
+ * - `borrowed` (a session acting as its person): the person's level on both.
+ * - any other (an agent): `read` with `project.file.read`, else null; on
+ *   memory the person rule's `write`, so its memory writes keep working. A
+ *   folder a person shared with the agent counts as a stored grant on top.
+ */
+export function sessionProjectFolderLevelsOf(
+  kind: ConfigPrincipalKind,
+  held: { read: boolean; write: boolean; push: boolean },
+): { base: 'read' | 'write'; memory: 'read' | 'write' } | null {
+  const person = projectFolderLevelOf(held);
+  if (kind === 'borrowed') return person ? { base: person, memory: person } : null;
+  if (!held.read) return null;
+  return { base: 'read', memory: person === 'write' ? 'write' : 'read' };
+}
+
 // ─── Config grants: the tree, the seed, the store (Drive-style Access Plan A2.3, A2.5) ───
 
 /** `path` is a config tree path: one of the tree's top folders, or a path below one. */

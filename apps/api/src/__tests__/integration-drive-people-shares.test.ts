@@ -442,15 +442,12 @@ describe('path_access on: a Files folder is shared with a person or a team (A2.1
   });
 });
 
-/** The 409 of a person or a team share at or below /Project (path_access on): its people's access is their repository access. */
-const FOLLOWS_REPOSITORY = 'project_folder_follows_repository';
-
 /**
  * A workspace of an account of several workspaces, `path_access` on (so Kortix owns `/Project`), whose
  * import made `/Project` or not yet, and a member who only reads the repository.
  */
 async function projectFolderWorkspace(made = true) {
-  const ws = await peopleWorkspace({ pathAccess: true }, { 'Project/x/a.md': NOTES, 'Research/a.md': NOTES });
+  const ws = await peopleWorkspace({ pathAccess: true }, { 'Project/x/a.md': NOTES, 'Project/y/a.md': NOTES, 'Project/Memory/a.md': NOTES, 'Project/Apps/a/a.md': NOTES, 'Research/a.md': NOTES });
   const { w } = ws;
   await db
     .update(projects)
@@ -473,67 +470,80 @@ async function projectFolderWorkspace(made = true) {
   return { ...ws, reader };
 }
 
-describe('path_access on: /Project follows repository access (A2.7): a person or a team share there is refused', () => {
-  test('an owner shares /Project/x (or /Project) with a member who only reads the repository, or their team: 409 project_folder_follows_repository, no row, still read', async () => {
+describe('path_access on: /Project is shared like any Files folder (decision AD98)', () => {
+  test('the owner manages /Project; a share with a member who only reads raises them to write in that folder only, and a team share takes', async () => {
     const { w, driveId, reader } = await projectFolderWorkspace();
     const d = on(driveId);
     const crew = await team(w.accountId, [reader.userId]);
-    const level = async () => (await d.access(reader.token, '/Project/x')).json.access;
-    expect(await level()).toBe('read');
+    const owner = await d.access(w.token, '/Project/x');
+    expect([owner.status, owner.json.access, owner.json.grantable]).toEqual([200, 'manage', true]);
+    const level = async (path: string) => (await d.access(reader.token, path)).json.access;
+    expect(await level('/Project/x')).toBe('read');
     expect((await d.write(reader.token, '/Project/x/b.md')).json).toEqual(VIEW_ONLY);
 
     const answers = [];
     for (const [path, type, id] of [
       ['/Project/x', 'user', reader.userId],
       ['/Project/x', 'group', crew],
-      ['/Project', 'user', reader.userId],
+      ['/Project', 'group', crew],
       ['/Project/x', 'user', crypto.randomUUID()],
     ] as const) {
-      const r = await d.share(w.token, path, type, id, 'write');
-      answers.push([path, type, r.status, r.json.code]);
+      const r = await d.share(w.token, path, type, id, path === '/Project' ? 'read' : 'write');
+      answers.push([path, type, r.status, r.json.code ?? null]);
     }
     expect(answers).toEqual([
-      ['/Project/x', 'user', 409, FOLLOWS_REPOSITORY],
-      ['/Project/x', 'group', 409, FOLLOWS_REPOSITORY],
-      ['/Project', 'user', 409, FOLLOWS_REPOSITORY],
-      ['/Project/x', 'user', 409, FOLLOWS_REPOSITORY],
+      ['/Project/x', 'user', 200, null],
+      ['/Project/x', 'group', 200, null],
+      ['/Project', 'group', 200, null],
+      ['/Project/x', 'user', 400, 'grantee_not_in_workspace'],
     ]);
-    const refused = await d.share(w.token, '/Project/x', 'user', reader.userId, 'write');
-    expect(refused.json).toEqual({
-      error: true,
-      status: 409,
-      code: FOLLOWS_REPOSITORY,
-      message: '/Project follows repository access: a person or a team reaches it at their repository level. Share the folder with an agent, or change their repository access.',
-    });
-    expect(await folderShares(w)).toEqual([]);
-    expect([await level(), (await d.write(reader.token, '/Project/x/b.md')).status]).toEqual(['read', 403]);
+    expect((await folderShares(w)).map((r) => [r.who, r.path, r.role])).toEqual([
+      [`user:${reader.userId}`, '/Project/x', 'folder-writer'],
+      [`group:${crew}`, '/Project/x', 'folder-writer'],
+      [`group:${crew}`, '/Project', 'folder-reader'],
+    ]);
+    expect([await level('/Project/x'), (await d.write(reader.token, '/Project/x/b.md')).status]).toEqual(['write', 200]);
+    // Outside the shared folder: their project rights' level, read.
+    expect([await level('/Project/y'), (await d.write(reader.token, '/Project/y/b.md')).status]).toEqual(['read', 403]);
+    // Write is not manage: the reader shares nothing.
+    expect((await d.share(reader.token, '/Project/x', 'agent', 'worker', 'read')).json.code).toBe('share_needs_manage');
   });
 
-  test('before the import makes /Project (an owner manages it then): a person share there is refused (409), an agent share still takes (200)', async () => {
+  test('a share never lowers a level: a member who only reads, shared read on /Project, still reads; one without file rights reads only what is shared', async () => {
+    const { w, driveId, reader } = await projectFolderWorkspace();
+    const d = on(driveId);
+    // A person who reaches the workspace (project.read) and holds no file right.
+    const plain = await person(w, { projectRole: null });
+    const roleId = crypto.randomUUID();
+    await db.insert(iamRoles).values({ roleId, accountId: w.accountId, key: `workspace-viewer-${roleId.slice(0, 8)}`, name: 'Workspace viewer', scopeType: 'project' });
+    await db.insert(iamRoleActions).values({ roleId, action: 'project.read' });
+    await db.insert(roleAssignments).values({ accountId: w.accountId, principalType: 'user', principalId: plain.userId, roleId, scopeType: 'project', scopeId: w.projectId });
+    clearAuthorizeCaches();
+    expect(await d.read(plain.token, '/Project/x/a.md')).toBe(404);
+    expect((await d.share(w.token, '/Project/x', 'user', plain.userId, 'read')).status).toBe(200);
+    expect([await d.read(plain.token, '/Project/x/a.md'), await d.read(plain.token, '/Project/y/a.md')]).toEqual([200, 404]);
+    expect((await d.share(w.token, '/Project', 'user', reader.userId, 'read')).status).toBe(200);
+    expect((await d.access(reader.token, '/Project/x')).json.access).toBe('read');
+  });
+
+  test('before the import makes /Project: a person and an agent share take (200)', async () => {
     const { w, driveId, reader } = await projectFolderWorkspace(false);
     const d = on(driveId);
-    const person409 = await d.share(w.token, '/Project/x', 'user', reader.userId, 'read');
-    expect([person409.status, person409.json.code]).toEqual([409, FOLLOWS_REPOSITORY]);
-    expect(await folderShares(w)).toEqual([]);
+    expect((await d.share(w.token, '/Project/x', 'user', reader.userId, 'read')).status).toBe(200);
     expect((await d.share(w.token, '/Project/x', 'agent', 'worker', 'read')).status).toBe(200);
   });
 
-  test('an agent share in a made /Project answers as before: nobody holds manage there (403 share_needs_manage)', async () => {
-    const { w, driveId } = await projectFolderWorkspace();
-    const agent = await on(driveId).share(w.token, '/Project/x', 'agent', 'worker', 'read');
-    expect([agent.status, agent.json.code]).toEqual([403, 'share_needs_manage']);
-  });
-
-  test('no path brings a share with a person into /Project: a shared folder does not move there (409); a stored one there counts for nothing', async () => {
+  test('a shared folder moves into /Project with its sharing, and the share counts there; /Project, /Project/Memory and /Project/Apps still never move', async () => {
     const { w, driveId, reader } = await projectFolderWorkspace();
     const d = on(driveId);
     expect((await d.share(w.token, '/Research', 'user', reader.userId, 'write')).status).toBe(200);
-    expect((await d.move(w.token, '/Research', '/Project/Research')).json.code).toBe('project_folder_not_shareable');
-    // A row written past the route (none can be today): the reader's level stays their repository level.
-    const drive = (await getDrive(driveId))!;
-    await setFolderGrant({ drive, path: '/Project/x', principal: { type: 'user', id: reader.userId }, level: 'write', grantedBy: w.owner, source: 'manual' });
-    clearAuthorizeCaches();
-    expect([(await d.access(reader.token, '/Project/x')).json.access, (await d.write(reader.token, '/Project/x/b.md')).status]).toEqual(['read', 403]);
+    const moved = await d.move(w.token, '/Research', '/Project/Research');
+    expect(moved.status).toBe(200);
+    expect((await folderShares(w)).map((r) => [r.who, r.path])).toEqual([[`user:${reader.userId}`, '/Project/Research']]);
+    expect([(await d.access(reader.token, '/Project/Research')).json.access, (await d.write(reader.token, '/Project/Research/b.md')).status]).toEqual(['write', 200]);
+    for (const from of ['/Project', '/Project/Memory', '/Project/Apps']) {
+      expect((await d.move(w.token, from, `/Elsewhere${from.replace(/\//g, '-')}`)).status).toBe(400);
+    }
   });
 });
 

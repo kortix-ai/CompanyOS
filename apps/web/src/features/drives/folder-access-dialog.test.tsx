@@ -317,12 +317,12 @@ test('/Project with path_access off (not grantable): the dialog and the panel sa
   }
 });
 
-test('/Project with path_access on (grantable): no "Admins only" anywhere; the choice and the result name repository access', async () => {
+test('/Project with path_access on (grantable): no "Admins only" anywhere; the choice and the result name repository access, and agents whose role reads files open it (AD98)', async () => {
   for (const path of ['/Project', '/Project/docs']) {
     server.set(path, projectView(path, true));
     await render(path, true);
     expect(document.body.textContent).not.toContain('Admins only');
-    expect(document.body.textContent).toContain('Whoever may read the repository opens it. No agent gets it until you add one.');
+    expect(document.body.textContent).toContain('People and agents whose workspace role may read files open it. Add an agent at Can edit to let it change this folder.');
     expect(document.querySelector('[data-testid="folder-access-result"]')?.textContent).toBe("Whoever may read the workspace's repository can open this folder.");
     await act(async () => root?.unmount());
     root = null;
@@ -467,20 +467,20 @@ test('path_access on, a Files folder: people, teams and agents; each pick joins 
   expect(picker?.searchPlaceholder).toBe('Add people or teams');
 });
 
-test('path_access on, /Project: follows repository access, and offers no person or team', async () => {
+test('path_access on, /Project (AD98): your level follows repository access, and the picker offers people, teams and agents like any folder', async () => {
   flags.path_access = true;
   const shared = view('/Project', ['scout']);
   server.set('/Project', { ...shared, grants: [...projectView('/Project', true).grants, ...shared.grants] });
   await render('/Project', true);
-  expect(picker?.kinds).toEqual(['agent']);
-  expect(picker?.searchPlaceholder).toBe('Add an agent');
+  expect(picker?.kinds).toEqual(['member', 'group', 'agent']);
+  expect(picker?.searchPlaceholder).toBe('Add people, teams or agents');
   expect(rowTexts()).toContain('AYouFollows repository accessCan edit');
 
   await act(async () => root?.unmount());
   root = null;
   picker = null;
   await render('/Project', true, { sharedDrives: false });
-  expect(picker).toBeNull();
+  expect(picker?.kinds).toEqual(['member', 'group']);
   expect(rowTexts()).toContain('AYouFollows repository accessCan edit');
 });
 

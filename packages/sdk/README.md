@@ -1692,9 +1692,8 @@ try {
     the access of the agent's file `/Config/agents/<name>.yaml`. Share that
     file instead;
   - `project_folder_not_shareable` (400, or 409 on a move);
-  - `project_folder_follows_repository` (409): a person or a team named in
-    `/Project` while `path_access` is on. Their access there is their
-    repository access; share the folder with an agent instead;
+  - `project_folder_follows_repository` (409): from an API before
+    2026-12-18 only. The API now shares `/Project` like any Files folder;
   - `files_reserved_name_taken` (409): a top-level Drive folder whose name
     looks like `Config`; its `folders` names them. `Agents` and `Skills`
     are plain Drive names;

@@ -8907,7 +8907,7 @@ const catalog = {
     "followsRepository": "Follows repository access",
     "givenByKortix": "Given by Kortix",
     "projectFolderNotGrantable": "This folder follows repository access: whoever may read the workspace's repository opens it, and whoever may push to it edits it. It can't be shared here.",
-    "audienceRepositoryDescription": "Whoever may read the repository opens it. No agent gets it until you add one.",
+    "audienceRepositoryDescription": "People and agents whose workspace role may read files open it. Add an agent at Can edit to let it change this folder.",
     "resultRepository": "Whoever may read the workspace's repository can open this folder.",
     "audienceDerivedDescription": "Kortix decides who opens it. No agent gets it until you add one.",
     "resultDerived": "Kortix decides who can open this folder.",

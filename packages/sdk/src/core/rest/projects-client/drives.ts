@@ -247,7 +247,7 @@ export function driveLimitRefusal(error: unknown): DriveLimitRefusal | null {
  * - `grantee_not_in_workspace` (400): the person does not reach the workspace, or the team is not one of the account.
  * - `config_path_follows_agent` (400): a path in `/Config/agents` takes the access of its agent's file; share that.
  * - `project_folder_not_shareable`: 400 on a share in `/Project` while `path_access` is off (it follows repository access); 409 on a move of a shared folder into `/Project`.
- * - `project_folder_follows_repository` (409): a person or a team named in `/Project` while `path_access` is on; their access there is their repository access. Share it with an agent instead.
+ * - `project_folder_follows_repository` (409): from an API before 2026-12-18 only: a person or a team named in `/Project` while `path_access` is on. The API now shares `/Project` like any Files folder (decision AD98).
  * - `agent_view_follows_release` (409): from an API before 2026-12-11 only: the grant gave an agent its read of the config. The API now removes it, and the agent's running sessions take their narrower view.
  * - `files_reserved_name_taken` (409): a top-level Drive name looks like `Config` (`folders` names them).
  * - `files_move_crosses_config` (409): nothing moves between the config tree and the rest of Files.
@@ -693,7 +693,8 @@ export async function listProjectMounts(driveId: string): Promise<AgentMountPlan
  *   (`group`). The
  *   caller needs manage there. The share counts for the person or the team's
  *   members, never for a session of theirs. `/Project` and every path in it
- *   follow repository access: 409 `project_folder_follows_repository`.
+ *   too: a share there raises the level the person's project rights give
+ *   them (decision AD98).
  * - With `path_access` on, a config path (`/Config` and below) is shared
  *   with a person, a team or an `agent`. The caller needs
  *   manage there, or is a workspace owner or admin. The path must exist in

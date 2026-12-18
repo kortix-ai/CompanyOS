@@ -46,6 +46,8 @@ export interface SessionLogPageQuery {
   thread?: string;
   before_seq?: number;
   limit?: number;
+  /** Keep the stored page and cursors, but omit ordinary inline text bodies for file discovery. */
+  projection?: 'attachments';
   /**
    * Ask for the newest page as the session's running box holds it. The API reads the box and
    * answers its stored log when the box is not running or does not answer in time; `source`
@@ -69,6 +71,7 @@ export const loadSessionLogPage: LoadSessionLogPage = async (projectId, sessionI
   if (query.before_seq !== undefined) search.set('before_seq', String(query.before_seq));
   if (query.limit !== undefined) search.set('limit', String(query.limit));
   if (query.live) search.set('live', '1');
+  if (query.projection) search.set('projection', query.projection);
   const qs = search.toString();
   const response = await backendApi.get<unknown>(
     `/workspaces/${encodeURIComponent(projectId)}/sessions/${encodeURIComponent(sessionId)}/log${qs ? `?${qs}` : ''}`,

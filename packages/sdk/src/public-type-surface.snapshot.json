@@ -2452,6 +2452,7 @@
     "completeDiscordInstall",
     "completeSlackInstall",
     "completeTeamsInstall",
+    "completeWorkspaceProviderOAuth",
     "composerSelectableAgents",
     "computeStatusFromPart",
     "configSuggestionRefusal",

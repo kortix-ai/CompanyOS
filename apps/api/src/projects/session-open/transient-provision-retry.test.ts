@@ -108,4 +108,18 @@ describe('a transient provision failure on wake', () => {
     );
     expect(await retryTransientProvisionFailure(ARGS, refused, at(3_600_000), deps)).toBeNull();
   });
+
+  // v0.18.17 closed a failed configuration read with no reason at all: 11 prod
+  // rows in 7 days that every later /start replayed as terminal. A row with no
+  // box and no recorded reason has nothing that proves the failure permanent.
+  test('a failed provision with no recorded reason is retried, not terminal', async () => {
+    const allocations: unknown[] = [];
+    const deps = { claim: async () => true, allocate: async () => { allocations.push(1); }, canAllocate: () => true };
+    const row = failedWakeRow('', { initStatus: 'pending' });
+    const metadata = row.metadata as Record<string, unknown>;
+    for (const key of ['lastProvisioningError', 'errorMessage', 'failureCategory', 'failureTransient', 'initFailedAt']) delete metadata[key];
+    const retried = await retryTransientProvisionFailure(ARGS, row, at(60_000), deps);
+    expect(retried?.stage).toBe('provisioning');
+    expect(allocations).toHaveLength(1);
+  });
 });

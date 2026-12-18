@@ -1421,6 +1421,10 @@
           "name": "Canvas",
           "description": "Bearbeite HTML-Zeichenflächen, Haftnotizen, Formen und Aufgaben auf einer unbegrenzten Arbeitsfläche. Agenten können sie mit kortix canvas ändern."
         },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra-Anmeldung",
+          "description": "Mitglieder verbinden unter Anbieter → Google ein persönliches Google AI Ultra-Abo und nutzen damit Gemini-Modelle ohne Gemini-API-Schlüssel."
+        },
         "change_request_lifecycle": {
           "name": "Lebenszyklus von Änderungsanfragen",
           "description": "Kortix lehnt eine Änderungsanfrage eines Agenten ab, wenn ihre kortix.yaml nicht gültig ist oder ihr Branch mit dem Basis-Branch in Konflikt steht. Eine Agentensitzung behält eine offene Änderungsanfrage: Erneutes Öffnen aktualisiert sie, und Kortix schließt sie nach 7 Tagen ohne Aktivität. Kortix schaltet es ein, Workspace für Workspace."
@@ -26646,7 +26650,7 @@
     "visibilityHint": {
       "private": "Nur du und die Personen, die du hinzufügst.",
       "project": "Alle in diesem Workspace.",
-      "public": "Alle mit dem Link, ohne Anmeldung."
+      "public": "Alle mit dem Link, ohne Anmeldung. Andere sehen es unter Artefakte nur in einem Ordner."
     },
     "actions": "Aktionen",
     "actionsFor": "Aktionen für {name}",
@@ -26700,8 +26704,16 @@
       "conflict": "Anderswo geändert",
       "tooLarge": "Nicht gespeichert. Zu groß",
       "storageFull": "Nicht gespeichert. Dateien voll",
+      "storageCapacity": "Nicht gespeichert. Speicher ausgelastet",
       "denied": "Nicht gespeichert. Keine Bearbeitungsrechte"
     },
+    "storageFullTitle": "Dateien voll",
+    "storageFullHint": "Die Dateien dieses Projekts belegen {used} von {limit}. Gib Speicher frei, dann werden deine Änderungen in diesem Tab von selbst gespeichert.",
+    "storageFullAccountHint": "Die Dateien deines Kontos belegen {used} von {limit}. Gib Speicher frei, dann werden deine Änderungen in diesem Tab von selbst gespeichert.",
+    "storageFullHintNoNumbers": "Gib Speicher in Dateien frei, dann werden deine Änderungen in diesem Tab von selbst gespeichert.",
+    "storageCapacityTitle": "Kortix-Speicher ausgelastet",
+    "storageCapacityHint": "Das ist nicht das Dateien-Limit deines Plans. Deine Änderungen bleiben in diesem Tab und werden von selbst gespeichert, sobald wieder Platz ist.",
+    "storageRetry": "Erneut versuchen",
     "placeholder": "Schreiben oder / für Blöcke eingeben",
     "placeholderHeading": "Titel",
     "strike": "Durchgestrichen",
@@ -29199,6 +29211,27 @@
     "connectClaude": "Claude verbinden",
     "reconnectClaude": "Claude erneut verbinden"
   },
+  "googleAiUltra": {
+    "title": "Google AI Ultra-Abo",
+    "description": "Führe Gemini-Modelle mit deinem persönlichen Google AI Ultra-Abo statt mit einem Gemini-API-Schlüssel aus. Nur du kannst diese Verbindung nutzen.",
+    "signIn": "Mit Google anmelden",
+    "cancel": "Abbrechen",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Google AI Ultra-Abo verbunden",
+    "expired": "Die Anmeldung ist abgelaufen. Melde dich erneut an.",
+    "startError": "Die Google-Anmeldung konnte nicht gestartet werden. Versuche es erneut.",
+    "starting": "Google wird geöffnet…",
+    "stepApproveTitle": "Bei Google bestätigen",
+    "stepApproveDescription": "Wähle das persönliche Google-Konto mit deinem Google AI Ultra-Abo. Lass „Use your Google Account to access generative AI capabilities“ aktiviert.",
+    "stepCopyTitle": "Adresse der Seite kopieren, die nicht lädt",
+    "stepCopyDescription": "Nach der Bestätigung öffnet Google eine 127.0.0.1-Seite, die nicht lädt. Das ist erwartet. Kopiere ihre vollständige Adresse.",
+    "stepPasteTitle": "Adresse hier einfügen",
+    "stepPasteDescription": "Google AI Ultra wird erst verbunden, wenn du die Adresse einfügst. Die Anmeldung gilt 15 Minuten.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Adresse der Seite, die Google geöffnet hat",
+    "connect": "Verbinden",
+    "connecting": "Wird verbunden…"
+  },
   "chatgptDeviceCode": {
     "title": "Erst Gerätecodes in ChatGPT erlauben",
     "description": "ChatGPT lehnt diesen Code ab, bis die Anmeldung per Gerätecode aktiviert ist. Öffne in ChatGPT Settings → Security and login und aktiviere „Enable device code sign-in for Codex“. Das ist nur einmal nötig.",
@@ -29583,19 +29616,25 @@
       "count": "{count, plural, one {# Rolle} other {# Rollen}}",
       "owner": {
         "label": "Inhaber",
-        "blurb": "Volle Kontrolle: Abrechnung, Personen und das Löschen des Workspace."
+        "blurb": "Volle Kontrolle: Abrechnung, Personen und das Löschen des Workspace.",
+        "agents": "Kann Agenten erstellen und ändern."
       },
       "admin": {
         "label": "Admin",
-        "blurb": "Abrechnung und Personen. Alles außer dem Löschen des Workspace oder der Übertragung der Inhaberschaft."
+        "blurb": "Abrechnung und Personen. Alles außer dem Löschen des Workspace oder der Übertragung der Inhaberschaft.",
+        "agents": "Kann Agenten erstellen und ändern."
       },
       "manager": {
         "label": "Manager",
-        "blurb": "Anpassen und alles darin: jeder Agent, jede Fähigkeit, jeder Konnektor, jedes Geheimnis und jeder Trigger."
+        "blurb": "Anpassen und alles darin: jeder Agent, jede Fähigkeit, jeder Konnektor, jedes Geheimnis und jeder Trigger.",
+        "agents": "Kann Agenten erstellen und ändern.",
+        "agentsFolder": "Die Rolle Manager kann Agenten erstellen und ändern. Der Zugriff auf den Ordner /Config/agents in Dateien kann das einschränken."
       },
       "member": {
         "label": "Mitglied",
-        "blurb": "Arbeitet in Sitzungen mit den Agenten, die ihm freigegeben sind."
+        "blurb": "Arbeitet in Sitzungen mit den Agenten, die ihm freigegeben sind.",
+        "agents": "Kann keine Agenten erstellen. Wähle Manager, um es zu erlauben.",
+        "agentsFolder": "Die Rolle Mitglied kann keine Agenten erstellen. Zugriff auf den Ordner /Config/agents in Dateien, eine eigene Rolle oder Gruppe kann es trotzdem erlauben."
       }
     },
     "invite": {
@@ -29624,7 +29663,9 @@
       "cancel": "Abbrechen",
       "save": "Speichern",
       "savedToast": "{name} ist jetzt {role}",
-      "saveFailed": "Die Rolle konnte nicht geändert werden."
+      "saveFailed": "Die Rolle konnte nicht geändert werden.",
+      "agentsByGrant": "Kann Agenten über eine eigene Rolle oder Gruppe erstellen, nicht über die Rolle Mitglied.",
+      "agentsMemberBaseline": "Die Rolle Mitglied kann keine Agenten erstellen. Eine eigene Rolle oder Gruppe kann es trotzdem erlauben."
     },
     "splitNotice": {
       "movedTitle": "Das ist jetzt ein eigener Workspace",
@@ -31496,14 +31537,7 @@
     "nav": {
       "you": "Du: {text}",
       "unread": "Ungelesen",
-      "working": "Arbeitet",
-      "workingFor": "Arbeitet · {duration}",
-      "minutes": "{minutes} Min.",
-      "hours": "{hours} Std. {minutes} Min.",
-      "done": "Fertig",
-      "failed": "Fehlgeschlagen",
-      "progress": "{done} von {total}",
-      "untitledTask": "Unbenannte Aufgabe"
+      "working": "Arbeitet"
     },
     "home": {
       "title": "Alle Agenten",

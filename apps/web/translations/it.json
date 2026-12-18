@@ -1421,6 +1421,10 @@
           "name": "Tela",
           "description": "Modifica tavole HTML, note adesive, forme e attività su una tela infinita. Gli agenti possono aggiornarla con kortix canvas."
         },
+        "google_ai_ultra": {
+          "name": "Accesso Google AI Ultra",
+          "description": "I membri collegano un piano personale Google AI Ultra in Provider → Google e usano i modelli Gemini con esso, senza chiave API Gemini."
+        },
         "change_request_lifecycle": {
           "name": "Ciclo di vita delle richieste di modifica",
           "description": "Kortix rifiuta una richiesta di modifica di un agente quando il suo kortix.yaml non è valido o il suo branch è in conflitto con il branch di base. Una sessione dell'agente mantiene una sola richiesta di modifica aperta: aprirla di nuovo la aggiorna, e Kortix la chiude dopo 7 giorni senza attività. Kortix la attiva, uno spazio di lavoro alla volta."
@@ -26646,7 +26650,7 @@
     "visibilityHint": {
       "private": "Solo tu e le persone che aggiungi.",
       "project": "Tutti i membri di questo workspace.",
-      "public": "Chiunque abbia il link, senza accedere."
+      "public": "Chiunque abbia il link, senza accedere. Gli altri lo vedono in Artefatti solo in una cartella."
     },
     "actions": "Azioni",
     "actionsFor": "Azioni per {name}",
@@ -26700,8 +26704,16 @@
       "conflict": "Modificato altrove",
       "tooLarge": "Non salvato. Troppo grande",
       "storageFull": "Non salvato. File pieno",
+      "storageCapacity": "Non salvato. Spazio esaurito",
       "denied": "Non salvato. Nessun permesso di modifica"
     },
+    "storageFullTitle": "File pieno",
+    "storageFullHint": "I file di questo progetto usano {used} su {limit}. Libera spazio e le modifiche in questa scheda si salveranno da sole.",
+    "storageFullAccountHint": "I file del tuo account usano {used} su {limit}. Libera spazio e le modifiche in questa scheda si salveranno da sole.",
+    "storageFullHintNoNumbers": "Libera spazio in File e le modifiche in questa scheda si salveranno da sole.",
+    "storageCapacityTitle": "Lo spazio di Kortix è esaurito",
+    "storageCapacityHint": "Non è il limite di File del tuo piano. Le modifiche restano in questa scheda e si salvano da sole appena c’è spazio.",
+    "storageRetry": "Riprova",
     "placeholder": "Scrivi, o digita / per i blocchi",
     "placeholderHeading": "Titolo",
     "strike": "Barrato",
@@ -29199,6 +29211,27 @@
     "connectClaude": "Connetti Claude",
     "reconnectClaude": "Riconnetti Claude"
   },
+  "googleAiUltra": {
+    "title": "Piano Google AI Ultra",
+    "description": "Usa i modelli Gemini con il tuo piano personale Google AI Ultra invece di una chiave API Gemini. Solo tu puoi usare questa connessione.",
+    "signIn": "Accedi con Google",
+    "cancel": "Annulla",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Piano Google AI Ultra collegato",
+    "expired": "L’accesso è scaduto. Accedi di nuovo.",
+    "startError": "Impossibile avviare l’accesso con Google. Riprova.",
+    "starting": "Apertura di Google…",
+    "stepApproveTitle": "Approva su Google",
+    "stepApproveDescription": "Scegli l’account Google personale con il tuo piano Google AI Ultra. Lascia selezionata l’opzione “Use your Google Account to access generative AI capabilities”.",
+    "stepCopyTitle": "Copia l’indirizzo della pagina che non si carica",
+    "stepCopyDescription": "Dopo l’approvazione, Google apre una pagina 127.0.0.1 che non si carica. È previsto. Copia il suo indirizzo completo.",
+    "stepPasteTitle": "Incolla qui l’indirizzo",
+    "stepPasteDescription": "Google AI Ultra si collega solo dopo che incolli l’indirizzo. L’accesso vale 15 minuti.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Indirizzo della pagina aperta da Google",
+    "connect": "Collega",
+    "connecting": "Collegamento…"
+  },
   "chatgptDeviceCode": {
     "title": "Prima consenti i codici dispositivo in ChatGPT",
     "description": "ChatGPT rifiuta questo codice finché l’accesso con codice dispositivo non è attivo. In ChatGPT apri Settings → Security and login e attiva «Enable device code sign-in for Codex». Basta farlo una volta.",
@@ -29583,19 +29616,25 @@
       "count": "{count, plural, one {# ruolo} other {# ruoli}}",
       "owner": {
         "label": "Proprietario",
-        "blurb": "Controllo completo: fatturazione, persone ed eliminazione del workspace."
+        "blurb": "Controllo completo: fatturazione, persone ed eliminazione del workspace.",
+        "agents": "Può creare e modificare agenti."
       },
       "admin": {
         "label": "Amministratore",
-        "blurb": "Fatturazione e persone. Tutto tranne eliminare il workspace o trasferirne la proprietà."
+        "blurb": "Fatturazione e persone. Tutto tranne eliminare il workspace o trasferirne la proprietà.",
+        "agents": "Può creare e modificare agenti."
       },
       "manager": {
         "label": "Manager",
-        "blurb": "Personalizza e tutto ciò che contiene: ogni agente, competenza, connettore, segreto e trigger."
+        "blurb": "Personalizza e tutto ciò che contiene: ogni agente, competenza, connettore, segreto e trigger.",
+        "agents": "Può creare e modificare agenti.",
+        "agentsFolder": "Il ruolo Manager può creare e modificare agenti. L’accesso alla cartella /Config/agents in File può limitarlo."
       },
       "member": {
         "label": "Membro",
-        "blurb": "Lavora nelle sessioni con gli agenti che gli sono concessi."
+        "blurb": "Lavora nelle sessioni con gli agenti che gli sono concessi.",
+        "agents": "Non può creare agenti. Scegli Manager per consentirlo.",
+        "agentsFolder": "Il ruolo Membro non può creare agenti. L’accesso alla cartella /Config/agents in File, un ruolo personalizzato o un gruppo può comunque consentirlo."
       }
     },
     "invite": {
@@ -29624,7 +29663,9 @@
       "cancel": "Annulla",
       "save": "Salva",
       "savedToast": "{name} ora è {role}",
-      "saveFailed": "Impossibile cambiare il ruolo."
+      "saveFailed": "Impossibile cambiare il ruolo.",
+      "agentsByGrant": "Può creare agenti tramite un ruolo personalizzato o un gruppo, non con il ruolo Membro.",
+      "agentsMemberBaseline": "Il ruolo Membro non può creare agenti. Un ruolo personalizzato o un gruppo può comunque consentirlo."
     },
     "splitNotice": {
       "movedTitle": "Ora è un workspace a sé",
@@ -31496,14 +31537,7 @@
     "nav": {
       "you": "Tu: {text}",
       "unread": "Non letto",
-      "working": "Al lavoro",
-      "workingFor": "Al lavoro · {duration}",
-      "minutes": "{minutes} min",
-      "hours": "{hours} h {minutes} min",
-      "done": "Fatto",
-      "failed": "Non riuscito",
-      "progress": "{done} di {total}",
-      "untitledTask": "Attività senza titolo"
+      "working": "Al lavoro"
     },
     "home": {
       "title": "Tutti gli agenti",

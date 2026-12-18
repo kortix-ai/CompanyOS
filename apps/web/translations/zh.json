@@ -1421,6 +1421,10 @@
           "name": "画布",
           "description": "在无限画布上编辑 HTML 画板、便签、形状和任务。智能体可以通过 kortix canvas 更新画布。"
         },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra 登录",
+          "description": "成员在“提供商 → Google”中连接个人 Google AI Ultra 方案，无需 Gemini API 密钥即可运行 Gemini 模型。"
+        },
         "change_request_lifecycle": {
           "name": "变更请求生命周期",
           "description": "当智能体的变更请求中 kortix.yaml 未通过校验，或其分支与基础分支冲突时，Kortix 会拒绝该请求。每个智能体会话只保留一个打开的变更请求：再次打开会更新该请求，7 天无活动后由 Kortix 关闭。由 Kortix 按工作区逐个开启。"
@@ -26646,7 +26650,7 @@
     "visibilityHint": {
       "private": "仅你和你添加的人可见。",
       "project": "此工作区中的所有成员。",
-      "public": "任何拥有链接的人，无需登录。"
+      "public": "任何拥有链接的人，无需登录。只有放入文件夹后，其他人才会在工件中看到它。"
     },
     "actions": "操作",
     "actionsFor": "{name} 的操作",
@@ -26700,8 +26704,16 @@
       "conflict": "已在别处更改",
       "tooLarge": "未保存。文件过大",
       "storageFull": "未保存。文件空间已满",
+      "storageCapacity": "未保存。存储空间已达上限",
       "denied": "未保存。没有编辑权限"
     },
+    "storageFullTitle": "文件空间已满",
+    "storageFullHint": "此项目的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullAccountHint": "你账户的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullHintNoNumbers": "在文件中释放空间后，此标签页中的更改会自动保存。",
+    "storageCapacityTitle": "Kortix 存储空间已达上限",
+    "storageCapacityHint": "这不是你套餐的文件上限。你的更改会保留在此标签页中，有空间后会自动保存。",
+    "storageRetry": "重试",
     "placeholder": "输入内容，或键入 / 插入块",
     "placeholderHeading": "标题",
     "strike": "删除线",
@@ -29199,6 +29211,27 @@
     "connectClaude": "连接 Claude",
     "reconnectClaude": "重新连接 Claude"
   },
+  "googleAiUltra": {
+    "title": "Google AI Ultra 方案",
+    "description": "使用你个人的 Google AI Ultra 方案（而不是 Gemini API 密钥）运行 Gemini 模型。只有你可以使用此连接。",
+    "signIn": "使用 Google 登录",
+    "cancel": "取消",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "已连接 Google AI Ultra 方案",
+    "expired": "登录已过期。请重新登录。",
+    "startError": "无法开始 Google 登录。请重试。",
+    "starting": "正在打开 Google…",
+    "stepApproveTitle": "在 Google 上批准",
+    "stepApproveDescription": "选择拥有 Google AI Ultra 方案的个人 Google 账号。保持勾选“Use your Google Account to access generative AI capabilities”。",
+    "stepCopyTitle": "复制无法加载的页面地址",
+    "stepCopyDescription": "批准后，Google 会打开一个无法加载的 127.0.0.1 页面。这是正常的。复制它的完整地址。",
+    "stepPasteTitle": "在此粘贴地址",
+    "stepPasteDescription": "粘贴地址后 Google AI Ultra 才会连接。登录 15 分钟内有效。",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Google 打开的页面地址",
+    "connect": "连接",
+    "connecting": "正在连接…"
+  },
   "chatgptDeviceCode": {
     "title": "请先在 ChatGPT 中允许设备代码",
     "description": "在开启设备代码登录之前，ChatGPT 会拒绝此代码。请在 ChatGPT 中打开 Settings → Security and login，并开启“Enable device code sign-in for Codex”。只需设置一次。",
@@ -29583,19 +29616,25 @@
       "count": "{count, plural, other {# 个角色}}",
       "owner": {
         "label": "所有者",
-        "blurb": "完全控制:账单、成员和删除工作区。"
+        "blurb": "完全控制:账单、成员和删除工作区。",
+        "agents": "可以创建和更改智能体。"
       },
       "admin": {
         "label": "管理员",
-        "blurb": "账单和成员。除删除工作区或转让所有权外的一切。"
+        "blurb": "账单和成员。除删除工作区或转让所有权外的一切。",
+        "agents": "可以创建和更改智能体。"
       },
       "manager": {
         "label": "经理",
-        "blurb": "自定义及其中的一切:每个智能体、技能、连接器、密钥和触发器。"
+        "blurb": "自定义及其中的一切:每个智能体、技能、连接器、密钥和触发器。",
+        "agents": "可以创建和更改智能体。",
+        "agentsFolder": "经理角色可以创建和更改智能体。“文件”中的 /Config/agents 文件夹的访问权限可能会限制这一点。"
       },
       "member": {
         "label": "成员",
-        "blurb": "在会话中使用授予他们的智能体工作。"
+        "blurb": "在会话中使用授予他们的智能体工作。",
+        "agents": "不能创建智能体。选择经理即可允许。",
+        "agentsFolder": "成员角色不能创建智能体。“文件”中的 /Config/agents 文件夹的访问权限、自定义角色或群组仍可允许。"
       }
     },
     "invite": {
@@ -29624,7 +29663,9 @@
       "cancel": "取消",
       "save": "保存",
       "savedToast": "{name} 现在是 {role}",
-      "saveFailed": "无法更改角色。"
+      "saveFailed": "无法更改角色。",
+      "agentsByGrant": "可以通过自定义角色或群组创建智能体，而不是通过成员角色。",
+      "agentsMemberBaseline": "成员角色不能创建智能体。自定义角色或群组仍可允许。"
     },
     "splitNotice": {
       "movedTitle": "它现在是独立的工作区",
@@ -31496,14 +31537,7 @@
     "nav": {
       "you": "你：{text}",
       "unread": "未读",
-      "working": "工作中",
-      "workingFor": "工作中 · {duration}",
-      "minutes": "{minutes} 分钟",
-      "hours": "{hours} 小时 {minutes} 分钟",
-      "done": "已完成",
-      "failed": "失败",
-      "progress": "{done}/{total}",
-      "untitledTask": "未命名任务"
+      "working": "工作中"
     },
     "home": {
       "title": "所有智能体",

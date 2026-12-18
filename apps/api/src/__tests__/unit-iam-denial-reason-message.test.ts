@@ -132,4 +132,12 @@ describe('buildDenialError uses the reason message', () => {
     expect(body.action).toBe('project.write');
     expect(body.workspace_action).toBe('workspace.write');
   });
+
+  test('a Member refused agent creation reads what is missing and who grants it (KRTX-5776)', async () => {
+    const body = (await buildDenialError('project.agent.write', 'project_role_insufficient').getResponse().json()) as Record<string, unknown>;
+    expect(body.message).toBe(
+      'You don\'t have permission to create or change agents. A workspace owner or admin grants "workspace.agent.write" in Settings → People.',
+    );
+    expect(body.workspace_action).toBe('workspace.agent.write');
+  });
 });

@@ -26,6 +26,9 @@ mock.module('@kortix/sdk', () => ({
     writes.push({ path, bytes: [...new Uint8Array(await content.arrayBuffer())] });
     return { path, bytes: content.size };
   },
+  // FilePreview's own `useFileContent` shares the open file's query with the Reader below. When its options
+  // were the query's last, Save's re-read ran its query function: the real read, with no runtime URL in a test.
+  readFile: async () => nextRead(),
 }));
 const { useFileSource } = await import('../../../files/viewer/file-source');
 const handed: Array<{ filePath: string; editWorkbook?: boolean; readOnly?: boolean; save?: (path: string, file: File) => Promise<unknown> }> = [];

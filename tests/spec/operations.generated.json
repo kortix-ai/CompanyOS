@@ -12675,6 +12675,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/oauth/:provider/complete",
+    "typed": true,
+    "operation_id": "oauth.provider_logins.complete",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Complete an LLM provider OAuth login with the pasted redirect",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/oauth/:provider/poll",
     "typed": true,
     "operation_id": "oauth.provider_logins.poll",

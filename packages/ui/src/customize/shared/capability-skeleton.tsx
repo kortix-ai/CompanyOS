@@ -74,6 +74,50 @@ export function ListRowsSkeleton({ rows = 6 }: { rows?: number }) {
   );
 }
 
+/**
+ * Rows of a list inside the keyline card (`SETTINGS_ROW_GROUP_CLASS`): a name
+ * and its meta line left, a trailing value right. The loading frame of a
+ * settings list drawn in that card (API keys, OAuth apps, Secrets): `rowClassName`
+ * takes the loaded row's height, so each row paints in place.
+ */
+export function KeylineListSkeleton({
+  rows = 3,
+  rowClassName = 'min-h-16',
+  trailing = true,
+  leading = false,
+}: {
+  rows?: number;
+  rowClassName?: string;
+  /** The loaded rows end in a value (a time, an audience); false: only the name block. */
+  trailing?: boolean;
+  /** The loaded rows start with a logo or avatar tile (`size-8`). */
+  leading?: boolean;
+}) {
+  return (
+    <div className={SETTINGS_ROW_GROUP_CLASS} aria-hidden data-slot="keyline-list-skeleton">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className={cn('flex items-center gap-4 px-4 py-3', leading && 'gap-3', rowClassName)}>
+          {leading ? <SkeletonBar className="size-8 shrink-0 rounded-lg" /> : null}
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <SkeletonBar className={cn('h-3.5', NAME_WIDTHS[i % NAME_WIDTHS.length])} />
+            <SkeletonBar className={cn('h-3', HELP_WIDTHS[i % HELP_WIDTHS.length])} />
+          </div>
+          {trailing ? <SkeletonBar className="hidden h-3 w-24 shrink-0 sm:block" /> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A count that is not known yet ("3 keys"), at the height of the heading text it stands in for. */
+export function CountSkeleton({ className }: { className?: string }) {
+  return (
+    <span className="inline-flex h-5 items-center align-middle" aria-hidden data-slot="count-skeleton">
+      <SkeletonBar className={cn('h-3.5 w-14', className)} />
+    </span>
+  );
+}
+
 /** The body of one shape, without the page header. */
 export function SectionBodySkeleton({ shape }: { shape: SectionSkeletonShape }) {
   if (shape === 'grid') return <CatalogGridSkeleton count={6} />;

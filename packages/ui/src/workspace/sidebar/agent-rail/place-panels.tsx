@@ -1,7 +1,7 @@
 'use client';
 
 import { isMyKortixAgentName, MY_KORTIX_DISPLAY_NAME } from '@kortix/shared';
-import { setProjectAgentPick, useProjectConfig } from '@kortix/sdk/react';
+import { setProjectAgentPick, useFeatureFlag, useProjectConfig } from '@kortix/sdk/react';
 import { CaretRightIcon, DotsThreeIcon, NavigationArrowIcon, type Icon as PhosphorIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 
@@ -32,12 +32,17 @@ import {
   type RailPlace,
 } from './place';
 
-/** The panel's title: the agent's mark and name, or Customize. */
+/** The panel's title: the agent's mark and name, or Customize (Settings with `simple_workspace`). */
 export function PlaceTitle({ projectId, place }: { projectId: string; place: RailPlace }) {
   const t = useTranslations('sidebar');
   const config = useProjectConfig(projectId);
+  const simple = useFeatureFlag(projectId, 'simple_workspace').enabled;
   if (place.kind === 'project') {
-    return <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">{t('customize')}</span>;
+    return (
+      <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
+        {simple ? t('settings') : t('customize')}
+      </span>
+    );
   }
   const mine = isMyKortixAgentName(place.name);
   const agent = config?.agents.find((a) => a.name === place.name);

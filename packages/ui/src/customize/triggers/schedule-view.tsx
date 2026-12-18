@@ -134,6 +134,7 @@ import { ActionBarDock } from '../../primitives/action-bar';
 import { type BulkVerb, TriggerSelectionBar } from './schedule/trigger-selection-bar';
 import type { ResourceScope } from '../shared/agent-resource-scope';
 import { legacyEventsRedirect, workspaceEventHref } from './events/events-href';
+import { isSimpleSettingsPath } from '../../workspace/admin/simple-settings';
 
 /** Tab label per filter: the three kinds reuse the page's existing words. */
 const FILTER_LABEL_KEY: Record<TriggerFilter, string> = {
@@ -386,8 +387,9 @@ export function ScheduleView({
   const configure = useConfigureThread(projectId);
   const searchParams = useUiSearchParams();
   // `?id=<trigger id>[&tab=runs]` is the open trigger: a link, Back and Forward all open it.
-  // On an agent's page `?tab=` is the agent's tab: the sheet keeps its own tab in `?sheet=`.
-  const sheetTabParam: TriggerSheetTabParam = agentName ? 'sheet' : 'tab';
+  // On an agent's page `?tab=` is the agent's tab, and on a `/settings/<page>` page it is the
+  // page's tab (`?tab=triggers`): the sheet keeps its own tab in `?sheet=` there.
+  const sheetTabParam: TriggerSheetTabParam = agentName || isSimpleSettingsPath(pathname) ? 'sheet' : 'tab';
   const sheet = readTriggerSheet(searchParams, sheetTabParam);
   // `?view=events` was the Events tab of this page; the Events page took it over. An old link lands there.
   const legacyEvents = agentName ? null : legacyEventsRedirect(projectId, searchParams?.toString() ?? '');

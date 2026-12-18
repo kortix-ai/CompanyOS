@@ -4,7 +4,7 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, usePrefetchBot } from '@kortix/sdk/react';
 import { MagnifyingGlassIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
-import { lazy, Suspense, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
@@ -18,12 +18,14 @@ import { Skeleton } from '../../primitives/skeleton';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
 import { createSessionOpenIntent } from '../sidebar/session-open-intent';
+import { AgentSectionRows } from './agent-section-nav';
+import { agentSectionFromPath } from './agent-sections';
 import { botMatches } from './bot-nav-model';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { BotRowState, useBotRowPreview } from './bot-status';
 
-const CreateBotDialog = lazy(() =>
-  import('./create-bot-dialog').then((m) => ({ default: m.CreateBotDialog })),
+const QuickAgentDialog = lazy(() =>
+  import('../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
 );
 
 const BOT_LIST_SKELETON_ROWS = [
@@ -101,6 +103,7 @@ export function BotSidebarList({
   const bots = useBots(flag.enabled ? projectId : null, { archived: true });
   const pathname = useUiPathname();
   const openBotId = botIdFromPath(projectId, pathname);
+  const openSection = agentSectionFromPath(projectId, pathname);
   const [query, setQuery] = useState('');
 
   const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
@@ -143,14 +146,18 @@ export function BotSidebarList({
   } else if (shown.length === 0) {
     body = <li className="text-muted-foreground px-2 py-1.5 text-sm">{t('sidebar.noMatch')}</li>;
   } else {
-    body = shown.map((bot) => (
-      <BotSidebarRow
-        key={bot.bot_id}
-        projectId={projectId}
-        bot={bot}
-        open={bot.bot_id === openBotId}
-      />
-    ));
+    // The open Agent: its chat row, then its sections under it (as `project-bots-nav.tsx`).
+    // The list draws only with `kortix_v2_ux` on, so the sections do too.
+    body = shown.map((bot) =>
+      bot.bot_id === openBotId ? (
+        <Fragment key={bot.bot_id}>
+          <BotSidebarRow projectId={projectId} bot={bot} open={openSection === null} />
+          <AgentSectionRows projectId={projectId} bot={bot} />
+        </Fragment>
+      ) : (
+        <BotSidebarRow key={bot.bot_id} projectId={projectId} bot={bot} open={false} />
+      ),
+    );
   }
 
   return (
@@ -287,15 +294,12 @@ export function BotSidebarRow({
 export function BotRailActions({
   projectId,
   onCreate,
-  filterSlotRef,
   leading,
   allAgents = true,
 }: {
   projectId: string;
   onCreate?: () => void;
-  /** The rail panel: an empty slot before +, where its session list draws the view options. */
-  filterSlotRef?: (element: HTMLDivElement | null) => void;
-  /** A control before the slot and + (the rail panel's Agents filter). */
+  /** A control before + (the rail panel's Agents filter). */
   leading?: ReactNode;
   /** False in the rail panel: the rail's own button already opens the Agents page. */
   allAgents?: boolean;
@@ -313,7 +317,6 @@ export function BotRailActions({
     // its centre is 22px from the panel edge, as theirs.
     <div className={cn('flex shrink-0 items-center gap-0.5', allAgents ? '-mr-1.75' : '-mr-3')}>
       {leading}
-      {filterSlotRef ? <div ref={filterSlotRef} className="flex shrink-0 items-center" /> : null}
       <Hint label={t('newBot')} side="bottom">
         <Button
           variant="ghost"
@@ -336,7 +339,7 @@ export function BotRailActions({
       ) : null}
       {onCreate || !createMounted ? null : (
         <Suspense fallback={null}>
-          <CreateBotDialog
+          <QuickAgentDialog
             projectId={projectId}
             open={creating}
             onOpenChange={setCreating}

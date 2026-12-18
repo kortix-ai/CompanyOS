@@ -35,7 +35,7 @@ import Loading from '@kortix/ui/loading';
 import { Modal, ModalContent, ModalDescription, ModalTitle } from '@kortix/ui/modal';
 import { SettingsRow, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
-import { Skeleton } from '@kortix/ui/skeleton';
+import { Skeleton, SkeletonText } from '@kortix/ui/skeleton';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import { requestMfaStepUp } from '@/features/auth/mfa-step-up';
 import { Bun } from '@/features/icon/icons/bun';
@@ -431,7 +431,14 @@ export function SecurityTabView({
           <SettingsRow
             label={copy.authenticatorApp}
             description={
-              verified.length > 0 ? (
+              // In flight, the row's own status line is the skeleton: on or
+              // off is the one thing the list decides about this row.
+              factorsLoading ? (
+                <span aria-hidden className="flex items-center">
+                  {'\u200b'}
+                  <span className="bg-primary/10 block h-[0.8em] w-56 max-w-full animate-pulse rounded-md motion-reduce:animate-none" />
+                </span>
+              ) : verified.length > 0 ? (
                 <span className="flex items-center gap-1.5">
                   <span className="bg-kortix-green size-1.5 shrink-0 rounded-full" />
                   {copy.statusOn}
@@ -454,13 +461,10 @@ export function SecurityTabView({
           </SettingsRow>
           {/* Enrolled factors stack under the row they belong to, inside the
               same border — `divide-y` draws the hairline between them. While
-              the list is in flight, one shape-matched skeleton stands in for a
-              factor row, so the group does not jump when the answer lands. */}
-          {factorsLoading ? (
-            <div className="px-4 py-3">
-              <Skeleton className="h-8 w-full rounded-md" />
-            </div>
-          ) : factorsError ? null : (
+              the list is in flight the group holds only its own row (its
+              status line pulses): most accounts have no factor, so a
+              placeholder factor row would be the shape that jumps. */}
+          {factorsLoading || factorsError ? null : (
             factors.map((f) => (
               <FactorRow key={f.id} factor={f} onRemove={onRequestRemoveFactor} copy={copy} />
             ))
@@ -538,6 +542,30 @@ export type DevicesSectionProps = Pick<
   | 'isSigningOutOtherDevices'
 > & { copy: SecurityTabCopy };
 
+const DEVICE_NAME_WIDTHS = ['w-32', 'w-28', 'w-36'];
+const DEVICE_DETAIL_WIDTHS = ['w-56', 'w-48', 'w-52'];
+
+/** Three device rows in the loaded row's shape: the device tile, a name and a
+ *  detail line, and the Sign out button on the right. */
+function DeviceRowsSkeleton() {
+  return (
+    <>
+      {DEVICE_NAME_WIDTHS.map((nameWidth, i) => (
+        <div key={nameWidth} aria-hidden className="flex items-center justify-between gap-3 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <Skeleton className="size-8 shrink-0 rounded-md py-0" />
+            <div className="min-w-0">
+              <SkeletonText className="text-sm" barClassName={nameWidth} />
+              <SkeletonText className="text-xs" barClassName={DEVICE_DETAIL_WIDTHS[i]} />
+            </div>
+          </div>
+          <Skeleton className="h-[29px] w-20 shrink-0 rounded-lg py-0" />
+        </div>
+      ))}
+    </>
+  );
+}
+
 /** The Devices section on its own — `SecurityTabView` renders it, and
  *  `/debug/devices` renders it once per state. */
 export function DevicesSection({
@@ -560,9 +588,7 @@ export function DevicesSection({
             for a device row, so the group does not jump when the answer
             lands — same answer as the factor list above. */}
         {devicesLoading ? (
-          <div className="px-4 py-3">
-            <Skeleton className="h-8 w-full rounded-md" />
-          </div>
+          <DeviceRowsSkeleton />
         ) : (
           devices.map((device) => {
             const DeviceIcon = device.mobile ? Smartphone : Desktop;

@@ -218,6 +218,10 @@ export interface MenuItemDef {
    *  palette and the right sidebar both filter on it, fail-closed while the
    *  project detail is unresolved. */
   requiresFlag?: FeatureFlagKey;
+  /** If set, the item is hidden while the named per-project feature flag is
+   *  on: the flag moved its page elsewhere (`kortix_v2_ux` moves Agents,
+   *  Skills, Triggers and Connectors onto each Agent's pages). */
+  hiddenWhenFlag?: FeatureFlagKey;
 }
 
 // ============================================================================
@@ -582,6 +586,7 @@ export const menuRegistry: MenuItemDef[] = [
     // Workspace settings › Agents (2026-11-08); `/customize/agents` redirects.
     href: '/workspaces/{projectId}/admin/agents',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'agents subagents ai',
   },
   {
@@ -593,6 +598,7 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'navigate',
     href: '/workspaces/{projectId}/admin/skills',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'skills abilities',
   },
   // Agents and Skills are declared BEFORE Connectors here, unlike the tab bar
@@ -608,6 +614,7 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'navigate',
     href: '/workspaces/{projectId}/admin/connectors',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     // 'apps' removed: it is the label of `proj-apps` (deployments), so the
     // one-word query for that page returned Connectors as well. 'connector' /
     // 'connectors' / 'connections' still cover everything this row is called.
@@ -643,6 +650,7 @@ export const menuRegistry: MenuItemDef[] = [
     // 'connections' stays off this bag — it names `proj-connectors`.
     href: '/workspaces/{projectId}/admin/connectors?scope=channels',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'channels channel slack teams discord email telegram phone sms text call number inbox inbound messaging',
   },
   {
@@ -659,6 +667,7 @@ export const menuRegistry: MenuItemDef[] = [
     // this entry now reaches the destination its label names.
     href: '/workspaces/{projectId}/admin/connectors?rules=1',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'policies approval block require_approval rules tools connector guardrails',
   },
   {
@@ -675,6 +684,7 @@ export const menuRegistry: MenuItemDef[] = [
     // redirect here via `legacySectionRedirect`.
     href: '/workspaces/{projectId}/admin/triggers',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     // The combined bag both retired rows carried, so neither query goes dark.
     keywords:
       'triggers trigger automations automation schedules schedule cron scheduled tasks webhooks webhook http endpoint incoming request triggers timed recurring loops loop reminders reminder remind check back later follow up repeat nudge change request merged',
@@ -1352,6 +1362,7 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'action',
     actionId: 'customizeSidebar',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'sidebar customize reorder hide show rows',
   },
   {

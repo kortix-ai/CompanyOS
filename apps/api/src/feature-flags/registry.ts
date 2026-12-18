@@ -1078,6 +1078,21 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'BRANCHES: the head branch of an automatically dismissed change request is kept 90 days after it closed (maintenance.ts), flag on or off. ' +
       'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
+  {
+    key: 'simple_workspace',
+    name: 'Simple workspace',
+    description:
+      'One Settings page holds the workspace settings and your preferences, at /settings. The Customize button leaves the sidebar; a gear opens Settings.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: on, the web app serves Workspace settings and Preferences in one shell at /workspaces/:id/settings/:section, redirects /admin/:section there, ' +
+      'and the sidebar shows a Settings gear instead of Customize. No route reads it. ' +
+      'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
 ];
 
 const FLAG_BY_KEY: Record<FeatureFlagKey, FeatureFlagDef> = Object.fromEntries(

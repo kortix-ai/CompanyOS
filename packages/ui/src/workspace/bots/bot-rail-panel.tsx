@@ -1,34 +1,22 @@
 'use client';
 
-import type { Bot, ProjectSession } from '@kortix/sdk';
-import { useBots, useFeatureFlag, useNeedsYou, useProjectSessions } from '@kortix/sdk/react';
+import type { Bot } from '@kortix/sdk';
+import { useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
 import {
-  ArchiveIcon,
   ArrowsDownUpIcon,
   CheckCircleIcon,
   ClockIcon,
-  DotsThreeIcon,
-  FolderOpenIcon,
-  FolderSimpleIcon,
+  FadersHorizontalIcon,
   FunnelSimpleIcon,
-  PushPinIcon,
+  RowsIcon,
   TextAaIcon,
-  UserIcon,
-  UsersIcon,
 } from '@phosphor-icons/react';
 import { SessionStatusMark } from '../../session/list/session-status-mark';
 import { useState, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
-import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
-import {
-  selectOrderMode,
-  selectStatusFilters,
-  useSessionFilterStore,
-} from '../../internal/stores/session-filter-store';
 import { AgentIcon } from '../../icons';
 import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
-import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
@@ -48,29 +36,23 @@ import {
 import Hint from '../../primitives/hint';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '../../primitives/sidebar';
 import { Skeleton } from '../../primitives/skeleton';
-import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
+import { Switch } from '../../primitives/switch';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
-import { sessionDisplayLabel, sessionDisplayStatus, type SessionStatusFilter } from '../../session/actions/session-label';
-import { useSessionListActions } from '../../session/actions/use-session-list-actions';
-import { ProjectSessionList } from '../sidebar/project-session-list';
 import { needsYouHref } from './bot-needs-you-section';
 import {
   setBotRailAgentShown,
-  setBotRailSessionsAgent,
-  setBotRailSessionsOwnOnly,
-  setBotRailTab,
+  setBotRailView,
   useBotRailHiddenAgents,
-  useBotRailSessionsAgent,
-  useBotRailSessionsOwnOnly,
-  useBotRailTab,
-  type BotRailTab,
+  useBotRailView,
+  type BotRailSort,
+  type BotRailStatus,
 } from './bot-rail-state';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { BotSidebarRow, botIdFromPath } from './bot-sidebar-list';
 
 /** Agents the list shows before "Show more". The open Agent is always among them. */
 const AGENTS_SHOWN = 5;
-/** Rows a section (Needs you, Sessions) shows in the Agents view. */
+/** Rows Needs you shows before "Show more". */
 const SECTION_ROWS = 5;
 
 const AGENT_SKELETON_ROWS = [
@@ -78,82 +60,6 @@ const AGENT_SKELETON_ROWS = [
   ['w-20', 'w-32'],
   ['w-28', 'w-28'],
 ] as const;
-
-/** The panel title: Agents and Sessions as two tab triggers, on the title's x. */
-export function BotRailTabs() {
-  const t = useTranslations('hardcodedUi.i18nComplete');
-  const tab = useBotRailTab();
-  return (
-    <Tabs value={tab} onValueChange={(value) => setBotRailTab(value as BotRailTab)} className="min-w-0 flex-1">
-      <TabsList type="secondary" size="sm" className="-ml-2">
-        <TabsTrigger value="agents" className="w-fit flex-none px-2">
-          {t.raw('text279b44d2ab4b')}
-        </TabsTrigger>
-        <TabsTrigger value="sessions" className="w-fit flex-none px-2">
-          {t.raw('text6fa3cbf451b2')}
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
-  );
-}
-
-/**
- * Which Agents the panel lists: one checkbox row per Agent, in the title row
- * before +. The funnel reads filled while any Agent is hidden. Drawn on the
- * Agents view only; the Sessions view draws its own view options there.
- */
-export function BotRailAgentFilter({ projectId }: { projectId: string }) {
-  const t = useTranslations('hardcodedUi.i18nComplete');
-  const tab = useBotRailTab();
-  const flag = useFeatureFlag(projectId, 'kortix_v2_ux');
-  const bots = useBots(flag.enabled ? projectId : null, { archived: true });
-  const hidden = useBotRailHiddenAgents(projectId);
-  const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
-  if (tab === 'sessions') return <SessionsViewMenu projectId={projectId} bots={all} />;
-  if (all.length < 2) return null;
-  const filtered = all.some((bot) => hidden.includes(bot.bot_id));
-  const label = t.raw('text638e249f4a15');
-  return (
-    <DropdownMenu>
-      <Hint label={label} side="bottom">
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            type="button"
-            aria-label={label}
-            className={cn(
-              'text-muted-foreground hover:text-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground',
-              filtered && 'text-foreground',
-            )}
-          >
-            <FunnelSimpleIcon />
-          </Button>
-        </DropdownMenuTrigger>
-      </Hint>
-      <DropdownMenuContent side="bottom" align="end" className="max-h-80 min-w-56 overflow-y-auto">
-        <DropdownMenuLabel>{t.raw('text279b44d2ab4b')}</DropdownMenuLabel>
-        {all.map((bot) => (
-          <DropdownMenuCheckboxItem
-            key={bot.bot_id}
-            checked={!hidden.includes(bot.bot_id)}
-            // The menu stays open: a person picks several Agents in one go.
-            onSelect={(event) => event.preventDefault()}
-            onCheckedChange={(checked) => setBotRailAgentShown(projectId, bot.bot_id, checked === true)}
-          >
-            <BotMarkTile bot={bot} tile={18} />
-            <span className="truncate">{bot.name}</span>
-          </DropdownMenuCheckboxItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-/** The status facet's three choices and the store values each one keeps. */
-const STATUS_CHOICES = { all: [], running: ['running'], done: ['done'] } as const satisfies Record<string, readonly SessionStatusFilter[]>;
-type StatusChoice = keyof typeof STATUS_CHOICES;
-const STATUS_VALUES: readonly SessionStatusFilter[] = ['running', 'done', 'stopped', 'failed', 'legacy'];
 
 /** A submenu row: glyph, name, the current value in muted text, then the caret the trigger draws. */
 function MenuFacet({ icon, name, value, children, className }: { icon: ReactNode; name: string; value?: string; children: ReactNode; className?: string }) {
@@ -172,42 +78,53 @@ function MenuFacet({ icon, name, value, children, className }: { icon: ReactNode
   );
 }
 
+/** The Agent's last activity, for the "Last updated" order: its newest message, else its last change. */
+function botTouchedAt(bot: Bot): string {
+  return bot.last_message?.at ?? bot.updated_at ?? '';
+}
+
+/** The Agents in the panel's order and state filter. My Kortix keeps the first place in both orders. Pure. */
+function arrangeAgents(bots: readonly Bot[], sort: BotRailSort, status: BotRailStatus, openBotId: string | null): Bot[] {
+  const kept = bots.filter((bot) => {
+    // The open Agent's row marks where the person is: it stays.
+    if (status === 'all' || bot.bot_id === openBotId) return true;
+    if (status === 'needs_you') return (bot.needs_you_count ?? 0) > 0 || bot.status === 'waiting';
+    return (bot.working_count ?? 0) > 0 || bot.status === 'working';
+  });
+  return kept.sort(
+    (a, b) =>
+      Number(b.builtin === true) - Number(a.builtin === true) ||
+      (sort === 'name' ? a.name.localeCompare(b.name) : botTouchedAt(b).localeCompare(botTouchedAt(a))),
+  );
+}
+
 /**
- * The Sessions view's options, in the title row before +. Sort: last updated
- * or name. Filter: Agents (every Agent's sessions or one Agent's), People
- * (everyone's or only the viewer's own) and Status (all, running, done). The
- * button reads active while a filter is on.
+ * The Agents panel's view options, in the title row before +. Sort: last
+ * updated or name. Filter: which Agents the list keeps (one checkbox each) and
+ * their state (all, working, needs you). Compact view: one line per Agent.
+ * The button reads active while a filter is on.
  */
-function SessionsViewMenu({ projectId, bots }: { projectId: string; bots: Bot[] }) {
-  const t = useTranslations('sidebar');
+export function BotRailAgentFilter({ projectId }: { projectId: string }) {
+  const t = useTranslations('hardcodedUi.i18nComplete');
   const tRail = useTranslations('sidebar.iconRail');
   const tFilter = useTranslations('sidebar.filter');
   const tGoals = useTranslations('goals');
-  const tSpaces = useTranslations('spaces.view');
-  const tText = useTranslations('hardcodedUi.i18nComplete');
-  const openBotId = botIdFromPath(projectId, useUiPathname());
-  const agent = useBotRailSessionsAgent(openBotId);
-  const ownOnly = useBotRailSessionsOwnOnly();
-  const order = useSessionFilterStore(selectOrderMode(projectId));
-  const setOrder = useSessionFilterStore((state) => state.setOrderMode);
-  const statuses = useSessionFilterStore(selectStatusFilters(projectId));
-  const toggleStatus = useSessionFilterStore((state) => state.toggleStatusFilter);
-  const byName = order === 'name';
-  const picked = agent ? bots.find((bot) => bot.bot_id === agent) : undefined;
-  const status: StatusChoice = statuses.length === 0 ? 'all' : statuses.includes('running') ? 'running' : 'done';
-  const setStatus = (next: StatusChoice) => {
-    const keep: readonly SessionStatusFilter[] = STATUS_CHOICES[next];
-    for (const value of STATUS_VALUES) if (statuses.includes(value) !== keep.includes(value)) toggleStatus(projectId, value);
-  };
-  const statusLabels: Record<StatusChoice, string> = {
+  const tBot = useTranslations('botPage');
+  const flag = useFeatureFlag(projectId, 'kortix_v2_ux');
+  const bots = useBots(flag.enabled ? projectId : null, { archived: true });
+  const hidden = useBotRailHiddenAgents(projectId);
+  const view = useBotRailView();
+  const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
+  if (all.length === 0) return null;
+  const hiddenCount = all.filter((bot) => hidden.includes(bot.bot_id)).length;
+  const filtered = hiddenCount > 0 || view.status !== 'all';
+  const label = tGoals('properties');
+  const byName = view.sort === 'name';
+  const statusLabels: Record<BotRailStatus, string> = {
     all: tFilter('section.all'),
-    running: tFilter('statusValue.running'),
-    done: tFilter('statusValue.done'),
+    working: tBot('status.working'),
+    needs_you: tBot('status.waiting'),
   };
-  const everyone = tText.raw('textda2e5dc515b1') as string;
-  const onlyMe = tText.raw('textbdc0857b99a9') as string;
-  const filtered = !!agent || ownOnly || status !== 'all';
-  const label = t('sessionViewOptions');
   // A choice keeps the menu open: the list behind it shows the change.
   const stay = (event: Event) => event.preventDefault();
   return (
@@ -224,15 +141,15 @@ function SessionsViewMenu({ projectId, bots }: { projectId: string; bots: Bot[] 
               filtered && 'text-foreground',
             )}
           >
-            <FunnelSimpleIcon />
+            <FadersHorizontalIcon />
           </Button>
         </DropdownMenuTrigger>
       </Hint>
       <DropdownMenuContent side="bottom" align="start" className="min-w-60">
-        <DropdownMenuLabel>{tGoals('properties')}</DropdownMenuLabel>
+        <DropdownMenuLabel>{label}</DropdownMenuLabel>
         <MenuFacet icon={<ArrowsDownUpIcon />} name={tRail('sortHeading')} value={tRail(byName ? 'sortName' : 'sortUpdated')}>
-          <DropdownMenuRadioGroup value={byName ? 'name' : 'activity'} onValueChange={(value) => setOrder(projectId, value === 'name' ? 'name' : 'activity')}>
-            <DropdownMenuRadioItem value="activity" onSelect={stay}>
+          <DropdownMenuRadioGroup value={view.sort} onValueChange={(value) => setBotRailView({ sort: value === 'name' ? 'name' : 'updated' })}>
+            <DropdownMenuRadioItem value="updated" onSelect={stay}>
               <ClockIcon />
               {tRail('sortUpdated')}
             </DropdownMenuRadioItem>
@@ -242,44 +159,28 @@ function SessionsViewMenu({ projectId, bots }: { projectId: string; bots: Bot[] 
             </DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
         </MenuFacet>
-        <MenuFacet icon={<FunnelSimpleIcon />} name={tText.raw('text638e249f4a15') as string}>
+        <MenuFacet icon={<FunnelSimpleIcon />} name={t.raw('text638e249f4a15') as string}>
           <MenuFacet
             icon={<AgentIcon />}
-            name={tText.raw('text279b44d2ab4b') as string}
-            value={picked?.name ?? tSpaces('allAgents')}
+            name={t.raw('text279b44d2ab4b') as string}
+            value={hiddenCount > 0 ? `${all.length - hiddenCount}/${all.length}` : undefined}
             className="max-h-80 overflow-y-auto"
           >
-            <DropdownMenuRadioGroup value={agent ?? ''} onValueChange={(value) => setBotRailSessionsAgent(value || null, openBotId)}>
-              <DropdownMenuRadioItem value="" onSelect={stay}>
-                {/* The same 18px slot as an Agent's mark, so the names share one x. */}
-                <span className="flex size-4.5 shrink-0 items-center justify-center">
-                  <AgentIcon />
-                </span>
-                {tSpaces('allAgents')}
-              </DropdownMenuRadioItem>
-              {bots.map((bot) => (
-                <DropdownMenuRadioItem key={bot.bot_id} value={bot.bot_id} onSelect={stay}>
-                  <BotMarkTile bot={bot} tile={18} />
-                  <span className="truncate">{bot.name}</span>
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
+            {all.map((bot) => (
+              <DropdownMenuCheckboxItem
+                key={bot.bot_id}
+                checked={!hidden.includes(bot.bot_id)}
+                onSelect={stay}
+                onCheckedChange={(checked) => setBotRailAgentShown(projectId, bot.bot_id, checked === true)}
+              >
+                <BotMarkTile bot={bot} tile={18} />
+                <span className="truncate">{bot.name}</span>
+              </DropdownMenuCheckboxItem>
+            ))}
           </MenuFacet>
-          <MenuFacet icon={<UserIcon />} name={tText.raw('text7db20897053b') as string} value={ownOnly ? onlyMe : everyone}>
-            <DropdownMenuRadioGroup value={ownOnly ? 'me' : 'all'} onValueChange={(value) => setBotRailSessionsOwnOnly(value === 'me')}>
-              <DropdownMenuRadioItem value="all" onSelect={stay}>
-                <UsersIcon />
-                {everyone}
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="me" onSelect={stay}>
-                <UserIcon />
-                {onlyMe}
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </MenuFacet>
-          <MenuFacet icon={<CheckCircleIcon />} name={tFilter('status')} value={statusLabels[status]}>
-            <DropdownMenuRadioGroup value={status} onValueChange={(value) => setStatus(value as StatusChoice)}>
-              {(['all', 'running', 'done'] as const).map((choice) => (
+          <MenuFacet icon={<CheckCircleIcon />} name={t.raw('text920e413c7d41') as string} value={statusLabels[view.status]}>
+            <DropdownMenuRadioGroup value={view.status} onValueChange={(value) => setBotRailView({ status: value as BotRailStatus })}>
+              {(['all', 'working', 'needs_you'] as const).map((choice) => (
                 <DropdownMenuRadioItem key={choice} value={choice} onSelect={stay}>
                   {statusLabels[choice]}
                 </DropdownMenuRadioItem>
@@ -287,31 +188,36 @@ function SessionsViewMenu({ projectId, bots }: { projectId: string; bots: Bot[] 
             </DropdownMenuRadioGroup>
           </MenuFacet>
         </MenuFacet>
+        <DropdownMenuItem
+          role="menuitemcheckbox"
+          aria-checked={view.compact}
+          onSelect={(event) => {
+            stay(event);
+            setBotRailView({ compact: !view.compact });
+          }}
+        >
+          <RowsIcon />
+          <span className="min-w-0 flex-1 truncate">{tBot('sidebar.compactView')}</span>
+          {/* The row is the control: the switch only shows its state. */}
+          <Switch checked={view.compact} tabIndex={-1} aria-hidden className="pointer-events-none" />
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 /**
- * The Agents panel beside the rail (`sidebar_rail`). Agents: the Agents the
- * person keeps in the list (`BotRailAgentFilter`), what waits on the viewer,
- * and the latest sessions. Sessions: the full session list with its view options
- * (drawn in `filterSlot`, on the title row). With an Agent open, Needs you
- * and both session lists show that Agent's only.
+ * The Agents panel beside the rail (`sidebar_rail`): the Agents the person
+ * keeps in the list (`BotRailAgentFilter`) and, with an Agent open, what
+ * waits on the viewer there. Sessions have their own panel, whose filter
+ * lists one Agent's sessions.
  */
-export function BotRailPanel({ projectId, filterSlot }: { projectId: string; filterSlot?: HTMLElement | null }) {
-  const tab = useBotRailTab();
+export function BotRailPanel({ projectId }: { projectId: string }) {
   const pathname = useUiPathname();
   const openBotId = botIdFromPath(projectId, pathname);
   const flag = useFeatureFlag(projectId, 'kortix_v2_ux');
-  const sessionsAgent = useBotRailSessionsAgent(openBotId);
-  const ownOnly = useBotRailSessionsOwnOnly();
   // The flag answered no: nothing to list (a spinner here would never stop).
   if (!flag.isLoading && !flag.enabled) return null;
-  if (tab === 'sessions') {
-    // Only the sessions the Agents made. The title row draws this view's own menu (`SessionsViewMenu`).
-    return <ProjectSessionList projectId={projectId} agent={sessionsAgent ?? undefined} hideSpaces filterSlot={filterSlot} hideViewOptions ownOnly={ownOnly} agentChat />;
-  }
   return <AgentsView projectId={projectId} openBotId={openBotId} loading={flag.isLoading} />;
 }
 
@@ -322,9 +228,15 @@ function AgentsView({ projectId, openBotId, loading }: { projectId: string; open
   const bots = useBots(loading ? null : projectId, { archived: true });
   const [expanded, setExpanded] = useState(false);
   const hidden = useBotRailHiddenAgents(projectId);
+  const view = useBotRailView();
   const every = (bots.data ?? []).filter((bot) => !bot.archived_at);
   // The open Agent stays in the list even when the person hid it: its row marks where they are.
-  const all = every.filter((bot) => bot.bot_id === openBotId || !hidden.includes(bot.bot_id));
+  const all = arrangeAgents(
+    every.filter((bot) => bot.bot_id === openBotId || !hidden.includes(bot.bot_id)),
+    view.sort,
+    view.status,
+    openBotId,
+  );
   // On the Agents page (no Agent open) the panel is the whole list and nothing else.
   const shown = expanded || !openBotId ? all : visibleAgents(all, openBotId);
 
@@ -359,7 +271,7 @@ function AgentsView({ projectId, openBotId, loading }: { projectId: string; open
     body = (
       <>
         {shown.map((bot) => (
-          <BotSidebarRow key={bot.bot_id} projectId={projectId} bot={bot} open={bot.bot_id === openBotId} dense />
+          <BotSidebarRow key={bot.bot_id} projectId={projectId} bot={bot} open={bot.bot_id === openBotId} compact={view.compact} dense={!view.compact} />
         ))}
         {openBotId && all.length > AGENTS_SHOWN ? (
           <SidebarMenuItem>
@@ -387,14 +299,7 @@ function AgentsView({ projectId, openBotId, loading }: { projectId: string; open
         <SidebarMenu aria-label={t('title')} className="gap-px">
           {body}
         </SidebarMenu>
-{openBotId ? (
-          <>
-            {/* A rule between the Agents and what follows them, from one edge of the panel to the other. */}
-            <div role="separator" className="border-border -mx-2 border-t" />
-            <NeedsYouSection projectId={projectId} botId={openBotId} />
-            <SessionsSection projectId={projectId} botId={openBotId} />
-          </>
-        ) : null}
+        {openBotId ? <NeedsYouSection projectId={projectId} botId={openBotId} /> : null}
       </div>
     </FadedScrollArea>
   );
@@ -417,7 +322,7 @@ function RowGlyph({ children }: { children: ReactNode }) {
 function BulletCount({ count }: { count: number }) {
   return (
     <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-xs tabular-nums">
-      <span aria-hidden>&bull;</span>
+      <span aria-hidden>•</span>
       {count}
     </span>
   );
@@ -446,8 +351,8 @@ function SectionHeading({ children, count, open, onToggle }: { children: ReactNo
 
 /**
  * What waits on the viewer: the open Agent's items, or every Agent's with
- * none open. Drawn only while something waits; a row opens the place that
- * answers it.
+ * none open. Drawn only while something waits, under a rule; a row opens the
+ * place that answers it.
  */
 function NeedsYouSection({ projectId, botId }: { projectId: string; botId: string | null }) {
   const tText = useTranslations('hardcodedUi.i18nComplete');
@@ -458,7 +363,10 @@ function NeedsYouSection({ projectId, botId }: { projectId: string; botId: strin
   if (items.length === 0) return null;
   const shown = expanded ? items : items.slice(0, SECTION_ROWS);
   return (
-    <section>
+    <>
+      {/* A rule between the Agents and what waits, from one edge of the panel to the other. */}
+      <div role="separator" className="border-border -mx-2 border-t" />
+      <section>
       <SectionHeading count={items.length} open={open} onToggle={() => setOpen((value) => !value)}>
         {tText.raw('text74b6abdf5969')}
       </SectionHeading>
@@ -493,154 +401,7 @@ function NeedsYouSection({ projectId, botId }: { projectId: string; botId: strin
           </SidebarMenuItem>
         ) : null}
       </SidebarMenu>
-    </section>
-  );
-}
-
-/** The label of an agent chat's sessions and the metadata key of their topic (the API's `agent-bots/session-label.ts`). */
-const AGENT_CHAT_LABELS = ['agent-chat'];
-const TOPIC_KEY = 'agent_chat_topic';
-/** Sessions read for the folders: enough for the latest topics, one page. */
-const TOPIC_SESSIONS = 30;
-
-interface TopicFolder {
-  /** The topic, or null for sessions made before topics were recorded: they list without a folder. */
-  topic: string | null;
-  sessions: ProjectSession[];
-}
-
-/** Sessions filed by topic, in the order their newest session comes. Pure. */
-function topicFolders(sessions: readonly ProjectSession[]): TopicFolder[] {
-  const folders: TopicFolder[] = [];
-  const byTopic = new Map<string, TopicFolder>();
-  for (const session of sessions) {
-    const raw = session.metadata?.[TOPIC_KEY];
-    const topic = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
-    const found = topic ? byTopic.get(topic.toLowerCase()) : undefined;
-    if (found) {
-      found.sessions.push(session);
-      continue;
-    }
-    const folder: TopicFolder = { topic, sessions: [session] };
-    if (topic) byTopic.set(topic.toLowerCase(), folder);
-    folders.push(folder);
-  }
-  return folders;
-}
-
-/**
- * The sessions the Agents made for the viewer's chats (the open Agent's, or
- * every Agent's with none open), filed in a folder per topic: the thread they
- * work on. Other sessions are not listed here. "All sessions" switches the
- * panel to its Sessions view.
- */
-function SessionsSection({ projectId, botId }: { projectId: string; botId: string | null }) {
-  const tText = useTranslations('hardcodedUi.i18nComplete');
-  const pathname = useUiPathname();
-  const { sessions, isError } = useProjectSessions(projectId, {
-    parent: 'root',
-    startedBy: 'me',
-    agent: botId ?? undefined,
-    labels: AGENT_CHAT_LABELS,
-    limit: TOPIC_SESSIONS,
-  });
-  const tList = useTranslations('sidebar');
-  const tPin = useTranslations('sidebar.pinArchive');
-  const actions = useSessionListActions(projectId);
-  const [open, setOpen] = useState(true);
-  // The folders a person closed, by topic. A folder starts open.
-  const [closed, setClosed] = useState<readonly string[]>([]);
-  if (isError || sessions.length === 0) return null;
-  const folders = topicFolders(sessions);
-  const row = (session: ProjectSession) => {
-    const href = uiRoutes().session(projectId, session.session_id);
-    const title = sessionDisplayLabel(session);
-    const pinned = !!session.pinned_at;
-    return (
-      <SidebarMenuItem key={session.session_id} className="group/agent-session">
-        {/* `group-hover:pr-8`: the title makes room for the row's menu button while it shows. */}
-        <SidebarMenuButton
-          asChild
-          isActive={pathname === href}
-          className="text-sidebar-foreground group-focus-within/agent-session:pr-8 group-hover/agent-session:pr-8"
-          title={title}
-        >
-          <HoverPrefetchLink href={href} prefetch>
-            <RowGlyph>
-              <SessionStatusMark status={sessionDisplayStatus(session, 0)} />
-            </RowGlyph>
-            <span className="min-w-0 flex-1 truncate">{title}</span>
-          </HoverPrefetchLink>
-        </SidebarMenuButton>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              type="button"
-              aria-label={tList('sessionList.actionsFor', { title })}
-              className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-focus-within/agent-session:opacity-100 group-hover/agent-session:opacity-100 data-[state=open]:opacity-100"
-            >
-              <DotsThreeIcon />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="right" align="start">
-            <DropdownMenuItem onSelect={() => void actions.setPinned(session.session_id, !pinned)}>
-              <PushPinIcon />
-              {tPin(pinned ? 'unpin' : 'pin')}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void actions.setArchived(session.session_id, true)}>
-              <ArchiveIcon />
-              {tPin('archive')}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </SidebarMenuItem>
-    );
-  };
-  return (
-    <section>
-      <SectionHeading open={open} onToggle={() => setOpen((value) => !value)}>{tText.raw('text6fa3cbf451b2')}</SectionHeading>
-      <SidebarMenu className={cn('gap-px', !open && 'hidden')}>
-        {folders.slice(0, SECTION_ROWS).map((folder) =>
-          // A folder needs two sessions: one session alone lists as its own row, under its own name.
-          folder.topic && folder.sessions.length > 1 ? (
-            <li key={folder.topic} className="flex flex-col gap-px">
-              {/* The folder: its topic, then how many sessions it holds. A click folds it. */}
-              <button
-                type="button"
-                aria-expanded={!closed.includes(folder.topic)}
-                title={folder.topic}
-                onClick={() => {
-                  const topic = folder.topic!;
-                  setClosed((value) => (value.includes(topic) ? value.filter((item) => item !== topic) : [...value, topic]));
-                }}
-                className="text-muted-foreground hover:bg-sidebar-row hover:text-foreground focus-visible:ring-ring duration-fast flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-start text-sm transition-colors outline-none focus-visible:ring-2"
-              >
-                <RowGlyph>{closed.includes(folder.topic) ? <FolderSimpleIcon className="size-4" /> : <FolderOpenIcon className="size-4" />}</RowGlyph>
-                <span className="min-w-0 truncate">{folder.topic}</span>
-                <BulletCount count={folder.sessions.length} />
-              </button>
-              {closed.includes(folder.topic) ? null : <ul className="flex flex-col gap-px ps-6">{folder.sessions.map(row)}</ul>}
-            </li>
-          ) : (
-            row(folder.sessions[0]!)
-          ),
-        )}
-        {folders.length > SECTION_ROWS ? (
-          <SidebarMenuItem>
-            <SidebarMenuButton className="text-muted-foreground hover:text-foreground text-xs" 
-              onClick={() => {
-                // The Sessions view, kept to this Agent (every Agent's when none is open).
-                setBotRailSessionsAgent(botId, botId);
-                setBotRailTab('sessions');
-              }}
-            >
-              {tText.raw('text78648d4d6649')}
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        ) : null}
-      </SidebarMenu>
-    </section>
+      </section>
+    </>
   );
 }

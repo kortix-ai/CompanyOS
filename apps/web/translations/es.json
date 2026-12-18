@@ -672,6 +672,7 @@
       "tabsDescription": "Abre sesiones, artefactos y páginas en pestañas en la barra de título.",
       "keyboardTitle": "Atajos de teclado",
       "keyboardDescription": "La tecla modificadora utilizada para cambiar de pestaña y todos los accesos directos de la aplicación.",
+      "languageGroupTitle": "Idioma y movimiento",
       "modifierKey": "Tecla modificadora",
       "quickEntryTitle": "Quick Entry",
       "quickEntryDescription": "El atajo que abre la barra de instrucciones desde cualquier app.",
@@ -694,7 +695,9 @@
         "toggleLeftSidebar": "Alternar barra lateral izquierda",
         "toggleRightSidebar": "Alternar barra lateral derecha",
         "toggleSessionActionPanel": "Alternar panel de acciones de sesión"
-      }
+      },
+      "contextRingTitle": "Mostrar memoria del chat",
+      "contextRingDescription": "Un anillo junto al cuadro de mensaje muestra cuánto del chat puede tener presente el agente."
     },
     "profile": {
       "profilePicture": "Foto de perfil",
@@ -1457,6 +1460,10 @@
         "review_automation": {
           "description": "Las personas reciben aviso de los cambios propuestos que esperan revisión: el 2.º día laborable quien inició la sesión, el 5.º también quienes pueden fusionar. Aproximadamente una semana después de la última actividad, y un día después del último recordatorio, un cambio que sigue esperando se descarta; su trabajo se conserva y Reabrir lo recupera y reinicia la espera. Nada se fusiona nunca por su antigüedad.",
           "name": "Recordatorios de revisión"
+        },
+        "simple_workspace": {
+          "description": "Una sola página de Configuración reúne la configuración del espacio de trabajo y tus preferencias, en /settings. El botón Personalizar sale de la barra lateral; un engranaje abre Configuración.",
+          "name": "Espacio de trabajo simple"
         }
       },
       "channelsSwitch": {
@@ -2115,7 +2122,14 @@
     },
     "tasks": "Tareas",
     "tasksCount": "Tareas, {count} en espera",
-    "botTemplates": "Plantillas de agentes"
+    "botTemplates": "Plantillas de agentes",
+    "agentSwitcher": {
+      "switch": "Cambiar de agente"
+    },
+    "spacesTabs": {
+      "label": "Secciones de la barra lateral",
+      "reviewEmpty": "Nada te necesita"
+    }
   },
   "dashboard": {
     "title": "Panel",
@@ -2317,7 +2331,7 @@
     "secrets": {
       "unavailableTitle": "El acceso a secretos no está disponible",
       "unavailableDescription": "La selección actual de secretos no cambiará.",
-      "useProjectDefault": "Usar el valor predeterminado del agente",
+      "useProjectDefault": "Usar el predeterminado del agente",
       "empty": "No hay secretos disponibles para este agente.",
       "loading": "Cargando secretos…",
       "yours": "Tuyo"
@@ -2334,6 +2348,13 @@
       "connectionAria": "Conexión para {connector}",
       "currentConnection": "Conexión actual",
       "default": "Predeterminado"
+    },
+    "layers": {
+      "fromAgent": "De este agente",
+      "fromYou": "De ti",
+      "addYourAccess": "Añade tu acceso",
+      "fromYouHint": "Se aplica a este chat desde el próximo mensaje.",
+      "myKortix": "My Kortix trabaja como tú. Puede acceder a todo lo que tú puedes."
     }
   },
   "sessionUi": {
@@ -2699,7 +2720,8 @@
     "collapseQueue": "Contraer mensajes en espera",
     "expandQueue": "Expandir mensajes en espera",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "Esta sesión perdió la conexión con Kortix. Inicia una sesión nueva para continuar."
+    "queuedDisconnected": "Esta sesión perdió la conexión con Kortix. Inicia una sesión nueva para continuar.",
+    "chatReachTitle": "A qué puede acceder este chat"
   },
   "billing": {
     "ledger": {
@@ -12256,7 +12278,7 @@
       "text26ce5a84b480": "No se pudo revocar la sesión",
       "text26eb1bc45b53": "Denegación predeterminada",
       "text26ecc76c0ce9": "¿Eliminar este token?",
-      "text26ee1166df63": "Los cambios se aplican al siguiente prompt.",
+      "text26ee1166df63": "Los cambios se aplican al siguiente mensaje.",
       "text27042f4e6eca": "derecha",
       "text270ba743dc3c": "Los cron schedules y webhooks firmados inician sesiones de Kortix sin nadie presente. Cada trigger indica el agente que ejecuta, incluye una plantilla de prompt y entrega el trabajo mediante una solicitud de cambio que aprueba una persona.",
       "text271189ae389a": "Hora de inicio",
@@ -21903,7 +21925,10 @@
       "fileScopeInvalid": "No se pudieron usar los archivos elegidos. Elige archivos dentro de tu propia carpeta.",
       "fileScopeUnavailable": "Elegir tus archivos está desactivado en este espacio de trabajo. Recarga y envía de nuevo.",
       "requestAccess": "Solicitar acceso",
-      "requestAccessSent": "Solicitado — decide una persona que puede concederlo"
+      "requestAccessSent": "Solicitado — decide una persona que puede concederlo",
+      "text6b6482a28be8": "Buscar grupos",
+      "text848b9c5d2fbe": "Buscar roles",
+      "textdf796c655f6f": "Nuevo grupo"
     },
     "publicShareConfirm": {
       "title": "¿Crear un enlace público?",
@@ -26773,6 +26798,7 @@
       "editing": "Editando",
       "viewing": "Viendo",
       "zoomLabel": "Zoom",
+      "copyMarkdown": "Copiar como Markdown",
       "fit": "Ajustar",
       "findReplace": "Buscar y reemplazar",
       "find": "Buscar",
@@ -29376,6 +29402,7 @@
     "settings": {
       "title": "Configuración del espacio de trabajo",
       "groups": {
+        "personal": "Personal",
         "workspace": "Espacio de trabajo",
         "agents": "Agentes",
         "automation": "Automatización",
@@ -29465,6 +29492,7 @@
         "description": "Claves para scripts, CI e integraciones. Una clave actúa como tú, un agente o un bot. Funciona en este workspace, salvo que elijas todos tus workspaces.",
         "newKey": "Nueva clave",
         "count": "{count, plural, one {# clave} other {# claves}}",
+        "appCount": "{count, plural, one {# aplicación} other {# aplicaciones}}",
         "emptyTitle": "No hay claves de API",
         "emptyDescription": "Crea una clave para un script, un trabajo de CI o una integración.",
         "actsAs": "Actúa como",
@@ -29499,7 +29527,22 @@
         "accessCustomHint": "Solo los permisos que elijas. Cada uno debe estar entre lo que el principal de la clave puede hacer."
       },
       "searchPlaceholder": "Buscar en la configuración",
-      "searchNoResults": "Ningún ajuste coincide"
+      "searchNoResults": "Ningún ajuste coincide",
+      "pages": {
+        "account": "Cuenta",
+        "preferences": "Preferencias",
+        "connect": "Conectar",
+        "keys": "Claves y secretos",
+        "security": "Seguridad"
+      },
+      "tabs": {
+        "keys": "Claves",
+        "folders": "Carpetas",
+        "rules": "Reglas",
+        "files": "Archivos",
+        "workspace": "Espacio de trabajo",
+        "templates": "Plantillas"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "Crea un espacio de trabajo para iniciar sesión en la CLI",
@@ -30614,10 +30657,7 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors"
+      "review": "Review"
     },
     "panel": {
       "label": "Detalles de {name}",
@@ -30754,7 +30794,8 @@
       "allBots": "Todos los agentes",
       "showBots": "Mostrar agentes",
       "hideBots": "Ocultar agentes",
-      "showArchived": "Mostrar archivados"
+      "showArchived": "Mostrar archivados",
+      "compactView": "Vista compacta"
     },
     "home": {
       "templates": "Empezar con una plantilla",
@@ -30766,7 +30807,8 @@
         "idle": "Inactivo",
         "archived": "Archivados"
       },
-      "search": "Buscar agentes"
+      "search": "Buscar agentes",
+      "allAgents": "Todos los agentes y subagentes"
     },
     "header": {
       "settings": "Ajustes",
@@ -30868,6 +30910,17 @@
       "open": "Abrir la tarea {title}, {status}",
       "planning": "Planificando los pasos…",
       "earlierSteps": "{count, plural, one {# paso anterior} other {# pasos anteriores}}"
+    },
+    "sections": {
+      "label": "Secciones de {name}",
+      "automations": "Automatizaciones",
+      "knowledge": "Conocimiento",
+      "connections": "Conexiones",
+      "backToChat": "Volver al chat",
+      "loadError": "No se pudo cargar este agente",
+      "retry": "Reintentar",
+      "emptyTitle": "Nada que configurar aquí",
+      "emptyBody": "No puedes cambiar esta parte del agente."
     }
   },
   "botTasks": {
@@ -31598,5 +31651,16 @@
       "sent": "Solicitado — decide una persona que puede concederlo",
       "failed": "La solicitud no se envió."
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "Memoria del chat",
+    "memoryDescription": "Cuánto de este chat puede tener presente el agente a la vez.",
+    "showEarlierMessages": "Mostrar mensajes anteriores",
+    "reloadAgentSettings": "Recargar ajustes del agente",
+    "startFresh": "Empezar de cero",
+    "startFreshTitle": "¿Empezar de cero?",
+    "startFreshDescription": "El agente borra su memoria de este chat y vuelve a empezar. Aún puede consultar los mensajes anteriores cuando necesite un detalle, y el chat se queda aquí tal como está.",
+    "myKortixExplained": "My Kortix es tu propio asistente en Kortix. Trabaja como tú, con tus accesos, así que puede hacer lo que tú puedes: leer tus archivos, usar tus apps conectadas, ejecutar tus otros agentes e invitar a personas o cambiar ajustes si tienes permiso. Un administrador puede desactivarlo en el archivo de ajustes del espacio de trabajo.",
+    "usage": "Uso"
   }
 }

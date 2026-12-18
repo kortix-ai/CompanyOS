@@ -46,12 +46,24 @@ mock.module('react-native', () => ({
 }));
 mock.module('react-native-screens/experimental', () => ({ FormSheet: host('form-sheet') }));
 const motion = { reduced: false };
+const timingCalls: Array<{ toValue: number; config: unknown }> = [];
 mock.module('react-native-reanimated', () => ({
+  default: { View: host('animated-view') },
+  Easing: { bezier: (...pts: number[]) => ({ bezier: pts }) },
   useSharedValue: (value: number) => {
     hookCalls.sharedValue += 1;
-    return { value };
+    return React.useRef({ value }).current;
   },
   useReducedMotion: () => motion.reduced,
+  withTiming: (toValue: number, config: unknown) => {
+    timingCalls.push({ toValue, config });
+    return toValue;
+  },
+  useAnimatedStyle: (fn: () => Record<string, unknown>) => ({
+    get marginBottom() {
+      return fn().marginBottom;
+    },
+  }),
 }));
 const SafeAreaInsetsContext = React.createContext<{ top: number; bottom: number } | null>(null);
 mock.module('react-native-safe-area-context', () => ({
@@ -147,6 +159,8 @@ beforeEach(() => {
   dismisses = 0;
   keyboardDismisses = 0;
   layoutAnimations.length = 0;
+  timingCalls.length = 0;
+  motion.reduced = false;
   hookCalls = { windowDimensions: 0, safeAreaInsets: 0, colorScheme: 0, sharedValue: 0 };
 });
 
@@ -451,7 +465,7 @@ describe('keyboard', () => {
 describe('the content ends at the visible edge', () => {
   // Window 800, insets 50 / 34: maximum detent 700, full-height box 734.
   const avoider = () => tree.root.findAll((node) => node.type === 'keyboard-avoiding')[0];
-  const content = () => avoider().findAll((node) => node.type === 'view')[0];
+  const content = () => avoider().findAll((node) => node.type === 'animated-view')[0];
   const margin = () => (Array.isArray(content().props.style) ? Object.assign({}, ...content().props.style) : content().props.style).marginBottom;
   const layout = (height: number) => act(() => avoider().props.onLayout({ nativeEvent: { layout: { height } } }));
 
@@ -510,19 +524,35 @@ describe('the content ends at the visible edge', () => {
     expect(margin()).toBe(0);
   });
 
-  test('detent changes, expand() and collapse() never invoke global LayoutAnimation.configureNext', () => {
-    mount({ snapPoints: ['85%'], enableDynamicSizing: false });
+  test('detent changes ease smoothly via Reanimated withTiming (instant under Reduce Motion) and never invoke LayoutAnimation', () => {
+    mount({ snapPoints: ['54%'], enableDynamicSizing: false });
     call((r) => r.present());
     layout(734);
+    // First layout snaps immediately so pinned bars start at the visible edge.
+    expect(timingCalls).toHaveLength(0);
+    expect(margin()).toBe(Math.round(0.46 * 700));
     layoutAnimations.length = 0;
+
     fire('onDetentChanged', { index: 1 });
     expect(margin()).toBe(0);
+    expect(timingCalls.at(-1)).toEqual({
+      toValue: 0,
+      config: { duration: 220, easing: { bezier: [0.32, 0.72, 0, 1] } },
+    });
+
     fire('onDetentChanged', { index: 0 });
-    expect(margin()).toBe(105);
+    expect(margin()).toBe(Math.round(0.46 * 700));
+    expect(timingCalls.at(-1)?.toValue).toBe(Math.round(0.46 * 700));
+
+    // Under Reduce Motion, transitions snap without calling withTiming.
+    motion.reduced = true;
+    const beforeReduced = timingCalls.length;
     call((r) => r.expand());
     expect(margin()).toBe(0);
+    expect(timingCalls.length).toBe(beforeReduced);
     call((r) => r.collapse());
-    expect(margin()).toBe(105);
+    expect(margin()).toBe(Math.round(0.46 * 700));
+    expect(timingCalls.length).toBe(beforeReduced);
     expect(layoutAnimations).toHaveLength(0);
   });
 });
@@ -530,19 +560,38 @@ describe('the content ends at the visible edge', () => {
 describe('the measured box replaces the estimate once the sheet rests', () => {
   // Window 800. The box reports its window frame through `measureInWindow`.
   const avoider = () => tree.root.findAll((node) => node.type === 'keyboard-avoiding')[0];
-  const content = () => avoider().findAll((node) => node.type === 'view')[0];
+  const content = () => avoider().findAll((node) => node.type === 'animated-view')[0];
   const margin = () => (Array.isArray(content().props.style) ? Object.assign({}, ...content().props.style) : content().props.style).marginBottom;
   const frame = { y: 0, height: 0 };
   let measures = 0;
+  let nowMs = 1_000;
+  let frameStepMs = 16;
+  const realDateNow = Date.now;
   const node = { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => (measures++, cb(0, frame.y, 400, frame.height)) };
   const frames: Array<() => void> = [];
-  const flush = () => act(() => { for (let i = 0; i < 100 && frames.length; i++) frames.shift()!(); });
+  const stepFrame = () =>
+    act(() => {
+      const next = frames.shift();
+      if (!next) return;
+      nowMs += frameStepMs;
+      next();
+    });
+  const flush = () =>
+    act(() => {
+      for (let i = 0; i < 150 && frames.length; i++) {
+        nowMs += frameStepMs;
+        frames.shift()!();
+      }
+    });
   const layout = (height: number) => act(() => avoider().props.onLayout({ nativeEvent: { layout: { height } } }));
 
   beforeEach(() => {
     viewNode = node;
     measures = 0;
+    nowMs = 1_000;
+    frameStepMs = 16;
     frames.length = 0;
+    Date.now = () => nowMs;
     (globalThis as Record<string, unknown>).requestAnimationFrame = (cb: () => void) => frames.push(cb);
     (globalThis as Record<string, unknown>).cancelAnimationFrame = () => {};
   });
@@ -558,6 +607,7 @@ describe('the measured box replaces the estimate once the sheet rests', () => {
     fire('onDidAppear');
     flush();
     expect(margin()).toBe(200);
+    Date.now = realDateNow;
   });
 
   test('a box sized to the visible sheet hides nothing', () => {
@@ -569,35 +619,74 @@ describe('the measured box replaces the estimate once the sheet rests', () => {
     fire('onDidAppear');
     flush();
     expect(margin()).toBe(0);
+    Date.now = realDateNow;
   });
 
-  test('it waits for the frame to hold still before it measures', () => {
-    mount({ snapPoints: ['85%'], enableDynamicSizing: false });
+  test('it waits >= 320ms wall-clock even on 120Hz ProMotion before accepting a settled frame', () => {
+    frameStepMs = 8; // 120 Hz ProMotion (8ms/frame)
+    mount({ snapPoints: ['54%'], enableDynamicSizing: false });
     call((r) => r.present());
-    frame.y = 400;
+    frame.y = 480;
     frame.height = 800;
     layout(800);
     fire('onDidAppear');
-    // Still moving: one frame later the sheet is higher.
-    act(() => frames.shift()!());
-    frame.y = 200;
+    // 15 frames at 120Hz = 120ms: still mid-flight, must NOT have locked the stale 480 value.
+    for (let i = 0; i < 15; i++) stepFrame();
+    expect(frames.length).toBeGreaterThan(0);
+    // Sheet arrives at its true 54% resting position (y = 380).
+    frame.y = 380;
     flush();
-    expect(margin()).toBe(200);
+    expect(margin()).toBe(380);
+    Date.now = realDateNow;
   });
 
-  test('a detent change drops the measurement and measures again at the new detent', () => {
-    mount({ snapPoints: ['85%'], enableDynamicSizing: false });
+  test('ignores bogus Fabric modal-local y <= 16 on partial detents and keeps the analytical estimate', () => {
+    mount({ snapPoints: ['54%'], enableDynamicSizing: false });
     call((r) => r.present());
-    frame.y = 200;
+    frame.y = 0; // Fabric modal-local coordinate bug
+    frame.height = 734;
+    layout(734);
+    const analyticalEstimate = Math.round(0.46 * 700);
+    expect(margin()).toBe(analyticalEstimate);
+    fire('onDidAppear');
+    flush();
+    expect(margin()).toBe(analyticalEstimate);
+    Date.now = realDateNow;
+  });
+
+  test('snapping to full detent (100%) sets marginBottom to 0 without polling measureInWindow', () => {
+    mount({ snapPoints: ['54%'], enableDynamicSizing: false });
+    call((r) => r.present());
+    frame.y = 380;
     frame.height = 800;
     layout(800);
     fire('onDidAppear');
     flush();
-    expect(margin()).toBe(200);
-    frame.y = 60;
+    expect(margin()).toBe(380);
+    const measuresAtPartial = measures;
+    // Simulate mid-flight Y = 140 when full detent fires: full detent must NEVER poll or lock 140.
+    frame.y = 140;
     fire('onDetentChanged', { index: 1 });
     flush();
-    expect(margin()).toBe(60);
+    expect(measures).toBe(measuresAtPartial);
+    expect(margin()).toBe(0);
+    Date.now = realDateNow;
+  });
+
+  test('changing between two partial detents drops the old measurement and measures again', () => {
+    mount({ snapPoints: ['54%', '85%'], enableDynamicSizing: false });
+    call((r) => r.present());
+    frame.y = 380;
+    frame.height = 800;
+    layout(800);
+    fire('onDidAppear');
+    flush();
+    expect(margin()).toBe(380);
+    frame.y = 180;
+    fire('onDetentChanged', { index: 1 });
+    flush();
+    expect(margin()).toBe(180);
+    Date.now = realDateNow;
   });
 
   test('a content-sized sheet never measures', () => {
@@ -606,34 +695,38 @@ describe('the measured box replaces the estimate once the sheet rests', () => {
     fire('onDidAppear');
     flush();
     expect(measures).toBe(0);
+    Date.now = realDateNow;
   });
 
-  test('polling caps at 12 frames when the window position keeps shifting', () => {
-    let dynamicY = 400;
+  test('polling terminates at the 600ms wall-clock ceiling when window position keeps shifting', () => {
+    frameStepMs = 20;
+    let dynamicY = 480;
     viewNode = {
       measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => {
         measures += 1;
-        dynamicY -= 10;
+        dynamicY -= 4;
         cb(0, dynamicY, 400, 800);
       },
     };
-    mount({ snapPoints: ['85%'], enableDynamicSizing: false });
+    mount({ snapPoints: ['54%'], enableDynamicSizing: false });
     call((r) => r.present());
     layout(800);
     fire('onDidAppear');
     flush();
-    expect(measures).toBe(12);
+    // 600ms / 20ms = 30 ticks + initial tick = 31 measures.
+    expect(measures).toBe(31);
     expect(margin()).toBe(dynamicY);
     expect(layoutAnimations).toHaveLength(0);
+    Date.now = realDateNow;
   });
 });
 
 describe('nativeSheetBoxBelowScreen', () => {
   const { nativeSheetBoxBelowScreen } = require('@/lib/ui/native-sheet') as typeof import('@/lib/ui/native-sheet');
-  test('the part of the box past the window bottom, never more than half the box', () => {
+  test('the part of the box past the window bottom, capped at 65% of the box', () => {
     expect(nativeSheetBoxBelowScreen({ y: 200, height: 874, windowHeight: 874 })).toBe(200);
     expect(nativeSheetBoxBelowScreen({ y: 200, height: 600, windowHeight: 874 })).toBe(0);
-    expect(nativeSheetBoxBelowScreen({ y: 870, height: 800, windowHeight: 874 })).toBe(400);
+    expect(nativeSheetBoxBelowScreen({ y: 870, height: 800, windowHeight: 874 })).toBe(520);
     expect(nativeSheetBoxBelowScreen({ y: Number.NaN, height: 800, windowHeight: 874 })).toBe(0);
   });
 });

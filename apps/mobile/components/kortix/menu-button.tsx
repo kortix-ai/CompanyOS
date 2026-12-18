@@ -26,12 +26,18 @@
 import { MenuIcon } from '@/components/icons/menu-icon';
 
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
-import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
+import * as liquidGlass from '@/components/kortix/liquid-glass';
+
+const useGlass = () =>
+  typeof liquidGlass.useLiquidGlassAvailable === 'function'
+    ? liquidGlass.useLiquidGlassAvailable()
+    : liquidGlass.LIQUID_GLASS_AVAILABLE;
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 
 export function MenuButton({ onPress }: { onPress?: () => void }) {
-  const glassy = LIQUID_GLASS_AVAILABLE;
+  const glassy = useGlass();
+  const { GlassButtons } = liquidGlass;
   return (
     <GlassButtons>
       <Button

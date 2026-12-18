@@ -23,12 +23,18 @@ const LEADING_SLOT_CLASS = 'w-5 shrink-0 items-center';
  */
 const TRAILING_SLOT_CLASS = 'min-w-7 shrink-0 items-center';
 
+const NAV_LABEL_STYLE = { fontSize: 15.5, lineHeight: 21, letterSpacing: -0.15 } as const;
+const NAV_ROW_HIT_SLOP = { top: 1, bottom: 1 } as const;
+const SWITCHER_TITLE_STYLE = { fontSize: 21, lineHeight: 26, letterSpacing: -0.45 } as const;
+const SWITCHER_AVATAR_STYLE = { borderRadius: 12, borderCurve: 'continuous' as const } as const;
+
 export function NavPill({
   icon,
   label,
   onPress,
   trailing,
   accessibilityLabel,
+  active,
 }: {
   icon: AppIcon;
   label: string;
@@ -37,17 +43,24 @@ export function NavPill({
   trailing?: React.ReactNode;
   /** Overrides `label` for a screen reader (Review and Notifications speak their count). */
   accessibilityLabel?: string;
+  /** Highlights the current destination with the sidebar accent pill. */
+  active?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
+      hitSlop={NAV_ROW_HIT_SLOP}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      className="flex-row items-center gap-3 rounded-full px-4 py-2.5 active:bg-foreground/5">
+      accessibilityState={active ? { selected: true } : undefined}
+      className={cn(
+        'flex-row items-center gap-3 rounded-[14px] px-4 py-2.5 active:bg-sidebar-accent',
+        active && 'bg-sidebar-accent'
+      )}>
       <View className={LEADING_SLOT_CLASS}>
         <Icon as={icon} size={18} className="text-foreground" />
       </View>
-      <Text className="flex-1 font-medium" numberOfLines={1}>
+      <Text className="flex-1 font-roobert-medium text-foreground" style={NAV_LABEL_STYLE} numberOfLines={1}>
         {label}
       </Text>
       {trailing ? <View className={TRAILING_SLOT_CLASS}>{trailing}</View> : null}
@@ -87,21 +100,28 @@ export function SwitcherRow({
         hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel={label}
-        className="flex-row items-center gap-3 rounded-full px-3 py-2 active:bg-foreground/5">
+        className="flex-row items-center gap-3 rounded-[14px] px-3 pt-2.5 pb-2 active:bg-sidebar-accent">
         <View pointerEvents="none">
-          <Avatar chalk size={36} fallbackText={projectName} emoji={projectIcon} glyph={projectGlyph} />
+          <Avatar
+            chalk
+            size={32}
+            fallbackText={projectName}
+            emoji={projectIcon}
+            glyph={projectGlyph}
+            style={SWITCHER_AVATAR_STYLE}
+          />
         </View>
         <View pointerEvents="none" className="min-w-0 flex-1">
           <Text
             className="font-roobert-semibold text-foreground"
-            style={{ fontSize: 17, lineHeight: 22, letterSpacing: -0.17 }}
+            style={SWITCHER_TITLE_STYLE}
             numberOfLines={1}>
             {projectName}
           </Text>
         </View>
         {/* mr-1: this row's content ends 4pt closer to the edge than a NavPill's (px-1 + px-3 vs px-2 -mx-1 + px-4). */}
         <View pointerEvents="none" className={cn(TRAILING_SLOT_CLASS, 'mr-1')}>
-          <Icon as={CaretUpDownIcon} size={16} className="shrink-0 text-muted-foreground" />
+          <Icon as={CaretUpDownIcon} size={15} className="shrink-0 text-muted-foreground" />
         </View>
       </Pressable>
     </View>

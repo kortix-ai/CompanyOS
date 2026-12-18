@@ -46,7 +46,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BackHandler, Platform, Pressable, RefreshControl, ScrollView, View, type ListRenderItem } from 'react-native';
+import { BackHandler, Platform, Pressable, RefreshControl, ScrollView, View, type FlatList, type ListRenderItem } from 'react-native';
 import { useFocusEffect } from 'expo-router/react-navigation';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
@@ -61,12 +61,14 @@ import { FilePreview } from '@/components/files/FilePreviewRenderers';
 import { FilePreviewBottomInsetContext } from '@/components/files/file-preview-webview';
 import { getFilePreviewType } from '@/lib/files/preview-type';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
-import { PageContent } from '@/components/kortix/page-content';
-import { PageHeader } from '@/components/kortix/page-header';
+import {
+  CollapsibleLargeHeader,
+  CollapsibleLargeTitle,
+  useCollapsibleHeaderScroll,
+} from '@/components/kortix/collapsible-large-header';
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
-import { TopFade, useScrollFade } from '@/components/kortix/scroll-fade';
 import { SearchListHeader } from '@/components/kortix/search-list-header';
 import { BottomSearchBar, useBottomSearchInset, usesBottomSearch } from '@/components/kortix/bottom-search-bar';
 import { SettingsGroup, SettingsGroupItem, SettingsRow } from '@/components/kortix/settings-list';
@@ -491,7 +493,8 @@ export function FilesNavPage({
   const insets = useSafeAreaInsets();
   const sheetBottomInset = useContentSheetBottomInset();
   const toast = useToast();
-  const scrollFade = useScrollFade();
+  const { scrollY, onScroll: headerOnScroll, headerInset } = useCollapsibleHeaderScroll();
+  const listRef = React.useRef<FlatList>(null);
   // iOS: the search sits in the bottom bar with the version switcher (`BottomSearchBar`, 44pt).
   const bottomSearch = usesBottomSearch();
   const pinnedBarInset = usePinnedBarInset(BAR_CONTROL_HEIGHT);
@@ -500,6 +503,10 @@ export function FilesNavPage({
 
   const [ref_, setRef] = useState('');
   const [path, setPath] = useState('');
+  useEffect(() => {
+    scrollY.value = 0;
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [path, scrollY]);
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortBy>('name');
   const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
@@ -747,11 +754,14 @@ export function FilesNavPage({
     </GlassButtons>
   );
 
+  const pageTitle = path ? basename(path) : (page.label || 'Files');
+
   return (
     <View className="flex-1 bg-background">
       {/* Inside a folder the title is the folder's name. */}
-      <PageHeader
-        title={path ? basename(path) : page.label}
+      <CollapsibleLargeHeader
+        title={pageTitle}
+        scrollY={scrollY}
         onBack={onBack}
         onOpenDrawer={onBack ? undefined : onOpenDrawer}
         rightActions={
@@ -799,95 +809,100 @@ export function FilesNavPage({
               ]}
             />
           ) : (
-          <Button
-            variant="ghost"
-            size={HEADER_BUTTON_SIZE}
-            className="rounded-full"
-            onPress={() => {
-              haptics.tap();
-              optionsSheetRef.current?.present();
-            }}
-            accessibilityLabel="View options"
-            accessibilityHint="Sort, grid or list, and download"
-            hitSlop={{ top: 10, bottom: 10 }}>
-            <Icon as={SlidersHorizontalIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
-          </Button>
+            <Button
+              variant="ghost"
+              size={HEADER_BUTTON_SIZE}
+              className="rounded-full"
+              onPress={() => {
+                haptics.tap();
+                optionsSheetRef.current?.present();
+              }}
+              accessibilityLabel="View options"
+              accessibilityHint="Sort, grid or list, and download"
+              hitSlop={{ top: 10, bottom: 10 }}>
+              <Icon as={SlidersHorizontalIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
+            </Button>
           )
         }
       />
 
-      <PageContent>
-        {bottomSearch ? null : <SearchListHeader value={search} onChangeText={setSearch} placeholder="Search files" />}
+      <View className="flex-1">
+        <Animated.FlatList
+          ref={listRef}
+          style={{ flex: 1 }}
+          data={listLoading || emptyLabel ? EMPTY_ITEMS : listItems}
+          keyExtractor={(item) => item.key}
+          renderItem={renderItem}
+          initialNumToRender={16}
+          windowSize={11}
+          onScroll={headerOnScroll}
+          scrollEventThrottle={16}
+          contentContainerStyle={{ paddingTop: headerInset, paddingHorizontal: 16, paddingBottom: contentInset }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          refreshControl={
+            <RefreshControl
+              refreshing={pulling}
+              onRefresh={refresh}
+              progressViewOffset={headerInset}
+              tintColor={THEME[isDark ? 'dark' : 'light'].mutedForeground}
+            />
+          }
+          ListHeaderComponent={
+            <>
+              <View style={{ marginHorizontal: -16 }}>
+                <CollapsibleLargeTitle title={pageTitle} scrollY={scrollY} />
+                {bottomSearch ? null : <SearchListHeader value={search} onChangeText={setSearch} placeholder="Search files" />}
 
-        {/* Breadcrumb: chips on one 40pt line, never clipped. The current
-            folder is the last chip; every earlier chip goes back to it. */}
-        {segments.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0 }}
-            contentContainerStyle={{ alignItems: 'center', paddingHorizontal: 16, paddingBottom: 8, gap: 4, minHeight: 40 }}>
-            <Pressable
-              onPress={() => {
-                haptics.tap();
-                setPath('');
-              }}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Files"
-              className="flex-row items-center gap-1.5 rounded-full px-2 py-1.5 active:bg-accent">
-              <Text variant="muted">Files</Text>
-            </Pressable>
-            {segments.map((seg, i) => {
-              const segPath = segments.slice(0, i + 1).join('/');
-              const last = i === segments.length - 1;
-              return (
-                <React.Fragment key={segPath}>
-                  <Icon as={CaretRightIcon} size={14} className="text-muted-foreground" />
-                  <Pressable
-                    disabled={last}
-                    onPress={() => {
-                      haptics.tap();
-                      setPath(segPath);
-                    }}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={seg}
-                    accessibilityState={last ? { disabled: true } : undefined}
-                    className="rounded-full px-2 py-1.5 active:bg-accent">
-                    <Text variant={last ? 'default' : 'muted'} numberOfLines={1}>
-                      {seg}
-                    </Text>
-                  </Pressable>
-                </React.Fragment>
-              );
-            })}
-          </ScrollView>
-        ) : null}
+                {/* Breadcrumb: chips on one 40pt line, never clipped. The current
+                    folder is the last chip; every earlier chip goes back to it. */}
+                {segments.length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ flexGrow: 0 }}
+                    contentContainerStyle={{ alignItems: 'center', paddingHorizontal: 16, paddingBottom: 8, gap: 4, minHeight: 40 }}>
+                    <Pressable
+                      onPress={() => {
+                        haptics.tap();
+                        setPath('');
+                      }}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Files"
+                      className="flex-row items-center gap-1.5 rounded-full px-2 py-1.5 active:bg-accent">
+                      <Text variant="muted">Files</Text>
+                    </Pressable>
+                    {segments.map((seg, i) => {
+                      const segPath = segments.slice(0, i + 1).join('/');
+                      const last = i === segments.length - 1;
+                      return (
+                        <React.Fragment key={segPath}>
+                          <Icon as={CaretRightIcon} size={14} className="text-muted-foreground" />
+                          <Pressable
+                            disabled={last}
+                            onPress={() => {
+                              haptics.tap();
+                              setPath(segPath);
+                            }}
+                            hitSlop={8}
+                            accessibilityRole="button"
+                            accessibilityLabel={seg}
+                            accessibilityState={last ? { disabled: true } : undefined}
+                            className="rounded-full px-2 py-1.5 active:bg-accent">
+                            <Text variant={last ? 'default' : 'muted'} numberOfLines={1}>
+                              {seg}
+                            </Text>
+                          </Pressable>
+                        </React.Fragment>
+                      );
+                    })}
+                  </ScrollView>
+                ) : null}
+              </View>
 
-        <View className="flex-1">
-          <Animated.FlatList
-            style={{ flex: 1 }}
-            data={listLoading || emptyLabel ? EMPTY_ITEMS : listItems}
-            keyExtractor={(item) => item.key}
-            renderItem={renderItem}
-            initialNumToRender={16}
-            windowSize={11}
-            onScroll={scrollFade.onScroll}
-            scrollEventThrottle={16}
-            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: contentInset }}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            refreshControl={
-              <RefreshControl
-                refreshing={pulling}
-                onRefresh={refresh}
-                tintColor={THEME[isDark ? 'dark' : 'light'].mutedForeground}
-              />
-            }
-            ListHeaderComponent={
-              listLoading ? (
+              {listLoading ? (
                 <View className="gap-3 pt-3">
                   <Skeleton className="h-12 w-full rounded-2xl" />
                   <Skeleton className="h-12 w-full rounded-2xl" />
@@ -904,63 +919,62 @@ export function FilesNavPage({
                     </Button>
                   ) : null}
                 </View>
-              ) : undefined
-            }
-            ListFooterComponent={
-              moreEntries && !listLoading && !emptyLabel ? (
-                <View className="items-center gap-2 pt-4">
-                  {nextPageFailed && !dirQuery.isFetchingNextPage ? (
-                    <Text variant="small" className="text-center leading-5" accessibilityRole="alert">
-                      Could not load more items. Try again.
-                    </Text>
-                  ) : null}
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="rounded-full"
-                    disabled={dirQuery.isFetchingNextPage}
-                    onPress={() => {
-                      haptics.tap();
-                      void dirQuery.fetchNextPage();
-                    }}>
-                    <Text>{dirQuery.isFetchingNextPage ? 'Loading…' : 'Load more items'}</Text>
-                  </Button>
-                  <Text variant="muted" className="text-center">
-                    {`Showing ${visible.length} items. Sorting applies once every item is loaded.`}
+              ) : null}
+            </>
+          }
+          ListFooterComponent={
+            moreEntries && !listLoading && !emptyLabel ? (
+              <View className="items-center gap-2 pt-4">
+                {nextPageFailed && !dirQuery.isFetchingNextPage ? (
+                  <Text variant="small" className="text-center leading-5" accessibilityRole="alert">
+                    Could not load more items. Try again.
                   </Text>
-                </View>
-              ) : !searching && dirCut && !listLoading && !emptyLabel ? (
-                <View className="items-center pt-4">
-                  <Text variant="muted" className="text-center">
-                    {`Showing the first ${visible.length} items`}
-                  </Text>
-                </View>
-              ) : undefined
-            }
-          />
-          <TopFade style={scrollFade.topFadeStyle} />
+                ) : null}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-full"
+                  disabled={dirQuery.isFetchingNextPage}
+                  onPress={() => {
+                    haptics.tap();
+                    void dirQuery.fetchNextPage();
+                  }}>
+                  <Text>{dirQuery.isFetchingNextPage ? 'Loading…' : 'Load more items'}</Text>
+                </Button>
+                <Text variant="muted" className="text-center">
+                  {`Showing ${visible.length} items. Sorting applies once every item is loaded.`}
+                </Text>
+              </View>
+            ) : !searching && dirCut && !listLoading && !emptyLabel ? (
+              <View className="items-center pt-4">
+                <Text variant="muted" className="text-center">
+                  {`Showing the first ${visible.length} items`}
+                </Text>
+              </View>
+            ) : undefined
+          }
+        />
 
-          {/* The project drawer's pinned bar: the version switcher, bottom
-              left, floating over a fade of the page. iOS 26+: Liquid Glass
-              inside the button (`GlassButtons`), so a press lands on the
-              glass; elsewhere the secondary fill. On iOS the bar is
-              `BottomSearchBar`: the switcher is its `leading`, the search
-              circle sits at the right. */}
-          {bottomSearch ? (
-            <BottomSearchBar
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search files"
-              trailing={versionSwitcher}
-              background={pageBackground}
-            />
-          ) : (
-            <PinnedBar controlHeight={BAR_CONTROL_HEIGHT} background={pageBackground} className="px-4">
-              {versionSwitcher}
-            </PinnedBar>
-          )}
-        </View>
-      </PageContent>
+        {/* The project drawer's pinned bar: the version switcher, bottom
+            left, floating over a fade of the page. iOS 26+: Liquid Glass
+            inside the button (`GlassButtons`), so a press lands on the
+            glass; elsewhere the secondary fill. On iOS the bar is
+            `BottomSearchBar`: the switcher is its `leading`, the search
+            circle sits at the right. */}
+        {bottomSearch ? (
+          <BottomSearchBar
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search files"
+            trailing={versionSwitcher}
+            background={pageBackground}
+          />
+        ) : (
+          <PinnedBar controlHeight={BAR_CONTROL_HEIGHT} background={pageBackground} className="px-4">
+            {versionSwitcher}
+          </PinnedBar>
+        )}
+      </View>
 
       {/* View options: Sort · View · Download (the header's sliders button).
           Sort and View apply at once and keep the sheet open; Download

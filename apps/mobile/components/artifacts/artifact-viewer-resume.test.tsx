@@ -25,10 +25,55 @@ const refetch = async () => {
     });
   return { isError: !!error, data: { version: { view_url: url } } };
 };
+const Pass = ({ children }: Props) => React.createElement(React.Fragment, {}, children);
+const panChain = () => {
+  const chain: Record<string, (...args: unknown[]) => unknown> = {};
+  for (const method of ['activeOffsetY', 'failOffsetX', 'onUpdate', 'onEnd', 'onFinalize']) {
+    chain[method] = () => chain;
+  }
+  return chain;
+};
+
 mock.module('react-native', () => ({
   View: host('view'),
   Platform: { OS: 'ios' },
-  BackHandler: {},
+  BackHandler: { addEventListener: () => ({ remove: none }) },
+  Share: { share: async () => {} },
+  StyleSheet: {
+    absoluteFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
+    create: <T,>(styles: T) => styles,
+  },
+  useWindowDimensions: () => ({ width: 393, height: 852 }),
+}));
+mock.module('@rn-primitives/portal', () => ({ Portal: Pass }));
+mock.module('expo-image', () => ({ Image: host('image') }));
+mock.module('expo-linear-gradient', () => ({ LinearGradient: host('gradient') }));
+mock.module('react-native-gesture-handler', () => ({
+  Gesture: { Pan: panChain },
+  GestureDetector: Pass,
+  GestureHandlerRootView: host('gesture-root'),
+}));
+mock.module('react-native-reanimated', () => ({
+  default: { View: host('animated-view') },
+  Easing: {
+    bezier: () => (v: number) => v,
+    out: () => (v: number) => v,
+    quad: (v: number) => v,
+  },
+  useSharedValue: <T,>(initial: T) => ({ value: initial }),
+  useAnimatedStyle: (fn: () => Record<string, unknown>) => fn(),
+  useReducedMotion: () => false,
+  withSpring: <T,>(toValue: T, _config?: unknown, cb?: (finished: boolean) => void) => {
+    cb?.(true);
+    return toValue;
+  },
+  withTiming: <T,>(toValue: T, _config?: unknown, cb?: (finished: boolean) => void) => {
+    cb?.(true);
+    return toValue;
+  },
+}));
+mock.module('react-native-worklets', () => ({
+  scheduleOnRN: (fn: (...args: unknown[]) => void, ...args: unknown[]) => fn(...args),
 }));
 mock.module('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
@@ -44,6 +89,8 @@ mock.module('@kortix/sdk/react', () => ({
     error,
     refetch,
   }),
+  useArtifactFolders: () => ({ data: [] }),
+  useArtifactMutations: () => ({ pin: { mutate: none }, update: { mutate: none }, remove: { mutate: none } }),
 }));
 mock.module('@/components/artifacts/ArtifactActionsSheet', () => ({
   ArtifactActionsSheet: (props: Props) =>
@@ -57,33 +104,66 @@ mock.module('@/components/artifacts/ArtifactWebView', () => ({
     return React.createElement('article', { ...props, 'data-artifact-page': true });
   },
 }));
-mock.module('@/components/kortix/sheet', () => ({
-  KortixBottomSheetModal: React.forwardRef<unknown, { children?: React.ReactNode }>(
-    ({ children }, ref) => {
-      React.useImperativeHandle(ref, () => ({ present: none, dismiss: none }));
-      return React.createElement('sheet', {}, children);
-    }
-  ),
+mock.module('@/components/kortix/confirm-dialog', () => ({
+  useConfirmDialog: () => ({ confirm: none, dialog: null }),
 }));
-mock.module('@/components/kortix/header-button', () => ({ HEADER_ICON_SIZE: 20 }));
+mock.module('@/components/kortix/full-window-overlay', () => ({ FullWindowOverlay: Pass }));
+mock.module('@/components/kortix/header-button', () => ({
+  HEADER_BUTTON_PT: 44,
+  HEADER_BUTTON_SIZE: 'icon-lg',
+  HEADER_ICON_SIZE: 20,
+}));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: none }));
+mock.module('@/components/kortix/liquid-glass', () => ({
+  GlassButtons: Pass,
+  useLiquidGlassAvailable: () => false,
+}));
+mock.module('@/components/kortix/native-menu-button', () => ({
+  NATIVE_MENU_AVAILABLE: false,
+  NativeMenuButton: none,
+}));
+mock.module('@/components/kortix/toast-provider', () => ({
+  useToast: () => ({ error: none, success: none }),
+}));
 mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
-mock.module('@/lib/icons', () => ({ DotsThreeIcon: none }));
-mock.module('@/lib/haptics', () => ({ haptics: { tap: none } }));
+mock.module('@/lib/icons', () => ({
+  CaretLeftIcon: none,
+  DotsThreeIcon: none,
+  ExportIcon: none,
+  XIcon: none,
+}));
+mock.module('@/lib/haptics', () => ({
+  haptics: { tap: none, warning: none, success: none },
+}));
+mock.module('@/lib/logger', () => ({ log: { warn: none } }));
 // The Android download path (#13973): `open-link` loads `expo`, which needs
 // `__DEV__`, a global only the Metro bundle defines.
 mock.module('@/lib/utils/open-link', () => ({ openLink: async () => {} }));
 mock.module('@/lib/utils/resolve-local-url', () => ({ resolveLocalUrl: (url: string) => url }));
 mock.module('@/lib/utils/tone', () => ({ useTone: () => 'light' }));
-mock.module('@/lib/utils/theme', () => ({ THEME: { light: { background: 'white' } } }));
+mock.module('@/lib/utils/theme', () => ({
+  THEME: {
+    light: { background: 'hsl(0 0% 100%)', foreground: 'hsl(0 0% 12.2%)' },
+    dark: { background: 'hsl(0 0% 4.3%)', foreground: 'hsl(0 0% 100%)', primaryForeground: 'hsl(0 0% 3.5%)' },
+  },
+  withAlpha: (color: string, alpha: number) => `${color}/${alpha}`,
+}));
 const { ArtifactViewerSheet } = await import('./ArtifactViewerSheet');
 let tree: ReactTestRenderer | undefined;
 afterEach(async () => {
   await act(async () => tree?.unmount());
   tree = undefined;
-  store.setState({ projectId: null, target: null, userId: null, byUser: {} });
+  store.setState({
+    projectId: null,
+    target: null,
+    userId: null,
+    byUser: {},
+    sourceRect: null,
+    sourceRadius: 0,
+    snapshotUri: null,
+  });
   error = null;
   finishRefetch = undefined;
   url = 'https://api.example.test/v1/artifacts/s/first/';

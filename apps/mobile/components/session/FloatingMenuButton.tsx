@@ -31,13 +31,14 @@
 import * as React from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
 import { GlassGroup, LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { MenuButton } from '@/components/kortix/menu-button';
-import { THEME, withAlpha } from '@/lib/utils/theme';
+import { Text, TextClassContext } from '@/components/ui/text';
+import { withAlpha } from '@/lib/utils/theme';
+import { useThemePalette } from '@/lib/utils/use-theme-palette';
 
 /** Button offset below the safe area. */
 const BUTTON_TOP = 8;
@@ -47,6 +48,9 @@ const BUTTON_SIZE = HEADER_BUTTON_PT;
 const FADE_HEIGHT = 18;
 /** Minimum space between the title and the buttons at each end (Jay, 2026-10-20: was 4pt). */
 const TITLE_GAP = 12;
+/** Crisp floating session title capsule typography (16.5pt / 21pt Semibold, -0.25 tracking). */
+const TITLE_TEXT_CLASS = 'font-roobert-semibold text-[16.5px] leading-[21px] tracking-[-0.25px] text-foreground';
+const TITLE_TEXT_STYLE = { fontSize: 16.5, lineHeight: 21, letterSpacing: -0.25 } as const;
 
 /**
  * Space below the safe-area edge that the header strip takes: 8pt offset +
@@ -67,71 +71,95 @@ interface FloatingMenuButtonProps {
 
 export function FloatingMenuButton({ onPress, fade = false, title, children }: FloatingMenuButtonProps) {
   const insets = useSafeAreaInsets();
-  const { colorScheme } = useColorScheme();
+  const palette = useThemePalette();
   const glassy = useLiquidGlassAvailable();
-  const background = colorScheme === 'dark' ? THEME.dark.background : THEME.light.background;
+  const background = palette.background;
   const fadeHeight = insets.top + FLOATING_MENU_CLEARANCE;
   // The widths of the row's two ends. Seeded at one button each, so the title
   // does not start full width and jump on the first layout.
   const [leading, setLeading] = React.useState(BUTTON_SIZE);
   const [trailing, setTrailing] = React.useState(BUTTON_SIZE);
-  const onLeadingLayout = React.useCallback(
-    (e: LayoutChangeEvent) => setLeading(Math.ceil(e.nativeEvent.layout.width)),
-    []
-  );
-  const onTrailingLayout = React.useCallback(
-    (e: LayoutChangeEvent) => setTrailing(Math.ceil(e.nativeEvent.layout.width)),
-    []
-  );
+  const onLeadingLayout = React.useCallback((e: LayoutChangeEvent) => {
+    const next = Math.ceil(e.nativeEvent.layout.width);
+    setLeading((prev) => (prev === next ? prev : next));
+  }, []);
+  const onTrailingLayout = React.useCallback((e: LayoutChangeEvent) => {
+    const next = Math.ceil(e.nativeEvent.layout.width);
+    setTrailing((prev) => (prev === next ? prev : next));
+  }, []);
   const balance = Math.abs(leading - trailing);
   const balanceSpacer = (
     // Shrinks long before the title does (flexShrink is weighted by basis).
     <View style={{ flexBasis: balance, flexShrink: 1000 }} pointerEvents="none" />
   );
 
-  const statusClearStop = Math.min(0.54, Math.max(0.24, (insets.top - 6) / Math.max(fadeHeight, 1)));
-  const pillTopStop = Math.min(0.72, Math.max(statusClearStop + 0.12, (insets.top + 14) / Math.max(fadeHeight, 1)));
+  const statusClearStop = Math.min(0.54, Math.max(0.24, (insets.top - 4) / Math.max(fadeHeight, 1)));
+  const pillTopStop = Math.min(0.72, Math.max(statusClearStop + 0.12, (insets.top + 16) / Math.max(fadeHeight, 1)));
   const pillBottomStop = Math.min(0.92, Math.max(pillTopStop + 0.14, (insets.top + 48) / Math.max(fadeHeight, 1)));
+  const solidEndStop = Math.min(0.86, Math.max(0.4, (fadeHeight - FADE_HEIGHT) / Math.max(fadeHeight, 1)));
+  const featherMidStop = Math.min(0.95, solidEndStop + (1 - solidEndStop) * 0.45);
+
+  const scrimColors = React.useMemo(
+    () =>
+      glassy
+        ? ([
+            withAlpha(background, 1),
+            withAlpha(background, 0.96),
+            withAlpha(background, 0.68),
+            withAlpha(background, 0.24),
+            withAlpha(background, 0),
+          ] as const)
+        : ([
+            withAlpha(background, 1),
+            withAlpha(background, 0.98),
+            withAlpha(background, 0.52),
+            withAlpha(background, 0),
+          ] as const),
+    [glassy, background],
+  );
+  const scrimLocations = React.useMemo(
+    () =>
+      glassy
+        ? ([0, statusClearStop, pillTopStop, pillBottomStop, 1] as const)
+        : ([0, solidEndStop, featherMidStop, 1] as const),
+    [glassy, statusClearStop, pillTopStop, pillBottomStop, solidEndStop, featherMidStop],
+  );
+
+  const formattedTitle =
+    typeof title === 'string' ? (
+      <Text
+        accessibilityRole="header"
+        numberOfLines={1}
+        className="font-roobert-semibold text-foreground"
+        style={TITLE_TEXT_STYLE}>
+        {title}
+      </Text>
+    ) : title ? (
+      <TextClassContext.Provider value={TITLE_TEXT_CLASS}>{title}</TextClassContext.Provider>
+    ) : null;
+
   const titleNode =
-    title && glassy && fade ? (
+    formattedTitle && glassy && fade ? (
       <LiquidGlass
         radius={HEADER_BUTTON_PT / 2}
         interactive={false}
         style={{
           height: HEADER_BUTTON_PT,
-          paddingHorizontal: 14,
+          paddingHorizontal: 16,
           justifyContent: 'center',
           alignItems: 'center',
         }}>
-        {title}
+        {formattedTitle}
       </LiquidGlass>
     ) : (
-      title
+      formattedTitle
     );
 
   return (
     <>
       {fade ? (
         <View pointerEvents="none" className="absolute inset-x-0 top-0 z-10" style={{ height: fadeHeight }}>
-          <LinearGradient
-            colors={
-              glassy
-                ? [
-                    withAlpha(background, 1),
-                    withAlpha(background, 0.99),
-                    withAlpha(background, 0.56),
-                    withAlpha(background, 0.12),
-                    withAlpha(background, 0),
-                  ]
-                : [withAlpha(background, 1), withAlpha(background, 1), withAlpha(background, 0)]
-            }
-            locations={
-              glassy
-                ? [0, statusClearStop, pillTopStop, pillBottomStop, 1]
-                : [0, (fadeHeight - FADE_HEIGHT) / fadeHeight, 1]
-            }
-            style={StyleSheet.absoluteFill}
-          />
+          <LinearGradient colors={scrimColors} locations={scrimLocations} style={StyleSheet.absoluteFill} />
         </View>
       ) : null}
       <View

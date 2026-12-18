@@ -23,8 +23,11 @@ import {
 } from '@kortix/sdk/react';
 
 import { useConfirmDialog } from '@/components/kortix/confirm-dialog';
-import { PageContent } from '@/components/kortix/page-content';
-import { PageHeader } from '@/components/kortix/page-header';
+import {
+  CollapsibleLargeHeader,
+  CollapsibleLargeTitle,
+  useCollapsibleHeaderScroll,
+} from '@/components/kortix/collapsible-large-header';
 import { PageList } from '@/components/kortix/page-list';
 import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
 import { KortixBottomSheetModal } from '@/components/kortix/sheet';
@@ -156,6 +159,9 @@ export function GoalsPage({ projectId, onOpenMenu, onBack }: GoalsPageProps) {
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
+  const headerScroll = useCollapsibleHeaderScroll();
+  const scrollY = headerScroll?.scrollY;
+  const headerInset = headerScroll?.headerInset;
 
   const goalsFlag = useFeatureFlag(projectId, 'goals');
   const goalsQuery = useWorkspaceGoals(goalsFlag.enabled ? projectId : null);
@@ -274,38 +280,40 @@ export function GoalsPage({ projectId, onOpenMenu, onBack }: GoalsPageProps) {
 
   return (
     <View className="flex-1 bg-background">
-      <PageHeader
+      <CollapsibleLargeHeader
         title="Goals"
+        scrollY={scrollY}
         onBack={onBack}
         onOpenDrawer={onBack ? undefined : onOpenMenu}
       />
 
-      <PageContent>
-        <PageList
-          isLoading={isLoading}
-          errorMessage={errorMessage}
-          onRetry={() => void goalsQuery.refetch()}
-          onRefresh={goalsFlag.enabled ? () => goalsQuery.refetch() : undefined}
-          emptyLabel={emptyLabel}>
-          <View className="gap-6 px-4 pt-1">
-            {activeGoals.length > 0 ? (
-              <SettingsGroup title={closedGoals.length > 0 ? 'Active' : undefined}>
-                {activeGoals.map((goal) => (
-                  <GoalRow key={goal.goalId} goal={goal} onPress={openGoal} />
-                ))}
-              </SettingsGroup>
-            ) : null}
+      <PageList
+        isLoading={isLoading}
+        errorMessage={errorMessage}
+        onRetry={() => void goalsQuery.refetch()}
+        onRefresh={goalsFlag.enabled ? () => goalsQuery.refetch() : undefined}
+        emptyLabel={emptyLabel}
+        scrollY={scrollY}
+        topInset={headerInset}
+        header={<CollapsibleLargeTitle title="Goals" scrollY={scrollY} />}>
+        <View className="gap-6 px-4 pt-1">
+          {activeGoals.length > 0 ? (
+            <SettingsGroup title={closedGoals.length > 0 ? 'Active' : undefined}>
+              {activeGoals.map((goal) => (
+                <GoalRow key={goal.goalId} goal={goal} onPress={openGoal} />
+              ))}
+            </SettingsGroup>
+          ) : null}
 
-            {closedGoals.length > 0 ? (
-              <SettingsGroup title={activeGoals.length > 0 ? 'Completed' : undefined}>
-                {closedGoals.map((goal) => (
-                  <GoalRow key={goal.goalId} goal={goal} onPress={openGoal} />
-                ))}
-              </SettingsGroup>
-            ) : null}
-          </View>
-        </PageList>
-      </PageContent>
+          {closedGoals.length > 0 ? (
+            <SettingsGroup title={activeGoals.length > 0 ? 'Completed' : undefined}>
+              {closedGoals.map((goal) => (
+                <GoalRow key={goal.goalId} goal={goal} onPress={openGoal} />
+              ))}
+            </SettingsGroup>
+          ) : null}
+        </View>
+      </PageList>
 
       <KortixBottomSheetModal
         ref={detailSheetRef}

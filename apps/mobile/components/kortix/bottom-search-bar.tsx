@@ -38,14 +38,24 @@
  * the drawer's opaque fallbacks: a `secondary` circle and field, the solid
  * primary pill.
  *
- * No expand animation: the row swaps in one frame and the keyboard's own
- * motion carries it. Nothing to turn off under Reduce Motion.
+ * Smooth expand/collapse transitions: the collapsed and expanded rows
+ * crossfade (`180ms` in / `130ms` out) with a `220ms` ease-out layout
+ * transition on the container and field slots. All motion skips cleanly under
+ * `useReducedMotion()`.
  *
  * The page pads its list's end by `useBottomSearchInset()`, so the last row
  * clears the bar.
  */
 import * as React from 'react';
 import { Keyboard, Platform, View, type ViewProps } from 'react-native';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  LayoutAnimationConfig,
+  LinearTransition,
+  useReducedMotion,
+} from 'react-native-reanimated';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -70,6 +80,20 @@ export const BOTTOM_SEARCH_BAR_HEIGHT = 44;
 const BAR_RADIUS = BOTTOM_SEARCH_BAR_HEIGHT / 2;
 /** Space between the expanded row and the top of the keyboard. */
 const KEYBOARD_GAP = 10;
+
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const SLOT_IN = FadeIn.duration(180).easing(EASE_OUT);
+const SLOT_OUT = FadeOut.duration(130).easing(EASE_OUT);
+const ROW_TRANSITION = LinearTransition.duration(220).easing(EASE_OUT);
+const ROW_LAYER = {
+  position: 'absolute' as const,
+  left: 0,
+  right: 0,
+  top: 0,
+  bottom: 0,
+  flexDirection: 'row' as const,
+  alignItems: 'center' as const,
+};
 
 const useGlass = () =>
   typeof liquidGlass.useLiquidGlassAvailable === 'function'
@@ -153,12 +177,17 @@ export function BottomSearchBar({
   const isDark = colorScheme === 'dark';
   const insets = useSafeAreaInsets();
   const glassy = useGlass();
+  const reducedMotion = useReducedMotion() ?? false;
   // `open`: the user asked for the field (a tap, the mount focus). Text keeps
   // it expanded after the keyboard closes.
   const [open, setOpen] = React.useState(autoFocusOnMount);
   const expanded = searchEnabled && (open || value.length > 0);
 
   if (!usesBottomSearch()) return null;
+
+  const slotIn = reducedMotion ? undefined : SLOT_IN;
+  const slotOut = reducedMotion ? undefined : SLOT_OUT;
+  const rowLayout = reducedMotion ? undefined : ROW_TRANSITION;
 
   const primaryFill = isDark ? THEME.dark.primary : THEME.light.primary;
   // Translucent primary tint so Apple Liquid Glass refraction survives on the action pill.
@@ -231,33 +260,40 @@ export function BottomSearchBar({
     />
   );
 
-  const fieldRow = (withClose: boolean) => (
-    <BarGlassGroup spacing={8} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      {glassy ? (
-        <LiquidGlass radius={BAR_RADIUS} interactive={false} style={{ flex: 1, flexDirection: 'row' }}>
-          {field}
-        </LiquidGlass>
-      ) : (
-        field
-      )}
-      {withClose ? circle(XIcon, 'Close search', close) : null}
-    </BarGlassGroup>
-  );
+  const showField = expanded || (fieldAtRest && searchEnabled);
+  const showClose = expanded;
 
-  const row = expanded ? (
-    fieldRow(true)
-  ) : fieldAtRest && searchEnabled ? (
-    fieldRow(false)
+  const row = showField ? (
+    <Animated.View key="expanded" entering={slotIn} exiting={slotOut} style={ROW_LAYER}>
+      <BarGlassGroup spacing={8} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Animated.View layout={rowLayout} style={{ flex: 1, flexDirection: 'row' }}>
+          {glassy ? (
+            <LiquidGlass radius={BAR_RADIUS} interactive={false} style={{ flex: 1, flexDirection: 'row' }}>
+              {field}
+            </LiquidGlass>
+          ) : (
+            field
+          )}
+        </Animated.View>
+        {showClose ? (
+          <Animated.View key="close" entering={slotIn} exiting={slotOut} layout={rowLayout}>
+            {circle(XIcon, 'Close search', close)}
+          </Animated.View>
+        ) : null}
+      </BarGlassGroup>
+    </Animated.View>
   ) : (
-    <BarGlassGroup
-      spacing={8}
-      style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-      {searchCircle ?? <View />}
-      <View className="min-w-0 flex-row items-center gap-2" style={{ flexShrink: 1 }}>
-        {trailing}
-        {actionPill}
-      </View>
-    </BarGlassGroup>
+    <Animated.View key="collapsed" entering={slotIn} exiting={slotOut} style={ROW_LAYER}>
+      <BarGlassGroup
+        spacing={8}
+        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        {searchCircle ?? <View />}
+        <View className="min-w-0 flex-row items-center gap-2" style={{ flexShrink: 1 }}>
+          {trailing}
+          {actionPill}
+        </View>
+      </BarGlassGroup>
+    </Animated.View>
   );
 
   const bar = (
@@ -266,8 +302,12 @@ export function BottomSearchBar({
       background={background}
       blur
       dark={isDark}
-      className={expanded || (fieldAtRest && searchEnabled) ? 'gap-2 px-4' : 'justify-between gap-2 px-4'}>
-      {row}
+      className={showField ? 'gap-2 px-4' : 'justify-between gap-2 px-4'}>
+      <LayoutAnimationConfig skipEntering>
+        <Animated.View layout={rowLayout} style={{ flex: 1, height: BOTTOM_SEARCH_BAR_HEIGHT }}>
+          {row}
+        </Animated.View>
+      </LayoutAnimationConfig>
     </PinnedBar>
   );
 
@@ -306,6 +346,7 @@ export function GlassSearchField({
 }) {
   const [focused, setFocused] = React.useState(false);
   const glassy = useGlass();
+  const reducedMotion = useReducedMotion() ?? false;
   if (!usesBottomSearch()) {
     // `SearchPill` is `flex-1` for a row: in the caller's column it would
     // shrink to a sliver under the list (the Android workspace switcher).
@@ -315,6 +356,9 @@ export function GlassSearchField({
       </View>
     );
   }
+  const slotIn = reducedMotion ? undefined : SLOT_IN;
+  const slotOut = reducedMotion ? undefined : SLOT_OUT;
+  const rowLayout = reducedMotion ? undefined : ROW_TRANSITION;
   const field = (
     <SearchPill
       value={value}
@@ -332,30 +376,38 @@ export function GlassSearchField({
     />
   );
   return (
-    <BarGlassGroup spacing={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      {glassy ? (
-        <LiquidGlass radius={BAR_RADIUS} interactive={false} style={{ flex: 1, flexDirection: 'row' }}>
-          {field}
-        </LiquidGlass>
-      ) : (
-        field
-      )}
-      {focused || value.length > 0 ? (
-        <GlassButtons radius={BAR_RADIUS}>
-          <Button
-            variant={glassy ? 'ghost' : 'secondary'}
-            size={HEADER_BUTTON_SIZE}
-            className={glassy ? 'rounded-full shadow-none' : 'rounded-full'}
-            onPress={() => {
-              haptics.tap();
-              onChangeText('');
-              Keyboard.dismiss();
-            }}
-            accessibilityLabel="Close search">
-            <Icon as={XIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
-          </Button>
-        </GlassButtons>
-      ) : null}
-    </BarGlassGroup>
+    <LayoutAnimationConfig skipEntering>
+      <Animated.View layout={rowLayout}>
+        <BarGlassGroup spacing={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Animated.View layout={rowLayout} style={{ flex: 1, flexDirection: 'row' }}>
+            {glassy ? (
+              <LiquidGlass radius={BAR_RADIUS} interactive={false} style={{ flex: 1, flexDirection: 'row' }}>
+                {field}
+              </LiquidGlass>
+            ) : (
+              field
+            )}
+          </Animated.View>
+          {focused || value.length > 0 ? (
+            <Animated.View key="close" entering={slotIn} exiting={slotOut} layout={rowLayout}>
+              <GlassButtons radius={BAR_RADIUS}>
+                <Button
+                  variant={glassy ? 'ghost' : 'secondary'}
+                  size={HEADER_BUTTON_SIZE}
+                  className={glassy ? 'rounded-full shadow-none' : 'rounded-full'}
+                  onPress={() => {
+                    haptics.tap();
+                    onChangeText('');
+                    Keyboard.dismiss();
+                  }}
+                  accessibilityLabel="Close search">
+                  <Icon as={XIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
+                </Button>
+              </GlassButtons>
+            </Animated.View>
+          ) : null}
+        </BarGlassGroup>
+      </Animated.View>
+    </LayoutAnimationConfig>
   );
 }

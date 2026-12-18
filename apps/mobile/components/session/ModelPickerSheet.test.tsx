@@ -21,6 +21,7 @@ const host =
 const hapticCalls: string[] = [];
 
 mock.module('react-native', () => ({
+  Platform: { OS: 'ios' },
   View: host('view'),
   StyleSheet: { create: (s: unknown) => s },
   Pressable: host('pressable'),
@@ -47,8 +48,10 @@ mock.module('react-native-reanimated', () => ({
   useSharedValue: (v: unknown) => ({ value: v }),
   withSpring: (v: unknown) => v,
   withTiming: (v: unknown) => v,
-  runOnJS: (f: unknown) => f,
   Easing: { bezier: () => [] },
+}));
+mock.module('react-native-worklets', () => ({
+  scheduleOnRN: (fn: (...args: unknown[]) => void, ...args: unknown[]) => fn(...args),
 }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('@/lib/haptics', () => ({
@@ -197,6 +200,20 @@ describe('ModelPickerSheet', () => {
       { key: 'mykortix', label: 'My Kortix' },
       { key: 'github-pr-reviewer', label: 'GitHub PR Reviewer' },
       { key: 'chief-of-staff', label: 'Chief of staff' },
+    ]);
+  });
+
+  test('the Agent tab passes optional agent descriptions to PickerSheet rows', async () => {
+    const agents = [
+      { name: 'mykortix', title: 'My Kortix', description: 'General-purpose workspace agent', mode: 'primary' },
+      { name: 'reviewer', title: 'Reviewer', description: null, mode: 'primary' },
+    ] as never;
+    const r = await render({ ...baseProps, agent: { ...baseProps.agent, agents, activeName: 'mykortix' } });
+    r.ref.current?.open();
+    await act(async () => (pickerProps(r).tabs as { onSelect: (i: number) => void }).onSelect(0));
+    expect(pickerProps(r).options).toEqual([
+      { key: 'mykortix', label: 'My Kortix', description: 'General-purpose workspace agent' },
+      { key: 'reviewer', label: 'Reviewer' },
     ]);
   });
 

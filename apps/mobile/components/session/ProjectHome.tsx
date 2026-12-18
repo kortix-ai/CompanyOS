@@ -56,7 +56,7 @@ import {
 } from '@kortix/shared';
 import { useArtifact } from '@kortix/sdk/react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Pressable, View, type TextInputInstance } from 'react-native';
+import { Keyboard, Linking, Pressable, View, type TextInputInstance } from 'react-native';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
@@ -67,6 +67,7 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 
 import { Composer } from '@/components/kortix/composer';
+import { useConfirmDialog } from '@/components/kortix/confirm-dialog';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import type { SheetRef } from '@/components/kortix/sheet';
 import { useToast } from '@/components/kortix/toast-provider';
@@ -76,7 +77,8 @@ import { NeedsYouButton } from '@/components/bots/NeedsYouButton';
 import { ConnectProviderSheet } from '@/components/session/ConnectProviderSheet';
 import { ModelPickerSheet } from '@/components/session/ModelPickerSheet';
 import { ProjectHero } from '@/components/session/ProjectHero';
-import { AttachSheet, type AttachSheetRef } from '@/components/session/AttachSheet';
+import { ComposerAttachMenu } from '@/components/session/ComposerAttachMenu';
+import { useAttachmentPicker } from '@/components/session/useAttachmentPicker';
 import { useComposerAttachments } from '@/components/session/useComposerAttachments';
 import { useRecoverPendingPick } from '@/components/session/useRecoverPendingPick';
 import { usePastedTiles } from '@/components/session/use-pasted-tiles';
@@ -282,7 +284,6 @@ export function ProjectHome({
   const [preparing, setPreparing] = React.useState(false);
   const modelSheetRef = React.useRef<SheetRef>(null);
   const connectSheetRef = React.useRef<SheetRef>(null);
-  const attachSheetRef = React.useRef<AttachSheetRef>(null);
 
   // Agent: web's order (`resolveComposerAgent`): the pick made here, else the
   // project default, else — only when the project declares none — the last
@@ -415,7 +416,6 @@ export function ProjectHome({
   const openConnectSheet = React.useCallback(() => {
     connectSheetRef.current?.open();
   }, []);
-  const openAttachSheet = React.useCallback(() => attachSheetRef.current?.open(), []);
   const openModelSheet = React.useCallback(() => modelSheetRef.current?.open(), []);
   const handleModelSelect = React.useCallback(
     (key: string) => {
@@ -448,6 +448,28 @@ export function ProjectHome({
   // the home composer).
   const [picking, setPicking] = React.useState(false);
   const isSending = sending || preparing || picking;
+  const { confirm: confirmCamera, dialog: cameraDeniedDialog } = useConfirmDialog();
+  const showCameraDenied = React.useCallback(
+    () =>
+      confirmCamera({
+        title: 'Turn on camera access?',
+        description: 'Allow Camera for Kortix in Settings to take a photo.',
+        confirmLabel: 'Open Settings',
+        onConfirm: () => void Linking.openSettings(),
+      }),
+    [confirmCamera],
+  );
+  const openAttachSource = useAttachmentPicker(attachments.add, showCameraDenied, setPicking);
+  const attachControl = React.useMemo(
+    () => (
+      <ComposerAttachMenu
+        onPickSource={openAttachSource}
+        disabled={isSending}
+        accessibilityLabel="Add photos or files"
+      />
+    ),
+    [openAttachSource, isSending],
+  );
   const submitNow = React.useCallback(async (draft: string, pastes: PastedContent[]) => {
     // Every paste tile inline, then the text: what the session's first prompt carries.
     const text = serializePromptWithPastes(draft.trim(), pastes);
@@ -576,7 +598,7 @@ export function ProjectHome({
             sending={isSending}
             attachments={files}
             attachmentUploads={attachments.uploads}
-            onAttach={openAttachSheet}
+            attachControl={attachControl}
             onRemoveAttachment={attachments.remove}
             onPasteFile={attachments.add}
             chip={chip}
@@ -586,7 +608,7 @@ export function ProjectHome({
         </Reanimated.View>
       </View>
 
-      <AttachSheet ref={attachSheetRef} onPick={attachments.add} onPreparingChange={setPicking} />
+      {cameraDeniedDialog}
 
       <ModelPickerSheet
         ref={modelSheetRef}
@@ -632,7 +654,7 @@ function HomeComposer({
   sending: boolean;
   attachments: AttachedFile[];
   attachmentUploads: React.ComponentProps<typeof Composer>['attachmentUploads'];
-  onAttach: () => void;
+  attachControl: React.ReactNode;
   onRemoveAttachment: (index: number) => void;
   chip: React.ComponentProps<typeof Composer>['chip'];
   onChipPress: () => void;

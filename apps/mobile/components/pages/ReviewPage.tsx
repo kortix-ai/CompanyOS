@@ -27,6 +27,7 @@
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import * as React from 'react';
 import { RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native';
+import { createAnimatedComponent, type AnimatedScrollViewProps } from 'react-native-reanimated';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useQueryClient } from '@tanstack/react-query';
@@ -45,6 +46,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageContent } from '@/components/kortix/page-content';
 import { PageHeader } from '@/components/kortix/page-header';
+import {
+  CollapsibleLargeHeader,
+  CollapsibleLargeTitle,
+  useCollapsibleHeaderScroll,
+} from '@/components/kortix/collapsible-large-header';
 import { FloatingTabCapsule, type FloatingTabItem } from '@/components/navigation/FloatingTabBar';
 import { FLOATING_BAR_HEIGHT } from '@/components/navigation/tab-bar-layout';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
@@ -116,6 +122,12 @@ const EMPTY_TITLE: Record<ReviewSegment, string> = {
   waiting: 'Nothing is waiting',
   done: 'Nothing reviewed yet',
 };
+
+const AnimatedReviewScrollView = (
+  typeof createAnimatedComponent === 'function'
+    ? createAnimatedComponent(ScrollView) ?? ScrollView
+    : ScrollView
+) as unknown as React.ComponentType<AnimatedScrollViewProps>;
 
 const ReviewListRow = React.memo(function ReviewListRow({
   item,
@@ -311,140 +323,207 @@ export function ReviewPage({
     [segment],
   );
 
-  const scrollContentStyle = React.useMemo(() => ({ paddingBottom: contentInset }), [contentInset]);
+  const headerScroll = useCollapsibleHeaderScroll();
+  const scrollY = headerScroll?.scrollY;
+  const headerOnScroll = headerScroll?.onScroll;
+  const headerInset = headerScroll?.headerInset ?? 0;
+  const useCollapsible = Boolean(onOpenDrawer);
+  const pageTitle = page.label || 'Review';
+
+  React.useEffect(() => {
+    if (scrollY) scrollY.value = 0;
+  }, [cards, segment, scrollY]);
+
+  const scrollContentStyle = React.useMemo(
+    () => ({ paddingTop: useCollapsible ? headerInset : 0, paddingBottom: contentInset }),
+    [useCollapsible, headerInset, contentInset],
+  );
   const refreshControl = React.useMemo(
-    () => <RefreshControl refreshing={pulling} onRefresh={handlePull} />,
-    [pulling, handlePull],
+    () => (
+      <RefreshControl
+        refreshing={pulling}
+        onRefresh={handlePull}
+        progressViewOffset={useCollapsible ? headerInset : 0}
+      />
+    ),
+    [pulling, handlePull, useCollapsible, headerInset],
+  );
+
+  const headerRightActions = (
+    <>
+      {deckEnabled && segment === 'needs_you' ? (
+        <Button
+          variant="ghost"
+          size={HEADER_BUTTON_SIZE}
+          className="rounded-full"
+          onPress={() => {
+            haptics.selection();
+            setView(cards ? 'list' : 'cards');
+          }}
+          accessibilityLabel={cards ? 'Show as list' : 'Show as cards'}>
+          <Icon as={cards ? ListIcon : CardsThreeIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
+        </Button>
+      ) : null}
+      <Button
+        variant="ghost"
+        size={HEADER_BUTTON_SIZE}
+        className="rounded-full"
+        onPress={handleOpenVersions}
+        accessibilityLabel="Versions"
+        accessibilityHint="Opens the workspace's versions">
+        <Icon as={ClockCounterClockwiseIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
+      </Button>
+    </>
+  );
+
+  const listBody = isLoading ? (
+    <View className="gap-3 px-4 pt-3">
+      <Skeleton className="h-14 w-full rounded-2xl" />
+      <Skeleton className="h-14 w-full rounded-2xl" />
+      <Skeleton className="h-14 w-full rounded-2xl" />
+    </View>
+  ) : isError && !data ? (
+    <View className="items-center gap-4 px-6 pt-16">
+      <Text variant="muted" className="text-center">
+        {(error as Error)?.message ?? 'The review items did not load'}
+      </Text>
+      <Button variant="secondary" size="lg" className="rounded-full" onPress={() => void refetch()}>
+        <Text>Try again</Text>
+      </Button>
+    </View>
+  ) : visible.length === 0 && !hasNextPage ? (
+    <View className="items-center px-6 pt-16">
+      <Text variant="muted">{EMPTY_TITLE[segment]}</Text>
+    </View>
+  ) : (
+    // Settings rows in a group (Jay, 2026-09-23): the app's list, as on
+    // Agents, Skills and Schedules — not `ListRow`.
+    <View className="px-4 pt-1">
+      {visible.length > 0 ? (
+        <SettingsGroup>
+          {visible.map((item) => (
+            <ReviewListRow key={item.id} item={item} toneColor={toneColor} onOpen={openItem} />
+          ))}
+        </SettingsGroup>
+      ) : null}
+      {hasNextPage ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="mt-3 self-center rounded-full"
+          disabled={isFetchingNextPage}
+          onPress={() => void fetchNextPage()}>
+          <Text>{t('common.loadMore')}</Text>
+        </Button>
+      ) : null}
+    </View>
+  );
+
+  const deckView = (
+    <ReviewSwipeDeck
+      projectId={projectId}
+      items={visible}
+      allows={(item, verdict) => reviewVerdictAllowed(item, verdict, cans)}
+      onDecide={sendVerdict}
+      onOpen={(item) => openItem(item.id)}
+      onConfirmMerge={(item) => {
+        haptics.tap();
+        setSelectedId(item.id);
+        sheetRef.current?.confirmMerge(item);
+      }}
+      onSendBack={(item) => {
+        haptics.tap();
+        setSelectedId(item.id);
+        sheetRef.current?.openSendBack();
+      }}
+      // Keeps the swipe deck above the pinned segment bar.
+      bottomInset={contentInset}
+      onShowDone={() => {
+        // Off Needs you the page is the list, with its segment bar.
+        haptics.selection();
+        setSegment('done');
+      }}
+    />
+  );
+
+  const pinnedSegments = (
+    /* Pinned bottom bar: the floating capsule, over a fade of
+       the page — accessible in both list and card modes. */
+    <PinnedBar controlHeight={FLOATING_BAR_HEIGHT} background={pageBackground} className="justify-center px-4">
+      <FloatingTabCapsule
+        glass
+        items={SEGMENT_TABS}
+        activeIndex={REVIEW_SEGMENTS.findIndex(({ key }) => key === segment)}
+        onSelect={handleSelectSegment}
+      />
+    </PinnedBar>
   );
 
   return (
     <View className="flex-1 bg-background">
-      <PageHeader
-        title={page.label}
-        onOpenDrawer={onOpenDrawer}
-        onAdd={canOpenChange ? handleOpenAdd : undefined}
-        addLabel="Open a change request"
-        rightActions={
-          <>
-          {deckEnabled && segment === 'needs_you' ? (
-            <Button
-              variant="ghost"
-              size={HEADER_BUTTON_SIZE}
-              className="rounded-full"
-              onPress={() => {
-                haptics.selection();
-                setView(cards ? 'list' : 'cards');
-              }}
-              accessibilityLabel={cards ? 'Show as list' : 'Show as cards'}>
-              <Icon as={cards ? ListIcon : CardsThreeIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
-            </Button>
-          ) : null}
-          <Button
-            variant="ghost"
-            size={HEADER_BUTTON_SIZE}
-            className="rounded-full"
-            onPress={handleOpenVersions}
-            accessibilityLabel="Versions"
-            accessibilityHint="Opens the workspace's versions">
-            <Icon as={ClockCounterClockwiseIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
-          </Button>
-          </>
-        }
-      />
-
-      {/* Above the header (zIndex 1) while cards show: a card dragged up and
-          tilted draws over it instead of being cut by it. */}
-      <PageContent style={cards ? { zIndex: 2 } : undefined}>
-        <View className="flex-1">
-          {cards && !isLoading && !(isError && !data) ? (
-            <ReviewSwipeDeck
-              projectId={projectId}
-              items={visible}
-              allows={(item, verdict) => reviewVerdictAllowed(item, verdict, cans)}
-              onDecide={sendVerdict}
-              onOpen={(item) => openItem(item.id)}
-              onConfirmMerge={(item) => {
-                haptics.tap();
-                setSelectedId(item.id);
-                sheetRef.current?.confirmMerge(item);
-              }}
-              onSendBack={(item) => {
-                haptics.tap();
-                setSelectedId(item.id);
-                sheetRef.current?.openSendBack();
-              }}
-              // Keeps the swipe deck above the pinned segment bar.
-              bottomInset={contentInset}
-              onShowDone={() => {
-                // Off Needs you the page is the list, with its segment bar.
-                haptics.selection();
-                setSegment('done');
-              }}
-            />
-          ) : (
-          <ScrollView
-            className="flex-1"
-            contentContainerStyle={scrollContentStyle}
-            showsVerticalScrollIndicator={false}
-            refreshControl={refreshControl}>
-            {/* A failed background refetch keeps the list: the error shows only with no data. */}
-            {isLoading ? (
-              <View className="gap-3 px-4 pt-3">
-                <Skeleton className="h-14 w-full rounded-2xl" />
-                <Skeleton className="h-14 w-full rounded-2xl" />
-                <Skeleton className="h-14 w-full rounded-2xl" />
-              </View>
-            ) : isError && !data ? (
-              <View className="items-center gap-4 px-6 pt-16">
-                <Text variant="muted" className="text-center">
-                  {(error as Error)?.message ?? 'The review items did not load'}
-                </Text>
-                <Button variant="secondary" size="lg" className="rounded-full" onPress={() => void refetch()}>
-                  <Text>Try again</Text>
-                </Button>
-              </View>
-            ) : visible.length === 0 && !hasNextPage ? (
-              <View className="items-center px-6 pt-16">
-                <Text variant="muted">{EMPTY_TITLE[segment]}</Text>
+      {useCollapsible ? (
+        <>
+          <CollapsibleLargeHeader
+            title={pageTitle}
+            scrollY={scrollY}
+            onOpenDrawer={onOpenDrawer}
+            onAdd={canOpenChange ? handleOpenAdd : undefined}
+            addLabel="Open a change request"
+            rightActions={headerRightActions}
+          />
+          <View className="flex-1">
+            {cards && !isLoading && !(isError && !data) ? (
+              <View className="flex-1" style={{ paddingTop: headerInset }}>
+                <CollapsibleLargeTitle title={pageTitle} scrollY={scrollY} />
+                {deckView}
               </View>
             ) : (
-              // Settings rows in a group (Jay, 2026-09-23): the app's list, as on
-              // Agents, Skills and Schedules — not `ListRow`.
-              <View className="px-4 pt-1">
-                {visible.length > 0 ? (
-                  <SettingsGroup>
-                    {visible.map((item) => (
-                      <ReviewListRow key={item.id} item={item} toneColor={toneColor} onOpen={openItem} />
-                    ))}
-                  </SettingsGroup>
-                ) : null}
-                {hasNextPage ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="mt-3 self-center rounded-full"
-                    disabled={isFetchingNextPage}
-                    onPress={() => void fetchNextPage()}>
-                    <Text>{t('common.loadMore')}</Text>
-                  </Button>
-                ) : null}
-              </View>
+              <AnimatedReviewScrollView
+                className="flex-1"
+                onScroll={headerOnScroll}
+                scrollEventThrottle={16}
+                contentContainerStyle={scrollContentStyle}
+                showsVerticalScrollIndicator={false}
+                refreshControl={refreshControl}>
+                <CollapsibleLargeTitle title={pageTitle} scrollY={scrollY} />
+                {/* A failed background refetch keeps the list: the error shows only with no data. */}
+                {listBody}
+              </AnimatedReviewScrollView>
             )}
-          </ScrollView>
-          )}
+            {pinnedSegments}
+          </View>
+        </>
+      ) : (
+        <>
+          <PageHeader
+            title={page.label}
+            onOpenDrawer={onOpenDrawer}
+            onAdd={canOpenChange ? handleOpenAdd : undefined}
+            addLabel="Open a change request"
+            rightActions={headerRightActions}
+          />
 
-          {/* Pinned bottom bar: the floating capsule, over a fade of
-              the page — accessible in both list and card modes. */}
-          <PinnedBar controlHeight={FLOATING_BAR_HEIGHT} background={pageBackground} className="justify-center px-4">
-            <FloatingTabCapsule
-              glass
-              items={SEGMENT_TABS}
-              activeIndex={REVIEW_SEGMENTS.findIndex(({ key }) => key === segment)}
-              onSelect={handleSelectSegment}
-            />
-          </PinnedBar>
-        </View>
-      </PageContent>
+          {/* Above the header (zIndex 1) while cards show: a card dragged up and
+              tilted draws over it instead of being cut by it. */}
+          <PageContent style={cards ? { zIndex: 2 } : undefined}>
+            <View className="flex-1">
+              {cards && !isLoading && !(isError && !data) ? (
+                deckView
+              ) : (
+                <ScrollView
+                  className="flex-1"
+                  contentContainerStyle={scrollContentStyle}
+                  showsVerticalScrollIndicator={false}
+                  refreshControl={refreshControl}>
+                  {/* A failed background refetch keeps the list: the error shows only with no data. */}
+                  {listBody}
+                </ScrollView>
+              )}
+              {pinnedSegments}
+            </View>
+          </PageContent>
+        </>
+      )}
 
       {/* Open a change request. The new request is a review item. */}
       <KortixBottomSheetModal

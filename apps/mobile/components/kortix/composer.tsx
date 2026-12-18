@@ -171,7 +171,9 @@ interface ComposerProps {
   /** In the control row after the chip: the thread's AutoContinue state. */
   accessory?: React.ReactNode;
   attachments?: AttachedFile[];
-  /** Shows the add button. */
+  /** Custom leading attach control (e.g. `ComposerAttachMenu`). Replaces the plain `+` button when provided. */
+  attachControl?: React.ReactNode;
+  /** Shows the plain add button when `attachControl` is omitted. */
   onAttach?: () => void;
   /** Spoken name of the add button when it opens more than the file chooser. */
   attachLabel?: string;
@@ -213,6 +215,7 @@ export const Composer = React.memo(function Composer({
   header,
   accessory,
   attachments = EMPTY_ATTACHMENTS,
+  attachControl,
   onAttach,
   attachLabel = 'Add photos or files',
   allowEmptySend = false,
@@ -396,7 +399,9 @@ export const Composer = React.memo(function Composer({
                 exiting={ROW_OUT}
                 style={ROW_LAYER}
                 className="flex-row items-center gap-2">
-                {onAttach ? (
+                {attachControl !== undefined ? (
+                  attachControl
+                ) : onAttach ? (
                   <ControlButton
                     variant={glass ? 'ghost' : 'secondary'}
                     className={glass ? GLASS_SECONDARY_FILL : undefined}

@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, expect, jest, mock, test } from 'bun:
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, __DEV__: false });
 
 interface Props {
   children?: React.ReactNode;
@@ -40,9 +40,52 @@ let folders: Array<{ folder_id: string; name: string }> = [];
 const platform = { OS: 'ios' };
 mock.module('react-native', () => ({
   View: host('view'),
+  ScrollView: host('scrollview'),
+  Pressable: host('pressable'),
+  Share: { share: async () => ({ action: 'sharedAction' }) },
   Platform: platform,
   BackHandler: { addEventListener: () => ({ remove: noop }) },
-  StyleSheet: { absoluteFill: { position: 'absolute' } },
+  StyleSheet: {
+    absoluteFill: { position: 'absolute' },
+    hairlineWidth: 0.5,
+    create: <T,>(styles: T) => styles,
+  },
+}));
+mock.module('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: async () => null,
+    setItem: async () => {},
+  },
+}));
+mock.module('react-native-reanimated', () => ({
+  default: { View: host('animated-view') },
+  Easing: { bezier: () => () => 1 },
+  useAnimatedStyle: () => ({}),
+  useReducedMotion: () => false,
+  useSharedValue: (v: number) => ({ value: v }),
+  withTiming: (v: number) => v,
+}));
+mock.module('@/modules/kortix-context-menu', () => ({
+  NativeContextMenu: null,
+}));
+mock.module('@/components/kortix/collapsible-large-header', () => ({
+  CollapsibleLargeHeader: Empty,
+  CollapsibleLargeTitle: Empty,
+  useCollapsibleHeaderScroll: () => ({
+    scrollY: { value: 0 },
+    onScroll: noop,
+    headerInset: 0,
+  }),
+}));
+mock.module('@/components/kortix/confirm-dialog', () => ({
+  useConfirmDialog: () => ({ confirm: noop, dialog: null }),
+}));
+mock.module('@/components/kortix/native-menu-button', () => ({
+  NATIVE_MENU_AVAILABLE: false,
+  NativeMenuButton: Empty,
+}));
+mock.module('@/components/kortix/pressable-surface', () => ({
+  PressableSurface: host('pressable-surface'),
 }));
 mock.module('react-native-webview', () => ({
   WebView: (props: Props) => React.createElement('webview', { ...props, testID: 'frame' }),
@@ -70,6 +113,10 @@ mock.module('@tanstack/react-query', () => ({
 mock.module('@kortix/sdk/react', () => ({
   useFeatureFlag: () => ({ enabled: true, isLoading: false }),
   useArtifactFolders: () => ({ data: [], isSuccess: true }),
+  useArtifactMutations: () => ({
+    updateArtifact: { mutateAsync: async () => {} },
+    unshareArtifact: { mutateAsync: async () => {} },
+  }),
   useArtifacts: () => ({
     data: artifacts,
     isPending: false,
@@ -152,14 +199,21 @@ mock.module('@/components/ui/text', () => ({ Text: Pass }));
 const icon = (name: string) => Object.assign(() => null, { glyph: name });
 mock.module('@/lib/icons', () => ({
   AppWindowIcon: icon('app'),
+  ArrowUpRightIcon: icon('external'),
   BooksIcon: icon('books'),
   BrowserIcon: icon('page'),
   CaretDownIcon: icon('caret'),
+  CaretRightIcon: icon('caret-right'),
+  CaretUpDownIcon: icon('sort'),
   DotsThreeIcon: icon('dots'),
   FilePdfIcon: icon('pdf'),
   FileTextIcon: icon('doc'),
   HashIcon: icon('canvas'),
+  ListBulletsIcon: icon('list'),
+  ListIcon: icon('list'),
   PresentationChartIcon: icon('slides'),
+  PushPinIcon: icon('pin'),
+  SquaresFourIcon: icon('grid'),
   TableIcon: icon('sheet'),
   XIcon: icon('x'),
 }));
@@ -173,7 +227,27 @@ mock.module('@/lib/utils/open-link', () => ({ openLink: async () => {} }));
 mock.module('@/lib/ui/use-debounced-value', () => ({
   useDebouncedValue: (value: string) => value,
 }));
-mock.module('@/lib/utils/theme', () => ({ THEME: { light: { background: 'white' } } }));
+mock.module('@/lib/utils/theme', () => ({
+  THEME: {
+    light: {
+      background: 'hsl(0 0% 100%)',
+      foreground: 'hsl(0 0% 12%)',
+      border: 'hsl(0 0% 86%)',
+      card: 'hsl(0 0% 96%)',
+      popover: 'hsl(0 0% 100%)',
+      hover: 'hsla(0, 0%, 0%, 0.045)',
+    },
+    dark: {
+      background: 'hsl(0 0% 5%)',
+      foreground: 'hsl(0 0% 98%)',
+      border: 'hsl(0 0% 18%)',
+      card: 'hsl(0 0% 9%)',
+      popover: 'hsl(0 0% 9%)',
+      hover: 'hsla(0, 0%, 100%, 0.06)',
+    },
+  },
+  withAlpha: (c: string, a: number) => `${c}/${a}`,
+}));
 mock.module('@/lib/utils/tone', () => ({ useTone: () => 'light' }));
 mock.module('@/lib/utils/resolve-local-url', () => ({ resolveLocalUrl: (url: string) => url }));
 mock.module('@/stores/artifact-chat-store', () => ({
@@ -227,7 +301,12 @@ async function onScreen(...keys: string[]) {
   await act(async () => viewable?.({ viewableItems: keys.map((key) => ({ key })) }));
 }
 const row = (label: string) =>
-  tree.root.find((node) => node.props.testID === 'row' && node.props.label === label);
+  tree.root.find(
+    (node) =>
+      node.props.testID === 'library-item' &&
+      typeof node.props.accessibilityLabel === 'string' &&
+      node.props.accessibilityLabel.startsWith(`${label},`)
+  );
 const tile = (label: string) =>
   row(label).find((node) => node.props.testID === 'library-thumbnail');
 const frame = (label: string): ReactTestInstance | undefined =>
@@ -245,14 +324,16 @@ async function post(label: string, data: string) {
   await act(async () => frame(label)?.props.onMessage({ nativeEvent: { data } }));
 }
 
-test('every row leads with a fixed tile holding its kind glyph, and off-screen rows load nothing', async () => {
+test('every card leads with a 16:9 preview well holding its kind glyph, and off-screen items load nothing', async () => {
   artifacts.push({ ...view('canvas-1', 'Planning canvas'), type: 'canvas' });
   await mount();
   const glyphs = ['index.md', 'index.html', 'report.pdf', 'Planning canvas', 'Synthetic app'].map((label) =>
     glyph(tile(label))
   );
   expect(glyphs).toEqual(['doc', 'page', 'pdf', 'canvas', 'app']);
-  expect(tile('index.md').props.style).toEqual({ width: 56, aspectRatio: 1.6 });
+  const tileStyle = tile('index.md').props.style;
+  const flatTileStyle = Array.isArray(tileStyle) ? Object.assign({}, ...tileStyle.filter(Boolean)) : tileStyle;
+  expect(flatTileStyle.aspectRatio).toBeCloseTo(16 / 9, 2);
   expect(tree.root.findAll((node) => node.props.testID === 'frame')).toHaveLength(0);
 });
 
@@ -408,14 +489,20 @@ test('a level with child folders and no loose items lists the folders, not an em
   expect(listEmptyLabel).toBe('library.empty');
 });
 
-test('an App row says when it cannot open, and opens in a browser', async () => {
+test('an App card says when it cannot open, and opens in a browser', async () => {
   apps = [
     { ...apps[0], app_id: 'app-denied', name: 'Locked app', viewer_can_access: false },
     { ...apps[0], app_id: 'app-off', name: 'Stopped app', desired_state: 'stopped', hosting_type: 'container' },
     apps[0],
   ];
   await mount();
-  expect([row('Locked app').props.value, row('Locked app').props.disabled]).toEqual(['No access', true]);
-  expect(row('Stopped app').props.value).toBe('Suspended');
-  expect([row('Synthetic app').props.value, row('Synthetic app').props.external]).toEqual(['1h', true]);
+  expect([row('Locked app').props.accessibilityLabel, row('Locked app').props.disabled]).toEqual([
+    expect.stringContaining('No access'),
+    true,
+  ]);
+  expect(row('Stopped app').props.accessibilityLabel).toContain('Suspended');
+  expect(row('Synthetic app').props.accessibilityLabel).toContain('1h');
+  expect(
+    row('Synthetic app').findAll((n) => n.props.glyph === 'external').length
+  ).toBe(1);
 });

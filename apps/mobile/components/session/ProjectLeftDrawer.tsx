@@ -122,7 +122,7 @@ import { PixelDeadFlower } from '@/components/kortix/PixelDeadFlower';
 import { DrawerSessionNode, NESTED_SESSION_INDENT, useSessionStarterOf } from './DrawerSessionRows';
 import { SubsessionTreeMemory } from '@/components/session/SessionSubsessionTree';
 import { CountBadge } from '@/components/kortix/count-badge';
-import { GlassButtons, GlassGroup, LIQUID_GLASS_AVAILABLE, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
+import { GlassButtons, GlassGroup, LIQUID_GLASS_AVAILABLE, LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
 import { NavPill, SwitcherRow } from './DrawerNavRows';
 import { SessionChildren, type SessionChildrenProps } from '@/components/session/SessionTreeParts';
@@ -163,8 +163,10 @@ import type { SessionNeedsYou } from '@/lib/session/needs-you';
 import { BUTTON_LABEL_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 
-/** `Button size="lg"` height: the New session pill and the avatar match it. */
+/** `Button size="lg"` height: the bottom bar's avatar, search pill and new-session circle match it. */
 const BAR_CONTROL_HEIGHT = 44;
+/** Fixed capsule radius for the 44pt bottom bar controls (skips onLayout radius flash). */
+const BAR_RADIUS = BAR_CONTROL_HEIGHT / 2;
 /** The drawer's bottom bar sits this far above the home indicator (the shared bar's 16, plus 8). */
 const DRAWER_BAR_BOTTOM_GAP = 24;
 /** Extra room between the list's last row and the bottom bar. */
@@ -208,8 +210,18 @@ const BOTTOM_BAR_GROUP_STYLE = {
   flex: 1,
   flexDirection: 'row',
   alignItems: 'center',
-  justifyContent: 'space-between',
+  gap: 10,
 } as const;
+const SECTION_HEADER_TEXT_STYLE = { fontSize: 13, lineHeight: 18, letterSpacing: -0.05 } as const;
+const SEARCH_PILL_GLASS_STYLE = {
+  flex: 1,
+  height: BAR_CONTROL_HEIGHT,
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 8,
+  paddingHorizontal: 14,
+} as const;
+const SEARCH_PILL_LABEL_STYLE = { fontSize: 15, lineHeight: 20, letterSpacing: -0.1 } as const;
 
 /**
  * The empty session list's art. The petal loop runs only while the drawer is
@@ -259,19 +271,23 @@ const DrawerSectionHeaderCell = React.memo(function DrawerSectionHeaderCell({
 }) {
   const handlePress = useCallback(() => onToggle(section, !open), [onToggle, section, open]);
   return (
-    <Pressable
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityLabel={`${title}, ${open ? 'collapse' : 'expand'}`}
-      accessibilityState={{ expanded: open }}
-      // The 36pt row reaches the 44pt target without a layout change.
-      hitSlop={SECTION_HEADER_HIT_SLOP}
-      className={`flex-row items-center gap-1 ${ROW_COLUMN} pb-1 pt-3`}>
-      <Text variant="muted" className="pl-4">
-        {title}
-      </Text>
-      <Icon as={open ? CaretDownIcon : CaretRightIcon} size={12} className="text-muted-foreground" />
-    </Pressable>
+    <View className={ROW_COLUMN}>
+      <Pressable
+        onPress={handlePress}
+        accessibilityRole="button"
+        accessibilityLabel={`${title}, ${open ? 'collapse' : 'expand'}`}
+        accessibilityState={{ expanded: open }}
+        hitSlop={SECTION_HEADER_HIT_SLOP}
+        className="flex-row items-center justify-between px-4 pt-5 pb-1.5">
+        <Text
+          className="font-roobert-medium text-muted-foreground"
+          style={SECTION_HEADER_TEXT_STYLE}
+          numberOfLines={1}>
+          {title}
+        </Text>
+        <Icon as={open ? CaretDownIcon : CaretRightIcon} size={13} className="text-muted-foreground" />
+      </Pressable>
+    </View>
   );
 });
 
@@ -362,6 +378,8 @@ export interface ProjectLeftDrawerProps {
   needsYouBySession?: ReadonlyMap<string, SessionNeedsYou>;
   /** The Bot whose chat is on screen (`kortix_bot`): its row is highlighted. */
   activeBotId?: string | null;
+  /** Top-level drawer destination currently on screen (`files`, `library`, `review`, `goals`). */
+  activeNavKey?: 'files' | 'library' | 'review' | 'goals' | null;
   /** A Bot row (`kortix_bot`): open the viewer's chat with that Bot. */
   onOpenBot?: (bot: Bot) => void;
   /** A Bot's ask in another session (`kortix_bot`): open the session that answers it, by its id. */
@@ -426,6 +444,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   reviewNeedsYouCount = 0,
   needsYouBySession = EMPTY_NEEDS_YOU,
   activeBotId = null,
+  activeNavKey = null,
   onOpenBot,
   onOpenSessionById,
   onNewSession,
@@ -1075,15 +1094,17 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     () => (
       <View>
         <View className={ROW_COLUMN}>
-          <NavPill icon={MagnifyingGlassIcon} label="Search" onPress={goToSearch} />
-          <NavPill icon={FoldersIcon} label="Files" onPress={goToFiles} />
-          {showLibrary ? <NavPill icon={BooksRegularIcon} label={t('library.title')} onPress={goToArtifacts} /> : null}
+          <NavPill icon={FoldersIcon} label="Files" onPress={goToFiles} active={activeNavKey === 'files'} />
+          {showLibrary ? (
+            <NavPill icon={BooksRegularIcon} label={t('library.title')} onPress={goToArtifacts} active={activeNavKey === 'library'} />
+          ) : null}
           {showReview ? (
             <NavPill
               icon={GitPullRequestIcon}
               label="Review"
               accessibilityLabel={reviewNeedsYouCount > 0 ? `Review, ${reviewNeedsYouCount} pending` : 'Review'}
               onPress={goToReview}
+              active={activeNavKey === 'review'}
               trailing={<CountBadge count={reviewNeedsYouCount} tone="waiting" />}
             />
           ) : null}
@@ -1092,6 +1113,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               icon={CheckCircleIcon}
               label="Goals"
               onPress={goToGoals}
+              active={activeNavKey === 'goals'}
             />
           ) : null}
         </View>
@@ -1113,11 +1135,14 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               accessibilityLabel={`Needs you, ${needsYouOpen ? 'collapse' : 'expand'}`}
               accessibilityState={{ expanded: needsYouOpen }}
               hitSlop={SECTION_HEADER_HIT_SLOP}
-              className="flex-row items-center gap-1 pb-1 pt-3">
-              <Text variant="muted" className="pl-4">
+              className="flex-row items-center justify-between px-4 pt-5 pb-1.5">
+              <Text
+                className="font-roobert-medium text-muted-foreground"
+                style={SECTION_HEADER_TEXT_STYLE}
+                numberOfLines={1}>
                 Needs you
               </Text>
-              <Icon as={needsYouOpen ? CaretDownIcon : CaretRightIcon} size={12} className="text-muted-foreground" />
+              <Icon as={needsYouOpen ? CaretDownIcon : CaretRightIcon} size={13} className="text-muted-foreground" />
             </Pressable>
             {needsYouOpen ? needsYouSessions.map((session) => {
               // A parent here leaves its section, so its sub-agents list
@@ -1157,7 +1182,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     [
       onNeedsYouGroupLayout,
       onNeedsYouRowLayout,
-      goToSearch,
       goToFiles,
       goToArtifacts,
       t,
@@ -1172,6 +1196,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       needsYouOpen,
       needsYouIds,
       activeBotId,
+      activeNavKey,
       handleOpenBot,
       handleOpenSessionById,
       onOpenBot,
@@ -1436,18 +1461,17 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
         </Animated.View>
       </View>
 
-      {/* Avatar left, New session right (Jay, 2026-09-23), over the drawer
-          surface's fade. On iOS 26 both share a `GlassGroup` (`GlassContainer`)
-          with no blur backdrop underneath so list rows refract cleanly. */}
+      {/* Claude iOS 3-part floating bottom bar: Avatar · Search pill · New session,
+          sharing one `GlassGroup` (`GlassContainer`) over the drawer surface's fade. */}
       <PinnedBar
         controlHeight={BAR_CONTROL_HEIGHT}
         background={chrome}
-        blur={!glassy}
+        blur
         dark={isDark}
         bottomGap={DRAWER_BAR_BOTTOM_GAP}
-        className="justify-between px-5">
-        <GlassGroup spacing={12} style={BOTTOM_BAR_GROUP_STYLE}>
-          <GlassButtons>
+        className="px-4">
+        <GlassGroup spacing={10} style={BOTTOM_BAR_GROUP_STYLE}>
+          <GlassButtons radius={BAR_RADIUS}>
             <Button
               variant="ghost"
               size="icon-lg"
@@ -1468,16 +1492,35 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               </View>
             </Button>
           </GlassButtons>
-          <GlassButtons tintColor={primaryTint}>
+          <Pressable
+            onPress={goToSearch}
+            accessibilityRole="button"
+            accessibilityLabel="Search"
+            className={
+              glassy
+                ? 'h-11 flex-1 rounded-full'
+                : 'h-11 flex-1 flex-row items-center gap-2 rounded-full bg-sidebar-accent px-3.5 active:opacity-80'
+            }>
+            <LiquidGlass radius={BAR_RADIUS} interactive style={SEARCH_PILL_GLASS_STYLE}>
+              <Icon as={MagnifyingGlassIcon} size={17} className="text-muted-foreground" />
+              <Text
+                className="flex-1 font-roobert text-muted-foreground"
+                style={SEARCH_PILL_LABEL_STYLE}
+                numberOfLines={1}
+                maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.lg}>
+                Search
+              </Text>
+            </LiquidGlass>
+          </Pressable>
+          <GlassButtons tintColor={primaryTint} radius={BAR_RADIUS}>
             <Button
-              size="lg"
+              size="icon-lg"
               variant="default"
               // On glass the translucent tint is the fill: strip solid primary and shadow.
               className={glassy ? 'rounded-full bg-transparent shadow-none' : 'rounded-full'}
-              onPress={handleNewSession}>
-              {/* A plus, as the Claude iOS sidebar's New session (Jay, 2026-11-11). */}
+              onPress={handleNewSession}
+              accessibilityLabel="New session">
               <Icon as={PlusIcon} size={20} />
-              <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.lg}>New session</Text>
             </Button>
           </GlassButtons>
         </GlassGroup>

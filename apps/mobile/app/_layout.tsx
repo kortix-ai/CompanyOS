@@ -45,7 +45,7 @@ import React, { useEffect, useState } from 'react';
 import { useColorScheme } from 'nativewind';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
-import { Platform, LogBox, AppState, Appearance, View } from 'react-native';
+import { Platform, LogBox, AppState, Appearance, StatusBar as RNStatusBar, View } from 'react-native';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import { supabase } from '@/api/supabase';
 import { log } from '@/lib/logger';
@@ -230,35 +230,63 @@ export default function RootLayout() {
   //   the activity attach is lost, the icons keep Expo Go's previous colour
   //   (white on our light header) and the bar reads as empty on some phones.
   //   Re-applying shortly after mount lands once the activity exists.
+  const activeColorScheme = colorScheme ?? 'light';
+  const themePreference = useThemeStore((s) => s.preference);
+  const useSystemStatusBarIOS = Platform.OS === 'ios' && themePreference === 'system';
+  const desiredStatusBarRef = React.useRef<'light' | 'dark'>(
+    activeColorScheme === 'dark' ? 'light' : 'dark'
+  );
+  desiredStatusBarRef.current = activeColorScheme === 'dark' ? 'light' : 'dark';
+
   useEffect(() => {
-    const desired: 'light' | 'dark' = (colorScheme ?? 'light') === 'dark' ? 'light' : 'dark';
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const schedule = (fn: () => void, ms: number) => {
+      const id = setTimeout(() => {
+        timers.delete(id);
+        fn();
+      }, ms);
+      timers.add(id);
+    };
     const apply = () => {
       StatusBar.setHidden(false);
-      setStatusBarStyle(desired, false);
+      if (useSystemStatusBarIOS) {
+        // Let UIKit track Light/Dark natively via UIStatusBarStyleDefault so
+        // live appearance flips, formSheet modals, and SwiftUI Menus never
+        // desync status bar contrast on iOS 26.
+        RNStatusBar.setBarStyle('default', false);
+        return;
+      }
+      const target = desiredStatusBarRef.current;
+      setStatusBarStyle(target, false);
       // Android navigation buttons follow the same contrast. Takes effect on
       // 3-button phones once the contrast scrim is off (`enforceContrast:
       // false` in app.json — dev and store builds, not Expo Go).
-      if (Platform.OS === 'android') NavigationBar.setStyle(desired);
+      if (Platform.OS === 'android') NavigationBar.setStyle(target);
     };
     apply();
     // Android: KeyboardProvider's StatusBar compat module drops calls before currentActivity attaches.
-    // iOS 26: system appearance flips (Control Center / schedule) finish their trait transition ~150ms
-    // after useColorScheme emits and can reset UIStatusBarStyle back to the previous theme's contrast.
+    // iOS: re-apply once after trait/sheet transitions settle.
     const retryDelays = Platform.OS === 'android' ? [150, 600, 1500] : [150, 400];
-    const retries = retryDelays.map((ms) => setTimeout(apply, ms));
+    for (const ms of retryDelays) schedule(apply, ms);
     const appSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') apply();
     });
-    const appearanceSub = Appearance.addChangeListener(() => {
-      setTimeout(apply, 150);
-      setTimeout(apply, 400);
+    const appearanceSub = Appearance.addChangeListener(({ colorScheme: sys }) => {
+      const { preference } = useThemeStore.getState();
+      if (preference === 'system' && (sys === 'dark' || sys === 'light')) {
+        desiredStatusBarRef.current = sys === 'dark' ? 'light' : 'dark';
+      }
+      apply();
+      schedule(apply, 150);
+      schedule(apply, 400);
     });
     return () => {
-      retries.forEach(clearTimeout);
+      timers.forEach(clearTimeout);
+      timers.clear();
       appSub.remove();
       appearanceSub.remove();
     };
-  }, [colorScheme]);
+  }, [activeColorScheme, useSystemStatusBarIOS]);
 
   const fontsReady = fontsLoaded || Boolean(fontError);
   // Keep providers, auth restore, and cache hydration running while fonts load,
@@ -266,7 +294,6 @@ export default function RootLayout() {
   // initial screens never lay out in fallback system fonts (Android Fabric
   // caches single-line Roboto widths and clips wider Roobert glyphs).
   const navigatorReady = fontsReady || splashTimedOut;
-  const activeColorScheme = colorScheme ?? 'light';
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -278,9 +305,13 @@ export default function RootLayout() {
                 <ToastProvider>
                   <BottomSheetModalProvider>
                     <ThemeProvider value={NAV_THEME[activeColorScheme]}>
-                      <StatusBar
-                        style={activeColorScheme === 'dark' ? 'light' : 'dark'}
-                      />
+                      {useSystemStatusBarIOS ? (
+                        <RNStatusBar barStyle="default" />
+                      ) : (
+                        <StatusBar
+                          style={activeColorScheme === 'dark' ? 'light' : 'dark'}
+                        />
+                      )}
                       <View className="flex-1">
                         <DeepLinkHandler />
                         <QueryCachePersistence />

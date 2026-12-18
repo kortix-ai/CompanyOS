@@ -43,6 +43,10 @@ export function useSessionStarterOf(viewerId: string | null): (session: ProjectS
 const SUB_AGENT_TRUNK_X = 16 + 10;
 export const NESTED_SESSION_INDENT = SUB_AGENT_TRUNK_X + CONNECTOR_RUN + 4 - 16;
 
+const ROW_TITLE_STYLE = { fontSize: 15.5, lineHeight: 21, letterSpacing: -0.1 } as const;
+const NEEDS_YOU_REASON_STYLE = { fontSize: 13, lineHeight: 17 } as const;
+const ROW_HIT_SLOP = { top: 1, bottom: 1 } as const;
+
 function ProjectSessionListItem({
   item,
   active,
@@ -67,7 +71,7 @@ function ProjectSessionListItem({
   /** What the session waits on (the Needs you group): a `needs-you` mark and a
    *  one-line reason under the title. */
   needsYou?: SessionNeedsYou;
-  /** The session on screen: `bg-accent` at rest and the `selected` state. */
+  /** The session on screen: `bg-sidebar-accent` at rest and the `selected` state. */
   active: boolean;
   /** A sub-agent session, rendered indented under its coordinator with an
    *  elbow into its status mark. */
@@ -100,6 +104,7 @@ function ProjectSessionListItem({
     <Pressable
       onPress={() => onPress(item)}
       onLongPress={nativeOn ? undefined : () => onLongPress(item)}
+      hitSlop={ROW_HIT_SLOP}
       accessibilityRole="button"
       accessibilityLabel={
         nested ? `${title}, sub-agent session, ${statusLabel}` : `${title}, ${statusLabel}`
@@ -121,9 +126,8 @@ function ProjectSessionListItem({
       accessibilityState={{ selected: active }}
       style={nested && !nativeOn ? { marginLeft: NESTED_SESSION_INDENT } : undefined}
       className={cn(
-        'flex-row items-center gap-3 rounded-xl active:bg-foreground/5',
-        'px-4 py-2',
-        active && 'bg-accent'
+        'flex-row items-center gap-3 rounded-[14px] px-4 py-2.5 active:bg-sidebar-accent',
+        active && 'bg-sidebar-accent'
       )}>
       {nested && (
         // Elbow: down from the row's top, curving right into its status mark.
@@ -143,9 +147,14 @@ function ProjectSessionListItem({
       <SessionStatusMark status={status} waitingOn={needsYou?.waitingOn} />
       {needsYou || starter ? (
         <View className="min-w-0 flex-1">
-          <Text numberOfLines={1}>{title}</Text>
+          <Text
+            className={cn('text-foreground', active ? 'font-roobert-medium' : 'font-roobert')}
+            style={ROW_TITLE_STYLE}
+            numberOfLines={1}>
+            {title}
+          </Text>
           {needsYou ? (
-            <Text variant="muted" style={{ fontSize: 13, lineHeight: 17 }} numberOfLines={1}>
+            <Text variant="muted" style={NEEDS_YOU_REASON_STYLE} numberOfLines={1}>
               {needsYou.reason}
             </Text>
           ) : starter ? (
@@ -153,10 +162,16 @@ function ProjectSessionListItem({
           ) : null}
         </View>
       ) : (
-        <Text className="flex-1" numberOfLines={1}>
+        <Text
+          className={cn('flex-1 text-foreground', active ? 'font-roobert-medium' : 'font-roobert')}
+          style={ROW_TITLE_STYLE}
+          numberOfLines={1}>
           {title}
         </Text>
       )}
+      {needsYou ? (
+        <View pointerEvents="none" accessible={false} className="h-2 w-2 shrink-0 rounded-full bg-kortix-base" />
+      ) : null}
       {/* One count per row. The expand control counts what it opens, the
           spawned sessions; sub-sessions always show below the row, and their
           badge shows only when there is no control. */}
@@ -169,11 +184,11 @@ function ProjectSessionListItem({
   );
   if (!nativeOn || !NativeContextMenu) return row;
   // The indent moves onto the wrapper, so the lifted preview is the row
-  // itself (12pt corners, `rounded-xl`), not the empty indent beside it.
+  // itself (14pt corners, `rounded-[14px]`), not the empty indent beside it.
   return (
     <NativeContextMenu
       actions={nativeMenu.actions}
-      previewCornerRadius={12}
+      previewCornerRadius={14}
       onPressAction={nativeMenu.onPressAction}
       style={nested ? { marginLeft: NESTED_SESSION_INDENT } : undefined}>
       {row}

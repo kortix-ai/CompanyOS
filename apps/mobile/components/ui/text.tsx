@@ -84,7 +84,7 @@ const textVariants = cva(
       variant: {
         default: '',
         h1: cn(
-          'text-center text-4xl font-extrabold tracking-tight',
+          'text-center text-4xl font-semibold tracking-tight',
           Platform.select({ web: 'scroll-m-20 text-balance' })
         ),
         h2: cn(
@@ -99,7 +99,7 @@ const textVariants = cva(
           'bg-muted relative rounded px-[0.3rem] py-[0.2rem] font-mono text-sm font-semibold'
         ),
         lead: 'text-muted-foreground text-xl',
-        large: 'text-lg font-semibold',
+        large: 'text-[17px] leading-[22px] font-semibold tracking-[-0.25px]',
         small: 'text-sm font-medium leading-none',
         muted: 'text-muted-foreground text-sm',
       },

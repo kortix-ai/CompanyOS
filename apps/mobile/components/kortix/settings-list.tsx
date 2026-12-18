@@ -22,6 +22,7 @@
 
 import * as React from 'react';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -61,6 +62,8 @@ import {
 } from '@/components/kortix/native-select';
 import { haptics } from '@/lib/haptics';
 import { cn } from '@/lib/utils/index';
+import { withAlpha } from '@/lib/utils/theme';
+import { useThemePalette } from '@/lib/utils/use-theme-palette';
 import { SHEET_ROW_SURFACE, SurfaceContext, rowSurface } from '@/components/kortix/surface-context';
 import { useThemeStore, type ThemePreference } from '@/stores/theme-store';
 
@@ -193,10 +196,12 @@ const ROW_PAD_END = 20;
 /** Leading slot width and the gap after it: an icon row's label starts 61pt into the card. */
 const LEADING_SLOT = 20;
 const LEADING_GAP = 19;
-const ROW_MIN_HEIGHT = 53;
+const ROW_MIN_HEIGHT = 52;
 /** A `dense` row (the transcript) keeps the tighter 16pt insets and 12pt leading gap. */
 const DENSE_PAD = 16;
 const DENSE_LEADING_GAP = 12;
+const GROUP_TITLE_STYLE = { fontSize: 13, lineHeight: 18 } as const;
+const TABULAR_NUMS_STYLE = { fontVariant: ['tabular-nums' as const] };
 
 /**
  * The row draws a hairline above itself (a row after the first in its card).
@@ -270,7 +275,10 @@ export function SettingsGroup({
   return (
     <View>
       {title ? (
-        <Text variant="muted" className="mb-2 px-4">
+        <Text
+          variant="muted"
+          className="mb-2 px-4 font-roobert-medium text-muted-foreground"
+          style={GROUP_TITLE_STYLE}>
           {title}
         </Text>
       ) : null}
@@ -408,8 +416,8 @@ export interface SettingsRowProps {
   dense?: boolean;
 }
 
-/** Label and value type in a settings row: 17pt on a 22pt line. */
-const ROW_TEXT = 'text-[17px] leading-[22px]';
+/** Label and value type in a settings row: 16pt on a 22pt line. */
+const ROW_TEXT = 'text-[16px] leading-[22px]';
 const TRAILING_ICON_SIZE = 16;
 const ROW_ICON_SIZE = 22;
 
@@ -465,14 +473,27 @@ export function SettingsRow({
   // A custom `leading` (a 28pt avatar) can be wider, so its row measures it.
   const separated = React.useContext(RowSeparatorContext);
   const [labelX, setLabelX] = React.useState<number | null>(null);
-  const onLabelLayout = React.useCallback((e: LayoutChangeEvent) => setLabelX(e.nativeEvent.layout.x), []);
+  const onLabelLayout = React.useCallback((e: LayoutChangeEvent) => {
+    const next = Math.round(e.nativeEvent.layout.x);
+    setLabelX((prev) => (prev === next ? prev : next));
+  }, []);
   const padStart = dense ? DENSE_PAD : ROW_PAD_START;
   const padEnd = dense ? DENSE_PAD : ROW_PAD_END;
   const leadingGap = dense ? DENSE_LEADING_GAP : LEADING_GAP;
   const measuresLabel = leading != null;
+  const needsLabelMeasure = separated && measuresLabel;
   const separatorLeft = leadingContent
     ? (measuresLabel ? labelX : null) ?? padStart + LEADING_SLOT + leadingGap
     : padStart;
+
+  const palette = useThemePalette();
+  const androidRipple = React.useMemo(
+    () =>
+      Platform?.OS === 'android' && onPress && !disabled && palette?.foreground
+        ? { color: withAlpha(palette.foreground, 0.06), borderless: false }
+        : undefined,
+    [palette?.foreground, onPress, disabled],
+  );
 
   // Rows inside a card highlight on press (iOS list behaviour) instead of
   // scaling, which would pull them away from the card edges.
@@ -481,6 +502,7 @@ export function SettingsRow({
       onPress={onPress}
       onLongPress={onLongPress}
       disabled={disabled || !onPress}
+      android_ripple={androidRipple}
       // A row with no action of its own but an interactive `right` (a select
       // or a switch) must not group its children: VoiceOver would focus the
       // row and skip the control.
@@ -525,7 +547,7 @@ export function SettingsRow({
 
         <View
           className={cn('flex-1', value && 'min-w-[96px]')}
-          onLayout={separated && measuresLabel ? onLabelLayout : undefined}>
+          onLayout={needsLabelMeasure ? onLabelLayout : undefined}>
           <View className="flex-row items-center">
             <Text
               className={cn(
@@ -555,7 +577,8 @@ export function SettingsRow({
         {value ? (
           <Text
             variant="muted"
-            className={cn('ml-3 max-w-[48%] shrink', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
+            className={cn('ml-3 max-w-[48%] shrink tabular-nums', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
+            style={TABULAR_NUMS_STYLE}
             ellipsizeMode="tail"
             numberOfLines={1}>
             {value}
@@ -563,7 +586,7 @@ export function SettingsRow({
         ) : null}
         {checked ? (
           <View className="ml-3">
-            <Icon as={Check} className="text-primary" size={TRAILING_ICON_SIZE} />
+            <Icon as={Check} className="text-kortix-base" size={TRAILING_ICON_SIZE} />
           </View>
         ) : null}
         {trailing ? <View className="ml-2.5">{trailing}</View> : null}

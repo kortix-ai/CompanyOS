@@ -61,13 +61,14 @@ import { Platform } from 'react-native';
 import type { ViewStyle } from 'react-native';
 import type { BottomSheetModal, BottomSheetModalProps } from '@gorhom/bottom-sheet';
 import type { FormSheetProps } from 'react-native-screens/experimental';
-import { useSharedValue } from 'react-native-reanimated';
+import * as Reanimated from 'react-native-reanimated';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
 
 import { getSheetBg } from '@/lib/theme-colors';
 import { detentsKey } from '@/lib/ui/sheet-detents';
 import {
+  BOGUS_PARTIAL_SHEET_Y,
   contentDetent,
   hasNativeComponent,
   nativeSheetBoxBelowScreen,
@@ -314,7 +315,7 @@ function NativeSheetPresented({
     return () => clearTimeout(timer);
   }, [waitingForHeight, maxHeight]);
 
-  const footerPosition = useSharedValue(0);
+  const footerPosition = Reanimated.useSharedValue(0);
   const { colorScheme } = useColorScheme();
 
   const explicitBackground = (RN.StyleSheet.flatten(backgroundStyle) as ViewStyle | undefined)?.backgroundColor as
@@ -439,8 +440,19 @@ const styles = { fill: { flex: 1 } } satisfies Record<string, ViewStyle>;
 /** How long a content-sized sheet waits for its body's first layout before it presents anyway. */
 const MEASURE_FALLBACK_MS = 400;
 
-/** Cap for frame polling until window position holds still (~200 ms at 60 Hz). */
-const MEASURE_MAX_FRAMES = 12;
+/**
+ * Minimum wall-clock window before accepting a stabilized partial-detent frame.
+ * Covers 120 Hz ProMotion where a fixed frame count (~12 frames = 100 ms) captured mid-flight Y.
+ */
+const MEASURE_MIN_ELAPSED_MS = 320;
+/** Minimum steady window before concluding window Y stopped moving. */
+const MEASURE_STABLE_WINDOW_MS = 32;
+/** Hard wall-clock ceiling so continuously shifting frames still terminate. */
+const MEASURE_MAX_ELAPSED_MS = 600;
+/** Frame safety cap for synchronous test harnesses where wall time does not advance. */
+const MEASURE_SAFETY_MAX_FRAMES = 120;
+/** Duration of the smooth bottom-inset transition on detent snaps (iOS sheet curve). */
+const DETENT_INSET_DURATION_MS = 220;
 
 /** A host view's `measureInWindow` (optional: a test renderer has none). */
 type MeasurableNode = { measureInWindow?: (callback: (x: number, y: number, width: number, height: number) => void) => void };
@@ -512,30 +524,94 @@ function SheetBox({
   /** The measured part below the screen, for the detent `fraction` it was taken at. */
   const [measured, setMeasured] = React.useState<{ fraction: number; below: number } | null>(null);
   const estimate = nativeSheetHiddenBottom({ boxHeight: boxHeight ?? 0, fraction, maxHeight, bottomInset });
-  const hidden = measured && measured.fraction === fraction ? measured.below : estimate;
+  // Full detent (`fraction >= 1`) never hides content below the screen.
+  const hidden = fraction >= 1 ? 0 : measured && measured.fraction === fraction ? measured.below : estimate;
+  const reducedMotion = Reanimated.useReducedMotion();
+  const animatedHidden = Reanimated.useSharedValue(hidden);
+  const hasLaidOutRef = React.useRef(false);
 
   React.useEffect(() => {
+    if (fit) return;
+    if (!hasLaidOutRef.current) {
+      if (boxHeight === null) {
+        animatedHidden.value = 0;
+        return;
+      }
+      hasLaidOutRef.current = true;
+      // Snap on the first layout so pinned bars start on the visible edge without sliding in.
+      animatedHidden.value = hidden;
+      return;
+    }
+    animatedHidden.value =
+      reducedMotion || typeof Reanimated.withTiming !== 'function'
+        ? hidden
+        : Reanimated.withTiming(hidden, {
+            duration: DETENT_INSET_DURATION_MS,
+            easing: Reanimated.Easing.bezier(0.32, 0.72, 0, 1),
+          });
+  }, [fit, boxHeight, hidden, reducedMotion, animatedHidden]);
+
+  const animatedInsetStyle = Reanimated.useAnimatedStyle(
+    () => ({
+      marginBottom: animatedHidden.value,
+    }),
+    [animatedHidden],
+  );
+
+  React.useEffect(() => {
+    if (fit) return;
+    // Full detent (`fraction >= 1`): `below` is always 0. Do not poll `measureInWindow`
+    // mid-flight during a partial -> full snap (on 120 Hz ProMotion that locked a stale
+    // non-zero marginBottom at full height).
+    if (fraction >= 1) {
+      setMeasured(null);
+      return;
+    }
     const node = contentRef.current as MeasurableNode | null;
     const measureInWindow = node?.measureInWindow?.bind(node);
-    if (fit || !settled || boxHeight === null || !measureInWindow) return;
+    if (!settled || boxHeight === null || !measureInWindow) return;
     const raf = globalThis.requestAnimationFrame;
     const cancel = globalThis.cancelAnimationFrame;
+    const startedAt = Date.now();
     let live = true;
     let handle: number | undefined;
     let frames = 0;
     let still = 0;
     let lastY = Number.NaN;
+    let stableSince = 0;
     const tick = () => {
       measureInWindow((_x, y) => {
         if (!live) return;
-        still = Math.abs(y - lastY) < 0.5 ? still + 1 : 0;
+        const elapsed = Date.now() - startedAt;
+        if (Math.abs(y - lastY) < 0.5) {
+          still += 1;
+        } else {
+          still = 0;
+          stableSince = elapsed;
+        }
         lastY = y;
         frames += 1;
-        if (still < 2 && frames < MEASURE_MAX_FRAMES && raf) {
+        const stabilized =
+          still >= 2 &&
+          elapsed >= MEASURE_MIN_ELAPSED_MS &&
+          elapsed - stableSince >= MEASURE_STABLE_WINDOW_MS;
+        const timedOut = elapsed >= MEASURE_MAX_ELAPSED_MS || frames >= MEASURE_SAFETY_MAX_FRAMES;
+        if (!stabilized && !timedOut && raf) {
           handle = raf(tick);
           return;
         }
-        const below = nativeSheetBoxBelowScreen({ y, height: boxHeight, windowHeight });
+        // Ignore bogus Fabric modal-local coordinates (`y <= 16`) at a partial detent:
+        // keep the analytical `nativeSheetHiddenBottom` estimate so pinned controls stay visible.
+        if (y <= BOGUS_PARTIAL_SHEET_Y) {
+          setMeasured(null);
+          return;
+        }
+        const below = nativeSheetBoxBelowScreen({
+          y,
+          height: boxHeight,
+          windowHeight,
+          detentFraction: fraction,
+        });
         setMeasured({ fraction, below });
       });
     };
@@ -557,6 +633,7 @@ function SheetBox({
   keyboardAvoidingView ??= (require('react-native-keyboard-controller') as typeof import('react-native-keyboard-controller'))
     .KeyboardAvoidingView;
   const Avoiding = keyboardAvoidingView;
+  const AnimatedView = Reanimated.default.View;
   return (
     <Avoiding
       behavior="padding"
@@ -564,8 +641,10 @@ function SheetBox({
       keyboardVerticalOffset={boxHeight === null ? 0 : Math.max(0, windowHeight - boxHeight)}
       onLayout={(e) => setBoxHeight(e.nativeEvent.layout.height)}
       style={style}>
-      <RN.View ref={contentRef} style={[styles.fill, { marginBottom: hidden }]}>
-        {children}
+      <RN.View ref={contentRef} style={styles.fill}>
+        <AnimatedView style={[styles.fill, animatedInsetStyle]}>
+          {children}
+        </AnimatedView>
       </RN.View>
     </Avoiding>
   );

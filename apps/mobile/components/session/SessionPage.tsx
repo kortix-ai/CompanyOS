@@ -3132,7 +3132,7 @@ const SCROLL_BUTTON_EASING = ReanimatedEasing.bezier(0.23, 1, 0.32, 1);
 /**
  * ScrollToBottomButton — apps/web `session-chat.tsx`'s chevron: a round glass
  * button at the bottom-right corner, directly above the composer, shown once the reader is more than 120pt
- * of content away from the end. In: opacity + scale 0.97 → 1 on a ~200 ms
+ * of content away from the end. In: opacity + scale 0.94 → 1 on a ~200 ms
  * critically damped spring (no bounce). Out: `duration-fast` on the web
  * ease-out. Reduce Motion: opacity only, no scale. Tapping glides to the end
  * and follows from there.
@@ -3202,7 +3202,7 @@ function ScrollToBottomButton({
 
   const style = useAnimatedStyle(() => ({
     opacity: progress.value,
-    transform: [{ scale: reduceMotion ? 1 : 0.97 + 0.03 * progress.value }],
+    transform: [{ scale: reduceMotion ? 1 : 0.94 + 0.06 * progress.value }],
   }));
 
   if (!mounted) return null;

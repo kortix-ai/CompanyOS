@@ -32,6 +32,9 @@ let composerRenders = 0;
 const submitted: any[] = [];
 const NO_FILES: any[] = [];
 const attachments = { files: NO_FILES, uploads: {}, add() {}, remove() {}, takeForSend: async () => ({ files: [], fileParts: [] }), clearAfterSend() {}, reclaim() {} };
+const noopConfirm = () => {};
+const noopPickSource = () => {};
+const confirmDialogState = { confirm: noopConfirm, dialog: null };
 const toasts: string[] = [];
 const toast = { error: (message: string) => toasts.push(message) };
 // Keys come back as keys, with the title: what a toast names is checkable.
@@ -46,7 +49,7 @@ let screenFocused = true;
 const store = { selectedAgent: null, setAgent() {}, globalDefault: null, agentModels: {}, setModelForAgent() {}, modelVariants: {}, setVariant() {} };
 
 const moduleMocks: Record<string, Record<string, any>> = {
-  'react-native': { View: Pass, Pressable: Empty, Keyboard: { dismiss() {} } },
+  'react-native': { View: Pass, Pressable: Empty, Keyboard: { dismiss() {} }, Linking: { openSettings() {} } },
   'react-native-keyboard-controller': { KeyboardAvoidingView: Pass, useReanimatedKeyboardAnimation: () => ({ progress: { value: 0 } }) },
   'react-native-reanimated': { default: { View: Pass }, useAnimatedStyle: () => ({}) },
   'expo-router': { useIsFocused: () => screenFocused },
@@ -55,15 +58,17 @@ const moduleMocks: Record<string, Record<string, any>> = {
     Composer: (props: any) => {
       composerRenders++;
       composer = props;
-      return null;
+      return props.attachControl ?? null;
     },
   },
+  '@/components/kortix/confirm-dialog': { useConfirmDialog: () => confirmDialogState },
   '@/components/kortix/toast-provider': { useToast: () => toast },
   '@/components/session/FloatingMenuButton': { FloatingMenuButton: counted('FloatingMenuButton') },
   '@/components/session/ConnectProviderSheet': { ConnectProviderSheet: counted('ConnectProviderSheet') },
   '@/components/session/ModelPickerSheet': { ModelPickerSheet: counted('ModelPickerSheet') },
   '@/components/session/ProjectHero': { ProjectHero: counted('ProjectHero') },
-  '@/components/session/AttachSheet': { AttachSheet: counted('AttachSheet') },
+  '@/components/session/ComposerAttachMenu': { ComposerAttachMenu: React.memo(counted('ComposerAttachMenu')) },
+  '@/components/session/useAttachmentPicker': { useAttachmentPicker: () => noopPickSource },
   '@/components/session/useComposerAttachments': { useComposerAttachments: () => attachments },
   '@/components/session/useRecoverPendingPick': { useRecoverPendingPick() {} },
   '@/lib/projects/hooks': { useComposerModels: () => models, useProjectDetail: () => ({ data: undefined }) },
@@ -152,10 +157,10 @@ async function mount(initialDraft?: { text: string; files: any[] }) {
   });
 }
 
-test('a keystroke re-renders the composer only: not the hero, the sheets or the menu button', async () => {
+test('a keystroke re-renders the composer only: not the hero, the sheets, the attach menu or the menu button', async () => {
   await mount();
   const mounted = { ...renders };
-  expect(Object.keys(mounted).sort()).toEqual(['AttachSheet', 'ConnectProviderSheet', 'FloatingMenuButton', 'ModelPickerSheet', 'ProjectHero']);
+  expect(Object.keys(mounted).sort()).toEqual(['ComposerAttachMenu', 'ConnectProviderSheet', 'FloatingMenuButton', 'ModelPickerSheet', 'ProjectHero']);
   const composerBefore = composerRenders;
 
   for (const text of ['h', 'he', 'hel', 'hello']) {

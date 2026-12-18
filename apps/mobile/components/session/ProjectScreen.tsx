@@ -828,6 +828,16 @@ export function ProjectScreen() {
   // The left drawer. It mounts through renderDrawerContent, so it stays mounted while visually closed.
   // The drawer's gear button is gone (COR-123/COR-160 Task 4): the project
   // Settings page is reached from Settings (drawer avatar) → project row.
+  const activeNavKey = useMemo<'files' | 'library' | 'review' | 'goals' | null>(() => {
+    if (topRouteName === PROJECT_FILES_ROUTE) return 'files';
+    if (topRouteName === PROJECT_ARTIFACTS_ROUTE) return 'library';
+    if (topRouteName === PROJECT_VIEW_ROUTE) {
+      if (activePageId === 'page:review') return 'review';
+      if (activePageId === 'page:goals') return 'goals';
+    }
+    return null;
+  }, [topRouteName, activePageId]);
+
   const renderDrawer = useCallback(
     () => (
       <DrawerSidebarDim>
@@ -839,6 +849,7 @@ export function ProjectScreen() {
           reviewNeedsYouCount={reviewNeedsYouCount}
           needsYouBySession={needsYouSessions}
           activeBotId={shownBotId}
+          activeNavKey={activeNavKey}
           onOpenBot={openBotFromDrawer}
           onOpenSessionById={openSessionIdFromDrawer}
           // New session opens project home: its composer starts the session.
@@ -863,6 +874,7 @@ export function ProjectScreen() {
       reviewNeedsYouCount,
       needsYouSessions,
       shownBotId,
+      activeNavKey,
       openBotFromDrawer,
       openSessionIdFromDrawer,
       startNewSession,

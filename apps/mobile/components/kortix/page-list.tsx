@@ -25,7 +25,7 @@
  */
 import * as React from 'react';
 import { Platform, View, type FlatListProps, type ListRenderItem } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { useAnimatedScrollHandler, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppRefreshControl } from '@/components/kortix/refresh-control';
@@ -64,6 +64,10 @@ interface PageListProps<T = unknown> {
   viewabilityConfig?: FlatListProps<T>['viewabilityConfig'];
   /** End padding for a list under a `BottomSearchBar` (`useBottomSearchInset()`). Replaces the bottom fade. */
   bottomInset?: number;
+  /** Optional external UI-thread scrollY shared value (drives `CollapsibleLargeHeader`). */
+  scrollY?: SharedValue<number>;
+  /** Top content padding (used with a floating `CollapsibleLargeHeader`). Suppresses the plain TopFade. */
+  topInset?: number;
 }
 
 export function PageList<T = unknown>({
@@ -81,9 +85,18 @@ export function PageList<T = unknown>({
   onViewableItemsChanged,
   viewabilityConfig,
   bottomInset,
+  scrollY: externalScrollY,
+  topInset,
 }: PageListProps<T>) {
   const insets = useSafeAreaInsets();
-  const { onScroll, topFadeStyle } = useScrollFade();
+  const { onScroll: fadeOnScroll, topFadeStyle } = useScrollFade();
+  const externalOnScroll = useAnimatedScrollHandler((event) => {
+    if (externalScrollY) {
+      externalScrollY.value = event.contentOffset.y;
+    }
+  });
+  const onScroll = externalScrollY ? externalOnScroll : fadeOnScroll;
+  const showTopFade = topInset == null;
   const [pulling, setPulling] = React.useState(false);
   const handlePull = React.useCallback(() => {
     if (!onRefresh) return;
@@ -92,10 +105,20 @@ export function PageList<T = unknown>({
   }, [onRefresh]);
 
   const refreshControl = onRefresh ? (
-    <AppRefreshControl refreshing={pulling} onRefresh={handlePull} />
+    <AppRefreshControl
+      refreshing={pulling}
+      onRefresh={handlePull}
+      progressViewOffset={topInset ?? 0}
+    />
   ) : undefined;
   const underBar = bottomInset != null;
-  const contentContainerStyle = { paddingBottom: underBar ? bottomInset : BOTTOM_FADE_HEIGHT + insets.bottom };
+  const contentContainerStyle = React.useMemo(
+    () => ({
+      paddingTop: topInset ?? 0,
+      paddingBottom: underBar ? bottomInset : BOTTOM_FADE_HEIGHT + insets.bottom,
+    }),
+    [topInset, underBar, bottomInset, insets.bottom]
+  );
   const keyboardDismissMode = Platform.OS === 'android' || underBar ? ('on-drag' as const) : undefined;
   const state = isLoading ? 'loading' : errorMessage ? 'error' : emptyLabel ? 'empty' : 'rows';
 
@@ -118,12 +141,15 @@ export function PageList<T = unknown>({
             state === 'rows' ? (
               <>{header}</>
             ) : (
-              <PageListState
-                state={state}
-                errorMessage={errorMessage}
-                emptyLabel={emptyLabel}
-                onRetry={onRetry}
-              />
+              <>
+                {header}
+                <PageListState
+                  state={state}
+                  errorMessage={errorMessage}
+                  emptyLabel={emptyLabel}
+                  onRetry={onRetry}
+                />
+              </>
             )
           }
           ListFooterComponent={footer ? <>{footer}</> : undefined}
@@ -137,7 +163,7 @@ export function PageList<T = unknown>({
           windowSize={11}
           refreshControl={refreshControl}
         />
-        <TopFade style={topFadeStyle} />
+        {showTopFade ? <TopFade style={topFadeStyle} /> : null}
         {underBar ? null : <BottomFade />}
       </View>
     );
@@ -160,16 +186,19 @@ export function PageList<T = unknown>({
             {children}
           </>
         ) : (
-          <PageListState
-            state={state}
-            errorMessage={errorMessage}
-            emptyLabel={emptyLabel}
-            onRetry={onRetry}
-          />
+          <>
+            {header}
+            <PageListState
+              state={state}
+              errorMessage={errorMessage}
+              emptyLabel={emptyLabel}
+              onRetry={onRetry}
+            />
+          </>
         )}
         {footer}
       </Animated.ScrollView>
-      <TopFade style={topFadeStyle} />
+      {showTopFade ? <TopFade style={topFadeStyle} /> : null}
       {underBar ? null : <BottomFade />}
     </View>
   );

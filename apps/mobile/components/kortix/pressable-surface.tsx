@@ -20,15 +20,32 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  interpolateColor,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+
+import { withAlpha } from '@/lib/utils/theme';
 
 interface PressableSurfaceProps extends Omit<PressableProps, 'style'> {
   style: (state: { pressed: boolean }) => StyleProp<ViewStyle>;
+  /**
+   * Optional UI-thread press scale (e.g. `0.98` for interactive cards).
+   * Defaults to `1` so full-width rows stay anchored unless opted in.
+   */
+  pressScale?: number;
 }
 
 const EMPTY_STYLE: ViewStyle = {};
 const IDENTITY_TRANSFORM: NonNullable<ViewStyle['transform']> = [{ scale: 1 }];
 const DEFAULT_ANDROID_RIPPLE = { borderless: false, foreground: true } as const;
+const PRESS_EASING = Easing.bezier(0.23, 1, 0.32, 1);
+const PRESS_IN_CONFIG = { duration: 110, easing: PRESS_EASING };
+const PRESS_OUT_CONFIG = { duration: 150, easing: PRESS_EASING };
 
 // Forward ref into JSX `<Pressable>` so NativeWind's css-interop compiles
 // `className` cleanly on the inner Pressable while Reanimated strips and drives
@@ -106,40 +123,130 @@ function computePressDelta(rest: ViewStyle, pressed: ViewStyle): {
   };
 }
 
+function zeroAlphaColor(color: string): string {
+  if (color.startsWith('hsl(')) return withAlpha(color, 0);
+  if (color.startsWith('hsla(')) return color.replace(/,\s*[\d.]+\s*\)$/, ', 0)');
+  return 'transparent';
+}
+
+function resolveColorPair(restVal: unknown, pressedVal: unknown): [string, string] | null {
+  if (typeof restVal !== 'string' || typeof pressedVal !== 'string') return null;
+  if (restVal === 'transparent' && pressedVal !== 'transparent') {
+    return [zeroAlphaColor(pressedVal), pressedVal];
+  }
+  if (pressedVal === 'transparent' && restVal !== 'transparent') {
+    return [restVal, zeroAlphaColor(restVal)];
+  }
+  return [restVal, pressedVal];
+}
+
+function extractSimpleScale(transform: ViewStyle['transform']): number | null {
+  if (!Array.isArray(transform) || transform.length !== 1) return null;
+  const entry = transform[0] as Record<string, unknown>;
+  return typeof entry?.scale === 'number' && Object.keys(entry).length === 1 ? entry.scale : null;
+}
+
 export function PressableSurface({
   style,
+  pressScale = 1,
   onPressIn,
   onPressOut,
   android_ripple,
   ...props
 }: PressableSurfaceProps) {
   const pressed = useSharedValue(0);
+  const reducedMotion = useReducedMotion() ?? false;
   const restStyle = flattenStyle(style({ pressed: false }));
   const pressedStyle = flattenStyle(style({ pressed: true }));
   const { hasDelta, restDelta, pressedDelta } = computePressDelta(restStyle, pressedStyle);
 
-  const animatedDelta = useAnimatedStyle(
-    () => (pressed.value ? pressedDelta : restDelta),
-    [restDelta, pressedDelta],
-  );
+  const hasScale = pressScale !== 1 && !reducedMotion;
+  const hasAnimation = hasDelta || hasScale;
+
+  const hasOpacity = restDelta.opacity !== undefined || pressedDelta.opacity !== undefined;
+  const restOpacity = typeof restDelta.opacity === 'number' ? restDelta.opacity : 1;
+  const pressedOpacity = typeof pressedDelta.opacity === 'number' ? pressedDelta.opacity : 1;
+
+  const bgPair =
+    restDelta.backgroundColor !== undefined || pressedDelta.backgroundColor !== undefined
+      ? resolveColorPair(restDelta.backgroundColor, pressedDelta.backgroundColor)
+      : null;
+  const borderPair =
+    restDelta.borderColor !== undefined || pressedDelta.borderColor !== undefined
+      ? resolveColorPair(restDelta.borderColor, pressedDelta.borderColor)
+      : null;
+
+  const hasTransformDelta = restDelta.transform !== undefined || pressedDelta.transform !== undefined;
+  const restSimpleScale = hasTransformDelta ? extractSimpleScale(restDelta.transform) : null;
+  const pressedSimpleScale = hasTransformDelta ? extractSimpleScale(pressedDelta.transform) : null;
+  const baseTransform = !hasTransformDelta && Array.isArray(restStyle.transform) ? restStyle.transform : null;
+
+  const animatedDelta = useAnimatedStyle(() => {
+    const t = pressed.value;
+    const out: Record<string, unknown> = t >= 0.5 ? { ...pressedDelta } : { ...restDelta };
+
+    if (hasOpacity) {
+      out.opacity = restOpacity + (pressedOpacity - restOpacity) * t;
+    }
+    if (bgPair) {
+      out.backgroundColor = interpolateColor(t, [0, 1], bgPair);
+    }
+    if (borderPair) {
+      out.borderColor = interpolateColor(t, [0, 1], borderPair);
+    }
+    if (hasTransformDelta) {
+      if (restSimpleScale !== null && pressedSimpleScale !== null) {
+        const deltaScale = restSimpleScale + (pressedSimpleScale - restSimpleScale) * t;
+        const optScale = hasScale ? 1 + (pressScale - 1) * t : 1;
+        out.transform = [{ scale: deltaScale * optScale }];
+      } else if (hasScale) {
+        const optScale = 1 + (pressScale - 1) * t;
+        const active = (t >= 0.5 ? pressedDelta.transform : restDelta.transform) ?? IDENTITY_TRANSFORM;
+        out.transform = Array.isArray(active) ? [...active, { scale: optScale }] : [{ scale: optScale }];
+      }
+    } else if (hasScale) {
+      const scale = 1 + (pressScale - 1) * t;
+      out.transform = baseTransform ? [...baseTransform, { scale }] : [{ scale }];
+    }
+
+    return out as ViewStyle;
+  }, [
+    restDelta,
+    pressedDelta,
+    hasOpacity,
+    restOpacity,
+    pressedOpacity,
+    bgPair,
+    borderPair,
+    hasTransformDelta,
+    restSimpleScale,
+    pressedSimpleScale,
+    hasScale,
+    pressScale,
+    baseTransform,
+  ]);
 
   const resolvedRipple =
     android_ripple ?? (Platform.OS === 'android' && !props.disabled ? DEFAULT_ANDROID_RIPPLE : undefined);
 
   const handlePressIn = React.useCallback<NonNullable<PressableProps['onPressIn']>>(
     (event) => {
-      if (hasDelta && !props.disabled) pressed.value = 1;
+      if (hasAnimation && !props.disabled) {
+        pressed.value = reducedMotion ? 1 : withTiming(1, PRESS_IN_CONFIG);
+      }
       onPressIn?.(event);
     },
-    [hasDelta, onPressIn, pressed, props.disabled],
+    [hasAnimation, onPressIn, pressed, props.disabled, reducedMotion],
   );
 
   const handlePressOut = React.useCallback<NonNullable<PressableProps['onPressOut']>>(
     (event) => {
-      if (pressed.value !== 0) pressed.value = 0;
+      if (hasAnimation) {
+        pressed.value = reducedMotion ? 0 : withTiming(0, PRESS_OUT_CONFIG);
+      }
       onPressOut?.(event);
     },
-    [onPressOut, pressed],
+    [hasAnimation, onPressOut, pressed, reducedMotion],
   );
 
   if (!AnimatedPressable) {
@@ -160,7 +267,7 @@ export function PressableSurface({
       android_ripple={resolvedRipple}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
-      style={hasDelta ? [restStyle, animatedDelta] : restStyle}
+      style={hasAnimation ? [restStyle, animatedDelta] : restStyle}
     />
   );
 }

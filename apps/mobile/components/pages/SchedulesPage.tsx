@@ -27,6 +27,11 @@ import { Text } from '@/components/ui/text';
 import { Icon } from '@/components/ui/icon';
 import { PageHeader } from '@/components/kortix/page-header';
 import { PageContent } from '@/components/kortix/page-content';
+import {
+  CollapsibleLargeHeader,
+  CollapsibleLargeTitle,
+  useCollapsibleHeaderScroll,
+} from '@/components/kortix/collapsible-large-header';
 import { SearchListHeader } from '@/components/kortix/search-list-header';
 import { BottomSearchBar, useBottomSearchInset, usesBottomSearch } from '@/components/kortix/bottom-search-bar';
 import { PageList, StatusDot } from '@/components/kortix/page-list';
@@ -106,62 +111,114 @@ export function SchedulesPage({
     detailSheetRef.current?.present();
   }, []);
 
+  const keyExtractor = useCallback((t: ProjectTrigger) => t.slug, []);
+  const renderTriggerItem = useCallback(
+    (t: ProjectTrigger, index: number) => (
+      <View className="px-4">
+        <SettingsGroupItem index={index} count={filtered.length}>
+          <ScheduleRow trigger={t} onOpen={openRow} />
+        </SettingsGroupItem>
+      </View>
+    ),
+    [filtered.length, openRow],
+  );
+
+  const headerScroll = useCollapsibleHeaderScroll();
+  const scrollY = headerScroll?.scrollY;
+  const headerInset = headerScroll?.headerInset;
+  const useCollapsible = Boolean(onOpenDrawer || onBack);
+  const collapsibleTitle = page.label === 'Trigger' ? 'Triggers' : page.label || 'Triggers';
+
+  const parseErrorsBanner =
+    errors.length > 0 ? (
+      <View className="mx-4 mt-3 rounded-xl bg-kortix-orange/15 p-3">
+        <View className="mb-1.5 flex-row items-center gap-2">
+          <Icon as={TriangleAlert} size={15} className="text-kortix-orange" />
+          <Text variant="small" className="leading-5 text-foreground">
+            Some triggers could not be parsed
+          </Text>
+        </View>
+        {errors.map((e) => (
+          <Text key={e.slug + e.path} variant="muted" className="mt-0.5">
+            {e.path} — {e.error}
+          </Text>
+        ))}
+      </View>
+    ) : null;
+
+  const list = (
+    <PageList<ProjectTrigger>
+      isLoading={isLoading}
+      errorMessage={!forbidden && isError && all.length === 0 ? ((error as Error)?.message ?? 'Unable to load triggers') : null}
+      onRetry={() => void refetch()}
+      onRefresh={() => refetch()}
+      emptyLabel={
+        forbidden
+          ? "You don't have access to this workspace's triggers"
+          : filtered.length === 0
+            ? all.length === 0
+              ? 'No triggers yet'
+              : 'No matching triggers'
+            : null
+      }
+      // Settings rows in a group (Jay, 2026-09-22), the Agents list's
+      // layout; virtualised, one `SettingsGroupItem` per row (COR-155).
+      header={
+        useCollapsible ? (
+          <>
+            <CollapsibleLargeTitle title={collapsibleTitle} scrollY={scrollY} />
+            {parseErrorsBanner}
+            {bottomSearch ? null : (
+              <SearchListHeader value={search} onChangeText={setSearch} placeholder="Search triggers" />
+            )}
+            <View className="h-1" />
+          </>
+        ) : (
+          <View className="h-1" />
+        )
+      }
+      scrollY={useCollapsible ? scrollY : undefined}
+      topInset={useCollapsible ? headerInset : undefined}
+      bottomInset={bottomSearch ? bottomInset : undefined}
+      data={filtered}
+      keyExtractor={keyExtractor}
+      renderItem={renderTriggerItem}
+    />
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: bgColor }}>
-      <PageHeader
-        title={page.label}
-        onBack={onBack}
-        onOpenDrawer={onBack ? undefined : onOpenDrawer}
-        onAdd={bottomSearch ? undefined : openCreate}
-        addLabel="New schedule"
-      />
+      {useCollapsible ? (
+        <>
+          <CollapsibleLargeHeader
+            title={collapsibleTitle}
+            scrollY={scrollY}
+            onBack={onBack}
+            onOpenDrawer={onBack ? undefined : onOpenDrawer}
+            onAdd={bottomSearch ? undefined : openCreate}
+            addLabel="New schedule"
+          />
+          {list}
+        </>
+      ) : (
+        <>
+          <PageHeader
+            title={page.label}
+            onBack={onBack}
+            onOpenDrawer={onBack ? undefined : onOpenDrawer}
+            onAdd={bottomSearch ? undefined : openCreate}
+            addLabel="New schedule"
+          />
 
-      <PageContent>
-        {errors.length > 0 && (
-          <View className="mx-4 mt-3 rounded-xl bg-kortix-orange/15 p-3">
-            <View className="mb-1.5 flex-row items-center gap-2">
-              <Icon as={TriangleAlert} size={15} className="text-kortix-orange" />
-              <Text variant="small" className="leading-5 text-foreground">
-                Some triggers could not be parsed
-              </Text>
-            </View>
-            {errors.map((e) => (
-              <Text key={e.slug + e.path} variant="muted" className="mt-0.5">
-                {e.path} — {e.error}
-              </Text>
-            ))}
-          </View>
-        )}
+          <PageContent>
+            {parseErrorsBanner}
 
-        {bottomSearch ? null : <SearchListHeader value={search} onChangeText={setSearch} placeholder="Search triggers" />}
+            {bottomSearch ? null : <SearchListHeader value={search} onChangeText={setSearch} placeholder="Search triggers" />}
 
-        <PageList<ProjectTrigger>
-          isLoading={isLoading}
-          errorMessage={!forbidden && isError && all.length === 0 ? ((error as Error)?.message ?? 'Unable to load triggers') : null}
-          onRetry={() => void refetch()}
-          onRefresh={() => refetch()}
-          emptyLabel={
-            forbidden
-              ? "You don't have access to this workspace's triggers"
-              : filtered.length === 0
-                ? all.length === 0 ? 'No triggers yet' : 'No matching triggers'
-                : null
-          }
-          // Settings rows in a group (Jay, 2026-09-22), the Agents list's
-          // layout; virtualised, one `SettingsGroupItem` per row (COR-155).
-          header={<View className="h-1" />}
-          bottomInset={bottomSearch ? bottomInset : undefined}
-          data={filtered}
-          keyExtractor={(t) => t.slug}
-          renderItem={(t, index) => (
-            <View className="px-4">
-              <SettingsGroupItem index={index} count={filtered.length}>
-                <ScheduleRow trigger={t} onOpen={openRow} />
-              </SettingsGroupItem>
-            </View>
-          )}
-        />
-      </PageContent>
+            {list}
+          </PageContent>
+        </>
+      )}
 
       <BottomSearchBar
         value={search}

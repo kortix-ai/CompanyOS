@@ -66,7 +66,7 @@ const END_SLACK_PX = 64;
 /** The paced read of the live thread, as the session transcript paces it. */
 const THREAD_THROTTLE_MS = 50;
 /** How long the "New" line stays once it is on screen with the tab visible (ms). */
-const UNREAD_CLEAR_MS = 2000;
+const UNREAD_CLEAR_MS = 4000;
 /** The key of the bubble drawn for a prompt the server gave up delivering. */
 const FAILED_PROMPT_KEY = 'unsent:inbox';
 
@@ -692,6 +692,8 @@ export interface ConversationScroll {
   unseen: boolean;
   /** The reader is more than one screen above the end. */
   far: boolean;
+  /** The reader left the end. */
+  away: boolean;
   /** The reader is at the end (a ref: read it in effects, not in render). */
   atEnd: { readonly current: boolean };
   /** Stick to the end again (the person just sent). */
@@ -822,6 +824,7 @@ export function useConversationScroll(items: ConversationItem[], working: boolea
     onScroll,
     unseen,
     far,
+    away: leftAt !== undefined,
     atEnd,
     follow,
     jump,
@@ -833,7 +836,7 @@ export function useConversationScroll(items: ConversationItem[], working: boolea
 /**
  * The first message of the Bot that arrived while the reader was away (the
  * tab hidden, or scrolled up from the end). The "New" line sits above it and
- * clears 2 s after it is on screen with the tab visible. Client only: a
+ * clears 4 s after it is on screen with the tab visible. Client only: a
  * reload forgets it.
  */
 export function useUnreadMarker(items: ConversationItem[], loaded: boolean, atEnd: { readonly current: boolean }) {

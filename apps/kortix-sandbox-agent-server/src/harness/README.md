@@ -1666,6 +1666,15 @@ appends a `context_edit` that omits the failed attempt, as pi's own retry does.
 A child session has no loop to re-enter and keeps the out-of-loop retry
 (`transient-retry.ts`).
 
+A model call that answers resets the count: only failures in a row use up the
+retries, so a long turn whose connection drops now and then never runs out.
+
+A model call that sends nothing for `KORTIX_PI_MODEL_SILENCE_MS` (default 3 min,
+never above `KORTIX_PI_NO_PROGRESS_MS`) fails as a transient "timed out" error and is retried the same way
+(`model-stall.ts`). The gateway's keep-alives hold a silent upstream open, so pi
+is the only side that sees the stall. While a model call runs, the turn's
+no-progress watchdog stands down: it covers only the gaps between calls.
+
 A `/summarize` is a turn of its own, named by its compaction marker (the user
 message with the `compaction` part): when the compaction that
 `compact()` started begins, the runtime relays `turn_begin` with the marker id,

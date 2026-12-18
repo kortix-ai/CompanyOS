@@ -284,6 +284,19 @@ describe('handleImageRequest', () => {
     expect(body.provider).toBe('xai');
   });
 
+  test('a Google AI Ultra plan login is an OAuth bearer, not an API key; a 401 refreshes it once', async () => {
+    const planLogin: UpstreamDescriptor = { ...google, apiKey: 'ya29.plan-access-1', refreshableCredential: true };
+    let n = 0;
+    const { calls, run } = setup(
+      { resolveUpstream: async () => [planLogin], refreshCredential: async (_p, d) => ({ ...d, apiKey: 'ya29.plan-access-2' }) },
+      async () => (n++ === 0 ? new Response('expired', { status: 401 }) : geminiImage()),
+    );
+    const response = await run({ model: 'google/gemini-2.5-flash-image', prompt: 'a red cube' });
+    expect(response.status).toBe(200);
+    expect(calls.map((call) => header(call, 'authorization'))).toEqual(['Bearer ya29.plan-access-1', 'Bearer ya29.plan-access-2']);
+    expect(calls.map((call) => header(call, 'x-goog-api-key'))).toEqual([null, null]);
+  });
+
   test('gemini native generate with aspect ratio and an edit with inlineData', async () => {
     const { calls, run } = setup({ resolveUpstream: async () => [google] }, async () => geminiImage());
     const generated = await run({ model: 'google/gemini-2.5-flash-image', prompt: 'a red cube', aspect_ratio: '16:9' });

@@ -145,6 +145,25 @@ export {
 
 export { slugifySlug } from './slug';
 export {
+  CONNECTOR_FILE_NAME,
+  ONE_FILE_COLLECTIONS,
+  ONE_FILE_LIST_COLLECTIONS,
+  type OneFileCollection,
+  RESOURCE_COLLECTIONS,
+  type ResourceCollection,
+  RESOURCE_FILE_FOLDERS,
+  RESOURCE_NOUNS,
+  isOwnResourceFile,
+  isResourceFileStem,
+  isResourceImportEntry,
+  manifestRootDir,
+  resourceFileEntry,
+  resourceFilePath,
+  resourceFolderOf,
+  resourceImportCollection,
+  resourceImportEntry,
+} from './resource-files';
+export {
   type LegacyChange,
   type LegacyConversion,
   type LegacyRepo,
@@ -163,6 +182,31 @@ export {
 export { MAX_YAML_ANCHORS, parseYamlDocument, parseYamlText, YAML_ALIAS_MESSAGE, YAML_TEXT_MAX_CHARS, yamlTextTooLargeMessage, yamlValueChars, yamlValueTooLargeMessage } from './yaml-text';
 export { collectionLimitIssues, MANIFEST_COLLECTION_LIMITS } from './limits';
 export { type AppliedFix, CANONICAL_REWRITES, type Deprecation, DEPRECATIONS, applyDeprecations, fixManifestText, rewriteManifestText } from './deprecations';
+export {
+  KORTIX_ALL_PERMISSIONS_MATCH,
+  KORTIX_PERMISSION_CONNECTOR,
+  KORTIX_PERMISSION_RULE_PREFIX,
+  type KortixPermissionRule,
+  type KortixPermissions,
+  type KortixPermissionsPlan,
+  agentBlockKortixPermissions,
+  agentOwnRuleSet,
+  isKortixPermissionRule,
+  KORTIX_PERMISSIONS_KEY_FIX,
+  kortixPermissionRules,
+  kortixPermissionsAsRules,
+  kortixPermissionsKeyIssues,
+  kortixPermissionsFromGrant,
+  kortixPermissionsFromPolicySet,
+  kortixPermissionsFromRules,
+  kortixPermissionRulesIn,
+  kortixSetRunsAsRuleSet,
+  kortixSetWithoutPermissionRules,
+  planKortixPermissionsRead,
+  policySetsWithoutPermissionRules,
+  planKortixPermissionsWrite,
+  sameKortixPermissions,
+} from './kortix-permission-rules';
 export {
   declaredEnvironments,
   ENVIRONMENT_KEYS,

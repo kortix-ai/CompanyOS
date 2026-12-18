@@ -402,6 +402,7 @@ export interface TriggerFireResponse {
   status: 'queued' | 'fired' | 'deduped';
   reason?: string | null;
   session_id?: string | null;
+  command_id?: string | null;
   /** The run this fire recorded (null only when the run write failed). */
   run_id?: string | null;
 }

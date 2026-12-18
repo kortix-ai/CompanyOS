@@ -12,6 +12,7 @@ import { db } from '../../shared/db';
 import { insertIntoView } from './compat-views';
 import { createAccountToken } from '../../repositories/account-tokens';
 import { ensureAgentServiceAccount } from '../../repositories/service-accounts';
+import { agentDefaultLikeTheSwitch } from './agent-default-like-the-switch';
 import { tokenCredential } from '../../iam/actor';
 import { clearAuthorizeCaches } from '../../iam/authorize';
 import type { AgentGrant } from '@kortix/db';
@@ -103,7 +104,8 @@ export function heldChangeFixtures(fake: FakePlatinum, suite: { prefix: string }
       sessionId,
       name: 'synthetic-held-session',
       agentGrant: grant,
-      serviceAccountId: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: agent }),
+      // The role the path_access switch gives an agent with no role: these workspaces store the flag without it.
+      serviceAccountId: await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: agent })),
     });
     const actor = { userId: launcher, accountId: w.accountId, credential: await tokenCredential(token.tokenId, w.accountId, sessionId), ctx: {} };
     // The writer a request of this session hands to `saveConfigChange`.

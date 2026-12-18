@@ -53,6 +53,7 @@ import { taskPlan } from './extensions/task-plan'
 import { TEAM_TASK_TOOLS, teamTasks } from './extensions/team-tasks'
 import { VOICE_CALL_FLAG, voice } from './extensions/voice'
 import { LOOPS_FLAG, followThrough } from './extensions/follow-through'
+import { chatPostGuard } from './extensions/chat-post'
 import { replyGuard } from './extensions/reply-guard'
 import { browserWarm } from './extensions/browser-warm'
 import { spawn } from 'node:child_process'
@@ -81,6 +82,7 @@ import { TranscriptStore, type RuntimeFrame } from './transcript'
 import { PiTurnEvents, assistantInfoFields, assistantMessageError, type TurnEventEmission } from './turn-events'
 import { withAgentSampling } from './sampling'
 import { withMessageIdentity } from './message-identity'
+import { withModelStallGuard } from './model-stall'
 import { TransientRetry, type RetryPlan } from './transient-retry'
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
 import { MESSAGE_ID, MessageIdClock, mintChildId, mintRootId } from './message-id'
@@ -718,6 +720,7 @@ export class PiRuntime {
   /** Each forced abandon ({@link abandonWork}) counts here; a turn that waited on pi across one does not run. */
   private abandons = 0
   private resetProgressWatchdog: (() => void) | null = null
+  private modelCallsInFlight = 0
   /**
    * The Kortix message id of each pi message object (root and children): pi
    * stores its own ids, the session log uses the transcript's. Read into
@@ -960,16 +963,30 @@ export class PiRuntime {
       if (this.compiledAgent()?.options) logger.warn('[pi] the agent sets `options`; pi does not apply provider options', { agent: this.agentName })
       const agent = new core.Agent({
         // `sessionId` names the thread, so a Claude subscription model keeps one Claude session per thread.
-        streamFn: withMessageIdentity(
-          withAgentSampling(
-            (model, context, options) => {
-              // A program agent (`run`): its command takes the model's place (program.ts).
-              const program = this.programRun(this.agentName)
-              return program ? programStep(program, context, options) : this.models!.models.streamSimple(model, context, { ...options, sessionId: this.rootId })
-            },
-            () => this.sampling(this.compiledAgent(), this.selected!, this.turnParent ?? undefined),
+        // A silent model call fails as transient and is retried (model-stall.ts); the turn watchdog stands down meanwhile.
+        streamFn: withModelStallGuard(
+          withMessageIdentity(
+            withAgentSampling(
+              (model, context, options) => {
+                // A program agent (`run`): its command takes the model's place (program.ts).
+                const program = this.programRun(this.agentName)
+                return program ? programStep(program, context, options) : this.models!.models.streamSimple(model, context, { ...options, sessionId: this.rootId })
+              },
+              () => this.sampling(this.compiledAgent(), this.selected!, this.turnParent ?? undefined),
+            ),
+            { reserveMessageId: () => this.adapter!.reserveMessageId(), turnId: () => this.turnParent },
           ),
-          { reserveMessageId: () => this.adapter!.reserveMessageId(), turnId: () => this.turnParent },
+          () => this.cfg.piModelSilenceMs,
+          {
+            callStarted: () => {
+              this.modelCallsInFlight += 1
+              this.resetProgressWatchdog?.()
+            },
+            callEnded: () => {
+              this.modelCallsInFlight = Math.max(0, this.modelCallsInFlight - 1)
+              this.resetProgressWatchdog?.()
+            },
+          },
         ),
         convertToLlm,
         toolExecution: 'parallel',
@@ -1010,7 +1027,7 @@ export class PiRuntime {
         prebuilt: project.prebuilt,
         baseTools: this.baseTools,
         // The nested-call gate is first: pi runs `tool_call` handlers in load order and stops at the first block.
-        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.builtinExtensions(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), this.replyGuardExtension(), ...this.browserWarmExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
+        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.builtinExtensions(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), ...this.settleGuardExtensions(), ...this.browserWarmExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
         systemPrompt: () => this.systemPrompt(),
         skillAllowed: (name) => this.skillVisible(this.policy, name),
         // Every provider a turn may switch to: the gateway, Claude subscription models, and a program agent's stand-in.
@@ -1663,7 +1680,8 @@ export class PiRuntime {
     let watchdog: ReturnType<typeof setTimeout> | undefined
     const armWatchdog = () => {
       clearTimeout(watchdog)
-      if (this.runningTools || !this.active || timedOut) return
+      // A model call has its own stall guard (model-stall.ts): this watchdog covers the gaps between calls.
+      if (this.runningTools || this.modelCallsInFlight || !this.active || timedOut) return
       watchdog = setTimeout(() => {
         timedOut = true
         turn.stopRequested = true
@@ -1722,11 +1740,12 @@ export class PiRuntime {
       clearTimeout(watchdog)
       // A turn a forced stop abandoned ends late: the runtime's fields belong to what runs now.
       abandoned = this.active !== turn
+      // Before the dump: a restored prompt with no verdict reads as a turn the process died in.
+      this.completedTurns.set(turn.messageId, outcome === 'error' ? 'error' : 'idle')
       if (!abandoned) {
         this.clearActiveTurn()
         this.persist()
       }
-      this.completedTurns.set(turn.messageId, outcome === 'error' ? 'error' : 'idle')
       turn.resolve(outcome)
       // A Claude turn still waiting for tool results gets none from this turn: its idle timer starts.
       if (!abandoned) claudeSessions()?.settle(this.rootId)
@@ -1943,6 +1962,7 @@ export class PiRuntime {
       if (event.message.stopReason === 'error' && this.active?.stopRequested) event.message.stopReason = 'aborted'
       this.turnAssistant = event.message
       if (event.message.stopReason !== 'error' && event.message.stopReason !== 'length') this.recoveryTried = false
+      if (event.message.stopReason !== 'error') this.turnRetry?.succeeded()
     }
     if (event.type === 'tool_execution_start') this.runningTools += 1
     if (event.type === 'tool_execution_end') this.runningTools = Math.max(0, this.runningTools - 1)
@@ -2254,6 +2274,7 @@ export class PiRuntime {
     if (!plane || (this.subagentContext.depth !== 0 && !this.subagentContext.botTask) || !enabledFeatureFlags(this.env).has(LOOPS_FLAG)) return []
     return [
       followThrough({
+        chat: Boolean(this.subagentContext.chatNote),
         applies: () => {
           const text = this.active?.input.text ?? ''
           return promptOrigin(text) !== 'peer' && !text.includes(TRIGGER_EVENT_TAG)
@@ -2296,14 +2317,28 @@ export class PiRuntime {
   }
 
   /**
-   * Reply guard (`extensions/reply-guard.ts`): a run that settles with no text for the person goes
-   * back to the model once. Not for a peer message: an agent answers a peer with a tool, not text.
+   * The last guard before a run settles. Where the person reads the session, the reply guard
+   * (`extensions/reply-guard.ts`): a run with no text for them goes back to the model once. In a
+   * person's chat, the chat post guard (`extensions/chat-post.ts`) instead: they read only what the
+   * agent posts, so a run that posted nothing goes back. Not for a peer message: an agent answers a
+   * peer with a tool, not text.
    */
-  private replyGuardExtension(): InlineExtension {
-    return replyGuard({
-      applies: () => promptOrigin(this.active?.input.text ?? '') !== 'peer',
-      onNudge: () => logger.info('[pi] reply-guard nudge', { rootId: this.rootId }),
-    })
+  private settleGuardExtensions(): InlineExtension[] {
+    const applies = () => promptOrigin(this.active?.input.text ?? '') !== 'peer'
+    if (this.subagentContext.chatNote && this.subagentContext.depth === 0) {
+      return [
+        chatPostGuard({
+          applies,
+          onNudge: (missing) => logger.info('[pi] chat-post nudge', { rootId: this.rootId, missing }),
+        }),
+      ]
+    }
+    return [
+      replyGuard({
+        applies,
+        onNudge: () => logger.info('[pi] reply-guard nudge', { rootId: this.rootId }),
+      }),
+    ]
   }
 
   /** The lead whose task list this session uses: itself at depth 0, its lead as a teammate; null without agent teams. */
@@ -2684,15 +2719,18 @@ export class PiRuntime {
       retryPlan: (message) => retryStatus(retry.plan(message)),
     })
     const agent = new core.Agent({
-      streamFn: withMessageIdentity(
-        withAgentSampling(
-          (m, context, options) => {
-            const program = this.programRun(input.agent, child.id)
-            return program ? programStep(program, context, options) : this.models!.models.streamSimple(m, context, { ...options, sessionId: child.id })
-          },
-          () => this.sampling(this.compiled?.agent?.[input.agent], selected, messageId),
+      streamFn: withModelStallGuard(
+        withMessageIdentity(
+          withAgentSampling(
+            (m, context, options) => {
+              const program = this.programRun(input.agent, child.id)
+              return program ? programStep(program, context, options) : this.models!.models.streamSimple(m, context, { ...options, sessionId: child.id })
+            },
+            () => this.sampling(this.compiled?.agent?.[input.agent], selected, messageId),
+          ),
+          { reserveMessageId: () => adapter.reserveMessageId(), turnId: () => messageId, threadId: child.id },
         ),
-        { reserveMessageId: () => adapter.reserveMessageId(), turnId: () => messageId, threadId: child.id },
+        () => this.cfg.piModelSilenceMs,
       ),
       toolExecution: 'sequential',
       initialState: {
@@ -3370,9 +3408,14 @@ export class PiRuntime {
     ) return { inFlight: true, end: null, orphanedPrompt: false }
     const completed = this.completedTurns.get(messageId)
     if (completed) return { inFlight: false, end: completed === 'error' ? 'failed' : 'completed', orphanedPrompt: false }
+    if (!this.transcript.messageById(messageId)) return { inFlight: false, end: 'abandoned', orphanedPrompt: true }
     // Queued behind the running turn: on record, not yet answered, still ours.
-    if (this.transcript.messageById(messageId)) return { inFlight: true, end: null, orphanedPrompt: false }
-    return { inFlight: false, end: 'abandoned', orphanedPrompt: true }
+    if (this.busy()) return { inFlight: true, end: null, orphanedPrompt: false }
+    // On record with no verdict and nothing running: a turn the process died in, restored from the
+    // dump or the session log. Its run is gone, so it is over: `failed` when the model answered part
+    // of it, a stranded prompt for apps/api to redeliver when nothing did.
+    const answered = this.transcript.all().some((message) => message.info.role === 'assistant' && message.info.parentID === messageId)
+    return answered ? { inFlight: false, end: 'failed', orphanedPrompt: false } : { inFlight: false, end: 'abandoned', orphanedPrompt: true }
   }
 
   private latestEnd(): 'completed' | 'failed' | null {

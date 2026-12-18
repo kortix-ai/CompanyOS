@@ -187,14 +187,18 @@ export type FeatureFlagKey =
   | 'artifact_feature_flag'
   /** Canvas: the canvas artifact type (canvas.json with HTML artboards), its editor, its ops API (`getCanvas`, `applyCanvasOps`), `kortix canvas` and the kortix-canvas skill. Off by default. */
   | 'canvas'
+  /** Google AI Ultra plan sign-in: a member connects a personal Google AI Ultra plan under Providers → Google and runs Gemini models on it, without a Gemini API key. Off by default; available only where the deployment has its Google OAuth client. */
+  | 'google_ai_ultra'
   /** Review reminders: people hear about proposed changes that wait for review on working day 2 and 5, and a change still waiting after 7 days is dismissed (work kept; Reopen brings it back). Experimental, off by default. */
   | 'review_automation'
-  /** @deprecated Graduated 2026-12-15 — Review is the workspace home for every project: opening the workspace lands on Review, and Review sits first in the sidebar. The API sends `true` for every project, so `useFeatureFlag(id, 'review_home')` reports `enabled: true`. Removed in the next major. */
+  /** @deprecated Settings is permanent. Older clients receive true. */
+  | 'simple_workspace'
+  /** @deprecated Graduated 2026-12-15 — Review sits first in the sidebar for every project. Since 2026-12-18 opening the workspace lands on the workspace home, not Review. The API sends `true` for every project, so `useFeatureFlag(id, 'review_home')` reports `enabled: true`. Removed in the next major. */
   | 'review_home'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
-/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`, `desktop_tabs`, `review_home`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
+/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`, `desktop_tabs`, `review_home`, `simple_workspace`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
 type GraduatedFeatureFlagKey =
   | 'agent_tunnel'
   | 'marketplace'
@@ -229,6 +233,7 @@ type GraduatedFeatureFlagKey =
   | 'desktop_toolbar'
   | 'desktop_tabs'
   | 'review_home'
+  | 'simple_workspace'
   | 'artifacts'
   | 'artifact_comments'
   | 'workspace_volume'
@@ -276,6 +281,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'untrusted_sessions',
   'artifact_feature_flag',
   'canvas',
+  'google_ai_ultra',
   'review_automation',
 ] as const;
 

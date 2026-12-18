@@ -51,15 +51,22 @@ export function tasksNavCount(counts: Pick<BotTaskCounts, 'needs_you' | 'ready'>
   return Math.max(0, counts.needs_you) + Math.max(0, counts.ready);
 }
 
+/** What a Bot row reports in its trailing lane, most urgent first. */
+export const BOT_ROW_SIGNALS = ['needs_you', 'unread', 'working'] as const;
+export type BotRowSignal = (typeof BOT_ROW_SIGNALS)[number];
+
 /**
- * A Bot row's one signal in its trailing lane: `unread` (the Bot wrote since
- * the caller last read the chat), else `working` (one of its tasks works),
- * else none. Never a count: the Tasks row counts task work. Pure.
+ * A Bot row's one signal in its trailing lane: `needs_you` (a question, an
+ * approval or a permission waits for the caller), else `unread` (the Bot wrote
+ * since the caller last read the chat: a result is ready), else `working` (one
+ * of its tasks works), else none. Never a count: the Tasks row counts task
+ * work. Pure.
  */
 export function botRowSignal(
-  bot: Pick<Bot, 'status'> & { archived_at?: string | null; unread?: boolean; working_count?: number },
-): 'unread' | 'working' | null {
+  bot: Pick<Bot, 'status'> & { archived_at?: string | null; unread?: boolean; working_count?: number; needs_you_count?: number },
+): BotRowSignal | null {
   if (bot.archived_at) return null;
+  if ((bot.needs_you_count ?? 0) > 0 || bot.status === 'waiting') return 'needs_you';
   if (bot.unread) return 'unread';
   if ((bot.working_count ?? 0) > 0 || bot.status === 'working') return 'working';
   return null;
@@ -156,22 +163,6 @@ export function groupRunsOfBots(runs: readonly BotRun[], bots: readonly Pick<Bot
 /** One Bot's sessions, running first, then the newest: for its card on the All bots page. */
 export function runsOfBot(runs: readonly BotRun[] | undefined, botId: string): BotRun[] {
   return groupRunsByBot((runs ?? []).filter((run) => run.bot_id === botId))[0]?.runs ?? [];
-}
-
-/** Steps done out of all, for "2 of 5". Null when the session wrote no plan. */
-export function runProgress(run: Pick<BotRun, 'status' | 'steps'>): { done: number; total: number } | null {
-  const steps = run.steps ?? [];
-  if (steps.length === 0) return null;
-  // A finished task counts every step done; a running or failed one counts what its session marked done.
-  const done = run.status === 'done' ? steps.length : steps.filter((step) => step.status === 'completed').length;
-  return { done, total: steps.length };
-}
-
-/** How long a session has worked, in whole minutes (at least 0). */
-export function elapsedMinutes(since: string, now: number): number {
-  const start = Date.parse(since);
-  if (!Number.isFinite(start)) return 0;
-  return Math.max(0, Math.floor((now - start) / 60_000));
 }
 
 /** The second line of a Bot row: the last message ("You: " before the caller's own), else the description, else null. */

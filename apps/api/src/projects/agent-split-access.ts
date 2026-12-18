@@ -35,7 +35,7 @@
  * before (YAML plus rows, as `accessPolicySet` reads them) and after (YAML
  * alone, as the access sync will write the rows).
  */
-import { ACCOUNT_OWNER_ID_RE, OWN_POLICY_SET_REF, agentOwnPolicySetName, isTable } from '@kortix/manifest-schema';
+import { ACCOUNT_OWNER_ID_RE, KORTIX_PERMISSION_CONNECTOR, OWN_POLICY_SET_REF, agentOwnPolicySetName, agentOwnRuleSet, isTable } from '@kortix/manifest-schema';
 import { isBuiltInConnector } from '@kortix/shared/built-in-connectors';
 import { canonicalConnectorAlias } from '../shared/connector-alias';
 import { canonicalJson } from './trigger-events/canonical-json';
@@ -338,7 +338,11 @@ function setRules(ref: unknown, agent: string, connector: string, agents: Record
         : ref.startsWith('@')
           ? null
           : table(declared.get(connector)?.[ref]);
-  return body ? `rules:${canonicalJson(Array.isArray(body.policies) ? body.policies : [])}` : 'missing';
+  if (!body) return 'missing';
+  // AD95: on `kortix` the permission rules are the agent's permissions, not rules it runs under; a set of only them is none.
+  const rules = connector === KORTIX_PERMISSION_CONNECTOR ? agentOwnRuleSet(connector, body) : body;
+  if (!rules) return 'base';
+  return `rules:${canonicalJson(Array.isArray(rules.policies) ? rules.policies : [])}`;
 }
 
 /** Whether `block`'s `connectors` grant reaches `connector`. */
@@ -378,7 +382,12 @@ export function effectiveAccess(raw: Record<string, unknown>, rows: readonly Spl
     if (!rows) for (const key of Object.keys(accounts ?? {})) slugs.add(canonicalConnectorAlias(key.trim()));
     for (const connector of slugs) {
       const rules = (ref: unknown) => setRules(ref, agent, connector, agents, declared);
-      const yamlSet = () => valueFor(sets, connector) ?? sets?.['*'];
+      // AD95: a `kortix` set of permission rules only is no rule set: the agent runs under `*`, as with no set.
+      const yamlSet = () => {
+        const own = valueFor(sets, connector);
+        const ruleSet = connector === KORTIX_PERMISSION_CONNECTOR && isTable(own) && agentOwnRuleSet(connector, own) === null ? undefined : own;
+        return ruleSet ?? sets?.['*'];
+      };
       const onConnector = mine.filter((row) => row.connector === connector);
       const listed = rows ? null : valueFor(accounts, connector);
       let meaning: EffectiveAccess;

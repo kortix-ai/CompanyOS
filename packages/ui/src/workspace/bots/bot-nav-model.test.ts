@@ -9,11 +9,9 @@ import {
   botRowPreview,
   botsInTab,
   botsTabOf,
-  elapsedMinutes,
   groupRunsByBot,
   groupRunsOfBots,
   needsYouPath,
-  runProgress,
   runsOfBot,
   sidebarBotRows,
   sidebarListsBots,
@@ -134,23 +132,6 @@ describe('Sessions', () => {
     expect(groupRunsOfBots(runs, [bot('a')]).map((g) => g.botId)).toEqual(['a']);
   });
 
-  test('progress counts completed steps; a finished task counts all; no plan is null', () => {
-    const steps = [
-      { title: 'One', status: 'completed' as const },
-      { title: 'Two', status: 'in_progress' as const },
-      { title: 'Three', status: 'pending' as const },
-    ];
-    expect(runProgress(run('x', { status: 'running', steps }))).toEqual({ done: 1, total: 3 });
-    expect(runProgress(run('x', { status: 'done', steps }))).toEqual({ done: 3, total: 3 });
-    expect(runProgress(run('x'))).toBeNull();
-  });
-
-  test('elapsed minutes floor and never go negative', () => {
-    const now = Date.parse('2026-12-09T10:03:59Z');
-    expect(elapsedMinutes('2026-12-09T10:00:00Z', now)).toBe(3);
-    expect(elapsedMinutes('2026-12-09T11:00:00Z', now)).toBe(0);
-    expect(elapsedMinutes('not a date', now)).toBe(0);
-  });
 });
 
 describe('sidebar layout by kortix_v2_ux', () => {
@@ -175,11 +156,13 @@ describe('tasksNavCount', () => {
 });
 
 describe('botRowSignal', () => {
-  test('unread wins over working; a needs-you count is never a signal', () => {
-    expect(botRowSignal(bot('a', { unread: true, working_count: 2, needs_you_count: 4 } as Partial<Bot>))).toBe('unread');
-    expect(botRowSignal(bot('a', { working_count: 1, needs_you_count: 4 } as Partial<Bot>))).toBe('working');
+  test('needs-you wins over unread, unread over working', () => {
+    expect(botRowSignal(bot('a', { unread: true, working_count: 2, needs_you_count: 4 } as Partial<Bot>))).toBe('needs_you');
+    expect(botRowSignal(bot('a', { status: 'waiting' } as Partial<Bot>))).toBe('needs_you');
+    expect(botRowSignal(bot('a', { unread: true, working_count: 2 } as Partial<Bot>))).toBe('unread');
+    expect(botRowSignal(bot('a', { working_count: 1 } as Partial<Bot>))).toBe('working');
     expect(botRowSignal(bot('a', { status: 'working' } as Partial<Bot>))).toBe('working');
-    expect(botRowSignal(bot('a', { needs_you_count: 4, open_inbox_count: 3 } as Partial<Bot>))).toBeNull();
+    expect(botRowSignal(bot('a', { open_inbox_count: 3 } as Partial<Bot>))).toBeNull();
   });
 
   test('an archived Bot shows nothing', () => {

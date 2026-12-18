@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, mock, test } from 'bun:test';
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 
@@ -111,6 +111,7 @@ const toasts: string[] = [];
 const uiToastMock = () => ({
   successToast: (message: string) => toasts.push(`success:${message}`),
   errorToast: (message: string) => toasts.push(`error:${message}`),
+  warningToast: (message: string) => toasts.push(`warning:${message}`),
 });
 mock.module('@kortix/ui/toast', uiToastMock);
 
@@ -169,7 +170,11 @@ mock.module('@phosphor-icons/react', () => ({
   ShieldWarningIcon: host('svg'),
 }));
 
-const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+// The app's provider wires the SDK on mount; these tests need only its QueryClient.
+mock.module('@/lib/kortix-config', () => ({ ensureKortixConfigured: () => {} }));
+
+const { QueryClient, QueryClientProvider, useMutation } = await import('@tanstack/react-query');
+const { ReactQueryProvider } = await import('@/app/react-query-provider');
 const { MfaStepUpProvider, MfaGate, requestMfaStepUp } = await import('./mfa-step-up');
 const { clearPendingMfaAction } = await import('@kortix/ui/internal/auth/mfa-pending-action');
 
@@ -373,6 +378,16 @@ describe('MfaGate', () => {
     expect(serialize(root)).not.toContain('APP CONTENT');
   });
 
+  test('accepts authenticator codes pasted with a space or dash between groups', async () => {
+    verifiedTotpAal();
+    const root = await mount(createElement(MfaGate, null, APP));
+    const transformPaste = input(root)?.props?.pasteTransformer as (pasted: string) => string;
+    await enterAndVerify(root, transformPaste(' 012-345\n'));
+
+    expect(challengeAndVerifyCalls).toEqual([{ factorId: 'f-totp', code: '012345' }]);
+    expect(transformPaste('012 345')).toBe('012345');
+  });
+
   test('a wrong code shows the inline error and keeps the gate up', async () => {
     verifiedTotpAal();
     challengeAndVerifyResponse = { data: null, error: { message: 'Invalid TOTP code entered' } };
@@ -380,6 +395,8 @@ describe('MfaGate', () => {
     await enterAndVerify(root, '111111');
 
     expect(serialize(root)).toContain('That code did not work.');
+    expect(input(root)?.props?.['aria-invalid']).toBe(true);
+    expect(input(root)?.props?.['aria-describedby']).toBe('mfa-code-error');
     expect(serialize(root)).not.toContain('APP CONTENT');
   });
 
@@ -440,6 +457,65 @@ describe('MfaGate', () => {
     const root = await mount(createElement(MfaGate, null, APP));
 
     expect(serialize(root)).toContain('APP CONTENT');
+  });
+});
+
+// ─── Under the app's QueryClient ────────────────────────────────────────────
+// KRTX-5811: the app's default mutation `onError` toasts every failed mutation
+// ("Failed to perform action: …"). A wrong code added that toast on top of the
+// inline error. The real `ReactQueryProvider` runs here, so its default
+// `onError` is the one under test.
+describe('MfaGate under the app QueryClient', () => {
+  // The provider retries a plain Error once, after a 1 s delay: a fake clock
+  // runs that retry without sleeping.
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  async function tick(): Promise<void> {
+    for (let i = 0; i < 10; i += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(500);
+      });
+    }
+  }
+
+  test('a wrong code shows only the inline error; another failed mutation still toasts', async () => {
+    verifiedTotpAal();
+    challengeAndVerifyResponse = { data: null, error: { message: 'Invalid TOTP code entered' } };
+    let failOther = () => {};
+    function OtherMutation() {
+      const other = useMutation({
+        mutationFn: async () => {
+          throw new Error('rename refused');
+        },
+      });
+      failOther = () => other.mutate();
+      return null;
+    }
+    let root: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      root = create(
+        createElement(ReactQueryProvider, null, createElement(OtherMutation), createElement(MfaGate, null, APP)),
+      );
+    });
+    await tick();
+    const code = input(root);
+    if (!code) throw new Error('no code input');
+    await act(async () => {
+      (code.props?.onChange as (e: { target: { value: string } }) => void)({ target: { value: '111111' } });
+    });
+    const verify = buttons(root).find((b) => textOf(b.props?.children).endsWith('Verify'));
+    if (!verify) throw new Error('no Verify button');
+    await act(async () => {
+      (verify.props?.onClick as () => void)();
+    });
+    await tick();
+
+    expect(serialize(root)).toContain('That code did not work.');
+    expect(toasts).toEqual([]);
+
+    await act(async () => failOther());
+    await tick();
+    expect(toasts).toEqual(['error:Failed to perform action: rename refused']);
   });
 });
 

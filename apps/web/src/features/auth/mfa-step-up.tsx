@@ -135,6 +135,9 @@ export function MfaChallengeDialog({ open, dismissible, onDismiss, onVerified }:
       onVerified?.();
       window.dispatchEvent(new CustomEvent(MFA_VERIFIED_EVENT));
     },
+    // The inline alert under the code shows a wrong code. Without this no-op the
+    // QueryClient's default mutation `onError` adds a second, raw toast.
+    onError: () => {},
   });
   const canVerify = code.length === 6 && !verify.isPending;
   const noFactor = !factorsQuery.isLoading && !factor;
@@ -188,7 +191,7 @@ export function MfaChallengeDialog({ open, dismissible, onDismiss, onVerified }:
                 }}
               />
               {verify.isError ? (
-                <p role="alert" className="text-destructive mt-2 text-sm">
+                <p id="mfa-code-error" role="alert" className="text-destructive mt-2 text-sm">
                   {t('invalidCode')}
                 </p>
               ) : null}
@@ -259,8 +262,11 @@ function CodeCells({
       id="mfa-code"
       maxLength={6}
       pattern={REGEXP_ONLY_DIGITS}
+      pasteTransformer={(pasted) => pasted.replace(/[\s-]/g, '')}
       value={code}
       onChange={onChange}
+      aria-invalid={invalid || undefined}
+      aria-describedby={invalid ? 'mfa-code-error' : undefined}
       autoFocus
       containerClassName="mt-2 gap-2 self-start"
     >

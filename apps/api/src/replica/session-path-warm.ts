@@ -23,9 +23,10 @@ import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
 
 /**
- * How long readiness waits for the warm. The load balancer marks a new task
- * unhealthy after 3 failed checks 15 s apart, and ECS (no grace period) then
- * replaces it, so readiness must come well inside ~30 s of the start. A cold
+ * How long readiness waits for the warm. ECS ignores the load balancer's
+ * health of a new task for 120 s (`health_check_grace_period_seconds`,
+ * infra/terraform/modules/ecs-api), and the task then needs 2 passing checks
+ * 15 s apart, so readiness must come well inside ~85 s of the start. A cold
  * workspace mirror took ~4.7 s on dev.
  */
 export const SESSION_PATH_WARM_BUDGET_MS = 15_000;

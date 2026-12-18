@@ -14,6 +14,7 @@ import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, ModalTitle } 
 import { RadioGroup, RadioGroupItem } from '@kortix/ui/radio-group';
 import { SettingsRow, SettingsRowGroup } from '@kortix/ui/settings-row';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
+import { Skeleton } from '@kortix/ui/skeleton';
 import { useAccountDeletionStatus, useCancelAccountDeletion, useDeleteAccountImmediately, useRequestAccountDeletion } from '@/hooks/account/use-account-deletion';
 
 type DeletionType = 'grace-period' | 'immediate';
@@ -143,6 +144,8 @@ export interface AccountDeletionSectionViewProps {
   deletionScheduledForLabel?: string | null;
   deletionPreviewDateLabel?: string | null;
   isDeletionStatusError?: boolean;
+  /** The first status check is in flight: the row draws its shape, not an answer. */
+  isCheckingDeletionStatus?: boolean;
   onRetryDeletionStatus?: () => void;
   showDeleteDialog?: boolean;
   onOpenDeleteDialog?: () => void;
@@ -227,6 +230,7 @@ export function AccountDeletionSectionView({
   deletionScheduledForLabel = null,
   deletionPreviewDateLabel = null,
   isDeletionStatusError = false,
+  isCheckingDeletionStatus = false,
   onRetryDeletionStatus = () => {},
   showDeleteDialog = false,
   onOpenDeleteDialog = () => {},
@@ -258,7 +262,18 @@ export function AccountDeletionSectionView({
   // failed fetch cannot know. It states the check failed and offers Retry.
   // The check comes first so no later branch can render a destructive
   // control off an unknown answer.
-  const deleteAccountDescription = noWorkspace
+  // While the first check runs the row has no answer yet: a bar stands in
+  // for the line and the control, so neither "Unavailable" nor a delete
+  // button flashes before the answer lands.
+  const deleteAccountDescription = isCheckingDeletionStatus
+    ? (
+        // Spans, not `SkeletonText`: the description renders inside a `<p>`.
+        <span aria-hidden className="flex items-center">
+          {'\u200b'}
+          <span className="bg-primary/10 block h-[0.8em] w-72 max-w-full animate-pulse rounded-md motion-reduce:animate-none" />
+        </span>
+      )
+    : noWorkspace
     ? copy.noWorkspaceImmediateOnly
     : isDeletionStatusError
     ? copy.deletionStatusCheckFailed
@@ -278,7 +293,9 @@ export function AccountDeletionSectionView({
         <SettingsSubsectionHeader title={copy.dangerZone} />
         <SettingsRowGroup>
           <SettingsRow label={copy.deleteAccount} description={deleteAccountDescription}>
-            {isDeletionStatusError ? (
+            {isCheckingDeletionStatus ? (
+              <Skeleton aria-hidden className="h-[29px] w-28 rounded-lg py-0" />
+            ) : isDeletionStatusError ? (
               <Button variant="outline" onClick={onRetryDeletionStatus}>
                 {copy.retry}
               </Button>
@@ -462,6 +479,7 @@ export function AccountDeletionSection({ copy }: { copy: ProfileTabCopy }) {
   }, [planQuery.data, directory.workspaces]);
   const {
     data: deletionStatus,
+    isPending: isDeletionStatusPending,
     isError: isDeletionStatusError,
     dataUpdatedAt: deletionStatusAnsweredAt,
     errorUpdatedAt: deletionStatusFailedAt,
@@ -560,6 +578,9 @@ export function AccountDeletionSection({ copy }: { copy: ProfileTabCopy }) {
       deletionScheduledForLabel={formatDate(deletionStatus?.deletion_scheduled_for)}
       deletionPreviewDateLabel={formatDate(deletionPreviewDate)}
       isDeletionStatusError={isDeletionStatusFailed}
+      isCheckingDeletionStatus={
+        !noWorkspace && !isDeletionStatusFailed && isDeletionStatusPending && deletionStatusFetchStatus === 'fetching'
+      }
       onRetryDeletionStatus={() => retryDeletionStatus()}
       showDeleteDialog={showDeleteDialog}
       onOpenDeleteDialog={openDeleteDialog}

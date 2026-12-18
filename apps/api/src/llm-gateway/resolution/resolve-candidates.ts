@@ -22,6 +22,7 @@ import { firstGatewayKeyValue, type GatewayKeyScope, resolveGatewayKeyValues } f
 import { BEDROCK_PROVIDER_ID, BEDROCK_REGION_NAME } from '../../secrets/llm-credential-names';
 import { CodexRefreshError, resolveCodexAccountCredential, resolveCodexCredential } from '../credentials/codex';
 import { opencodeInferenceBaseUrl, parseOpencodeLogin, resolveOpencodeLogin } from '../credentials/opencode-console';
+import { parseGooglePlanLogin, resolveGooglePlanLogin } from '../credentials/google-plan';
 import { capabilitiesForModel } from '../models/catalog-models';
 import { type CustomLlmProviderDefinition, customProviderDescriptor, customProviderSecretName } from '../custom-providers';
 import { isRefusedCodexModelId } from '../models/codex-models';
@@ -352,7 +353,7 @@ async function byokDescriptors(context: Context, provider: string,
     ? { 'x-platinum-session': principal.sessionId ?? principal.keyId ?? principal.userId }
     : opencodeHeaders(baseUrl, principal);
   const descriptors: UpstreamDescriptor[] = [];
-  let expiredLogin = false;
+  let expiredLogin: { name: string; signIn: string } | null = null;
   for (const { identifier, secretId, value } of keys) {
     const base: UpstreamDescriptor = {
       provider, kind: byok.kind, npm: byok.npm, baseUrl,
@@ -368,14 +369,23 @@ async function byokDescriptors(context: Context, provider: string,
     };
     // An OpenCode Console login ("Sign in with OpenCode") stored in place of
     // the API key: its token only works on the inference endpoints.
+    const loginRow = {
+      storage: pooled ? 'account_resource' as const : 'project' as const, accountId: principal.accountId,
+      projectId: principal.projectId!, secretId, value,
+      sessionId: principal.sessionId ?? null, actorUserId: principal.userId,
+    };
+    // A Google AI Ultra plan login stored in place of the Gemini API key: its
+    // access token is the bearer on the same Gemini endpoint.
+    if (provider === 'google' && parseGooglePlanLogin(value)) {
+      const login = await resolveGooglePlanLogin(loginRow).catch(() => null);
+      if (!login) { expiredLogin = { name: 'Google AI Ultra', signIn: 'Google' }; continue; }
+      descriptors.push({ ...base, apiKey: login.access, credentialRef: secretId, refreshableCredential: true });
+      continue;
+    }
     const loginBase = byok.kind === 'bedrock' ? null : opencodeInferenceBaseUrl(provider, byok.kind, byok.npm);
     if (loginBase && parseOpencodeLogin(value)) {
-      const login = await resolveOpencodeLogin({
-        storage: pooled ? 'account_resource' : 'project', accountId: principal.accountId,
-        projectId: principal.projectId!, secretId, value,
-        sessionId: principal.sessionId ?? null, actorUserId: principal.userId,
-      }).catch(() => null);
-      if (!login) { expiredLogin = true; continue; }
+      const login = await resolveOpencodeLogin(loginRow).catch(() => null);
+      if (!login) { expiredLogin = { name: 'OpenCode', signIn: 'OpenCode' }; continue; }
       descriptors.push({
         ...base, baseUrl: loginBase, apiKey: login.access, credentialRef: secretId, refreshableCredential: true,
         headers: { ...opencodeHeaders(loginBase, principal), ...(login.orgId ? { 'x-opencode-org-id': login.orgId } : {}) },
@@ -385,7 +395,7 @@ async function byokDescriptors(context: Context, provider: string,
     descriptors.push(base);
   }
   if (!descriptors.length && expiredLogin) throw new GatewayResolutionError('provider_reauth_required',
-    'Your OpenCode login has expired or was revoked.', 'Sign in with OpenCode again in project settings, then retry.');
+    `Your ${expiredLogin.name} login has expired or was revoked.`, `Sign in with ${expiredLogin.signIn} again in project settings, then retry.`);
   return descriptors;
 }
 

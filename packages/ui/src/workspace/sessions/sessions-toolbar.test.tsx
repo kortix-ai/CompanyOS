@@ -11,6 +11,7 @@
  * resolves to. If that lands on the <button>, the composition is right; if the
  * order is inverted the attribute never reaches the button.
  */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -27,23 +28,26 @@ const SESSIONS = [
 
 function render(overrides: Partial<Parameters<typeof SessionsToolbar>[0]> = {}) {
   return renderToStaticMarkup(
-    // The app mounts one at the root; Hint needs it in scope to render at all.
-    <TooltipProvider>
-      <SessionsToolbar
-        projectId="p1"
-        sessions={SESSIONS}
-        reviewCountBySession={{}}
-        search=""
-        onSearchChange={() => {}}
-        searchOpen={false}
-        onSearchOpenChange={() => {}}
-        onEnterSelectMode={() => {}}
-        onNewSession={() => {}}
-        creatingSession={false}
-        canSelect
-        {...overrides}
-      />
-    </TooltipProvider>,
+    // The app mounts both at the root. Hint needs the tooltip provider to render
+    // at all; the filter menu reads the feature flags and agents through queries.
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <SessionsToolbar
+          projectId="p1"
+          sessions={SESSIONS}
+          reviewCountBySession={{}}
+          search=""
+          onSearchChange={() => {}}
+          searchOpen={false}
+          onSearchOpenChange={() => {}}
+          onEnterSelectMode={() => {}}
+          onNewSession={() => {}}
+          creatingSession={false}
+          canSelect
+          {...overrides}
+        />
+      </TooltipProvider>
+    </QueryClientProvider>,
   );
 }
 

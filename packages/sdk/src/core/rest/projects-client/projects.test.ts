@@ -1084,6 +1084,7 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'untrusted_sessions',
     'artifact_feature_flag',
     'canvas',
+    'google_ai_ultra',
     'review_automation',
   ];
   expect([...FEATURE_FLAG_KEYS].sort()).toEqual(expected.sort());

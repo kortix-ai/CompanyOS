@@ -50,7 +50,7 @@ for (const key of Object.getOwnPropertyNames(win)) {
 }
 
 const translate = Object.assign((key: string) => key, { raw: (key: string) => key });
-const translationsMock = () => ({ useTranslations: () => translate });
+const translationsMock = () => ({ useTranslations: () => translate, useLocale: () => 'en' });
 mock.module('@/i18n/use-translations', translationsMock);
 mock.module('@kortix/ui/i18n', translationsMock);
 let newSessionCalls = 0;
@@ -71,7 +71,14 @@ const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdkReact,
   useFeatureFlag: (_projectId: string, key: string) => ({
-    enabled: key === 'chat' ? channelsOn : key === 'sidebar_rail' ? railOn : key === 'agent_rail' ? agentRailOn : otherFlagsOn,
+    enabled:
+      key === 'chat'
+        ? channelsOn
+        : key === 'sidebar_rail'
+          ? railOn
+          : key === 'agent_rail'
+            ? agentRailOn
+            : otherFlagsOn,
     isLoading: false,
   }),
   useProjectSpaces: () => ({
@@ -117,7 +124,9 @@ mock.module('@kortix/ui/workspace/sidebar/project-session-list', () => ({
 mock.module('@/features/workspace/project-sidebar/workspace-switcher', () => ({
   WorkspaceSwitcher: () => React.createElement('div', { 'data-testid': 'switcher' }),
 }));
+const realComputerConnect = await import('@kortix/ui/internal/tunnel/computer-connect');
 mock.module('@kortix/ui/internal/tunnel/computer-connect', () => ({
+  ...realComputerConnect,
   ComputerConnectModal: () => null,
   // The sidebar's Apps and extensions window reads it.
   useOwnsPairedComputer: () => ({ isSuccess: true, owns: false, owned: [] }),
@@ -351,15 +360,15 @@ test('the desktop sidebar shows Review first under New session, with what waits 
   expect(review).toBeLessThan(html.indexOf('data-testid="session-list"'));
 });
 
-test('sidebar_rail on, desktop: Home and Review, then More; Customize below at the bottom; Review leaves the sessions panel', async () => {
+test('sidebar_rail on, desktop: Home and Review, then More; Settings below at the bottom; Review leaves the sessions panel', async () => {
   railOn = true;
   await mountSidebar(1280);
   const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]');
   expect(rail).not.toBeNull();
   const order = [...rail!.querySelectorAll('a[aria-label], button[aria-label]')].map((el) => el.getAttribute('aria-label'));
-  // The logo is a mark, not a control. More follows Review; Customize and the panel toggle sit at the bottom.
+  // The logo is a mark, not a control. More follows Review; Settings and the panel toggle sit at the bottom.
   expect(order.slice(0, 3)).toEqual(['home', 'review', 'more']);
-  expect(order.slice(-2)).toEqual(['customize', 'collapse']);
+  expect(order.slice(-2)).toEqual(['settings', 'collapse']);
   // No Search or Spaces button on the rail: ⌘K and the More menu reach them.
   expect(rail!.querySelector('button[aria-label="search"]')).toBeNull();
   // Home: New session and the sessions, no page rows.
@@ -371,7 +380,7 @@ test('sidebar_rail on, desktop: Home and Review, then More; Customize below at t
 
 // The pages this harness serves (Drive needs a platform that stores files). Apps and Artifacts are
 // two rows (#14612): Apps shows to a caller who can deploy an App, Artifacts with the `artifacts` flag.
-const PAGE_HREFS = ['review', 'admin', 'goals', 'apps', 'artifacts'].map((page) => `/workspaces/synthetic-project/${page}`);
+const PAGE_HREFS = ['review', 'settings/general', 'goals', 'apps', 'artifacts'].map((page) => `/workspaces/synthetic-project/${page}`);
 const linkedHrefs = (scope: ParentNode | null) =>
   scope ? [...scope.querySelectorAll('a[href]')].map((a) => a.getAttribute('href') ?? '') : [];
 
@@ -403,14 +412,33 @@ test('sidebar_rail off: every page is a row of the one sidebar', async () => {
   for (const href of PAGE_HREFS) expect(rows).toContain(href);
 });
 
+test('sidebar_rail off: no Customize row; the footer gear opens /settings/general', async () => {
+  otherFlagsOn = true;
+  await mountSidebar(1280, seedAppDeployer);
+  const sidebar = document.querySelector('[data-slot="sidebar-inner"]');
+  const hrefs = linkedHrefs(sidebar);
+  expect(hrefs).toContain('/workspaces/synthetic-project/settings/general');
+  expect(hrefs.some((href) => /\/admin(\/|$)/.test(href))).toBe(false);
+  expect(sidebar?.querySelector('a[aria-label="settings"]')).not.toBeNull();
+});
+
+test('sidebar_rail on: the rail gear replaces Customize', async () => {
+  otherFlagsOn = true;
+  railOn = true;
+  await mountSidebar(1280, seedAppDeployer);
+  const rail = document.querySelector('nav[aria-label="navigation"]');
+  expect(linkedHrefs(rail)).toContain('/workspaces/synthetic-project/settings/general');
+  expect(linkedHrefs(rail)).not.toContain('/workspaces/synthetic-project/admin');
+});
+
 test('sidebar_rail on: every page stays reachable, on the rail or in its More menu', async () => {
   otherFlagsOn = true;
   railOn = true;
   await mountSidebar(1280, seedAppDeployer);
   const rail = document.querySelector('nav[aria-label="navigation"]');
   expect(rail).not.toBeNull();
-  // On the rail: Customize, Artifacts and Review (the v2 Agents page too).
-  for (const page of ['admin', 'artifacts', 'review', 'bot']) expect(linkedHrefs(rail)).toContain(`/workspaces/synthetic-project/${page}`);
+  // On the rail: Settings, Artifacts and Review (the v2 Agents page too).
+  for (const page of ['settings/general', 'artifacts', 'review', 'bot']) expect(linkedHrefs(rail)).toContain(`/workspaces/synthetic-project/${page}`);
   await act(async () => rail?.querySelector<HTMLButtonElement>('button[aria-label="more"]')?.click());
   // The More menu is portaled out of the rail: the rail plus the open menu are the whole navigation.
   for (const href of PAGE_HREFS) expect(linkedHrefs(document)).toContain(href);

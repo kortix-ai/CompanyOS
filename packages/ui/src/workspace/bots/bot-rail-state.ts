@@ -2,83 +2,6 @@
 
 import { useSyncExternalStore } from 'react';
 
-/** The two views of the Agents panel beside the rail: the Agents, or their sessions. */
-export type BotRailTab = 'agents' | 'sessions';
-
-// One tab per browser tab, shared by the panel's title row (the triggers) and its body.
-let tab: BotRailTab = 'agents';
-const tabListeners = new Set<() => void>();
-
-export function setBotRailTab(next: BotRailTab) {
-  if (next === tab) return;
-  tab = next;
-  for (const listener of tabListeners) listener();
-}
-
-function subscribeTab(listener: () => void) {
-  tabListeners.add(listener);
-  return () => void tabListeners.delete(listener);
-}
-
-export function useBotRailTab(): BotRailTab {
-  return useSyncExternalStore(
-    subscribeTab,
-    () => tab,
-    () => 'agents' as const,
-  );
-}
-
-/**
- * Whose sessions the Sessions view lists. A choice holds while the same Agent
- * page stays open (`forBot`); on another page the view follows that page again.
- */
-let sessionsAgent: { forBot: string | null; agent: string | null } | null = null;
-const agentListeners = new Set<() => void>();
-
-/** `agent`: one Agent's id, or null for every Agent. `openBotId`: the Agent page open now. */
-export function setBotRailSessionsAgent(agent: string | null, openBotId: string | null) {
-  sessionsAgent = { forBot: openBotId, agent };
-  for (const listener of agentListeners) listener();
-}
-
-function subscribeAgent(listener: () => void) {
-  agentListeners.add(listener);
-  return () => void agentListeners.delete(listener);
-}
-
-/** The Agent whose sessions list: the person's choice, else the open Agent; null lists every Agent's. */
-export function useBotRailSessionsAgent(openBotId: string | null): string | null {
-  const chosen = useSyncExternalStore(
-    subscribeAgent,
-    () => sessionsAgent,
-    () => null,
-  );
-  return chosen && chosen.forBot === openBotId ? chosen.agent : openBotId;
-}
-
-/** Whose sessions the Sessions view lists by starter: everyone's, or only the viewer's own. */
-let sessionsOwnOnly = false;
-const ownListeners = new Set<() => void>();
-
-export function setBotRailSessionsOwnOnly(next: boolean) {
-  if (next === sessionsOwnOnly) return;
-  sessionsOwnOnly = next;
-  for (const listener of ownListeners) listener();
-}
-
-function subscribeOwn(listener: () => void) {
-  ownListeners.add(listener);
-  return () => void ownListeners.delete(listener);
-}
-
-export function useBotRailSessionsOwnOnly(): boolean {
-  return useSyncExternalStore(
-    subscribeOwn,
-    () => sessionsOwnOnly,
-    () => false,
-  );
-}
-
 /** The Agents a person took out of the panel's list, per workspace; kept in localStorage. */
 const HIDDEN_KEY = 'kortix:rail-agents-hidden:v1';
 const NONE: readonly string[] = [];
@@ -126,4 +49,57 @@ export function useBotRailHiddenAgents(projectId: string): readonly string[] {
     () => readHidden()[projectId] ?? NONE,
     () => NONE,
   );
+}
+
+/** How the panel lists the Agents: their order, which states show, and the row size. */
+export type BotRailSort = 'updated' | 'name';
+export type BotRailStatus = 'all' | 'working' | 'needs_you';
+export interface BotRailView {
+  sort: BotRailSort;
+  status: BotRailStatus;
+  /** One line per Agent: a small mark and the name, no preview. */
+  compact: boolean;
+}
+
+/** The Agents panel's view, one for this browser; kept in localStorage. */
+const VIEW_KEY = 'kortix:rail-agents-view:v1';
+const DEFAULT_VIEW: BotRailView = { sort: 'updated', status: 'all', compact: false };
+let view: BotRailView | null = null;
+const viewListeners = new Set<() => void>();
+
+function readView(): BotRailView {
+  if (view) return view;
+  view = DEFAULT_VIEW;
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(VIEW_KEY) ?? 'null') as Partial<BotRailView> | null;
+    if (raw && typeof raw === 'object') {
+      view = {
+        sort: raw.sort === 'name' ? 'name' : 'updated',
+        status: raw.status === 'working' || raw.status === 'needs_you' ? raw.status : 'all',
+        compact: raw.compact === true,
+      };
+    }
+  } catch {
+    // Unreadable storage: the default view.
+  }
+  return view;
+}
+
+export function setBotRailView(change: Partial<BotRailView>) {
+  view = { ...readView(), ...change };
+  try {
+    globalThis.localStorage?.setItem(VIEW_KEY, JSON.stringify(view));
+  } catch {
+    // Storage full or blocked: the choice still applies until reload.
+  }
+  for (const listener of viewListeners) listener();
+}
+
+function subscribeView(listener: () => void) {
+  viewListeners.add(listener);
+  return () => void viewListeners.delete(listener);
+}
+
+export function useBotRailView(): BotRailView {
+  return useSyncExternalStore(subscribeView, readView, () => DEFAULT_VIEW);
 }

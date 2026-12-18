@@ -115,8 +115,9 @@ function workspaceBoxState(row: { status: string; metadata: Record<string, unkno
 
 /**
  * Newest commits read to tell whether a mount's newest commit is merged. A
- * merge is newer than the commit it merges, so a commit older than these was
- * merged long ago.
+ * commit older than these may have merged long ago or still wait in the merge
+ * queue (a stop whose merge failed while API writes moved the head): absence
+ * proves nothing, so Platinum's health decides it.
  */
 const RECENT_COMMITS = 20;
 
@@ -138,11 +139,12 @@ function workspaceVolumeWritable(
   if (mounts.some((m) => m.unsaved)) return false;
   const byId = new Map(recent.map((c) => [c.id, c]));
   const merged = new Set(recent.flatMap((c) => (c.on_head ? [c.id, ...(c.merged_from ?? [])] : [])));
-  /** The commit whose files hold the mount's writes and did not land on the head, or null when they did. */
+  /** The commit whose files hold the mount's writes and did not land on the head (or is not among `recent`), or null when they did. */
   const unlanded = (id: string | null | undefined): string | null => {
     for (let hops = 0; id && hops <= recent.length; hops++) {
+      if (merged.has(id)) return null;
       const commit = byId.get(id);
-      if (!commit || merged.has(id)) return null;
+      if (!commit) return id;
       if ((commit.stats?.changed_paths ?? 1) + (commit.stats?.deleted_paths ?? 1) > 0) return id;
       id = commit.base_id;
     }
@@ -266,7 +268,10 @@ async function writeVerdict(sessionId: string, volume: WorkspaceVolume): Promise
   const [info, mounts, recent] = await Promise.all([getDriveVolume(at), listVolumeMounts(at), listVolumeCommits(at, RECENT_COMMITS, { includeSide: true, signal: AbortSignal.timeout(15_000) })]);
   const verdict = workspaceVolumeWritable(box, info, mounts, recent);
   if (typeof verdict === 'boolean') return { box, writable: verdict };
-  const same = await Promise.all(verdict.map(({ commit, headThen }) => sameFiles(at, headThen, commit)));
+  const read = new Set(recent.map((c) => c.id));
+  const healthy = () => volumeHealth(at).then(({ status }) => status === 'ok');
+  // A commit older than the commits read: only Platinum knows whether its merge is still queued.
+  const same = await Promise.all(verdict.map(({ commit, headThen }) => (read.has(commit) ? sameFiles(at, headThen, commit) : healthy())));
   return { box, writable: same.every(Boolean) };
 }
 

@@ -50,6 +50,8 @@ export {
   type SessionModel,
 } from './core/client/kortix';
 
+export { sessionFiles } from './core/client/session-files';
+
 /** Workspace file operations (daemon `/file` + `/find`), owned by the SDK. */
 export {
   SANDBOX_FS_ROOTS,

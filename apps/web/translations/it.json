@@ -31489,14 +31489,7 @@
     "nav": {
       "you": "Tu: {text}",
       "unread": "Non letto",
-      "working": "Al lavoro",
-      "workingFor": "Al lavoro · {duration}",
-      "minutes": "{minutes} min",
-      "hours": "{hours} h {minutes} min",
-      "done": "Fatto",
-      "failed": "Non riuscito",
-      "progress": "{done} di {total}",
-      "untitledTask": "Attività senza titolo"
+      "working": "Al lavoro"
     },
     "home": {
       "title": "Tutti gli agenti",

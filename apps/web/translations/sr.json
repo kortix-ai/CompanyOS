@@ -31489,14 +31489,7 @@
     "nav": {
       "you": "Ти: {text}",
       "unread": "Непрочитано",
-      "working": "Ради",
-      "workingFor": "Ради · {duration}",
-      "minutes": "{minutes} мин",
-      "hours": "{hours} ч {minutes} мин",
-      "done": "Готово",
-      "failed": "Није успело",
-      "progress": "{done} од {total}",
-      "untitledTask": "Задатак без наслова"
+      "working": "Ради"
     },
     "home": {
       "title": "Сви агенти",

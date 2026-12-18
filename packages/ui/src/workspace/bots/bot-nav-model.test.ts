@@ -9,11 +9,9 @@ import {
   botRowPreview,
   botsInTab,
   botsTabOf,
-  elapsedMinutes,
   groupRunsByBot,
   groupRunsOfBots,
   needsYouPath,
-  runProgress,
   runsOfBot,
   sidebarBotRows,
   sidebarListsBots,
@@ -134,23 +132,6 @@ describe('Sessions', () => {
     expect(groupRunsOfBots(runs, [bot('a')]).map((g) => g.botId)).toEqual(['a']);
   });
 
-  test('progress counts completed steps; a finished task counts all; no plan is null', () => {
-    const steps = [
-      { title: 'One', status: 'completed' as const },
-      { title: 'Two', status: 'in_progress' as const },
-      { title: 'Three', status: 'pending' as const },
-    ];
-    expect(runProgress(run('x', { status: 'running', steps }))).toEqual({ done: 1, total: 3 });
-    expect(runProgress(run('x', { status: 'done', steps }))).toEqual({ done: 3, total: 3 });
-    expect(runProgress(run('x'))).toBeNull();
-  });
-
-  test('elapsed minutes floor and never go negative', () => {
-    const now = Date.parse('2026-12-09T10:03:59Z');
-    expect(elapsedMinutes('2026-12-09T10:00:00Z', now)).toBe(3);
-    expect(elapsedMinutes('2026-12-09T11:00:00Z', now)).toBe(0);
-    expect(elapsedMinutes('not a date', now)).toBe(0);
-  });
 });
 
 describe('sidebar layout by kortix_v2_ux', () => {

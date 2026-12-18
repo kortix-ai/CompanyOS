@@ -349,6 +349,7 @@ COPY apps/kortix-sandbox-agent-server/src ./apps/kortix-sandbox-agent-server/src
 # hashes it here too. Without it every session start failed with ENOENT (dev, 2026-11-03).
 COPY packages/voice/src ./packages/voice/src
 COPY apps/cli/package.json ./apps/cli/package.json
+COPY apps/cli/scripts/build.sh ./apps/cli/scripts/build.sh
 COPY apps/cli/src ./apps/cli/src
 
 # Copy the app (source + its node_modules if any)

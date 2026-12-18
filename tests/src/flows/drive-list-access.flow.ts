@@ -15,6 +15,7 @@ import type { FlowContext } from '../core/types';
 import { waitForStatus } from '../core/poll';
 import { openWorld } from '../fixtures/agent-principals';
 import { CliSandbox } from '../fixtures/cli';
+import { makeFilesFolder } from '../fixtures/drive-folder';
 import { asPlatformAdmin } from '../fixtures/enterprise-access';
 import { setFeatureAsOperator } from '../fixtures/feature-flags';
 
@@ -139,17 +140,19 @@ flow(
         if (cat.exitCode !== 1 || !cat.stderr.includes(`kortix access ask folder ${s().driveId}:${DAILY}`)) fail('kortix drive cat refuses with the ask', cat.all);
       });
 
-      await ctx.step('OWNER sets "Can list" on the Files folder /Sales (PUT access, everyone in the workspace, level list) → 200; GET access /Sales lists the row (manual); the member opening /Sales/plan.md → 403 list_only', async () => {
+      await ctx.step('OWNER saves a file in /Sales, then sets "Can list" on that Files folder (PUT access, everyone in the workspace, level list) → 200; GET access /Sales lists the row (manual); the member opening /Sales/plan.md → 403 list_only', async () => {
+        await makeFilesFolder(s().owner, s().driveId, '/Sales');
         const set = (await s().owner.put(ACCESS, { path: '/Sales', principalType: 'workspace', level: 'list' }, { params: { driveId: s().driveId } })).status(200).json<{ grantId: string }>();
         const row = s().everyoneRow(await s().accessOf(s().owner, '/Sales'), '/Sales');
         if (row?.grantId !== set.grantId || row.level !== 'list' || row.source !== 'manual' || row.inherited) fail('the row reads back', row);
         await expectListOnly(await s().asMember.get(FILE, s().at('/Sales/plan.md')), s().driveId, '/Sales/plan.md', 'read');
       });
 
-      await ctx.step('"Can list" for one person or agent → 400 list_level_general_only; on /Project the workspace row lands as on any Files folder (AD98) → 200, GET access /Project lists it', async () => {
+      await ctx.step('"Can list" for one person or agent → 400 list_level_general_only; OWNER saves a file in /Project, and the workspace row lands there as on any Files folder (AD98) → 200, GET access /Project lists it', async () => {
         const put = (body: Record<string, unknown>) => s().owner.put(ACCESS, body, { params: { driveId: s().driveId } });
         (await put({ path: '/Sales', principalType: 'user', principalId: s().member.userId, level: 'list' })).status(400).body().has('$.code', 'list_level_general_only');
         (await put({ path: '/Config/workflows', principalType: 'agent', principalId: 'worker', level: 'list' })).status(400).body().has('$.code', 'list_level_general_only');
+        await makeFilesFolder(s().owner, s().driveId, '/Project');
         const project = (await put({ path: '/Project', principalType: 'workspace', level: 'list' })).status(200).json<{ grantId: string }>();
         const row = s().everyoneRow(await s().accessOf(s().owner, '/Project'), '/Project');
         if (row?.grantId !== project.grantId || row.level !== 'list') fail('the /Project row reads back', row);
@@ -167,7 +170,7 @@ flow(
     domain: 'drives',
     requires: ['database', 'configVolume'],
     timeoutMs: 180_000,
-    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, `GET ${DRIVES}`, `GET ${FILES}`, `GET ${FILE}`, `GET ${ACCESS}`, `PUT ${ACCESS}`, `DELETE ${GRANT}`],
+    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, `GET ${DRIVES}`, `GET ${FILES}`, `GET ${FILE}`, `PUT ${FILE}`, `GET ${ACCESS}`, `PUT ${ACCESS}`, `DELETE ${GRANT}`],
   },
   async (ctx) => {
     const box: { w?: ListWorld } = {};
@@ -202,7 +205,8 @@ flow(
       });
 
       let filesRow = '';
-      await ctx.step('OWNER sets "Can list" on /Sales → 200; GET access /Sales/Q4 lists it inherited from /Sales; the member opening /Sales/Q4/plan.md → 403 list_only; the member setting general access there → 403', async () => {
+      await ctx.step('OWNER saves a file in /Sales, then sets "Can list" on it → 200; GET access /Sales/Q4 lists it inherited from /Sales; the member opening /Sales/Q4/plan.md → 403 list_only; the member setting general access there → 403', async () => {
+        await makeFilesFolder(s().owner, s().driveId, '/Sales');
         filesRow = (await s().owner.put(ACCESS, { path: '/Sales', principalType: 'workspace', level: 'list' }, { params: { driveId: s().driveId } })).status(200).json<{ grantId: string }>().grantId;
         const inherited = s().everyoneRow(await s().accessOf(s().owner, '/Sales/Q4'), '/Sales');
         if (inherited?.grantId !== filesRow || !inherited.inherited) fail('the row of /Sales, inherited', inherited);
@@ -286,7 +290,8 @@ flow(
       });
       const s = () => box.w ?? fail('the workspace', 'none');
 
-      await ctx.step('OWNER shares /Config/workflows and the Files folder /Research with the agent worker at write → 200 each', async () => {
+      await ctx.step('OWNER saves a file in the Files folder /Research, then shares /Config/workflows and /Research with the agent worker at write → 200 each', async () => {
+        await makeFilesFolder(s().owner, s().driveId, '/Research');
         for (const path of ['/Config/workflows', '/Research']) {
           (await s().owner.put(ACCESS, { path, principalType: 'agent', principalId: 'worker', level: 'write' }, { params: { driveId: s().driveId } })).status(200);
         }
@@ -344,7 +349,7 @@ flow(
     domain: 'drives',
     requires: ['database', 'configVolume'],
     timeoutMs: 180_000,
-    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, `GET ${DRIVES}`, `GET ${FILES}`, `GET ${FILE}`, `GET ${ACCESS}`, `PUT ${ACCESS}`],
+    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, `GET ${DRIVES}`, `GET ${FILES}`, `GET ${FILE}`, `PUT ${FILE}`, `GET ${ACCESS}`, `PUT ${ACCESS}`],
   },
   async (ctx) => {
     const box: { w?: ListWorld } = {};
@@ -365,8 +370,9 @@ flow(
         (await s().owner.put(ACCESS, { path: '/Sales', principalType: 'workspace', level: 'list' }, { params: { driveId: s().driveId } })).status(400);
       });
 
-      await ctx.step('path_access on and "Can list" on /Sales → 200 each; the member opening /Sales/plan.md → 403 list_only', async () => {
+      await ctx.step('path_access on, OWNER saves a file in /Sales, and "Can list" on /Sales → 200 each; the member opening /Sales/plan.md → 403 list_only', async () => {
         (await s().operator.put(FEATURES, { feature: 'path_access', enabled: true }, { params: { id: s().project.id } })).status(200).body().has('$.enabled', true);
+        await makeFilesFolder(s().owner, s().driveId, '/Sales');
         (await s().owner.put(ACCESS, { path: '/Sales', principalType: 'workspace', level: 'list' }, { params: { driveId: s().driveId } })).status(200);
         await expectListOnly(await s().asMember.get(FILE, s().at('/Sales/plan.md')), s().driveId, '/Sales/plan.md', 'read');
       });

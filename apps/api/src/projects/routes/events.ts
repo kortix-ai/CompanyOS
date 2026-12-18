@@ -18,6 +18,8 @@ import type { AppEnv } from '../../types';
 import { PROJECT_ACTIONS } from '../../iam';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
+import { bearerToken } from '../../shared/bearer-token';
+import { decodeSupabaseJwtPayload } from '../../shared/jwt-verify';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
 import { requestOperation } from '../../shared/operation-registry';
@@ -133,7 +135,16 @@ export const limitEventEmitBody: MiddlewareHandler<AppEnv> = (c, next) =>
 
 /** Who reads: the person, and the session credential they call with. */
 function readerOf(c: Context<AppEnv>, loaded: Loaded): EventReader {
-  return { loaded, binding: callerKortixSessionId(c), oauthTokenId: c.get('oauthTokenId') };
+  const browser = c.get('authType') === 'supabase';
+  const claims = browser ? decodeSupabaseJwtPayload(bearerToken(c.req.header('authorization')) ?? '') : null;
+  return {
+    loaded, binding: callerKortixSessionId(c), oauthTokenId: c.get('oauthTokenId'),
+    browserAuth: browser ? {
+      sessionId: c.get('sessionId') ?? null,
+      expiresAt: claims?.exp ?? null,
+      issuedAt: claims?.iat ?? null,
+    } : undefined,
+  };
 }
 
 function csv(value: string | undefined): string[] | undefined {

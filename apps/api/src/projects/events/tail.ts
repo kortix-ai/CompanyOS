@@ -9,6 +9,8 @@ import { actorForToken } from '../../iam/actor';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { validateAccountTokenById } from '../../repositories/account-tokens';
 import { readOAuthAccessTokenState } from '../../oauth/access-token';
+import { authSessionLive } from '../../shared/jwt-liveness';
+import { evaluateSessionGate, loadPolicyAndActivity } from '../../iam/session-gate';
 import { authorizeProjectAccess, loadProjectRow } from '../lib/project-access';
 import type { EventReader } from './visibility';
 
@@ -21,6 +23,11 @@ export async function refreshTailReader(reader: EventReader): Promise<EventReade
       const token = await readOAuthAccessTokenState(reader.oauthTokenId);
       if (!token || token.revokedAt || token.expiresAt < new Date() || !token.clientActive) return null;
     }
+    const browser = reader.browserAuth;
+    if (browser && (
+      browser.expiresAt === null || Date.now() / 1000 > browser.expiresAt ||
+      !browser.sessionId || !(await authSessionLive(actor.userId, browser.sessionId))
+    )) return null;
     const credential = actor.credential;
     if (credential.kind === 'pat' || credential.kind === 'agent_session') {
       const token = await validateAccountTokenById(credential.tokenId);
@@ -33,6 +40,11 @@ export async function refreshTailReader(reader: EventReader): Promise<EventReade
     const projectId = reader.loaded.row.projectId;
     const row = await loadProjectRow(projectId);
     if (!row) return null;
+    if (browser?.sessionId) {
+      // Read afresh: the HTTP middleware memo is valid for one request, not a live tail.
+      const policy = await loadPolicyAndActivity(row.accountId, actor.userId, browser.sessionId);
+      if (policy && evaluateSessionGate({ nowMs: Date.now(), iatSeconds: browser.issuedAt, ...policy }) !== 'allow') return null;
+    }
     const loaded = await authorizeProjectAccess({
       userId: reader.loaded.userId, projectId, row, action: 'read', actor,
       isServiceAccount: credential.kind === 'service_account',

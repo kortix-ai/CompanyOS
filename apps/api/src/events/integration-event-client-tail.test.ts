@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
+import { createHmac } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { accountMembers, accountTokens, oauthAccessTokens, oauthClients } from '@kortix/db';
+import { accountMembers, accountSessionActivity, accountTokens, oauthAccessTokens, oauthClients } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { createScopedKortix } from '../../../../packages/sdk/src/node/server';
 import type { WorkspaceEvent as ClientEvent } from '../../../../packages/sdk/src/index';
@@ -15,6 +16,10 @@ import { appendEvent, appendEvents, listEvents } from './log';
 import { localTestDatabaseUrl, removeSeeded, seedProject, type SeededProject } from '../__tests__/helpers/integration-fixtures';
 import { deleteFromView, insertIntoView } from '../__tests__/helpers/compat-views';
 import { app } from '../app';
+import { browserSession } from '../__tests__/helpers/browser-session';
+import { config } from '../config';
+import { accountsView, updateAccountRows } from '../workspaces/rows';
+import { decodeSupabaseJwtPayload } from '../shared/jwt-verify';
 
 let project: SeededProject;
 let userId: string;
@@ -222,6 +227,51 @@ test.each(['revoked', 'expired', 'inactive client', 'deleted'] as const)('an OAu
     clearTimeout(timer); controller.abort(); await iterator.return(undefined);
     await db.delete(oauthAccessTokens).where(eq(oauthAccessTokens.clientId, clientId));
     await db.delete(oauthClients).where(eq(oauthClients.clientId, clientId));
+  }
+});
+
+test.each(['signed out', 'banned user', 'deleted user', 'session expired', 'forced logout', 'lifetime policy', 'idle policy', 'JWT expired'] as const)('a browser tail stops reading after %s', async state => {
+  const browserUserId = crypto.randomUUID();
+  const browser = await browserSession(browserUserId);
+  const claims = decodeSupabaseJwtPayload(browser.token);
+  if (!claims?.session_id) throw new Error('Missing browser session');
+  const authSessionId = claims.session_id;
+  // Use an issued-at claim so the real account lifetime policy can evaluate it.
+  const payload = { ...claims, iat: Math.floor(Date.now() / 1000) - 120 };
+  const body = `${browser.token.split('.')[0]}.${Buffer.from(JSON.stringify(payload)).toString('base64url')}`;
+  const access = `${body}.${createHmac('sha256', config.SUPABASE_JWT_SECRET).update(body).digest('base64url')}`;
+  await insertIntoView(db, accountMembers, { accountId: project.account_id, userId: browserUserId, accountRole: 'owner' });
+  const controller = new AbortController();
+  const f = await fixture(0);
+  const client = createScopedKortix({ backendUrl: `${server.url.origin}/v1`, getToken: async () => access });
+  const iterator = client.workspace(project.project_id).events.tail({ after: f.after, subject: f.subject, signal: controller.signal, intervalMs: 1 });
+  const timer = setTimeout(() => controller.abort(), 6500);
+  let clock: ReturnType<typeof spyOn<typeof Date, 'now'>> | undefined;
+  try {
+    for (const expected of f.expected) expect((await iterator.next()).value?.id).toBe(expected.id);
+    if (state === 'signed out') await db.execute(sql`delete from auth.sessions where id = ${authSessionId}::uuid`);
+    if (state === 'banned user') await db.execute(sql`update auth.users set banned_until = now() + interval '1 hour' where id = ${browserUserId}::uuid`);
+    if (state === 'deleted user') await db.execute(sql`update auth.users set deleted_at = now() where id = ${browserUserId}::uuid`);
+    if (state === 'session expired') await db.execute(sql`update auth.sessions set not_after = now() - interval '1 second' where id = ${authSessionId}::uuid`);
+    if (state === 'forced logout' || state === 'idle policy') {
+      await db.insert(accountSessionActivity).values({ accountId: project.account_id, userId: browserUserId, sessionId: authSessionId,
+        revokedAt: state === 'forced logout' ? new Date() : null, lastSeenAt: new Date(Date.now() - 120_000) });
+    }
+    if (state === 'lifetime policy') await updateAccountRows(eq(accountsView.accountId, project.account_id), { sessionMaxLifetimeMinutes: 1 });
+    if (state === 'idle policy') await updateAccountRows(eq(accountsView.accountId, project.account_id), { sessionIdleTimeoutMinutes: 1 });
+    if (state === 'JWT expired') clock = spyOn(Date, 'now').mockReturnValue(Date.now() + 7200_000);
+    const response = await fetch(`${server.url.origin}/v1/workspaces/${project.project_id}/events`, { headers: { authorization: `Bearer ${access}` } });
+    expect(response.status).toBe(401);
+    const next = iterator.next();
+    await appendEvent(project.project_id, { type: 'fixture.live.after-browser-change', source: 'fixture', subject: f.subject });
+    await expect(next).rejects.toMatchObject({ status: 401 });
+  } finally {
+    clock?.mockRestore();
+    clearTimeout(timer); controller.abort(); await iterator.return(undefined);
+    await updateAccountRows(eq(accountsView.accountId, project.account_id), { sessionMaxLifetimeMinutes: null, sessionIdleTimeoutMinutes: null });
+    await db.delete(accountSessionActivity).where(eq(accountSessionActivity.sessionId, authSessionId));
+    await deleteFromView(db, accountMembers, eq(accountMembers.userId, browserUserId));
+    await browser.dispose();
   }
 });
 

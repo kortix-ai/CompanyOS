@@ -38,6 +38,8 @@ export interface EventReader {
   binding: string | null;
   /** OAuth credential row retained for long-lived tail revalidation, never its secret. */
   oauthTokenId?: string;
+  /** Browser login state, separate from the Kortix project-session binding. */
+  browserAuth?: { sessionId: string | null; expiresAt: number | null; issuedAt: number | null };
 }
 
 type Grants = { users: string[]; sessions: string[]; threads: string[]; apps: string[]; perms: string[]; runs: boolean };

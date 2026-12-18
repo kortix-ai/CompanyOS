@@ -322,7 +322,7 @@ export function PixelBotCustomizer({
           </div>
 
           <div
-            className="grid max-h-[212px] grid-cols-5 gap-1.5 overflow-y-auto p-0.5"
+            className="grid max-h-[244px] grid-cols-5 gap-1.5 overflow-y-auto p-0.5"
             role="radiogroup"
             aria-label="Bot silhouette"
           >

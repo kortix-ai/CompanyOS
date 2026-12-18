@@ -909,7 +909,10 @@ function RailedProjectSidebar({
             />
           )
         }
-        className="[scrollbar-width:'none'] [-ms-overflow-style:'none'] [&::-webkit-scrollbar]:hidden"
+        className={cn(
+          "[scrollbar-width:'none'] [-ms-overflow-style:'none'] [&::-webkit-scrollbar]:hidden",
+          showingPage === 'review' && '[&>[data-slot=sidebar-inner]]:border-border [&>[data-slot=sidebar-inner]]:border-r',
+        )}
         {...(isExpanded ? { onPointerEnter: preview.keep, onPointerLeave: preview.leave } : {})}
       >
         <SidebarHeader className="kx-project-sidebar-header space-y-2 pr-3" data-peek={peek ? '' : undefined}>

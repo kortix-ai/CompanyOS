@@ -1,6 +1,13 @@
 'use client';
 
-import { FunnelSimpleIcon as FunnelSimple } from '@phosphor-icons/react';
+import { useState, type ReactNode } from 'react';
+import type { DateRange } from 'react-day-picker';
+import {
+  ArrowsDownUpIcon, CalendarDotsIcon, CheckCircleIcon, CircleDashedIcon,
+  FileCodeIcon, FileDocIcon, FileIcon, FilePdfIcon, FileTextIcon, FilmStripIcon,
+  FunnelSimpleIcon as FunnelSimple, GearIcon, GitMergeIcon, GlobeIcon,
+  ImageIcon, PresentationChartIcon, SquaresFourIcon, TableIcon, WarningIcon, XIcon,
+} from '@phosphor-icons/react';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
 import { Button } from '../../primitives/button';
@@ -10,7 +17,6 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSub,
@@ -20,9 +26,11 @@ import {
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import { Hint } from '../../primitives/hint';
-import { Input } from '../../primitives/input';
+import { Calendar } from '../../primitives/calendar';
+import { nextRangeDraft } from '../../primitives/date-range-picker';
+import { RiskGlyph } from '../../files/project/components/risk-badge';
 import { outputKind } from './output-shape';
-import { ALL_DATES, REVIEW_ORDERS, type ReviewOrder, type ReviewDates } from './review-order';
+import { reviewDay, ALL_DATES, REVIEW_ORDERS, type ReviewOrder, type ReviewDates } from './review-order';
 import type { ReviewKind, ReviewItem } from './types';
 
 export type ReviewRiskFacet = 'high' | 'medium' | 'low' | 'none';
@@ -77,7 +85,7 @@ function outputsOf(item: ReviewItem): ReviewOutputFacet[] {
   });
 }
 
-/** True when the item passes every facet that has a value. State and Output only match changes. */
+/** True when the item passes every facet that has a value. */
 export function matchesFacets(item: ReviewItem, f: ReviewFacets): boolean {
   if (f.risk.length > 0 && !f.risk.includes(item.risk as ReviewRiskFacet)) return false;
   if (f.state.length > 0) {
@@ -88,12 +96,78 @@ export function matchesFacets(item: ReviewItem, f: ReviewFacets): boolean {
   return true;
 }
 
-/**
- * The funnel after the view in the Review breadcrumb. Three facets as
- * checkbox lists (Risk, State, Output), each row with how many items in the
- * view it would keep. The menu stays open while you pick; Clear empties it.
- * A row that would keep nothing is hidden unless checked.
- */
+const facetIcons = {
+  ready: CheckCircleIcon, conflict: WarningIcon, nothing: CircleDashedIcon,
+  pdf: FilePdfIcon, doc: FileDocIcon, sheet: TableIcon, slides: PresentationChartIcon,
+  web: GlobeIcon, image: ImageIcon, video: FilmStripIcon, code: FileCodeIcon,
+  config: GearIcon, other: FileIcon,
+};
+
+function FacetIcon({ value }: { value: ReviewRiskFacet | ReviewOutputFacet | ReviewStateFacet }) {
+  if (value === 'high' || value === 'medium' || value === 'low' || value === 'none') {
+    return <RiskGlyph level={value} className="size-4" />;
+  }
+  const Icon = facetIcons[value];
+  return <Icon />;
+}
+
+function FilterGroup({ icon, label, count, children }: {
+  icon: ReactNode;
+  label: string;
+  count: number;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        {icon}
+        {label}
+        {count > 0 && <CountBadge count={count} />}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="max-h-80 min-w-48 overflow-y-auto">{children}</DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+function ReviewCalendar({ dates, setDates }: { dates: ReviewDates; setDates: (dates: ReviewDates) => void }) {
+  const common = useTranslations('common');
+  const [draft, setDraft] = useState<DateRange>();
+  const parse = (day: string) => day ? new Date(day + 'T00:00:00') : undefined;
+  const selected = draft ?? { from: parse(dates.from), to: parse(dates.to) };
+  const dayLabel = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return (
+    <div onKeyDown={(event) => {
+      if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
+    }}>
+      <Calendar
+        mode="range"
+        initialFocus
+        defaultMonth={selected.from}
+        selected={selected}
+        onSelect={(_, day) => {
+          const step = nextRangeDraft(draft, day);
+          if (step.kind === 'pending') return setDraft(step.draft);
+          setDraft(undefined);
+          setDates({ from: reviewDay(step.from), to: reviewDay(step.to) });
+        }}
+      />
+      {selected.from && (
+        <div className="flex items-center justify-between gap-2 border-t px-3 py-1.5">
+          <span aria-live="polite" className="text-muted-foreground text-xs">
+            {selected.to ? dayLabel.formatRange(selected.from, selected.to) : dayLabel.format(selected.from)}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => {
+            setDraft(undefined);
+            setDates(ALL_DATES);
+          }}>
+            {common('clear')}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ReviewFilterMenu({
   items,
   facets,
@@ -133,13 +207,15 @@ export function ReviewFilterMenu({
 
   const row = <K extends keyof ReviewFacets>(key: K, value: ReviewFacets[K][number], n: number) => (
     <DropdownMenuCheckboxItem
+      reverse
+      indicator="check"
       key={value}
       data-facet={`${key}:${value}`}
       checked={(facets[key] as string[]).includes(value)}
       onCheckedChange={() => toggle(key, value)}
-      // Stay open: several facets are picked in one go.
       onSelect={(e) => e.preventDefault()}
     >
+      <FacetIcon value={value} />
       {t(`${key}.${value}` as never)}
       <span className="text-muted-foreground ml-auto pl-4 text-xs tabular-nums">{n > 99 ? '99+' : n}</span>
     </DropdownMenuCheckboxItem>
@@ -151,24 +227,24 @@ export function ReviewFilterMenu({
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size={active > 0 ? 'sm' : 'icon-sm'}
+            size="icon-sm"
             data-testid="review-filter"
             aria-label={active > 0 ? t('active', { count: active }) : t('title')}
             className={cn(
-              'data-[state=open]:bg-accent shrink-0',
-              active > 0 ? 'text-foreground gap-1 px-1.5' : 'text-muted-foreground hover:text-foreground',
+              'data-[state=open]:bg-accent relative shrink-0',
+              active > 0 ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
             )}
           >
             <FunnelSimple className="size-4" />
-            {active > 0 ? <CountBadge count={active} /> : null}
+            {active > 0 ? <span aria-hidden className="bg-kortix-blue absolute end-0.5 top-0.5 size-1.5 rounded-full" /> : null}
           </Button>
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent align="end" className="w-64">
+      <DropdownMenuContent align="end" className="w-52">
         {queue && (
           <>
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>{t('sort')}</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger><ArrowsDownUpIcon />{t('sort')}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 <DropdownMenuRadioGroup value={queue.order} onValueChange={(v) => queue.setOrder(v as ReviewOrder)}>
                   {REVIEW_ORDERS.filter((key) => !queue.questions || (key !== 'lowest' && key !== 'highest')).map((key) => (
@@ -178,7 +254,10 @@ export function ReviewFilterMenu({
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>{t('type')}</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger>
+                <SquaresFourIcon />{t('type')}
+                {queue.kind !== 'all' && <CountBadge count={1} />}
+              </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 <DropdownMenuRadioGroup value={queue.kind} onValueChange={(v) => queue.setKind(v as ReviewKind | 'all')}>
                   {queue.types.map(({ value, label }) => <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>)}
@@ -186,40 +265,32 @@ export function ReviewFilterMenu({
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>{t('dates')}</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="grid w-52 gap-2 p-3">
-                {(['from', 'to'] as const).map((key) => (
-                  <label key={key} className="grid gap-1 text-xs">
-                    {t(key)}
-                    <Input type="date" value={queue.dates[key]}
-                      min={key === 'to' ? queue.dates.from : undefined}
-                      max={key === 'from' ? queue.dates.to : undefined}
-                      onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}
-                      onChange={(e) => queue.setDates({ ...queue.dates, [key]: e.target.value })}
-                    />
-                  </label>
-                ))}
+              <DropdownMenuSubTrigger>
+                <CalendarDotsIcon />{t('dates')}
+                {(queue.dates.from || queue.dates.to) && <CountBadge count={1} />}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-auto p-0">
+                <ReviewCalendar dates={queue.dates} setDates={queue.setDates} />
               </DropdownMenuSubContent>
             </DropdownMenuSub>
-            {!queue.questions && <DropdownMenuSeparator />}
+            {(risks.length + states.length + outputs.length > 0) && <DropdownMenuSeparator />}
           </>
         )}
-        {risks.length > 0 && <DropdownMenuLabel>{t('risk.title')}</DropdownMenuLabel>}
-        {risks.map((r) => row('risk', r, count((i) => i.risk === r)))}
-        {states.length > 0 ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>{t('state.title')}</DropdownMenuLabel>
+        {risks.length > 0 && (
+          <FilterGroup icon={<RiskGlyph level="medium" className="size-4" />} label={t('risk.title')} count={facets.risk.length}>
+            {risks.map((r) => row('risk', r, count((i) => i.risk === r)))}
+          </FilterGroup>
+        )}
+        {states.length > 0 && (
+          <FilterGroup icon={<GitMergeIcon />} label={t('state.title')} count={facets.state.length}>
             {states.map((s) => row('state', s, count((i) => stateOf(i) === s)))}
-          </>
-        ) : null}
-        {outputs.length > 0 ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>{t('output.title')}</DropdownMenuLabel>
+          </FilterGroup>
+        )}
+        {outputs.length > 0 && (
+          <FilterGroup icon={<FileTextIcon />} label={t('output.title')} count={facets.output.length}>
             {outputs.map((k) => row('output', k, count((i) => outputsOf(i).includes(k))))}
-          </>
-        ) : null}
+          </FilterGroup>
+        )}
         {active > 0 ? (
           <>
             <DropdownMenuSeparator />
@@ -228,7 +299,7 @@ export function ReviewFilterMenu({
               queue?.setKind('all');
               queue?.setDates(ALL_DATES);
             }}>
-              {t('clear')}
+              <XIcon />{t('clear')}
             </DropdownMenuItem>
           </>
         ) : null}

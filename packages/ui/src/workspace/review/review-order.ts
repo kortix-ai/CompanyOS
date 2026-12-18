@@ -5,12 +5,16 @@ export type ReviewOrder = (typeof REVIEW_ORDERS)[number];
 export type ReviewDates = { from: string; to: string };
 export const ALL_DATES: ReviewDates = { from: '', to: '' };
 
+export function reviewDay(date: Date) {
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+}
+
 export function withinReviewDates(iso: string, { from, to }: ReviewDates) {
   if (!from && !to) return true;
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return false;
   // Compare calendar days in the viewer's time zone, including both endpoints.
-  const day = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+  const day = reviewDay(date);
   return (!from || day >= from) && (!to || day <= to);
 }
 

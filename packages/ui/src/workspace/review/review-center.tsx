@@ -1555,7 +1555,7 @@ export function ReviewCenter({
   const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandlerRef.current = (e: KeyboardEvent) => {
     const el = document.activeElement;
-    if (el?.closest('video, audio, [role="slider"]')) return;
+    if (el?.closest('video, audio, [role="slider"], [role="menu"], [role="grid"]')) return;
     const typing =
       el instanceof HTMLInputElement ||
       el instanceof HTMLTextAreaElement ||
@@ -2114,7 +2114,7 @@ export function ReviewCenter({
       aria-pressed={!selected && selectedAskId === ask.id}
       className={cn(
         'h-auto w-full justify-start gap-2 px-2.5 text-left whitespace-normal',
-        panel ? 'py-1.5' : 'py-3',
+        panel ? 'gap-1.5 py-1.5' : 'py-3',
         !selected && selectedAskId === ask.id && 'bg-active',
       )}
       onClick={() => {
@@ -2128,7 +2128,9 @@ export function ReviewCenter({
         <Chats className="text-muted-foreground size-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 text-sm font-medium wrap-anywhere">{ask.title}</span>
+        <span className={cn('text-sm font-medium', panel ? 'block truncate' : 'line-clamp-2 wrap-anywhere')} title={panel ? ask.title : undefined}>
+          {ask.title}
+        </span>
         {ask.session_title ? <span className="text-muted-foreground block truncate text-xs">{ask.session_title}</span> : null}
       </span>
     </Button>

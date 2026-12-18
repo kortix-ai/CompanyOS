@@ -1094,7 +1094,7 @@ test.each([
   }
 });
 
-test('opening a session commits its newest turns first and renders the older ones right after (KRTX-5779)', async () => {
+test('opening a session commits only its newest 2 settled turns first and renders the older ones right after (KRTX-5779, KRTX-5854)', async () => {
   const { Window } = await import('happy-dom');
   const browser = new Window();
   Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
@@ -1116,7 +1116,6 @@ test('opening a session commits its newest turns first and renders the older one
   }
   const { act, startTransition, useLayoutEffect } = await import('react');
   const { createRoot } = await import('react-dom/client');
-  const { FIRST_PAINT_SETTLED_TURNS } = await import('./session-chat');
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const TURNS = 30;
   fixtureMessages = Array.from({ length: TURNS }, (_, t) => [
@@ -1153,11 +1152,11 @@ test('opening a session commits its newest turns first and renders the older one
         );
       });
     });
-    // The newest settled turns plus the trailing one, never the whole history.
-    expect(firstCommit).toBe(FIRST_PAINT_SETTLED_TURNS + 1);
+    // The newest 2 settled turns plus the trailing one fill the screen; nothing older.
+    expect(firstCommit).toBe(3);
     expect(firstCommitText).toContain(`synthetic answer ${TURNS - 1}`);
-    expect(firstCommitText).toContain(`synthetic answer ${TURNS - 1 - FIRST_PAINT_SETTLED_TURNS}`);
-    expect(firstCommitText).not.toContain(`synthetic answer ${TURNS - 2 - FIRST_PAINT_SETTLED_TURNS}`);
+    expect(firstCommitText).toContain(`synthetic answer ${TURNS - 3}`);
+    expect(firstCommitText).not.toContain(`synthetic answer ${TURNS - 4}`);
     // The deferred pass brings every older turn, in order.
     expect(turnsInDom()).toBe(TURNS);
     const answers = Array.from(host.textContent?.matchAll(/synthetic answer (\d+)/g) ?? [], (m) => Number(m[1]));

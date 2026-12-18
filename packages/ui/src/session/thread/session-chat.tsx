@@ -834,9 +834,11 @@ function renderTranscriptTurnEntry(
 /**
  * The settled turns the first commit of a chat renders. A session opens at its
  * end, so the newest turns fill the screen; the rest render in the deferred pass
- * right after that paint (`allTurnsRendered` in `SessionChat`).
+ * right after that paint (`allTurnsRendered` in `SessionChat`). Every turn in
+ * this commit is laid out before the paint, so it holds only what fills a
+ * screen: the newest 2 settled turns and the trailing one (KRTX-5854).
  */
-export const FIRST_PAINT_SETTLED_TURNS = 8;
+const FIRST_PAINT_SETTLED_TURNS = 2;
 
 interface SettledTurnsListProps extends TurnRowRenderContext {
   turns: readonly SessionLogTurn[];

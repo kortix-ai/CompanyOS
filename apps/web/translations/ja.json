@@ -1421,6 +1421,10 @@
           "name": "キャンバス",
           "description": "無限のキャンバスで HTML アートボード、付箋、図形、タスクを編集できます。エージェントは kortix canvas で内容を更新できます。"
         },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra サインイン",
+          "description": "メンバーはプロバイダー → Google で個人の Google AI Ultra プランを接続し、Gemini API キーなしで Gemini モデルを実行します。"
+        },
         "change_request_lifecycle": {
           "name": "変更リクエストのライフサイクル",
           "description": "エージェントの変更リクエストは、kortix.yaml が有効でない場合、またはブランチがベースブランチと競合する場合に Kortix が拒否します。エージェントのセッションが開いておける変更リクエストは 1 件です。もう一度開くとそのリクエストが更新され、7 日間アクティビティがないと Kortix が閉じます。Kortix がワークスペースごとにオンにします。"
@@ -24073,6 +24077,10 @@
     "peopleMore": "このセッションの参加者: {names} ほか{count}人",
     "more": "ほか{count}人がこのセッションを開けます"
   },
+  "workingSession": {
+    "cta": "ワーキングセッションを予約",
+    "solutions": "ソリューション"
+  },
   "demoBooking": {
     "meetingTitle": "Kortix デモ",
     "stepDetails": "お客様情報",
@@ -29194,6 +29202,27 @@
     "codeError": "そのコードで Claude を接続できませんでした。もう一度サインインし、新しいコードを貼り付けてください。",
     "connectClaude": "Claude を接続",
     "reconnectClaude": "Claude を再接続"
+  },
+  "googleAiUltra": {
+    "title": "Google AI Ultra プラン",
+    "description": "Gemini API キーの代わりに、個人の Google AI Ultra プランで Gemini モデルを実行します。この接続はあなただけが使えます。",
+    "signIn": "Google でサインイン",
+    "cancel": "キャンセル",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Google AI Ultra プランを接続しました",
+    "expired": "サインインの有効期限が切れました。もう一度サインインしてください。",
+    "startError": "Google のサインインを開始できませんでした。もう一度お試しください。",
+    "starting": "Google を開いています…",
+    "stepApproveTitle": "Google で承認する",
+    "stepApproveDescription": "Google AI Ultra プランのある個人の Google アカウントを選びます。「Use your Google Account to access generative AI capabilities」はオンのままにします。",
+    "stepCopyTitle": "読み込まれないページのアドレスをコピーする",
+    "stepCopyDescription": "承認すると、Google は読み込まれない 127.0.0.1 のページを開きます。これは想定どおりです。そのアドレス全体をコピーします。",
+    "stepPasteTitle": "ここにアドレスを貼り付ける",
+    "stepPasteDescription": "アドレスを貼り付けるまで Google AI Ultra は接続されません。サインインは 15 分間有効です。",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Google が開いたページのアドレス",
+    "connect": "接続",
+    "connecting": "接続しています…"
   },
   "chatgptDeviceCode": {
     "title": "先に ChatGPT でデバイスコードを許可してください",

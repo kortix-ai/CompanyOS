@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { generateKeyPairSync } from 'node:crypto';
 import { GatewayResolutionError } from '@kortix/llm-gateway';
 import * as realTiers from '../../billing/services/tiers';
 
@@ -536,6 +537,59 @@ describe('resolveCandidates — BYOK billing', () => {
     tierByAccount[p.accountId] = 'pro';
     try {
       await expect(resolveCandidates(p, 'opencode-go/glm-5.3')).rejects.toMatchObject({ code: 'provider_reauth_required' });
+    } finally {
+      globalThis.fetch = realFetch;
+      resolvedSecrets = [];
+    }
+  });
+
+  // "Sign in with Google" stores a Google AI Ultra plan login as the Gemini key.
+  // A key and a login of one project are both Google candidates, on one endpoint.
+  const googleUpstream = { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', envVar: 'GOOGLE_GENERATIVE_AI_API_KEY', kind: 'openai-compat' as const };
+  const googleLogin = (expires: number) => JSON.stringify({
+    type: 'oauth', plan: 'google-ai-ultra', access: 'ya29.synthetic-access', refresh: '1//synthetic-refresh', expires,
+    dpop: { jwk: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }) },
+  });
+
+  test('BYOK Google: the Gemini API key is sent as is and the Google AI Ultra login as its access token', async () => {
+    catalogUpstream = googleUpstream;
+    resolvedSecrets = [
+      { identifier: 'secret-key', secretId: 'secret-key', value: 'AIza-synthetic-key' } as { identifier: string; value: string },
+      { identifier: 'secret-ultra', secretId: 'secret-ultra', value: googleLogin(Date.now() + 30 * 60_000) } as { identifier: string; value: string },
+    ];
+    const p = principal({ sessionId: 'ses_1' });
+    tierByAccount[p.accountId] = 'pro';
+
+    const [key, login, ...rest] = await resolveCandidates(p, 'google/gemini-4-hydrogen');
+    resolvedSecrets = [];
+    expect(rest).toEqual([]);
+    expect(key).toMatchObject({ provider: 'google', baseUrl: googleUpstream.baseUrl, apiKey: 'AIza-synthetic-key', billingMode: 'none' });
+    expect(key?.refreshableCredential).toBeUndefined();
+    expect(login).toMatchObject({
+      provider: 'google', baseUrl: googleUpstream.baseUrl, apiKey: 'ya29.synthetic-access',
+      credentialRef: 'secret-ultra', refreshableCredential: true, billingMode: 'none', resolvedModel: 'gemini-4-hydrogen',
+    });
+  });
+
+  test('BYOK Google AI Ultra login that Google revoked asks for a new Google sign-in', async () => {
+    catalogUpstream = googleUpstream;
+    resolvedSecrets = [{ identifier: 'secret-ultra', secretId: 'secret-ultra', value: googleLogin(Date.now() - 1000) } as { identifier: string; value: string }];
+    // The deployment's Google client: without it the refresh never reaches Google.
+    Object.assign(config, { GOOGLE_AI_ULTRA_CLIENT_ID: 'synthetic-client', GOOGLE_AI_ULTRA_CLIENT_SECRET: 'synthetic-secret' });
+    const realFetch = globalThis.fetch;
+    const tokenCalls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      tokenCalls.push(String(input));
+      return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+    }) as unknown as typeof fetch;
+    const p = principal({ sessionId: 'ses_1' });
+    tierByAccount[p.accountId] = 'pro';
+    try {
+      await expect(resolveCandidates(p, 'google/gemini-4-hydrogen')).rejects.toMatchObject({
+        code: 'provider_reauth_required', message: 'Your Google AI Ultra login has expired or was revoked.',
+      });
+      // Google itself refused the refresh, once: a revoked grant is final.
+      expect(tokenCalls).toEqual(['https://oauth2.googleapis.com/token']);
     } finally {
       globalThis.fetch = realFetch;
       resolvedSecrets = [];

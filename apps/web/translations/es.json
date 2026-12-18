@@ -1421,6 +1421,10 @@
           "name": "Lienzo",
           "description": "Edita mesas de trabajo HTML, notas adhesivas, formas y tareas en un lienzo infinito. Los agentes pueden actualizarlo con kortix canvas."
         },
+        "google_ai_ultra": {
+          "name": "Inicio de sesión con Google AI Ultra",
+          "description": "Los miembros conectan un plan personal Google AI Ultra en Proveedores → Google y usan modelos Gemini con él, sin clave de API de Gemini."
+        },
         "change_request_lifecycle": {
           "name": "Ciclo de vida de las solicitudes de cambio",
           "description": "Kortix rechaza una solicitud de cambio de un agente cuando su kortix.yaml no es válido o su rama entra en conflicto con la rama base. Una sesión de agente mantiene una sola solicitud de cambio abierta: abrirla de nuevo la actualiza, y Kortix la cierra tras 7 días sin actividad. Kortix lo activa, un espacio de trabajo a la vez."
@@ -24073,6 +24077,10 @@
     "peopleMore": "Personas en esta sesión: {names} y {count} más",
     "more": "{count} más pueden abrir esta sesión"
   },
+  "workingSession": {
+    "cta": "Reservar una sesión de trabajo",
+    "solutions": "Soluciones"
+  },
   "demoBooking": {
     "meetingTitle": "Demo de Kortix",
     "stepDetails": "Tus datos",
@@ -29194,6 +29202,27 @@
     "codeError": "No se pudo conectar Claude con ese código. Vuelve a iniciar sesión y pega el código nuevo.",
     "connectClaude": "Conectar Claude",
     "reconnectClaude": "Volver a conectar Claude"
+  },
+  "googleAiUltra": {
+    "title": "Plan Google AI Ultra",
+    "description": "Usa los modelos Gemini con tu plan personal Google AI Ultra en lugar de una clave de API de Gemini. Solo tú puedes usar esta conexión.",
+    "signIn": "Iniciar sesión con Google",
+    "cancel": "Cancelar",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Plan Google AI Ultra conectado",
+    "expired": "El inicio de sesión caducó. Vuelve a iniciar sesión.",
+    "startError": "No se pudo iniciar el inicio de sesión de Google. Inténtalo de nuevo.",
+    "starting": "Abriendo Google…",
+    "stepApproveTitle": "Aprueba en Google",
+    "stepApproveDescription": "Elige la cuenta personal de Google que tiene tu plan Google AI Ultra. Mantén marcada la opción «Use your Google Account to access generative AI capabilities».",
+    "stepCopyTitle": "Copia la dirección de la página que no carga",
+    "stepCopyDescription": "Después de aprobar, Google abre una página 127.0.0.1 que no carga. Es lo esperado. Copia su dirección completa.",
+    "stepPasteTitle": "Pega la dirección aquí",
+    "stepPasteDescription": "Google AI Ultra se conecta solo después de que pegues la dirección. El inicio de sesión dura 15 minutos.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Dirección de la página que abrió Google",
+    "connect": "Conectar",
+    "connecting": "Conectando…"
   },
   "chatgptDeviceCode": {
     "title": "Primero, permite los códigos de dispositivo en ChatGPT",

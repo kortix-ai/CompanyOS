@@ -1421,6 +1421,10 @@
           "name": "Canvas",
           "description": "Bearbeite HTML-Zeichenflächen, Haftnotizen, Formen und Aufgaben auf einer unbegrenzten Arbeitsfläche. Agenten können sie mit kortix canvas ändern."
         },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra-Anmeldung",
+          "description": "Mitglieder verbinden unter Anbieter → Google ein persönliches Google AI Ultra-Abo und nutzen damit Gemini-Modelle ohne Gemini-API-Schlüssel."
+        },
         "change_request_lifecycle": {
           "name": "Lebenszyklus von Änderungsanfragen",
           "description": "Kortix lehnt eine Änderungsanfrage eines Agenten ab, wenn ihre kortix.yaml nicht gültig ist oder ihr Branch mit dem Basis-Branch in Konflikt steht. Eine Agentensitzung behält eine offene Änderungsanfrage: Erneutes Öffnen aktualisiert sie, und Kortix schließt sie nach 7 Tagen ohne Aktivität. Kortix schaltet es ein, Workspace für Workspace."
@@ -24073,6 +24077,10 @@
     "peopleMore": "Personen in dieser Sitzung: {names} und {count} weitere",
     "more": "{count} weitere können diese Sitzung öffnen"
   },
+  "workingSession": {
+    "cta": "Arbeitssitzung buchen",
+    "solutions": "Lösungen"
+  },
   "demoBooking": {
     "meetingTitle": "Kortix-Demo",
     "stepDetails": "Deine Angaben",
@@ -29194,6 +29202,27 @@
     "codeError": "Claude konnte mit diesem Code nicht verbunden werden. Melde dich erneut an und füge den neuen Code ein.",
     "connectClaude": "Claude verbinden",
     "reconnectClaude": "Claude erneut verbinden"
+  },
+  "googleAiUltra": {
+    "title": "Google AI Ultra-Abo",
+    "description": "Führe Gemini-Modelle mit deinem persönlichen Google AI Ultra-Abo statt mit einem Gemini-API-Schlüssel aus. Nur du kannst diese Verbindung nutzen.",
+    "signIn": "Mit Google anmelden",
+    "cancel": "Abbrechen",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Google AI Ultra-Abo verbunden",
+    "expired": "Die Anmeldung ist abgelaufen. Melde dich erneut an.",
+    "startError": "Die Google-Anmeldung konnte nicht gestartet werden. Versuche es erneut.",
+    "starting": "Google wird geöffnet…",
+    "stepApproveTitle": "Bei Google bestätigen",
+    "stepApproveDescription": "Wähle das persönliche Google-Konto mit deinem Google AI Ultra-Abo. Lass „Use your Google Account to access generative AI capabilities“ aktiviert.",
+    "stepCopyTitle": "Adresse der Seite kopieren, die nicht lädt",
+    "stepCopyDescription": "Nach der Bestätigung öffnet Google eine 127.0.0.1-Seite, die nicht lädt. Das ist erwartet. Kopiere ihre vollständige Adresse.",
+    "stepPasteTitle": "Adresse hier einfügen",
+    "stepPasteDescription": "Google AI Ultra wird erst verbunden, wenn du die Adresse einfügst. Die Anmeldung gilt 15 Minuten.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Adresse der Seite, die Google geöffnet hat",
+    "connect": "Verbinden",
+    "connecting": "Wird verbunden…"
   },
   "chatgptDeviceCode": {
     "title": "Erst Gerätecodes in ChatGPT erlauben",

@@ -393,7 +393,8 @@ async function install(
 async function fileBlobId(path: string, idLength: number): Promise<string | null> {
   let fh
   try {
-    fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+    // Reject non-regular files by descriptor type without waiting for them to open.
+    fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ELOOP') return null
     throw err
@@ -403,7 +404,7 @@ async function fileBlobId(path: string, idLength: number): Promise<string | null
     if (!stat.isFile()) return null
     const hash = createHash(idLength === 64 ? 'sha256' : 'sha1')
     hash.update(`blob ${stat.size}\0`)
-    const chunk = Buffer.allocUnsafe(1024 * 1024)
+    const chunk = Buffer.allocUnsafe(Math.max(1, Math.min(1024 * 1024, stat.size)))
     let read = 0
     while (true) {
       const { bytesRead } = await fh.read(chunk, 0, chunk.length, read)
@@ -521,33 +522,13 @@ export function verifyReleaseDetail(input: ReleaseVerifyInput): Promise<{ ok: tr
   return withReleaseStoreLock(() => verifyReleaseUnlocked(input))
 }
 
-/**
- * The bytes of one release entry, or `null` when the entry has the wrong type.
- * A symlink is compared by its target text and never followed: following it
- * would let a swapped link point verification at any file on the box. A file
- * opens once with `O_NOFOLLOW` and is typed and read through that descriptor,
- * so there is no check-then-read gap.
- */
-async function readEntry(onDisk: string, symlinkEntry: boolean): Promise<Buffer | null> {
-  if (symlinkEntry) {
-    try {
-      return Buffer.from(await readlink(onDisk))
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'EINVAL') return null // not a symlink
-      throw err
-    }
-  }
-  let fh
+/** A link is compared by its target text, never followed. */
+async function symlinkBlobId(path: string, idLength: number): Promise<string | null> {
   try {
-    fh = await open(onDisk, constants.O_RDONLY | constants.O_NOFOLLOW)
+    return gitBlobId(Buffer.from(await readlink(path)), idLength)
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ELOOP') return null // is a symlink
+    if ((err as NodeJS.ErrnoException).code === 'EINVAL') return null // not a symlink
     throw err
-  }
-  try {
-    return (await fh.stat()).isFile() ? await fh.readFile() : null
-  } finally {
-    await fh.close()
   }
 }
 
@@ -559,12 +540,22 @@ async function verifyReleaseUnlocked(
     assertFileList(input.files)
     managed = await managedSkillNames(input.managedSkillsDir)
     const configDir = input.configDir ?? null
-    for (const [path, mode, blob] of input.files) {
-      if (isPlatformWritten(path, managed, configDir)) continue
-      const onDisk = join(input.dir, path)
-      const content = await readEntry(onDisk, mode === '120000')
-      if (content === null) return { ok: false, problem: `${path} has the wrong type` }
-      if (gitBlobId(content, blob.length) !== blob) return { ok: false, problem: `${path} does not match its blob ID` }
+    // Finish each bounded batch under the lock, reporting its first failure in manifest order.
+    for (let i = 0; i < input.files.length; i += 4) {
+      const problems = await Promise.all(input.files.slice(i, i + 4).map(async ([path, mode, blob]) => {
+        if (isPlatformWritten(path, managed, configDir)) return null
+        try {
+          const onDisk = join(input.dir, path)
+          const actual = await (mode === '120000' ? symlinkBlobId(onDisk, blob.length) : fileBlobId(onDisk, blob.length))
+          if (actual === null) return `${path} has the wrong type`
+          if (actual !== blob) return `${path} does not match its blob ID`
+          return null
+        } catch (err) {
+          return `${(err as Error).message} (managed overlay names: ${managed.size})`
+        }
+      }))
+      const problem = problems.find(value => value !== null)
+      if (problem !== undefined) return { ok: false, problem }
     }
     // Nothing may be ADDED either: a new skill, extension or project tool
     // beside the listed files would be loaded like any other.

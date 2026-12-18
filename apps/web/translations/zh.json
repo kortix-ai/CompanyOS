@@ -22017,6 +22017,10 @@
     "askDeck": {
       "label": "等待你处理",
       "remaining": "{count, plural, other {# 项等待你处理}}",
+      "copyLink": "复制链接",
+      "unavailableTitle": "此请求已不再开放",
+      "unavailableDescription": "它已被处理、已过期，或不由你决定。",
+      "showAll": "显示等你处理的事项",
       "yes": "是",
       "no": "否",
       "skip": "跳过",

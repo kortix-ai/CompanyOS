@@ -6732,6 +6732,10 @@ const catalog = {
     "askDeck": {
       "label": "What waits on you",
       "remaining": "{count, plural, one {# waits on you} other {# wait on you}}",
+      "copyLink": "Copy link",
+      "unavailableTitle": "This request is no longer open",
+      "unavailableDescription": "It was answered, it expired, or it is not yours to decide.",
+      "showAll": "Show what waits on you",
       "yes": "Yes",
       "no": "No",
       "skip": "Skip",

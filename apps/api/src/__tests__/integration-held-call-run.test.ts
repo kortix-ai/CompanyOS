@@ -281,6 +281,11 @@ describe('approve runs the held call once', () => {
     const text = String((commands[0].payload as Record<string, unknown>).text);
     expect(text).toContain('ran once');
     expect(text).toContain('ch_test_1');
+    // It names when the session asked and the redacted arguments: a call a
+    // script made is recognizable to the agent (the api_key stays redacted below).
+    const asked = (await gateRow(id)).createdAt.toISOString().slice(0, 19).replace('T', ' ');
+    expect(text).toContain(`This session asked for it at ${asked} UTC, in a tool call or from a program it ran`);
+    expect(text).toContain('"amount":101');
 
     const [event] = await db
       .select()

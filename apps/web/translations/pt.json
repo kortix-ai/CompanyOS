@@ -22017,6 +22017,10 @@
     "askDeck": {
       "label": "O que espera por você",
       "remaining": "{count, plural, one {# espera por você} other {# esperam por você}}",
+      "copyLink": "Copiar link",
+      "unavailableTitle": "Este pedido já não está aberto",
+      "unavailableDescription": "Foi respondido, expirou ou não cabe a você decidir.",
+      "showAll": "Mostrar o que espera por você",
       "yes": "Sim",
       "no": "Não",
       "skip": "Pular",

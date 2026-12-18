@@ -914,7 +914,7 @@
   },
   "src/drives/routes.ts": {
     "kortix-api/path-access-decision": {
-      "count": 6
+      "count": 4
     },
     "kortix-api/path-access-read-gate": {
       "count": 2

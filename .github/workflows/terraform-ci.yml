@@ -90,6 +90,8 @@ jobs:
         run: |
           terraform -chdir=infra/terraform/modules/ecs-api init -backend=false -input=false -no-color
           terraform -chdir=infra/terraform/modules/ecs-api test -filter=tests/worker.tftest.hcl -no-color
+      - name: ecs-api health check grace period plan test
+        run: terraform -chdir=infra/terraform/modules/ecs-api test -filter=tests/health_grace.tftest.hcl -no-color
       - name: dev API listener policy qualification (mock plans only)
         run: |
           terraform -chdir=infra/terraform/modules/ecs-api test -filter=tests/tls_policy.tftest.hcl -no-color

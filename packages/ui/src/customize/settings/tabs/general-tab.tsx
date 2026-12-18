@@ -6,8 +6,8 @@ import { Button } from '../../../primitives/button';
 import type { GlyphSelection } from '../../../primitives/glyph-picker';
 import { Input } from '../../../primitives/input';
 import { SettingsRow, SettingsRowGroup } from '../../../primitives/settings-row';
-import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
 import { Skeleton } from '../../../primitives/skeleton';
+import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
 import { errorToast, successToast } from '../../../primitives/toast';
 import { TypeToConfirmDialog } from '../../../primitives/type-to-confirm-dialog';
 import { ErrorState } from '../../../primitives/error-state';
@@ -23,6 +23,8 @@ import {
 } from '../../../internal/hooks/projects/project-rename-cache';
 import { useDebounce } from '../../../hooks/use-debounce';
 import { useTranslations } from '../../../i18n';
+import { cn } from '../../../internal/lib/utils';
+import { SettingsRowsSkeleton, useLoadReveal } from '../../shared/capability-skeleton';
 import { PROJECT_LANDING_PATH } from '../../../internal/lib/onboarding/landing-destination';
 import { forgetLastProjectId } from '../../../internal/lib/onboarding/last-project-cookie';
 import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
@@ -112,6 +114,12 @@ export interface GeneralTabViewProps {
    *  `generalFieldsSlot`'s fields use. Deleting and editing are separate
    *  permissions, so a custom role can grant one without the other. */
   canDelete?: boolean;
+  /**
+   * The Delete permission is still being asked: the Danger zone draws its
+   * row with the button as a bar, so it does not appear under the page
+   * after the rest has painted.
+   */
+  dangerPending?: boolean;
   workspaceName?: string;
   archiveOpen?: boolean;
   onOpenArchiveDialog?: () => void;
@@ -188,6 +196,7 @@ export function GeneralTabView({
   onOpenLeaveDialog = () => {},
   leaveDialog,
   canDelete = true,
+  dangerPending = false,
   workspaceName = '',
   archiveOpen = false,
   onOpenArchiveDialog = () => {},
@@ -198,15 +207,15 @@ export function GeneralTabView({
 }: GeneralTabViewProps) {
   const showSettings = part !== 'danger';
   const showDanger = part !== 'settings';
+  const reveal = useLoadReveal(isLoading);
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
       {/* Danger zone alone is a Workspace settings page: its header names it. */}
       <SettingsTabHeader tab={showSettings ? 'general' : 'danger-zone'} />
 
       {isLoading ? (
-        <div className="space-y-5">
-          <Skeleton className="h-40 rounded-lg" />
-          <Skeleton className="h-20 rounded-lg" />
+        <div aria-busy>
+          <SettingsRowsSkeleton rows={showSettings ? 3 : 2} />
         </div>
       ) : isError ? (
         <ErrorState
@@ -220,7 +229,7 @@ export function GeneralTabView({
           }
         />
       ) : (
-        <>
+        <div className={cn('space-y-8', reveal)}>
           {showSettings ? generalFieldsSlot : null}
           {/* The Workspace group: icon, name, then the id, in one box. No
               section label: the pane heading above already reads "General". */}
@@ -235,8 +244,9 @@ export function GeneralTabView({
             </SettingsRowGroup>
           ) : null}
           {showSettings ? afterSlot : null}
-          {showDanger && (canDelete || canLeave) ? (
-            <section className="space-y-3">
+          {showDanger && (canDelete || canLeave || dangerPending) ? (
+            // `general-danger-zone`: the anchor an old Danger zone address lands on.
+            <section id="general-danger-zone" className="space-y-3">
               {/* On its own page the page title already says Danger zone. */}
               {showSettings ? <SettingsSubsectionHeader title={copy.dangerZone} /> : null}
               <SettingsRowGroup>
@@ -245,6 +255,11 @@ export function GeneralTabView({
                     <Button variant="outline" onClick={onOpenLeaveDialog}>
                       {copy.leaveWorkspace}
                     </Button>
+                  </SettingsRow>
+                ) : null}
+                {dangerPending && !canDelete ? (
+                  <SettingsRow label={copy.deleteWorkspace} description={copy.deleteDescription}>
+                    <Skeleton className="h-[29px] w-32 shrink-0 rounded-lg py-0" />
                   </SettingsRow>
                 ) : null}
                 {canDelete ? (
@@ -263,7 +278,7 @@ export function GeneralTabView({
               </SettingsRowGroup>
             </section>
           ) : null}
-        </>
+        </div>
       )}
 
       {leaveDialog}
@@ -670,6 +685,7 @@ export function GeneralTab({
       canLeave={leave.canLeave}
       onOpenLeaveDialog={leave.open}
       canDelete={canDelete}
+      dangerPending={(caps[PROJECT_ACTIONS.PROJECT_DELETE]?.isLoading ?? false) || closeAccount.isLoading}
       workspaceName={project?.name}
       archiveOpen={archiveOpen}
       onOpenArchiveDialog={() => setArchiveOpen(true)}

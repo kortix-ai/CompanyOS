@@ -6,15 +6,15 @@ import { useAuth } from '@/features/providers/auth-provider';
 import { EditorSection } from '@kortix/ui/customize/sections/view/agent-editor-primitives';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { useFolderAccess } from '@kortix/ui/files';
-import type { FolderAccess, FolderAccessView } from '@kortix/sdk';
+import type { FolderAccessView, FolderGeneralLevel } from '@kortix/sdk';
 import { useDriveAdminReads, useFeatureFlag } from '@kortix/sdk/react';
 import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { IdentificationBadgeIcon, LockIcon, ShareNetworkIcon, ShieldCheckIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { useMemo } from 'react';
 
-import { AccessRow, DerivedAccessRow, GrantAvatar, NotGrantableNote, folderName } from './access-rows';
-import { configAudience, folderAudience, generalAudienceAt, grantKey, isConfigAccess, namedKey, workspaceLevel } from './folder-audience';
+import { AccessRow, DerivedAccessRow, GrantAvatar, NotGrantableNote, folderName, levelKey } from './access-rows';
+import { configAudience, filesListAudience, folderAudience, generalAudienceAt, grantKey, isConfigAccess, namedKey, workspaceLevel } from './folder-audience';
 
 /**
  * The open folder's access, beside the explorer: who can open it, and the
@@ -74,6 +74,11 @@ export function FolderAccessPanel({
     );
   } else {
     const everyone = audience.everyoneGrant ?? audience.inheritedEveryone;
+    // AD82: everyone in the workspace sees the names here ("Can list").
+    const listRow = (() => {
+      const list = filesListAudience(access.data);
+      return list.own ?? list.inherited;
+    })();
     // A folder a derived grant covers (/Project follows repository access) is not admins-only.
     const restricted = !everyone && audience.mode === 'restricted';
     body = (
@@ -84,6 +89,13 @@ export function FolderAccessPanel({
               avatar={<GrantAvatar type="project" label={t('everyoneInProject')} />}
               label={t('everyoneInProject')}
               meta={everyone.inherited ? t('inheritedFrom', { path: everyone.path }) : t(`level.${everyone.level}`)}
+            />
+          ) : null}
+          {listRow ? (
+            <AccessRow
+              avatar={<EntityAvatar icon={UsersThreeIcon} label={t('folderShare.everyone')} size="sm" />}
+              label={t('folderShare.everyone')}
+              meta={listRow.inherited ? t('inheritedFrom', { path: listRow.path }) : t('level.list')}
             />
           ) : null}
           {audience.owner ? (
@@ -162,11 +174,11 @@ export function FolderAccessPanel({
  * agents each person may use, on `/Config/agents/<n>.yaml` the people who
  * may use `<n>`.
  */
-export function generalAccessTitle(t: ReturnType<typeof useTranslations>, path: string, level: Exclude<FolderAccess, 'none'>): string {
+export function generalAccessTitle(t: ReturnType<typeof useTranslations>, path: string, level: FolderGeneralLevel): string {
   const audience = generalAudienceAt(path);
   if (audience.kind === 'agents') return t('folderShare.titleEveryone', { level: t(`folderShare.agentsLevel.${level}`) });
-  if (audience.kind === 'agentUsers') return t('folderShare.titleAgentUsers', { agent: audience.agent, level: t(`level.${level}`) });
-  return t('folderShare.titleEveryone', { level: t(`level.${level}`) });
+  if (audience.kind === 'agentUsers') return t('folderShare.titleAgentUsers', { agent: audience.agent, level: t(levelKey(level, true)) });
+  return t('folderShare.titleEveryone', { level: t(levelKey(level, true)) });
 }
 
 /** A config path's access, read only: its people, teams and agents, then everyone in the workspace and each role that gets more. */
@@ -182,7 +194,7 @@ function ConfigAccessSummary({ view }: { view: FolderAccessView }) {
       ? t('folderShare.noAccess')
       : reach.kind === 'agents'
         ? t(`folderShare.agentsLevel.${everyone}`)
-        : t(`level.${everyone}`);
+        : t(levelKey(everyone, true));
   return (
     <ul className="space-y-2">
       {audience.named.map((n) => (
@@ -190,7 +202,7 @@ function ConfigAccessSummary({ view }: { view: FolderAccessView }) {
           key={namedKey(n)}
           avatar={<GrantAvatar type={n.type} label={n.label} />}
           label={n.type === 'agent' ? t('agentLabel', { name: n.label }) : n.label}
-          meta={t(`level.${n.level}`)}
+          meta={t(levelKey(n.level, true))}
         />
       ))}
       <AccessRow
@@ -203,7 +215,7 @@ function ConfigAccessSummary({ view }: { view: FolderAccessView }) {
           key={r.key}
           avatar={<EntityAvatar icon={IdentificationBadgeIcon} label={r.label} size="sm" />}
           label={r.label}
-          meta={t(`level.${r.level}`)}
+          meta={t(levelKey(r.level, true))}
         />
       ))}
     </ul>

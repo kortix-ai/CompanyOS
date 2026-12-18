@@ -20,6 +20,8 @@ interface FileThumbnailProps {
    * the card shows the placeholder until it comes near the viewport.
    */
   deferPreview?: boolean;
+  /** The file is at "Can list" (AD82): no preview, and no spinner, since none will come. */
+  listed?: boolean;
 }
 
 export { THUMBNAIL_NEAR_MARGIN, useNearViewport } from '../../../hooks/use-near-viewport';
@@ -39,6 +41,7 @@ export function FileThumbnail({
   fileName,
   className,
   deferPreview,
+  listed,
   onOpen,
 }: FileThumbnailProps) {
   const t = useTranslations('hardcodedUi.i18nComplete');
@@ -71,15 +74,15 @@ export function FileThumbnail({
 
   const [nearRef, near] = useNearViewport<HTMLDivElement>();
 
-  if (deferPreview || !near) {
+  if (listed || deferPreview || !near) {
     return (
       <div
-        ref={deferPreview ? undefined : nearRef}
+        ref={listed || deferPreview ? undefined : nearRef}
         data-thumbnail-deferred
         className={cn('bg-popover relative overflow-hidden rounded-lg', className)}
       >
         <div className="flex h-full w-full items-center justify-center">
-          <Loading className="text-muted-foreground size-4" />
+          {listed ? null : <Loading className="text-muted-foreground size-4" />}
         </div>
         {extBadge}
       </div>

@@ -2,12 +2,15 @@
 
 import { useMountAfterOpen } from '../../../hooks/use-lazy-dialog';
 import { useBots, useFeatureFlag } from '@kortix/sdk/react';
-import { PlusIcon, RobotIcon, SquaresFourIcon } from '@phosphor-icons/react';
-import { lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { CaretRightSolidIcon } from '../../../icons/caret-right-solid';
 import { useTranslations } from '../../../i18n';
 import { ProjectNavRow } from '../../../internal/layout/project-nav-row';
+import { useCapabilityAccess } from '../../../internal/layout/project-settings-nav';
+import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
+import { useProjectCan } from '../../../internal/lib/use-project-can';
 import { cn } from '../../../lib/utils';
 import { uiRoutes } from '../../../lib/routes';
 import { Button } from '../../../primitives/button';
@@ -17,10 +20,13 @@ import { Skeleton } from '../../../primitives/skeleton';
 import { SidebarMenuButton, SidebarMenuItem } from '../../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiRouter } from '../../../providers/ui-provider';
 import { sidebarBotRows } from '../../bots/bot-nav-model';
+import { AgentSectionRows } from '../../bots/agent-section-nav';
+import { agentSectionFromPath } from '../../bots/agent-sections';
 import { BotSidebarRow, botIdFromPath } from '../../bots/bot-sidebar-list';
+import { AgentIcon } from '../../../icons';
 
-const CreateBotDialog = lazy(() =>
-  import('../../bots/create-bot-dialog').then((m) => ({ default: m.CreateBotDialog })),
+const QuickAgentDialog = lazy(() =>
+  import('../../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
 );
 
 const BOT_SKELETON_WIDTHS = ['w-24', 'w-20', 'w-28', 'w-16'] as const;
@@ -85,27 +91,42 @@ function writeCollapsed(projectId: string, collapsed: boolean) {
  * While the flag or the list loads, the block keeps the room it took last
  * time (blank rows, one spinner), so the rows under it do not move.
  */
-export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
+export function ProjectBotsNavItem({
+  projectId,
+  headless = false,
+}: {
+  projectId: string;
+  /** No "Agents" heading row (a host that already names the block, the Spaces tab): New agent is the last row instead. */
+  headless?: boolean;
+}) {
   const t = useTranslations('sidebar.iconRail');
   const tBot = useTranslations('botPage');
   const pathname = useUiPathname();
   const router = useUiRouter();
   const flag = useFeatureFlag(projectId, 'kortix_v2_ux');
+  // The headless New agent row shows to the people the switcher shows it to (`agent-switcher.tsx`).
+  const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
+  const access = useCapabilityAccess(projectId);
+  const showNewAgent = canCreate && access.settled && access.tabs.includes('agent');
   const base = uiRoutes().bots?.(projectId) ?? null;
-  const templatesHref = uiRoutes().botTemplates?.(projectId) ?? null;
   // The Bots page's cache entry (archived included), as the rail reads it: no request of its own.
   const bots = useBots(flag.enabled && base ? projectId : null, { archived: true });
   const held = useSyncExternalStore(noSubscribe, () => readRows(projectId), () => 0);
   const [creating, setCreating] = useState(false);
   const createMounted = useMountAfterOpen(creating);
-  const collapsed = useSyncExternalStore(subscribeCollapsed, () => readCollapsed(projectId), () => false);
+  const folded = useSyncExternalStore(subscribeCollapsed, () => readCollapsed(projectId), () => false);
+  // Without the heading there is no caret to unfold with: the rows always show.
+  const collapsed = !headless && folded;
   const toggleCollapsed = useCallback(() => writeCollapsed(projectId, !readCollapsed(projectId)), [projectId]);
 
   const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
   const openBotId = botIdFromPath(projectId, pathname);
+  const openSection = agentSectionFromPath(projectId, pathname);
   const { rows, more } = sidebarBotRows(all, openBotId, SIDEBAR_BOTS);
   const loaded = flag.enabled && !!bots.data;
-  const drawn = rows.length + (more > 0 ? 1 : 0);
+  // Headless (the Spaces tab) has no heading row to open the Agents page: All agents always shows.
+  const showAll = more > 0 || headless;
+  const drawn = rows.length + (showAll ? 1 : 0);
 
   useEffect(() => {
     if (!flag.isLoading && !flag.enabled) writeRows(projectId, 0);
@@ -116,71 +137,73 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
   // The flag answered no, or it is still loading on a workspace that never showed Bots here.
   if (!flag.enabled && (!flag.isLoading || held === 0)) return null;
 
-  const active = !!pathname && (pathname === base || pathname === templatesHref);
+  const active = !!pathname && (pathname === base);
   const pending = flag.isLoading || bots.isLoading;
   // NAV_ROW_ACTION_CLASS's place and reveal, for a pair of controls instead of one.
   const actions =
     'absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 opacity-100 transition-opacity group-focus-within/nav-row:opacity-100 group-hover/nav-row:opacity-100 has-[[data-state=open]]:opacity-100 md:opacity-0';
   return (
     <>
-      <ProjectNavRow
-        active={active}
-        label={t('bot')}
-        href={base}
-        prefetch
-        className={flag.enabled ? 'pr-14' : undefined}
-        action={
-          <>
-            {/* As a space row: the glyph turns into the caret on hover; the caret folds the Bots under the row. */}
-            <button
-              type="button"
-              aria-expanded={!collapsed}
-              aria-label={collapsed ? tBot('sidebar.showBots') : tBot('sidebar.hideBots')}
-              onClick={toggleCollapsed}
-              className="text-muted-foreground hover:text-sidebar-foreground hit-area-1.5 absolute top-1/2 left-2 flex size-4 -translate-y-1/2 items-center justify-center rounded-md opacity-0 group-focus-within/nav-row:opacity-100 group-hover/nav-row:opacity-100 focus-visible:opacity-100"
-            >
-              <CaretRightSolidIcon
-                aria-hidden
-                className={cn('duration-normal size-4 transition-transform ease-out', !collapsed && 'rotate-90')}
-              />
-            </button>
-            {flag.enabled ? (
-              // All Bots (grid) and New Bot (+) at the right edge, shown with the row's hover or focus.
-              <div className={actions}>
-                <Hint label={tBot('sidebar.allBots')} side="top">
-                  <Button
-                    asChild
-                    variant="ghost"
-                    size="icon-xs"
-                    className="text-muted-foreground hover:text-sidebar-foreground"
-                  >
-                    <Link href={base} prefetch aria-label={tBot('sidebar.allBots')}>
-                      <SquaresFourIcon />
-                    </Link>
-                  </Button>
-                </Hint>
-                <Hint label={tBot('newBot')} side="top">
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    type="button"
-                    className="text-muted-foreground hover:text-sidebar-foreground"
-                    aria-label={tBot('newBot')}
-                    onClick={() => setCreating(true)}
-                  >
-                    <PlusIcon />
-                  </Button>
-                </Hint>
-              </div>
-            ) : null}
-          </>
-        }
-      >
-        <span className="shrink-0 group-focus-within/nav-row:invisible group-hover/nav-row:invisible">
-          <RobotIcon />
-        </span>
-        <span className="truncate">{t('bot')}</span>
-      </ProjectNavRow>
+      {headless ? null : (
+        <ProjectNavRow
+          active={active}
+          label={t('bot')}
+          href={base}
+          prefetch
+          className={flag.enabled ? 'pr-14' : undefined}
+          action={
+            <>
+              {/* As a space row: the glyph turns into the caret on hover; the caret folds the Bots under the row. */}
+              <button
+                type="button"
+                aria-expanded={!collapsed}
+                aria-label={collapsed ? tBot('sidebar.showBots') : tBot('sidebar.hideBots')}
+                onClick={toggleCollapsed}
+                className="text-muted-foreground hover:text-sidebar-foreground hit-area-1.5 absolute top-1/2 left-2 flex size-4 -translate-y-1/2 items-center justify-center rounded-md opacity-0 group-focus-within/nav-row:opacity-100 group-hover/nav-row:opacity-100 focus-visible:opacity-100"
+              >
+                <CaretRightSolidIcon
+                  aria-hidden
+                  className={cn('duration-normal size-4 transition-transform ease-out', !collapsed && 'rotate-90')}
+                />
+              </button>
+              {flag.enabled ? (
+                // All Bots (grid) and New Bot (+) at the right edge, shown with the row's hover or focus.
+                <div className={actions}>
+                  <Hint label={tBot('sidebar.allBots')} side="top">
+                    <Button
+                      asChild
+                      variant="ghost"
+                      size="icon-xs"
+                      className="text-muted-foreground hover:text-sidebar-foreground"
+                    >
+                      <Link href={base} prefetch aria-label={tBot('sidebar.allBots')}>
+                        <SquaresFourIcon />
+                      </Link>
+                    </Button>
+                  </Hint>
+                  <Hint label={tBot('newBot')} side="top">
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      type="button"
+                      className="text-muted-foreground hover:text-sidebar-foreground"
+                      aria-label={tBot('newBot')}
+                      onClick={() => setCreating(true)}
+                    >
+                      <PlusIcon />
+                    </Button>
+                  </Hint>
+                </div>
+              ) : null}
+            </>
+          }
+        >
+          <span className="shrink-0 group-focus-within/nav-row:invisible group-hover/nav-row:invisible">
+            <AgentIcon />
+          </span>
+          <span className="truncate">{t('bot')}</span>
+        </ProjectNavRow>
+      )}
       {collapsed ? null : pending ? (
         // Quiet row skeletons matching `BotSidebarRow compact` geometry so the
         // held room never flashes a bare spinner or shifts the sections below.
@@ -204,10 +227,18 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
         </li>
       ) : (
         <>
-          {rows.map((bot) => (
-            <BotSidebarRow key={bot.bot_id} projectId={projectId} bot={bot} open={bot.bot_id === openBotId} compact />
-          ))}
-          {more > 0 ? (
+          {rows.map((bot) =>
+            bot.bot_id === openBotId ? (
+              // The open Agent: its chat row, then its sections under it.
+              <Fragment key={bot.bot_id}>
+                <BotSidebarRow projectId={projectId} bot={bot} open={openSection === null} compact />
+                <AgentSectionRows projectId={projectId} bot={bot} />
+              </Fragment>
+            ) : (
+              <BotSidebarRow key={bot.bot_id} projectId={projectId} bot={bot} open={false} compact />
+            ),
+          )}
+          {showAll ? (
             <SidebarMenuItem>
               <SidebarMenuButton asChild className="text-muted-foreground gap-2">
                 <Link href={base} prefetch>
@@ -219,11 +250,19 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
               </SidebarMenuButton>
             </SidebarMenuItem>
           ) : null}
+          {headless && flag.enabled && showNewAgent ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton type="button" className="text-muted-foreground gap-2" onClick={() => setCreating(true)}>
+                <PlusIcon />
+                <span className="truncate">{tBot('newBot')}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
         </>
       )}
       {flag.enabled && createMounted ? (
         <Suspense fallback={null}>
-          <CreateBotDialog
+          <QuickAgentDialog
             projectId={projectId}
             open={creating}
             onOpenChange={setCreating}

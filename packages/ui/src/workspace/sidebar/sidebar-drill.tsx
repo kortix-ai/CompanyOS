@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 
-import { isProjectAdminPath } from '../../internal/layout/project-capability-nav';
+import { isWorkspaceSettingsPath } from '../admin/simple-settings';
 import { useWorkspaceSettingsRailStore } from '../../internal/stores/workspace-settings-rail-store';
 import { cn } from '../../internal/lib/utils';
 import { useUiPathname, useUiSearchParams } from '../../providers/ui-provider';
@@ -39,9 +39,10 @@ export function SettingsReturnTracker({ projectId }: { projectId: string }) {
   const pathname = useUiPathname();
   const search = useUiSearchParams().toString();
   const setReturnTo = useWorkspaceSettingsRailStore((s) => s.setReturnTo);
+  // `/settings/<section>` is the settings page too.
   useEffect(() => {
     // A project switch can commit the new id before the new path.
-    if (isProjectAdminPath(pathname) || !pathname?.includes(`/${projectId}`)) return;
+    if (isWorkspaceSettingsPath(pathname) || !pathname?.includes(`/${projectId}`)) return;
     setReturnTo(projectId, search ? `${pathname}?${search}` : pathname);
   }, [pathname, search, projectId, setReturnTo]);
   return null;
@@ -79,13 +80,13 @@ export function SidebarDrill({
   // in this sidebar (a desktop tab switch, a closed tab, browser Back), and
   // the settings nav stayed over a page outside settings.
   if (intent && intent.at !== pathname) setIntent(null);
-  const drilled = drilledOverride ?? (intent && intent.at === pathname ? intent.drilled : isProjectAdminPath(pathname));
+  const drilled = drilledOverride ?? (intent && intent.at === pathname ? intent.drilled : isWorkspaceSettingsPath(pathname));
   const drillOnClick = (to: boolean) => (event: MouseEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = (event.target as HTMLElement).closest('a[href]');
     if (!link || (link as HTMLAnchorElement).target === '_blank') return;
     const href = link.getAttribute('href') ?? '';
-    if (isProjectAdminPath(href) !== to) return;
+    if (isWorkspaceSettingsPath(href) !== to) return;
     setIntent({ at: pathname, drilled: to });
   };
 

@@ -76,8 +76,8 @@ export type { UploadResult } from '@kortix/sdk';
 // session's runtime, so it reads from that box as asked.
 //
 // A /workspace file of the open session goes through its Workspace Volume
-// while its computer does not run, so no file operation starts it or waits
-// for it (`session-workspace-volume`). While it runs, through the box.
+// for all reads and for writes while its computer does not run. While it
+// runs, writes go through the box (`session-workspace-volume`).
 
 /** The largest file one volume write carries (the API's request cap); a larger one goes through the box. */
 const VOLUME_WRITE_MAX_BYTES = 64 * 1024 * 1024;
@@ -117,8 +117,8 @@ function boxOrReload<T>(box: (() => Promise<T>) | null): Promise<T> {
 /**
  * Read through the session's Workspace Volume, whatever its computer does: the
  * API commits a running computer's writes before the read. Through the box only
- * for a path outside /workspace, a session without a volume, or no answer about
- * it. An explicit `baseUrl` reads that box.
+ * for a path outside /workspace or a session confirmed to have no volume.
+ * An explicit `baseUrl` reads that box.
  */
 async function readVia<T>(path: string, baseUrl: string | undefined, fromVolume: (volume: SessionWorkspaceVolume) => Promise<T>, fromBox: () => Promise<T>): Promise<T> {
   if (baseUrl) return fromBox();

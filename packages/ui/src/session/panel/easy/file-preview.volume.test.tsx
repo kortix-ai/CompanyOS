@@ -12,7 +12,7 @@ import { create } from 'react-test-renderer';
  * preview server. While it runs (or without a volume), the live preview server, as before. The viewer is
  * stubbed to see what it is handed.
  */
-let source: 'volume' | 'pending' | 'other' = 'volume';
+let source: 'volume' | 'running-volume' | 'pending' | 'other' = 'volume';
 const realVolume = await import('../../../internal/files/session-workspace-volume');
 mock.module('../../../internal/files/session-workspace-volume', () => ({ ...realVolume, useWorkspaceVolumeSource: () => source }));
 const realHooks = await import('../../../files/runtime/hooks');
@@ -77,7 +77,9 @@ test('an HTML page of a computer that does not run renders from the bytes it rea
   expect(await open('volume')).toEqual({ bytesOnly: true, content: '<h1>Volume page</h1>' });
 });
 
-test('while the computer runs (or without a volume), the preview server, as before', async () => {
+test('a running volume or pending lookup still uses bytes; a confirmed legacy session uses the preview server', async () => {
+  expect((await open('running-volume'))?.bytesOnly).toBe(true);
+  expect((await open('pending'))?.bytesOnly).toBe(true);
   expect((await open('other'))?.bytesOnly).toBe(false);
 });
 

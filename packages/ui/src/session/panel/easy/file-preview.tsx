@@ -353,8 +353,9 @@ export function FilePreview({
   // once this file's text and bytes are read again, so the viewer shows what was saved, never an older cached version.
   const queryClient = useQueryClient();
   const serverUrl = useFilesScope();
-  // A computer that does not run while /workspace is its Workspace Volume: previews read the volume's bytes and save in place.
-  const fromVolume = useWorkspaceVolumeSource(useServerHealth().parked, { whileRunning: true }) === 'volume';
+  const volumeSource = useWorkspaceVolumeSource(useServerHealth().parked, owner ? null : path);
+  // Keep the existing write adapter: only the offline volume saves in place.
+  const fromVolume = volumeSource === 'volume';
   const workbookFileSource = useMemo<FileSource>(
     () => ({
       ...workspaceFileSource,
@@ -412,7 +413,7 @@ export function FilePreview({
   // A readiness 503 means the sandbox is parked or booting — a pending state,
   // never a failure. `useFileContent` keeps polling while this is true, so the
   // content replaces the waking notice on its own.
-  const sandboxWaking = isError && isSandboxNotReadyError(error);
+  const sandboxWaking = volumeSource === 'other' && isError && isSandboxNotReadyError(error);
 
   // A file that cannot be opened has no shape, and `openDetail` no longer
   // clears the ratio on the way in for anything that CAN measure (see
@@ -519,7 +520,7 @@ export function FilePreview({
             <>
               <FileWarning className="size-5" />
               <span>
-                {!sandboxAlive
+                {!sandboxAlive && volumeSource === 'other'
                   ? tI18nComplete.raw('text2a0be92cc91f')
                   : tI18nComplete.raw('textd59d8e8ed646')}
               </span>
@@ -590,8 +591,8 @@ export function FilePreview({
       onClose={onClose}
       refresh={refresh}
       reloadKey={`${fetchRevision}-${reloadKey}`}
-      // An HTML page renders from the volume's bytes while the computer does not run, never its preview server.
-      bytesOnly={fromVolume}
+      // A volume page uses the bytes it read, not the sandbox preview server.
+      bytesOnly={volumeSource !== 'other'}
     />
   );
 }

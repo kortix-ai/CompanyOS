@@ -10,12 +10,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { MediaStreamResult } from '../../viewer/file-source';
 
-let source: 'volume' | 'pending' | 'other' = 'volume';
+let source: 'volume' | 'running-volume' | 'pending' | 'other' = 'volume';
 mock.module('./use-server-health', () => ({ useServerHealth: () => ({ parked: true }), useCurrentProject: () => ({}) }));
-let askedWhileRunning: boolean | undefined;
+let askedPath: string | null | undefined;
 mock.module('../../../internal/files/session-workspace-volume', () => ({
-  useWorkspaceVolumeSource: (_parked: boolean, opts?: { whileRunning?: boolean }) => {
-    askedWhileRunning = opts?.whileRunning;
+  useWorkspaceVolumeSource: (_parked: boolean, path?: string | null) => {
+    askedPath = path;
     return source;
   },
 }));
@@ -50,13 +50,17 @@ function render(): MediaStreamResult | null {
 test('parked, the volume holds /workspace: no stream from the box, the Blob read plays it', () => {
   source = 'volume';
   expect(render()).toMatchObject({ active: false, url: null });
-  // Asked whatever `parked` says: a stop the page did not make leaves it false.
-  expect(askedWhileRunning).toBe(true);
+  expect(askedPath).toBe('/workspace/clips/demo.mp4');
 });
 
-test('parked, no volume (or not known yet): the stream waits for the box as before', () => {
-  source = 'other';
-  expect(render()?.active).toBe(true);
+test('a volume that is running, or not confirmed absent: no sandbox stream', () => {
+  source = 'running-volume';
+  expect(render()?.active).toBe(false);
   source = 'pending';
+  expect(render()?.active).toBe(false);
+});
+
+test('a confirmed legacy session: the stream reads the box as before', () => {
+  source = 'other';
   expect(render()?.active).toBe(true);
 });

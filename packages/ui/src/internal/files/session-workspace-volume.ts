@@ -60,100 +60,76 @@ function workspaceVolumePath(filePath: string): string | null {
   return abs === MOUNT || abs.startsWith(`${MOUNT}/`) ? abs : null;
 }
 
-/** No box runs: the volume holds the files. Any other answer (a box runs, an unknown state) keeps the box path. */
+/** The volume holds the files and may accept writes only after the computer stops or disappears. */
 const offline = (box: unknown) => box === 'none' || box === 'stopped';
 
-/**
- * One session's Workspace Volume state, shared by the file client and the
- * explorer: the state of the last 5 s. The lookup takes no abort signal: a
- * panel that unmounts mid-lookup would cancel it for a read that waits on it,
- * and that read would fall back to the stopped computer.
- */
-function workspaceVolumeQuery(projectId: string, sessionId: string) {
-  return {
-    queryKey: ['workspace-volume', projectId, sessionId] as const,
-    queryFn: () => getWorkspaceVolume(projectId, sessionId),
-    staleTime: 5_000,
-  };
-}
-
-/**
- * The open session's volume state; null: no session view, or a session that
- * keeps its files on its box (404 `no_workspace_volume`). Any other failure
- * (an outage, a 503) throws: it says nothing about whether a volume exists.
- */
-async function openVolume(fresh: boolean): Promise<(SessionWorkspaceVolume & { box: string; writable: boolean }) | null> {
-  const scope = sessionFilesScope();
-  if (!scope) return null;
-  const { projectId, sessionId, queryClient } = scope;
+/** Only this response confirms that a session keeps /workspace on its box. */
+async function lookupVolume(projectId: string, sessionId: string) {
   try {
-    const volume = await queryClient.fetchQuery({ ...workspaceVolumeQuery(projectId, sessionId), ...(fresh ? { staleTime: 0 } : {}) });
-    // Only a volume view names the mount; any other answer is no volume to read or write.
-    if (volume.mount !== '/workspace') return null;
-    return { projectId, sessionId, box: volume.box, writable: volume.writable === true };
+    const volume = await getWorkspaceVolume(projectId, sessionId);
+    if (volume.mount !== MOUNT) throw new Error('Unexpected workspace volume mount.');
+    return volume;
   } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null;
+    if (error instanceof ApiError && error.status === 404 && error.code === 'no_workspace_volume') return null;
     throw error;
   }
 }
 
-/** How often a mounted file panel asks again whether the computer runs: a stop or start it did not make (the idle reaper, another tab) shows within this. */
-const VOLUME_STATE_REFRESH_MS = 15_000;
+/** Shared by the preview and file client. Unmounting a preview must not cancel an in-flight lookup for a read. */
+function workspaceVolumeQuery(projectId: string, sessionId: string) {
+  return {
+    queryKey: ['workspace-volume', projectId, sessionId] as const,
+    queryFn: () => lookupVolume(projectId, sessionId),
+    staleTime: 5_000,
+  };
+}
+
+async function openVolume(fresh: boolean) {
+  const scope = sessionFilesScope();
+  if (!scope) return null;
+  const { projectId, sessionId, queryClient } = scope;
+  const volume = await queryClient.fetchQuery({ ...workspaceVolumeQuery(projectId, sessionId), ...(fresh ? { staleTime: 0 } : {}) });
+  return volume ? { projectId, sessionId, box: volume.box, writable: volume.writable === true } : null;
+}
 
 /**
- * Where the open session's file panel reads /workspace: `volume` while its
- * computer does not run and /workspace is its Workspace Volume (this file
- * client lists, reads and writes it there, previews read its bytes), `pending`
- * while a parked computer's answer is out, `other` otherwise (no session view,
- * a session without a volume, a computer that runs, no answer). The project's
- * Git mirror is not what a volume session's /workspace holds, so a parked panel
- * reads it only on `other`. The volume's own answer decides, not only the
- * page's `parked`: a stop the page did not make leaves `parked` false, so a
- * file panel a person opened asks `whileRunning` too. A transcript card asks
- * only while parked: one more request per card is not worth it. Asked again
- * when `parked` changes and every {@link VOLUME_STATE_REFRESH_MS}.
+ * A preview can use the box only if it is out of volume scope or the API
+ * explicitly says the session has no volume (`other`). Pending or failed
+ * lookups stay on the file-client path, which surfaces the refusal. The box
+ * state of a confirmed volume still selects the write adapter. A null path
+ * disables the lookup; an omitted path asks about the workspace as a whole.
  */
-export function useWorkspaceVolumeSource(parked: boolean, opts: { whileRunning?: boolean } = {}): 'volume' | 'pending' | 'other' {
+export function useWorkspaceVolumeSource(
+  parked: boolean,
+  filePath?: string | null,
+): 'volume' | 'running-volume' | 'pending' | 'other' {
   const { projectId, sessionId } = useSessionIds();
-  const asks = !!projectId && !!sessionId && (parked || opts.whileRunning === true);
+  const asks = !!projectId && !!sessionId && (filePath === undefined || (!!filePath && !!workspaceVolumePath(filePath)));
   const query = useQuery({
     ...workspaceVolumeQuery(projectId ?? '', sessionId ?? ''),
     enabled: asks,
     retry: false,
-    refetchInterval: VOLUME_STATE_REFRESH_MS,
+    refetchInterval: asks ? 15_000 : false,
   });
   const { refetch } = query;
   useEffect(() => {
     if (asks) void refetch();
   }, [asks, parked, refetch]);
-  if (!asks) return 'other';
-  if (offline(query.data?.box)) return 'volume';
-  return parked && query.isPending ? 'pending' : 'other';
+  if (!asks || (!query.isError && query.data === null)) return 'other';
+  if (query.data) return offline(query.data.box) ? 'volume' : 'running-volume';
+  return 'pending';
 }
 
-/**
- * The volume to read `filePath` from, whatever the computer does (a running
- * computer's writes are committed by the API before the read), or null: read
- * through the box (a path outside /workspace, a session without a volume, no
- * answer about it). A read never wakes the box, so an unanswered lookup reads it.
- */
+/** The active session's /workspace uses its volume even while the computer runs. A lookup failure is not a fallback. */
 export async function volumeForRead(filePath: string): Promise<SessionWorkspaceVolume | null> {
   if (!workspaceVolumePath(filePath)) return null;
-  return openVolume(false).catch(() => null);
+  return openVolume(false);
 }
 
-/**
- * `owner`'s volume to read `filePath` from, whatever its computer does, or
- * null: it has no volume, no answer, or the path is outside /workspace. For a
- * session other than the open one (an embedded preview), asked on every read.
- */
+/** The explicit (owner/child) session follows the same rule, independent of the active session. */
 export async function ownerVolumeForRead(owner: SessionWorkspaceVolume, filePath: string): Promise<SessionWorkspaceVolume | null> {
   if (!workspaceVolumePath(filePath)) return null;
-  try {
-    return (await getWorkspaceVolume(owner.projectId, owner.sessionId)).mount === '/workspace' ? owner : null;
-  } catch {
-    return null;
-  }
+  return (await lookupVolume(owner.projectId, owner.sessionId)) ? owner : null;
 }
 
 /**
@@ -168,8 +144,8 @@ export async function volumeForWrite(filePath: string): Promise<SessionWorkspace
   if (!workspaceVolumePath(filePath)) return 'box';
   // A lookup that fails throws: it does not say the session has no volume, and a box write could wake it.
   const volume = await openVolume(true);
-  if (!volume || !offline(volume.box)) return 'box';
-  return volume.writable ? volume : 'busy';
+  if (!volume || volume.box === 'running') return 'box';
+  return offline(volume.box) && volume.writable ? volume : 'busy';
 }
 
 /** A write the volume cannot carry in one request (over 64 MiB) while the computer does not run: refused, nothing woke. */

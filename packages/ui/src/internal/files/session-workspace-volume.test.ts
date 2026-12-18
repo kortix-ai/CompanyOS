@@ -215,11 +215,15 @@ describe('session workspace volume routing', () => {
     expect(boxCalls).toEqual([]);
   });
 
-  test('the volume state cannot be read (an outage): a write fails with that error and never reaches the box; a read uses the box, which never wakes on a read', async () => {
-    openSession(new ApiError('Workspace volume request failed (503)', { status: 503 }));
-    await expect(files.mkdirFile('/workspace/d')).rejects.toMatchObject({ status: 503 });
-    await files.listFiles('/workspace');
-    expect(boxCalls).toEqual(['list /workspace']);
+  test.each([503, 404, 403])('a volume lookup HTTP %i does not send reads or writes to the box', async (status) => {
+    const error = new ApiError('Workspace volume lookup failed', { status });
+    openSession(error);
+    await expect(files.mkdirFile('/workspace/d')).rejects.toBe(error);
+    await expect(files.listFiles('/workspace')).rejects.toBe(error);
+    await expect(files.readFileAsBlob('/workspace/report.pdf')).rejects.toBe(error);
+    await expect(files.readFile('/workspace/a.txt')).rejects.toBe(error);
+    expect(volumeCalls).toEqual([]);
+    expect(boxCalls).toEqual([]);
   });
 
   test('an embedded preview of another session reads its volume whatever its computer does', async () => {
@@ -233,10 +237,10 @@ describe('session workspace volume routing', () => {
     expect(await ownerVolumeForRead(owner, '/workspace/report.pdf')).toEqual(owner);
     volume = new ApiError('no volume', { status: 404, code: 'no_workspace_volume' });
     expect(await ownerVolumeForRead(owner, '/workspace/report.pdf')).toBeNull();
-    // A box state this client does not know (an API newer or older than it): writes keep the box path.
+    // An unknown box state is not permission to write through either adapter.
     openSession({ box: 'migrating', writable: true });
-    await files.mkdirFile('/workspace/d');
-    expect(boxCalls).toEqual(['mkdir /workspace/d']);
+    await expect(files.mkdirFile('/workspace/d')).rejects.toBeInstanceOf(WorkspaceVolumeBusyError);
+    expect(boxCalls).toEqual([]);
   });
 
   test('a save on a version read from the volume never becomes an unconditional box write: the computer started, so it asks for a reload', async () => {

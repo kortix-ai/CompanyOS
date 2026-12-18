@@ -178,10 +178,10 @@ function typedAsText(type: string): boolean {
 /** Bytes as the viewer's content shape: UTF-8 text when they are, base64 otherwise. */
 export async function blobToFileContent(blob: Blob): Promise<FileContent> {
   const limit = typedAsText(blob.type) ? TYPED_TEXT_LIMIT : TEXT_LIMIT;
-  const head = new Uint8Array(await blob.slice(0, limit + 1).arrayBuffer());
-  if (head.length <= limit) {
+  // A PDF can be entirely ASCII, but the PDF viewer expects base64 bytes.
+  if (blob.type !== 'application/pdf' && blob.size <= limit) {
     try {
-      return { type: 'text', content: new TextDecoder('utf-8', { fatal: true }).decode(head) };
+      return { type: 'text', content: new TextDecoder('utf-8', { fatal: true }).decode(await blob.arrayBuffer()) };
     } catch {
       // Not text: fall through to base64.
     }

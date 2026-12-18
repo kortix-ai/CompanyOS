@@ -222,6 +222,18 @@ describe('session workspace volume', () => {
     expect(calls.map((c) => c.method)).toEqual(['GET']);
   });
 
+  test('a removed sandbox leaves its recorded volume readable, with no request to a sandbox or commit', async () => {
+    const s = await volumeSession();
+    await box(s, 'archived', { providerRemovedAt: '2026-01-01T00:00:00.000Z' });
+    expect(await (await call(ownerSecret, s, '')).json()).toMatchObject({ name: `kws-${s}`, mount: '/workspace', box: 'none' });
+    answer = (path, method) => method === 'GET' && path.endsWith('/files/content') ? new Response('%PDF-removed-box') : undefined;
+    calls = [];
+    const read = await call(ownerSecret, s, '/files/content?path=%2Fworkspace%2Freport.pdf');
+    expect(read.status).toBe(200);
+    expect(await read.text()).toBe('%PDF-removed-box');
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`GET /v1/volumes/kws-${s}/files/content`]);
+  });
+
   test('a box that runs: a read that begins while an older commit is in flight waits for a commit that started after it', async () => {
     const s = await volumeSession();
     await box(s, 'active');

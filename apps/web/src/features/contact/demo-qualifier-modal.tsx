@@ -177,7 +177,8 @@ export function DemoQualifierModal({
   const calendarHeading = useRef<HTMLHeadingElement>(null);
   const [booking, setBooking] = useState<CalBooking | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const pendingRequest = useRef(false);
+  /** The save in flight. Closing the dialog aborts it, so a late answer never moves the flow on. */
+  const pendingRequest = useRef<AbortController | null>(null);
   const [submitError, setSubmitError] = useState(false);
   const [name, setName] = useState(defaultName);
   const [email, setEmail] = useState(defaultEmail);
@@ -266,12 +267,14 @@ export function DemoQualifierModal({
       return;
     }
 
-    pendingRequest.current = true;
+    const request = new AbortController();
+    pendingRequest.current = request;
     setSubmitError(false);
     setSubmitting(true);
     try {
       const response = await fetch('/api/demo-request', {
         method: 'POST',
+        signal: request.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: name.trim(),
@@ -290,10 +293,12 @@ export function DemoQualifierModal({
       setCalendarState('loading');
       setStep('cal');
     } catch {
-      setSubmitError(true);
+      if (pendingRequest.current === request) setSubmitError(true);
     } finally {
-      pendingRequest.current = false;
-      setSubmitting(false);
+      if (pendingRequest.current === request) {
+        pendingRequest.current = null;
+        setSubmitting(false);
+      }
     }
   }, [email, company, size, name, goal, source, t, tWorking]);
 
@@ -310,7 +315,11 @@ export function DemoQualifierModal({
     <Modal
       open={open}
       onOpenChange={(next) => {
-        if (pendingRequest.current) return;
+        if (!next && pendingRequest.current) {
+          pendingRequest.current.abort();
+          pendingRequest.current = null;
+          setSubmitting(false);
+        }
         onOpenChange(next);
       }}
     >

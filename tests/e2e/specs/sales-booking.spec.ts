@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
 const INTRO = "https://cal.com/team/kortix/intro";
 const EMBED = "https://app.cal.com/team/kortix/intro/embed";
@@ -203,6 +203,49 @@ test("a failed intake keeps the details; a successful retry opens the full-width
   await expect(confirmed.getByText(`Invite sent to ${EMAIL}`)).toBeVisible();
   await confirmed.getByRole("button", { name: "Done" }).click();
   await expect(confirmed).not.toBeVisible();
+});
+
+test("closing during a stalled save cancels it; the details stay and a retry opens the calendar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockScheduler(page, "ready");
+  const requests: Route[] = [];
+  await page.route("**/api/demo-request", (route) => {
+    requests.push(route);
+    if (requests.length > 1)
+      return route.fulfill({ json: { persisted: true } });
+  });
+  const opener = await startFromPage(page);
+  const intake = await fillDetails(page);
+  await intake.getByRole("button", { name: "Save and pick a time" }).click();
+  await expect(intake.getByRole("button", { name: "Sending…" })).toBeDisabled();
+  await intake
+    .locator("form")
+    .evaluate((form: HTMLFormElement) => form.requestSubmit());
+  expect(requests).toHaveLength(1);
+
+  const cancelled = page.waitForEvent("requestfailed", (r) =>
+    r.url().endsWith("/api/demo-request"),
+  );
+  await intake.getByRole("button", { name: "Close" }).click();
+  await expect(intake).not.toBeVisible();
+  await expect(opener).toBeFocused();
+  await cancelled;
+  // A late answer to the cancelled save must not move the flow on.
+  await requests[0].fulfill({ json: { persisted: true } }).catch(() => {});
+
+  await opener.click();
+  await expect(
+    intake.getByLabel("What would you like an agent to do?"),
+  ).toHaveValue("Match invoices to orders.");
+  await expect(intake.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Pick a time" })).toHaveCount(
+    0,
+  );
+  await intake.getByRole("button", { name: "Save and pick a time" }).click();
+  await expect(page.getByRole("dialog", { name: "Pick a time" })).toBeVisible();
+  expect(requests).toHaveLength(2);
 });
 
 test("the mobile intake and unavailable scheduler fit the screen and keep a direct booking link", async ({

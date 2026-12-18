@@ -366,7 +366,7 @@ export function TokensTab({
     // table, so nothing here needs the wide tier.
     <div className="mx-auto w-full max-w-2xl space-y-8">
       {mode === 'personal' ? (
-        <SettingsTabHeader tab="personal-keys" />
+        <SettingsTabHeader tab="personal-keys" hideDescription />
       ) : embedded ? (
         <SettingsSubsectionHeader title={tWorkspaces('personalKeysTitle')} description={tWorkspaces('personalKeysDescription')} />
       ) : (

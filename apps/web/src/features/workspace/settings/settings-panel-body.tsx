@@ -12,7 +12,7 @@ import {
 } from '@kortix/ui/breadcrumb';
 import { Button } from '@kortix/ui/button';
 import { Modal, ModalClose, ModalContent, ModalTitle } from '@kortix/ui/modal';
-import { SettingsSectionHeader, useSettingsPageTitle } from '@kortix/ui/settings-section-header';
+import { SettingsPageHeader, SettingsSectionHeader, useSettingsPageTitle } from '@kortix/ui/settings-section-header';
 import { SkeletonText } from '@kortix/ui/skeleton';
 import { SettingsRowsSkeleton } from '@kortix/ui/customize/shared/capability-skeleton';
 import { Tabs, TabsContent } from '@kortix/ui/tabs';
@@ -186,16 +186,33 @@ export async function preloadSettingsTab(tab: SettingsTab): Promise<void> {
 
 /**
  * A pane's chunk is loading: its header and one keyline card of rows, the
- * shape every Personal pane opens on. On the settings page the page draws
- * the title and the tab strip, so the fallback starts at the pane's own
- * subtitle line.
+ * shape every Personal pane opens on. On the settings page the fallback draws
+ * the page's own header (its title, the tab strip it claims, a subtitle bar):
+ * without it the page drew only the strip, and the title vanished while a
+ * tab's code loaded.
  */
 function SettingsTabFallback() {
-  const onSettingsPage = useSettingsPageTitle() !== null;
+  const pageTitle = useSettingsPageTitle();
+  if (pageTitle) {
+    return (
+      <div className="mx-auto w-full max-w-2xl space-y-6" aria-busy>
+        <SettingsPageHeader
+          title={pageTitle}
+          description={
+            <span
+              aria-hidden
+              className="bg-primary/10 inline-block h-3.5 w-72 max-w-full animate-pulse rounded-md align-middle motion-reduce:animate-none"
+            />
+          }
+        />
+        <SettingsRowsSkeleton rows={3} />
+      </div>
+    );
+  }
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8" aria-hidden>
       <div className="space-y-1">
-        {onSettingsPage ? null : <SkeletonText className="text-xl" barClassName="w-40" />}
+        <SkeletonText className="text-xl" barClassName="w-40" />
         <SkeletonText className="text-sm" barClassName="w-72 max-w-full" />
       </div>
       <SettingsRowsSkeleton rows={3} />

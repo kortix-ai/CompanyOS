@@ -29,6 +29,16 @@ describe('PreferencesTabView', () => {
     expect(headings(html())).toEqual(EXPECTED_HEADINGS);
   });
 
+  test('under Appearance it drops the whole keyboard section', () => {
+    const out = renderToStaticMarkup(<PreferencesTabView copy={englishCopy} embedded />);
+    // No pane heading of its own: Appearance is the page. One quiet group heading.
+    expect(headings(out)).toEqual(['h3:Language and motion']);
+    expect(out).not.toContain(englishCopy.modifierKey);
+    expect(out).not.toContain('Ctrl+,');
+    // One id per element: the Language trigger is the anchor an old Language address lands on.
+    expect(out.match(/id="preferences-language"/g)).toHaveLength(1);
+  });
+
   test('the pane title outranks its sections — one h2, the rest h3', () => {
     const found = headings(html());
     expect(found.filter((h) => h.startsWith('h2:'))).toEqual(['h2:Language &amp; shortcuts']);
@@ -61,6 +71,25 @@ describe('PreferencesTabView', () => {
     expect(switchTag(off)).toContain('aria-label="Reduce motion"');
     expect(switchTag(off)).toContain('aria-checked="false"');
     expect(switchTag(on)).toContain('aria-checked="true"');
+  });
+
+  test('the desktop app gets a Tabs switch that shows its state; the web does not', () => {
+    const switchTag = (out: string) => out.match(/<button[^>]*id="preferences-desktop-tabs"[^>]*>/)?.[0] ?? '';
+    const web = renderToStaticMarkup(<PreferencesTabView copy={englishCopy} />);
+    expect(switchTag(web)).toBe('');
+    expect(web).not.toContain('>Tabs<');
+
+    const on = renderToStaticMarkup(
+      <PreferencesTabView copy={englishCopy} desktopTabs={{ enabled: true, onChange: () => {} }} />,
+    );
+    expect(on).toContain('Open sessions, artifacts and pages in tabs in the title bar.');
+    expect(switchTag(on)).toContain('aria-label="Tabs"');
+    expect(switchTag(on)).toContain('aria-checked="true"');
+
+    const off = renderToStaticMarkup(
+      <PreferencesTabView copy={englishCopy} desktopTabs={{ enabled: false, onChange: () => {} }} />,
+    );
+    expect(switchTag(off)).toContain('aria-checked="false"');
   });
 
   test('offers both modifier keys and every shortcut', () => {
@@ -130,8 +159,11 @@ describe('PreferencesTabView', () => {
           languageDescription: 'Језик који Кортикс приказује у целој апликацији.',
           motionTitle: 'Смањи покрете',
           motionDescription: 'Зауставља светлуцање, пулсирање и прелазе у целој апликацији.',
+          tabsTitle: 'Картице',
+          tabsDescription: 'Отвара сесије, артефакте и странице у картицама на насловној траци.',
           keyboardTitle: 'Пречице на тастатури',
           keyboardDescription: 'Тастер за измену картица и све пречице у апликацији.',
+          languageGroupTitle: 'Језик и покрет',
           modifierKey: 'Тастер модификатора',
           shortcuts: {
             newTab: 'Нова картица',

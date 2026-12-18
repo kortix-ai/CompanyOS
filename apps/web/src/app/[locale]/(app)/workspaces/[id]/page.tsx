@@ -12,6 +12,7 @@ import {
 import { useFreeGrantUnspent } from '@kortix/ui/internal/billing/index';
 import { openSignupTrialCheckout } from '@/features/billing/signup-trial';
 import { useAuth } from '@/features/providers/auth-provider';
+import { useExperimentVariant } from '@/lib/analytics/experiments';
 import { useProjectSendGate } from '@/hooks/projects/use-project-send-gate';
 import { isBillingEnabled } from '@/lib/config';
 import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
@@ -20,7 +21,7 @@ import { getProject } from '@kortix/sdk';
 import { contract, qk, useFeatureFlag } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { resolveHomeLanding } from './home-landing';
 import { promptFromSearchParams } from './prompt-from-search-params';
@@ -51,12 +52,23 @@ export default function ProjectIndexPage() {
   // trial the setup ends as usual.
   const { signOut } = useAuth();
   const trialOffered = isBillingEnabled() && (!accountState || Boolean(accountState.signup_trial));
+  // The setup asks for the workspace's name before the card in one arm of
+  // `EXPERIMENTS.workspaceNameStep`. Read (and so exposed) only for a loaded
+  // workspace still in its setup whose account the API offers the trial.
+  const askName =
+    useExperimentVariant('workspaceNameStep', {
+      enabled: isBillingEnabled() && Boolean(projectRow && !onboarded && accountState?.signup_trial),
+    }) === 'name_step';
   const onboardingCheckout = useMemo(
     () =>
       trialOffered && projectAccountId
-        ? { open: () => openSignupTrialCheckout(projectId, projectAccountId), signOut: () => void signOut() }
+        ? {
+            open: () => openSignupTrialCheckout(projectId, projectAccountId),
+            signOut: () => void signOut(),
+            askName,
+          }
         : undefined,
-    [trialOffered, projectAccountId, projectId, signOut],
+    [trialOffered, projectAccountId, projectId, signOut, askName],
   );
   const openUpgradeDialog = useUpgradeDialogStore((s) => s.openUpgradeDialog);
   // KRTX-4713: a further workspace on Free holds no free credits by design —
@@ -68,15 +80,20 @@ export default function ProjectIndexPage() {
   // ProjectHome). This gate runs first and refuses a send the account cannot run.
   const beforeSend = useProjectSendGate(projectId);
 
-  // Spaces on: home is the person's own space (`resolveHomeLanding`), unless
-  // the person asked for a new session (`?new=1`, `newSessionHref`).
+  // The workspace URL opens its home (`resolveHomeLanding`), never Review:
+  // Review has its own page. A prompt to send (`?q=`) opens the person's own
+  // space with Spaces on. Latched at mount: the strip below removes `q`, and
+  // the landing must not flip then.
+  const [cameWithPrompt] = useState(() => promptFromSearchParams(searchParams) !== null);
   const channels = useFeatureFlag(projectId, 'chat');
   const landing = resolveHomeLanding({
     flagLoading: channels.isLoading,
     channelsOn: channels.enabled,
     newSessionRequested: isNewSessionRequested(searchParams),
+    promptPending: cameWithPrompt,
+    setupPending: projectRow ? !onboarded : null,
   });
-  const channelHref = landing.kind === 'space' ? `${uiRoutes().project(projectId)}/chat` : null;
+  const landingHref = landing.kind === 'space' ? `${uiRoutes().project(projectId)}/chat` : null;
 
   // One-time "you're on Free" onboarding pitch. Keyed off the SAME resolved
   // billing state every other surface uses — the old `tier_key === 'free'`
@@ -119,8 +136,8 @@ export default function ProjectIndexPage() {
     }
     // Not under the setup modal (`setup/page.tsx` renders this page beneath
     // it): leaving for the space would close the modal it was opened for.
-    if (channelHref && !pathname.endsWith('/setup')) {
-      router.replace(channelHref);
+    if (landingHref && !pathname.endsWith('/setup')) {
+      router.replace(landingHref);
       return;
     }
     if (!prompt) return;
@@ -129,7 +146,7 @@ export default function ProjectIndexPage() {
     nextParams.delete('q');
     const query = nextParams.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  }, [searchParams, pathname, projectId, router, landing.kind, channelHref]);
+  }, [searchParams, pathname, projectId, router, landing.kind, landingHref]);
 
   // Until the flag and the redirect resolve, draw nothing: home would mount,
   // flash and consume the `?q=` prefill before the redirect. Accepted cost:

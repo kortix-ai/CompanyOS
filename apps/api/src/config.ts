@@ -513,6 +513,12 @@ const envSchema = z.object({
   // their web search answers 403 data_boundary.
   STAAN_API_URL: optUrl('https://api.staan.ai'),
   STAAN_API_KEY: optStr,
+  // TypeSafe (Jev): picks the thread of a plain agent chat message
+  // (projects/lib/agent-bots/thread-router.ts). It runs in the United States
+  // only, so it is never called for an account inside the EU data boundary.
+  // Unset: the time rules of threads.ts pick the thread.
+  TYPESAFE_API_URL: optUrl('https://api.typesafe.ai'),
+  TYPESAFE_API_KEY: optStr,
 
   // ── Proxy Providers (optional) ───────────────────────────────────────────
   FIRECRAWL_API_URL: optUrl('https://api.firecrawl.dev'),
@@ -618,11 +624,11 @@ const envSchema = z.object({
   // ── Channels — Telegram Bot API. Overridable for tests. ──
   TELEGRAM_API_URL: optUrl('https://api.telegram.org'),
 
-  // ── Channels — Bots over iMessage (flag kortix_bot + a provider) ─────────
+  // ── Channels — Bots over iMessage (flag kortix_v2_ux + a provider) ─────────
   // One hosted line (a phone number or Apple ID email) for every workspace.
   // `linq`: a hosted iMessage provider. `local`: a dev-only fake (never prod)
   // that signs webhooks with IMESSAGE_WEBHOOK_SECRET and records sends.
-  // Unset: iMessage is off for every workspace, kortix_bot or not.
+  // Unset: iMessage is off for every workspace, kortix_v2_ux or not.
   IMESSAGE_PROVIDER: z.enum(['', 'linq', 'local']).optional().default(''),
   // UNVERIFIED base URL: confirm in the provider trial.
   IMESSAGE_API_URL: optUrl('https://api.linqapp.com/api/partner/v3'),
@@ -780,8 +786,9 @@ const envSchema = z.object({
   // whatever it stored. Unset or anything else: each project's own choice,
   // default off (feature-flags/registry.ts configVolumesSwitch).
   KORTIX_CONFIG_VOLUMES: optStr,
-  // The `path_access` flag (Drive-style access on config and Files; it needs
-  // `config_volume`). Same values as KORTIX_CONFIG_VOLUMES
+  // The kill switch of the `path_access` flag (Drive-style access on config
+  // and Files, which comes with `config_volume`): `off` (or 0/false/no) keeps
+  // every workspace on today's rules. Any other value does nothing
   // (feature-flags/registry.ts pathAccessSwitch).
   KORTIX_PATH_ACCESS: optStr,
   // The `us_region` default for a project that has made no choice: true puts
@@ -1809,6 +1816,8 @@ export const config = {
   SERPER_API_KEY: env.SERPER_API_KEY,
   STAAN_API_URL: env.STAAN_API_URL,
   STAAN_API_KEY: env.STAAN_API_KEY,
+  TYPESAFE_API_URL: env.TYPESAFE_API_URL,
+  TYPESAFE_API_KEY: env.TYPESAFE_API_KEY,
 
   // ─── Proxy Providers ──────────────────────────────────────────────────────
   FIRECRAWL_API_URL: env.FIRECRAWL_API_URL,

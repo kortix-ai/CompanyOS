@@ -2,12 +2,12 @@
  * The real `kortix` CLI on Drive-style access (Drive-style Access Plan A6.5,
  * A4.3, A6.4). Maps to spec §10b (DRIVE-9). The operator imports a split
  * config and turns `config_volume` on; `path_access` stays off at first.
- * OWNER's `kortix drive share /Agents/scout.yaml --user <email>` is refused in
+ * OWNER's `kortix drive share /Config/agents/scout.yaml --user <email>` is refused in
  * one plain sentence (exit 1). With `path_access` on the same command shares
  * it, and `kortix drive access` prints the person grant and the general
- * access the switch stored (A2.12): everyone in the workspace reads `/Agents`.
+ * access the switch stored (A2.12): everyone in the workspace reads `/Config/agents`.
  * The member holds only the project role `member`: by that general access
- * they read `/Agents` and cannot open `/Config`; OWNER shares
+ * they read `/Config/agents` and cannot open `/Config`; OWNER shares
  * `/Config/kortix.yaml` with them at read, and `kortix drive access` there
  * lists no general access row for everyone. The member, who reads the file,
  * runs `kortix drive put` on it: held as a
@@ -87,7 +87,7 @@ flow(
     const { team, project, world } = await openWorld(ctx);
     const operator = asPlatformAdmin(ctx);
     const owner = ctx.client.as(ctx.P.OWNER);
-    const path = '/Agents/scout.yaml';
+    const path = '/Config/agents/scout.yaml';
     const at = ['--workspace', project.id];
     const ownerCli = new CliSandbox('drive9-owner');
     const memberCli = new CliSandbox('drive9-member');
@@ -98,9 +98,11 @@ flow(
       await team.grantProjectRole(project.id, member.userId!, 'member');
       const email = member.email!;
 
-      await ctx.step('the split config is committed, imported, config_volume on; path_access stays off', async () => {
+      await ctx.step('the split config is committed, imported, path_access held off, config_volume on', async () => {
         await world.commitToMain(SPLIT, 'ke2e: a split config for the CLI');
         (await operator.post(IMPORT, undefined, { params: { id: project.id } })).status(200).body().has('$.status', 'imported');
+        // Drive-style access held back (an operator's rollback): config_volume on alone would switch it too (the fold, A8.5).
+        await setFeatureAsOperator(ctx, project.id, 'path_access', false);
         await setFeatureAsOperator(ctx, project.id, 'config_volume', true);
       });
 
@@ -135,22 +137,24 @@ flow(
       });
 
       const lines = (out: string) => out.split('\n').map((line) => line.trim());
-      await ctx.step(`OWNER's kortix drive access ${path} → exit 0: the stored general access (everyone reads /Agents), and the person grant with the email`, async () => {
+      await ctx.step(`OWNER's kortix drive access ${path} → exit 0: the stored general access (everyone reads /Config/agents), and the person grant with the email`, async () => {
         const r = await ownerCli.run(['drive', 'access', path, ...at]);
         check(r.exitCode === 0, 'exit 0', r.all);
         check(r.stdout.includes('General access (workspace owners and admins manage every config path):'), 'the general access header', r.all);
-        check(lines(r.stdout).some((line) => /^everyone\s+Everyone in the workspace\s+read\s+\S+ \(from \/Agents\)$/.test(line)), 'everyone reads it, from /Agents', r.all);
+        check(lines(r.stdout).some((line) => /^everyone\s+Everyone in the workspace\s+read\s+\S+ \(from \/Config\/agents\)$/.test(line)), 'everyone reads it, from /Config/agents', r.all);
         check(r.stdout.split('\n').some((line) => line.trim().startsWith('person') && line.includes(email) && /\bread\b/.test(line)), 'the person grant at read', r.all);
       });
 
       const rootPath = '/Config/kortix.yaml';
-      await ctx.step(`OWNER's kortix drive share ${rootPath} --user <email> → exit 0; kortix drive access ${rootPath} → no general access row for everyone, and the person grant`, async () => {
+      await ctx.step(`OWNER's kortix drive share ${rootPath} --user <email> → exit 0; kortix drive access ${rootPath} → everyone at list from /Config (names only, AD82), and the person grant`, async () => {
         const shared = await ownerCli.run(['drive', 'share', rootPath, '--user', email, ...at]);
         check(shared.exitCode === 0 && shared.stdout.includes(`Shared ${rootPath} with ${email} (read)`), 'the share', shared.all);
         const r = await ownerCli.run(['drive', 'access', rootPath, ...at]);
         check(r.exitCode === 0, 'exit 0', r.all);
         check(r.stdout.includes('General access (workspace owners and admins manage every config path):'), 'the general access header', r.all);
-        check(!lines(r.stdout).some((line) => line.startsWith('everyone')), 'no row for everyone in the workspace', r.all);
+        // AD82: everyone in the workspace sees the names in /Config ("Can list") and opens nothing there outside /Config/agents.
+        const everyone = lines(r.stdout).filter((line) => line.startsWith('everyone'));
+        check(everyone.length === 1 && /^everyone\s+Everyone in the workspace\s+list\s+\S+ \(from \/Config\)$/.test(everyone[0]!), 'everyone lists it, from /Config', r.all);
         check(r.stdout.split('\n').some((line) => line.trim().startsWith('person') && line.includes(email) && /\bread\b/.test(line)), 'the person grant at read', r.all);
         // The member reads the config through the level now (PR6e): wait out the 15 s cache.
         await waitForStatus(() => ctx.client.as(member).get(VERSIONS, { params: { projectId: project.id }, query: { limit: 1 } }), 200);
@@ -173,7 +177,7 @@ flow(
         const r = await ownerCli.run(['cr', 'ls', '--suggestions', ...at]);
         check(r.exitCode === 0 && r.stdout.includes(`#${number}`), 'the suggestion is listed', r.all);
         check(r.stdout.includes('(person)') && r.stdout.includes(`write on ${path}`), 'who suggested and the level it needs', r.all);
-        const json = await ownerCli.run(['cr', 'ls', '--suggestions', '--from', 'person', '--path', '/Agents', '--json', ...at]);
+        const json = await ownerCli.run(['cr', 'ls', '--suggestions', '--from', 'person', '--path', '/Config/agents', '--json', ...at]);
         check(json.exitCode === 0, 'the JSON list exits 0', json.all);
         const parsed = JSON.parse(json.stdout) as { suggestions: Array<{ change_request: { number: number }; held: { from: string; revision?: number } }> };
         const mine = parsed.suggestions.find((s) => s.change_request.number === number);
@@ -185,11 +189,13 @@ flow(
         const pulled = await memberCli.run(['config', 'pull', 'cfg', ...at]);
         check(pulled.exitCode === 0, 'the member pulls', pulled.all);
         const local = join(memberCli.cwd, 'cfg', 'agents', 'scout.yaml');
-        check(readFileSync(local, 'utf8') === SPLIT['agents/scout.yaml'], 'the pulled agents/scout.yaml is the head', readFileSync(local, 'utf8'));
+        // The switch wrote scout's Kortix permissions as kortix rules (AD95): the head is that file, not the committed one.
+        const pulledScout = readFileSync(local, 'utf8');
+        check(pulledScout === (await fileAtHead('agents/scout.yaml')), 'the pulled agents/scout.yaml is the head', pulledScout);
         writeFileSync(local, scoutWith('Finds sources, pushed by a member.'));
         const r = await memberCli.run(['config', 'push', 'cfg', ...at]);
         check(r.exitCode === 1 && r.stderr.includes(`Change request #${number} holds another change of agents/scout.yaml`), 'the overlap refusal', r.all);
-        writeFileSync(local, SPLIT['agents/scout.yaml']!);
+        writeFileSync(local, pulledScout);
         check((await head()) === before, 'the head is unchanged', await head());
       });
 

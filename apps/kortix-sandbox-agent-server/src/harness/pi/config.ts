@@ -40,6 +40,8 @@ const EnvironmentSchema = z.object({
   // First backoff of a transient model-error retry (transient-retry.ts). Tests shorten it.
   KORTIX_PI_TURN_RETRY_BASE_MS: z.coerce.number().int().positive().optional(),
   KORTIX_PI_NO_PROGRESS_MS: z.coerce.number().int().positive().optional(),
+  // How long a model call may send nothing before it is retried (model-stall.ts).
+  KORTIX_PI_MODEL_SILENCE_MS: z.coerce.number().int().positive().optional(),
   KORTIX_PI_STOP_SETTLE_MS: z.coerce.number().int().positive().optional(),
   // The session agent's codemode (`off`, `on` or `only`, codemode.ts), sent by the API. Absent or invalid: the
   // compiled agent's `codemode`, else `on` (runtime.ts `codemode`).
@@ -67,6 +69,14 @@ export interface PiEnvironment {
   piPackagesDir: string
   piTurnRetryBaseMs: number
   piNoProgressMs: number
+  /**
+   * How long a model call may send nothing before it is aborted and retried.
+   * Default 3 min, never above `piNoProgressMs`. Prod, 7 days to 2026-12-18:
+   * 99.98% of 264k successful streams sent their whole body within 3 min of
+   * the headers, and the 57 longer ones streamed 4k-54k tokens; 34 calls sent
+   * nothing and waited the full 10 min no-progress limit.
+   */
+  piModelSilenceMs: number
   /** How long Stop and a runtime stop wait for the running work to settle before they let go of it. */
   piStopSettleMs: number
   piCodemode?: 'off' | 'on' | 'only'
@@ -105,6 +115,7 @@ export function loadPiEnvironment(env: NodeJS.ProcessEnv): PiEnvironment {
     KORTIX_PI_PACKAGES_DIR: env.KORTIX_PI_PACKAGES_DIR,
     KORTIX_PI_TURN_RETRY_BASE_MS: env.KORTIX_PI_TURN_RETRY_BASE_MS?.trim() || undefined,
     KORTIX_PI_NO_PROGRESS_MS: env.KORTIX_PI_NO_PROGRESS_MS?.trim() || undefined,
+    KORTIX_PI_MODEL_SILENCE_MS: env.KORTIX_PI_MODEL_SILENCE_MS?.trim() || undefined,
     KORTIX_PI_STOP_SETTLE_MS: env.KORTIX_PI_STOP_SETTLE_MS?.trim() || undefined,
     KORTIX_PI_CODEMODE: env.KORTIX_PI_CODEMODE?.trim() || undefined,
     KORTIX_PI_CONTEXT: env.KORTIX_PI_CONTEXT?.trim() || undefined,
@@ -113,6 +124,7 @@ export function loadPiEnvironment(env: NodeJS.ProcessEnv): PiEnvironment {
     KORTIX_WORKFLOW_MAX_AGENTS: env.KORTIX_WORKFLOW_MAX_AGENTS?.trim() || undefined,
     KORTIX_WORKFLOW_MAX_CONCURRENT: env.KORTIX_WORKFLOW_MAX_CONCURRENT?.trim() || undefined,
   })
+  const noProgressMs = parsed.KORTIX_PI_NO_PROGRESS_MS ?? 10 * 60_000
   return {
     piStateDir: parsed.KORTIX_PI_STATE_DIR?.trim() || join(resolveKortixRuntimeStateDirectory(env), 'pi'),
     piAgentDir: parsed.KORTIX_PI_AGENT_DIR?.trim() || DEFAULT_PI_AGENT_DIR,
@@ -122,7 +134,8 @@ export function loadPiEnvironment(env: NodeJS.ProcessEnv): PiEnvironment {
     piPackagesBundleDigest: parsed.KORTIX_PI_PACKAGES_BUNDLE_DIGEST?.trim() || undefined,
     piPackagesDir: parsed.KORTIX_PI_PACKAGES_DIR?.trim() || join(resolveKortixRuntimeStateDirectory(env), 'pi-packages'),
     piTurnRetryBaseMs: parsed.KORTIX_PI_TURN_RETRY_BASE_MS ?? TURN_RETRY_DEFAULT_BASE_MS,
-    piNoProgressMs: parsed.KORTIX_PI_NO_PROGRESS_MS ?? 10 * 60_000,
+    piNoProgressMs: noProgressMs,
+    piModelSilenceMs: Math.min(parsed.KORTIX_PI_MODEL_SILENCE_MS ?? 3 * 60_000, noProgressMs),
     piStopSettleMs: parsed.KORTIX_PI_STOP_SETTLE_MS ?? DEFAULT_PI_STOP_SETTLE_MS,
     piCodemode: parsed.KORTIX_PI_CODEMODE,
     piContext: parsed.KORTIX_PI_CONTEXT ?? 'record',

@@ -29,7 +29,9 @@
  * Stored general access (A2.12): two workspaces seeded after the same
  * principals exist, one with the live role rule (seeded before general
  * access) and one with the general access the seed stored; every principal's
- * answer to every change is the same in both (day one).
+ * answer to every change is the same in both (day one), but a member's save
+ * of a config file that exists where they open nothing: the "Can list" row the
+ * seed stores on `/Config` makes it name the access request (AD82).
  *
  * No route writes a config grant yet. The second test stores some by hand
  * (`object_type = 'config'`, a tree path as the object id) to prove the
@@ -39,6 +41,7 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
+import { agentDefaultLikeTheSwitch } from './helpers/agent-default-like-the-switch';
 
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
@@ -163,7 +166,7 @@ async function agentKey(w: Workspace): Promise<string> {
     projectId: w.projectId,
     name: 'synthetic-agent-key',
     agentGrant: { agent: 'worker', permissions: [...AGENT_READS, FILE, AGENT, AUTOMERGE], connectors: [], env: [], apps: [] },
-    serviceAccountId: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' }),
+    serviceAccountId: await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' })),
   });
   return token.secretKey;
 }
@@ -235,11 +238,12 @@ const ALL_CHANGES = ['new-agent', 'edit-agent', 'remove-agent', 'skill', 'workfl
  *   `POST /config/changes` (the level decides, design §4);
  * - an agent's held change: the reason is the level's (`config_level_insufficient`),
  *   automerge being part of the agent's level (T3);
- * - My Kortix: capped at read, always a suggestion (AD26);
+ * - My Kortix: not here; it acts at its person's own level (AD85, which
+ *   superseded AD26's cap at read), so the owner's saves with the flag on too;
  * - a service account below write: still 403, with the level's code;
  * - a member (no `project.file.read`): an agent file is a suggestion (202)
- *   instead of the read gate's 403, as the role rule reads `/Agents` (A2.11:
- *   the gate takes the level, the rule and the config grants). `/Skills` and
+ *   instead of the read gate's 403, as the role rule reads `/Config/agents` (A2.11:
+ *   the gate takes the level, the rule and the config grants). `/Config/skills` and
  *   `/Config` keep the 403: the rule gives the member none there.
  */
 const PR4_CHANGES = [
@@ -272,7 +276,6 @@ const PR4_CHANGES = [
   ...['new-agent', 'edit-agent', 'remove-agent', 'skill'].map((change) => ({ principal: 'agent-f-m', change, off: cell(202, 'held', null, null, 'agent_scope_insufficient'), on: HELD_BY_LEVEL })),
   { principal: 'agent-fa-m', change: 'skill', off: cell(202, 'held', null, null, 'agent_scope_insufficient'), on: HELD_BY_LEVEL },
   ...['new-agent', 'edit-agent', 'remove-agent'].map((change) => ({ principal: 'agent-fs-m', change, off: cell(202, 'held', null, null, 'agent_scope_insufficient'), on: HELD_BY_LEVEL })),
-  ...ALL_CHANGES.map((change) => ({ principal: 'borrowed', change, off: cell(200, 'applied', null, null, null), on: HELD_BY_LEVEL })),
   ...['new-agent', 'edit-agent', 'remove-agent'].map((change) => ({
     principal: 'sa',
     change,
@@ -388,9 +391,9 @@ describe('config grants: read only with path_access on, never a Files grant', ()
       await storeGrant(w, 'config', '/Config/workflows', { type: 'user', id: granted.userId }, 'write');
       await storeGrant(w, 'config', '/Config/workflows', { type: 'group', id: team!.groupId }, 'write');
       await storeGrant(w, 'folder', '/Config/workflows', { type: 'user', id: filesOnly.userId }, 'write');
-      await storeGrant(w, 'config', '/Skills/triage', { type: 'service_account', id: worker }, 'write');
+      await storeGrant(w, 'config', '/Config/skills/triage', { type: 'service_account', id: worker }, 'write');
       // A read grant does not raise a rule that reads.
-      await storeGrant(w, 'config', '/Skills', { type: 'user', id: granted.userId }, 'read');
+      await storeGrant(w, 'config', '/Config/skills', { type: 'user', id: granted.userId }, 'read');
       clearAuthorizeCaches();
       const write = async (label: string, token: string, path: string) => {
         const r = await call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
@@ -469,7 +472,16 @@ describe('stored general access (A2.12): every answer as the live role rule on d
         answers.stored.push(pick(await send(stored.w, stored.principals[principal]!, principal, change)));
       }
     }
-    expect(answers.stored).toEqual(answers.live);
+    // AD82: the seed lists `/Config` for everyone, so a member's save of a file
+    // that exists where they open nothing names the request to send (403
+    // `list_only`); a new file (`workflows/member.md`) answers as before.
+    const listed = new Set(['member skill', 'member root-section']);
+    for (const a of answers.live.filter((x) => listed.has(`${x.principal} ${x.change}`))) {
+      expect([a.status, a.outcome, a.code, a.action]).toEqual([403, 403, 'project_role_insufficient', 'project.file.read']);
+    }
+    expect(answers.stored).toEqual(
+      answers.live.map((a) => (listed.has(`${a.principal} ${a.change}`) ? { ...a, outcome: null, code: 'list_only', action: null } : a)),
+    );
     // Not vacuous: saves, suggestions and refusals all occur.
     const outcomes = new Set(answers.stored.map((a) => a.outcome));
     expect(['applied', 'held', 'refused'].every((o) => outcomes.has(o))).toBe(true);

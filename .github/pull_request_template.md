@@ -12,7 +12,9 @@
 ## Demo video
 
 <!-- Attach the local-stack demo with gh --attach. Add a short caption with the surface
-     and result. For a non-visual change, say why no video applies; do not fake a demo. -->
+     and result. For a non-visual change, say why no video applies; do not fake a demo.
+     Put screenshots in a markdown table (also a single one), at most 3 per row, never
+     stacked. -->
 
 ## Quick verification
 

@@ -71,7 +71,23 @@ const BRING_YOUR_OWN_KEY_SUGGESTION =
   'This plan does not include managed models. Add your own provider key to use ' +
   'this model, or pick a model your key covers.';
 
-type ResolutionOptions = { providerSecretPools?: Record<string, string[]>; probe?: boolean };
+type ResolutionOptions = {
+  providerSecretPools?: Record<string, string[]>;
+  probe?: boolean;
+  /**
+   * A probe for a child session that does not exist yet: the live session
+   * that asks to create it. Only the shared-key lookups read it, so a service
+   * account that acts in its own session reaches workspace-shared keys for
+   * its child as it does for itself (`isOwnAgentSession`). Never the caller's
+   * key selection or agent.
+   */
+  callerSessionId?: string;
+};
+
+/** The session the shared-key lookups check: the calling one, else a create probe's caller. */
+function sharedKeySessionId(context: Context): string | undefined {
+  return context.principal.sessionId ?? context.options?.callerSessionId;
+}
 type Context = {
   principal: AuthedPrincipal;
   effectiveModel: string;
@@ -169,7 +185,7 @@ async function codexSharedCandidates(context: Context): Promise<UpstreamDescript
     accountId: principal.accountId, projectId: principal.projectId!,
     userId: principal.userId, grantUserId: principal.keyId ? null : personalUserId,
     providerId: 'codex', name: 'CODEX_AUTH_JSON',
-    sessionId: principal.sessionId, probe: context.options?.probe,
+    sessionId: sharedKeySessionId(context), probe: context.options?.probe,
   });
   if (shared.secrets.length) {
     const { candidates, failed } = await codexAccountCandidates(context, shared.secrets);
@@ -413,7 +429,7 @@ async function resolveByokCandidates(context: Context, provider: string,
   }
   const shared = await resolveGatewayKeyValues({
     ...keyScope(context), providerId: provider, name: byok.envVar,
-    sessionId: principal.sessionId, probe: context.options?.probe,
+    sessionId: sharedKeySessionId(context), probe: context.options?.probe,
   });
   // Never append a Kortix-managed fallback to BYOK keys: a failed BYOK key must
   // fail as BYOK, not silently become a Kortix credit charge.
@@ -456,7 +472,7 @@ async function resolveCustomCandidates(context: Context, provider: CustomLlmProv
   // Like a BYOK key with no session selection; the first usable key serves.
   const { keys: [key] } = await resolveGatewayKeyValues({
     ...keyScope(context), providerId: provider.id, name: customProviderSecretName(provider.id),
-    sessionId: principal.sessionId, probe: context.options?.probe,
+    sessionId: sharedKeySessionId(context), probe: context.options?.probe,
   });
   return [customProviderDescriptor(provider, modelId, key ? { value: key.value, secretId: key.secretId } : null)];
 }

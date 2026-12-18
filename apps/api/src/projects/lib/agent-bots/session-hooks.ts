@@ -1,5 +1,5 @@
 /**
- * What session create does for a Bot chat (v1, flag `kortix_bot`). Read by
+ * What session create does for a Bot chat (v1, flag `kortix_v2_ux`). Read by
  * `session-create.ts`; imports no session-lifecycle code.
  *
  * - A chat session: only `ensureAgentChat` passes its chat id
@@ -18,6 +18,7 @@ import { agentChats } from '@kortix/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
+import { sandboxFrontendBaseUrl } from '../../../platform/sandbox-frontend-url';
 import { db } from '../../../shared/db';
 import { isUuid } from '../../../shared/validate';
 import type { ParsedManifest } from '../../trigger-types';
@@ -45,10 +46,12 @@ export async function agentChatStamp(
   manifest: ParsedManifest | null,
   bot: BotAgent,
   profile: AgentProfile,
+  /** Set: the note of this thread's worker (threads.ts). */
+  threadRootId: string | null = null,
 ): Promise<{ note: string; version: string | null }> {
   const prompt = (await botPrompts(project, manifest, [bot])).get(bot.slug) ?? null;
   // The note follows the mount policy: My Kortix never mounts /drives/agent (`agentFolderEligible`), whatever its switch.
-  const note = agentChatNote({ name: bot.name, driveEnabled: profile.driveEnabled && !bot.builtin });
+  const note = agentChatNote({ name: bot.name, projectId: project.projectId, webUrl: sandboxFrontendBaseUrl(), driveEnabled: profile.driveEnabled && !bot.builtin, threadRootId });
   return { note, version: prompt === null ? null : agentChatVersion({ note, title: bot.name, prompt, model: bot.model }) };
 }
 
@@ -66,22 +69,28 @@ export interface AgentChatSessionContext {
 /**
  * The context of a chat session of chat `chatId` in `project`, or null when
  * `chatId` names no v1 chat there (a v0 Bot id: session create then takes the
- * v0 path) or the chat's agent is no Bot any more.
+ * v0 path) or the chat's agent is no Bot any more. `threadRootId`: the
+ * session is that thread's worker, and its note says so.
  */
-export async function agentChatSessionContext(project: ProjectRow, chatId: string): Promise<AgentChatSessionContext | null> {
+export async function agentChatSessionContext(
+  project: ProjectRow,
+  chatId: string,
+  threadRootId: string | null = null,
+): Promise<AgentChatSessionContext | null> {
   if (!isUuid(chatId)) return null;
-  const [chat] = await db
+  const [row] = await db
     .select({ chatId: agentChats.chatId, agentName: agentChats.agentName, userId: agentChats.userId })
     .from(agentChats)
     .where(and(eq(agentChats.chatId, chatId), eq(agentChats.projectId, project.projectId)))
     .limit(1);
-  if (!chat) return null;
+  if (!row?.agentName || !row.userId) return null;
+  const chat = { chatId: row.chatId, agentName: row.agentName, userId: row.userId };
   try {
     const roster = await loadBotRoster(project);
     const bot = roster.bots.find((entry) => entry.slug === chat.agentName);
     const profile = profileOf(await loadAgentProfiles(project.projectId, [chat.agentName]), chat.agentName);
     // The agent left the roster between the open and the create: the session still runs it, with the note of a Bot named as its slug.
-    const stamp = await agentChatStamp(project, roster.manifest, bot ?? fallbackBot(chat.agentName), profile);
+    const stamp = await agentChatStamp(project, roster.manifest, bot ?? fallbackBot(chat.agentName), profile, threadRootId);
     return {
       chatId: chat.chatId,
       userId: chat.userId,
@@ -111,7 +120,7 @@ export async function agentChatChildContext(input: {
   callerSessionId: string | null | undefined;
 }): Promise<Record<string, boolean> | null> {
   if (!input.parentSessionId || input.parentSessionId !== input.callerSessionId) return null;
-  if (!resolveFeatureFlag(input.projectMetadata, 'kortix_bot')) return null;
+  if (!resolveFeatureFlag(input.projectMetadata, 'kortix_v2_ux')) return null;
   try {
     return (await agentChatOwnerOfSession(input.parentSessionId)) ? { [BOT_CONTEXT_KEYS.task]: true } : null;
   } catch (error) {

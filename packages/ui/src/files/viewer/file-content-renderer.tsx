@@ -205,7 +205,7 @@ export interface FileContentRendererProps {
   imageControls?: 'hover' | 'always' | 'none';
   /** PDF only: start the zoom plugin at fit-to-page instead of the numeric
    *  default. No effect on any other file category. */
-  fitOnOpen?: boolean;
+  fitOnOpen?: boolean | 'width';
   /** PDF only: search for this text once the file opens. Hits are highlighted and
    *  the first one is scrolled into view (a citation's quote, for example). */
   findText?: string;
@@ -222,6 +222,11 @@ export interface FileContentRendererProps {
    * tile, a `show` card.
    */
   showCaption?: boolean;
+  /**
+   * Draw the file alone, with no viewer toolbar (PDF, DOCX, XLSX, CSV): a
+   * thumbnail of the file, such as a Review output tile.
+   */
+  compact?: boolean;
   /**
    * An `.xlsx` opens editable in the workbook grid, and Save writes its bytes
    * through the source. Only for a host whose source keeps written bytes
@@ -255,6 +260,7 @@ export function FileContentRenderer({
   codeEditorEditorClassName,
   reloadKey = 0,
   showCaption = false,
+  compact = false,
   editWorkbook = false,
 }: FileContentRendererProps) {
   const {
@@ -494,6 +500,7 @@ export function FileContentRenderer({
                 fitOnOpen={fitOnOpen}
                 findText={findText}
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
@@ -506,6 +513,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
@@ -531,6 +539,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
                 {...(workbookEditable ? { onSave: saveWorkbook, onUnsavedChange: setHasUnsavedChanges } : {})}
               />
             </Suspense>
@@ -558,6 +567,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}

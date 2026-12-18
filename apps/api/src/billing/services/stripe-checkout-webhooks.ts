@@ -7,6 +7,7 @@ import { upsertCustomer } from '../repositories/customers';
 import { allowanceForSubscription, getTier, paidMonthlyUsd, SIGNUP_TRIAL } from './tiers';
 import { cancelFreeSubscriptionForUpgrade } from './subscriptions';
 import { calculateNextCreditGrant } from './credit-grant-schedule';
+import { closeSignupTrialRemindersForCard } from './signup-trial-reminders';
 import { AUTO_TOPUP_DEFAULT_AMOUNT, AUTO_TOPUP_DEFAULT_THRESHOLD } from '@kortix/shared';
 import { captureAccountProductEvent } from '../../iam/account-analytics';
 
@@ -158,8 +159,11 @@ export async function activateSubscriptionForAccount(params: {
   // Checkout and the first paid invoice both activate. The keyed grant is the
   // one place that knows which arrived first.
   let firstActivation = true;
+  // A trial card stops the reminder emails; how many came before it goes on the event.
+  let remindersSent: number | null = null;
   if (isSignupTrial(subscription)) {
     await grantSignupTrial(accountId, subscriptionId);
+    remindersSent = await closeSignupTrialRemindersForCard(accountId).catch(() => null);
   } else if (credits > 0) {
     const granted = await wallet.grant({
       accountId,
@@ -201,6 +205,7 @@ export async function activateSubscriptionForAccount(params: {
         billing_period: isYearly ? 'yearly' : 'monthly',
         previous_tier: existingAccount?.tier ?? null,
         signup_trial: isSignupTrial(subscription),
+        ...(remindersSent === null ? {} : { reminders_sent: remindersSent }),
       },
     });
   }

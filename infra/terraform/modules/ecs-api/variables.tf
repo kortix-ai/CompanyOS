@@ -87,6 +87,23 @@ variable "deregistration_delay" {
   default     = 120
 }
 
+variable "health_check_grace_period_seconds" {
+  description = <<-EOT
+    Seconds ECS ignores the load balancer's health of a new task. The load
+    balancer still sends a task no request until two checks in a row pass.
+
+    0 (the old value) let ECS replace a task that was still starting. The
+    target group checks every 15 s, so a task had about 20-30 s from its
+    registration to answer 200 on /health/ready. The API starts in up to ~40 s:
+    module load, the session-path warm (15 s budget) and the serving-path
+    read. On 2026-12-17 ECS replaced 4 of 18 new prod tasks a few seconds
+    before they were ready, and a staging deploy rolled back. 120 s covers a
+    start of up to ~85 s plus the two passing checks.
+  EOT
+  type        = number
+  default     = 120
+}
+
 variable "stop_timeout" {
   description = "Seconds ECS waits after SIGTERM before SIGKILL. Must exceed the app's drain budget."
   type        = number

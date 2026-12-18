@@ -23,6 +23,7 @@ import { SESSION_PROMPT_REASONS } from './wire-values';
 export * from './memory';
 export * from './goals';
 export * from './bots';
+export * from './board';
 export * from './needs-you';
 export * from './evals';
 export * from './config-change';
@@ -77,11 +78,13 @@ export const FeatureFlagMapSchema = z.object({
   spaces_proactive: z.boolean(),
   program_agents: z.boolean(),
   evals: z.boolean(),
-  desktop_tabs: z.boolean(),
   review_swipe: z.boolean(),
   platinum_cache: z.boolean(),
   managed_pi: z.boolean(),
   sidebar_rail: z.boolean(),
+  /** v2 UX: Agents you chat with one to one and Channels on the Board. Off: today's product. Off by default. */
+  kortix_v2_ux: z.boolean(),
+  /** Withdrawn into `kortix_v2_ux` (2026-12-15): always equal to it, sent for released clients and boxes. */
   kortix_bot: z.boolean(),
   agent_rail: z.boolean(),
   config_volume: z.boolean(),
@@ -95,14 +98,14 @@ export const FeatureFlagMapSchema = z.object({
   agent_payments: z.boolean(),
   /** Platinum browser: agents browse in a Platinum browser a person can watch and take over, through the Browser connector (a fresh browser, or a saved website account). Work in progress, off by default. */
   platinum_browser: z.boolean(),
-  /** Library: Apps and artifacts in one page at /apps. Client-only, off by default. */
-  library: z.boolean(),
   /** Untrusted sessions: a session that read a message from outside the workspace asks a person before every write. Off by default. */
   untrusted_sessions: z.boolean(),
   /** Artifact editors: docs, sheets and slides open as editors, and Create makes them. Off: they open read-only. Off by default. */
   artifact_feature_flag: z.boolean(),
   /** Canvas: the canvas artifact type, its editor, its ops API, `kortix canvas` and the kortix-canvas skill. Off by default. */
   canvas: z.boolean(),
+  /** Review reminders and the stale dismiss of waiting change requests. Off by default. */
+  review_automation: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 
@@ -259,6 +262,12 @@ export const ProjectSchema = z.object({
     secrets_egress: z.literal(true).optional(),
     /** Not a flag since 2026-12-07 (the desktop title-bar toolbar is on for every project); always `true` for older SDK and web clients. */
     desktop_toolbar: z.literal(true).optional(),
+    /** Not a flag since 2026-12-15 (the desktop tab strip is on for every project; each person turns it off in Preferences); always `true` for older SDK and web clients. */
+    desktop_tabs: z.literal(true).optional(),
+    /** Not a flag since 2026-12-15 (Review is the workspace home for every project); always `true` for older SDK, web and mobile clients. */
+    review_home: z.literal(true).optional(),
+    /** Settings is permanent. Older clients receive true. */
+    simple_workspace: z.literal(true).optional(),
     /** Not a flag since 2026-11-03 (warm sessions were removed); always `false` for older SDK, web and mobile clients, which pre-create a session only while it is true. */
     warm_sessions: z.literal(false).optional(),
     /** Not a flag since 2026-11-02 (every project has a Drive); `true` wherever the platform stores a Drive (Platinum), for older SDK, CLI and hosts. */
@@ -1114,9 +1123,10 @@ export const FILE_SCOPE_MAX_PATHS = 100;
 export const FileScopeSchema = z.array(z.string().min(1).max(1024)).max(FILE_SCOPE_MAX_PATHS);
 
 /**
- * A person's saved file scope for one agent: what a new session of that agent
- * sees of their own folder when its create names no `file_scope`. `null`: no
- * default saved, the whole folder.
+ * What a new session of one agent sees of a person's own folder when its
+ * create names no `file_scope` (decision AD84): the person's saved default,
+ * else the default, which is none of their files (`[]`), or the whole folder
+ * (`null`) for My Kortix. `updated_at` null: none saved.
  */
 export const AgentFileScopeSchema = z.object({
   agent_name: z.string(),
@@ -1125,7 +1135,7 @@ export const AgentFileScopeSchema = z.object({
 });
 export type AgentFileScope = z.infer<typeof AgentFileScopeSchema>;
 
-/** `PUT …/agents/:agentName/file-scope`: a list saves it, `null` removes it. */
+/** `PUT …/agents/:agentName/file-scope`: a list saves those paths, `[]` none of the files, `null` the whole folder. */
 export const AgentFileScopeInputSchema = z.object({ file_scope: FileScopeSchema.nullable() }).strict();
 
 /** Authoritative public body for POST /v1/projects/:projectId/sessions. */
@@ -1181,8 +1191,9 @@ export const SessionCreateInputSchema = z
      * ({@link FileScopeSchema}). Read only while the workspace's
      * `path_access` flag is on; with it off, a list answers 400
      * `file_scope_unavailable` and `null` changes nothing. Absent: the person's saved default for the
-     * session's agent (`GET …/agents/:agentName/file-scope`), else the whole
-     * folder. `null`: the whole folder, whatever the default says. `[]`: none.
+     * session's agent (`GET …/agents/:agentName/file-scope`), else none of
+     * the person's files, or the whole folder for My Kortix (decision AD84).
+     * `null`: the whole folder, whatever the default says. `[]`: none.
      * It applies only while the session is the person's own private session.
      */
     file_scope: FileScopeSchema.nullable().optional(),
@@ -2997,8 +3008,24 @@ export const ChangeRequestSchema = z.object({
    *  title (`200`, project flag `change_request_lifecycle`). Absent when the
    *  create wrote a new request (`201`) and on every other read. */
   updated: z.boolean().optional(),
+  /** Set when the review stale dismiss closed it after `after_days` without activity. */
+  auto_dismissed: z.object({ at: z.string(), after_days: z.number() }).nullable().optional(),
 });
 export type ChangeRequest = z.infer<typeof ChangeRequestSchema>;
+
+/** Why a person dismissed a change (`POST …/close` body `reason`, review v2 C7). */
+export const ChangeRequestDismissReasonSchema = z.enum(['agent_could_merge', 'not_my_area', 'duplicate', 'not_wanted']);
+export type ChangeRequestDismissReason = z.infer<typeof ChangeRequestDismissReasonSchema>;
+
+
+/** `POST …/change-requests/:crId/reply` (review v2 C5). */
+export const ChangeRequestReplyResultSchema = z.object({
+  sent: z.literal(true),
+  session_id: z.string(),
+  prompt_id: z.string(),
+  deduped: z.boolean(),
+});
+export type ChangeRequestReplyResult = z.infer<typeof ChangeRequestReplyResultSchema>;
 
 /** `GET /v1/projects/:id/change-requests`: an envelope, not a bare array. One
  *  page, newest first; `next_cursor` is the next page's `cursor`, null on the

@@ -9,7 +9,7 @@
  */
 import type { AgentConnectorAccessEntry, AgentGrant } from '@kortix/db';
 import { agentConnectorAccess, connectorConnections, connectorPolicySets, connectors } from '@kortix/db';
-import { AGENT_OWN_POLICY_SET_PREFIX, OWN_POLICY_SET_REF, agentOwnPolicySetName } from '@kortix/manifest-schema';
+import { AGENT_OWN_POLICY_SET_PREFIX, OWN_POLICY_SET_REF, agentOwnPolicySetName, agentOwnRuleSet } from '@kortix/manifest-schema';
 import { isBuiltInConnector } from '@kortix/shared/built-in-connectors';
 import { and, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
 import { withConnectorAccess } from '../iam/agent-connector-access';
@@ -311,9 +311,12 @@ function declaredPolicySets(connectorEntries: unknown): Map<string, Set<string>>
   return out;
 }
 
-/** Whether `block` holds its own set inline on connector `slug` (`policy_sets.<slug>` as a table): what `own` names. */
+/**
+ * Whether `block` holds its own set inline on connector `slug` (`policy_sets.<slug>` as a table): what `own` names.
+ * A `kortix` set of permission rules only is no rule set (AD95, `agentOwnRuleSet`).
+ */
 const holdsInlineSet = (block: Record<string, unknown>, slug: string) =>
-  Object.entries(tableOf(block.policy_sets) ?? {}).some(([key, set]) => canonicalConnectorAlias(key.trim()) === slug && tableOf(set) !== null);
+  Object.entries(tableOf(block.policy_sets) ?? {}).some(([key, set]) => canonicalConnectorAlias(key.trim()) === slug && agentOwnRuleSet(slug, set) !== null);
 
 /**
  * The rows the agents' blocks say: `accounts.<slug>` (account connectors) and
@@ -340,7 +343,7 @@ function desiredAccessRows(
       const connectorId = connectorBySlug.get(slug);
       if (!connectorId || !isBuiltInConnector(slug)) continue;
       const name = typeof set === 'string' ? set.trim() : null;
-      const policySet = name ? (declares(slug, name) ? name : UNRESOLVED_ACCOUNT_POLICY_SET) : tableOf(set) ? agentOwnPolicySetName(agentName) : null;
+      const policySet = name ? (declares(slug, name) ? name : UNRESOLVED_ACCOUNT_POLICY_SET) : agentOwnRuleSet(slug, set) ? agentOwnPolicySetName(agentName) : null;
       if (policySet) out.push({ agentName, connectorId, connectionId: null, policySet, isDefault: true });
     }
     for (const [key, list] of Object.entries(tableOf(block.accounts) ?? {})) {

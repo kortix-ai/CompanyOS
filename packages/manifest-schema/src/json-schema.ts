@@ -476,7 +476,7 @@ function sandboxTemplateSchema(): JsonSchemaFragment {
 function reposSchema(): JsonSchemaFragment {
   return {
     type: 'array',
-    description: 'Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent\'s `kortix_permissions`. None by default.',
+    description: 'Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent\'s Kortix permissions (`kortix_permissions`, or an Allow rule in `policy_sets.kortix`). None by default.',
     items: {
       type: 'object',
       properties: {
@@ -1277,6 +1277,8 @@ function piSourceV3Schema(): JsonSchemaFragment {
 function agentBlockV3Schema(): JsonSchemaFragment {
   const behavior = agentMdFrontmatterSchema().properties;
   delete behavior.disable;
+  // A `.md` frontmatter calls the tool rules `permission`; an agent block calls them `tool_permissions` (AD93).
+  delete behavior.permission;
   const permission = permissionConfigSchema();
   permission.oneOf[1].properties = { ...permission.oneOf[1].properties, skill: false, task: false };
   const names = { type: 'array', items: NON_BLANK_STRING };
@@ -1295,10 +1297,10 @@ function agentBlockV3Schema(): JsonSchemaFragment {
         description: "Show this agent up front: in the sidebar and the composer's agent list. Add it only for agents people talk to directly. Nothing else differs: every agent can be started by people, triggers, channels, Apps and other agents. `kortix validate` warns past 7 enabled primary agents.",
       },
       ...behavior,
-      permission: {
+      tool_permissions: {
         ...permission,
         default: 'allow',
-        description: 'Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`"*"` and `all` also mean `allow`). `skill` belongs to `skills`; `task` is an error: which agents an agent calls is a rule on its Kortix page.',
+        description: 'Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`"*"` and `all` also mean `allow`), for every tool or per tool, with glob patterns per tool. `skill` belongs to `skills`; `task` is an error: which agents an agent calls is a rule on its Kortix page.',
       },
       prompt: { ...NON_BLANK_STRING, description: 'The system prompt. Set `prompt` or `prompt_file`, not both. Not with `run`.' },
       prompt_file: { type: 'string', pattern: AGENT_FILE_PATTERN, description: 'A repository path to a `.md` file. The file is the system prompt. A leading `---` frontmatter block is dropped, so an agent file another tool reads (`.claude/agents/<name>.md`) works as is.' },
@@ -1320,7 +1322,7 @@ function agentBlockV3Schema(): JsonSchemaFragment {
         enum: [...CODEMODE_VALUES],
         default: 'on',
         description:
-          "`on`: the model gets every tool plus `codemode`, which runs one JavaScript script that calls the other tools. `only`: `codemode` alone. `off`: no `codemode`. A script's calls follow the agent's `permission`.",
+          "`on`: the model gets every tool plus `codemode`, which runs one JavaScript script that calls the other tools. `only`: `codemode` alone. `off`: no `codemode`. A script's calls follow the agent's `tool_permissions`.",
       },
       context: {
         type: 'string',
@@ -1346,7 +1348,7 @@ function agentBlockV3Schema(): JsonSchemaFragment {
       connectors_required: { type: 'array', items: NON_BLANK_STRING, description: 'Connector slugs, a subset of `connectors`. Sessions do not check it.' },
       policy_sets: {
         type: 'object',
-        description: `Connector slug → the name of a policy set on that connector, or this agent's own set inline: \`{ description, policies }\`, at most ${MAX_RULES_PER_POLICY_SET} rules. A built-in connector (\`kortix\`, \`kortix_toolbox\`) takes an inline set with no declaration. Default: the base rules.`,
+        description: `Connector slug → the name of a policy set on that connector, or this agent's own set inline: \`{ description, policies }\`, at most ${MAX_RULES_PER_POLICY_SET} rules. A built-in connector (\`kortix\`, \`kortix_toolbox\`) takes an inline set with no declaration. On \`kortix\`, a rule whose \`match\` starts with \`workspace.\` names Kortix permissions (\`workspace.session.start\`, \`workspace.*\`): Allow grants them, the first matching rule decides, and no rule is Block. The agent's role caps them; \`kortix validate --scopes\` prints every name. Default: the base rules.`,
         additionalProperties: {
           oneOf: [
             { type: 'string', pattern: POLICY_SET_NAME_RE.source },
@@ -1388,8 +1390,10 @@ function agentBlockV3Schema(): JsonSchemaFragment {
       },
       secrets: namedGrantSchema("Secret names the agent's sandbox receives.", grantSetSchema()),
       apps: namedGrantSchema("App slugs the agent may open when the App's access is restricted or private.", grantSetSchema({ type: 'string', pattern: APP_GRANT_ENTRY_PATTERN })),
+      // AD95: with Drive-style access the permissions are rules of the agent's own `kortix` set; this older key is still read everywhere.
       kortix_permissions: namedGrantSchema(
-        'Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions.',
+        'Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions. ' +
+          'The older form: a workspace with Drive-style access writes the agent\'s Kortix permissions as rules in `policy_sets.kortix` (the switch converts this key), and every reader takes either form.',
         kortixPermissionsGrantSetSchema(),
       ),
       environment: { type: 'string', pattern: SLUG_SCHEMA.pattern, description: `The \`environments\` entry this agent's sessions run in, or \`${RESERVED_SANDBOX_SLUG}\` (the Kortix image, open internet). Default: \`default_environment\`.` },
@@ -1416,6 +1420,7 @@ function agentBlockV3Schema(): JsonSchemaFragment {
         description: "Changes nothing: an agent may call any agent, and a person limits which ones under Call other agents on the agent's Kortix page. `kortix validate --fix` deletes it.",
       },
       env: { ...grantSetSchema(), deprecated: true, description: 'Deprecated: use `secrets` (same value).' },
+      permission: { ...permission, deprecated: true, description: 'Deprecated: use `tool_permissions` (same value).' },
       kortix_cli: { ...deprecatedKortixCliGrantSetSchema(), description: 'Deprecated: use `kortix_permissions` (same value).' },
       connectors_personal: { type: 'array', items: NON_BLANK_STRING, deprecated: true, description: 'Deprecated: use `connectors_required` (same value).' },
       repository_access: { type: 'boolean', deprecated: true, description: 'Deprecated and ignored: a session never checks out the project repository at boot. Delete the key.' },
@@ -1451,7 +1456,7 @@ export function buildManifestSchema(): JsonSchemaFragment {
     title: 'Kortix manifest (kortix.yaml)',
     description:
       'kortix.yaml. The project registers skills, tools, commands and extensions; ' +
-      'each agent is one block of behavior (prompt, model, permission) and enables registered things by name. ' +
+      'each agent is one block of behavior (prompt, model, tool permissions) and enables registered things by name. ' +
       'The format has no version: it changes only by adding optional keys. Unknown keys are errors when you write the file; a running project ignores them.',
     type: 'object',
     properties: {

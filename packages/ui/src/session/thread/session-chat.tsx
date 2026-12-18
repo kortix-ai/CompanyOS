@@ -839,25 +839,26 @@ function renderTranscriptTurnEntry(
 export const FIRST_PAINT_SETTLED_TURNS = 8;
 
 /**
- * Where the first commit's slice of `turns` starts: the newest `rows` turns that
- * draw a row, and the host row of every turn from there on (and of `trailingId`)
- * that folds into an earlier row: an agent's report draws its answer there
- * (`hostAgentRuns`), so a slice without the host shows no answer.
+ * Where the first commit's slice of the settled turns starts. `turns` is the
+ * whole transcript: the settled turns, then the trailing one. The slice holds
+ * the newest `rows` settled turns that draw a row, and the host row of every
+ * turn from there on (the trailing one too) that folds into an earlier row: an
+ * agent's report draws its answer there (`hostAgentRuns`), so a slice without
+ * the host shows no answer.
  */
-export function firstPaintStart(
+function firstPaintStart(
   turns: readonly SessionLogTurn[],
   rows: number,
   layout: Pick<AgentRunLayoutValue, 'absorbed' | 'anchorOf'>,
-  trailingId: string | undefined,
 ): number {
   const at = new Map(turns.map((turn, i) => [turn.id, i] as const));
-  let floor = turns.length;
+  let first = Math.max(0, turns.length - 1);
+  let floor = first;
   const reach = (id: string) => {
     const host = at.get(layout.anchorOf.get(id) ?? '');
     if (host !== undefined && host < floor) floor = host;
   };
-  if (trailingId) reach(trailingId);
-  let first = turns.length;
+  if (turns.length > 0) reach(turns[first].id);
   let shown = 0;
   while (first > 0 && (shown < rows || first > floor)) {
     first -= 1;
@@ -4857,6 +4858,11 @@ export function SessionChat({
   const settledPlanAnchorId =
     planAnchorId && settledTurns.some((t) => t.id === planAnchorId) ? planAnchorId : null;
   const trailingTurn = turns.length > 0 ? turns[turns.length - 1] : null;
+  // A view that opens at its start shows the oldest turns first: all of them at once.
+  const firstSettledTurn =
+    allTurnsRendered || initialScrollTop
+      ? 0
+      : firstPaintStart(turns, FIRST_PAINT_SETTLED_TURNS, agentRunLayout);
   const trailingTurnIndex = turns.length - 1;
   const trailingPrevTurnId = trailingTurnIndex > 0 ? turns[trailingTurnIndex - 1]?.id : undefined;
   const trailingTurnContext: TurnRowRenderContext | null = trailingTurn
@@ -5747,12 +5753,7 @@ export function SessionChat({
                         {settledTurns.length > 0 && (
                           <SettledTurnsList
                             turns={settledTurns}
-                            // A view that opens at its start shows the oldest turns first: all of them at once.
-                            first={
-                              allTurnsRendered || initialScrollTop
-                                ? 0
-                                : firstPaintStart(settledTurns, FIRST_PAINT_SETTLED_TURNS, agentRunLayout, trailingTurn?.id)
-                            }
+                            first={firstSettledTurn}
                             lastCompactionTurnIndex={lastCompactionTurnIndex}
                             activeTurnId={activeTurnId}
                             pendingDelivery={!!working.pendingDelivery}

@@ -152,10 +152,13 @@ test('a thread that cannot be constructed settles only its admitted queue interv
   } });
   let now = 0;
   const clock = spyOn(performance, 'now').mockImplementation(() => now);
-  const worker = spyOn(globalThis, 'Worker').mockImplementation(() => {
-    now = 23;
-    throw new Error('thread unavailable');
-  });
+  const worker = globalThis.Worker;
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, writable: true, value: class {
+    constructor() {
+      now = 23;
+      throw new Error('thread unavailable');
+    }
+  } });
   try {
     await runWithContext('POST', '/cannot-start', async () => {
       await expect(jobs?.run('p', 'resolveSource', args)).rejects.toThrow('thread unavailable');
@@ -164,7 +167,7 @@ test('a thread that cannot be constructed settles only its admitted queue interv
       expect(stageSnapshot()).toEqual({ tree_queue: { count: 1, wallMs: 23 } });
     });
   } finally {
-    worker.mockRestore();
+    globalThis.Worker = worker;
     clock.mockRestore();
   }
 });

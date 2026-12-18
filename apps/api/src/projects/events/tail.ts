@@ -10,7 +10,7 @@ import { PROJECT_ACTIONS } from '../../iam/actions';
 import { validateAccountTokenById } from '../../repositories/account-tokens';
 import { readOAuthAccessTokenState } from '../../oauth/access-token';
 import { authSessionLive } from '../../shared/jwt-liveness';
-import { evaluateSessionGate, loadPolicyAndActivity } from '../../iam/session-gate';
+import { evaluateSessionGate, loadPolicyAndActivity, touchActivity } from '../../iam/session-gate';
 import { authorizeProjectAccess, loadProjectRow } from '../lib/project-access';
 import type { EventReader } from './visibility';
 
@@ -44,6 +44,9 @@ export async function refreshTailReader(reader: EventReader): Promise<EventReade
       // Read afresh: the HTTP middleware memo is valid for one request, not a live tail.
       const policy = await loadPolicyAndActivity(row.accountId, actor.userId, browser.sessionId);
       if (policy && evaluateSessionGate({ nowMs: Date.now(), iatSeconds: browser.issuedAt, ...policy }) !== 'allow') return null;
+      if (policy && (policy.maxLifetimeMinutes !== null || policy.idleTimeoutMinutes !== null)) {
+        await touchActivity(row.accountId, actor.userId, browser.sessionId, null, null, policy.lastSeenAt);
+      }
     }
     const loaded = await authorizeProjectAccess({
       userId: reader.loaded.userId, projectId, row, action: 'read', actor,

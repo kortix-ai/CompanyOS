@@ -260,15 +260,45 @@ test.each(['signed out', 'banned user', 'deleted user', 'session expired', 'forc
     if (state === 'lifetime policy') await updateAccountRows(eq(accountsView.accountId, project.account_id), { sessionMaxLifetimeMinutes: 1 });
     if (state === 'idle policy') await updateAccountRows(eq(accountsView.accountId, project.account_id), { sessionIdleTimeoutMinutes: 1 });
     if (state === 'JWT expired') clock = spyOn(Date, 'now').mockReturnValue(Date.now() + 7200_000);
-    const response = await fetch(`${server.url.origin}/v1/workspaces/${project.project_id}/events`, { headers: { authorization: `Bearer ${access}` } });
-    expect(response.status).toBe(401);
     const next = iterator.next();
     await appendEvent(project.project_id, { type: 'fixture.live.after-browser-change', source: 'fixture', subject: f.subject });
     await expect(next).rejects.toMatchObject({ status: 401 });
+    const response = await fetch(`${server.url.origin}/v1/workspaces/${project.project_id}/events`, { headers: { authorization: `Bearer ${access}` } });
+    expect(response.status).toBe(401);
   } finally {
     clock?.mockRestore();
     clearTimeout(timer); controller.abort(); await iterator.return(undefined);
     await updateAccountRows(eq(accountsView.accountId, project.account_id), { sessionMaxLifetimeMinutes: null, sessionIdleTimeoutMinutes: null });
+    await db.delete(accountSessionActivity).where(eq(accountSessionActivity.sessionId, authSessionId));
+    await deleteFromView(db, accountMembers, eq(accountMembers.userId, browserUserId));
+    await browser.dispose();
+  }
+});
+
+test('a browser tail keeps allowed session-policy activity current', async () => {
+  const browserUserId = crypto.randomUUID();
+  const browser = await browserSession(browserUserId);
+  const authSessionId = decodeSupabaseJwtPayload(browser.token)?.session_id;
+  if (!authSessionId) throw new Error('Missing browser session');
+  await insertIntoView(db, accountMembers, { accountId: project.account_id, userId: browserUserId, accountRole: 'owner' });
+  const controller = new AbortController();
+  const f = await fixture(0);
+  const client = createScopedKortix({ backendUrl: `${server.url.origin}/v1`, getToken: async () => browser.token });
+  const iterator = client.workspace(project.project_id).events.tail({ after: f.after, subject: f.subject, signal: controller.signal, intervalMs: 1 });
+  const timer = setTimeout(() => controller.abort(), 6500);
+  const stale = new Date(Date.now() - 90_000);
+  try {
+    for (const expected of f.expected) expect((await iterator.next()).value?.id).toBe(expected.id);
+    await updateAccountRows(eq(accountsView.accountId, project.account_id), { sessionIdleTimeoutMinutes: 5 });
+    await db.insert(accountSessionActivity).values({ accountId: project.account_id, userId: browserUserId, sessionId: authSessionId, lastSeenAt: stale });
+    const next = iterator.next();
+    const marker = await appendEvent(project.project_id, { type: 'fixture.live.active-browser', source: 'fixture', subject: f.subject });
+    expect((await next).value?.id).toBe(marker.id);
+    const [activity] = await db.select().from(accountSessionActivity).where(eq(accountSessionActivity.sessionId, authSessionId));
+    expect(activity?.lastSeenAt.getTime()).toBeGreaterThan(stale.getTime());
+  } finally {
+    clearTimeout(timer); controller.abort(); await iterator.return(undefined);
+    await updateAccountRows(eq(accountsView.accountId, project.account_id), { sessionIdleTimeoutMinutes: null });
     await db.delete(accountSessionActivity).where(eq(accountSessionActivity.sessionId, authSessionId));
     await deleteFromView(db, accountMembers, eq(accountMembers.userId, browserUserId));
     await browser.dispose();

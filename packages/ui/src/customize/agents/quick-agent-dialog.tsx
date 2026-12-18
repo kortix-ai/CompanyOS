@@ -1,10 +1,11 @@
 'use client';
 
-import { ApiError, type Bot } from '@kortix/sdk';
+import { ApiError } from '@kortix/sdk';
 import { useCreateBot } from '@kortix/sdk/react';
 import { useId, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
+import { uiRoutes } from '../../lib/routes';
 import { Button } from '../../primitives/button';
 import { Field, FieldLabel } from '../../primitives/field';
 import { Input } from '../../primitives/input';
@@ -20,6 +21,7 @@ import {
 } from '../../primitives/modal';
 import { StatusDot } from '../../primitives/status';
 import { errorToast } from '../../primitives/toast';
+import { useUiRouter } from '../../providers/ui-provider';
 
 /** `BOT_LIMITS.name` in `@kortix/api-contract` bots.ts. */
 const NAME_MAX = 80;
@@ -27,9 +29,9 @@ const NAME_MAX = 80;
 /**
  * "New agent" with `kortix_v2_ux` on: one field, the name. Create makes the
  * Agent at once (`POST /bots` writes its block, with every tool and the
- * default instructions, and grants it to the creator) and `onCreated` opens
- * its chat, where the person tells it what to do. No session of My Kortix and
- * no change request stand between the form and the Agent.
+ * default instructions, and grants it to the creator) and opens its chat,
+ * where the person tells it what to do. No session of My Kortix and no change
+ * request stand between the form and the Agent.
  *
  * A name another agent holds (`409 bot_exists`) shows under the field; any
  * other refusal is a toast. The dialog stays open either way, and it cannot
@@ -39,17 +41,16 @@ export function QuickAgentDialog({
   projectId,
   open,
   onOpenChange,
-  onCreated,
 }: {
   projectId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated?: (bot: Bot) => void;
 }) {
   const t = useTranslations('botPage.create');
   const tAgent = useTranslations('agentEditor.tabs');
   const id = useId();
   const create = useCreateBot(projectId);
+  const router = useUiRouter();
   const pending = create.isPending;
   const [name, setName] = useState('');
   const [taken, setTaken] = useState(false);
@@ -73,7 +74,8 @@ export function QuickAgentDialog({
       {
         onSuccess: (bot) => {
           onOpenChange(false);
-          onCreated?.(bot);
+          const chat = uiRoutes().bots?.(projectId, bot.bot_id);
+          if (chat) router.push(chat);
         },
         onError: (error) => {
           if (error instanceof ApiError && error.status === 409) setTaken(true);

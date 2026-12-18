@@ -12,7 +12,6 @@ import { useLocale, useTranslations } from '../../i18n';
 import { useIsMobile } from '../../internal/hooks';
 import { relativeTime } from '../../internal/lib/relative-time';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
-import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { CountBadge } from '../../primitives/count-badge';
@@ -22,7 +21,7 @@ import { ExpandableSearch } from '../../primitives/expandable-search';
 import { useLoadReveal } from '../../primitives/load-reveal';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
-import { UiLink as Link, useUiRouter } from '../../providers/ui-provider';
+import { UiLink as Link } from '../../providers/ui-provider';
 import { SessionStatusMark } from '../../session/list/session-status-mark';
 import { BotHomeCard } from './bot-home-card';
 import { needsYouHref } from './bot-needs-you-section';
@@ -66,7 +65,6 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
   const isMobile = useIsMobile();
   // Archived Bots come too: the API adds only the ones the viewer can configure (and so unarchive).
   const bots = useBots(flag.enabled ? projectId : null, { archived: true });
-  const router = useUiRouter();
   const [creating, setCreating] = useState(false);
   const startCreating = useCallback(() => setCreating(true), []);
   const activeBots = useMemo(
@@ -100,15 +98,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
 
   const dialog = creating ? (
     <Suspense fallback={null}>
-      <QuickAgentDialog
-        projectId={projectId}
-        open={creating}
-        onOpenChange={setCreating}
-        onCreated={(bot) => {
-          const href = uiRoutes().bots?.(projectId, bot.bot_id);
-          if (href) router.push(href);
-        }}
-      />
+      <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
     </Suspense>
   ) : null;
 

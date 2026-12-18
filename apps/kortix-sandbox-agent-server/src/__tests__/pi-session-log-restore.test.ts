@@ -30,6 +30,7 @@ import { requirePiConfig } from '@/harness/pi/config'
 import { createPiHarnessService, type PiHarnessService } from '@/harness/pi/service'
 import { createPiSessionLogPort, piSessionLog, PI_CAPABILITIES, PI_VERSION } from '@/harness/pi/session-log'
 import { readPiSnapshot, restorePiSessionLog } from '@/harness/pi/session-log-restore'
+import { piDumpPath } from '@/harness/pi/runtime'
 import { reconcileSessionLog } from '@/harness/shared/session-log-boot'
 import { flushSessionLogJournal, resetSessionLogJournalForTests, startSessionLogJournal } from '@/harness/shared/session-log-journal'
 import { fakeSessionLogApi } from './helpers/fake-session-log-api'
@@ -777,8 +778,12 @@ describe('the boot reconcile on pi (P6.4)', () => {
       expect(oracle(log, rootId, rt, 'Anything else?', body!).diffs).toEqual([])
       // That turn never reached the API (no journal ran): the store is ahead of the log.
       await service.lifecycle.stop()
+      const dumpPath = piDumpPath(box.stateDir, log.session_id)
+      const retainedDump = readFileSync(dumpPath)
+      const beforeWake = api.calls.length
       expect(await reconcileSessionLog(probe(box, log.session_id), { retryMs: 1 })).toMatchObject({ generation: 1, cursors: [] })
-      expect(restores(api)).toBe(1)
+      expect(api.calls.slice(beforeWake)).toEqual(['GET log/manifest'])
+      expect(readFileSync(dumpPath)).toEqual(retainedDump)
       const again = await box.start()
       expect(JSON.stringify(again.transcript.all())).toContain('UNSENT-ANSWER')
     } finally {

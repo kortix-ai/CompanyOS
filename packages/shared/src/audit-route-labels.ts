@@ -905,6 +905,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'PUT /v1/projects/:workspaceId/claude-subscription/token': { action: 'secret.claude_subscription.store', title: 'Stored Claude subscription token', events: ['secret.claude_subscription.connected'] },
   'GET /v1/projects/:workspaceId/oauth': { action: 'secret.oauth.list', title: 'Listed model provider OAuth logins' },
   'DELETE /v1/projects/:workspaceId/oauth/:provider': { action: 'secret.oauth.disconnect', title: 'Disconnected model provider OAuth login', events: ['secret.oauth.disconnected'] },
+  'POST /v1/projects/:workspaceId/oauth/:provider/complete': { action: 'secret.oauth.complete', title: 'Finished model provider OAuth login', events: ['secret.oauth.connected'] },
   'POST /v1/projects/:workspaceId/oauth/:provider/poll': { action: 'secret.oauth.check', title: 'Checked model provider OAuth login', events: ['secret.oauth.connected'] },
   'POST /v1/projects/:workspaceId/oauth/:provider/start': { action: 'secret.oauth.start', title: 'Started model provider OAuth login' },
   'PATCH /v1/projects/:workspaceId/onboarding': { action: 'project.onboarding.update', title: 'Updated project onboarding' },

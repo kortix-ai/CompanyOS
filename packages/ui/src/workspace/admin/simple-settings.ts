@@ -140,13 +140,14 @@ export function settingsSectionForOverlayTab(tab: string | null | undefined): Se
 
 /**
  * The settings page's rail (the Drill Rail): a few pages
- * in two groups. Each page hosts the sections it merges as tabs, in this
+ * in groups. Each page hosts the sections it merges as tabs, in this
  * order; the first is the default and is left out of the URL. A tab is a
  * section key, so every old `/settings/<section>` and `/admin/<section>`
  * address keeps a home: `/settings/<page>?tab=<section>`.
  *
- * `agents` lists only with `kortix_v2_ux` off (its sections move to each
- * Agent's pages with it on). `evals` lists only with the `evals` flag.
+ * With `kortix_v2_ux` off, the Agents group lists the workspace tools.
+ * With it on, the agent pages own these tools and the empty group disappears.
+ * `evals` lists only with the `evals` flag.
  * `capture` is a link out, `help` the rail's footer. Danger zone and Language
  * are no page's tab: they are parts of General and Appearance
  * (`FOLDED_SECTIONS`). `wide`: a data-heavy page (Models, Workspaces, People, Audit log,
@@ -158,8 +159,11 @@ export const SETTINGS_PAGES = [
   { key: 'appearance', group: 'personal', tabs: ['appearance'] },
   { key: 'notifications', group: 'personal', tabs: ['notifications'] },
   { key: 'connect', group: 'personal', tabs: ['chrome', 'computer', 'mcp', 'personal-keys'] },
+  { key: 'agents', group: 'agents', tabs: ['agents', 'skills'] },
+  { key: 'connectors', group: 'agents', tabs: ['connectors'] },
+  { key: 'triggers', group: 'agents', tabs: ['triggers'] },
+  { key: 'events', group: 'agents', tabs: ['events'] },
   { key: 'general', group: 'workspace', tabs: ['general', 'branding'] },
-  { key: 'agents', group: 'workspace', tabs: ['agents', 'connectors', 'skills', 'triggers', 'events'] },
   { key: 'models', group: 'workspace', tabs: ['models', 'apps'], wide: true },
   { key: 'keys', group: 'workspace', tabs: ['api-keys', 'secrets', OAUTH_SECTION] },
   { key: 'sandbox', group: 'workspace', tabs: ['sandbox', 'drives'] },
@@ -217,6 +221,7 @@ export const FOLDED_SECTIONS: Readonly<
  */
 const MOVED_TABS: Readonly<Record<string, readonly SettingsSectionKey[]>> = {
   general: ['feature-flags', 'danger-zone'],
+  agents: ['connectors', 'triggers', 'events'],
   security: ['audit'],
   people: [WORKSPACES_SECTION],
 };

@@ -377,7 +377,10 @@ export function ProjectAdminDashboard({
   // A section `kortix_v2_ux` keeps out of the rail opens in its pane,
   // unlisted, whenever its address did not move to the Agent pages
   // (`v2AdminRedirectHref`): a page below it, a query, a legacy `?section=`.
-  const unlistedRow = requested && !accessCheckFailed ? unlistedRows.find((r) => r.key === requested) : undefined;
+  // A standalone page has no explicit tab. Keep its permitted pane for V2
+  // callback URLs such as /settings/connectors?c=... even without a rail row.
+  const unlistedKey = requested ?? target?.page;
+  const unlistedRow = unlistedKey && !accessCheckFailed ? unlistedRows.find((r) => r.key === unlistedKey) : undefined;
   const active: SettingsSectionKey | undefined =
     (requested && rows.some((r) => r.key === requested) ? requested : undefined) ??
     unlistedRow?.key ??

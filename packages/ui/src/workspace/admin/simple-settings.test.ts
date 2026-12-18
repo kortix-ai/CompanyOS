@@ -151,6 +151,16 @@ describe('paths', () => {
     expect(isWorkspaceSettingsPath(`/workspaces/${PID}/sessions`)).toBe(false);
   });
 
+  test('workspace tools have direct links and keep old Agents bookmarks', () => {
+    const rows = SETTINGS_PAGES.filter((page) => page.group === 'agents').map((page) => page.key);
+    expect(rows).toEqual(['agents', 'connectors', 'triggers', 'events']);
+    expect(settingsSectionHref(PID, 'skills')).toBe(`/workspaces/${PID}/settings/agents?tab=skills`);
+    for (const key of ['connectors', 'triggers', 'events'] as const) {
+      expect(settingsSectionHref(PID, key)).toBe(`/workspaces/${PID}/settings/${key}`);
+      expect(resolveSettingsTarget('agents', key)).toEqual({ page: key });
+    }
+  });
+
   test('settingsSegmentOf reads either base', () => {
     expect(settingsSegmentOf(`/workspaces/${PID}/settings/profile`)).toBe('profile');
     expect(settingsSegmentOf(`/workspaces/${PID}/admin/models?x=1`)).toBe('models');
@@ -179,10 +189,10 @@ describe('the Drill Rail: pages and their tabs', () => {
     branding: ['general', 'branding'],
     'feature-flags': ['feature-flags', 'feature-flags'],
     agents: ['agents', 'agents'],
-    connectors: ['agents', 'connectors'],
+    connectors: ['connectors', 'connectors'],
     skills: ['agents', 'skills'],
-    triggers: ['agents', 'triggers'],
-    events: ['agents', 'events'],
+    triggers: ['triggers', 'triggers'],
+    events: ['events', 'events'],
     models: ['models', 'models'],
     apps: ['models', 'apps'],
     'api-keys': ['keys', 'api-keys'],

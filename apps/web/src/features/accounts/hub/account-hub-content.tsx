@@ -206,6 +206,7 @@ export function AccountHubContent({
   // onto the page it floats over. See `account-hub-location.tsx`.
   const accountId = useAccountPanelId();
   const searchParams = useHubSearchParams();
+  const router = useUiRouter();
   const queryClient = useQueryClient();
   const { user, isLoading: authLoading } = useAuth();
 
@@ -364,7 +365,6 @@ export function AccountHubContent({
   // e.g. switching tabs or backing out to the list. Every other tab switch
   // keeps calling `navigate(section)` as before, which drops all three
   // implicitly.
-  const router = useUiRouter();
   const navigate = (
     section: AccountSection,
     opts?: { project?: string | null; group?: string | null; member?: string | null },

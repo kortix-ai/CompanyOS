@@ -16,8 +16,9 @@ export function CopyButton({
   hintSide = "bottom",
   label,
 }: {
-  code: string;
-  /** The button's accessible name. Defaults to "Copy code". */
+  /** Read lazily when the source is held in an editor. */
+  code: string | (() => string);
+  /** The button's accessible name and hint. Defaults to "Copy code" / "Copy". */
   label?: string;
   className?: string;
   size?: "sm" | "md" | "lg";
@@ -45,7 +46,7 @@ export function CopyButton({
     setCopied(false);
     setAnnouncement("");
     try {
-      await navigator.clipboard.writeText(code);
+      await navigator.clipboard.writeText(typeof code === "function" ? code() : code);
       setCopied(true);
       setAnnouncement(copiedLabel);
       successToast(copiedLabel);
@@ -64,7 +65,7 @@ export function CopyButton({
   return (
     <>
       <Hint
-        label={copied ? copiedLabel : tI18nComplete.raw("texte21f935f11d7")}
+        label={copied ? copiedLabel : (label ?? tI18nComplete.raw("texte21f935f11d7"))}
         side={hintSide}
         align="center"
       >

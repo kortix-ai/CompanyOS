@@ -237,7 +237,11 @@ describe('path_access on: sharing a path, or widening an artifact, needs write o
     expect(await sharing()).toEqual({ visibility: 'private', sharedWith: [] });
     // Back at write, the same widening passes; then his share is read again.
     await shareWithBen('write');
-    expect((await patchAs('ben', reportId, { visibility: 'public' })).status).toBe(200);
+    // In a Library folder, so the other members list it: a public link alone lists it for no one else.
+    const folder = await as('owner', '/artifacts/folders', { method: 'POST', body: JSON.stringify({ name: 'Reports' }) });
+    expect(folder.status).toBe(201);
+    const { folder_id } = (await folder.json()) as { folder_id: string };
+    expect((await patchAs('ben', reportId, { visibility: 'public', folder_id })).status).toBe(200);
     expect(await sharing()).toEqual({ visibility: 'public', sharedWith: [] });
     await shareWithBen('read');
   });

@@ -423,7 +423,10 @@ export function transientProvisionFailure(row: typeof sessionSandboxes.$inferSel
   if (typeof metadata.failureTransient === 'boolean') return metadata.failureTransient;
   // Rows failed before the flag was written: classify the stored provider text.
   const raw = metadata.lastProvisioningError ?? metadata.provisioningError;
-  return typeof raw === 'string' && classifySandboxProvisioningFailure(raw).transient;
+  // No reason recorded (v0.18.17 closed a failed configuration read with none):
+  // nothing proves it permanent, the row never had a box, and the retries are bounded.
+  if (typeof raw !== 'string' || raw === '') return true;
+  return classifySandboxProvisioningFailure(raw).transient;
 }
 
 /** Atomic: of concurrent polls exactly one deletes the failed row and re-provisions. */

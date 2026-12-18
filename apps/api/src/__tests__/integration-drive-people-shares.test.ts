@@ -584,11 +584,16 @@ describe('path_access on: /Project is shared like any Files folder (decision AD9
   const movesFrom = (path: string) => (url: string, init?: RequestInit) => url.endsWith('/files/move') && String(init?.body).includes(`"src":"${path}"`);
   const deletes = (path: string) => (url: string, init?: RequestInit) => init?.method === 'DELETE' && url.includes(`/files?path=${q(path)}`);
 
-  test('a share in /Project lands only on a path that is there: 404 and nothing stored for one that is not, or one a move left', async () => {
+  test('a share lands only on a path that is there, in /Project and outside it: 404 and nothing stored for one that is not, or one a move left', async () => {
     const { w, driveId, reader } = await projectFolderWorkspace();
     const d = on(driveId);
-    const answers = [await d.share(w.token, '/Project/nope', 'user', reader.userId, 'read'), await d.share(w.token, '/Project/nope', 'agent', 'worker', 'read')];
+    const answers = [
+      await d.share(w.token, '/Project/nope', 'user', reader.userId, 'read'),
+      await d.share(w.token, '/Project/nope', 'agent', 'worker', 'read'),
+      await d.share(w.token, '/Nowhere/yet', 'user', reader.userId, 'read'),
+    ];
     expect(answers.map((a) => [a.status, a.json.message])).toEqual([
+      [404, 'File or folder not found'],
       [404, 'File or folder not found'],
       [404, 'File or folder not found'],
     ]);
@@ -627,14 +632,12 @@ describe('path_access on: /Project is shared like any Files folder (decision AD9
       async () => expect((await d.move(reader.token, '/Research/plain', '/Project/x/plain')).status).toBe(200),
     );
     expect(during).toEqual([[409, 'folder_busy'], [409, 'folder_busy'], [409, 'folder_busy'], 200]);
-    // After the move: the folder in /Project takes the share of its manager; the path it left in Files takes one
-    // as any Files path does, and it stays there.
-    expect([(await d.share(w.token, '/Research/plain', 'user', other.userId, 'manage')).status, (await d.share(w.token, '/Project/x/plain', 'user', other.userId, 'read')).status]).toEqual([200, 200]);
+    // After the move: the path it left has no folder (404), the folder in /Project takes the share of its manager.
+    expect([(await d.share(w.token, '/Research/plain', 'user', other.userId, 'manage')).status, (await d.share(w.token, '/Project/x/plain', 'user', other.userId, 'read')).status]).toEqual([404, 200]);
     expect((await folderShares(w)).map((r) => [r.who, r.path]).sort()).toEqual(
       [
         [`user:${other.userId}`, '/Project/x/plain'],
         [`user:${other.userId}`, '/Project/x/sub'],
-        [`user:${other.userId}`, '/Research/plain'],
         [`user:${reader.userId}`, '/Project/x'],
         [`user:${reader.userId}`, '/Research'],
       ].sort(),

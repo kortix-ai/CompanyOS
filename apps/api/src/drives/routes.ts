@@ -169,6 +169,7 @@ import {
   DriveStorageError,
   type DriveStorageStatus,
   commitVolumeUpload,
+  driveStorageAvailable,
   planVolumeUpload,
   putVolumeUploadBlock,
   listVolumeCommits,
@@ -2013,23 +2014,35 @@ function underPathLease<T>(caller: Caller, paths: string[], run: () => Promise<T
   return withDrivePathLease(caller.drive.driveId, paths, run).catch(busyAnswer);
 }
 
-/** With `path_access` on, once the import made it: a share in the project folder names a path that is there ({@link shareOnlyWhereFolderIs}). */
-function sharingCheckedInProject(caller: Pick<Caller, 'subject'>, path: string): boolean {
-  return !!caller.subject.pathAccess && !!caller.subject.projectFolderMade && pathWithinFolder(path, PROJECT_FOLDER_DIR);
+/**
+ * With `path_access` on, a share names a file or folder that is there
+ * ({@link shareOnlyWhereFolderIs}): in the project folder once the import
+ * made it, and anywhere in Files once the drive holds storage. A drive whose
+ * volume was never opened (no write and no session mount yet) holds no file
+ * or folder, so there is nothing to read: a share lands there as the rows
+ * Kortix seeds before any file do (a person's own folder, a channel's, an
+ * agent's default, "Can list"). A profile that serves no Drive storage (the
+ * local test profile) never opens one.
+ */
+function sharingChecksPath(caller: Pick<Caller, 'subject' | 'drive'>, path: string): boolean {
+  if (!caller.subject.pathAccess) return false;
+  if (caller.subject.projectFolderMade && pathWithinFolder(path, PROJECT_FOLDER_DIR)) return true;
+  return driveStorageAvailable() && !!caller.drive.platinumVolumeId;
 }
 
 /**
  * AD98: with `path_access` on, a share never lands while a move or a delete
- * of its path runs (409 `folder_busy`, {@link writeOutsideDrivePathLeases}).
- * In the project folder it lands only on a file or folder that is there
- * (404), as a config path must. Asked after the grant is written: a move or a
- * delete that starts after the write reads it under its lease, and one that
- * came before left no folder, so the share takes its grant back.
+ * of its path runs (409 `folder_busy`, {@link writeOutsideDrivePathLeases}),
+ * and it lands only on a file or folder that is there (404), as a config path
+ * must: no share waits on an empty path for a folder made or moved there
+ * later. Asked after the grant is written: a move or a delete that starts
+ * after the write reads it under its lease, and one that came before left no
+ * folder, so the share takes its grant back.
  */
 async function shareOnlyWhereFolderIs(caller: Caller, path: string, write: () => Promise<string>): Promise<string> {
   if (!caller.subject.pathAccess) return write();
   const grantId = await writeOutsideDrivePathLeases(caller.drive.driveId, path, write).catch(busyAnswer);
-  if (!sharingCheckedInProject(caller, path)) return grantId;
+  if (!sharingChecksPath(caller, path)) return grantId;
   const there = await readDriveVolume(
     caller.drive,
     (volume) =>
@@ -2343,7 +2356,7 @@ drivesApp.openapi(
       'With `path_access` on, `level: \'list\'` ("Can list") shows the names and opens nothing: general access only. `principalType: \'workspace\'` sets it on a config path or on an ordinary Files folder (400 `general_list_not_here` on a person\'s own folder, `/Company`, a Space\'s, an agent\'s or a Bot\'s); `role` on a config path. A person, a team or an agent at `list` answers 400 `list_level_general_only`. ' +
       'With `path_access` on, a Files folder (a Bot\'s folder `/Agents/<agent>` too) is also shared with a person or a team at `read`, `write` or `manage`: the caller needs manage there (403 `share_needs_manage`), a session never shares (403 `session_cannot_share`), ' +
       'and the share counts for its person or team at once but never reaches a session of theirs: a session sees its agent\'s folders and its person\'s own folder. ' +
-      'A share never replaces the access Kortix gives a person (their own folder): 409. With `path_access` on, `/Project` and every path in it are shared like any Files folder (decision AD98): a share raises the level a person\'s project rights give them there, workspace owners and admins manage it, and an agent writes there only where a person shared it at `write`. Once the import made `/Project`, a share there names a file or folder that exists (404), as a config path must. With `path_access` on, a share on a path a running move or delete holds answers 409 `folder_busy`. ' +
+      'A share never replaces the access Kortix gives a person (their own folder): 409. With `path_access` on, `/Project` and every path in it are shared like any Files folder (decision AD98): a share raises the level a person\'s project rights give them there, workspace owners and admins manage it, and an agent writes there only where a person shared it at `write`. With `path_access` on, a share names a file or folder that exists (404), in `/Project` and elsewhere in Files once the drive holds a file, as a config path must, and a share on a path a running move or delete holds answers 409 `folder_busy`. ' +
       'A person must reach the workspace (an account owner or admin, a member of an account whose one workspace this is, a project member, or a member of a team with a project grant) and a team must be one of the account: 400 `grantee_not_in_workspace` otherwise. An unknown agent name answers 404. ' +
       'With `path_access` off, a person or team share answers the 400 validation error, as a Files folder takes an agent only. ' +
       'With `path_access` on, a top-level Drive folder whose name looks like `Agents`, `Skills` or `Config` (another case, a lookalike) is the config tree\'s: 409 `files_reserved_name_taken`.',

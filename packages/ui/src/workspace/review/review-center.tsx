@@ -1866,7 +1866,7 @@ export function ReviewCenter({
           <span className={cn('text-sm font-medium', focus && !railActive && 'hidden @3xl/inbox:inline')}>
             {tRisk('sectionTitle')}
           </span>
-          <CountBadge count={lowRiskCount} />
+          <CountBadge count={lowRiskCount} className={focus && !railActive ? 'hidden @lg/inbox:inline-flex' : undefined} />
           <Button
             size="xs"
             variant="secondary"
@@ -1899,7 +1899,7 @@ export function ReviewCenter({
     />
   );
   const filterMenu =
-    focus && !showQuestions ? (
+    focus && !showQuestions && (!railActive || viewToggle) ? (
       <>
         {!railActive && mergeControl}
         {viewToggle}
@@ -2400,7 +2400,7 @@ export function ReviewCenter({
         onPrev={neighbour(selected.id, -1)}
         onNext={neighbour(selected.id, 1)}
         lead={!listPaneShown ? listToggle : undefined}
-        stepper={!focusCards && !(selected.kind === 'output' && selected.detail.work)}
+        stepper={!focusCards}
         viewMenu={viewMenu}
         tools={filterMenu}
         barTarget={focus ? barEl : undefined}

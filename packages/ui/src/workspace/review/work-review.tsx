@@ -13,8 +13,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useRef, useState } from 'react';
 import { getFileCategory } from '../../files/viewer/preview-policy';
 import { useTranslations } from '../../i18n';
-import { useAccountMembers } from '../../internal/account-hub/use-account-members';
-import { useBillingAccountId } from '../../internal/stores/billing-account-context';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import {
@@ -25,7 +23,6 @@ import {
 } from '../../primitives/dropdown-menu';
 import { Input } from '../../primitives/input';
 import { Textarea } from '../../primitives/textarea';
-import { useUiViewerId } from '../../providers/ui-provider';
 import { ChangeOutputPreview } from './change-output-preview';
 import { invalidateReviewInbox } from './hooks/use-review-items';
 import type { ReviewItem } from './types';
@@ -154,9 +151,6 @@ function submittedAnchor(anchor: ApiReviewAnchor) {
 /** Keep this version selected even if a new one arrives while the reviewer is typing. */
 export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReviewProps) {
   const t = useTranslations('hardcodedUi.reviewWork');
-  const viewer = useUiViewerId();
-  const { emailByUserId } = useAccountMembers(useBillingAccountId());
-  const reviewer = viewer === work.reviewer_id ? t('you') : emailByUserId.get(work.reviewer_id);
   const [revision, setRevision] = useState(work.revision);
   const [path, setPath] = useState(work.files[0]?.path);
   const [compare, setCompare] = useState(false);
@@ -273,6 +267,13 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
               <span className="text-foreground font-medium wrap-anywhere">{item.agent}</span>
               {item.source === 'slack' && <SlackLogoIcon aria-label="Slack" />}
               <span>{formatItemAgeLong(item.createdAt)}</span>
+              <ReassignReview
+                projectId={projectId}
+                itemId={item.id}
+                work={work}
+                editable={!!canAct}
+                disabled={act.isPending || !!draft}
+              />
             </div>
           </div>
           <WorkActivity work={work} agent={item.agent} describe={describePlace} onOpen={(event) => show(event.revision, event.anchor)} />
@@ -282,14 +283,8 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
             <span className="text-sm font-medium tabular-nums">
               {t('version', { number: revision })}
             </span>
-            {reviewer && (
-              <span className="text-muted-foreground min-w-0 truncate text-xs" title={reviewer}>
-                {t('reviewer')} · {reviewer}
-              </span>
-            )}
-            {canAct && <ReassignReview projectId={projectId} itemId={item.id} work={work} disabled={act.isPending || !!draft} />}
             {earlier && (
-              <Button variant="outline" aria-pressed={compare} onClick={() => setCompare(!compare)}>
+              <Button variant="ghost" size="sm" aria-pressed={compare} onClick={() => setCompare(!compare)}>
                 {compare ? t('hideComparison') : t('compare')}
               </Button>
             )}

@@ -3,10 +3,13 @@
 import { actReviewItem, getReviewItem, type ApiReviewWork } from '@kortix/sdk';
 import { qk } from '@kortix/sdk/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CaretDownIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useTranslations } from '../../i18n';
 import { useAccountMembers } from '../../internal/account-hub/use-account-members';
 import { useBillingAccountId } from '../../internal/stores/billing-account-context';
+import { useUiViewerId } from '../../providers/ui-provider';
+import { Avatar, AvatarFallback, AvatarImage } from '../../primitives/avatar';
 import { Button } from '../../primitives/button';
 import {
   DropdownMenu,
@@ -21,21 +24,24 @@ export function ReassignReview({
   projectId,
   itemId,
   work,
+  editable,
   disabled,
 }: {
   projectId: string;
   itemId: string;
   work: ApiReviewWork;
+  editable: boolean;
   disabled?: boolean;
 }) {
   const t = useTranslations('hardcodedUi.reviewWork');
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const { emailByUserId } = useAccountMembers(useBillingAccountId());
+  const viewer = useUiViewerId();
+  const { emailByUserId, avatarByUserId } = useAccountMembers(useBillingAccountId());
   const members = [...emailByUserId.keys()].filter((id) => id !== work.reviewer_id);
   const reviewers = useQuery({
     queryKey: ['reviewers', projectId, itemId, work.revision, work.reviewer_id, members],
-    enabled: open && !!work.can_act,
+    enabled: open && editable && !!work.can_act,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -64,16 +70,50 @@ export function ReassignReview({
     },
     onSettled: () => invalidateReviewInbox(qc, projectId),
   });
-  if (!work.can_act || !members.length) return null;
+  const email = emailByUserId.get(work.reviewer_id);
+  const avatar = avatarByUserId.get(work.reviewer_id);
+  const name = viewer === work.reviewer_id ? t('you') : email?.split('@')[0];
+  const canAssign = editable && work.can_act && members.length > 0;
+  if (!name && !canAssign) return null;
+  const identity = (
+    <>
+      <span className="text-muted-foreground">{t('reviewer')}</span>
+      {name && (
+        <>
+          <Avatar aria-hidden className="size-5">
+            {avatar && <AvatarImage src={avatar} alt="" />}
+            <AvatarFallback className="text-xs">{(email || name).slice(0, 1).toUpperCase()}</AvatarFallback>
+          </Avatar>
+          <span className="text-foreground max-w-40 truncate" title={email}>{name}</span>
+        </>
+      )}
+    </>
+  );
+  if (!canAssign) {
+    return (
+      <span role="group" aria-label={t('reviewer')} className="ms-2 inline-flex min-w-0 items-center gap-1.5">
+        {identity}
+      </span>
+    );
+  }
   return (
     <>
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" disabled={disabled || assign.isPending}>
-            {t('reassign')}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-w-0 gap-1.5"
+            aria-label={[t('reassign'), t('reviewer'), name].filter(Boolean).join(' ')}
+            title={t('reassign')}
+            disabled={disabled || assign.isPending}
+          >
+            {identity}
+            <CaretDownIcon className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="start">
+          <DropdownMenuLabel>{t('reassign')}</DropdownMenuLabel>
           {reviewers.isFetching || reviewers.isError || !reviewers.data?.length ? (
             <DropdownMenuLabel>
               {t(reviewers.isFetching ? 'checkingReviewers' : reviewers.isError ? 'reassignFailed' : 'noReviewers')}

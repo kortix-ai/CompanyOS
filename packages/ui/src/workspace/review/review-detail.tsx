@@ -1121,7 +1121,7 @@ function ActionBar({
         {tI18nComplete.raw('textb205bb47f81a')}
       </Button>
     ) : null;
-  const overflow = item.kind === 'change' ? <ChangeOverflowMenu item={item} actions={actions} /> : null;
+  const overflow = item.kind === 'change' ? <ReviewOverflowMenu item={item} actions={actions} /> : null;
   if (item.status !== 'needs_you') {
     // A change names its state in the body's property row.
     return (
@@ -1214,16 +1214,12 @@ function ActionBar({
   );
 }
 
-/**
- * A change's quiet actions, in the bar's ⋯ menu: open what it points at
- * (its session, its preview), then copy what people share (a link to this
- * change, its branch). Verdicts and Dismiss live in the action pill.
- */
-function ChangeOverflowMenu({
+// Keep session and sharing actions in the header. Verdicts stay in the action pill.
+function ReviewOverflowMenu({
   item,
   actions,
 }: {
-  item: Extract<ReviewItem, { kind: 'change' }>;
+  item: Extract<ReviewItem, { kind: 'change' | 'output' }>;
   actions: ReviewActions;
 }) {
   const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
@@ -1232,7 +1228,7 @@ function ChangeOverflowMenu({
   const previewUrl = httpUrl(item.detail.previewUrl);
   // A git branch to copy; a person's suggestion (`held:…`) has none.
   const branch =
-    item.detail.advanced.headRef && !isSuggestionRef(item.detail.advanced.headRef)
+    item.kind === 'change' && item.detail.advanced.headRef && !isSuggestionRef(item.detail.advanced.headRef)
       ? item.detail.advanced.headRef
       : null;
   const copy = (text: string, done: string) =>
@@ -1664,17 +1660,15 @@ export function ReviewCrumb({
     <nav
       data-testid="pane-crumb"
       aria-label={tPage('breadcrumb')}
-      className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm"
+      className="@container/crumb flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm"
     >
-      <span className="text-muted-foreground shrink-0">{tPage('review')}</span>
-      {viewMenu ? (
-        <>
-          {slash}
-          {viewMenu}
-        </>
-      ) : null}
+      <span className={cn('text-muted-foreground shrink-0 items-center gap-1.5', viewMenu ? 'hidden @[12rem]/crumb:flex' : 'flex')}>
+        {tPage('review')}
+        {viewMenu && slash}
+      </span>
+      {viewMenu}
       {title ? (
-        <>
+        <span className="hidden min-w-0 items-center gap-1.5 @[16rem]/crumb:flex">
           {slash}
           {number != null ? (
             <span className="text-muted-foreground shrink-0 tabular-nums">#{number}</span>
@@ -1682,7 +1676,7 @@ export function ReviewCrumb({
           <span className="text-foreground min-w-0 truncate" title={title}>
             {title}
           </span>
-        </>
+        </span>
       ) : null}
     </nav>
   );
@@ -2034,9 +2028,9 @@ export function ReviewDetail({
                 </Hint>
               </>
             ) : null}
-            {change ? (
-              <ChangeOverflowMenu item={change} actions={actions} />
-            ) : versioned ? null : (
+            {item.kind === 'change' || (item.kind === 'output' && versioned) ? (
+              <ReviewOverflowMenu item={item} actions={actions} />
+            ) : (
               <ActionBar
                 item={item}
                 actions={actions}

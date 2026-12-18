@@ -909,10 +909,7 @@ function RailedProjectSidebar({
             />
           )
         }
-        className={cn(
-          "[scrollbar-width:'none'] [-ms-overflow-style:'none'] [&::-webkit-scrollbar]:hidden",
-          showingPage === 'review' && '[&>[data-slot=sidebar-inner]]:border-border [&>[data-slot=sidebar-inner]]:border-r',
-        )}
+        className="[scrollbar-width:'none'] [-ms-overflow-style:'none'] [&::-webkit-scrollbar]:hidden"
         {...(isExpanded ? { onPointerEnter: preview.keep, onPointerLeave: preview.leave } : {})}
       >
         <SidebarHeader className="kx-project-sidebar-header space-y-2 pr-3" data-peek={peek ? '' : undefined}>
@@ -1102,6 +1099,9 @@ function RailedProjectSidebar({
 
         {menu && !agentRail ? <SidebarFooter className="pt-0">{menu}</SidebarFooter> : null}
 
+        {showingPage === 'review' && !peek && (
+          <span aria-hidden className="bg-border pointer-events-none absolute inset-y-0 right-0 z-10 w-px" />
+        )}
         <SidebarRail aria-label={t('resize')} title={t('resizeHelp')} />
       </Sidebar>
       {newSpaceMounted ? (

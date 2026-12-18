@@ -172,7 +172,7 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
     await render(replacement);
     expect(button('Approve v2')).toBeUndefined();
     await act(async () => button('Open latest version (v2)')!.click());
-    expect(host.textContent).toContain('Reviewer · You');
+    expect(host.querySelector('[role="group"][aria-label="Reviewer"]')?.textContent).toContain('You');
     const feedback = host.querySelector('[data-testid="prior-feedback"]');
     expect(feedback?.textContent).toContain('Trim the opening');
     expect(feedback?.textContent).toContain('00:09');

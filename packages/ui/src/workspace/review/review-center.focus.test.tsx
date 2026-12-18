@@ -62,13 +62,14 @@ async function mount(
   deck?: { deckEnabled: boolean; defaultView: 'cards' | 'list' },
   merge?: Pick<NonNullable<Parameters<typeof ReviewCenter>[0]>, 'onMergeLowRisk' | 'listLowRiskReady' | 'lowRiskReadyTotal' | 'loadMore'>,
   rail?: { pagePanel: HTMLDivElement; pageTools: HTMLDivElement },
+  extraItems: unknown[] = [],
 ) {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
   const replaced: string[] = [];
   const router = { push() {}, prefetch() {}, back() {}, replace: (href: string) => void replaced.push(href) };
-  const items = [changeItem('cr:one', 145, 'Make the onboarding plan'), changeItem('cr:two', 143, 'Make the risk register')];
+  const items = [...extraItems, changeItem('cr:one', 145, 'Make the onboarding plan'), changeItem('cr:two', 143, 'Make the risk register')];
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () =>
     root.render(
@@ -290,5 +291,34 @@ test('a detail opened from Cards keeps bottom navigation and respects media cont
   } finally {
     act(() => root.unmount());
     window.localStorage.removeItem('kortix.review.view');
+  }
+});
+
+test('an artifact keeps header navigation and sharing alongside the bottom actions', async () => {
+  const output = {
+    ...changeItem('clip', 1, 'Review clip'),
+    kind: 'output',
+    sessionId: 'session',
+    detail: {
+      artifactKind: 'page',
+      artifactLabel: 'Clip',
+      note: '',
+      work: {
+        revision: 1,
+        files: [{ path: 'clip.mp4', ref: 'a'.repeat(40) }],
+        reviewer_id: 'reviewer',
+        next: 'Review clip',
+        events: [],
+      },
+    },
+  };
+  const { host, root } = await mount('id=clip', undefined, undefined, undefined, [output]);
+  try {
+    expect(host.querySelector('header [aria-label="Previous item"]')).not.toBeNull();
+    expect(host.querySelector('header [aria-label="Next item"]')).not.toBeNull();
+    expect(host.querySelector('header [aria-label="More actions"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="pill-next"]')).not.toBeNull();
+  } finally {
+    act(() => root.unmount());
   }
 });

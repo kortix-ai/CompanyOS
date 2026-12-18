@@ -695,7 +695,9 @@
         "toggleLeftSidebar": "左側のサイドバーを切り替えます",
         "toggleRightSidebar": "右サイドバーを切り替えます",
         "toggleSessionActionPanel": "セッションアクションパネルの切り替え"
-      }
+      },
+      "contextRingTitle": "チャットの記憶を表示",
+      "contextRingDescription": "メッセージ入力欄の横のリングに、エージェントがチャットをどれだけ覚えておけるかが表示されます。"
     },
     "profile": {
       "profilePicture": "プロフィール写真",
@@ -31644,5 +31646,16 @@
       "sent": "リクエスト済み — 付与できる人が決定します",
       "failed": "リクエストを送信できませんでした。"
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "チャットの記憶",
+    "memoryDescription": "このチャットのうち、エージェントが一度に覚えておける量です。",
+    "showEarlierMessages": "以前のメッセージを表示",
+    "reloadAgentSettings": "エージェント設定を再読み込み",
+    "startFresh": "最初からやり直す",
+    "startFreshTitle": "最初からやり直しますか？",
+    "startFreshDescription": "エージェントはこのチャットの記憶をリセットして、最初からやり直します。詳細が必要なときは以前のメッセージを見返せます。チャットはこのまま残ります。",
+    "myKortixExplained": "My Kortix は Kortix の中のあなた専用のアシスタントです。あなたとして、あなたのアクセス権で動くので、あなたにできることができます。ファイルを読む、接続済みのアプリを使う、ほかのエージェントを実行する、許可があればメンバーを招待したり設定を変えたりする、などです。管理者はワークスペースの設定ファイルでオフにできます。",
+    "usage": "使用状況"
   }
 }

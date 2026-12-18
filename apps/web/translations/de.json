@@ -695,7 +695,9 @@
         "toggleLeftSidebar": "Linke Seitenleiste umschalten",
         "toggleRightSidebar": "Rechte Seitenleiste umschalten",
         "toggleSessionActionPanel": "Sitzungsaktionsfeld umschalten"
-      }
+      },
+      "contextRingTitle": "Chat-Gedächtnis anzeigen",
+      "contextRingDescription": "Ein Ring neben dem Eingabefeld zeigt, wie viel vom Chat der Agent im Kopf behalten kann."
     },
     "profile": {
       "profilePicture": "Profilbild",
@@ -31644,5 +31646,16 @@
       "sent": "Angefragt — eine Person, die ihn erteilen darf, entscheidet",
       "failed": "Die Anfrage wurde nicht gesendet."
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "Chat-Gedächtnis",
+    "memoryDescription": "Wie viel von diesem Chat der Agent auf einmal im Kopf behalten kann.",
+    "showEarlierMessages": "Frühere Nachrichten anzeigen",
+    "reloadAgentSettings": "Agent-Einstellungen neu laden",
+    "startFresh": "Neu anfangen",
+    "startFreshTitle": "Neu anfangen?",
+    "startFreshDescription": "Der Agent leert sein Gedächtnis für diesen Chat und fängt neu an. Frühere Nachrichten kann er weiter nachschlagen, wenn er ein Detail braucht, und der Chat bleibt hier, wie er ist.",
+    "myKortixExplained": "My Kortix ist dein eigener Assistent in Kortix. Er arbeitet als du, mit deinen Zugriffsrechten, und kann daher, was du kannst: deine Dateien lesen, deine verbundenen Apps nutzen, deine anderen Agenten ausführen und Personen einladen oder Einstellungen ändern, wenn du das darfst. Ein Admin kann ihn in der Einstellungsdatei des Workspace ausschalten.",
+    "usage": "Nutzung"
   }
 }

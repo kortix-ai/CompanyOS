@@ -14432,6 +14432,17 @@ const catalog = {
       "sent": "Requested — a person who may grant it decides",
       "failed": "The request did not go through."
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "Chat memory",
+    "memoryDescription": "How much of this chat the agent can keep in mind at once.",
+    "showEarlierMessages": "Show earlier messages",
+    "reloadAgentSettings": "Reload agent settings",
+    "startFresh": "Start fresh",
+    "startFreshTitle": "Start fresh?",
+    "startFreshDescription": "The agent clears its memory of this chat and starts over. It can still look up earlier messages when it needs a detail, and the chat stays here as it is.",
+    "myKortixExplained": "My Kortix is your own assistant in Kortix. It works as you, with your access, so it can do what you can: read your files, use your connected apps, run your other agents, and invite people or change settings if you are allowed to. An admin can turn it off in the workspace settings file.",
+    "usage": "Usage"
   }
 };
 

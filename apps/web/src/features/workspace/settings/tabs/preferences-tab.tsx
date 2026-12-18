@@ -62,6 +62,9 @@ export interface PreferencesCopy {
   motionDescription: string;
   tabsTitle: string;
   tabsDescription: string;
+  /** The chat memory ring switch (`embedded`, `simple_workspace`). */
+  contextRingTitle?: string;
+  contextRingDescription?: string;
   keyboardTitle: string;
   keyboardDescription: string;
   /** The heading under Appearance (`embedded`, `simple_workspace`). */
@@ -146,6 +149,9 @@ interface PreferencesTabViewProps {
   // Desktop tabs. Desktop app only; null hides the row.
   desktopTabs?: { enabled: boolean; onChange: (enabled: boolean) => void } | null;
 
+  // The chat memory ring next to the composer (`simple_workspace`, opt-in). null hides the row.
+  contextRing?: { enabled: boolean; onChange: (enabled: boolean) => void } | null;
+
   // Keyboard shortcuts
   keyboardModifier?: TabSwitchModifier;
   onKeyboardModifierChange?: (value: TabSwitchModifier) => void;
@@ -169,6 +175,7 @@ export function PreferencesTabView({
   reduceMotion = false,
   onReduceMotionChange = () => {},
   desktopTabs = null,
+  contextRing = null,
   keyboardModifier = 'ctrl',
   onKeyboardModifierChange = () => {},
   modifierLabel = 'Ctrl',
@@ -274,6 +281,16 @@ export function PreferencesTabView({
               />
             </SettingsRow>
           ) : null}
+          {contextRing ? (
+            <SettingsRow label={copy.contextRingTitle} description={copy.contextRingDescription}>
+              <Switch
+                id="preferences-context-ring"
+                checked={contextRing.enabled}
+                onCheckedChange={contextRing.onChange}
+                aria-label={copy.contextRingTitle}
+              />
+            </SettingsRow>
+          ) : null}
         </SettingsRowGroup>
       </section>
 
@@ -314,6 +331,8 @@ export function PreferencesTab({ embedded = false }: { embedded?: boolean } = {}
   const setReduceMotion = useUserPreferencesStore((s) => s.setReduceMotion);
   const desktopTabsOn = useUserPreferencesStore((s) => s.preferences.desktopTabs !== false);
   const setDesktopTabs = useUserPreferencesStore((s) => s.setDesktopTabs);
+  const showContextRing = useUserPreferencesStore((s) => s.preferences.showContextRing === true);
+  const setShowContextRing = useUserPreferencesStore((s) => s.setShowContextRing);
 
   // `useLanguage` reads the signed-in user (via `useAuth`) for its persisted
   // locale, so this container only ever runs this read while mounted, i.e.
@@ -344,6 +363,8 @@ export function PreferencesTab({ embedded = false }: { embedded?: boolean } = {}
       motionDescription: t('motionDescription'),
       tabsTitle: t('tabsTitle'),
       tabsDescription: t('tabsDescription'),
+      contextRingTitle: t('contextRingTitle'),
+      contextRingDescription: t('contextRingDescription'),
       keyboardTitle: t('keyboardTitle'),
       keyboardDescription: t('keyboardDescription'),
       languageGroupTitle: t('languageGroupTitle'),
@@ -399,6 +420,8 @@ export function PreferencesTab({ embedded = false }: { embedded?: boolean } = {}
       reduceMotion={reduceMotion}
       onReduceMotionChange={setReduceMotion}
       desktopTabs={isDesktop() ? { enabled: desktopTabsOn, onChange: setDesktopTabs } : null}
+      // Under Appearance only: `embedded` is the `simple_workspace` settings page.
+      contextRing={embedded ? { enabled: showContextRing, onChange: setShowContextRing } : null}
       keyboardModifier={keyboardModifier}
       onKeyboardModifierChange={(modifier) =>
         setKeyboardPreferences({ tabSwitchModifier: modifier, closeTabModifier: modifier })

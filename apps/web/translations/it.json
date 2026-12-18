@@ -695,7 +695,9 @@
         "toggleLeftSidebar": "Attiva/disattiva la barra laterale sinistra",
         "toggleRightSidebar": "Attiva/disattiva la barra laterale destra",
         "toggleSessionActionPanel": "Attiva/disattiva il pannello delle azioni della sessione"
-      }
+      },
+      "contextRingTitle": "Mostra memoria della chat",
+      "contextRingDescription": "Un anello accanto alla casella del messaggio mostra quanto della chat l’agente riesce a tenere a mente."
     },
     "profile": {
       "profilePicture": "Immagine del profilo",
@@ -31644,5 +31646,16 @@
       "sent": "Richiesto — decide una persona che può concederlo",
       "failed": "La richiesta non è andata a buon fine."
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "Memoria della chat",
+    "memoryDescription": "Quanto di questa chat l’agente riesce a tenere a mente in una volta.",
+    "showEarlierMessages": "Mostra messaggi precedenti",
+    "reloadAgentSettings": "Ricarica impostazioni dell’agente",
+    "startFresh": "Ricomincia da capo",
+    "startFreshTitle": "Ricominciare da capo?",
+    "startFreshDescription": "L’agente svuota la memoria di questa chat e ricomincia. Può ancora consultare i messaggi precedenti quando gli serve un dettaglio, e la chat resta qui così com’è.",
+    "myKortixExplained": "My Kortix è il tuo assistente personale in Kortix. Lavora come te, con i tuoi accessi, quindi può fare ciò che puoi fare tu: leggere i tuoi file, usare le app collegate, avviare gli altri tuoi agenti e invitare persone o cambiare impostazioni se ne hai il permesso. Un amministratore può disattivarlo nel file delle impostazioni del workspace.",
+    "usage": "Utilizzo"
   }
 }

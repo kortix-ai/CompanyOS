@@ -695,7 +695,9 @@
         "toggleLeftSidebar": "Basculer la barre latérale gauche",
         "toggleRightSidebar": "Basculer la barre latérale droite",
         "toggleSessionActionPanel": "Basculer le panneau d'action de la session"
-      }
+      },
+      "contextRingTitle": "Afficher la mémoire du chat",
+      "contextRingDescription": "Un anneau à côté de la zone de message indique quelle part du chat l’agent peut garder en tête."
     },
     "profile": {
       "profilePicture": "Photo de profil",
@@ -31644,5 +31646,16 @@
       "sent": "Demandé — une personne qui peut l'accorder décide",
       "failed": "La demande n'a pas abouti."
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "Mémoire du chat",
+    "memoryDescription": "La part de ce chat que l’agent peut garder en tête en même temps.",
+    "showEarlierMessages": "Afficher les messages précédents",
+    "reloadAgentSettings": "Recharger les réglages de l’agent",
+    "startFresh": "Repartir de zéro",
+    "startFreshTitle": "Repartir de zéro ?",
+    "startFreshDescription": "L’agent vide sa mémoire de ce chat et recommence. Il peut toujours consulter les messages précédents quand il a besoin d’un détail, et le chat reste ici tel quel.",
+    "myKortixExplained": "My Kortix est votre propre assistant dans Kortix. Il agit en votre nom, avec vos accès, et peut donc faire ce que vous pouvez faire : lire vos fichiers, utiliser vos apps connectées, lancer vos autres agents, et inviter des personnes ou modifier des réglages si vous en avez le droit. Un administrateur peut le désactiver dans le fichier de réglages de l’espace de travail.",
+    "usage": "Utilisation"
   }
 }

@@ -412,6 +412,7 @@
     "./markdown/doc-editor/doc-embed": "./src/markdown/doc-editor/doc-embed.tsx",
     "./markdown/doc-editor/doc-extensions": "./src/markdown/doc-editor/doc-extensions.tsx",
     "./markdown/doc-editor/doc-menus": "./src/markdown/doc-editor/doc-menus.tsx",
+    "./markdown/doc-editor/doc-mode": "./src/markdown/doc-editor/doc-mode.tsx",
     "./markdown/doc-editor/markdown": "./src/markdown/doc-editor/markdown.ts",
     "./markdown/setup-links/api-base": "./src/markdown/setup-links/api-base.ts",
     "./markdown/setup-links/approval-decision": "./src/markdown/setup-links/approval-decision.tsx",
@@ -2155,6 +2156,10 @@
       "./markdown/doc-editor/doc-menus": {
         "types": "./dist/markdown/doc-editor/doc-menus.d.ts",
         "import": "./dist/markdown/doc-editor/doc-menus.js"
+      },
+      "./markdown/doc-editor/doc-mode": {
+        "types": "./dist/markdown/doc-editor/doc-mode.d.ts",
+        "import": "./dist/markdown/doc-editor/doc-mode.js"
       },
       "./markdown/doc-editor/markdown": {
         "types": "./dist/markdown/doc-editor/markdown.d.ts",

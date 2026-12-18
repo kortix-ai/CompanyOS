@@ -116,6 +116,13 @@ export const SETTINGS_PAGE_COLUMN_CLASS = 'w-full px-4 pt-12 pb-20 sm:px-12 [&>*
 export const SETTINGS_PAGE_ONE_COLUMN = 'max-w-2xl';
 
 /**
+ * The wide column of the settings page (`simple_workspace`): a data-heavy
+ * page (Models, Audit log, Billing, `wide` in `SETTINGS_PAGES`). The title,
+ * its tabs and the content still share one left edge on that page.
+ */
+export const SETTINGS_PAGE_WIDE_COLUMN = 'max-w-5xl';
+
+/**
  * The max-width class every pane of the settings page uses instead of its
  * own (`SETTINGS_PAGE_ONE_COLUMN`). `ProjectAdminDashboard` provides it under
  * `simple_workspace`; a pane that sets a width (`CapabilityPageShell`, the

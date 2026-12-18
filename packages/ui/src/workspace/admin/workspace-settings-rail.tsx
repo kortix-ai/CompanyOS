@@ -366,8 +366,8 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
             account: true,
           }
         : null;
-    // OAuth apps (`simple_workspace`): API keys' "Sign in with Kortix"
-    // clients as their own page, for a caller who may manage them
+    // Keys and secrets › OAuth apps (`simple_workspace`): API keys' "Sign in
+    // with Kortix" clients as their own tab, for a caller who may manage them
     // (`token.create`, the rule API keys applies to them).
     const oauth: RailRow | null =
       personalOn && hubOpen('tokens') && hub.canCreateToken === true
@@ -418,8 +418,6 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
           return tSettingsRail('items.appearance.label' as never);
         case 'notifications':
           return tSettingsRail('items.sessions.label' as never);
-        case 'oauth':
-          return tI18nComplete.raw('textafff11a43d8f');
         case 'workspaces':
           return tI18nComplete.raw('text04e2a9728af7');
         default:

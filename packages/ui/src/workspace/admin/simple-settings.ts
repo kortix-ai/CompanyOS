@@ -46,8 +46,8 @@ export type PersonalSettingsSection = (typeof PERSONAL_SETTINGS_SECTIONS)[number
 export const SIGN_IN_SECTION = 'sign-in' as const;
 
 /**
- * API keys' OAuth apps as their own section: the OAuth apps page
- * (`simple_workspace`). Under `/admin` they stay a part of API keys.
+ * API keys' OAuth apps as their own section: the OAuth apps tab of Keys and
+ * secrets (`simple_workspace`). Under `/admin` they stay a part of API keys.
  */
 export const OAUTH_SECTION = 'oauth' as const;
 
@@ -149,7 +149,9 @@ export function settingsSectionForOverlayTab(tab: string | null | undefined): Se
  * Agent's pages with it on). `evals` lists only with the `evals` flag.
  * `capture` is a link out, `help` the rail's footer. Danger zone and Language
  * are no page's tab: they are parts of General and Appearance
- * (`FOLDED_SECTIONS`).
+ * (`FOLDED_SECTIONS`). `wide`: a data-heavy page (Models, Audit log,
+ * Billing) uses the wide column (`SETTINGS_PAGE_WIDE_COLUMN`), every other
+ * page the form column.
  */
 export const SETTINGS_PAGES = [
   { key: 'account', group: 'personal', tabs: ['profile', 'security'] },
@@ -158,21 +160,25 @@ export const SETTINGS_PAGES = [
   { key: 'connect', group: 'personal', tabs: ['chrome', 'computer', 'mcp', 'personal-keys'] },
   { key: 'general', group: 'workspace', tabs: ['general', 'branding'] },
   { key: 'agents', group: 'workspace', tabs: ['agents', 'connectors', 'skills', 'triggers', 'events'] },
-  { key: 'models', group: 'workspace', tabs: ['models', 'apps'] },
-  { key: 'keys', group: 'workspace', tabs: ['api-keys', 'secrets'] },
-  { key: 'oauth', group: 'workspace', tabs: [OAUTH_SECTION] },
+  { key: 'models', group: 'workspace', tabs: ['models', 'apps'], wide: true },
+  { key: 'keys', group: 'workspace', tabs: ['api-keys', 'secrets', OAUTH_SECTION] },
   { key: 'sandbox', group: 'workspace', tabs: ['sandbox', 'drives'] },
   { key: 'repository', group: 'workspace', tabs: ['repo', 'git', 'versions'] },
   { key: 'people', group: 'workspace', tabs: ['members', 'groups', 'roles'] },
   { key: 'workspaces', group: 'workspace', tabs: [WORKSPACES_SECTION] },
   { key: 'security', group: 'workspace', tabs: [SIGN_IN_SECTION, 'identity'] },
-  { key: 'audit', group: 'workspace', tabs: ['audit'] },
-  { key: 'billing', group: 'workspace', tabs: ['plan', 'usage'] },
+  { key: 'audit', group: 'workspace', tabs: ['audit'], wide: true },
+  { key: 'billing', group: 'workspace', tabs: ['plan', 'usage'], wide: true },
   { key: 'feature-flags', group: 'workspace', tabs: ['feature-flags'] },
   { key: 'evals', group: 'workspace', tabs: ['evals', 'eval-datasets', 'eval-tasks', 'eval-jobs'] },
   { key: 'capture', group: 'workspace', tabs: ['capture'] },
   { key: 'help', group: 'support', tabs: ['help'] },
-] as const satisfies readonly { key: string; group: string; tabs: readonly SettingsSectionKey[] }[];
+] as const satisfies readonly {
+  key: string;
+  group: string;
+  tabs: readonly SettingsSectionKey[];
+  wide?: true;
+}[];
 
 export type SettingsPageKey = (typeof SETTINGS_PAGES)[number]['key'];
 export type SettingsPageGroup = (typeof SETTINGS_PAGES)[number]['group'];
@@ -212,7 +218,6 @@ export const FOLDED_SECTIONS: Readonly<
 const MOVED_TABS: Readonly<Record<string, readonly SettingsSectionKey[]>> = {
   general: ['feature-flags', 'danger-zone'],
   security: ['audit'],
-  keys: [OAUTH_SECTION],
   people: [WORKSPACES_SECTION],
 };
 
@@ -224,6 +229,12 @@ export function foldedSectionAnchor(raw: string | null | undefined): string | nu
 
 export function isSettingsPageKey(key: string | null | undefined): key is SettingsPageKey {
   return !!key && PAGE_BY_KEY.has(key);
+}
+
+/** True for a data-heavy page (Models, Audit log, Billing): it uses the wide column. */
+export function isWideSettingsPage(page: string | null | undefined): boolean {
+  const entry = page ? PAGE_BY_KEY.get(page) : undefined;
+  return !!entry && 'wide' in entry && entry.wide === true;
 }
 
 /** The tabs of a page, in order. */
@@ -372,6 +383,13 @@ export function simpleSettingsHrefForAdminSection(
     }
   }
   if (section && RETIRED_SECTIONS.includes(section)) return null;
+  // A settings-page-only section (`/admin/oauth-apps`): the page that hosts it, on its tab.
+  const simpleOnly = section ? parseSettingsSection(section) : null;
+  if (isSimpleOnlySection(simpleOnly)) {
+    const extra = Object.fromEntries(new URLSearchParams(query).entries());
+    const tail = hash && hash !== '#' ? (hash.startsWith('#') ? hash : `#${hash}`) : '';
+    return `${settingsSectionHref(projectId, simpleOnly, extra)}${tail}`;
+  }
   const key = section ? parseProjectAdminSection(section) : null;
   const anchor = key && section !== key ? workspaceSettingsAnchor(section) : null;
   const tail = anchor ? `#${anchor}` : hash && hash !== '#' ? (hash.startsWith('#') ? hash : `#${hash}`) : '';

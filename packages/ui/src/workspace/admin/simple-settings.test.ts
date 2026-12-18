@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   foldedSectionAnchor,
   isSettingsPageKey,
+  isWideSettingsPage,
   isWorkspaceSettingsPath,
   resolveSettingsTarget,
   SETTINGS_PAGES,
@@ -180,7 +181,7 @@ describe('the Drill Rail: pages and their tabs', () => {
     apps: ['models', 'apps'],
     'api-keys': ['keys', 'api-keys'],
     secrets: ['keys', 'secrets'],
-    oauth: ['oauth', 'oauth'],
+    oauth: ['keys', 'oauth'],
     sandbox: ['sandbox', 'sandbox'],
     drives: ['sandbox', 'drives'],
     repo: ['repository', 'repo'],
@@ -245,10 +246,27 @@ describe('the Drill Rail: pages and their tabs', () => {
     expect(resolveSettingsTarget('sessions')).toEqual({ page: 'notifications', tab: 'notifications' });
     expect(resolveSettingsTarget('audit-log')).toEqual({ page: 'audit', tab: 'audit' });
     expect(resolveSettingsTarget('experimental')).toEqual({ page: 'feature-flags', tab: 'feature-flags' });
-    expect(resolveSettingsTarget('oauth-apps')).toEqual({ page: 'oauth', tab: 'oauth' });
+    expect(resolveSettingsTarget('oauth-apps')).toEqual({ page: 'keys', tab: 'oauth' });
+    expect(resolveSettingsTarget('oauth')).toEqual({ page: 'keys', tab: 'oauth' });
     expect(resolveSettingsTarget('transactions')).toEqual({ page: 'billing', tab: 'usage' });
     expect(resolveSettingsTarget('people', 'groups')).toEqual({ page: 'people', tab: 'groups' });
     expect(resolveSettingsTarget('billing', 'transactions')).toEqual({ page: 'billing', tab: 'usage' });
+  });
+
+  test('OAuth apps are a tab of Keys and secrets; old addresses land on it', () => {
+    expect(settingsPageTabs('keys')).toEqual(['api-keys', 'secrets', 'oauth']);
+    expect(isSettingsPageKey('oauth')).toBe(false);
+    expect(settingsSectionHref(PID, 'oauth')).toBe(`/workspaces/${PID}/settings/keys?tab=oauth`);
+    expect(resolveSettingsTarget('keys', 'oauth')).toEqual({ page: 'keys', tab: 'oauth' });
+    expect(simpleSettingsHrefForAdminSection(PID, 'oauth-apps')).toBe(`/workspaces/${PID}/settings/keys?tab=oauth`);
+    expect(simpleSettingsHrefForAdminSection(PID, 'oauth')).toBe(`/workspaces/${PID}/settings/keys?tab=oauth`);
+  });
+
+  test('Models, Audit log and Billing use the wide column; every other page the form column', () => {
+    const wide = SETTINGS_PAGES.map((page) => page.key).filter((key) => isWideSettingsPage(key));
+    expect(wide.sort()).toEqual(['audit', 'billing', 'models']);
+    expect(isWideSettingsPage('keys')).toBe(false);
+    expect(isWideSettingsPage(undefined)).toBe(false);
   });
 
   test("a ?tab= that is not the page's belongs to the pane and opens the first tab", () => {

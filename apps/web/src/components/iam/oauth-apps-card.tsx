@@ -229,12 +229,23 @@ export interface OAuthAppsCardProps {
 }
 
 /** What OAuth apps are, and the guide: the list's description, or the page's. */
-export function OAuthAppsDescription() {
+/**
+ * The OAuth apps subtitle with its guide link. `quiet`: the link keeps the
+ * subtitle's muted color (Keys and secrets › OAuth apps, `simple_workspace`).
+ */
+export function OAuthAppsDescription({ quiet = false }: { quiet?: boolean }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
     <>
       {tI18nComplete.raw('text04d35c3117b5')}{' '}
-      <Link href="/docs/developers#sign-in-with-kortix" className="text-foreground underline underline-offset-2">
+      <Link
+        href="/docs/developers#sign-in-with-kortix"
+        className={
+          quiet
+            ? 'hover:text-foreground decoration-border underline underline-offset-2 transition-colors'
+            : 'text-foreground underline underline-offset-2'
+        }
+      >
         {tI18nComplete.raw('text83b3b277abbf')}
       </Link>
     </>

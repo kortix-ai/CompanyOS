@@ -324,7 +324,7 @@ export function AccountHubContent({
     (activeSection === 'audit' && canReadAudit && auditEnabled)
       ? undefined
       : part === 'oauth'
-        ? { title: tI18nComplete.raw('textafff11a43d8f'), description: <OAuthAppsDescription /> }
+        ? { title: tI18nComplete.raw('textafff11a43d8f'), description: <OAuthAppsDescription quiet /> }
       : part === 'workspaces'
         ? { title: tI18nComplete.raw('text04e2a9728af7'), description: tI18nComplete.raw('text9949095feb15') }
       : activeSection === 'roles'
@@ -634,7 +634,7 @@ export function AccountHubContent({
               (`can_manage_principals`). A person's personal keys (bound to no
               workspace) stay in Preferences › Personal keys. */}
           {activeSection === 'tokens' && sectionVisible.tokens && part === 'oauth' ? (
-            // OAuth apps on a settings page of their own (`simple_workspace`): the page header names them.
+            // OAuth apps as a tab of Keys and secrets (`simple_workspace`): the page header names them.
             canCreateToken === true ? <OAuthAppsCard accountId={account.account_id} canManage heading={false} /> : null
           ) : null}
           {activeSection === 'tokens' && sectionVisible.tokens && part !== 'oauth' ? (

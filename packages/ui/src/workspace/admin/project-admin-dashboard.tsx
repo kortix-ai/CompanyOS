@@ -46,6 +46,7 @@ import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import {
   SETTINGS_PAGE_COLUMN_CLASS,
   SETTINGS_PAGE_ONE_COLUMN,
+  SETTINGS_PAGE_WIDE_COLUMN,
   SettingsPageColumnProvider,
   SettingsPageHeader,
   SettingsPageTabsProvider,
@@ -85,6 +86,7 @@ import {
   isPersonalSettingsSection,
   isSettingsPageKey,
   isSimpleOnlySection,
+  isWideSettingsPage,
   OAUTH_SECTION,
   parseSettingsSection,
   resolveSettingsTarget,
@@ -578,6 +580,14 @@ export function ProjectAdminDashboard({
   const SignInPage = active === SIGN_IN_SECTION && accountId ? hostSections.signIn : undefined;
   const AccountPage = activeRow?.account && accountTab && accountId ? accountPane : undefined;
   const title = tSettings('title');
+  // The settings page's one column (`simple_workspace`): wide on a data-heavy page, else the form width.
+  const pageColumn =
+    pageMode && !content
+      ? activePage && isWideSettingsPage(activePage.key)
+        ? SETTINGS_PAGE_WIDE_COLUMN
+        : SETTINGS_PAGE_ONE_COLUMN
+      : null;
+  const columnClass = pageColumn ?? 'max-w-2xl';
   // The account half of a project section (General, Git repo).
   const GeneralExtras = hostSections.generalExtras;
   const companionPane =
@@ -639,23 +649,23 @@ export function ProjectAdminDashboard({
             <SettingsPageTitleProvider value={content ? null : pageMode && activePage ? activePage.label : activeRow.label}>
               {/* The settings page (`simple_workspace`): every pane in one column, the
                   title, its tabs and the content on one left edge at one width. */}
-              <SettingsPageColumnProvider value={pageMode && !content ? SETTINGS_PAGE_ONE_COLUMN : null}>
+              <SettingsPageColumnProvider value={pageColumn}>
               {/* `data-settings-one-column`: cards, tables and fields start on the title's
                   edge (components.css turns the cards' keyline hang off in it). */}
-              <div className="contents" data-settings-one-column={pageMode && !content ? '' : undefined}>
+              <div className="contents" data-settings-one-column={pageColumn ? '' : undefined}>
               <SettingsPageTabsProvider value={pageTabs}>
               {/* No page header claimed the tabs (the pane is loading, or shows an
                   error without one): draw them here, so the page's other tabs stay reachable. */}
               {pageTabs.owner === null && tabsNode ? (
                 <div className={cn(SETTINGS_PAGE_COLUMN_CLASS, 'shrink-0 pb-0')}>
-                  <div className="w-full max-w-2xl">{tabsNode}</div>
+                  <div className={cn('w-full', columnClass)}>{tabsNode}</div>
                 </div>
               ) : null}
               <Suspense key={active} fallback={<CapabilitiesSkeleton />}>
                 {SignInPage && accountId ? (
                   <div className="min-h-0 flex-1 overflow-y-auto">
                     <div className={SETTINGS_PAGE_COLUMN_CLASS}>
-                      <div className="flex w-full max-w-2xl flex-col space-y-6">
+                      <div className={cn('flex w-full flex-col space-y-6', columnClass)}>
                         <SettingsPageHeader title={activeRow.label} />
                         <SignInPage projectId={projectId} accountId={accountId} />
                       </div>
@@ -665,7 +675,7 @@ export function ProjectAdminDashboard({
                   // A Preferences pane, in the column every settings form uses.
                   <div className="min-h-0 flex-1 overflow-y-auto">
                     <div className={SETTINGS_PAGE_COLUMN_CLASS}>
-                      <div className="flex w-full max-w-2xl flex-col">
+                      <div className={cn('flex w-full flex-col', columnClass)}>
                         <PersonalPage projectId={projectId} accountId={accountId} tab={personalTab} />
                       </div>
                     </div>
@@ -687,7 +697,7 @@ export function ProjectAdminDashboard({
                     <AccountHubSheetProvider>
                       {activeRow.project && ProjectPage ? (
                         <div className={SETTINGS_PAGE_COLUMN_CLASS}>
-                          <div className="flex w-full max-w-2xl flex-col space-y-6">
+                          <div className={cn('flex w-full flex-col space-y-6', columnClass)}>
                             {/* General places the account half before its
                                 Danger zone; every other section appends it. */}
                             {active === 'general' ? (

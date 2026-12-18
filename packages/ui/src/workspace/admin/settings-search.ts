@@ -502,7 +502,7 @@ const SIGN_IN_ENTRY_IDS: ReadonlySet<string> = new Set([
 
 /**
  * Entries that live in another place on the settings page (`simple_workspace`):
- * Danger zone closes General, OAuth apps is a page of its own.
+ * Danger zone closes General, OAuth apps is a tab of Keys and secrets.
  */
 const SIMPLE_ENTRY_SECTIONS: Readonly<Record<string, string>> = {
   'danger-leave': 'general',
@@ -572,11 +572,22 @@ export function pageSearchInputs(
     const at = home.get(key);
     if (!at) continue;
     const { query: entryQuery, ...rest } = entry;
-    out.push({
+    const moved: SettingsSearchEntry = {
       ...rest,
       section: at.page.key as ProjectAdminSectionKey,
       ...withQuery({ ...tabQuery(key), ...entryQuery }),
-    });
+    };
+    // An entry named like its tab (OAuth apps › OAuth apps) replaces the tab's
+    // own entry: one result, with the entry's keywords.
+    const sameTab = out.findIndex(
+      (other) =>
+        other.id.startsWith('tab:') &&
+        other.section === moved.section &&
+        other.label === moved.label &&
+        JSON.stringify(other.query ?? {}) === JSON.stringify(moved.query ?? {}),
+    );
+    if (sameTab >= 0) out[sameTab] = moved;
+    else out.push(moved);
   }
   return {
     sections: pages.map((page) => ({ key: page.key, label: page.label, href: page.href })),

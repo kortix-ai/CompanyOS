@@ -26704,8 +26704,16 @@
       "conflict": "Modifié ailleurs",
       "tooLarge": "Non enregistré. Trop volumineux",
       "storageFull": "Non enregistré. Fichiers plein",
+      "storageCapacity": "Non enregistré. Stockage saturé",
       "denied": "Non enregistré. Pas de droit de modification"
     },
+    "storageFullTitle": "Fichiers plein",
+    "storageFullHint": "Les fichiers de ce projet utilisent {used} sur {limit}. Libérez de l’espace et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
+    "storageFullAccountHint": "Les fichiers de votre compte utilisent {used} sur {limit}. Libérez de l’espace et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
+    "storageFullHintNoNumbers": "Libérez de l’espace dans Fichiers et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
+    "storageCapacityTitle": "Le stockage Kortix est saturé",
+    "storageCapacityHint": "Ce n’est pas la limite Fichiers de votre offre. Vos modifications restent dans cet onglet et s’enregistrent d’elles-mêmes dès qu’il y a de la place.",
+    "storageRetry": "Réessayer",
     "placeholder": "Écrivez, ou tapez / pour les blocs",
     "placeholderHeading": "Titre",
     "strike": "Barré",
@@ -29608,19 +29616,25 @@
       "count": "{count, plural, one {# rôle} other {# rôles}}",
       "owner": {
         "label": "Propriétaire",
-        "blurb": "Contrôle total : facturation, personnes et suppression de l'espace de travail."
+        "blurb": "Contrôle total : facturation, personnes et suppression de l'espace de travail.",
+        "agents": "Peut créer et modifier des agents."
       },
       "admin": {
         "label": "Administrateur",
-        "blurb": "Facturation et personnes. Tout sauf supprimer l'espace de travail ou transférer la propriété."
+        "blurb": "Facturation et personnes. Tout sauf supprimer l'espace de travail ou transférer la propriété.",
+        "agents": "Peut créer et modifier des agents."
       },
       "manager": {
         "label": "Gestionnaire",
-        "blurb": "Personnaliser et tout ce qu'il contient : chaque agent, compétence, connecteur, secret et déclencheur."
+        "blurb": "Personnaliser et tout ce qu'il contient : chaque agent, compétence, connecteur, secret et déclencheur.",
+        "agents": "Peut créer et modifier des agents.",
+        "agentsFolder": "Le rôle Gestionnaire peut créer et modifier des agents. L’accès au dossier /Config/agents dans Fichiers peut le limiter."
       },
       "member": {
         "label": "Membre",
-        "blurb": "Travaille dans des sessions avec les agents qui lui sont accordés."
+        "blurb": "Travaille dans des sessions avec les agents qui lui sont accordés.",
+        "agents": "Ne peut pas créer d’agents. Choisissez Gestionnaire pour l’autoriser.",
+        "agentsFolder": "Le rôle Membre ne peut pas créer d’agents. L’accès au dossier /Config/agents dans Fichiers, un rôle personnalisé ou un groupe peut quand même l’autoriser."
       }
     },
     "invite": {
@@ -29649,7 +29663,9 @@
       "cancel": "Annuler",
       "save": "Enregistrer",
       "savedToast": "{name} est maintenant {role}",
-      "saveFailed": "Impossible de modifier le rôle."
+      "saveFailed": "Impossible de modifier le rôle.",
+      "agentsByGrant": "Peut créer des agents grâce à un rôle personnalisé ou à un groupe, pas avec le rôle Membre.",
+      "agentsMemberBaseline": "Le rôle Membre ne peut pas créer d’agents. Un rôle personnalisé ou un groupe peut quand même l’autoriser."
     },
     "splitNotice": {
       "movedTitle": "C'est désormais un espace de travail à part entière",

@@ -209,25 +209,27 @@ export function stripAssets(html: string, paths: readonly string[]): string {
   return ids.length ? deleteElements(deck, ids).html : serializeDeck(deck);
 }
 
-/** The codes with which the server refuses the file itself; a retry cannot fix them. */
+/**
+ * The codes with which the server refuses the file itself; a retry cannot fix them. Full storage
+ * is not the file's fault: it reaches the deck's saver, which keeps the edit and tries again.
+ */
 const REFUSAL_CODES = new Set([
   'file_too_large',
   'publish_too_large',
-  'storage_limit_exceeded',
   'invalid_file',
   'invalid_path',
   'unsupported_type',
 ]);
 
 /**
- * A refusal of an asset save that the file caused: too large, Files full, a bad file. Each asset
+ * A refusal of an asset save that the file caused: too large, a bad file. Each asset
  * goes in a save of its own, so the deck's HTML cannot have caused it. A conflict, a server or
  * network error, or a status without one of these codes is not the file's fault.
  */
 export function isAssetRefusal(err: unknown): boolean {
   const e = err as { status?: number; code?: string } | null;
   if (!e || typeof e !== 'object') return false;
-  if (e.status === 415 || e.status === 507) return true;
+  if (e.status === 415) return true;
   return typeof e.code === 'string' && REFUSAL_CODES.has(e.code);
 }
 

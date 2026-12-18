@@ -26704,8 +26704,16 @@
       "conflict": "已在别处更改",
       "tooLarge": "未保存。文件过大",
       "storageFull": "未保存。文件空间已满",
+      "storageCapacity": "未保存。存储空间已达上限",
       "denied": "未保存。没有编辑权限"
     },
+    "storageFullTitle": "文件空间已满",
+    "storageFullHint": "此项目的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullAccountHint": "你账户的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullHintNoNumbers": "在文件中释放空间后，此标签页中的更改会自动保存。",
+    "storageCapacityTitle": "Kortix 存储空间已达上限",
+    "storageCapacityHint": "这不是你套餐的文件上限。你的更改会保留在此标签页中，有空间后会自动保存。",
+    "storageRetry": "重试",
     "placeholder": "输入内容，或键入 / 插入块",
     "placeholderHeading": "标题",
     "strike": "删除线",
@@ -29608,19 +29616,25 @@
       "count": "{count, plural, other {# 个角色}}",
       "owner": {
         "label": "所有者",
-        "blurb": "完全控制:账单、成员和删除工作区。"
+        "blurb": "完全控制:账单、成员和删除工作区。",
+        "agents": "可以创建和更改智能体。"
       },
       "admin": {
         "label": "管理员",
-        "blurb": "账单和成员。除删除工作区或转让所有权外的一切。"
+        "blurb": "账单和成员。除删除工作区或转让所有权外的一切。",
+        "agents": "可以创建和更改智能体。"
       },
       "manager": {
         "label": "经理",
-        "blurb": "自定义及其中的一切:每个智能体、技能、连接器、密钥和触发器。"
+        "blurb": "自定义及其中的一切:每个智能体、技能、连接器、密钥和触发器。",
+        "agents": "可以创建和更改智能体。",
+        "agentsFolder": "经理角色可以创建和更改智能体。“文件”中的 /Config/agents 文件夹的访问权限可能会限制这一点。"
       },
       "member": {
         "label": "成员",
-        "blurb": "在会话中使用授予他们的智能体工作。"
+        "blurb": "在会话中使用授予他们的智能体工作。",
+        "agents": "不能创建智能体。选择经理即可允许。",
+        "agentsFolder": "成员角色不能创建智能体。“文件”中的 /Config/agents 文件夹的访问权限、自定义角色或群组仍可允许。"
       }
     },
     "invite": {
@@ -29649,7 +29663,9 @@
       "cancel": "取消",
       "save": "保存",
       "savedToast": "{name} 现在是 {role}",
-      "saveFailed": "无法更改角色。"
+      "saveFailed": "无法更改角色。",
+      "agentsByGrant": "可以通过自定义角色或群组创建智能体，而不是通过成员角色。",
+      "agentsMemberBaseline": "成员角色不能创建智能体。自定义角色或群组仍可允许。"
     },
     "splitNotice": {
       "movedTitle": "它现在是独立的工作区",

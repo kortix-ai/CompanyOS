@@ -155,8 +155,23 @@ export function folderTooLarge(body: PlatinumRefusal, atWrite: boolean): DriveSt
 /** Platinum's 403 quota_exceeded, by the limit it names. */
 function quotaExceeded(body: PlatinumRefusal, path: string): DriveStorageError {
   const limit = body.limit ?? 'bytes';
-  if ((limit === 'bytes' || limit === 'stored_bytes') && body.scope !== 'org') {
-    // The project's volume is full (its size, or what it stores with history).
+  if (limit === 'stored_bytes' && body.scope !== 'org') {
+    // The volume's stored-bytes budget: Platinum's estimate of what it stores with
+    // history, pending uploads and every write since its last sweep. Not the files
+    // the project holds, so not the plan's limit, and deleting files frees nothing
+    // before the next sweep. The numbers go to the log (the volume's route, not the
+    // file's path in its query), never to the person.
+    const detail = limitDetail('stored_bytes', body);
+    logger.error(`[drives] Platinum refused a write for a volume's stored-bytes budget: ${path.split('?')[0]}`, { ...detail, scope: body.scope ?? 'volume' });
+    return new DriveStorageError(
+      403,
+      "Not saved: Kortix storage for this project is at capacity. It counts file history and recent uploads, not only your files, so this is not your plan's Files limit. Try again in a few minutes.",
+      'quota_exceeded',
+      detail,
+    );
+  }
+  if (limit === 'bytes' && body.scope !== 'org') {
+    // The project's volume is full: its size, what one project's Files can hold.
     const detail = limitDetail('volume_bytes', body);
     const numbers = detail.max !== undefined && detail.used !== undefined ? `: ${formatBytes(detail.used)} of ${formatBytes(detail.max)} used` : '';
     return new DriveStorageError(

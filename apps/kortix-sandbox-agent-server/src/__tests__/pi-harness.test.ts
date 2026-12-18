@@ -1418,6 +1418,42 @@ describe('pi harness', () => {
     for (const m of after.slice(before.length)) expect(m.info.id > newest).toBe(true)
   })
 
+  test('a turn the box died in reads as over once the log is restored, so apps/api can close it', async () => {
+    // The box hung mid-turn and rebooted; the new daemon restored the session log, which holds the
+    // prompt and the partial reply but not the run. Reporting that turn in flight renewed it on every
+    // reaper pass, and Stop had nothing to abort, so the session stayed "working" until the 24 h ceiling.
+    const r = await boot({ script: [{ tool: 'bash', args: { command: 'true' } }, { hold: 'starting the render' }] })
+    const root = r.service.runtime()!.rootId
+    const messageID = 'msg_0198e2a4b0c7DEADTURNPROBEX'
+    expect((await prompt(r, root, { messageID, parts: [{ type: 'text', text: 'render the film' }] })).status).toBe(204)
+    await waitFor(() => JSON.stringify(r.service.runtime()!.sessionLogSnapshot() ?? null).includes('starting the render'))
+    expect(r.service.runtime()!.turnProbe(messageID)).toEqual({ inFlight: true, end: null, orphanedPrompt: false })
+    const { log } = piSessionLog(r.service.runtime()!.sessionLogSnapshot()!)
+
+    const workspace = mkdtempSync(join(tmpdir(), 'pi-harness-'))
+    await restorePiSessionLog(log, { stateDir: join(workspace, '.state'), sessionId: log.session_id, cwd: workspace })
+    const fresh = await boot({ script: [{ text: 'after restart' }], workspace })
+    const rt = fresh.service.runtime()!
+    expect(rt.busy()).toBe(false)
+    expect(rt.transcript.messageById(messageID)).not.toBeNull()
+    const probe = (await fresh.bearer(`/kortix/health?turn=1&turn_message_id=${messageID}`).then((res) => res.json())) as Record<string, unknown>
+    expect(probe).toMatchObject({ turn_in_flight: false, turn_end: 'failed', turn_orphaned_prompt: false })
+  })
+
+  test('a prompt the box died on before any reply reads as stranded once the log is restored, so apps/api redelivers it', async () => {
+    const r = await boot({ script: [{ stall: true }] })
+    const root = r.service.runtime()!.rootId
+    const messageID = 'msg_0198e2a4b0c8DEADTURNPROBEX'
+    expect((await prompt(r, root, { messageID, parts: [{ type: 'text', text: 'render the film' }] })).status).toBe(204)
+    await waitFor(() => JSON.stringify(r.service.runtime()!.sessionLogSnapshot() ?? null).includes('render the film'))
+    const { log } = piSessionLog(r.service.runtime()!.sessionLogSnapshot()!)
+
+    const workspace = mkdtempSync(join(tmpdir(), 'pi-harness-'))
+    await restorePiSessionLog(log, { stateDir: join(workspace, '.state'), sessionId: log.session_id, cwd: workspace })
+    const fresh = await boot({ script: [], workspace })
+    expect(fresh.service.runtime()!.turnProbe(messageID)).toEqual({ inFlight: false, end: 'abandoned', orphanedPrompt: true })
+  })
+
   test('a managed-skill overlay that lands after start reaches the running pi', async () => {
     const managed = mkdtempSync(join(tmpdir(), 'pi-managed-'))
     const previous = process.env.KORTIX_MANAGED_SKILLS_DIR

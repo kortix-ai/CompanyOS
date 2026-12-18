@@ -6,6 +6,7 @@ import type {
   FileNode,
   GitFileStatus,
 } from '../../internal/files/types';
+import type { RequestAccessInput } from '@kortix/sdk';
 import type { FileSource } from '../viewer';
 import { createContext, useContext, type ReactNode } from 'react';
 
@@ -160,6 +161,20 @@ export interface FileExplorerSource {
   };
   /** Download a single file to the user's machine. */
   useDownloadFile: () => (filePath: string, fileName?: string) => Promise<void>;
+
+  /**
+   * Drive-style access ("Can list", AD82): where an item the caller sees by
+   * name only (`FileNode.listOnly`) asks for access. Opening such an item
+   * shows "Request access" instead of the file. Optional: without it, or
+   * when it answers null, nothing is listed by name only.
+   */
+  useListedAccessRequest?: () => ListedAccessRequest | null;
+}
+
+/** The workspace a listed item asks in, and the request for one item. */
+export interface ListedAccessRequest {
+  workspaceId: string;
+  requestFor: (node: FileNode) => RequestAccessInput;
 }
 
 const FileExplorerSourceContext = createContext<FileExplorerSource | null>(null);

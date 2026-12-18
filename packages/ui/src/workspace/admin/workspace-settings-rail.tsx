@@ -1,19 +1,29 @@
 'use client';
 
+import { ConnectIcon } from '../../icons/connect';
 import { getProject } from '@kortix/sdk';
 import { contract, qk, useCaptureWorkspace, useFeatureFlag } from '@kortix/sdk/react';
 import {
+  AppWindowIcon,
   CoinsIcon,
+  CpuIcon,
   CreditCardIcon,
+  CubeIcon,
   FingerprintIcon,
+  GearSixIcon,
+  GitBranchIcon,
   KeyIcon,
   MonitorPlayIcon,
   NetworkIcon,
   PaintBrushIcon,
   QuestionIcon,
   ScrollIcon,
+  ShieldCheckIcon,
   ShieldIcon,
+  SquaresFourIcon,
+  UserIcon,
   UsersIcon,
+  UsersThreeIcon,
   type Icon,
 } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
@@ -24,7 +34,6 @@ import {
   isProjectAdminResource,
   isWorkspaceAccountSection,
   PROJECT_ADMIN_RESOURCES,
-  projectAdminHref,
   sectionLabelKey,
   WORKSPACE_SETTINGS_GROUPS,
   type ProjectAdminSectionKey,
@@ -33,17 +42,43 @@ import {
   type WorkspaceSettingsGroupId,
 } from '../../customize/project-settings/project-admin-sections';
 import { projectSettingsSections } from '../../customize/project-settings/project-settings-sections';
+import { railGroups } from '../../customize/settings/rail';
+import type { SettingsTab } from '../../customize/settings/settings-tabs';
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import type { AccountSection } from '../../internal/account-hub/sections';
 import { useAccountHubAccess } from '../../internal/account-hub/use-account-hub-access';
 import { captureHref } from '../../internal/capture/use-capture-area';
+import { useChromeOffered } from '../../internal/chrome/use-chrome-offered';
 import { useAccountsList } from '../../internal/hooks/account/use-accounts-list';
-import { isProjectAdminPath } from '../../internal/layout/project-capability-nav';
 import { adminResourceRowOpen, capabilityAccess } from '../../internal/layout/project-settings-nav';
 import { CUSTOMIZE_SECTION_GATE_ACTIONS, isCustomizeSectionVisible, PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCans, useProjectPageCans, type CanResult } from '../../internal/lib/use-project-can';
 import { useWorkspaceSettingsRailStore, type WorkspaceSettingsRail } from '../../internal/stores/workspace-settings-rail-store';
 import { useUiPathname } from '../../providers/ui-provider';
+import {
+  isWorkspaceSettingsPath,
+  OAUTH_SECTION,
+  PERSONAL_SECTION_TAB,
+  PERSONAL_SETTINGS_SECTIONS,
+  SETTINGS_PAGES,
+  settingsPageHref,
+  settingsSectionHref,
+  SIGN_IN_SECTION,
+  type SettingsPageGroup,
+  type SettingsPageKey,
+  type SettingsSectionKey,
+  WORKSPACES_SECTION,
+} from './simple-settings';
+import { foldV2AgentsGroup, isV2HiddenAdminSection, V2_HIDDEN_ADMIN_SECTIONS } from './v2-admin-sections';
+
+// The host's admin layout reads these through this module's export.
+export {
+  isV2HiddenAdminSection,
+  V2_HIDDEN_ADMIN_SECTIONS,
+  v2AdminRedirectHref,
+  v2AgentIsBot,
+  v2AgentPageMoves,
+} from './v2-admin-sections';
 
 /**
  * The Workspace settings rail (which sections the caller may open, in their
@@ -58,6 +93,16 @@ export interface WorkspaceSettingsRailHost {
   account: boolean;
   /** The Apps page. */
   apps: boolean;
+  /**
+   * When the host provides Preferences panes, the rail
+   * leads with a Personal group that opens them on the settings page.
+   */
+  personal?: boolean;
+  /**
+   * General's sign-in half as its own pane: the Rules
+   * tab of the Security page. Without it, the sign-in rules stay in General.
+   */
+  signIn?: boolean;
 }
 
 /** Rail glyphs for the account rows, the account hub's own (`sections.ts`). */
@@ -78,7 +123,7 @@ const ACCOUNT_SECTION_ICONS: Record<WorkspaceAccountSectionKey, Icon> = {
 export const RAIL_FOOTER_GROUP: WorkspaceSettingsGroupId = 'support';
 
 export interface RailRow {
-  key: ProjectAdminSectionKey;
+  key: SettingsSectionKey;
   /** Where the row goes when it is not a section of this page. */
   href?: string;
   label: string;
@@ -87,10 +132,37 @@ export interface RailRow {
   project: boolean;
   /** The account pane of this section is open to the caller. */
   account: boolean;
+  /** A Personal row: the Preferences tab its pane renders. */
+  personalTab?: SettingsTab;
+  /** The section's own name, for the rail search, when the tab shows another word (Drives → Folders). */
+  searchLabel?: string;
 }
 
+/**
+ * One row of the settings page's rail (the Drill
+ * Rail): a page that hosts the sections it merges as tabs
+ * (`SETTINGS_PAGES`). Only the tabs the caller may open are listed; a page
+ * with none is not.
+ */
+export interface RailPage {
+  key: SettingsPageKey;
+  label: string;
+  icon: Icon;
+  /** A link out (Capture): the page is its only tab's link. */
+  href?: string;
+  tabs: RailRow[];
+}
+
+export interface RailPageGroup {
+  id: SettingsPageGroup;
+  pages: RailPage[];
+}
+
+/** The rail's groups: Workspace settings' own, and Personal. */
+export type RailGroupId = WorkspaceSettingsGroupId | 'personal';
+
 export interface RailGroupRows {
-  id: WorkspaceSettingsGroupId;
+  id: RailGroupId;
   rows: RailRow[];
 }
 
@@ -127,13 +199,30 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   const evals = useFeatureFlag(projectId, 'evals');
   // Versions lists the config volume's versions: no row while the workspace keeps its config in git.
   const configVolume = useFeatureFlag(projectId, 'config_volume');
+  // Agent-centric (`kortix_v2_ux`): Agents, Skills, Triggers, Events and
+  // Connectors live on each Agent's pages, not here.
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux');
+  // One settings page: the Preferences panes join the
+  // rail as a Personal group, first, so a person's own settings sit above
+  // the workspace's.
+  const personalOn = !!host.personal;
+  // Kortix in Chrome exists only where the API serves it, as in the overlay.
+  // Asked only on a settings page: the rail publisher runs on every project
+  // page, and the Chrome row matters only where the rail is drawn.
+  const onSettingsPath = isWorkspaceSettingsPath(useUiPathname());
+  const chromeAsked = personalOn && onSettingsPath;
+  const chromeOffered = useChromeOffered(chromeAsked);
+  const tSettingsRail = useI18nTranslations('settings.rail');
 
   // The account rows: the account hub's own rule, for a member of the
   // workspace's account. A project shared into an account the caller does not
   // belong to has no account panes for them.
   const accountsQuery = useAccountsList();
-  const isAccountMember =
-    !!accountId && (accountsQuery.data ?? []).some((account) => account.account_id === accountId);
+  const memberAccount = accountId ? (accountsQuery.data ?? []).find((account) => account.account_id === accountId) : undefined;
+  const isAccountMember = !!memberAccount;
+  // A legacy account that still holds several workspaces names none
+  // (`workspace_id: null`): Members' workspace picker is its own page then.
+  const severalWorkspaces = memberAccount?.workspace_id === null;
   const hub = useAccountHubAccess(isAccountMember ? accountId : undefined);
   const accountPane = host.account;
   // Kortix Capture is per workspace (its tenant is the account). The row
@@ -159,6 +248,8 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     !evals.isLoading &&
     !configVolume.isLoading &&
     !pathAccess.isLoading &&
+    !v2.isLoading &&
+    (!chromeAsked || chromeOffered !== undefined) &&
     // Members needs the account id: wait for the project so it never pops in.
     project.isFetched &&
     accountsQuery.isFetched &&
@@ -169,8 +260,13 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   const drivesOn = drives.enabled;
   const evalsOn = evals.enabled;
   const configVolumeOn = configVolume.enabled;
+  const v2On = v2.enabled;
   const visibleSections = hub.sectionVisible;
-  const groups = useMemo<RailGroupRows[]>(() => {
+  const { groups, unlistedRows, pages } = useMemo<{
+    groups: RailGroupRows[];
+    unlistedRows: RailRow[];
+    pages: RailPageGroup[] | null;
+  }>(() => {
     const allowed = new Set(allowedTabs.split(','));
     const hubOpen = (tab: AccountSection) => !!accountPane && isAccountMember && visibleSections[tab] === true;
     const settingsByKey = new Map(
@@ -231,11 +327,131 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
       if (!projectOpen && !account) return null;
       return { key, label: label(key), icon: setting.icon, project: projectOpen, account };
     };
-    return WORKSPACE_SETTINGS_GROUPS.map((group) => ({
+    const sectionGroups: RailGroupRows[] = WORKSPACE_SETTINGS_GROUPS.map((group) => ({
       id: group.id,
-      rows: group.sections.map(rowFor).filter((row): row is RailRow => row !== null),
-    })).filter((group) => group.rows.length > 0);
+      rows: group.sections
+        .filter((key) => !(v2On && isV2HiddenAdminSection(key)))
+        .map(rowFor)
+        .filter((row): row is RailRow => row !== null),
+    }));
+    const workspaceGroups = v2On ? foldV2AgentsGroup(sectionGroups) : sectionGroups;
+    const personal: RailGroupRows | null = personalOn
+      ? {
+          id: 'personal',
+          rows: PERSONAL_SETTINGS_SECTIONS.filter((key) => key !== 'chrome' || chromeOffered === true).map((key) => {
+            const tab = PERSONAL_SECTION_TAB[key];
+            return {
+              key,
+              label: tSettingsRail(`items.${tab}.label` as never),
+              icon: PERSONAL_ICONS.get(tab) ?? QuestionIcon,
+              project: false,
+              account: false,
+              personalTab: tab,
+            };
+          }),
+        }
+      : null;
+    // Security › Rules: General's sign-in half, for an
+    // account admin (`account.write`, the rule General applies to it).
+    const signIn: RailRow | null =
+      personalOn && host.signIn && hubOpen('settings')
+        ? {
+            key: SIGN_IN_SECTION,
+            label: tSettings('tabs.rules'),
+            icon: ShieldCheckIcon,
+            project: false,
+            account: true,
+          }
+        : null;
+    // Keys and secrets › OAuth apps: API keys' "Sign in
+    // with Kortix" clients as their own tab, for a caller who may manage them
+    // (`token.create`, the rule API keys applies to them).
+    const oauth: RailRow | null =
+      personalOn && hubOpen('tokens') && hub.canCreateToken === true
+        ? {
+            key: OAUTH_SECTION,
+            label: tI18nComplete.raw('textafff11a43d8f'),
+            icon: AppWindowIcon,
+            project: false,
+            account: true,
+          }
+        : null;
+    // Workspaces: Members' workspace picker as its own
+    // page, for a legacy account that holds several workspaces.
+    const workspaces: RailRow | null =
+      personalOn && hubOpen('members') && severalWorkspaces
+        ? {
+            key: WORKSPACES_SECTION,
+            label: tI18nComplete.raw('text04e2a9728af7'),
+            icon: SquaresFourIcon,
+            project: false,
+            account: true,
+          }
+        : null;
+    // `kortix_v2_ux` lists no agent-level row, but a page below one (a
+    // subagent's editor, `/admin/agents/<name>`) still opens in its pane: the
+    // row, by the same permission rule, without a place in the rail.
+    const unlisted = v2On
+      ? V2_HIDDEN_ADMIN_SECTIONS.map(rowFor).filter((row): row is RailRow => row !== null)
+      : [];
+    const listedGroups = (personal ? [personal, ...workspaceGroups] : workspaceGroups).filter(
+      (group) => group.rows.length > 0,
+    );
+    const pageLabel = (key: SettingsPageKey): string => {
+      switch (key) {
+        case 'account':
+        case 'connect':
+        case 'keys':
+        case 'security':
+          return tSettings(`pages.${key}`);
+        case 'people':
+        case 'billing':
+        case 'evals':
+          return tSettings(`groups.${key}`);
+        case 'repository':
+          return label('repo');
+        // A page of one Personal row is named like the row (Appearance, Notifications).
+        case 'appearance':
+          return tSettingsRail('items.appearance.label' as never);
+        case 'notifications':
+          return tSettingsRail('items.sessions.label' as never);
+        case 'workspaces':
+          return tI18nComplete.raw('text04e2a9728af7');
+        default:
+          return label(key);
+      }
+    };
+    // A tab whose section name repeats its page's (General › General) or
+    // reads as jargon takes a plainer word; the search still finds the old one.
+    const TAB_WORDS: Partial<Record<SettingsSectionKey, string>> = {
+      general: 'tabs.workspace',
+      sandbox: 'tabs.templates',
+      drives: 'tabs.folders',
+      repo: 'tabs.files',
+      'personal-keys': 'tabs.keys',
+    };
+    const tabLabel = (row: RailRow): RailRow => {
+      const word = TAB_WORDS[row.key];
+      return word ? { ...row, label: tSettings(word as never), searchLabel: row.label } : row;
+    };
+    return {
+      groups: listedGroups,
+      unlistedRows: unlisted,
+      pages: personalOn
+        ? buildRailPages(
+            [
+              ...listedGroups.flatMap((group) => group.rows),
+              ...[signIn, oauth, workspaces].filter((row): row is RailRow => row !== null),
+            ],
+            pageLabel,
+            tabLabel,
+          )
+        : null,
+    };
   }, [
+    personalOn,
+    chromeOffered,
+    tSettingsRail,
     allowedTabs,
     accountPane,
     isAccountMember,
@@ -245,30 +461,136 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     drivesOn,
     evalsOn,
     configVolumeOn,
+    v2On,
     settingsCans,
     settingsProbeFailed,
     tI18nComplete,
     tSettings,
     captureOn,
     accountId,
+    host.signIn,
+    hub.canCreateToken,
+    severalWorkspaces,
   ]);
 
-  return { groups, settled, accessCheckFailed: canAdmin?.isError === true, accountId, isAccountMember };
+  return {
+    groups,
+    /**
+     * The Drill Rail (with the host's Personal panes): the
+     * pages and their tabs. Null without Personal panes: the rail lists `groups`.
+     */
+    pages,
+    /** Rows `kortix_v2_ux` keeps out of the rail; a page below one still opens in its pane. */
+    unlistedRows,
+    settled,
+    accessCheckFailed: canAdmin?.isError === true,
+    accountId,
+    isAccountMember,
+  };
 }
+
+/** The Drill Rail's glyphs. A page not named here takes its first tab's glyph. */
+const PAGE_ICONS: Partial<Record<SettingsPageKey, Icon>> = {
+  account: UserIcon,
+  connect: ConnectIcon,
+  general: GearSixIcon,
+  models: CpuIcon,
+  keys: KeyIcon,
+  sandbox: CubeIcon,
+  repository: GitBranchIcon,
+  people: UsersThreeIcon,
+  security: ShieldCheckIcon,
+  billing: CreditCardIcon,
+};
+
+/**
+ * The Drill Rail from the rows the caller may open: each page of
+ * `SETTINGS_PAGES` with the tabs it has rows for, in the page's tab order.
+ * A page with no row is left out, and so is a group with no page. Pure.
+ */
+export function buildRailPages(
+  rows: readonly RailRow[],
+  pageLabel: (key: SettingsPageKey) => string,
+  tabLabel: (row: RailRow) => RailRow = (row) => row,
+): RailPageGroup[] {
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  const groups: RailPageGroup[] = [];
+  for (const page of SETTINGS_PAGES) {
+    const tabs = (page.tabs as readonly SettingsSectionKey[])
+      .map((key) => byKey.get(key))
+      .filter((row): row is RailRow => !!row)
+      .map(tabLabel);
+    if (tabs.length === 0) continue;
+    const link = tabs.length === 1 ? tabs[0]!.href : undefined;
+    const entry: RailPage = {
+      key: page.key,
+      label: link || page.key === 'help' ? tabs[0]!.label : pageLabel(page.key),
+      icon: PAGE_ICONS[page.key] ?? tabs[0]!.icon,
+      ...(link ? { href: link } : {}),
+      tabs,
+    };
+    const group = groups.find((g) => g.id === page.group);
+    if (group) group.pages.push(entry);
+    else groups.push({ id: page.group, pages: [entry] });
+  }
+  return groups;
+}
+
+/** The published Drill Rail: one row per page, its tabs for the rail search, Help as the footer. */
+export function railFromPages(
+  projectId: string,
+  groups: readonly RailPageGroup[],
+  groupLabel: (id: RailGroupId) => string,
+  active: SettingsPageKey | undefined,
+): WorkspaceSettingsRail {
+  const toRail = (group: RailPageGroup, label?: string) => ({
+    id: group.id,
+    label,
+    rows: group.pages.map((page) => ({
+      key: page.key,
+      href: page.href ?? settingsPageHref(projectId, page.key),
+      label: page.label,
+      icon: page.icon,
+      linkOut: !!page.href,
+      ...(page.href
+        ? {}
+        : {
+            tabs: page.tabs.map((tab) => ({
+              key: tab.key,
+              label: tab.label,
+              ...(tab.searchLabel ? { searchLabel: tab.searchLabel } : {}),
+              href: settingsPageHref(projectId, page.key, tab.key),
+            })),
+          }),
+    })),
+  });
+  const footer = groups.find((group) => group.id === RAIL_FOOTER_GROUP);
+  return {
+    projectId,
+    groups: groups.filter((group) => group.id !== RAIL_FOOTER_GROUP).map((group) => toRail(group, groupLabel(group.id))),
+    footer: footer ? toRail(footer) : null,
+    active,
+  };
+}
+
+/** The Personal rows' glyphs: the Preferences overlay's own (`rail.ts`). */
+const PERSONAL_ICONS: ReadonlyMap<SettingsTab, Icon> = new Map(
+  railGroups().flatMap((group) => group.items.flatMap((item) => (item.icon ? [[item.tab, item.icon as Icon] as const] : []))),
+);
 
 /** The published form of the rail: hrefs filled in, the Support group as the footer. */
 export function railFromGroups(
   projectId: string,
   groups: readonly RailGroupRows[],
-  groupLabel: (id: WorkspaceSettingsGroupId) => string,
-  active: ProjectAdminSectionKey | undefined,
+  groupLabel: (id: RailGroupId) => string,
+  active: SettingsSectionKey | undefined,
 ): WorkspaceSettingsRail {
   const toRail = (group: RailGroupRows, label?: string) => ({
     id: group.id,
     label,
     rows: group.rows.map((row) => ({
       key: row.key,
-      href: row.href ?? projectAdminHref(projectId, row.key),
+      href: row.href ?? settingsSectionHref(projectId, row.key),
       label: row.label,
       icon: row.icon,
       linkOut: !!row.href,
@@ -301,7 +623,7 @@ const WorkspaceSettingsRailPublisherInner = memo(function WorkspaceSettingsRailP
   onSettingsPage: boolean;
 }) {
   const tSettings = useI18nTranslations('workspaces.settings');
-  const { groups, settled, accessCheckFailed } = useWorkspaceSettingsRailGroups(projectId, host);
+  const { groups, pages, settled, accessCheckFailed } = useWorkspaceSettingsRailGroups(projectId, host);
   const setRail = useWorkspaceSettingsRailStore((s) => s.setRail);
   useEffect(() => {
     if (onSettingsPage) return;
@@ -310,8 +632,13 @@ const WorkspaceSettingsRailPublisherInner = memo(function WorkspaceSettingsRailP
       return;
     }
     if (!settled) return;
-    setRail(railFromGroups(projectId, groups, (id) => tSettings(`groups.${id}`), undefined));
-  }, [onSettingsPage, accessCheckFailed, settled, groups, projectId, setRail, tSettings]);
+    const groupLabel = (id: RailGroupId) => tSettings(`groups.${id}`);
+    setRail(
+      pages
+        ? railFromPages(projectId, pages, groupLabel, undefined)
+        : railFromGroups(projectId, groups, groupLabel, undefined),
+    );
+  }, [onSettingsPage, accessCheckFailed, settled, groups, pages, projectId, setRail, tSettings]);
   return null;
 });
 
@@ -322,7 +649,7 @@ export const WorkspaceSettingsRailPublisher = memo(function WorkspaceSettingsRai
   projectId: string;
   host: WorkspaceSettingsRailHost;
 }) {
-  const onSettingsPage = isProjectAdminPath(useUiPathname());
+  const onSettingsPage = isWorkspaceSettingsPath(useUiPathname());
   return (
     <WorkspaceSettingsRailPublisherInner
       projectId={projectId}

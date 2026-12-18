@@ -25,7 +25,7 @@
  */
 import type { AgentConnectorAccessEntry } from '@kortix/db';
 import { connectorConnections, connectors } from '@kortix/db';
-import { AGENT_OWN_POLICY_SET_PREFIX, OWN_POLICY_SET_REF, agentOwnPolicySetName } from '@kortix/manifest-schema';
+import { AGENT_OWN_POLICY_SET_PREFIX, OWN_POLICY_SET_REF, agentOwnPolicySetName, agentOwnRuleSet } from '@kortix/manifest-schema';
 import { isBuiltInConnector } from '@kortix/shared/built-in-connectors';
 import { and, eq } from 'drizzle-orm';
 import { isDeepStrictEqual } from 'node:util';
@@ -266,7 +266,7 @@ export async function setAgentConnectorAccessInYaml(input: {
       // A set reference resolves only to a set the connector declares, or to the agent's own inline set (AD41).
       const declared = declaredSets(manifest, connector.slug);
       const inlineKey = keyFor(tableOf(block.policy_sets) ?? {}, connector.slug);
-      const holdsOwn = inlineKey !== null && tableOf(tableOf(block.policy_sets)![inlineKey]) !== null;
+      const holdsOwn = inlineKey !== null && agentOwnRuleSet(canonicalConnectorAlias(connector.slug), tableOf(block.policy_sets)![inlineKey]) !== null;
       for (const entry of input.entries) {
         const set = entry.policy_set;
         if (set === null) continue;

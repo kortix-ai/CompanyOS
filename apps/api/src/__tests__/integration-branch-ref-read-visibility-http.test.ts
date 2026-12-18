@@ -22,7 +22,8 @@
  * a ref the caller may not open. Every member reads the default branch, so
  * `PATCH` refuses, for every caller, a `default_branch` that is a session
  * branch (any name with a UUID in it) or a commit id: 400
- * `DEFAULT_BRANCH_INVALID`.
+ * `DEFAULT_BRANCH_INVALID`, and so does a name git reads as another ref
+ * (`refs/heads/main`, `heads/main`, `HEAD`, a tag, a remote).
  *
  * Session create refuses such a `base_ref` with 404 `BASE_REF_NOT_VISIBLE`
  * and writes no session. A base that does not exist creates a session whose
@@ -271,7 +272,7 @@ describe('PATCH default_branch takes a branch name: never a session branch, neve
   const REFUSED = {
     status: 400,
     body: {
-      error: 'default_branch must name a branch: a session branch or a commit id cannot be the default branch.',
+      error: 'default_branch must name a branch by its name: a session branch, a commit id, HEAD or a full ref name (refs/, heads/, tags/, remotes/) cannot be the default branch.',
       code: 'DEFAULT_BRANCH_INVALID',
     },
   };
@@ -297,11 +298,24 @@ describe('PATCH default_branch takes a branch name: never a session branch, neve
     expect(await defaultBranch()).toBe('main');
   });
 
+  test('a name git reads as another ref (refs/heads/main, heads/main, HEAD, origin/HEAD, a tag, a remote): the same 400, and the default branch stays', async () => {
+    // Each is a second name for a branch or a tag: a save that names the branch plainly would not match it, and skip
+    // the checks the default branch takes.
+    for (const alias of ['refs/heads/main', 'heads/main', 'HEAD', 'origin/HEAD', 'refs/tags/v1', 'tags/v1', 'remotes/origin/main']) {
+      expect([alias, await patch(manager, alias)]).toEqual([alias, REFUSED]);
+    }
+    expect(await patch(manager, 'refs/heads/main', `/v1/workspaces/${world.project.project_id}`)).toEqual(REFUSED);
+    expect(await defaultBranch()).toBe('main');
+  });
+
   test('a branch name: 200, then back to main', async () => {
-    const moved = await patch(writer, 'release/next-2026');
+    // The owner: another default branch makes another manifest the served one, and its grants are compared with the
+    // writer's own (project-detail.ts, the root switch); the WRITER lacks some of the agents' permissions.
+    const owner = await world.personToken(world.OWNER);
+    const moved = await patch(owner, 'release/next-2026');
     expect(moved.status, JSON.stringify(moved.body)).toBe(200);
     expect(await defaultBranch()).toBe('release/next-2026');
-    expect((await patch(writer, 'main')).status).toBe(200);
+    expect((await patch(owner, 'main')).status).toBe(200);
     expect(await defaultBranch()).toBe('main');
   });
 });

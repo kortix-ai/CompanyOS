@@ -10,6 +10,20 @@ export interface WorkspaceSettingsRailRow {
   icon: Icon;
   /** Leaves Workspace settings (Capture): never the active row. */
   linkOut?: boolean;
+  /**
+   * The tabs of a settings page: the sections the page
+   * hosts, which the rail search finds by name (`Groups` opens People › Groups).
+   */
+  tabs?: WorkspaceSettingsRailTab[];
+}
+
+/** One tab of a settings page: an old section, now a tab, with its own link. */
+export interface WorkspaceSettingsRailTab {
+  key: string;
+  label: string;
+  /** The section's own name when the tab shows another word (Drives → Folders). */
+  searchLabel?: string;
+  href: string;
 }
 
 export interface WorkspaceSettingsRailGroup {

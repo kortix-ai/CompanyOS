@@ -105,6 +105,7 @@ import {
 } from '../../internal/stores/first-chat-store';
 import { selectExpandedIds, useSessionExpandedStore } from '../../internal/stores/session-expanded-store';
 import {
+  selectAgentFilter,
   selectCollapsedSections,
   selectGroupMode,
   selectHiddenSections,
@@ -150,7 +151,6 @@ import {
   PlusIcon,
   PushPinIcon,
   PushPinSlashIcon,
-  RobotIcon,
   FolderSimpleIcon as MetaFolder,
   GitForkIcon,
   PencilSimpleIcon,
@@ -168,6 +168,7 @@ import { createPortal } from 'react-dom';
 import { useSessionListActions } from '../../session/actions/use-session-list-actions';
 import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
 import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
+import { AgentIcon } from '../../icons';
 
 interface ProjectSessionListProps {
   /** The spaces are drawn elsewhere (the icon rail, `sidebar_rail`): no Spaces block here. */
@@ -315,7 +316,17 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   // The Labels facet filters server-side: each section asks for sessions that
   // carry every selected label, so a match on an unloaded page still shows.
   const labelFilters = useSessionFilterStore(selectLabelFilters(projectId));
-  const labels = labelFilters.length > 0 ? labelFilters : undefined;
+  // The Agent facet (`kortix_v2_ux`): the sessions one Agent made for its chats, which the list
+  // leaves out otherwise (the label `agent-chat` asks the server for them). The agent rail's own
+  // `agent` wins: its list is one agent's already.
+  const agentChatFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
+  const pickedAgent = useSessionFilterStore(selectAgentFilter(projectId));
+  const agentFilter = !agent && agentChatFlag.enabled ? pickedAgent : null;
+  const listAgent = agent ?? agentFilter ?? undefined;
+  const labels = useMemo(
+    () => (agentFilter ? ['agent-chat', ...labelFilters] : labelFilters.length > 0 ? labelFilters : undefined),
+    [agentFilter, labelFilters],
+  );
 
   // Session groups (`session_groups`): every group is its own section above
   // the rest, so the lists below hold only the sessions in no group. While the
@@ -362,7 +373,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
     // sections below, each its own paged query.
     parent: 'root',
     startedBy: 'me',
-    agent,
+    agent: listAgent,
     labels,
     group: groupFilter,
     enabled: listsReady,
@@ -397,7 +408,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const sharedQuery = useProjectSessions(projectId, {
     parent: 'root',
     startedBy: 'others',
-    agent,
+    agent: listAgent,
     labels,
     group: groupFilter,
     enabled: listsReady,
@@ -408,7 +419,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const automatedQuery = useProjectSessions(projectId, {
     parent: 'root',
     startedBy: 'automated',
-    agent,
+    agent: listAgent,
     labels,
     group: groupFilter,
     enabled: listsReady,
@@ -420,7 +431,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   // depth: a pin is the viewer's choice. A pinned row is not repeated below.
   const pinnedQuery = useProjectSessions(projectId, {
     view: 'pinned',
-    agent,
+    agent: listAgent,
     labels,
     limit: SIDEBAR_PAGE_SIZE,
     refetchOnWindowFocus: true,
@@ -1010,6 +1021,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
           onNewGroup={groupsEnabled ? () => setGroupCreate({ fileSessionId: null }) : undefined}
           secondary={secondary}
           filterSlot={filterSlot}
+          filtered={agentFilter !== null || statusFilters.length > 0 || sourceFilters.length > 0 || labelFilters.length > 0}
         />
         <DisclosureContent className="flex min-h-0 flex-1 flex-col" contentClassName="flex min-h-0 flex-1 flex-col overflow-hidden">
           {renderBody()}
@@ -1081,9 +1093,12 @@ function SessionListHeader({
   onNewGroup,
   secondary,
   filterSlot,
+  filtered,
 }: {
   projectId: string;
   filterSlot?: HTMLElement | null;
+  /** A filter narrows the list: the button shows a dot, and the view options stay when the list is empty, so the person can clear it. */
+  filtered?: boolean;
   sessions: ProjectSession[];
   reviewCountBySession: Record<string, number>;
   onMenuOpenChange: (open: boolean) => void;
@@ -1123,14 +1138,24 @@ function SessionListHeader({
         />
       )}
       <DropdownMenuTrigger asChild>
+        {/* In the panel's title row: the same ghost `icon` button as the other panels' title actions. */}
         <Button
           variant="ghost"
-          size="icon-xs"
+          size={filterSlot ? 'icon' : 'icon-xs'}
           type="button"
           aria-label={t('sessionViewOptions')}
-          className={filterSlot ? SESSION_MENU_TRIGGER_CLASS : controlClass}
+          className={
+            filterSlot
+              ? cn(
+                  'text-muted-foreground hover:text-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground relative',
+                  filtered && 'text-foreground',
+                )
+              : cn(controlClass, 'relative', filtered && 'text-foreground opacity-100')
+          }
         >
           <FunnelSimpleIcon className="size-4" />
+          {/* A filter narrows the list: the button says so while the menu is closed. */}
+          {filtered && <span aria-hidden className="bg-kortix-blue absolute end-0.5 top-0.5 size-1.5 rounded-full" />}
         </Button>
       </DropdownMenuTrigger>
     </DropdownMenu>
@@ -1190,9 +1215,9 @@ function SessionListHeader({
           </Button>
         </Hint>
       )}
-      {sessions.length > 0 && !filterSlot && filterMenu}
+      {(sessions.length > 0 || filtered) && !filterSlot && filterMenu}
       {/* The rail's panel title row holds the button: always shown there, at the row's right edge. */}
-      {sessions.length > 0 && filterSlot ? createPortal(filterMenu, filterSlot) : null}
+      {(sessions.length > 0 || filtered) && filterSlot ? createPortal(filterMenu, filterSlot) : null}
     </div>
   );
 }
@@ -2159,7 +2184,7 @@ function ProjectSubsessionRow({
           {/* The sub-agent mark, the same glyph its hover card names. A
               runtime sub-session carries no status and no agent identity, so
               the mark never changes. */}
-          <RobotIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
+          <AgentIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
           <span className={cn('flex-1 truncate', isActive && 'font-medium')}>{title}</span>
           {relative && <span className={SESSION_RELATIVE_TIME_CLASS}>{relative}</span>}
         </div>

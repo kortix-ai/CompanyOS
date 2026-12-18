@@ -14,6 +14,7 @@ import {
   applyDefaultAgentV2,
   grantSecretToAgentV2,
   readAgentBlockV2,
+  widenAgentGrantV2,
 } from '../projects/lib/agent-config-v2';
 import { parseManifestString, serializeManifest, synthesizeBlankManifest } from '../projects/triggers';
 
@@ -33,7 +34,7 @@ agents:
     primary: true
     model: kortix/glm-5.3-flash
     prompt_file: agents/support.md
-    permission:
+    tool_permissions:
       bash: ask
     skills: [triage]
     subagents: [researcher]
@@ -50,6 +51,11 @@ agents:
 `;
 
 const manifest = () => parseManifestString(V3, 'kortix.yaml');
+/** The manifest of a workspace with Drive-style access (`path_access` on, the config volume). */
+const switched = () => ({ ...manifest(), agentFiles: true as const });
+const ALLOW_ALL = { match: 'workspace.*', action: 'always_run' };
+const FILE_READ = { match: 'workspace.file.read', action: 'always_run' };
+const BLOCK_REST = { match: 'workspace.*', action: 'block' };
 const block = (raw: Record<string, unknown>, name: string) =>
   (raw.agents as Record<string, Record<string, unknown>>)[name]!;
 
@@ -71,6 +77,8 @@ describe('agentConfigViewV3', () => {
       primary: true,
       description: 'Answers tickets.',
       model: 'kortix/glm-5.3-flash',
+      tool_permissions: { bash: 'ask' },
+      // The old name, for a client built before the rename (AD93).
       permission: { bash: 'ask' },
       prompt: 'Be kind.\n',
     });
@@ -133,7 +141,7 @@ describe('applyAgentConfigV3', () => {
       description: 'Answers tickets.',
       model: 'kortix/glm-5.3-flash',
       prompt_file: 'agents/support.md',
-      permission: { bash: 'ask' },
+      tool_permissions: { bash: 'ask' },
       // The wire's `all` is written as kortix.yaml's canonical "*".
       connectors: '*',
     });
@@ -141,21 +149,71 @@ describe('applyAgentConfigV3', () => {
   });
 
   test('"every name" is `all` on the wire and "*" in the file; a value that already says it is kept', () => {
-    const text = V3.replace('    connectors: [github]\n', '    connectors: "*"\n').replace('    permission:\n      bash: ask\n', '    permission:\n      bash: all\n');
+    const text = V3.replace('    connectors: [github]\n', '    connectors: "*"\n').replace('    tool_permissions:\n      bash: ask\n', '    tool_permissions:\n      bash: all\n');
     const starred = parseManifestString(text, 'kortix.yaml');
     const read = readAgentBlockV2(starred, 'support');
     if (!read.ok || !read.block) throw new Error('no block');
     const view = agentConfigViewV3(read.block, null);
     expect(view.governance).toMatchObject({ connectors: 'all', tools: 'all' });
-    expect(view.behavior.permission).toEqual({ bash: 'allow' });
+    expect(view.behavior.tool_permissions).toEqual({ bash: 'allow' });
     // A GET → PUT round trip writes back what the file said, byte for byte.
     const applied = applyAgentConfigV3(starred, 'support', { governance: view.governance, behavior: view.behavior });
     if (!applied.ok) throw new Error(applied.error);
-    expect(block(applied.raw, 'support')).toMatchObject({ connectors: '*', tools: 'all', permission: { bash: 'all' } });
+    expect(block(applied.raw, 'support')).toMatchObject({ connectors: '*', tools: 'all', tool_permissions: { bash: 'all' } });
     // A changed rule is written as sent.
-    const changed = applyAgentConfigV3(starred, 'support', { governance: view.governance, behavior: { ...view.behavior, permission: { bash: 'deny' } } });
+    const changed = applyAgentConfigV3(starred, 'support', { governance: view.governance, behavior: { ...view.behavior, tool_permissions: { bash: 'deny' } } });
     if (!changed.ok) throw new Error(changed.error);
-    expect(block(changed.raw, 'support').permission).toEqual({ bash: 'deny' });
+    expect(block(changed.raw, 'support').tool_permissions).toEqual({ bash: 'deny' });
+  });
+
+  // AD93: `permission` is the old name of `tool_permissions`.
+  describe('the old name `permission`', () => {
+    const OLD = V3.replace('    tool_permissions:\n      bash: ask\n', '    permission:\n      bash: ask\n');
+    const view = () => {
+      const read = readAgentBlockV2(parseManifestString(OLD, 'kortix.yaml'), 'support');
+      if (!read.ok || !read.block) throw new Error('no block');
+      return agentConfigViewV3(read.block, null);
+    };
+    const save = (behavior: Record<string, unknown>) => {
+      const applied = applyAgentConfigV3(parseManifestString(OLD, 'kortix.yaml'), 'support', { governance: view().governance, behavior });
+      if (!applied.ok) throw new Error(applied.error);
+      return block(applied.raw, 'support');
+    };
+
+    test('a file with the old key is served under both names', () => {
+      expect(view().behavior.tool_permissions).toEqual({ bash: 'ask' });
+      expect(view().behavior.permission).toEqual({ bash: 'ask' });
+    });
+
+    test('an unchanged save writes `tool_permissions` and drops the old key', () => {
+      const saved = save(view().behavior);
+      expect(saved.tool_permissions).toEqual({ bash: 'ask' });
+      expect(saved).not.toHaveProperty('permission');
+    });
+
+    test('an older client that sends `permission` saves `tool_permissions`', () => {
+      const { tool_permissions: _, ...older } = view().behavior;
+      const saved = save({ ...older, permission: { bash: 'deny' } });
+      expect(saved.tool_permissions).toEqual({ bash: 'deny' });
+      expect(saved).not.toHaveProperty('permission');
+    });
+
+    test('both keys sent: the one that changed the stored rules wins', () => {
+      // An older client spread the view and edited the old key.
+      expect(save({ ...view().behavior, permission: { bash: 'deny' } }).tool_permissions).toEqual({ bash: 'deny' });
+      // A newer client edited the new key and kept a stale old one.
+      expect(save({ ...view().behavior, tool_permissions: { bash: 'allow' }, permission: { bash: 'ask' } }).tool_permissions).toEqual({ bash: 'allow' });
+    });
+
+    test('both keys sent, both changed and different: refused', () => {
+      const applied = applyAgentConfigV3(parseManifestString(OLD, 'kortix.yaml'), 'support', {
+        governance: view().governance,
+        behavior: { ...view().behavior, tool_permissions: { bash: 'allow' }, permission: { bash: 'deny' } },
+      });
+      expect(applied).toMatchObject({ ok: false });
+      if (applied.ok) return;
+      expect(applied.error).toContain('tool_permissions');
+    });
   });
 
   test('an inline prompt stays inline', () => {
@@ -236,6 +294,67 @@ describe('applyAgentConfigV3', () => {
     expect(applied).toMatchObject({ ok: false });
     if (applied.ok) return;
     expect(applied.error).toContain('agents/support.md');
+  });
+
+  test('the deprecated kortix_cli beside a different kortix_permissions is refused; the same value saves one form', () => {
+    for (const m of [manifest(), switched()]) {
+      const refused = applyAgentConfigV3(m, 'support', {
+        governance: { kortix_cli: ['project.file.read'], kortix_permissions: ['project.secret.read'] },
+      });
+      expect(refused).toMatchObject({ ok: false });
+      if (refused.ok) return;
+      expect(refused.error).toContain('kortix_cli must match kortix_permissions');
+    }
+
+    const governance = { kortix_cli: ['project.file.read'], kortix_permissions: ['project.file.read'] };
+    const kept = applyAgentConfigV3(manifest(), 'support', { governance });
+    if (!kept.ok) throw new Error(kept.error);
+    expect(block(kept.raw, 'support')).toMatchObject({ kortix_permissions: ['project.file.read'] });
+    expect(block(kept.raw, 'support').kortix_cli).toBeUndefined();
+    expect(block(kept.raw, 'support').policy_sets).toBeUndefined();
+
+    const rules = applyAgentConfigV3(switched(), 'support', { governance });
+    if (!rules.ok) throw new Error(rules.error);
+    const support = block(rules.raw, 'support');
+    expect(support.kortix_cli).toBeUndefined();
+    expect(support.kortix_permissions).toBeUndefined();
+    expect(support.policy_sets).toEqual({ kortix: { policies: [FILE_READ, BLOCK_REST] } });
+  });
+
+  test('AD95: only with Drive-style access does a save write the permissions as kortix rules; elsewhere the key, as before', () => {
+    const off = applyAgentConfigV3(manifest(), 'support', { governance: { kortix_permissions: 'all' } });
+    if (!off.ok) throw new Error(off.error);
+    expect(block(off.raw, 'support').kortix_permissions).toBe('*');
+    expect(block(off.raw, 'support').policy_sets).toBeUndefined();
+
+    const on = applyAgentConfigV3(switched(), 'support', { governance: { kortix_permissions: 'all' } });
+    if (!on.ok) throw new Error(on.error);
+    expect(block(on.raw, 'support').kortix_permissions).toBeUndefined();
+    expect(block(on.raw, 'support').policy_sets).toEqual({ kortix: { policies: [ALLOW_ALL] } });
+  });
+
+  test('AD95: outside Drive-style access a rules block saves back as the key; the view serves either form as kortix_permissions', () => {
+    const rules = parseManifestString(V3.replace('    kortix_permissions: [project.session.start]\n', `    policy_sets:\n      kortix:\n        policies:\n          - { match: workspace.file.read, action: always_run }\n          - { match: "workspace.*", action: block }\n`), 'kortix.yaml');
+    const view = agentConfigViewV3(block(rules.raw, 'support'), null);
+    expect(view.governance.kortix_permissions).toEqual(['workspace.file.read']);
+    expect(view.governance.policy_sets).toBeUndefined();
+
+    const saved = applyAgentConfigV3(rules, 'support', { governance: view.governance });
+    if (!saved.ok) throw new Error(saved.error);
+    expect(block(saved.raw, 'support').kortix_permissions).toEqual(['workspace.file.read']);
+    expect(block(saved.raw, 'support').policy_sets).toBeUndefined();
+
+    const widened = widenAgentGrantV2(rules, 'support', 'kortix_permissions', 'workspace.secret.read');
+    if (!widened.ok) throw new Error(widened.error);
+    expect(block(widened.raw, 'support').kortix_permissions).toEqual(['workspace.file.read', 'workspace.secret.read']);
+    expect(block(widened.raw, 'support').policy_sets).toBeUndefined();
+
+    const widenedOn = widenAgentGrantV2({ ...rules, agentFiles: true }, 'support', 'kortix_permissions', 'workspace.secret.read');
+    if (!widenedOn.ok) throw new Error(widenedOn.error);
+    expect(block(widenedOn.raw, 'support').kortix_permissions).toBeUndefined();
+    expect(block(widenedOn.raw, 'support').policy_sets).toEqual({
+      kortix: { policies: [FILE_READ, { match: 'workspace.secret.read', action: 'always_run' }, BLOCK_REST] },
+    });
   });
 
   test('a grant naming an unregistered thing is a validation error', () => {

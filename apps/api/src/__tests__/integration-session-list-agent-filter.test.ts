@@ -18,6 +18,8 @@ import { db } from '../shared/db';
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
 const VIEWER = crypto.randomUUID();
+const SCOUT_CHAT = crypto.randomUUID();
+const LEDGER_CHAT = crypto.randomUUID();
 const tag = crypto.randomUUID().slice(0, 8);
 const sid = (id: string) => `${id}-${tag}`;
 
@@ -72,11 +74,13 @@ beforeAll(async () => {
     repoUrl: 'https://example.com/p.git',
     metadata: { experimental: { kortix_v2_ux: true } },
   });
-  const [scout] = await db.insert(agentChats).values({ projectId: PROJECT, agentName: 'scout', userId: VIEWER }).returning();
-  const [ledger] = await db.insert(agentChats).values({ projectId: PROJECT, agentName: 'ledger', userId: VIEWER }).returning();
-  await threadWorker(scout!.chatId, 'scout-deck', 'scout', 1);
-  await threadWorker(scout!.chatId, 'scout-invoice', 'scout', 2);
-  await threadWorker(ledger!.chatId, 'ledger-books', 'ledger', 3);
+  await db.insert(agentChats).values([
+    { chatId: SCOUT_CHAT, projectId: PROJECT, agentName: 'scout', userId: VIEWER },
+    { chatId: LEDGER_CHAT, projectId: PROJECT, agentName: 'ledger', userId: VIEWER },
+  ]);
+  await threadWorker(SCOUT_CHAT, 'scout-deck', 'scout', 1);
+  await threadWorker(SCOUT_CHAT, 'scout-invoice', 'scout', 2);
+  await threadWorker(LEDGER_CHAT, 'ledger-books', 'ledger', 3);
   // Sessions the viewer started on each Agent from the composer: no chat made them.
   await session('scout-plain', 'scout', 4);
   await session('ledger-plain', 'ledger', 5);

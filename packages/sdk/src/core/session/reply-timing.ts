@@ -61,8 +61,21 @@ interface PendingReply {
   answeredAtMs?: number;
   /** Assistant messages that showed content before this send. */
   before?: Set<string>;
+  /** Prompts on screen at Send: a reply that names one is that prompt's. */
+  earlierPrompts?: Set<string>;
   /** Only the transcript's pairing names the reply: a reply nothing paired showed while the POST was open. */
   pairedOnly?: boolean;
+}
+
+/** One session's notes, kept while a send of it waits for its reply or a prompt POST of it is open. */
+interface SessionNotes {
+  pending: Set<PendingReply>;
+  /** Replies a send already took, so no later send takes them. */
+  taken: Set<string>;
+  /** Prompt POSTs open. While one is: when each reply first showed (-Infinity: on screen at Send), and the latest transcript. */
+  holds: number;
+  shownAt: Map<string, number>;
+  messages?: readonly SessionLogMessage[];
 }
 
 /** The message shows something the person can see. */
@@ -83,35 +96,61 @@ function freeReplies(replies: readonly SessionLogMessage[], taken: ReadonlySet<s
   return replies.filter((message) => !taken.has(message.message_id));
 }
 
-/** The reply the transcript pairs with prompt `id`: one that names the prompt or comes after its message. */
+/** The prompt's message `id` in the transcript. */
+function promptOf(id: string, messages: readonly SessionLogMessage[]): SessionLogMessage | undefined {
+  return messages.find((message) => message.role === 'user' && message.message_id === id);
+}
+
+/** The reply the transcript pairs with prompt `id`: the one that names it, else one that names no prompt and comes after its message. */
 function pairedReply(
   id: string,
   messages: readonly SessionLogMessage[],
   free: readonly SessionLogMessage[],
 ): SessionLogMessage | undefined {
-  const prompt = messages.find((message) => message.role === 'user' && message.message_id === id);
-  return free.find((message) => message.reply_to === id || (prompt !== undefined && message.seq > prompt.seq));
+  const named = free.find((message) => message.reply_to === id);
+  if (named) return named;
+  const prompt = promptOf(id, messages);
+  return prompt && free.find((message) => !message.reply_to && message.seq > prompt.seq);
+}
+
+/**
+ * The transcript names another prompt for `reply`: a prompt on screen at Send,
+ * another send still waiting, or a prompt after this one's message.
+ */
+function othersReply(
+  entry: PendingReply,
+  reply: SessionLogMessage,
+  messages: readonly SessionLogMessage[],
+  notes: SessionNotes,
+): boolean {
+  const to = reply.reply_to;
+  if (!to || to === entry.messageId) return false;
+  if (entry.earlierPrompts?.has(to)) return true;
+  for (const other of notes.pending) if (other !== entry && other.messageId === to) return true;
+  const prompt = entry.messageId === null ? undefined : promptOf(entry.messageId, messages);
+  return prompt !== undefined && reply.seq > prompt.seq;
 }
 
 /**
  * The prompt's reply, among replies no other send took: the paired one; for
  * the first prompt, the first reply. The drain may re-mint a prompt's id, so
  * its echo and reply carry an id this client never saw: then the prompt takes
- * the first reply that showed after its Send. Sends are matched oldest first,
- * so queued prompts take their replies in order.
+ * the first reply that showed after its Send and that the transcript does not
+ * give to another prompt. Sends are matched oldest first, so queued prompts
+ * take their replies in order.
  */
 function replyOf(
-  pending: PendingReply,
+  entry: PendingReply,
   messages: readonly SessionLogMessage[],
   replies: readonly SessionLogMessage[],
-  taken: ReadonlySet<string>,
+  notes: SessionNotes,
 ): SessionLogMessage | undefined {
-  const id = pending.messageId;
-  const free = freeReplies(replies, taken);
+  const id = entry.messageId;
+  const free = freeReplies(replies, notes.taken);
   if (id === null) return free[0];
   const paired = pairedReply(id, messages, free);
-  if (paired || pending.pairedOnly) return paired;
-  return free.find((message) => !pending.before?.has(message.message_id));
+  if (paired || entry.pairedOnly) return paired;
+  return free.find((message) => !entry.before?.has(message.message_id) && !othersReply(entry, message, messages, notes));
 }
 
 function reportOf(pending: PendingReply, visibleAtMs: number): PromptTimingReport {
@@ -134,12 +173,20 @@ export function createReplyTimer(deps: {
 } = {}): ReplyTimer {
   const now = deps.now ?? (() => Date.now());
   const report = deps.report ?? reportPromptTiming;
-  const pending = new Set<PendingReply>();
-  // Replies a send already took, so no later send takes them. Cleared when no send waits.
-  const taken = new Set<string>();
-  // Sessions with a prompt POST open: when each reply first showed, and the latest transcript.
-  const held = new Map<string, { holds: number; shownAt: Map<string, number>; messages?: readonly SessionLogMessage[] }>();
+  // By session id. A session with no waiting send and no open POST has no notes.
+  const sessions = new Map<string, SessionNotes>();
 
+  const notesOf = (sessionId: string): SessionNotes => {
+    let notes = sessions.get(sessionId);
+    if (!notes) {
+      notes = { pending: new Set(), taken: new Set(), holds: 0, shownAt: new Map() };
+      sessions.set(sessionId, notes);
+    }
+    return notes;
+  };
+  const settle = (sessionId: string, notes: SessionNotes) => {
+    if (notes.holds === 0 && notes.pending.size === 0) sessions.delete(sessionId);
+  };
   const send = (entry: PendingReply, visibleAtMs: number) => {
     try {
       report(entry.projectId, entry.sessionId, reportOf(entry, visibleAtMs)).catch(() => undefined);
@@ -150,17 +197,20 @@ export function createReplyTimer(deps: {
 
   return {
     hold(sessionId, messages) {
-      const hold = held.get(sessionId) ?? { holds: 0, shownAt: new Map<string, number>() };
+      const notes = notesOf(sessionId);
       // Replies on screen at Send showed before it.
-      for (const message of shownReplies(messages)) if (!hold.shownAt.has(message.message_id)) hold.shownAt.set(message.message_id, -Infinity);
-      hold.holds += 1;
-      held.set(sessionId, hold);
+      for (const message of shownReplies(messages)) if (!notes.shownAt.has(message.message_id)) notes.shownAt.set(message.message_id, -Infinity);
+      notes.holds += 1;
       let released = false;
       return () => {
         if (released) return;
         released = true;
-        hold.holds -= 1;
-        if (hold.holds === 0) held.delete(sessionId);
+        notes.holds -= 1;
+        if (notes.holds === 0) {
+          notes.shownAt.clear();
+          delete notes.messages;
+        }
+        settle(sessionId, notes);
       };
     },
     start(input) {
@@ -173,48 +223,54 @@ export function createReplyTimer(deps: {
         messageId,
         enterAtMs: input.enterAtMs,
         ...(requestAtMs !== undefined ? { requestAtMs, answeredAtMs: input.answeredAtMs ?? now() } : {}),
-        ...(input.messages ? { before: new Set(shownReplies(input.messages).map((message) => message.message_id)) } : {}),
+        ...(input.messages
+          ? {
+              before: new Set(shownReplies(input.messages).map((message) => message.message_id)),
+              earlierPrompts: new Set(input.messages.filter((message) => message.role === 'user').map((message) => message.message_id)),
+            }
+          : {}),
       };
+      const notes = notesOf(input.sessionId);
       // A reply that showed while the POST was open: only the transcript's own pairing names it.
-      const hold = held.get(input.sessionId);
-      if (messageId !== null && hold?.messages) {
-        const shownAt = (message: SessionLogMessage) => hold.shownAt.get(message.message_id) ?? -Infinity;
-        const free = freeReplies(shownReplies(hold.messages), taken);
-        const early = pairedReply(messageId, hold.messages, free);
-        if (early && shownAt(early) >= input.enterAtMs) {
-          taken.add(early.message_id);
-          send(entry, shownAt(early));
+      const early = notes.holds > 0 ? notes.messages : undefined;
+      if (messageId !== null && early) {
+        const shownAt = (message: SessionLogMessage) => notes.shownAt.get(message.message_id) ?? -Infinity;
+        const free = freeReplies(shownReplies(early), notes.taken);
+        const paired = pairedReply(messageId, early, free);
+        if (paired && shownAt(paired) >= input.enterAtMs) {
+          notes.taken.add(paired.message_id);
+          send(entry, shownAt(paired));
           return;
         }
         // An unpaired one may be this prompt's under a re-minted id: guessing would time a later message.
-        entry.pairedOnly = free.some((message) => shownAt(message) >= input.enterAtMs);
+        entry.pairedOnly = free.some((message) => shownAt(message) >= input.enterAtMs && !othersReply(entry, message, early, notes));
       }
-      pending.add(entry);
+      notes.pending.add(entry);
     },
     observe(sessionId, messages) {
       // Runs on every transcript change, streaming deltas included.
-      if (pending.size === 0 && held.size === 0) return;
+      if (sessions.size === 0) return;
       const at = now();
-      const replies = shownReplies(messages);
-      const hold = held.get(sessionId);
-      if (hold && messages) {
-        hold.messages = messages;
-        for (const message of replies) if (!hold.shownAt.has(message.message_id)) hold.shownAt.set(message.message_id, at);
+      for (const [id, notes] of sessions) {
+        for (const entry of notes.pending) if (at - entry.enterAtMs > REPLY_TIMING_TTL_MS) notes.pending.delete(entry);
+        settle(id, notes);
       }
-      for (const entry of pending) {
-        if (at - entry.enterAtMs > REPLY_TIMING_TTL_MS) {
-          pending.delete(entry);
-          continue;
-        }
-        if (entry.sessionId !== sessionId || !messages) continue;
+      const notes = sessions.get(sessionId);
+      if (!notes || !messages) return;
+      const replies = shownReplies(messages);
+      if (notes.holds > 0) {
+        notes.messages = messages;
+        for (const message of replies) if (!notes.shownAt.has(message.message_id)) notes.shownAt.set(message.message_id, at);
+      }
+      for (const entry of notes.pending) {
         entry.before ??= new Set(replies.map((message) => message.message_id));
-        const reply = replyOf(entry, messages, replies, taken);
+        const reply = replyOf(entry, messages, replies, notes);
         if (!reply) continue;
-        taken.add(reply.message_id);
-        pending.delete(entry);
+        notes.taken.add(reply.message_id);
+        notes.pending.delete(entry);
         send(entry, at);
       }
-      if (pending.size === 0 && held.size === 0) taken.clear();
+      settle(sessionId, notes);
     },
   };
 }

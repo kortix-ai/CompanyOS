@@ -220,7 +220,7 @@ test("an earlier reply, another person's reply and a re-minted reply shown befor
   ];
   t.observe('S', pendingAck);
   nowMs = 1_500;
-  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, messages: pendingAck });
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, messages: earlier });
   release();
   expect(reports).toHaveLength(0);
   // Nor is the next message: the re-minted reply may have been this prompt's, so it stays unattributed.
@@ -291,4 +291,104 @@ test('concurrent sends each take their own early reply, not the earliest text', 
   t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 1_100, messages: both });
   releaseB();
   expect(reports.map((r) => [r.body.message_id, r.body.client_visible_ms])).toEqual([['msg_a', 400], ['msg_b', 100]]);
+});
+
+test('a reply that names its prompt goes to that prompt, before any reply that only comes after it', () => {
+  const t = timer();
+  const releaseA = t.hold('S', undefined);
+  const releaseB = t.hold('S', undefined);
+  nowMs = 1_100; // both prompts are in; B's reply shows first
+  const bFirst = [userMessage('msg_a', 1), userMessage('msg_b', 2), reply(3, [{ id: 'r', type: 'text', text: 'to b' }], 'msg_b')];
+  t.observe('S', bFirst);
+  nowMs = 1_400;
+  const both = [...bFirst, reply(4, [{ id: 'r', type: 'text', text: 'to a' }], 'msg_a')];
+  t.observe('S', both);
+  nowMs = 1_800;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_a', enterAtMs: 1_000, messages: [] });
+  releaseA();
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 1_000, messages: [] });
+  releaseB();
+  expect(reports.map((r) => [r.body.message_id, r.body.client_visible_ms])).toEqual([['msg_a', 400], ['msg_b', 100]]);
+
+  // The same after the answer: a waiting send never takes a reply that names another waiting send.
+  reports = [];
+  const late = timer();
+  late.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_a', enterAtMs: 1_000, messages: [] });
+  late.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_b', enterAtMs: 1_000, messages: [] });
+  nowMs = 2_000;
+  late.observe('S', [userMessage('msg_b', 1), reply(2, [{ id: 'r', type: 'text', text: 'to b' }], 'msg_b')]);
+  expect(reports.map((r) => [r.body.message_id, r.body.client_visible_ms])).toEqual([['msg_b', 1_000]]);
+  nowMs = 2_500;
+  late.observe('S', [
+    userMessage('msg_b', 1),
+    reply(2, [{ id: 'r', type: 'text', text: 'to b' }], 'msg_b'),
+    userMessage('msg_a', 3),
+    reply(4, [{ id: 'r', type: 'text', text: 'to a' }], 'msg_a'),
+  ]);
+  expect(reports.map((r) => [r.body.message_id, r.body.client_visible_ms])).toEqual([['msg_b', 1_000], ['msg_a', 1_500]]);
+});
+
+test("a reply that names another person's prompt is never this prompt's, before or after the answer", () => {
+  const foreign = [
+    userMessage('msg_1', 1),
+    userMessage('msg_other', 2),
+    reply(3, [{ id: 'r', type: 'text', text: 'their answer' }], 'msg_other'),
+  ];
+  const t = timer();
+  const release = t.hold('S', undefined);
+  nowMs = 1_200;
+  t.observe('S', foreign);
+  nowMs = 1_500;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, messages: [] });
+  release();
+  nowMs = 1_700;
+  t.observe('S', foreign);
+  expect(reports).toHaveLength(0);
+  nowMs = 2_000;
+  t.observe('S', [...foreign, reply(4, [{ id: 'r', type: 'text', text: 'mine' }], 'msg_1')]);
+  expect(reports.map((r) => r.body)).toEqual([{ message_id: 'msg_1', client_visible_ms: 1_000 }]);
+
+  // An earlier prompt still running at Send: its reply names it, so a re-minted send waits for its own.
+  reports = [];
+  const running = timer();
+  const atSend = [userMessage('msg_0', 1)];
+  running.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_arrival', enterAtMs: 1_000, messages: atSend });
+  nowMs = 2_000;
+  const earlierReply = [...atSend, reply(2, [{ id: 'r', type: 'text', text: 'old answer' }], 'msg_0')];
+  running.observe('S', earlierReply);
+  expect(reports).toHaveLength(0);
+  nowMs = 3_000;
+  running.observe('S', [...earlierReply, userMessage('msg_delivered', 3), reply(4, [{ id: 'r', type: 'text', text: 'new' }], 'msg_delivered')]);
+  expect(reports.map((r) => r.body)).toEqual([{ message_id: 'msg_arrival', client_visible_ms: 2_000 }]);
+});
+
+test('a reply one session took does not hide a reply with the same id from the next send', () => {
+  const t = timer();
+  const shown = [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'ok' }], 'msg_1')];
+  const releaseA = t.hold('A', undefined);
+  nowMs = 1_200;
+  t.observe('A', shown);
+  nowMs = 1_500;
+  t.start({ projectId: 'P', sessionId: 'A', messageId: 'msg_1', enterAtMs: 1_000, messages: [] });
+  releaseA();
+  expect(reports.map((r) => [r.sessionId, r.body.client_visible_ms])).toEqual([['A', 200]]);
+
+  // Session B: the same ids (a reused or another session), sent after A settled.
+  nowMs = 2_000;
+  t.start({ projectId: 'P', sessionId: 'B', messageId: 'msg_1', enterAtMs: 2_000, messages: [] });
+  nowMs = 2_300;
+  t.observe('B', shown);
+  // And session A again, after its earlier send settled.
+  const releaseAgain = t.hold('A', shown);
+  nowMs = 2_600;
+  const next = [...shown, userMessage('msg_2', 3), reply(4, [{ id: 'r', type: 'text', text: 'again' }], 'msg_2')];
+  t.observe('A', next);
+  nowMs = 2_900;
+  t.start({ projectId: 'P', sessionId: 'A', messageId: 'msg_2', enterAtMs: 2_500, messages: shown });
+  releaseAgain();
+  expect(reports.map((r) => [r.sessionId, r.body.message_id, r.body.client_visible_ms])).toEqual([
+    ['A', 'msg_1', 200],
+    ['B', 'msg_1', 300],
+    ['A', 'msg_2', 100],
+  ]);
 });

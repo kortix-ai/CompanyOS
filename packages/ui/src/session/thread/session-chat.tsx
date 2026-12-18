@@ -3935,7 +3935,8 @@ export function SessionChat({
         if (!heldOffline) noteSendReceipt(messageID, receiptTurnId);
         // A running session can show the whole reply before the POST answers:
         // the hold keeps when it showed, for the timing `startReplyTiming` reports.
-        const releaseReplyTiming = projectSessionId ? holdReplyTiming(projectSessionId, threadRef.current?.messages) : undefined;
+        const messagesAtSend = threadRef.current?.messages;
+        const releaseReplyTiming = projectSessionId ? holdReplyTiming(projectSessionId, messagesAtSend) : undefined;
         const result = await (async () => {
           try {
             if (!projectId || !projectSessionId) {
@@ -3979,7 +3980,7 @@ export function SessionChat({
               messageId: created.message_id,
               enterAtMs: sentAtMs,
               requestAtMs,
-              messages: threadRef.current?.messages,
+              messages: messagesAtSend,
             });
             // The server has the prompt. From here — and NOT before — a
             // `GET .../turn` read is able to see it, so one is allowed to answer

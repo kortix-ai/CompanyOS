@@ -1127,10 +1127,17 @@ test('a running-session reply shown in full before the prompt ACK is reported on
   busy = true;
   const client = new QueryClient();
   const tree = () => <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
+  // The transcript in time order: the earlier turn, then the new prompt, then its reply.
   const replyFixture = (to: string, text: string) => ({
-    info: { id: 'assistant-early', role: 'assistant', parentID: to, agent: 'build', time: { created: 4 } },
-    parts: [{ id: 'assistant-early-text', type: 'text', text }],
+    info: { id: 'msg_zzzz_synthetic_reply', role: 'assistant', parentID: to, agent: 'build', time: { created: 4 } },
+    parts: [{ id: 'msg_zzzz_synthetic_reply-text', type: 'text', text }],
   });
+  const earlierTurn = [
+    userFixture('msg_0000_synthetic_prompt', 'synthetic prompt'),
+    { ...baseFixtureMessages[1], info: { ...baseFixtureMessages[1].info, id: 'msg_0001_synthetic_answer', parentID: 'msg_0000_synthetic_prompt' } },
+  ];
+  const promptFixture = (id: string) => ({ ...userFixture(id, 'synthetic timed prompt'), info: { id, role: 'user', time: { created: 3 } } });
+  fixtureMessages = earlierTurn;
   let mounted: ReturnType<typeof create> | undefined;
   let sending: Promise<unknown> | undefined;
   try {
@@ -1140,7 +1147,7 @@ test('a running-session reply shown in full before the prompt ACK is reported on
     const wire = await posted.promise;
     // The whole reply shows while the POST is still open.
     clock = 51_400;
-    fixtureMessages = [...baseFixtureMessages, userFixture(wire.messageId, 'synthetic timed prompt'), replyFixture(wire.messageId, 'synthetic early reply')];
+    fixtureMessages = [...earlierTurn, promptFixture(wire.messageId), replyFixture(wire.messageId, 'synthetic early reply')];
     await act(async () => { mounted?.update(tree()); });
     expect(timings).toEqual([]);
     // The ACK arrives; the transcript does not change again.
@@ -1150,7 +1157,7 @@ test('a running-session reply shown in full before the prompt ACK is reported on
     expect(timings).toEqual([{ message_id: wire.messageId, client_send_ms: 0, client_post_ms: 900, client_visible_ms: 400 }]);
     // A later chunk neither replaces the first observation nor reports again.
     clock = 52_500;
-    fixtureMessages = [...baseFixtureMessages, userFixture(wire.messageId, 'synthetic timed prompt'), replyFixture(wire.messageId, 'synthetic early reply, continued')];
+    fixtureMessages = [...earlierTurn, promptFixture(wire.messageId), replyFixture(wire.messageId, 'synthetic early reply, continued')];
     await act(async () => { mounted?.update(tree()); });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(timings).toHaveLength(1);

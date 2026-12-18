@@ -3935,7 +3935,7 @@ export function SessionChat({
         if (!heldOffline) noteSendReceipt(messageID, receiptTurnId);
         // A running session can show the whole reply before the POST answers:
         // the hold keeps when it showed, for the timing `startReplyTiming` reports.
-        const releaseReplyTiming = projectSessionId ? holdReplyTiming(projectSessionId) : undefined;
+        const releaseReplyTiming = projectSessionId ? holdReplyTiming(projectSessionId, threadRef.current?.messages) : undefined;
         const result = await (async () => {
           try {
             if (!projectId || !projectSessionId) {

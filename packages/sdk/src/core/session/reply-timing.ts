@@ -43,7 +43,7 @@ export interface ReplyTimingStart {
 
 /** @internal The timer behind `startReplyTiming` / `observeReplyTiming`, with its clock and transport injectable. */
 export interface ReplyTimer {
-  hold(sessionId: string): () => void;
+  hold(sessionId: string, messages: readonly SessionLogMessage[] | undefined): () => void;
   start(input: ReplyTimingStart): void;
   observe(sessionId: string, messages: readonly SessionLogMessage[] | undefined): void;
 }
@@ -61,6 +61,8 @@ interface PendingReply {
   answeredAtMs?: number;
   /** Assistant messages that showed content before this send. */
   before?: Set<string>;
+  /** Only the transcript's pairing names the reply: a reply nothing paired showed while the POST was open. */
+  pairedOnly?: boolean;
 }
 
 /** The message shows something the person can see. */
@@ -107,7 +109,9 @@ function replyOf(
   const id = pending.messageId;
   const free = freeReplies(replies, taken);
   if (id === null) return free[0];
-  return pairedReply(id, messages, free) ?? free.find((message) => !pending.before?.has(message.message_id));
+  const paired = pairedReply(id, messages, free);
+  if (paired || pending.pairedOnly) return paired;
+  return free.find((message) => !pending.before?.has(message.message_id));
 }
 
 function reportOf(pending: PendingReply, visibleAtMs: number): PromptTimingReport {
@@ -145,8 +149,10 @@ export function createReplyTimer(deps: {
   };
 
   return {
-    hold(sessionId) {
+    hold(sessionId, messages) {
       const hold = held.get(sessionId) ?? { holds: 0, shownAt: new Map<string, number>() };
+      // Replies on screen at Send showed before it.
+      for (const message of shownReplies(messages)) if (!hold.shownAt.has(message.message_id)) hold.shownAt.set(message.message_id, -Infinity);
       hold.holds += 1;
       held.set(sessionId, hold);
       let released = false;
@@ -169,16 +175,19 @@ export function createReplyTimer(deps: {
         ...(requestAtMs !== undefined ? { requestAtMs, answeredAtMs: input.answeredAtMs ?? now() } : {}),
         ...(input.messages ? { before: new Set(shownReplies(input.messages).map((message) => message.message_id)) } : {}),
       };
-      // The reply already showed while the POST was open: only the transcript's own pairing names it.
+      // A reply that showed while the POST was open: only the transcript's own pairing names it.
       const hold = held.get(input.sessionId);
-      const early = messageId !== null && hold?.messages
-        ? pairedReply(messageId, hold.messages, freeReplies(shownReplies(hold.messages), taken))
-        : undefined;
-      const shownAt = early && hold?.shownAt.get(early.message_id);
-      if (early && shownAt !== undefined) {
-        taken.add(early.message_id);
-        send(entry, shownAt);
-        return;
+      if (messageId !== null && hold?.messages) {
+        const shownAt = (message: SessionLogMessage) => hold.shownAt.get(message.message_id) ?? -Infinity;
+        const free = freeReplies(shownReplies(hold.messages), taken);
+        const early = pairedReply(messageId, hold.messages, free);
+        if (early && shownAt(early) >= input.enterAtMs) {
+          taken.add(early.message_id);
+          send(entry, shownAt(early));
+          return;
+        }
+        // An unpaired one may be this prompt's under a re-minted id: guessing would time a later message.
+        entry.pairedOnly = free.some((message) => shownAt(message) >= input.enterAtMs);
       }
       pending.add(entry);
     },
@@ -215,12 +224,13 @@ const replyTimer = createReplyTimer();
 /**
  * Hold a session while a timed send's prompt POST is open, so a reply that
  * shows before the POST answers keeps the time it first showed. Call it before
- * the POST; call the returned release once the POST settles, after
- * `startReplyTiming` when the POST accepted the prompt. A refused send just
- * releases: it reports nothing.
+ * the POST with the transcript at Send (replies in it are never this send's);
+ * call the returned release once the POST settles, after `startReplyTiming`
+ * when the POST accepted the prompt. A refused send just releases: it reports
+ * nothing.
  */
-export function holdReplyTiming(sessionId: string): () => void {
-  return replyTimer.hold(sessionId);
+export function holdReplyTiming(sessionId: string, messages: readonly SessionLogMessage[] | undefined): () => void {
+  return replyTimer.hold(sessionId, messages);
 }
 
 /** Note a send whose reply this client times. Call it when the prompt POST answers. */

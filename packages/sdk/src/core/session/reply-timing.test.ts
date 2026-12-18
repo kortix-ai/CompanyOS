@@ -145,7 +145,7 @@ test('request steps on a clock that ran backwards are left out, never negative',
 // still goes once, after the POST accepts the prompt.
 test('a reply shown in full before the POST answers is reported once, at the answer, from when it showed', () => {
   const t = timer();
-  const release = t.hold('S');
+  const release = t.hold('S', undefined);
   nowMs = 1_400;
   const early = [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'Hello' }], 'msg_1')];
   t.observe('S', early);
@@ -165,7 +165,7 @@ test('a reply shown in full before the POST answers is reported once, at the ans
 
 test('the first text before the answer is kept when more text follows after it', () => {
   const t = timer();
-  const release = t.hold('S');
+  const release = t.hold('S', undefined);
   nowMs = 1_300;
   t.observe('S', [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'He' }])]);
   nowMs = 1_600;
@@ -181,7 +181,7 @@ test('the first text before the answer is kept when more text follows after it',
 
 test('controls: a reply after the answer, and a first prompt, report as without a hold', () => {
   const t = timer();
-  const release = t.hold('S');
+  const release = t.hold('S', undefined);
   nowMs = 1_200;
   t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, requestAtMs: 1_000, messages: [] });
   release();
@@ -193,7 +193,7 @@ test('controls: a reply after the answer, and a first prompt, report as without 
   // A first prompt never takes the early path: it reports on the next look, as before.
   reports = [];
   const first = timer();
-  const held = first.hold('N');
+  const held = first.hold('N', undefined);
   nowMs = 2_000;
   const shown = [userMessage('msg_reminted', 1), reply(2, [{ id: 'r', type: 'text', text: 'ready' }])];
   first.observe('N', shown);
@@ -208,8 +208,8 @@ test('controls: a reply after the answer, and a first prompt, report as without 
 
 test("an earlier reply, another person's reply and a re-minted reply shown before the answer are not this prompt's", () => {
   const t = timer();
-  const release = t.hold('S');
   const earlier = [userMessage('msg_0', 1), reply(2, [{ id: 'r', type: 'text', text: 'old answer' }], 'msg_0')];
+  const release = t.hold('S', earlier);
   nowMs = 1_200;
   const pendingAck = [
     ...earlier,
@@ -223,11 +223,30 @@ test("an earlier reply, another person's reply and a re-minted reply shown befor
   t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_000, messages: pendingAck });
   release();
   expect(reports).toHaveLength(0);
+  // Nor is the next message: the re-minted reply may have been this prompt's, so it stays unattributed.
+  nowMs = 2_000;
+  t.observe('S', [...pendingAck, reply(7, [{ id: 'r', type: 'text', text: 'next step' }], 'msg_reminted')]);
+  expect(reports).toHaveLength(0);
+});
+
+test('replies on screen at Send leave a re-minted prompt its first new reply, as without a hold', () => {
+  const t = timer();
+  const earlier = [userMessage('msg_0', 1), reply(2, [{ id: 'r', type: 'text', text: 'old answer' }], 'msg_0')];
+  const release = t.hold('S', earlier);
+  nowMs = 1_200;
+  const streaming = [userMessage('msg_0', 1), reply(2, [{ id: 'r', type: 'text', text: 'old answer, longer' }], 'msg_0')];
+  t.observe('S', streaming);
+  nowMs = 1_500;
+  t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_arrival', enterAtMs: 1_000, messages: streaming });
+  release();
+  nowMs = 3_000;
+  t.observe('S', [...streaming, userMessage('msg_delivered', 3), reply(4, [{ id: 'r', type: 'text', text: 'new' }], 'msg_delivered')]);
+  expect(reports.map((r) => r.body)).toEqual([{ message_id: 'msg_arrival', client_visible_ms: 2_000 }]);
 });
 
 test('a send the POST refused never reports, and its observations do not outlive the hold', () => {
   const t = timer();
-  const refused = t.hold('S');
+  const refused = t.hold('S', undefined);
   nowMs = 1_200;
   const shown = [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'ok' }], 'msg_1')];
   t.observe('S', shown);
@@ -235,7 +254,7 @@ test('a send the POST refused never reports, and its observations do not outlive
   expect(reports).toHaveLength(0);
 
   // A later hold starts empty: the refused send's observation is not reused.
-  const retry = t.hold('S');
+  const retry = t.hold('S', undefined);
   nowMs = 2_000;
   t.start({ projectId: 'P', sessionId: 'S', messageId: 'msg_1', enterAtMs: 1_900, messages: shown });
   retry();
@@ -244,8 +263,8 @@ test('a send the POST refused never reports, and its observations do not outlive
 
 test('an observation in one session never times a send in another', () => {
   const t = timer();
-  const releaseA = t.hold('A');
-  const releaseB = t.hold('B');
+  const releaseA = t.hold('A', undefined);
+  const releaseB = t.hold('B', undefined);
   nowMs = 1_200;
   t.observe('A', [userMessage('msg_1', 1), reply(2, [{ id: 'r', type: 'text', text: 'in A' }], 'msg_1')]);
   nowMs = 1_500;
@@ -257,8 +276,8 @@ test('an observation in one session never times a send in another', () => {
 
 test('concurrent sends each take their own early reply, not the earliest text', () => {
   const t = timer();
-  const releaseA = t.hold('S');
-  const releaseB = t.hold('S');
+  const releaseA = t.hold('S', undefined);
+  const releaseB = t.hold('S', undefined);
   nowMs = 1_200; // B's reply shows first
   const bFirst = [userMessage('msg_b', 1), reply(2, [{ id: 'r', type: 'text', text: 'to b' }], 'msg_b')];
   t.observe('S', bFirst);

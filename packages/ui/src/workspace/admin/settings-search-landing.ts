@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 import { useWorkspaceSettingsRailStore } from '../../internal/stores/workspace-settings-rail-store';
 import { prefersReducedMotion } from '../../internal/hooks/use-reduced-motion';
@@ -72,10 +72,21 @@ export function useSettingsSearchLanding(
  * (`/admin/security` → General's Sign-in) arrives here as such a link
  * (`workspaceSettingsAnchor`). Waits for the lazy pane up to 4s, like a search.
  */
-export function useSettingsAnchorLanding(section: string | undefined, rootRef: RefObject<HTMLElement | null>) {
+export function useSettingsAnchorLanding(
+  section: string | undefined,
+  rootRef: RefObject<HTMLElement | null>,
+  /** The part to land on before the URL carries it as its hash (a folded section's old address). */
+  anchor?: string | null,
+) {
+  // The anchor holds for its section while the address moves to carry it as
+  // its hash, so the move does not cancel a landing still waiting for the pane.
+  const latched = useRef<{ section: string | undefined; anchor: string } | null>(null);
+  if (anchor) latched.current = { section, anchor };
+  const held = latched.current;
+  const target = anchor || (held && held.section === section ? held.anchor : null);
   useEffect(() => {
     const root = rootRef.current;
-    const id = typeof window === 'undefined' ? '' : decodeURIComponent(window.location.hash.slice(1));
+    const id = target || (typeof window === 'undefined' ? '' : decodeURIComponent(window.location.hash.slice(1)));
     if (!section || !root || !id) return;
 
     const land = (): boolean => {
@@ -97,7 +108,7 @@ export function useSettingsAnchorLanding(section: string | undefined, rootRef: R
     }
     observer.observe(root, { childList: true, subtree: true });
     return finish;
-  }, [section, rootRef]);
+  }, [section, rootRef, target]);
 }
 
 /** The first visible element whose own text is exactly `text` (case-insensitive). */

@@ -486,3 +486,111 @@ export function settingsSearchHref(result: SettingsSearchResult): string {
   for (const [key, value] of Object.entries(query)) params.set(key, value);
   return `${path}?${params.toString()}`;
 }
+
+/** General's account half: it is Security › Rules (`sign-in`). */
+const SIGN_IN_ENTRY_IDS: ReadonlySet<string> = new Set([
+  'security-mfa',
+  'security-session-length',
+  'security-idle',
+  'security-oversight',
+  'security-active-sessions',
+  'security-key-rules',
+  'general-data-boundary',
+  'general-dpa',
+  'general-legal-documents',
+]);
+
+/**
+ * Entries that live in another place on the settings page:
+ * Danger zone closes General, OAuth apps is a tab of Keys and secrets.
+ */
+const SIMPLE_ENTRY_SECTIONS: Readonly<Record<string, string>> = {
+  'danger-leave': 'general',
+  'danger-delete': 'general',
+  'api-keys-oauth': 'oauth',
+};
+
+/**
+ * Old names that are no page or tab on the settings page any more
+ *, so typing one still finds where it went.
+ */
+export const SIMPLE_ONLY_ENTRIES: readonly SettingsSearchEntry[] = [
+  { id: 'general-danger-zone', section: 'general', label: 'Danger zone', keywords: 'delete leave workspace destroy' },
+  {
+    id: 'appearance-language',
+    // A Personal page: the search reads the section as a page key.
+    section: 'appearance' as ProjectAdminSectionKey,
+    label: 'Language',
+    keywords: 'preferences locale translation english german',
+  },
+  { id: 'appearance-motion', section: 'appearance' as ProjectAdminSectionKey, label: 'Reduce motion', keywords: 'preferences animation' },
+];
+
+/** A settings page of the Drill Rail as the search reads it: its row, and its tabs. */
+export interface SettingsSearchPage extends SettingsSearchSection {
+  tabs: readonly { key: string; label: string; searchLabel?: string; href: string }[];
+}
+
+/**
+ * The search over the Drill Rail: one section per page,
+ * and inside it one entry per tab, so an old section name finds its new home
+ * ("Groups" → People › Groups, "Drives" → Sandbox › Folders). Every entry of
+ * a section that is now a tab moves into its page, with the tab in its query.
+ * An entry whose section the caller cannot open is left out. Pure.
+ */
+export function pageSearchInputs(
+  pages: readonly SettingsSearchPage[],
+  entries: readonly SettingsSearchEntry[] = SETTINGS_SEARCH_ENTRIES,
+  extra: readonly SettingsSearchEntry[] = SIMPLE_ONLY_ENTRIES,
+): { sections: SettingsSearchSection[]; entries: SettingsSearchEntry[] } {
+  const home = new Map<string, { page: SettingsSearchPage; index: number }>();
+  for (const page of pages) page.tabs.forEach((tab, index) => home.set(tab.key, { page, index }));
+  const tabQuery = (key: string): Record<string, string> => {
+    const at = home.get(key);
+    return at && at.index > 0 ? { tab: key } : {};
+  };
+  // An entry with no params carries no `query`: its link is the page's own.
+  const withQuery = (query: Record<string, string>) => (Object.keys(query).length ? { query } : {});
+  const out: SettingsSearchEntry[] = [];
+  for (const page of pages) {
+    if (page.tabs.length < 2) continue;
+    page.tabs.forEach((tab, index) => {
+      // The first tab shares the page's name (General › General): the page row answers it.
+      if (index === 0 && tab.label === page.label) return;
+      out.push({
+        id: `tab:${page.key}:${tab.key}`,
+        section: page.key as ProjectAdminSectionKey,
+        label: tab.label,
+        keywords: tab.searchLabel,
+        ...withQuery(tabQuery(tab.key)),
+        find: null,
+      });
+    });
+  }
+  for (const entry of [...entries, ...extra]) {
+    const key = SIGN_IN_ENTRY_IDS.has(entry.id) ? 'sign-in' : (SIMPLE_ENTRY_SECTIONS[entry.id] ?? entry.section);
+    const at = home.get(key);
+    if (!at) continue;
+    const { query: entryQuery, ...rest } = entry;
+    const moved: SettingsSearchEntry = {
+      ...rest,
+      section: at.page.key as ProjectAdminSectionKey,
+      ...withQuery({ ...tabQuery(key), ...entryQuery }),
+    };
+    // An entry named like its tab (OAuth apps › OAuth apps) replaces the tab's
+    // own entry: one result, with the entry's keywords.
+    const sameTab = out.findIndex(
+      (other) =>
+        other.id.startsWith('tab:') &&
+        other.section === moved.section &&
+        other.label === moved.label &&
+        JSON.stringify(other.query ?? {}) === JSON.stringify(moved.query ?? {}),
+    );
+    if (sameTab >= 0) out[sameTab] = moved;
+    else out.push(moved);
+  }
+  return {
+    sections: pages.map((page) => ({ key: page.key, label: page.label, href: page.href })),
+    entries: out,
+  };
+}

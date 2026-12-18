@@ -56,7 +56,7 @@ import { EnterpriseUpsell } from '@/components/iam/enterprise-upsell';
 import { GroupsTab } from '@/components/iam/groups-tab';
 import { ManagedGitNotice } from '@kortix/ui/access/iam/managed-git-notice';
 import { MemberAccessPanel } from '@/components/iam/member-access-panel';
-import { OAuthAppsCard } from '@/components/iam/oauth-apps-card';
+import { OAuthAppsCard, OAuthAppsDescription } from '@/components/iam/oauth-apps-card';
 import { RolesTab } from '@/components/iam/roles-tab';
 import { ScimCard } from '@/components/iam/scim-card';
 import { SsoCard } from '@/components/iam/sso-card';
@@ -68,12 +68,6 @@ import Hint from '@kortix/ui/hint';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
 import { InlineMeta } from '@kortix/ui/inline-meta';
 import { Input } from '@kortix/ui/input';
-import {
-  InputGroupSearch,
-  InputGroupSearchClear,
-  InputGroupSearchIcon,
-  InputGroupSearchInput,
-} from '@kortix/ui/input-group';
 import Loading from '@kortix/ui/loading';
 import { SettingsSubsectionHeader } from '@kortix/ui/settings-subsection-header';
 import { SETTINGS_ROW_GROUP_CLASS, SettingsEmpty, SettingsRowGroup } from '@kortix/ui/settings-row';
@@ -125,17 +119,34 @@ import {
   resendAccountInvite,
 } from '@kortix/sdk';
 import {
-  MagnifyingGlassIcon as Search,
   TrashIcon,
   UsersIcon as Users,
 } from '@phosphor-icons/react';
 import { useAccountPanelId, useHubSearchParams } from '@kortix/ui/internal/account-hub/account-hub-location';
 import { cn } from '@kortix/ui';
 import { AccountPane, AccountPaneSkeleton } from './account-pane';
-import { ListRowsSkeleton, SettingsRowsSkeleton, useLoadReveal } from '@kortix/ui/customize/shared/capability-skeleton';
-import { MemberTableHead, MemberTableRow, ROLE_TONE, memberHandle, type RoleTone } from './member-table';
+import {
+  CountSkeleton,
+  KeylineListSkeleton,
+  ListRowsSkeleton,
+  SettingsRowsSkeleton,
+  useLoadReveal,
+} from '@kortix/ui/customize/shared/capability-skeleton';
+import {
+  MemberTableHead,
+  MemberTableRow,
+  MemberTableSkeleton,
+  PeopleToolbar,
+  PeopleToolbarAction,
+  ROLE_GRID,
+  ROLE_TONE,
+  memberHandle,
+  type RoleTone,
+} from './member-table';
 import { WorkspaceAgentRows } from './workspace-agent-rows';
 import { type AccountSection, localizedAccountPaneMeta, paneWidth } from '@kortix/ui/internal/account-hub/sections';
+import type { AccountPanePart } from '@kortix/ui/workspace/admin/project-admin-dashboard';
+import { WORKSPACES_SECTION, settingsSectionHref } from '@kortix/ui/workspace/admin/simple-settings';
 import { useAccountDetail } from '@kortix/ui/internal/account-hub/use-account-detail';
 import { useAccountHubSection } from '@kortix/ui/internal/account-hub/use-account-hub-access';
 import { useAccountMembers } from '@kortix/ui/internal/account-hub/use-account-members';
@@ -171,9 +182,18 @@ export function AccountHubContent({
   companion = false,
   title: titleOverride,
   workspaceId,
+  part,
+  split = false,
 }: {
   /** Drawn under a project pane in the same section: no title, no account name. */
   companion?: boolean;
+  /**
+   * One part of the tab on a settings page of its own:
+   * API keys' OAuth apps, Members' workspace picker.
+   */
+  part?: AccountPanePart;
+  /** The settings page: leave out the parts that have a page of their own. */
+  split?: boolean;
   /** The section label, when the pane stands alone in a section a project pane would lead. */
   title?: string;
   /** The workspace whose Settings panel shows this pane. API keys mint keys bound to it. */
@@ -308,10 +328,16 @@ export function AccountHubContent({
   // no `PANE_META` entry at all, for the same reason).
   const paneMeta =
     (activeSection === 'members' && selectedAccessMemberId) ||
-    (activeSection === 'identity' && activeSetup) ||
+    // The hub's wizard draws its own title; the settings page keeps its
+    // title and tabs over the wizard, so a setup never leaves the page frame.
+    (activeSection === 'identity' && activeSetup && !split) ||
     // The audit log draws its own header: Export sits beside its title.
     (activeSection === 'audit' && canReadAudit && auditEnabled)
       ? undefined
+      : part === 'oauth'
+        ? { title: tI18nComplete.raw('textafff11a43d8f'), description: <OAuthAppsDescription quiet /> }
+      : part === 'workspaces'
+        ? { title: tI18nComplete.raw('text04e2a9728af7'), description: tI18nComplete.raw('text9949095feb15') }
       : activeSection === 'roles'
           ? { title: tSettings('sections.roles'), description: tSettings('rolesDescription') }
           : activeSection === 'tokens'
@@ -324,11 +350,21 @@ export function AccountHubContent({
                 description: tCosts('planDescriptionAll'),
               }
           : localizedAccountPaneMeta(tI18nComplete)[activeSection];
+  // The settings page draws a page's tabs under the
+  // title: People's Members, Groups and Roles carry no subtitle there, so the
+  // toolbar sits at one height on all three tabs; Identity carries none.
+  const tabWithoutSubtitle =
+    split &&
+    (activeSection === 'members' ||
+      activeSection === 'groups' ||
+      activeSection === 'roles' ||
+      activeSection === 'identity');
   // `project` / `group` / `member` carry the open detail entity onto the URL
   // (`?tab=groups&group=<id>`) — omit one (or pass null) to drop the param,
   // e.g. switching tabs or backing out to the list. Every other tab switch
   // keeps calling `navigate(section)` as before, which drops all three
   // implicitly.
+  const router = useUiRouter();
   const navigate = (
     section: AccountSection,
     opts?: { project?: string | null; group?: string | null; member?: string | null },
@@ -387,7 +423,7 @@ export function AccountHubContent({
     <AccountPane
       companion={companion}
       title={companion ? undefined : (titleOverride ?? paneMeta?.title)}
-      description={companion || titleOverride ? undefined : paneMeta?.description}
+      description={companion || titleOverride || tabWithoutSubtitle ? undefined : paneMeta?.description}
       /* A wizard is a full-width surface wherever it renders — it was a
          `width="full"` page of its own before it became a pane. */
       width={activeSetup && activeSection === 'identity' ? 'full' : paneWidth(activeSection)}
@@ -404,7 +440,9 @@ export function AccountHubContent({
           }
         />
       ) : accountQuery.isLoading ? (
-        <div aria-busy>{paneWidth(activeSection) === 'list' ? <ListRowsSkeleton /> : <AccountPaneSkeleton />}</div>
+        <div aria-busy>
+          <AccountSectionSkeleton section={activeSection} />
+        </div>
       ) : account ? (
         /* Keyed remount on section switch, no transition: a settings tab is
            switched many times a session, and a rise on every switch read as
@@ -444,7 +482,7 @@ export function AccountHubContent({
             </BillingAccountProvider>
           ) : null}
 
-          {activeSection === 'members' && sectionVisible.members ? (
+          {activeSection === 'members' && sectionVisible.members && part !== 'workspaces' ? (
             selectedAccessMemberId ? (
               <MemberAccessPanel
                 key={selectedAccessMemberId}
@@ -473,7 +511,9 @@ export function AccountHubContent({
                 />
               ) : null}
               {workspaceId && account.project_count <= 1 ? (
-                <div className="mb-8">
+                // `empty:hidden`: with no request the wrapper keeps no margin, so the
+                // toolbar sits where Groups and Roles put theirs.
+                <div className="mb-8 empty:hidden">
                   <WorkspaceAccessRequests
                     workspaceId={workspaceId}
                     canManage={canInviteMember}
@@ -514,21 +554,41 @@ export function AccountHubContent({
           {/* A legacy account that still holds several workspaces
               (split_pending): access is granted per workspace until the split
               runs, so its per-workspace grants stay under the one roster. */}
-          {activeSection === 'members' && sectionVisible.members && !selectedAccessMemberId && account.project_count > 1 ? (
-            <div className="mt-10">
+          {activeSection === 'members' &&
+          sectionVisible.members &&
+          !selectedAccessMemberId &&
+          (part === 'workspaces'
+            ? // The rail's rule for the Workspaces row (an account that names no workspace), so the page is never empty.
+              account.workspace_id === null || account.project_count > 1
+            : !split && account.project_count > 1) ? (
+            // The settings page gives the picker a page of its
+            // own (Workspaces): the page header names it, so the picker draws none.
+            <div className={part === 'workspaces' ? undefined : 'mt-10'}>
               <WorkspaceAccessSection
                 accountId={account.account_id}
                 selectedProjectId={selectedAccessProjectId}
-                onSelectProject={(id) => navigate('members', { project: id })}
+                onSelectProject={(id) =>
+                  // The Workspaces page owns the open workspace: a row and its Back stay on it.
+                  // The hub reads the selection from its own param (`accountProject`,
+                  // `useHubSearchParams`), so the href writes that one.
+                  part === 'workspaces' && workspaceId
+                    ? router.push(settingsSectionHref(workspaceId, WORKSPACES_SECTION, id ? { accountProject: id } : undefined))
+                    : navigate('members', { project: id })
+                }
                 rbacEnabled={rbacEnabled}
                 canManageRoles={canManageRoles}
+                heading={part !== 'workspaces'}
               />
             </div>
           ) : null}
 
           {activeSection === 'groups' && sectionVisible.groups ? (
             entitlementsLoading ? (
-              <ListRowsSkeleton />
+              <MemberTableSkeleton
+                rows={3}
+                emailHeader={tI18nComplete.raw('text1044a4c056d0')}
+                roleHeader={tI18nComplete.raw('text04e2a9728af7')}
+              />
             ) : (
               <GroupsTab
                 accountId={account.account_id}
@@ -551,7 +611,13 @@ export function AccountHubContent({
 
           {activeSection === 'roles' && sectionVisible.roles ? (
             entitlementsLoading ? (
-              <ListRowsSkeleton />
+              <MemberTableSkeleton
+                rows={4}
+                grid={ROLE_GRID}
+                nameHeader={tI18nComplete.raw('text14736a2eb9f4')}
+                emailHeader={tI18nComplete.raw('text526e0087cc3f')}
+                roleHeader={tI18nComplete.raw('textbaaddf70fb5d')}
+              />
             ) : (
               <RolesTab
                 accountId={account.account_id}
@@ -603,10 +669,14 @@ export function AccountHubContent({
               and bot keys need `token.create`, which the list reports
               (`can_manage_principals`). A person's personal keys (bound to no
               workspace) stay in Preferences › Personal keys. */}
-          {activeSection === 'tokens' && sectionVisible.tokens ? (
+          {activeSection === 'tokens' && sectionVisible.tokens && part === 'oauth' ? (
+            // OAuth apps as a tab of Keys and secrets: the page header names them.
+            canCreateToken === true ? <OAuthAppsCard accountId={account.account_id} canManage heading={false} /> : null
+          ) : null}
+          {activeSection === 'tokens' && sectionVisible.tokens && part !== 'oauth' ? (
             <div className="space-y-10">
               <WorkspaceKeysSection workspaceId={workspaceId ?? account.account_id} accountId={account.account_id} heading={false} />
-              {canCreateToken === true ? (
+              {canCreateToken === true && !split ? (
                 // OAuth apps — "Sign in with Kortix" clients. A client secret
                 // is a credential the workspace issues to a machine, so it
                 // sits with the keys, under the same `token.*` permissions.
@@ -766,7 +836,7 @@ function GitHubConnectionCard({
       />
 
       {installationsQuery.isLoading ? (
-        <Skeleton className="h-15 w-full rounded-xl" />
+        <KeylineListSkeleton rows={1} leading rowClassName="min-h-15" />
       ) : installationsQuery.isError ? (
         <BannerAlert variant="warning" ><BannerAlertMedia><Github /></BannerAlertMedia><BannerAlertTitle>{tI18nComplete.raw('textd3a118da5b46')}</BannerAlertTitle><BannerAlertDescription>
           {(installationsQuery.error as Error).message}
@@ -1272,54 +1342,41 @@ function MembersCard({
         />
       ) : null}
 
-      {isLoading ? (
-        <div className="space-y-1">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-xl" />
-          ))}
-        </div>
+      {!isError ? (
+        // The toolbar: search, a role filter, and Invite pushed right. Search
+        // filters invites and members alike. Drawn while the list loads too,
+        // inert, so the table paints under a toolbar that does not move.
+        <PeopleToolbar
+          search={search}
+          onSearchChange={setSearch}
+          placeholder={tI18nComplete.raw('text6497fc6f8400')}
+          searchDisabled={isLoading}
+          filter={
+            <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as MemberFilter)} disabled={isLoading}>
+                <SelectTrigger className="w-auto shrink-0" aria-label={tI18nComplete.raw('text14736a2eb9f4')}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="start">
+                  {MEMBER_FILTERS.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {filterLabel[value]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
+            action={
+              canInvite ? (
+                <PeopleToolbarAction label={tI18nComplete.raw('text1fd9ae1607aa')} onClick={onInvite} />
+              ) : undefined
+            }
+          />
       ) : null}
+
+      {isLoading ? <MemberTableSkeleton rows={4} /> : null}
 
       {!isLoading && !isError ? (
         <>
-          {/* The toolbar: search, a role filter, and Invite pushed right.
-              Search filters invites and members alike. */}
-          <div className="flex items-center gap-2">
-            {/* One height across the row: search, role filter and Invite are all h-9. */}
-            <InputGroupSearch className="w-full max-w-90">
-              <InputGroupSearchIcon className="left-2.5">
-                <Search className="size-4" />
-              </InputGroupSearchIcon>
-              <InputGroupSearchInput
-                className="pl-8 text-sm"
-                placeholder={tI18nComplete.raw('text6497fc6f8400')}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {search ? <InputGroupSearchClear onClick={() => setSearch('')} /> : null}
-            </InputGroupSearch>
-            <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as MemberFilter)}>
-              <SelectTrigger className="w-auto shrink-0" aria-label={tI18nComplete.raw('text14736a2eb9f4')}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="start">
-                {MEMBER_FILTERS.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {filterLabel[value]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <div className="ml-auto flex shrink-0 items-center gap-3">
-            {canInvite ? (
-              <Button variant="secondary" className="shrink-0 gap-1.5" onClick={onInvite}>
-                <Plus className="size-3.5" />
-                {tI18nComplete.raw('text1fd9ae1607aa')}
-              </Button>
-            ) : null}
-            </div>
-          </div>
-
           {/* Bulk actions: the shared selection bar, pinned to the bottom. */}
           {selecting && canBulk ? (
             <AccountHubSelectionBar
@@ -1795,4 +1852,54 @@ function PendingInvitesSection({
       />
     </>
   );
+}
+
+/**
+ * The frame of a section while its account loads, the shape the loaded
+ * section draws: the count row over the keyline card (API keys, OAuth apps),
+ * the People toolbar over its table (Members, Groups, Roles), else the
+ * generic list or form frame.
+ */
+function AccountSectionSkeleton({ section }: { section: AccountSection }) {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  if (section === 'tokens') {
+    return (
+      <section className="mx-auto w-full max-w-2xl space-y-3">
+        <SettingsSubsectionHeader
+          title={<CountSkeleton />}
+          action={<Skeleton className="h-[29px] w-24 rounded-lg py-0" />}
+        />
+        <KeylineListSkeleton rows={1} rowClassName="min-h-14 py-0" trailing={false} />
+      </section>
+    );
+  }
+  if (section === 'members' || section === 'groups' || section === 'roles') {
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-[29px] w-full max-w-90 rounded-lg py-0" />
+          <Skeleton className="ml-auto h-[29px] w-20 shrink-0 rounded-lg py-0" />
+        </div>
+        {/* Each table's own column titles (`GroupsTab`, `RolesTable`); Members uses the defaults. */}
+        {section === 'roles' ? (
+          <MemberTableSkeleton
+            rows={4}
+            grid={ROLE_GRID}
+            nameHeader={tI18nComplete.raw('text14736a2eb9f4')}
+            emailHeader={tI18nComplete.raw('text526e0087cc3f')}
+            roleHeader={tI18nComplete.raw('textbaaddf70fb5d')}
+          />
+        ) : section === 'groups' ? (
+          <MemberTableSkeleton
+            rows={3}
+            emailHeader={tI18nComplete.raw('text1044a4c056d0')}
+            roleHeader={tI18nComplete.raw('text04e2a9728af7')}
+          />
+        ) : (
+          <MemberTableSkeleton rows={4} />
+        )}
+      </div>
+    );
+  }
+  return paneWidth(section) === 'list' ? <ListRowsSkeleton /> : <AccountPaneSkeleton />;
 }

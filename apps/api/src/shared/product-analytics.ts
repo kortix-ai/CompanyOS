@@ -174,6 +174,7 @@ export type ProductEvent =
   /**
    * A plan ended. `store`, `previous_tier`, `amount_usd`. `signup_trial`: it began as the signup trial.
    * `paid`: it ever took a payment (false = a trial that ended unpaid, not churn).
+   * `reason: 'account_closed'`: the plan ended because its account was deleted.
    */
   | 'subscription_cancelled'
   /** A one-off credit purchase was paid. `amount_usd`, `store`. */

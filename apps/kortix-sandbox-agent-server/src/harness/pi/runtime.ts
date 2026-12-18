@@ -976,7 +976,7 @@ export class PiRuntime {
             ),
             { reserveMessageId: () => this.adapter!.reserveMessageId(), turnId: () => this.turnParent },
           ),
-          () => this.cfg.piNoProgressMs,
+          () => this.cfg.piModelSilenceMs,
           {
             callStarted: () => {
               this.modelCallsInFlight += 1
@@ -1961,6 +1961,7 @@ export class PiRuntime {
       if (event.message.stopReason === 'error' && this.active?.stopRequested) event.message.stopReason = 'aborted'
       this.turnAssistant = event.message
       if (event.message.stopReason !== 'error' && event.message.stopReason !== 'length') this.recoveryTried = false
+      if (event.message.stopReason !== 'error') this.turnRetry?.succeeded()
     }
     if (event.type === 'tool_execution_start') this.runningTools += 1
     if (event.type === 'tool_execution_end') this.runningTools = Math.max(0, this.runningTools - 1)
@@ -2728,7 +2729,7 @@ export class PiRuntime {
           ),
           { reserveMessageId: () => adapter.reserveMessageId(), turnId: () => messageId, threadId: child.id },
         ),
-        () => this.cfg.piNoProgressMs,
+        () => this.cfg.piModelSilenceMs,
       ),
       toolExecution: 'sequential',
       initialState: {

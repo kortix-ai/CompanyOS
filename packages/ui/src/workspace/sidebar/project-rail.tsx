@@ -1,14 +1,14 @@
 'use client';
 
 import { useFeatureFlag } from '@kortix/sdk/react';
-import { CardsThreeIcon, CirclesThreePlusIcon, DotsThreeIcon, GitPullRequestIcon, MagnifyingGlassIcon, PushPinSlashIcon } from '@phosphor-icons/react';
+import { CardsThreeIcon, CirclesThreePlusIcon, DotsThreeIcon, GearSixIcon, GitPullRequestIcon, MagnifyingGlassIcon, PushPinSlashIcon } from '@phosphor-icons/react';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { SidebarGlyph as PanelLeft } from '../../icons/sidebar-toggle';
 import { Home } from '../../internal/icons/home';
 import { useReviewNeedsYouCount } from '../../internal/hooks/use-review-session-summary';
-import { CustomizeGlyph, useCapabilityAccess } from '../../internal/layout/project-settings-nav';
+import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
 import { adminPath, uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
@@ -26,6 +26,7 @@ import { ProjectNavItems } from './project-nav-items';
 import { isRailPanelPage, type RailPanelPage } from './rail-page-panel';
 import { PinnedRailItem, useRailPins, type PinnablePage } from './rail-pins';
 import { AgentIcon } from '../../icons';
+import { settingsSectionHref } from '../admin/simple-settings';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 const modSymbol = isMac ? '⌘' : 'Ctrl';
@@ -106,7 +107,8 @@ export function ProjectRail({
   const botHref = botOn ? (uiRoutes().bots?.(projectId) ?? null) : null;
   const agentsHref = botHref ?? (settled && access.tabs.includes('agent') ? adminPath(projectId, 'agents') : null);
   const onAgents = botHref ? under(pathname, botHref) : under(pathname, agentsHref);
-  const customizeHref = settled && access.tabs.length > 0 ? adminPath(projectId) : null;
+  // One settings page: the gear opens it on General, for everyone (Personal is theirs).
+  const settingsHref = settingsSectionHref(projectId, 'general');
   const artifactsHref = useArtifactsRowVisible(projectId) ? uiRoutes().artifacts(projectId) : null;
   const reviewPage = reviewHref(projectId);
   const reviewLink = reviewPage && settled && access.tabs.includes('review') ? reviewPage : null;
@@ -158,16 +160,14 @@ export function ProjectRail({
       <div className="mt-auto flex flex-col items-center gap-1">
         {/* The help menu brings its own trigger: sized here to match the rail. */}
         {help ? <div className="[&_button]:size-8 [&_button]:rounded-lg [&_svg]:size-4.5!">{help}</div> : null}
-        {customizeHref ? (
-          <RailButton
-            label={t('customize')}
-            href={customizeHref}
-            current={settingsOpen && !onAgents}
-            {...hoverShows('customize')}
-          >
-            <CustomizeGlyph />
-          </RailButton>
-        ) : null}
+        <RailButton
+          label={t('settings')}
+          href={settingsHref}
+          current={settingsOpen && !onAgents}
+          {...hoverShows('customize')}
+        >
+          <GearSixIcon />
+        </RailButton>
         <RailButton
           label={
             <span className="flex items-center gap-1.5">

@@ -204,7 +204,7 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
           }
         >
           {statusQuery.isLoading ? (
-            <Skeleton className="h-5 w-9 shrink-0 rounded-full" />
+            <Skeleton className="h-5 w-9 shrink-0 rounded-full py-0" />
           ) : (
             <>
               {flipMutation.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
@@ -289,13 +289,13 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
               : Array.from({ length: SKELETON_ROWS }, (_, index) => (
                   <li key={index} className={ROW}>
                     <span className={LEADING}>
-                      <Skeleton className="size-4 rounded-full" />
+                      <Skeleton className="size-4 rounded-full py-0" />
                     </span>
                     <div className="min-w-0 flex-1 space-y-1.5">
-                      <Skeleton className="h-3.5 w-40" />
-                      <Skeleton className="h-3 w-64 max-w-full" />
+                      <Skeleton className="h-3.5 w-40 py-0" />
+                      <Skeleton className="h-3 w-64 max-w-full py-0" />
                     </div>
-                    <Skeleton className="h-3 w-16 shrink-0" />
+                    <Skeleton className="h-3 w-16 shrink-0 py-0" />
                   </li>
                 ))}
           </ul>

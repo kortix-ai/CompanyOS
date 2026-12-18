@@ -359,7 +359,6 @@
     "./internal/session-types/index": "./src/internal/session-types/index.ts",
     "./internal/session-types/types": "./src/internal/session-types/types.ts",
     "./internal/stores/account-panel-store": "./src/internal/stores/account-panel-store.ts",
-    "./internal/stores/apps-modal-store": "./src/internal/stores/apps-modal-store.ts",
     "./internal/stores/billing-account-context": "./src/internal/stores/billing-account-context.tsx",
     "./internal/stores/browser-recents-store": "./src/internal/stores/browser-recents-store.ts",
     "./internal/stores/chat-send-store": "./src/internal/stores/chat-send-store.ts",
@@ -543,7 +542,10 @@
     "./wallpaper-shaders": "./src/primitives/wallpaper-shaders.tsx",
     "./workspace": "./src/workspace/index.ts",
     "./workspace/admin/project-admin-dashboard": "./src/workspace/admin/project-admin-dashboard.tsx",
+    "./workspace/admin/simple-settings": "./src/workspace/admin/simple-settings.ts",
     "./workspace/admin/workspace-settings-rail": "./src/workspace/admin/workspace-settings-rail.tsx",
+    "./workspace/bots/agent-section-page": "./src/workspace/bots/agent-section-page.tsx",
+    "./workspace/bots/agent-sections": "./src/workspace/bots/agent-sections.ts",
     "./workspace/bots/bots-home-skeleton": "./src/workspace/bots/bots-home-skeleton.tsx",
     "./workspace/bots/bots-page": "./src/workspace/bots/bots-page.tsx",
     "./workspace/home/access-requests-bell": "./src/workspace/home/access-requests-bell.tsx",
@@ -1942,10 +1944,6 @@
         "types": "./dist/internal/stores/account-panel-store.d.ts",
         "import": "./dist/internal/stores/account-panel-store.js"
       },
-      "./internal/stores/apps-modal-store": {
-        "types": "./dist/internal/stores/apps-modal-store.d.ts",
-        "import": "./dist/internal/stores/apps-modal-store.js"
-      },
       "./internal/stores/billing-account-context": {
         "types": "./dist/internal/stores/billing-account-context.d.ts",
         "import": "./dist/internal/stores/billing-account-context.js"
@@ -2660,9 +2658,21 @@
         "types": "./dist/workspace/admin/project-admin-dashboard.d.ts",
         "import": "./dist/workspace/admin/project-admin-dashboard.js"
       },
+      "./workspace/admin/simple-settings": {
+        "types": "./dist/workspace/admin/simple-settings.d.ts",
+        "import": "./dist/workspace/admin/simple-settings.js"
+      },
       "./workspace/admin/workspace-settings-rail": {
         "types": "./dist/workspace/admin/workspace-settings-rail.d.ts",
         "import": "./dist/workspace/admin/workspace-settings-rail.js"
+      },
+      "./workspace/bots/agent-section-page": {
+        "types": "./dist/workspace/bots/agent-section-page.d.ts",
+        "import": "./dist/workspace/bots/agent-section-page.js"
+      },
+      "./workspace/bots/agent-sections": {
+        "types": "./dist/workspace/bots/agent-sections.d.ts",
+        "import": "./dist/workspace/bots/agent-sections.js"
       },
       "./workspace/bots/bots-home-skeleton": {
         "types": "./dist/workspace/bots/bots-home-skeleton.d.ts",

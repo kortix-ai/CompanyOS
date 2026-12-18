@@ -32,12 +32,16 @@ import {
   type RailPlace,
 } from './place';
 
-/** The panel's title: the agent's mark and name, or Customize. */
+/** The panel's title: the agent's mark and name, or Settings. */
 export function PlaceTitle({ projectId, place }: { projectId: string; place: RailPlace }) {
   const t = useTranslations('sidebar');
   const config = useProjectConfig(projectId);
   if (place.kind === 'project') {
-    return <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">{t('customize')}</span>;
+    return (
+      <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">
+        {t('settings')}
+      </span>
+    );
   }
   const mine = isMyKortixAgentName(place.name);
   const agent = config?.agents.find((a) => a.name === place.name);

@@ -1,10 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
-
 import { SessionDrivesWatch } from '../../files/drives/session-drives-chip';
 import type { SessionScopeCommit } from '../scope/session-scope-model';
-import { useProjectSession } from '@kortix/sdk/react';
 import { useUiHostConfig } from '../../providers/ui-provider';
 
 import { ProviderPoolDraftBoundary } from './provider-pool-draft-context';
@@ -72,15 +69,6 @@ export function SessionOverridesComposer({
   filesSlot,
 }: SessionOverridesComposerProps) {
   const { sessionOverridesEnabled } = useUiHostConfig();
-  const sessionRow = useProjectSession(projectId, sessionId, { enabled: Boolean(sessionId) && sessionOverridesEnabled });
-
-  const sandbox = useMemo(
-    () => ({
-      slug: (sessionRow.data?.metadata?.sandbox_slug as string | undefined) ?? null,
-      provider: sessionRow.data?.sandbox_provider ?? null,
-    }),
-    [sessionRow.data?.metadata, sessionRow.data?.sandbox_provider],
-  );
 
   if (!sessionOverridesEnabled) return null;
   return (
@@ -96,7 +84,6 @@ export function SessionOverridesComposer({
         onCommittedDraft={onCommittedDraft}
         providerSecretPools={providerSecretPools}
         onProviderSecretPoolsChange={onProviderSecretPoolsChange}
-        sandbox={sandbox}
         sandboxSlot={sandboxSlot}
         filesSlot={filesSlot}
       />

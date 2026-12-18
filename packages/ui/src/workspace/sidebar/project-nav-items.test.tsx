@@ -157,7 +157,7 @@ async function mountNav(nav: React.ReactNode = <ProjectNavItems projectId="p1" r
   return host;
 }
 
-/** The `sidebar_rail` panel of the Apps or the Artifacts page: its row links. */
+/** The `sidebar_rail` panel of the Apps, the Artifacts or the Agents page: its row links. */
 async function mountRailPanel(page: 'apps' | 'artifacts' | 'bots' = 'apps') {
   const host = document.createElement('div');
   document.body.appendChild(host);
@@ -372,7 +372,6 @@ test('kortix_v2_ux off: no Bots row and no spinner', async () => {
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });
 
-
 test('kortix_v2_ux on, an Agent open: the sidebar Agents and the rail Agents panel list Agents only, no session list', async () => {
   botFlag = true;
   const access = { use: true, configure: true, share: true };
@@ -383,8 +382,7 @@ test('kortix_v2_ux on, an Agent open: the sidebar Agents and the rail Agents pan
   ];
   window.history.replaceState(null, '', '/workspaces/p1/bot/scout');
   const sidebar = await mountNav(<ProjectBotsNavItem projectId="p1" />);
-  const sidebarLinks = panelLinks(sidebar);
-  expect(sidebarLinks).toEqual(['/workspaces/p1/bot', '/workspaces/p1/bot', '/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout', '/workspaces/p1/bot/ledger']);
+  expect(panelLinks(sidebar)).toEqual(['/workspaces/p1/bot', '/workspaces/p1/bot', '/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout', '/workspaces/p1/bot/ledger']);
   expect(sidebar.querySelector('a[href="/workspaces/p1/bot/scout"]')?.getAttribute('aria-current')).toBe('page');
   const plain = root;
   root = undefined;

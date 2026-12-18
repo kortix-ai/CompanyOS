@@ -914,6 +914,12 @@ function RailedProjectSidebar({
               // `min-h-8`: the row is as tall as the rail's mark whatever it holds.
               'flex min-h-8 w-full items-center gap-1 px-2',
               !peek && 'kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar',
+              // Settings: the row has no title (its search leads the panel), so on the
+              // web it would be an empty band above Back. The desktop shell keeps it:
+              // there it is the titlebar band under the window controls.
+              showingSettings &&
+                !agentRail &&
+                '[html:not([data-desktop-platform=macos]):not([data-desktop-titlebar=overlay])_&]:hidden',
             )}
           >
             {agentRail ? (

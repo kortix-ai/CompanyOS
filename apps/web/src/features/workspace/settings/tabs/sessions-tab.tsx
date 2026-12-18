@@ -173,7 +173,6 @@ export function SessionsTabView({
           // called Notifications now, and a section repeating the pane's name
           // says nothing. Sounds is the other kind.
           title={copy.notifications}
-          description={copy.notificationsDescription}
           // The test sits on the section's own line, beside what it tests,
           // not as a loose button under the cards.
           action={
@@ -253,7 +252,6 @@ export function SessionsTabView({
       <section className="space-y-3">
         <SettingsSubsectionHeader
           title={copy.notificationTypes}
-          description={copy.notificationTypesDescription}
         />
         {notificationKindsState === 'error' ? (
           <ErrorState
@@ -322,7 +320,7 @@ export function SessionsTabView({
 
       {/* Sounds */}
       <section className="space-y-3">
-        <SettingsSubsectionHeader title={copy.sounds} description={copy.soundsDescription} />
+        <SettingsSubsectionHeader title={copy.sounds} />
         <RadioGroup
           value={soundPack}
           onValueChange={(value) => onSoundPackChange(value as SoundPack)}

@@ -175,13 +175,6 @@ describe('SessionsTabView', () => {
     expect(html({ notificationPermission: 'denied' })).toContain('Blocked by browser');
   });
 
-  test('the record description says the Inbox lists everything and email is opt-in', () => {
-    const out = html();
-    expect(out).toContain('The Inbox lists every notification, whatever these choices are.');
-    expect(out).toContain('Email is off for most kinds until you turn it on.');
-    expect(out).not.toContain('Notification Center');
-  });
-
   test('notification types: one Push switch per kind, and Email for every kind but permission', () => {
     const out = html();
     expect(switchCount(out)).toBe(1 + 12 + 11);

@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 2117,
+  "count": 2118,
   "aliases": 844,
   "routes": [
     {
@@ -66,6 +66,10 @@
     {
       "method": "POST",
       "path": "/internal/gateway/claude-refused"
+    },
+    {
+      "method": "POST",
+      "path": "/internal/gateway/codex-model-refused"
     },
     {
       "method": "POST",

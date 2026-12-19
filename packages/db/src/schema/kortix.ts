@@ -1386,7 +1386,9 @@ export const accountSecretResources = kortixSchema.table('account_secret_resourc
    *  provider refused it) or `unknown` (no clean answer). NULL: never checked.
    *  A Claude login: `invalid` when Anthropic forbade it (403) on a model call;
    *  the gateway skips it for 15 min after `verified_at`, and the next answer
-   *  Anthropic gives on it clears all three columns. */
+   *  Anthropic gives on it clears all three columns. A ChatGPT login:
+   *  `model_refused` when OpenAI does not run the requested model on it; it
+   *  ranks last for 15 min after `verified_at` and clears the same way. */
   verifyStatus: varchar('verify_status', { length: 16 }),
   verifiedAt: timestamp('verified_at', { withTimezone: true }),
   /** The provider's words for `invalid`, or why the check had no answer. */
@@ -10270,6 +10272,27 @@ export const drives = kortixSchema.table('drives', {
     .where(sql`${table.kind} = 'project'`),
   check('drives_kind', sql`${table.kind} in ('personal', 'agent', 'company', 'project')`),
 ]);
+
+/**
+ * A move or a delete in progress on Drive paths (AD98, `drives/path-leases.ts`).
+ * While a row is live, a share on one of its paths, or a move or a delete that
+ * overlaps them, answers 409 `folder_busy`. The holder renews `expires_at`
+ * while storage works and deletes the row when it is done; a row past
+ * `expires_at` (its process stopped) holds nothing.
+ */
+export const drivePathLeases = kortixSchema.table(
+  'drive_path_leases',
+  {
+    leaseId: uuid('lease_id').defaultRandom().primaryKey(),
+    driveId: uuid('drive_id')
+      .notNull()
+      .references(() => drives.driveId, { onDelete: 'cascade' }),
+    paths: text('paths').array().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_drive_path_leases_drive').on(table.driveId)],
+).enableRLS();
 
 /**
  * A project admin opened a folder in another person's own folder

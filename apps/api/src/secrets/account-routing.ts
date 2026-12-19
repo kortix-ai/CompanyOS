@@ -12,6 +12,9 @@
  * every response's headers): the fullest window that has not reset yet. An account with no
  * usage on record counts as empty. An exhausted account still goes last rather than nowhere:
  * the stored usage can be stale, and the provider is the one that refuses.
+ *
+ * An account that just refused the model (`refusedModel`) goes last too. It reports no usage,
+ * so by headroom alone it looked like the emptiest account and took every new session.
  */
 import { isBlockingWindow, type SubscriptionUsage } from '@kortix/llm-gateway';
 
@@ -90,6 +93,22 @@ export function accountHold(
   return held ? { kind: 'limit', untilMs } : null;
 }
 
+/**
+ * `account_secret_resources.verify_status` of a ChatGPT account OpenAI answered "model is not
+ * supported" for: its plan ended, or never had that model. Not `invalid`: the login works, and
+ * a Free plan still runs other models, so the account stays connected and only ranks last.
+ */
+export const MODEL_REFUSED = 'model_refused';
+
+/** How long an account that refused a model ranks last before it is tried first again. */
+export const MODEL_REFUSED_HOLD_SECONDS = 15 * 60;
+
+/** Did the provider refuse a model on this account within the hold? */
+export function refusedModel(account: { verifyStatus?: string | null; verifiedAt?: Date | null }, now = Date.now()): boolean {
+  return account.verifyStatus === MODEL_REFUSED && Boolean(account.verifiedAt)
+    && now - account.verifiedAt!.getTime() < MODEL_REFUSED_HOLD_SECONDS * 1000;
+}
+
 export interface RoutedAccounts<T> {
   /** The accounts to try, in order. */
   ordered: T[];
@@ -102,13 +121,16 @@ export interface RoutedAccounts<T> {
  * session used last. Ties keep the caller's order (the session's selection order, or oldest
  * first for shared accounts), so the result is stable.
  */
-export function routeAccounts<T extends { secretId: string; usage?: unknown }>(
+export function routeAccounts<T extends { secretId: string; usage?: unknown; verifyStatus?: string | null; verifiedAt?: Date | null }>(
   ready: readonly T[],
   pinned: string | undefined,
   now = Date.now(),
 ): RoutedAccounts<T> {
   if (ready.length === 0) return { ordered: [], pin: undefined };
-  const scored = ready.map((account, index) => ({ account, index, ...headroom(account.usage, now) }));
+  const scored = ready.map((account, index) => {
+    const room = headroom(account.usage, now);
+    return { account, index, usedPercent: room.usedPercent, exhausted: room.exhausted || refusedModel(account, now) };
+  });
   const byHeadroom = [...scored].sort((a, b) =>
     Number(a.exhausted) - Number(b.exhausted) || a.usedPercent - b.usedPercent || a.index - b.index);
   const best = byHeadroom[0]!;

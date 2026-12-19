@@ -90,6 +90,7 @@
     "reconnectDescription": "请重新登录 ChatGPT。账户的名称、访问权限和会话选择保持不变。",
     "needsReconnection": "需要重新连接",
     "refusedByAnthropic": "被 Anthropic 拒绝",
+    "refusedByOpenAi": "被 OpenAI 拒绝",
     "accountLabelPlaceholder": "例如：我的 ChatGPT 账户",
     "chooseProvider": "请选择提供商。",
     "saved": "密钥已保存",
@@ -112,6 +113,7 @@
     "keyVerified": "已验证：{provider} 接受了此密钥",
     "keyInvalid": "{provider} 拒绝了此密钥：{message}",
     "loginForbidden": "Anthropic 拒绝了此账户：{message} 每次被拒绝后，Kortix 会跳过它 15 分钟。",
+    "loginModelRefused": "OpenAI 拒绝了此账户使用某个模型：{message} 请检查其 ChatGPT 套餐是否有效。Kortix 会优先使用其他账户。",
     "keyUnchecked": "未验证：{message}",
     "checkKey": "重新检查",
     "savedVerified": "密钥已保存并验证",
@@ -7475,6 +7477,7 @@
       "line221JsxTextDownloadSymbol": "下载标志符号",
       "line239JsxTextDownloadWordmark": "下载文字标志",
       "line259JsxTextDesignSystem": "设计系统",
+      "mainNavLabel": "主导航",
       "line301JsxTextRequestDemo": "申请演示",
       "line312JsxTextGetStarted": "开始使用",
       "line322JsxAttrAriaLabelOpenMenu": "打开菜单",
@@ -24316,7 +24319,7 @@
     "followsRepository": "跟随仓库访问权限",
     "givenByKortix": "由 Kortix 授予",
     "projectFolderNotGrantable": "此文件夹跟随仓库访问权限：可以读取工作区仓库的人可以打开它，可以推送到仓库的人可以编辑它。无法在此共享。",
-    "audienceRepositoryDescription": "可以读取仓库的人可以打开它。在你添加智能体之前，没有智能体会获得它。",
+    "audienceRepositoryDescription": "工作区角色可读取文件的人员和智能体可以打开它。以“可编辑”添加智能体，即可让它修改此文件夹。",
     "resultRepository": "可以读取工作区仓库的人可以打开此文件夹。",
     "audienceDerivedDescription": "由 Kortix 决定谁可以打开它。在你添加智能体之前，没有智能体会获得它。",
     "resultDerived": "由 Kortix 决定谁可以打开此文件夹。",
@@ -24481,7 +24484,8 @@
       "config_tree_folder_needs_file": "工作区设置中的文件夹在包含文件后才会显示。请在其中保存一个文件。",
       "config_tree_block_upload": "工作区设置中的文件需整体保存。请打开并保存，而不是上传。",
       "general_access_not_stored": "此工作区尚未保存常规访问权限。请让工作区所有者关闭再重新开启路径访问。",
-      "general_role_top_folder_only": "角色的访问权限只能在 /Config 或 /Config 下一级的文件或文件夹上设置。"
+      "general_role_top_folder_only": "角色的访问权限只能在 /Config 或 /Config 下一级的文件或文件夹上设置。",
+      "folder_busy": "此文件夹正在移动或删除。请稍后重试。"
     },
     "suggestion": {
       "sent": "已作为建议发送",
@@ -26708,7 +26712,7 @@
       "denied": "未保存。没有编辑权限"
     },
     "storageFullTitle": "文件空间已满",
-    "storageFullHint": "此项目的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullHint": "此工作区的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
     "storageFullAccountHint": "你账户的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
     "storageFullHintNoNumbers": "在文件中释放空间后，此标签页中的更改会自动保存。",
     "storageCapacityTitle": "Kortix 存储空间已达上限",

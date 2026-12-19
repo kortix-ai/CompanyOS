@@ -90,6 +90,7 @@
     "reconnectDescription": "Поново се пријавите у ChatGPT. Налог задржава назив, приступ и изборе у сесијама.",
     "needsReconnection": "Потребно поновно повезивање",
     "refusedByAnthropic": "Odbio Anthropic",
+    "refusedByOpenAi": "Odbio OpenAI",
     "accountLabelPlaceholder": "нпр. Мој ChatGPT налог",
     "chooseProvider": "Изаберите провајдера.",
     "saved": "Тајна је сачувана",
@@ -112,6 +113,7 @@
     "keyVerified": "Provereno: {provider} je prihvatio ovaj ključ",
     "keyInvalid": "{provider} je odbio ovaj ključ: {message}",
     "loginForbidden": "Anthropic je odbio ovaj nalog: {message} Kortix ga preskače 15 minuta posle svakog odbijanja.",
+    "loginModelRefused": "OpenAI je odbio model na ovom nalogu: {message} Proverite da li je njegov ChatGPT plan aktivan. Kortix prvo koristi ostale naloge.",
     "keyUnchecked": "Nije provereno: {message}",
     "checkKey": "Proveri ponovo",
     "savedVerified": "Ključ je sačuvan i proveren",
@@ -7475,6 +7477,7 @@
       "line221JsxTextDownloadSymbol": " Симбол за преузимање",
       "line239JsxTextDownloadWordmark": "Преузми лого",
       "line259JsxTextDesignSystem": "Систем дизајна",
+      "mainNavLabel": "Главна навигација",
       "line301JsxTextRequestDemo": "Затражите демо",
       "line312JsxTextGetStarted": "Започните",
       "line322JsxAttrAriaLabelOpenMenu": "Отворите мени",
@@ -24316,7 +24319,7 @@
     "followsRepository": "Прати приступ репозиторијуму",
     "givenByKortix": "Додељује Kortix",
     "projectFolderNotGrantable": "Ова фасцикла прати приступ репозиторијуму: ко сме да чита репозиторијум радног простора отвара је, а ко сме да у њега шаље измене уређује је. Овде не може да се дели.",
-    "audienceRepositoryDescription": "Ко сме да чита репозиторијум отвара је. Ниједан агент је не добија док не додаш једног.",
+    "audienceRepositoryDescription": "Отварају је људи и агенти чија улога у радном простору сме да чита датотеке. Додај агента са „Може да уређује“ да би могао да мења ову фасциклу.",
     "resultRepository": "Ко сме да чита репозиторијум радног простора може да отвори ову фасциклу.",
     "audienceDerivedDescription": "Kortix одлучује ко је отвара. Ниједан агент је не добија док не додаш једног.",
     "resultDerived": "Kortix одлучује ко може да отвори ову фасциклу.",
@@ -24481,7 +24484,8 @@
       "config_tree_folder_needs_file": "Фасцикла подешавања радног простора се појављује када садржи датотеку. Сачувајте датотеку у њој.",
       "config_tree_block_upload": "Датотека подешавања радног простора се чува цела. Отворите је и сачувајте уместо отпремања.",
       "general_access_not_stored": "Овај радни простор још не чува општи приступ. Замолите власника радног простора да искључи и поново укључи приступ по путањи.",
-      "general_role_top_folder_only": "Приступ улоге се подешава само на /Config или на датотеци или фасцикли директно у /Config."
+      "general_role_top_folder_only": "Приступ улоге се подешава само на /Config или на датотеци или фасцикли директно у /Config.",
+      "folder_busy": "Ова фасцикла се управо премешта или брише. Покушајте поново за тренутак."
     },
     "suggestion": {
       "sent": "Послато као предлог",
@@ -26708,7 +26712,7 @@
       "denied": "Није сачувано. Нема права измене"
     },
     "storageFullTitle": "Датотеке су пуне",
-    "storageFullHint": "Датотеке овог пројекта заузимају {used} од {limit}. Ослободи простор и измене у овој картици ће се саме сачувати.",
+    "storageFullHint": "Датотеке овог радног простора заузимају {used} од {limit}. Ослободи простор и измене у овој картици ће се саме сачувати.",
     "storageFullAccountHint": "Датотеке твог налога заузимају {used} од {limit}. Ослободи простор и измене у овој картици ће се саме сачувати.",
     "storageFullHintNoNumbers": "Ослободи простор у Датотекама и измене у овој картици ће се саме сачувати.",
     "storageCapacityTitle": "Kortix складиште је попуњено",
@@ -29212,7 +29216,7 @@
     "reconnectClaude": "Ponovo poveži Claude"
   },
   "googleAiUltra": {
-    "title": "Google AI Ultra plan",
+    "title": "Google AI Ultra pretplata",
     "description": "Pokreći Gemini modele na svom ličnom Google AI Ultra planu umesto Gemini API ključa. Samo ti možeš da koristiš ovu vezu.",
     "signIn": "Prijavi se preko Google-a",
     "cancel": "Otkaži",

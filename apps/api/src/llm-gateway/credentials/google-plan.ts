@@ -99,7 +99,7 @@ export async function completeGooglePlanSignIn(
   const [verifier = '', state = ''] = handle.split('.');
   const read = readGooglePlanCallback(callback, state);
   if ('error' in read) return { status: 'failed', error: read.error };
-  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' }); // crypto-compat: Google's DPoP token endpoint accepts ES256 (P-256) proofs only
   // Google binds the code to its proof: the jti is the code's SHA-256. A random
   // jti is refused, and the refusal uses up the single-use code.
   // Google unreachable (DNS, reset, timeout) is a failed sign-in to retry, never a 500.
@@ -147,7 +147,7 @@ export function parseGooglePlanLogin(value: string): GooglePlanLogin | null {
 function dpopProof(key: KeyObject, claims: { jti: string; nonce?: string; iat: number }): string {
   const { kty, crv, x, y } = createPublicKey(key).export({ format: 'jwk' });
   const input = [
-    { typ: 'dpop+jwt', alg: 'ES256', jwk: { kty, crv, x, y } },
+    { typ: 'dpop+jwt', alg: 'ES256', jwk: { kty, crv, x, y } }, // crypto-compat: Google's DPoP token endpoint accepts ES256 only
     { ...claims, htm: 'POST', htu: TOKEN_URL },
   ].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.');
   const signature = sign('sha256', Buffer.from(input), { key, dsaEncoding: 'ieee-p1363' });

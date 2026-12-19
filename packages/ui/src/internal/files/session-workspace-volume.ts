@@ -52,13 +52,28 @@ const MOUNT = '/workspace';
  * keeps its spaces: `report.txt ` and `report.txt` are two files.
  */
 function workspaceVolumePath(filePath: string): string | null {
+  const abs = resolvedPath(toSandboxAbsolutePath(filePath));
+  return abs === MOUNT || abs.startsWith(`${MOUNT}/`) ? abs : null;
+}
+
+/**
+ * The path a delete, mkdir or move names, as the box daemon resolves it: an
+ * absolute path as written, a relative one under /workspace. The box refuses
+ * `/drives/x` (outside its roots), so the API gets it as written and refuses
+ * it too (400), instead of acting on `/workspace/drives/x`.
+ */
+function namedVolumePath(filePath: string): string {
+  return filePath.startsWith('/') ? resolvedPath(filePath) : (workspaceVolumePath(filePath) ?? filePath);
+}
+
+/** `path` without `.`, `..` or empty segments. */
+function resolvedPath(path: string): string {
   const segments: string[] = [];
-  for (const segment of toSandboxAbsolutePath(filePath).split('/')) {
+  for (const segment of path.split('/')) {
     if (segment === '..') segments.pop();
     else if (segment !== '' && segment !== '.') segments.push(segment);
   }
-  const abs = `/${segments.join('/')}`;
-  return abs === MOUNT || abs.startsWith(`${MOUNT}/`) ? abs : null;
+  return `/${segments.join('/')}`;
 }
 
 /** The volume holds the files and may accept writes only after the computer stops or disappears. */
@@ -255,16 +270,16 @@ export async function uploadVolumeFile(v: SessionWorkspaceVolume, dirPath: strin
 }
 
 export async function makeVolumeFolder(v: SessionWorkspaceVolume, dirPath: string): Promise<boolean> {
-  await makeWorkspaceVolumeFolder(v.projectId, v.sessionId, workspaceVolumePath(dirPath) ?? dirPath);
+  await makeWorkspaceVolumeFolder(v.projectId, v.sessionId, namedVolumePath(dirPath));
   return true;
 }
 
 export async function moveVolumeFile(v: SessionWorkspaceVolume, from: string, to: string): Promise<boolean> {
-  await moveWorkspaceVolumeFile(v.projectId, v.sessionId, workspaceVolumePath(from) ?? from, workspaceVolumePath(to) ?? to);
+  await moveWorkspaceVolumeFile(v.projectId, v.sessionId, namedVolumePath(from), namedVolumePath(to));
   return true;
 }
 
 export async function deleteVolumeFile(v: SessionWorkspaceVolume, filePath: string): Promise<boolean> {
-  await deleteWorkspaceVolumeFile(v.projectId, v.sessionId, workspaceVolumePath(filePath) ?? filePath);
+  await deleteWorkspaceVolumeFile(v.projectId, v.sessionId, namedVolumePath(filePath));
   return true;
 }

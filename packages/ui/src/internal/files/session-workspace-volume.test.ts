@@ -215,6 +215,23 @@ describe('session workspace volume routing', () => {
     expect(boxCalls).toEqual(['list /workspace', 'read /workspace/a.txt', 'list /tmp', 'upload /workspace undefined']);
   });
 
+  test('a delete, mkdir or move names an absolute path as the box does: /drives/x stays /drives/x (refused), never /workspace/drives/x', async () => {
+    openSession({ box: 'stopped', writable: true });
+    await files.deleteFile('/drives/me/x.txt');
+    await files.mkdirFile('//drives/me/dir');
+    await files.renameFile('/drives/./me/a.txt', '/workspace/a.txt');
+    await files.renameFile('/workspace/a.txt', '/drives/me/a.txt');
+    await files.deleteFile('/README.md');
+    // A bare `drives/…` is relative, and a write anchors any path under /workspace: the box does the same.
+    await files.deleteFile('drives/x.txt');
+    await files.writeFile('/drives/me/x.txt', new Blob(['x']));
+    expect(volumeCalls).toEqual([
+      'delete /drives/me/x.txt', 'mkdir /drives/me/dir', 'move /drives/me/a.txt /workspace/a.txt', 'move /workspace/a.txt /drives/me/a.txt', 'delete /README.md',
+      'delete /workspace/drives/x.txt', 'write /workspace/drives/me/x.txt overwrite=true',
+    ]);
+    expect(boxCalls).toEqual([]);
+  });
+
   test('an Agent chat (a scope with no open session) is no session: the box path, and no volume of session null', async () => {
     volume = { box: 'stopped', writable: true };
     undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: null, queryClient: new QueryClient() });

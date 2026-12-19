@@ -74,7 +74,7 @@ import {
   onlyVisiblePrivateGrants,
   personalFolderFor,
   privateChannelFoldersFor,
-  projectFolderGrantFor,
+  projectFolderGrantsFor,
   projectPrivateChannelFolders,
   readDriveVolume,
   readOnlyOutside,
@@ -308,8 +308,7 @@ async function levelAt(drive: DriveRow, path: string, viewer: Viewer, keep: stri
   // once the import made it, the admin rule stops there and only the grant Kortix
   // computes reaches it. Both cover `/Project` alone, so another path reads nothing more.
   const state = pathWithinFolder(path, PROJECT_FOLDER_DIR) ? await projectDriveState(drive.projectId!) : null;
-  const projectFolder = state ? await projectFolderGrantFor(drive, state, viewer.userId, viewer.boundSessionId, viewer.projectRights) : null;
-  if (projectFolder) grants = [...grants, projectFolder];
+  if (state) grants = [...grants, ...(await projectFolderGrantsFor(drive, state, viewer.userId, viewer.boundSessionId, viewer.projectRights))];
   if (viewer.channelFolder) grants = readOnlyOutside(grants, viewer.channelFolder);
   return pathLevel(
     {

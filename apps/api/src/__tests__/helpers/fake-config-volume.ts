@@ -194,6 +194,12 @@ export interface FakePlatinum {
    * default): those calls answer `501 fake_route_missing`.
    */
   storesDriveWrites: boolean;
+  /**
+   * True: `PUT /v1/volumes/<name>` on a volume this fake holds answers its
+   * info, as Platinum answers the open of a volume that exists. A Drive opens
+   * its volume this way before its first write.
+   */
+  opensHeldVolumes: boolean;
   /** One request as Platinum answers it; null when it is not about a volume this fake holds (or opens by name). */
   respond(request: Request): Promise<Response | null>;
   /** The most calls in flight at once since `resetInFlight()`. */
@@ -294,6 +300,7 @@ export function fakePlatinum(): FakePlatinum {
     pagesListings: false,
     diffsFolders: false,
     storesDriveWrites: false,
+    opensHeldVolumes: false,
   };
   const DIFF_PAGE_MAX = 10_000;
   const LIST_PAGE_MAX = 10_000;
@@ -614,6 +621,9 @@ export function fakePlatinum(): FakePlatinum {
     if (method === 'PATCH' && rest.length === 0) return patchVolume(volumeId ?? '', body);
     const versions = volumes.get(volumeId ?? '');
     if (!versions) return refuse(404, 'volume_not_found');
+    if (knobs.opensHeldVolumes && method === 'PUT' && rest.length === 0) {
+      return Response.json({ id: volumeId, type: 'block', head_commit_id: null, logical_bytes: 0, file_count: 0, last_commit_at: null, retention: retentions.get(volumeId!) ?? null });
+    }
     const written = upload(volumeId!, rest, method, body);
     if (written) return await written;
     if (rest[0] === 'commits' && method === 'GET') return commitsAnswer([...versions.keys()], rest[1], url.searchParams, onBehalfOf, messages, knobs.dropAttribution, knobs.dropParentIds);
@@ -793,6 +803,12 @@ export function fakePlatinum(): FakePlatinum {
     },
     set pagesListings(value: boolean) {
       knobs.pagesListings = value;
+    },
+    get opensHeldVolumes() {
+      return knobs.opensHeldVolumes;
+    },
+    set opensHeldVolumes(value: boolean) {
+      knobs.opensHeldVolumes = value;
     },
     get storesDriveWrites() {
       return knobs.storesDriveWrites;

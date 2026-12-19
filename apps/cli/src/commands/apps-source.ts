@@ -79,11 +79,45 @@ export function projectFolderPath(repoRelative: string): string | null {
   return file === null ? null : posix.dirname(file);
 }
 
-/** The project folder as this session's box mounts it, and the workspace it belongs to. */
-export interface ProjectFolderMount {
+/** One mount of this session's box: the project folder, or a folder in it. */
+export interface ProjectFolderPart {
+  /** The path in Files that the mount shows: `/Project`, or a folder in it. */
+  subdir: string;
   mountPath: string;
   readOnly: boolean;
+}
+
+/**
+ * The project folder as this session's box mounts it, and the workspace it
+ * belongs to. With Drive-style access (decision AD98) a box mounts the project
+ * folder at its own level, and each folder of it shared with the agent at a
+ * higher level on its own mount: `/Project` read-only and `/Project/Apps/<slug>`
+ * read-write, or only `/Project/Apps/<slug>`. Each mount shows the same files.
+ */
+export interface ProjectFolderMount {
   projectId: string;
+  /** Every mount of the project folder or of a folder in it, the deepest first. */
+  parts: ProjectFolderPart[];
+}
+
+const within = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`);
+
+/**
+ * The mount that holds `drivePath` (a path in the project folder): the deepest
+ * one, so a folder shared at write is used through its read-write mount. An
+ * error when no mount holds it: the agent may not read that folder.
+ */
+export function projectFolderPart(folder: ProjectFolderMount, drivePath: string): ProjectFolderPart {
+  const part = folder.parts.find((mount) => within(drivePath, mount.subdir));
+  if (part) return part;
+  const mounted = folder.parts.map((mount) => `${mount.subdir} at ${mount.mountPath}`).join(', ');
+  throw new Error(terminalSafe(`${drivePath} is in no folder this session mounts: of the project folder it mounts only ${mounted}. A person who manages ${drivePath} can share it with the agent (kortix drive share ${drivePath} --agent <name> --level write): a running session then mounts it.`));
+}
+
+/** The mount of `folder` that holds the local `path`, by real path, or null. */
+export function projectFolderMountOf(folder: ProjectFolderMount, path: string): string | null {
+  const real = realPath(path);
+  return folder.parts.find((mount) => inside(realPath(mount.mountPath), real))?.mountPath ?? null;
 }
 
 /**
@@ -103,6 +137,8 @@ export interface SourceFolder {
   drivePath?: string;
   /** The real path that {@link sourceFolder} checked: {@link copyProjectFolderApp} reads only that folder. */
   real?: string;
+  /** For `drive`: the mount that holds the folder ({@link projectFolderPart}). */
+  mount?: ProjectFolderPart;
 }
 
 /**
@@ -149,46 +185,44 @@ export function sourceFolder(repoRoot: string, repoRelative: unknown, folder: Pr
   const named = notOneApp(posix.normalize(repoRelative.trim()).replace(/\/+$/, ''), 'the whole repository');
   if (named) throw new Error(terminalSafe(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml ${named}. Name the App's own folder (apps/<slug>).`));
   const found = locateSourceFolder(repoRoot, repoRelative, folder);
+  const mount = found.mount;
   // A link in the checkout (committed) or in the project folder (made in Files) can still lead out.
   const real = realPath(found.path);
-  const root = realPath(found.location === 'drive' ? folder!.mountPath : repoRoot);
+  const root = realPath(mount ? mount.mountPath : repoRoot);
   if (!inside(root, real)) {
-    throw new Error(terminalSafe(found.location === 'drive'
-      ? `The App folder ${found.path} leads out of the project folder through a link, to ${real}. Replace the link with the App's own folder.`
+    throw new Error(terminalSafe(mount
+      ? `The App folder ${found.path} leads out of ${mount.subdir === PROJECT_FOLDER_DIR ? 'the project folder' : `${mount.subdir}, the folder this session mounts at ${mount.mountPath},`} through a link, to ${real}. Replace the link with the App's own folder.`
       : `The App path ${JSON.stringify(repoRelative)} in kortix.yaml leads out of the repository through a link, to ${real}. Name a folder inside the repository.`));
   }
-  // The same rule for the folder a link leads to.
+  // The same rule for the folder a link leads to, by its path in the project folder.
   const inRoot = relative(root, real).split(sep).join('/');
-  const reached = notOneApp(inRoot, found.location === 'drive' ? 'the whole project folder' : 'the whole repository');
+  const inTree = mount ? posix.join(mount.subdir, inRoot).slice(PROJECT_FOLDER_DIR.length + 1) : inRoot;
+  const reached = notOneApp(inTree, mount ? 'the whole project folder' : 'the whole repository');
   if (reached) throw new Error(terminalSafe(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml leads through a link to ${real}: it ${reached}. Name the App's own folder (apps/<slug>).`));
   // The commands print the folder a link leads to, and a deploy records it (drive:<path>).
-  if (hasTerminalControl(inRoot)) throw new Error(terminalSafe(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml leads through a link to ${JSON.stringify(real)}, whose name holds a control character. Name a folder without one.`));
+  if (hasTerminalControl(inTree)) throw new Error(terminalSafe(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml leads through a link to ${JSON.stringify(real)}, whose name holds a control character. Name a folder without one.`));
   // The files used are the real folder's: a deploy records it, and the copy walks to it by name.
-  return found.location === 'drive' ? { ...found, drivePath: `${PROJECT_FOLDER_DIR}/${inRoot}`, real } : { ...found, real };
+  return mount ? { ...found, drivePath: `${PROJECT_FOLDER_DIR}/${inTree}`, real } : { ...found, real };
 }
 
-/** For a `drive` source: the folder of the mount `folder` whose files are used. When the named folder is a link, the folder it leads to. */
-export function usedFolder(source: SourceFolder, folder: ProjectFolderMount): string {
-  return posix.join(folder.mountPath, source.drivePath!.slice(PROJECT_FOLDER_DIR.length));
+/** For a `drive` source: the folder whose files are used. When the named folder is a link, the folder it leads to. */
+export function usedFolder(source: SourceFolder): string {
+  return posix.join(source.mount!.mountPath, source.drivePath!.slice(source.mount!.subdir.length));
 }
 
 /** For a `drive` source whose named folder is a link to another folder of the project folder: a note that names the folder whose files are used. Null otherwise. */
-export function linkedFolderNote(source: SourceFolder, folder: ProjectFolderMount): string | null {
+export function linkedFolderNote(source: SourceFolder): string | null {
   if (source.location !== 'drive' || !source.drivePath) return null;
-  const used = usedFolder(source, folder);
+  const used = usedFolder(source);
   return used === source.path ? null : `${terminalSafe(`note: ${source.path} is a link to ${used}, whose files are used`)}\n`;
-}
-
-/** `path` is inside the project folder mount `folder`, by its real path. */
-export function insideProjectFolder(folder: ProjectFolderMount, path: string): boolean {
-  return inside(realPath(folder.mountPath), realPath(path));
 }
 
 function locateSourceFolder(repoRoot: string, repoRelative: string, folder: ProjectFolderMount | null): SourceFolder {
   if (!folder) return { path: resolve(repoRoot, repoRelative), location: 'checkout' };
   const drivePath = projectFolderPath(repoRelative);
   if (drivePath === null) return { path: resolve(repoRoot, repoRelative), location: 'config' };
-  return { path: posix.join(folder.mountPath, drivePath.slice(PROJECT_FOLDER_DIR.length)), location: 'drive', drivePath };
+  const mount = projectFolderPart(folder, drivePath);
+  return { path: posix.join(mount.mountPath, drivePath.slice(mount.subdir.length)), location: 'drive', drivePath, mount };
 }
 
 /** `path` with every link resolved. A part that does not exist yet keeps its name, under the real path of the nearest folder that does. */
@@ -230,15 +264,15 @@ const inside = (root: string, path: string) => path === root || path.startsWith(
  * synchronous from the first chdir to the last, so no other code runs while
  * the process is in another folder.
  */
-export function copyProjectFolderApp(folder: ProjectFolderMount, drivePath: string, checked: string, to: string, skip: (name: string) => boolean): string[] {
-  const parts = drivePath.slice(PROJECT_FOLDER_DIR.length).split('/').filter(Boolean);
-  const appFolder = posix.join(folder.mountPath, ...parts);
+export function copyProjectFolderApp(mount: ProjectFolderPart, drivePath: string, checked: string, to: string, skip: (name: string) => boolean): string[] {
+  const parts = drivePath.slice(mount.subdir.length).split('/').filter(Boolean);
+  const appFolder = posix.join(mount.mountPath, ...parts);
   // A link put in place of the App folder (or a folder on the way) after the check can lead to another folder of the project folder.
   const notChecked = (now: string) => new Error(`The App folder ${appFolder} changed after the check: it now leads to ${now}. Run the command again.`);
   const back = process.cwd();
   const left: string[] = [];
   try {
-    process.chdir(folder.mountPath);
+    process.chdir(mount.mountPath);
     const root = process.cwd();
     for (const [index, name] of parts.entries()) {
       // An archive: the deploy uploads the file as it is.
@@ -493,7 +527,7 @@ export function projectFolderMissing(session: Pick<SessionDrives, 'skipped'>): E
     const reason = entry.reason ?? 'absent';
     return new Error(`The project folder ${PROJECT_FOLDER_DIR} (${reason}) ${reasons[reason] ?? 'did not fit in the session’s mount slots. Start a new session, or ask a workspace admin to free a slot.'} ${never}`);
   }
-  return new Error(`The project folder ${PROJECT_FOLDER_DIR} is live in this workspace, but this session does not mount it and lists it nowhere as skipped. Either the session started before the import made the folder, or the session has no access to the workspace’s files (it needs repository access and the right to read files), or this Kortix instance mounts no folders in sessions. Start a new session; if the folder is still missing, ask a workspace admin for access. ${never}`);
+  return new Error(`The project folder ${PROJECT_FOLDER_DIR} is live in this workspace, but this session does not mount it and lists it nowhere as skipped. Either the session started before the import made the folder, or the session has no access to the project folder (its agent may not read it, and no folder of it is shared with the agent), or this Kortix instance mounts no folders in sessions. Start a new session; if the folder is still missing, ask a workspace admin for access. ${never}`);
 }
 
 /** The session id and workspace id of the box this CLI runs in; null outside a box. */
@@ -555,9 +589,12 @@ async function readMount(target: Target, sessionId: string): Promise<ProjectFold
   } catch (error) {
     throw new Error(`${target.command} could not read the folders this session mounts, so the App source folder is unknown: ${message(error)}`);
   }
-  const mount = session.drives.find((drive) => drive.subdir === PROJECT_FOLDER_DIR);
-  if (!mount) throw projectFolderMissing(session);
-  return { mountPath: mount.mountPath, readOnly: mount.readOnly, projectId: target.projectId };
+  const parts = session.drives
+    .filter((drive) => typeof drive.subdir === 'string' && within(drive.subdir, PROJECT_FOLDER_DIR))
+    .map((drive) => ({ subdir: drive.subdir as string, mountPath: drive.mountPath, readOnly: drive.readOnly }))
+    .sort((a, b) => b.subdir.length - a.subdir.length);
+  if (!parts.length) throw projectFolderMissing(session);
+  return { projectId: target.projectId, parts };
 }
 
 /** Like {@link resolveProjectFolderMount}, for a command that has no context yet. `undefined`: the command already printed why it cannot run. */

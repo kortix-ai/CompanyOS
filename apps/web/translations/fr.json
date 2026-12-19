@@ -7475,6 +7475,7 @@
       "line221JsxTextDownloadSymbol": "Télécharger le symbole",
       "line239JsxTextDownloadWordmark": "Télécharger le logotype",
       "line259JsxTextDesignSystem": "Système de design",
+      "mainNavLabel": "Principale",
       "line301JsxTextRequestDemo": "Demander une démo",
       "line312JsxTextGetStarted": "Commencer",
       "line322JsxAttrAriaLabelOpenMenu": "Ouvrir le menu",
@@ -24316,7 +24317,7 @@
     "followsRepository": "Suit l’accès au dépôt",
     "givenByKortix": "Accordé par Kortix",
     "projectFolderNotGrantable": "Ce dossier suit l’accès au dépôt : qui peut lire le dépôt de l’espace de travail l’ouvre, et qui peut y pousser le modifie. Il ne peut pas être partagé ici.",
-    "audienceRepositoryDescription": "Qui peut lire le dépôt l’ouvre. Aucun agent ne le reçoit tant que vous n’en ajoutez pas un.",
+    "audienceRepositoryDescription": "Les personnes et les agents dont le rôle dans l’espace de travail permet de lire les fichiers l’ouvrent. Ajoutez un agent avec « Peut modifier » pour qu’il puisse changer ce dossier.",
     "resultRepository": "Qui peut lire le dépôt de l’espace de travail peut ouvrir ce dossier.",
     "audienceDerivedDescription": "Kortix décide qui l’ouvre. Aucun agent ne le reçoit tant que vous n’en ajoutez pas un.",
     "resultDerived": "Kortix décide qui peut ouvrir ce dossier.",
@@ -24481,7 +24482,8 @@
       "config_tree_folder_needs_file": "Un dossier de la configuration de l’espace de travail apparaît dès qu’il contient un fichier. Enregistrez-y un fichier.",
       "config_tree_block_upload": "Un fichier de la configuration de l’espace de travail est enregistré en entier. Ouvrez-le et enregistrez-le au lieu de le téléverser.",
       "general_access_not_stored": "Cet espace de travail n’enregistre pas encore l’accès général. Demandez à un propriétaire de désactiver puis réactiver l’accès par chemin.",
-      "general_role_top_folder_only": "L’accès d’un rôle se définit seulement sur /Config ou sur un fichier ou un dossier directement dans /Config."
+      "general_role_top_folder_only": "L’accès d’un rôle se définit seulement sur /Config ou sur un fichier ou un dossier directement dans /Config.",
+      "folder_busy": "Ce dossier est en cours de déplacement ou de suppression. Réessayez dans un instant."
     },
     "suggestion": {
       "sent": "Envoyé comme suggestion",
@@ -26708,7 +26710,7 @@
       "denied": "Non enregistré. Pas de droit de modification"
     },
     "storageFullTitle": "Fichiers plein",
-    "storageFullHint": "Les fichiers de ce projet utilisent {used} sur {limit}. Libérez de l’espace et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
+    "storageFullHint": "Les fichiers de cet espace de travail utilisent {used} sur {limit}. Libérez de l’espace et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
     "storageFullAccountHint": "Les fichiers de votre compte utilisent {used} sur {limit}. Libérez de l’espace et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
     "storageFullHintNoNumbers": "Libérez de l’espace dans Fichiers et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
     "storageCapacityTitle": "Le stockage Kortix est saturé",

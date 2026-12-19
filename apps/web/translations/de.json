@@ -7475,6 +7475,7 @@
       "line221JsxTextDownloadSymbol": "Symbol herunterladen",
       "line239JsxTextDownloadWordmark": "Wordmarke herunterladen",
       "line259JsxTextDesignSystem": "Designsystem",
+      "mainNavLabel": "Hauptnavigation",
       "line301JsxTextRequestDemo": "Demo anfragen",
       "line312JsxTextGetStarted": "Loslegen",
       "line322JsxAttrAriaLabelOpenMenu": "Menü öffnen",
@@ -24316,7 +24317,7 @@
     "followsRepository": "Folgt dem Repository-Zugriff",
     "givenByKortix": "Von Kortix vergeben",
     "projectFolderNotGrantable": "Dieser Ordner folgt dem Repository-Zugriff: Wer das Repository des Workspace lesen darf, öffnet ihn, und wer darauf pushen darf, bearbeitet ihn. Er kann hier nicht geteilt werden.",
-    "audienceRepositoryDescription": "Wer das Repository lesen darf, öffnet ihn. Kein Agent erhält ihn, bis du einen hinzufügst.",
+    "audienceRepositoryDescription": "Personen und Agenten, deren Workspace-Rolle Dateien lesen darf, öffnen ihn. Füge einen Agenten mit „Kann bearbeiten“ hinzu, damit er diesen Ordner ändern darf.",
     "resultRepository": "Wer das Repository des Workspace lesen darf, kann diesen Ordner öffnen.",
     "audienceDerivedDescription": "Kortix entscheidet, wer ihn öffnet. Kein Agent erhält ihn, bis du einen hinzufügst.",
     "resultDerived": "Kortix entscheidet, wer diesen Ordner öffnen kann.",
@@ -24481,7 +24482,8 @@
       "config_tree_folder_needs_file": "Ein Ordner der Workspace-Einrichtung erscheint, sobald er eine Datei enthält. Speichere eine Datei darin.",
       "config_tree_block_upload": "Eine Datei der Workspace-Einrichtung wird als Ganzes gespeichert. Öffne und speichere sie, statt sie hochzuladen.",
       "general_access_not_stored": "Dieser Workspace speichert den allgemeinen Zugriff noch nicht. Bitte eine Workspace-Inhaberin oder einen Inhaber, den Pfadzugriff aus- und wieder einzuschalten.",
-      "general_role_top_folder_only": "Der Zugriff einer Rolle wird nur auf /Config oder auf einer Datei oder einem Ordner direkt darin festgelegt."
+      "general_role_top_folder_only": "Der Zugriff einer Rolle wird nur auf /Config oder auf einer Datei oder einem Ordner direkt darin festgelegt.",
+      "folder_busy": "Dieser Ordner wird gerade verschoben oder gelöscht. Versuche es gleich noch einmal."
     },
     "suggestion": {
       "sent": "Als Vorschlag gesendet",
@@ -26708,7 +26710,7 @@
       "denied": "Nicht gespeichert. Keine Bearbeitungsrechte"
     },
     "storageFullTitle": "Dateien voll",
-    "storageFullHint": "Die Dateien dieses Projekts belegen {used} von {limit}. Gib Speicher frei, dann werden deine Änderungen in diesem Tab von selbst gespeichert.",
+    "storageFullHint": "Die Dateien dieses Workspaces belegen {used} von {limit}. Gib Speicher frei, dann werden deine Änderungen in diesem Tab von selbst gespeichert.",
     "storageFullAccountHint": "Die Dateien deines Kontos belegen {used} von {limit}. Gib Speicher frei, dann werden deine Änderungen in diesem Tab von selbst gespeichert.",
     "storageFullHintNoNumbers": "Gib Speicher in Dateien frei, dann werden deine Änderungen in diesem Tab von selbst gespeichert.",
     "storageCapacityTitle": "Kortix-Speicher ausgelastet",

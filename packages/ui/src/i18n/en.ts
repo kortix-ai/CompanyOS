@@ -8911,7 +8911,7 @@ const catalog = {
     "followsRepository": "Follows repository access",
     "givenByKortix": "Given by Kortix",
     "projectFolderNotGrantable": "This folder follows repository access: whoever may read the workspace's repository opens it, and whoever may push to it edits it. It can't be shared here.",
-    "audienceRepositoryDescription": "Whoever may read the repository opens it. No agent gets it until you add one.",
+    "audienceRepositoryDescription": "People and agents whose workspace role may read files open it. Add an agent at Can edit to let it change this folder.",
     "resultRepository": "Whoever may read the workspace's repository can open this folder.",
     "audienceDerivedDescription": "Kortix decides who opens it. No agent gets it until you add one.",
     "resultDerived": "Kortix decides who can open this folder.",
@@ -9076,7 +9076,8 @@ const catalog = {
       "config_tree_folder_needs_file": "A folder of the workspace setup shows once it holds a file. Save a file in it.",
       "config_tree_block_upload": "A file of the workspace setup is saved whole. Open it and save it instead of uploading.",
       "general_access_not_stored": "This workspace doesn't store general access yet. Ask a workspace owner to turn path access off and on again.",
-      "general_role_top_folder_only": "A role's access is set only on /Config or on a file or folder directly in it."
+      "general_role_top_folder_only": "A role's access is set only on /Config or on a file or folder directly in it.",
+      "folder_busy": "A move or a delete of this folder is running. Try again in a moment."
     },
     "suggestion": {
       "sent": "Sent as a suggestion",
@@ -9873,7 +9874,7 @@ const catalog = {
       "denied": "Not saved. No edit access"
     },
     "storageFullTitle": "Files is full",
-    "storageFullHint": "This project's Files use {used} of {limit}. Free up space, and your changes in this tab save on their own.",
+    "storageFullHint": "This workspace's Files use {used} of {limit}. Free up space, and your changes in this tab save on their own.",
     "storageFullAccountHint": "Your account's Files use {used} of {limit}. Free up space, and your changes in this tab save on their own.",
     "storageFullHintNoNumbers": "Free up space in Files, and your changes in this tab save on their own.",
     "storageCapacityTitle": "Kortix storage is at capacity",

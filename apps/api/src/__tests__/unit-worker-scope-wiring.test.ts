@@ -136,6 +136,7 @@ const NOT_WORKERS: Record<string, string> = {
   'projects/lib/session-control-reconciler.ts': 'read-only reconcile of one open session stream',
   'projects/provider-transition/provider-transition-service.ts': 'renews a lease inside the provider-transition tick',
   'projects/lib/session-event-stream.ts': 'heartbeat on one open session stream',
+  'drives/path-leases.ts': 'renews the path lease of one move or delete while its storage call runs; cleared when it settles',
   'projects/session-lifecycle/command-lease.ts':
     'renews the lock of one claimed command while its drain lane or inline create runs',
   'router/config/model-pricing.ts': 'refreshes the in-memory model pricing',

@@ -396,6 +396,7 @@ describe('useFeatureFlags', () => {
     'artifact_feature_flag',
     'canvas',
     'review_automation',
+    'google_ai_ultra',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {

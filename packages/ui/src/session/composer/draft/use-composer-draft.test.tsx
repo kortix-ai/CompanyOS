@@ -281,8 +281,11 @@ describe('useComposerDraft in a session view hidden and shown again', () => {
       });
       return null;
     };
-    const view = (mode: 'visible' | 'hidden', ready: boolean) =>
-      createElement(Activity, { mode }, createElement(Harness, { ready }));
+    const view = (mode: 'visible' | 'hidden', ready: boolean) => (
+      <Activity mode={mode}>
+        <Harness ready={ready} />
+      </Activity>
+    );
     let renderer: ReactTestRenderer | null = null;
     act(() => {
       renderer = create(view('visible', true));

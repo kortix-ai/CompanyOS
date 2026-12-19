@@ -369,6 +369,10 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
     if (claude && verification?.status === 'invalid') {
       return <span className="text-kortix-orange block text-xs font-normal break-words">{t('loginForbidden', { message: verification.message })}</span>;
     }
+    // A ChatGPT login OpenAI refused a model on (its plan ended): the gateway uses the others first.
+    if (oauth && verification?.status === 'invalid') {
+      return <span className="text-kortix-orange block text-xs font-normal break-words">{t('loginModelRefused', { message: verification.message })}</span>;
+    }
     if (oauth || !verification) return null;
     if (verification.status === 'verified') return <span className="text-muted-foreground block text-xs font-normal">{t('keyVerified', { provider: providerName })}</span>;
     if (verification.status === 'invalid') return <span className="text-destructive block text-xs font-normal break-words">{t('keyInvalid', { provider: providerName, message: verification.message })}</span>;
@@ -442,7 +446,7 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
           // window under it; the sheet's summary sits above this list.
           const usageShown = Boolean(oauth) && isSubscriptionLogin(secret) && !undecryptable;
           // A login the provider forbids shows the reason, not its last usage: that usage is stale.
-          const forbidden = claude && secret.verification?.status === 'invalid';
+          const forbidden = Boolean(oauth) && secret.verification?.status === 'invalid';
           return (
             <li key={secret.secret_id} className={usageShown ? 'border-border flex min-w-0 items-start gap-3 rounded-lg border px-3 py-2' : 'border-border flex min-w-0 items-center gap-3 rounded-lg border px-3 py-1.5'}>
               <span className="text-foreground min-w-0 flex-1 text-sm font-medium">

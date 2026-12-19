@@ -8397,6 +8397,16 @@
   },
   {
     "method": "POST",
+    "path": "/internal/gateway/codex-model-refused",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "POST",
     "path": "/internal/gateway/idempotency/get",
     "typed": false,
     "operation_id": null,

@@ -160,3 +160,61 @@ test('a calling session whose sandbox stopped does not vouch for the agent', asy
     await db.update(sessionSandboxes).set({ status: 'active' }).where(eq(sessionSandboxes.sessionId, sessionId));
   }
 });
+
+/**
+ * 2026-12-19: OpenAI refused every model on one shared ChatGPT account (its
+ * plan had ended). It never reported usage, so it ranked as the emptiest
+ * account and every new session started on it.
+ */
+test('a shared account that refuses the model goes last, shows the reason, and is cleared by its next answer', async () => {
+  const REFUSAL = "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.";
+  const digest = (value: string) => new Bun.CryptoHasher('sha256').update(value).digest('hex');
+  const healthyId = await login(workspace.project_id, 'healthy', 'project');
+  const window = (used: number) => ({ windows: [{ id: 'weekly', window_minutes: 10080, used_percent: used,
+    resets_at: new Date(Date.now() + 86_400_000).toISOString() }], limited: false, observed_at: new Date().toISOString(), source: 'response' as const });
+  await db.update(accountSecretResources).set({ usage: window(45) }).where(eq(accountSecretResources.secretId, healthyId));
+  const order = async () => (await resolveWithToken()).candidates.map((candidate: { poolSecretId: string }) => candidate.poolSecretId);
+  const state = async () => (await db.select({ status: accountSecretResources.verifyStatus, message: accountSecretResources.verifyMessage })
+    .from(accountSecretResources).where(eq(accountSecretResources.secretId, sharedId)))[0];
+  const refuse = (failedKeySha256: string) => post('/codex-model-refused', {
+    principal: { accountId: workspace.account_id }, secretId: sharedId, failedKeySha256, message: REFUSAL });
+  try {
+    expect(await order()).toEqual([sharedId, healthyId]);
+
+    // Only the login OpenAI refused is marked: a reconnect since then wins.
+    expect(await refuse(digest('an-older-token'))).toEqual({ ok: true, marked: false });
+    expect(await refuse(digest('shared-token'))).toEqual({ ok: true, marked: true });
+    expect(await state()).toEqual({ status: 'model_refused', message: REFUSAL });
+
+    // Last, not gone: the session that was pinned to it moves to the healthy one.
+    expect(await order()).toEqual([healthyId, sharedId]);
+
+    // Its next served answer clears the reason.
+    await post('/pool-usage', { principal: { accountId: workspace.account_id }, secretId: sharedId, usage: { ...window(3), observed_at: new Date(Date.now() + 1000).toISOString() } });
+    expect(await state()).toEqual({ status: null, message: null });
+  } finally {
+    await db.update(accountSecretResources).set({ verifyStatus: null, verifyMessage: null, verifiedAt: null, usage: null }).where(eq(accountSecretResources.secretId, sharedId));
+    await db.delete(accountSecretResources).where(eq(accountSecretResources.secretId, healthyId));
+  }
+});
+
+test("a person's own account that refuses the model yields to the shared one, and serves alone when none is shared", async () => {
+  const own = await login(workspace.project_id, 'own', 'members');
+  await db.insert(accountSecretGrants).values({ accountId: workspace.account_id, secretId: own, userId: owner, grantedBy: owner });
+  const principal = { accountId: workspace.account_id, projectId: workspace.project_id, userId: owner, personalUserId: owner, freeModelsOnly: false };
+  const order = async () => (await post('/resolve-upstream', { principal, model })).candidates.map((candidate: { poolSecretId: string }) => candidate.poolSecretId);
+  try {
+    // `privateId` is the owner's older account: the newest one that serves is the default.
+    expect(await order()).toEqual([own]);
+    await db.update(accountSecretResources).set({ verifyStatus: 'model_refused', verifyMessage: 'refused', verifiedAt: new Date() }).where(eq(accountSecretResources.secretId, own));
+    expect(await order()).toEqual([privateId]);
+    await db.update(accountSecretResources).set({ verifyStatus: 'model_refused', verifyMessage: 'refused', verifiedAt: new Date() }).where(eq(accountSecretResources.secretId, privateId));
+    expect((await order())[0]).toBe(sharedId);
+    await db.update(accountSecretResources).set({ active: false }).where(eq(accountSecretResources.secretId, sharedId));
+    expect(await order()).toContain(own);
+  } finally {
+    await db.update(accountSecretResources).set({ active: true }).where(eq(accountSecretResources.secretId, sharedId));
+    await db.update(accountSecretResources).set({ verifyStatus: null, verifyMessage: null, verifiedAt: null }).where(eq(accountSecretResources.secretId, privateId));
+    await db.delete(accountSecretResources).where(eq(accountSecretResources.secretId, own));
+  }
+});

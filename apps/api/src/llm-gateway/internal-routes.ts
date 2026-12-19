@@ -24,7 +24,7 @@ import { unavailableCatalog } from './models/picker-catalog';
 import { servableProjectCatalog } from './models/servable-catalog';
 import { codexConversationHeaders, resolveCandidates } from './resolution/resolve-candidates';
 import { MAX_ACCOUNT_SECRET_REST_SECONDS, coolDownAccountSecret } from '../secrets/account-resource';
-import { refreshRefusedCodexAccountLogin } from './credentials/codex';
+import { markCodexAccountModelRefused, refreshRefusedCodexAccountLogin } from './credentials/codex';
 import { SubscriptionUsageSchema, recordSubscriptionUsage } from './subscription-usage';
 import { claudeCredentialsForGateway, markClaudeAccountForbidden, markClaudeAccountRefused } from '../claude-subscription/accounts';
 import { refreshRefusedOpencodeLogin } from './credentials/opencode-console';
@@ -224,6 +224,20 @@ export function createInternalGatewayRoutes() {
     }).safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Invalid Claude refusal' }, 400);
     const marked = await markClaudeAccountForbidden(parsed.data.principal.accountId, parsed.data.secretId, parsed.data.failedKeySha256, parsed.data.message);
+    return c.json({ ok: true, marked });
+  });
+
+  // OpenAI does not run the requested model on a ChatGPT account (its plan
+  // ended, for example). Only the digest and OpenAI's words cross.
+  app.post('/codex-model-refused', async (c) => {
+    const parsed = z.object({
+      principal: z.object({ accountId: z.string().uuid() }),
+      secretId: z.string().uuid(),
+      failedKeySha256: z.string().regex(/^[0-9a-f]{64}$/),
+      message: z.string().trim().min(1).max(500),
+    }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Invalid ChatGPT model refusal' }, 400);
+    const marked = await markCodexAccountModelRefused(parsed.data.principal.accountId, parsed.data.secretId, parsed.data.failedKeySha256, parsed.data.message);
     return c.json({ ok: true, marked });
   });
 

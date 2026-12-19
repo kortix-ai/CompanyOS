@@ -14,7 +14,7 @@
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { CallResult } from '../connectors/gateway';
-import { loadPlatformConnectorRules, loadProjectPoliciesFor } from '../connectors/project-policies';
+import { primeGateReads, loadPlatformConnectorRules, loadProjectPoliciesFor } from '../connectors/project-policies';
 import type { Policy } from '../connectors/policy';
 import { config } from '../config';
 import {
@@ -349,6 +349,7 @@ async function decideRequest(c: Context, operation: Operation, input: DecisionIn
   // The same rules the gateway reads for a call through the `kortix`
   // connector, so the rules page, the gateway and a direct call agree.
   const setName = agentPolicySet(grant, KORTIX_CONNECTOR_SLUG);
+  if (projectId && c.req.path.startsWith('/v1/connectors/') && c.req.path.endsWith('/call')) await primeGateReads(projectId);
   const [stored, own, trust] = await Promise.all([
     projectId ? loadProjectPoliciesFor(projectId) : Promise.resolve([] as Policy[]),
     projectId

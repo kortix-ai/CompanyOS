@@ -272,6 +272,13 @@ async function resolveCodexCandidates(context: Context): Promise<UpstreamDescrip
         throw chatGptAccountsResting('Your ChatGPT connections', personal.restingSeconds,
           'Retry after the cooldown, or connect another ChatGPT account.');
       }
+      // OpenAI just refused a model on it: a shared account serves first. With
+      // none, the own account still answers: a Free plan runs other models, and
+      // its refusal names the real cause.
+      if (personal.refusedModel) {
+        const shared = await codexSharedCandidates(context);
+        if (Array.isArray(shared)) return shared;
+      }
       try {
         const credential = await resolveCodexAccountCredential({
           projectId: principal.projectId, accountId: principal.accountId,

@@ -14,12 +14,14 @@ export interface AgentRunRowProps {
 export interface AgentRunLayout {
   /** The turns the transcript draws no row for: they fold into their run's host turn. */
   absorbed: ReadonlySet<string>;
+  /** The turn whose row draws an absorbed turn. */
+  anchorOf: ReadonlyMap<string, string>;
   /** A row's run props; the same object while nothing about the run changed. */
   propsOf: (turnId: string) => AgentRunRowProps;
 }
 
 const NONE: AgentRunRowProps = Object.freeze({});
-const EMPTY: AgentRunLayout = { absorbed: new Set(), propsOf: () => NONE };
+const EMPTY: AgentRunLayout = { absorbed: new Set(), anchorOf: new Map(), propsOf: () => NONE };
 
 const sameRun = (a: SessionLogAgentRun, b: SessionLogAgentRun) =>
   a.anchor === b.anchor &&
@@ -77,6 +79,6 @@ export function useAgentRunLayout(
     }
     previous.clear();
     for (const [id, props] of next) previous.set(id, props);
-    return { absorbed: layout.absorbed, propsOf: (turnId: string) => next.get(turnId) ?? NONE };
+    return { absorbed: layout.absorbed, anchorOf: layout.anchorOf, propsOf: (turnId: string) => next.get(turnId) ?? NONE };
   }, [turns, disabled, ended, previous]);
 }

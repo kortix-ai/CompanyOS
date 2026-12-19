@@ -1,3 +1,5 @@
+import { jsonRows } from '../shared/json-rows';
+import { toPolicy } from './project-policies';
 /** DB-backed GatewayDeps for one principal (makeDbGatewayDeps) and the approval carry-over reads it uses. */
 import { callPolicySetOf } from './principal-access';
 import {
@@ -5,6 +7,7 @@ import {
   connectionCredentials,
   connectorConnections,
   connectorActions,
+  connectorPolicies,
   connectors,
   connectorCalls,
   connectorHeldCalls,
@@ -13,7 +16,7 @@ import {
 } from '@kortix/db';
 import { appAuthorizationForConnectorCall } from '../apps/connector-assertion';
 import { appConnectorActionPath } from './app-connector';
-import { and, desc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { getTableColumns, and, desc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { resolveEmailApiKey } from '../channels/resend-email-api';
 import { bindSlackThreadToSession } from '../channels/slack/binding';
 import { closeTurnAnsweredInThread, openTurnFooter } from '../channels/slack/turn';
@@ -680,12 +683,14 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     loadAction: async (connectorId, relPath, providerType) => {
       // The call path already holds the connector row (it loaded it to
       // authorize the call) and passes its provider.
+      const rules = db.select({ match: connectorPolicies.match, action: connectorPolicies.action,
+        position: connectorPolicies.position, conditions: connectorPolicies.conditions })
+        .from(connectorPolicies).where(eq(connectorPolicies.connectorId, connectorId));
       const [stored] = await db
-        .select()
+        .select({ ...getTableColumns(connectorActions), rules: jsonRows(rules), mode: connectorProjectSettings.defaultMode })
         .from(connectorActions)
-        .where(
-          and(eq(connectorActions.connectorId, connectorId), eq(connectorActions.path, relPath)),
-        )
+        .leftJoin(connectorProjectSettings, eq(connectorProjectSettings.projectId, principal.projectId))
+        .where(and(eq(connectorActions.connectorId, connectorId), eq(connectorActions.path, relPath)))
         .limit(1);
       const a =
         providerType === 'computer'
@@ -693,6 +698,7 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
           : stored;
       if (!a) return null;
       return {
+        ...(stored ? { policySnapshot: { rules: stored.rules.map(toPolicy), mode: stored.mode ?? 'allow_all' } } : {}),
         path: a.path,
         relPath: a.path,
         inputSchema: a.inputSchema ?? null,

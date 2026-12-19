@@ -6,7 +6,7 @@ import { config } from '../config';
 import { masterKeysForReading, openWithMasterKeys } from '../shared/master-key';
 import { db } from '../shared/db';
 import { accountMemberJoin } from '../iam/membership-read';
-import { accountHold, routeAccounts } from './account-routing';
+import { accountHold, refusedModel, routeAccounts } from './account-routing';
 
 const envelopeVersion = 'v1';
 
@@ -403,20 +403,21 @@ export async function loadCodexAccountLogin(accountId: string, secretId: string)
  * is set when the chosen connection rests, so the caller can fall back
  * instead of sending to an account that will refuse.
  */
-export async function resolveDefaultCodexAccountSecret(accountId: string, projectId: string, userId: string): Promise<(ResolvedAccountSecret & { restingSeconds?: number; heldBy?: AccountsHeldBy }) | null> {
+export async function resolveDefaultCodexAccountSecret(accountId: string, projectId: string, userId: string): Promise<(ResolvedAccountSecret & { restingSeconds?: number; heldBy?: AccountsHeldBy; refusedModel?: boolean }) | null> {
   return resolveDefaultProviderAccountSecret(accountId, projectId, userId, { providerId: 'codex', name: 'CODEX_AUTH_JSON' });
 }
 
 /** `resolveDefaultCodexAccountSecret` for any subscription login kind. `needsReauth`
  * is set when the chosen connection was refused and waits for its owner. `heldBy` is set
  * when every connection is paused or at the usage limit set on it; `restingSeconds` then
- * names when the chosen one serves again, if known. */
+ * names when the chosen one serves again, if known. `refusedModel` is set when the provider
+ * just refused a model on the chosen one (`account-routing.ts`). */
 export async function resolveDefaultProviderAccountSecret(
   accountId: string,
   projectId: string,
   userId: string,
   kind: { providerId: string; name: string },
-): Promise<(ResolvedAccountSecret & { restingSeconds?: number; needsReauth?: boolean; heldBy?: AccountsHeldBy }) | null> {
+): Promise<(ResolvedAccountSecret & { restingSeconds?: number; needsReauth?: boolean; heldBy?: AccountsHeldBy; refusedModel?: boolean }) | null> {
   if (!(await memberMayReadProject(accountId, projectId, userId))) return null;
   const found = await db.select({
     secretId: accountSecretResources.secretId,
@@ -429,6 +430,8 @@ export async function resolveDefaultProviderAccountSecret(
     pausedAt: accountSecretResources.pausedAt,
     usageLimitPercent: accountSecretResources.usageLimitPercent,
     usage: accountSecretResources.usage,
+    verifyStatus: accountSecretResources.verifyStatus,
+    verifiedAt: accountSecretResources.verifiedAt,
   }).from(accountSecretResources)
     .innerJoin(accountSecretGrants, and(eq(accountSecretGrants.secretId, accountSecretResources.secretId), eq(accountSecretGrants.accountId, accountId)))
     .innerJoin(...accountMemberJoin(accountId, userId))
@@ -446,11 +449,12 @@ export async function resolveDefaultProviderAccountSecret(
   if (!found.length) return null;
   const now = Date.now();
   // Newest first, preferring a connection that serves: not paused, a working login, then
-  // not resting and below its usage limit. The sort is stable, so ties stay newest first.
+  // not resting and below its usage limit, then one that did not just refuse a model.
+  // The sort is stable, so ties stay newest first.
   const ranked = (await liftDueCooldowns(accountId, found)).map((row) => {
     const hold = accountHold(row, now);
     const restingMs = row.cooldownUntil ? row.cooldownUntil.getTime() - now : 0;
-    return { row, hold, restingMs, rank: [hold?.kind === 'paused', row.needsReauthAt !== null, restingMs > 0 || hold !== null] };
+    return { row, hold, restingMs, rank: [hold?.kind === 'paused', row.needsReauthAt !== null, restingMs > 0 || hold !== null, refusedModel(row, now)] };
   }).sort((a, b) => {
     for (let i = 0; i < a.rank.length; i++) if (a.rank[i] !== b.rank[i]) return Number(a.rank[i]) - Number(b.rank[i]);
     return 0;
@@ -463,6 +467,7 @@ export async function resolveDefaultProviderAccountSecret(
     ...(waitMs > 0 && hold?.kind !== 'paused' ? { restingSeconds: Math.ceil(waitMs / 1000) } : {}),
     ...(row.needsReauthAt ? { needsReauth: true } : {}),
     ...(hold ? { heldBy: hold.kind } : {}),
+    ...(refusedModel(row, now) ? { refusedModel: true } : {}),
   };
 }
 
@@ -554,6 +559,8 @@ export async function resolveProjectSharedProviderSecrets(input: Omit<GatewaySec
     usage: accountSecretResources.usage,
     pausedAt: accountSecretResources.pausedAt,
     usageLimitPercent: accountSecretResources.usageLimitPercent,
+    verifyStatus: accountSecretResources.verifyStatus,
+    verifiedAt: accountSecretResources.verifiedAt,
   }).from(accountSecretResources).where(and(
     eq(accountSecretResources.accountId, input.accountId),
     eq(accountSecretResources.active, true),
@@ -592,7 +599,7 @@ async function pinSessionAccount(sessionId: string, providerId: string, secretId
  * Route one call of a session (`account-routing.ts`): its pinned account first while that
  * one has headroom, else the account with the most. A probe reads the pin and never moves it.
  */
-async function routeSessionAccounts<T extends { secretId: string; usage?: unknown }>(
+async function routeSessionAccounts<T extends { secretId: string; usage?: unknown; verifyStatus?: string | null; verifiedAt?: Date | null }>(
   ready: T[],
   route: { sessionId?: string | null; providerId: string; probe?: boolean },
 ): Promise<T[]> {
@@ -641,6 +648,8 @@ export async function resolveSessionProviderSecrets(input: {
     usage: accountSecretResources.usage,
     pausedAt: accountSecretResources.pausedAt,
     usageLimitPercent: accountSecretResources.usageLimitPercent,
+    verifyStatus: accountSecretResources.verifyStatus,
+    verifiedAt: accountSecretResources.verifiedAt,
     projectId: accountSecretResources.projectId,
     accessMode: accountSecretResources.accessMode,
     grantUserId: accountSecretGrants.userId,

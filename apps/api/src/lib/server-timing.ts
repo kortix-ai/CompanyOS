@@ -23,10 +23,12 @@
 
 import { getRequestContext } from './request-context';
 
-export type TimingStage = 'auth' | 'gotrue' | 'iam' | 'db' | 'git' | 'http';
+// Tree jobs: admitted-to-start queue wall, then start-to-settlement wall
+// (including downloads, unlike the job's execution timeout budget).
+export type TimingStage = 'auth' | 'gotrue' | 'iam' | 'db' | 'git' | 'http' | 'tree_queue' | 'tree_work';
 
 /** Header emission order. Stages with zero operations are omitted. */
-export const TIMING_STAGES: readonly TimingStage[] = ['auth', 'gotrue', 'iam', 'db', 'git', 'http'];
+export const TIMING_STAGES: readonly TimingStage[] = ['auth', 'gotrue', 'iam', 'db', 'git', 'http', 'tree_queue', 'tree_work'];
 
 interface StageStat {
   count: number;

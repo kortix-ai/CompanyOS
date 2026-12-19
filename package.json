@@ -193,7 +193,9 @@
       "rimraf@2.6.3": "patches/rimraf@2.6.3.patch",
       "streamdown@1.6.11": "patches/streamdown@1.6.11.patch",
       "next@16.4.5": "patches/next@16.4.5.patch",
-      "@extend-ai/react-xlsx@0.24.4": "patches/@extend-ai__react-xlsx@0.24.4.patch"
+      "@extend-ai/react-xlsx@0.24.4": "patches/@extend-ai__react-xlsx@0.24.4.patch",
+      "react-resizable-panels@3.0.6": "patches/react-resizable-panels@3.0.6.patch",
+      "@base-ui/react@1.9.0": "patches/@base-ui__react@1.9.0.patch"
     }
   },
   "version": "1.0.0",

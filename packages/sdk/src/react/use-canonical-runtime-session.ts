@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
   readPersistedSessionPin,
@@ -118,8 +118,15 @@ export function useCanonicalRuntimeSession(params: {
   // before the browser paints — see the module-level comment on
   // `useIsomorphicLayoutEffect`.
   const [cachedPin, setCachedPin] = useState<string | null>(null);
+  // A kept session view (`<Activity>`) re-runs this on every show. An update
+  // here is a sync-lane render even when the pin is the same (React skips it
+  // only when the component has no pending work), so only a changed pin is set.
+  const cachedPinRef = useRef<string | null>(null);
   useIsomorphicLayoutEffect(() => {
-    setCachedPin(readPersistedSessionPin(projectId, sessionId));
+    const next = readPersistedSessionPin(projectId, sessionId);
+    if (next === cachedPinRef.current) return;
+    cachedPinRef.current = next;
+    setCachedPin(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, sessionId]);
 
@@ -141,7 +148,14 @@ export function useCanonicalRuntimeSession(params: {
   // reads the corrected value instead of the one that just got replaced.
   const freshPin = pinFromStart ?? initialPin ?? null;
   useEffect(() => {
-    if (freshPin) writePersistedSessionPin(projectId, sessionId, freshPin);
+    if (!freshPin) return;
+    writePersistedSessionPin(projectId, sessionId, freshPin);
+    // The mirror follows the write, here after the paint: else the next show
+    // of a kept view reads the new pin in its layout effect and re-renders
+    // the view before it paints.
+    if (freshPin === cachedPinRef.current) return;
+    cachedPinRef.current = freshPin;
+    setCachedPin(freshPin);
   }, [projectId, sessionId, freshPin]);
 
   return {

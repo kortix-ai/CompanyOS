@@ -1,0 +1,66 @@
+diff --git a/menu/trigger/MenuTrigger.js b/menu/trigger/MenuTrigger.js
+index 9027f7da84e3e08208e8e9d09436cf87f5ff119d..d35a8efc799b6b21d40410aaa8f9638b88372c81 100644
+--- a/menu/trigger/MenuTrigger.js
++++ b/menu/trigger/MenuTrigger.js
+@@ -267,7 +267,11 @@ function useStickIfOpen(open, openReason) {
+       });
+     } else if (!open) {
+       stickIfOpenTimeout.clear();
+-      setStickIfOpen(false);
++      // Only when set: <Activity> re-runs this layout effect on every show, and an unchanged
++      // update there can still schedule a sync-lane render while React commits the show.
++      if (stickIfOpen) {
++        setStickIfOpen(false);
++      }
+     }
+   }, [open, openReason, stickIfOpenTimeout]);
+   return stickIfOpen;
+diff --git a/menu/trigger/MenuTrigger.mjs b/menu/trigger/MenuTrigger.mjs
+index 6e526d1e80170d507edec9bc40b65224780f9939..d858496b0328ea5e7f03949259167780f7da457a 100644
+--- a/menu/trigger/MenuTrigger.mjs
++++ b/menu/trigger/MenuTrigger.mjs
+@@ -262,7 +262,11 @@ function useStickIfOpen(open, openReason) {
+       });
+     } else if (!open) {
+       stickIfOpenTimeout.clear();
+-      setStickIfOpen(false);
++      // Only when set: <Activity> re-runs this layout effect on every show, and an unchanged
++      // update there can still schedule a sync-lane render while React commits the show.
++      if (stickIfOpen) {
++        setStickIfOpen(false);
++      }
+     }
+   }, [open, openReason, stickIfOpenTimeout]);
+   return stickIfOpen;
+diff --git a/utils/popups/popupStoreUtils.js b/utils/popups/popupStoreUtils.js
+index 4b2ff44685e71fd14d14b41bd20d91469b822f56..1381b2b899667cd4dfb67db44474585c50f43a5b 100644
+--- a/utils/popups/popupStoreUtils.js
++++ b/utils/popups/popupStoreUtils.js
+@@ -473,7 +473,10 @@ function useOpenStateTransitions(open, store, onUnmount, animateInitialOpen) {
+ }
+ function usePopupInteractionProps(store, statePart) {
+   store.useSyncedValues(statePart);
+-  (0, _useIsoLayoutEffect.useIsoLayoutEffect)(() => () => {
++  // A passive cleanup: a layout cleanup also runs when <Activity> hides the root, and the update
++  // re-renders the still-subscribed triggers at sync priority while React commits the hide, which
++  // makes React run the commit's passive effects before the paint.
++  React.useEffect(() => () => {
+     store.update({
+       activeTriggerProps: _empty.EMPTY_OBJECT,
+       inactiveTriggerProps: _empty.EMPTY_OBJECT,
+diff --git a/utils/popups/popupStoreUtils.mjs b/utils/popups/popupStoreUtils.mjs
+index 3bda439fe78dc5fb4b0209054d386de7cf09a7da..b8200ea82c0ad4e5713c2bc8787f7c3bc37aa7b6 100644
+--- a/utils/popups/popupStoreUtils.mjs
++++ b/utils/popups/popupStoreUtils.mjs
+@@ -455,7 +455,10 @@ export function useOpenStateTransitions(open, store, onUnmount, animateInitialOp
+ }
+ export function usePopupInteractionProps(store, statePart) {
+   store.useSyncedValues(statePart);
+-  useIsoLayoutEffect(() => () => {
++  // A passive cleanup: a layout cleanup also runs when <Activity> hides the root, and the update
++  // re-renders the still-subscribed triggers at sync priority while React commits the hide, which
++  // makes React run the commit's passive effects before the paint.
++  React.useEffect(() => () => {
+     store.update({
+       activeTriggerProps: EMPTY_OBJECT,
+       inactiveTriggerProps: EMPTY_OBJECT,

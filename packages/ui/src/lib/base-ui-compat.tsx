@@ -9,6 +9,7 @@
  */
 
 import * as React from 'react';
+import { useChangedState } from './use-changed-state';
 
 type AnyProps = Record<string, unknown>;
 
@@ -327,18 +328,19 @@ export function nativeButtonFor(asChild: boolean | undefined, children: React.Re
  * `nativeButton` for a trigger, checked against the DOM. `nativeButtonFor`
  * guesses from the child's name, which a production build can minify away;
  * after mount this reads the rendered element's tag and corrects the guess.
- * Spread `ref` onto the Base UI part (compose it with the caller's ref).
+ * Spread `ref` onto the Base UI part (compose it with the caller's ref). The
+ * ref re-attaches on every render and every show of a kept view, so it sets
+ * the tag only when it changes (`useChangedState`).
  */
 export function useNativeButton(asChild: boolean | undefined, children: React.ReactNode) {
   const guess = nativeButtonFor(asChild, children);
-  const [actual, setActual] = React.useState<boolean | null>(null);
+  const [actual, setActual] = useChangedState<boolean | null>(null);
   const ref = React.useCallback(
     (node: HTMLElement | null) => {
       if (!node || !asChild) return;
-      const isButton = node.tagName === 'BUTTON';
-      setActual((current) => (current === isButton ? current : isButton));
+      setActual(node.tagName === 'BUTTON');
     },
-    [asChild],
+    [asChild, setActual],
   );
   return { nativeButton: actual ?? guess, ref };
 }

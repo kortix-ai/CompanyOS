@@ -561,7 +561,12 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       listLowRiskReady={listLowRiskReady}
       onPrefetch={(item) => {
         const crId = crChangeRequestId(item.id);
-        if (crId) prefetchChange(crId, { mergePreview: item.status === 'needs_you' });
+        if (crId) {
+          prefetchChange(crId, {
+            mergePreview: item.status === 'needs_you',
+            headRef: item.kind === 'change' ? item.detail.advanced.headRef : undefined,
+          });
+        }
       }}
       onReply={async (id, input) => {
         const crId = crChangeRequestId(id);

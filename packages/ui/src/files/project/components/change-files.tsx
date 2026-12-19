@@ -26,11 +26,14 @@ export interface ChangeFileFocus {
 
 export function ChangeFiles({
   crId,
+  headRef,
   focus,
   onPreviewFile,
   include,
 }: {
   crId: string;
+  /** The change's `head_ref` when the caller knows it (`useChangeRequestDiff`). */
+  headRef?: string;
   focus?: ChangeFileFocus | null;
   /** Open a file full screen as it is on the change's head. Absent: names do not open. */
   onPreviewFile?: (path: string) => void;
@@ -39,7 +42,7 @@ export function ChangeFiles({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
-  const { data, isLoading, isError } = useChangeRequestDiff(crId);
+  const { data, isLoading, isError } = useChangeRequestDiff(crId, headRef);
   // Every file starts open — the diff is what a reviewer came for. Collapsing
   // is per file and remembered until the page is left.
   const [closed, setClosed] = useState<Set<string>>(new Set());

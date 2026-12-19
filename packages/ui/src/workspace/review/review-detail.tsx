@@ -252,7 +252,7 @@ function ChangeBody({
   const translate = (key: string, values?: Record<string, string | number>) =>
     tRisk(key as never, values as never);
   // Shared with the counts and `ChangeFiles` (same query key): no extra request.
-  const diff = useChangeRequestDiff(d.crId ?? null);
+  const diff = useChangeRequestDiff(d.crId ?? null, d.advanced.headRef);
   const diffFiles = diff.data?.files ?? d.advanced.files;
   // Files the change reports before its diff arrives: they hold a skeleton in
   // the outputs' shape. A text-only change reports none and shows none.
@@ -339,7 +339,13 @@ function ChangeBody({
     setFocus((prev) => ({ path, seq: (prev?.seq ?? 0) + 1 }));
   };
   const diffNode = d.crId ? (
-    <ChangeFiles crId={d.crId} focus={focus} onPreviewFile={openPreview} include={include} />
+    <ChangeFiles
+      crId={d.crId}
+      headRef={d.advanced.headRef}
+      focus={focus}
+      onPreviewFile={openPreview}
+      include={include}
+    />
   ) : null;
 
   const question = changeQuestion({
@@ -1367,7 +1373,7 @@ function ChangeMeta({ item }: { item: Extract<ReviewItem, { kind: 'change' }> })
   const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const adv = item.detail.advanced;
-  const diff = useChangeRequestDiff(item.detail.crId ?? null);
+  const diff = useChangeRequestDiff(item.detail.crId ?? null, adv.headRef);
   const files = diff.data?.files_changed ?? item.detail.filesChanged ?? adv.files.length;
   const additions = diff.data?.additions ?? adv.additions;
   const deletions = diff.data?.deletions ?? adv.deletions;

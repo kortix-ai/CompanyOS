@@ -8,7 +8,7 @@ import { useTranslations } from '@/i18n/use-translations';
 import { ArrowCounterClockwiseIcon as RotateCcw } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { type ComponentProps, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { AppErrorCard, ClientErrorBoundary } from '@/components/common/error-boundary';
@@ -24,6 +24,7 @@ import {
   SessionDeleteModal,
 } from '@kortix/ui/session';
 import { Button } from '@kortix/ui/button';
+import { useUiRouter } from '@kortix/ui/providers/ui-provider';
 import Loading from '@kortix/ui/loading';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import { ErrorState } from '@kortix/ui/error-state';
@@ -234,7 +235,8 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
   const tRepository = useTranslations('repositoryDisconnected');
   const { user, isLoading: authLoading } = useAuth();
   const queryClient = useQueryClient();
-  const router = useRouter();
+  // The host's one router: next's useRouter() would re-render this view on every navigation.
+  const router = useUiRouter();
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   // Billing gate. An account that cannot run should not KEEP polling to start a

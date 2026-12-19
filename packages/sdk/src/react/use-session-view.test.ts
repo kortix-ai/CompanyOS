@@ -163,13 +163,13 @@ describe('useSessionView: a read-only view of a session, from the API alone', ()
     expect(seen.view!.status).toBe('loading');
   });
 
-  test('unmounting closes the stream and drops the log from the store', async () => {
+  test('unmounting closes the stream and keeps the log for a returning reader', async () => {
     mount();
     await flush();
     expect(useSyncStore.getState().sessionLogs[CHILD]).toBeDefined();
     act(() => renderer?.unmount());
     renderer = null;
     expect(joined.every((entry) => entry.closed)).toBe(true);
-    expect(useSyncStore.getState().sessionLogs[CHILD]).toBeUndefined();
+    expect(useSyncStore.getState().sessionLogs[CHILD]).toBeDefined();
   });
 });

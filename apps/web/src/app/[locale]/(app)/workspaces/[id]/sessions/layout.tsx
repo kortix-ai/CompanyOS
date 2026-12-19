@@ -1,5 +1,6 @@
 'use client';
 
+import { SessionIdsProvider } from '@kortix/ui';
 import { useParams } from 'next/navigation';
 import { Activity, type ReactNode, useState } from 'react';
 
@@ -32,7 +33,10 @@ export default function SessionsLayout({ children }: { children: ReactNode }) {
       {children}
       {kept.ids.map((id) => (
         <Activity key={id} mode={id === sessionId ? 'visible' : 'hidden'}>
-          <ProjectSessionRoute projectId={projectId} sessionId={id} />
+          {/* Its own ids, not the route's: a navigation re-renders none of the view's readers. */}
+          <SessionIdsProvider projectId={projectId} sessionId={id}>
+            <ProjectSessionRoute projectId={projectId} sessionId={id} />
+          </SessionIdsProvider>
         </Activity>
       ))}
     </>

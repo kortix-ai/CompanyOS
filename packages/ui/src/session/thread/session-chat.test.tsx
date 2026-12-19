@@ -1207,6 +1207,27 @@ test('opening a session commits its newest turns first and renders the older one
   expect(answers).toEqual(Array.from({ length: TURNS }, (_, t) => t));
 });
 
+test('the first commit keeps the newest settled turns when turns with no reply trail the last answer (KRTX-5779)', async () => {
+  const { FIRST_PAINT_SETTLED_TURNS } = await import('./session-chat');
+  const TURNS = 30;
+  const unanswered = (id: string, at: number, text: string) => ({
+    info: { id, role: 'user', time: { created: at } },
+    parts: [{ id: `${id}-text`, type: 'text', text }],
+  });
+  const { first, after } = await mountLikeANavigation([
+    ...Array.from({ length: TURNS }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat(),
+    unanswered('pending-0', TURNS * 10 + 1, 'synthetic pending 0'),
+    unanswered('pending-1', TURNS * 10 + 11, 'synthetic pending 1'),
+  ]);
+  // The trailing turns (the last answer and both reply-less turns) plus the newest settled ones.
+  expect(first.turns).toBe(FIRST_PAINT_SETTLED_TURNS + 3);
+  expect(first.text).toContain('synthetic pending 1');
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1}`);
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1 - FIRST_PAINT_SETTLED_TURNS}`);
+  expect(first.text).not.toContain(`synthetic answer ${TURNS - 2 - FIRST_PAINT_SETTLED_TURNS}`);
+  expect(after.turns).toBe(TURNS + 2);
+});
+
 test('the first commit keeps the person\'s turn that hosts the newest agent reports (KRTX-5779)', async () => {
   // One prompt, then 29 sub-agent reports: every report folds into the prompt's row (`hostAgentRuns`).
   const REPORTS = 29;
@@ -1467,6 +1488,27 @@ describe('SessionChat settled turns while the answer streams', () => {
       await chat.settle();
       for (let i = 1; i <= 9; i++) expect(chat.text()).toContain(`word${i}`);
       for (const id of HISTORY) expect(chat.text()).toContain(`synthetic answer ${id}`);
+    } finally {
+      await chat.unmount();
+    }
+  });
+
+  // A send the log has not put (a retained failed send, a re-minted id not paired
+  // yet) is a v1 row: the thread draws it after the streaming answer.
+  test('with a v1 row the log does not hold, streaming renders no settled row again', async () => {
+    const chat = await mountStreaming([]);
+    try {
+      await chat.act(async () => realSdk.beginOptimisticSend(THREAD, 'msg-synthetic-unsent', 'synthetic unsent prompt'));
+      expect(chat.text()).toContain('synthetic unsent prompt');
+      rowRenders.clear();
+      await chat.stream(8);
+      expect(settledRenders()).toEqual([0, 0, 0]);
+      expect(rowRenders.get('user-fixture')).toBeGreaterThanOrEqual(8);
+      expect(JSON.stringify(lastRowProps.get('user-fixture')?.turn)).toContain('word9');
+      await chat.settle();
+      for (let i = 1; i <= 9; i++) expect(chat.text()).toContain(`word${i}`);
+      for (const id of HISTORY) expect(chat.text()).toContain(`synthetic answer ${id}`);
+      expect(chat.text()).toContain('synthetic unsent prompt');
     } finally {
       await chat.unmount();
     }

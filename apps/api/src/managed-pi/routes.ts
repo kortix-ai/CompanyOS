@@ -136,13 +136,13 @@ export function registerManagedPiRoutes(): void {
       if (seq && kortixId) rememberId(id, managedPiMessageId(seq), kortixId);
       return c.json({ message_id: kortixId }, 202);
     } catch (err) {
+      rethrowDatabaseError(err);
       // Platinum is waking or building the session's sandbox: not ready yet, the caller retries.
       if (err instanceof ManagedPiHttpError && (err.code === 'session_busy' || err.code === 'session_not_ready' || err.status === 503)) {
         c.header('X-Kortix-Boot-Phase', 'managed_pi_waking');
         return c.json({ code: 'runtime_not_ready', phase: 'managed_pi_waking', error: err.message }, 503);
       }
       logger.warn('[managed-pi] prompt not delivered', { externalId: id, error: err instanceof Error ? err.message : String(err) });
-      rethrowDatabaseError(err);
       const e = upstreamError(err);
       return c.json(e.body, e.status as 502);
     }

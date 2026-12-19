@@ -134,7 +134,7 @@ function tree(client: QueryClient, visible: boolean) {
   );
 }
 
-let client = new QueryClient();
+let client: QueryClient;
 
 async function mount() {
   container = document.createElement('div');

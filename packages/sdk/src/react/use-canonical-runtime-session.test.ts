@@ -154,7 +154,7 @@ test('a view shown again by an Activity renders nothing for the pin it stored it
   };
   Object.assign(globalThis, { localStorage: storage });
   try {
-    globalThis.fetch = mock(async () => Response.json(row('ses_row'))) as unknown as typeof fetch;
+    // `pinFromStart` and no runtime list: the hook reads nothing over the network.
     configureKortix({ backendUrl: 'http://test.local/v1', getToken: async () => 'token' });
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     let renders = 0;

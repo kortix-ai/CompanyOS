@@ -7393,6 +7393,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/triggers/:slug/runs/:run_id/outcome",
+    "typed": true,
+    "operation_id": "triggers.runs.outcome",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "Read one trigger execution outcome",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/triggers/all",
     "typed": true,
     "operation_id": "triggers.list_all",
@@ -8400,6 +8412,16 @@
   {
     "method": "POST",
     "path": "/internal/gateway/claude-refused",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "POST",
+    "path": "/internal/gateway/codex-model-refused",
     "typed": false,
     "operation_id": null,
     "action": null,

@@ -53,7 +53,7 @@ export const PROMPT_STEPS = [
   'box_model_wait_ms',
   /** Gateway: the request arrived → it was sent to the provider. */
   'gateway_prep_ms',
-  /** Gateway: sent to the provider → the provider's first streamed byte. */
+  /** Gateway: dispatch-plan interval through the first reply; includes prior attempts, inter-attempt delays and precommit. */
   'model_first_byte_ms',
   /** Box: the reply started → its first visible content (text, reasoning or a tool call). */
   'first_output_ms',
@@ -229,7 +229,7 @@ export function derivedPromptSteps(steps: Record<string, number>): Record<string
 }
 
 /** Facts a row keeps for itself: who to send it as, ids and clocks. Never event properties. */
-const UNSENT_FACTS = new Set(['person', 'account', 'turn_message_id', 'first_message_id', 'answered_at_ms', 'box_reported_at_ms']);
+const UNSENT_FACTS = new Set(['person', 'account', 'turn_message_id', 'first_message_id', 'answered_at_ms', 'box_reported_at_ms', 'gateway_attempt_count']);
 
 /** What a row sends to PostHog: steps, derived steps and facts. Never a person id. */
 export function timingEventProperties(row: Pick<TimingRow, 'projectId' | 'sessionId' | 'steps' | 'facts'>): ProductEventProperties {
@@ -281,7 +281,12 @@ async function emitPromptRow(claimed: TimingRow): Promise<void> {
  * too, which send no event): Better Stack alerts and ad-hoc queries read it.
  */
 function logSentRow(row: TimingRow): void {
-  logger.info('[session-timings] record', { kind: row.kind, ...timingEventProperties(row) });
+  const attempts = row.facts?.gateway_attempt_count;
+  logger.info('[session-timings] record', {
+    kind: row.kind,
+    ...timingEventProperties(row),
+    ...(typeof attempts === 'number' && attempts > 0 ? { gateway_attempt_count: attempts } : {}),
+  });
 }
 
 /** Claim rows for sending: set `emitted_at` where it is still null, so one process sends each. */
@@ -735,8 +740,9 @@ export async function recordInitialPromptClaim(input: {
 }
 
 /**
- * The gateway's share of a prompt: its preparation and the provider's first
- * byte, from the request log row of the turn's first model call. The row names
+ * The gateway's share of a prompt: preparation and the recorded dispatch-plan
+ * interval (prior attempts, delays between them and precommit included), not
+ * pure provider computation. Both come from the turn's first model call. The row names
  * the call's assistant message (`metadata.messageId`) and the prompt
  * (`metadata.turnId`). Claude subscription calls carry neither id, so their
  * prompts have no gateway steps (`facts.gateway_missing`).
@@ -747,7 +753,7 @@ async function gatewayStepsFor(row: TimingRow): Promise<{ steps: Record<string, 
   const turnMessageId = typeof facts.turn_message_id === 'string' ? facts.turn_message_id : row.messageId;
   if (!assistantMessageId && !turnMessageId) return null;
   const [log] = await db
-    .select({ metadata: gatewayRequestLogs.metadata, provider: gatewayRequestLogs.provider, model: gatewayRequestLogs.resolvedModel })
+    .select({ metadata: gatewayRequestLogs.metadata, provider: gatewayRequestLogs.provider, model: gatewayRequestLogs.resolvedModel, attempts: gatewayRequestLogs.attempts })
     .from(gatewayRequestLogs)
     .where(
       and(
@@ -765,7 +771,7 @@ async function gatewayStepsFor(row: TimingRow): Promise<{ steps: Record<string, 
   const timing = ((log.metadata ?? {}) as { timing?: Record<string, unknown> }).timing ?? {};
   return {
     steps: cleanSteps({ gateway_prep_ms: timing.prep_ms, model_first_byte_ms: timing.upstream_response_ms }),
-    facts: { provider: log.provider, model: log.model },
+    facts: { provider: log.provider, model: log.model, ...(log.attempts > 0 ? { gateway_attempt_count: log.attempts } : {}) },
   };
 }
 
@@ -778,14 +784,19 @@ async function withGatewaySteps(row: TimingRow, final: boolean): Promise<TimingR
   if (row.kind !== 'prompt' || (row.steps ?? {}).model_first_byte_ms !== undefined) return row;
   const found = await gatewayStepsFor(row).catch(() => null);
   if (!found && !final) return row;
-  const steps = { ...(row.steps ?? {}), ...(found?.steps ?? {}) };
-  const facts = { ...((row.facts ?? {}) as Facts), ...(found?.facts ?? { gateway_missing: true }) };
-  await db
+  const steps = found?.steps ?? {};
+  const facts = found?.facts ?? { gateway_missing: true };
+  const [updated] = await db
     .update(sessionTimings)
-    .set({ steps, facts, updatedAt: sql`now()` })
+    .set({
+      steps: sql`${sessionTimings.steps} || ${JSON.stringify(steps)}::jsonb`,
+      facts: sql`${sessionTimings.facts} || ${JSON.stringify(facts)}::jsonb`,
+      updatedAt: sql`now()`,
+    })
     .where(eq(sessionTimings.id, row.id))
-    .catch(() => undefined);
-  return { ...row, steps, facts };
+    .returning()
+    .catch(() => []);
+  return updated ?? { ...row, steps: { ...row.steps, ...steps }, facts: { ...row.facts, ...facts } };
 }
 
 /** The steps the box reports with a turn's end (`end` relay, `timing`). */

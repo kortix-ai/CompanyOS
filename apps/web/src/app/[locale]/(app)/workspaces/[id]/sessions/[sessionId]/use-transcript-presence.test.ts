@@ -27,3 +27,14 @@ test('an empty or failed history read does not invent a transcript', () => {
   act(() => { renderer = create(createElement(Surface)); });
   expect(renderer?.root.findByType('output').children).toEqual(['false']);
 });
+
+test('a conversation shown on the first render renders the page once (KRTX-5779)', () => {
+  let renders = 0;
+  function Surface() {
+    renders += 1;
+    return createElement('output', null, String(useTranscriptPresence('shown')));
+  }
+  act(() => { renderer = create(createElement(Surface)); });
+  expect(renderer?.root.findByType('output').children).toEqual(['true']);
+  expect(renders).toBe(1);
+});

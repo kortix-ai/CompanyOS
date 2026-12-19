@@ -766,6 +766,19 @@ describe('handleImageRequest', () => {
     expect(body.resolved_model).toBe('gpt-image-2');
   });
 
+  test('a pooled account that does not run the model moves to the next; any other 400 is final', async () => {
+    const pooled = async () => [codex, { ...codex, apiKey: 'access-b', poolSecretId: 'secret-2' }];
+    const answer = (detail: string) => async (_url: string, init?: RequestInit) =>
+      new Headers(init?.headers).get('authorization') === 'Bearer access-b' ? okImage() : json({ detail }, 400);
+    const refused = setup({ resolveUpstream: pooled }, answer("The 'gpt-image-2' model is not supported when using Codex with a ChatGPT account."));
+    expect((await refused.run({ model: 'codex/gpt-image-2', prompt: 'a red cube' })).status).toBe(200);
+    expect(refused.calls).toHaveLength(2);
+
+    const invalid = setup({ resolveUpstream: pooled }, answer('Invalid size.'));
+    expect((await invalid.run({ model: 'codex/gpt-image-2', prompt: 'a red cube' })).status).toBe(400);
+    expect(invalid.calls).toHaveLength(1);
+  });
+
   test('a 429 on one pooled account moves to the next without a cooldown', async () => {
     let n = 0;
     const cooldowns: unknown[][] = [];

@@ -172,6 +172,7 @@ export function buildServer(
       resolveUpstream: api.resolveUpstream,
       notePoolRateLimit: api.notePoolRateLimit,
       notePoolUsage: api.notePoolUsage,
+      noteModelRefused: api.noteModelRefused,
       refreshCredential: api.refreshCredential,
       claudeCredentials: api.claudeCredentials,
       claudeRefused: api.claudeRefused,

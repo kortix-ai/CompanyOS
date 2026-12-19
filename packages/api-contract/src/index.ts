@@ -2558,6 +2558,19 @@ export const TriggerRunSchema = z.object({
 });
 export type TriggerRun = z.infer<typeof TriggerRunSchema>;
 
+/** Exact execution receipt. Never includes stored payloads or spend. */
+export const TriggerRunOutcomeSchema = z.object({
+  run_id: z.string(),
+  slug: z.string(),
+  session_id: z.string().nullable(),
+  command_id: z.string().nullable(),
+  outcome: z.enum(['running', 'succeeded', 'failed', 'unknown']),
+  error: z.string().nullable(),
+  /** Only a failed, positively identified create may authorize CLI cleanup. */
+  cleanup_session_id: z.string().nullable(),
+});
+export type TriggerRunOutcome = z.infer<typeof TriggerRunOutcomeSchema>;
+
 /** `GET …/triggers/:slug/runs` and `GET …/trigger-runs`: newest first, keyset-paged. */
 export const TriggerRunListSchema = z.object({
   runs: z.array(TriggerRunSchema),

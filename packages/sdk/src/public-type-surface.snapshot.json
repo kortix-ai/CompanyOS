@@ -3094,6 +3094,7 @@
     "heldConfigChangeOf",
     "heldMessages",
     "hiddenNotificationKinds",
+    "holdReplyTiming",
     "holdSessionPrompts",
     "hostAgentRuns",
     "humanizeReviewActionPath",

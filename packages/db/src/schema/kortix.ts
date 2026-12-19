@@ -1386,7 +1386,9 @@ export const accountSecretResources = kortixSchema.table('account_secret_resourc
    *  provider refused it) or `unknown` (no clean answer). NULL: never checked.
    *  A Claude login: `invalid` when Anthropic forbade it (403) on a model call;
    *  the gateway skips it for 15 min after `verified_at`, and the next answer
-   *  Anthropic gives on it clears all three columns. */
+   *  Anthropic gives on it clears all three columns. A ChatGPT login:
+   *  `model_refused` when OpenAI does not run the requested model on it; it
+   *  ranks last for 15 min after `verified_at` and clears the same way. */
   verifyStatus: varchar('verify_status', { length: 16 }),
   verifiedAt: timestamp('verified_at', { withTimezone: true }),
   /** The provider's words for `invalid`, or why the check had no answer. */

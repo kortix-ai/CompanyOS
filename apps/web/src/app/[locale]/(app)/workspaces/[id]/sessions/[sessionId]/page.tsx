@@ -119,6 +119,7 @@ import { useFirstPromptPreviewStore, useSessionComposerPrefillStore } from '@kor
 import {
   shouldShowSessionSwitchLoading,
   useSessionSwitchStore,
+  useSessionSwitchTarget,
 } from '@kortix/ui/internal/stores/session-switch-store';
 import { useUpgradeDialogStore } from '@kortix/ui/internal/stores/upgrade-dialog-store';
 import { useWebNotificationStore } from '@kortix/ui/internal/stores/web-notification-store';
@@ -357,7 +358,7 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
     (listAgentName && listAgentName !== 'default' ? listAgentName : null) ??
     session.agentName ??
     stashAgentName;
-  const switchingToSessionId = useSessionSwitchStore((state) => state.targetSessionId);
+  const switchingToSessionId = useSessionSwitchTarget(sessionId);
   const completeSessionSwitch = useSessionSwitchStore((state) => state.completeSwitch);
 
   // ── Auto-resume a hibernated-but-resumable sandbox ────────────────────────
@@ -612,17 +613,6 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
   // Stable: it rides an effect dependency inside SessionChat, and a fresh arrow
   // every render would re-run that effect on every render of this route.
   const handleChatReady = useCallback(() => setChatReady(true), []);
-  const [loaderMounted, setLoaderMounted] = useState(true);
-  // Belt and braces for the `onTransitionEnd` unmount below: `transitionend`
-  // never fires when the tab is backgrounded mid-fade, nor under
-  // `prefers-reduced-motion` where the duration is 0. Without this the loader
-  // subtree — including its 1s boot-clock interval — stays mounted behind
-  // `opacity-0` for the rest of the session.
-  useEffect(() => {
-    if (!chatReady || !loaderMounted) return;
-    const t = setTimeout(() => setLoaderMounted(false), 350);
-    return () => clearTimeout(t);
-  }, [chatReady, loaderMounted]);
   // Seeded ONCE, on mount, in a single initializer — both halves of the hand-off
   // are read in the same pass and land in the same commit, so they cannot come
   // apart the way the old render-phase ref/setState pair could. There is no
@@ -740,6 +730,21 @@ function ProjectSessionView({ projectId, sessionId }: { projectId: string; sessi
   // Reusing the fade is deliberate — flipping the presentation with a hard
   // unmount would swap an opaque panel for the thread in one frame.
   const overlayDismissed = chatReady || bootPresentation === 'banner';
+  // Dismissed on the first render (a session reopened with its conversation
+  // at hand): the loader never mounts. Mounting it and unmounting it from a
+  // layout effect re-rendered the whole page synchronously before the
+  // switch could paint (KRTX-5779).
+  const [loaderMounted, setLoaderMounted] = useState(() => !overlayDismissed);
+  // Belt and braces for the `onTransitionEnd` unmount below: `transitionend`
+  // never fires when the tab is backgrounded mid-fade, nor under
+  // `prefers-reduced-motion` where the duration is 0. Without this the loader
+  // subtree — including its 1s boot-clock interval — stays mounted behind
+  // `opacity-0` for the rest of the session.
+  useEffect(() => {
+    if (!chatReady || !loaderMounted) return;
+    const t = setTimeout(() => setLoaderMounted(false), 350);
+    return () => clearTimeout(t);
+  }, [chatReady, loaderMounted]);
   // Sibling of the `chatReady` unmount timer above, for the other dismissal
   // reason. Same 350ms belt-and-braces: `transitionend` never fires in a
   // backgrounded tab, nor under `prefers-reduced-motion` where the duration

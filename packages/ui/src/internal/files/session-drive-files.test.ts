@@ -15,6 +15,7 @@ const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0xff, 0xfe]);
 const realSdk = await import('@kortix/sdk');
 mock.module('@kortix/sdk', () => ({
   ...realSdk,
+  getWorkspaceVolume: async () => { throw new realSdk.ApiError('no volume', { status: 404, code: 'no_workspace_volume' }); },
   readDriveFile: async (driveId: string, path: string) => {
     driveReads.push({ driveId, path });
     return { blob: new Blob([GIF], { type: 'application/octet-stream' }), version: '"v1"' };
@@ -65,7 +66,7 @@ describe('session drive files', () => {
     expect(resolveSessionDriveFile('/workspace/drives/me/a.gif', mounts)).toBeNull();
   });
 
-  test('the viewer reads a drive file from the drive, everything else from the box', async () => {
+  test('the viewer reads a drive mount from the drive and other files in a legacy session from the box', async () => {
     openSession();
     const blob = await readFileAsBlob('/drives/me/dancing.gif');
     expect(blob.type).toBe('image/gif');

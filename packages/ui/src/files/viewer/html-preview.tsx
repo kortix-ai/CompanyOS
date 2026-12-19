@@ -2,7 +2,8 @@
 
 import { useTranslations } from '../../i18n';
 /**
- * `HtmlPreview` — an HTML file, shown the only way an HTML file can be shown.
+ * `HtmlPreview` — a volume or Drive document uses its bytes; a legacy
+ * document uses the static server so its relative assets resolve.
  *
  * A page is not its markup. It is that markup plus everything the markup points
  * at — `./styles.css`, `img/hero.png`, `app.js` — and every one of those is a
@@ -32,6 +33,7 @@ import {
 } from '@phosphor-icons/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
+import { useWorkspaceVolumeSource } from '../../internal/files/session-workspace-volume';
 import { useFileContent } from '../runtime/hooks/use-file-content';
 import { useHostPreviewUrl } from '../../providers/use-host-preview-url';
 import { useSessionIds } from '../../providers/session-ids';
@@ -95,9 +97,9 @@ type HtmlPreviewProps = {
 export function HtmlPreview(props: HtmlPreviewProps) {
   // A host-resolved preview retries by mounting again: the resolver runs once per mount.
   const [attempt, setAttempt] = useState(0);
-  // A page in a session drive mount (`/drives/<mount>/…`) is not under /workspace,
-  // so the static file server cannot serve it: it is read through the drive API.
-  if (sessionDriveMountPath(props.path)) return <DriveHtmlPreview key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
+  const volume = useWorkspaceVolumeSource(false, props.path);
+  // A volume or drive document never mounts the sandbox preview server, even while the volume lookup is pending.
+  if (volume !== 'other' || sessionDriveMountPath(props.path)) return <HtmlBytesPreview key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
   return <HtmlPreviewFrame key={attempt} {...props} onHostRetry={() => setAttempt((n) => n + 1)} />;
 }
 
@@ -176,12 +178,11 @@ function HtmlPreviewFrame({
 }
 
 /**
- * A page in a session drive mount (a Bot's `/drives/bot/…`): read through the
- * drive API and shown from a blob URL in the same `document` frame, so its
- * origin stays opaque. Its relative assets do not resolve (there is no server
+ * A volume or drive page, read through the workspace file client and shown
+ * from a blob URL in the same opaque-origin `document` frame. Its relative assets do not resolve (there is no server
  * behind it); a self-contained page, which is what an agent writes, renders whole.
  */
-function DriveHtmlPreview({
+function HtmlBytesPreview({
   path,
   fileName,
   className,

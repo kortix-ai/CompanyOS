@@ -29,8 +29,11 @@ import {
   isUsableIntrinsicSize,
 } from '../../../files/viewer';
 import { useContentRevision } from '../../../files/viewer/use-content-revision';
-import { workspaceFileSource } from '../../../files/runtime/file-source';
+import { useHeldFileSource } from '../../../files/viewer/file-source';
+import { volumeFileSource, workspaceFileSource } from '../../../files/runtime/file-source';
+import { useServerHealth } from '../../../files/runtime/hooks/use-server-health';
 import { NO_OWNER, sessionFilesKey, useSessionFileSource } from '../../../files/runtime/session-file-source';
+import { useWorkspaceVolumeSource, volumeBlobVersion } from '../../../internal/files/session-workspace-volume';
 import type { FileOwner } from '../../../internal/stores/file-preview-store';
 import { useFileContent } from '../../../files/runtime/hooks';
 import { useFileRefresh } from '../../../files/runtime/hooks/use-file-refresh';
@@ -38,13 +41,13 @@ import { getFileIcon } from '../../../files/project/components/file-icon';
 import { useIsMobile } from '../../../internal/hooks';
 import { track } from '../../../lib/telemetry';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
-import { isSandboxNotReadyError, writeFile } from '@kortix/sdk';
+import { isSandboxNotReadyError } from '@kortix/sdk';
+import { saveFile } from '../../../internal/files/runtime-files';
 import {
   binaryBlobKeys,
   fileContentKeys,
   useFeatureFlag,
   useRuntimeConnectionStore,
-  useRuntimeStore,
 } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FileXIcon as FileWarning, PresentationIcon as Presentation } from '@phosphor-icons/react';
@@ -63,6 +66,7 @@ import {
 } from '../../../files/viewer/viewer-actions';
 import { SESSION_BAR_CLASS } from '../../../internal/layout/panel-chrome';
 import { cn } from '../../../lib/utils';
+import { useFilesScope } from '../../../files/runtime/hooks/use-files-scope';
 
 // zustand v5's own hook feeds React's `useSyncExternalStore` a
 // `getServerSnapshot` pinned to `getInitialState()` — correct for real SSR
@@ -345,23 +349,35 @@ export function FilePreview({
   // uses, and Save writes its bytes over the file in the session's computer; a Markdown file reads as a doc.
   const editorsOn = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
   // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
-  // workbook goes through the SDK's atomic overwrite. Save resolves once this file's text and bytes are read
-  // again, so the viewer shows what was saved, never an older cached version.
+  // workbook goes through the atomic overwrite (the Workspace Volume while the computer does not run). Save resolves
+  // once this file's text and bytes are read again, so the viewer shows what was saved, never an older cached version.
   const queryClient = useQueryClient();
-  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const serverUrl = useFilesScope();
+  const volumeSource = useWorkspaceVolumeSource(useServerHealth().parked, owner ? null : path);
+  // Keep the existing write adapter: only the offline volume saves in place.
+  const fromVolume = volumeSource === 'volume';
   const workbookFileSource = useMemo<FileSource>(
     () => ({
       ...workspaceFileSource,
-      save: async (filePath, file) => {
-        await writeFile(filePath, file);
+      // The grid's draft keeps the version of the bytes it opened: through the volume (the computer stopped since)
+      // the save is conditional, so a newer file is refused, never overwritten.
+      versionOf: volumeBlobVersion,
+      save: async (filePath, file, revision) => {
+        const saved = await saveFile(filePath, file, revision, { overwriteOnBox: true });
         // A read-back that fails rejects the save: the grid keeps its edits for the next Save.
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: fileContentKeys.file(serverUrl, filePath) }, { throwOnError: true }),
           queryClient.invalidateQueries({ queryKey: binaryBlobKeys.file(serverUrl, filePath) }, { throwOnError: true }),
         ]);
+        return saved;
       },
     }),
     [queryClient, serverUrl],
+  );
+  // While the viewer holds unsaved edits, the source they were opened from stays (a computer that starts or stops
+  // meanwhile would reload the bytes and change where Save writes).
+  const { source: richSource, onUnsavedChange } = useHeldFileSource(
+    owner ? ownerSource : fromVolume ? volumeFileSource : editorsOn ? workbookFileSource : workspaceFileSource,
   );
 
   // The panel's width for this document. A renderer reports the intrinsic size
@@ -397,7 +413,7 @@ export function FilePreview({
   // A readiness 503 means the sandbox is parked or booting — a pending state,
   // never a failure. `useFileContent` keeps polling while this is true, so the
   // content replaces the waking notice on its own.
-  const sandboxWaking = isError && isSandboxNotReadyError(error);
+  const sandboxWaking = volumeSource === 'other' && isError && isSandboxNotReadyError(error);
 
   // A file that cannot be opened has no shape, and `openDetail` no longer
   // clears the ratio on the way in for anything that CAN measure (see
@@ -432,7 +448,7 @@ export function FilePreview({
         refresh={refresh}
         download={owner ? ownerSource.download : undefined}
       >
-        <FileSourceProvider value={owner ? ownerSource : editorsOn ? workbookFileSource : workspaceFileSource}>
+        <FileSourceProvider value={richSource}>
           {/* Inside the source provider, not around it: a renderer that
               measures also fetches, and nesting this way means it never has to
               choose which context it is allowed to have. */}
@@ -455,6 +471,7 @@ export function FilePreview({
               className="h-full"
               fitOnOpen={isPdf}
               onStatusChange={handleStatusChange}
+              onUnsavedChange={onUnsavedChange}
               readOnly={!!owner}
               editWorkbook={editorsOn && !owner}
             />
@@ -503,7 +520,7 @@ export function FilePreview({
             <>
               <FileWarning className="size-5" />
               <span>
-                {!sandboxAlive
+                {!sandboxAlive && volumeSource === 'other'
                   ? tI18nComplete.raw('text2a0be92cc91f')
                   : tI18nComplete.raw('textd59d8e8ed646')}
               </span>
@@ -574,6 +591,8 @@ export function FilePreview({
       onClose={onClose}
       refresh={refresh}
       reloadKey={`${fetchRevision}-${reloadKey}`}
+      // A volume page uses the bytes it read, not the sandbox preview server.
+      bytesOnly={volumeSource !== 'other'}
       docMarkdown={editorsOn}
     />
   );

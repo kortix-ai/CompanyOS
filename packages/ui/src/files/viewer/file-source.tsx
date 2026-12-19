@@ -1,7 +1,7 @@
 'use client';
 
 import type { RequestAccessInput } from '@kortix/sdk';
-import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 
 /**
  * Minimal file-content shape the renderer needs. Mirrors each feature's
@@ -110,9 +110,17 @@ export interface FileSource {
   editablePreview?: boolean;
   /**
    * Resolves {@link FILE_SAVE_SUGGESTED} when the write saved nothing and went
-   * to a person as a suggestion, which the source announced itself.
+   * to a person as a suggestion, which the source announced itself. May
+   * resolve `{ revision }`: the version it wrote, the condition of the next
+   * save of the same draft.
    */
   save?: (filePath: string, file: File, revision?: string) => Promise<unknown>;
+  /**
+   * The version the bytes of `blob` are (a Blob this source's `useBinaryBlob`
+   * read), or undefined when the source does not know: the `revision` a
+   * binary editor's save names, bound to the bytes its draft was made from.
+   */
+  versionOf?: (blob: Blob) => string | undefined;
   /**
    * A save of this file becomes a suggestion a person reviews (the caller may
    * only read it): the viewer names the save action "Suggest".
@@ -207,4 +215,32 @@ export function useFileSource(): FileSource {
     throw new Error('useFileSource: a <FileSourceProvider> must wrap <FileContentRenderer>');
   }
   return ctx;
+}
+
+/**
+ * `current`, except while the viewer it feeds holds unsaved edits: then the
+ * source the draft was opened from. A source that swaps meanwhile (a computer
+ * that starts or stops: the Workspace Volume or the box) would remount the
+ * viewer, or reload its bytes and change where Save writes, and drop the
+ * edits. Pass the returned `onUnsavedChange` to the viewer.
+ */
+export function useHeldFileSource(
+  current: FileSource,
+  onUnsavedChange?: (unsaved: boolean) => void,
+): { source: FileSource; onUnsavedChange: (unsaved: boolean) => void } {
+  // Set only when the viewer reports, never while rendering: a source built anew on each render must not loop.
+  const [held, setHeld] = useState<FileSource | null>(null);
+  const source = held ?? current;
+  const shown = useRef(source);
+  useLayoutEffect(() => {
+    shown.current = source;
+  });
+  const report = useCallback(
+    (value: boolean) => {
+      setHeld(value ? (prev) => prev ?? shown.current : null);
+      onUnsavedChange?.(value);
+    },
+    [onUnsavedChange],
+  );
+  return { source, onUnsavedChange: report };
 }

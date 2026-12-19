@@ -113,15 +113,21 @@ interface SqliteRendererProps {
   bytes?: Blob | null;
   /** Save through that source instead of writing into the sandbox. */
   onSave?: (file: File) => Promise<unknown>;
+  /** Whether the database in memory holds unsaved edits; false again once it unmounts. */
+  onUnsavedChange?: (unsaved: boolean) => void;
 }
 
-async function readDatabaseBytes(filePath: string, bytes: Blob | null | undefined, signal?: AbortSignal): Promise<Blob> {
+/** The database's bytes, and the version they were read at when the session's Workspace Volume served them. */
+async function readDatabaseBytes(filePath: string, bytes: Blob | null | undefined, signal?: AbortSignal): Promise<{ blob: Blob; revision?: string }> {
   if (bytes) {
     if (!bytes.size) throw new Error('Empty database file');
-    return bytes;
+    return { blob: bytes };
   }
-  const { readFileAsBlob } = await import('../../internal/files/runtime-files');
-  return readRuntimeFileWithRetry(
+  const [{ readFileAsBlob }, { volumeBlobVersion }] = await Promise.all([
+    import('../../internal/files/runtime-files'),
+    import('../../internal/files/session-workspace-volume'),
+  ]);
+  const blob = await readRuntimeFileWithRetry(
     filePath,
     async () => {
       const blob = await readFileAsBlob(filePath);
@@ -131,6 +137,7 @@ async function readDatabaseBytes(filePath: string, bytes: Blob | null | undefine
     undefined,
     signal,
   );
+  return { blob, revision: volumeBlobVersion(blob) };
 }
 
 interface TableInfo {
@@ -257,6 +264,7 @@ export function SqliteRenderer({
   readOnly = false,
   bytes,
   onSave,
+  onUnsavedChange,
 }: SqliteRendererProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   // State
@@ -274,7 +282,7 @@ export function SqliteRenderer({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [dataVersion, setDataVersion] = useState(0);
-  // Bumped by the error-state Retry button. It re-runs the init effect below,
+  // Bumped by the error-state Retry button and by Discard. It re-runs the init effect below,
   // which is all "retry" ever meant — the button used to reload the document.
   const [reloadKey, setReloadKey] = useState(0);
   const [expandedCell, setExpandedCell] = useState<{
@@ -284,8 +292,15 @@ export function SqliteRenderer({
   } | null>(null);
   const [expandedEditValue, setExpandedEditValue] = useState('');
 
+  useEffect(() => {
+    onUnsavedChange?.(hasUnsavedChanges);
+    return () => onUnsavedChange?.(false);
+  }, [hasUnsavedChanges, onUnsavedChange]);
+
   // Refs
   const dbRef = useRef<InstanceType<typeof import('sql.js').Database> | null>(null);
+  /** The version the database in memory was read at: the condition of its Save, moved by each Save that names one. */
+  const revisionRef = useRef<string | undefined>(undefined);
   const gridApiRef = useRef<AgGridReact | null>(null);
 
   // AG Grid theme
@@ -317,7 +332,7 @@ export function SqliteRenderer({
       setError(null);
 
       try {
-        const blob = await readDatabaseBytes(filePath, bytes, abortController.signal);
+        const { blob, revision } = await readDatabaseBytes(filePath, bytes, abortController.signal);
         const arrayBuffer = await blob.arrayBuffer();
 
         if (cancelled) return;
@@ -334,6 +349,7 @@ export function SqliteRenderer({
 
         const db = new SQL.Database(new Uint8Array(arrayBuffer));
         dbRef.current = db;
+        revisionRef.current = revision;
 
         // Extract tables and views
         const tableInfos = readTableMetadata(db);
@@ -649,9 +665,13 @@ export function SqliteRenderer({
       if (onSave) {
         await onSave(file);
       } else {
-        const parentPath = filePath.substring(0, filePath.lastIndexOf('/'));
-        const { uploadFile } = await import('../../internal/files/runtime-files');
-        await uploadFile(file, parentPath || undefined);
+        // Over the file itself, never a suffixed copy: on the version it was read at, so through the volume (the
+        // computer stopped since) a newer file is refused; through the box while it runs, as the box's file.
+        const { saveFile } = await import('../../internal/files/runtime-files');
+        const saved = await saveFile(filePath, file, revisionRef.current, { overwriteOnBox: true });
+        // A write through the box names no version: read the saved file again for the next Save's condition.
+        if (saved.revision) revisionRef.current = saved.revision;
+        else setReloadKey((k) => k + 1);
       }
       setHasUnsavedChanges(false);
       successToast(tHardcodedUi.raw('i18nComplete.text68b444f414fa'));
@@ -667,48 +687,14 @@ export function SqliteRenderer({
   }, [filePath, fileName, readOnly, tHardcodedUi, onSave]);
 
   // ── Discard changes (reload from disk) ────────────────────────────────
+  // The init effect reloads: from the bytes the viewer shows once the edits are dropped (a newer file, if one
+  // arrived meanwhile), and an init it supersedes is cancelled, its database closed.
   const handleDiscard = useCallback(() => {
-    if (dbRef.current) {
-      try {
-        dbRef.current.close();
-      } catch {
-        /* ignore */
-      }
-      dbRef.current = null;
-    }
     setHasUnsavedChanges(false);
     setDataVersion(0);
-    setTables([]);
-    setSelectedTable(null);
-    setIsLoading(true);
-    setError(null);
-    // Re-trigger the init effect by forcing a state change
-    // (The effect depends on filePath which hasn't changed,
-    //  so we use a key trick — but since we can't change key from inside,
-    //  we just re-run init inline)
-    (async () => {
-      try {
-        const blob = await readDatabaseBytes(filePath, bytes);
-        const arrayBuffer = await blob.arrayBuffer();
-        if (!arrayBuffer.byteLength) throw new Error('Empty file');
-
-        const initSqlJs = (await import('sql.js')).default;
-        const SQL = await initSqlJs({ locateFile: () => '/sql-wasm.wasm' });
-        const db = new SQL.Database(new Uint8Array(arrayBuffer));
-        dbRef.current = db;
-        refreshTableMeta();
-
-        const firstTable = tables[0]?.name;
-        if (firstTable) setSelectedTable(firstTable);
-        setDataVersion((v) => v + 1);
-        setIsLoading(false);
-        successToast(tHardcodedUi.raw('i18nComplete.text4daace56d920'));
-      } catch (e: unknown) {
-        setError((e as Error)?.message || 'Reload failed');
-        setIsLoading(false);
-      }
-    })();
-  }, [filePath, bytes, refreshTableMeta, tables, tHardcodedUi]);
+    setReloadKey((k) => k + 1);
+    successToast(tHardcodedUi.raw('i18nComplete.text4daace56d920'));
+  }, [tHardcodedUi]);
 
   // ── Filtered tables ───────────────────────────────────────────────────
   const filteredTables = useMemo(() => {

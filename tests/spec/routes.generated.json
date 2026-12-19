@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2118,
-  "aliases": 844,
+  "count": 2132,
+  "aliases": 851,
   "routes": [
     {
       "method": "GET",
@@ -5493,6 +5493,41 @@
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/watch"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/workspace-volume",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/content",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/content"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/content",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/content"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/mkdir",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/mkdir"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/move",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/move"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/sessions/warm"
     },
@@ -9026,6 +9061,34 @@
     {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/watch"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/content"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/content"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/mkdir"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/move"
     },
     {
       "method": "POST",

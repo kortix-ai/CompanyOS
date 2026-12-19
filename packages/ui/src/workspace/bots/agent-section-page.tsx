@@ -34,43 +34,10 @@ import { ErrorState } from '../../primitives/error-state';
 import Loading from '../../primitives/loading';
 import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link } from '../../providers/ui-provider';
-import { type AgentSection, agentRowHref, agentSectionHref, agentSectionRows, agentSectionsFor } from './agent-sections';
+import { type AgentSection, agentRowHref, agentSectionHref, agentSectionRows } from './agent-sections';
 
 /** The section bar: the chat header's height and row, so the Agent's pages share one top edge. */
 const SECTION_BAR = 'kx-titlebar-row kx-capability-titlebar flex h-11 shrink-0 items-center gap-1 px-2';
-
-/**
- * The sections a viewer gets for one Agent, for the sidebar: the editor rows
- * the viewer may open, grouped by section. The mode is the section page's
- * (`SectionBody`): a manifest that cannot be written (`editable` false) lists
- * no Connections, so the sidebar never offers a section that opens empty.
- */
-export function useAgentSections(projectId: string, bot: Bot | null): AgentSection[] {
-  const accountId = useProjectAccountId(projectId);
-  const agentWriteCan = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, { accountId });
-  const agentWrite = agentWriteCan.allowed === true;
-  // The agent page's rule (`agent-page.tsx`): with `path_access` on, a level on the agent's file decides.
-  // The read shares the section page's cache entry.
-  const configQuery = useAgentConfig(projectId, bot?.bot_id);
-  const canWrite = agentConfigCanWrite(configQuery.data, agentWrite);
-  const editable = configQuery.data?.editable === true;
-  const drives = useFeatureFlag(projectId, 'drives');
-  const drivesOn = drives.enabled === true;
-  // No rows until every answer is in: the list never grows from two rows to three.
-  const pending = configQuery.isPending || agentWriteCan.isLoading || drives.isLoading;
-  return useMemo(() => {
-    if (!bot || pending) return [];
-    const rows = agentEditorRows({
-      mode: agentEditorMode({ canWriteConfig: canWrite && editable, bot }),
-      isBot: true,
-      builtin: !!bot.builtin,
-      drivesOn,
-      capabilities: true,
-      simple: true,
-    });
-    return agentSectionsFor(rows);
-  }, [bot, pending, canWrite, editable, drivesOn]);
-}
 
 export function AgentSectionPage({
   projectId,

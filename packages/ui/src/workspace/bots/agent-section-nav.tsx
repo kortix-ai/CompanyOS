@@ -25,12 +25,51 @@ import {
   useOptionalSidebar,
 } from "../../primitives/sidebar";
 import { useUiPathname } from "../../providers/ui-provider";
-import { useAgentSections } from "./agent-section-page";
+import { useFeatureFlag, useProjectAccountId } from "@kortix/sdk/react";
+import { useMemo } from "react";
+import { agentEditorMode, agentEditorRows } from "../../customize/agents/agent-tabs";
+import { agentConfigCanWrite, useAgentConfig } from "../../internal/hooks/projects/use-agent-config";
+import { PROJECT_ACTIONS } from "../../internal/lib/project-actions";
+import { useProjectCan } from "../../internal/lib/use-project-can";
 import {
   type AgentSection,
   agentSectionFromPath,
   agentSectionHref,
+  agentSectionsFor,
 } from "./agent-sections";
+
+/**
+ * The sections a viewer gets for one Agent, for the sidebar: the editor rows
+ * the viewer may open, grouped by section. The mode is the section page's
+ * (`SectionBody`): a manifest that cannot be written (`editable` false) lists
+ * no Connections, so the sidebar never offers a section that opens empty.
+ */
+function useAgentSections(projectId: string, bot: Bot | null): AgentSection[] {
+  const accountId = useProjectAccountId(projectId);
+  const agentWriteCan = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, { accountId });
+  const agentWrite = agentWriteCan.allowed === true;
+  // The agent page's rule (`agent-page.tsx`): with `path_access` on, a level on the agent's file decides.
+  // The read shares the section page's cache entry.
+  const configQuery = useAgentConfig(projectId, bot?.bot_id);
+  const canWrite = agentConfigCanWrite(configQuery.data, agentWrite);
+  const editable = configQuery.data?.editable === true;
+  const drives = useFeatureFlag(projectId, "drives");
+  const drivesOn = drives.enabled === true;
+  // No rows until every answer is in: the list never grows from two rows to three.
+  const pending = configQuery.isPending || agentWriteCan.isLoading || drives.isLoading;
+  return useMemo(() => {
+    if (!bot || pending) return [];
+    const rows = agentEditorRows({
+      mode: agentEditorMode({ canWriteConfig: canWrite && editable, bot }),
+      isBot: true,
+      builtin: !!bot.builtin,
+      drivesOn,
+      capabilities: true,
+      simple: true,
+    });
+    return agentSectionsFor(rows);
+  }, [bot, pending, canWrite, editable, drivesOn]);
+}
 
 const SECTION_ICON: Record<AgentSection, Icon> = {
   automations: LightningIcon,

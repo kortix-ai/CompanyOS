@@ -14,7 +14,7 @@ updated: 2026-12-19
 
 ## What it does
 
-One link per workspace joins three places: the repository's default branch, the config volume, and `/Project` on the Drive. Off by default. The design is a general "repository to folder" link (`repo_sync_links` has a `kind`), so another repository can become a second link later.
+One link per workspace joins three places: the repository's default branch, the config volume, and `/Project` on the Drive. Off by default. The design is a general "repository to folder" link (`repo_sync_links` has a `target`), so another repository can become a second link later.
 
 | Step | State |
 |---|---|

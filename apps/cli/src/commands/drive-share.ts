@@ -154,4 +154,5 @@ const FALLBACK: Record<DriveAccessRefusal['code'], string> = {
   config_tree_block_upload: 'A config file is saved whole: put it again in one request.',
   general_access_not_stored: 'General access is not stored for this workspace yet: turn Drive-style access off and on again, then set it.',
   general_role_top_folder_only: "A role's general access is set only on /Config or on a file or folder directly in it.",
+  folder_busy: 'Another move or delete is changing this path right now. Try again in a moment.',
 };

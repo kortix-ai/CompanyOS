@@ -7475,6 +7475,7 @@
       "line221JsxTextDownloadSymbol": "Scarica simbolo",
       "line239JsxTextDownloadWordmark": "Scarica wordmark",
       "line259JsxTextDesignSystem": "Sistema di design",
+      "mainNavLabel": "Principale",
       "line301JsxTextRequestDemo": "Richiedi demo",
       "line312JsxTextGetStarted": "Inizia",
       "line322JsxAttrAriaLabelOpenMenu": "Apri menu",
@@ -24316,7 +24317,7 @@
     "followsRepository": "Segue l’accesso al repository",
     "givenByKortix": "Concesso da Kortix",
     "projectFolderNotGrantable": "Questa cartella segue l’accesso al repository: chi può leggere il repository del workspace la apre, e chi può fare push la modifica. Non si può condividere qui.",
-    "audienceRepositoryDescription": "Chi può leggere il repository la apre. Nessun agente la riceve finché non ne aggiungi uno.",
+    "audienceRepositoryDescription": "La aprono le persone e gli agenti il cui ruolo nello spazio di lavoro consente di leggere i file. Aggiungi un agente con «Può modificare» perché possa cambiare questa cartella.",
     "resultRepository": "Chi può leggere il repository del workspace può aprire questa cartella.",
     "audienceDerivedDescription": "Kortix decide chi la apre. Nessun agente la riceve finché non ne aggiungi uno.",
     "resultDerived": "Kortix decide chi può aprire questa cartella.",
@@ -24481,7 +24482,8 @@
       "config_tree_folder_needs_file": "Una cartella della configurazione del workspace appare quando contiene un file. Salva un file al suo interno.",
       "config_tree_block_upload": "Un file della configurazione del workspace si salva per intero. Aprilo e salvalo invece di caricarlo.",
       "general_access_not_stored": "Questo workspace non salva ancora l’accesso generale. Chiedi a un proprietario di disattivare e riattivare l’accesso per percorso.",
-      "general_role_top_folder_only": "L’accesso di un ruolo si imposta solo su /Config o su un file o una cartella direttamente in /Config."
+      "general_role_top_folder_only": "L’accesso di un ruolo si imposta solo su /Config o su un file o una cartella direttamente in /Config.",
+      "folder_busy": "Questa cartella è in fase di spostamento o eliminazione. Riprova tra un momento."
     },
     "suggestion": {
       "sent": "Inviato come suggerimento",
@@ -26708,7 +26710,7 @@
       "denied": "Non salvato. Nessun permesso di modifica"
     },
     "storageFullTitle": "File pieno",
-    "storageFullHint": "I file di questo progetto usano {used} su {limit}. Libera spazio e le modifiche in questa scheda si salveranno da sole.",
+    "storageFullHint": "I file di questo spazio di lavoro usano {used} su {limit}. Libera spazio e le modifiche in questa scheda si salveranno da sole.",
     "storageFullAccountHint": "I file del tuo account usano {used} su {limit}. Libera spazio e le modifiche in questa scheda si salveranno da sole.",
     "storageFullHintNoNumbers": "Libera spazio in File e le modifiche in questa scheda si salveranno da sole.",
     "storageCapacityTitle": "Lo spazio di Kortix è esaurito",

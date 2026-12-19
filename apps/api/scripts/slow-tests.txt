@@ -4,6 +4,7 @@
 # per batch, then list each <testsuite file> whose time is >= 1, slowest first.
 src/projects/routes/session-config-probe-budget.test.ts
 src/config-releases/builder.test.ts
+src/config-releases/prompt-cap.test.ts
 src/projects/git/files.test.ts
 src/projects/config-source/git.test.ts
 src/projects/config-source/git-writer.test.ts

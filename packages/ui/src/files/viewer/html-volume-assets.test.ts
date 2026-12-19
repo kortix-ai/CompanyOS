@@ -82,14 +82,21 @@ test('a volume page carries its stylesheet, script, images and the stylesheet’
   expect(reads.filter((line) => line.endsWith('/img/bg.png'))).toHaveLength(1);
 });
 
-test('URLs, anchors, paths outside /workspace and missing files stay as written; a page without one is returned unchanged', async () => {
-  const html = `<html><body>
+test('URLs, anchors, other links, video, audio, paths outside /workspace and missing files stay as written; a page with nothing else is returned unchanged', async () => {
+  const html = `<html><head><link rel="canonical" href="other.html"></head><body>
+<video src="clip.mp4"></video><audio src="voice.mp3"></audio>
 <img src="https://cdn.example.test/a.png"><img src="data:image/png;base64,AAAA"><img src="//cdn.example.test/b.png">
 <a href="#top">top</a><img src="../../../etc/passwd"><img src="missing.png"></body></html>`;
   const out = await inlineVolumeAssets(html, PAGE);
   expect(out).toBe(html);
   // Only the in-workspace reference was asked for; the one outside it never left the browser.
   expect(reads).toEqual(['ses_a /workspace/site/missing.png']);
+});
+
+test('a page given by its path under /workspace resolves the same way', async () => {
+  const out = await inlineVolumeAssets('<img src="img/my logo.png">', { ...PAGE, path: 'site/index.html' });
+  expect(out).toContain('data:image/png');
+  expect(reads).toEqual(['ses_a /workspace/site/img/my logo.png']);
 });
 
 test('a session without a Workspace Volume keeps the page as written and reads no asset', async () => {

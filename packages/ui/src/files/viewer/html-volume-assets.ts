@@ -1,17 +1,20 @@
 'use client';
 
+import { toSandboxAbsolutePath } from '@kortix/sdk';
 import { useEffect, useState } from 'react';
 import { ownerVolumeForRead, readVolumeBlob, type SessionWorkspaceVolume } from '../../internal/files/session-workspace-volume';
 
 /**
  * A page read from a session's Workspace Volume, framed while its computer does
  * not run. No server stands behind the frame (a blob document with an opaque
- * origin), so the page's relative references (`./style.css`, `app.js`,
- * `img/hero.png`) cannot resolve by themselves. Each one is read from the same
- * volume, from the session that was given (never the active one at read time),
- * and written into the page as a `data:` URL, which an opaque-origin frame
- * loads. A reference that is a URL, an anchor, outside /workspace or unreadable
- * stays as written, and so does every one of a session without a volume.
+ * origin), so the page's relative references cannot resolve by themselves.
+ * Its stylesheets and icons (`<link>`), scripts, images and the `url()`
+ * references of its CSS are read from the same volume, from the session that
+ * was given (never the active one at read time), and written into the page as
+ * `data:` URLs, which an opaque-origin frame loads. Video and audio stay as
+ * written (inlined whole they would hold the file in memory twice), as does a
+ * reference that is a URL, an anchor, outside /workspace or unreadable, and
+ * every reference of a session without a volume.
  */
 export interface HtmlVolumeAssets {
   owner: SessionWorkspaceVolume;
@@ -21,6 +24,7 @@ export interface HtmlVolumeAssets {
 
 const MOUNT = '/workspace';
 const CSS_URL = /url\(\s*(['"]?)([^'")]*)\1\s*\)/g;
+const ASSETS = 'link[rel~="stylesheet" i][href], link[rel~="icon" i][href], script[src], img[src]';
 
 /** The /workspace file `ref` names from the file at `from`, or null. */
 function assetPath(ref: string, from: string): string | null {
@@ -58,6 +62,7 @@ async function rewriteCss(css: string, from: string, resolve: (path: string) => 
 /** `html` with every relative asset it references read from `page`'s volume and inlined. */
 export async function inlineVolumeAssets(html: string, page: HtmlVolumeAssets): Promise<string> {
   if (!(await ownerVolumeForRead(page.owner, page.path))) return html;
+  const from = toSandboxAbsolutePath(page.path);
   const read = new Map<string, Promise<string | null>>();
   // A stylesheet's own url() references are inlined too; those files are inlined as they are.
   const resolve = (path: string, css: boolean): Promise<string | null> => {
@@ -76,11 +81,11 @@ export async function inlineVolumeAssets(html: string, page: HtmlVolumeAssets): 
 
   const doc = new DOMParser().parseFromString(html, 'text/html');
   let changed = false;
-  const elements = [...doc.querySelectorAll('[src], link[href]')];
+  const elements = [...doc.querySelectorAll(ASSETS)];
   await Promise.all(
     elements.map(async (element) => {
       const attribute = element.hasAttribute('src') ? 'src' : 'href';
-      const path = assetPath(element.getAttribute(attribute) ?? '', page.path);
+      const path = assetPath(element.getAttribute(attribute) ?? '', from);
       const url = path ? await resolve(path, element.localName === 'link') : null;
       if (!url) return;
       element.setAttribute(attribute, url);
@@ -89,7 +94,7 @@ export async function inlineVolumeAssets(html: string, page: HtmlVolumeAssets): 
   );
   for (const style of doc.querySelectorAll('style')) {
     const css = style.textContent ?? '';
-    const rewritten = await rewriteCss(css, page.path, (p) => resolve(p, false));
+    const rewritten = await rewriteCss(css, from, (p) => resolve(p, false));
     if (rewritten === css) continue;
     style.textContent = rewritten;
     changed = true;

@@ -102,11 +102,11 @@ describe('useSession in a kept session view (KRTX-5860)', () => {
       'div',
       null,
       ['kses_a', 'kses_b'].map((id) =>
-        createElement(
-          Activity,
-          { key: id, mode: id === visible ? 'visible' : 'hidden' },
-          createElement(SessionView, { sessionId: id }),
-        ),
+        createElement(Activity, {
+          key: id,
+          mode: id === visible ? 'visible' : 'hidden',
+          children: createElement(SessionView, { sessionId: id }),
+        }),
       ),
     );
   }
@@ -117,10 +117,12 @@ describe('useSession in a kept session view (KRTX-5860)', () => {
     mount(createElement(Views, { visible: 'kses_a' }));
     expect(getCurrentRuntimeSandboxId()).toBe('sbx_a');
 
-    act(() => renderer?.update(createElement(QueryClientProvider, { client: queryClient }, createElement(Views, { visible: 'kses_b' }))));
+    const show = (visible: string) =>
+      act(() => renderer?.update(createElement(QueryClientProvider, { client: queryClient }, createElement(Views, { visible }))));
+    show('kses_b');
     expect(getCurrentRuntimeSandboxId()).toBe('sbx_b');
 
-    act(() => renderer?.update(createElement(QueryClientProvider, { client: queryClient }, createElement(Views, { visible: 'kses_a' }))));
+    show('kses_a');
     expect(getCurrentRuntimeSandboxId()).toBe('sbx_a');
   });
 });

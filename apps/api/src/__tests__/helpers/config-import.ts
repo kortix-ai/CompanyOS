@@ -53,8 +53,6 @@ export interface FakeFile {
   mode: number;
   /** When it was written (Unix ms), where a test sets `platinum.now`. */
   mtime?: number;
-  /** A shared volume's file version. */
-  version?: string;
 }
 export interface FakeCommit {
   id: string;
@@ -155,7 +153,14 @@ const versionId = () => `vc_${platinum.servableIds ? String(++seq).padStart(26, 
 
 const answer = (body: unknown, status = 200) => Response.json(body, { status });
 const isShared = (vol: FakeVolume) => platinum.sharedDrives && !vol.name.startsWith('kc-');
-const written = (bytes: Uint8Array, mode: number): FakeFile => ({ bytes: new Uint8Array(bytes), mode, ...(platinum.now ? { mtime: platinum.now() } : {}), version: `fv_${++seq}` });
+const written = (bytes: Uint8Array, mode: number): FakeFile => ({ bytes: new Uint8Array(bytes), mode, ...(platinum.now ? { mtime: platinum.now() } : {}) });
+
+/** A shared volume's file version: one per write. Beside the file, so a suite compares files by what it wrote. */
+const fileVersions = new WeakMap<FakeFile, string>();
+const fileVersion = (file: FakeFile): string => {
+  if (!fileVersions.has(file)) fileVersions.set(file, `fv_${++seq}`);
+  return fileVersions.get(file)!;
+};
 const infoOf = (vol: FakeVolume) => ({
   id: vol.id,
   type: isShared(vol) ? 'sharedfs' : 'block',
@@ -269,12 +274,12 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined, 
     const path = url.searchParams.get('path')!;
     const file = version.files.get(path);
     if (!file) return refuse(404, 'path_not_found');
-    return new Response(platinum.tamper === path ? Buffer.from('tampered') : Buffer.from(file.bytes), isShared(vol) ? { headers: { ETag: `"${file.version}"` } } : {});
+    return new Response(platinum.tamper === path ? Buffer.from('tampered') : Buffer.from(file.bytes), isShared(vol) ? { headers: { ETag: `"${fileVersion(file)}"` } } : {});
   }
   if (method === 'GET' && rest === 'files/stat') {
     const path = url.searchParams.get('path')!;
     const file = version.files.get(path);
-    if (file) return answer({ path, type: 'file', size: file.bytes.byteLength, mtime: file.mtime ?? 0, version: isShared(vol) ? file.version : version.id });
+    if (file) return answer({ path, type: 'file', size: file.bytes.byteLength, mtime: file.mtime ?? 0, version: isShared(vol) ? fileVersion(file) : version.id });
     if ([...version.files.keys()].some((p) => p.startsWith(`${path}/`))) return answer({ path, type: 'dir', size: 0, mtime: 0 });
     return refuse(404, 'path_not_found');
   }
@@ -284,12 +289,12 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined, 
     const files = new Map(headOf(vol).files);
     if (url.searchParams.get('overwrite') === 'false' && files.has(path)) return refuse(409, 'path_exists');
     if ([...files.keys()].some((p) => p.startsWith(`${path}/`) || path.startsWith(`${p}/`))) return refuse(409, 'is_a_directory');
-    if (isShared(vol) && ifMatch && ifMatch !== files.get(path)?.version) return refuse(412, 'precondition_failed');
+    if (isShared(vol) && ifMatch && ifMatch !== (files.has(path) ? fileVersion(files.get(path)!) : undefined)) return refuse(412, 'precondition_failed');
     const mode = url.searchParams.get('mode');
     files.set(path, written(body as Uint8Array, mode ? Number.parseInt(mode, 8) : (files.get(path)?.mode ?? 0o644)));
     const c: FakeCommit = { id: versionId(), files, on_behalf_of: null, message: null };
     vol.commits.push(c);
-    return answer({ path, size: files.get(path)!.bytes.byteLength, version: isShared(vol) ? files.get(path)!.version : c.id });
+    return answer({ path, size: files.get(path)!.bytes.byteLength, version: isShared(vol) ? fileVersion(files.get(path)!) : c.id });
   }
   if (method === 'DELETE' && rest === 'files') {
     const path = url.searchParams.get('path')!;
@@ -330,7 +335,7 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined, 
     const root = (url.searchParams.get('path') ?? '/').replace(/^\/+|\/+$/g, '');
     const under = [...version.files].filter(([path]) => !root || path.replace(/^\/+/, '').startsWith(`${root}/`));
     if (root && !under.length) return refuse(404, 'path_not_found');
-    const fileEntry = (path: string, f: FakeFile) => ({ path, type: 'file', size: f.bytes.byteLength, mtime: f.mtime ?? 0, uid: 0, gid: 0, ...(platinum.listModes ? { mode: f.mode } : {}), ...(isShared(vol) ? { version: f.version } : {}) });
+    const fileEntry = (path: string, f: FakeFile) => ({ path, type: 'file', size: f.bytes.byteLength, mtime: f.mtime ?? 0, uid: 0, gid: 0, ...(platinum.listModes ? { mode: f.mode } : {}), ...(isShared(vol) ? { version: fileVersion(f) } : {}) });
     if (url.searchParams.get('recursive') !== 'false') return answer({ entries: under.map(([path, f]) => fileEntry(path, f)), next_cursor: null });
     const entries: Array<Record<string, unknown>> = [];
     const dirs = new Set<string>();

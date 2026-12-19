@@ -25,6 +25,8 @@ export interface HtmlVolumeAssets {
 const MOUNT = '/workspace';
 const CSS_URL = /url\(\s*(['"]?)([^'")]*)\1\s*\)/g;
 const ASSETS = 'link[rel~="stylesheet" i][href], link[rel~="icon" i][href], script[src], img[src]';
+/** The volume serves bytes untyped; a browser runs a stylesheet or script only with its own type. */
+const CODE_TYPES: Record<string, string> = { css: 'text/css', js: 'text/javascript', mjs: 'text/javascript' };
 
 /** The /workspace file `ref` names from the file at `from`, or null. */
 function assetPath(ref: string, from: string): string | null {
@@ -38,11 +40,13 @@ function assetPath(ref: string, from: string): string | null {
   }
 }
 
-async function toDataUrl(blob: Blob): Promise<string> {
+async function toDataUrl(blob: Blob, path: string): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return `data:${blob.type || 'application/octet-stream'};base64,${btoa(binary)}`;
+  const untyped = !blob.type || blob.type === 'application/octet-stream';
+  const type = (untyped && CODE_TYPES[path.split('.').pop()?.toLowerCase() ?? '']) || blob.type || 'application/octet-stream';
+  return `data:${type};base64,${btoa(binary)}`;
 }
 
 /** `css` (the file at `from`) with its `url()` references replaced by what `resolve` answers. */
@@ -65,13 +69,15 @@ export async function inlineVolumeAssets(html: string, page: HtmlVolumeAssets): 
   const from = toSandboxAbsolutePath(page.path);
   const read = new Map<string, Promise<string | null>>();
   // A stylesheet's own url() references are inlined too; those files are inlined as they are.
-  const resolve = (path: string, css: boolean): Promise<string | null> => {
-    const key = `${css}:${path}`;
+  const resolve = (path: string, stylesheet: boolean): Promise<string | null> => {
+    const key = `${stylesheet}:${path}`;
     let url = read.get(key);
     if (!url) {
       url = readVolumeBlob(page.owner, path)
         .then(async (blob) =>
-          toDataUrl(css && blob.type.split(';')[0] === 'text/css' ? new Blob([await rewriteCss(await blob.text(), path, (p) => resolve(p, false))], { type: 'text/css' }) : blob),
+          stylesheet
+            ? toDataUrl(new Blob([await rewriteCss(await blob.text(), path, (p) => resolve(p, false))], { type: 'text/css' }), path)
+            : toDataUrl(blob, path),
         )
         .catch(() => null);
       read.set(key, url);
@@ -86,7 +92,8 @@ export async function inlineVolumeAssets(html: string, page: HtmlVolumeAssets): 
     elements.map(async (element) => {
       const attribute = element.hasAttribute('src') ? 'src' : 'href';
       const path = assetPath(element.getAttribute(attribute) ?? '', from);
-      const url = path ? await resolve(path, element.localName === 'link') : null;
+      const stylesheet = element.localName === 'link' && /(^|\s)stylesheet(\s|$)/i.test(element.getAttribute('rel') ?? '');
+      const url = path ? await resolve(path, stylesheet) : null;
       if (!url) return;
       element.setAttribute(attribute, url);
       changed = true;

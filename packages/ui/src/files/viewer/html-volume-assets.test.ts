@@ -15,10 +15,11 @@ Object.defineProperty(globalThis, 'DOMParser', { value: win.DOMParser, configura
 const previous = platformConfig();
 
 const FILES: Record<string, { body: string; type: string }> = {
-  '/workspace/site/style.css': { body: 'h1 { color: green; background: url("img/bg.png"); } @import url(../shared/theme.css);', type: 'text/css' },
+  // The volume API serves every file as application/octet-stream: the page's context types it.
+  '/workspace/site/style.css': { body: 'h1 { color: green; background: url("img/bg.png"); } @import url(../shared/theme.css);', type: 'application/octet-stream' },
   '/workspace/site/img/bg.png': { body: 'PNG-BG', type: 'image/png' },
-  '/workspace/shared/theme.css': { body: 'body { margin: 0; background: url(bg2.png); }', type: 'text/css' },
-  '/workspace/site/app.js': { body: 'document.querySelector("p").textContent = "Asset loaded";', type: 'text/javascript' },
+  '/workspace/shared/theme.css': { body: 'body { margin: 0; background: url(bg2.png); }', type: 'application/octet-stream' },
+  '/workspace/site/app.js': { body: 'document.querySelector("p").textContent = "Asset loaded";', type: 'application/octet-stream' },
   '/workspace/site/img/my logo.png': { body: 'PNG-LOGO', type: 'image/png' },
   '/workspace/site/icon.png': { body: 'PNG-ICON', type: 'image/png' },
 };
@@ -71,7 +72,7 @@ test('a volume page carries its stylesheet, script, images and the stylesheet’
   expect(css?.type).toBe('text/css');
   expect(decode(css?.body.match(/url\("([^"]+)"\)/)?.[1])).toEqual({ type: 'image/png', body: 'PNG-BG' });
   // An @import'd stylesheet is inlined as written: its own url() is not followed.
-  expect(decode(css?.body.match(/@import url\("([^"]+)"\)/)?.[1])?.body).toBe(FILES['/workspace/shared/theme.css'].body);
+  expect(decode(css?.body.match(/@import url\("([^"]+)"\)/)?.[1])).toEqual({ type: 'text/css', body: FILES['/workspace/shared/theme.css'].body });
   expect(decode(doc.querySelector('script')?.getAttribute('src'))).toEqual({ type: 'text/javascript', body: FILES['/workspace/site/app.js'].body });
   expect(decode(doc.querySelector('img')?.getAttribute('src'))?.body).toBe('PNG-LOGO');
   expect(decode(doc.querySelector('link[rel=icon]')?.getAttribute('href'))?.body).toBe('PNG-ICON');

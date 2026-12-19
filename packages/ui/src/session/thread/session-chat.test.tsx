@@ -1286,6 +1286,27 @@ describe('SessionChat settled turns while the answer streams', () => {
     }
   });
 
+  // A send the log has not put (a retained failed send, a re-minted id not paired
+  // yet) is a v1 row: the thread draws it after the streaming answer.
+  test('with a v1 row the log does not hold, streaming renders no settled row again', async () => {
+    const chat = await mountStreaming([]);
+    try {
+      await chat.act(async () => realSdk.beginOptimisticSend(THREAD, 'msg-synthetic-unsent', 'synthetic unsent prompt'));
+      expect(chat.text()).toContain('synthetic unsent prompt');
+      rowRenders.clear();
+      await chat.stream(8);
+      expect(settledRenders()).toEqual([0, 0, 0]);
+      expect(rowRenders.get('user-fixture')).toBeGreaterThanOrEqual(8);
+      expect(JSON.stringify(lastRowProps.get('user-fixture')?.turn)).toContain('word9');
+      await chat.settle();
+      for (let i = 1; i <= 9; i++) expect(chat.text()).toContain(`word${i}`);
+      for (const id of HISTORY) expect(chat.text()).toContain(`synthetic answer ${id}`);
+      expect(chat.text()).toContain('synthetic unsent prompt');
+    } finally {
+      await chat.unmount();
+    }
+  });
+
   test('a re-minted inbox row still updates the attachment of its settled bubble', async () => {
     const chat = await mountStreaming([remintedRow('queued', 'synthetic-notes.txt')]);
     try {

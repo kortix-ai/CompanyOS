@@ -518,6 +518,19 @@ const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 const EMPTY_SETTLED_TURNS: SessionLogTurn[] = [];
 
 /**
+ * The index of the first turn `SettledTurnsList` does not draw: the last turn,
+ * or the last answered or live turn when turns without a reply trail it (a send
+ * the log has not put, a queued prompt). The streaming answer then is not the
+ * last turn, and as a settled turn it handed the memoized list a new array on
+ * every frame.
+ */
+function trailingTurnsStart(turns: readonly SessionLogTurn[]): number {
+  let i = turns.length - 1;
+  while (i >= 0 && !turns[i].live && turns[i].assistant.length === 0) i--;
+  return i < 0 ? Math.max(0, turns.length - 1) : i;
+}
+
+/**
  * Structural identity check for a settled turn across `sessionLogTurns` rebuilds.
  * While the active trailing turn streams tokens, every earlier turn carries the
  * exact same `user`, `assistant`, `blocks`, and status fields — reusing its
@@ -838,7 +851,7 @@ interface SettledTurnsListProps extends TurnRowRenderContext {
 }
 
 /**
- * Isolated memo boundary for settled historical turns (`turns.slice(0, -1)`).
+ * Isolated memo boundary for settled historical turns (the turns before `trailingTurnsStart`).
  * Receives reference-stabilized props so live streaming tokens on the trailing
  * active turn skip reconciling all 50–200 historical turns entirely.
  */
@@ -3117,13 +3130,14 @@ export function SessionChat({
     () => (lastTurnWorking ? EMPTY_STRING_SET : strandedPromptIds(turns, messages)),
     [turns, messages, lastTurnWorking],
   );
-  // Reference-stabilized historical turns (`turns.slice(0, -1)`) and their
+  // Reference-stabilized historical turns (the turns before `trailingTurnsStart`) and their
   // derived lookup tables so `<SettledTurnsList>` skips reconciling all
   // settled turns on every live streaming token of the active trailing turn.
+  const trailingStart = trailingTurnsStart(turns);
   const settledTurnsRef = useRef<SessionLogTurn[]>(EMPTY_SETTLED_TURNS);
   const settledTurns = useMemo(() => {
-    if (turns.length <= 1) return EMPTY_SETTLED_TURNS;
-    const raw = turns.slice(0, -1);
+    if (trailingStart === 0) return EMPTY_SETTLED_TURNS;
+    const raw = turns.slice(0, trailingStart);
     const prev = settledTurnsRef.current;
     let allSame = prev.length === raw.length;
     const next = new Array<SessionLogTurn>(raw.length);
@@ -3137,7 +3151,7 @@ export function SessionChat({
       }
     }
     return allSame ? prev : next;
-  }, [turns]);
+  }, [turns, trailingStart]);
   useEffect(() => {
     settledTurnsRef.current = settledTurns;
   }, [settledTurns]);
@@ -4810,10 +4824,7 @@ export function SessionChat({
       : null;
   const settledPlanAnchorId =
     planAnchorId && settledTurns.some((t) => t.id === planAnchorId) ? planAnchorId : null;
-  const trailingTurn = turns.length > 0 ? turns[turns.length - 1] : null;
-  const trailingTurnIndex = turns.length - 1;
-  const trailingPrevTurnId = trailingTurnIndex > 0 ? turns[trailingTurnIndex - 1]?.id : undefined;
-  const trailingTurnContext: TurnRowRenderContext | null = trailingTurn
+  const trailingTurnContext: TurnRowRenderContext | null = turns.length > 0
     ? {
         lastCompactionTurnIndex,
         activeTurnId,
@@ -5775,12 +5786,14 @@ export function SessionChat({
                             rewindable={rewindable}
                           />
                         )}
-                        {trailingTurn && trailingTurnContext
-                          ? renderTranscriptTurnEntry(
-                              trailingTurn,
-                              trailingTurnIndex,
-                              trailingPrevTurnId,
-                              trailingTurnContext,
+                        {trailingTurnContext
+                          ? turns.slice(trailingStart).map((turn, i) =>
+                              renderTranscriptTurnEntry(
+                                turn,
+                                trailingStart + i,
+                                turns[trailingStart + i - 1]?.id,
+                                trailingTurnContext,
+                              ),
                             )
                           : null}
                         </ParkedAnswersContext.Provider>

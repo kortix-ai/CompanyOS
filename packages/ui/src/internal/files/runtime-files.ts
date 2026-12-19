@@ -236,8 +236,10 @@ export async function createFile(filePath: string): Promise<UploadResult[]> {
 /** Copy a file beside `destPath`, never over an existing file. Source and destination are the same session's, the one open when the copy started. */
 export async function copyFile(sourcePath: string, destPath: string): Promise<UploadResult[]> {
   const owner = currentFilesScope();
-  const slash = destPath.lastIndexOf('/');
-  return viaVolumeOrBox(destPath, async (v) => [await uploadVolumeFile(v, destPath.slice(0, slash) || '/workspace', destPath.slice(slash + 1), await readBlobOf(owner, sourcePath))],
+  // A bare name (Paste at the Files root) is a /workspace file: split it only once it is absolute.
+  const dest = toSandboxAbsolutePath(destPath);
+  const slash = dest.lastIndexOf('/');
+  return viaVolumeOrBox(destPath, async (v) => [await uploadVolumeFile(v, dest.slice(0, slash) || '/workspace', dest.slice(slash + 1), await readBlobOf(owner, sourcePath))],
     () => copySandboxFile(sourcePath, destPath), owner);
 }
 

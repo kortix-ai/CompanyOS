@@ -234,6 +234,12 @@ describe('a file operation stays on the session open when it started', () => {
     expect(lookups).not.toContain('B');
   });
 
+  test('Copy to a bare name, as Paste at the Files root passes it: the copy lands beside the source at /workspace, not in a folder', async () => {
+    open('A', 'stopped');
+    for (const dest of ['copy.txt', 'notes (copy).md', 'README', 'sub/copy.txt']) await files.copyFile('/workspace/a.md', dest);
+    expect(writes.map((w) => w.path)).toEqual(['/workspace/copy.txt', '/workspace/notes (copy).md', '/workspace/README', '/workspace/sub/copy.txt']);
+  });
+
   test('without a switch the same operations still go through: the guard stops only a switched one', async () => {
     open('A', 'no volume');
     expect(await files.copyFile('/workspace/a.md', '/workspace/b.md')).toEqual([{ path: '/workspace/b.md', size: 1 }]);

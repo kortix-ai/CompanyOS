@@ -31216,6 +31216,86 @@
     "pauseFailed": "无法暂停导出",
     "resumeFailed": "无法恢复导出"
   },
+  "gitSync": {
+    "title": "GitHub 同步",
+    "description": "让此仓库与工作区双向保持一致。",
+    "switchLabel": "与 GitHub 同步",
+    "warning": "开启期间，任何能向该仓库推送的人都可以更改智能体及其提示词和权限，即使没有 Kortix 访问权限。任何能编辑 Project 文件夹的人都会更改该仓库。",
+    "onTitle": "开启 GitHub 同步？",
+    "onDescription": "在 Kortix 中的更改会成为 <code>{branch}</code> 上的提交。推送到 <code>{branch}</code> 会更改配置和 Project 文件夹。双方更改相同的行时，保留较新的更改，另一份保存在历史记录中。",
+    "onAction": "开启同步",
+    "onToast": "GitHub 同步已开启",
+    "offToast": "GitHub 同步已关闭",
+    "changeFailed": "无法更改 GitHub 同步",
+    "statusLabel": "状态",
+    "status": {
+      "off": "已关闭",
+      "starting": "正在启动",
+      "inSync": "已同步",
+      "syncing": "正在同步",
+      "retrying": "正在重试",
+      "needsAttention": "需要处理"
+    },
+    "detail": {
+      "starting": "首次同步会比较所有文件。",
+      "syncing": "更改正在同步。",
+      "inSync": "双方与 <code>{branch}</code> 上的提交 <code>{commit}</code> 一致。"
+    },
+    "askManager": "所有者或管理员可以解决。",
+    "problem": {
+      "configInvalid": "GitHub 中的配置无效，因此工作区保留上一个有效配置。请在 GitHub 中修复。",
+      "accessChange": "某次推送更改了谁拥有访问权限，或连接器发送凭据的地址，因此未被应用。请在 Kortix 中进行该更改，同步随后会继续。",
+      "validator": "配置声明了验证器，因此在 Kortix 中所做的配置更改不会到达 GitHub。请在仓库中更改。",
+      "pushRejected": "GitHub 拒绝了推送。允许 Kortix GitHub App 推送到此分支，然后重新同步。",
+      "largeDelete": "一次删除了许多文件。在有人确认之前，它们会保留在另一侧。",
+      "repositoryChanged": "仓库或其默认分支已更改。关闭同步后重新开启即可跟随。",
+      "repositoryMissing": "此工作区没有仓库。连接一个仓库，然后重新同步。",
+      "branchMissing": "仓库中不存在默认分支。创建该分支，然后重新同步。",
+      "folderTaken": "“文件”中已有名为 Project 的文件夹。将其中的文件移到别处，然后重新同步。",
+      "storageFull": "“文件”空间已满，因此部分 GitHub 文件未被复制。释放空间，然后重新同步。",
+      "tooManyFiles": "Project 文件夹中的文件数超过同步上限。删除一些文件，然后重新同步。",
+      "other": "上次同步未完成。它会自动重试。"
+    },
+    "runAction": "立即同步",
+    "runToast": "同步已排队",
+    "runFailed": "无法启动同步",
+    "deletesLabel": "待确认的删除",
+    "deletesFrom": {
+      "github": "GitHub 中删除了 {total} 个文件中的 {count} 个。在你确认之前，它们会保留在 Kortix 中。",
+      "kortix": "Kortix 中删除了 {total} 个文件中的 {count} 个。在你确认之前，它们会保留在 GitHub 中。"
+    },
+    "deletesReview": "查看删除",
+    "deletesTitle": {
+      "github": "也在 Kortix 中删除这些文件？",
+      "kortix": "也在 GitHub 中删除这些文件？"
+    },
+    "deletesKeep": {
+      "github": "它们已在 GitHub 中删除。要保留它们，请在 GitHub 中重新添加。无论如何，仓库历史记录都会保留它们。",
+      "kortix": "它们已在 Kortix 中删除。要保留它们，请在 Kortix 中重新添加。无论如何，仓库历史记录都会保留它们。"
+    },
+    "deletesAction": "删除文件",
+    "deletesToast": "删除已确认",
+    "deletesFailed": "无法确认删除",
+    "conflictsLabel": "双方都已更改",
+    "conflictsDescription": "保留了一份副本。另一份保存在历史记录中。",
+    "kept": {
+      "github": "保留了 GitHub 的副本。",
+      "kortix": "保留了 Kortix 的副本。"
+    },
+    "otherInVersions": "另一份在“版本”中。",
+    "otherInCommit": "另一份在提交 <code>{commit}</code> 中。",
+    "leftOutLabel": "未同步",
+    "leftOutDescription": "这些文件只保留在原来的位置。",
+    "leftOut": {
+      "secret": "它似乎包含密钥。",
+      "tooLarge": "文件太大。",
+      "workflow": "GitHub Actions 文件只能在 GitHub 中更改。",
+      "configPath": "配置中此路径已有文件。",
+      "link": "链接和子模块不会被复制。",
+      "name": "文件名或文件夹无法在双方使用。"
+    },
+    "more": "{count, plural, other {另外 # 个文件}}"
+  },
   "configVersions": {
     "title": "版本",
     "description": "配置的每一次更改：谁做的、为什么，以及更改了哪些文件。",

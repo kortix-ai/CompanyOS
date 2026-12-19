@@ -1385,6 +1385,18 @@ the root barrel; `@kortix/sdk/react` re-exports them too). They're real classes:
   (`'no_workspace'`): the caller belongs to no workspace. Sign-up creates no
   account; show "Create a workspace or join one" and call `createWorkspace`.
 
+## Workspace event tails
+
+`kortix.workspace(id).events.tail({ after, types, sources, subject, sessionId, root, handled, signal })`
+yields authorized events in journal order. Without `after`, it anchors at the
+current head. It uses `GET /workspaces/:id/events/stream`, scans past hidden
+pages on the server, and resumes after the last delivered event on reconnect.
+`intervalMs` is the reconnect delay (default 2 seconds), not a quiet-log poll.
+Abort the signal or break iteration to close the connection. HTTP refusals,
+stream limits, and servers without the stream endpoint throw and reach the
+configured `onError`; they do not silently fall back to polling. Ordinary
+`events.list()` history pagination is unchanged.
+
 ## Workspaces
 
 A workspace is the one top-level Kortix entity, like a Slack workspace: one
@@ -2349,6 +2361,17 @@ await config.revert(versions[0].id, { message: 'Undo the rename' });
   paused; `setConfigExportPaused` (`config.setExportPaused(paused)`) is a
   person's setting. React: `useConfigExport(workspaceId)` with `run` and
   `setPaused`.
+- GitHub sync: the repository's default branch, the config and `/Project`
+  stay in step, both ways. `getGitSync` (or `workspace(id).gitSync.get()`)
+  reads its `status`, `problem`, `conflicts` and `left_out`;
+  `setGitSyncEnabled` (`gitSync.setEnabled(on)`) is an owner's or admin's
+  setting; `runGitSync` (`gitSync.run()`) syncs within about 20 s, and
+  answers 409 `git_sync_off` while the sync is off; `confirmGitSyncDeletes`
+  (`gitSync.confirmDeletes(digest)`) lets a large delete through. While it is
+  on, anyone who can push to the repository can change agents, prompts and
+  permissions, except an agent's rights over who has access and the address a
+  connector sends its credential to (`problem.code` `access_change`). React: `useGitSync(workspaceId)` with `setEnabled`, `run` and
+  `confirmDeletes`.
 
 ### Durable session model controls
 

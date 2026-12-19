@@ -424,6 +424,15 @@ const WORK_OPERATION_PREFIXES = ['automations.'];
 export function asksByDefault(operation: Operation): boolean {
   if (operation.method === 'GET' || operation.method === 'HEAD') return false;
   if (WORK_OPERATION_PREFIXES.some((prefix) => operation.id.startsWith(prefix))) return false;
-  const action = toLegacyAction(operation.action);
-  return ADMIN_ACTIONS.has(action) || ADMIN_PREFIXES.some((prefix) => action.startsWith(prefix));
+  return isAdministration(operation.action);
+}
+
+/**
+ * True for an administration action, either spelling. Its writes ask a person
+ * under a grant of `all` and run under a list that names it, so moving an
+ * agent from `all` to such a list loosens it (`grantAdditions`).
+ */
+export function isAdministration(action: string): boolean {
+  const legacy = toLegacyAction(action);
+  return ADMIN_ACTIONS.has(legacy) || ADMIN_PREFIXES.some((prefix) => legacy.startsWith(prefix));
 }

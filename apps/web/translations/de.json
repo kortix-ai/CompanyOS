@@ -31216,6 +31216,86 @@
     "pauseFailed": "Export konnte nicht pausiert werden",
     "resumeFailed": "Export konnte nicht fortgesetzt werden"
   },
+  "gitSync": {
+    "title": "GitHub-Sync",
+    "description": "Hält dieses Repository und den Workspace in beide Richtungen gleich.",
+    "switchLabel": "Mit GitHub synchronisieren",
+    "warning": "Solange dies an ist, kann jede Person mit Push-Zugriff auf das Repository Agents, ihre Prompts und ihre Berechtigungen ändern, auch ohne Zugriff in Kortix. Wer den Ordner „Project“ bearbeiten kann, ändert damit das Repository.",
+    "onTitle": "GitHub-Sync einschalten?",
+    "onDescription": "Änderungen in Kortix werden zu Commits auf <code>{branch}</code>. Pushes auf <code>{branch}</code> ändern die Konfiguration und den Ordner Project. Wenn beide Seiten dieselben Zeilen ändern, bleibt die neuere Änderung und die andere bleibt im Verlauf erhalten.",
+    "onAction": "Sync einschalten",
+    "onToast": "GitHub-Sync ist an",
+    "offToast": "GitHub-Sync ist aus",
+    "changeFailed": "GitHub-Sync konnte nicht geändert werden",
+    "statusLabel": "Status",
+    "status": {
+      "off": "Aus",
+      "starting": "Startet",
+      "inSync": "Synchron",
+      "syncing": "Synchronisiert",
+      "retrying": "Neuer Versuch",
+      "needsAttention": "Braucht Aufmerksamkeit"
+    },
+    "detail": {
+      "starting": "Der erste Sync vergleicht jede Datei.",
+      "syncing": "Änderungen sind unterwegs.",
+      "inSync": "Beide Seiten entsprechen Commit <code>{commit}</code> auf <code>{branch}</code>."
+    },
+    "askManager": "Owner oder Admins können das beheben.",
+    "problem": {
+      "configInvalid": "Die Konfiguration in GitHub ist ungültig, deshalb behält der Workspace seine letzte gültige Konfiguration. Behebe den Fehler in GitHub.",
+      "accessChange": "Ein Push ändert, wer Zugriff hat oder wohin ein Connector seine Zugangsdaten sendet, und bleibt deshalb draußen. Nimm die Änderung in Kortix vor, dann läuft die Synchronisierung weiter.",
+      "validator": "Die Konfiguration legt einen Validator fest, deshalb erreichen Konfigurationsänderungen aus Kortix GitHub nicht. Nimm sie im Repository vor.",
+      "pushRejected": "GitHub hat den Push abgelehnt. Erlaube der Kortix GitHub App, auf diesen Branch zu pushen, und synchronisiere dann erneut.",
+      "largeDelete": "Viele Dateien wurden auf einmal gelöscht. Sie bleiben auf der anderen Seite, bis eine Person bestätigt.",
+      "repositoryChanged": "Das Repository oder sein Standard-Branch hat sich geändert. Schalte den Sync aus und wieder ein, um ihm zu folgen.",
+      "repositoryMissing": "Dieser Workspace hat kein Repository. Verbinde eines und synchronisiere dann erneut.",
+      "branchMissing": "Der Standard-Branch existiert im Repository nicht. Erstelle ihn und synchronisiere dann erneut.",
+      "folderTaken": "In Dateien gibt es schon einen Ordner namens Project. Verschiebe seine Dateien und synchronisiere dann erneut.",
+      "storageFull": "Der Speicher für Dateien ist voll, deshalb wurden einige Dateien aus GitHub nicht kopiert. Schaffe Platz und synchronisiere dann erneut.",
+      "tooManyFiles": "Der Ordner Project enthält mehr Dateien, als der Sync unterstützt. Lösche einige und synchronisiere dann erneut.",
+      "other": "Der letzte Sync wurde nicht fertig. Er versucht es von selbst erneut."
+    },
+    "runAction": "Jetzt synchronisieren",
+    "runToast": "Sync eingeplant",
+    "runFailed": "Sync konnte nicht gestartet werden",
+    "deletesLabel": "Löschungen zu bestätigen",
+    "deletesFrom": {
+      "github": "{count} von {total} Dateien wurden in GitHub gelöscht. Sie bleiben in Kortix, bis du bestätigst.",
+      "kortix": "{count} von {total} Dateien wurden in Kortix gelöscht. Sie bleiben in GitHub, bis du bestätigst."
+    },
+    "deletesReview": "Löschungen prüfen",
+    "deletesTitle": {
+      "github": "Diese Dateien auch in Kortix löschen?",
+      "kortix": "Diese Dateien auch in GitHub löschen?"
+    },
+    "deletesKeep": {
+      "github": "Sie wurden in GitHub gelöscht. Um sie zu behalten, füge sie dort wieder hinzu. Im Verlauf des Repositorys bleiben sie in jedem Fall.",
+      "kortix": "Sie wurden in Kortix gelöscht. Um sie zu behalten, füge sie dort wieder hinzu. Im Verlauf des Repositorys bleiben sie in jedem Fall."
+    },
+    "deletesAction": "Dateien löschen",
+    "deletesToast": "Löschungen bestätigt",
+    "deletesFailed": "Löschungen konnten nicht bestätigt werden",
+    "conflictsLabel": "Auf beiden Seiten geändert",
+    "conflictsDescription": "Eine Kopie ist geblieben. Die andere bleibt im Verlauf erhalten.",
+    "kept": {
+      "github": "Die Kopie aus GitHub ist geblieben.",
+      "kortix": "Die Kopie aus Kortix ist geblieben."
+    },
+    "otherInVersions": "Die andere ist unter Versionen.",
+    "otherInCommit": "Die andere ist in Commit <code>{commit}</code>.",
+    "leftOutLabel": "Nicht synchronisiert",
+    "leftOutDescription": "Diese Dateien bleiben nur dort, wo sie sind.",
+    "leftOut": {
+      "secret": "Sie scheint ein Secret zu enthalten.",
+      "tooLarge": "Sie ist zu groß.",
+      "workflow": "GitHub-Actions-Dateien ändern sich nur in GitHub.",
+      "configPath": "Die Konfiguration hat schon eine Datei unter diesem Pfad.",
+      "link": "Links und Submodule werden nicht kopiert.",
+      "name": "Ihr Name oder Ordner funktioniert nicht auf beiden Seiten."
+    },
+    "more": "{count, plural, one {# weitere Datei} other {# weitere Dateien}}"
+  },
   "configVersions": {
     "title": "Versionen",
     "description": "Jede Änderung an der Konfiguration: wer sie gemacht hat, warum und welche Dateien sie geändert hat.",

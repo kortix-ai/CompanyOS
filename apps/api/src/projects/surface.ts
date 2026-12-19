@@ -123,6 +123,17 @@ export async function runConfigGitExportTick(now?: Date): Promise<number> {
   return tick(now);
 }
 
+// GitHub sync's tick (consumed by worker/jobs/repo-sync), loaded on the first one, as the export's.
+export async function runRepoSyncTick(): Promise<number> {
+  const { runRepoSyncTick: tick } = await import('./repo-sync/tick');
+  return tick();
+}
+/** Turn GitHub sync off: it works only on a workspace served from its config volume (consumed by feature-flags). */
+export async function turnRepoSyncOff(projectId: string): Promise<void> {
+  const { disableSyncLink } = await import('./repo-sync/store');
+  await disableSyncLink(projectId);
+}
+
 // The `config_volume` switch (consumed by feature-flags): on, the export is
 // due at once; off, the switch first waits for git to hold every version.
 export async function makeConfigExportDue(projectId: string): Promise<void> {

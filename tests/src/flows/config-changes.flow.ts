@@ -40,6 +40,9 @@ const CHANGE_REQUEST = "/v1/workspaces/:projectId/change-requests/:crId";
 const IMPORT = "/v1/admin/api/projects/:id/config-volume/import";
 const EXPORT = "/v1/workspaces/:projectId/config/export";
 const EXPORT_RUN = "/v1/workspaces/:projectId/config/export/run";
+const SYNC = "/v1/workspaces/:projectId/git/sync";
+const SYNC_RUN = "/v1/workspaces/:projectId/git/sync/run";
+const SYNC_DELETES = "/v1/workspaces/:projectId/git/sync/deletes/confirm";
 const FEATURES = "/v1/admin/api/projects/:id/features";
 
 const KORTIX_RULES = "/v1/connectors/projects/:projectId/connectors/:slug/policies";
@@ -796,6 +799,71 @@ flow(
         (await owner.put(EXPORT, { paused: true }, { params })).status(409).body().has("$.code", "config_volume_off");
       });
     } finally {
+      await w.close();
+    }
+  },
+);
+
+// ─── CFGV-13: the GitHub sync setting ────────────────────────────────────────
+
+flow(
+  "CFGV-13",
+  {
+    domain: "config-versions",
+    requires: ["database", "configVolume"],
+    timeoutMs: 180_000,
+    routes: [`GET ${SYNC}`, `PUT ${SYNC}`, `POST ${SYNC_RUN}`, `POST ${SYNC_DELETES}`, `GET ${EXPORT}`, `POST ${IMPORT}`, `PUT ${FEATURES}`],
+  },
+  async (ctx) => {
+    const w = await configWorld(ctx);
+    const owner = w.owner;
+    const params = w.params;
+    const cli = new CliSandbox("cfgv13");
+    const at = ["--workspace", w.projectId];
+    try {
+      await ctx.step("OWNER reads the sync → 200 off, on no branch but main; sync now → 409 git_sync_off; NONMEMBER → 403 or 404", async () => {
+        (await owner.get(SYNC, { params })).status(200).body().has("$.enabled", false).has("$.status", "off").has("$.branch", "main").has("$.can_manage", true);
+        (await owner.post(SYNC_RUN, undefined, { params })).status(409).body().has("$.code", "git_sync_off").has("$.status", "refused");
+        (await ctx.client.as(ctx.P.NONMEMBER).get(SYNC, { params })).status([403, 404]);
+      });
+
+      await ctx.step("OWNER turns it on → 200 on; sync now → 202 due; the export names main, the branch the sync writes", async () => {
+        const on = await owner.put(SYNC, { enabled: true }, { params });
+        on.status(200).body().has("$.enabled", true);
+        check(typeof on.json<{ enabled_at: unknown }>().enabled_at === "string", "enabled_at is a time", on.json());
+        (await owner.post(SYNC_RUN, undefined, { params })).status(202).body().has("$.status", "due");
+        (await owner.get(EXPORT, { params })).status(200).body().has("$.branch", "main");
+      });
+
+      await ctx.step("a delete nobody saw is never confirmed → 409 git_sync_deletes_changed; a body that is no setting → 400", async () => {
+        (await owner.post(SYNC_DELETES, { digest: "synthetic-digest" }, { params })).status(409).body().has("$.code", "git_sync_deletes_changed");
+        (await owner.put(SYNC, { enabled: "yes" }, { params })).status(400);
+      });
+
+      await ctx.step("kortix sync off → exit 0, and the API reads off; kortix sync on without --yes → exit 2 with the warning, and it stays off", async () => {
+        const pat = await ctx.fixtures.pat({ name: ctx.fixtures.name("cli-cfgv13") });
+        const login = await cli.login(pat, { noProject: true });
+        check(login.exitCode === 0, "kortix login", login.all);
+        const off = await cli.run(["sync", "off", ...at]);
+        check(off.exitCode === 0 && off.all.includes("GitHub sync is off"), "kortix sync off", off.all);
+        (await owner.get(SYNC, { params })).status(200).body().has("$.enabled", false).has("$.status", "off");
+        const asked = await cli.run(["sync", "on", ...at]);
+        check(asked.exitCode === 2 && asked.all.includes("anyone who can push to the repository"), "kortix sync on asks first", asked.all);
+        (await owner.get(SYNC, { params })).status(200).body().has("$.enabled", false);
+      });
+
+      await ctx.step("with the sync on, the operator clears config_volume → each route answers 409 config_volume_off; on again, the sync is off", async () => {
+        (await owner.put(SYNC, { enabled: true }, { params })).status(200);
+        await setFeatureAsOperator(ctx, w.projectId, "config_volume", null);
+        (await owner.get(SYNC, { params })).status(409).body().has("$.code", "config_volume_off");
+        (await owner.put(SYNC, { enabled: true }, { params })).status(409).body().has("$.code", "config_volume_off");
+        (await owner.post(SYNC_RUN, undefined, { params })).status(409).body().has("$.code", "config_volume_off");
+        (await owner.post(SYNC_DELETES, { digest: "synthetic-digest" }, { params })).status(409).body().has("$.code", "config_volume_off");
+        await setFeatureAsOperator(ctx, w.projectId, "config_volume", true);
+        (await owner.get(SYNC, { params })).status(200).body().has("$.enabled", false);
+      });
+    } finally {
+      cli.dispose();
       await w.close();
     }
   },

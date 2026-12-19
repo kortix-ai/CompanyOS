@@ -1932,7 +1932,7 @@ These contracts use product IDs. They replace the old route-coverage bucket IDs.
 `SCIM-18` A re-invite never returns a SCIM group an accepted invite already applied (KRTX-2329). A SCIM-pending person in a group accepts → 200, and the group roster lists them. The owner removes them and their auth identity is deleted. The owner re-invites the address → 201 `pending` on the same invite. A new sign-up for that address accepts → 200, and the group roster does not list them.
 
 
-`SEC-7` A project manager creates a secret setup request. The public link validates its token and writes the submitted value once.
+`SEC-7` A project manager creates a secret setup request. New runtime (including omitted scope) and connector-delivery requests default to 30 days; website-login and provider-key requests keep 7 days. Explicit shorter lifetimes are honored and lifetimes above 30 days clamp to 30. The public link validates its token and writes the submitted value once; superseded links cannot resolve or submit.
 `SESS-17` A project member reads session previews. Unknown sessions and non-members are rejected.
 `SESS-18` Warm sessions are removed. `PATCH .../features` and `PATCH .../experimental` with `warm_sessions` → `400 Unknown feature flag`. The project read sends `experimental.warm_sessions: false` for older clients and lists no `warm_sessions` catalog row. `POST /sessions/warm` and `POST /sessions/warm/claim` → `410 ENDPOINT_RETIRED`, and the session list does not change.
 `SESS-19` Session configuration freshness, reload, and streamed reload routes reject anonymous callers and hide unknown projects.

@@ -165,6 +165,33 @@ describeWithDb('GET …/log page budget — real PostgreSQL', () => {
     expect(page.has_more).toBe(false);
   });
 
+  test('empty window and exact byte cutoff on stored records', async () => {
+    await cleanup();
+    await reseed();
+    seq = 0;
+    const input = { sessionId: SESSION_ID, threadId: 'root', beforeSeq: null, limit: 3 };
+    expect(pageOf(await readSessionLogPage(input))).toMatchObject({ messages: [], has_more: false });
+    await seedMessage(1);
+    await seedMessage(2);
+    await seedMessage(3);
+    const [size] = await db.execute<{ bytes: number }>(sql`
+      select sum(pg_column_size(record))::int as bytes from ${sessionLogMessages} where session_id = ${SESSION_ID}
+    `);
+    const original = config.SESSION_LOG_PAGE_MAX_BYTES;
+    try {
+      config.SESSION_LOG_PAGE_MAX_BYTES = size.bytes;
+      const exact = pageOf(await readSessionLogPage(input));
+      expect(exact.messages.map((m) => m.seq)).toEqual([1, 2, 3]);
+      expect(exact.has_more).toBe(false);
+      config.SESSION_LOG_PAGE_MAX_BYTES--;
+      const cut = pageOf(await readSessionLogPage(input));
+      expect(cut.messages.map((m) => m.seq)).toEqual([2, 3]);
+      expect(cut.has_more).toBe(true);
+    } finally {
+      config.SESSION_LOG_PAGE_MAX_BYTES = original;
+    }
+  });
+
   test('the newest message is served however large it is', async () => {
     await cleanup();
     await reseed();

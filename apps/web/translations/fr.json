@@ -31214,6 +31214,85 @@
     "pauseFailed": "Impossible de mettre l’export en pause",
     "resumeFailed": "Impossible de reprendre l’export"
   },
+  "gitSync": {
+    "title": "Synchronisation GitHub",
+    "description": "Garde ce dépôt et l’espace de travail identiques, dans les deux sens.",
+    "switchLabel": "Synchroniser avec GitHub",
+    "warning": "Tant qu’elle est activée, toute personne pouvant pousser vers le dépôt peut modifier les agents, leurs prompts et leurs autorisations, même sans accès dans Kortix.",
+    "onTitle": "Activer la synchronisation GitHub ?",
+    "onDescription": "Les modifications dans Kortix deviennent des commits sur <code>{branch}</code>. Les push vers <code>{branch}</code> modifient la configuration et le dossier Project. Si les deux côtés modifient les mêmes lignes, la modification la plus récente reste et l’autre est conservée dans l’historique.",
+    "onAction": "Activer la synchronisation",
+    "onToast": "Synchronisation GitHub activée",
+    "offToast": "Synchronisation GitHub désactivée",
+    "changeFailed": "Impossible de modifier la synchronisation GitHub",
+    "statusLabel": "Statut",
+    "status": {
+      "off": "Désactivée",
+      "starting": "Démarrage",
+      "inSync": "Synchronisé",
+      "syncing": "Synchronisation",
+      "retrying": "Nouvel essai",
+      "needsAttention": "Action requise"
+    },
+    "detail": {
+      "starting": "La première synchronisation compare tous les fichiers.",
+      "syncing": "Les modifications sont en route.",
+      "inSync": "Les deux côtés correspondent au commit <code>{commit}</code> sur <code>{branch}</code>."
+    },
+    "askManager": "Toute personne qui gère cet espace de travail peut y remédier.",
+    "problem": {
+      "configInvalid": "La configuration dans GitHub n’est pas valide : l’espace de travail garde sa dernière configuration valide. Corrigez-la dans GitHub.",
+      "validator": "La configuration déclare un validateur : les modifications de configuration faites dans Kortix n’arrivent pas dans GitHub. Faites-les dans le dépôt.",
+      "pushRejected": "GitHub a refusé le push. Autorisez la GitHub App Kortix à pousser vers cette branche, puis relancez la synchronisation.",
+      "largeDelete": "De nombreux fichiers ont été supprimés d’un coup. Ils restent de l’autre côté jusqu’à ce qu’une personne confirme.",
+      "repositoryChanged": "Le dépôt ou sa branche par défaut a changé. Désactivez puis réactivez la synchronisation pour le suivre.",
+      "repositoryMissing": "Cet espace de travail n’a pas de dépôt. Connectez-en un, puis relancez la synchronisation.",
+      "branchMissing": "La branche par défaut n’existe pas dans le dépôt. Créez-la, puis relancez la synchronisation.",
+      "folderTaken": "Fichiers contient déjà un dossier nommé Project. Déplacez ses fichiers, puis relancez la synchronisation.",
+      "storageFull": "Le stockage de Fichiers est plein : certains fichiers de GitHub n’ont pas été copiés. Libérez de l’espace, puis relancez la synchronisation.",
+      "tooManyFiles": "Le dossier Project contient plus de fichiers que la synchronisation n’en accepte. Supprimez-en, puis relancez la synchronisation.",
+      "other": "La dernière synchronisation ne s’est pas terminée. Elle réessaie d’elle-même."
+    },
+    "runAction": "Synchroniser maintenant",
+    "runToast": "Synchronisation en attente",
+    "runFailed": "Impossible de lancer la synchronisation",
+    "deletesLabel": "Suppressions à confirmer",
+    "deletesFrom": {
+      "github": "{count} fichiers sur {total} ont été supprimés dans GitHub. Ils restent dans Kortix jusqu’à votre confirmation.",
+      "kortix": "{count} fichiers sur {total} ont été supprimés dans Kortix. Ils restent dans GitHub jusqu’à votre confirmation."
+    },
+    "deletesReview": "Vérifier les suppressions",
+    "deletesTitle": {
+      "github": "Supprimer aussi ces fichiers dans Kortix ?",
+      "kortix": "Supprimer aussi ces fichiers dans GitHub ?"
+    },
+    "deletesKeep": {
+      "github": "Ils ont été supprimés dans GitHub. Pour les garder, ajoutez-les à nouveau là-bas. L’historique du dépôt les conserve dans tous les cas.",
+      "kortix": "Ils ont été supprimés dans Kortix. Pour les garder, ajoutez-les à nouveau là-bas. L’historique du dépôt les conserve dans tous les cas."
+    },
+    "deletesAction": "Supprimer les fichiers",
+    "deletesToast": "Suppressions confirmées",
+    "deletesFailed": "Impossible de confirmer les suppressions",
+    "conflictsLabel": "Modifiés des deux côtés",
+    "conflictsDescription": "Une copie est restée. L’autre est conservée dans l’historique.",
+    "kept": {
+      "github": "La copie de GitHub est restée.",
+      "kortix": "La copie de Kortix est restée."
+    },
+    "otherInVersions": "L’autre est dans Versions.",
+    "otherInCommit": "L’autre est dans le commit <code>{commit}</code>.",
+    "leftOutLabel": "Non synchronisés",
+    "leftOutDescription": "Ces fichiers restent seulement là où ils sont.",
+    "leftOut": {
+      "secret": "Il semble contenir un secret.",
+      "tooLarge": "Il est trop volumineux.",
+      "workflow": "Les workflows GitHub Actions se modifient uniquement dans GitHub.",
+      "configPath": "La configuration a déjà un fichier à ce chemin.",
+      "link": "Les liens et les sous-modules ne sont pas copiés.",
+      "name": "Son nom ou son dossier ne fonctionne pas des deux côtés."
+    },
+    "more": "{count, plural, one {# autre fichier} other {# autres fichiers}}"
+  },
   "configVersions": {
     "title": "Versions",
     "description": "Chaque modification de la configuration : qui l’a faite, pourquoi, et les fichiers modifiés.",

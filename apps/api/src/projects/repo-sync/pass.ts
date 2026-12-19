@@ -617,9 +617,12 @@ class Pass {
     const out: ConflictRecord[] = [];
     for (const { item, conflict } of this.changes) {
       if (!conflict || this.waiting.has(item.path) || held.has(item.path)) continue;
-      // Where the losing copy is: the GitHub commit, or (a `/Project` file) the commit that holds Kortix's copy.
-      const commitSha = conflict.winner === 'kortix' ? (await this.landingOf(item.path)).sha : this.folderCommit;
-      out.push({ path: item.path, side: item.side, ...conflict, commitSha, versionId: item.side === 'config' ? this.snapshot.head : null });
+      // The one place that holds the losing copy: GitHub's commit, the config version Kortix had, or the commit that holds Kortix's `/Project` file.
+      const lost =
+        conflict.winner === 'kortix' ? { commitSha: (await this.landingOf(item.path)).sha, versionId: null }
+        : item.side === 'config' ? { commitSha: null, versionId: this.snapshot.head }
+        : { commitSha: this.folderCommit, versionId: null };
+      out.push({ path: item.path, side: item.side, ...conflict, ...lost });
     }
     return out;
   }

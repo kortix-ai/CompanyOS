@@ -47,8 +47,8 @@ export type GitSyncDeletes = z.infer<typeof GitSyncDeletesSchema>;
  * A file both sides changed between two runs. `winner`: the copy both sides
  * hold now. `reason`: `newer`, the newer change won; `edit_kept`, one side
  * deleted the file and the other edited it, so the edit stayed; `invalid`,
- * GitHub's copy did not validate. The other copy stays in history: in commit
- * `commit_sha`, or in config version `version_id` for a config file.
+ * GitHub's copy did not validate. The other copy stays in history, in one
+ * place: commit `commit_sha`, or config version `version_id`.
  */
 export const GitSyncConflictSchema = z.object({
   path: z.string(),

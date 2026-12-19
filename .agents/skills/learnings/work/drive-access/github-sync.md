@@ -1,0 +1,64 @@
+---
+title: GitHub sync, both ways, for a workspace served from its config volume
+status: built on branch `repo-folder-sync`; off in every workspace until a person turns it on
+owner: Dimitrije
+updated: 2026-12-19
+---
+
+# GitHub sync
+
+## Problem
+
+- A workspace served from its config volume writes its config to git (the export) and never reads it back.
+- In a repository where people and agents push straight to the default branch, those pushes would stop reaching the workspace. The config and the code would become two copies.
+
+## What it does
+
+One link per workspace joins three places: the repository's default branch, the config volume, and `/Project` on the Drive. Off by default. The design is a general "repository to folder" link (`repo_sync_links` has a `kind`), so another repository can become a second link later.
+
+| Step | State |
+|---|---|
+| 1. The workspace's own repository, direct commits, both ways | Built |
+| 2. Any repository into a folder, read-only | Not built |
+| 3. Edits in that folder become pull requests | Not built |
+
+## Decisions (owner, 2026-12-19)
+
+- Built in Kortix, not in Platinum: the mapping, the authors, the validation and the access rules are Kortix's.
+- The newer change wins a conflict. Changes to different lines are merged. When one side deleted a file and the other edited it, the edit stays. The losing copy stays in history, and the status names the file.
+- Polling every 20 s, no webhook. The GitHub App's webhooks stay off.
+
+## How a pass works (`apps/api/src/projects/repo-sync/`)
+
+1. The job `worker/jobs/repo-sync.ts` runs every 20 s on the worker. For each link it compares the branch tip (`ls-remote`), the config head and the Drive token with what the last pass saw. Nothing moved: no pass.
+2. `snapshot.ts` lists both sides. `repo_sync_files` holds the last copy both sides had, per path: a git blob id and a mode. `plan.ts` (pure) decides each path by three-way comparison of blob ids.
+3. Outbound first: one push to the default branch, with a lease on the commit that was read. A refused lease starts the pass over.
+4. Inbound: config paths as one or more config volume versions on the base that was read; other paths as `/Project` files, each written only while it is the version the listing named (`If-Match`).
+5. The file records move last. A pass may stop anywhere: the next one finds equal blob ids for what already landed.
+
+**The loop guard is the comparison itself.** A change that landed is equal on both sides, so it is not a change. No commit marker and no author check decides it.
+
+## Rules
+
+| Case | Rule |
+|---|---|
+| A config from GitHub that does not validate | Stays out whole; the workspace keeps its config; status `config_invalid` with the validator's message |
+| The manifest declares `config_validator` | Config changes from Kortix stay out of the repository: `validator_present` |
+| A delete of at least 10 files and 30% of that side | Waits for a person, who confirms its digest |
+| A secret, a file over the limit, a symlink, a submodule, a workflow file changed in Kortix | Left where it is and listed with the reason |
+| `/Project` while somebody works in it | Goes out 60 s after the last edit, at the latest after 10 min |
+| The repository or its default branch changes | Stops (`repository_changed`) until a person turns the sync off and on |
+| `config_volume` turned off | The sync turns off with it |
+| The author of an inbound change | The member with the commit's confirmed email, else "GitHub" |
+| The one-way export | Pauses while the sync is on: the sync writes the same versions. A managed and an own repository both get direct commits on the default branch |
+
+## Safety
+
+- While it is on, a person with push access to the repository changes agents, prompts and permissions without a Kortix access level. The owner accepted this for the sync only. The web switch, the CLI and the docs say so before it is turned on.
+- Only a person with `project.settings.write` turns it on or confirms deletes. An agent session gets 403 `operation_not_for_agents`.
+- The status names paths only to a person who may change the setting.
+
+## Before a workspace turns it on
+
+- The Kortix GitHub App must be able to push to the default branch. A branch rule that refuses it leaves Kortix's changes waiting (`push_rejected`).
+- The App has no `workflows` permission: workflow files change only in GitHub.

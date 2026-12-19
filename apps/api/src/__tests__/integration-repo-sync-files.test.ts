@@ -2,9 +2,14 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { describe, expect, test } from 'bun:test';
+import { accountMembers } from '@kortix/db';
+import { sql } from 'drizzle-orm';
+import { findProjectDrive, listFolderGrants, setFolderGrant } from '../drives/service';
 import { runConfigGitExportTick } from '../projects/config-git-export/export';
+import { db } from '../shared/db';
+import { insertIntoView } from './helpers/compat-views';
 import { pushRaw } from './helpers/config-import';
-import { branchFiles, commitsSince, editFolder, folderFiles, heldOf, installRepoSyncSuite, REPO, saveConfig, settle, syncedWorkspace, tip } from './helpers/repo-sync';
+import { branchFiles, commitsSince, configFiles, editFolder, folderFiles, heldOf, installRepoSyncSuite, REPO, saveConfig, settle, syncedWorkspace, tip } from './helpers/repo-sync';
 
 installRepoSyncSuite('integration-repo-sync-files.test.ts');
 
@@ -42,6 +47,27 @@ describe('GitHub sync: files', () => {
     await settle();
     expect(commitsSince(ws.repo, before).map((c) => c.files)).toEqual([['apps/site/ok.txt']]);
     expect(await heldOf(ws.projectId)).toEqual({ '.github/workflows/run.yml': 'workflow', '/Project/agents/other.md': 'config_path', 'apps/site/key.txt': 'secret' });
+  });
+
+  test('with per-folder access on: both directions work, and a share on a folder stays', async () => {
+    const ws = await syncedWorkspace({ ...REPO, 'docs/guide.md': '# Guide\n' }, { flags: { path_access: true } });
+    await settle();
+    const drive = (await findProjectDrive(ws.projectId))!;
+    const person = crypto.randomUUID();
+    await db.execute(sql`insert into auth.users (id, email, instance_id, aud, role) values (${person}::uuid, ${`${person}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+    await insertIntoView(db, accountMembers, { accountId: ws.accountId, userId: person, accountRole: 'member', isSuperAdmin: false });
+    await setFolderGrant({ drive, path: '/Project/docs', principal: { type: 'user', id: person }, level: 'read', grantedBy: null, source: 'manual' });
+    await ws.repo.push({ 'agents/writer.md': 'You write well.\n', 'docs/guide.md': '# Guide 2\n', 'docs/new.md': '# New\n' });
+    await settle();
+    expect((await configFiles(ws.projectId))['agents/writer.md']).toBe('You write well.\n');
+    expect(await folderFiles(ws.projectId)).toMatchObject({ 'docs/guide.md': '# Guide 2\n', 'docs/new.md': '# New\n' });
+    const before = tip(ws);
+    await saveConfig(ws.projectId, { 'agents/writer.md': 'You write in Kortix.\n' });
+    await editFolder(ws.projectId, 'docs/new.md', '# New in Kortix\n');
+    await settle();
+    expect(branchFiles(ws.repo)).toMatchObject({ 'agents/writer.md': 'You write in Kortix.\n', 'docs/new.md': '# New in Kortix\n' });
+    expect(commitsSince(ws.repo, before).length).toBeGreaterThan(0);
+    expect((await listFolderGrants(drive, { people: true })).filter((g) => g.path === '/Project/docs')).toEqual([expect.objectContaining({ level: 'read' })]);
   });
 
   test('an executable file keeps its bit both ways', async () => {

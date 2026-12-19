@@ -57,6 +57,8 @@ describe('GitHub sync: conflicts', () => {
   });
 
   test('the same line of a config file: the newer one wins either way, and the volume keeps the Kortix version', async () => {
+    // Set up before the edits below: the newest version of a path is the last one by time.
+    platinum.now = () => Date.now() - 2 * HOUR;
     const ws = await syncedWorkspace();
     await settle();
     platinum.now = () => Date.now() - HOUR;
@@ -66,7 +68,7 @@ describe('GitHub sync: conflicts', () => {
     await settle();
     expect((await configFiles(ws.projectId))['agents/writer.md']).toBe('GitHub text.\n');
     expect(branchFiles(ws.repo)['agents/writer.md']).toBe('GitHub text.\n');
-    expect(await conflictsOf(ws.projectId)).toEqual([expect.objectContaining({ path: 'agents/writer.md', winner: 'github', reason: 'newer', versionId: lost })]);
+    expect(await conflictsOf(ws.projectId)).toEqual([{ path: 'agents/writer.md', winner: 'github', reason: 'newer', commitSha: null, versionId: lost }]);
 
     await ws.repo.push({ 'agents/writer.md': 'GitHub again.\n' });
     platinum.now = () => Date.now() + HOUR;

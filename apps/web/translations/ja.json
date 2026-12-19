@@ -31214,6 +31214,85 @@
     "pauseFailed": "エクスポートを一時停止できませんでした",
     "resumeFailed": "エクスポートを再開できませんでした"
   },
+  "gitSync": {
+    "title": "GitHub 同期",
+    "description": "このリポジトリとワークスペースを双方向で同じ状態に保ちます。",
+    "switchLabel": "GitHub と同期",
+    "warning": "オンの間は、リポジトリにプッシュできる人なら誰でも、Kortix のアクセス権がなくてもエージェントとそのプロンプトや権限を変更できます。",
+    "onTitle": "GitHub 同期をオンにしますか？",
+    "onDescription": "Kortix での変更は <code>{branch}</code> へのコミットになります。<code>{branch}</code> へのプッシュは設定と Project フォルダーを変更します。両側が同じ行を変更した場合は新しい変更が残り、もう一方は履歴に残ります。",
+    "onAction": "同期をオンにする",
+    "onToast": "GitHub 同期をオンにしました",
+    "offToast": "GitHub 同期をオフにしました",
+    "changeFailed": "GitHub 同期を変更できませんでした",
+    "statusLabel": "ステータス",
+    "status": {
+      "off": "オフ",
+      "starting": "開始中",
+      "inSync": "同期済み",
+      "syncing": "同期中",
+      "retrying": "再試行中",
+      "needsAttention": "対応が必要"
+    },
+    "detail": {
+      "starting": "最初の同期ではすべてのファイルを比較します。",
+      "syncing": "変更を反映しています。",
+      "inSync": "両側は <code>{branch}</code> のコミット <code>{commit}</code> と一致しています。"
+    },
+    "askManager": "このワークスペースを管理する人なら誰でも解決できます。",
+    "problem": {
+      "configInvalid": "GitHub の設定が無効なため、ワークスペースは最後の有効な設定を使い続けます。GitHub で修正してください。",
+      "validator": "設定でバリデーターが宣言されているため、Kortix で行った設定の変更は GitHub に反映されません。リポジトリで変更してください。",
+      "pushRejected": "GitHub がプッシュを拒否しました。Kortix GitHub App にこのブランチへのプッシュを許可してから、もう一度同期してください。",
+      "largeDelete": "多くのファイルが一度に削除されました。確認されるまで、もう一方の側には残ります。",
+      "repositoryChanged": "リポジトリまたはデフォルトブランチが変わりました。追従するには同期をオフにしてからもう一度オンにしてください。",
+      "repositoryMissing": "このワークスペースにはリポジトリがありません。接続してから、もう一度同期してください。",
+      "branchMissing": "デフォルトブランチがリポジトリに存在しません。作成してから、もう一度同期してください。",
+      "folderTaken": "ファイルには既に Project という名前のフォルダーがあります。中のファイルを移動してから、もう一度同期してください。",
+      "storageFull": "ファイルの容量がいっぱいのため、GitHub の一部のファイルをコピーできませんでした。空きを増やしてから、もう一度同期してください。",
+      "tooManyFiles": "Project フォルダーのファイル数が同期の上限を超えています。いくつか削除してから、もう一度同期してください。",
+      "other": "前回の同期は完了しませんでした。自動的に再試行します。"
+    },
+    "runAction": "今すぐ同期",
+    "runToast": "同期をキューに追加しました",
+    "runFailed": "同期を開始できませんでした",
+    "deletesLabel": "確認が必要な削除",
+    "deletesFrom": {
+      "github": "{total} 件中 {count} 件のファイルが GitHub で削除されました。確認するまで Kortix に残ります。",
+      "kortix": "{total} 件中 {count} 件のファイルが Kortix で削除されました。確認するまで GitHub に残ります。"
+    },
+    "deletesReview": "削除を確認",
+    "deletesTitle": {
+      "github": "これらのファイルを Kortix でも削除しますか？",
+      "kortix": "これらのファイルを GitHub でも削除しますか？"
+    },
+    "deletesKeep": {
+      "github": "GitHub で削除されました。残すには、GitHub でもう一度追加してください。どちらの場合もリポジトリの履歴には残ります。",
+      "kortix": "Kortix で削除されました。残すには、Kortix でもう一度追加してください。どちらの場合もリポジトリの履歴には残ります。"
+    },
+    "deletesAction": "ファイルを削除",
+    "deletesToast": "削除を確認しました",
+    "deletesFailed": "削除を確認できませんでした",
+    "conflictsLabel": "両側で変更",
+    "conflictsDescription": "片方のコピーが残りました。もう一方は履歴に残ります。",
+    "kept": {
+      "github": "GitHub のコピーが残りました。",
+      "kortix": "Kortix のコピーが残りました。"
+    },
+    "otherInVersions": "もう一方は「バージョン」にあります。",
+    "otherInCommit": "もう一方はコミット <code>{commit}</code> にあります。",
+    "leftOutLabel": "未同期",
+    "leftOutDescription": "これらのファイルは今ある場所にのみ残ります。",
+    "leftOut": {
+      "secret": "シークレットを含んでいるようです。",
+      "tooLarge": "サイズが大きすぎます。",
+      "workflow": "GitHub Actions のワークフローは GitHub でのみ変更できます。",
+      "configPath": "設定のこのパスには既にファイルがあります。",
+      "link": "リンクとサブモジュールはコピーされません。",
+      "name": "名前またはフォルダーが両側で使えません。"
+    },
+    "more": "{count, plural, other {他 # 件のファイル}}"
+  },
   "configVersions": {
     "title": "バージョン",
     "description": "設定へのすべての変更：誰が、なぜ行い、どのファイルを変えたか。",

@@ -11,6 +11,8 @@
  * unknown case a deliberate, tested string instead.
  */
 
+import type { GitSyncState } from '@kortix/sdk';
+
 export function providerLabel(provider: string | null | undefined): string {
   if (provider === 'github') return 'GitHub';
   if (provider === 'code-storage' || provider === 'code_storage') return 'Kortix Code Storage';
@@ -173,4 +175,52 @@ export function configExportReason(code: string | null): 'auth' | 'rejected' | '
   if (code === 'push_rejected') return 'rejected';
   if (code === 'version_too_large') return 'tooLarge';
   return 'other';
+}
+
+export type GitSyncStatusKey = 'off' | 'starting' | 'inSync' | 'syncing' | 'retrying' | 'needsAttention';
+
+const GIT_SYNC_STATUS = {
+  off: { key: 'off', tone: 'muted' },
+  starting: { key: 'starting', tone: 'muted' },
+  in_sync: { key: 'inSync', tone: 'success' },
+  syncing: { key: 'syncing', tone: 'muted' },
+  retrying: { key: 'retrying', tone: 'warning' },
+  needs_attention: { key: 'needsAttention', tone: 'warning' },
+} as const satisfies Record<GitSyncState['status'], { key: GitSyncStatusKey; tone: string }>;
+
+/** The status word of GitHub sync (`gitSync.status.<key>`) and its badge. A status this UI was never taught reads as a sync on its way. */
+export function gitSyncStatus(status: GitSyncState['status']) {
+  return GIT_SYNC_STATUS[status] ?? GIT_SYNC_STATUS.syncing;
+}
+
+const GIT_SYNC_PROBLEMS = {
+  config_invalid: 'configInvalid',
+  validator_present: 'validator',
+  push_rejected: 'pushRejected',
+  large_delete: 'largeDelete',
+  repository_changed: 'repositoryChanged',
+  repository_missing: 'repositoryMissing',
+  branch_missing: 'branchMissing',
+  project_folder_taken: 'folderTaken',
+  storage_full: 'storageFull',
+  too_many_files: 'tooManyFiles',
+} as const;
+
+/** Why GitHub sync stopped or left changes out, as a `gitSync.problem.<key>`: what a person can act on, else the one it retries by itself. */
+export function gitSyncProblem(code: string): (typeof GIT_SYNC_PROBLEMS)[keyof typeof GIT_SYNC_PROBLEMS] | 'other' {
+  return GIT_SYNC_PROBLEMS[code as keyof typeof GIT_SYNC_PROBLEMS] ?? 'other';
+}
+
+const GIT_SYNC_LEFT_OUT = {
+  secret: 'secret',
+  too_large: 'tooLarge',
+  workflow: 'workflow',
+  config_path: 'configPath',
+  symlink: 'link',
+  submodule: 'link',
+} as const;
+
+/** Why GitHub sync leaves a file where it is, as a `gitSync.leftOut.<key>`. */
+export function gitSyncLeftOutReason(reason: string): (typeof GIT_SYNC_LEFT_OUT)[keyof typeof GIT_SYNC_LEFT_OUT] | 'name' {
+  return GIT_SYNC_LEFT_OUT[reason as keyof typeof GIT_SYNC_LEFT_OUT] ?? 'name';
 }

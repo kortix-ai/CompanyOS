@@ -14056,6 +14056,85 @@ const catalog = {
     "pauseFailed": "Could not pause the export",
     "resumeFailed": "Could not resume the export"
   },
+  "gitSync": {
+    "title": "GitHub sync",
+    "description": "Keeps this repository and the workspace the same, in both directions.",
+    "switchLabel": "Sync with GitHub",
+    "warning": "While this is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix.",
+    "onTitle": "Turn on GitHub sync?",
+    "onDescription": "Changes in Kortix become commits on <code>{branch}</code>. Pushes to <code>{branch}</code> change the config and the Project folder. When both sides change the same lines, the newer change stays and the other one is kept in history.",
+    "onAction": "Turn on sync",
+    "onToast": "GitHub sync is on",
+    "offToast": "GitHub sync is off",
+    "changeFailed": "Could not change GitHub sync",
+    "statusLabel": "Status",
+    "status": {
+      "off": "Off",
+      "starting": "Starting",
+      "inSync": "In sync",
+      "syncing": "Syncing",
+      "retrying": "Retrying",
+      "needsAttention": "Needs attention"
+    },
+    "detail": {
+      "starting": "The first sync compares every file.",
+      "syncing": "Changes are on their way.",
+      "inSync": "Both sides match commit <code>{commit}</code> on <code>{branch}</code>."
+    },
+    "askManager": "Anyone who manages this workspace can fix it.",
+    "problem": {
+      "configInvalid": "The config in GitHub is not valid, so the workspace keeps its last valid config. Fix it in GitHub.",
+      "validator": "The config declares a validator, so config changes made in Kortix do not reach GitHub. Make them in the repository.",
+      "pushRejected": "GitHub refused the push. Let the Kortix GitHub App push to this branch, then sync again.",
+      "largeDelete": "Many files were deleted at once. They stay on the other side until a person confirms.",
+      "repositoryChanged": "The repository or its default branch changed. Turn the sync off and on again to follow it.",
+      "repositoryMissing": "This workspace has no repository. Connect one, then sync again.",
+      "branchMissing": "The default branch does not exist in the repository. Create it, then sync again.",
+      "folderTaken": "Files already has a folder named Project. Move its files elsewhere, then sync again.",
+      "storageFull": "Files is full, so some files from GitHub were not copied. Free up space, then sync again.",
+      "tooManyFiles": "The Project folder holds more files than the sync supports. Delete some, then sync again.",
+      "other": "The last sync did not finish. It tries again by itself."
+    },
+    "runAction": "Sync now",
+    "runToast": "Sync queued",
+    "runFailed": "Could not start the sync",
+    "deletesLabel": "Deletes to confirm",
+    "deletesFrom": {
+      "github": "{count} of {total} files were deleted in GitHub. They stay in Kortix until you confirm.",
+      "kortix": "{count} of {total} files were deleted in Kortix. They stay in GitHub until you confirm."
+    },
+    "deletesReview": "Review deletes",
+    "deletesTitle": {
+      "github": "Delete these files in Kortix too?",
+      "kortix": "Delete these files in GitHub too?"
+    },
+    "deletesKeep": {
+      "github": "They were deleted in GitHub. To keep them, add them back there. The repository history keeps them either way.",
+      "kortix": "They were deleted in Kortix. To keep them, add them back there. The repository history keeps them either way."
+    },
+    "deletesAction": "Delete files",
+    "deletesToast": "Deletes confirmed",
+    "deletesFailed": "Could not confirm the deletes",
+    "conflictsLabel": "Changed on both sides",
+    "conflictsDescription": "One copy stayed. The other one is kept in history.",
+    "kept": {
+      "github": "The GitHub copy stayed.",
+      "kortix": "The Kortix copy stayed."
+    },
+    "otherInVersions": "The other one is in Versions.",
+    "otherInCommit": "The other one is in commit <code>{commit}</code>.",
+    "leftOutLabel": "Not synced",
+    "leftOutDescription": "These files stay only where they are.",
+    "leftOut": {
+      "secret": "It looks like it holds a secret.",
+      "tooLarge": "It is too large.",
+      "workflow": "GitHub Actions workflows change only in GitHub.",
+      "configPath": "The config already has a file at this path.",
+      "link": "Links and submodules are not copied.",
+      "name": "Its name or folder does not work on both sides."
+    },
+    "more": "{count, plural, one {# more file} other {# more files}}"
+  },
   "configVersions": {
     "title": "Versions",
     "description": "Every change to the config: who made it, why, and the files it changed.",

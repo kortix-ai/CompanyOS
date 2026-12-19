@@ -95,7 +95,7 @@ function printState(state: GitSyncState): void {
   if (state.conflicts.length) {
     line('\n  Both sides changed:');
     for (const c of state.conflicts.slice(0, PATHS_SHOWN)) {
-      const other = c.winner === 'kortix' ? c.commit_sha && `commit ${c.commit_sha.slice(0, 7)}` : c.version_id ? `config version ${c.version_id}` : c.commit_sha && `commit ${c.commit_sha.slice(0, 7)}`;
+      const other = c.version_id ? `config version ${c.version_id}` : c.commit_sha ? `commit ${c.commit_sha.slice(0, 7)}` : null;
       line(`    ${terminalText(c.path)}  ${dim(`${SIDE[c.winner]}'s copy stayed (${REASON_TEXT[c.reason]})${other ? `; the other copy: ${other}` : ''}`)}`);
     }
   }

@@ -2357,7 +2357,8 @@ await config.revert(versions[0].id, { message: 'Undo the rename' });
   answers 409 `git_sync_off` while the sync is off; `confirmGitSyncDeletes`
   (`gitSync.confirmDeletes(digest)`) lets a large delete through. While it is
   on, anyone who can push to the repository can change agents, prompts and
-  permissions. React: `useGitSync(workspaceId)` with `setEnabled`, `run` and
+  permissions, except an agent's rights over who has access (`problem.code`
+  `access_change`). React: `useGitSync(workspaceId)` with `setEnabled`, `run` and
   `confirmDeletes`.
 
 ### Durable session model controls

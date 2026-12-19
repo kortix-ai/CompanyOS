@@ -2534,7 +2534,7 @@ function targetWords(target: string | null, at: string, facts: WriteLevelFacts):
 }
 
 /** The agent grants of one side: its manifest's; governed with the default session denied when it does not compile (an import that does not resolve). */
-function grantsOf(compiled: CompiledVersion) {
+export function grantsOf(compiled: CompiledVersion) {
   const grants = grantsOfManifestText(compiled.manifest?.content ?? null);
   return compiled.valid ? grants : unreadManifestGrants(grants);
 }

@@ -21,10 +21,12 @@ export type GitSyncStatus = z.infer<typeof GitSyncStatusSchema>;
 /**
  * Why a run stopped, or left changes out. `code`: `config_invalid` (the
  * manifest in GitHub does not validate, so its config stays out),
- * `validator_present`, `push_rejected` (the repository refused the push),
- * `large_delete`, `repository_changed`, `repository_missing`,
- * `branch_missing`, `project_folder_taken`, `storage_full`, `too_many_files`,
- * `repository_unavailable`, `storage_unavailable` or `unexpected`.
+ * `access_change` (a push gives an agent rights over who has access, which is
+ * done in Kortix), `validator_present`, `push_rejected` (the repository
+ * refused the push), `large_delete`, `repository_changed`,
+ * `repository_missing`, `branch_missing`, `project_folder_taken`,
+ * `storage_full`, `too_many_files`, `repository_unavailable`,
+ * `storage_unavailable` or `unexpected`.
  */
 export const GitSyncProblemSchema = z.object({ code: z.string(), message: z.string(), paths: z.array(z.string()) });
 export type GitSyncProblem = z.infer<typeof GitSyncProblemSchema>;
@@ -62,7 +64,7 @@ export type GitSyncConflict = z.infer<typeof GitSyncConflictSchema>;
 
 /**
  * A file the sync leaves where it is. `reason`: `secret` (it looks like it
- * holds one), `too_large`, `workflow` (a GitHub Actions workflow changed in
+ * holds one), `too_large`, `workflow` (a GitHub Actions file changed in
  * Kortix), `config_path` (a file in `/Project` at a path of the config),
  * `no_repo_path`, `symlink`, `submodule`, `path_rejected` or `collision`.
  */
@@ -72,9 +74,10 @@ export type GitSyncLeftOut = z.infer<typeof GitSyncLeftOutSchema>;
 /**
  * `GET /workspaces/{workspaceId}/git/sync`. `commit_sha` and
  * `config_version_id`: the last state both sides held. `can_manage`: the
- * caller may turn the sync on and off and confirm deletes; everyone else gets
- * no path (`problem.paths`, `deletes.paths`, `conflicts`, `left_out.files` are
- * empty), since a path may name a file the caller cannot open.
+ * caller, an owner or admin of the account, may turn the sync on and off and
+ * confirm deletes; everyone else gets no path (`problem.paths`,
+ * `deletes.paths`, `conflicts`, `left_out.files` are empty), since a path may
+ * name a file the caller cannot open.
  */
 export const GitSyncStateSchema = z.object({
   enabled: z.boolean(),

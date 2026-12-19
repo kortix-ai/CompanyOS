@@ -31220,7 +31220,7 @@
     "title": "GitHub-Sync",
     "description": "Hält dieses Repository und den Workspace in beide Richtungen gleich.",
     "switchLabel": "Mit GitHub synchronisieren",
-    "warning": "Solange dies an ist, kann jede Person mit Push-Zugriff auf das Repository Agents, ihre Prompts und ihre Berechtigungen ändern, auch ohne Zugriff in Kortix.",
+    "warning": "Solange dies an ist, kann jede Person mit Push-Zugriff auf das Repository Agents, ihre Prompts und ihre Berechtigungen ändern, auch ohne Zugriff in Kortix. Wer den Ordner „Project“ bearbeiten kann, ändert damit das Repository.",
     "onTitle": "GitHub-Sync einschalten?",
     "onDescription": "Änderungen in Kortix werden zu Commits auf <code>{branch}</code>. Pushes auf <code>{branch}</code> ändern die Konfiguration und den Ordner Project. Wenn beide Seiten dieselben Zeilen ändern, bleibt die neuere Änderung und die andere bleibt im Verlauf erhalten.",
     "onAction": "Sync einschalten",
@@ -31241,9 +31241,10 @@
       "syncing": "Änderungen sind unterwegs.",
       "inSync": "Beide Seiten entsprechen Commit <code>{commit}</code> auf <code>{branch}</code>."
     },
-    "askManager": "Wer diesen Workspace verwaltet, kann das beheben.",
+    "askManager": "Owner oder Admins können das beheben.",
     "problem": {
       "configInvalid": "Die Konfiguration in GitHub ist ungültig, deshalb behält der Workspace seine letzte gültige Konfiguration. Behebe den Fehler in GitHub.",
+      "accessChange": "Ein Push gibt einem Agent Rechte darüber, wer Zugriff hat, und bleibt deshalb draußen. Nimm die Änderung in Kortix vor, dann läuft die Synchronisierung weiter.",
       "validator": "Die Konfiguration legt einen Validator fest, deshalb erreichen Konfigurationsänderungen aus Kortix GitHub nicht. Nimm sie im Repository vor.",
       "pushRejected": "GitHub hat den Push abgelehnt. Erlaube der Kortix GitHub App, auf diesen Branch zu pushen, und synchronisiere dann erneut.",
       "largeDelete": "Viele Dateien wurden auf einmal gelöscht. Sie bleiben auf der anderen Seite, bis eine Person bestätigt.",
@@ -31288,7 +31289,7 @@
     "leftOut": {
       "secret": "Sie scheint ein Secret zu enthalten.",
       "tooLarge": "Sie ist zu groß.",
-      "workflow": "GitHub-Actions-Workflows ändern sich nur in GitHub.",
+      "workflow": "GitHub-Actions-Dateien ändern sich nur in GitHub.",
       "configPath": "Die Konfiguration hat schon eine Datei unter diesem Pfad.",
       "link": "Links und Submodule werden nicht kopiert.",
       "name": "Ihr Name oder Ordner funktioniert nicht auf beiden Seiten."

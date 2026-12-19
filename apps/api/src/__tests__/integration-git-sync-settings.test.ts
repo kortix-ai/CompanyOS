@@ -4,8 +4,8 @@
  *
  * - Off by default. An owner turns it on and off; the state follows, and
  *   turning it on twice changes nothing.
- * - Only a person with `project.settings.write` turns it on or confirms a
- *   delete. Everyone else who reads git sees the status without a path.
+ * - Only an owner or admin of the account turns it on or confirms a delete,
+ *   not a workspace manager and not an agent. Everyone else who reads git sees the status without a path.
  * - Sync now answers 202, or 409 `git_sync_off` while it is off.
  * - A large delete is confirmed by its digest, never by another one.
  * - A workspace that keeps its config in git answers 409
@@ -78,7 +78,7 @@ describe('the GitHub sync setting', () => {
     expect((await call(w, 'PUT', at(w), {})).status).toBe(400);
   });
 
-  test('a person without project.settings.write and an agent see the status without a path, and change nothing', async () => {
+  test('a workspace manager and an agent see the status without a path, and change nothing', async () => {
     const { w, writers } = await fx.served();
     await call(w, 'PUT', at(w), { enabled: true });
     await waitForAPerson(w);
@@ -93,9 +93,9 @@ describe('the GitHub sync setting', () => {
       },
     });
 
-    const person = await fx.personWithout(w, ['project.settings.write']);
+    const manager = await fx.personWithout(w, []);
     const session = await fx.agentSession(w, writers.ownerId, ['project.read', 'project.gitops.read', 'project.gitops.push', 'project.settings.write']);
-    for (const reader of [person.bearer, session.bearer]) {
+    for (const reader of [manager.bearer, session.bearer]) {
       const seen = await call(reader, 'GET', at(w));
       expect(seen).toMatchObject({
         status: 200,

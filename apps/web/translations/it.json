@@ -31220,7 +31220,7 @@
     "title": "Sincronizzazione GitHub",
     "description": "Mantiene uguali questo repository e il workspace, in entrambe le direzioni.",
     "switchLabel": "Sincronizza con GitHub",
-    "warning": "Finché è attiva, chiunque possa fare push sul repository può modificare gli agenti, i loro prompt e i loro permessi, anche senza accesso in Kortix.",
+    "warning": "Finché è attiva, chiunque possa fare push sul repository può modificare gli agenti, i loro prompt e i loro permessi, anche senza accesso in Kortix. Chiunque possa modificare la cartella Project modifica il repository.",
     "onTitle": "Attivare la sincronizzazione GitHub?",
     "onDescription": "Le modifiche in Kortix diventano commit su <code>{branch}</code>. I push su <code>{branch}</code> modificano la configurazione e la cartella Project. Se entrambi i lati modificano le stesse righe, resta la modifica più recente e l’altra viene conservata nella cronologia.",
     "onAction": "Attiva sincronizzazione",
@@ -31241,9 +31241,10 @@
       "syncing": "Le modifiche sono in arrivo.",
       "inSync": "Entrambi i lati corrispondono al commit <code>{commit}</code> su <code>{branch}</code>."
     },
-    "askManager": "Chiunque gestisca questo workspace può risolvere.",
+    "askManager": "Un proprietario o un amministratore può risolvere.",
     "problem": {
       "configInvalid": "La configurazione in GitHub non è valida, quindi il workspace mantiene l’ultima configurazione valida. Correggila in GitHub.",
+      "accessChange": "Un push dà a un agente diritti su chi ha accesso, quindi resta fuori. Fai questa modifica in Kortix e la sincronizzazione riprende.",
       "validator": "La configurazione dichiara un validatore, quindi le modifiche alla configurazione fatte in Kortix non arrivano in GitHub. Falle nel repository.",
       "pushRejected": "GitHub ha rifiutato il push. Consenti alla GitHub App di Kortix di fare push su questo branch, poi sincronizza di nuovo.",
       "largeDelete": "Molti file sono stati eliminati insieme. Restano dall’altro lato finché una persona non conferma.",
@@ -31288,7 +31289,7 @@
     "leftOut": {
       "secret": "Sembra contenere un segreto.",
       "tooLarge": "È troppo grande.",
-      "workflow": "I workflow di GitHub Actions si modificano solo in GitHub.",
+      "workflow": "I file di GitHub Actions si modificano solo in GitHub.",
       "configPath": "La configurazione ha già un file in questo percorso.",
       "link": "Link e sottomoduli non vengono copiati.",
       "name": "Il suo nome o la sua cartella non funziona su entrambi i lati."

@@ -22,6 +22,7 @@ import { ConfigExportError, openExportTarget, pushExport, type ExportTarget } fr
 import { configVolumeFlag } from '../config-source';
 import { gitManifestValidator } from '../config-source/git';
 import { checkSyncedConfig, type CheckedSyncedChange, type SyncedConfigChange } from '../config-source/synced-change';
+import { SYNCED_ACCESS_CHANGE_CODE } from '../config-source/synced-rights';
 import { servableVolumeHead } from '../config-source/types';
 import { CONFIG_FILE_MAX_BYTES, findConfigVolume, reconcileConfigHead, type ConfigVolume } from '../config-volume';
 import { listVersionsOfPath } from '../config-volume/paths';
@@ -650,5 +651,6 @@ function changeId(change: SyncedConfigChange): string {
 /** The refusal as one problem, with the first issues of a manifest that does not validate. */
 function refusalProblem(refusal: ConfigChangeRefused): SyncProblem {
   const issues = (refusal.issues ?? []).slice(0, 3).map((issue) => (issue.path ? `${issue.path}: ${issue.message}` : issue.message));
-  return { code: 'config_invalid', message: [refusal.error, ...issues].join(' '), paths: refusal.paths ?? [] };
+  const code = refusal.code === SYNCED_ACCESS_CHANGE_CODE ? 'access_change' : 'config_invalid';
+  return { code, message: [refusal.error, ...issues].join(' '), paths: refusal.paths ?? [] };
 }

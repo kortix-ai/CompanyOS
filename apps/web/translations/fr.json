@@ -31220,7 +31220,7 @@
     "title": "Synchronisation GitHub",
     "description": "Garde ce dépôt et l’espace de travail identiques, dans les deux sens.",
     "switchLabel": "Synchroniser avec GitHub",
-    "warning": "Tant qu’elle est activée, toute personne pouvant pousser vers le dépôt peut modifier les agents, leurs prompts et leurs autorisations, même sans accès dans Kortix.",
+    "warning": "Tant qu’elle est activée, toute personne pouvant pousser vers le dépôt peut modifier les agents, leurs prompts et leurs autorisations, même sans accès dans Kortix. Toute personne pouvant modifier le dossier Project modifie le dépôt.",
     "onTitle": "Activer la synchronisation GitHub ?",
     "onDescription": "Les modifications dans Kortix deviennent des commits sur <code>{branch}</code>. Les push vers <code>{branch}</code> modifient la configuration et le dossier Project. Si les deux côtés modifient les mêmes lignes, la modification la plus récente reste et l’autre est conservée dans l’historique.",
     "onAction": "Activer la synchronisation",
@@ -31241,9 +31241,10 @@
       "syncing": "Les modifications sont en route.",
       "inSync": "Les deux côtés correspondent au commit <code>{commit}</code> sur <code>{branch}</code>."
     },
-    "askManager": "Toute personne qui gère cet espace de travail peut y remédier.",
+    "askManager": "Un propriétaire ou un administrateur peut y remédier.",
     "problem": {
       "configInvalid": "La configuration dans GitHub n’est pas valide : l’espace de travail garde sa dernière configuration valide. Corrigez-la dans GitHub.",
+      "accessChange": "Un push donne à un agent des droits sur les accès : il n’est pas appliqué. Faites ce changement dans Kortix, puis la synchronisation reprend.",
       "validator": "La configuration déclare un validateur : les modifications de configuration faites dans Kortix n’arrivent pas dans GitHub. Faites-les dans le dépôt.",
       "pushRejected": "GitHub a refusé le push. Autorisez la GitHub App Kortix à pousser vers cette branche, puis relancez la synchronisation.",
       "largeDelete": "De nombreux fichiers ont été supprimés d’un coup. Ils restent de l’autre côté jusqu’à ce qu’une personne confirme.",
@@ -31288,7 +31289,7 @@
     "leftOut": {
       "secret": "Il semble contenir un secret.",
       "tooLarge": "Il est trop volumineux.",
-      "workflow": "Les workflows GitHub Actions se modifient uniquement dans GitHub.",
+      "workflow": "Les fichiers GitHub Actions se modifient uniquement dans GitHub.",
       "configPath": "La configuration a déjà un fichier à ce chemin.",
       "link": "Les liens et les sous-modules ne sont pas copiés.",
       "name": "Son nom ou son dossier ne fonctionne pas des deux côtés."

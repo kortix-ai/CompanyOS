@@ -3,18 +3,18 @@
  * default branch, its config and its `/Project` folder stay in step.
  *
  * - `GET /{workspaceId}/git/sync`: what the sync did last (`project.gitops.read`).
- * - `PUT /{workspaceId}/git/sync`: on or off, an owner's or admin's setting
- *   (`project.settings.write`, people only).
+ * - `PUT /{workspaceId}/git/sync`: on or off, an account owner's or admin's
+ *   setting ({@link forSyncSetting}, people only).
  * - `POST /{workspaceId}/git/sync/run`: sync now (`project.gitops.push`).
  * - `POST /{workspaceId}/git/sync/deletes/confirm`: let a large delete through
- *   (`project.settings.write`, people only).
+ *   (the same people).
  *
  * The service is `repo-sync/settings.ts`.
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import { GitSyncDeletesConfirmSchema, GitSyncRunResultSchema, GitSyncSettingsSchema, GitSyncStateSchema } from '@kortix/api-contract';
 import type { Context } from 'hono';
-import { PROJECT_ACTIONS } from '../../iam';
+import { ACCOUNT_ACTIONS, actorOf, assertAuthorized, authorize, PROJECT_ACTIONS } from '../../iam';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { auth, errors, json } from '../../openapi';
 import { recordAuditEvent } from '../../shared/audit';
@@ -53,6 +53,24 @@ async function forSync(c: Context<AppEnv>, action: string): Promise<{ projectId:
   return { projectId, loaded };
 }
 
+/**
+ * {@link forSync} for the setting itself. It opens the config to everyone who
+ * can push, people with no access in Kortix included, so a workspace manager
+ * (`project.settings.write`) does not decide it alone: the person must also
+ * administer the account.
+ */
+async function forSyncSetting(c: Context<AppEnv>) {
+  const ready = await forSync(c, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE);
+  if ('loaded' in ready) await assertAuthorized(await actorOf(c, ready.loaded.row.accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
+  return ready;
+}
+
+/** Whether the caller passes {@link forSyncSetting}. */
+async function maySetSync(c: Context<AppEnv>, { row, userId }: Loaded): Promise<boolean> {
+  if (isProjectSessionPrincipal(c) || !(await projectCapabilityAllowed(c, userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE))) return false;
+  return (await authorize(await actorOf(c, row.accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE)).allowed;
+}
+
 const audit = (loaded: Loaded, action: string, after: Record<string, unknown>) =>
   recordAuditEvent({ accountId: loaded.row.accountId, actorUserId: loaded.userId, action, resourceType: 'project', resourceId: loaded.row.projectId, after });
 
@@ -83,9 +101,7 @@ function registerReadAndRun(): void {
     async (c) => {
       const ready = await forSync(c, PROJECT_ACTIONS.PROJECT_GITOPS_READ);
       if ('response' in ready) return ready.response as never;
-      const { row, userId } = ready.loaded;
-      const canManage = !isProjectSessionPrincipal(c) && (await projectCapabilityAllowed(c, userId, row.accountId, ready.projectId, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE));
-      return c.json(await readGitSyncState(row, canManage), 200);
+      return c.json(await readGitSyncState(ready.loaded.row, await maySetSync(c, ready.loaded)), 200);
     },
   );
 
@@ -124,7 +140,8 @@ function registerSettings(): void {
       tags: ['git'],
       summary: 'Turn GitHub sync on or off',
       description:
-        '`enabled: true` keeps the default branch, the config and `/Project` in step, both ways. While it is on, anyone who can push to the repository can change agents, prompts and permissions in this workspace, without access in Kortix. ' +
+        '`enabled: true` keeps the default branch, the config and `/Project` in step, both ways. For an owner or admin of the account. While it is on, anyone who can push to the repository can change agents, prompts and permissions in this workspace, without access in Kortix, and anyone who can edit `/Project` changes the default branch. ' +
+        'A push never gives an agent rights over who has access (members, roles, rules, credentials): `problem.code` `access_change` then asks to make that change in Kortix. ' +
         '`enabled: false` stops it: both sides keep what they have, and turning it on again goes on from the last common state. ' +
         'When both sides changed the same lines of a file, the newer change wins and the other copy stays in history. ' +
         'Answers the sync as `GET` does; 409 `git_sync_no_repository` when the workspace has no repository. ' +
@@ -134,7 +151,7 @@ function registerSettings(): void {
       responses: { 200: json(GitSyncStateSchema, 'The sync'), ...errors(400, 401, 403, 404, 409) },
     }),
     async (c) => {
-      const ready = await forSync(c, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE);
+      const ready = await forSyncSetting(c);
       if ('response' in ready) return ready.response as never;
       const { row, userId } = ready.loaded;
       const { enabled } = c.req.valid('json');
@@ -155,14 +172,14 @@ function registerSettings(): void {
       tags: ['git'],
       summary: 'Confirm a large delete in GitHub sync',
       description:
-        'A delete of at least 10 files and 30 % of a side waits (`deletes`). `digest` names the delete the caller saw: the sync deletes those files on the other side at its next tick. 409 `git_sync_deletes_changed` when another delete waits now, or none. ' +
+        'A delete of at least 10 files and 30 % of a side waits (`deletes`). `digest` names the delete the caller saw: the sync deletes those files on the other side at its next tick. For an owner or admin of the account. 409 `git_sync_deletes_changed` when another delete waits now, or none. ' +
         COMMON,
       ...auth,
       request: { params: Params, body: { required: true, content: { 'application/json': { schema: GitSyncDeletesConfirmSchema } } } },
       responses: { 200: json(GitSyncStateSchema, 'The sync'), ...errors(400, 401, 403, 404, 409) },
     }),
     async (c) => {
-      const ready = await forSync(c, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE);
+      const ready = await forSyncSetting(c);
       if ('response' in ready) return ready.response as never;
       const { digest } = c.req.valid('json');
       if (!(await confirmSyncDeletes(ready.projectId, digest))) return c.json(DELETES_CHANGED, 409) as never;

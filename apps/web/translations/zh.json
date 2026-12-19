@@ -31220,7 +31220,7 @@
     "title": "GitHub 同步",
     "description": "让此仓库与工作区双向保持一致。",
     "switchLabel": "与 GitHub 同步",
-    "warning": "开启期间，任何能向该仓库推送的人都可以更改智能体及其提示词和权限，即使没有 Kortix 访问权限。",
+    "warning": "开启期间，任何能向该仓库推送的人都可以更改智能体及其提示词和权限，即使没有 Kortix 访问权限。任何能编辑 Project 文件夹的人都会更改该仓库。",
     "onTitle": "开启 GitHub 同步？",
     "onDescription": "在 Kortix 中的更改会成为 <code>{branch}</code> 上的提交。推送到 <code>{branch}</code> 会更改配置和 Project 文件夹。双方更改相同的行时，保留较新的更改，另一份保存在历史记录中。",
     "onAction": "开启同步",
@@ -31241,9 +31241,10 @@
       "syncing": "更改正在同步。",
       "inSync": "双方与 <code>{branch}</code> 上的提交 <code>{commit}</code> 一致。"
     },
-    "askManager": "管理此工作区的任何人都可以解决。",
+    "askManager": "所有者或管理员可以解决。",
     "problem": {
       "configInvalid": "GitHub 中的配置无效，因此工作区保留上一个有效配置。请在 GitHub 中修复。",
+      "accessChange": "某次推送赋予智能体管理访问权限的权利，因此未被应用。请在 Kortix 中进行该更改，同步随后会继续。",
       "validator": "配置声明了验证器，因此在 Kortix 中所做的配置更改不会到达 GitHub。请在仓库中更改。",
       "pushRejected": "GitHub 拒绝了推送。允许 Kortix GitHub App 推送到此分支，然后重新同步。",
       "largeDelete": "一次删除了许多文件。在有人确认之前，它们会保留在另一侧。",
@@ -31288,7 +31289,7 @@
     "leftOut": {
       "secret": "它似乎包含密钥。",
       "tooLarge": "文件太大。",
-      "workflow": "GitHub Actions 工作流只能在 GitHub 中更改。",
+      "workflow": "GitHub Actions 文件只能在 GitHub 中更改。",
       "configPath": "配置中此路径已有文件。",
       "link": "链接和子模块不会被复制。",
       "name": "文件名或文件夹无法在双方使用。"

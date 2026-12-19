@@ -42,11 +42,19 @@ describe('GitHub sync: files', () => {
     await editFolder(ws.projectId, 'debug.log', 'log\n');
     await editFolder(ws.projectId, 'Apps/site/key.txt', `token = "ghp_${'a1B2c3D4e5F6'.repeat(3)}"\n`);
     await editFolder(ws.projectId, 'agents/other.md', 'An agent file in /Project.\n');
+    await editFolder(ws.projectId, 'Apps/site/export.bin', `\0 token = "ghp_${'a1B2c3D4e5F6'.repeat(3)}"\n`);
     await editFolder(ws.projectId, '.github/workflows/run.yml', 'on: push\n');
+    await editFolder(ws.projectId, '.github/actions/setup/action.yml', 'runs: {}\n');
     await editFolder(ws.projectId, 'Apps/site/ok.txt', 'fine\n');
     await settle();
     expect(commitsSince(ws.repo, before).map((c) => c.files)).toEqual([['apps/site/ok.txt']]);
-    expect(await heldOf(ws.projectId)).toEqual({ '.github/workflows/run.yml': 'workflow', '/Project/agents/other.md': 'config_path', 'apps/site/key.txt': 'secret' });
+    expect(await heldOf(ws.projectId)).toEqual({
+      '.github/actions/setup/action.yml': 'workflow',
+      '.github/workflows/run.yml': 'workflow',
+      '/Project/agents/other.md': 'config_path',
+      'apps/site/export.bin': 'secret',
+      'apps/site/key.txt': 'secret',
+    });
   });
 
   test('with per-folder access on: both directions work, and a share on a folder stays', async () => {

@@ -24,10 +24,10 @@ export interface GitSyncConflict {
  * What GitHub sync does now.
  * - `status`: `off`, `starting` (the first run has not finished), `in_sync`, `syncing`, `retrying`, or `needs_attention` (a part waits for a person).
  * - `commit_sha`, `config_version_id`: the last state both sides held.
- * - `problem`: why the last run stopped or left changes out (`code`, for example `config_invalid`, `push_rejected`, `large_delete`).
+ * - `problem`: why the last run stopped or left changes out (`code`, for example `config_invalid`, `access_change`, `push_rejected`, `large_delete`).
  * - `deletes`: a large delete that waits for `confirmGitSyncDeletes` with its `digest`. `from`: the side the files were deleted on.
  * - `left_out`: files the sync leaves where they are, each with a `reason` (`secret`, `too_large`, `workflow`, `config_path`, ...).
- * - `can_manage`: the caller may change the sync. Anyone else gets no path.
+ * - `can_manage`: the caller, an owner or admin of the account, may change the sync. Anyone else gets no path.
  */
 export interface GitSyncState {
   enabled: boolean;

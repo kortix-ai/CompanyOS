@@ -5,10 +5,11 @@
  * It is `applyConfigChange` without what depends on a person: no path rights,
  * no section rights, no hold. Who may change the config through the
  * repository is decided on GitHub while the sync is on, and the setting says
- * so. What still refuses a change: the manifest does not validate, an agent or
- * resource is declared outside its own file, a key names workspace content as
- * config, or (`path_access` on) the change gives an agent a private account,
- * which only its owner may do.
+ * so. What still refuses a change: the manifest does not validate, the change
+ * gives an agent a right over who has access (`synced-rights.ts`), or, with
+ * `path_access` on, an agent or resource is declared outside its own file, a
+ * key names workspace content as config, or an agent gets a private account,
+ * which only its owner may give.
  *
  * The bounds of one hand-made change (500 paths) do not apply: a push may
  * hold more. Its caller bounds the files it reads.
@@ -44,6 +45,7 @@ import {
   type ConfigPrincipalLoader,
   type PlannedChange,
 } from './apply-change';
+import { syncedRightsRefusal } from './synced-rights';
 
 export interface SyncedConfigChange {
   files: Array<{ path: string; bytes: Uint8Array; mode: ConfigFileMode }>;
@@ -86,6 +88,8 @@ export async function checkSyncedConfig(project: ProjectRow, cv: ConfigVolume, b
 
   const issues = invalidIssues(compiled, before);
   if (issues) return { refusal: refused(422, 'MANIFEST_INVALID', 'The workspace configuration would not validate with this change.', boundedIssues(issues)) };
+  const rights = await syncedRightsRefusal(before, compiled);
+  if (rights) return { refusal: rights };
   if (access?.on) {
     const root = rootOf(before, compiled, manifestPath);
     const refusal =

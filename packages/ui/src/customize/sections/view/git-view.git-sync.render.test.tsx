@@ -159,12 +159,18 @@ describe('GitView — GitHub sync of a config volume', () => {
     expect(html).toContain('Not synced');
   });
 
+  test('a push that gives an agent rights over access: what to do, and which agent', () => {
+    const html = render({ ...inSync, status: 'needs_attention', problem: { code: 'access_change', message: 'This change gives agent "writer" member.invite.', paths: ['kortix.yaml'] } });
+    expect(html).toContain('Make that change in Kortix, then the sync goes on.');
+    expect(html).toContain('agent &quot;writer&quot; member.invite');
+  });
+
   test('a viewer who may not change it: a disabled switch, the problem, who can fix it, and no action', () => {
     canPush = false;
     const html = render({ ...inSync, status: 'needs_attention', can_manage: false, problem: { code: 'push_rejected', message: '', paths: [] }, deletes: { from: 'kortix', count: 60, total: 100, paths: [], digest: 'd1' } });
     expect(switchTag(html)).toContain('disabled=""');
     expect(html).toContain('GitHub refused the push.');
-    expect(html).toContain('Anyone who manages this workspace can fix it.');
+    expect(html).toContain('An owner or admin can fix it.');
     expect(html).not.toContain(SYNC_NOW);
     expect(html).not.toContain('Review deletes');
     canPush = true;

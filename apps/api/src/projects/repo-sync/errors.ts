@@ -15,6 +15,7 @@ export class RepoSyncError extends Error {
 export type RepoSyncErrorCode =
   // Waits for a person.
   | 'config_invalid'
+  | 'access_change'
   | 'validator_present'
   | 'push_rejected'
   | 'large_delete'
@@ -32,6 +33,7 @@ export type RepoSyncErrorCode =
 /** The codes a person has to act on; every other one is retried with a growing wait. */
 export const NEEDS_PERSON: ReadonlySet<string> = new Set<RepoSyncErrorCode>([
   'config_invalid',
+  'access_change',
   'validator_present',
   'push_rejected',
   'large_delete',

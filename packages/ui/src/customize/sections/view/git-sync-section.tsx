@@ -59,7 +59,7 @@ export function GitSyncSection({ sync, state, canRun }: { sync: GitSync; state: 
     <>
       {t(`problem.${problem}`)}
       {/* The validator's own words name the line to fix; the server sends them only to a manager. */}
-      {problem === 'configInvalid' && state.problem?.message ? <span className="mt-1 block font-mono break-words">{state.problem.message}</span> : null}
+      {(problem === 'configInvalid' || problem === 'accessChange') && state.problem?.message ? <span className="mt-1 block font-mono break-words">{state.problem.message}</span> : null}
       {state.can_manage ? null : ` ${t('askManager')}`}
     </>
   ) : key === 'inSync' && state.commit_sha && state.branch ? (

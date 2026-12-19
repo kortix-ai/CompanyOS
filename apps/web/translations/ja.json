@@ -31220,7 +31220,7 @@
     "title": "GitHub 同期",
     "description": "このリポジトリとワークスペースを双方向で同じ状態に保ちます。",
     "switchLabel": "GitHub と同期",
-    "warning": "オンの間は、リポジトリにプッシュできる人なら誰でも、Kortix のアクセス権がなくてもエージェントとそのプロンプトや権限を変更できます。",
+    "warning": "オンの間は、リポジトリにプッシュできる人なら誰でも、Kortix のアクセス権がなくてもエージェントとそのプロンプトや権限を変更できます。Project フォルダを編集できる人は、リポジトリも変更できます。",
     "onTitle": "GitHub 同期をオンにしますか？",
     "onDescription": "Kortix での変更は <code>{branch}</code> へのコミットになります。<code>{branch}</code> へのプッシュは設定と Project フォルダーを変更します。両側が同じ行を変更した場合は新しい変更が残り、もう一方は履歴に残ります。",
     "onAction": "同期をオンにする",
@@ -31241,9 +31241,10 @@
       "syncing": "変更を反映しています。",
       "inSync": "両側は <code>{branch}</code> のコミット <code>{commit}</code> と一致しています。"
     },
-    "askManager": "このワークスペースを管理する人なら誰でも解決できます。",
+    "askManager": "オーナーまたは管理者が解決できます。",
     "problem": {
       "configInvalid": "GitHub の設定が無効なため、ワークスペースは最後の有効な設定を使い続けます。GitHub で修正してください。",
+      "accessChange": "プッシュがエージェントにアクセス権を管理する権限を与えるため、反映されません。その変更を Kortix で行うと、同期が再開します。",
       "validator": "設定でバリデーターが宣言されているため、Kortix で行った設定の変更は GitHub に反映されません。リポジトリで変更してください。",
       "pushRejected": "GitHub がプッシュを拒否しました。Kortix GitHub App にこのブランチへのプッシュを許可してから、もう一度同期してください。",
       "largeDelete": "多くのファイルが一度に削除されました。確認されるまで、もう一方の側には残ります。",
@@ -31288,7 +31289,7 @@
     "leftOut": {
       "secret": "シークレットを含んでいるようです。",
       "tooLarge": "サイズが大きすぎます。",
-      "workflow": "GitHub Actions のワークフローは GitHub でのみ変更できます。",
+      "workflow": "GitHub Actions のファイルは GitHub でのみ変更できます。",
       "configPath": "設定のこのパスには既にファイルがあります。",
       "link": "リンクとサブモジュールはコピーされません。",
       "name": "名前またはフォルダーが両側で使えません。"

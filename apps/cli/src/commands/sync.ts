@@ -24,8 +24,9 @@ Subcommands:
                      leaves where they are.
   on [--yes]         Turn it on. While it is on, anyone who can push to the
                      repository can change agents, prompts and permissions in
-                     this workspace, without access in Kortix. Asks first; pass
-                     --yes where nobody can answer.
+                     this workspace, without access in Kortix, and anyone who
+                     can edit the Project folder changes the repository. Asks
+                     first; pass --yes where nobody can answer.
   off                Turn it off. Both sides keep what they have, and turning
                      it on again goes on from the last common state.
   run                Sync now (within about 20 s).
@@ -41,7 +42,8 @@ Options:
   --host <name>      Use this logged-in host.
 `;
 
-const PUSH_WARNING = 'While GitHub sync is on, anyone who can push to the repository can change agents, prompts and permissions in this workspace, without access in Kortix.';
+const PUSH_WARNING =
+  'While GitHub sync is on, anyone who can push to the repository can change agents, prompts and permissions in this workspace, without access in Kortix. Anyone who can edit the Project folder changes the repository.';
 
 const STATUS_TEXT: Record<GitSyncState['status'], string> = {
   off: 'off',
@@ -54,7 +56,7 @@ const STATUS_TEXT: Record<GitSyncState['status'], string> = {
 const LEFT_OUT_TEXT: Record<string, string> = {
   secret: 'looks like it holds a secret',
   too_large: 'too large',
-  workflow: 'a GitHub Actions workflow changes only in GitHub',
+  workflow: 'a GitHub Actions file changes only in GitHub',
   config_path: 'at a path of the config; save it as config instead',
   no_repo_path: 'its name has no path in the repository',
   symlink: 'a symlink',

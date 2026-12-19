@@ -31220,7 +31220,7 @@
     "title": "Sincronización con GitHub",
     "description": "Mantiene iguales este repositorio y el espacio de trabajo, en ambas direcciones.",
     "switchLabel": "Sincronizar con GitHub",
-    "warning": "Mientras esté activada, cualquiera que pueda hacer push al repositorio puede cambiar los agentes, sus prompts y sus permisos, incluso sin acceso en Kortix.",
+    "warning": "Mientras esté activada, cualquiera que pueda hacer push al repositorio puede cambiar los agentes, sus prompts y sus permisos, incluso sin acceso en Kortix. Cualquiera que pueda editar la carpeta Project cambia el repositorio.",
     "onTitle": "¿Activar la sincronización con GitHub?",
     "onDescription": "Los cambios en Kortix se convierten en commits en <code>{branch}</code>. Los push a <code>{branch}</code> cambian la configuración y la carpeta Project. Cuando ambos lados cambian las mismas líneas, se queda el cambio más reciente y el otro se conserva en el historial.",
     "onAction": "Activar sincronización",
@@ -31241,9 +31241,10 @@
       "syncing": "Los cambios están en camino.",
       "inSync": "Ambos lados coinciden con el commit <code>{commit}</code> en <code>{branch}</code>."
     },
-    "askManager": "Cualquiera que administre este espacio de trabajo puede arreglarlo.",
+    "askManager": "Un propietario o administrador puede arreglarlo.",
     "problem": {
       "configInvalid": "La configuración en GitHub no es válida, así que el espacio de trabajo conserva su última configuración válida. Corrígela en GitHub.",
+      "accessChange": "Un push da a un agente permisos sobre quién tiene acceso, así que queda fuera. Haz ese cambio en Kortix y la sincronización continuará.",
       "validator": "La configuración declara un validador, así que los cambios de configuración hechos en Kortix no llegan a GitHub. Hazlos en el repositorio.",
       "pushRejected": "GitHub rechazó el push. Permite que la GitHub App de Kortix haga push a esta rama y vuelve a sincronizar.",
       "largeDelete": "Se eliminaron muchos archivos a la vez. Se quedan en el otro lado hasta que una persona lo confirme.",
@@ -31288,7 +31289,7 @@
     "leftOut": {
       "secret": "Parece contener un secreto.",
       "tooLarge": "Es demasiado grande.",
-      "workflow": "Los workflows de GitHub Actions solo se cambian en GitHub.",
+      "workflow": "Los archivos de GitHub Actions solo se cambian en GitHub.",
       "configPath": "La configuración ya tiene un archivo en esta ruta.",
       "link": "Los enlaces y submódulos no se copian.",
       "name": "Su nombre o carpeta no funciona en ambos lados."

@@ -49,6 +49,35 @@ describe('GitHub sync: refusals', () => {
     expect((await linkOf(ws.projectId)).status).toBe('ok');
   });
 
+  test('a push never gives an agent rights over who has access; the same change made in Kortix lets the sync go on', async () => {
+    const ws = await syncedWorkspace();
+    await settle();
+    const raised = MANIFEST.replace('writer:', 'writer:\n    kortix_permissions: [project.read, member.super_admin.grant]');
+    await ws.repo.push({ 'kortix.yaml': raised, 'agents/writer.md': 'You write more.\n', 'README.md': '# Beside it\n' });
+    await settle();
+    expect(await configFiles(ws.projectId)).toMatchObject({ 'kortix.yaml': MANIFEST, 'agents/writer.md': 'You write.\n' });
+    expect((await folderFiles(ws.projectId))['README.md']).toBe('# Beside it\n');
+    const link = await linkOf(ws.projectId);
+    expect(link).toMatchObject({ status: 'blocked', lastErrorCode: 'access_change', lastErrorPaths: ['kortix.yaml'] });
+    expect(link.lastErrorMessage).toContain('agent "writer"');
+    expect(link.lastErrorMessage).toContain('make this change in Kortix');
+
+    await saveConfig(ws.projectId, { 'kortix.yaml': raised });
+    await settle();
+    expect(await configFiles(ws.projectId)).toMatchObject({ 'kortix.yaml': raised, 'agents/writer.md': 'You write more.\n' });
+    expect(await linkOf(ws.projectId)).toMatchObject({ status: 'ok', lastErrorCode: null });
+  });
+
+  test('a push still gives an agent an ordinary permission', async () => {
+    const ws = await syncedWorkspace();
+    await settle();
+    const wider = MANIFEST.replace('writer:', 'writer:\n    kortix_permissions: [project.read, project.file.write]');
+    await ws.repo.push({ 'kortix.yaml': wider });
+    await settle();
+    expect((await configFiles(ws.projectId))['kortix.yaml']).toBe(wider);
+    expect((await linkOf(ws.projectId)).status).toBe('ok');
+  });
+
   test('a default branch with config_validator takes no config commit, and /Project changes still go out', async () => {
     const ws = await syncedWorkspace({ ...REPO, 'kortix.yaml': `${MANIFEST}config_validator: checks/validate.sh\n` });
     await settle();

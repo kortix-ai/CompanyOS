@@ -195,6 +195,7 @@ export function gitSyncStatus(status: GitSyncState['status']) {
 
 const GIT_SYNC_PROBLEMS = {
   config_invalid: 'configInvalid',
+  access_change: 'accessChange',
   validator_present: 'validator',
   push_rejected: 'pushRejected',
   large_delete: 'largeDelete',

@@ -15,7 +15,7 @@ import { addedLines } from '../config-source/apply-change';
 import { readConfigFileBytes, type ConfigVolume } from '../config-volume';
 import { versionRecords } from '../config-volume/paths';
 import { RepoFileNotFoundError } from '../git/files';
-import { scanFilePatches } from '../secret-scan';
+import { bytesAddSecret, scanFilePatches } from '../secret-scan';
 import { configVersionsAfter } from './config-side';
 import { type Blobs, mergeableText, type Landing } from './git';
 import { blobOid, type Copy, foldersAbove, sameCopy } from './plan';
@@ -39,18 +39,24 @@ export const changesKortix = (change: Change): boolean => !sameCopy(change.final
 /** Time one file's secret scan may spend comparing its lines. */
 const SCAN_MS = 250;
 
+/**
+ * What GitHub Actions runs with the repository's own credentials: changed in
+ * the repository alone. GitHub also refuses a whole push that holds a
+ * workflow, since the Kortix GitHub App may not write one.
+ */
+const ACTIONS_FOLDERS = ['.github/workflows/', '.github/actions/'];
+
 /** Why Kortix's copy of a file may not go to the repository; null when it may. */
 export async function sendRefusal(blobs: Blobs, change: Change): Promise<HoldReason | null> {
   const { item } = change;
-  // The Kortix GitHub App holds no permission to write workflows: GitHub refuses the whole push.
-  if (item.path.startsWith('.github/workflows/')) return 'workflow';
+  if (ACTIONS_FOLDERS.some((folder) => item.path.startsWith(folder))) return 'workflow';
   if (item.link) return 'symlink';
   if (!isExportablePath(item.path)) return 'path_rejected';
   // A config file passed the secret check when it was saved.
   if (item.side !== 'folder' || !item.bytes) return null;
-  const text = mergeableText(item.bytes);
-  if (text === null) return null;
   const before = item.git ? await blobs.read(item.git.oid) : null;
+  const text = mergeableText(item.bytes);
+  if (text === null) return (await bytesAddSecret(before, item.bytes)) ? 'secret' : null;
   const scan = scanFilePatches([{ path: item.path, lines: addedLines((before && mergeableText(before)) ?? '', text, SCAN_MS) }]);
   return scan.total ? 'secret' : null;
 }

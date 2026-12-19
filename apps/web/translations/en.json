@@ -31220,7 +31220,7 @@
     "title": "GitHub sync",
     "description": "Keeps this repository and the workspace the same, in both directions.",
     "switchLabel": "Sync with GitHub",
-    "warning": "While this is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix.",
+    "warning": "While this is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix. Anyone who can edit the Project folder changes the repository.",
     "onTitle": "Turn on GitHub sync?",
     "onDescription": "Changes in Kortix become commits on <code>{branch}</code>. Pushes to <code>{branch}</code> change the config and the Project folder. When both sides change the same lines, the newer change stays and the other one is kept in history.",
     "onAction": "Turn on sync",
@@ -31241,9 +31241,10 @@
       "syncing": "Changes are on their way.",
       "inSync": "Both sides match commit <code>{commit}</code> on <code>{branch}</code>."
     },
-    "askManager": "Anyone who manages this workspace can fix it.",
+    "askManager": "An owner or admin can fix it.",
     "problem": {
       "configInvalid": "The config in GitHub is not valid, so the workspace keeps its last valid config. Fix it in GitHub.",
+      "accessChange": "A push gives an agent rights over who has access, so it stays out. Make that change in Kortix, then the sync goes on.",
       "validator": "The config declares a validator, so config changes made in Kortix do not reach GitHub. Make them in the repository.",
       "pushRejected": "GitHub refused the push. Let the Kortix GitHub App push to this branch, then sync again.",
       "largeDelete": "Many files were deleted at once. They stay on the other side until a person confirms.",
@@ -31288,7 +31289,7 @@
     "leftOut": {
       "secret": "It looks like it holds a secret.",
       "tooLarge": "It is too large.",
-      "workflow": "GitHub Actions workflows change only in GitHub.",
+      "workflow": "GitHub Actions files change only in GitHub.",
       "configPath": "The config already has a file at this path.",
       "link": "Links and submodules are not copied.",
       "name": "Its name or folder does not work on both sides."

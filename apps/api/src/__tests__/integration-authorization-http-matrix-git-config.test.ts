@@ -190,11 +190,11 @@ registerAuthorizationMatrix('git-config-versions-export', {
 
 const syncLink = async (cell: Cell) => (await db.select().from(repoSyncLinks).where(eq(repoSyncLinks.projectId, cell.projectId)))[0];
 
-/** An operation for people only, on GitHub sync: a manager's call lands, every other caller's answers 403 and changes nothing. */
+/** The GitHub sync setting, for people who administer the account: an owner's call lands, every other caller's answers 403 and changes nothing. */
 async function peopleOnly(cell: Cell, id: string, body: Record<string, unknown>, landed: () => Promise<void>) {
   const before = await syncLink(cell);
   const response = await cell.request(id, { body });
-  if (cell.caller === 'person' && manager(cell)) {
+  if (cell.caller === 'person' && cell.role === 'owner') {
     expect(response.status, await response.clone().text()).toBe(200);
     await landed();
     return;

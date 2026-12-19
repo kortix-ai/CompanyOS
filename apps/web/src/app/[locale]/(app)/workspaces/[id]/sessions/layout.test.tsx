@@ -1,9 +1,11 @@
 import { afterAll, afterEach, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
-import { sessionStartKey, type SessionStartResult } from '@kortix/sdk';
-import { useActiveSandboxProxyContext, useSession } from '@kortix/sdk/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { sessionStartKey, type SessionLog, type SessionStartResult } from '@kortix/sdk';
+import { useActiveSandboxProxyContext, useSession, useSessionStateStore } from '@kortix/sdk/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, useEffect, useState } from 'react';
+import { act, useEffect, useLayoutEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 /**
@@ -17,6 +19,13 @@ import { createRoot, type Root } from 'react-dom/client';
  * `/start` answers (one box per session).
  */
 
+const golden: SessionLog = JSON.parse(
+  readFileSync(
+    join(import.meta.dir, '../../../../../../../../../packages/api-contract/src/__tests__/fixtures/session-log/golden21.v2.json'),
+    'utf8',
+  ),
+);
+
 const win = new Window();
 Object.assign(globalThis, { window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -25,16 +34,30 @@ mock.module('next/navigation', () => ({ useParams: () => params }));
 
 const mounts: string[] = [];
 const running = new Set<string>();
+/** What each view's computer panel committed: the tab's runtime, read once the session reports `switched`. */
+const panelCommits: string[] = [];
+function ComputerPanel({ sessionId }: { sessionId: string }) {
+  const { serverUrl } = useActiveSandboxProxyContext();
+  useLayoutEffect(() => {
+    panelCommits.push(`${sessionId} ${serverUrl}`);
+  });
+  return null;
+}
 function ProbeView({ projectId, sessionId }: { projectId: string; sessionId: string }) {
   useState(() => mounts.push(sessionId));
-  useSession(projectId, sessionId, { chatEngine: false, replayStartStash: false });
+  const { switched } = useSession(projectId, sessionId, { chatEngine: false, replayStartStash: false });
   useEffect(() => {
     running.add(sessionId);
     return () => {
       running.delete(sessionId);
     };
   }, [sessionId]);
-  return <p data-session={sessionId}>{sessionId}</p>;
+  return (
+    <p data-session={sessionId}>
+      {sessionId}
+      {switched && <ComputerPanel sessionId={sessionId} />}
+    </p>
+  );
 }
 mock.module('./[sessionId]/project-session-view', () => ({ ProjectSessionRoute: ProbeView }));
 
@@ -110,6 +133,7 @@ function reset() {
   for (const id of ['A', 'B', 'C', 'D']) queryClient.setQueryData(sessionStartKey('workspace-1', id), readyOn(id));
   mounts.length = 0;
   running.clear();
+  panelCommits.length = 0;
 }
 reset();
 
@@ -150,6 +174,43 @@ test('the shown view binds the tab to its own computer, also when it was kept hi
   expect(runtime()).toContain('/p/sbx_A/');
   open(undefined);
   expect(runtime()).not.toContain('/p/sbx_');
+});
+
+test("a view shown again never commits its panels on the computer of the session it left", () => {
+  open('A');
+  open('B');
+  panelCommits.length = 0;
+  open('A');
+  expect(panelCommits.length).toBeGreaterThan(0);
+  expect(panelCommits.filter((commit) => !commit.startsWith('A ') || !commit.includes('/p/sbx_A/'))).toEqual([]);
+});
+
+test('a kept view keeps its transcript while hidden; it goes when the view is evicted', () => {
+  const thread = golden.threads[0]!;
+  const held = (id: string) => useSessionStateStore.getState().sessionLogs[id]?.messages[thread.thread_id]?.length ?? 0;
+  open('A');
+  // The pages A's reader had read, older ones included.
+  act(() => {
+    const { messages, ...head } = thread;
+    useSessionStateStore.getState().applySessionLogPage('A', {
+      session: {},
+      generation: 1,
+      threads: [head],
+      thread_id: thread.thread_id,
+      messages,
+      has_more: false,
+    });
+  });
+  expect(held('A')).toBe(thread.messages.length);
+  open('B');
+  expect(held('A')).toBe(thread.messages.length);
+  open('A');
+  expect(held('A')).toBe(thread.messages.length);
+  open('B');
+  open('C');
+  open('D');
+  expect(views()).toEqual(['B (hidden)', 'C (hidden)', 'D']);
+  expect(held('A')).toBe(0);
 });
 
 test('a fourth session evicts the least recently shown one, which mounts again when reopened', () => {

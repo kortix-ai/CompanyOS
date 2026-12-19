@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Activity, createElement, type ReactNode } from 'react';
+import { Activity, createElement, type ReactNode, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { sessionStartKey, type SessionStartResult } from '../core/rest/projects-client';
 import { noteSessionDeleted } from '../core/http/session-stopped';
 import { getCurrentRuntimeSandboxId, setCurrentRuntime } from '../core/session/current-runtime';
 import { useSession } from './runtime-hooks';
+import { useCurrentRuntime } from './use-current-runtime';
 
 /**
  * A session keeps its `sandbox_id` (the session id) while its box changes: a
@@ -93,9 +94,19 @@ describe('useSession in a kept session view (KRTX-5860)', () => {
   // `<Activity>`: hiding one runs its effect cleanups (the runtime is released),
   // showing it again runs its effects again. The shown view must take the runtime
   // back; it used to skip that because it had already switched to the same box.
-  function SessionView({ sessionId }: { sessionId: string }) {
-    useSession(PROJECT_ID, sessionId, { chatEngine: false, replayStartStash: false });
+  // What each view's computer panel committed: it renders once the session reports
+  // `switched`, and reads the tab's runtime like the files, terminal and git panels.
+  let committed: string[] = [];
+  function ComputerPanel({ sessionId }: { sessionId: string }) {
+    const box = useCurrentRuntime((state) => state.sandboxId);
+    useLayoutEffect(() => {
+      committed.push(`${sessionId}:${box}`);
+    });
     return null;
+  }
+  function SessionView({ sessionId }: { sessionId: string }) {
+    const { switched } = useSession(PROJECT_ID, sessionId, { chatEngine: false, replayStartStash: false });
+    return switched ? createElement(ComputerPanel, { sessionId }) : null;
   }
   function Views({ visible }: { visible: string }) {
     return createElement(
@@ -124,6 +135,19 @@ describe('useSession in a kept session view (KRTX-5860)', () => {
 
     show('kses_a');
     expect(getCurrentRuntimeSandboxId()).toBe('sbx_a');
+  });
+
+  test('a session shown again never lets its panels commit the box of the session it left', () => {
+    queryClient.setQueryData(sessionStartKey(PROJECT_ID, 'kses_a'), readyOn('sbx_a', 'kses_a'));
+    queryClient.setQueryData(sessionStartKey(PROJECT_ID, 'kses_b'), readyOn('sbx_b', 'kses_b'));
+    mount(createElement(Views, { visible: 'kses_a' }));
+    const show = (visible: string) =>
+      act(() => renderer?.update(createElement(QueryClientProvider, { client: queryClient }, createElement(Views, { visible }))));
+    show('kses_b');
+    committed = [];
+    show('kses_a');
+    expect(committed.length).toBeGreaterThan(0);
+    expect(committed.filter((entry) => entry !== 'kses_a:sbx_a')).toEqual([]);
   });
 });
 

@@ -1,7 +1,8 @@
 'use client';
 
+import { useRetainSessionLog } from '@kortix/sdk/react';
 import { useParams } from 'next/navigation';
-import { Activity, type ReactNode, useState } from 'react';
+import { Activity, Fragment, type ReactNode, useState } from 'react';
 
 import { ProjectSessionRoute } from './[sessionId]/project-session-view';
 import { type KeptSessionViews, showSessionView } from './kept-session-views';
@@ -16,7 +17,9 @@ import { type KeptSessionViews, showSessionView } from './kept-session-views';
  * `<Activity>`: a switch back to one of them commits a visibility change, not a
  * mount. A hidden view keeps its state and DOM but runs no effects, so it holds
  * no stream, presence or polling, and does not claim the tab's runtime; showing
- * it runs them again.
+ * it runs them again. Its transcript is held from outside the `<Activity>`
+ * (`KeptSessionLog`), so every page it had read is still there when it is shown;
+ * the log goes when the view is dropped from the kept ones.
  *
  * `children` is the `[sessionId]` segment (its layout owns the tab title), or
  * the session list at `/sessions`, where every kept view is hidden.
@@ -31,10 +34,18 @@ export default function SessionsLayout({ children }: { children: ReactNode }) {
     <>
       {children}
       {kept.ids.map((id) => (
-        <Activity key={id} mode={id === sessionId ? 'visible' : 'hidden'}>
-          <ProjectSessionRoute projectId={projectId} sessionId={id} />
-        </Activity>
+        <Fragment key={id}>
+          <KeptSessionLog sessionId={id} />
+          <Activity mode={id === sessionId ? 'visible' : 'hidden'}>
+            <ProjectSessionRoute projectId={projectId} sessionId={id} />
+          </Activity>
+        </Fragment>
       ))}
     </>
   );
+}
+
+function KeptSessionLog({ sessionId }: { sessionId: string }) {
+  useRetainSessionLog(sessionId);
+  return null;
 }

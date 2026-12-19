@@ -5072,6 +5072,7 @@
     "useResolveBotInboxItem",
     "useRestoreWorkspace",
     "useResumeScheduling",
+    "useRetainSessionLog",
     "useRevealCredential",
     "useReviewItemPages",
     "useReviewSummary",

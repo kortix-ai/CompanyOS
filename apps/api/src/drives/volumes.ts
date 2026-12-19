@@ -730,6 +730,10 @@ export interface VolumeEntry {
   type: 'file' | 'dir' | 'symlink';
   size: number;
   mtime: number;
+  /** The file's permission bits, when storage reports them. */
+  mode?: number;
+  /** The file's version, when a listing reports it (a shared volume): equal versions are the same file. */
+  version?: string | null;
 }
 
 /**
@@ -846,8 +850,6 @@ export async function listVolumeFilesPage(
 
 export interface VolumeFileStat extends VolumeEntry {
   version: string | null;
-  /** The file's permission bits, when storage reports them. */
-  mode?: number;
 }
 
 /** `signal` and a timeout of `ms`, whichever aborts first; the timeout alone without `signal`. */

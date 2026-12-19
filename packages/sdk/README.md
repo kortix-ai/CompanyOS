@@ -2349,6 +2349,16 @@ await config.revert(versions[0].id, { message: 'Undo the rename' });
   paused; `setConfigExportPaused` (`config.setExportPaused(paused)`) is a
   person's setting. React: `useConfigExport(workspaceId)` with `run` and
   `setPaused`.
+- GitHub sync: the repository's default branch, the config and `/Project`
+  stay in step, both ways. `getGitSync` (or `workspace(id).gitSync.get()`)
+  reads its `status`, `problem`, `conflicts` and `left_out`;
+  `setGitSyncEnabled` (`gitSync.setEnabled(on)`) is an owner's or admin's
+  setting; `runGitSync` (`gitSync.run()`) syncs within about 20 s, and
+  answers 409 `git_sync_off` while the sync is off; `confirmGitSyncDeletes`
+  (`gitSync.confirmDeletes(digest)`) lets a large delete through. While it is
+  on, anyone who can push to the repository can change agents, prompts and
+  permissions. React: `useGitSync(workspaceId)` with `setEnabled`, `run` and
+  `confirmDeletes`.
 
 ### Durable session model controls
 

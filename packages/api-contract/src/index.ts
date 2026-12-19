@@ -27,6 +27,7 @@ export * from './board';
 export * from './needs-you';
 export * from './evals';
 export * from './config-change';
+export * from './git-sync';
 export * from './wire-values';
 
 /** Loose JSON object — jsonb metadata/config columns surfaced as-is. */

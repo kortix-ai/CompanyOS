@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (GitHub sync: the repository, the config and `/Project` in step, both ways)
+- `getGitSync`, `setGitSyncEnabled`, `runGitSync` and `confirmGitSyncDeletes`, on the client as
+  `workspace(id).gitSync` (`get`, `setEnabled`, `run`, `confirmDeletes`), and React
+  `useGitSync(workspaceId)`, with the types `GitSyncState`, `GitSyncConflict` and `GitSyncRunResult`.
+  Off by default; for a workspace served from its config volume (else 409 `config_volume_off`).
+
 ### Added (stream one workspace file's raw bytes to disk)
 - `workspaceFileRawRequest(workspaceId, path, ref?)` (`AuthenticatedRequest`): the
   `GET /workspaces/:id/files/raw` read of `fetchWorkspaceFileRaw` as `{ url, headers }`, for a host

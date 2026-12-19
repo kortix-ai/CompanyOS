@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2117,
-  "aliases": 844,
+  "count": 2125,
+  "aliases": 848,
   "routes": [
     {
       "method": "GET",
@@ -4390,6 +4390,26 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/git/sync",
+      "aliasOf": "/v1/workspaces/:workspaceId/git/sync"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/git/sync",
+      "aliasOf": "/v1/workspaces/:workspaceId/git/sync"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/git/sync/deletes/confirm",
+      "aliasOf": "/v1/workspaces/:workspaceId/git/sync/deletes/confirm"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/git/sync/run",
+      "aliasOf": "/v1/workspaces/:workspaceId/git/sync/run"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/goals",
       "aliasOf": "/v1/workspaces/:workspaceId/goals"
     },
@@ -7782,6 +7802,22 @@
     {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/git/repository"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/git/sync"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/git/sync"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/git/sync/deletes/confirm"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/git/sync/run"
     },
     {
       "method": "GET",

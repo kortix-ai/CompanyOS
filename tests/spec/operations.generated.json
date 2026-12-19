@@ -5867,6 +5867,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/git/sync",
+    "typed": true,
+    "operation_id": "git.sync.get",
+    "action": "project.gitops.read",
+    "exposure": "agent",
+    "summary": "Read GitHub sync",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/goals",
     "typed": true,
     "operation_id": "goals.list",
@@ -12197,6 +12209,30 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/sync/deletes/confirm",
+    "typed": true,
+    "operation_id": "git.sync.deletes.confirm",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Confirm a large delete in GitHub sync",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/sync/run",
+    "typed": true,
+    "operation_id": "git.sync.run",
+    "action": "project.gitops.push",
+    "exposure": "agent",
+    "summary": "Run GitHub sync now",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/goals",
     "typed": true,
     "operation_id": "goals.create",
@@ -14547,6 +14583,18 @@
     "action": "project.settings.write",
     "exposure": "agent",
     "summary": "Replace the Git repository for an existing workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/git/sync",
+    "typed": true,
+    "operation_id": "git.sync.set",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Turn GitHub sync on or off",
     "tags": [
       "workspaces"
     ]

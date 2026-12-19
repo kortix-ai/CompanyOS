@@ -8,6 +8,9 @@
  * are the export's row (`kortix.config_git_exports`, export.ts): a pause sets
  * its `paused_at`, which the job's candidate query skips; export now makes
  * the row due at the job's next tick (every 20 s).
+ *
+ * While GitHub sync is on (`repo-sync/`), it writes the versions instead of
+ * the export job, to the default branch, and records them in the same row.
  */
 import type { ConfigExportState } from '@kortix/api-contract';
 import { configGitExports, configVolumes } from '@kortix/db';
@@ -17,6 +20,7 @@ import { errorSqlstate } from '../../shared/error-cause';
 import { servableVolumeHead } from '../config-source/volume';
 import { getProjectGitConnection, getProjectGitRemote } from '../lib/git';
 import type { ProjectRow } from '../lib/serializers';
+import { makeRepoSyncDue, repoSyncEnabled } from '../repo-sync/store';
 import { OWN_REPO_BRANCH, type ConfigExportStatus } from './export';
 
 const iso = (at: Date | null | undefined): string | null => (at ? at.toISOString() : null);
@@ -31,12 +35,14 @@ async function rowAndHead(projectId: string) {
 }
 
 /**
- * The branch the export writes: the default branch of a managed repository,
- * {@link OWN_REPO_BRANCH} on the account's own; null with no repository.
+ * The branch the export writes: the default branch of a managed repository
+ * or with GitHub sync on, else {@link OWN_REPO_BRANCH} on the account's own;
+ * null with no repository.
  */
 async function exportBranch(project: ProjectRow): Promise<string | null> {
   if (!project.repoUrl) return null;
-  return getProjectGitRemote(project, await getProjectGitConnection(project.projectId)).managed ? project.defaultBranch : OWN_REPO_BRANCH;
+  const [connection, synced] = await Promise.all([getProjectGitConnection(project.projectId), repoSyncEnabled(project.projectId)]);
+  return synced || getProjectGitRemote(project, connection).managed ? project.defaultBranch : OWN_REPO_BRANCH;
 }
 
 /** What the export did with `project` last, whether it is paused, and the branch it writes. */
@@ -65,6 +71,10 @@ export async function readConfigExportState(project: ProjectRow): Promise<Config
  * job looks at never-seen workspaces first.
  */
 export async function requestConfigExportRun(projectId: string, now: Date): Promise<'due' | 'up_to_date' | 'paused'> {
+  if (await repoSyncEnabled(projectId)) {
+    await makeRepoSyncDue(projectId);
+    return 'due';
+  }
   const { row, head } = await rowAndHead(projectId);
   if (row?.pausedAt) return 'paused';
   if (head !== null && row?.lastVersionId === head) return 'up_to_date';

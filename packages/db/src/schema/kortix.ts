@@ -10645,6 +10645,123 @@ export const configGitExports = kortixSchema.table('config_git_exports', {
   check('config_git_exports_status_check', sql`${table.status} IN ('ok', 'retrying', 'failed', 'skipped')`),
 ]).enableRLS();
 
+/**
+ * A two-way link between a git repository and what a workspace keeps in
+ * Kortix (GitHub sync, apps/api/src/projects/repo-sync/). `target`
+ * `workspace`: the workspace's own repository with its config volume and its
+ * `/Project` folder. A row exists once a person turned the sync on; turning
+ * it off keeps the row and its files, so turning it on again goes on from
+ * the last state both sides held.
+ *
+ * `last_error_code` and `last_error_message` never hold file content or a
+ * remote's text.
+ */
+export const repoSyncLinks = kortixSchema.table('repo_sync_links', {
+  linkId: uuid('link_id').default(sql`kortix.uuid_v7()`).primaryKey(),
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  target: text('target').default('workspace').notNull(),
+  enabled: boolean('enabled').default(false).notNull(),
+  /** The person who turned it on last. */
+  enabledBy: uuid('enabled_by'),
+  enabledAt: timestamp('enabled_at', { withTimezone: true }),
+  /** A hash of the repository and branch the file rows belong to: another repository or branch starts again. */
+  remoteKey: text('remote_key'),
+  /** The newest commit whose every synced path Kortix holds. */
+  commitSha: text('commit_sha'),
+  /** The newest config volume version whose every synced path git holds. */
+  configVersionId: text('config_version_id'),
+  /** What the last finished pass read (commit, config version, Files head): nothing moved since means nothing to do. */
+  seenCommitSha: text('seen_commit_sha'),
+  seenVersionId: text('seen_version_id'),
+  seenFolderToken: text('seen_folder_token'),
+  /** The last pass left work for a later one, or a person asked for a pass: run it whatever was seen. */
+  pending: boolean('pending').default(true).notNull(),
+  /** The folder changes not sent yet (a digest), when they began, and when they last changed: they go out once quiet. */
+  folderDigest: text('folder_digest'),
+  folderSince: timestamp('folder_since', { withTimezone: true }),
+  folderChangedAt: timestamp('folder_changed_at', { withTimezone: true }),
+  status: text('status').default('new').notNull(),
+  lastErrorCode: text('last_error_code'),
+  lastErrorMessage: text('last_error_message'),
+  lastErrorPaths: jsonb('last_error_paths').$type<string[]>(),
+  /** A large delete that waits for a person: its side, counts, first paths and digest. */
+  deletes: jsonb('deletes').$type<RepoSyncDeletes>(),
+  /** The digest of the large delete a person confirmed. */
+  deletesConfirmed: text('deletes_confirmed'),
+  attempts: integer('attempts').default(0).notNull(),
+  /** No pass before this time; null: the next tick. */
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+  /** One pass at a time: the holder and its end. */
+  leaseId: uuid('lease_id'),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }),
+  lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+  lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('uq_repo_sync_links_project_target').on(table.projectId, table.target),
+  index('idx_repo_sync_links_due').on(table.lastCheckedAt).where(sql`${table.enabled}`),
+  check('repo_sync_links_target_check', sql`${table.target} IN ('workspace')`),
+  check('repo_sync_links_status_check', sql`${table.status} IN ('new', 'ok', 'retrying', 'blocked')`),
+]).enableRLS();
+
+/** A large delete one side made, as the link keeps it until a person confirms it. */
+export interface RepoSyncDeletes {
+  /** The side that deleted the files. */
+  from: 'github' | 'kortix';
+  count: number;
+  total: number;
+  paths: string[];
+  digest: string;
+}
+
+/**
+ * One path of a {@link repoSyncLinks} link: the state both sides held last
+ * (`oid`, the git blob id of its bytes, and `mode`; null when neither holds
+ * it), and why it is left out now (`hold_reason`). `stamp` names the Kortix
+ * copy `oid` was read from, so an unchanged file is never read again.
+ */
+export const repoSyncFiles = kortixSchema.table('repo_sync_files', {
+  linkId: uuid('link_id').notNull().references(() => repoSyncLinks.linkId, { onDelete: 'cascade' }),
+  /** The repository path. */
+  path: text('path').notNull(),
+  /** Where Kortix keeps it: the config volume, or the `/Project` folder. */
+  side: text('side').notNull(),
+  oid: text('oid'),
+  mode: text('mode'),
+  stamp: text('stamp'),
+  holdReason: text('hold_reason'),
+  /** The two copies the hold was decided on: another copy on either side decides again. */
+  holdKey: text('hold_key'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.linkId, table.path] }),
+  index('idx_repo_sync_files_holds').on(table.linkId, table.holdReason).where(sql`${table.holdReason} IS NOT NULL`),
+  check('repo_sync_files_side_check', sql`${table.side} IN ('config', 'folder')`),
+]).enableRLS();
+
+/**
+ * A path both sides changed between two passes, and who won. The losing copy
+ * stays in history: `commit_sha` is the commit that holds it in git,
+ * `version_id` the config volume version that holds it.
+ */
+export const repoSyncConflicts = kortixSchema.table('repo_sync_conflicts', {
+  conflictId: uuid('conflict_id').default(sql`kortix.uuid_v7()`).primaryKey(),
+  linkId: uuid('link_id').notNull().references(() => repoSyncLinks.linkId, { onDelete: 'cascade' }),
+  path: text('path').notNull(),
+  side: text('side').notNull(),
+  winner: text('winner').notNull(),
+  /** `newer`: the later change won; `edit_kept`: the other side had deleted the file; `invalid`: the newer copy did not validate. */
+  reason: text('reason').notNull(),
+  commitSha: text('commit_sha'),
+  versionId: text('version_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('idx_repo_sync_conflicts_link').on(table.linkId, table.createdAt),
+  check('repo_sync_conflicts_winner_check', sql`${table.winner} IN ('github', 'kortix')`),
+  check('repo_sync_conflicts_reason_check', sql`${table.reason} IN ('newer', 'edit_kept', 'invalid')`),
+]).enableRLS();
+
 // Session sandboxes whose folder access narrowed but whose mounts could not be
 // brought in line yet (a hot detach the provider refused or never answered).
 // While a row is here the sync routes authorize that sandbox against what it

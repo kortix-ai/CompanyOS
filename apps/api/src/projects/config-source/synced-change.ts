@@ -6,7 +6,8 @@
  * no section rights, no hold. Who may change the config through the
  * repository is decided on GitHub while the sync is on, and the setting says
  * so. What still refuses a change: the manifest does not validate, the change
- * gives an agent a right over who has access (`synced-rights.ts`), or, with
+ * gives an agent a right over who has access (`synced-rights.ts`) or sends a
+ * connector's credential elsewhere (`synced-connectors.ts`), or, with
  * `path_access` on, an agent or resource is declared outside its own file, a
  * key names workspace content as config, or an agent gets a private account,
  * which only its owner may give.
@@ -30,6 +31,7 @@ import {
   accountOwnerRefusal,
   afterSave,
   agentFileRefusal,
+  boundedFilesOf,
   changedPaths,
   contentDeclarationRefusal,
   invalidIssues,
@@ -45,7 +47,8 @@ import {
   type ConfigPrincipalLoader,
   type PlannedChange,
 } from './apply-change';
-import { syncedRightsRefusal } from './synced-rights';
+import { storedConnectors, syncedConnectorRefusal } from './synced-connectors';
+import { IN_KORTIX, SYNCED_ACCESS_CHANGE_CODE, syncedRightsRefusal } from './synced-rights';
 
 export interface SyncedConfigChange {
   files: Array<{ path: string; bytes: Uint8Array; mode: ConfigFileMode }>;
@@ -88,7 +91,20 @@ export async function checkSyncedConfig(project: ProjectRow, cv: ConfigVolume, b
 
   const issues = invalidIssues(compiled, before);
   if (issues) return { refusal: refused(422, 'MANIFEST_INVALID', 'The workspace configuration would not validate with this change.', boundedIssues(issues)) };
-  const rights = await syncedRightsRefusal(before, compiled);
+  const fileOf = (slug: string) => compiled.manifest?.imports?.origins.connectors[slug] ?? compiled.manifest?.path;
+  const rights =
+    (await syncedRightsRefusal(before, compiled)) ??
+    (await syncedConnectorRefusal({
+      before: { raw: parsedManifest(before), files: boundedFilesOf(on.reader) },
+      // Through its own overlay: the reads stay out of the record the save stores.
+      after: { raw: parsedManifest(compiled), files: boundedFilesOf(overlay(on.reader, on.record, planned).reader) },
+      changed: new Set(changedPaths(planned)),
+      stored: (slugs) => storedConnectors(project.projectId, slugs),
+      refuse: (what, at) => {
+        const file = 'path' in at ? at.path : fileOf(at.connector);
+        return refused(403, SYNCED_ACCESS_CHANGE_CODE, `${what} ${IN_KORTIX}`, file ? { paths: [file] } : {});
+      },
+    }));
   if (rights) return { refusal: rights };
   if (access?.on) {
     const root = rootOf(before, compiled, manifestPath);
@@ -117,7 +133,7 @@ export async function checkSyncedConfig(project: ProjectRow, cv: ConfigVolume, b
           ...(await loadConfigPrincipal(writer.actor, project.projectId, access.general ? { general: true } : {})),
           seeded: access.seeded,
         });
-        await keepGrantsAfterSave(cv, version.id, project, writer.actor, opts, loadPrincipal, access, { planned, atBase, before, compiled, manifestPath });
+        await keepGrantsAfterSave(cv, version.id, project, writer.actor, opts, loadPrincipal, access, { planned, atBase, before, compiled, manifestPath, keepsShares: true });
       }
       // After the grants (trap T36), as every other save sends it.
       notifyConfigVersionSaved(project.projectId, version.id, 'config-change');

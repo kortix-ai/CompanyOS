@@ -8,7 +8,7 @@
 import { afterAll, afterEach, beforeAll, spyOn } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { eq } from 'drizzle-orm';
-import { repoSyncLinks } from '@kortix/db';
+import { configVersionPaths, repoSyncLinks } from '@kortix/db';
 import { findProjectDrive } from '../../drives/service';
 import { setConfigExportBeforePush } from '../../projects/config-git-export/writer';
 import { findConfigVolume, saveConfigVersion } from '../../projects/config-volume';
@@ -76,6 +76,8 @@ export async function syncedWorkspace(files: Record<string, string | Buffer> = R
     },
   });
   await importWorkspaceConfigFromGit(ws.projectId);
+  // The setup is older than every edit of the test. Git dates a commit by the second: an import in the second of a push would read as the newer side.
+  await db.update(configVersionPaths).set({ createdAt: new Date(Date.now() - 24 * 3_600_000) }).where(eq(configVersionPaths.projectId, ws.projectId));
   if (opts.enabled !== false) await turnOn(ws.projectId);
   return ws;
 }

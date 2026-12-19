@@ -141,7 +141,7 @@ function registerSettings(): void {
       summary: 'Turn GitHub sync on or off',
       description:
         '`enabled: true` keeps the default branch, the config and `/Project` in step, both ways. For an owner or admin of the account. While it is on, anyone who can push to the repository can change agents, prompts and permissions in this workspace, without access in Kortix, and anyone who can edit `/Project` changes the default branch. ' +
-        'A push never gives an agent rights over who has access (members, roles, rules, credentials): `problem.code` `access_change` then asks to make that change in Kortix. ' +
+        'A push never gives an agent rights over who has access (members, roles, rules, credentials), and never sends a connector\'s stored credential to another address: `problem.code` `access_change` then asks to make that change in Kortix. ' +
         '`enabled: false` stops it: both sides keep what they have, and turning it on again goes on from the last common state. ' +
         'When both sides changed the same lines of a file, the newer change wins and the other copy stays in history. ' +
         'Answers the sync as `GET` does; 409 `git_sync_no_repository` when the workspace has no repository. ' +

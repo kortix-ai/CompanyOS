@@ -31244,7 +31244,7 @@
     "askManager": "An owner or admin can fix it.",
     "problem": {
       "configInvalid": "The config in GitHub is not valid, so the workspace keeps its last valid config. Fix it in GitHub.",
-      "accessChange": "A push gives an agent rights over who has access, so it stays out. Make that change in Kortix, then the sync goes on.",
+      "accessChange": "A push changes who has access, or where a connector sends its credential, so it stays out. Make that change in Kortix, then the sync goes on.",
       "validator": "The config declares a validator, so config changes made in Kortix do not reach GitHub. Make them in the repository.",
       "pushRejected": "GitHub refused the push. Let the Kortix GitHub App push to this branch, then sync again.",
       "largeDelete": "Many files were deleted at once. They stay on the other side until a person confirms.",

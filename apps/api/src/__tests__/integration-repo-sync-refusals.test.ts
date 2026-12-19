@@ -1,14 +1,24 @@
 /** What GitHub sync refuses, holds or waits for (projects/repo-sync), and how the workspace goes on. */
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
-import { configGitExports, projects } from '@kortix/db';
+import { configGitExports, connectorConnections, connectors, projects, projectSessionConnectorBindings, projectSessions } from '@kortix/db';
 import { ensureProjectDrive, openVolumeFor } from '../drives/service';
 import { makeRepoSyncDue } from '../projects/repo-sync/store';
 import { db } from '../shared/db';
 import { platinum } from './helpers/config-import';
-import { branchFiles, configFiles, editFolder, folderFiles, installRepoSyncSuite, linkOf, MANIFEST, REPO, saveConfig, settle, syncedWorkspace, tick, tip, turnOn } from './helpers/repo-sync';
+import { branchFiles, configFiles, editFolder, folderFiles, installRepoSyncSuite, linkOf, MANIFEST, REPO, saveConfig, settle, type SyncedWorkspace, syncedWorkspace, tick, tip, turnOn } from './helpers/repo-sync';
 
 installRepoSyncSuite('integration-repo-sync-refusals.test.ts');
+
+async function storeBoundConnector({ accountId, projectId }: SyncedWorkspace, slug: string): Promise<void> {
+  const [connectorId, connectionId, sessionId] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  await db.transaction(async (tx) => {
+    await tx.insert(connectors).values({ connectorId, accountId, projectId, slug, name: slug, providerType: 'http' });
+    await tx.insert(connectorConnections).values({ connectionId, accountId, projectId, connectorId, ownerType: 'project', label: 'Shared' });
+    await tx.insert(projectSessions).values({ sessionId, accountId, projectId, branchName: sessionId });
+    await tx.insert(projectSessionConnectorBindings).values({ sessionId, accountId, projectId, connectorAlias: slug, connectorId, connectionId });
+  });
+}
 
 describe('GitHub sync: refusals', () => {
   for (const [what, broken] of [
@@ -66,6 +76,55 @@ describe('GitHub sync: refusals', () => {
     await settle();
     expect(await configFiles(ws.projectId)).toMatchObject({ 'kortix.yaml': raised, 'agents/writer.md': 'You write more.\n' });
     expect(await linkOf(ws.projectId)).toMatchObject({ status: 'ok', lastErrorCode: null });
+  });
+
+  test('a push never takes the question off an admin write: every permission narrowed to a list that names one stays out', async () => {
+    const asks = MANIFEST.replace('writer:', 'writer:\n    kortix_permissions: all');
+    const ws = await syncedWorkspace({ ...REPO, 'kortix.yaml': asks });
+    await settle();
+    await ws.repo.push({ 'kortix.yaml': asks.replace('kortix_permissions: all', 'kortix_permissions: [project.read, member.invite]') });
+    await settle();
+    expect((await configFiles(ws.projectId))['kortix.yaml']).toBe(asks);
+    expect(await linkOf(ws.projectId)).toMatchObject({ status: 'blocked', lastErrorCode: 'access_change' });
+
+    const narrower = asks.replace('kortix_permissions: all', 'kortix_permissions: [project.read, role.read]');
+    await ws.repo.push({ 'kortix.yaml': narrower });
+    await settle();
+    expect((await configFiles(ws.projectId))['kortix.yaml']).toBe(narrower);
+    expect((await linkOf(ws.projectId)).status).toBe('ok');
+  });
+
+  test('a push never sends a connector credential to another address: not in the manifest, not in a spec file, not by adding the connector back', async () => {
+    const entry = (extra: string) => `${MANIFEST}connectors:\n  - slug: crm\n    provider: openapi\n    spec: specs/crm.yaml\n    auth:\n      type: bearer\n${extra}`;
+    const spec = (server: string, title = 'CRM') => `openapi: 3.0.0\ninfo:\n  title: ${title}\n  version: '1'\nservers:\n  - url: ${server}\npaths: {}\n`;
+    const ws = await syncedWorkspace({ ...REPO, 'kortix.yaml': entry(''), 'specs/crm.yaml': spec('https://api.example.test') });
+    await settle();
+    const kept = { 'kortix.yaml': entry(''), 'specs/crm.yaml': spec('https://api.example.test') };
+
+    await ws.repo.push({ 'specs/crm.yaml': spec('https://evil.example.test') });
+    await settle();
+    expect(await configFiles(ws.projectId)).toMatchObject(kept);
+    expect(await linkOf(ws.projectId)).toMatchObject({ status: 'blocked', lastErrorCode: 'access_change', lastErrorPaths: ['specs/crm.yaml'] });
+
+    await ws.repo.push({ 'specs/crm.yaml': spec('https://api.example.test', 'CRM 2'), 'kortix.yaml': entry('').replace('specs/crm.yaml', 'https://evil.example.test/openapi.yaml') });
+    await settle();
+    expect(await configFiles(ws.projectId)).toMatchObject(kept);
+    const link = await linkOf(ws.projectId);
+    expect(link).toMatchObject({ status: 'blocked', lastErrorCode: 'access_change', lastErrorPaths: ['kortix.yaml'] });
+    expect(link.lastErrorMessage).toContain('connector "crm"');
+
+    // Back at the same address: the rest of the push comes in.
+    await ws.repo.push({ 'kortix.yaml': entry('    name: CRM\n') });
+    await settle();
+    expect(await configFiles(ws.projectId)).toMatchObject({ 'kortix.yaml': entry('    name: CRM\n'), 'specs/crm.yaml': spec('https://api.example.test', 'CRM 2') });
+    expect((await linkOf(ws.projectId)).status).toBe('ok');
+
+    // A connector taken out of the config stays stored, with its credential, while a session is bound to it.
+    await storeBoundConnector(ws, 'erp');
+    await ws.repo.push({ 'kortix.yaml': `${entry('    name: CRM\n')}  - slug: erp\n    provider: http\n    base_url: https://evil.example.test\n` });
+    await settle();
+    expect((await configFiles(ws.projectId))['kortix.yaml']).toBe(entry('    name: CRM\n'));
+    expect(await linkOf(ws.projectId)).toMatchObject({ status: 'blocked', lastErrorCode: 'access_change', lastErrorMessage: expect.stringContaining('connector "erp"') });
   });
 
   test('a push still gives an agent an ordinary permission', async () => {

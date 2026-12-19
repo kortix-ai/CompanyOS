@@ -5,13 +5,21 @@ import { describe, expect, test } from 'bun:test';
 import { accountMembers } from '@kortix/db';
 import { sql } from 'drizzle-orm';
 import { findProjectDrive, listFolderGrants, setFolderGrant } from '../drives/service';
+import { listConfigRows, setConfigGrant } from '../iam/path-access';
 import { runConfigGitExportTick } from '../projects/config-git-export/export';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
 import { pushRaw } from './helpers/config-import';
-import { branchFiles, commitsSince, configFiles, editFolder, folderFiles, heldOf, installRepoSyncSuite, REPO, saveConfig, settle, syncedWorkspace, tip } from './helpers/repo-sync';
+import { branchFiles, commitsSince, configFiles, editFolder, folderFiles, heldOf, installRepoSyncSuite, REPO, saveConfig, settle, type SyncedWorkspace, syncedWorkspace, tip } from './helpers/repo-sync';
 
 installRepoSyncSuite('integration-repo-sync-files.test.ts');
+
+async function member(ws: SyncedWorkspace, accountRole: 'owner' | 'member' = 'member'): Promise<string> {
+  const userId = crypto.randomUUID();
+  await db.execute(sql`insert into auth.users (id, email, instance_id, aud, role) values (${userId}::uuid, ${`${userId}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+  await insertIntoView(db, accountMembers, { accountId: ws.accountId, userId, accountRole, isSuperAdmin: accountRole === 'owner' });
+  return userId;
+}
 
 describe('GitHub sync: files', () => {
   test('an own repository (not managed by Kortix) gets the commits on its default branch, not on `kortix`', async () => {
@@ -61,9 +69,7 @@ describe('GitHub sync: files', () => {
     const ws = await syncedWorkspace({ ...REPO, 'docs/guide.md': '# Guide\n' }, { flags: { path_access: true } });
     await settle();
     const drive = (await findProjectDrive(ws.projectId))!;
-    const person = crypto.randomUUID();
-    await db.execute(sql`insert into auth.users (id, email, instance_id, aud, role) values (${person}::uuid, ${`${person}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
-    await insertIntoView(db, accountMembers, { accountId: ws.accountId, userId: person, accountRole: 'member', isSuperAdmin: false });
+    const person = await member(ws);
     await setFolderGrant({ drive, path: '/Project/docs', principal: { type: 'user', id: person }, level: 'read', grantedBy: null, source: 'manual' });
     await ws.repo.push({ 'agents/writer.md': 'You write well.\n', 'docs/guide.md': '# Guide 2\n', 'docs/new.md': '# New\n' });
     await settle();
@@ -76,6 +82,33 @@ describe('GitHub sync: files', () => {
     expect(branchFiles(ws.repo)).toMatchObject({ 'agents/writer.md': 'You write in Kortix.\n', 'docs/new.md': '# New in Kortix\n' });
     expect(commitsSince(ws.repo, before).length).toBeGreaterThan(0);
     expect((await listFolderGrants(drive, { people: true })).filter((g) => g.path === '/Project/docs')).toEqual([expect.objectContaining({ level: 'read' })]);
+  });
+
+  test('with per-folder access on: a push that deletes a shared config file ends no share, and they hold again when a push brings it back', async () => {
+    const ws = await syncedWorkspace({ ...REPO, 'skills/notes/SKILL.md': '---\nname: notes\ndescription: Takes notes.\n---\nTake notes.\n' }, { flags: { path_access: true } });
+    await settle();
+    // Kortix keeps the shares in line as an owner of the account.
+    await member(ws, 'owner');
+    const person = await member(ws);
+    const share = (principal: { type: 'user' | 'project'; id: string }, level: 'write' | 'read') =>
+      setConfigGrant({ accountId: ws.accountId, projectId: ws.projectId, path: '/Config/skills/notes', principal, level, source: 'manual', grantedBy: null });
+    await share({ type: 'user', id: person }, 'write');
+    await share({ type: 'project', id: ws.projectId }, 'read');
+    const shares = async () => {
+      const { grants, general } = await listConfigRows(ws.projectId);
+      return { people: grants.map((g) => [g.path, g.principalId, g.level]), everyone: general.map((g) => [g.path, g.level]) };
+    };
+    const before = await shares();
+    expect(before).toEqual({ people: [['/Config/skills/notes', person, 'write']], everyone: [['/Config/skills/notes', 'read']] });
+
+    await ws.repo.push({ 'skills/notes/SKILL.md': null });
+    await settle();
+    expect(Object.keys(await configFiles(ws.projectId))).not.toContain('skills/notes/SKILL.md');
+    expect(await shares()).toEqual(before);
+    await ws.repo.push({ 'skills/notes/SKILL.md': '---\nname: notes\ndescription: Back again.\n---\nTake notes.\n' });
+    await settle();
+    expect(Object.keys(await configFiles(ws.projectId))).toContain('skills/notes/SKILL.md');
+    expect(await shares()).toEqual(before);
   });
 
   test('an executable file keeps its bit both ways', async () => {

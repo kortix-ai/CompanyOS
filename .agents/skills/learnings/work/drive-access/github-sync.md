@@ -44,6 +44,8 @@ One link per workspace joins three places: the repository's default branch, the 
 |---|---|
 | A config from GitHub that does not validate | Stays out whole; the workspace keeps its config; status `config_invalid` with the validator's message |
 | A push gives an agent, or a default session, a right over who has access (members, roles, groups, rules, credentials, or `all`), or edits the rules on the `kortix` connector | Stays out with the push's other config changes; status `access_change` names the agent and the right. The same change made in Kortix, by somebody who holds the right, makes both sides equal, and the sync goes on (`config-source/synced-rights.ts`) |
+| A push sends the stored credential of a connector elsewhere: another address, app or spec of an existing connector, another server in its spec file in the repository, a stored secret bound to a connector, or a connector added back that Kortix still stores | The same: stays out with the push's other config changes, `access_change` (`config-source/synced-connectors.ts`). A new connector without a credential, and a removed one, come in |
+| A push deletes a config file people have shares on (`path_access`) | The file goes, the shares stay, and they hold again when a push brings the file back. A person's save ends them and needs manage (AD37) |
 | The manifest declares `config_validator` | Config changes from Kortix stay out of the repository: `validator_present` |
 | A delete of at least 10 files and 30% of that side | Waits for a person, who confirms its digest |
 | A secret, a file over the limit, a symlink, a submodule, a file of `.github/workflows` or `.github/actions` changed in Kortix | Left where it is and listed with the reason |
@@ -56,7 +58,8 @@ One link per workspace joins three places: the repository's default branch, the 
 ## Safety
 
 - While it is on, a person with push access to the repository changes agents, prompts and permissions without a Kortix access level. The owner accepted this for the sync only. The web switch, the CLI and the docs say so before it is turned on.
-- Rights over who has access are the exception: they would stay after the sync is off, so a push never gives one.
+- Rights over who has access are an exception: they would stay after the sync is off, so a push never gives one. An agent that already holds one is steered by whoever pushes its prompt: give such a right to an agent only when the repository's writers may use it.
+- A connector's credential is the other exception: it never enters a sandbox, so a push never moves the address it goes to.
 - The reverse holds too: write on a `/Project` folder is write on the default branch. The same texts say so.
 - Only an owner or admin of the account (`account.write`) turns it on or confirms deletes; a workspace manager does not. An agent session gets 403 `operation_not_for_agents`.
 - The secret check reads every byte of a file that leaves Kortix: text by the lines it adds, anything else (binary, not UTF-8, over 1 MiB) whole. It does not unpack archives.

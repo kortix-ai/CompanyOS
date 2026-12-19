@@ -830,6 +830,8 @@ A workspace served from its config volume can keep its repository's default bran
 
 <Callout type="warn">
 While GitHub sync is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix. Protect the default branch in GitHub the way you want changes reviewed. Anyone who can edit a folder in `Project` changes the repository, so share those folders the way you give push access.
+
+Two changes stay out of the workspace when they come from a push, with the rest of that push's config changes: an agent's rights over who has access (members, roles, rules, credentials), and another address for a connector, where its stored credential would go. Make them in Kortix, and the sync goes on. A push that deletes a config file ends nobody's share of it.
 </Callout>
 
 - **From GitHub.** Kortix checks the default branch every 20 seconds. A change to `kortix.yaml` or a file it names becomes a config version. Every other file goes to the `Project` folder in Files: `memory/` to `Project/Memory`, `apps/<app>/` to `Project/Apps/<app>`. The author is the workspace member with the commit's email address, else "GitHub".

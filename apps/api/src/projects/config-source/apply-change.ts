@@ -1359,6 +1359,9 @@ export async function contentDeclarationRefusal(before: CompiledVersion, after: 
   return refused(400, 'config_path_invalid', why.join(' '), { paths: [...new Set([...content, ...misspelled])].sort() });
 }
 
+/** The files of a version for a walk past the manifest: it reads within the compile's read bounds, and fails closed past them. */
+export const boundedFilesOf = (reader: VersionReader): NestedFiles => nestedFilesOf(boundedFileReader(reader, readBudget(CONFIG_COMPILE_MAX_READ_BYTES), nestedReadRefusal));
+
 /**
  * The content paths of the nested declarations (`nestedContentDeclarations`)
  * the version after the change makes and the one before does not. Every
@@ -1380,8 +1383,6 @@ async function newNestedDeclarations(
 ): Promise<{ content: string[]; unchecked: NestedCheckTooLargeError | null }> {
   const none = { content: [], unchecked: null };
   if (!rawAfter || typeof rawAfter !== 'object') return none;
-  // Each walk reads within the compile's read bounds (config-volume/record.ts `boundedFileReader`), and fails closed past them.
-  const filesOf = (reader: VersionReader): NestedFiles => nestedFilesOf(boundedFileReader(reader, readBudget(CONFIG_COMPILE_MAX_READ_BYTES), nestedReadRefusal));
   const walk = async (raw: Record<string, unknown>, files: NestedFiles) => {
     try {
       return { found: await nestedContentDeclarations(raw, files), unchecked: null };
@@ -1391,11 +1392,11 @@ async function newNestedDeclarations(
     }
   };
   // The version after the change through its own overlay: the reads stay out of the record the save stores.
-  const after = await walk(rawAfter, filesOf(overlay(on.reader, on.record, planned).reader));
+  const after = await walk(rawAfter, boundedFilesOf(overlay(on.reader, on.record, planned).reader));
   if (after.unchecked) return { content: [], unchecked: after.unchecked };
   if (!after.found.length) return none;
   const pairOf = ({ key, value, path }: { key: string; value: string; path: string }) => `${key}\u0000${value}\u0000${path}`;
-  const had = new Set((rawBefore && typeof rawBefore === 'object' ? (await walk(rawBefore, filesOf(on.reader))).found : []).map(pairOf));
+  const had = new Set((rawBefore && typeof rawBefore === 'object' ? (await walk(rawBefore, boundedFilesOf(on.reader))).found : []).map(pairOf));
   return { content: after.found.filter((ref) => !had.has(pairOf(ref))).map(({ path }) => path), unchecked: null };
 }
 
@@ -2695,7 +2696,7 @@ export async function keepGrantsAfterSave(
   opts: ApplyConfigChangeOptions,
   principal: NonNullable<ConfigPrincipalLoader>,
   access: PathAccessState,
-  change: { planned: PlannedChange; atBase: Map<string, FileState | null>; before: CompiledVersion; compiled: CompiledVersion; manifestPath: string | null },
+  change: { planned: PlannedChange; atBase: Map<string, FileState | null>; before: CompiledVersion; compiled: CompiledVersion; manifestPath: string | null; keepsShares?: boolean },
 ): Promise<void> {
   if (!('accountId' in project)) return;
   const { planned, atBase, before, compiled } = change;
@@ -2718,6 +2719,7 @@ export async function keepGrantsAfterSave(
       creator: await creatorOf(actor, opts, principal),
       seeded: access.seeded,
       on: access.on,
+      keepsShares: change.keepsShares === true,
       // A renamed agent's grants move only where the writer may share (AD18); Kortix itself moves every grant.
       mayShare:
         opts.system || actor.credential.kind === 'sandbox'

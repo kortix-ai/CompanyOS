@@ -31244,7 +31244,7 @@
     "askManager": "Owner oder Admins können das beheben.",
     "problem": {
       "configInvalid": "Die Konfiguration in GitHub ist ungültig, deshalb behält der Workspace seine letzte gültige Konfiguration. Behebe den Fehler in GitHub.",
-      "accessChange": "Ein Push gibt einem Agent Rechte darüber, wer Zugriff hat, und bleibt deshalb draußen. Nimm die Änderung in Kortix vor, dann läuft die Synchronisierung weiter.",
+      "accessChange": "Ein Push ändert, wer Zugriff hat oder wohin ein Connector seine Zugangsdaten sendet, und bleibt deshalb draußen. Nimm die Änderung in Kortix vor, dann läuft die Synchronisierung weiter.",
       "validator": "Die Konfiguration legt einen Validator fest, deshalb erreichen Konfigurationsänderungen aus Kortix GitHub nicht. Nimm sie im Repository vor.",
       "pushRejected": "GitHub hat den Push abgelehnt. Erlaube der Kortix GitHub App, auf diesen Branch zu pushen, und synchronisiere dann erneut.",
       "largeDelete": "Viele Dateien wurden auf einmal gelöscht. Sie bleiben auf der anderen Seite, bis eine Person bestätigt.",

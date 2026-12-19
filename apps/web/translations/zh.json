@@ -31244,7 +31244,7 @@
     "askManager": "所有者或管理员可以解决。",
     "problem": {
       "configInvalid": "GitHub 中的配置无效，因此工作区保留上一个有效配置。请在 GitHub 中修复。",
-      "accessChange": "某次推送赋予智能体管理访问权限的权利，因此未被应用。请在 Kortix 中进行该更改，同步随后会继续。",
+      "accessChange": "某次推送更改了谁拥有访问权限，或连接器发送凭据的地址，因此未被应用。请在 Kortix 中进行该更改，同步随后会继续。",
       "validator": "配置声明了验证器，因此在 Kortix 中所做的配置更改不会到达 GitHub。请在仓库中更改。",
       "pushRejected": "GitHub 拒绝了推送。允许 Kortix GitHub App 推送到此分支，然后重新同步。",
       "largeDelete": "一次删除了许多文件。在有人确认之前，它们会保留在另一侧。",

@@ -57,8 +57,6 @@ describe('GitHub sync: conflicts', () => {
   });
 
   test('the same line of a config file: the newer one wins either way, and the volume keeps the Kortix version', async () => {
-    // Set up before the edits below: the newest version of a path is the last one by time.
-    platinum.now = () => Date.now() - 2 * HOUR;
     const ws = await syncedWorkspace();
     await settle();
     platinum.now = () => Date.now() - HOUR;

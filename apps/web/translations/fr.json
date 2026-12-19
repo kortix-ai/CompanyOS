@@ -31244,7 +31244,7 @@
     "askManager": "Un propriétaire ou un administrateur peut y remédier.",
     "problem": {
       "configInvalid": "La configuration dans GitHub n’est pas valide : l’espace de travail garde sa dernière configuration valide. Corrigez-la dans GitHub.",
-      "accessChange": "Un push donne à un agent des droits sur les accès : il n’est pas appliqué. Faites ce changement dans Kortix, puis la synchronisation reprend.",
+      "accessChange": "Un push change qui a accès, ou l’adresse où un connecteur envoie son identifiant : il n’est pas appliqué. Faites ce changement dans Kortix, puis la synchronisation reprend.",
       "validator": "La configuration déclare un validateur : les modifications de configuration faites dans Kortix n’arrivent pas dans GitHub. Faites-les dans le dépôt.",
       "pushRejected": "GitHub a refusé le push. Autorisez la GitHub App Kortix à pousser vers cette branche, puis relancez la synchronisation.",
       "largeDelete": "De nombreux fichiers ont été supprimés d’un coup. Ils restent de l’autre côté jusqu’à ce qu’une personne confirme.",

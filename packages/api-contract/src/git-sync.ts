@@ -21,9 +21,10 @@ export type GitSyncStatus = z.infer<typeof GitSyncStatusSchema>;
 /**
  * Why a run stopped, or left changes out. `code`: `config_invalid` (the
  * manifest in GitHub does not validate, so its config stays out),
- * `access_change` (a push gives an agent rights over who has access, which is
- * done in Kortix), `validator_present`, `push_rejected` (the repository
- * refused the push), `large_delete`, `repository_changed`,
+ * `access_change` (a push gives an agent rights over who has access, or sends
+ * a connector's stored credential to another address: both are done in
+ * Kortix), `validator_present`, `push_rejected` (the repository refused the
+ * push), `large_delete`, `repository_changed`,
  * `repository_missing`, `branch_missing`, `project_folder_taken`,
  * `storage_full`, `too_many_files`, `repository_unavailable`,
  * `storage_unavailable` or `unexpected`.

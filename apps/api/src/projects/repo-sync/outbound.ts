@@ -52,7 +52,7 @@ export async function sendRefusal(blobs: Blobs, change: Change): Promise<HoldRea
   if (ACTIONS_FOLDERS.some((folder) => item.path.startsWith(folder))) return 'workflow';
   if (item.link) return 'symlink';
   if (!isExportablePath(item.path)) return 'path_rejected';
-  // A config file passed the secret check when it was saved.
+  // A config file passed the secret check when it was saved, or a person who checked the finding saved it anyway (`allow_secrets`).
   if (item.side !== 'folder' || !item.bytes) return null;
   const before = item.git ? await blobs.read(item.git.oid) : null;
   const text = mergeableText(item.bytes);

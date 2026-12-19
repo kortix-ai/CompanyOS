@@ -35,6 +35,7 @@ import { platformConfig } from '../http/config';
 import type { SessionPrompt, SessionSentPrompt } from '../rest/projects-client/sessions';
 import type { RuntimeEvent } from '../stream/event-stream';
 import { platformEventTransport } from '../stream/platform-event-transport';
+import { onHostSignal } from './host-signals';
 import { isParkedRuntimeDownReason, type SessionControlFrameType } from '../wire-values';
 
 /** The payload of a `kortix.control.queue` frame: the whole inbox. */
@@ -423,6 +424,19 @@ async function run(options: SessionControlStreamOptions, shared: SharedStream): 
   let failures = 0;
   let unauthorized = 0;
   let ending: SessionStreamEnd | null = null;
+  // A host's Reconnect, or the app back from a while in the background,
+  // replaces the connection now at the same cursors: the socket may have died
+  // without an error yet. The network back only skips a backoff.
+  let skipBackoff: (() => void) | null = null;
+  const stopHostSignals = onHostSignal((signal) => {
+    if (skipBackoff) {
+      if (signal !== 'visible') skipBackoff();
+      return;
+    }
+    if (signal !== 'retry' || !shared.attempt) return;
+    shared.reconnectNow = true;
+    shared.attempt.abort();
+  });
 
   while (!stop.aborted && !ending) {
     const attempt = new AbortController();
@@ -619,11 +633,14 @@ async function run(options: SessionControlStreamOptions, shared: SharedStream): 
       function done(): void {
         clearTimeout(timer);
         stop.removeEventListener('abort', done);
+        skipBackoff = null;
         resolve();
       }
       stop.addEventListener('abort', done);
+      skipBackoff = done;
     });
   }
+  stopHostSignals();
 }
 
 /** End a stream for good: tell every subscriber, forget the connection, keep the reason. */

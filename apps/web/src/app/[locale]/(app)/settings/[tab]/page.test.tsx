@@ -1,4 +1,4 @@
-import { expect, mock, test } from 'bun:test';
+import { expect, jest, mock, test } from 'bun:test';
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 
@@ -6,6 +6,7 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, con
 let segment = 'billing';
 let pending = false;
 let failed = false;
+let succeeded = false;
 let accounts: { account_id: string }[] = [];
 let retries = 0;
 let authLoading = false;
@@ -36,6 +37,7 @@ mock.module('@kortix/ui/internal/hooks/account/use-accounts-list', () => ({
     data: accounts,
     isPending: pending,
     isError: failed,
+    isSuccess: succeeded,
     refetch: () => {
       retries += 1;
     },
@@ -207,4 +209,29 @@ test('computer without a remembered project keeps the pairing destination in the
   expect(JSON.stringify(root.toJSON())).toContain('Choose a project for pairing');
   expect(replacements).toEqual([]);
   await act(async () => { root?.unmount(); });
+});
+
+// A new sign-up with no workspace stayed on this loader: the redirect was
+// dropped while it loaded, and nothing sent it again.
+test('a dropped redirect is sent again until the page goes', async () => {
+  segment = 'billing';
+  pending = false;
+  failed = false;
+  accounts = [];
+  succeeded = true;
+  replacements.length = 0;
+  jest.useFakeTimers();
+  let root: ReturnType<typeof create> | undefined;
+  try {
+    await act(async () => { root = create(createElement(SettingsTabPage)); });
+    expect(replacements).toEqual(['/workspaces']);
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    expect(replacements).toEqual(['/workspaces', '/workspaces']);
+    await act(async () => { root?.unmount(); });
+    jest.advanceTimersByTime(9000);
+    expect(replacements).toEqual(['/workspaces', '/workspaces']);
+  } finally {
+    jest.useRealTimers();
+    succeeded = false;
+  }
 });

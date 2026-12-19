@@ -24,6 +24,7 @@ import { flow } from '../core/flow';
 import { waitForStatus } from '../core/poll';
 import { openWorld } from '../fixtures/agent-principals';
 import { CliSandbox } from '../fixtures/cli';
+import { makeFilesFolder } from '../fixtures/drive-folder';
 import { asPlatformAdmin } from '../fixtures/enterprise-access';
 import { setFeatureAsOperator } from '../fixtures/feature-flags';
 
@@ -353,7 +354,8 @@ flow(
         (await save(agent, `${folder}/a.md`, 'synthetic')).status(404);
       });
 
-      await ctx.step(`OWNER shares ${folder} with worker at read → the session reads its access at read; a save → 403`, async () => {
+      await ctx.step(`OWNER saves a file in ${folder}, then shares it with worker at read → the session reads its access at read; a save → 403`, async () => {
+        await makeFilesFolder(owner, driveId, folder);
         const grantId = await share(folder, 'read');
         (await access(agent, folder)).status(200).body().has('$.access', 'read');
         (await save(agent, `${folder}/a.md`, 'synthetic')).status(403);

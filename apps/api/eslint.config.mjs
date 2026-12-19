@@ -444,6 +444,8 @@ const PATH_ACCESS_HOMES = [
   'drives/folders.ts',
   // The action catalog and the built-in roles list every action.
   'iam/actions.ts',
+  // The 403 wording table: it names an action to say what was refused, and decides nothing.
+  'iam/denial-message.ts',
   // Compares the action sets of two principals, no path (the grant ceiling).
   'iam/agent-grant-ceiling.ts',
   // The section rights of the root manifest stay on top of path access in v1 (decision AD21).

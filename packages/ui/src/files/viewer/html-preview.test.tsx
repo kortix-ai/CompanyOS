@@ -126,10 +126,10 @@ describe('HtmlPreview — host resolvePreviewUrl', () => {
 // session's volume and inlined: nothing asks the computer's preview server.
 describe('HtmlPreview — a Workspace Volume page with relative assets', () => {
   const PAGE = '<!DOCTYPE html><html><head><link rel="stylesheet" href="./style.css"></head><body><h1>Report</h1><p>Loading asset</p><script src="app.js"></script></body></html>';
-  const ASSETS: Record<string, { body: string; type: string }> = {
-    '/workspace/site/index.html': { body: PAGE, type: 'text/html' },
-    '/workspace/site/style.css': { body: 'h1 { color: green; }', type: 'text/css' },
-    '/workspace/site/app.js': { body: 'document.querySelector("p").textContent = "Asset loaded";', type: 'text/javascript' },
+  const ASSETS: Record<string, string> = {
+    '/workspace/site/index.html': PAGE,
+    '/workspace/site/style.css': 'h1 { color: green; }',
+    '/workspace/site/app.js': 'document.querySelector("p").textContent = "Asset loaded";',
   };
 
   async function open(box: 'stopped' | 'running') {
@@ -152,7 +152,8 @@ describe('HtmlPreview — a Workspace Volume page with relative assets', () => {
       fetched.push(url);
       if (url.endsWith('/workspace-volume')) return Response.json({ name: 'kws-s1', region: null, mount: '/workspace', box, writable: box !== 'running' });
       const file = ASSETS[new URL(url).searchParams.get('path') ?? ''];
-      if (url.includes('/workspace-volume/files/content') && file) return new Response(file.body, { headers: { 'content-type': file.type, etag: '"v1"' } });
+      // As the API's content route answers every file: application/octet-stream.
+      if (url.includes('/workspace-volume/files/content') && file) return new Response(file, { headers: { 'content-type': 'application/octet-stream', etag: '"v1"' } });
       return new Response(null, { status: 404 });
     };
     configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: responder });
@@ -192,13 +193,17 @@ describe('HtmlPreview — a Workspace Volume page with relative assets', () => {
       await win.happyDOM.abort();
     }
   }
-  const decoded = (url: string | null | undefined) => (url?.startsWith('data:') ? Buffer.from(url.split(';base64,')[1] ?? '', 'base64').toString() : null);
+  // A stylesheet applies only as text/css and a script runs as JavaScript, whatever type the volume answered.
+  const decoded = (url: string | null | undefined) => {
+    const match = url?.match(/^data:([^;,]*)[^,]*;base64,(.*)$/);
+    return match ? `${match[1]} ${Buffer.from(match[2], 'base64').toString()}` : null;
+  };
 
   test('a stopped computer: the page and both assets come from its volume, inlined into an opaque-origin frame', async () => {
     const { frame, framed, asked, fetched } = await open('stopped');
     expect(frame.sandbox).not.toContain('allow-same-origin');
-    expect(decoded(framed?.querySelector('link[rel=stylesheet]')?.getAttribute('href'))).toBe('h1 { color: green; }');
-    expect(decoded(framed?.querySelector('script')?.getAttribute('src'))).toBe(ASSETS['/workspace/site/app.js'].body);
+    expect(decoded(framed?.querySelector('link[rel=stylesheet]')?.getAttribute('href'))).toBe('text/css h1 { color: green; }');
+    expect(decoded(framed?.querySelector('script')?.getAttribute('src'))).toBe(`text/javascript ${ASSETS['/workspace/site/app.js']}`);
     expect(asked).toEqual([]);
     const reads = fetched.filter((url) => url.includes('/files/content')).map((url) => new URL(url).searchParams.get('path')).sort();
     expect(reads).toEqual(['/workspace/site/app.js', '/workspace/site/index.html', '/workspace/site/style.css']);
@@ -211,8 +216,8 @@ describe('HtmlPreview — a Workspace Volume page with relative assets', () => {
     expect(asked).toEqual([
       { projectId: 'p1', sessionId: 's1', port: 3211, path: '/open?path=/workspace/site/index.html', url: 'http://localhost:3211/open?path=/workspace/site/index.html' },
     ]);
-    // The SDK reaches the volume API (the lookup, and a read of the page while it was pending) and the
-    // preview config, never the computer's files.
-    expect(fetched.every((url) => url.includes('/workspaces/p1/sessions/s1/workspace-volume') || url.endsWith('/p/config'))).toBe(true);
+    // The SDK reaches only the volume lookup and the preview config: no file read, which would first commit the
+    // running computer's writes, and never the computer's files.
+    expect(fetched.every((url) => url.endsWith('/workspaces/p1/sessions/s1/workspace-volume') || url.endsWith('/p/config'))).toBe(true);
   });
 });

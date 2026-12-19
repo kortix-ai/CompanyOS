@@ -11,17 +11,21 @@ import {
   ShowContentRenderer,
   showDomain,
 } from '../../../files/renderers/show-content-renderer';
+import { getFileCategory } from '../../../files/viewer/preview-policy';
 import { binaryBlobKeys } from '../../../files/runtime/hooks/use-binary-blob';
 import { fileContentKeys } from '../../../files/runtime/hooks/use-file-content';
 import { sessionFilesKey } from '../../../files/runtime/session-file-source';
 import {
   ServicePreviewViewport,
+  useProxyUrl,
   useServicePreview,
+  useToolNavigation,
 } from './infrastructure';
 import { ToolActionBar } from './tool-action-bar';
 import { useTranslations } from '../../../i18n';
 import { cn } from '../../../lib/utils';
 import { isAppRouteUrl, parseLocalhostUrl } from '@kortix/sdk';
+import { enrichPreviewMetadata } from '../../../internal/lib/utils/session-context';
 import { useFilePreview } from '../../../internal/stores/file-preview-store';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { safeHttpUrl } from '@kortix/shared';
@@ -30,6 +34,8 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useRe
 
 import { CopyButton } from '../../../markdown/copy-button';
 import { STATUS_BORDER } from '../../../primitives/status';
+import { buildStaticFileLocalUrl } from '@kortix/sdk';
+import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
 import type { Icon as PhosphorIcon } from '@phosphor-icons/react';
 import {
   WarningIcon as AlertTriangle,
@@ -60,6 +66,13 @@ import { useCallback } from 'react';
 
 export { ShowCarousel, ShowContentRenderer, showDomain };
 
+/**
+ * A `show` item that points at an HTML file the static file server can serve.
+ * @deprecated The web `show` tool no longer uses it: it serves HTML from the sandbox's static server, which wakes a stopped computer. Kept for published consumers.
+ */
+export function isShowHtmlFile(type: string, path: string): boolean {
+  return !!path && getFileCategory(path) === 'html' && (type === 'file' || type === 'html');
+}
 export type { ShowCarouselItem };
 
 export const SHOW_BORDER_STYLES: Record<string, string> = {
@@ -154,6 +167,94 @@ export function showFileTypeIcon(
   const TypeIcon = SHOW_TYPE_FILE_ICONS[type];
   if (TypeIcon) return <TypeIcon className={cn(className, 'shrink-0')} />;
   return showTypeIcon(type, className);
+}
+
+/**
+ * Opens a `show` item in a tab; an HTML file opens on the static server.
+ * @deprecated The web `show` tool no longer uses it: it serves HTML from the sandbox's static server, which wakes a stopped computer. Kept for published consumers.
+ */
+export function useShowOpenInTab(props: {
+  type: string;
+  url: string;
+  path: string;
+  title: string;
+}) {
+  const { type, url, path, title } = props;
+  const { openPreview, embedded } = useFilePreview();
+  const { enabled, openTab, openExternal } = useToolNavigation();
+  const proxy = useProxyUrl(url);
+  const hasLocalhostUrl = !!parseLocalhostUrl(url) && !isAppRouteUrl(url);
+  const safeExternalUrl = safeHttpUrl(url);
+
+  // A page in a session drive mount (`/drives/bot/…`) is not under /workspace, which is
+  // all the static file server serves: it opens in the file preview, which reads it
+  // through the drive API (`HtmlPreview`).
+  const isHtmlFilePath = isShowHtmlFile(type, path) && !sessionDriveMountPath(path);
+  const htmlStaticUrl = isHtmlFilePath ? buildStaticFileLocalUrl(path) : '';
+  const htmlStaticProxy = useProxyUrl(htmlStaticUrl);
+
+  return useCallback(() => {
+    if (embedded && path) { openPreview(path); return; }
+    if (isHtmlFilePath && htmlStaticProxy) {
+      const fileName = path.split('/').pop() || path;
+      openTab({
+        id: `preview:${htmlStaticProxy.port}`,
+        title: title || fileName,
+        type: 'preview',
+        href: `/p/${htmlStaticProxy.port}`,
+        metadata: enrichPreviewMetadata({
+          url: htmlStaticProxy.proxyUrl,
+          port: htmlStaticProxy.port,
+          originalUrl: htmlStaticUrl,
+        }),
+      });
+      return;
+    }
+    if (hasLocalhostUrl && proxy) {
+      openTab({
+        id: `preview:${proxy.port}`,
+        title: title || `localhost:${proxy.port}`,
+        type: 'preview',
+        href: `/p/${proxy.port}`,
+        metadata: enrichPreviewMetadata({
+          url: proxy.proxyUrl,
+          port: proxy.port,
+          originalUrl: url,
+        }),
+      });
+      return;
+    }
+    if (safeExternalUrl) {
+      openExternal(safeExternalUrl);
+      return;
+    }
+    if (path && enabled) {
+      openPreview(path);
+    }
+  }, [
+    enabled,
+    embedded,
+    openPreview,
+    hasLocalhostUrl,
+    htmlStaticProxy,
+    htmlStaticUrl,
+    isHtmlFilePath,
+    openExternal,
+    openTab,
+    path,
+    proxy,
+    safeExternalUrl,
+    title,
+    url,
+  ]);
+}
+
+/**
+ * The static-server URL of a file.
+ * @deprecated The web `show` tool no longer uses it: it serves HTML from the sandbox's static server, which wakes a stopped computer. Kept for published consumers.
+ */
+export function buildHtmlStaticUrl(filePath: string): string {
+  return buildStaticFileLocalUrl(filePath);
 }
 
 export { ServicePreviewViewport, useServicePreview };

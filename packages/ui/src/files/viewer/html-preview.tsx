@@ -104,7 +104,7 @@ export function HtmlPreview(props: HtmlPreviewProps) {
   // A running computer's static server serves the page and its assets. Otherwise a volume or drive page never
   // mounts that server, even while the volume lookup is pending: it would wake the computer.
   if ((volume !== 'other' && volume !== 'running-volume') || sessionDriveMountPath(props.path)) {
-    return <HtmlBytesPreview key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
+    return <HtmlBytesPreview key={attempt} {...props} waiting={volume === 'pending'} onRetry={() => setAttempt((n) => n + 1)} />;
   }
   return <HtmlPreviewFrame key={attempt} {...props} onHostRetry={() => setAttempt((n) => n + 1)} />;
 }
@@ -195,11 +195,14 @@ function HtmlBytesPreview({
   className,
   reloadKey,
   pendingLabel = 'Starting preview server…',
+  waiting = false,
   onRetry,
-}: HtmlPreviewProps & { onRetry: () => void }) {
+}: HtmlPreviewProps & { onRetry: () => void; waiting?: boolean }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const { projectId, sessionId } = useSessionIds();
-  const { data, error, refetch } = useFileContent(path);
+  // Nothing is read while the volume lookup is pending: a running computer's page is served instead, and a
+  // volume read of it would first commit the computer's writes.
+  const { data, error, refetch } = useFileContent(waiting ? null : path);
   const html = data?.content ?? null;
   useEffect(() => {
     if (reloadKey !== undefined) void refetch();

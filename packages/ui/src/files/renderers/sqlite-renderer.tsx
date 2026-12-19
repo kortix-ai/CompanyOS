@@ -29,6 +29,7 @@ import { Input } from '../../primitives/input';
 import Loading from '../../primitives/loading';
 import { errorToast, successToast } from '../../primitives/toast';
 import { readRuntimeFileWithRetry } from '../../internal/files/runtime-file-read';
+import { volumeBlobVersion } from '../../internal/files/session-workspace-volume';
 import { cn } from '../../lib/utils';
 import {
   CalendarIcon as Calendar,
@@ -123,10 +124,7 @@ async function readDatabaseBytes(filePath: string, bytes: Blob | null | undefine
     if (!bytes.size) throw new Error('Empty database file');
     return { blob: bytes };
   }
-  const [{ readFileAsBlob }, { volumeBlobVersion }] = await Promise.all([
-    import('../../internal/files/runtime-files'),
-    import('../../internal/files/session-workspace-volume'),
-  ]);
+  const { readFileAsBlob } = await import('../../internal/files/runtime-files');
   const blob = await readRuntimeFileWithRetry(
     filePath,
     async () => {

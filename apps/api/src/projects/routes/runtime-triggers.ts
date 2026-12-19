@@ -3,6 +3,7 @@
  * runtime triggers, and the writes for the runtime ones.
  *
  *   GET    /v1/projects/:projectId/triggers/all                 kortix.yaml + runtime, each marked `origin`
+ *                                                               (`?origin=runtime`: runtime only, no kortix.yaml read)
  *   POST   /v1/projects/:projectId/triggers/runtime             create a runtime trigger (source + target)
  *   GET    /v1/projects/:projectId/triggers/scheduling-state    both pause switches and the caller's rights
  *   GET    /v1/projects/:projectId/triggers/runtime/:id         one runtime trigger, with `scheduling`
@@ -148,16 +149,21 @@ export function registerRuntimeTriggersRoutes(): void {
       tags: ['triggers'],
       summary: 'List the kortix.yaml and runtime triggers of a project',
       description:
-        'kortix.yaml triggers (`origin: declared`) and runtime triggers: loops and rows created through POST /triggers/runtime (`origin: runtime`). Each row has a `source` and a `target`. Rows the caller may not read are left out: declared and agent-target rows need project.trigger.read, session-target rows a session the caller can open.',
+        'kortix.yaml triggers (`origin: declared`) and runtime triggers: loops and rows created through POST /triggers/runtime (`origin: runtime`). Each row has a `source` and a `target`. Rows the caller may not read are left out: declared and agent-target rows need project.trigger.read, session-target rows a session the caller can open. `origin=runtime` lists the runtime rows only and reads no kortix.yaml: the response then has no `triggers_paused`, `account_automations_paused` or `errors` (GET /triggers has them).',
       ...auth,
-      request: { params: z.object({ workspaceId: z.string() }) },
+      request: {
+        params: z.object({ workspaceId: z.string() }),
+        query: z.object({
+          origin: z.enum(['runtime']).optional().openapi({ description: '`runtime`: only the runtime rows, without reading kortix.yaml.' }),
+        }),
+      },
       responses: {
         200: json(
           z.object({
             triggers: z.array(TriggerRowSchema),
-            triggers_paused: z.boolean(),
-            account_automations_paused: z.boolean(),
-            errors: z.array(z.any()),
+            triggers_paused: z.boolean().optional().openapi({ description: 'Absent with origin=runtime.' }),
+            account_automations_paused: z.boolean().optional().openapi({ description: 'Absent with origin=runtime.' }),
+            errors: z.array(z.any()).optional().openapi({ description: 'kortix.yaml errors. Absent with origin=runtime.' }),
           }),
           'Every trigger the caller can see',
         ),
@@ -168,21 +174,25 @@ export function registerRuntimeTriggersRoutes(): void {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      const declared = (await holds(c, loaded, PROJECT_ACTIONS.PROJECT_TRIGGER_READ))
+      const runtimeOnly = c.req.valid('query').origin === 'runtime';
+      const readsTriggers = await holds(c, loaded, PROJECT_ACTIONS.PROJECT_TRIGGER_READ);
+      const declared = readsTriggers && !runtimeOnly
         ? await loadTriggersForResponse(projectId, loaded.row, { userId: loaded.userId, bound: callerKortixSessionId(c) })
         : null;
-      const agentRows = declared ? await listRuntimeAgentTriggers(projectId) : [];
+      const agentRows = readsTriggers ? await listRuntimeAgentTriggers(projectId) : [];
       const loops =
         resolveFeatureFlag(loaded.row.metadata, 'reminders') && (await holds(c, loaded, PROJECT_ACTIONS.PROJECT_SESSION_READ))
           ? await listVisibleProjectReminders(c, loaded)
           : { rows: [], names: new Map<string, string | null>() };
+      const triggers = [
+        ...(declared?.triggers ?? []).map((trigger) => serializeDeclaredTrigger(projectId, trigger)),
+        ...agentRows.map((row) => serializeRuntimeTrigger(row)),
+        ...loops.rows.map((row) => serializeRuntimeTrigger(row, loops.names.get(row.sessionId as string))),
+      ];
+      if (runtimeOnly) return c.json({ triggers }, 200);
       return c.json(
         {
-          triggers: [
-            ...(declared?.triggers ?? []).map((trigger) => serializeDeclaredTrigger(projectId, trigger)),
-            ...agentRows.map((row) => serializeRuntimeTrigger(row)),
-            ...loops.rows.map((row) => serializeRuntimeTrigger(row, loops.names.get(row.sessionId as string))),
-          ],
+          triggers,
           triggers_paused: declared?.triggers_paused ?? false,
           account_automations_paused: declared?.account_automations_paused ?? false,
           errors: declared?.errors ?? [],

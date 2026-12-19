@@ -18,6 +18,7 @@ const AUDIT_HTTP_ROUTE_KEYS = [
   "POST|internal|gateway|claude-credentials",
   "POST|internal|gateway|claude-forbidden",
   "POST|internal|gateway|claude-refused",
+  "POST|internal|gateway|codex-model-refused",
   "POST|internal|gateway|idempotency|get",
   "POST|internal|gateway|idempotency|put",
   "POST|internal|gateway|models",

@@ -206,6 +206,7 @@ export function AccountHubContent({
   // onto the page it floats over. See `account-hub-location.tsx`.
   const accountId = useAccountPanelId();
   const searchParams = useHubSearchParams();
+  const router = useUiRouter();
   const queryClient = useQueryClient();
   const { user, isLoading: authLoading } = useAuth();
 

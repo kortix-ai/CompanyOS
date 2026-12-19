@@ -160,6 +160,24 @@ describe('session-log sync performance', () => {
     await new Promise((r) => setTimeout(r, 15));
     expect(useSyncStore.getState().sessionLogs[SESSION]).toBeDefined();
     sync1.dispose();
+    // The store keeps the last few released logs (a hidden view can show again) ...
+    expect(useSyncStore.getState().sessionLogs[SESSION]).toBeDefined();
+    // ... until newer releases push this one out.
+    for (const other of ['kses_perf_a', 'kses_perf_b', 'kses_perf_c']) {
+      startSessionLogSync({
+        projectId: PROJECT,
+        sessionId: other,
+        loader: () => new Promise(() => {}),
+        store: useSyncStore.getState,
+        copies: null,
+        joinStream: () => ({ close: () => {} }),
+        schedule: () => () => {},
+        onTabVisible: () => () => {},
+        boxReady: () => false,
+        onRead: () => {},
+        setMissing: () => {},
+      }).dispose();
+    }
     expect(useSyncStore.getState().sessionLogs[SESSION]).toBeUndefined();
 
     // Second mount: even while loader & async IDB have not resolved, the hot cache restores synchronously!

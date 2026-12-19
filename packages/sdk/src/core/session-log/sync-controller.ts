@@ -13,6 +13,14 @@ interface LogSyncStore {
 // Readers share a store entry; only its last reader may discard the transcript.
 const readers = new WeakMap<() => LogSyncStore, Map<string, { count: number; coveredThrough: Map<string, number>; firstSeen: Map<string, number>; pageRevision: number; appliedPageRevision: number }>>();
 
+// The logs whose last reader left most recently, oldest first. A host can keep a left
+// session's view mounted but hidden (apps/web keeps its last three): its effects stop, so
+// its reader leaves, and dropping the log then would make the next show re-apply a page
+// as new objects and re-render the whole transcript. The store keeps these few logs
+// until newer ones push them out; a returning reader takes its log back off the list.
+const RETAINED_RELEASED_LOGS = 3;
+const released = new WeakMap<() => LogSyncStore, string[]>();
+
 // Hot in-memory LRU cache of stored pages scoped to the active SavedCopyStore
 // instance (automatically drops on sign-out / user change). Lets switching back
 // to a recently visited session paint synchronously on frame 0 without waiting
@@ -80,6 +88,7 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
       owners.set(sessionId, ownership);
     }
     ownership.count += 1;
+    released.set(store, (released.get(store) ?? []).filter((id) => id !== sessionId));
     const controller = new AbortController();
     let stream: { close: () => void } | null = null;
     let stopped = false;
@@ -451,7 +460,9 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
       ownership.count -= 1;
       if (ownership.count === 0) {
         owners.delete(sessionId);
-        store().dropSessionLog(sessionId);
+        const kept = [...(released.get(store) ?? []), sessionId];
+        released.set(store, kept.slice(-RETAINED_RELEASED_LOGS));
+        for (const id of kept.slice(0, -RETAINED_RELEASED_LOGS)) store().dropSessionLog(id);
       }
     };
     return { readLive, dispose };

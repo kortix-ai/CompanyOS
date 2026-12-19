@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { setRuntimeCapabilities } from '../browser/stores/sandbox-connection-store';
+import { useSyncStore } from '../browser/stores/sync-store';
 import { configureKortix } from '../core/http/config';
 import { setCurrentRuntime } from '../core/session/current-runtime';
 import { sessionStartKey, type SessionStartResult } from '../core/rest/projects-client';
@@ -96,6 +97,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => renderer?.unmount());
   renderer = null;
+  // The store keeps a left session's log for a returning reader: each test starts without one.
+  useSyncStore.getState().reset();
   queryClient.clear();
   setRuntimeCapabilities(null);
 });

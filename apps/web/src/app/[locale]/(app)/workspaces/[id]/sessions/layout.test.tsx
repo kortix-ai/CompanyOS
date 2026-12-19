@@ -3,7 +3,7 @@ import { Window } from 'happy-dom';
 import { sessionStartKey, type SessionStartResult } from '@kortix/sdk';
 import { useActiveSandboxProxyContext, useSession } from '@kortix/sdk/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, useEffect, useState } from 'react';
+import { act, memo, useEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 /**
@@ -25,6 +25,12 @@ mock.module('next/navigation', () => ({ useParams: () => params }));
 
 const mounts: string[] = [];
 const running = new Set<string>();
+/** Each render of a view's session-id reader: its view's session, and the session id it reads. */
+const renders: string[] = [];
+const IdsProbe = memo(function IdsProbe({ sessionId }: { sessionId: string }) {
+  renders.push(`${sessionId}:${useSessionIds().sessionId}`);
+  return null;
+});
 function ProbeView({ projectId, sessionId }: { projectId: string; sessionId: string }) {
   useState(() => mounts.push(sessionId));
   useSession(projectId, sessionId, { chatEngine: false, replayStartStash: false });
@@ -34,10 +40,16 @@ function ProbeView({ projectId, sessionId }: { projectId: string; sessionId: str
       running.delete(sessionId);
     };
   }, [sessionId]);
-  return <p data-session={sessionId}>{sessionId}</p>;
+  return (
+    <p data-session={sessionId}>
+      {sessionId}
+      <IdsProbe sessionId={sessionId} />
+    </p>
+  );
 }
 mock.module('./[sessionId]/project-session-view', () => ({ ProjectSessionRoute: ProbeView }));
 
+const { SessionIdsProvider, useSessionIds } = await import('@kortix/ui');
 const { default: SessionsLayout } = await import('./layout');
 // The session list's boundary paints the project mark, which reads the signed-in user.
 const { AuthProvider } = await import('@/features/providers/auth-provider');
@@ -84,9 +96,12 @@ function open(sessionId?: string) {
     root.render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <SessionsLayout>
-            <SessionLoading />
-          </SessionsLayout>
+          {/* The app's provider: the route's ids (KortixUiProvider). */}
+          <SessionIdsProvider projectId="workspace-1" sessionId={sessionId}>
+            <SessionsLayout>
+              <SessionLoading />
+            </SessionsLayout>
+          </SessionIdsProvider>
           <RuntimeProbe />
         </AuthProvider>
       </QueryClientProvider>,
@@ -109,6 +124,7 @@ function reset() {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   for (const id of ['A', 'B', 'C', 'D']) queryClient.setQueryData(sessionStartKey('workspace-1', id), readyOn(id));
   mounts.length = 0;
+  renders.length = 0;
   running.clear();
 }
 reset();
@@ -130,6 +146,20 @@ test('a switch back to one of the last three opened sessions mounts no new view'
   expect(mounts).toEqual(['A', 'B', 'C']);
   // DOM order is the order of first open: showing a view never moves it.
   expect(views()).toEqual(['A (hidden)', 'B', 'C (hidden)']);
+});
+
+test('a switch back renders the shown view reader no more, and each reads its own view ids (KRTX-5862)', () => {
+  open('A');
+  open('B');
+  renders.length = 0;
+  open('A');
+  // The shown view is not rendered again for the navigation: its reveal is a visibility change.
+  expect(renders.filter((r) => r.startsWith('A:'))).toEqual([]);
+  // A view renders with its own ids, never the route's (React renders a newly hidden view once, idle).
+  expect(renders).toEqual(['B:B']);
+  renders.length = 0;
+  open('B');
+  expect(renders).toEqual(['A:A']);
 });
 
 test('only the visible view runs its effects', () => {

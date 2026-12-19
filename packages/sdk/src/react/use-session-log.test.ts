@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } fr
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createElement, useState, type ReactNode } from 'react';
+import { Activity, createElement, memo, useState, type ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { LoadSessionLogPage, SessionLogPage, SessionLogPageQuery } from '../core/session-log/source';
@@ -481,9 +481,10 @@ describe('useSessionLogSync: negotiation, the first page and the stream', () => 
       act(() => renderer?.unmount());
       renderer = null;
       expect(signal?.aborted).toBe(true);
+      const held = useSyncStore.getState().sessionLogs[SESSION];
       await act(async () => pending.resolve(page()));
       await flush();
-      expect(useSyncStore.getState().sessionLogs[SESSION]).toBeUndefined();
+      expect(useSyncStore.getState().sessionLogs[SESSION]).toBe(held);
     }
   });
 
@@ -634,10 +635,11 @@ describe('useSessionLogSync: negotiation, the first page and the stream', () => 
     act(() => renderer?.unmount());
     renderer = null;
     const disposed = reads;
+    const held = useSyncStore.getState().sessionLogs[SESSION];
     expect(timers.every((timer) => timer.cancelled)).toBe(true);
     await runTimers();
     expect(reads).toBe(disposed);
-    expect(useSyncStore.getState().sessionLogs[SESSION]).toBeUndefined();
+    expect(useSyncStore.getState().sessionLogs[SESSION]).toBe(held);
   });
 
   test('a staggered second reader bridges shared history before the first reader leaves', async () => {
@@ -1011,11 +1013,12 @@ describe('useSessionLogSync: negotiation, the first page and the stream', () => 
       act(() => switchSession('kses_other'));
       await flush();
       const before = [reads, liveReads];
+      const held = useSyncStore.getState().sessionLogs[SESSION];
       await act(async () => pending.resolve(page()));
       await flush();
       await runTimers();
       expect([reads, liveReads]).toEqual(before);
-      expect(useSyncStore.getState().sessionLogs[SESSION]).toBeUndefined();
+      expect(useSyncStore.getState().sessionLogs[SESSION]).toBe(held);
       expect(useSyncStore.getState().sessionLogs.kses_other).toBeDefined();
       expect(timers.filter((t) => !t.cancelled)).toHaveLength(0);
     });
@@ -1129,7 +1132,42 @@ describe('useSessionLogSync: negotiation, the first page and the stream', () => 
     expect(timers[0]!.cancelled).toBe(true);
   });
 
-  test('v2 on a fromV1 thread: the page goes in the store, the stream switches to schema v2, and unmount drops both', async () => {
+  test('KRTX-5862: a kept view shown again re-renders nothing for its unchanged log', async () => {
+    // A host keeps a left session's view mounted in a hidden <Activity>: its effects stop, so
+    // its log reader leaves. Shown again, the reader starts over and reads the page again.
+    const reads: number[] = [];
+    const loader: LoadSessionLogPage = async () => (reads.push(reads.length), page());
+    const shown: unknown[] = [];
+    const Transcript = memo(function Transcript({ thread }: { thread: unknown }) {
+      shown.push(thread);
+      return null;
+    });
+    function View() {
+      useSessionLogSync(PROJECT, SESSION, { enabled: true, loader, joinStream, schedule });
+      const thread = useSessionLogThread({ projectId: PROJECT, sessionId: SESSION }, undefined, { throttleMs: 100 });
+      return createElement(Transcript, { thread });
+    }
+    let setVisible: (visible: boolean) => void = () => {};
+    render(() => {
+      const [visible, set] = useState(true);
+      setVisible = set;
+      return createElement(Activity, { mode: visible ? 'visible' : 'hidden', children: createElement(View) });
+    });
+    await flush();
+    const thread = shown.at(-1);
+    expect(thread).toBeTruthy();
+    const renders = shown.length;
+    act(() => setVisible(false));
+    await flush();
+    act(() => setVisible(true));
+    await flush();
+    await runTimers();
+    // The page was read again, and the transcript drew nothing new: the same thread object.
+    expect(reads).toEqual([0, 1]);
+    expect(shown.slice(renders)).toEqual([]);
+  });
+
+  test('v2 on a fromV1 thread: the page goes in the store, the stream switches to schema v2, and unmount closes the stream and keeps the log', async () => {
     const calls: unknown[][] = [];
     const state = mount({ loader: async (...args) => { calls.push(args.slice(0, 3)); return v1Page(); } });
     await flush();
@@ -1142,7 +1180,8 @@ describe('useSessionLogSync: negotiation, the first page and the stream', () => 
     expect(joined[0]!.options.runtime).toBe(true);
     act(() => renderer?.unmount());
     renderer = null;
-    expect(useSyncStore.getState().sessionLogs[SESSION]).toBeUndefined();
+    // Kept for a returning reader (`RETAINED_RELEASED_LOGS`).
+    expect(useSyncStore.getState().sessionLogs[SESSION]!.session.session_id).toBe(log.session_id);
     expect(joined[0]!.closed).toBe(true);
   });
 

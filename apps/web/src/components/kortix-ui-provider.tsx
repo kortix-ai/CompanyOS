@@ -10,6 +10,7 @@ import {
   type UiHostConfig,
   type UiLinkProps,
   type UiNavigation,
+  type UiRouter,
   type UiStringsInput,
   type UiViewer,
 } from '@kortix/ui';
@@ -19,7 +20,16 @@ import * as Sentry from '@sentry/nextjs';
 import NextImage from 'next/image';
 import NextLink from 'next/link';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { forwardRef, useMemo, useSyncExternalStore, type ComponentProps, type ComponentType, type ReactNode } from 'react';
+import {
+  createContext,
+  forwardRef,
+  useContext,
+  useMemo,
+  useSyncExternalStore,
+  type ComponentProps,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 
 import { WallpaperBackground } from '@/components/ui/wallpaper-background';
 import { useBranding } from '@kortix/ui/internal/branding/branding-provider';
@@ -83,9 +93,19 @@ const HostLink = forwardRef<HTMLAnchorElement, Omit<UiLinkProps, 'ref'>>(functio
   return <NextLink ref={ref} {...props} />;
 });
 
+// next/navigation's useRouter() also reads its caller's segment context, so every caller
+// re-renders on every navigation, a hidden kept session view included. The app has one
+// router: KortixUiProvider reads it once and the UI's callers read it from here.
+const HostRouter = createContext<UiRouter | null>(null);
+function useHostRouter(): UiRouter {
+  const router = useContext(HostRouter);
+  if (!router) throw new Error('useHostRouter needs KortixUiProvider');
+  return router;
+}
+
 // Next.js observes history.pushState/replaceState: tab and query-param URL writes stay shallow.
 const navigation: UiNavigation = {
-  useRouter,
+  useRouter: useHostRouter,
   usePathname,
   useSearchParams,
   useParams,
@@ -200,21 +220,24 @@ export function KortixUiProvider({ children }: { children: ReactNode }) {
     }),
     [],
   );
+  const router = useRouter();
   return (
-    <UiProvider
-      strings={strings}
-      link={HostLink}
-      image={NextImage}
-      useBrand={useBranding}
-      navigation={navigation}
-      i18n={i18n}
-      useViewerId={useViewerId}
-      useViewer={useViewer}
-      updateViewerMetadata={updateProfileMetadata}
-      config={config}
-      components={components}
-    >
-      <RouteSessionIds>{children}</RouteSessionIds>
-    </UiProvider>
+    <HostRouter.Provider value={router}>
+      <UiProvider
+        strings={strings}
+        link={HostLink}
+        image={NextImage}
+        useBrand={useBranding}
+        navigation={navigation}
+        i18n={i18n}
+        useViewerId={useViewerId}
+        useViewer={useViewer}
+        updateViewerMetadata={updateProfileMetadata}
+        config={config}
+        components={components}
+      >
+        <RouteSessionIds>{children}</RouteSessionIds>
+      </UiProvider>
+    </HostRouter.Provider>
   );
 }

@@ -1,13 +1,14 @@
 'use client';
 
 import { createImageCache, isRuntimeStartingError, isSessionAttachmentRef } from '@kortix/sdk';
-import { binaryBlobKeys, useRuntimeStore } from '@kortix/sdk/react';
+import { binaryBlobKeys } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useCurrentAccountStore } from '../../../internal/stores/current-account-store';
 import type { FileOwner } from '../../../internal/stores/file-preview-store';
 import { NO_OWNER, sessionBlobKey, useSessionFileSource } from '../session-file-source';
 import { useBinaryBlob } from './use-binary-blob';
+import { useFilesScope } from './use-files-scope';
 
 /**
  * The page's shared images (R38). Two stores, one per key:
@@ -145,7 +146,7 @@ export function useSharedImage(
 ): SharedImage {
   const revalidate = !!options?.revalidate;
   const owner = options?.owner;
-  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const serverUrl = useFilesScope();
   const read = useCallback(() => (sha256 ? byDigest.get({ sha256 })?.value : undefined), [sha256]);
   const pinned = useSyncExternalStore(byDigest.subscribe, read, read);
   const wanted = path && (!pinned || revalidate) ? path : null;

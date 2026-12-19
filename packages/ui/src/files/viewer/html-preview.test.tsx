@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { configureKortix, platformConfig } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { HTML_PREVIEW_IFRAME_CLASS, HtmlPreview } from './html-preview';
@@ -34,7 +36,7 @@ describe('HtmlPreview — waiting state', () => {
   // waiting state — the one branch of this component a harness with no DOM can
   // reach, and the one both surfaces show first.
   const pending = renderToStaticMarkup(
-    <HtmlPreview path="/workspace/index.html" fileName="index.html" />,
+    <QueryClientProvider client={new QueryClient()}><HtmlPreview path="/workspace/index.html" fileName="index.html" /></QueryClientProvider>,
   );
 
   test('the spinner keeps its original size and dimming', () => {
@@ -69,10 +71,14 @@ describe('HtmlPreview — host resolvePreviewUrl', () => {
     const asked: unknown[] = [];
     const fetched: string[] = [];
     const realFetch = globalThis.fetch;
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const previous = platformConfig();
+    const responder = async (input: RequestInfo | URL) => {
       fetched.push(String(input));
-      return new Response(null, { status: 404 });
-    }) as typeof fetch;
+      return Response.json({ error: 'no volume', code: 'no_workspace_volume' }, { status: 404 });
+    };
+    configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: responder });
+    globalThis.fetch = Object.assign(responder, { preconnect: realFetch.preconnect });
+    const client = new QueryClient();
     let root!: ReturnType<typeof create>;
     try {
       await act(async () => {
@@ -83,12 +89,15 @@ describe('HtmlPreview — host resolvePreviewUrl', () => {
               return 'https://host.example/frame?scoped=1';
             }}
           >
-            <SessionIdsProvider projectId="p1" sessionId="s1">
-              <HtmlPreview path="/workspace/site/page one.html" fileName="page one.html" />
-            </SessionIdsProvider>
+            <QueryClientProvider client={client}>
+              <SessionIdsProvider projectId="p1" sessionId="s1">
+                <HtmlPreview path="/workspace/site/page one.html" fileName="page one.html" />
+              </SessionIdsProvider>
+            </QueryClientProvider>
           </UiProvider>,
         );
       });
+      for (let i = 0; i < 10 && !root.root.findAllByType('iframe').length; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
       expect(asked).toEqual([
         {
           projectId: 'p1',
@@ -99,9 +108,11 @@ describe('HtmlPreview — host resolvePreviewUrl', () => {
         },
       ]);
       expect(root.root.findByType('iframe').props.src).toBe('https://host.example/frame?scoped=1');
-      expect(fetched).toEqual([]);
+      expect(fetched.some((url) => url.endsWith('/workspace-volume'))).toBe(true);
+      expect(fetched.every((url) => url.endsWith('/workspace-volume') || url.endsWith('/p/config'))).toBe(true);
     } finally {
       await act(async () => root?.unmount());
+      configureKortix(previous);
       globalThis.fetch = realFetch;
     }
   });

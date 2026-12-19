@@ -499,6 +499,10 @@ export interface VolumeInfo {
   head_stamp?: string | null;
   /** The volume's history setting; null is storage's default policy. Absent from a storage version without the setting. */
   retention?: VolumeRetention | null;
+  /** A block volume's sync mode: `drive` (live sync, keep-both) or `git` (a mount is one writer's working copy). */
+  sync_mode?: string;
+  /** Boxes that mount the volume and run now. A stopped box does not count. */
+  live_mounts?: number;
 }
 
 /**
@@ -1390,6 +1394,10 @@ export interface VolumeMount {
   mountPath: string;
   /** Platinum's mount state: `mounted`/`pulling`/`pending`/`unmounting`/`unflushed` on a live guest, `parked` on a stopped one. */
   state: string;
+  /** The mount holds writes not yet committed to the volume (`unflushed`, or `dirty_bytes` above 0). */
+  unsaved: boolean;
+  /** The mount's newest commit (a `side` commit the merge job lands on the head), null before its first. */
+  lastCommitId: string | null;
 }
 
 /** Every mount of the volume that has not ended, on any sandbox (`GET /v1/volumes/:v/mounts`). */
@@ -1399,6 +1407,8 @@ export async function listVolumeMounts(volume: DriveVolume): Promise<VolumeMount
     sandboxId: String(m.sandbox_id ?? ''),
     mountPath: String(m.mount_path ?? ''),
     state: String(m.state ?? ''),
+    unsaved: m.unflushed === true || Number(m.dirty_bytes ?? 0) > 0,
+    lastCommitId: typeof m.last_commit_id === 'string' ? m.last_commit_id : null,
   }));
 }
 

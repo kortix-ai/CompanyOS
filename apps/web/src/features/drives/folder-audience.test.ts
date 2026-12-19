@@ -177,9 +177,9 @@ describe('whom a path is shared with', () => {
     expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: false, config: false, path: '/Sales' })).toEqual(['member', 'group']);
   });
 
-  test('path_access on: /Project follows repository access, so no person or team; agents while shared_drives is on', () => {
-    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: true, config: false, path: '/Project/docs' })).toEqual(['agent']);
-    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: false, config: false, path: '/Project' })).toEqual([]);
+  test('path_access on: /Project is a Files folder like any other (AD98): people and teams, plus agents while shared_drives is on', () => {
+    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: true, config: false, path: '/Project/Apps/storefront' })).toEqual(['member', 'group', 'agent']);
+    expect(sharePrincipalKinds({ pathAccess: true, sharedDrives: false, config: false, path: '/Project' })).toEqual(['member', 'group']);
   });
 });
 

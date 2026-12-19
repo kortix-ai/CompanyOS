@@ -8,7 +8,7 @@ import { emitJson, fail, takeFlagBool, takeFlagValue } from '../command-helpers.
 import { resolveLocalManifest } from '../manifest.ts';
 import { terminalSafe } from '../token-denial.ts';
 import { loadManifestApps, type ContextOptions } from './apps-deploy.ts';
-import { copyProjectFolderApp, linkedFolderNote, projectFolderMountFor, sourceFolder, type ProjectFolderMount, type SourceFolder } from './apps-source.ts';
+import { copyProjectFolderApp, linkedFolderNote, projectFolderMountFor, projectFolderPart, sourceFolder, type ProjectFolderMount, type SourceFolder } from './apps-source.ts';
 
 /** A slug names one folder: no separator and no dot segment. */
 function isAppSlug(value: string): boolean {
@@ -29,8 +29,8 @@ interface Located extends SourceFolder {
   readOnly: boolean;
   /** For `drive`: the workspace whose project folder holds the source. */
   projectId?: string;
-  /** For `drive`: the project folder mount. */
-  mount?: ProjectFolderMount;
+  /** For `drive`: every mount of the project folder in this box. */
+  folder?: ProjectFolderMount;
 }
 
 /** The folder of one App (or, with no slug, of every App): the manifest block's `path` (default `apps/<slug>`) mapped by the rule in apps-source.ts. */
@@ -46,13 +46,16 @@ async function locate(slug: string | undefined, options: ContextOptions, command
   const folder = await projectFolderMountFor(options, command);
   if (folder === undefined) return 1;
   // With no slug: the folder of every App. The import puts each `apps/<slug>/` in `/Project/Apps`.
+  const apps = `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_APPS_DIR}`;
   const source: SourceFolder = slug !== undefined
     ? sourceFolder(root, loadManifestApps(root)?.blocks[slug]?.path ?? `apps/${slug}`, folder)
     : folder
-      ? { path: join(folder.mountPath, PROJECT_FOLDER_APPS_DIR), location: 'drive', drivePath: `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_APPS_DIR}` }
+      ? appsFolder(projectFolderPart(folder, apps), apps)
       : { path: resolve(root, 'apps'), location: 'checkout' };
-  return { ...source, readOnly: source.location === 'drive' && Boolean(folder?.readOnly), projectId: folder?.projectId, mount: folder ?? undefined };
+  return { ...source, readOnly: source.location === 'drive' && Boolean(source.mount?.readOnly), projectId: folder?.projectId, folder: folder ?? undefined };
 }
+
+const appsFolder = (mount: NonNullable<SourceFolder['mount']>, drivePath: string): SourceFolder => ({ path: join(mount.mountPath, drivePath.slice(mount.subdir.length)), location: 'drive', drivePath, mount });
 
 const configNote = (path: string) => `note: ${terminalSafe(path)} is config: it stays in the checkout and on the config volume, never in the project folder\n`;
 
@@ -223,18 +226,19 @@ export async function stageCommand(rest: string[], options: ContextOptions, json
     const from = realpathSync(source.path);
     if (inside(from, path) || inside(path, from)) return refuse(`The stage folder ${path} and the source folder ${from} overlap. Pass another --to.`);
     // Every session of the workspace can change the project folder, also while stage writes the copy.
-    const mount = source.mount!.mountPath;
+    // Each mount of it in this box (the project folder, a folder of it on its own: AD98) shows those shared files.
     const named = resolve(to ?? path);
-    if ([named, path].some((folder) => inside(mount, folder) || inside(realpathSync(mount), folder))) {
+    const hit = source.folder!.parts.map((part) => part.mountPath).find((root) => [named, path].some((folder) => inside(root, folder) || inside(realpathSync(root), folder)));
+    if (hit) {
       const shown = named === path ? path : `${named} (${path})`;
-      return refuse(`The stage folder ${shown} is inside the project folder ${mount}, which every session of the workspace shares and can change. Pass --to a folder outside it.`);
+      return refuse(`The stage folder ${shown} is inside the project folder ${hit}, which every session of the workspace shares and can change. Pass --to a folder outside it.`);
     }
     const tree = trackedWorkTree(path);
     if (tree) return refuse(`The stage folder ${path} is inside the git work tree ${tree}, and git does not ignore it: a commit there would take the copy. Pass --to a folder outside every git work tree, or one git ignores.`);
     const refused = claimStageFolder(path, { project_id: source.projectId!, slug });
     if (refused) return refuse(refused);
     // Through a link, stage copies the folder the link leads to.
-    const linked = linkedFolderNote(source, source.mount!);
+    const linked = linkedFolderNote(source);
     if (linked) process.stderr.write(linked);
     // The project folder is shared: the copy checks again what it reads (apps-source.ts).
     const links = copyProjectFolderApp(source.mount!, source.drivePath!, source.real!, path, notStaged);

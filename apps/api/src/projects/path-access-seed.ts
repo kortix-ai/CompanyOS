@@ -52,7 +52,7 @@
  * account's owners and admins, and its creator, reach its config until
  * someone shares it. A workspace switched on later keeps its people's access.
  */
-import { isMyKortixAgentName } from '@kortix/shared';
+import { PROJECT_FOLDER_DIR, isMyKortixAgentName } from '@kortix/shared';
 import { toLegacyAction } from '@kortix/shared/workspace-actions';
 import { eq } from 'drizzle-orm';
 import type { AgentGrant } from '@kortix/db';
@@ -333,7 +333,8 @@ export async function seedListAccess(project: ProjectRow, opts: { apply?: boolea
   const { listVolumeFiles } = await import('../drives/volumes');
   const drive = await findProjectDrive(project.projectId);
   const entries = drive ? await readDriveVolume(drive, (volume) => listVolumeFiles(volume, '/', false), () => []) : [];
-  const tops = entries.filter((e) => e.type === 'dir' && generalListFolder(e.path)).map((e) => e.path);
+  // `/Project` takes a row a manager sets (AD98), never a seeded one: who reads it stays what their project rights give.
+  const tops = entries.filter((e) => e.type === 'dir' && generalListFolder(e.path) && e.path !== PROJECT_FOLDER_DIR).map((e) => e.path);
   const held = new Set((drive ? await listFolderListRows(drive) : []).map((r) => r.path));
   const filesAdd = tops.filter((path) => !held.has(path));
   const result: ListAccessSeedResult = { config: 'off', filesAdded: filesAdd.length, filesKept: tops.length - filesAdd.length, applied: apply };

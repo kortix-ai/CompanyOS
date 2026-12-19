@@ -105,8 +105,8 @@ function tree(client: QueryClient, sessionId: string | null, children: React.Rea
   );
 }
 
-function mountStatic(client: QueryClient, sessionId: string | null): string {
-  const html = renderToStaticMarkup(tree(client, sessionId, <SubscriptionSwitcher providerId="claude-agent" />));
+function mountStatic(client: QueryClient, sessionId: string | null, providerId: 'claude-agent' | 'codex' = 'claude-agent'): string {
+  const html = renderToStaticMarkup(tree(client, sessionId, <SubscriptionSwitcher providerId={providerId} />));
   client.clear();
   return html;
 }
@@ -257,6 +257,20 @@ describe('SubscriptionSwitcher', () => {
     });
     const html = mountStatic(client, 's');
     expect(html).toContain('Refused by Anthropic');
+    expect(html).not.toContain('Weekly · 18%');
+    expect(html).toContain('Weekly · 25%');
+  });
+
+  test('a ChatGPT login OpenAI refused a model on reads Refused by OpenAI instead of its stale usage', () => {
+    const refused = { status: 'invalid', message: "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.", checked_at: '2026-12-19T14:00:00Z' };
+    const { client } = harness({
+      logins: [
+        { ...withWeekly('login-a', 18), provider_id: 'codex', verification: refused },
+        { ...withWeekly('login-b', 25), provider_id: 'codex' },
+      ],
+    });
+    const html = mountStatic(client, 's', 'codex');
+    expect(html).toContain('Refused by OpenAI');
     expect(html).not.toContain('Weekly · 18%');
     expect(html).toContain('Weekly · 25%');
   });

@@ -14,6 +14,7 @@ const LEVELS = ['use', 'read', 'write', 'manage'] as const;
 interface GrantRequest {
   request_id: string;
   ask_id: string | null;
+  review_url: string | null;
   requester_type: 'agent' | 'user';
   agent_name: string | null;
   resource_type: string;
@@ -47,6 +48,7 @@ export async function accessAsk(client: ApiClient, base: string, positional: str
   }
   process.stdout.write(`${status.ok(`Asked: ${request.title}`)}\n`);
   process.stdout.write(`  ${C.dim}request ${request.request_id}. A person who may grant it decides; you hear the decision in this session.${C.reset}\n`);
+  if (request.review_url) process.stdout.write(`  ${C.dim}Review link for the person who decides: ${request.review_url}${C.reset}\n`);
   return 0;
 }
 

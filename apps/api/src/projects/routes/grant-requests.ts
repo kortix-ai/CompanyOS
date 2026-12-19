@@ -39,7 +39,7 @@ import {
   type GrantRequester,
   type GrantResourceType,
 } from '../lib/grant-requests';
-import { surfaceSessionIdOf } from '../lib/session-asks';
+import { askReviewUrl, surfaceSessionIdOf } from '../lib/session-asks';
 
 const CreateBody = z.object({
   resource_type: z.enum(GRANT_RESOURCE_TYPES),
@@ -51,6 +51,8 @@ const CreateBody = z.object({
 const RequestView = z.object({
   request_id: z.string(),
   ask_id: z.string().nullable(),
+  /** The ask's Review link to pass to whoever decides; null for a request no session carries. */
+  review_url: z.string().nullable(),
   requester_type: z.enum(['agent', 'user']),
   agent_name: z.string().nullable(),
   requester_user_id: z.string().nullable(),
@@ -69,6 +71,7 @@ export function serializeGrantRequest(row: GrantRequestRow) {
   return {
     request_id: row.id,
     ask_id: row.sessionId ? `grant:${row.id}` : null,
+    review_url: row.sessionId ? askReviewUrl(row.projectId, `grant:${row.id}`) : null,
     requester_type: row.requesterType as 'agent' | 'user',
     agent_name: row.agentName,
     requester_user_id: row.requesterUserId,

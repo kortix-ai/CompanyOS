@@ -60,6 +60,8 @@ import {
 
 const TOKEN = 'pi-test-token'
 const MODEL_ID = 'test-model'
+/** A parked ask's Review link, as apps/api answers its relay. */
+const REVIEW_URL = 'https://kortix.test/workspaces/proj-1/review?id=question%3Arow-1'
 
 type ToolCall = { tool: string; args: Record<string, unknown> }
 /**
@@ -955,8 +957,8 @@ describe('pi harness', () => {
         { tool: 'question', args: { questions: [{ question: 'Which way?', header: 'Pick', options: [{ label: 'A', description: 'a' }] }] } },
         { text: 'went on' },
       ],
-      // apps/api says nobody watches this session: park at once.
-      hooks: { onQuestionAsked: async (_request, ask) => (relayed.push(ask), { liveWaitMs: 0 }) },
+      // apps/api says nobody watches this session: park at once. It names the ask's Review link.
+      hooks: { onQuestionAsked: async (_request, ask) => (relayed.push(ask), { liveWaitMs: 0, reviewUrl: REVIEW_URL }) },
     })
     const runtime = r.service.runtime()!
     expect((await prompt(r, runtime.rootId, { parts: [{ type: 'text', text: 'first' }] })).status).toBe(204)
@@ -964,7 +966,26 @@ describe('pi harness', () => {
     expect(relayed).toEqual([{ parkable: true }])
     const page = (await r.bearer(`/kortix/runtime/messages/${runtime.rootId}`).then((res) => res.json())) as { messages: Array<{ parts: Array<Record<string, any>> }> }
     const tool = page.messages.flatMap((m) => m.parts).find((p) => p.type === 'tool' && p.tool === 'question')!
-    expect(tool.state.output).toBe(PARKED_QUESTION_RESULT)
+    // The agent reads the link it can pass to the person who decides, or to the session that started it.
+    expect(tool.state.output).toStartWith(PARKED_QUESTION_RESULT)
+    expect(tool.state.output).toContain(REVIEW_URL)
+  })
+
+  test('a permission ask that parks names its Review link in the blocked call', async () => {
+    const r = await boot({
+      script: [{ tool: 'bash', args: { command: 'echo never > parked.txt' } }, { text: 'went on' }],
+      env: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { build: { permission: { bash: 'ask' } } } }) },
+      hooks: { onPermissionAsked: async () => ({ liveWaitMs: 0, reviewUrl: REVIEW_URL }) },
+    })
+    const runtime = r.service.runtime()!
+    expect((await prompt(r, runtime.rootId, { parts: [{ type: 'text', text: 'go' }] })).status).toBe(204)
+    await waitFor(() => !runtime.busy() && runtime.idle())
+    expect(existsSync(join(r.workspace, 'parked.txt'))).toBe(false)
+    const page = (await r.bearer(`/kortix/runtime/messages/${runtime.rootId}`).then((res) => res.json())) as { messages: Array<{ parts: Array<Record<string, any>> }> }
+    const tool = page.messages.flatMap((m) => m.parts).find((p) => p.type === 'tool' && p.tool === 'bash')
+    expect(tool?.state.status).toBe('error')
+    expect(String(tool?.state.error)).toContain('did not run')
+    expect(String(tool?.state.error)).toContain(REVIEW_URL)
   })
 
   test('POST /kortix/runtime/asks/park parks every open ask; nothing open parks nothing', async () => {

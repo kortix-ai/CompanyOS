@@ -740,7 +740,8 @@ apps/api before anyone sees it (`relayQuestion`, `relayPermission`). apps/api
 stores it and answers how long the call may wait for a live answer
 (`live_wait_ms`: 3 minutes, 0 for a trigger, unattended or worker session).
 Past that window the ask PARKS: the call returns (`PARKED_QUESTION_RESULT`, or
-a blocked call with `PARKED_PERMISSION_REASON`), the frame `question.parked` /
+a blocked call with `PARKED_PERMISSION_REASON`, each followed by the ask's
+Review link when the relay answered `review_url`), the frame `question.parked` /
 `permission.parked` drops the live card, and the turn goes on. The ask stays
 open in apps/api (`GET /projects/:id/asks`, Review) until a person decides it;
 the decision reaches the agent as a new message. A permission approved while

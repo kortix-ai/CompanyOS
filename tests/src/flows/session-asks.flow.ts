@@ -275,3 +275,131 @@ flow(
     }
   },
 );
+
+flow(
+  'SESS-70',
+  {
+    domain: 'sessions',
+    requires: ['database'],
+    routes: [
+      'POST /v1/workspaces/:projectId/turn-question',
+      'POST /v1/workspaces/:projectId/turn-permission',
+      'GET /v1/workspaces/:projectId/asks',
+      'POST /v1/workspaces/:projectId/asks/:askId/answer',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId/question',
+    ],
+  },
+  async (ctx) => {
+    const { team: t, project, launcher } = await team(ctx);
+    const db = await openFlowDb(ctx.env);
+    const parked = await seedTurnSession(ctx, db, {
+      projectId: project.id,
+      accountId: t.id,
+      creator: launcher,
+      metadata: { source: 'trigger:nightly' },
+    });
+    await db.query("UPDATE kortix.project_sessions SET agent_name = 'mykortix' WHERE session_id = $1", [parked.sessionId]);
+    const params = { projectId: project.id };
+    const sessionParams = { ...params, sessionId: parked.sessionId };
+    const questionRoute = '/v1/workspaces/:projectId/sessions/:sessionId/question';
+    const outsider = ctx.client.as(ctx.P.NONMEMBER);
+    const relayQuestion = (requestId: string) =>
+      parked.sandbox.post(
+        '/v1/workspaces/:projectId/turn-question',
+        {
+          session_id: parked.sessionId,
+          request_id: requestId,
+          runtime_session_id: 'ses_root',
+          parkable: true,
+          questions: [{ question: 'Which region?', header: 'Region', options: [{ label: 'eu-west-1' }, { label: 'us-east-1' }] }],
+        },
+        { params },
+      );
+    // Review reads every ask; the session reads the asks shown on it (`surface_session_id`).
+    const asksOf = async (query: Record<string, string> = {}) => {
+      const r = await ctx.client.as(launcher).get(asksRoute, { params, query });
+      r.status(200);
+      return r.json<{ asks: Array<Ask & { review_url?: string }> }>().asks.filter((a) => a.session_id === parked.sessionId);
+    };
+    // A Review link: this workspace's Review page, with the ask's id selected.
+    const reviewIdOf = (url: string | undefined): string => {
+      if (!url) throw new Error('review_url is missing');
+      const parsed = new URL(url);
+      if (parsed.pathname !== `/workspaces/${project.id}/review`) throw new Error(`review_url path ${parsed.pathname}`);
+      return parsed.searchParams.get('id') ?? '';
+    };
+    const links = new Map<string, string>();
+    let questionId = '';
+    try {
+      await ctx.step('the sandbox parks a question and a permission ask; each relay answers the Review link the agent reads', async () => {
+        const question = await relayQuestion('que_sess70_a');
+        question.status(200).body().has('$.live_wait_ms', 0);
+        const permission = await parked.sandbox.post(
+          '/v1/workspaces/:projectId/turn-permission',
+          {
+            session_id: parked.sessionId,
+            request_id: 'perm_sess70',
+            runtime_session_id: 'ses_root',
+            permission: 'bash',
+            patterns: ['git push origin main'],
+            tool: 'bash',
+            args_hash: PUSH_HASH,
+            args: { command: 'git push origin main' },
+          },
+          { params },
+        );
+        permission.status(200).body().has('$.live_wait_ms', 0);
+        for (const [kind, res] of [['question', question], ['permission', permission]] as const) {
+          const url = res.json<{ review_url?: string }>().review_url ?? '';
+          const id = reviewIdOf(url);
+          if (!id.startsWith(`${kind}:`)) throw new Error(`${kind} review_url ${url}`);
+          links.set(id, url);
+          if (kind === 'question') questionId = id;
+        }
+      });
+
+      await ctx.step('GET /asks gives every ask a review_url that names it: the same link the agent read', async () => {
+        const asks = await asksOf();
+        if (asks.length !== 2) throw new Error(`expected two asks, got ${JSON.stringify(asks)}`);
+        for (const ask of asks) {
+          if (reviewIdOf(ask.review_url) !== ask.id) throw new Error(`${ask.id} links ${ask.review_url}`);
+          if (links.get(ask.id) !== ask.review_url) throw new Error(`${ask.id}: the agent read ${links.get(ask.id)}, the list says ${ask.review_url}`);
+        }
+      });
+
+      await ctx.step('a member of another workspace opening the link reads and decides nothing: the asks list, the answer and the session question → 403 workspace_access_denied', async () => {
+        // The workspace fence refuses before any route reads the ask.
+        for (const res of [
+          await outsider.get(asksRoute, { params }),
+          await outsider.post(answerRoute, { answers: [['eu-west-1']] }, { params: { ...params, askId: questionId } }),
+          await outsider.get(questionRoute, { params: sessionParams }),
+        ]) {
+          res.status(403).body().has('$.code', 'workspace_access_denied');
+        }
+        (await ctx.client.as(launcher).get(questionRoute, { params: sessionParams })).status(200).body().has('$.question.request_id', 'que_sess70_a');
+      });
+
+      await ctx.step("answered from Review → 200: it leaves the session's asks and the session's question closes; a second answer → 409", async () => {
+        (await ctx.client.as(launcher).post(answerRoute, { answers: [['eu-west-1']] }, { params: { ...params, askId: questionId } })).status(200);
+        if ((await asksOf({ surface_session_id: parked.sessionId })).some((a) => a.id === questionId)) throw new Error('the session still shows the answered question');
+        const read = await ctx.client.as(launcher).get(questionRoute, { params: sessionParams });
+        read.status(200);
+        if (read.json<{ question: unknown }>().question !== null) throw new Error(`the session still waits: ${JSON.stringify(read.json())}`);
+        (await ctx.client.as(launcher).post(answerRoute, { answers: [['us-east-1']] }, { params: { ...params, askId: questionId } }))
+          .status(409).body().has('$.code', 'ALREADY_ANSWERED');
+      });
+
+      await ctx.step('a second question answered on the session → 200: it leaves Review, and answering it from its Review link → 409', async () => {
+        const second = reviewIdOf((await relayQuestion('que_sess70_b')).json<{ review_url?: string }>().review_url);
+        if (!(await asksOf({ surface_session_id: parked.sessionId })).some((a) => a.id === second)) throw new Error('the session does not show the second question');
+        (await ctx.client.as(launcher).post(answerRoute, { answers: [['us-east-1']] }, { params: { ...params, askId: second } })).status(200);
+        if ((await asksOf()).some((a) => a.id === second)) throw new Error('Review still lists a question answered on the session');
+        (await ctx.client.as(launcher).post(answerRoute, { answers: [['eu-west-1']] }, { params: { ...params, askId: second } }))
+          .status(409).body().has('$.code', 'ALREADY_ANSWERED');
+      });
+    } finally {
+      await parked.cleanup();
+      await db.end();
+    }
+  },
+);

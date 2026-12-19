@@ -27,7 +27,7 @@ import { Type } from 'typebox'
 import type { RuntimeQuestion } from '@kortix/api-contract/transcript'
 import { runTool, sessionEnv, type HostedTool } from '@/services/tools/host'
 import { AGENT_SHELL_ENV } from '../shared/agent-env-file'
-import { PARKED, type QuestionBroker } from './interactions'
+import { isParked, reviewLinkNote, type QuestionBroker } from './interactions'
 
 /** pi's own grep cap for one matching line. */
 const GREP_MAX_LINE_LENGTH = 500
@@ -201,7 +201,7 @@ export function createQuestionTool(
     async execute(toolCallId, params) {
       const asked = params.questions as RuntimeQuestion[]
       const answers = await questions.ask(asked, ref(toolCallId))
-      if (answers === PARKED) return { content: [{ type: 'text', text: PARKED_QUESTION_RESULT }], details: { parked: true } }
+      if (isParked(answers)) return { content: [{ type: 'text', text: PARKED_QUESTION_RESULT + reviewLinkNote(answers.reviewUrl) }], details: { parked: true } }
       if (answers === null) throw new Error('The user dismissed the question.')
       const text = asked.map((q, i) => `${q.header}: ${(answers[i] ?? []).join(', ') || '(no answer)'}`).join('\n')
       // `details` becomes the part's `state.metadata`: the answers a client shows.

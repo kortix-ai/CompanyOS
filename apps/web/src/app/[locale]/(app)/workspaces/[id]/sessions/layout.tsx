@@ -1,0 +1,40 @@
+'use client';
+
+import { useParams } from 'next/navigation';
+import { Activity, type ReactNode, useState } from 'react';
+
+import { ProjectSessionRoute } from './[sessionId]/project-session-view';
+import { type KeptSessionViews, showSessionView } from './kept-session-views';
+
+/**
+ * The session views, above the `[sessionId]` segment (KRTX-5860).
+ *
+ * The page under `[sessionId]` used to render the view, so every switch unmounted
+ * the session it left and mounted the destination from nothing: the chat, its
+ * turns and their markdown, then their layout. Here the last opened sessions
+ * (`KEPT_SESSION_VIEWS`) stay mounted, each in a hidden
+ * `<Activity>`: a switch back to one of them commits a visibility change, not a
+ * mount. A hidden view keeps its state and DOM but runs no effects, so it holds
+ * no stream, presence or polling, and does not claim the tab's runtime; showing
+ * it runs them again.
+ *
+ * `children` is the `[sessionId]` segment (its layout owns the tab title), or
+ * the session list at `/sessions`, where every kept view is hidden.
+ */
+export default function SessionsLayout({ children }: { children: ReactNode }) {
+  const { id: projectId, sessionId } = useParams<{ id: string; sessionId?: string }>();
+  const [kept, setKept] = useState<KeptSessionViews>({ ids: [], recency: [] });
+  // Adjusted during render, so the destination view mounts in the same commit
+  // as the navigation that opened it.
+  if (sessionId && kept.recency[0] !== sessionId) setKept(showSessionView(kept, sessionId));
+  return (
+    <>
+      {children}
+      {kept.ids.map((id) => (
+        <Activity key={id} mode={id === sessionId ? 'visible' : 'hidden'}>
+          <ProjectSessionRoute projectId={projectId} sessionId={id} />
+        </Activity>
+      ))}
+    </>
+  );
+}

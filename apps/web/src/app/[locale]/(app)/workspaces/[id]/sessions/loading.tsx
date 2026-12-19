@@ -7,7 +7,7 @@
  * its round-trip ran, the nearest boundary above it was the project's pulsing
  * Kortix mark: a blank page between the home composer and the instant session
  * shell (KRTX-2931). This renders `[sessionId]/loading.tsx` instead, which
- * paints the shell with the user's bubble from the first frame.
+ * draws nothing for a session: `./layout.tsx` mounts the session view itself.
  *
  * `/workspaces/[id]/sessions` (no session id) gets the project mark, as before.
  */

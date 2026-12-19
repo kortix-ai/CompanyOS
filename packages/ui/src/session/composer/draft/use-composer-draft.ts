@@ -288,8 +288,14 @@ export function useComposerDraft({
    * Restore, at most once per scope key. `restoredKeyRef` is what makes a
    * remount (tab switch, panel toggle) not ghost a draft back into an editor
    * the user deliberately emptied.
+   *
+   * Once per EDITOR, too: a session view kept mounted behind another one
+   * (KRTX-5860) is hidden by an `<Activity>`, which destroys its editor, and
+   * shown again with a new, empty one. The draft was saved when it hid, so the
+   * new editor gets it back the way a remount does.
    */
   useEffect(() => {
+    if (!editorReady) restoredKeyRef.current = null;
     if (!scope || !userId) return;
     const key = draftScopeKey(scope);
     if (

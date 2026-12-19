@@ -524,9 +524,9 @@ describe('page-level sidebar openers are all the one SidebarToggle', () => {
     ),
     // The route that had NO opener on any of its headerless surfaces, which is
     // why the component exists. See HeaderlessSessionSurface.
-    'sessions/[sessionId]/page.tsx': join(
+    'sessions/[sessionId]/project-session-view.tsx': join(
       repoRoot,
-      'apps/web/src/app/[locale]/(app)/workspaces/[id]/sessions/[sessionId]/page.tsx',
+      'apps/web/src/app/[locale]/(app)/workspaces/[id]/sessions/[sessionId]/project-session-view.tsx',
     ),
   };
 

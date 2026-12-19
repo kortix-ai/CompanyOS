@@ -478,7 +478,8 @@ test('path_access on, /Project (AD98): your level follows repository access, and
 
   await act(async () => root?.unmount());
   root = null;
-  picker = null;
+  // Widened, so the reads below are typed as the picker the render sets.
+  picker = null as typeof picker;
   await render('/Project', true, { sharedDrives: false });
   expect(picker?.kinds).toEqual(['member', 'group']);
   expect(rowTexts()).toContain('AYouFollows repository accessCan edit');

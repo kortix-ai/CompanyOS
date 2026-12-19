@@ -195,14 +195,18 @@ function fakeApi(
 ) {
   const received: Received[] = []
   const turnEnds: number[] = []
+  const turnBodies: Array<{ kind?: string; timing?: Record<string, number> }> = []
   const server = Bun.serve({
     port,
     hostname: '127.0.0.1',
     async fetch(request) {
       const url = new URL(request.url)
       if (url.pathname.endsWith('/turn-stream')) {
-        const body = (await request.json()) as { kind?: string }
-        if (body.kind === 'end') turnEnds.push(performance.now())
+        const body = (await request.json()) as { kind?: string; timing?: Record<string, number> }
+        if (body.kind === 'end') {
+          turnEnds.push(performance.now())
+          turnBodies.push(body)
+        }
         return Response.json({ ok: true })
       }
       // The boot reconcile reads the manifest on every box; 503 (ingest off) restores nothing and keeps the store.
@@ -215,7 +219,7 @@ function fakeApi(
   })
   servers.push(server)
   process.env.KORTIX_API_URL = `http://127.0.0.1:${server.port}`
-  return { received, turnEnds, port: server.port }
+  return { received, turnEnds, turnBodies, port: server.port }
 }
 
 const putIds = (r: Received[]) => r.flatMap((x) => x.body.puts.map((p) => p.message.message_id))
@@ -777,13 +781,19 @@ describe('session-log journal', () => {
     if (!journal) throw new Error('journal did not start')
 
     const started = performance.now()
-    expect(await relayTurnEnd({ runtimeSessionId: 'ses_root', messageId: 'msg_user', status: 'idle' })).toBe(true)
+    expect(await relayTurnEnd({ runtimeSessionId: 'ses_root', messageId: 'msg_user', status: 'idle', timing: { first_output_to_native_end_ms: 17 } })).toBe(true)
 
     expect(api.turnEnds).toHaveLength(1)
     const held = api.turnEnds[0]! - started
     expect(held).toBeGreaterThanOrEqual(2_900)
     expect(held).toBeLessThan(5_500)
     expect(journal.clean).toBe(false)
+    // Deadline elapsed, not an acknowledgement: report only time spent waiting.
+    expect(api.turnBodies[0]?.timing).toMatchObject({ first_output_to_native_end_ms: 17 })
+    const wait = api.turnBodies[0]?.timing?.journal_flush_wait_ms
+    expect(wait).toBeGreaterThanOrEqual(2_900)
+    expect(wait).toBeLessThan(5_500)
+    expect(Object.keys(api.turnBodies[0]?.timing ?? {}).sort()).toEqual(['first_output_to_native_end_ms', 'journal_flush_wait_ms'])
 
     await until(() => journal.clean, 8_000)
     expect(putIds(api.received)).toEqual(['m1', 'm1'])

@@ -7,7 +7,7 @@
 import { authorize } from '../../iam/authorize';
 import { actorForToken } from '../../iam/actor';
 import { PROJECT_ACTIONS } from '../../iam/actions';
-import { validateAccountTokenById } from '../../repositories/account-tokens';
+import { validateAccountTokenById, validateAccountTokenByIdForHeldRun } from '../../repositories/account-tokens';
 import { readOAuthAccessTokenState } from '../../oauth/access-token';
 import { isServiceAccountActive } from '../../repositories/service-accounts';
 import { evaluateSessionGate, loadPolicyAndActivity, touchActivity } from '../../iam/session-gate';
@@ -30,7 +30,9 @@ export async function refreshTailReader(reader: EventReader, browserLive = false
       !reader.serviceAccountHashes || !(await isServiceAccountActive(actor.accountId, credential.serviceAccountId, reader.serviceAccountHashes))
     )) return null;
     if (credential.kind === 'pat' || credential.kind === 'agent_session') {
-      const token = await validateAccountTokenById(credential.tokenId);
+      // Match the server-owned adapter identity; HTTP credentials keep their lease check.
+      const validate = reader.inProcessTokenId === credential.tokenId ? validateAccountTokenByIdForHeldRun : validateAccountTokenById;
+      const token = await validate(credential.tokenId);
       if (!token.isValid) return null;
       actor = await actorForToken(actor.userId, actor.accountId, credential.tokenId, {
         ctx: actor.ctx, sessionId: token.sessionId,

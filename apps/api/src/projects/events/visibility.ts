@@ -38,6 +38,8 @@ export interface EventReader {
   binding: string | null;
   /** OAuth credential row retained for long-lived tail revalidation, never its secret. */
   oauthTokenId?: string;
+  /** Trusted in-process adapter token reference, never supplied by an HTTP client. */
+  inProcessTokenId?: string;
   /** Presented direct service-account bearer fingerprints, never the secret. */
   serviceAccountHashes?: readonly string[];
   /** Browser login state, separate from the Kortix project-session binding. */

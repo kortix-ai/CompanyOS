@@ -36,6 +36,7 @@ import { emitEvents, eventDetail, handledSummaries, type EventEmitter } from '..
 import { publicEvent, visibleEvents, type EventReader } from '../events/visibility';
 import { refreshTailReader, waitForRoom } from '../events/tail';
 import { confirmJwtLive } from '../../shared/jwt-liveness';
+import { inProcessCaller } from '../../shared/in-process-caller';
 import type { RunAuthorizer } from '../events/emit';
 import { assertMayRunAgent } from '../lib/http-agent-access';
 import { handlerAgentName, handlerAppProblem } from '../lib/handler-agent';
@@ -141,6 +142,7 @@ function readerOf(c: Context<AppEnv>, loaded: Loaded): EventReader {
   const claims = browser ? decodeSupabaseJwtPayload(bearerToken(c.req.header('authorization')) ?? '') : null;
   return {
     loaded, binding: callerKortixSessionId(c), oauthTokenId: c.get('oauthTokenId'),
+    inProcessTokenId: inProcessCaller(c)?.tokenId,
     browserAuth: browser ? {
       sessionId: c.get('sessionId') ?? null,
       expiresAt: claims?.exp ?? null,

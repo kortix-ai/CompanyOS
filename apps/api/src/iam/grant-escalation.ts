@@ -8,6 +8,7 @@ import { canonicalizeGrantActions } from './agent-scope';
 import type { AgentGrant } from '@kortix/db';
 import { AGENT_DEFAULT_CEILING } from './agent-principal';
 import { AgentGrantMap } from './agent-grant-map';
+import { isAdministration } from './kortix-rules';
 
 /**
  * `policy_sets` is not a list of things held: rule sets are not ordered by
@@ -45,6 +46,9 @@ const KEY: Record<ListDimension, (item: string) => string> = {
   apps: (s) => s.toLowerCase(),
 };
 
+/** True for an action that asks a person under `all` and runs under a list: an administration write. A read runs under both. */
+const listLoosens = (action: string): boolean => isAdministration(action) && !action.endsWith('.read');
+
 function dimensionsOf(grant: AgentGrant | undefined): Record<ListDimension, Items> {
   if (!grant) return { permissions: [], connectors: [], secrets: [], apps: [] };
   // An omitted `env` is `all` and an omitted `apps` is none: the same reading
@@ -55,7 +59,11 @@ function dimensionsOf(grant: AgentGrant | undefined): Record<ListDimension, Item
   return out;
 }
 
-/** What `after` holds that `before` did not, per dimension (`all` when it widens to all). */
+/**
+ * What `after` holds that `before` did not, per dimension (`all` when it
+ * widens to all). From `all` to a list, the list's administration writes
+ * count: `all` asks a person before each such write, a list runs it.
+ */
 export function grantAdditions(before: AgentGrant | undefined, after: AgentGrant): Record<ListDimension, Items> {
   const was = dimensionsOf(before);
   const now = dimensionsOf(after);
@@ -64,7 +72,7 @@ export function grantAdditions(before: AgentGrant | undefined, after: AgentGrant
     const a = now[d];
     const b = was[d];
     if (a === 'all') added[d] = b === 'all' ? [] : 'all';
-    else if (b === 'all') added[d] = [];
+    else if (b === 'all') added[d] = d === 'permissions' ? a.filter(listLoosens) : [];
     else {
       const had = new Set(b.map(KEY[d]));
       added[d] = a.filter((item) => !had.has(KEY[d](item)));
@@ -108,8 +116,10 @@ export async function findGrantEscalation(input: {
   const gains = async (target: string, was: AgentGrant | undefined, now: AgentGrant): Promise<GrantEscalation | null> => {
     const added = grantAdditions(was, now);
     const actions = added.permissions === 'all' ? [...input.allPermissions] : added.permissions;
+    // An agent that holds `all` asks a person before an administration write: it never lists one for itself.
+    const ownList = target === input.writer.agent && mine.permissions === 'all' && added.permissions !== 'all';
     for (const action of actions) {
-      if (!(await input.writerMayPerform(action))) return { target, dimension: 'permissions', item: action };
+      if ((ownList && listLoosens(action)) || !(await input.writerMayPerform(action))) return { target, dimension: 'permissions', item: action };
     }
     for (const d of ['connectors', 'secrets', 'apps'] as const) {
       const held = mine[d];

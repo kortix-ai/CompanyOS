@@ -64,7 +64,8 @@ const kortixSetOnly = (grant: AgentGrant | undefined): AgentGrant | undefined =>
   return { ...grant, policySets: only(grant.policySets), policyDigests: only(grant.policyDigests) };
 };
 
-const IN_KORTIX = 'A push cannot do that: make this change in Kortix, then the sync goes on.';
+/** What every refusal of a push ends with. */
+export const IN_KORTIX = 'A push cannot do that: make this change in Kortix, then the sync goes on.';
 
 /** Why the change from `before` to `after` may not come from a push; null when it may. */
 export async function syncedRightsRefusal(before: Side, after: Side): Promise<ConfigChangeRefused | null> {

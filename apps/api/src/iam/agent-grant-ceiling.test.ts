@@ -46,6 +46,12 @@ describe('grantAdditions', () => {
     });
   });
 
+  test('from all to a list: an admin write the list names is added, since all asks a person first and a list does not', () => {
+    const all = grant('a', { permissions: 'all' });
+    expect(grantAdditions(all, grant('a', { permissions: ['project.read', 'project.file.write', 'member.invite', 'workspace.members.manage'] })).permissions).toEqual(['member.invite', 'project.members.manage']);
+    expect(grantAdditions(all, grant('a', { permissions: ['project.read', 'project.trigger.create', 'role.read', 'member.read'] })).permissions).toEqual([]);
+  });
+
   test('widening to all adds all; narrowing from all adds nothing', () => {
     expect(grantAdditions(grant('a'), grant('a', { permissions: 'all' })).permissions).toBe('all');
     expect(grantAdditions(grant('a', { connectors: 'all' }), grant('a', { connectors: ['x'] })).connectors).toEqual([]);
@@ -100,6 +106,18 @@ describe('findGrantEscalation', () => {
     const wide = grant('w', { permissions: 'all', connectors: 'all', env: 'all', apps: 'all' });
     expect(await escalation([writer, wide], [writer, grant('w', { permissions: ['project.read'] })])).toBeNull();
     expect(await escalation([writer, wide], [writer])).toBeNull();
+  });
+
+  test('an agent holding all lists no admin write for itself: it asks a person before one', async () => {
+    const full = grant('root', { permissions: 'all', connectors: 'all', env: 'all', apps: 'all' });
+    const by = (before: AgentGrant[], after: AgentGrant[]) =>
+      findGrantEscalation({ writer: full, writerMayPerform: async () => true, allPermissions: ALL, before: new Map(before.map((g) => [g.agent, g])), after: new Map(after.map((g) => [g.agent, g])) });
+    const listed = { ...full, permissions: ['project.read', 'member.invite'] };
+    expect(await by([full], [listed])).toEqual({ target: 'root', dimension: 'permissions', item: 'member.invite' });
+    expect(await by([], [listed])).toEqual({ target: 'root', dimension: 'permissions', item: 'member.invite' });
+    expect(await by([full], [full, grant('n', { permissions: ['member.invite'] })])).toBeNull();
+    expect(await by([full], [{ ...full, permissions: ['project.read', 'project.file.write', 'role.read'] }])).toBeNull();
+    expect(await by([listed], [listed])).toBeNull();
   });
 
   test('a writer holding all may grant all', async () => {

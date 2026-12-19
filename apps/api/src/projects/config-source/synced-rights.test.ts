@@ -28,6 +28,20 @@ describe('what a push may not give an agent', () => {
   ] as const)
     test(`${what}: refused`, async () => expect((await refusalOf(BASE, after))?.code).toBe('synced_access_change'));
 
+  // `all` asks a person before an admin write; a list runs what it names.
+  for (const [what, after] of [
+    ['a list', manifest(writer('[project.read, member.super_admin.grant]'))],
+    ['a list in the workspace spelling', manifest(writer('[workspace.members.manage]'))],
+    ['a permission set', manifest(writer('all').replace('    kortix_permissions: all\n', '    policy_sets:\n      kortix:\n        permissions: [member.invite]\n'))],
+  ] as const)
+    test(`every permission narrowed to ${what} that names one, which then runs without asking: refused`, async () =>
+      expect(await refusalOf(manifest(writer('all')), after)).toMatchObject({ code: 'synced_access_change', paths: ['kortix.yaml'] }));
+
+  test('a default agent that asks swapped for one that does not: refused', async () => {
+    const two = manifest(`${writer('all')}  inviter:\n    prompt: Invite.\n    kortix_permissions: [member.invite]\n`);
+    expect(await refusalOf(two, two.replace('default_agent: writer', 'default_agent: inviter'))).toMatchObject({ code: 'synced_access_change' });
+  });
+
   test('ordinary permissions, reads of who has access, and everything taken away pass', async () => {
     expect(await refusalOf(BASE, manifest(writer('[project.read, project.file.write, project.trigger.create, project.secret.read, role.read, policy.read, member.read]')))).toBeNull();
     expect(await refusalOf(manifest(writer('all')), BASE)).toBeNull();

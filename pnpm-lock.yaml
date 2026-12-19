@@ -116,6 +116,9 @@ overrides:
   '@convex-dev/better-auth@0.13.0>convex-helpers': 0.1.132
 
 patchedDependencies:
+  '@base-ui/react@1.9.0':
+    hash: oqniw7247sojuky3to2zwrr2ou
+    path: patches/@base-ui__react@1.9.0.patch
   '@electron/asar@3.4.1':
     hash: h2muxfr6aq4tgswzcpaxi476gy
     path: patches/@electron__asar@3.4.1.patch
@@ -131,6 +134,9 @@ patchedDependencies:
   postgres@3.4.9:
     hash: ezbhojs7o5rwjfkvz2rr32jyxm
     path: patches/postgres@3.4.9.patch
+  react-resizable-panels@3.0.6:
+    hash: wxpf4qae46ubpds6w2jhx3wxdi
+    path: patches/react-resizable-panels@3.0.6.patch
   rimraf@2.6.3:
     hash: oxh6dlce75fzpsgtgehkso22hi
     path: patches/rimraf@2.6.3.patch
@@ -1024,7 +1030,7 @@ importers:
     dependencies:
       '@base-ui/react':
         specifier: ^1.9.0
-        version: 1.9.0(@types/react@19.2.18)(date-fns@3.6.0)(react-dom@19.3.0)(react@19.3.0)
+        version: 1.9.0(patch_hash=oqniw7247sojuky3to2zwrr2ou)(@types/react@19.2.18)(date-fns@3.6.0)(react-dom@19.3.0)(react@19.3.0)
       '@calcom/embed-react':
         specifier: ^1.5.2
         version: 1.5.3(react-dom@19.3.0)(react@19.3.0)
@@ -1372,7 +1378,7 @@ importers:
         version: 3.4.18(react-dom@19.3.0)(react@19.3.0)
       react-resizable-panels:
         specifier: ^3.0.6
-        version: 3.0.6(react-dom@19.3.0)(react@19.3.0)
+        version: 3.0.6(patch_hash=wxpf4qae46ubpds6w2jhx3wxdi)(react-dom@19.3.0)(react@19.3.0)
       recharts:
         specifier: ^3.2.1
         version: 3.10.1(@types/react@19.2.18)(react-dom@19.3.0)(react-is@19.3.1)(react@19.3.0)(redux@5.0.1)
@@ -1957,7 +1963,7 @@ importers:
     dependencies:
       '@base-ui/react':
         specifier: 1.9.0
-        version: 1.9.0(@types/react@19.2.18)(date-fns@3.6.0)(react-dom@19.3.0)(react@19.3.0)
+        version: 1.9.0(patch_hash=oqniw7247sojuky3to2zwrr2ou)(@types/react@19.2.18)(date-fns@3.6.0)(react-dom@19.3.0)(react@19.3.0)
       '@codemirror/commands':
         specifier: ^6.10.3
         version: 6.11.1
@@ -2188,7 +2194,7 @@ importers:
         version: 3.4.18(react-dom@19.3.0)(react@19.3.0)
       react-resizable-panels:
         specifier: ^3.0.6
-        version: 3.0.6(react-dom@19.3.0)(react@19.3.0)
+        version: 3.0.6(patch_hash=wxpf4qae46ubpds6w2jhx3wxdi)(react-dom@19.3.0)(react@19.3.0)
       recharts:
         specifier: ^3.2.1
         version: 3.10.1(@types/react@19.2.18)(react-dom@19.3.0)(react-is@19.3.1)(react@19.3.0)(redux@5.0.1)
@@ -4952,7 +4958,7 @@ packages:
       '@babel/helper-string-parser': 7.29.7
       '@babel/helper-validator-identifier': 7.29.7
 
-  /@base-ui/react@1.9.0(@types/react@19.2.18)(date-fns@3.6.0)(react-dom@19.3.0)(react@19.3.0):
+  /@base-ui/react@1.9.0(patch_hash=oqniw7247sojuky3to2zwrr2ou)(@types/react@19.2.18)(date-fns@3.6.0)(react-dom@19.3.0)(react@19.3.0):
     resolution: {integrity: sha512-S8CSYosASBKtpL8SWUfS78rFElfLijiCgA7oHOK22jCJ95FULsYyKwBNFOgudt0RA+/7yNc7F81bOvQnRgbBiQ==}
     engines: {node: '>=14.0.0'}
     peerDependencies:
@@ -4979,6 +4985,7 @@ packages:
       react-dom: 19.3.0(react@19.3.0)
       use-sync-external-store: 1.7.0(react@19.3.0)
     dev: false
+    patched: true
 
   /@base-ui/utils@0.5.0(@types/react@19.2.18)(react-dom@19.3.0)(react@19.3.0):
     resolution: {integrity: sha512-dYGGcEttjkYiMoa5nHm8vLaJ2UcuTWxo3BFAwOYXeRg/q7UVVvA6cacEIXEs3FgBfK1CGtW1ptElqs7wsx+t9A==}
@@ -28530,7 +28537,7 @@ packages:
       use-sidecar: 1.1.3(@types/react@19.2.18)(react@19.3.0)
     dev: false
 
-  /react-resizable-panels@3.0.6(react-dom@19.3.0)(react@19.3.0):
+  /react-resizable-panels@3.0.6(patch_hash=wxpf4qae46ubpds6w2jhx3wxdi)(react-dom@19.3.0)(react@19.3.0):
     resolution: {integrity: sha512-b3qKHQ3MLqOgSS+FRYKapNkJZf5EQzuf6+RLiq1/IlTHw99YrZ2NJZLk4hQIzTnnIkRg2LUqyVinu6YWWpUYew==}
     peerDependencies:
       react: ^16.14.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc
@@ -28539,6 +28546,7 @@ packages:
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
     dev: false
+    patched: true
 
   /react-responsive-carousel@3.2.23:
     resolution: {integrity: sha512-pqJLsBaKHWJhw/ItODgbVoziR2z4lpcJg+YwmRlSk4rKH32VE633mAtZZ9kDXjy4wFO+pgUZmDKPsPe1fPmHCg==}

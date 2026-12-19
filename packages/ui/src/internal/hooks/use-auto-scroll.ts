@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useChangedState } from './use-changed-state';
 import {
   BOTTOM_GAP_PX,
   OWN_SCROLL_MS,
@@ -108,7 +109,8 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const spacerElRef = useRef<HTMLDivElement>(null);
-  const [showScrollButton, setShowScrollButton] = useState(false);
+  // Set from `settle` and `goToEnd`, which run while React commits (`useChangedState`).
+  const [showScrollButton, setShowScrollButton] = useChangedState(false);
 
   /** THE RULE's one bit. Starts true: a session opens at its end. */
   const followRef = useRef(true);
@@ -254,7 +256,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     if (Math.abs(scrollTop - end) <= 0.5) return;
     markOwnScroll(OWN_SCROLL_MS);
     el.scrollTop = end;
-  }, [readSpacerPlan, applySpacerPlan, sentElement, glide, markOwnScroll]);
+  }, [readSpacerPlan, applySpacerPlan, sentElement, glide, markOwnScroll, setShowScrollButton]);
 
   const goToEnd = useCallback(
     (behavior: ScrollBehavior, why: string) => {
@@ -276,7 +278,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       markOwnScroll(OWN_SCROLL_MS);
       el.scrollTop = scrollHeight + roomDelta - clientHeight;
     },
-    [setFollow, markOwnScroll, readSpacerPlan, applySpacerPlan, glide, stopGlide],
+    [setFollow, setShowScrollButton, markOwnScroll, readSpacerPlan, applySpacerPlan, glide, stopGlide],
   );
 
   const scrollToBottom = useCallback(() => goToEnd('auto', 'end'), [goToEnd]);
@@ -292,7 +294,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       // Already rendered (a retry of a bubble on screen): glide now.
       settle();
     },
-    [stopGlide, setFollow, settle],
+    [stopGlide, setFollow, setShowScrollButton, settle],
   );
   const startAtTop = useCallback(() => {
     const el = scrollRef.current;
@@ -464,7 +466,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       document.removeEventListener('keydown', onKeyDown, { capture: true });
       el.removeEventListener('scroll', onScroll);
     };
-  }, [goToEnd, hasContent, setFollow, stopGlide]);
+  }, [goToEnd, hasContent, setFollow, setShowScrollButton, stopGlide]);
 
   return {
     scrollRef,

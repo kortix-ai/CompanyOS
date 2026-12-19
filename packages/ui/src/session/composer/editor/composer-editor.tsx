@@ -6,9 +6,9 @@ import { cn } from '../../../lib/utils';
 import type { Agent, Command, Session } from '@kortix/sdk/react';
 import type { Editor, JSONContent } from '@tiptap/core';
 import type { EditorView } from '@tiptap/pm/view';
-import { EditorContent, useEditor } from '@tiptap/react';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { attachChipHoverCard } from './chip-hover-card';
+import { EditorPortals, useKeptEditor } from './kept-editor';
 
 import { textToParagraphs } from '../composer-logic';
 import { COMPOSER_TEXT_METRICS } from '../composer-text-metrics';
@@ -115,8 +115,8 @@ export interface ComposerEditorHandle {
    * (`hooks/use-composer-focus.ts`) needs a `RefObject<HTMLElement>` aimed
    * at this exact element — it calls `.focus()` and
    * `.contains(document.activeElement)` on it directly — and `ComposerEditor`
-   * otherwise exposes no element, no `editor`, and `EditorContent` itself
-   * takes no ref. `autoFocus` only covers TipTap's own mount-time
+   * otherwise exposes no element, no `editor`, and its host `<div>` is not
+   * this element. `autoFocus` only covers TipTap's own mount-time
    * `autofocus`; it does not cover re-focus-when-revealed, the
    * `focus-session-textarea` event, or the type-ahead redirect, all of which
    * live in `useComposerFocus`. Wiring the hook to this element is Task 12's
@@ -615,8 +615,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       [disabledRef, onArrowDownAtEndRef, onArrowUpAtStartRef, onSubmitRef],
     );
 
-    const editor = useEditor({
-      immediatelyRender: false, // required: Next SSR
+    // Built after mount (Next SSR) and kept through a hidden session view (`kept-editor.tsx`).
+    const { editor, hostRef, contentComponent } = useKeptEditor({
       autofocus: autoFocus,
       editable: !disabled,
       extensions: [
@@ -787,8 +787,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 
     return (
       <>
-        <EditorContent
-          editor={editor}
+        <div
+          ref={hostRef}
           className={cn(
             // 14px at every width, the desktop size. iOS Safari's zoom on focus
             // under 16px is off at the root (`maximumScale` in the app viewport),
@@ -797,6 +797,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
             disabled && 'opacity-50',
           )}
         />
+        <EditorPortals contentComponent={contentComponent} />
         {ultracodeActive ? (
           <p data-slot="ultracode-hint" className="text-muted-foreground mt-1 truncate text-xs">
             {tUltracode('hint')}

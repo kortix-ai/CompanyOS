@@ -128,6 +128,7 @@ import type { ComposerEditorHandle } from './editor/composer-editor';
 import { useComposerFocus } from './hooks/use-composer-focus';
 import { useMenuRevalidation } from './hooks/use-file-search';
 import { useLatestRef } from './hooks/use-latest-ref';
+import { useChangedState } from '../../internal/hooks/use-changed-state';
 import { controlToOpenFor, hostSlashActions, localizedSlashActions, slashActionShown, type SlashAction } from './menus/slash-actions';
 import type { SlashFile } from './menus/slash-files';
 import { promptHistoryEntries, stepPromptHistory } from './prompt-history';
@@ -847,11 +848,20 @@ function ComposerImpl(props: SessionChatInputProps) {
   }, [promptAttachmentItems, tI18nComplete]);
 
   const editorRef = useRef<ComposerEditorHandle | null>(null);
-  const [editorElement, setEditorElement] = useState<HTMLElement | null>(null);
-  const setEditorRef = useCallback((handle: ComposerEditorHandle | null) => {
-    editorRef.current = handle;
-    setEditorElement(handle?.getElement() ?? null);
-  }, []);
+  const [editorElement, setEditorElement] = useChangedState<HTMLElement | null>(null);
+  /**
+   * The handle detaches and attaches while React commits: when the editor is
+   * built, and when a kept session view hides and shows again (`<Activity>`,
+   * KRTX-5864). A detach writes nothing: the editor sits in this composer for
+   * its whole life and keeps its element through a hide.
+   */
+  const setEditorRef = useCallback(
+    (handle: ComposerEditorHandle | null) => {
+      editorRef.current = handle;
+      if (handle) setEditorElement(handle.getElement());
+    },
+    [setEditorElement],
+  );
 
   /**
    * The tray's finished uploads. The draft keeps their handles, so a session

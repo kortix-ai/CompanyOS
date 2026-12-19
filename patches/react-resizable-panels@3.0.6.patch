@@ -1,0 +1,204 @@
+diff --git a/dist/react-resizable-panels.browser.development.js b/dist/react-resizable-panels.browser.development.js
+index 4fc935aa3bbf52a6adcf651b87e2e951d40b9a3c..c66375b333c227558c1913f9a9f8b2e3a0f5f5e1 100644
+--- a/dist/react-resizable-panels.browser.development.js
++++ b/dist/react-resizable-panels.browser.development.js
+@@ -2016,7 +2016,11 @@ function PanelGroupWithForwardedRef({
+       }
+     });
+     eagerValuesRef.current.panelDataArrayChanged = true;
+-    forceUpdate();
++    // Hidden by Activity, or shown again: the group's own layout effect recalculates in this
++    // commit. A state update here would be a sync-lane update during the commit.
++    if (!eagerValuesRef.current.activityHidden) {
++      forceUpdate();
++    }
+   }, [forceUpdate]);
+ 
+   // (Re)calculate group layout whenever panels are registered or unregistered.
+@@ -2057,7 +2061,10 @@ function PanelGroupWithForwardedRef({
+         panelConstraints: panelDataArray.map(panelData => panelData.constraints)
+       });
+       if (!areEqual(prevLayout, nextLayout)) {
+-        setLayout(nextLayout);
++        // Shown again by Activity, the layout is often the one already rendered.
++        if (!areEqual(layout, nextLayout)) {
++          setLayout(nextLayout);
++        }
+         eagerValuesRef.current.layout = nextLayout;
+         if (onLayout) {
+           onLayout(nextLayout);
+@@ -2070,8 +2077,10 @@ function PanelGroupWithForwardedRef({
+   // Reset the cached layout if hidden by the Activity/Offscreen API
+   useIsomorphicLayoutEffect(() => {
+     const eagerValues = eagerValuesRef.current;
++    eagerValues.activityHidden = false;
+     return () => {
+       eagerValues.layout = [];
++      eagerValues.activityHidden = true;
+     };
+   }, []);
+   const registerResizeHandle = useCallback(dragHandleId => {
+@@ -2257,7 +2266,9 @@ function PanelGroupWithForwardedRef({
+       // Strict effects mode makes this tricky though because all panels will be registered, unregistered, then re-registered on mount.
+       delete panelIdToLastNotifiedSizeMapRef.current[panelData.id];
+       eagerValuesRef.current.panelDataArrayChanged = true;
+-      forceUpdate();
++      if (!eagerValuesRef.current.activityHidden) {
++        forceUpdate();
++      }
+     }
+   }, [forceUpdate]);
+   const context = useMemo(() => ({
+diff --git a/dist/react-resizable-panels.browser.js b/dist/react-resizable-panels.browser.js
+index ce003a5fe6de15871f2e53672be39c4f35708696..28e35b72054e79f4096f3b414a907c7e81b9b224 100644
+--- a/dist/react-resizable-panels.browser.js
++++ b/dist/react-resizable-panels.browser.js
+@@ -1910,7 +1910,11 @@ function PanelGroupWithForwardedRef({
+       }
+     });
+     eagerValuesRef.current.panelDataArrayChanged = true;
+-    forceUpdate();
++    // Hidden by Activity, or shown again: the group's own layout effect recalculates in this
++    // commit. A state update here would be a sync-lane update during the commit.
++    if (!eagerValuesRef.current.activityHidden) {
++      forceUpdate();
++    }
+   }, [forceUpdate]);
+ 
+   // (Re)calculate group layout whenever panels are registered or unregistered.
+@@ -1951,7 +1955,10 @@ function PanelGroupWithForwardedRef({
+         panelConstraints: panelDataArray.map(panelData => panelData.constraints)
+       });
+       if (!areEqual(prevLayout, nextLayout)) {
+-        setLayout(nextLayout);
++        // Shown again by Activity, the layout is often the one already rendered.
++        if (!areEqual(layout, nextLayout)) {
++          setLayout(nextLayout);
++        }
+         eagerValuesRef.current.layout = nextLayout;
+         if (onLayout) {
+           onLayout(nextLayout);
+@@ -1964,8 +1971,10 @@ function PanelGroupWithForwardedRef({
+   // Reset the cached layout if hidden by the Activity/Offscreen API
+   useIsomorphicLayoutEffect(() => {
+     const eagerValues = eagerValuesRef.current;
++    eagerValues.activityHidden = false;
+     return () => {
+       eagerValues.layout = [];
++      eagerValues.activityHidden = true;
+     };
+   }, []);
+   const registerResizeHandle = useCallback(dragHandleId => {
+@@ -2151,7 +2160,9 @@ function PanelGroupWithForwardedRef({
+       // Strict effects mode makes this tricky though because all panels will be registered, unregistered, then re-registered on mount.
+       delete panelIdToLastNotifiedSizeMapRef.current[panelData.id];
+       eagerValuesRef.current.panelDataArrayChanged = true;
+-      forceUpdate();
++      if (!eagerValuesRef.current.activityHidden) {
++        forceUpdate();
++      }
+     }
+   }, [forceUpdate]);
+   const context = useMemo(() => ({
+diff --git a/dist/react-resizable-panels.development.js b/dist/react-resizable-panels.development.js
+index dff86f05906ae3df4e3479ad332582dc2cf74866..afa80380b71b5c608d266c7f4bc028dfb638f8e8 100644
+--- a/dist/react-resizable-panels.development.js
++++ b/dist/react-resizable-panels.development.js
+@@ -2023,7 +2023,11 @@ function PanelGroupWithForwardedRef({
+       }
+     });
+     eagerValuesRef.current.panelDataArrayChanged = true;
+-    forceUpdate();
++    // Hidden by Activity, or shown again: the group's own layout effect recalculates in this
++    // commit. A state update here would be a sync-lane update during the commit.
++    if (!eagerValuesRef.current.activityHidden) {
++      forceUpdate();
++    }
+   }, [forceUpdate]);
+ 
+   // (Re)calculate group layout whenever panels are registered or unregistered.
+@@ -2064,7 +2068,10 @@ function PanelGroupWithForwardedRef({
+         panelConstraints: panelDataArray.map(panelData => panelData.constraints)
+       });
+       if (!areEqual(prevLayout, nextLayout)) {
+-        setLayout(nextLayout);
++        // Shown again by Activity, the layout is often the one already rendered.
++        if (!areEqual(layout, nextLayout)) {
++          setLayout(nextLayout);
++        }
+         eagerValuesRef.current.layout = nextLayout;
+         if (onLayout) {
+           onLayout(nextLayout);
+@@ -2077,8 +2084,10 @@ function PanelGroupWithForwardedRef({
+   // Reset the cached layout if hidden by the Activity/Offscreen API
+   useIsomorphicLayoutEffect(() => {
+     const eagerValues = eagerValuesRef.current;
++    eagerValues.activityHidden = false;
+     return () => {
+       eagerValues.layout = [];
++      eagerValues.activityHidden = true;
+     };
+   }, []);
+   const registerResizeHandle = useCallback(dragHandleId => {
+@@ -2264,7 +2273,9 @@ function PanelGroupWithForwardedRef({
+       // Strict effects mode makes this tricky though because all panels will be registered, unregistered, then re-registered on mount.
+       delete panelIdToLastNotifiedSizeMapRef.current[panelData.id];
+       eagerValuesRef.current.panelDataArrayChanged = true;
+-      forceUpdate();
++      if (!eagerValuesRef.current.activityHidden) {
++        forceUpdate();
++      }
+     }
+   }, [forceUpdate]);
+   const context = useMemo(() => ({
+diff --git a/dist/react-resizable-panels.js b/dist/react-resizable-panels.js
+index e572ddfdbe17e9656fa4d652f4a658fadcc3143c..1fe749e3f44157747a40c6476845d1fa4cb72497 100644
+--- a/dist/react-resizable-panels.js
++++ b/dist/react-resizable-panels.js
+@@ -1912,7 +1912,11 @@ function PanelGroupWithForwardedRef({
+       }
+     });
+     eagerValuesRef.current.panelDataArrayChanged = true;
+-    forceUpdate();
++    // Hidden by Activity, or shown again: the group's own layout effect recalculates in this
++    // commit. A state update here would be a sync-lane update during the commit.
++    if (!eagerValuesRef.current.activityHidden) {
++      forceUpdate();
++    }
+   }, [forceUpdate]);
+ 
+   // (Re)calculate group layout whenever panels are registered or unregistered.
+@@ -1953,7 +1957,10 @@ function PanelGroupWithForwardedRef({
+         panelConstraints: panelDataArray.map(panelData => panelData.constraints)
+       });
+       if (!areEqual(prevLayout, nextLayout)) {
+-        setLayout(nextLayout);
++        // Shown again by Activity, the layout is often the one already rendered.
++        if (!areEqual(layout, nextLayout)) {
++          setLayout(nextLayout);
++        }
+         eagerValuesRef.current.layout = nextLayout;
+         if (onLayout) {
+           onLayout(nextLayout);
+@@ -1966,8 +1973,10 @@ function PanelGroupWithForwardedRef({
+   // Reset the cached layout if hidden by the Activity/Offscreen API
+   useIsomorphicLayoutEffect(() => {
+     const eagerValues = eagerValuesRef.current;
++    eagerValues.activityHidden = false;
+     return () => {
+       eagerValues.layout = [];
++      eagerValues.activityHidden = true;
+     };
+   }, []);
+   const registerResizeHandle = useCallback(dragHandleId => {
+@@ -2153,7 +2162,9 @@ function PanelGroupWithForwardedRef({
+       // Strict effects mode makes this tricky though because all panels will be registered, unregistered, then re-registered on mount.
+       delete panelIdToLastNotifiedSizeMapRef.current[panelData.id];
+       eagerValuesRef.current.panelDataArrayChanged = true;
+-      forceUpdate();
++      if (!eagerValuesRef.current.activityHidden) {
++        forceUpdate();
++      }
+     }
+   }, [forceUpdate]);
+   const context = useMemo(() => ({

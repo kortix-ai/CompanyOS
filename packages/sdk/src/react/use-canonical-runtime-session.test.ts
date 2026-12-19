@@ -144,3 +144,51 @@ test('a runtime session list not asked yet reports loading, not an empty answer'
   expect(value().listed).toBe(false);
   expect(value().isLoading).toBe(true);
 });
+
+test('a view shown again by an Activity renders nothing for the pin it stored itself', async () => {
+  // A kept session view (KRTX-5864): hidden, then shown again on a warm switch.
+  const stored = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+  };
+  Object.assign(globalThis, { localStorage: storage });
+  try {
+    globalThis.fetch = mock(async () => Response.json(row('ses_row'))) as unknown as typeof fetch;
+    configureKortix({ backendUrl: 'http://test.local/v1', getToken: async () => 'token' });
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let renders = 0;
+    function Probe() {
+      useCanonicalRuntimeSession({
+        projectId: 'p1',
+        sessionId: SESSION_ID,
+        listRuntimeSessions: false,
+        pinFromStart: 'ses_start',
+      });
+      renders += 1;
+      return null;
+    }
+    const probe = React.createElement(Probe);
+    let show: (visible: boolean) => void = () => {};
+    function Host() {
+      const [visible, setVisible] = React.useState(true);
+      show = setVisible;
+      return React.createElement(React.Activity, { mode: visible ? 'visible' : 'hidden', children: probe });
+    }
+    await act(async () => {
+      root = create(React.createElement(QueryClientProvider, { client }, React.createElement(Host)));
+    });
+    await settle();
+    // The /start pin is stored for the next cold mount.
+    expect(stored.get(`kortix:pin:p1/${SESSION_ID}`)).toBe('ses_start');
+
+    await act(async () => show(false));
+    await settle();
+    const beforeShow = renders;
+    await act(async () => show(true));
+    await settle();
+    expect(renders).toBe(beforeShow);
+  } finally {
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});

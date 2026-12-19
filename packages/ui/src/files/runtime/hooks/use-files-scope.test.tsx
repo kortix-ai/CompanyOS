@@ -26,6 +26,10 @@ const { filesScopeKey } = await import('./use-files-scope');
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReactTestRenderer | null = null;
+/** Lets queries settle until `done` holds, at most ~1 s: a fixed short wait lost the race under load. */
+async function settle(done: () => boolean) {
+  for (let i = 0; i < 100 && !done(); i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+}
 afterEach(() => {
   act(() => root?.unmount());
   reads.length = 0;
@@ -53,10 +57,10 @@ test.each([
       </QueryClientProvider>,
     );
   });
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+  await settle(() => seen.at(-1) === 'bytes of A');
   undo();
   undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 'B', queryClient });
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+  await settle(() => seen.at(-1) === 'bytes of B');
   undo();
   expect(reads).toEqual(['A /workspace/notes.md', 'B /workspace/notes.md']);
   expect(seen.filter(Boolean).at(-1)).toBe('bytes of B');

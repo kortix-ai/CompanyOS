@@ -108,7 +108,7 @@ describe('findGrantEscalation', () => {
     expect(await escalation([writer, wide], [writer])).toBeNull();
   });
 
-  test('an agent holding all lists no admin write for itself: it asks a person before one', async () => {
+  test('an agent holding all never moves itself to a list: it asks a person before an admin write, a list does not', async () => {
     const full = grant('root', { permissions: 'all', connectors: 'all', env: 'all', apps: 'all' });
     const by = (before: AgentGrant[], after: AgentGrant[]) =>
       findGrantEscalation({ writer: full, writerMayPerform: async () => true, allPermissions: ALL, before: new Map(before.map((g) => [g.agent, g])), after: new Map(after.map((g) => [g.agent, g])) });
@@ -116,7 +116,11 @@ describe('findGrantEscalation', () => {
     expect(await by([full], [listed])).toEqual({ target: 'root', dimension: 'permissions', item: 'member.invite' });
     expect(await by([], [listed])).toEqual({ target: 'root', dimension: 'permissions', item: 'member.invite' });
     expect(await by([full], [full, grant('n', { permissions: ['member.invite'] })])).toBeNull();
-    expect(await by([full], [{ ...full, permissions: ['project.read', 'project.file.write', 'role.read'] }])).toBeNull();
+    // Every list runs project.write without naming it.
+    expect(await by([full], [{ ...full, permissions: ['project.read'] }])).toEqual({ target: 'root', dimension: 'permissions', item: 'project.write' });
+    expect(await by([full], [full, grant('n', { permissions: ['project.read'] })])).toBeNull();
+    // Already on a list (this session holds an older grant): only what the list gains counts.
+    expect(await by([{ ...full, permissions: ['project.read'] }], [{ ...full, permissions: ['project.read', 'project.file.write'] }])).toBeNull();
     expect(await by([listed], [listed])).toBeNull();
   });
 

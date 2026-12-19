@@ -4,7 +4,7 @@
  * No request, no Hono context: the Git proxy and the drive service read it
  * without the HTTP layer.
  */
-import { canonicalizeGrantActions } from './agent-scope';
+import { canonicalizeGrantActions, LIST_EXEMPT_ACTIONS } from './agent-scope';
 import type { AgentGrant } from '@kortix/db';
 import { AGENT_DEFAULT_CEILING } from './agent-principal';
 import { AgentGrantMap } from './agent-grant-map';
@@ -115,9 +115,13 @@ export async function findGrantEscalation(input: {
   // What one target's grant gains from `was` to `now` that the writer does not hold.
   const gains = async (target: string, was: AgentGrant | undefined, now: AgentGrant): Promise<GrantEscalation | null> => {
     const added = grantAdditions(was, now);
-    const actions = added.permissions === 'all' ? [...input.allPermissions] : added.permissions;
-    // An agent that holds `all` asks a person before an administration write: it never lists one for itself.
+    // An agent that holds `all` asks a person before an administration write: it
+    // never lists one for itself, and never moves itself to a list, since every
+    // list runs `project.write` without naming it. A person may do both.
     const ownList = target === input.writer.agent && mine.permissions === 'all' && added.permissions !== 'all';
+    const movesToList = ownList && dimensionsOf(now).permissions !== 'all' && (!was || dimensionsOf(was).permissions === 'all');
+    const unnamed = movesToList ? [...LIST_EXEMPT_ACTIONS].filter(listLoosens) : [];
+    const actions = added.permissions === 'all' ? [...input.allPermissions] : [...added.permissions, ...unnamed];
     for (const action of actions) {
       if ((ownList && listLoosens(action)) || !(await input.writerMayPerform(action))) return { target, dimension: 'permissions', item: action };
     }

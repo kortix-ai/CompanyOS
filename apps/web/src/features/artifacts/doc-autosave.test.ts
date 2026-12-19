@@ -7,7 +7,10 @@ import {
   VERIFY_MS,
   createDocSaver,
   forget,
+  CAPACITY_RETRY_MS,
   pendingSave,
+  retrySave,
+  saveBlock,
   settleSaves,
   type DocSaveStatus,
   type Timers,
@@ -199,11 +202,180 @@ describe('doc autosave', () => {
     expect(statuses).not.toContain('conflict');
   });
 
-  test('a refusal no retry can fix (too large, Files full, no access) stops with its own status; the next edit tries again', async () => {
+  test('full storage keeps the edit, never says saved, and saves it by itself once capacity is back', async () => {
+    for (const [err, status] of [
+      // The plan: this project's (or account's) Files hold their limit. The artifact routes answer it as 409.
+      [{ status: 409, code: 'storage_limit_exceeded', details: { limit: 'project_bytes', max: 50, used: 50, requested: 2 } }, 'storageFull'],
+      // Kortix's storage behind the plan: a 403 from the drive routes, a 409 from the artifact routes.
+      [{ status: 403, code: 'quota_exceeded', details: { limit: 'stored_bytes' } }, 'storageCapacity'],
+      [{ status: 409, code: 'quota_exceeded', details: { limit: 'stored_bytes' } }, 'storageCapacity'],
+    ] as const) {
+      const { clock, file, type, saver, statuses, artifactId } = setup();
+      const write = file.write;
+      let full = true;
+      file.write = async (...args: Parameters<typeof write>) => {
+        if (!full) return write(...args);
+        file.writes.push({ text: args[0], base: args[1], startedAt: clock.now() });
+        throw err;
+      };
+      type('mine');
+      await clock.advance(AUTOSAVE_MS);
+      expect(statuses.at(-1)).toBe(status);
+      expect(statuses).not.toContain('saved');
+      expect(file.text).toBe('start');
+      expect(saver.busy()).toBe(true);
+      expect(saveBlock(artifactId)).toMatchObject({ code: err.code, limit: err.details.limit });
+      // Still full a minute later: one more try, the edit still waits.
+      await clock.advance(CAPACITY_RETRY_MS);
+      expect(file.writes).toHaveLength(2);
+      expect(statuses.at(-1)).toBe(status);
+      // Capacity is back: the next try saves the edit, with nothing typed.
+      full = false;
+      await clock.advance(CAPACITY_RETRY_MS);
+      expect(file.text).toBe('mine');
+      expect(statuses.at(-1)).toBe('saved');
+      expect(saveBlock(artifactId)).toBeNull();
+    }
+  });
+
+  test('Try again (retrySave) while storage is full saves at once, not after the next try', async () => {
+    const { clock, file, type, statuses, artifactId } = setup();
+    const write = file.write;
+    let full = true;
+    file.write = async (...args: Parameters<typeof write>) => {
+      if (full) throw { status: 409, code: 'quota_exceeded' };
+      return write(...args);
+    };
+    type('mine');
+    await clock.advance(AUTOSAVE_MS);
+    expect(statuses.at(-1)).toBe('storageCapacity');
+    full = false;
+    retrySave(artifactId);
+    await clock.advance(SAVE_GAP_MS);
+    expect(file.text).toBe('mine');
+    expect(statuses.at(-1)).toBe('saved');
+  });
+
+  test('a closed editor refused for full storage stops after its last try: it never writes on its own again', async () => {
+    const { clock, file, type, saver, artifactId } = setup();
+    file.write = async (next: string, base: string | null) => {
+      file.writes.push({ text: next, base, startedAt: clock.now() });
+      throw { status: 403, code: 'quota_exceeded' };
+    };
+    type('mine');
+    await clock.advance(AUTOSAVE_MS);
+    expect(file.writes).toHaveLength(1);
+    // Closing sends what waits once more (the last chance), refused again.
+    saver.close();
+    await clock.advance(SAVE_GAP_MS);
+    expect(file.writes).toHaveLength(2);
+    await clock.advance(3 * CAPACITY_RETRY_MS);
+    expect(file.writes).toHaveLength(2);
+    expect(pendingSave(artifactId)).toBeUndefined();
+  });
+
+  test('a doc reopened right after its editor closes on a full-storage refusal waits for that last try', async () => {
+    const { clock, file, type, saver, artifactId } = setup();
+    const write = file.write;
+    let full = true;
+    file.write = async (...args: Parameters<typeof write>) => {
+      if (full) throw { status: 403, code: 'quota_exceeded' };
+      return write(...args);
+    };
+    type('mine');
+    await clock.advance(AUTOSAVE_MS);
+    expect(saveBlock(artifactId)).not.toBeNull();
+    // Closed before the gap after the refusal ends: its last try is still to go out.
+    saver.close();
+    const landed = pendingSave(artifactId);
+    expect(landed).toBeDefined();
+    full = false;
+    await clock.advance(SAVE_GAP_MS);
+    expect(file.text).toBe('mine');
+    expect(await landed).toMatchObject({ text: 'mine', version: file.version() });
+  });
+
+  test('closing behind a save that full storage refuses still sends the newer edit once, then stops', async () => {
+    const { clock, file, type, saver, artifactId } = setup();
+    const write = file.write;
+    let full = true;
+    file.write = async (...args: Parameters<typeof write>) => {
+      if (!full) return write(...args);
+      file.writes.push({ text: args[0], base: args[1], startedAt: clock.now() });
+      await new Promise<void>((resolve) => clock.timers.set(resolve, 1_000));
+      throw { status: 403, code: 'quota_exceeded' };
+    };
+    type('old draft');
+    await clock.advance(AUTOSAVE_MS);
+    expect(file.writes).toHaveLength(1);
+    // A newer edit, then the editor closes before the refusal of the old draft comes back.
+    type('newer draft');
+    saver.close();
+    const landed = pendingSave(artifactId);
+    // Capacity is back by the time the newer draft goes out.
+    full = false;
+    // The old draft is refused: a doc reopened now still waits for the newer draft's save.
+    await clock.advance(1_000);
+    expect(pendingSave(artifactId)).toBe(landed);
+    await clock.advance(SAVE_GAP_MS);
+    expect(file.writes.map((w) => w.text)).toEqual(['old draft', 'newer draft']);
+    expect(file.text).toBe('newer draft');
+    expect(await landed).toMatchObject({ text: 'newer draft', version: file.version() });
+    await clock.advance(3 * CAPACITY_RETRY_MS);
+    expect(file.writes).toHaveLength(2);
+  });
+
+  test('a newer edit a close sends behind a refused save is its last try too, refused or not', async () => {
+    const { clock, file, type, saver, artifactId } = setup();
+    file.write = async (next: string, base: string | null) => {
+      file.writes.push({ text: next, base, startedAt: clock.now() });
+      await new Promise<void>((resolve) => clock.timers.set(resolve, 1_000));
+      throw { status: 403, code: 'quota_exceeded' };
+    };
+    type('old draft');
+    await clock.advance(AUTOSAVE_MS);
+    type('newer draft');
+    saver.close();
+    const landed = pendingSave(artifactId);
+    await clock.advance(1_000);
+    expect(pendingSave(artifactId)).toBe(landed);
+    await clock.advance(SAVE_GAP_MS + 1_000);
+    expect(file.writes.map((w) => w.text)).toEqual(['old draft', 'newer draft']);
+    // Nothing reached the file: a reopened doc opens on what it holds.
+    expect(await landed).toBeNull();
+    await clock.advance(3 * CAPACITY_RETRY_MS);
+    expect(file.writes).toHaveLength(2);
+    expect(pendingSave(artifactId)).toBeUndefined();
+  });
+
+  test('an edit undone back to the saved text after a refusal clears the refusal: saved, nothing waits, no banner', async () => {
+    for (const err of [
+      { status: 403, code: 'quota_exceeded' },
+      { status: 409, code: 'storage_limit_exceeded' },
+      { status: 403, code: 'forbidden' },
+    ]) {
+      const { clock, file, type, saver, statuses, artifactId } = setup();
+      file.write = async (next: string, base: string | null) => {
+        file.writes.push({ text: next, base, startedAt: clock.now() });
+        throw err;
+      };
+      type('mine');
+      await clock.advance(AUTOSAVE_MS);
+      expect(saver.busy()).toBe(true);
+      type('start');
+      await clock.advance(AUTOSAVE_MS);
+      expect(statuses.at(-1)).toBe('saved');
+      expect(saver.busy()).toBe(false);
+      expect(saveBlock(artifactId)).toBeNull();
+      await clock.advance(CAPACITY_RETRY_MS);
+      expect(file.writes).toHaveLength(1);
+    }
+  });
+
+  test('a refusal no retry can fix (too large, no access) stops with its own status; the next edit tries again', async () => {
     for (const [err, status] of [
       [{ status: 413, code: 'file_too_large' }, 'tooLarge'],
       [{ status: 413, code: 'publish_too_large' }, 'tooLarge'],
-      [{ status: 403, code: 'storage_limit_exceeded' }, 'storageFull'],
       [{ status: 403, code: 'forbidden' }, 'denied'],
     ] as const) {
       const { clock, file, type, saver, statuses } = setup();

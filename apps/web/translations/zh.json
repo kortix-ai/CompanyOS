@@ -7475,6 +7475,7 @@
       "line221JsxTextDownloadSymbol": "下载标志符号",
       "line239JsxTextDownloadWordmark": "下载文字标志",
       "line259JsxTextDesignSystem": "设计系统",
+      "mainNavLabel": "主导航",
       "line301JsxTextRequestDemo": "申请演示",
       "line312JsxTextGetStarted": "开始使用",
       "line322JsxAttrAriaLabelOpenMenu": "打开菜单",
@@ -24316,7 +24317,7 @@
     "followsRepository": "跟随仓库访问权限",
     "givenByKortix": "由 Kortix 授予",
     "projectFolderNotGrantable": "此文件夹跟随仓库访问权限：可以读取工作区仓库的人可以打开它，可以推送到仓库的人可以编辑它。无法在此共享。",
-    "audienceRepositoryDescription": "可以读取仓库的人可以打开它。在你添加智能体之前，没有智能体会获得它。",
+    "audienceRepositoryDescription": "工作区角色可读取文件的人员和智能体可以打开它。以“可编辑”添加智能体，即可让它修改此文件夹。",
     "resultRepository": "可以读取工作区仓库的人可以打开此文件夹。",
     "audienceDerivedDescription": "由 Kortix 决定谁可以打开它。在你添加智能体之前，没有智能体会获得它。",
     "resultDerived": "由 Kortix 决定谁可以打开此文件夹。",
@@ -24481,7 +24482,8 @@
       "config_tree_folder_needs_file": "工作区设置中的文件夹在包含文件后才会显示。请在其中保存一个文件。",
       "config_tree_block_upload": "工作区设置中的文件需整体保存。请打开并保存，而不是上传。",
       "general_access_not_stored": "此工作区尚未保存常规访问权限。请让工作区所有者关闭再重新开启路径访问。",
-      "general_role_top_folder_only": "角色的访问权限只能在 /Config 或 /Config 下一级的文件或文件夹上设置。"
+      "general_role_top_folder_only": "角色的访问权限只能在 /Config 或 /Config 下一级的文件或文件夹上设置。",
+      "folder_busy": "此文件夹正在移动或删除。请稍后重试。"
     },
     "suggestion": {
       "sent": "已作为建议发送",
@@ -26704,8 +26706,16 @@
       "conflict": "已在别处更改",
       "tooLarge": "未保存。文件过大",
       "storageFull": "未保存。文件空间已满",
+      "storageCapacity": "未保存。存储空间已达上限",
       "denied": "未保存。没有编辑权限"
     },
+    "storageFullTitle": "文件空间已满",
+    "storageFullHint": "此工作区的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullAccountHint": "你账户的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullHintNoNumbers": "在文件中释放空间后，此标签页中的更改会自动保存。",
+    "storageCapacityTitle": "Kortix 存储空间已达上限",
+    "storageCapacityHint": "这不是你套餐的文件上限。你的更改会保留在此标签页中，有空间后会自动保存。",
+    "storageRetry": "重试",
     "placeholder": "输入内容，或键入 / 插入块",
     "placeholderHeading": "标题",
     "strike": "删除线",

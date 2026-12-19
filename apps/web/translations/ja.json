@@ -7475,6 +7475,7 @@
       "line221JsxTextDownloadSymbol": "シンボルをダウンロード",
       "line239JsxTextDownloadWordmark": "ワードマークをダウンロード",
       "line259JsxTextDesignSystem": "デザインシステム",
+      "mainNavLabel": "メイン",
       "line301JsxTextRequestDemo": "デモをリクエスト",
       "line312JsxTextGetStarted": "始める",
       "line322JsxAttrAriaLabelOpenMenu": "メニューを開く",
@@ -24316,7 +24317,7 @@
     "followsRepository": "リポジトリのアクセス権に従います",
     "givenByKortix": "Kortix が付与",
     "projectFolderNotGrantable": "このフォルダーはリポジトリのアクセス権に従います。ワークスペースのリポジトリを読める人が開け、プッシュできる人が編集できます。ここでは共有できません。",
-    "audienceRepositoryDescription": "リポジトリを読める人が開けます。エージェントを追加するまで、どのエージェントも受け取りません。",
+    "audienceRepositoryDescription": "ワークスペースのロールでファイルを読めるユーザーとエージェントが開けます。このフォルダを変更させるには、エージェントを「編集可」で追加してください。",
     "resultRepository": "ワークスペースのリポジトリを読める人がこのフォルダーを開けます。",
     "audienceDerivedDescription": "誰が開けるかは Kortix が決めます。エージェントを追加するまで、どのエージェントも受け取りません。",
     "resultDerived": "このフォルダーを開ける人は Kortix が決めます。",
@@ -24481,7 +24482,8 @@
       "config_tree_folder_needs_file": "ワークスペース設定のフォルダーは、ファイルを含むと表示されます。その中にファイルを保存してください。",
       "config_tree_block_upload": "ワークスペース設定のファイルは全体で保存されます。アップロードせずに、開いて保存してください。",
       "general_access_not_stored": "このワークスペースは一般アクセスをまだ保存していません。ワークスペースのオーナーに、パスアクセスをオフにしてから再びオンにするよう依頼してください。",
-      "general_role_top_folder_only": "ロールのアクセス権は /Config、または /Config の直下のファイルやフォルダーでのみ設定できます。"
+      "general_role_top_folder_only": "ロールのアクセス権は /Config、または /Config の直下のファイルやフォルダーでのみ設定できます。",
+      "folder_busy": "このフォルダーは移動中または削除中です。しばらくしてからもう一度お試しください。"
     },
     "suggestion": {
       "sent": "提案として送信しました",
@@ -26704,8 +26706,16 @@
       "conflict": "別の場所で変更されました",
       "tooLarge": "保存されていません。サイズが大きすぎます",
       "storageFull": "保存されていません。ファイルの容量がいっぱいです",
+      "storageCapacity": "保存されていません。ストレージが上限です",
       "denied": "保存されていません。編集権限がありません"
     },
+    "storageFullTitle": "ファイルの容量がいっぱいです",
+    "storageFullHint": "このワークスペースのファイルは {limit} 中 {used} を使用しています。空き容量を作ると、このタブの変更は自動で保存されます。",
+    "storageFullAccountHint": "アカウントのファイルは {limit} 中 {used} を使用しています。空き容量を作ると、このタブの変更は自動で保存されます。",
+    "storageFullHintNoNumbers": "ファイルの空き容量を作ると、このタブの変更は自動で保存されます。",
+    "storageCapacityTitle": "Kortix のストレージが上限に達しています",
+    "storageCapacityHint": "プランのファイル上限ではありません。変更はこのタブに残り、空きができると自動で保存されます。",
+    "storageRetry": "再試行",
     "placeholder": "入力するか、/ でブロックを挿入",
     "placeholderHeading": "タイトル",
     "strike": "取り消し線",

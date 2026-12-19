@@ -753,7 +753,7 @@ describe('path_access on: /Project is shared like any Files folder (decision AD9
         expect([path, refused.status, ((await refused.json()) as { code?: string }).code]).toEqual([path, 403, 'impersonation_invalid']);
       }
       expect(await listRows()).toEqual(before);
-      expect((await d.list(w.token, '/')).json.entries?.map((e: { path: string }) => e.path) ?? []).not.toContain('/Ops');
+      expect(((await d.list(w.token, '/')).json.entries as Array<{ path: string }>).map((e) => e.path)).not.toContain('/Ops');
       // A folder inside a folder seeds nothing: it is made under act-as, as any Files write is.
       expect((await mkdir('/Research/notes')).status).toBe(200);
       expect(await listRows()).toEqual(before);

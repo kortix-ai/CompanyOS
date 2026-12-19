@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 // Which failures of a Platinum call the drive client reads as an outage
 // (Config Volume Plan P3.7 follow-up 2). An outage is a failure of the call
 // itself (the network, a timeout, an abort) or a Platinum 503/429: a typed
@@ -33,7 +34,7 @@ const { DriveStorageError, getDriveVolume } = await import('./volumes');
 
 const VOLUME_NAME = 'kc-synthetic-failure-classes-0001';
 const VOLUME = { name: VOLUME_NAME, region: null, unfenced: true as const };
-const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+const sleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
 const warn = spyOn(logger, 'warn').mockImplementation(() => {});
 const error = spyOn(logger, 'error').mockImplementation(() => {});
 afterEach(() => {

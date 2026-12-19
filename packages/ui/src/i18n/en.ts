@@ -9874,7 +9874,7 @@ const catalog = {
       "denied": "Not saved. No edit access"
     },
     "storageFullTitle": "Files is full",
-    "storageFullHint": "This project's Files use {used} of {limit}. Free up space, and your changes in this tab save on their own.",
+    "storageFullHint": "This workspace's Files use {used} of {limit}. Free up space, and your changes in this tab save on their own.",
     "storageFullAccountHint": "Your account's Files use {used} of {limit}. Free up space, and your changes in this tab save on their own.",
     "storageFullHintNoNumbers": "Free up space in Files, and your changes in this tab save on their own.",
     "storageCapacityTitle": "Kortix storage is at capacity",

@@ -7475,6 +7475,7 @@
       "line221JsxTextDownloadSymbol": "シンボルをダウンロード",
       "line239JsxTextDownloadWordmark": "ワードマークをダウンロード",
       "line259JsxTextDesignSystem": "デザインシステム",
+      "mainNavLabel": "メイン",
       "line301JsxTextRequestDemo": "デモをリクエスト",
       "line312JsxTextGetStarted": "始める",
       "line322JsxAttrAriaLabelOpenMenu": "メニューを開く",
@@ -26709,7 +26710,7 @@
       "denied": "保存されていません。編集権限がありません"
     },
     "storageFullTitle": "ファイルの容量がいっぱいです",
-    "storageFullHint": "このプロジェクトのファイルは {limit} 中 {used} を使用しています。空き容量を作ると、このタブの変更は自動で保存されます。",
+    "storageFullHint": "このワークスペースのファイルは {limit} 中 {used} を使用しています。空き容量を作ると、このタブの変更は自動で保存されます。",
     "storageFullAccountHint": "アカウントのファイルは {limit} 中 {used} を使用しています。空き容量を作ると、このタブの変更は自動で保存されます。",
     "storageFullHintNoNumbers": "ファイルの空き容量を作ると、このタブの変更は自動で保存されます。",
     "storageCapacityTitle": "Kortix のストレージが上限に達しています",

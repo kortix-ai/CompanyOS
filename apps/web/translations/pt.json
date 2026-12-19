@@ -7475,6 +7475,7 @@
       "line221JsxTextDownloadSymbol": "Baixar símbolo",
       "line239JsxTextDownloadWordmark": "Baixar wordmark",
       "line259JsxTextDesignSystem": "Sistema de design",
+      "mainNavLabel": "Principal",
       "line301JsxTextRequestDemo": "Solicitar demo",
       "line312JsxTextGetStarted": "Começar",
       "line322JsxAttrAriaLabelOpenMenu": "Abrir menu",
@@ -26709,7 +26710,7 @@
       "denied": "Não salvo. Sem permissão de edição"
     },
     "storageFullTitle": "Arquivos cheio",
-    "storageFullHint": "Os arquivos deste projeto usam {used} de {limit}. Libere espaço e suas alterações nesta aba serão salvas sozinhas.",
+    "storageFullHint": "Os arquivos deste espaço de trabalho usam {used} de {limit}. Libere espaço e suas alterações nesta aba serão salvas sozinhas.",
     "storageFullAccountHint": "Os arquivos da sua conta usam {used} de {limit}. Libere espaço e suas alterações nesta aba serão salvas sozinhas.",
     "storageFullHintNoNumbers": "Libere espaço em Arquivos e suas alterações nesta aba serão salvas sozinhas.",
     "storageCapacityTitle": "O armazenamento do Kortix está no limite",

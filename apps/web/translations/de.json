@@ -7475,6 +7475,7 @@
       "line221JsxTextDownloadSymbol": "Symbol herunterladen",
       "line239JsxTextDownloadWordmark": "Wordmarke herunterladen",
       "line259JsxTextDesignSystem": "Designsystem",
+      "mainNavLabel": "Hauptnavigation",
       "line301JsxTextRequestDemo": "Demo anfragen",
       "line312JsxTextGetStarted": "Loslegen",
       "line322JsxAttrAriaLabelOpenMenu": "Menü öffnen",
@@ -26709,7 +26710,7 @@
       "denied": "Nicht gespeichert. Keine Bearbeitungsrechte"
     },
     "storageFullTitle": "Dateien voll",
-    "storageFullHint": "Die Dateien dieses Projekts belegen {used} von {limit}. Gib Speicher frei, dann werden deine Änderungen in diesem Tab von selbst gespeichert.",
+    "storageFullHint": "Die Dateien dieses Workspaces belegen {used} von {limit}. Gib Speicher frei, dann werden deine Änderungen in diesem Tab von selbst gespeichert.",
     "storageFullAccountHint": "Die Dateien deines Kontos belegen {used} von {limit}. Gib Speicher frei, dann werden deine Änderungen in diesem Tab von selbst gespeichert.",
     "storageFullHintNoNumbers": "Gib Speicher in Dateien frei, dann werden deine Änderungen in diesem Tab von selbst gespeichert.",
     "storageCapacityTitle": "Kortix-Speicher ausgelastet",

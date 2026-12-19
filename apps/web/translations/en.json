@@ -7521,6 +7521,7 @@
       "line221JsxTextDownloadSymbol": "Download symbol",
       "line239JsxTextDownloadWordmark": "Download logo",
       "line259JsxTextDesignSystem": "Design system",
+      "mainNavLabel": "Main",
       "line301JsxTextRequestDemo": "Request demo",
       "line312JsxTextGetStarted": "Get started",
       "line322JsxAttrAriaLabelOpenMenu": "Open menu",
@@ -26713,7 +26714,7 @@
       "denied": "Not saved. No edit access"
     },
     "storageFullTitle": "Files is full",
-    "storageFullHint": "This project's Files use {used} of {limit}. Free up space, and your changes in this tab save on their own.",
+    "storageFullHint": "This workspace's Files use {used} of {limit}. Free up space, and your changes in this tab save on their own.",
     "storageFullAccountHint": "Your account's Files use {used} of {limit}. Free up space, and your changes in this tab save on their own.",
     "storageFullHintNoNumbers": "Free up space in Files, and your changes in this tab save on their own.",
     "storageCapacityTitle": "Kortix storage is at capacity",

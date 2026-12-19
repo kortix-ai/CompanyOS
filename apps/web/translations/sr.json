@@ -7475,6 +7475,7 @@
       "line221JsxTextDownloadSymbol": " Симбол за преузимање",
       "line239JsxTextDownloadWordmark": "Преузми лого",
       "line259JsxTextDesignSystem": "Систем дизајна",
+      "mainNavLabel": "Главна навигација",
       "line301JsxTextRequestDemo": "Затражите демо",
       "line312JsxTextGetStarted": "Започните",
       "line322JsxAttrAriaLabelOpenMenu": "Отворите мени",
@@ -26709,7 +26710,7 @@
       "denied": "Није сачувано. Нема права измене"
     },
     "storageFullTitle": "Датотеке су пуне",
-    "storageFullHint": "Датотеке овог пројекта заузимају {used} од {limit}. Ослободи простор и измене у овој картици ће се саме сачувати.",
+    "storageFullHint": "Датотеке овог радног простора заузимају {used} од {limit}. Ослободи простор и измене у овој картици ће се саме сачувати.",
     "storageFullAccountHint": "Датотеке твог налога заузимају {used} од {limit}. Ослободи простор и измене у овој картици ће се саме сачувати.",
     "storageFullHintNoNumbers": "Ослободи простор у Датотекама и измене у овој картици ће се саме сачувати.",
     "storageCapacityTitle": "Kortix складиште је попуњено",
@@ -29213,7 +29214,7 @@
     "reconnectClaude": "Ponovo poveži Claude"
   },
   "googleAiUltra": {
-    "title": "Google AI Ultra plan",
+    "title": "Google AI Ultra pretplata",
     "description": "Pokreći Gemini modele na svom ličnom Google AI Ultra planu umesto Gemini API ključa. Samo ti možeš da koristiš ovu vezu.",
     "signIn": "Prijavi se preko Google-a",
     "cancel": "Otkaži",

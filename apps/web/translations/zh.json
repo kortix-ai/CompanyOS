@@ -7475,6 +7475,7 @@
       "line221JsxTextDownloadSymbol": "下载标志符号",
       "line239JsxTextDownloadWordmark": "下载文字标志",
       "line259JsxTextDesignSystem": "设计系统",
+      "mainNavLabel": "主导航",
       "line301JsxTextRequestDemo": "申请演示",
       "line312JsxTextGetStarted": "开始使用",
       "line322JsxAttrAriaLabelOpenMenu": "打开菜单",
@@ -26709,7 +26710,7 @@
       "denied": "未保存。没有编辑权限"
     },
     "storageFullTitle": "文件空间已满",
-    "storageFullHint": "此项目的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullHint": "此工作区的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
     "storageFullAccountHint": "你账户的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
     "storageFullHintNoNumbers": "在文件中释放空间后，此标签页中的更改会自动保存。",
     "storageCapacityTitle": "Kortix 存储空间已达上限",

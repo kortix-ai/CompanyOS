@@ -7475,6 +7475,7 @@
       "line221JsxTextDownloadSymbol": "Télécharger le symbole",
       "line239JsxTextDownloadWordmark": "Télécharger le logotype",
       "line259JsxTextDesignSystem": "Système de design",
+      "mainNavLabel": "Principale",
       "line301JsxTextRequestDemo": "Demander une démo",
       "line312JsxTextGetStarted": "Commencer",
       "line322JsxAttrAriaLabelOpenMenu": "Ouvrir le menu",
@@ -26709,7 +26710,7 @@
       "denied": "Non enregistré. Pas de droit de modification"
     },
     "storageFullTitle": "Fichiers plein",
-    "storageFullHint": "Les fichiers de ce projet utilisent {used} sur {limit}. Libérez de l’espace et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
+    "storageFullHint": "Les fichiers de cet espace de travail utilisent {used} sur {limit}. Libérez de l’espace et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
     "storageFullAccountHint": "Les fichiers de votre compte utilisent {used} sur {limit}. Libérez de l’espace et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
     "storageFullHintNoNumbers": "Libérez de l’espace dans Fichiers et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
     "storageCapacityTitle": "Le stockage Kortix est saturé",

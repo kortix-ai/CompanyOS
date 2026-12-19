@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2118,
-  "aliases": 844,
+  "count": 2120,
+  "aliases": 845,
   "routes": [
     {
       "method": "GET",
@@ -5666,6 +5666,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/triggers/:slug/runs"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/triggers/:slug/runs/:run_id/outcome",
+      "aliasOf": "/v1/workspaces/:workspaceId/triggers/:slug/runs/:run_id/outcome"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/triggers/:slug/runs/:run_id/replay",
       "aliasOf": "/v1/workspaces/:workspaceId/triggers/:slug/runs/:run_id/replay"
@@ -9182,6 +9187,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/triggers/:slug/runs"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/triggers/:slug/runs/:run_id/outcome"
     },
     {
       "method": "POST",

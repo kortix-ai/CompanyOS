@@ -1121,6 +1121,134 @@ test.each([
   }
 });
 
+/**
+ * Mounts the chat the way a navigation does, inside a transition, and reads what its
+ * first commit shows (what the reader sees after the click) and the settled DOM after.
+ */
+async function mountLikeANavigation(messages: unknown[]) {
+  const { Window } = await import('happy-dom');
+  const browser = new Window();
+  Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: browser.document, configurable: true });
+  for (const name of ['Element', 'HTMLElement', 'Node', 'ShadowRoot']) {
+    Object.defineProperty(globalThis, name, { value: Reflect.get(browser, name), configurable: true });
+  }
+  // happy-dom lays nothing out: the observers the transcript mounts see no change.
+  class Unobserved {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  }
+  for (const name of ['ResizeObserver', 'IntersectionObserver']) {
+    Object.defineProperty(globalThis, name, { value: Unobserved, configurable: true, writable: true });
+  }
+  const { act, startTransition, useLayoutEffect } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  fixtureMessages = messages;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const turnsInDom = () => host.querySelectorAll('[data-turn-id]').length;
+  const first = { turns: -1, text: '' };
+  function FirstCommit() {
+    useLayoutEffect(() => {
+      first.turns = turnsInDom();
+      first.text = host.textContent ?? '';
+    }, []);
+    return null;
+  }
+  const client = new QueryClient();
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      startTransition(() => {
+        root.render(
+          <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><SidebarProvider>
+            <SessionChat sessionId="session-fixture" projectId="project-fixture" projectSessionId="project-session-fixture" />
+            <FirstCommit />
+          </SidebarProvider></TestUiHost></IntlTestProvider></QueryClientProvider>,
+        );
+      });
+    });
+    return { first, after: { turns: turnsInDom(), text: host.textContent ?? '' } };
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    fixtureMessages = baseFixtureMessages;
+    client.clear();
+  }
+}
+
+const exchange = (id: string, at: number, question: string, answer: string, synthetic = false) => [
+  { info: { id, role: 'user', time: { created: at } }, parts: [{ id: `${id}-text`, type: 'text', text: question, ...(synthetic ? { synthetic } : {}) }] },
+  {
+    info: { id: `${id}-a`, role: 'assistant', parentID: id, agent: 'build', time: { created: at + 1, completed: at + 2 } },
+    parts: [{ id: `${id}-a-text`, type: 'text', text: answer }],
+  },
+];
+
+test('opening a session commits its newest turns first and renders the older ones right after (KRTX-5779)', async () => {
+  const { FIRST_PAINT_SETTLED_TURNS } = await import('./session-chat');
+  const TURNS = 30;
+  const { first, after } = await mountLikeANavigation(
+    Array.from({ length: TURNS }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat(),
+  );
+  // The newest settled turns plus the trailing one, never the whole history.
+  expect(first.turns).toBe(FIRST_PAINT_SETTLED_TURNS + 1);
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1}`);
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1 - FIRST_PAINT_SETTLED_TURNS}`);
+  expect(first.text).not.toContain(`synthetic answer ${TURNS - 2 - FIRST_PAINT_SETTLED_TURNS}`);
+  // The deferred pass brings every older turn, in order.
+  expect(after.turns).toBe(TURNS);
+  const answers = Array.from(after.text.matchAll(/synthetic answer (\d+)/g), (m) => Number(m[1]));
+  expect(answers).toEqual(Array.from({ length: TURNS }, (_, t) => t));
+});
+
+test('the first commit keeps the newest settled turns when turns with no reply trail the last answer (KRTX-5779)', async () => {
+  const { FIRST_PAINT_SETTLED_TURNS } = await import('./session-chat');
+  const TURNS = 30;
+  const unanswered = (id: string, at: number, text: string) => ({
+    info: { id, role: 'user', time: { created: at } },
+    parts: [{ id: `${id}-text`, type: 'text', text }],
+  });
+  const { first, after } = await mountLikeANavigation([
+    ...Array.from({ length: TURNS }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat(),
+    unanswered('pending-0', TURNS * 10 + 1, 'synthetic pending 0'),
+    unanswered('pending-1', TURNS * 10 + 11, 'synthetic pending 1'),
+  ]);
+  // The trailing turns (the last answer and both reply-less turns) plus the newest settled ones.
+  expect(first.turns).toBe(FIRST_PAINT_SETTLED_TURNS + 3);
+  expect(first.text).toContain('synthetic pending 1');
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1}`);
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1 - FIRST_PAINT_SETTLED_TURNS}`);
+  expect(first.text).not.toContain(`synthetic answer ${TURNS - 2 - FIRST_PAINT_SETTLED_TURNS}`);
+  expect(after.turns).toBe(TURNS + 2);
+});
+
+test('the first commit keeps the person\'s turn that hosts the newest agent reports (KRTX-5779)', async () => {
+  // One prompt, then 29 sub-agent reports: every report folds into the prompt's row (`hostAgentRuns`).
+  const REPORTS = 29;
+  const notice = (n: number) =>
+    [
+      'A background subagent you started has finished. This message is from the platform, not from the user.',
+      `task_id: ${String(n).padStart(8, '0')}-0b7c-4000-8000-2f1e00000000`,
+      'status: completed',
+      '',
+      `<task_result>\nReport ${n}: synthetic result.\n</task_result>`,
+    ].join('\n');
+  const { first, after } = await mountLikeANavigation([
+    ...exchange('prompt', 1, 'synthetic prompt for the agents', 'synthetic kickoff'),
+    ...Array.from({ length: REPORTS }, (_, n) => exchange(`report-${n}`, n * 10 + 10, notice(n), `synthetic report answer ${n}`, true)).flat(),
+  ]);
+  // The host row draws the newest reports' answers in the first commit, not an empty fold.
+  expect(first.text).toContain('synthetic prompt for the agents');
+  expect(first.text).toContain(`synthetic report answer ${REPORTS - 1}`);
+  expect(after.text).toContain(`synthetic report answer ${REPORTS - 1}`);
+});
+
 // A running session can stream a whole reply before its prompt POST answers.
 // The composer's send must still report the reply's first content, timed from
 // when it showed, once the POST accepts the prompt (KRTX-5844).

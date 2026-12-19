@@ -1,6 +1,7 @@
+import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { eq, and, desc, gt, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { SESSION_LEASE_REFUSAL } from '../shared/session-lease-refusal';
-import { accountTokens, projectSessions, readStoredAgentGrant, serviceAccounts, sessionSandboxes } from '@kortix/db';
+import { accountTokens, projectSessions, readStoredAgentGrant, serviceAccounts } from '@kortix/db';
 import { db } from '../shared/db';
 import { candidateSecretKeyHashesAsync, markTokenValidated, previousKeyHashes } from '../shared/token-hash';
 import {
@@ -934,6 +935,13 @@ async function validateAccountTokenMatching(
         serviceAccountId: accountTokens.serviceAccountId,
         scopes: accountTokens.scopes,
         patIdleRevokeDays: accountsView.patIdleRevokeDays,
+        liveLease: sql<boolean>`exists (
+          select 1 from kortix.session_sandboxes lease
+          where lease.session_id = ${qualifiedColumn(accountTokens.sessionId)}
+            and lease.account_id = ${qualifiedColumn(accountTokens.accountId)}
+            and (${qualifiedColumn(accountTokens.projectId)} is null or lease.project_id = ${qualifiedColumn(accountTokens.projectId)})
+            and lease.status in ('provisioning', 'active')
+        )`,
       })
       .from(accountTokens)
       .innerJoin(accountsView, eq(accountsView.accountId, accountTokens.accountId))
@@ -1025,19 +1033,7 @@ async function validateAccountTokenMatching(
     // active. This closes the stopped/deleted-session replay window without
     // affecting human CLI tokens, and permits the daemon's boot callbacks.
     if (row.sessionId && !options.skipSessionLease) {
-      const [lease] = await db
-        .select({ status: sessionSandboxes.status })
-        .from(sessionSandboxes)
-        .where(
-          and(
-            eq(sessionSandboxes.sessionId, row.sessionId),
-            eq(sessionSandboxes.accountId, row.accountId),
-            ...(row.projectId ? [eq(sessionSandboxes.projectId, row.projectId)] : []),
-            inArray(sessionSandboxes.status, ['provisioning', 'active']),
-          ),
-        )
-        .limit(1);
-      if (!lease)
+      if (!row.liveLease)
         return {
           isValid: false,
           error: SESSION_LEASE_REFUSAL,

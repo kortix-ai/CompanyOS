@@ -1,5 +1,8 @@
 import { afterAll, afterEach, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
+import { sessionStartKey, type SessionStartResult } from '@kortix/sdk';
+import { useActiveSandboxProxyContext, useSession } from '@kortix/sdk/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, useEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
@@ -9,7 +12,9 @@ import { createRoot, type Root } from 'react-dom/client';
  * new one, and only the visible view runs effects (stream, presence, polling).
  *
  * The view is a probe: it records each mount (its state is created once per
- * mount) and which views have their effects running.
+ * mount) and which views have their effects running, and it binds its session
+ * with the real `useSession`, as the session view does, over cached ready
+ * `/start` answers (one box per session).
  */
 
 const win = new Window();
@@ -20,8 +25,9 @@ mock.module('next/navigation', () => ({ useParams: () => params }));
 
 const mounts: string[] = [];
 const running = new Set<string>();
-function ProbeView({ sessionId }: { sessionId: string }) {
+function ProbeView({ projectId, sessionId }: { projectId: string; sessionId: string }) {
   useState(() => mounts.push(sessionId));
+  useSession(projectId, sessionId, { chatEngine: false, replayStartStash: false });
   useEffect(() => {
     running.add(sessionId);
     return () => {
@@ -37,18 +43,53 @@ const { default: SessionsLayout } = await import('./layout');
 const { AuthProvider } = await import('@/features/providers/auth-provider');
 const { default: SessionLoading } = await import('./[sessionId]/loading');
 
+/** Reads the tab's runtime the way the computer, files, terminal and git panels do. */
+function RuntimeProbe() {
+  return <output data-runtime={useActiveSandboxProxyContext().serverUrl} />;
+}
+
+function readyOn(sessionId: string): SessionStartResult {
+  return {
+    stage: 'ready',
+    agent_name: 'default',
+    retriable: false,
+    sandbox: {
+      sandbox_id: sessionId,
+      session_id: sessionId,
+      project_id: 'workspace-1',
+      account_id: 'acct',
+      provider: 'platinum',
+      external_id: `sbx_${sessionId}`,
+      base_url: null,
+      status: 'active',
+      config: {},
+      metadata: {},
+      last_used_at: null,
+      created_at: '2026-12-19T00:00:00Z',
+      updated_at: '2026-12-19T00:00:00Z',
+    },
+    runtime_session_id: `ses_${sessionId}`,
+    runtime_url: `/p/sbx_${sessionId}/8000`,
+    reason: 'unchanged',
+  };
+}
+
 let host: HTMLElement;
 let root: Root;
+let queryClient: QueryClient;
 
 function open(sessionId?: string) {
   params = { id: 'workspace-1', sessionId };
   act(() => {
     root.render(
-      <AuthProvider>
-        <SessionsLayout>
-          <SessionLoading />
-        </SessionsLayout>
-      </AuthProvider>,
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <SessionsLayout>
+            <SessionLoading />
+          </SessionsLayout>
+          <RuntimeProbe />
+        </AuthProvider>
+      </QueryClientProvider>,
     );
   });
 }
@@ -64,6 +105,9 @@ function reset() {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
+  // A fresh ready answer is served from cache, so no /start fetch runs.
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  for (const id of ['A', 'B', 'C', 'D']) queryClient.setQueryData(sessionStartKey('workspace-1', id), readyOn(id));
   mounts.length = 0;
   running.clear();
 }
@@ -72,6 +116,7 @@ reset();
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  queryClient.clear();
   reset();
 });
 afterAll(() => mock.restore());
@@ -93,6 +138,18 @@ test('only the visible view runs its effects', () => {
   expect([...running]).toEqual(['B']);
   open('A');
   expect([...running]).toEqual(['A']);
+});
+
+test('the shown view binds the tab to its own computer, also when it was kept hidden', () => {
+  const runtime = () => host.querySelector<HTMLElement>('[data-runtime]')?.dataset.runtime ?? '';
+  open('A');
+  expect(runtime()).toContain('/p/sbx_A/');
+  open('B');
+  expect(runtime()).toContain('/p/sbx_B/');
+  open('A');
+  expect(runtime()).toContain('/p/sbx_A/');
+  open(undefined);
+  expect(runtime()).not.toContain('/p/sbx_');
 });
 
 test('a fourth session evicts the least recently shown one, which mounts again when reopened', () => {

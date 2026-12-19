@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createElement, type ReactNode } from 'react';
+import { Activity, createElement, type ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { sessionStartKey, type SessionStartResult } from '../core/rest/projects-client';
@@ -21,14 +21,14 @@ import { useSession } from './runtime-hooks';
 const PROJECT_ID = 'proj_box';
 const SESSION_ID = 'kses_box';
 
-function readyOn(externalId: string): SessionStartResult {
+function readyOn(externalId: string, sessionId = SESSION_ID): SessionStartResult {
   return {
     stage: 'ready',
     agent_name: 'default',
     retriable: false,
     sandbox: {
-      sandbox_id: SESSION_ID,
-      session_id: SESSION_ID,
+      sandbox_id: sessionId,
+      session_id: sessionId,
       project_id: PROJECT_ID,
       account_id: 'acct',
       provider: 'platinum',
@@ -85,6 +85,43 @@ describe('useSession follows the session to a new box', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(getCurrentRuntimeSandboxId()).toBe('sbx_new');
+  });
+});
+
+describe('useSession in a kept session view (KRTX-5860)', () => {
+  // The web app keeps the last opened session views mounted, each in an
+  // `<Activity>`: hiding one runs its effect cleanups (the runtime is released),
+  // showing it again runs its effects again. The shown view must take the runtime
+  // back; it used to skip that because it had already switched to the same box.
+  function SessionView({ sessionId }: { sessionId: string }) {
+    useSession(PROJECT_ID, sessionId, { chatEngine: false, replayStartStash: false });
+    return null;
+  }
+  function Views({ visible }: { visible: string }) {
+    return createElement(
+      'div',
+      null,
+      ['kses_a', 'kses_b'].map((id) =>
+        createElement(
+          Activity,
+          { key: id, mode: id === visible ? 'visible' : 'hidden' },
+          createElement(SessionView, { sessionId: id }),
+        ),
+      ),
+    );
+  }
+
+  test('a session shown again takes the runtime back from the one it left', () => {
+    queryClient.setQueryData(sessionStartKey(PROJECT_ID, 'kses_a'), readyOn('sbx_a', 'kses_a'));
+    queryClient.setQueryData(sessionStartKey(PROJECT_ID, 'kses_b'), readyOn('sbx_b', 'kses_b'));
+    mount(createElement(Views, { visible: 'kses_a' }));
+    expect(getCurrentRuntimeSandboxId()).toBe('sbx_a');
+
+    act(() => renderer?.update(createElement(QueryClientProvider, { client: queryClient }, createElement(Views, { visible: 'kses_b' }))));
+    expect(getCurrentRuntimeSandboxId()).toBe('sbx_b');
+
+    act(() => renderer?.update(createElement(QueryClientProvider, { client: queryClient }, createElement(Views, { visible: 'kses_a' }))));
+    expect(getCurrentRuntimeSandboxId()).toBe('sbx_a');
   });
 });
 

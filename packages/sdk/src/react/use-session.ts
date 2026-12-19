@@ -1492,21 +1492,24 @@ export function useSession(projectId: string, sessionId: string, options: UseSes
   // re-provision). Keyed on `sandbox_id`, the switch never
   // re-ran for the new box, and every read stayed on the deleted one until a
   // reload ("Lost contact with this session's computer").
+  //
+  // Keyed on the box itself, not guarded by `switchedBoxId`: a view kept
+  // mounted in a hidden `<Activity>` releases the runtime when it hides (the
+  // cleanup below) and runs this again when it is shown, so it takes the runtime
+  // back for the box it already switched to (KRTX-5860).
   const [switchedBoxId, setSwitchedBoxId] = useState<string | null>(null);
+  const readyBoxId = startReady ? (sandbox?.external_id ?? null) : null;
+  const readyDbSandboxId = sandbox?.sandbox_id ?? null;
   useEffect(() => {
-    if (!startReady || !sandbox?.external_id || switchedBoxId === sandbox.external_id) return;
+    if (!readyBoxId) return;
     // Point the app's runtime at THIS session's box — no global "switch", just set
     // the current runtime url. Every read (getClient, the SSE stream, files/
     // terminal/git) resolves through it. `stage==='ready'` is server-proven, so the
     // health effect below seeds connected+healthy with no client poll.
-    setCurrentRuntime(
-      getSandboxUrlForExternalId(sandbox.external_id),
-      sandbox.external_id,
-      sandbox.sandbox_id,
-    );
-    setSwitchedBoxId(sandbox.external_id);
-  }, [startReady, sandbox, switchedBoxId]);
-  // Clear the current runtime when this session view unmounts.
+    setCurrentRuntime(getSandboxUrlForExternalId(readyBoxId), readyBoxId, readyDbSandboxId);
+    setSwitchedBoxId(readyBoxId);
+  }, [readyBoxId, readyDbSandboxId]);
+  // Clear the current runtime when this session view unmounts or is hidden.
   useEffect(() => () => setCurrentRuntime(null), []);
 
   const switched =

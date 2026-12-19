@@ -1,5 +1,5 @@
 import { desktopShellPath, isDesktopShell } from '@/lib/workspace-redirects';
-import { accountHasAppAccess } from '@/lib/auth/account-access';
+import { accountHasAppAccess, accountHasNoWorkspace } from '@/lib/auth/account-access';
 import { buildDesktopBounceHtml, buildMobileBounceHtml } from '@/lib/auth/desktop-bounce';
 import {
   isInviteReturnUrl,
@@ -352,7 +352,11 @@ async function handleCallback(request: NextRequest, searchParams: URLSearchParam
             // create-or-join chooser. The settings route mounts the panel
             // directly for exactly this reason — see
             // `features/workspace/settings/standalone-settings-route.tsx`.
-            if (accountState && !accountHasAppAccess(accountState)) {
+            // A person with no workspace has nothing to bill: they go straight
+            // to the chooser, where the billing route would send them anyway.
+            if (accountHasNoWorkspace(accountState)) {
+              finalDestination = '/workspaces';
+            } else if (accountState && !accountHasAppAccess(accountState)) {
               finalDestination = '/settings/billing';
             }
           } catch (err) {

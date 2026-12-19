@@ -114,8 +114,9 @@ export function SubscriptionSwitcher({ providerId }: { providerId: 'codex' | 'cl
         // Paused in Models: the gateway skips it until someone resumes it.
         paused: Boolean(secret.paused_at),
         broken: needsReconnection(secret),
-        // Anthropic forbade this Claude login (403): the gateway skips it, so its last usage is stale.
-        forbidden: providerId === 'claude-agent' && secret.verification?.status === 'invalid',
+        // Anthropic forbade this Claude login (403), or OpenAI refused a model on this ChatGPT one:
+        // the gateway uses the others first, and its last usage is stale.
+        forbidden: secret.verification?.status === 'invalid',
       };
     }),
   ];
@@ -169,7 +170,7 @@ export function SubscriptionSwitcher({ providerId }: { providerId: 'codex' | 'cl
           ) : row.broken ? (
             <span className="text-muted-foreground shrink-0 text-xs">{t('needsReconnection')}</span>
           ) : row.forbidden ? (
-            <span className="text-kortix-orange shrink-0 text-xs">{t('refusedByAnthropic')}</span>
+            <span className="text-kortix-orange shrink-0 text-xs">{providerId === 'codex' ? t('refusedByOpenAi') : t('refusedByAnthropic')}</span>
           ) : meter ? (
             <SubscriptionRowMeter {...meter} />
           ) : row.secretId ? (

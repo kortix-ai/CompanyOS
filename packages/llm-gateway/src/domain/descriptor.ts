@@ -34,7 +34,8 @@ export interface UpstreamDescriptor {
   /**
    * Set only for an account-secret pool member: an explicitly selected session
    * pool, or the project-shared accounts a session without a pool falls back to.
-   * A 429 records the key's cooldown and moves the request to the next member.
+   * A 429 records the key's cooldown and moves the request to the next member;
+   * so does a ChatGPT account that does not run the model, without a cooldown.
    */
   poolSecretId?: string;
   /**

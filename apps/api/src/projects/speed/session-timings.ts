@@ -778,14 +778,19 @@ async function withGatewaySteps(row: TimingRow, final: boolean): Promise<TimingR
   if (row.kind !== 'prompt' || (row.steps ?? {}).model_first_byte_ms !== undefined) return row;
   const found = await gatewayStepsFor(row).catch(() => null);
   if (!found && !final) return row;
-  const steps = { ...(row.steps ?? {}), ...(found?.steps ?? {}) };
-  const facts = { ...((row.facts ?? {}) as Facts), ...(found?.facts ?? { gateway_missing: true }) };
-  await db
+  const steps = found?.steps ?? {};
+  const facts = found?.facts ?? { gateway_missing: true };
+  const [updated] = await db
     .update(sessionTimings)
-    .set({ steps, facts, updatedAt: sql`now()` })
+    .set({
+      steps: sql`${sessionTimings.steps} || ${JSON.stringify(steps)}::jsonb`,
+      facts: sql`${sessionTimings.facts} || ${JSON.stringify(facts)}::jsonb`,
+      updatedAt: sql`now()`,
+    })
     .where(eq(sessionTimings.id, row.id))
-    .catch(() => undefined);
-  return { ...row, steps, facts };
+    .returning()
+    .catch(() => []);
+  return updated ?? { ...row, steps: { ...row.steps, ...steps }, facts: { ...row.facts, ...facts } };
 }
 
 /** The steps the box reports with a turn's end (`end` relay, `timing`). */

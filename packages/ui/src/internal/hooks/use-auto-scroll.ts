@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { useChangedState } from './use-changed-state';
+import { useChangedState } from '../../lib/use-changed-state';
 import {
   BOTTOM_GAP_PX,
   OWN_SCROLL_MS,

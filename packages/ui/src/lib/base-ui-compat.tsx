@@ -9,7 +9,7 @@
  */
 
 import * as React from 'react';
-import { useChangedState } from '../internal/hooks/use-changed-state';
+import { useChangedState } from './use-changed-state';
 
 type AnyProps = Record<string, unknown>;
 

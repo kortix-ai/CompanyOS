@@ -128,7 +128,7 @@ import type { ComposerEditorHandle } from './editor/composer-editor';
 import { useComposerFocus } from './hooks/use-composer-focus';
 import { useMenuRevalidation } from './hooks/use-file-search';
 import { useLatestRef } from './hooks/use-latest-ref';
-import { useChangedState } from '../../internal/hooks/use-changed-state';
+import { useChangedState } from '../../lib/use-changed-state';
 import { controlToOpenFor, hostSlashActions, localizedSlashActions, slashActionShown, type SlashAction } from './menus/slash-actions';
 import type { SlashFile } from './menus/slash-files';
 import { promptHistoryEntries, stepPromptHistory } from './prompt-history';

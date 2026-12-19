@@ -10,13 +10,12 @@ import { PROJECT_ACTIONS } from '../../iam/actions';
 import { validateAccountTokenById } from '../../repositories/account-tokens';
 import { readOAuthAccessTokenState } from '../../oauth/access-token';
 import { isServiceAccountActive } from '../../repositories/service-accounts';
-import { authSessionLive } from '../../shared/jwt-liveness';
 import { evaluateSessionGate, loadPolicyAndActivity, touchActivity } from '../../iam/session-gate';
 import { authorizeProjectAccess, loadProjectRow } from '../lib/project-access';
 import type { EventReader } from './visibility';
 
 /** A long-lived tail asks the ordinary workspace gates again before every raw page. */
-export async function refreshTailReader(reader: EventReader): Promise<EventReader | null> {
+export async function refreshTailReader(reader: EventReader, browserLive = false): Promise<EventReader | null> {
   let actor = reader.loaded.actor;
   if (!actor) return null;
   try {
@@ -25,10 +24,7 @@ export async function refreshTailReader(reader: EventReader): Promise<EventReade
       if (!token || token.revokedAt || token.expiresAt < new Date() || !token.clientActive) return null;
     }
     const browser = reader.browserAuth;
-    if (browser && (
-      browser.expiresAt === null || Date.now() / 1000 > browser.expiresAt ||
-      !browser.sessionId || !(await authSessionLive(actor.userId, browser.sessionId))
-    )) return null;
+    if (browser && (!browserLive || (browser.expiresAt && Date.now() / 1000 > browser.expiresAt))) return null;
     const credential = actor.credential;
     if (credential.kind === 'service_account' && (
       !reader.serviceAccountHashes || !(await isServiceAccountActive(actor.accountId, credential.serviceAccountId, reader.serviceAccountHashes))

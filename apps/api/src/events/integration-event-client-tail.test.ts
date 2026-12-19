@@ -21,6 +21,7 @@ import { browserSession } from '../__tests__/helpers/browser-session';
 import { config } from '../config';
 import { accountsView, updateAccountRows } from '../workspaces/rows';
 import { decodeSupabaseJwtPayload } from '../shared/jwt-verify';
+import { __setJwtLivenessLoaderForTests, __setSessionLivenessLoaderForTests } from '../shared/jwt-liveness';
 
 let project: SeededProject;
 let userId: string;
@@ -308,6 +309,57 @@ test.each(['signed out', 'banned user', 'deleted user', 'session expired', 'forc
     clearTimeout(timer); controller.abort(); await iterator.return(undefined);
     await updateAccountRows(eq(accountsView.accountId, project.account_id), { sessionMaxLifetimeMinutes: null, sessionIdleTimeoutMinutes: null });
     await db.delete(accountSessionActivity).where(eq(accountSessionActivity.sessionId, authSessionId));
+    await deleteFromView(db, accountMembers, eq(accountMembers.userId, browserUserId));
+    await browser.dispose();
+  }
+});
+
+test.each(['live', 'revoked', 'unavailable', 'wrong user', 'expired', 'no expiry', 'database unavailable'] as const)('a browser tail preserves GoTrue fallback when %s', async state => {
+  const browserUserId = crypto.randomUUID();
+  const browser = await browserSession(browserUserId);
+  const claims = decodeSupabaseJwtPayload(browser.token);
+  if (!claims) throw new Error('Missing browser claims');
+  const { session_id: _sessionId, exp, ...legacy } = claims;
+  const payload = state === 'database unavailable' ? claims : state === 'no expiry' ? legacy : { ...legacy, exp };
+  const body = `${browser.token.split('.')[0]}.${Buffer.from(JSON.stringify(payload)).toString('base64url')}`;
+  const access = `${body}.${createHmac('sha256', config.SUPABASE_JWT_SECRET).update(body).digest('base64url')}`;
+  let live = true;
+  let checks = 0;
+  __setJwtLivenessLoaderForTests(async presented => {
+    expect(presented).toBe(access);
+    checks++;
+    if (!live && state === 'unavailable') throw new Error('Synthetic GoTrue outage');
+    if (!live && state === 'wrong user') return { id: crypto.randomUUID(), email: '' };
+    return live ? { id: browserUserId, email: `${browserUserId}@example.test` } : null;
+  });
+  await insertIntoView(db, accountMembers, { accountId: project.account_id, userId: browserUserId, accountRole: 'owner' });
+  const controller = new AbortController();
+  const f = await fixture(200);
+  const client = createScopedKortix({ backendUrl: `${server.url.origin}/v1`, getToken: async () => access });
+  const iterator = client.workspace(project.project_id).events.tail({ after: f.after, subject: f.subject, signal: controller.signal, intervalMs: 1 });
+  const timer = setTimeout(() => controller.abort(), 6500);
+  let clock: ReturnType<typeof spyOn<typeof Date, 'now'>> | undefined;
+  try {
+    const response = await fetch(`${server.url.origin}/v1/workspaces/${project.project_id}/events`, { headers: { authorization: `Bearer ${access}` } });
+    expect(response.status).toBe(200);
+    for (const expected of f.expected) expect((await iterator.next()).value?.id).toBe(expected.id);
+    const before = checks;
+    if (state === 'revoked' || state === 'unavailable' || state === 'wrong user') live = false;
+    if (state === 'expired') clock = spyOn(Date, 'now').mockReturnValue(Date.now() + 7200_000);
+    if (state === 'database unavailable') __setSessionLivenessLoaderForTests(async () => { throw new Error('Synthetic session lookup failure'); });
+    const next = iterator.next();
+    const marker = await appendEvent(project.project_id, { type: 'fixture.live.legacy-browser', source: 'fixture', subject: f.subject });
+    if (state === 'live' || state === 'no expiry' || state === 'database unavailable') {
+      expect((await next).value?.id).toBe(marker.id);
+      expect(checks).toBeGreaterThan(before);
+    } else {
+      await expect(next).rejects.toMatchObject({ status: 401 });
+    }
+  } finally {
+    clock?.mockRestore();
+    clearTimeout(timer); controller.abort(); await iterator.return(undefined);
+    __setJwtLivenessLoaderForTests(null);
+    __setSessionLivenessLoaderForTests(null);
     await deleteFromView(db, accountMembers, eq(accountMembers.userId, browserUserId));
     await browser.dispose();
   }

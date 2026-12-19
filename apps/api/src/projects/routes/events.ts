@@ -35,6 +35,7 @@ import { projectsApp } from '../lib/app';
 import { emitEvents, eventDetail, handledSummaries, type EventEmitter } from '../events/service';
 import { publicEvent, visibleEvents, type EventReader } from '../events/visibility';
 import { refreshTailReader, waitForRoom } from '../events/tail';
+import { confirmJwtLive } from '../../shared/jwt-liveness';
 import type { RunAuthorizer } from '../events/emit';
 import { assertMayRunAgent } from '../lib/http-agent-access';
 import { handlerAgentName, handlerAppProblem } from '../lib/handler-agent';
@@ -252,7 +253,13 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
           controller.enqueue(encoder.encode(`: tail after ${cursor}\n\n`));
           while (!closed) {
             changedDuringRead = false;
-            const currentReader = await refreshTailReader(reader);
+            // Read the original request at the HTTP boundary; retain no bearer in EventReader.
+            // confirmJwtLive preserves GoTrue fallback for legacy JWTs and failed DB reads.
+            const browserLive = !reader.browserAuth || (await confirmJwtLive(
+              bearerToken(c.req.header('authorization')) ?? '',
+              { sub: reader.loaded.userId, session_id: reader.browserAuth.sessionId ?? undefined },
+            ).catch(() => null))?.id === reader.loaded.userId;
+            const currentReader = await refreshTailReader(reader, browserLive);
             if (!currentReader) {
               close();
               break;

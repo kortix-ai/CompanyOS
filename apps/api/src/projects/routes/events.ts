@@ -19,6 +19,7 @@ import { PROJECT_ACTIONS } from '../../iam';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { bearerToken } from '../../shared/bearer-token';
+import { candidateSecretKeyHashesAsync } from '../../shared/token-hash';
 import { decodeSupabaseJwtPayload } from '../../shared/jwt-verify';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
@@ -445,7 +446,12 @@ export function registerEventsRoutes(): void {
       // A browser's EventSource reconnects with Last-Event-ID: the cursor of the last frame it read.
       const lastEventId = c.req.header('last-event-id');
       const after = query.after ?? (lastEventId && isEventCursor(lastEventId) ? lastEventId : await headCursor());
-      return tailResponse(c, readerOf(c, auth.loaded), { ...query, after }) as never;
+      const reader = readerOf(c, auth.loaded);
+      if (auth.loaded.actor?.credential.kind === 'service_account') {
+        const token = bearerToken(c.req.header('authorization'));
+        if (token) reader.serviceAccountHashes = await candidateSecretKeyHashesAsync(token);
+      }
+      return tailResponse(c, reader, { ...query, after }) as never;
     },
   );
 

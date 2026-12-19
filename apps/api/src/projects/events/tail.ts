@@ -9,6 +9,7 @@ import { actorForToken } from '../../iam/actor';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { validateAccountTokenById } from '../../repositories/account-tokens';
 import { readOAuthAccessTokenState } from '../../oauth/access-token';
+import { isServiceAccountActive } from '../../repositories/service-accounts';
 import { authSessionLive } from '../../shared/jwt-liveness';
 import { evaluateSessionGate, loadPolicyAndActivity, touchActivity } from '../../iam/session-gate';
 import { authorizeProjectAccess, loadProjectRow } from '../lib/project-access';
@@ -29,6 +30,9 @@ export async function refreshTailReader(reader: EventReader): Promise<EventReade
       !browser.sessionId || !(await authSessionLive(actor.userId, browser.sessionId))
     )) return null;
     const credential = actor.credential;
+    if (credential.kind === 'service_account' && (
+      !reader.serviceAccountHashes || !(await isServiceAccountActive(actor.accountId, credential.serviceAccountId, reader.serviceAccountHashes))
+    )) return null;
     if (credential.kind === 'pat' || credential.kind === 'agent_session') {
       const token = await validateAccountTokenById(credential.tokenId);
       if (!token.isValid) return null;

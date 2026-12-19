@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { accountMembers, accountSessionActivity, accountTokens, oauthAccessTokens, oauthClients } from '@kortix/db';
+import { accountMembers, accountSessionActivity, accountTokens, oauthAccessTokens, oauthClients, roleAssignments, serviceAccounts } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { createScopedKortix } from '../../../../packages/sdk/src/node/server';
 import type { WorkspaceEvent as ClientEvent } from '../../../../packages/sdk/src/index';
@@ -11,6 +11,7 @@ import { db, withDbTransaction } from '../shared/db';
 import { invalidateIamCacheForUser } from '../iam/cache-invalidation';
 import { startConfigBaseMoveBroadcast, stopConfigBaseMoveBroadcast } from '../shared/pg-broadcast';
 import { createAccountToken } from '../repositories/account-tokens';
+import { createServiceAccount } from '../repositories/service-accounts';
 import { hashSecretKey } from '../shared/crypto';
 import { appendEvent, appendEvents, listEvents } from './log';
 import { localTestDatabaseUrl, removeSeeded, seedProject, type SeededProject } from '../__tests__/helpers/integration-fixtures';
@@ -198,6 +199,43 @@ test('a revoked token cannot keep an already-open tail reading new public events
   } finally {
     clearTimeout(timer); controller.abort(); await iterator.return(undefined);
     await db.update(accountTokens).set({ status: 'active', revokedAt: null }).where(eq(accountTokens.tokenId, tokenId));
+  }
+});
+
+test.each(['active', 'expired', 'rotated', 'disabled', 'bearer withdrawn', 'deleted'] as const)('a direct service-account tail rechecks a credential that is %s', async state => {
+  const service = await createServiceAccount({ accountId: project.account_id, name: `tail-${crypto.randomUUID()}`, createdBy: userId });
+  const assignments = await db.execute(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, source)
+    select ${project.account_id}, 'service_account', ${service.serviceAccountId}, role_id, 'project', ${project.project_id}::uuid, 'system'
+    from kortix.roles where account_id is null and key = 'member' and scope_type = 'project'
+    returning assignment_id`);
+  expect(assignments).toHaveLength(1);
+  const controller = new AbortController();
+  const f = await fixture(0);
+  const client = createScopedKortix({ backendUrl: `${server.url.origin}/v1`, getToken: async () => service.secret });
+  const iterator = client.workspace(project.project_id).events.tail({ after: f.after, subject: f.subject, signal: controller.signal, intervalMs: 1 });
+  const timer = setTimeout(() => controller.abort(), 6500);
+  try {
+    for (const expected of f.expected) expect((await iterator.next()).value?.id).toBe(expected.id);
+    const where = eq(serviceAccounts.serviceAccountId, service.serviceAccountId);
+    if (state === 'expired') await db.update(serviceAccounts).set({ expiresAt: new Date(Date.now() - 1000) }).where(where);
+    if (state === 'rotated') await db.update(serviceAccounts).set({ secretHash: hashSecretKey(`kortix_sa_${crypto.randomUUID()}`) }).where(where);
+    if (state === 'disabled') await db.update(serviceAccounts).set({ status: 'disabled' }).where(where);
+    if (state === 'bearer withdrawn') await db.update(serviceAccounts).set({ bearerIssued: false }).where(where);
+    if (state === 'deleted') await db.delete(serviceAccounts).where(where);
+    // Attach the rejection check before appending: rotation may close the idle stream immediately.
+    const next = iterator.next();
+    const refused = state === 'active' ? null : expect(next).rejects.toMatchObject({ status: 401 });
+    const marker = await appendEvent(project.project_id, { type: 'fixture.live.service-change', source: 'fixture', subject: f.subject });
+    if (state === 'active') expect((await next).value?.id).toBe(marker.id);
+    else await refused;
+    // Check the open tail first so a fresh request cannot refresh an authentication cache for it.
+    const response = await fetch(`${server.url.origin}/v1/workspaces/${project.project_id}/events`, { headers: { authorization: `Bearer ${service.secret}` } });
+    expect(response.status).toBe(state === 'active' ? 200 : 401);
+  } finally {
+    clearTimeout(timer); controller.abort(); await iterator.return(undefined);
+    await db.delete(roleAssignments).where(eq(roleAssignments.principalId, service.serviceAccountId));
+    await db.delete(serviceAccounts).where(eq(serviceAccounts.serviceAccountId, service.serviceAccountId));
+    invalidateIamCacheForUser(service.serviceAccountId);
   }
 });
 

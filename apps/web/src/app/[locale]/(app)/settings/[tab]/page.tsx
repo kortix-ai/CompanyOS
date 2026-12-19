@@ -28,7 +28,7 @@
  */
 
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import { RouteLoadingFallback } from '@/components/common/route-loading';
 import { Button } from '@kortix/ui/button';
@@ -85,9 +85,16 @@ export default function SettingsTabPage() {
           (tab === 'computer' ? null : '/workspaces')
         : null;
 
+  // A soft navigation can be dropped (a newer navigation takes its place). This
+  // page shows only a loader while it redirects, so it sends the same
+  // destination again until it unmounts, as `/workspaces/start` does.
+  const [nudge, setNudge] = useState(0);
   useEffect(() => {
-    if (href) router.replace(href);
-  }, [href, router]);
+    if (!href) return;
+    router.replace(href);
+    const timer = setTimeout(() => setNudge((n) => n + 1), 3000);
+    return () => clearTimeout(timer);
+  }, [href, nudge, router]);
 
   if (needsProject) {
     if (tab === 'computer' && !authLoading && !lastProjectId) {

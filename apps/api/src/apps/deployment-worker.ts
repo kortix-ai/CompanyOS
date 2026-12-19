@@ -137,6 +137,10 @@ export async function enqueueCurrentAppRuntime(
   app: typeof apps.$inferSelect,
   deployment: typeof appDeployments.$inferSelect,
   now = new Date(),
+  // The machine failed to wake: replace it even when its supervisor is current.
+  // A machine that never gets ready after a stop stays broken on every later
+  // wake; a fresh machine of the same release, with the same volume, serves.
+  options: { replaceFailedMachine?: boolean } = {},
 ): Promise<boolean> {
   // A static App still running in a sandbox moves to static hosting the same
   // way a stale supervisor is replaced: one queued redeploy of the same
@@ -146,7 +150,7 @@ export async function enqueueCurrentAppRuntime(
   const artifactId = deployment.artifactId;
   if (!artifactId) return false;
   const imageKey = appRuntimeImageKey(APP_RUNTIME_VERSION);
-  if (appRuntimeImageKey(deployment.runtimeVersion) === imageKey && !toStatic) return false;
+  if (appRuntimeImageKey(deployment.runtimeVersion) === imageKey && !toStatic && !options.replaceFailedMachine) return false;
   // A move to static hosting runs no compute and skips that gate.
   if (!toStatic && !(await appAccountFunded(app.accountId))) return false;
   const inserted = await db.transaction(async (tx) => {

@@ -863,6 +863,7 @@ async function readLogTail(http: Http, childId: string, limit: number): Promise<
 }
 
 function delay(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (signal?.aborted) return Promise.resolve()
   return new Promise((resolve) => {
     const onAbort = () => { clearTimeout(timer); resolve() }
     // The listener goes when the timer fires: one wait polls up to ~900 times on the same signal.

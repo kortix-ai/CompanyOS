@@ -5,6 +5,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (stream one workspace file's raw bytes to disk)
+- `workspaceFileRawRequest(workspaceId, path, ref?)` (`AuthenticatedRequest`): the
+  `GET /workspaces/:id/files/raw` read of `fetchWorkspaceFileRaw` as `{ url, headers }`, for a host
+  that streams the file to disk itself (React Native's `FileSystem.downloadAsync`), like
+  `workspaceArchiveRequest` for the zip.
+
+### Fixed (a session's live-stream state follows its one connection; no type changes)
+- `subscribeRuntimeStream`: for a session view (`useSession`), `open` and `lost` now follow the
+  session's shared connection (`GET .../events`). Its first frame, the 15 s heartbeat on an idle
+  session, is the `open`; its drop is the `lost`. Before, `open` waited for a runtime event, so an
+  idle session stayed `connecting` and a host read it as "live updates paused".
+- `notifyHostSignal('retry')` replaces the session stream's connection at once, at the same
+  cursors, also over a socket that died without an error; `'retry'` and `'online'` skip a backoff
+  wait. Before, a retry re-joined the same connection and waited out its backoff (up to 30 s).
+
 ### Changed (the config in Files is one folder, `/Config`; flag `path_access`; no type changes)
 - With `path_access` on, Files shows the workspace config in one folder, `/Config`, that mirrors the
   repository path for path: `/Config/kortix.yaml`, `/Config/agents/<name>.yaml`,

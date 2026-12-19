@@ -2,8 +2,10 @@
 
 import { useTranslations } from '../../i18n';
 /**
- * `HtmlPreview` — a volume or Drive document uses its bytes; a legacy
- * document uses the static server so its relative assets resolve.
+ * `HtmlPreview` — a page of a running computer, or of a session without a
+ * Workspace Volume, uses the static server so its relative assets resolve; a
+ * volume page while the computer does not run uses its bytes and inlines its
+ * assets from the same volume (`html-volume-assets`); a Drive page uses its bytes.
  *
  * A page is not its markup. It is that markup plus everything the markup points
  * at — `./styles.css`, `img/hero.png`, `app.js` — and every one of those is a
@@ -35,6 +37,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
 import { useWorkspaceVolumeSource } from '../../internal/files/session-workspace-volume';
 import { useFileContent } from '../runtime/hooks/use-file-content';
+import { type HtmlVolumeAssets, useHtmlWithVolumeAssets } from './html-volume-assets';
 import { useHostPreviewUrl } from '../../providers/use-host-preview-url';
 import { useSessionIds } from '../../providers/session-ids';
 import { useUiPreviewUrlResolver, type UiPreviewUrlResolver } from '../../providers/ui-provider';
@@ -98,8 +101,11 @@ export function HtmlPreview(props: HtmlPreviewProps) {
   // A host-resolved preview retries by mounting again: the resolver runs once per mount.
   const [attempt, setAttempt] = useState(0);
   const volume = useWorkspaceVolumeSource(false, props.path);
-  // A volume or drive document never mounts the sandbox preview server, even while the volume lookup is pending.
-  if (volume !== 'other' || sessionDriveMountPath(props.path)) return <HtmlBytesPreview key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
+  // A running computer's static server serves the page and its assets. Otherwise a volume or drive page never
+  // mounts that server, even while the volume lookup is pending: it would wake the computer.
+  if ((volume !== 'other' && volume !== 'running-volume') || sessionDriveMountPath(props.path)) {
+    return <HtmlBytesPreview key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
+  }
   return <HtmlPreviewFrame key={attempt} {...props} onHostRetry={() => setAttempt((n) => n + 1)} />;
 }
 
@@ -179,8 +185,9 @@ function HtmlPreviewFrame({
 
 /**
  * A volume or drive page, read through the workspace file client and shown
- * from a blob URL in the same opaque-origin `document` frame. Its relative assets do not resolve (there is no server
- * behind it); a self-contained page, which is what an agent writes, renders whole.
+ * from a blob URL in the same opaque-origin `document` frame. A volume page's
+ * relative assets are inlined from the open session's volume; a drive page's
+ * do not resolve (there is no server behind it).
  */
 function HtmlBytesPreview({
   path,
@@ -191,6 +198,7 @@ function HtmlBytesPreview({
   onRetry,
 }: HtmlPreviewProps & { onRetry: () => void }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const { projectId, sessionId } = useSessionIds();
   const { data, error, refetch } = useFileContent(path);
   const html = data?.content ?? null;
   useEffect(() => {
@@ -217,25 +225,40 @@ function HtmlBytesPreview({
       </div>
     );
   }
-  return <HtmlDocumentFrame key={`${path}:${reloadKey ?? ''}`} html={html} fileName={fileName} className={className} />;
+  const assets = projectId && sessionId && !sessionDriveMountPath(path) ? { owner: { projectId, sessionId }, path } : undefined;
+  return <HtmlDocumentFrame key={`${path}:${reloadKey ?? ''}`} html={html} fileName={fileName} className={className} assets={assets} />;
 }
 
 /**
  * Markup the caller already holds, shown from a blob URL in the `document`
- * frame, so its origin stays opaque. Relative assets do not resolve (there is
- * no server behind it); a self-contained page renders whole. A Drive page and a
- * bytes-only source's page (the project's Files) both land here.
+ * frame, so its origin stays opaque. With `assets` (a Workspace Volume page),
+ * its relative assets are inlined from that volume first; without, they do not
+ * resolve (there is no server behind it) and a self-contained page renders
+ * whole. A Drive page and a bytes-only source's page (the project's Files) both
+ * land here.
  */
-export function HtmlDocumentFrame({ html, fileName, className }: { html: string; fileName: string; className?: string }) {
+export function HtmlDocumentFrame({
+  html,
+  fileName,
+  className,
+  assets,
+}: {
+  html: string;
+  fileName: string;
+  className?: string;
+  assets?: HtmlVolumeAssets;
+}) {
+  const page = useHtmlWithVolumeAssets(html, assets);
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    const objectUrl = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    if (page === null) return;
+    const objectUrl = URL.createObjectURL(new Blob([page], { type: 'text/html' }));
     setUrl(objectUrl);
     return () => {
       URL.revokeObjectURL(objectUrl);
       setUrl((current) => (current === objectUrl ? null : current));
     };
-  }, [html]);
+  }, [page]);
   if (!url) return null;
   return (
     <iframe

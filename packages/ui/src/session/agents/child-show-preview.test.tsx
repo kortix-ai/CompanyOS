@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 
 const win = new Window({ url: 'http://localhost/' });
 const saved = new Map<string, PropertyDescriptor | undefined>();
-for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'Event', 'MouseEvent', 'CustomEvent', 'MessageEvent', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'localStorage', 'customElements', 'IS_REACT_ACT_ENVIRONMENT']) {
+for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'Event', 'MouseEvent', 'CustomEvent', 'MessageEvent', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'localStorage', 'customElements', 'DOMParser', 'IS_REACT_ACT_ENVIRONMENT']) {
   saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
   const value = key === 'IS_REACT_ACT_ENVIRONMENT' ? true : Reflect.get(win, key);
   Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
@@ -26,6 +26,7 @@ const previousConfig = platformConfig();
 const previousComputerState = useKortixComputerStore.getState();
 const traffic: string[] = [];
 let childVolumeStatus: 200 | 404 | 503 = 404;
+let childVolumeBox: 'none' | 'running' = 'none';
 let childSandboxUrl: string | null = 'https://api.example.test/v1/p/child-box/8000';
 configureKortix({
   backendUrl: 'https://api.example.test/v1',
@@ -35,10 +36,11 @@ configureKortix({
     const url = String(input);
     traffic.push(url);
     if (url.endsWith('/workspace-volume')) {
-      if (childVolumeStatus === 200) return Response.json({ name: 'kws-child', mount: '/workspace', box: 'none', writable: true });
+      if (childVolumeStatus === 200) return Response.json({ name: 'kws-child', mount: '/workspace', box: childVolumeBox, writable: childVolumeBox === 'none' });
       return Response.json(childVolumeStatus === 404 ? { error: 'no volume', code: 'no_workspace_volume' } : { error: 'volume refused' }, { status: childVolumeStatus });
     }
-    if (url.includes('/workspace-volume/files/content')) return new Response('<h1>Child volume report</h1>', { headers: { 'content-type': 'text/html' } });
+    if (url.includes('/workspace-volume/files/content?path=%2Fworkspace%2Fsite%2Fstyle.css')) return new Response('h1 { color: green; }', { headers: { 'content-type': 'text/css' } });
+    if (url.includes('/workspace-volume/files/content')) return new Response('<link rel="stylesheet" href="style.css"><h1>Child volume report</h1>', { headers: { 'content-type': 'text/html' } });
     if (url.includes('/sessions/ses_child')) return Response.json({ session_id: 'ses_child', sandbox_url: childSandboxUrl });
     return new Response(null, { status: 404 });
   },
@@ -82,6 +84,7 @@ afterEach(async () => {
   document.body.innerHTML = '';
   traffic.length = 0;
   childVolumeStatus = 404;
+  childVolumeBox = 'none';
   childSandboxUrl = 'https://api.example.test/v1/p/child-box/8000';
 });
 afterAll(() => {
@@ -128,7 +131,12 @@ test('an embedded HTML file with a removed computer renders from its own volume 
   const host = await mount(<ProjectScope projectId="proj_test" sessionId="ses_child">{show(HTML_FILE)}</ProjectScope>);
   const src = await frameSrc(host, 'blob:');
   expect(src).toStartWith('blob:');
-  expect(await (await fetch(src)).text()).toBe('<h1>Child volume report</h1>');
+  // The page's stylesheet is read from the same child volume and inlined: no server stands behind the frame.
+  const framed = new DOMParser().parseFromString(await (await fetch(src)).text(), 'text/html');
+  expect(framed.querySelector('h1')?.textContent).toBe('Child volume report');
+  const css = framed.querySelector('link')?.getAttribute('href') ?? '';
+  expect(Buffer.from(css.split(';base64,')[1] ?? '', 'base64').toString()).toBe('h1 { color: green; }');
+  expect(traffic.filter((url) => url.includes('/workspace-volume/files/content')).every((url) => url.includes('/sessions/ses_child/'))).toBe(true);
   expect(host.querySelector('iframe')?.getAttribute('sandbox')).not.toContain('allow-same-origin');
   expect(traffic.filter((url) => url.includes('/sessions/') && !url.includes('/workspace-volume'))).toEqual([]);
 });
@@ -138,4 +146,11 @@ test('an embedded HTML file with an ambiguous volume lookup never requests a san
   const host = await mount(<ProjectScope projectId="proj_test" sessionId="ses_child">{show(HTML_FILE)}</ProjectScope>);
   expect(await frameSrc(host, 'child-box')).toBe('');
   expect(traffic.filter((url) => url.includes('/sessions/') && !url.includes('/workspace-volume'))).toEqual([]);
+});
+
+test('an embedded HTML file whose computer runs on its volume frames it from the child computer, so its assets resolve', async () => {
+  childVolumeStatus = 200;
+  childVolumeBox = 'running';
+  const host = await mount(<ProjectScope projectId="proj_test" sessionId="ses_child">{show(HTML_FILE)}</ProjectScope>);
+  expect(await frameSrc(host, 'child-box')).toStartWith('https://api.example.test/v1/p/child-box/3211/');
 });

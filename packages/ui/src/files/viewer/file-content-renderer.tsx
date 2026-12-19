@@ -38,6 +38,7 @@ import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
 import { Disclosure, DisclosureContent } from '../../primitives/disclosure';
 // Direct module import, not the feature barrel: the barrel re-exports THIS file.
 import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
+import { useSessionIds } from '../../providers/session-ids';
 import { JsonTreeView } from './json-tree-view';
 import { FileHeader } from './file-header';
 import { useFileContentState } from './use-file-content-state';
@@ -303,6 +304,9 @@ export function FileContentRenderer({
   const onCaptionOpenChange = (open: boolean) => setCaptionOpenFor(open ? filePath : null);
   const imageInfo = caption ? { pressed: captionOpen, label: tImageGen('details') } : undefined;
   const bytesOnly = !!source.bytesOnly;
+  const { projectId, sessionId } = useSessionIds();
+  const volumeOwner = source.volumeOwner === 'open' ? (projectId && sessionId ? { projectId, sessionId } : undefined) : source.volumeOwner;
+  const htmlAssets = volumeOwner ? { owner: volumeOwner, path: toSandboxAbsolutePath(filePath) } : undefined;
   // The table has no lines: a jump to a line (a content-search match) opens
   // CSV and TSV in the code editor.
   const csvAsTable = fileCategory === 'csv' && !targetLine;
@@ -650,12 +654,15 @@ export function FileContentRenderer({
 
           {/* HTML preview — served by the sandbox's static file server, so the
               page's own relative assets resolve. `HtmlPreview` owns the wait,
-              the retry and the frame; the session panel renders the same one. */}
+              the retry and the frame; the session panel renders the same one.
+              A bytes-only source frames the bytes it read; a Workspace Volume
+              page inlines its assets from that volume. */}
           {isHtmlFile && isHtmlPreview && bytesOnly && fileContent?.type === 'text' && (
             <HtmlDocumentFrame
               key={`html-document-${filePath}-${fetchRevision}-${reloadKey}`}
               html={fileContent.content}
               fileName={fileName}
+              assets={htmlAssets}
             />
           )}
           {isHtmlFile && isHtmlPreview && !bytesOnly && (

@@ -591,8 +591,9 @@ export function FilePreview({
       onClose={onClose}
       refresh={refresh}
       reloadKey={`${fetchRevision}-${reloadKey}`}
-      // A volume page uses the bytes it read, not the sandbox preview server.
-      bytesOnly={volumeSource !== 'other'}
+      // A page of a computer that does not run uses the bytes it read (and its volume's assets), never the
+      // sandbox preview server, which would wake it. A running computer's preview server serves the page.
+      bytesOnly={volumeSource !== 'other' && volumeSource !== 'running-volume'}
       docMarkdown={editorsOn}
     />
   );

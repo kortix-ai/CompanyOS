@@ -497,11 +497,14 @@ export function ShowContentRenderer({
   const csvLoadPath = isCsv && !content && sandboxPath ? sandboxPath : null;
   const { data: csvData, isLoading: csvLoading } = useShowText(csvLoadPath, ownerSource, !!owner);
 
-  // Static HTML on a volume uses the file client and an opaque-origin frame.
-  // Only a confirmed legacy path may use its own session's preview server.
+  // A running computer's preview server (or a confirmed legacy session's) serves a static HTML page and its
+  // assets. While the computer does not run, the page comes from its volume through the file source, in an
+  // opaque-origin frame (FileContentRenderer below), its relative assets inlined from the same volume: that
+  // server would wake it.
   const htmlPath = isHtmlFile || (isHtml && !content) ? sandboxPath : null;
   const htmlVolume = useWorkspaceVolumeSource(false, htmlPath, owner);
-  const htmlStatic = htmlPath && htmlVolume === 'other' && !sessionDriveMountPath(htmlPath) ? htmlPath : null;
+  const htmlStatic =
+    htmlPath && (htmlVolume === 'other' || htmlVolume === 'running-volume') && !sessionDriveMountPath(htmlPath) ? htmlPath : null;
   // Wait for classification before fetching: on a legacy session a parallel
   // body read would start an unnecessary sandbox request before the iframe.
   const htmlBytesPath = htmlPath && !htmlStatic ? htmlPath : null;

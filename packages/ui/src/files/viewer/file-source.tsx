@@ -1,6 +1,7 @@
 'use client';
 
 import type { RequestAccessInput } from '@kortix/sdk';
+import type { SessionWorkspaceVolume } from '../../internal/files/session-workspace-volume';
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 
 /**
@@ -134,6 +135,12 @@ export interface FileSource {
    * them, such as the project's Files.
    */
   bytesOnly?: boolean;
+  /**
+   * Whose Workspace Volume these bytes come from, so an HTML page's relative
+   * assets are read from it too: `'open'` the open session's (its computer
+   * does not run), or an explicit session's.
+   */
+  volumeOwner?: SessionWorkspaceVolume | 'open';
   /**
    * The `fileOwnerScope` of the session these files belong to, when it is not
    * the active one: the viewer reads that session's captions, never the

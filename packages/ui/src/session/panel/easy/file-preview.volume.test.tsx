@@ -77,9 +77,9 @@ test('an HTML page of a computer that does not run renders from the bytes it rea
   expect(await open('volume')).toEqual({ bytesOnly: true, content: '<h1>Volume page</h1>' });
 });
 
-test('a running volume or pending lookup still uses bytes; a confirmed legacy session uses the preview server', async () => {
-  expect((await open('running-volume'))?.bytesOnly).toBe(true);
+test('a pending lookup still uses bytes; a running computer or a confirmed legacy session uses the preview server, which serves the page\'s assets', async () => {
   expect((await open('pending'))?.bytesOnly).toBe(true);
+  expect((await open('running-volume'))?.bytesOnly).toBe(false);
   expect((await open('other'))?.bytesOnly).toBe(false);
 });
 

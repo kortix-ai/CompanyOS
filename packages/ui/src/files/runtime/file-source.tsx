@@ -46,6 +46,7 @@ export const volumeFileSource: FileSource = {
   ...workspaceFileSource,
   id: 'sandbox-workspace-volume',
   bytesOnly: true,
+  volumeOwner: 'open',
   editablePreview: true,
   save: async (filePath, file, revision) => {
     const scope = sessionFilesScope();

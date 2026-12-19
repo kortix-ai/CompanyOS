@@ -89,6 +89,7 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
       id: scope,
       captionScope: scope,
       bytesOnly: true,
+      volumeOwner: { projectId, sessionId },
       editablePreview: false,
       useFileContent: (path) => useQuery({
         queryKey: [...filesKey, 'text', path, ...policyKey],

@@ -62,7 +62,7 @@ import {
   useUiViewer,
   useUiViewerId,
 } from '../../providers/ui-provider';
-import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react';
+import { Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react';
 import { TranscriptRowsContext, type TranscriptRows } from './transcript-rows';
 import { AgentBusyRow, PendingPromptRows } from './thread-boot-rows';
 import { createPortal } from 'react-dom';
@@ -518,6 +518,19 @@ const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 const EMPTY_SETTLED_TURNS: SessionLogTurn[] = [];
 
 /**
+ * The index of the first turn `SettledTurnsList` does not draw: the last turn,
+ * or the last answered or live turn when turns without a reply trail it (a send
+ * the log has not put, a queued prompt). The streaming answer then is not the
+ * last turn, and as a settled turn it handed the memoized list a new array on
+ * every frame.
+ */
+function trailingTurnsStart(turns: readonly SessionLogTurn[]): number {
+  let i = turns.length - 1;
+  while (i >= 0 && !turns[i].live && turns[i].assistant.length === 0) i--;
+  return i < 0 ? Math.max(0, turns.length - 1) : i;
+}
+
+/**
  * Structural identity check for a settled turn across `sessionLogTurns` rebuilds.
  * While the active trailing turn streams tokens, every earlier turn carries the
  * exact same `user`, `assistant`, `blocks`, and status fields — reusing its
@@ -833,20 +846,61 @@ function renderTranscriptTurnEntry(
   );
 }
 
+/**
+ * The settled rows the first commit of a chat renders. A session opens at its
+ * end, so the newest rows fill the screen; the rest render in the deferred pass
+ * right after that paint (`allTurnsRendered` in `SessionChat`).
+ */
+export const FIRST_PAINT_SETTLED_TURNS = 8;
+
+/**
+ * Where the first commit's slice of the settled turns starts. `turns` is the
+ * whole transcript: the settled turns before `trailingStart`, then the trailing
+ * ones. The slice holds the newest `rows` settled turns that draw a row, and the
+ * host row of every turn from there on (the trailing ones too) that folds into
+ * an earlier row: an agent's report draws its answer there (`hostAgentRuns`), so
+ * a slice without the host shows no answer.
+ */
+function firstPaintStart(
+  turns: readonly SessionLogTurn[],
+  trailingStart: number,
+  rows: number,
+  layout: Pick<AgentRunLayoutValue, 'absorbed' | 'anchorOf'>,
+): number {
+  const at = new Map(turns.map((turn, i) => [turn.id, i] as const));
+  let first = trailingStart;
+  let floor = first;
+  const reach = (id: string) => {
+    const host = at.get(layout.anchorOf.get(id) ?? '');
+    if (host !== undefined && host < floor) floor = host;
+  };
+  for (const turn of turns.slice(trailingStart)) reach(turn.id);
+  let shown = 0;
+  while (first > 0 && (shown < rows || first > floor)) {
+    first -= 1;
+    const id = turns[first].id;
+    if (layout.absorbed.has(id)) reach(id);
+    else shown += 1;
+  }
+  return first;
+}
+
 interface SettledTurnsListProps extends TurnRowRenderContext {
   turns: readonly SessionLogTurn[];
+  /** Render the turns from this index on, each at its index in the whole list. */
+  first: number;
 }
 
 /**
- * Isolated memo boundary for settled historical turns (`turns.slice(0, -1)`).
+ * Isolated memo boundary for settled historical turns (the turns before `trailingTurnsStart`).
  * Receives reference-stabilized props so live streaming tokens on the trailing
  * active turn skip reconciling all 50–200 historical turns entirely.
  */
-const SettledTurnsList = memo(function SettledTurnsList({ turns, ...ctx }: SettledTurnsListProps) {
+const SettledTurnsList = memo(function SettledTurnsList({ turns, first, ...ctx }: SettledTurnsListProps) {
   return (
     <>
-      {turns.map((turn, turnIndex) =>
-        renderTranscriptTurnEntry(turn, turnIndex, turns[turnIndex - 1]?.id, ctx),
+      {turns.slice(first).map((turn, i) =>
+        renderTranscriptTurnEntry(turn, first + i, turns[first + i - 1]?.id, ctx),
       )}
     </>
   );
@@ -2212,10 +2266,18 @@ export function SessionChat({
     if (!projectSessionId || !ownsRootThread) return;
     return registerChatOlderLoader(projectSessionId, handleLoadOlder);
   }, [projectSessionId, ownsRootThread, handleLoadOlder]);
+  // Opening a session mounts this chat inside the navigation, so the route
+  // commits only after every settled turn rendered: 50-200 of them, hundreds of
+  // ms per switch. The first commit renders the newest turns (they fill the
+  // screen: a session opens at its end); React renders the rest in a deferred
+  // pass right after that paint, which a newer navigation interrupts. What needs
+  // every turn in the DOM waits for it (KRTX-5779).
+  const allTurnsRendered = useDeferredValue(true, false);
   const olderSentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = olderSentinelRef.current;
-    if (!node || !hasOlder) return;
+    // A partial list is short: the sentinel would read it as a viewport to fill.
+    if (!node || !hasOlder || !allTurnsRendered) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
         const isIntersecting = !!entry?.isIntersecting;
@@ -2262,6 +2324,7 @@ export function SessionChat({
     spacerElRef,
     sessionId,
     transcriptOnLog,
+    allTurnsRendered,
   ]);
 
   // Scroll to the bottom on initial load / session change.
@@ -3117,13 +3180,14 @@ export function SessionChat({
     () => (lastTurnWorking ? EMPTY_STRING_SET : strandedPromptIds(turns, messages)),
     [turns, messages, lastTurnWorking],
   );
-  // Reference-stabilized historical turns (`turns.slice(0, -1)`) and their
+  // Reference-stabilized historical turns (the turns before `trailingTurnsStart`) and their
   // derived lookup tables so `<SettledTurnsList>` skips reconciling all
   // settled turns on every live streaming token of the active trailing turn.
+  const trailingStart = trailingTurnsStart(turns);
   const settledTurnsRef = useRef<SessionLogTurn[]>(EMPTY_SETTLED_TURNS);
   const settledTurns = useMemo(() => {
-    if (turns.length <= 1) return EMPTY_SETTLED_TURNS;
-    const raw = turns.slice(0, -1);
+    if (trailingStart === 0) return EMPTY_SETTLED_TURNS;
+    const raw = turns.slice(0, trailingStart);
     const prev = settledTurnsRef.current;
     let allSame = prev.length === raw.length;
     const next = new Array<SessionLogTurn>(raw.length);
@@ -3137,7 +3201,7 @@ export function SessionChat({
       }
     }
     return allSame ? prev : next;
-  }, [turns]);
+  }, [turns, trailingStart]);
   useEffect(() => {
     settledTurnsRef.current = settledTurns;
   }, [settledTurns]);
@@ -3410,7 +3474,8 @@ export function SessionChat({
   const targetMessageId = useMessageJumpStore((s) => s.targetMessageId);
   const clearJumpTarget = useMessageJumpStore((s) => s.clearTarget);
   useEffect(() => {
-    if (!targetMessageId) return;
+    // An older turn is in the DOM only after the deferred pass: wait, do not drop the jump.
+    if (!targetMessageId || !allTurnsRendered) return;
     const contentEl = contentRef.current;
     const scrollEl = scrollRef.current;
     if (!contentEl || !scrollEl) return;
@@ -3426,7 +3491,7 @@ export function SessionChat({
     const offset = targetRect.top - scrollRect.top + scrollEl.scrollTop - 24;
     scrollEl.scrollTo({ top: Math.max(0, offset), behavior: 'smooth' });
     clearJumpTarget();
-  }, [targetMessageId, clearJumpTarget, contentRef, scrollRef]);
+  }, [targetMessageId, clearJumpTarget, contentRef, scrollRef, allTurnsRendered]);
 
   const tChangeRequests = useTranslations('sessionChangeRequests');
   const mobileChangeRequests = useIsMobile();
@@ -4814,10 +4879,12 @@ export function SessionChat({
       : null;
   const settledPlanAnchorId =
     planAnchorId && settledTurns.some((t) => t.id === planAnchorId) ? planAnchorId : null;
-  const trailingTurn = turns.length > 0 ? turns[turns.length - 1] : null;
-  const trailingTurnIndex = turns.length - 1;
-  const trailingPrevTurnId = trailingTurnIndex > 0 ? turns[trailingTurnIndex - 1]?.id : undefined;
-  const trailingTurnContext: TurnRowRenderContext | null = trailingTurn
+  // A view that opens at its start shows the oldest turns first: all of them at once.
+  const firstSettledTurn =
+    allTurnsRendered || initialScrollTop
+      ? 0
+      : firstPaintStart(turns, trailingStart, FIRST_PAINT_SETTLED_TURNS, agentRunLayout);
+  const trailingTurnContext: TurnRowRenderContext | null = turns.length > 0
     ? {
         lastCompactionTurnIndex,
         activeTurnId,
@@ -5253,7 +5320,7 @@ export function SessionChat({
   }, [turns]);
   const jumpedLinkRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!messageLink || !messageLinkKey || isDataLoading || turns.length === 0) return;
+    if (!messageLink || !messageLinkKey || isDataLoading || turns.length === 0 || !allTurnsRendered) return;
     if (jumpedLinkRef.current === messageLinkKey) return;
     jumpedLinkRef.current = messageLinkKey;
     const resolve = () => resolveMessageLinkTurn(linkTurnsRef.current, messageLink);
@@ -5295,7 +5362,7 @@ export function SessionChat({
     };
     // `messageLinkKey` stands for `messageLink`, which is a new object every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messageLinkKey, isDataLoading, turns.length, handleJumpToOutcome, searchParams, pathname, shallowNavigate, contentRef]);
+  }, [messageLinkKey, isDataLoading, turns.length, allTurnsRendered, handleJumpToOutcome, searchParams, pathname, shallowNavigate, contentRef]);
   const handleOpenOutcome = useCallback(
     (outcome: Outcome) => {
       // Change requests are the only kind a turn produces. `external` exists on
@@ -5707,6 +5774,7 @@ export function SessionChat({
                         {settledTurns.length > 0 && (
                           <SettledTurnsList
                             turns={settledTurns}
+                            first={firstSettledTurn}
                             lastCompactionTurnIndex={lastCompactionTurnIndex}
                             activeTurnId={activeTurnId}
                             pendingDelivery={!!working.pendingDelivery}
@@ -5779,12 +5847,14 @@ export function SessionChat({
                             rewindable={rewindable}
                           />
                         )}
-                        {trailingTurn && trailingTurnContext
-                          ? renderTranscriptTurnEntry(
-                              trailingTurn,
-                              trailingTurnIndex,
-                              trailingPrevTurnId,
-                              trailingTurnContext,
+                        {trailingTurnContext
+                          ? turns.slice(trailingStart).map((turn, i) =>
+                              renderTranscriptTurnEntry(
+                                turn,
+                                trailingStart + i,
+                                turns[trailingStart + i - 1]?.id,
+                                trailingTurnContext,
+                              ),
                             )
                           : null}
                         </ParkedAnswersContext.Provider>
@@ -5954,7 +6024,8 @@ export function SessionChat({
               )}
 
               {/* Chat Minimap. Not in a thread panel: its rail would sit on the rows' avatars. */}
-              {transcriptRows ? null : (
+              {/* It observes the turns in the DOM once, so it mounts when all of them are. */}
+              {transcriptRows || !allTurnsRendered ? null : (
                 <ChatMinimap
                   turns={turns}
                   scrollRef={scrollRef as React.RefObject<HTMLDivElement>}

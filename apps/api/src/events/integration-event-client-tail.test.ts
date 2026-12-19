@@ -3,18 +3,19 @@ import { createHmac } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { accountMembers, accountSessionActivity, accountTokens, oauthAccessTokens, oauthClients, roleAssignments, serviceAccounts } from '@kortix/db';
+import { accountMembers, accountSessionActivity, accountTokens, oauthAccessTokens, oauthClients, roleAssignments, serviceAccounts, sessionSandboxes, projectSessions } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { createScopedKortix } from '../../../../packages/sdk/src/node/server';
 import type { WorkspaceEvent as ClientEvent } from '../../../../packages/sdk/src/index';
 import { db, withDbTransaction } from '../shared/db';
 import { invalidateIamCacheForUser } from '../iam/cache-invalidation';
 import { startConfigBaseMoveBroadcast, stopConfigBaseMoveBroadcast } from '../shared/pg-broadcast';
-import { createAccountToken } from '../repositories/account-tokens';
+import { createAccountToken, validateAccountTokenById, validateAccountTokenByIdForHeldRun } from '../repositories/account-tokens';
+import { runInProcess } from '../shared/in-process-caller';
 import { createServiceAccount } from '../repositories/service-accounts';
 import { hashSecretKey } from '../shared/crypto';
 import { appendEvent, appendEvents, listEvents } from './log';
-import { localTestDatabaseUrl, removeSeeded, seedProject, type SeededProject } from '../__tests__/helpers/integration-fixtures';
+import { localTestDatabaseUrl, removeSeeded, seedProject, seedSession, type SeededProject } from '../__tests__/helpers/integration-fixtures';
 import { deleteFromView, insertIntoView } from '../__tests__/helpers/compat-views';
 import { app } from '../app';
 import { browserSession } from '../__tests__/helpers/browser-session';
@@ -183,6 +184,51 @@ test('an unauthorized caller is refused before any event frame', async () => {
   const response = await fetch(`${server.url.origin}/v1/workspaces/${project.project_id}/events/stream`);
   expect(response.status).toBe(401);
   expect(await response.text()).not.toContain('data:');
+});
+
+test.each(['active', 'revoked', 'expired', 'removed member'] as const)('a trusted held-call tail preserves its adapter checks when %s', async state => {
+  const heldUser = crypto.randomUUID();
+  await db.execute(sql`insert into auth.users (id, email) values (${heldUser}::uuid, ${`${heldUser}@example.test`})`);
+  await insertIntoView(db, accountMembers, { accountId: project.account_id, userId: heldUser, accountRole: 'owner' });
+  const sessionId = await seedSession(project, heldUser);
+  const heldToken = await createAccountToken({ accountId: project.account_id, userId: heldUser, projectId: project.project_id, sessionId, name: 'held-tail-fixture' });
+  await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId, accountId: project.account_id, projectId: project.project_id, status: 'stopped' });
+  const f = await fixture(200);
+  const controller = new AbortController();
+  const caller = { tokenId: heldToken.tokenId, sessionId };
+  // Public client -> trusted connector adapter -> assembled authenticated route -> PostgreSQL.
+  const client = createScopedKortix({ backendUrl: `${server.url.origin}/v1`, getToken: async () => heldToken.secretKey, fetch: (input, init) => runInProcess(new Request(input, init), caller) });
+  const iterator = client.workspace(project.project_id).events.tail({ after: f.after, subject: f.subject, signal: controller.signal, intervalMs: 1 });
+  const timer = setTimeout(() => controller.abort(), 6500);
+  try {
+    expect((await validateAccountTokenById(heldToken.tokenId)).isValid).toBe(false);
+    expect((await validateAccountTokenByIdForHeldRun(heldToken.tokenId)).isValid).toBe(true);
+    const path = `${server.url.origin}/v1/workspaces/${project.project_id}/events`;
+    // The same stopped session is not a trusted caller when presented over HTTP.
+    const ordinary = await fetch(path, { headers: { authorization: `Bearer ${heldToken.secretKey}`, 'x-kortix-held-call': 'true' } });
+    expect(ordinary.status).toBe(401);
+    expect((await runInProcess(new Request(path), caller)).status).toBe(200);
+    for (const expected of f.expected) expect((await iterator.next()).value?.id).toBe(expected.id);
+    if (state === 'revoked') await db.update(accountTokens).set({ status: 'revoked', revokedAt: new Date() }).where(eq(accountTokens.tokenId, heldToken.tokenId));
+    if (state === 'expired') await db.update(accountTokens).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(accountTokens.tokenId, heldToken.tokenId));
+    if (state === 'removed member') {
+      await deleteFromView(db, accountMembers, eq(accountMembers.userId, heldUser));
+      invalidateIamCacheForUser(heldUser);
+    }
+    const next = iterator.next();
+    const refused = state === 'active' ? null : expect(next).rejects.toMatchObject({ status: state === 'removed member' ? 403 : 401 });
+    const marker = await appendEvent(project.project_id, { type: 'fixture.live.held-call', source: 'fixture', subject: f.subject });
+    if (state === 'active') expect((await next).value?.id).toBe(marker.id);
+    else await refused;
+  } finally {
+    clearTimeout(timer); controller.abort(); await iterator.return(undefined);
+    await db.execute(sql`delete from kortix.account_tokens where token_id = ${heldToken.tokenId}::uuid`);
+    await db.delete(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId));
+    await db.delete(projectSessions).where(eq(projectSessions.sessionId, sessionId));
+    await deleteFromView(db, accountMembers, eq(accountMembers.userId, heldUser));
+    await db.execute(sql`delete from auth.users where id = ${heldUser}::uuid`);
+    invalidateIamCacheForUser(heldUser);
+  }
 });
 
 test('a revoked token cannot keep an already-open tail reading new public events', async () => {

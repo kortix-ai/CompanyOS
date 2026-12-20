@@ -242,7 +242,9 @@ export interface ConfigPathChange {
  *   (`config_agent_file_invalid` otherwise), so the file is that agent's;
  * - a file or folder of a skill (`skills/<s>`, `skills/<s>/…`): each agent
  *   that holds `<s>` ({@link skillHolders}), as `skills.create` and
- *   `skills.remove` resolve it;
+ *   `skills.remove` resolve it; every agent when another manifest entry
+ *   names the path or a path inside it (an agent's `prompt_file`, a tool
+ *   module, an imported file), or the manifest's paths cannot be read;
  * - a trigger file (`triggers/<file>.yaml`): the agent of each trigger it
  *   declares at the head (its import origin) and in its new text; every agent
  *   when the new text is unknown or does not parse;
@@ -256,15 +258,30 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
   if (changes.length === 0) return [];
   const manifest = await servedManifest(project);
   if (manifest === UNREADABLE || !manifest) return ['*'];
-  const [{ treePath, agentOfTree, skillsFolderOf, CONFIG_TREE }, { parseManifestText }, { extractTriggers }, { normalizeTreePath }] = await Promise.all([
+  const [{ treePath, agentOfTree, skillsFolderOf, CONFIG_TREE }, { parseManifestText }, { extractTriggers }, { normalizeTreePath }, { manifestReferences }] = await Promise.all([
     import('../../iam/path-access'),
     import('@kortix/manifest-schema'),
     import('../triggers'),
     import('../git/mirror'),
+    import('../config-source/config-paths'),
   ]);
   const root = manifest.path || 'kortix.yaml';
   const triggersFolder = `${skillsFolderOf(root).slice(0, -'skills'.length)}triggers/`;
   const origins = manifest.imports?.origins;
+  // Every repository path the manifest names (prompt files, tool modules, imported files, …), read once; null when it
+  // cannot be read.
+  let references: ReturnType<typeof manifestReferences> | null | undefined;
+  const referencesOf = () => {
+    if (references === undefined) {
+      try {
+        const raw = manifest.raw;
+        references = raw ? manifestReferences(raw, (manifest.imports?.files ?? []).map((file) => file.path)) : null;
+      } catch {
+        references = null;
+      }
+    }
+    return references;
+  };
   const targets = new Set<string>();
   for (const change of changes) {
     // The path the write saves: normalized as the change plan normalizes it (`skills/./foo/x.md`, `agents//b.yaml`).
@@ -286,6 +303,13 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
     // tree write may remove or move whole, or a file directly in it) is every agent's.
     const skill = tree.startsWith(`${CONFIG_TREE.skills}/`) ? tree.slice(CONFIG_TREE.skills.length + 1).split('/') : [];
     if (skill.length > 1 && skill[0]) {
+      // A path another manifest entry names (an agent's prompt_file, a tool module, an import), or a folder that holds
+      // one, is that entry's config too: every agent. Only the skill's own entry (`skills.<s>: <its folder>`) is the
+      // skill's. Every agent when the references cannot be read.
+      const folder = path.split('/').slice(0, -(skill.length - 1)).join('/');
+      const refs = referencesOf();
+      const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+      if (!refs || refs.some((ref) => !(ref.key === `skills.${skill[0]}` && ref.path === folder) && overlaps(path, ref.path))) return ['*'];
       for (const holder of await skillHolders(skill[0], project)) targets.add(holder);
       continue;
     }

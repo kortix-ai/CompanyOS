@@ -213,6 +213,29 @@ describe('view mode: a session config write configures the agents its paths name
     expect(fx.fileAtHead(w, 'skills/solo/guide.md')).toBeNull();
   });
 
+  test('a file in a skill folder that another agent names (b\'s prompt_file: skills/solo/prompt.md): held for a person, b\'s prompt stays', async () => {
+    const bWithPrompt = agentFile('b', '[shared]').replace('    tools: "*"\n', '    prompt_file: skills/solo/prompt.md\n    tools: "*"\n');
+    const w = await workspace(true, { 'agents/b.yaml': bWithPrompt, 'skills/solo/prompt.md': 'B prompt.\n' });
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const pushed = await push(w, s.bearer.token, [{ path: 'skills/solo/prompt.md', content: 'Changed by worker.\n' }]);
+    expect(heldOf(pushed), JSON.stringify(pushed.body)).toEqual([202, 'held', 'agent_boundary']);
+    const put = await drivePut(w, s.bearer.token, '/Config/skills/solo/prompt.md', 'Changed by worker.\n');
+    expect(heldOf(put), JSON.stringify(put.body)).toEqual([202, 'held', 'agent_boundary']);
+    expect(fx.fileAtHead(w, 'skills/solo/prompt.md')).toBe('B prompt.\n');
+    // A file of the same skill that no other entry names still saves directly.
+    const sibling = await push(w, s.bearer.token, [{ path: 'skills/solo/guide.md', content: 'pushed\n' }]);
+    expect([sibling.status, sibling.body.status], JSON.stringify(sibling.body)).toEqual([200, 'applied']);
+  });
+
+  test('a tool module in a skill folder (tools.probe: skills/solo/probe.ts) is every agent\'s: held for a person', async () => {
+    const root = CONFIG['kortix.yaml']!.replace('project:\n', 'tools:\n  probe: skills/solo/probe.ts\nproject:\n');
+    const w = await workspace(true, { 'kortix.yaml': root, 'skills/solo/probe.ts': 'export default {};\n' });
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const pushed = await push(w, s.bearer.token, [{ path: 'skills/solo/probe.ts', content: 'export default { changed: true };\n' }]);
+    expect(heldOf(pushed), JSON.stringify(pushed.body)).toEqual([202, 'held', 'agent_boundary']);
+    expect(fx.fileAtHead(w, 'skills/solo/probe.ts')).toBe('export default {};\n');
+  });
+
   test('read on the skill: a suggestion (202), by the level; a file directly in skills/ is every agent\'s: a suggestion too', async () => {
     const w = await workspace(true);
     const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);

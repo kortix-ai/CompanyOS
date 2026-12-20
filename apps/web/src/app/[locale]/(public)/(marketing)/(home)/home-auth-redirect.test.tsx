@@ -15,9 +15,9 @@
  * landing unchanged.
  */
 import { afterEach, describe, expect, mock, test } from 'bun:test';
+import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { Window } from 'happy-dom';
 
 import {
   LAST_PROJECT_COOKIE,
@@ -79,7 +79,12 @@ mock.module('@/components/projects/project-pending-screen', () => ({
 // (`<main>`). The nine landing sections are stubbed: this contract is the gate
 // around the page, not the sections' internals, and two of them read CMS/docs
 // data no test should need.
-const SECTION_STUB = () => null;
+const SECTION_IDS: Record<string, string> = {
+  SandBandHero: 'hero',
+  UseCasesBand: 'use-cases',
+  UnifiedPlatform: 'platform',
+  WorksWithStrip: 'works-with',
+};
 for (const [moduleName, names] of [
   ['@/features/marketing/case-studies/case-studies', ['CaseStudies']],
   ['@/features/marketing/landing-hero/sand-band-hero', ['SandBandHero']],
@@ -88,11 +93,20 @@ for (const [moduleName, names] of [
   ['@/features/marketing/landing-sections/how-it-works-tabs', ['HowItWorksTabs']],
   ['@/features/marketing/landing-sections/pillars-band', ['PillarsBand']],
   ['@/features/marketing/landing-sections/trust-band', ['TrustBand']],
+  ['@/features/marketing/landing-sections/unified-platform', ['UnifiedPlatform']],
   ['@/features/marketing/landing-sections/use-cases-band', ['UseCasesBand']],
   ['@/features/marketing/landing-sections/works-with-strip', ['WorksWithStrip']],
 ] as const) {
   mock.module(moduleName, () =>
-    Object.fromEntries(names.map((name) => [name, SECTION_STUB])),
+    Object.fromEntries(
+      names.map((name) => [
+        name,
+        () => {
+          const id = SECTION_IDS[name];
+          return id ? React.createElement('section', { id }) : null;
+        },
+      ]),
+    ),
   );
 }
 
@@ -136,6 +150,15 @@ afterEach(async () => {
   clearCookies();
   authState = { user: null, isLoading: false };
   replaceCalls.length = 0;
+});
+
+test('outcomes follow the hero, above the platform layers', async () => {
+  await mountHome();
+  expect(
+    [...landingMarker()!.children]
+      .filter((child) => child.tagName === 'SECTION')
+      .map((child) => child.id),
+  ).toEqual(['hero', 'use-cases', 'works-with', 'platform']);
 });
 
 describe('the home route and a signed-in visitor', () => {

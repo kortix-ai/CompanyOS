@@ -1,0 +1,182 @@
+/**
+ * Integration test (real Postgres, the real app, Platinum faked at `fetch`,
+ * git from local bare repositories): the agent boundary of a session's config
+ * write in view mode (`path_access` on and seeded). Owner decision
+ * (Drive-style access, 2026-12-05): write on a path saves it directly, read
+ * makes it a suggestion, none answers 404, and a write that changes an agent
+ * the caller may not configure becomes a change request for a person who may,
+ * not a refusal.
+ *
+ * A config write names the agents it configures by its paths
+ * (projects/lib/agent-boundary-targets.ts `configPathTargets`): a skill file,
+ * the agents that hold the skill; an agent file, that agent; any other path,
+ * every agent. It goes through `POST /config/changes` (`kortix config push`)
+ * and through Files (`kortix drive put` and `drive rm` in `/Config`).
+ *
+ * The session's agent `worker` holds the skills `solo`, `shared` and `notes`;
+ * agent `b` holds `shared`. By config grants `worker` has write on
+ * `/Config/skills/solo` and `/Config/skills/shared`, read on
+ * `/Config/skills`, and nothing on `/Config/agents/b.yaml`. No person allowed
+ * "Configure other agents". Every fixture is synthetic.
+ */
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import type { Workspace } from './helpers/config-volume-write-refusal';
+
+const { call } = await import('./helpers/config-volume-write-refusal');
+const { fakePlatinum } = await import('./helpers/fake-config-volume');
+const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
+const { allowConfigGrants, storeGrant } = await import('./helpers/path-access-fixtures');
+const { and, eq, inArray } = await import('drizzle-orm');
+const { connectorPolicies, connectors, projects } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+const { app } = await import('../index');
+const { config } = await import('../config');
+const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { ensureProjectDrive } = await import('../drives/service');
+const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+
+const fake = fakePlatinum();
+const fx = heldChangeFixtures(fake, { prefix: 'kortix-view-session-boundary-' });
+const saved = { localDev: process.env.KORTIX_LOCAL_DEV, configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
+// The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
+const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-view-session-config-boundary');
+  fake.install();
+  process.env.KORTIX_LOCAL_DEV = '1';
+  config.KORTIX_CONFIG_VOLUMES = '';
+  config.KORTIX_PATH_ACCESS = '';
+  setNoticeBatchHoldForTests(60_000);
+  await allowConfigGrants();
+});
+afterAll(() => {
+  if (saved.localDev === undefined) delete process.env.KORTIX_LOCAL_DEV;
+  else process.env.KORTIX_LOCAL_DEV = saved.localDev;
+  config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
+  config.KORTIX_PATH_ACCESS = saved.pathAccess;
+  sleep.mockRestore();
+  fake.uninstall();
+  fx.remove();
+});
+
+/** The session metadata session create stores in view mode (M1). */
+const VIEW_SESSION = { repository_access: false, repository_access_view: true };
+const LIST = ['project.file.read', 'project.file.write', 'project.agent.read', 'project.agent.write', 'project.skill.read', 'project.skill.write', 'project.config.automerge', 'project.gitops.read'];
+
+const agentFile = (name: string, skills: string) => `agents:\n  ${name}:\n    description: Synthetic.\n    tools: "*"\n    skills: ${skills}\n    kortix_permissions: []\n    connectors: []\n    secrets: []\n`;
+const skillFile = (name: string, description = 'synthetic') => `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`;
+const CONFIG: Record<string, string> = {
+  'kortix.yaml': 'default_agent: worker\nimports:\n  - agents/\nskills:\n  solo: skills/solo\n  shared: skills/shared\n  notes: skills/notes\nproject:\n  name: Synthetic\n',
+  'agents/worker.yaml': agentFile('worker', '[solo, shared, notes]'),
+  'agents/b.yaml': agentFile('b', '[shared]'),
+  'skills/solo/SKILL.md': skillFile('solo'),
+  'skills/shared/SKILL.md': skillFile('shared'),
+  'skills/notes/SKILL.md': skillFile('notes'),
+};
+
+/** A workspace served from its config volume; `view`: `path_access` on and seeded. No "Configure other agents" rule. */
+async function workspace(view: boolean, extra: Record<string, string> = {}): Promise<Workspace> {
+  const files = { ...CONFIG, ...extra };
+  const w = await fx.workspace('on', { main: files, volume: files });
+  const experimental = { config_volume: true, change_request_automerge: true, ...(view ? { path_access: true } : {}) };
+  const seed = view ? { path_access_seed: { version: 'synthetic', at: new Date().toISOString() } } : {};
+  await db.update(projects).set({ metadata: { experimental, ...seed } }).where(eq(projects.projectId, w.projectId));
+  // The fixtures allow every agent to configure the others; this suite tests the boundary, so it takes that rule away.
+  const kortix = await db.select({ id: connectors.connectorId }).from(connectors).where(eq(connectors.projectId, w.projectId));
+  if (kortix.length) await db.delete(connectorPolicies).where(and(inArray(connectorPolicies.connectorId, kortix.map((k) => k.id)), eq(connectorPolicies.match, '@agents')));
+  const worker = { type: 'service_account' as const, id: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' }) };
+  await storeGrant(w, 'config', '/Config/skills/solo', worker, 'write');
+  await storeGrant(w, 'config', '/Config/skills/shared', worker, 'write');
+  await storeGrant(w, 'config', '/Config/skills', worker, 'read');
+  return w;
+}
+
+const push = (w: Workspace, token: string, files: Array<{ path: string; content: string }>, removes: string[] = []) =>
+  call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: fx.headOf(w), message: 'synthetic: a session edit', files, removes });
+
+/** `kortix drive put <text> /Config/<path>`: the Files write of one config file. */
+async function drivePut(w: Workspace, token: string, treePath: string, text: string) {
+  const drive = await ensureProjectDrive(w.accountId, w.projectId);
+  const res = await app.request(`/v1/drives/${drive.driveId}/files/content?path=${encodeURIComponent(treePath)}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'text/markdown' },
+    body: text,
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> };
+}
+
+/** `kortix drive rm /Config/<path>`. */
+async function driveRm(w: Workspace, token: string, treePath: string) {
+  const drive = await ensureProjectDrive(w.accountId, w.projectId);
+  const res = await app.request(`/v1/drives/${drive.driveId}/files?path=${encodeURIComponent(treePath)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> };
+}
+
+/** A 202 held answer: [status, held status, why it waits]. */
+const heldOf = (answer: { status: number; body: Record<string, unknown> }) => [answer.status, answer.body.status ?? (answer.body.held ? 'held' : undefined), (answer.body.reason as { code?: string } | undefined)?.code];
+
+describe('view mode: a session config write configures the agents its paths name', () => {
+  test('write on a skill only its agent holds: kortix config push and drive put save directly, drive rm removes', async () => {
+    const w = await workspace(true);
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const pushed = await push(w, s.bearer.token, [{ path: 'skills/solo/guide.md', content: 'pushed\n' }]);
+    expect([pushed.status, pushed.body.status], JSON.stringify(pushed.body)).toEqual([200, 'applied']);
+    expect(fx.fileAtHead(w, 'skills/solo/guide.md')).toBe('pushed\n');
+    const put = await drivePut(w, s.bearer.token, '/Config/skills/solo/probe.md', 'put\n');
+    expect(put.status, JSON.stringify(put.body)).toBe(200);
+    expect(fx.fileAtHead(w, 'skills/solo/probe.md')).toBe('put\n');
+    const removed = await driveRm(w, s.bearer.token, '/Config/skills/solo/probe.md');
+    expect(removed.status, JSON.stringify(removed.body)).toBe(204);
+    expect(fx.fileAtHead(w, 'skills/solo/probe.md')).toBeNull();
+  });
+
+  test('write on a skill another agent holds too: held for a person (agent_boundary), never a 403; the head is unchanged', async () => {
+    const w = await workspace(true);
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const pushed = await push(w, s.bearer.token, [{ path: 'skills/shared/SKILL.md', content: skillFile('shared', 'edited') }]);
+    expect(heldOf(pushed), JSON.stringify(pushed.body)).toEqual([202, 'held', 'agent_boundary']);
+    const put = await drivePut(w, s.bearer.token, '/Config/skills/shared/probe.md', 'put\n');
+    expect(heldOf(put), JSON.stringify(put.body)).toEqual([202, 'held', 'agent_boundary']);
+    expect([fx.fileAtHead(w, 'skills/shared/SKILL.md'), fx.fileAtHead(w, 'skills/shared/probe.md')]).toEqual([skillFile('shared'), null]);
+  });
+
+  test('write on a skill a skills: all agent holds: held for a person, not 403', async () => {
+    const w = await workspace(true, { 'agents/wide.yaml': agentFile('wide', 'all') });
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const pushed = await push(w, s.bearer.token, [{ path: 'skills/solo/guide.md', content: 'pushed\n' }]);
+    expect(heldOf(pushed), JSON.stringify(pushed.body)).toEqual([202, 'held', 'agent_boundary']);
+    expect(fx.fileAtHead(w, 'skills/solo/guide.md')).toBeNull();
+  });
+
+  test('read on the skill: a suggestion (202), by the level; a file directly in skills/ is every agent\'s: a suggestion too', async () => {
+    const w = await workspace(true);
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const pushed = await push(w, s.bearer.token, [{ path: 'skills/notes/SKILL.md', content: skillFile('notes', 'edited') }]);
+    expect([pushed.status, pushed.body.status], JSON.stringify(pushed.body)).toEqual([202, 'held']);
+    expect((pushed.body.reason as { code?: string } | undefined)?.code).not.toBe('agent_boundary');
+    const put = await drivePut(w, s.bearer.token, '/Config/skills/README.md', 'root\n');
+    expect([put.status, put.body.status], JSON.stringify(put.body)).toEqual([202, 'held']);
+    expect([fx.fileAtHead(w, 'skills/notes/SKILL.md'), fx.fileAtHead(w, 'skills/README.md')]).toEqual([skillFile('notes'), null]);
+  });
+
+  test('none on another agent\'s file: drive put 404; kortix config push held by the level as before (never a 403, never the content)', async () => {
+    const w = await workspace(true);
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const pushed = await push(w, s.bearer.token, [{ path: 'agents/b.yaml', content: agentFile('b', 'all') }]);
+    expect(heldOf(pushed), JSON.stringify(pushed.body)).toEqual([202, 'held', 'config_level_insufficient']);
+    const put = await drivePut(w, s.bearer.token, '/Config/agents/b.yaml', agentFile('b', 'all'));
+    expect(put.status, JSON.stringify(put.body)).toBe(404);
+    expect(fx.fileAtHead(w, 'agents/b.yaml')).toBe(agentFile('b', '[shared]'));
+  });
+});
+
+describe('flag off: the boundary refuses a config write as before', () => {
+  test('a session (repository access) writing a skill file: 403 agent_boundary, nothing saved or held', async () => {
+    const w = await workspace(false);
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker');
+    const pushed = await push(w, s.bearer.token, [{ path: 'skills/solo/guide.md', content: 'pushed\n' }]);
+    expect([pushed.status, pushed.body.code], JSON.stringify(pushed.body)).toEqual([403, 'agent_boundary']);
+    expect(fx.fileAtHead(w, 'skills/solo/guide.md')).toBeNull();
+  });
+});

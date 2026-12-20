@@ -37,6 +37,8 @@ let crRefusal: { status: number; body: Record<string, unknown> } | null;
 let hidden: Set<string>;
 /** Why a held push waits (`reason` of the held answer); none when null. */
 let heldReason: { code: string; text: string } | null;
+/** Files per page of `GET /config/versions/:id/files`, as the API pages them; null: the API has no such route (an older one), only the detail of at most 1,000 files. */
+let filesPage: number | null;
 
 const head = () => versions.at(-1)!;
 const workspacePath = `/v1/workspaces/${PROJECT_ID}`;
@@ -78,13 +80,24 @@ function startApi() {
         return Response.json({ versions: [...versions].reverse().slice(0, limit).map(entry), next_cursor: null, head: head().id });
       }
       const detail = url.pathname.match(new RegExp(`^${workspacePath}/config/versions/(vc_\\w+)$`));
-      if (req.method === 'GET' && detail) {
-        const v = versions.find((x) => x.id === detail[1]);
+      const listing = url.pathname.match(new RegExp(`^${workspacePath}/config/versions/(vc_\\w+)/files$`));
+      const version = detail ?? (filesPage === null ? null : listing);
+      if (req.method === 'GET' && version) {
+        const v = versions.find((x) => x.id === version[1]);
         if (!v) return Response.json({ status: 'refused', http_status: 404, code: 'config_version_not_found', error: 'no' }, { status: 404 });
         const files = Object.entries(v.files)
           .filter(([path]) => !hidden.has(path))
+          .sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
           .map(([path, text]) => ({ path, sha256: sha(text), size: text.length, mode: 0o644 }));
-        return Response.json({ version: entry(v), files, files_truncated: false, diff: [{ path: 'kortix.yaml', status: 'changed', patch, patch_omitted: null }] });
+        if (listing) {
+          // As the API pages it: byte order, `filesPage` a page, after the path `cursor`; the cursor is the page's last path.
+          const cursor = url.searchParams.get('cursor');
+          const rest = cursor ? files.filter((f) => Buffer.compare(Buffer.from(f.path), Buffer.from(cursor)) > 0) : files;
+          const page = rest.slice(0, filesPage!);
+          return Response.json({ files: page, next_cursor: rest.length > page.length ? page.at(-1)!.path : null });
+        }
+        // The detail lists at most 1,000 files, as the API does.
+        return Response.json({ version: entry(v), files: files.slice(0, 1000), files_truncated: files.length > 1000, diff: [{ path: 'kortix.yaml', status: 'changed', patch, patch_omitted: null }] });
       }
       if (req.method === 'GET' && url.pathname === `${workspacePath}/files/raw`) {
         const v = versions.find((x) => x.id === url.searchParams.get('ref'));
@@ -184,6 +197,7 @@ beforeEach(() => {
   crRefusal = null;
   hidden = new Set();
   heldReason = null;
+  filesPage = 1000;
   server = startApi();
 });
 afterEach(() => {
@@ -218,6 +232,38 @@ describe('kortix config on a config volume', () => {
     const again = await runCli(['config', 'push', 'cfg']);
     expect([again.code, again.stdout]).toEqual([0, `Nothing to push: the files equal version ${V(2)}.\n`]);
     expect(posted).toHaveLength(1);
+  });
+
+  test('a config of more than 1,000 files: pull writes every file, page by page; a one-file edit pushes one change on the pulled version', async () => {
+    const many: Files = { 'kortix.yaml': 'a: 1\n' };
+    for (let i = 0; i < 1144; i++) many[`skills/s${String(i).padStart(4, '0')}/SKILL.md`] = `skill ${i}\n`;
+    save(many, 'a large config');
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect([pulled.code, pulled.stderr]).toEqual([0, '']);
+    expect(pulled.stdout).toContain(`Pulled version ${V(2)}: 1145 written, 0 removed`);
+    expect(Object.keys(state().files)).toHaveLength(1145);
+    expect([read('skills', 's0000', 'SKILL.md'), read('skills', 's1143', 'SKILL.md')]).toEqual(['skill 0\n', 'skill 1143\n']);
+    const pages = requests.filter((r) => r === `GET ${workspacePath}/config/versions/${V(2)}/files`);
+    expect(pages).toHaveLength(2);
+
+    writeFileSync(at('skills', 's0500', 'SKILL.md'), 'edited\n');
+    const pushed = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: one edit']);
+    expect([pushed.code, pushed.stdout]).toEqual([0, expect.stringContaining(`Saved version ${V(3)}`)]);
+    expect(posted.map((p) => p.body)).toEqual([{ files: [{ path: 'skills/s0500/SKILL.md', content: 'edited\n' }], removes: [], base: V(2), message: 'synthetic: one edit' }]);
+    expect(versions).toHaveLength(3);
+  });
+
+  test('an API without the files route (older): pull reads the detail; more than 1,000 files exits 1 and says the API lists at most 1,000', async () => {
+    filesPage = null;
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    expect(read('agents', 'w.md')).toBe('W1\n');
+    const many: Files = {};
+    for (let i = 0; i < 1001; i++) many[`prompts/p${i}.md`] = `p${i}\n`;
+    save(many, 'a large config');
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(1);
+    expect(pulled.stderr).toContain('this API lists at most 1,000 of them');
+    expect(state().version).toBe(V(1));
   });
 
   test('a file both changed: push exits 1, keeps yours as .mine, writes the server\'s, refreshes an unchanged file that moved; after the merge, push saves', async () => {

@@ -244,17 +244,33 @@ export async function mayWriteConfigPath(path: string, allowed: (action: ConfigW
 
 /**
  * The config paths a principal must hold at write to write or remove
- * `path`: the path itself; for a remove in a `skills` folder also the
- * `agents` folder beside it, because the skills route's remove edits the
- * agents that name the skill: `agents` for the repository's top `skills/`,
- * `<root folder>agents` for the one beside root manifest `root`
- * (`config/agents` for `config/kortix.yaml`). Each path once.
+ * `path`: the path itself; for a remove in a `skills` folder that can take
+ * a skill away ({@link removesSkill}; with a root in a folder, any remove in
+ * the repository's top `skills/`) also the `agents` folder beside it,
+ * because the skills route's remove edits the agents that name the skill:
+ * `agents` for the repository's top `skills/`, `<root folder>agents` for the
+ * one beside root manifest `root` (`config/agents` for
+ * `config/kortix.yaml`). Each path once.
  */
 export function configWriteTargets(path: string, op: 'write' | 'remove', root?: string | null): string[] {
   const targets = [path];
-  if (op === 'remove' && configFolderOf(path) === 'skills') targets.push('agents');
-  if (op === 'remove' && configFolderOf(configRootRelative(path, root)) === 'skills') targets.push(`${configRootDir(root)}agents`);
+  // A root in a folder: the repository's top `skills/` keeps the old answer, every remove there (it never loosens).
+  const top = configRootDir(root) === '';
+  if (op === 'remove' && configFolderOf(path) === 'skills' && (!top || removesSkill(configRelativePath(path) ?? path))) targets.push('agents');
+  const inRoot = configRootRelative(path, root);
+  if (op === 'remove' && configFolderOf(inRoot) === 'skills' && removesSkill(inRoot)) targets.push(`${configRootDir(root)}agents`);
   return [...new Set(targets)];
+}
+
+/**
+ * Whether removing `path` (relative to the folder that holds `skills/`) can
+ * take a skill away: the skills folder, a skill's folder, its `SKILL.md`
+ * (any case), or a file directly in `skills/`. A file deeper in a skill's
+ * folder leaves the skill, so it edits no agent that names it.
+ */
+function removesSkill(path: string): boolean {
+  const parts = path.split('/');
+  return parts.length <= 2 || (parts.length === 3 && parts[2]!.toLowerCase() === 'skill.md');
 }
 
 /** One principal's config facts for one request. */

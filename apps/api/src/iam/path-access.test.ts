@@ -107,6 +107,16 @@ describe('config write: each path needs its folder’s action', () => {
     expect(configWriteTargets('tools/fetch.ts', 'remove')).toEqual(['tools/fetch.ts']);
   });
 
+  test('a remove that leaves the skill (a file deeper in its folder than SKILL.md) needs only itself', () => {
+    expect(configWriteTargets('skills/research/guide.md', 'remove')).toEqual(['skills/research/guide.md']);
+    expect(configWriteTargets('skills/research/refs/a.md', 'remove')).toEqual(['skills/research/refs/a.md']);
+    expect(configWriteTargets('skills/research/skill.md', 'remove')).toEqual(['skills/research/skill.md', 'agents']);
+    expect(configWriteTargets('skills/research', 'remove')).toEqual(['skills/research', 'agents']);
+    expect(configWriteTargets('skills/README.md', 'remove')).toEqual(['skills/README.md', 'agents']);
+    expect(configWriteTargets('config/skills/research/guide.md', 'remove', 'config/kortix.yaml')).toEqual(['config/skills/research/guide.md']);
+    expect(configWriteTargets('config/skills/research/SKILL.md', 'remove', 'config/kortix.yaml')).toEqual(['config/skills/research/SKILL.md', 'config/agents']);
+  });
+
   test('config has no manage', () => {
     expect(pathLevel(config([AGENT, SKILL, FILE]), 'config', 'agents/ana.md')).toBe('write');
   });
@@ -176,7 +186,7 @@ describe('config write with the root in a folder: the config folders are beside 
       asked.push(action);
       return action === AGENT ? { allowed: false, reason: 'project_role_insufficient' } : { allowed: true, reason: 'role' };
     };
-    const targets = ['config/workflows/daily.md', ...configWriteTargets('config/skills/research/notes.md', 'remove', ROOT)];
+    const targets = ['config/workflows/daily.md', ...configWriteTargets('config/skills/research/SKILL.md', 'remove', ROOT)];
     const { facts } = await loadConfigWriteFacts(targets, ask, ROOT);
     expect(asked).toEqual([FILE, SKILL, AGENT]);
     expect(targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'))).toBe('config/agents');

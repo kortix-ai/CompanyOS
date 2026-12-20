@@ -2552,7 +2552,8 @@
     }
   },
   "home": {
-    "heroPlaceholder": "Describe la tarea que quieres que tu Worker complete..."
+    "heroPlaceholder": "Describe la tarea que quieres que tu Worker complete...",
+    "heroDescription": "El sistema operativo para la empresa nativa de IA. Conecta todas tus fuentes de datos, orquesta agentes y reúne sus habilidades, memoria y conectores en un solo lugar que comparte todo tu equipo. Código abierto, cualquier modelo (BYOK), gestionado en nuestra nube o autoalojado en tu infraestructura."
   },
   "showcase": {
     "title": "Kortix: Tu Worker de IA Autónomo",
@@ -12453,7 +12454,7 @@
       "text2bde665563d3": "Dale el ticket que nadie recogió.",
       "text2bf4ee86ea70": "Probar inicio de sesión único",
       "text2bf623481fd8": "Configura el valor predeterminado que quieras",
-      "text2bf70270bfde": "CompanyOS de código abierto: tus agentes, habilidades, memoria y conectores en un repositorio que es tuyo. Cualquier modelo. Autoalojado o en la nube.",
+      "text2bf70270bfde": "CompanyOS de código abierto: conecta datos, orquesta agentes y comparte sus recursos con tu equipo. Cualquier modelo (BYOK). Nube gestionada o autoalojado.",
       "text2bfc3471571e": "Aprobaciones",
       "text2c014f8f8986": "Cursor",
       "text2c063e7ab5f6": "La receta de la máquina en la que se ejecuta una sesión y el registro de cada vez que Kortix preparó una.",

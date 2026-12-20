@@ -2552,7 +2552,8 @@
     }
   },
   "home": {
-    "heroPlaceholder": "Describe the task you want your Worker to complete..."
+    "heroPlaceholder": "Describe the task you want your Worker to complete...",
+    "heroDescription": "The operating system for the AI-native company. Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one place, shared across your whole team. Open source, any model (BYOK), managed in our cloud or self-hosted on your infra."
   },
   "showcase": {
     "title": "Kortix: Your Autonomous AI Worker",
@@ -12499,7 +12500,7 @@
       "text2bde665563d3": "Give it the ticket nobody picked up.",
       "text2bf4ee86ea70": "Test single sign-on",
       "text2bf623481fd8": "Set the default you want",
-      "text2bf70270bfde": "Open-source CompanyOS: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.",
+      "text2bf70270bfde": "Open-source CompanyOS: connect data, orchestrate agents and share skills, memory and connectors as a team. Any model (BYOK). Managed cloud or self-hosted.",
       "text2bfc3471571e": "Approvals",
       "text2c014f8f8986": "Cursor",
       "text2c063e7ab5f6": "The machine every session runs on.",

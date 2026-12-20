@@ -394,7 +394,8 @@ const CONFIG_BOUNDARY_HOLD = 'configBoundaryHold';
  * write the path levels allow but that changes another agent's config the
  * caller may not configure becomes a change request for a person who may,
  * not a refusal. True, and the reason stored for the write path, for an
- * agent session's config write that only the agent boundary blocks, on a
+ * agent session's config write that only the agent boundary's default
+ * blocks (no person's rule decided it), on a
  * seeded `path_access` workspace whose metadata the request has read (the
  * session trust check). The write path then holds the change
  * (`needs_person`: 403 `agent_boundary`), and still refuses what it refuses
@@ -402,7 +403,9 @@ const CONFIG_BOUNDARY_HOLD = 'configBoundaryHold';
  * ceiling). Anything else: false, and the gate refuses as before.
  */
 async function holdsForBoundary(c: Context, operation: Operation, decision: KortixRuleDecision, boundary: AgentBoundary | undefined): Promise<boolean> {
-  if (decision.source !== 'boundary' || decision.action !== 'block' || !boundary || !BOUNDARY_HOLD_OPERATIONS.has(operation.id)) return false;
+  // A person's rule that blocks (`@agents: block`, `@agents.<name>: block`, `kortix.@agents: block`) is their decision:
+  // it stays a 403. Only the boundary's default is held.
+  if (decision.source !== 'boundary' || decision.action !== 'block' || decision.ruled || !boundary || !BOUNDARY_HOLD_OPERATIONS.has(operation.id)) return false;
   const projectId = (c.get('tokenProjectId') as string | undefined) ?? null;
   if (!c.get('sessionId') || !projectId) return false;
   const loaded = loadedProjectMetadata(projectId);

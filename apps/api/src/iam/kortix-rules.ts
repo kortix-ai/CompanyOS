@@ -75,6 +75,12 @@ export interface KortixRuleDecision {
   source: KortixRuleSource;
   /** The rule that decided, when a rule did. */
   rule?: Policy;
+  /**
+   * The agent boundary only: true when a person's rule decided the outcome
+   * (`@agents`, `@agents.<name>`, a workspace `kortix.@agents`), not the
+   * boundary's default. Absent: the default decided.
+   */
+  ruled?: true;
 }
 
 export interface KortixRuleInput {
@@ -225,6 +231,8 @@ export function decideAgentBoundary(input: {
   // agents can edit kortix.yaml, so its Allow is ignored, as for an operation.
   const lists: readonly (readonly Policy[])[] = [input.setPolicies ?? [], input.connectorPolicies ?? []];
   let worst: PolicyAction = 'always_run';
+  // Whether a rule, not the default, set the strictest outcome for some target.
+  let ruled = false;
   // `*` (any agent: a target the resolver could not place) is each agent a
   // rule names as well as every other: a per-agent Block still holds.
   const targets = new Set(boundary.targets);
@@ -247,13 +255,21 @@ export function decideAgentBoundary(input: {
       for (const key of keys) decided ??= boundaryRule(list, key);
       if (decided) break;
     }
+    let byRule = decided !== undefined;
     decided ??= own ? 'always_run' : othersDefault;
     let project: PolicyAction | undefined;
     for (const key of keys) project ??= boundaryRule(input.projectPolicies, `${KORTIX_CONNECTOR_SLUG}.${key}`);
-    if (project && STRICTNESS[project] > STRICTNESS[decided]) decided = project;
-    if (STRICTNESS[decided] > STRICTNESS[worst]) worst = decided;
+    // A workspace rule as strict as the outcome decides it too.
+    if (project && STRICTNESS[project] >= STRICTNESS[decided]) {
+      decided = project;
+      byRule = true;
+    }
+    if (STRICTNESS[decided] > STRICTNESS[worst]) {
+      worst = decided;
+      ruled = byRule;
+    } else if (STRICTNESS[decided] === STRICTNESS[worst] && byRule) ruled = true;
   }
-  return { action: worst, source: 'boundary' };
+  return { action: worst, source: 'boundary', ...(ruled ? { ruled: true as const } : {}) };
 }
 
 function decideOperation(input: KortixRuleInput): KortixRuleDecision {

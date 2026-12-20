@@ -34,6 +34,7 @@ const { config } = await import('../config');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { ensureProjectDrive } = await import('../drives/service');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+const { KORTIX_CONNECTOR_SLUG } = await import('../iam/kortix-rules');
 
 const fake = fakePlatinum();
 const fx = heldChangeFixtures(fake, { prefix: 'kortix-view-session-boundary-' });
@@ -113,6 +114,21 @@ async function driveRm(w: Workspace, token: string, treePath: string) {
   return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> };
 }
 
+/** A person's rule on the workspace's Kortix connector, for example `@agents.b: block`. */
+async function personRule(w: Workspace, match: string, action: 'block' | 'always_run' | 'require_approval') {
+  let [row] = await db
+    .select({ connectorId: connectors.connectorId })
+    .from(connectors)
+    .where(and(eq(connectors.projectId, w.projectId), eq(connectors.slug, KORTIX_CONNECTOR_SLUG)));
+  row ??= (
+    await db
+      .insert(connectors)
+      .values({ accountId: w.accountId, projectId: w.projectId, slug: KORTIX_CONNECTOR_SLUG, name: 'Kortix', providerType: 'mcp', config: {}, status: 'active' })
+      .returning({ connectorId: connectors.connectorId })
+  )[0];
+  await db.insert(connectorPolicies).values({ connectorId: row!.connectorId, match, action });
+}
+
 /** A 202 held answer: [status, held status, why it waits]. */
 const heldOf = (answer: { status: number; body: Record<string, unknown> }) => [answer.status, answer.body.status ?? (answer.body.held ? 'held' : undefined), (answer.body.reason as { code?: string } | undefined)?.code];
 
@@ -139,6 +155,22 @@ describe('view mode: a session config write configures the agents its paths name
     const put = await drivePut(w, s.bearer.token, '/Config/skills/shared/probe.md', 'put\n');
     expect(heldOf(put), JSON.stringify(put.body)).toEqual([202, 'held', 'agent_boundary']);
     expect([fx.fileAtHead(w, 'skills/shared/SKILL.md'), fx.fileAtHead(w, 'skills/shared/probe.md')]).toEqual([skillFile('shared'), null]);
+  });
+
+  test('a person\'s explicit Block on the other agent (@agents.b: block): 403 agent_boundary, nothing saved or held', async () => {
+    const w = await workspace(true);
+    await personRule(w, '@agents.b', 'block');
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const before = fx.headOf(w);
+    const pushed = await push(w, s.bearer.token, [{ path: 'skills/shared/SKILL.md', content: skillFile('shared', 'edited') }]);
+    expect([pushed.status, pushed.body.code], JSON.stringify(pushed.body)).toEqual([403, 'agent_boundary']);
+    const put = await drivePut(w, s.bearer.token, '/Config/skills/shared/probe.md', 'put\n');
+    expect([put.status, put.body.code], JSON.stringify(put.body)).toEqual([403, 'agent_boundary']);
+    expect([fx.headOf(w), fx.fileAtHead(w, 'skills/shared/SKILL.md'), fx.fileAtHead(w, 'skills/shared/probe.md')]).toEqual([before, skillFile('shared'), null]);
+    expect(await fx.requestsOf(w)).toEqual([]);
+    // The rule names b only: a skill only the worker holds still saves directly.
+    const solo = await push(w, s.bearer.token, [{ path: 'skills/solo/guide.md', content: 'pushed\n' }]);
+    expect([solo.status, solo.body.status], JSON.stringify(solo.body)).toEqual([200, 'applied']);
   });
 
   test('write on a skill a skills: all agent holds: held for a person, not 403', async () => {

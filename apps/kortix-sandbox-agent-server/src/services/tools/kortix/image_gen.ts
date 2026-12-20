@@ -218,7 +218,7 @@ export default {
       model: {
         type: 'string',
         description:
-          "An image model id, for example openai/gpt-image-1, google/gemini-2.5-flash-image, codex/gpt-image-2 or openrouter/google/gemini-2.5-flash-image. Omit to use the project's default image model.",
+          "An image model id, for example openai/gpt-image-2, google/gemini-2.5-flash-image, codex/gpt-image-2 or openrouter/google/gemini-2.5-flash-image. Omit to use the project's default image model.",
       },
       reference_images: {
         type: 'array',

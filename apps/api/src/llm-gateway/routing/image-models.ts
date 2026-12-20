@@ -11,7 +11,7 @@ export const CHATGPT_IMAGE_MODEL = 'codex/gpt-image-2';
 // first id the catalog lists as an image model wins. A curated list, so `auto`
 // plans only models whose image protocol the gateway speaks.
 const BYOK_IMAGE_MODELS: ReadonlyArray<readonly [provider: string, ids: readonly string[]]> = [
-  ['openai', ['gpt-image-1.5', 'gpt-image-1', 'gpt-image-1-mini']],
+  ['openai', ['gpt-image-2']],
   ['google', ['gemini-2.5-flash-image', 'gemini-3.1-flash-image']],
   ['openrouter', ['google/gemini-2.5-flash-image', 'google/gemini-3.1-flash-image']],
   ['xai', ['grok-imagine-image']],

@@ -13,7 +13,7 @@
  * Refused: a permission of that class an agent or a `default` session gains
  * (`all` and an ungoverned manifest hold every one), and any change of the
  * rules on the `kortix` connector, which decide whether such an action of an
- * agent asks a person first.
+ * agent, or of a `default` session, asks a person first.
  */
 import type { AgentGrant } from '@kortix/db';
 import type { ConfigChangeRefused } from '@kortix/api-contract';
@@ -64,6 +64,9 @@ const kortixSetOnly = (grant: AgentGrant | undefined): AgentGrant | undefined =>
   return { ...grant, policySets: only(grant.policySets), policyDigests: only(grant.policyDigests) };
 };
 
+/** A `default` session with no `default_agent`: it follows no agent's rules. */
+const NO_AGENT: AgentGrant = { agent: DEFAULT_TARGET, permissions: [], connectors: [], env: [], apps: [] };
+
 /** What every refusal of a push ends with. */
 export const IN_KORTIX = 'A push cannot do that: make this change in Kortix, then the sync goes on.';
 
@@ -84,6 +87,9 @@ export async function syncedRightsRefusal(before: Side, after: Side): Promise<Co
   for (const [agent, grant] of now) {
     if (changedPolicySet(kortixSetOnly(was.get(agent)), kortixSetOnly(grant)!)) return refuse(`This change edits the rules agent "${agent}" follows in Kortix.`, agent);
   }
+  // Each agent keeps its rules when `default_agent` names another one, but a session with no agent of its own does not.
+  const [ranAs, runsAs] = [was.governance.defaultGrant, now.governance.defaultGrant];
+  if (changedPolicySet(kortixSetOnly(ranAs ?? NO_AGENT), kortixSetOnly(runsAs ?? NO_AGENT)!)) return refuse('This change edits the rules a session with no agent of its own follows in Kortix.');
   if (kortixRules(before) !== kortixRules(after)) return refuse('This change edits the rules agents follow in Kortix.');
   return null;
 }

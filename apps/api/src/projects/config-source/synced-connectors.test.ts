@@ -56,6 +56,26 @@ describe('where a push may not send a connector credential', () => {
   });
 });
 
+describe('a spec at a URL names where requests go', () => {
+  for (const at of [{ ...OPENAPI, spec: 'https://docs.example.test/crm.yaml' }, { ...POSTMAN, spec: 'https://docs.example.test/crm.json' }])
+    test(`${at.provider}: a change that makes Kortix read it again is refused; any other passes`, async () => {
+      expect(await refusalOf([at], [{ ...at, headers: { Accept: 'application/json' } }])).toMatchObject({ at: { connector: 'crm' }, error: expect.stringContaining('"crm"') });
+      expect(await refusalOf([at], [{ ...at, auth: { type: 'basic' } }])).not.toBeNull();
+      expect(await refusalOf([at], [{ ...at, name: 'CRM', policies: [{ match: '*', action: 'require_approval' }] }])).toBeNull();
+      expect(await refusalOf([], [at])).toBeNull();
+    });
+
+  test('a Postman index in the repository that names one: the same', async () => {
+    const entry = { ...POSTMAN, spec: '.postman/api' };
+    const index = (file: string): Files => ({ '.postman/api': 'apis[] = {"apiId":"one"}\n', '.postman/api_one': `[config.relations.collections]\nrootDirectory = postman\nfiles[] = {"path":"${file}"}\n`, 'crm.json': collection('https://api.example.test/deals'), 'postman/crm.json': collection('https://api.example.test/deals') });
+    const [remote, local] = [index('https://docs.example.test/crm.json'), index('crm.json')];
+    const header = { ...entry, headers: { Accept: 'application/json' } };
+    expect(await refusalOf([entry], [header], { files: [remote, remote] })).toMatchObject({ at: { path: '.postman/api' } });
+    expect(await refusalOf([entry], [{ ...entry, name: 'CRM' }], { files: [remote, remote] })).toBeNull();
+    expect(await refusalOf([entry], [header], { files: [local, local] })).toBeNull();
+  });
+});
+
 describe('a spec file in the repository names where requests go', () => {
   test('another server in an OpenAPI file: refused, and the file is named', async () => {
     for (const spec of ['specs/crm.yaml', './specs//crm.yaml'])

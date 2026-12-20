@@ -9,9 +9,10 @@
  * changed in Kortix, and the sync then finds both sides equal.
  *
  * Refused: another address of a connector both versions declare (its fields,
- * or the server a spec file in the repository names), a secret a connector
- * did not name before, and a connector added back while Kortix still stores
- * it. A new connector without a stored credential passes, and so does a
+ * or the server a spec file in the repository names), a change that makes
+ * Kortix read a spec at a URL again (whoever serves it names the server), a
+ * secret a connector did not name before, and a connector added back while
+ * Kortix still stores it. A new connector without a stored credential passes, and so does a
  * removed one: its credential goes with it.
  */
 import type { ConfigChangeRefused } from '@kortix/api-contract';
@@ -22,7 +23,7 @@ import { resolvePostmanSource } from '../../connectors/postman-source';
 import { parseSpecDocument } from '../../connectors/spec-doc';
 import { configRelativePath, openedPath } from '../../shared/config-folders';
 import { db } from '../../shared/db';
-import { type ConnectorSpec, extractConnectors } from '../connectors';
+import { type ConnectorSpec, extractConnectors, manifestHashForConnector } from '../connectors';
 import type { NestedFiles } from './nested-references';
 
 /** The manifest of one version, merged, and the files that version holds. */
@@ -65,7 +66,9 @@ export async function syncedConnectorRefusal(change: SyncedConnectorChange): Pro
     if (secret && secret !== old?.auth.secret) return change.refuse(`This change binds the stored secret ${secret} to connector "${slug}".`, { connector: slug });
     if (!old) continue;
     if (ADDRESS.some((field) => old[field] !== spec[field])) return change.refuse(`This change moves connector "${slug}" to another address, and its stored credential would follow.`, { connector: slug });
-    const file = await movedBySpecFile(spec, change);
+    const rereads = manifestHashForConnector(old) !== manifestHashForConnector(spec);
+    if (rereads && readsSpec(spec) && isUrl(spec.spec)) return change.refuse(`This change makes Kortix read the spec of connector "${slug}" at its URL again, and its stored credential goes to the server the spec names.`, { connector: slug });
+    const file = await movedBySpecFile(spec, rereads, change);
     if (file) return change.refuse(`This change sends the requests of connector "${slug}" to another address, and its stored credential would follow.`, { path: file });
   }
   // A channel connector takes its address and its credential from the platform's install, never from the config.
@@ -75,16 +78,23 @@ export async function syncedConnectorRefusal(change: SyncedConnectorChange): Pro
   return back ? change.refuse(`This change adds connector "${back}", which Kortix still stores, with any credential it holds.`, { connector: back }) : null;
 }
 
-/** The file of the repository a spec source names, as its reader opens it; null for a URL. */
-const repoFile = (source: string | null): string | null => (source && !/^https?:\/\//i.test(source.trim()) ? (openedPath(source) ?? configRelativePath(source.trim())) : null);
+const readsSpec = (spec: ConnectorSpec): boolean => spec.provider === 'openapi' || spec.provider === 'postman';
+const isUrl = (source: string | null): boolean => !!source && /^https?:\/\//i.test(source.trim());
 
-/** The spec file in the repository that gives the connector a destination it did not have; null when none does. */
-async function movedBySpecFile(spec: ConnectorSpec, { before, after, changed }: SyncedConnectorChange): Promise<string | null> {
-  const file = spec.provider === 'openapi' || spec.provider === 'postman' ? repoFile(spec.spec) : null;
+/** The file of the repository a spec source names, as its reader opens it; null for a URL. */
+const repoFile = (source: string | null): string | null => (source && !isUrl(source) ? (openedPath(source) ?? configRelativePath(source.trim())) : null);
+
+/**
+ * The spec file in the repository that gives the connector a destination it
+ * did not have; null when none does. With `rereads`, Kortix reads it again
+ * although no file changed.
+ */
+async function movedBySpecFile(spec: ConnectorSpec, rereads: boolean, { before, after, changed }: SyncedConnectorChange): Promise<string | null> {
+  const file = readsSpec(spec) ? repoFile(spec.spec) : null;
   if (!file) return null;
   const asked = new Set([file]);
   const had = await destinationsOf(spec.provider, file, before.files, asked);
-  if (![...asked].some((path) => changed.has(path))) return null;
+  if (![...asked].some((path) => changed.has(path)) && !(rereads && had === null)) return null;
   const has = await destinationsOf(spec.provider, file, after.files, new Set());
   // A file that does not read on one side proves nothing about the address: fail closed.
   return had && has && [...has].every((to) => had.has(to)) ? null : file;

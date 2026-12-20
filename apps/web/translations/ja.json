@@ -10994,6 +10994,8 @@
       "driveFilePending": "ドライブのファイルの添付が終わるまで待ってから送信してください。"
     },
     "i18nComplete": {
+      "text930fe3879674": "初めてのAI導入に向けた実証計画",
+      "text47343a95c240": "Kortix創業者のMarkoとチームに20分で相談。実際の業務を一つ取り上げ、AI導入に向けた実証計画を立てます。",
       "noModelAddProviderKey": "プロバイダーキーを追加",
       "noModelUpgradePlan": "プランをアップグレード",
       "authEmailRateLimit": "メールを送信できませんでした。約1時間後にもう一度お試しください。",
@@ -24081,8 +24083,37 @@
     "more": "ほか{count}人がこのセッションを開けます"
   },
   "workingSession": {
-    "cta": "ワーキングセッションを予約",
+    "cta": "相談を予約",
     "solutions": "ソリューション"
+  },
+  "workingSessionPage": {
+    "title": "最初のAI実証計画を立てましょう。",
+    "subtitle": "Kortix創業者のMarkoとチームに20分で相談。実際の業務を一つ取り上げ、チームで実行できる実証計画を一緒に立てます。",
+    "bookingTitle": "日時を選ぶ",
+    "openCalendar": "Cal.comで開く",
+    "calendarLoading": "空き時間を読み込み中…",
+    "calendarUnavailable": "カレンダーを読み込めませんでした。Cal.comで日時を選んでください。",
+    "notes": "予約時に、相談したい業務をメモに記入できます。機密情報は記載しないでください。",
+    "proofSecurity": "SOC 2 Type I検証済み",
+    "proofDeployment": "クラウド、VPC、オンプレミス対応",
+    "proofStars": "GitHubスター2万件以上",
+    "proofMicrosoft": "Microsoftの出資を受けています",
+    "processTitle": "当日の内容",
+    "step1Title": "対象の業務を選ぶ",
+    "step1Body": "作業の流れを整理し、エージェントに任せられる手順と必要なツールを確認します。",
+    "step2Title": "運用ルールを決める",
+    "step2Body": "エージェントのアクセス範囲、実行環境、承認する人を決めます。",
+    "step3Title": "実証計画をまとめる",
+    "step3Body": "対象範囲、担当者、成果を測る基準を決めます。",
+    "faqTitle": "ご相談の前に",
+    "faq1": "事前にツールを接続する必要はありますか？",
+    "answer1": "いいえ。業務の概要か、機密情報を除いた例があれば十分です。",
+    "faq2": "誰が参加するとよいですか？",
+    "answer2": "業務の流れをよく知る方がご参加ください。アクセス管理や導入方法が主な議題なら、IT担当の方もお誘いください。",
+    "faq3": "導入方法や料金についても相談できますか？",
+    "answer3": "はい。チームにとって重要な点をお知らせください。当日お話しします。",
+    "contact": "別の件でお困りですか？",
+    "contactLink": "Kortixに問い合わせる"
   },
   "demoBooking": {
     "meetingTitle": "Kortix デモ",

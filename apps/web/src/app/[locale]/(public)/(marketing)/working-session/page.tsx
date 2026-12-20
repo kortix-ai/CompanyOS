@@ -1,15 +1,15 @@
 import Link from '@/components/site-link';
-import { useWorkingSessionCopy } from '@/features/contact/working-session-copy';
-import { WorkingSessionEntry } from '@/features/contact/working-session-entry';
-import { PageFrame } from '@/features/marketing/kit/page-frame';
+import { WORKING_SESSION_BOOKING_URL } from '@/features/contact/demo-booking';
+import { WorkingSessionCalendar } from '@/features/contact/working-session-calendar';
+import { Band, Heading, PageFrame } from '@/features/marketing/kit/page-frame';
+import { getTranslations } from '@/i18n/get-translations';
 import { marketingMetadataLayout } from '@/lib/seo/metadata';
-import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr';
 
 const { generateMetadata } = marketingMetadataLayout('/working-session');
 export { generateMetadata };
 
-export default function WorkingSessionPage() {
-  const t = useWorkingSessionCopy();
+export default async function WorkingSessionPage() {
+  const t = await getTranslations('workingSessionPage');
   const agenda = [
     [t('step1Title'), t('step1Body')],
     [t('step2Title'), t('step2Body')],
@@ -23,94 +23,100 @@ export default function WorkingSessionPage() {
 
   return (
     <PageFrame>
-      <section className="mx-auto grid max-w-7xl items-center gap-6 px-8 pt-24 pb-10 sm:px-12 sm:pt-36 sm:pb-16 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-x-16 lg:gap-y-4 lg:px-28 lg:pt-40 lg:pb-20">
-        <div className="flex min-w-0 flex-col items-start gap-5 sm:gap-7">
-          <h1 className="text-foreground max-w-3xl text-5xl leading-none font-medium tracking-tighter text-balance sm:text-7xl xl:text-8xl">
-            {t('title')}
-          </h1>
-          <p className="text-muted-foreground max-w-xl text-base leading-relaxed text-pretty sm:text-xl">
-            {t('subtitle')}
-          </p>
-        </div>
-
-        <section
-          id="book"
-          aria-labelledby="booking-title"
-          className="bg-kortix-base row-start-2 scroll-mt-24 rounded-xl px-5 py-7 text-black sm:px-8 sm:py-9 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:px-10 lg:py-12"
-        >
-          <div className="flex flex-col gap-2">
-            <h2
-              id="booking-title"
-              className="text-2xl leading-tight font-medium tracking-tight text-balance sm:text-4xl"
-            >
-              {t('bookingTitle')}
-            </h2>
-            <p className="text-sm sm:text-base">{t('bookingMeta')}</p>
-          </div>
-          <div className="mt-6 sm:mt-8">
-            <WorkingSessionEntry source="working-session" />
-            <p className="mt-3 text-sm leading-relaxed text-pretty">{t('intakeNote')}</p>
-          </div>
-        </section>
-
-        <ul className="flex flex-wrap gap-x-5 text-sm font-medium lg:col-start-1 lg:row-start-2">
+      <section
+        id="hero"
+        className="flex flex-col gap-3 px-8 pt-20 pb-5 sm:gap-4 sm:pb-6 lg:px-28 lg:pt-24"
+      >
+        <h1 className="text-foreground text-3xl font-medium tracking-tight text-balance sm:text-4xl lg:text-[44px] lg:leading-13">
+          {t('title')}
+        </h1>
+        <p className="text-muted-foreground max-w-3xl text-base leading-relaxed text-pretty sm:text-lg">
+          {t('subtitle')}
+        </p>
+        <ul className="text-muted-foreground grid grid-cols-2 gap-x-3 gap-y-1 text-sm sm:flex sm:flex-wrap sm:gap-x-6">
           <li>
-            <Link
-              href="/security"
-              className="text-foreground inline-flex min-h-11 items-center gap-1.5 underline-offset-4 hover:underline"
-            >
+            <Link href="/security" className="hover:underline">
               {t('proofSecurity')}
-              <ArrowUpRightIcon aria-hidden className="size-3.5" />
             </Link>
           </li>
           <li>
-            <Link
-              href="/self-hosted"
-              className="text-foreground inline-flex min-h-11 items-center gap-1.5 underline-offset-4 hover:underline"
-            >
+            <Link href="/self-hosted" className="hover:underline">
               {t('proofDeployment')}
-              <ArrowUpRightIcon aria-hidden className="size-3.5" />
             </Link>
           </li>
+          <li>
+            <a href="https://github.com/kortix-ai/CompanyOS" className="hover:underline">
+              {t('proofStars')}
+            </a>
+          </li>
+          <li>{t('proofMicrosoft')}</li>
         </ul>
       </section>
 
-      <section className="border-border border-y">
-        <div className="mx-auto flex max-w-7xl flex-col gap-8 px-8 py-10 sm:px-12 sm:py-14 lg:px-28">
-          <h2 className="text-foreground text-3xl leading-tight font-medium tracking-tight sm:text-4xl">
-            {t('processTitle')}
-          </h2>
-          <ol className="border-border grid min-w-0 divide-y border-y md:grid-cols-3 md:divide-x md:divide-y-0">
-            {agenda.map(([title, body]) => (
-              <li key={title} className="min-w-0 space-y-2 py-5 md:px-6 md:first:ps-0 md:last:pe-0">
+      <section id="book" aria-labelledby="booking-title" className="scroll-mt-24">
+        <Band>
+          <div className="bg-card px-3 py-5 sm:px-6 lg:px-8">
+            <div className="mx-auto flex max-w-7xl flex-col gap-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-2 sm:px-0">
+                <h2
+                  id="booking-title"
+                  className="text-foreground text-3xl font-medium tracking-tight"
+                >
+                  {t('bookingTitle')}
+                </h2>
+                <a
+                  href={WORKING_SESSION_BOOKING_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-muted-foreground hover:text-foreground outline-ring rounded-sm py-1 text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  {t('openCalendar')}
+                </a>
+              </div>
+              <WorkingSessionCalendar
+                title={t('bookingTitle')}
+                loading={t('calendarLoading')}
+                unavailable={t('calendarUnavailable')}
+              />
+              <p className="text-muted-foreground px-2 text-sm text-pretty sm:px-0">{t('notes')}</p>
+            </div>
+          </div>
+        </Band>
+      </section>
+
+      <section className="flex flex-col gap-6 py-10 lg:py-14">
+        <Heading title={t('processTitle')} />
+        <Band>
+          <ol className="bg-border grid gap-px md:grid-cols-3">
+            {agenda.map(([title, body], index) => (
+              <li key={title} className="bg-background flex min-w-0 flex-col gap-2 p-6 lg:p-8">
+                <span aria-hidden className="text-muted-foreground font-mono text-sm tabular-nums">
+                  {index + 1}
+                </span>
                 <h3 className="text-foreground text-base font-medium">{title}</h3>
-                <p className="text-muted-foreground max-w-sm text-sm leading-relaxed text-pretty">
-                  {body}
-                </p>
+                <p className="text-muted-foreground text-base text-pretty">{body}</p>
               </li>
             ))}
           </ol>
-        </div>
+        </Band>
       </section>
 
-      <section className="mx-auto grid max-w-7xl gap-6 px-8 py-12 sm:px-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16 lg:px-28">
-        <h2 className="text-foreground text-2xl font-medium tracking-tight sm:text-3xl">
+      <section className="grid gap-6 px-8 pt-4 pb-14 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16 lg:px-28 lg:pb-20">
+        <h2 className="text-foreground text-xl font-medium tracking-tight md:text-2xl lg:text-3xl">
           {t('faqTitle')}
         </h2>
-        <div className="min-w-0">
-          <div className="border-border divide-y border-y">
+        <div className="flex min-w-0 flex-col gap-5">
+          <div className="border-border divide-border divide-y border-y">
             {faq.map(([question, answer]) => (
               <details key={question}>
-                <summary className="text-foreground min-h-11 cursor-pointer py-3 text-sm font-medium">
+                <summary className="text-foreground outline-ring min-h-11 cursor-pointer py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2">
                   {question}
                 </summary>
-                <p className="text-muted-foreground max-w-xl pb-4 text-sm leading-relaxed text-pretty">
-                  {answer}
-                </p>
+                <p className="text-muted-foreground pb-4 text-base text-pretty">{answer}</p>
               </details>
             ))}
           </div>
-          <p className="text-muted-foreground mt-5 text-sm">
+          <p className="text-muted-foreground text-sm">
             {t('contact')}{' '}
             <Link href="/contact" className="text-foreground underline underline-offset-4">
               {t('contactLink')}

@@ -10994,6 +10994,8 @@
       "driveFilePending": "Attendez que le fichier Drive soit joint, puis envoyez."
     },
     "i18nComplete": {
+      "text930fe3879674": "Préparez votre premier pilote IA",
+      "text47343a95c240": "Échangez 20 minutes avec Marko, fondateur de Kortix, et son équipe. Repartez avec un pilote IA défini pour un processus concret.",
       "noModelAddProviderKey": "Ajouter une clé de fournisseur",
       "noModelUpgradePlan": "Changer de plan",
       "authEmailRateLimit": "Impossible d’envoyer l’e-mail. Réessaie dans environ une heure.",
@@ -24081,8 +24083,37 @@
     "more": "{count} autres peuvent ouvrir cette session"
   },
   "workingSession": {
-    "cta": "Réserver une séance de travail",
+    "cta": "Prendre rendez-vous",
     "solutions": "Solutions"
+  },
+  "workingSessionPage": {
+    "title": "Définissons votre premier pilote IA.",
+    "subtitle": "Passez 20 minutes avec Marko, fondateur de Kortix, et son équipe. Présentez un processus de travail et repartez avec un pilote que votre équipe pourra lancer.",
+    "bookingTitle": "Choisir un créneau",
+    "openCalendar": "Ouvrir dans Cal.com",
+    "calendarLoading": "Chargement des créneaux disponibles…",
+    "calendarUnavailable": "Le calendrier ne s’est pas chargé. Choisissez un créneau directement dans Cal.com.",
+    "notes": "Vous pouvez décrire votre processus en quelques mots à la confirmation. N’incluez aucune information confidentielle.",
+    "proofSecurity": "Conformité SOC 2 Type I vérifiée",
+    "proofDeployment": "Cloud, VPC ou sur site",
+    "proofStars": "Plus de 20 000 étoiles sur GitHub",
+    "proofMicrosoft": "Soutenu par Microsoft",
+    "processTitle": "Au programme",
+    "step1Title": "Choisir un processus",
+    "step1Body": "Repérons les tâches, les outils et les étapes qu’un agent pourrait prendre en charge.",
+    "step2Title": "Fixer les règles",
+    "step2Body": "Définissons les accès de l’agent, son environnement et la personne qui valide son travail.",
+    "step3Title": "Cadrer le pilote",
+    "step3Body": "Convenons du périmètre, de la personne responsable et des critères de réussite.",
+    "faqTitle": "Avant le rendez-vous",
+    "faq1": "Dois-je d’abord connecter mes outils ?",
+    "answer1": "Non. Une courte description ou un exemple sans données confidentielles suffit.",
+    "faq2": "Qui devrait participer ?",
+    "answer2": "Invitez la personne qui connaît bien le processus et votre responsable informatique si les accès ou le déploiement sont au cœur du sujet.",
+    "faq3": "Pouvons-nous parler du déploiement ou des tarifs ?",
+    "answer3": "Oui. Dites-nous ce qui compte pour votre équipe et nous en parlerons pendant le rendez-vous.",
+    "contact": "Besoin d’aide sur un autre sujet ?",
+    "contactLink": "Contacter Kortix"
   },
   "demoBooking": {
     "meetingTitle": "Démo Kortix",

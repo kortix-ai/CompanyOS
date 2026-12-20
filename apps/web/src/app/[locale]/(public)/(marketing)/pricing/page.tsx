@@ -3,7 +3,7 @@
 import Link from '@/components/site-link';
 import { SIGNUP_TRIAL_TERMS, type PricingPlan, type PricingPlanId } from '@/features/billing/pricing-plans';
 import { usePricingPlans } from '@/features/billing/use-pricing-plans';
-import { useWorkingSessionCopy, WORKING_SESSION_PATH } from '@/features/contact/working-session-copy';
+import { useWorkingSessionCopy, useWorkingSessionHref } from '@/features/contact/working-session-copy';
 import { useEnglishOnly } from '@/features/marketing/kit/english-only';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { Band, PageFrame } from '@/features/marketing/kit/page-frame';
@@ -133,6 +133,7 @@ function BandHeading({
 function PlanColumn({ plan, includedLabel }: { plan: PricingPlan; includedLabel: string }) {
   const { cta, href } = useLocalizedUiCatalog(PLAN_CTAS)[plan.id];
   const working = useWorkingSessionCopy();
+  const workingSessionHref = useWorkingSessionHref();
   const [monthlyUsd, setMonthlyUsd] = useState<number>(DEFAULT_TIER_USD);
 
   return (
@@ -167,7 +168,7 @@ function PlanColumn({ plan, includedLabel }: { plan: PricingPlan; includedLabel:
           className="hit-area-y-1 mt-6 w-full"
           asChild
         >
-          <Link href={WORKING_SESSION_PATH}>{working('cta')}</Link>
+          <Link href={workingSessionHref}>{working('cta')}</Link>
         </MarketingButton>
       ) : (
         <MarketingButton

@@ -10994,6 +10994,8 @@
       "driveFilePending": "请等待云盘文件附加完成后再发送。"
     },
     "i18nComplete": {
+      "text930fe3879674": "规划您的首个 AI 试点",
+      "text47343a95c240": "与 Kortix 创始人 Marko 及团队交流 20 分钟。带来一个实际工作流程，一起明确 AI 试点方案。",
       "noModelAddProviderKey": "添加提供商密钥",
       "noModelUpgradePlan": "升级套餐",
       "authEmailRateLimit": "无法发送邮件。请在大约一小时后重试。",
@@ -24081,8 +24083,37 @@
     "more": "另有 {count} 人可以打开此会话"
   },
   "workingSession": {
-    "cta": "预约工作会议",
+    "cta": "预约沟通",
     "solutions": "解决方案"
+  },
+  "workingSessionPage": {
+    "title": "着手规划您的首个 AI 试点。",
+    "subtitle": "与 Kortix 创始人 Marko 及团队交流 20 分钟。带来一个实际工作流程，一起制定团队能落地的试点方案。",
+    "bookingTitle": "选择时间",
+    "openCalendar": "在 Cal.com 中打开",
+    "calendarLoading": "正在加载可预约时间…",
+    "calendarUnavailable": "未能加载日历。请前往 Cal.com 选择时间。",
+    "notes": "确认预约时，可以简要说明您的工作流程。请勿填写敏感信息。",
+    "proofSecurity": "已通过 SOC 2 Type I 审计",
+    "proofDeployment": "支持云端、VPC 或本地部署",
+    "proofStars": "GitHub 星标超过 2 万",
+    "proofMicrosoft": "获 Microsoft 投资支持",
+    "processTitle": "我们会一起讨论",
+    "step1Title": "选择一个工作流程",
+    "step1Body": "梳理工作、工具，以及哪些步骤可以交给智能体。",
+    "step2Title": "确定运行规则",
+    "step2Body": "明确智能体的访问权限、运行位置和审批人员。",
+    "step3Title": "明确试点方案",
+    "step3Body": "确定试点范围、负责人和衡量成效的方法。",
+    "faqTitle": "会前须知",
+    "faq1": "需要先连接工具吗？",
+    "answer1": "不需要。简单介绍工作流程，或带来一个不含敏感信息的示例即可。",
+    "faq2": "谁适合参加？",
+    "answer2": "请邀请熟悉该工作流程的同事。如果重点是访问权限或部署，也可以请 IT 负责人一起参加。",
+    "faq3": "可以讨论部署方式或价格吗？",
+    "answer3": "可以。告诉我们团队最关心什么，我们会在通话中讨论。",
+    "contact": "还有其他问题？",
+    "contactLink": "联系 Kortix"
   },
   "demoBooking": {
     "meetingTitle": "Kortix 演示",

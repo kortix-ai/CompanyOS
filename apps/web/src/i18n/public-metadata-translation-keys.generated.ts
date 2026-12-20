@@ -93,4 +93,6 @@ export const PUBLIC_METADATA_TRANSLATION_KEYS: Readonly<Record<string, string>> 
   'White-label: your AI product on Platinum.dev compute': 'texta0990a4a86dc',
   'Fork Kortix, put your brand on it, and sell it as your own product. The license is free. It requires that your compute runs on Platinum.dev.':
     'text189a80625f24',
+  'Plan your first AI pilot': 'text930fe3879674',
+  'Meet Marko, Kortix’s founder, and the team for 20 minutes. Bring one workflow and leave with a scoped AI pilot.': 'text47343a95c240',
 };

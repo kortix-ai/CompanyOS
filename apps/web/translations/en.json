@@ -11040,6 +11040,8 @@
       "driveFilePending": "Wait for the Drive file to finish attaching, then send."
     },
     "i18nComplete": {
+      "text930fe3879674": "Plan your first AI pilot",
+      "text47343a95c240": "Meet Marko, Kortix’s founder, and the team for 20 minutes. Bring one workflow and leave with a scoped AI pilot.",
       "noModelAddProviderKey": "Add provider key",
       "noModelUpgradePlan": "Upgrade plan",
       "authEmailRateLimit": "Could not send the email. Try again in about an hour.",
@@ -24083,6 +24085,35 @@
   "workingSession": {
     "cta": "Book a working session",
     "solutions": "Solutions"
+  },
+  "workingSessionPage": {
+    "title": "Scope your first AI pilot.",
+    "subtitle": "Meet Marko, Kortix’s founder, and the team for 20 minutes. Bring one workflow. Leave with a pilot your team can run.",
+    "bookingTitle": "Pick a time",
+    "openCalendar": "Open in Cal.com",
+    "calendarLoading": "Loading available times…",
+    "calendarUnavailable": "The calendar didn’t load. Open it in Cal.com to choose a time.",
+    "notes": "You can add a note about your workflow when you confirm. Please leave out sensitive details.",
+    "proofSecurity": "SOC 2 Type I verified",
+    "proofDeployment": "Cloud, VPC or on-prem",
+    "proofStars": "20,000+ GitHub stars",
+    "proofMicrosoft": "Backed by Microsoft",
+    "processTitle": "What we’ll cover",
+    "step1Title": "Pick one workflow",
+    "step1Body": "Map the work, tools and steps an agent could take on.",
+    "step2Title": "Set the guardrails",
+    "step2Body": "Decide what the agent can access, where it runs and who approves its work.",
+    "step3Title": "Define the pilot",
+    "step3Body": "Agree on scope, an owner and how to measure success.",
+    "faqTitle": "Before we meet",
+    "faq1": "Do I need to connect any tools?",
+    "answer1": "No. A short description or a sanitized example is enough.",
+    "faq2": "Who should join?",
+    "answer2": "Bring the person who knows the workflow. Invite your IT lead if access or deployment is a key question.",
+    "faq3": "Can we discuss deployment or pricing?",
+    "answer3": "Yes. Tell us what matters to your team and we’ll cover it on the call.",
+    "contact": "Need help with something else?",
+    "contactLink": "Contact Kortix"
   },
   "demoBooking": {
     "meetingTitle": "Kortix demo",

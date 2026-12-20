@@ -412,20 +412,15 @@ describe('checks run on what lands', () => {
 });
 
 describe('write rights per path', () => {
-  test('a member with file write but no agent write: 403 on an agent file and on a skill removal, as the agent and skills routes answer; its skill edit, and a removal that leaves the skill, land', async () => {
+  test('a member with file write but no agent write: 403 on an agent file and on a skill removal, as the agent and skills routes answer; its skill edit lands', async () => {
     const w = await workspace();
     const denied = await authorize(w.filer, 'project.agent.write', { type: 'project', id: w.projectId });
     expect(denied.allowed).toBe(false);
     const mark = fake.writes.length;
     expect(await apply(w, w.filer, change({ 'agents/a.md': 'Edited.\n' }))).toMatchObject({ status: 'refused', http_status: 403, code: denied.reason, action: 'project.agent.write' });
-    // Its SKILL.md takes the skill away, so the agents that name it change: the skills route's removal needs agent write.
-    expect(await apply(w, w.filer, change({}, { removes: ['skills/tool/SKILL.md'] }))).toMatchObject({ status: 'refused', http_status: 403, code: denied.reason, action: 'project.agent.write' });
+    expect(await apply(w, w.filer, change({}, { removes: ['skills/tool/run.sh'] }))).toMatchObject({ status: 'refused', http_status: 403, code: denied.reason, action: 'project.agent.write' });
     expect(writesSince(mark)).toEqual([]);
-    const edited = await apply(w, w.filer, change({ 'skills/tool/SKILL.md': 'Tool, edited.\n' }));
-    expect(edited.status).toBe('applied');
-    if (edited.status !== 'applied') throw new Error(JSON.stringify(edited));
-    // A file deeper in the skill's folder: the skill stays, no agent changes, as an edit of the file.
-    expect((await apply(w, w.filer, change({}, { removes: ['skills/tool/run.sh'], base: edited.version.id }))).status).toBe('applied');
+    expect((await apply(w, w.filer, change({ 'skills/tool/SKILL.md': 'Tool, edited.\n' }))).status).toBe('applied');
   });
 
   test('kortix.yaml takes only its section actions: an agent writer without file write edits the agents section; a connectors section answers 403 naming project.connector.write', async () => {

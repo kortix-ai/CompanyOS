@@ -129,11 +129,14 @@ async function personRule(w: Workspace, match: string, action: 'block' | 'always
   await db.insert(connectorPolicies).values({ connectorId: row!.connectorId, match, action });
 }
 
+/** The reason a change the agent boundary's default holds waits: it names no agent. */
+const BOUNDARY_HOLD_TEXT = 'This change changes other agents\' config. A person who may configure them accepts it, or allows this agent under "Configure other agents" on its Kortix page.';
+
 /** A 202 held answer: [status, held status, why it waits]. */
 const heldOf = (answer: { status: number; body: Record<string, unknown> }) => [answer.status, answer.body.status ?? (answer.body.held ? 'held' : undefined), (answer.body.reason as { code?: string } | undefined)?.code];
 
 describe('view mode: a session config write configures the agents its paths name', () => {
-  test('write on a skill only its agent holds: kortix config push and drive put save directly, drive rm removes', async () => {
+  test('write on a skill only its agent holds: kortix config push and drive put save directly; drive rm also needs write on agents/ (a remove in skills/ edits the agents that name it): held by the level', async () => {
     const w = await workspace(true);
     const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
     const pushed = await push(w, s.bearer.token, [{ path: 'skills/solo/guide.md', content: 'pushed\n' }]);
@@ -143,8 +146,8 @@ describe('view mode: a session config write configures the agents its paths name
     expect(put.status, JSON.stringify(put.body)).toBe(200);
     expect(fx.fileAtHead(w, 'skills/solo/probe.md')).toBe('put\n');
     const removed = await driveRm(w, s.bearer.token, '/Config/skills/solo/probe.md');
-    expect(removed.status, JSON.stringify(removed.body)).toBe(204);
-    expect(fx.fileAtHead(w, 'skills/solo/probe.md')).toBeNull();
+    expect(heldOf(removed), JSON.stringify(removed.body)).toEqual([202, 'held', 'config_level_insufficient']);
+    expect(fx.fileAtHead(w, 'skills/solo/probe.md')).toBe('put\n');
   });
 
   test('write on a skill another agent holds too: held for a person (agent_boundary), never a 403; the head is unchanged', async () => {
@@ -155,6 +158,35 @@ describe('view mode: a session config write configures the agents its paths name
     const put = await drivePut(w, s.bearer.token, '/Config/skills/shared/probe.md', 'put\n');
     expect(heldOf(put), JSON.stringify(put.body)).toEqual([202, 'held', 'agent_boundary']);
     expect([fx.fileAtHead(w, 'skills/shared/SKILL.md'), fx.fileAtHead(w, 'skills/shared/probe.md')]).toEqual([skillFile('shared'), null]);
+    // The reason reaches the session and its held change: it names no agent (the session may not see every agent).
+    expect([(pushed.body.reason as { text?: string }).text, (put.body.reason as { text?: string }).text]).toEqual([BOUNDARY_HOLD_TEXT, BOUNDARY_HOLD_TEXT]);
+    const requests = await fx.requestsOf(w);
+    expect(requests.length).toBeGreaterThan(0);
+    for (const text of [pushed.body.message, put.body.message, ...requests.flatMap((r) => [r.title, r.description])]) expect(String(text)).not.toMatch(/\bb\b/);
+  });
+
+  test('a path the change plan normalizes names the agents of the path it saves: skills/./shared, skills//shared → held (b holds shared)', async () => {
+    for (const path of ['skills/./shared/SKILL.md', 'skills//shared/SKILL.md']) {
+      const w = await workspace(true);
+      const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+      const pushed = await push(w, s.bearer.token, [{ path, content: skillFile('shared', 'edited') }]);
+      expect(heldOf(pushed), `${path}: ${JSON.stringify(pushed.body)}`).toEqual([202, 'held', 'agent_boundary']);
+      expect(fx.fileAtHead(w, 'skills/shared/SKILL.md'), path).toBe(skillFile('shared'));
+    }
+  });
+
+  test('./agents/b.yaml and agents/./b.yaml name b: with @agents.b: always_run (b only) the write saves directly', async () => {
+    for (const path of ['./agents/b.yaml', 'agents/./b.yaml']) {
+      const w = await workspace(true);
+      await personRule(w, '@agents.b', 'always_run');
+      const worker = { type: 'service_account' as const, id: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' }) };
+      await storeGrant(w, 'config', '/Config/agents/b.yaml', worker, 'write');
+      const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+      const edited = `${agentFile('b', '[shared]')}# edited\n`;
+      const pushed = await push(w, s.bearer.token, [{ path, content: edited }]);
+      expect([pushed.status, pushed.body.status], `${path}: ${JSON.stringify(pushed.body)}`).toEqual([200, 'applied']);
+      expect(fx.fileAtHead(w, 'agents/b.yaml'), path).toBe(edited);
+    }
   });
 
   test('a person\'s explicit Block on the other agent (@agents.b: block): 403 agent_boundary, nothing saved or held', async () => {

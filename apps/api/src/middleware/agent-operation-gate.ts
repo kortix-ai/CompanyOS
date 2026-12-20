@@ -413,13 +413,12 @@ async function holdsForBoundary(c: Context, operation: Operation, decision: Kort
   if (metadata === undefined || !resolveFeatureFlag(metadata, 'path_access')) return false;
   const { pathAccessSeedOf } = await import('../iam/path-access');
   if (pathAccessSeedOf(metadata) === null) return false;
-  const others = boundary.targets.filter((name) => name !== boundary.caller);
-  const changes = others.includes('*') || others.length === 0 ? 'config this agent may not configure' : `the config of ${others.join(', ')}`;
+  // The text names no agent: it reaches the session and its held change, and the session may not see every agent.
   const reason: ConfigChangeRefused = {
     status: 'refused',
     http_status: 403,
     code: 'agent_boundary',
-    error: `This change changes ${changes}. A person who may configure ${others.length === 1 && others[0] !== '*' ? 'that agent' : 'those agents'} accepts it, or allows this agent under "Configure other agents" on its Kortix page.`,
+    error: 'This change changes other agents\' config. A person who may configure them accepts it, or allows this agent under "Configure other agents" on its Kortix page.',
     action: operation.action,
   };
   c.set(CONFIG_BOUNDARY_HOLD, reason);

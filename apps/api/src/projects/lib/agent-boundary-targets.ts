@@ -216,9 +216,6 @@ async function fileTargets(args: Args, project: () => Promise<ProjectRow | null>
   return ref === row.defaultBranch ? ['*'] : [];
 }
 
-/** A config path, repository-relative: no leading `./` or `/`, no trailing `/`. */
-const configRelative = (path: string) => path.replace(/^(?:\.\/|\/)+/, '').replace(/\/+$/, '');
-
 /**
  * Is the workspace in view mode for config writes: `path_access` on and
  * seeded, so the path levels decide each write (Drive-style Access Plan
@@ -251,23 +248,34 @@ export interface ConfigPathChange {
  *   when the new text is unknown or does not parse;
  * - any other path (the root manifest, a connector, an App, a prompt, a tool,
  *   `AGENTS.md`, `skills/` itself or a file directly in it): every agent (`*`).
- * Every agent when the manifest cannot be read. An empty list configures none.
+ * Each path is first normalized as the change plan saves it (`normalizeTreePath`):
+ * a path it refuses configures every agent. Every agent when the manifest
+ * cannot be read. An empty list configures none.
  */
 export async function configPathTargets(changes: readonly ConfigPathChange[], project: () => Promise<ProjectRow | null>): Promise<string[]> {
   if (changes.length === 0) return [];
   const manifest = await servedManifest(project);
   if (manifest === UNREADABLE || !manifest) return ['*'];
-  const [{ treePath, agentOfTree, skillsFolderOf, CONFIG_TREE }, { parseManifestText }, { extractTriggers }] = await Promise.all([
+  const [{ treePath, agentOfTree, skillsFolderOf, CONFIG_TREE }, { parseManifestText }, { extractTriggers }, { normalizeTreePath }] = await Promise.all([
     import('../../iam/path-access'),
     import('@kortix/manifest-schema'),
     import('../triggers'),
+    import('../git/mirror'),
   ]);
   const root = manifest.path || 'kortix.yaml';
   const triggersFolder = `${skillsFolderOf(root).slice(0, -'skills'.length)}triggers/`;
   const origins = manifest.imports?.origins;
   const targets = new Set<string>();
   for (const change of changes) {
-    const path = configRelative(change.path);
+    // The path the write saves: normalized as the change plan normalizes it (`skills/./foo/x.md`, `agents//b.yaml`).
+    // A path it refuses maps to every agent.
+    let path: string | null;
+    try {
+      path = normalizeTreePath(change.path);
+    } catch {
+      return ['*'];
+    }
+    if (!path) return ['*'];
     const tree = treePath(path, root);
     const agent = agentOfTree(tree);
     if (agent) {

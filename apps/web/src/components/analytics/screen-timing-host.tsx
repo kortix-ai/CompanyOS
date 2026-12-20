@@ -7,6 +7,7 @@
  */
 
 import { screenTimer } from '@/lib/analytics/screen-timing';
+import { pendingTokenReadMs } from '@/lib/auth-token';
 import { track } from '@/lib/track';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
@@ -20,6 +21,7 @@ export function ScreenTimingHost() {
     screenTimer(
       (event) => track('screen_ready', event),
       () => queryClient.isFetching(),
+      () => pendingTokenReadMs(),
     ),
   );
 

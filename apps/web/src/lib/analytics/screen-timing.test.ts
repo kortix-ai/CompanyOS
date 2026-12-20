@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 
-import { createScreenTimer, QUIET_MS, type ScreenReady } from './screen-timing';
+import { createScreenTimer, MAX_MS, QUIET_MS, STALLED_MS, type ScreenReady } from './screen-timing';
 
 function fakeClock() {
   let now = 0;
@@ -33,10 +33,10 @@ function fakeClock() {
   };
 }
 
-function setup() {
+function setup(tokenWaitMs = () => 0) {
   const time = fakeClock();
   const events: ScreenReady[] = [];
-  const timer = createScreenTimer(time.clock, (event) => events.push(event));
+  const timer = createScreenTimer(time.clock, (event) => events.push(event), tokenWaitMs);
   return { time, events, timer };
 }
 
@@ -122,16 +122,94 @@ describe('screen_ready', () => {
     expect(events).toHaveLength(2);
   });
 
-  test('a hidden tab or a screen slower than a minute sends nothing', () => {
+  test('a hidden tab sends nothing', () => {
     const { time, events, timer } = setup();
     timer.navigate(HOME, 1);
     timer.abandon();
     timer.queries(false, 0);
     time.advance(QUIET_MS);
-    timer.navigate(`${HOME}/members`, 1);
-    time.advance(61_000);
+    time.advance(MAX_MS);
+    expect(events).toEqual([]);
+  });
+
+  test('a screen still loading after a minute reports stalled once, with the token wait its requests are on', () => {
+    let tokenWait = 0;
+    const { time, events, timer } = setup(() => tokenWait);
+    timer.navigate(HOME, 1);
     timer.queries(false, 0);
     time.advance(QUIET_MS);
+    timer.navigate(`${HOME}/settings/keys`, 2);
+    time.advance(MAX_MS - 1);
+    expect(events).toHaveLength(1);
+    tokenWait = 42_000; // every request of the screen waits on one auth token read
+    time.advance(1);
+    expect(events.at(-1)).toEqual({
+      screen: '/workspaces/:id/settings/keys',
+      duration_ms: MAX_MS,
+      navigation: 'route',
+      fetches: 2,
+      stalled: true,
+      in_flight: 2,
+      token_wait_ms: 42_000,
+    });
+    // The late answer is not a second event, and the stall carries no request or credential data.
+    timer.queries(false, 0);
+    time.advance(QUIET_MS);
+    expect(events).toHaveLength(2);
+  });
+
+  test('a screen left while it still loads after STALLED_MS reports stalled; one left sooner sends nothing', () => {
+    const { time, events, timer } = setup();
+    timer.navigate(HOME, 1);
+    timer.queries(false, 0);
+    time.advance(QUIET_MS);
+    timer.navigate(`${HOME}/settings/keys`, 1);
+    time.advance(STALLED_MS);
+    timer.navigate(`${HOME}/settings/models`, 1);
+    expect(events.at(-1)).toEqual({
+      screen: '/workspaces/:id/settings/keys',
+      duration_ms: STALLED_MS,
+      navigation: 'route',
+      fetches: 1,
+      stalled: true,
+      in_flight: 1,
+      token_wait_ms: 0,
+    });
+    time.advance(STALLED_MS - 1);
+    timer.navigate(`${HOME}/members`, 1);
+    time.advance(300);
+    timer.queries(false, 0);
+    time.advance(QUIET_MS);
+    expect(events.map((e) => [e.screen, 'stalled' in e])).toEqual([
+      ['/workspaces/:id', false],
+      ['/workspaces/:id/settings/keys', true],
+      ['/workspaces/:id/members', false],
+    ]);
+  });
+
+  test('a page load that never settles reports stalled a minute after navigation start', () => {
+    const { time, events, timer } = setup();
+    time.advance(2_000);
+    timer.navigate(HOME, 3);
+    time.advance(MAX_MS - 2_000);
+    expect(events).toEqual([
+      {
+        screen: '/workspaces/:id',
+        duration_ms: MAX_MS,
+        navigation: 'load',
+        fetches: 3,
+        stalled: true,
+        in_flight: 3,
+        token_wait_ms: 0,
+      },
+    ]);
+  });
+
+  test('the session screen never reports stalled: it polls on purpose until marked', () => {
+    const { time, events, timer } = setup();
+    timer.navigate(SESSION, 1);
+    time.advance(MAX_MS + STALLED_MS);
+    timer.navigate(HOME, 0);
     expect(events).toEqual([]);
   });
 

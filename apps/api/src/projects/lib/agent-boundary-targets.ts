@@ -239,15 +239,19 @@ export interface ConfigPathChange {
  * changes, at the head the workspace serves:
  * - an agent file (`agents/<n>.yaml`, beside the root manifest): `<n>`. With
  *   `path_access` on, a written agent file declares exactly its own agent
- *   (`config_agent_file_invalid` otherwise), so the file is that agent's;
+ *   (`config_agent_file_invalid` otherwise), so the file is that agent's,
+ *   while it holds `agents:` alone, as served and in its new text; every
+ *   agent otherwise, and when the new text is unknown;
  * - a file or folder of a skill (`skills/<s>`, `skills/<s>/…`): each agent
  *   that holds `<s>` ({@link skillHolders}), as `skills.create` and
- *   `skills.remove` resolve it; every agent when another manifest entry
+ *   `skills.remove` resolve it, for a Markdown file; every agent for any other
+ *   file or a folder (a module may load it), and when another manifest entry
  *   names the path or a path inside it (an agent's `prompt_file`, a tool
  *   module, an imported file), or the manifest's paths cannot be read;
  * - a trigger file (`triggers/<file>.yaml`): the agent of each trigger it
  *   declares at the head (its import origin) and in its new text; every agent
- *   when the new text is unknown or does not parse;
+ *   when the new text is unknown or does not parse, or when the file holds a
+ *   top-level key besides `triggers:`;
  * - any other path (the root manifest, a connector, an App, a prompt, a tool,
  *   `AGENTS.md`, `skills/` itself or a file directly in it): every agent (`*`).
  * Each path is first normalized as the change plan saves it (`normalizeTreePath`):
@@ -282,6 +286,16 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
     }
     return references;
   };
+  // The served text of each manifest file (the root, then each imported file), and whether a document holds one key alone.
+  const served = new Map((manifest.imports?.files ?? []).map((file) => [file.path, file.raw]));
+  const holdsOnly = (raw: unknown, key: string) => !!raw && typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).every((k) => k === key);
+  const parsed = (text: string): unknown => {
+    try {
+      return parseManifestText(text);
+    } catch {
+      return null;
+    }
+  };
   const targets = new Set<string>();
   for (const change of changes) {
     // The path the write saves: normalized as the change plan normalizes it (`skills/./foo/x.md`, `agents//b.yaml`).
@@ -296,6 +310,13 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
     const tree = treePath(path, root);
     const agent = agentOfTree(tree);
     if (agent) {
+      // An agent file is its agent's only while it holds `agents:` alone, as served and in its new text: another
+      // top-level key (`skills:`, `imports:`, …) configures every agent. Unknown or unreadable new text, or the
+      // removal of a file the manifest does not load: every agent.
+      if (change.content === undefined) return ['*'];
+      if (change.content !== null && !holdsOnly(parsed(change.content), 'agents')) return ['*'];
+      const before = served.get(path);
+      if (before ? !holdsOnly(before, 'agents') : change.content === null) return ['*'];
       targets.add(agent);
       continue;
     }
@@ -303,6 +324,9 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
     // tree write may remove or move whole, or a file directly in it) is every agent's.
     const skill = tree.startsWith(`${CONFIG_TREE.skills}/`) ? tree.slice(CONFIG_TREE.skills.length + 1).split('/') : [];
     if (skill.length > 1 && skill[0]) {
+      // Only a Markdown file is the skill's alone: a code or data file (or a folder) may be loaded by another entry
+      // (a tool or pi module imports it, a release takes every code file under a tool's folder). Every agent.
+      if (!/\.md$/i.test(path)) return ['*'];
       // A path another manifest entry names (an agent's prompt_file, a tool module, an import), or a folder that holds
       // one, is that entry's config too: every agent. Only the skill's own entry (`skills.<s>: <its folder>`) is the
       // skill's. Every agent when the references cannot be read.
@@ -314,6 +338,9 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
       continue;
     }
     if (path.startsWith(triggersFolder) && /\.ya?ml$/i.test(path) && !path.slice(triggersFolder.length).includes('/') && change.content !== undefined) {
+      // A trigger file holds `triggers:` alone, as served and in its new text; another top-level key: every agent.
+      const before = served.get(path);
+      if (before && !holdsOnly(before, 'triggers')) return ['*'];
       for (const [slug, origin] of Object.entries(origins?.triggers ?? {})) {
         if (origin === path) for (const holder of await manifestTriggerAgent(slug, project)) targets.add(holder);
       }
@@ -324,6 +351,7 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
         } catch {
           return ['*'];
         }
+        if (!holdsOnly(raw, 'triggers')) return ['*'];
         for (const spec of extractTriggers({ raw, path }).specs) for (const holder of await triggerAgent(spec.agent, project)) targets.add(holder);
       }
       continue;

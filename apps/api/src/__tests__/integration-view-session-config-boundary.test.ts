@@ -236,6 +236,46 @@ describe('view mode: a session config write configures the agents its paths name
     expect(fx.fileAtHead(w, 'skills/solo/probe.ts')).toBe('export default {};\n');
   });
 
+  test('an agent file is its agent\'s only while it holds `agents:` alone: worker\'s own file saves; with a `skills:` key too it is every agent\'s (held)', async () => {
+    const w = await workspace(true, { 'vendor/pdf/SKILL.md': skillFile('pdf') });
+    const worker = { type: 'service_account' as const, id: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' }) };
+    await storeGrant(w, 'config', '/Config/agents/worker.yaml', worker, 'write');
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const own = `${agentFile('worker', '[solo, shared, notes]')}# edited\n`;
+    const saved = await push(w, s.bearer.token, [{ path: 'agents/worker.yaml', content: own }]);
+    expect([saved.status, saved.body.status], JSON.stringify(saved.body)).toEqual([200, 'applied']);
+    const widened = `${own}skills:\n  pdf: vendor/pdf\n`;
+    const pushed = await push(w, s.bearer.token, [{ path: 'agents/worker.yaml', content: widened }]);
+    expect(heldOf(pushed), JSON.stringify(pushed.body)).toEqual([202, 'held', 'agent_boundary']);
+    expect(fx.fileAtHead(w, 'agents/worker.yaml')).toBe(own);
+  });
+
+  test('a trigger file with a top-level key besides `triggers:` is every agent\'s: held for a person', async () => {
+    const root = CONFIG['kortix.yaml']!.replace('  - agents/\n', '  - agents/\n  - triggers/\n');
+    const w = await workspace(true, { 'kortix.yaml': root, 'triggers/daily.yaml': 'triggers: []\n', 'vendor/pdf/SKILL.md': skillFile('pdf') });
+    const worker = { type: 'service_account' as const, id: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' }) };
+    await storeGrant(w, 'config', '/Config/triggers/daily.yaml', worker, 'write');
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const pushed = await push(w, s.bearer.token, [{ path: 'triggers/daily.yaml', content: 'triggers: []\nskills:\n  pdf: vendor/pdf\n' }]);
+    expect(heldOf(pushed), JSON.stringify(pushed.body)).toEqual([202, 'held', 'agent_boundary']);
+    expect(fx.fileAtHead(w, 'triggers/daily.yaml')).toBe('triggers: []\n');
+  });
+
+  test('a code file in a skill folder can be another entry\'s module (tools.fetch imports ../skills/solo/lib.ts): every agent\'s, held; a .md file of the skill still saves', async () => {
+    const root = CONFIG['kortix.yaml']!.replace('project:\n', 'tools:\n  fetch: tools/fetch.ts\nproject:\n');
+    const w = await workspace(true, {
+      'kortix.yaml': root,
+      'tools/fetch.ts': "import { x } from '../skills/solo/lib.ts';\nexport default { x };\n",
+      'skills/solo/lib.ts': 'export const x = 1;\n',
+    });
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const pushed = await push(w, s.bearer.token, [{ path: 'skills/solo/lib.ts', content: 'export const x = 2;\n' }]);
+    expect(heldOf(pushed), JSON.stringify(pushed.body)).toEqual([202, 'held', 'agent_boundary']);
+    expect(fx.fileAtHead(w, 'skills/solo/lib.ts')).toBe('export const x = 1;\n');
+    const doc = await push(w, s.bearer.token, [{ path: 'skills/solo/guide.md', content: 'pushed\n' }]);
+    expect([doc.status, doc.body.status], JSON.stringify(doc.body)).toEqual([200, 'applied']);
+  });
+
   test('read on the skill: a suggestion (202), by the level; a file directly in skills/ is every agent\'s: a suggestion too', async () => {
     const w = await workspace(true);
     const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);

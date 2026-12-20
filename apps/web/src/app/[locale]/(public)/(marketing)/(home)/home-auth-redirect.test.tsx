@@ -155,9 +155,7 @@ afterEach(async () => {
 test('outcomes follow the hero, above the platform layers', async () => {
   await mountHome();
   expect(
-    [...landingMarker()!.children]
-      .filter((child) => child.tagName === 'SECTION')
-      .map((child) => child.id),
+    Array.from(landingMarker()?.querySelectorAll(':scope > section') ?? [], (child) => child.id),
   ).toEqual(['hero', 'use-cases', 'works-with', 'platform']);
 });
 

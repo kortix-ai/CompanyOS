@@ -184,6 +184,7 @@ describe('URL reduction', () => {
       '/workspaces/:id/customize/agents/:id',
     );
     expect(routeTemplate('/settings/billing')).toBe('/settings/billing');
+    expect(routeTemplate('/workspaces/9f1c/settings/keys')).toBe('/workspaces/:id/settings/keys');
   });
 
   test('a capability token never survives', () => {

@@ -2459,7 +2459,7 @@ Commands an agent uses:
 | --- | --- |
 | `kortix workspaces clone` | Clone the workspace repository. `/workspace` starts empty: a session gets no checkout. The sandbox also has `KORTIX_REPO_URL` and the session branch `KORTIX_BRANCH_NAME`. |
 | `kortix connectors call <slug> <action> [json]` | Call a connector action. See [Connectors](/docs/guide#connectors). |
-| `kortix secrets request <NAME>` | Mint a link, valid for 7 days, for a person to enter a secret value. |
+| `kortix secrets request <NAME>` | Mint a link for a person to enter a secret value. New runtime/connector links default to 30 days; website-login and provider-key links keep 7 days. `--expires <minutes>` overrides the lifetime, up to 30 days. Existing links keep their original expiry. |
 | `kortix secrets sync` | Pull this session's secrets and grants now. |
 | `kortix cr open --title "<text>"` | Open a change request from the session branch. Inside a session it fills `--head` itself. It prints the outcome line: act on it (`kortix cr show <n>` prints it again). |
 | `kortix review submit --kind <kind> --title "<text>"` | Submit an output, a decision or a batch for review. |

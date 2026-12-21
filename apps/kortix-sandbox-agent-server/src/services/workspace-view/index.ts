@@ -57,15 +57,36 @@ async function readText(path: string): Promise<string | null> {
   return readFile(path, 'utf8').catch(() => null)
 }
 
+const noteListeners = new Set<() => void>()
+let lastNote: string | null | undefined
+
+/**
+ * Calls `listener` after the note changed (written, changed or removed). The harness builds its
+ * prompt once and keeps it, and the view mounts after it starts, so the harness re-reads it here.
+ */
+export function onWorkspaceViewNote(listener: () => void): () => void {
+  noteListeners.add(listener)
+  return () => void noteListeners.delete(listener)
+}
+
 async function writeNote(text: string | null): Promise<void> {
   if (text === null) {
     await rm(WORKSPACE_VIEW_NOTE_PATH, { force: true })
-    return
+  } else {
+    await mkdir(dirname(WORKSPACE_VIEW_NOTE_PATH), { recursive: true })
+    const tmp = `${WORKSPACE_VIEW_NOTE_PATH}.tmp`
+    await writeFile(tmp, text)
+    await rename(tmp, WORKSPACE_VIEW_NOTE_PATH)
   }
-  await mkdir(dirname(WORKSPACE_VIEW_NOTE_PATH), { recursive: true })
-  const tmp = `${WORKSPACE_VIEW_NOTE_PATH}.tmp`
-  await writeFile(tmp, text)
-  await rename(tmp, WORKSPACE_VIEW_NOTE_PATH)
+  if (text === lastNote) return
+  lastNote = text
+  for (const listener of noteListeners) {
+    try {
+      listener()
+    } catch (err) {
+      logger.warn('[workspace-view] note listener failed', { err: String(err) })
+    }
+  }
 }
 
 export interface WorkspaceViewOptions {

@@ -29,6 +29,7 @@ import { Input } from '../../primitives/input';
 import Loading from '../../primitives/loading';
 import { errorToast, successToast } from '../../primitives/toast';
 import { readRuntimeFileWithRetry } from '../../internal/files/runtime-file-read';
+import { currentFilesScope } from '../../internal/files/session-drive-files';
 import { volumeBlobVersion } from '../../internal/files/session-workspace-volume';
 import { cn } from '../../lib/utils';
 import {
@@ -654,6 +655,8 @@ export function SqliteRenderer({
   const handleSave = useCallback(async () => {
     const db = dbRef.current;
     if (readOnly || !db) return;
+    // The session open at the click: the import below awaits, and the page can switch session meanwhile.
+    const owner = currentFilesScope();
 
     setIsSaving(true);
     try {
@@ -666,7 +669,7 @@ export function SqliteRenderer({
         // Over the file itself, never a suffixed copy: on the version it was read at, so through the volume (the
         // computer stopped since) a newer file is refused; through the box while it runs, as the box's file.
         const { saveFile } = await import('../../internal/files/runtime-files');
-        const saved = await saveFile(filePath, file, revisionRef.current, { overwriteOnBox: true });
+        const saved = await saveFile(filePath, file, revisionRef.current, { overwriteOnBox: true, owner });
         // A write through the box names no version: read the saved file again for the next Save's condition.
         if (saved.revision) revisionRef.current = saved.revision;
         else setReloadKey((k) => k + 1);

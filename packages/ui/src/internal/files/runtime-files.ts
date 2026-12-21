@@ -85,9 +85,11 @@ export type { UploadResult } from '@kortix/sdk';
 //
 // Each operation takes the open session once, at its start (`owner`), and
 // keeps it across its awaits: the page can switch to another session
-// meanwhile. Its volume and drive steps stay on `owner`. A box step uses the
-// active runtime, which follows the page, so it runs only while the page still
-// shows `owner` (`FilesScopeChangedError` otherwise), and takes that runtime
+// meanwhile. A caller that awaits before it calls a write (a mutation's
+// lifecycle) passes the owner it took when the person acted. Its volume and
+// drive steps stay on `owner`. A box step uses the active runtime, which
+// follows the page, so it runs only while the page still shows `owner`
+// (`FilesScopeChangedError` otherwise), and takes that runtime
 // at the same moment: a box read can wait for a read slot before it would
 // resolve one itself. The SDK's box writes resolve theirs as they start.
 
@@ -187,7 +189,7 @@ async function readBlobOf(owner: DriveFilesScope | null, filePath: string, baseU
 }
 
 /** Upload into `targetPath` (/workspace by default), never over an existing file. */
-export async function uploadFile(file: File | Blob, targetPath?: string, filename?: string, options?: UploadFileOptions): Promise<UploadResult[]> {
+export async function uploadFile(file: File | Blob, targetPath?: string, filename?: string, options?: UploadFileOptions, owner = currentFilesScope()): Promise<UploadResult[]> {
   const dir = targetPath || '/workspace';
   const name = filename || (file instanceof File ? file.name : '');
   const viaVolume = name && file.size <= VOLUME_WRITE_MAX_BYTES ? async (v: SessionWorkspaceVolume) => {
@@ -199,7 +201,7 @@ export async function uploadFile(file: File | Blob, targetPath?: string, filenam
     }
     return [landed];
   } : null;
-  return viaVolumeOrBox(dir, viaVolume, () => uploadSandboxFile(file, targetPath, filename, options));
+  return viaVolumeOrBox(dir, viaVolume, () => uploadSandboxFile(file, targetPath, filename, options), owner);
 }
 
 /** Write `content` to the exact `filePath`, replacing a file there. */
@@ -224,16 +226,16 @@ export async function writeFile(filePath: string, content: Blob | File): Promise
  * while it runs; through the volume it keeps its condition. A volume save
  * answers the version it wrote (`revision`).
  */
-export async function saveFile(filePath: string, content: Blob | File, revision?: string, opts: { overwriteOnBox?: boolean } = {}): Promise<WriteFileResult & { revision?: string }> {
+export async function saveFile(filePath: string, content: Blob | File, revision?: string, { overwriteOnBox = false, owner = currentFilesScope() }: { overwriteOnBox?: boolean; owner?: DriveFilesScope | null } = {}): Promise<WriteFileResult & { revision?: string }> {
   const viaVolume = content.size <= VOLUME_WRITE_MAX_BYTES ? async (v: SessionWorkspaceVolume) => {
     const saved = await saveVolumeFile(v, filePath, content, revision);
     return { path: saved.path, bytes: saved.size, ...(saved.revision ? { revision: saved.revision } : {}) };
   } : null;
-  return viaVolumeOrBox(filePath, viaVolume, revision && !opts.overwriteOnBox ? null : () => writeSandboxFile(filePath, content));
+  return viaVolumeOrBox(filePath, viaVolume, revision && !overwriteOnBox ? null : () => writeSandboxFile(filePath, content), owner);
 }
 
 /** Create an empty file; throws `FileExistsError` when anything is at the path. */
-export async function createFile(filePath: string): Promise<UploadResult[]> {
+export async function createFile(filePath: string, owner = currentFilesScope()): Promise<UploadResult[]> {
   return viaVolumeOrBox(filePath, async (v) => {
     try {
       return [await writeVolumeFile(v, filePath, new Blob([]), false)];
@@ -241,12 +243,11 @@ export async function createFile(filePath: string): Promise<UploadResult[]> {
       if (pathTaken(error)) throw new FileExistsError(toSandboxAbsolutePath(filePath));
       throw error;
     }
-  }, () => createSandboxFile(filePath));
+  }, () => createSandboxFile(filePath), owner);
 }
 
 /** Copy a file beside `destPath`, never over an existing file. Source and destination are the same session's, the one open when the copy started. */
-export async function copyFile(sourcePath: string, destPath: string): Promise<UploadResult[]> {
-  const owner = currentFilesScope();
+export async function copyFile(sourcePath: string, destPath: string, owner = currentFilesScope()): Promise<UploadResult[]> {
   // A bare name (Paste at the Files root) is a /workspace file: split it only once it is absolute.
   const dest = toSandboxAbsolutePath(destPath);
   const slash = dest.lastIndexOf('/');
@@ -255,18 +256,18 @@ export async function copyFile(sourcePath: string, destPath: string): Promise<Up
 }
 
 /** Delete a file, or a folder with everything in it. */
-export async function deleteFile(filePath: string): Promise<boolean> {
-  return viaVolumeOrBox(filePath, (v) => deleteVolumeFile(v, filePath), () => deleteSandboxFile(filePath));
+export async function deleteFile(filePath: string, owner = currentFilesScope()): Promise<boolean> {
+  return viaVolumeOrBox(filePath, (v) => deleteVolumeFile(v, filePath), () => deleteSandboxFile(filePath), owner);
 }
 
 /** Create a folder, with any missing parents. */
-export async function mkdirFile(dirPath: string): Promise<boolean> {
-  return viaVolumeOrBox(dirPath, (v) => makeVolumeFolder(v, dirPath), () => mkdirSandbox(dirPath));
+export async function mkdirFile(dirPath: string, owner = currentFilesScope()): Promise<boolean> {
+  return viaVolumeOrBox(dirPath, (v) => makeVolumeFolder(v, dirPath), () => mkdirSandbox(dirPath), owner);
 }
 
 /** Rename or move. Through the volume an existing destination is refused (409); through the box it is replaced. */
-export async function renameFile(from: string, to: string): Promise<boolean> {
-  return viaVolumeOrBox(from, (v) => moveVolumeFile(v, from, to), () => renameSandboxFile(from, to));
+export async function renameFile(from: string, to: string, owner = currentFilesScope()): Promise<boolean> {
+  return viaVolumeOrBox(from, (v) => moveVolumeFile(v, from, to), () => renameSandboxFile(from, to), owner);
 }
 
 // ── browser-only helpers (DOM/JSZip) — not data-layer, stay in the host UI ──

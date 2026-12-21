@@ -145,6 +145,26 @@ describe('spreadsheet editing in the file viewer', () => {
     expect(toasts).toEqual(['failed: Failed to save: disk full']);
   });
 
+  test('the page switches session while the grid builds its bytes: Save stops, writes nothing, and keeps the edits unsaved', async () => {
+    const uploads: string[] = [];
+    toasts.length = 0;
+    const queryClient = new QueryClient();
+    const undoA = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 'A', queryClient });
+    const { save } = await open('/workspace/out/budget.xlsx', { editWorkbook: true }, async (file) => {
+      uploads.push((file as File).name);
+    });
+    const undoB = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 'B', queryClient });
+    try {
+      await expect(save(new Uint8Array([1]))).rejects.toThrow('You switched sessions');
+      expect(uploads).toEqual([]);
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]).toStartWith('failed:');
+    } finally {
+      undoB();
+      undoA();
+    }
+  });
+
   test('a CSV keeps the CSV viewer with its text intact, flag or not', async () => {
     const opened = await open('/workspace/out/notes.csv', { editWorkbook: true });
     expect(opened.workbook).toBeUndefined();

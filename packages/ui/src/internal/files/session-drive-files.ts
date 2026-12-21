@@ -141,6 +141,11 @@ function subscribeScope(listener: () => void) {
 /** `<projectId>/<sessionId>` of the open session the file client reads, '' outside one. */
 export const filesScopeId = () => (hasSession(scope) ? `${scope.projectId}/${scope.sessionId}` : '');
 
+/** {@link currentFilesScope}, re-rendering when it changes. */
+export function useCurrentFilesScope(): DriveFilesScope | null {
+  return useSyncExternalStore(subscribeScope, currentFilesScope, currentFilesScope);
+}
+
 /** {@link filesScopeId}, re-rendering when it changes. */
 export function useSessionFilesScopeId(): string {
   return useSyncExternalStore(subscribeScope, filesScopeId, filesScopeId);

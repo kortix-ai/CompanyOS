@@ -17,7 +17,7 @@ import { MermaidDiagram } from '../renderers/mermaid/mermaid-diagram';
 import { cn } from '../../lib/utils';
 import { errorToast, successToast } from '../../primitives/toast';
 import { toSandboxAbsolutePath } from '@kortix/sdk';
-import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
+import { filesScopeId, FilesScopeChangedError, sessionDriveMountPath, useSessionFilesScopeId } from '../../internal/files/session-drive-files';
 import {
   WarningIcon as AlertTriangle,
   BracketsCurlyIcon as Braces,
@@ -354,9 +354,13 @@ export function FileContentRenderer({
       `${tHardcodedUi.raw('featuresFilesComponentsFileContentRenderer.line692JsxTextFailedToLoadFile')}: ${heldReadError}`,
     );
   }, [heldReadError, tHardcodedUi]);
+  // The grid awaits its bytes before it calls Save: a Save that finds the page on another session than the one it
+  // was clicked in stops there (its edits stay unsaved), instead of writing that session's same-named file.
+  const clickedScope = useSessionFilesScopeId();
   const saveWorkbook = useCallback(
     async (bytes: Uint8Array<ArrayBuffer>) => {
       try {
+        if (filesScopeId() !== clickedScope) throw new FilesScopeChangedError();
         await saveThroughSource(new File([bytes], fileName, { type: XLSX_TYPE }), shown.blob);
         successToast(tI18nHardcoded.raw('i18nComplete.text8d63209935bf'));
       } catch (err) {
@@ -368,7 +372,7 @@ export function FileContentRenderer({
         throw err;
       }
     },
-    [saveThroughSource, shown.blob, fileName, tHardcodedUi, tI18nHardcoded],
+    [saveThroughSource, shown.blob, fileName, clickedScope, tHardcodedUi, tI18nHardcoded],
   );
 
   // ---------------------------------------------------------------------------

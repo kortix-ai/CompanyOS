@@ -175,7 +175,7 @@ export const TIERS: readonly CommandTier[] = [
           {
             name: 'agents',
             args: '<subcommand>',
-            blurb: 'Default agent, per-agent model pin, scope and full configuration',
+            blurb: 'Default agent, per-agent model pin, scope, full configuration and page tabs',
           },
           {
             name: 'tools',

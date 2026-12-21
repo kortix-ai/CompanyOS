@@ -12119,13 +12119,22 @@ export const botHandleThrottle = kortixSchema.table(
   ],
 ).enableRLS();
 
+/** One stored tab of an Agent page (`agent_profiles.tabs`). */
+export interface AgentProfileTabRecord {
+  id: string;
+  title: string;
+  kind: string;
+  ref: string;
+}
+
 /**
  * Bots v1 (flag `kortix_bot`): a Bot is a primary agent of kortix.yaml. This row
  * holds what the platform keeps about one agent and an agent may never write
  * itself (kortix.yaml is agent-writable): who created it as a Personal Bot,
  * whether its own Drive folder `/Agents/<agent_name>` mounts, and which
  * experimental capabilities it may use. A missing row means the defaults
- * (no owner, Drive folder on, no capabilities).
+ * (no owner, Drive folder on, no capabilities). One exception: `tabs`, the
+ * Agent page's tabs, which the agent's own session may also replace.
  *
  * SQL-managed: agent_profiles_project_id_workspaces_fk is NO ACTION,
  * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
@@ -12142,12 +12151,22 @@ export const agentProfiles = kortixSchema.table(
     ownerUserId: uuid('owner_user_id'),
     /** Mount `/Agents/<agent_name>` at `/drives/agent` in the agent's sessions. */
     driveEnabled: boolean('drive_enabled').default(true).notNull(),
+    /** Absent means human review for work and the existing merge policy for changes. */
+    reviewPolicy: jsonb('review_policy'),
     /**
      * Experimental capabilities this agent may use, a subset of BOT_CAPABILITIES
      * (api-contract bots.ts); a stored value outside it (an old `email` or `phone`) is ignored. Null: no per-agent limit, today's behavior (every
      * capability whose workspace flag is on). A Bot created in the Bots area starts with `[]`.
      */
     capabilities: jsonb('capabilities').$type<string[]>(),
+    /**
+     * The Agent page's tabs after Chat, in order (at most 20, `BotTabSchema` in
+     * api-contract bots.ts: kinds artifact|app|goal|page). The same for every
+     * member. Null: no tabs. A person who may configure the agent, or the
+     * agent's own session, replaces the list (`PUT /bots/:botId/tabs`); a
+     * stored tab the schema no longer accepts is dropped on read.
+     */
+    tabs: jsonb('tabs').$type<AgentProfileTabRecord[]>(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },

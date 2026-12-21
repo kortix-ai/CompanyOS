@@ -16,6 +16,7 @@ import {
   AUTO_MERGE_ORIGIN_KEY,
   listChangeRequestsForProject,
   OPENED_BY_SESSION_KEY,
+  REVIEW_AUTHOR_KEY,
   recordRequestedChange,
   serializeChangeRequest,
   supersededByFor,
@@ -323,9 +324,10 @@ export function registerChangeRequestsRoutes(): void {
       let originSessionId = originDecision.originSessionId;
       let sessionBaseRef: string | null = null;
       let sessionBranch: string | null = null;
+      let reviewAuthor: string | null = null;
       if (originSessionId) {
         const [sessionRow] = await db
-          .select({ sessionId: projectSessions.sessionId, baseRef: projectSessions.baseRef, branchName: projectSessions.branchName })
+          .select({ sessionId: projectSessions.sessionId, baseRef: projectSessions.baseRef, branchName: projectSessions.branchName, agentName: projectSessions.agentName })
           .from(projectSessions)
           .where(
             and(
@@ -348,6 +350,7 @@ export function registerChangeRequestsRoutes(): void {
           }
           sessionBaseRef = normalizeString(sessionRow.baseRef);
           sessionBranch = sessionRow.branchName;
+          reviewAuthor = sessionRow.agentName;
         }
       }
 
@@ -450,6 +453,7 @@ export function registerChangeRequestsRoutes(): void {
       // its next open and expires (change-request-lifecycle.ts). A person who
       // names a session as the origin writes no mark.
       const marks = {
+        ...(reviewAuthor ? { [REVIEW_AUTHOR_KEY]: reviewAuthor } : {}),
         ...(actorIsSession && originSessionId ? { [OPENED_BY_SESSION_KEY]: originSessionId } : {}),
         ...(automergeOrigin ? { [AUTO_MERGE_ORIGIN_KEY]: automergeOrigin } : {}),
         // The agent's report and choices (review v2, change-request-outcome.ts).
@@ -1031,7 +1035,8 @@ export function registerChangeRequestsRoutes(): void {
       const crId = c.req.param('crId');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      const cr = await readableCr(c, loaded, crId);
+      // In view mode an agent session previews its own held config change (A4.6, `ownHeldChangeRequest`).
+      const cr = await readableCr(c, loaded, crId, ownHeldChangeRequest(c, loaded, crId));
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
       // A held config change: read from Postgres only (held-changes.ts). It names no conflicting file.
       if (isHeldChangeRequest(cr)) return c.json(await heldMergePreview(loaded.row, cr));

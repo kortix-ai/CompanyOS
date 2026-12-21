@@ -27,8 +27,11 @@ import { PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { useDebounce, cn } from '@kortix/ui';
-import { createAppAccessSession, type App } from '@kortix/sdk';
-import { useAppAccess, useProjectApps, useProjectTriggers } from '@kortix/sdk/react';
+import { createAppAccessSession, listApps, type App } from '@kortix/sdk';
+import { contract, qk, useAppAccess, useProjectApps, useProjectTriggers } from '@kortix/sdk/react';
+import { useQuery } from '@tanstack/react-query';
+import { Kbd } from '@kortix/ui/kbd';
+import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
 import { HardDrivesIcon, SquaresFourIcon } from '@phosphor-icons/react';
 
 import dynamic from 'next/dynamic';
@@ -45,7 +48,7 @@ import {
   gridApps,
   hiddenApps,
 } from '@kortix/ui/apps';
-import { APP_GRID_CONTAINER, APP_GRID_COLUMN_OPTIONS, AppGridColumnsControl, useAppGridColumns, type AppGridColumns } from './app-density';
+import { APP_GRID_CONTAINER, APP_GRID_COLUMN_OPTIONS, useAppGridColumns, type AppGridColumns } from './app-density';
 const AppDetailModal = dynamic(
   () => import('./app-detail').then((m) => m.AppDetailModal),
   { ssr: false },
@@ -56,29 +59,6 @@ import { LibraryView } from './library-view';
 export { DEPLOYMENT_COPY, deployNotice, appHost } from '@kortix/ui/apps';
 export { AppPreview, AppPreviewOverlay, PREVIEW_SPINNER_DELAY_MS, scheduleSlowPreview, PREVIEW_VIEWPORT_WIDTH, PREVIEW_VIEWPORT_HEIGHT, PREVIEW_TILE_ASPECT, previewScale } from '@kortix/ui/apps';
 export { APP_GRID_CONTAINER, APP_GRID_DEFAULT_COLUMNS, APP_GRID_COLUMN_OPTIONS, APP_GRID_COLUMN_ORDER, APP_GRID_COLUMNS_STORAGE_KEY, parseAppGridColumns, type AppGridColumns } from './app-density';
-
-function AppsControls({
-  columns,
-  onColumnsChange,
-  showColumns,
-}: {
-  columns: AppGridColumns;
-  onColumnsChange: (next: AppGridColumns) => void;
-  /**
-   * The control only exists to reshape a grid, so it is absent whenever there
-   * is no grid — the feature gate, the error state and the empty state each
-   * fill the page on their own, and a column picker over any of them is a dead
-   * switch. It stays visible over the SKELETON: a control that appears once
-   * loading finishes moves the header controls beside it on every page load.
-   */
-  showColumns: boolean;
-}) {
-  return showColumns ? (
-    <div className="flex shrink-0 items-center">
-      <AppGridColumnsControl value={columns} onChange={onColumnsChange} />
-    </div>
-  ) : null;
-}
 
 /**
  * `/workspaces/<id>/artifacts`: the project's artifacts on a page of their own, with their folders
@@ -166,11 +146,24 @@ export function AppsView({
   useEffect(() => {
     if (requestedAppId) setOpenAppId(requestedAppId);
   }, [requestedAppId]);
-  const [gridColumns, setGridColumns] = useAppGridColumns();
+  const [gridColumns] = useAppGridColumns();
   const triggers = useProjectTriggers(agentGrant ? projectId : null);
+  // Agent scope: This agent (the Apps a session of this agent deployed) or
+  // All. This agent first: an agent's own Apps are the ones it is asked about.
+  const agentName = surface.kind === 'agent' ? surface.agentName : null;
+  const [view, setView] = useState<'mine' | 'all'>('mine');
+  const mine = useQuery({
+    queryKey: [...qk.project.apps(projectId), 'made-by', agentName ?? ''],
+    queryFn: () => listApps(projectId, { madeByAgent: agentName! }),
+    enabled: !!agentGrant && !!agentName,
+    ...contract('inventory'),
+  });
+  const mineSlugs = new Set((mine.data ?? []).map((app) => app.slug));
+  const shownApps = !agentGrant || view === 'all' ? apps.data : apps.data?.filter((app) => mineSlugs.has(app.slug));
+  const viewLoading = apps.isLoading || (!!agentGrant && view === 'mine' && mine.isLoading);
   // Agent scope: the App cards in the project's order, and the Apps that run in the background.
-  const grid = apps.data ? gridApps(apps.data, canAdmin) : [];
-  const background = apps.data ? hiddenApps(apps.data, canAdmin) : [];
+  const grid = shownApps ? gridApps(shownApps, canAdmin) : [];
+  const background = shownApps ? hiddenApps(shownApps, canAdmin) : [];
   // Open or closed is the reader's call and survives a reload. Until they
   // choose, it opens only when there is no grid above it to look at instead.
   const [backgroundOpen, setBackgroundOpen] = useBackgroundOpen(projectId, grid.length === 0);
@@ -278,13 +271,20 @@ export function AppsView({
       title={tI18nComplete.raw('text89dd748442c1')}
       description={tAgentApps('description')}
       action={
-        <div className="flex shrink-0 items-center">
-          <AppsControls columns={gridColumns} onColumnsChange={setGridColumns} showColumns={apps.isLoading || grid.length > 0} />
-        </div>
+        <Tabs value={view} onValueChange={(next) => setView(next as 'mine' | 'all')}>
+          <TabsList type="secondary" size="xs" aria-label={tAgentApps('viewLabel')}>
+            <TabsTrigger value="mine">{tAgentScope('thisAgent')}</TabsTrigger>
+            <TabsTrigger value="all">{tAgentApps('viewAll')}</TabsTrigger>
+          </TabsList>
+        </Tabs>
       }
       filters={<GrantModeTabs grant={withCatalog(agentGrant, (apps.data ?? []).map((item) => item.slug))} label={tAgentScope('appsAccess')} />}
     >
-      {needsAppRead ? <p className="text-muted-foreground mb-4 text-xs">{tAgentApps('grantNote')}</p> : null}
+      {needsAppRead ? (
+        <p className="text-muted-foreground mb-5 text-sm text-pretty">
+          {tAgentApps.rich('grantNote', { code: (chunks) => <Kbd className="font-mono">{chunks}</Kbd> })}
+        </p>
+      ) : null}
       {missing.length > 0 ? (
         <section className="mb-6 space-y-2">
           <h2 className="text-sm font-medium">{tAgentScope('missingApps')}</h2>
@@ -310,7 +310,7 @@ export function AppsView({
         </section>
       ) : null}
       <div className={cn('flex flex-col', APP_GRID_CONTAINER)}>
-        {apps.isLoading ? (
+        {viewLoading ? (
           <AppGridSkeleton columns={gridColumns} />
         ) : apps.isError ? (
           <ErrorState
@@ -338,10 +338,21 @@ export function AppsView({
           </ul>
         ) : background.length ? (
           <p className="text-muted-foreground mb-7 text-sm text-pretty">{tI18nComplete.raw('text0d209cd1f377')}</p>
+        ) : view === 'mine' && (apps.data?.length ?? 0) > 0 ? (
+          <EmptyState
+            icon={SquaresFourIcon}
+            title={tAgentApps('mineEmptyTitle')}
+            description={tAgentApps('mineEmptyDescription')}
+            action={
+              <Button variant="secondary" onClick={() => setView('all')}>
+                {tAgentApps('viewAll')}
+              </Button>
+            }
+          />
         ) : (
           <AppsEmptyState />
         )}
-        {background.length && !apps.isLoading ? (
+        {background.length && !viewLoading ? (
           <section className={cn(grid.length && 'mt-10')} aria-label={tI18nComplete.raw('textea2b8a878841')} data-testid="apps-background">
             <BackgroundApps
               apps={background}

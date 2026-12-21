@@ -45,6 +45,8 @@ export const PUBLIC_METADATA_TRANSLATION_KEYS: Readonly<Record<string, string>> 
   'Kortix terms of service and privacy policy.': 'text460a8b327e17',
   'One platform, eight teams with completely different work. What sales, marketing, product, engineering, finance, people, IT and data science can each hand off — and what comes back.':
     'text1327d65dc73c',
+  'Open-source CompanyOS: connect data, orchestrate agents and share skills, memory and connectors as a team. Any model (BYOK). Managed cloud or self-hosted.':
+    'text2bf70270bfde',
   'Open positions at Kortix — FDE, GTM and MTS. Belgrade, Serbia and the US. We hire for prolonged ownership.':
     'text0f4827ef74ea',
   'Reach Kortix support by email or Discord, read the answers to the questions people ask most, and find the account deletion steps.':

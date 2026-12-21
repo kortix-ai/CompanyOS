@@ -502,7 +502,7 @@ const SIGN_IN_ENTRY_IDS: ReadonlySet<string> = new Set([
 
 /**
  * Entries that live in another place on the settings page:
- * Danger zone closes General, OAuth apps is a tab of Keys and secrets.
+ * Danger zone closes General, OAuth apps is a tab of API keys.
  */
 const SIMPLE_ENTRY_SECTIONS: Readonly<Record<string, string>> = {
   'danger-leave': 'general',

@@ -233,7 +233,9 @@ export function registerProjectSkillsRoutes(): void {
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     // A session whose workspace denies repository access must not reach the
     // repo, even with project.skill.write — the same gate every other
-    // repo-writing route folds in before its capability check.
+    // repo-writing route folds in before its capability check. In view mode too (M1): the form takes a name, and its
+    // answers would tell a session whether a skill whose folder it may not read exists (config-write-gate.ts
+    // `closedToPerson`). A session adds a skill it may write with `kortix config push` or Files.
     await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
     // `project.skill.write`; with `path_access` on, read on the new skill's folder (config-write-gate.ts).
     await assertConfigWriteGate(c, loaded, 'skill', async () => {

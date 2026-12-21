@@ -670,7 +670,7 @@ export function AccountHubContent({
               (`can_manage_principals`). A person's personal keys (bound to no
               workspace) stay in Preferences › Personal keys. */}
           {activeSection === 'tokens' && sectionVisible.tokens && part === 'oauth' ? (
-            // OAuth apps as a tab of Keys and secrets: the page header names them.
+            // OAuth apps as a tab of API keys: the page header names them.
             canCreateToken === true ? <OAuthAppsCard accountId={account.account_id} canManage heading={false} /> : null
           ) : null}
           {activeSection === 'tokens' && sectionVisible.tokens && part !== 'oauth' ? (

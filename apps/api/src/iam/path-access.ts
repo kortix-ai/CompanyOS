@@ -2009,6 +2009,7 @@ export const AGENT_CONTENT_KEYS: ReadonlySet<string> = new Set([
   'title',
   'description',
   'color',
+  'avatar',
   'primary',
   'mode',
   'hidden',

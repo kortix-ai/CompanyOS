@@ -38,18 +38,23 @@ export function ReviewListToggle({ open, onToggle }: { open: boolean; onToggle: 
  * sits left of the open change in a resizable split.
  */
 export function ReviewListPane({
+  rail,
+  actions,
   query,
   onQueryChange,
   children,
 }: {
+  rail?: boolean;
+  actions?: React.ReactNode;
   query: string;
   onQueryChange: (query: string) => void;
   children: React.ReactNode;
 }) {
   const t = useTranslations('hardcodedUi.reviewPage.peek');
+  const searchLabel = useTranslations('hardcodedUi.reviewPage.filter')('search');
   return (
     <section aria-label={t('title')} data-testid="review-peek" className="flex h-full min-h-0 flex-col">
-      <div className="border-border flex h-12 shrink-0 items-center border-b pr-2 pl-11">
+      <div className={rail ? 'shrink-0 px-4 py-2' : 'border-border flex h-12 shrink-0 items-center border-b pr-2 pl-11'}>
         <InputGroupSearch className="w-full">
           <InputGroupSearchIcon>
             <Search />
@@ -65,14 +70,15 @@ export function ReviewListPane({
               if (query) onQueryChange('');
               else e.currentTarget.blur();
             }}
-            placeholder={t('search')}
-            aria-label={t('search')}
+            placeholder={rail ? searchLabel : t('search')}
+            aria-label={rail ? searchLabel : t('search')}
             variant="popover"
             size="md"
           />
         </InputGroupSearch>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-1">{children}</div>
+      {actions && <div className={rail ? 'shrink-0 px-4 pb-2' : 'shrink-0 px-2 pb-2'}>{actions}</div>}
+      <div className={rail ? 'min-h-0 flex-1 overflow-y-auto px-2' : 'min-h-0 flex-1 overflow-y-auto px-1.5 pt-1'}>{children}</div>
     </section>
   );
 }

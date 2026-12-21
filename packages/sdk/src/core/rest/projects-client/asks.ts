@@ -1,3 +1,4 @@
+import type { RuntimeQuestionOption } from '../../runtime/transcript-types';
 import { backendApi } from '../../http/api-client';
 import { querySuffix } from '../../http/url';
 import { unwrap } from './shared';
@@ -35,7 +36,7 @@ export interface SessionAsk {
     questions: Array<{
       question: string;
       header: string;
-      options: Array<{ label: string; description?: string }>;
+      options: Array<{ label: string; description?: string; preview?: RuntimeQuestionOption['preview'] }>;
       multiple?: boolean;
       custom?: boolean;
       /** People who must pick the same option before it resolves (2-20). Absent: the first answer. */

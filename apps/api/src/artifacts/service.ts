@@ -243,7 +243,7 @@ export interface Viewer {
   manageAny: boolean;
   /** project.artifact.write, for the role and an agent's grant: without it no save passes the route. Absent: yes. */
   artifactWrite?: boolean;
-  /** `artifact_feature_flag` resolves on: a share to edit (`edit_user_ids`) counts and may be granted. Absent: off. */
+  /** A share to edit (`edit_user_ids`) counts and may be granted: every person's viewer (artifact-access.ts). Absent: off. */
   editShares?: boolean;
   /** The `canvas` flag resolves on: canvas artifacts may be published, shared and saved. Absent: off. */
   canvas?: boolean;

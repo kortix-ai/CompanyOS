@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { SessionLogPageSchema } from './session-log/wire';
 import { SessionAttentionSchema, SessionBoardStateSchema, SessionInboundSchema, SessionWorkStateSchema } from './multi-agent';
 import { SESSION_PROMPT_REASONS } from './wire-values';
+import { SPACE_TABS_MAX, TabIdSchema, TabRefSchema, TabTitleSchema, uniqueTabIds } from './tab-fields';
 
 export * from './memory';
 export * from './goals';
@@ -101,14 +102,14 @@ export const FeatureFlagMapSchema = z.object({
   platinum_browser: z.boolean(),
   /** Untrusted sessions: a session that read a message from outside the workspace asks a person before every write. Off by default. */
   untrusted_sessions: z.boolean(),
-  /** Artifact editors: docs, sheets and slides open as editors, and Create makes them. Off: they open read-only. Off by default. */
-  artifact_feature_flag: z.boolean(),
   /** Canvas: the canvas artifact type, its editor, its ops API, `kortix canvas` and the kortix-canvas skill. Off by default. */
   canvas: z.boolean(),
   /** Google AI Ultra plan sign-in: a member connects a personal Google AI Ultra plan for Gemini models, without a Gemini API key. Off by default; available only where the deployment has its Google OAuth client. */
   google_ai_ultra: z.boolean(),
   /** Review reminders and the stale dismiss of waiting change requests. Off by default. */
   review_automation: z.boolean(),
+  /** Review outcomes: agents submit outputs for review (versions, previews, reassign), per-agent review settings, question previews and the Review sidebar. Off by default. */
+  review_outcome: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 
@@ -265,6 +266,8 @@ export const ProjectSchema = z.object({
     secrets_egress: z.literal(true).optional(),
     /** Not a flag since 2026-12-07 (the desktop title-bar toolbar is on for every project); always `true` for older SDK and web clients. */
     desktop_toolbar: z.literal(true).optional(),
+    /** Not a flag since 2026-12-21 (docs, sheets and slides open as editors for every project); always `true` for older SDK and web clients. */
+    artifact_feature_flag: z.literal(true).optional(),
     /** Not a flag since 2026-12-15 (the desktop tab strip is on for every project; each person turns it off in Preferences); always `true` for older SDK and web clients. */
     desktop_tabs: z.literal(true).optional(),
     /** Not a flag since 2026-12-15 (Review is the workspace home for every project); always `true` for older SDK, web and mobile clients. */
@@ -1469,9 +1472,7 @@ export const SPACE_VISIBILITIES = ['public', 'private'] as const;
  * 2026-11-04; a stored row with one is dropped on read (no migration).
  */
 export const SPACE_TAB_KINDS = ['file', 'folder', 'artifact', 'app', 'link'] as const;
-/** At most this many stored tabs per space (Chat not counted). */
-export const SPACE_TABS_MAX = 20;
-export const SPACE_TAB_TITLE_MAX = 60;
+export { SPACE_TABS_MAX, SPACE_TAB_TITLE_MAX } from './tab-fields';
 
 /**
  * One stored tab of a space, after Chat. `ref` (required): a Drive file path
@@ -1483,10 +1484,10 @@ export const SPACE_TAB_TITLE_MAX = 60;
 export const SpaceTabSchema = z
   .object({
     /** Stable: the client's `?tab=` key. 1–64 of `A-Za-z0-9_-`. */
-    id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    title: z.string().trim().min(1).max(SPACE_TAB_TITLE_MAX),
+    id: TabIdSchema,
+    title: TabTitleSchema,
     kind: z.enum(SPACE_TAB_KINDS),
-    ref: z.string().trim().min(1).max(2_048),
+    ref: TabRefSchema,
     /**
      * A `link` tab: the page lets the web app frame it (no `X-Frame-Options`
      * DENY/SAMEORIGIN, a `frame-ancestors` that allows it) and the server
@@ -1514,13 +1515,7 @@ export const SpaceTabsInputSchema = z
     tabs: z
       .array(SpaceTabSchema)
       .max(SPACE_TABS_MAX)
-      .superRefine((tabs, ctx) => {
-        const seen = new Set<string>();
-        tabs.forEach((tab, index) => {
-          if (seen.has(tab.id)) ctx.addIssue({ code: 'custom', path: [index, 'id'], message: `Tab id "${tab.id}" is in the list twice.` });
-          seen.add(tab.id);
-        });
-      }),
+      .superRefine(uniqueTabIds),
   })
   .strict();
 export type SpaceTabsInput = z.infer<typeof SpaceTabsInputSchema>;

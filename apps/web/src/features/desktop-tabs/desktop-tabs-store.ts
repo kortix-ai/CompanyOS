@@ -39,6 +39,10 @@ export interface DesktopTab {
    * a preview (`settle`).
    */
   preview?: boolean;
+  /** Live only: the tab that opened this link or a fresh blank tab. */
+  openerId?: string;
+  /** A fresh blank tab keeps its opener only until you switch away. */
+  forgetOpenerOnBlur?: boolean;
   /** Closed tabs only: where it stood, so reopening puts it back there. */
   index?: number;
 }
@@ -132,16 +136,14 @@ export function syncPath(
   const activeGroup = active ? groupOf(active.path) : null;
   const moveActive = (preview?: boolean): ProjectTabs => ({
     ...state,
-    tabs: state.tabs.map((t) =>
-      t.id === active?.id ? { id: t.id, path, pinned: t.pinned, preview } : t,
-    ),
+    tabs: state.tabs.map((t) => (t.id === active?.id ? { ...t, path, preview } : t)),
   });
   const owner = state.tabs.find((t) => t.id !== active?.id && groupOf(t.path) === group);
-  const focusOwner = (tabs: DesktopTab[], to: DesktopTab): ProjectTabs => ({
-    ...state,
-    activeId: to.id,
-    tabs: to.path === path ? tabs : tabs.map((t) => (t.id === to.id ? { ...t, path } : t)),
-  });
+  const focusOwner = (tabs: DesktopTab[], to: DesktopTab): ProjectTabs =>
+    activateTab({
+      ...state,
+      tabs: to.path === path ? tabs : tabs.map((t) => (t.id === to.id ? { ...t, path } : t)),
+    }, to.id);
   if (active && replaced) {
     if (!owner || activeGroup === group) return moveActive(active.preview);
     return focusOwner(
@@ -162,17 +164,23 @@ export function syncPath(
 }
 
 /**
- * What every change to the tabs goes through (the store's `update`):
- *  - a preview tab you switch away from becomes a normal tab, so only the
- *    active tab is ever a preview;
- *  - `recent` records the order tabs were last in front, for `closeTab`.
+ * Leaving a preview keeps it; leaving a quick New Tab forgets its opener.
+ * `recent` is only for prefetching and returning to the last settings tab.
  */
 export function settle(prev: ProjectTabs, next: ProjectTabs): ProjectTabs {
   if (next === prev) return next;
-  const tabs = next.tabs.some((t) => t.preview && t.id !== next.activeId)
-    ? next.tabs.map((t) =>
-        t.preview && t.id !== next.activeId ? { id: t.id, path: t.path, pinned: t.pinned } : t,
-      )
+  const shouldSettle = (t: DesktopTab) =>
+    t.id !== next.activeId && (t.preview || t.forgetOpenerOnBlur);
+  const tabs = next.tabs.some(shouldSettle)
+    ? next.tabs.map((t) => {
+        if (!shouldSettle(t)) return t;
+        return {
+          ...t,
+          preview: undefined,
+          openerId: t.forgetOpenerOnBlur ? undefined : t.openerId,
+          forgetOpenerOnBlur: undefined,
+        };
+      })
     : next.tabs;
   const open = new Set(tabs.map((t) => t.id));
   const before = next.recent ?? prev.recent ?? [];
@@ -182,6 +190,20 @@ export function settle(prev: ProjectTabs, next: ProjectTabs): ProjectTabs {
     recent.length === before.length && recent.every((id, i) => id === before[i]);
   if (tabs === next.tabs && sameRecent && next.recent) return next;
   return { ...next, tabs, recent: sameRecent ? before : recent };
+}
+
+function forgetOpeners(tabs: DesktopTab[]): DesktopTab[] {
+  return tabs.map((tab) => tab.openerId ? { ...tab, openerId: undefined, forgetOpenerOnBlur: undefined } : tab);
+}
+
+/** A deliberate switch to an unrelated tab ends the current set of related tabs. */
+export function activateTab(state: ProjectTabs, id: string): ProjectTabs {
+  if (state.activeId === id) return state;
+  const from = state.tabs.find((tab) => tab.id === state.activeId);
+  const to = state.tabs.find((tab) => tab.id === id);
+  if (!to) return state;
+  const related = from?.openerId === to.openerId || from?.openerId === id || to.openerId === from?.id;
+  return { ...state, activeId: id, tabs: related ? state.tabs : forgetOpeners(state.tabs) };
 }
 
 /**
@@ -195,15 +217,19 @@ export function openBlankTab(
   afterId?: string | null,
 ): ProjectTabs {
   const blank = state.tabs.find((t) => groupOf(t.path) === HOME_GROUP);
-  if (blank) return blank.id === state.activeId ? state : { ...state, activeId: blank.id };
-  return openTab(state, path, afterId);
+  if (blank) return activateTab(state, blank.id);
+  if (afterId !== undefined || !state.activeId) return openTab(state, path, afterId);
+  const tab: DesktopTab = {
+    id: newTabId(), path, openerId: state.activeId, forgetOpenerOnBlur: true,
+  };
+  return withCap([...forgetOpeners(state.tabs), tab], tab.id, state.closed);
 }
 
 /** The preview tab becomes a normal tab. Same state back when `id` is not a preview. */
 export function keepTab(state: ProjectTabs, id: string | null): ProjectTabs {
   const tab = id ? state.tabs.find((t) => t.id === id) : undefined;
   if (!tab?.preview) return state;
-  return { ...state, tabs: state.tabs.map((t) => (t.id === id ? { id: t.id, path: t.path, pinned: t.pinned } : t)) };
+  return { ...state, tabs: state.tabs.map((t) => (t.id === id ? { ...t, preview: undefined } : t)) };
 }
 
 /**
@@ -217,8 +243,12 @@ export function openTab(
   background = false,
   preview = false,
 ): ProjectTabs {
-  const tab: DesktopTab = preview ? { id: newTabId(), path, preview } : { id: newTabId(), path };
   const anchor = afterId ?? state.activeId;
+  const tab: DesktopTab = {
+    id: newTabId(), path,
+    ...(preview ? { preview } : {}),
+    ...(background && anchor ? { openerId: anchor } : {}),
+  };
   const idx = state.tabs.findIndex((t) => t.id === anchor);
   // A new tab never lands inside the pinned group.
   const firstUnpinned = state.tabs.findIndex((t) => !t.pinned);
@@ -232,11 +262,9 @@ export function openTab(
 }
 
 /**
- * Close one tab. Closing the active tab goes back to the tab that was in front
- * before it (`recent`): close Settings and you are in the session you opened
- * it from. With no history, the right neighbour, or the left one when it was
- * last. Returns the next state and the path the window must show, or null when
- * the active tab did not change.
+ * Close one tab. Like Chromium, prefer related tabs (children, siblings, then
+ * opener); otherwise select the right neighbour, or the left at the end.
+ * Closing an inactive tab never changes the selection.
  */
 export function closeTab(
   state: ProjectTabs,
@@ -244,20 +272,25 @@ export function closeTab(
 ): { state: ProjectTabs; navigateTo: string | null } {
   const idx = state.tabs.findIndex((t) => t.id === id);
   if (idx === -1) return { state, navigateTo: null };
-  const { preview: _preview, ...closing } = state.tabs[idx];
+  const { preview: _preview, openerId, forgetOpenerOnBlur: _forget, ...closing } = state.tabs[idx];
   const closedTab = { ...closing, index: idx };
-  const tabs = state.tabs.filter((t) => t.id !== id);
+  const remaining = state.tabs.filter((tab) => tab.id !== id);
   const closed = [...state.closed.filter((t) => t.path !== closedTab.path), closedTab].slice(
     -MAX_CLOSED,
+  );
+  const tabs = remaining.map((tab) =>
+    tab.openerId === id ? { ...tab, openerId: openerId === tab.id ? undefined : openerId } : tab,
   );
   if (state.activeId !== id) {
     return { state: { ...state, tabs, closed }, navigateTo: null };
   }
-  const previous = [...(state.recent ?? [])]
-    .reverse()
-    .map((recentId) => tabs.find((t) => t.id === recentId))
-    .find((t) => t !== undefined);
-  const next = previous ?? tabs[idx] ?? tabs[idx - 1] ?? null;
+  const nearest = (parent: string) =>
+    remaining.find((tab, i) => i >= idx && tab.openerId === parent) ??
+    remaining.findLast((tab, i) => i < idx && tab.openerId === parent);
+  const related = nearest(id) ?? (openerId
+    ? nearest(openerId) ?? remaining.find((tab) => tab.id === openerId)
+    : undefined);
+  const next = related ?? tabs[idx] ?? tabs[idx - 1];
   return {
     state: { ...state, tabs, closed, activeId: next?.id ?? null },
     navigateTo: next?.path ?? null,
@@ -305,7 +338,7 @@ export function reopenClosed(state: ProjectTabs): ProjectTabs {
 export function setPinned(state: ProjectTabs, id: string, pinned: boolean): ProjectTabs {
   // A pinned tab is kept for good: it is never a preview.
   const tabs = state.tabs.map((t) =>
-    t.id === id ? { id: t.id, path: t.path, ...(pinned ? { pinned: true } : {}) } : t,
+    t.id === id ? { ...t, pinned: pinned || undefined, preview: undefined } : t,
   );
   // Pinning moves the tab to the end of the pinned group; unpinning moves it to
   // the start of the unpinned group. Both are what the strip shows anyway.

@@ -247,7 +247,16 @@ function buildAppMenuTemplate({ platform, appName, shortcuts, frontendMenu, quic
         })),
       ],
     },
-    { role: 'windowMenu' },
+    {
+      role: 'windowMenu',
+      // Electron's default Window menu also binds Mod+W to Close Window.
+      // Keep File's Close Tab as the only owner of that accelerator.
+      submenu: [
+        { role: 'minimize' },
+        { role: 'zoom' },
+        ...(isMac ? [{ type: 'separator' }, { role: 'front' }] : []),
+      ],
+    },
   ];
 }
 

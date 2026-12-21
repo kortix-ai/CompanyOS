@@ -554,6 +554,7 @@ function createMainWindow(restored = restoredWindowState()) {
       detail: 'You have unsaved changes. Leaving will discard them.',
     });
     if (shouldAllowPreventedUnload(response)) event.preventDefault();
+    else sendDesktopCommand('window-close-cancelled');
   });
 
   // Navigation gate — top-frame only. Anything that isn't a logged-in product/

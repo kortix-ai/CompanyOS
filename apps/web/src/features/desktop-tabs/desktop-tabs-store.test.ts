@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  activateTab,
   closeOthers,
   closeTab,
   closeToRight,
@@ -241,7 +242,7 @@ describe('desktop tabs: Workspace settings (Customize)', () => {
     expect(s.activeId).toBe(clicked);
   });
 
-  test('Back to the session keeps the settings tab; closing it returns to the session', () => {
+  test('Back to the session keeps the settings tab; closing it follows strip order', () => {
     let s = nav(empty, s1);
     s = nav(s, goals);
     s = focus(s, s1);
@@ -251,10 +252,10 @@ describe('desktop tabs: Workspace settings (Customize)', () => {
     s = nav(s, s1);
     expect(paths(s)).toEqual([s1, skills, goals]);
     expect(previews(s)).toEqual([]);
-    // Close settings: back to the session, not to the right neighbour.
+    // Revisit Settings, then close it: the right neighbour wins over history.
     s = focus(s, skills);
     const closed = closeTab(s, s.activeId!);
-    expect(closed.navigateTo).toBe(s1);
+    expect(closed.navigateTo).toBe(goals);
   });
 
   test('a redirect stays in its tab (/admin → the section that opened)', () => {
@@ -286,16 +287,13 @@ describe('desktop tabs: settle', () => {
     expect(previews(s)).toEqual([]);
   });
 
-  test('closing goes back through the tabs in the order they were in front', () => {
+  test('closing the rightmost tab selects the left neighbour even with tab history', () => {
     let s = nav(empty, s1);
     s = nav(s, `${home}/goals`);
     s = nav(s, `${home}/drive`);
     s = focus(s, s1);
     s = focus(s, `${home}/drive`);
-    let closed = closeTab(s, s.activeId!);
-    expect(closed.navigateTo).toBe(s1);
-    s = via(s, closed.state);
-    closed = closeTab(s, s.activeId!);
+    const closed = closeTab(s, s.activeId!);
     expect(closed.navigateTo).toBe(`${home}/goals`);
   });
 
@@ -346,6 +344,46 @@ describe('desktop tabs: open and close', () => {
     expect(a.navigateTo).toBe(models);
     const b = closeTab(a.state, a.state.activeId!);
     expect(b.navigateTo).toBe(s1);
+  });
+
+  test('closing related link tabs selects a sibling before the opener', () => {
+    let s = nav(empty, s1);
+    s = via(s, openTab(s, models));
+    s = focus(s, s1);
+    s = via(s, openTab(s, s2, null, true));
+    s = via(s, openTab(s, home, null, true));
+    s = via(s, activateTab(s, s.tabs[1].id));
+    expect(activePath(s)).toBe(home);
+    let closed = closeTab(s, s.activeId!);
+    expect(closed.navigateTo).toBe(s2);
+    s = via(s, closed.state);
+    closed = closeTab(s, s.activeId!);
+    expect(closed.navigateTo).toBe(s1);
+  });
+
+  test('a fresh New Tab returns to its opener, but not after switching away', () => {
+    let s = nav(empty, s1);
+    s = via(s, openTab(s, models));
+    s = focus(s, s1);
+    s = via(s, openBlankTab(s, home, g));
+    const blank = s.activeId!;
+    expect(closeTab(s, blank).navigateTo).toBe(s1);
+    s = via(s, activateTab(s, s.tabs[0].id));
+    s = via(s, activateTab(s, blank));
+    expect(closeTab(s, blank).navigateTo).toBe(models);
+  });
+
+  test('switching to an unrelated tab clears the old link opener', () => {
+    let s = nav(empty, s1);
+    s = via(s, openTab(s, models));
+    s = focus(s, s1);
+    s = via(s, openTab(s, s2, null, true));
+    const child = s.tabs[1].id;
+    s = via(s, activateTab(s, child));
+    expect(closeTab(s, child).navigateTo).toBe(s1);
+    s = via(s, activateTab(s, s.tabs[2].id));
+    s = via(s, activateTab(s, child));
+    expect(closeTab(s, child).navigateTo).toBe(models);
   });
 
   test('closing a background tab does not navigate', () => {

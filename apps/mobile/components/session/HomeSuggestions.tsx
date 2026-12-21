@@ -4,24 +4,33 @@
  * two-line title. No cards, no borders: the rows sit on the page.
  *
  * The rows come from `buildHomeSuggestions`: connected connectors (their own
- * logo), an image on the clipboard, then everyday work prompts. They show
- * only while the draft is empty, and fade in one after another.
+ * logo), an image on the clipboard, then everyday work prompts, shuffled
+ * fresh each time the rows appear (`useShuffleSeed`). They show only while the draft is empty,
+ * and fade in one after another.
  */
 import * as Clipboard from 'expo-clipboard';
 import * as React from 'react';
 import { AppState, Pressable, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { useFocusEffect } from 'expo-router/react-navigation';
 
 import { ConnectorAppMark } from '@/components/session/connector-handshake';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { haptics } from '@/lib/haptics';
 import {
+  BookOpenIcon,
+  BrainIcon,
+  CalendarIcon,
+  ChatIcon,
+  EnvelopeIcon,
   GlobeIcon,
   ImageIcon,
   ListChecksIcon,
   MagnifyingGlassIcon,
   NotePencilIcon,
+  PencilSimpleIcon,
+  PresentationChartIcon,
   SparkleIcon,
   type AppIcon,
 } from '@/lib/icons';
@@ -39,6 +48,13 @@ const PROMPT_GLYPHS: Record<string, AppIcon> = {
   'prompt:weekly-update': NotePencilIcon,
   'prompt:notes-to-tasks': ListChecksIcon,
   'prompt:build-page': GlobeIcon,
+  'prompt:email-draft': EnvelopeIcon,
+  'prompt:plan-week': CalendarIcon,
+  'prompt:slides-outline': PresentationChartIcon,
+  'prompt:explain-simply': BookOpenIcon,
+  'prompt:meeting-prep': ChatIcon,
+  'prompt:compare-options': BrainIcon,
+  'prompt:proofread': PencilSimpleIcon,
 };
 
 /**
@@ -71,6 +87,37 @@ function useClipboardHasImage(): boolean {
   return hasImage;
 }
 
+function newSeed(): number {
+  return Math.floor(Math.random() * 2 ** 31);
+}
+
+/**
+ * The shuffle's seed: new each time the rows appear, each time the project
+ * home comes back into view, and each time the app returns to the
+ * foreground. It never changes while the rows sit on screen, so a refetch or
+ * a re-render does not move them.
+ */
+function useShuffleSeed(): number {
+  const [seed, setSeed] = React.useState(newSeed);
+  // The first focus is the mount itself: it already has a fresh seed.
+  const focusedOnce = React.useRef(false);
+  useFocusEffect(
+    React.useCallback(() => {
+      if (focusedOnce.current) setSeed(newSeed());
+      focusedOnce.current = true;
+    }, []),
+  );
+  React.useEffect(() => {
+    let last = AppState.currentState;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && last !== 'active') setSeed(newSeed());
+      last = state;
+    });
+    return () => sub.remove();
+  }, []);
+  return seed;
+}
+
 export interface HomeSuggestionsProps {
   projectId: string;
   /** A prompt row: write the prompt into the composer. */
@@ -82,6 +129,7 @@ export interface HomeSuggestionsProps {
 export function HomeSuggestions({ projectId, onPickPrompt, onAttachClipboardImage }: HomeSuggestionsProps) {
   const { data } = useConnectors(projectId);
   const clipboardHasImage = useClipboardHasImage();
+  const seed = useShuffleSeed();
   const rows = React.useMemo(
     () =>
       buildHomeSuggestions({
@@ -93,8 +141,9 @@ export function HomeSuggestions({ projectId, onPickPrompt, onAttachClipboardImag
           iconUrl: c.iconUrl,
         })),
         clipboardHasImage,
+        seed,
       }),
-    [data, clipboardHasImage],
+    [data, clipboardHasImage, seed],
   );
 
   const onPress = (row: HomeSuggestion) => {

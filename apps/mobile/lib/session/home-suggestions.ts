@@ -184,7 +184,7 @@ const CONNECTOR_TEMPLATES: Template[] = [
   },
 ];
 
-/** Everyday work prompts that need no connector. */
+/** Everyday work prompts that need no connector; a shuffle picks from all of them. */
 const GENERAL_PROMPTS: Array<{ id: string; title: string; prompt: string }> = [
   {
     id: 'research-brief',
@@ -242,7 +242,119 @@ const GENERAL_PROMPTS: Array<{ id: string; title: string; prompt: string }> = [
       "- Show me a live preview when it is ready",
     ].join('\n'),
   },
+  {
+    id: 'email-draft',
+    title: 'Write a clear, polite email',
+    prompt: [
+      "Write a clear, polite email.",
+      "",
+      "To: ",
+      "About: ",
+      "",
+      "- Short, friendly, to the point",
+      "- End with one clear next step",
+    ].join('\n'),
+  },
+  {
+    id: 'plan-week',
+    title: 'Plan my week around my priorities',
+    prompt: [
+      "Help me plan my week.",
+      "",
+      "My top priorities:",
+      "- ",
+      "",
+      "Give each day a focus, put the hardest work first, and leave room for surprises.",
+    ].join('\n'),
+  },
+  {
+    id: 'slides-outline',
+    title: 'Outline a short presentation',
+    prompt: [
+      "Outline a short presentation.",
+      "",
+      "Topic: ",
+      "Audience: ",
+      "",
+      "- 8 to 10 slides",
+      "- One idea per slide, with a headline and three points",
+    ].join('\n'),
+  },
+  {
+    id: 'explain-simply',
+    title: 'Explain something in plain words',
+    prompt: [
+      "Explain this in plain words, as if to a smart friend outside the field.",
+      "",
+      "Topic: ",
+      "",
+      "Use one everyday example and keep it under 200 words.",
+    ].join('\n'),
+  },
+  {
+    id: 'meeting-prep',
+    title: 'Prepare me for a meeting',
+    prompt: [
+      "Prepare me for a meeting.",
+      "",
+      "Meeting: ",
+      "With: ",
+      "",
+      "Give me:",
+      "- The goal in one line",
+      "- Three points to make",
+      "- Questions they may ask, with short answers",
+    ].join('\n'),
+  },
+  {
+    id: 'compare-options',
+    title: 'Compare options and recommend one',
+    prompt: [
+      "Compare these options and recommend one.",
+      "",
+      "Options:",
+      "- ",
+      "- ",
+      "",
+      "Weigh cost, effort and risk in a small table, then say which you would pick and why.",
+    ].join('\n'),
+  },
+  {
+    id: 'proofread',
+    title: 'Proofread and tighten my text',
+    prompt: [
+      "Proofread and tighten this text. Keep my voice; fix grammar and cut filler.",
+      "",
+      "Text:",
+      "",
+    ].join('\n'),
+  },
 ];
+
+/**
+ * A small seeded random generator (mulberry32): one seed always gives the
+ * same order, so a showing stays still while it is on screen.
+ */
+function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Fisher-Yates on a copy; the input stays untouched. */
+function shuffled<T>(items: readonly T[], random: () => number): T[] {
+  const out = items.slice();
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 function normalize(value: string): string {
   return value.toLowerCase().replace(/[\s_-]+/g, '');
@@ -260,23 +372,29 @@ function templateFor(connector: SuggestionConnector): Template | null {
  * The rows, at most `MAX_HOME_SUGGESTIONS`: the clipboard image first (it is
  * the freshest), then one per active connector with a template (one per
  * template, so two Gmail accounts give one row), then general prompts.
+ *
+ * With a `seed`, the connector rows and the general prompts are each
+ * shuffled, so every showing gives a fresh set. The same seed always gives
+ * the same rows. Without one the order is fixed.
  */
 export function buildHomeSuggestions(input: {
   connectors: readonly SuggestionConnector[] | undefined;
   clipboardHasImage: boolean;
+  seed?: number;
 }): HomeSuggestion[] {
+  const random = input.seed === undefined ? null : seededRandom(input.seed);
   const rows: HomeSuggestion[] = [];
   if (input.clipboardHasImage) {
     rows.push({ kind: 'clipboard-image', id: 'clipboard-image', title: 'Attach the image you copied' });
   }
   const used = new Set<Template>();
+  const connectorRows: HomeSuggestion[] = [];
   for (const connector of input.connectors ?? []) {
-    if (rows.length >= MAX_HOME_SUGGESTIONS) break;
     if (connector.status !== 'active') continue;
     const template = templateFor(connector);
     if (!template || used.has(template)) continue;
     used.add(template);
-    rows.push({
+    connectorRows.push({
       kind: 'connector',
       id: `connector:${connector.slug}`,
       title: template.title,
@@ -285,7 +403,11 @@ export function buildHomeSuggestions(input: {
       iconUrl: connector.iconUrl ?? null,
     });
   }
-  for (const general of GENERAL_PROMPTS) {
+  for (const row of random ? shuffled(connectorRows, random) : connectorRows) {
+    if (rows.length >= MAX_HOME_SUGGESTIONS) break;
+    rows.push(row);
+  }
+  for (const general of random ? shuffled(GENERAL_PROMPTS, random) : GENERAL_PROMPTS) {
     if (rows.length >= MAX_HOME_SUGGESTIONS) break;
     rows.push({ kind: 'prompt', id: `prompt:${general.id}`, title: general.title, prompt: general.prompt });
   }

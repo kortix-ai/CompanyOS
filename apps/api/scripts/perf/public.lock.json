@@ -1,0 +1,516 @@
+{
+  "/v1/openapi.json anonymous": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "etag": "\"3c37510b3bfca48424360ed4c7fbbe873ac0ecd85454d3a0bbcf64b0ca489d4d\"",
+      "cache-control": "public, max-age=300, stale-while-revalidate=86400",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "4278972"
+    },
+    "body": "58beee4311fed9d90f167f9765f7c0fa652b79150bf5cd6a18a88e523089a2ed",
+    "wire": "58beee4311fed9d90f167f9765f7c0fa652b79150bf5cd6a18a88e523089a2ed"
+  },
+  "/v1/openapi.json first": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "etag": "\"3c37510b3bfca48424360ed4c7fbbe873ac0ecd85454d3a0bbcf64b0ca489d4d\"",
+      "cache-control": "private, no-store",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "4278972"
+    },
+    "body": "58beee4311fed9d90f167f9765f7c0fa652b79150bf5cd6a18a88e523089a2ed",
+    "wire": "58beee4311fed9d90f167f9765f7c0fa652b79150bf5cd6a18a88e523089a2ed"
+  },
+  "/v1/openapi.json second": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "etag": "\"3c37510b3bfca48424360ed4c7fbbe873ac0ecd85454d3a0bbcf64b0ca489d4d\"",
+      "cache-control": "private, no-store",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "4278972"
+    },
+    "body": "58beee4311fed9d90f167f9765f7c0fa652b79150bf5cd6a18a88e523089a2ed",
+    "wire": "58beee4311fed9d90f167f9765f7c0fa652b79150bf5cd6a18a88e523089a2ed"
+  },
+  "/v1/openapi.json bad": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "etag": "\"3c37510b3bfca48424360ed4c7fbbe873ac0ecd85454d3a0bbcf64b0ca489d4d\"",
+      "cache-control": "public, max-age=300, stale-while-revalidate=86400",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "4278972"
+    },
+    "body": "58beee4311fed9d90f167f9765f7c0fa652b79150bf5cd6a18a88e523089a2ed",
+    "wire": "58beee4311fed9d90f167f9765f7c0fa652b79150bf5cd6a18a88e523089a2ed"
+  },
+  "/v1/openapi.json gzip": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "etag": "\"3c37510b3bfca48424360ed4c7fbbe873ac0ecd85454d3a0bbcf64b0ca489d4d\"",
+      "cache-control": "public, max-age=300, stale-while-revalidate=86400",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "content-encoding": "gzip",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "transfer-encoding": "chunked"
+    },
+    "body": "58beee4311fed9d90f167f9765f7c0fa652b79150bf5cd6a18a88e523089a2ed",
+    "wire": "68f51bd03f92f4160f653ee8faee2a9891e62bd53b758e3cd5504ab9e4da6a09"
+  },
+  "/v1/openapi.json deflate": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "etag": "\"3c37510b3bfca48424360ed4c7fbbe873ac0ecd85454d3a0bbcf64b0ca489d4d\"",
+      "cache-control": "public, max-age=300, stale-while-revalidate=86400",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "content-encoding": "deflate",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "transfer-encoding": "chunked"
+    },
+    "body": "58beee4311fed9d90f167f9765f7c0fa652b79150bf5cd6a18a88e523089a2ed",
+    "wire": "18832a29156a16bae94bcfeab8774401e2e67e1efb7648b6efe08878d691ea22"
+  },
+  "/v1/openapi.json cookie": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "etag": "\"3c37510b3bfca48424360ed4c7fbbe873ac0ecd85454d3a0bbcf64b0ca489d4d\"",
+      "cache-control": "private, no-store",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "content-encoding": "gzip",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "transfer-encoding": "chunked"
+    },
+    "body": "58beee4311fed9d90f167f9765f7c0fa652b79150bf5cd6a18a88e523089a2ed",
+    "wire": "68f51bd03f92f4160f653ee8faee2a9891e62bd53b758e3cd5504ab9e4da6a09"
+  },
+  "/v1/openapi.json wildcard": {
+    "status": 304,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "etag": "\"3c37510b3bfca48424360ed4c7fbbe873ac0ecd85454d3a0bbcf64b0ca489d4d\"",
+      "cache-control": "public, max-age=300, stale-while-revalidate=86400",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()"
+    },
+    "body": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "wire": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "/v1/docs anonymous": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "text/html; charset=UTF-8",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "2798"
+    },
+    "body": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6",
+    "wire": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6"
+  },
+  "/v1/docs first": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "text/html; charset=UTF-8",
+      "vary": "Origin, Accept-Encoding",
+      "cache-control": "private, no-store",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "2798"
+    },
+    "body": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6",
+    "wire": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6"
+  },
+  "/v1/docs second": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "text/html; charset=UTF-8",
+      "vary": "Origin, Accept-Encoding",
+      "cache-control": "private, no-store",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "2798"
+    },
+    "body": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6",
+    "wire": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6"
+  },
+  "/v1/docs bad": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "text/html; charset=UTF-8",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "2798"
+    },
+    "body": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6",
+    "wire": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6"
+  },
+  "/v1/docs gzip": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "text/html; charset=UTF-8",
+      "vary": "Origin, Accept-Encoding",
+      "content-encoding": "gzip",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "transfer-encoding": "chunked"
+    },
+    "body": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6",
+    "wire": "5def76bc923a64da1b43d49d81289733581723f9e4a5977b049522bf6b0dee59"
+  },
+  "/v1/docs deflate": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "text/html; charset=UTF-8",
+      "vary": "Origin, Accept-Encoding",
+      "content-encoding": "deflate",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "transfer-encoding": "chunked"
+    },
+    "body": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6",
+    "wire": "bc298fb81b5bd618ab564ca4b7c8864a95766cef1f65406b2161aae238eeeaa3"
+  },
+  "/v1/docs cookie": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "text/html; charset=UTF-8",
+      "vary": "Origin, Accept-Encoding",
+      "content-encoding": "gzip",
+      "cache-control": "private, no-store",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "transfer-encoding": "chunked"
+    },
+    "body": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6",
+    "wire": "5def76bc923a64da1b43d49d81289733581723f9e4a5977b049522bf6b0dee59"
+  },
+  "/v1/docs wildcard": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "text/html; charset=UTF-8",
+      "vary": "Origin, Accept-Encoding",
+      "content-encoding": "gzip",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "transfer-encoding": "chunked"
+    },
+    "body": "9231ac428b6f88e547569e8cd5e2cca28e01aed48c17d51f037eaa6fd6cedbe6",
+    "wire": "5def76bc923a64da1b43d49d81289733581723f9e4a5977b049522bf6b0dee59"
+  },
+  "/health/live anonymous": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/health/live first": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "cache-control": "private, no-store",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/health/live second": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "cache-control": "private, no-store",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/health/live bad": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/health/live gzip": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/health/live deflate": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/health/live cookie": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "cache-control": "private, no-store",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/health/live wildcard": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/v1/health/live anonymous": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/v1/health/live first": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "cache-control": "private, no-store",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/v1/health/live second": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "cache-control": "private, no-store",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/v1/health/live bad": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/v1/health/live gzip": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/v1/health/live deflate": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/v1/health/live cookie": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "cache-control": "private, no-store",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cdn-cache-control": "private, no-store",
+      "cloudflare-cdn-cache-control": "private, no-store",
+      "surrogate-control": "private, no-store",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  },
+  "/v1/health/live wildcard": {
+    "status": 200,
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,Retry-After,X-Next-Cursor,X-Request-Id,X-Audit-Row-Count,X-Audit-Capped,X-Audit-Complete,X-Audit-Next-Cursor,X-Kortix-Row-Cap,X-Kortix-Proxy-Hop,X-Kortix-Upstream-Status,X-Kortix-Boot-Phase,Server-Timing,ETag",
+      "content-type": "application/json",
+      "vary": "Origin, Accept-Encoding",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "content-length": "37"
+    },
+    "body": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338",
+    "wire": "a2ea3e3163069c0422c5c6bece1b52be2e1c4b084aeb675bfc9caac28c488338"
+  }
+}

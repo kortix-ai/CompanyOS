@@ -13,6 +13,7 @@ import type { Env } from 'hono';
 import { Scalar } from '@scalar/hono-api-reference';
 import { PUBLIC_OPERATIONS } from '../shared/openapi-public-operations';
 import { computeEtag, etagMatches } from '../shared/http-cache';
+import { COMPRESSION_MIN_BYTES, negotiateEncoding } from '../middleware/compress';
 
 /** Permissive error envelope — matches the platform's `{error,message,status}` 404 shape. */
 export const ErrorSchema = ErrorEnvelopeSchema.openapi('Error');
@@ -336,7 +337,10 @@ export function mountOpenApiDocs(app: OpenAPIHono<any, any, any>, version: strin
   // change at runtime: routes are registered before the first request, and the
   // registry is frozen at that point. Revalidation is answered with a 304.
   let cachedSpec: { body: string; etag: string } | undefined;
-  app.get('/v1/openapi.json', (c) => {
+  // Only the bytes belong to the document. Status, cookies, cache policy and
+  // CORS headers are constructed afresh for every request.
+  const encoded = new Map<'gzip' | 'deflate', Promise<Blob>>();
+  app.get('/v1/openapi.json', async (c) => {
     if (!cachedSpec) {
       const body = JSON.stringify(
         markPublicOperations(restoreLegacyParamNames(markWorkspaceAliases(filterSpecPaths(buildSpec(version))))),
@@ -347,6 +351,29 @@ export function mountOpenApiDocs(app: OpenAPIHono<any, any, any>, version: strin
     c.header('Cache-Control', 'public, max-age=300, stale-while-revalidate=86400');
     if (etagMatches(c.req.header('if-none-match'), cachedSpec.etag)) {
       return c.body(null, 304);
+    }
+    // Leave HEAD, small specs and the dev pretty-printer to the normal path.
+    const encoding = negotiateEncoding(c.req.header('accept-encoding'));
+    if (
+      encoding && c.req.method === 'GET' && cachedSpec.body.length >= COMPRESSION_MIN_BYTES &&
+      c.req.query('pretty') === undefined
+    ) {
+      const headers = { 'Content-Type': 'application/json', 'Content-Encoding': encoding };
+      const pending = encoded.get(encoding);
+      if (!pending) {
+        // Stream to the first reader immediately; don't delay first byte until
+        // the entire spec has been compressed. Only this fixed document is teed.
+        const [first, copy] = new Blob([cachedSpec.body]).stream()
+          .pipeThrough(new CompressionStream(encoding)).tee();
+        const fill = new Response(copy).blob();
+        encoded.set(encoding, fill);
+        void fill.catch(() => encoded.delete(encoding));
+        return c.body(first, 200, headers);
+      }
+      // Bun recognizes a direct Blob stream and sends Content-Length instead
+      // of the compression middleware's chunked transfer framing.
+      const body = (await pending).stream().pipeThrough(new TransformStream());
+      return c.body(body, 200, headers);
     }
     return c.body(cachedSpec.body, 200, { 'Content-Type': 'application/json' });
   });

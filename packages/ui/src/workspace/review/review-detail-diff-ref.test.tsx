@@ -211,6 +211,8 @@ async function mountWithRetries(headRef: string) {
 
 const count = (path: string) => calls.filter((c) => c === `GET ${path}`).length;
 const text = () => host?.textContent ?? '';
+/** The pane's merge control: the one button bound to the M shortcut. */
+const mergeButton = () => host?.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="M"]');
 /** The text the patch preview paints: Pierre draws it in each `diffs-container` shadow root. */
 const patchText = () =>
   [...(host?.querySelectorAll('diffs-container') ?? [])].map((c) => c.shadowRoot?.textContent ?? '').join('\n');
@@ -246,7 +248,8 @@ describe('a cold Review pane for a change', () => {
     expect(patch).toContain('old footer');
     expect(patch).toContain('new footer');
     expect(patch).toContain('second line');
-    expect(text()).toContain('Merge it');
+    expect(mergeButton()?.textContent).toBe('Merge');
+    expect(mergeButton()?.disabled).toBe(false);
     expect(diffEntry()).toEqual({ diff: DIFF });
   });
 
@@ -345,6 +348,7 @@ describe('a cold Review pane for a change', () => {
     expect(count('cr-1/diff')).toBe(1);
     expect(client.getQueryState(changeRequestKeys.diff('p1', 'cr-1'))?.status).toBe('error');
     expect(text()).not.toContain('footer-links.tsx');
-    expect(text()).toContain('Merge it');
+    expect(mergeButton()?.textContent).toBe('Merge');
+    expect(mergeButton()?.disabled).toBe(false);
   });
 });

@@ -623,6 +623,64 @@
       "slack": {
         "status": "skipped"
       }
+    },
+    "2026-W51": {
+      "week": "2026-W51",
+      "start": "2026-12-14T00:00:00.000Z",
+      "end": "2026-12-21T00:00:00.000Z",
+      "releases": [
+        "v0.18.22",
+        "v0.18.21",
+        "v0.18.20",
+        "v0.18.19",
+        "v0.18.18",
+        "v0.18.17",
+        "v0.18.16",
+        "v0.18.15",
+        "v0.18.14",
+        "v0.18.13",
+        "v0.18.12",
+        "v0.18.11"
+      ],
+      "highlights": [
+        {
+          "text": "People and agents can request access, and agents can hold workspace roles with unified tool permission controls.",
+          "tags": [
+            "v0.18.15",
+            "v0.18.17",
+            "v0.18.18"
+          ]
+        },
+        {
+          "text": "Review changes one at a time, see their risk and outputs, and merge clean low-risk changes together.",
+          "tags": [
+            "v0.18.16"
+          ]
+        },
+        {
+          "text": "With early access enabled, workspace configuration and project files sync both ways with a GitHub repository.",
+          "tags": [
+            "v0.18.21"
+          ]
+        },
+        {
+          "text": "Import Google and Office files as artifacts, edit spreadsheets in place, and copy documents as Markdown.",
+          "tags": [
+            "v0.18.15",
+            "v0.18.18"
+          ]
+        },
+        {
+          "text": "On iPhone and iPad, select text in code and tool output, save downloads, and read wide tables as labeled rows.",
+          "tags": [
+            "v0.18.20"
+          ]
+        }
+      ],
+      "generated_at": "2026-12-21T06:06:10.136Z",
+      "slack": {
+        "status": "skipped"
+      }
     }
   }
 }

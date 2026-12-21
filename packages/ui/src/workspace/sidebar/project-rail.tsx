@@ -429,38 +429,43 @@ export function RailButton({
     current && 'bg-sidebar-accent text-foreground',
     extraClassName,
   );
+  // An item whose hover shows the panel needs no name hint: the panel's title names it,
+  // and the hint would sit on top of the list it opened.
+  const hint = !onPointerEnter;
+  const control = href ? (
+    <Button asChild variant="ghost" size="icon" className={className}>
+      <Link
+        href={href}
+        prefetch
+        aria-label={name}
+        aria-current={current ? 'page' : undefined}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+      >
+        {children}
+      </Link>
+    </Button>
+  ) : (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={name}
+      aria-current={current ? 'page' : undefined}
+      onClick={onClick}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      className={className}
+    >
+      {children}
+    </Button>
+  );
+  if (!hint) return control;
   return (
     // Always to the right, centred on the item, at the same distance from the rail as the larger
     // agent tiles (`size-9`, offset 10): never flipped over the item above or below.
     <Hint side="right" align="center" alignOffset={0} sideOffset={RAIL_HINT_OFFSET + 2} avoidCollisions={false} label={label}>
-      {href ? (
-        <Button asChild variant="ghost" size="icon" className={className}>
-          <Link
-            href={href}
-            prefetch
-            aria-label={name}
-            aria-current={current ? 'page' : undefined}
-            onPointerEnter={onPointerEnter}
-            onPointerLeave={onPointerLeave}
-          >
-            {children}
-          </Link>
-        </Button>
-      ) : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={name}
-          aria-current={current ? 'page' : undefined}
-          onClick={onClick}
-          onPointerEnter={onPointerEnter}
-          onPointerLeave={onPointerLeave}
-          className={className}
-        >
-          {children}
-        </Button>
-      )}
+      {control}
     </Hint>
   );
 }

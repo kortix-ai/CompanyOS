@@ -889,12 +889,13 @@ function RailedProjectSidebar({
         className="[scrollbar-width:'none'] [-ms-overflow-style:'none'] [&::-webkit-scrollbar]:hidden"
         {...(isExpanded ? { onPointerEnter: preview.keep, onPointerLeave: preview.leave } : {})}
       >
-        <SidebarHeader className="kx-project-sidebar-header space-y-2 pr-3" data-peek={peek ? '' : undefined}>
+        {/* No `data-peek`: with a rail the hover panel is the docked box (flush, full height,
+            sidebar-panel.tsx), so its header takes the window-control band like the docked one. */}
+        <SidebarHeader className="kx-project-sidebar-header space-y-2 pr-3">
           <div
             className={cn(
               // `min-h-8`: the row is as tall as the rail's mark whatever it holds.
-              'flex min-h-8 w-full items-center gap-1 px-2',
-              !peek && 'kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar',
+              'kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar flex min-h-8 w-full items-center gap-1 px-2',
               // Settings: the row has no title (its search leads the panel), so on the
               // web it would be an empty band above Back. The desktop shell keeps it:
               // there it is the titlebar band under the window controls.

@@ -698,7 +698,7 @@
         "toggleRightSidebar": "Alternar barra lateral direita",
         "toggleSessionActionPanel": "Alternar painel de ação da sessão"
       },
-      "contextRingTitle": "Mostrar memória do chat",
+      "contextRingTitle": "Mostrar uso da janela de contexto",
       "contextRingDescription": "Um anel ao lado da caixa de mensagem mostra quanto do chat o agente consegue ter em mente."
     },
     "profile": {
@@ -10984,6 +10984,8 @@
       "driveFilePending": "Aguarde o arquivo do Drive terminar de anexar e depois envie."
     },
     "i18nComplete": {
+      "text930fe3879674": "Planeje seu primeiro piloto de IA",
+      "text47343a95c240": "Converse por 20 minutos com Marko, fundador da Kortix, e sua equipe. Defina um piloto de IA a partir de um processo real.",
       "noModelAddProviderKey": "Adicionar chave do provedor",
       "noModelUpgradePlan": "Fazer upgrade do plano",
       "authEmailRateLimit": "Não foi possível enviar o e-mail. Tente novamente em cerca de uma hora.",
@@ -24156,8 +24158,37 @@
     "more": "Mais {count} podem abrir esta sessão"
   },
   "workingSession": {
-    "cta": "Agendar uma sessão de trabalho",
+    "cta": "Agendar uma conversa",
     "solutions": "Soluções"
+  },
+  "workingSessionPage": {
+    "title": "Defina seu primeiro piloto de IA.",
+    "subtitle": "Converse por 20 minutos com Marko, fundador da Kortix, e sua equipe. Traga um processo de trabalho e saia com um piloto que sua equipe pode colocar em prática.",
+    "bookingTitle": "Escolha um horário",
+    "openCalendar": "Abrir no Cal.com",
+    "calendarLoading": "Carregando horários disponíveis…",
+    "calendarUnavailable": "O calendário não carregou. Abra o Cal.com para escolher um horário.",
+    "notes": "Ao confirmar, você pode incluir uma nota sobre o processo. Não compartilhe informações confidenciais.",
+    "proofSecurity": "SOC 2 Tipo I verificado",
+    "proofDeployment": "Nuvem, VPC ou infraestrutura própria",
+    "proofStars": "Mais de 20 mil estrelas no GitHub",
+    "proofMicrosoft": "Com investimento da Microsoft",
+    "processTitle": "Sobre o que vamos conversar",
+    "step1Title": "Escolha um processo de trabalho",
+    "step1Body": "Vamos mapear as tarefas, as ferramentas e as etapas que um agente pode assumir.",
+    "step2Title": "Defina as regras",
+    "step2Body": "Vamos decidir o que o agente pode acessar, onde ele roda e quem aprova seu trabalho.",
+    "step3Title": "Planeje o piloto",
+    "step3Body": "Vamos definir o escopo, quem ficará responsável e como medir os resultados.",
+    "faqTitle": "Antes da conversa",
+    "faq1": "Preciso conectar minhas ferramentas antes?",
+    "answer1": "Não. Basta uma descrição curta ou um exemplo sem informações confidenciais.",
+    "faq2": "Quem deve participar?",
+    "answer2": "Convide quem conhece o processo. Se acesso ou implantação forem a prioridade, chame também quem cuida da TI.",
+    "faq3": "Podemos falar sobre implantação ou preços?",
+    "answer3": "Sim. Conte o que é importante para sua equipe e vamos conversar sobre isso na chamada.",
+    "contact": "Precisa de ajuda com outro assunto?",
+    "contactLink": "Fale com a Kortix"
   },
   "demoBooking": {
     "meetingTitle": "Demo da Kortix",
@@ -30817,6 +30848,8 @@
       "workingCount": "{count} em andamento",
       "waitingCount": "{count} em espera",
       "viewWork": "Ver trabalho",
+      "startedWork": "Iniciado <b>{title}</b>",
+      "workNoMessages": "Ainda não há nada aqui.",
       "modelSaveFailed": "Não foi possível alterar o modelo.",
       "threadLimit": "{name} já está trabalhando em 25 tarefas. Tente de novo quando uma terminar.",
       "driveFilesOnly": "Este arquivo não pode ser enviado aqui. Envie um arquivo do seu dispositivo, da sua pasta ou da pasta do Agente.",
@@ -31913,7 +31946,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Memória do chat",
+    "memoryTitle": "Janela de contexto",
     "memoryDescription": "Quanto deste chat o agente consegue ter em mente de uma vez.",
     "showEarlierMessages": "Mostrar mensagens anteriores",
     "reloadAgentSettings": "Recarregar configurações do agente",

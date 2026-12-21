@@ -55,7 +55,9 @@ describe('agentSuggestionsRequestNote', () => {
     expect(note).toContain('at most 3');
     expect(note).toContain('Do not start the work now.');
     expect(note).toContain('If nothing is connected, suggest nothing');
-    expect(note).toContain('ONE short line');
+    // The chat is where the person sees the suggestions: the reply lists them, it never points to a Tasks panel.
+    expect(note).toContain('Then post them in ONE message: each title with its one line, and ask which to start');
+    expect(note).not.toContain('Tasks panel');
   });
 
   test('asks for fewer suggestions than a chat holds', () => {

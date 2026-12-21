@@ -61,11 +61,11 @@ mock.module('@kortix/ui/internal/hooks/projects/use-new-project-session', () => 
 }));
 // The `chat` flag, read by the sidebar through the SDK hook.
 let channelsOn = false;
-// The `sidebar_rail` flag: the desktop icon rail.
-let railOn = false;
+// The `kortix_v2_ux` flag: the v2 UX, and on desktop its icon rail (`sidebar_rail` is withdrawn into it).
+let v2On = false;
 // The `agent_rail` flag: the rail of My Kortix, the primary agents, the shared pages and Customize.
 let agentRailOn = false;
-// Every other flag: a project that turned on every other experiment.
+// Every other flag: a project that turned on every other experiment, a stale `sidebar_rail` too.
 let otherFlagsOn = false;
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
@@ -74,8 +74,8 @@ mock.module('@kortix/sdk/react', () => ({
     enabled:
       key === 'chat'
         ? channelsOn
-        : key === 'sidebar_rail'
-          ? railOn
+        : key === 'kortix_v2_ux'
+          ? v2On
           : key === 'agent_rail'
             ? agentRailOn
             : otherFlagsOn,
@@ -220,7 +220,7 @@ afterEach(async () => {
     // No storage in this environment.
   }
   channelsOn = false;
-  railOn = false;
+  v2On = false;
   agentRailOn = false;
   otherFlagsOn = false;
   newSessionCalls = 0;
@@ -348,7 +348,7 @@ const reviewLinks = () => [...document.querySelectorAll(`a[href="${REVIEW_HREF}"
 
 test('the desktop sidebar shows Review first under New session, with what waits on the viewer', async () => {
   await mountSidebar(1280);
-  // `sidebar_rail` off: no rail, the sidebar as it was.
+  // `kortix_v2_ux` off: no rail, the sidebar as it was.
   expect((container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]')).toBeNull();
   const links = reviewLinks();
   expect(links).toHaveLength(1);
@@ -360,14 +360,14 @@ test('the desktop sidebar shows Review first under New session, with what waits 
   expect(review).toBeLessThan(html.indexOf('data-testid="session-list"'));
 });
 
-test('sidebar_rail on, desktop: Home and Review, then More; Settings below at the bottom; Review leaves the sessions panel', async () => {
-  railOn = true;
+test('kortix_v2_ux on, desktop: the icon rail with Home, Agents and Review, then More; Settings below at the bottom; Review leaves the sessions panel', async () => {
+  v2On = true;
   await mountSidebar(1280);
   const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]');
   expect(rail).not.toBeNull();
   const order = [...rail!.querySelectorAll('a[aria-label], button[aria-label]')].map((el) => el.getAttribute('aria-label'));
   // The logo is a mark, not a control. More follows Review; Settings and the panel toggle sit at the bottom.
-  expect(order.slice(0, 3)).toEqual(['home', 'review', 'more']);
+  expect(order.slice(0, 4)).toEqual(['home', 'bot', 'review', 'more']);
   expect(order.slice(-2)).toEqual(['settings', 'collapse']);
   // No Search or Spaces button on the rail: ⌘K and the More menu reach them.
   expect(rail!.querySelector('button[aria-label="search"]')).toBeNull();
@@ -399,20 +399,16 @@ function seedAppDeployer(client: QueryClient) {
   );
 }
 
-test('sidebar_rail off: every page is a row of the one sidebar', async () => {
+// A stale `sidebar_rail: true` (every other flag on) with `kortix_v2_ux` off shows no rail: no part of the v2 UX without the v2 switch.
+test('kortix_v2_ux off, a stale sidebar_rail on: no rail; every page is a row of the one sidebar', async () => {
   otherFlagsOn = true;
   await mountSidebar(1280, seedAppDeployer);
   expect(document.querySelector('nav[aria-label="navigation"]')).toBeNull();
-  // With kortix_v2_ux on, the pages below the agents fold under their More row: open it first.
-  const fold = [...document.querySelectorAll<HTMLButtonElement>('[data-slot="sidebar-inner"] button[aria-expanded="false"]')].find((button) =>
-    /more/i.test(button.textContent ?? ''),
-  );
-  if (fold) await act(async () => fold.click());
   const rows = linkedHrefs(document.querySelector('[data-slot="sidebar-inner"]'));
   for (const href of PAGE_HREFS) expect(rows).toContain(href);
 });
 
-test('sidebar_rail off: no Customize row; the footer gear opens /settings/general', async () => {
+test('kortix_v2_ux off: no Customize row; the footer gear opens /settings/general', async () => {
   otherFlagsOn = true;
   await mountSidebar(1280, seedAppDeployer);
   const sidebar = document.querySelector('[data-slot="sidebar-inner"]');
@@ -422,23 +418,23 @@ test('sidebar_rail off: no Customize row; the footer gear opens /settings/genera
   expect(sidebar?.querySelector('a[aria-label="settings"]')).not.toBeNull();
 });
 
-test('sidebar_rail on: the rail gear replaces Customize', async () => {
+test('kortix_v2_ux on: the rail gear replaces Customize', async () => {
   otherFlagsOn = true;
-  railOn = true;
+  v2On = true;
   await mountSidebar(1280, seedAppDeployer);
   const rail = document.querySelector('nav[aria-label="navigation"]');
   expect(linkedHrefs(rail)).toContain('/workspaces/synthetic-project/settings/general');
   expect(linkedHrefs(rail)).not.toContain('/workspaces/synthetic-project/admin');
 });
 
-test('sidebar_rail on: every page stays reachable, on the rail or in its More menu', async () => {
+test('kortix_v2_ux on: every page stays reachable, on the rail or in its More menu', async () => {
   otherFlagsOn = true;
-  railOn = true;
+  v2On = true;
   await mountSidebar(1280, seedAppDeployer);
   const rail = document.querySelector('nav[aria-label="navigation"]');
   expect(rail).not.toBeNull();
   // On the rail: Settings, Artifacts and Review (the v2 Agents page too).
-  for (const page of ['settings/general', 'artifacts', 'review', 'bot']) expect(linkedHrefs(rail)).toContain(`/workspaces/synthetic-project/${page}`);
+  for (const page of ['settings/general', 'artifacts', 'review', 'agent']) expect(linkedHrefs(rail)).toContain(`/workspaces/synthetic-project/${page}`);
   await act(async () => rail?.querySelector<HTMLButtonElement>('button[aria-label="more"]')?.click());
   // The More menu is portaled out of the rail: the rail plus the open menu are the whole navigation.
   for (const href of PAGE_HREFS) expect(linkedHrefs(document)).toContain(href);
@@ -447,9 +443,9 @@ test('sidebar_rail on: every page stays reachable, on the rail or in its More me
   expect(linkedHrefs(document).filter((href) => href === '/workspaces/synthetic-project/artifacts')).toHaveLength(1);
 });
 
-test('sidebar_rail on: the pin on a More row puts that page on the rail before More, and the pin again takes it off', async () => {
+test('kortix_v2_ux on: the pin on a More row puts that page on the rail before More, and the pin again takes it off', async () => {
   otherFlagsOn = true;
-  railOn = true;
+  v2On = true;
   await mountSidebar(1280, seedAppDeployer);
   const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]')!;
   const railLinks = () => linkedHrefs(rail).length;
@@ -473,8 +469,8 @@ test('sidebar_rail on: the pin on a More row puts that page on the rail before M
   expect(railLinks()).toBe(before);
 });
 
-test('sidebar_rail on, phone: no rail, the mobile sheet is unchanged', async () => {
-  railOn = true;
+test('kortix_v2_ux on, phone: no rail, the mobile sheet', async () => {
+  v2On = true;
   await mountSidebar(390);
   expect(document.querySelector('nav[aria-label="navigation"]')).toBeNull();
   expect(reviewLinks()).toHaveLength(1);

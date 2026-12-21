@@ -132,6 +132,9 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
   /** Cached height last written to `spacerElRef` — avoids forcing layout with `spacer.offsetHeight` after writes. */
   const spacerHeightRef = useRef(BOTTOM_GAP_PX);
   const spacerMeasuredRef = useRef(false);
+  /** The last `scrollTop` the scroll listener saw: a session view hidden in an `<Activity>` loses its
+   *  scroll offset to `display: none`, and gets it back from here when it is shown again. */
+  const lastTopRef = useRef(0);
   /** The one bit, with its reason, mirrored onto the scroll element as `data-follow` /
    *  `data-follow-why`, so "why did it stop following?" is never a guess. */
   const setFollow = useCallback((next: boolean, why: string) => {
@@ -322,12 +325,18 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     const ro = new ResizeObserver(scheduleSettle);
     ro.observe(content);
     ro.observe(el);
+    // Shown again after a hidden `<Activity>` (a kept session view): a reader above the end is put
+    // back where they were; a following view settles at the end below.
+    if (!followRef.current && el.scrollTop === 0 && lastTopRef.current > 0) {
+      markOwnScroll(OWN_SCROLL_MS);
+      el.scrollTop = lastTopRef.current;
+    }
     settle();
     return () => {
       if (settleRaf) cancelAnimationFrame(settleRaf);
       ro.disconnect();
     };
-  }, [settle, hasContent]);
+  }, [settle, hasContent, markOwnScroll]);
 
   // ── Reader intent ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -404,6 +413,8 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     let scrollRaf = 0;
     const flushScroll = () => {
       scrollRaf = 0;
+      // Hidden (`display: none`): the offset reads 0 and says nothing about the reader.
+      if (el.clientHeight === 0) return;
       const top = el.scrollTop;
       const scrollHeight = el.scrollHeight;
       const clientHeight = el.clientHeight;
@@ -411,6 +422,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       const movedTowardEnd = top >= lastTop;
       const geometryChanged = scrollHeight !== lastScrollHeight || clientHeight !== lastClientHeight;
       lastTop = top;
+      lastTopRef.current = top;
       lastScrollHeight = scrollHeight;
       lastClientHeight = clientHeight;
       // Never fight a scroll we did not make. See `shouldReleaseFollow`.

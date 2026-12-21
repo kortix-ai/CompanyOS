@@ -189,6 +189,18 @@ describe('agentChatNote', () => {
       expect(note).not.toContain('Never mention sessions');
     }
   });
+
+  test('work they did not ask for is offered in the chat, never filed as a task the chat no longer shows', () => {
+    const root = '00000000-0000-4000-8000-000000000001';
+    for (const note of [
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true }),
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: false, threadRootId: root }),
+    ]) {
+      expect(note).toContain('Work they did not ask for: offer it in your post, one line with why now, and start it only once they say yes.');
+      expect(note).not.toContain('kortix board suggest');
+      expect(note).not.toContain('Tasks');
+    }
+  });
 });
 
 describe('pointerRepairAction', () => {

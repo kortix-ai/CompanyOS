@@ -62,7 +62,7 @@ export interface PreferencesCopy {
   motionDescription: string;
   tabsTitle: string;
   tabsDescription: string;
-  /** The chat memory ring switch (`embedded`). */
+  /** The context window ring switch (`embedded`). */
   contextRingTitle?: string;
   contextRingDescription?: string;
   keyboardTitle: string;
@@ -149,7 +149,7 @@ interface PreferencesTabViewProps {
   // Desktop tabs. Desktop app only; null hides the row.
   desktopTabs?: { enabled: boolean; onChange: (enabled: boolean) => void } | null;
 
-  // The chat memory ring next to the composer (opt-in). null hides the row.
+  // The context window ring next to the composer (on by default). null hides the row.
   contextRing?: { enabled: boolean; onChange: (enabled: boolean) => void } | null;
 
   // Keyboard shortcuts
@@ -330,7 +330,7 @@ export function PreferencesTab({ embedded = false }: { embedded?: boolean } = {}
   const setReduceMotion = useUserPreferencesStore((s) => s.setReduceMotion);
   const desktopTabsOn = useUserPreferencesStore((s) => s.preferences.desktopTabs !== false);
   const setDesktopTabs = useUserPreferencesStore((s) => s.setDesktopTabs);
-  const showContextRing = useUserPreferencesStore((s) => s.preferences.showContextRing === true);
+  const showContextRing = useUserPreferencesStore((s) => s.preferences.hideContextRing !== true);
   const setShowContextRing = useUserPreferencesStore((s) => s.setShowContextRing);
 
   // `useLanguage` reads the signed-in user (via `useAuth`) for its persisted

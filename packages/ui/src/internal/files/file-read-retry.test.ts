@@ -21,6 +21,7 @@ import {
   SANDBOX_PARKED_REFETCH_INTERVAL_MS,
   SANDBOX_WAKING_REFETCH_INTERVAL_MS,
 } from './file-read-retry';
+import { FilesScopeChangedError } from './session-drive-files';
 
 /**
  * The missing-file gate's registry, unit-pinned: both file hooks call these
@@ -167,6 +168,11 @@ describe('file read retry policy', () => {
     expect(shouldRetryFileRead('/workspace/uploads/report.pdf', 0, new Error('Forbidden'))).toBe(
       false,
     );
+  });
+
+  test('does not retry a read stopped by a session switch: the switch never clears', () => {
+    expect(shouldRetryFileRead('/workspace/src/x.ts', 0, new FilesScopeChangedError())).toBe(false);
+    expect(shouldRetryFileRead('/workspace/uploads/report.pdf', 0, new FilesScopeChangedError())).toBe(false);
   });
 
   test('still retries a transient 5xx / 408 / 429', () => {

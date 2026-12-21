@@ -5,7 +5,6 @@ import {
   botIdForAgentChat,
   botRowSignal,
   chatSidebarLayout,
-  tasksNavCount,
   botRowPreview,
   botsInTab,
   botsTabOf,
@@ -85,12 +84,9 @@ describe('Needs you', () => {
 
 describe('Bots column host', () => {
   test('the plain sidebar and the icon rail list the Bots; the agent rail and a phone do not', () => {
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: false, mobile: false })).toBe(true);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: false, mobile: false })).toBe(true);
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: true, mobile: false })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: true, mobile: false })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: false, mobile: true })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: false, mobile: true })).toBe(false);
+    expect(sidebarListsBots({ agentRail: false, mobile: false })).toBe(true);
+    expect(sidebarListsBots({ agentRail: true, mobile: false })).toBe(false);
+    expect(sidebarListsBots({ agentRail: false, mobile: true })).toBe(false);
   });
 });
 
@@ -140,18 +136,6 @@ describe('sidebar layout by kortix_v2_ux', () => {
     expect(chatSidebarLayout({ chat: true, kortixBot: true })).toBe(false);
     expect(chatSidebarLayout({ chat: false, kortixBot: false })).toBe(false);
     expect(chatSidebarLayout({ chat: false, kortixBot: true })).toBe(false);
-  });
-});
-
-describe('tasksNavCount', () => {
-  test('needs you plus ready for review; working and scheduled do not count', () => {
-    expect(tasksNavCount({ needs_you: 2, ready: 3 })).toBe(5);
-    expect(tasksNavCount({ needs_you: 0, ready: 0, working: 4, scheduled: 1 } as never)).toBe(0);
-  });
-
-  test('no answer yet is 0', () => {
-    expect(tasksNavCount(undefined)).toBe(0);
-    expect(tasksNavCount(null)).toBe(0);
   });
 });
 

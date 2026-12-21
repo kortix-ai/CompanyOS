@@ -19,7 +19,7 @@ import { resolve } from 'node:path';
  * pinned against the source, the way the boot overlay's layering is.
  */
 const routeDir = import.meta.dir;
-const page = readFileSync(resolve(routeDir, 'page.tsx'), 'utf8');
+const page = readFileSync(resolve(routeDir, 'project-session-view.tsx'), 'utf8');
 
 /** Comments stripped: a call site named only in prose is not a call site. */
 const code = page.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');

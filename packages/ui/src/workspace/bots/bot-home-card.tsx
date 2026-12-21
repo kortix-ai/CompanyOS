@@ -15,7 +15,7 @@ import { BotRowState } from './bot-status';
  * with the Agent's mark, then two plain lines under it, the name and one line
  * of facts ("Tasks 2 · 7m ago · what it does"). The whole card is one link to
  * the chat. The row signal (needs you, result ready, working) sits in the
- * well's corner. The Agent's tasks are listed on its own page and on Tasks.
+ * well's corner.
  */
 export function BotHomeCard({ projectId, bot, tasks = 0 }: { projectId: string; bot: Bot; /** Its open tasks; 0 shows no count. */ tasks?: number }) {
   const t = useTranslations('bots.home');

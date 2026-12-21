@@ -59,6 +59,14 @@ const HEADLINE_TITLE_KEY = {
   danger: 'titleDanger',
 } as const;
 
+/** The card's headline and the ring's name: a healthy plain reading is "Context window". */
+function useUsageTitle(tone: StatusTone, plain: boolean): string {
+  const t = useTranslations('hardcodedUi.featuresSessionComposerTokenProgress');
+  const tPlain = useTranslations('sessionSimple');
+  const headline = contextUsageHeadlineKind(tone);
+  return plain && headline === 'healthy' ? tPlain('memoryTitle') : t(HEADLINE_TITLE_KEY[headline]);
+}
+
 const HEADLINE_TIP_KEY = {
   healthy: null,
   warning: 'tipWarning',
@@ -109,7 +117,7 @@ export function ContextUsageCard({
   const tPlain = useTranslations('sessionSimple');
   const percent = Math.round(ratio * 100);
   const headline = contextUsageHeadlineKind(tone);
-  const title = plain && headline === 'healthy' ? tPlain('memoryTitle') : t(HEADLINE_TITLE_KEY[headline]);
+  const title = useUsageTitle(tone, plain);
   const tipKey = HEADLINE_TIP_KEY[headline];
   const tip = tipKey ? t(tipKey) : null;
   const remaining = limit === null ? null : Math.max(limit - breakdown.total, 0);
@@ -239,11 +247,12 @@ export function TokenProgress({
     () => contextUsageProp ?? getContextUsage(messages, models, selectedModel),
     [contextUsageProp, messages, models, selectedModel],
   );
+  const title = useUsageTitle(tone, plain);
   if (breakdown.total === 0 && !onContextClick) return null;
 
   // Screen readers get the reading, not just the band — "Getting full" alone
   // omits the one number a sighted user gets from the arc.
-  const ariaLabel = `${t(HEADLINE_TITLE_KEY[contextUsageHeadlineKind(tone)])} — ${t('percentFull', { percent })}`;
+  const ariaLabel = `${title} — ${t('percentFull', { percent })}`;
 
   return (
     <HoverCard>

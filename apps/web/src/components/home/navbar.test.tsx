@@ -43,7 +43,7 @@ let pathname = '/';
 let stars: number | null = 4321;
 
 const translate = Object.assign((key: string) => key, { raw: (key: string) => key });
-mock.module('@/i18n/use-translations', () => ({ useTranslations: () => translate }));
+mock.module('@/i18n/use-translations', () => ({ useLocale: () => pathname.split('/')[1] === 'de' ? 'de' : 'en', useTranslations: () => translate }));
 mock.module('next/navigation', () => ({
   useRouter: () => ({ push: () => undefined, replace: () => undefined }),
   usePathname: () => pathname,
@@ -155,6 +155,14 @@ test('desktop and mobile expose the platform taxonomy and primary sales route', 
     expect(surface?.querySelector('a[href="/working-session"][data-variant]')?.getAttribute('data-variant')).toBe('primary');
     expect(surface?.querySelector('a[href="/auth"]')).not.toBeNull();
     expect(surface?.querySelector('a[href="/signup"]')).not.toBeNull();
+  }
+});
+
+test('desktop and mobile booking links keep the German route', async () => {
+  pathname = '/de';
+  const drawer = await openDrawer();
+  for (const surface of [header(), drawer]) {
+    expect(surface?.querySelector('a[href="/de/working-session"][data-variant]')).not.toBeNull();
   }
 });
 

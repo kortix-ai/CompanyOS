@@ -698,7 +698,7 @@
         "toggleRightSidebar": "Attiva/disattiva la barra laterale destra",
         "toggleSessionActionPanel": "Attiva/disattiva il pannello delle azioni della sessione"
       },
-      "contextRingTitle": "Mostra memoria della chat",
+      "contextRingTitle": "Mostra utilizzo della finestra di contesto",
       "contextRingDescription": "Un anello accanto alla casella del messaggio mostra quanto della chat l’agente riesce a tenere a mente."
     },
     "profile": {
@@ -10984,6 +10984,8 @@
       "driveFilePending": "Attendi che il file di Drive sia allegato, poi invia."
     },
     "i18nComplete": {
+      "text930fe3879674": "Pianifica il tuo primo progetto pilota di IA",
+      "text47343a95c240": "Dedica 20 minuti a Marko, fondatore di Kortix, e al suo team. Partite da un processo reale e definite un progetto pilota di IA.",
       "noModelAddProviderKey": "Aggiungi chiave del provider",
       "noModelUpgradePlan": "Aggiorna piano",
       "authEmailRateLimit": "Impossibile inviare l’email. Riprova tra circa un’ora.",
@@ -24156,8 +24158,37 @@
     "more": "Altri {count} possono aprire questa sessione"
   },
   "workingSession": {
-    "cta": "Prenota una sessione di lavoro",
+    "cta": "Prenota un incontro",
     "solutions": "Soluzioni"
+  },
+  "workingSessionPage": {
+    "title": "Dai forma al tuo primo progetto pilota di IA.",
+    "subtitle": "Parla per 20 minuti con Marko, fondatore di Kortix, e con il suo team. Parti da un processo reale e torna con un progetto pilota che il tuo team può avviare.",
+    "bookingTitle": "Scegli un orario",
+    "openCalendar": "Apri in Cal.com",
+    "calendarLoading": "Caricamento degli orari disponibili…",
+    "calendarUnavailable": "Il calendario non si è caricato. Scegli un orario direttamente su Cal.com.",
+    "notes": "Quando confermi puoi aggiungere una breve nota sul processo. Non inserire informazioni riservate.",
+    "proofSecurity": "Verifica SOC 2 Type I completata",
+    "proofDeployment": "Cloud, VPC oppure on-premise",
+    "proofStars": "Oltre 20.000 stelle su GitHub",
+    "proofMicrosoft": "Con il sostegno di Microsoft",
+    "processTitle": "Di cosa parleremo",
+    "step1Title": "Scegli un processo",
+    "step1Body": "Individuiamo le attività, gli strumenti e i passaggi che un agente potrebbe gestire.",
+    "step2Title": "Stabilisci le regole",
+    "step2Body": "Decidiamo a cosa può accedere l’agente, dove opera e chi approva il suo lavoro.",
+    "step3Title": "Definisci il progetto pilota",
+    "step3Body": "Concordiamo il perimetro, chi ne risponde e come valutare il risultato.",
+    "faqTitle": "Prima dell’incontro",
+    "faq1": "Devo prima collegare i miei strumenti?",
+    "answer1": "No. Basta una breve descrizione o un esempio senza dati riservati.",
+    "faq2": "Chi dovrebbe partecipare?",
+    "answer2": "Invita chi conosce bene il processo. Se accessi o configurazione sono centrali, coinvolgi anche chi si occupa dell’IT.",
+    "faq3": "Possiamo parlare di installazione o prezzi?",
+    "answer3": "Sì. Dicci cosa conta per il tuo team e ne parleremo durante l’incontro.",
+    "contact": "Ti serve aiuto per altro?",
+    "contactLink": "Contatta Kortix"
   },
   "demoBooking": {
     "meetingTitle": "Demo di Kortix",
@@ -30817,6 +30848,8 @@
       "workingCount": "{count} in corso",
       "waitingCount": "{count} in attesa",
       "viewWork": "Vedi lavoro",
+      "startedWork": "Avviato <b>{title}</b>",
+      "workNoMessages": "Ancora niente qui.",
       "modelSaveFailed": "Impossibile cambiare il modello.",
       "threadLimit": "{name} sta già lavorando a 25 attività. Riprova quando una finisce.",
       "driveFilesOnly": "Questo file non si può inviare qui. Invia un file dal tuo dispositivo, dalla tua cartella o dalla cartella dell'Agente.",
@@ -31913,7 +31946,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Memoria della chat",
+    "memoryTitle": "Finestra di contesto",
     "memoryDescription": "Quanto di questa chat l’agente riesce a tenere a mente in una volta.",
     "showEarlierMessages": "Mostra messaggi precedenti",
     "reloadAgentSettings": "Ricarica impostazioni dell’agente",

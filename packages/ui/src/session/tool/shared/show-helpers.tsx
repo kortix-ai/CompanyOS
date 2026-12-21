@@ -66,7 +66,10 @@ import { useCallback } from 'react';
 
 export { ShowCarousel, ShowContentRenderer, showDomain };
 
-/** A `show` item that points at an HTML file the static file server can serve. */
+/**
+ * A `show` item that points at an HTML file the static file server can serve.
+ * @deprecated The web `show` tool no longer uses it: it serves HTML from the sandbox's static server, which wakes a stopped computer. Kept for published consumers.
+ */
 export function isShowHtmlFile(type: string, path: string): boolean {
   return !!path && getFileCategory(path) === 'html' && (type === 'file' || type === 'html');
 }
@@ -166,6 +169,10 @@ export function showFileTypeIcon(
   return showTypeIcon(type, className);
 }
 
+/**
+ * Opens a `show` item in a tab; an HTML file opens on the static server.
+ * @deprecated The web `show` tool no longer uses it: it serves HTML from the sandbox's static server, which wakes a stopped computer. Kept for published consumers.
+ */
 export function useShowOpenInTab(props: {
   type: string;
   url: string;
@@ -242,6 +249,10 @@ export function useShowOpenInTab(props: {
   ]);
 }
 
+/**
+ * The static-server URL of a file.
+ * @deprecated The web `show` tool no longer uses it: it serves HTML from the sandbox's static server, which wakes a stopped computer. Kept for published consumers.
+ */
 export function buildHtmlStaticUrl(filePath: string): string {
   return buildStaticFileLocalUrl(filePath);
 }

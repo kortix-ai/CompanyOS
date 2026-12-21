@@ -28,11 +28,12 @@ import { MarkdownWithFrontmatter } from '../../markdown/markdown-frontmatter';
 import { ImageRenderer } from '../renderers/image-renderer';
 import { MermaidDiagram } from '../renderers/mermaid/mermaid-diagram';
 import { isMermaidFile } from '../renderers/mermaid/mermaid-utils';
-import { HtmlPreview } from './html-preview';
+import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
 import { SaveAsPdfButton } from './save-as-pdf-button';
 import { getFileCategory, getLanguageFromExt } from './preview-policy';
 import { getFileIcon } from '../project/components/file-icon';
 import { useIsMobile } from '../../internal/hooks';
+import { useSessionIds } from '../../providers/session-ids';
 import { cn } from '../../lib/utils';
 import { CodeSimpleIcon as Code2, EyeIcon as Eye } from '@phosphor-icons/react';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -97,6 +98,7 @@ export function FileViewer({
   refresh,
   reloadKey,
   className,
+  bytesOnly = false,
   docMarkdown = false,
 }: {
   content: string;
@@ -115,6 +117,13 @@ export function FileViewer({
   /** Reloads the HTML preview in place when it changes. See `HtmlPreview`. */
   reloadKey?: string | number;
   className?: string;
+  /**
+   * No session runtime serves the file (the open session's Workspace Volume
+   * while its computer does not run): an HTML page renders from `content`, with
+   * its relative assets read from that volume, never from the computer's
+   * preview server.
+   */
+  bytesOnly?: boolean;
   /** A Markdown file reads as a doc (`MarkdownDoc`), read-only here: the artifact editors' flag. */
   docMarkdown?: boolean;
 }) {
@@ -224,6 +233,7 @@ export function FileViewer({
           docMarkdown={docMarkdown}
           view={view}
           reloadKey={reloadKey}
+          bytesOnly={bytesOnly}
           onShowSource={() => setView('source')}
         />
       </div>
@@ -269,6 +279,7 @@ function FileBody({
   docMarkdown,
   view,
   reloadKey,
+  bytesOnly,
   onShowSource,
 }: {
   content: string;
@@ -281,9 +292,11 @@ function FileBody({
   docMarkdown: boolean;
   view: View;
   reloadKey?: string | number;
+  bytesOnly: boolean;
   onShowSource: () => void;
 }) {
   const svgUrl = useSvgObjectUrl(content, svg && view === 'preview');
+  const { projectId, sessionId } = useSessionIds();
 
   // The rendered page IS the document: it owns the pane edge to edge, and its
   // own <body> sets whatever margin it wants. Padding it would frame someone
@@ -296,6 +309,10 @@ function FileBody({
   // `HtmlPreview` owns the whole exchange, and is the same component the files
   // viewer uses — one answer to "what does an HTML file look like".
   if (html && path && view === 'preview') {
+    if (bytesOnly) {
+      const assets = projectId && sessionId ? { owner: { projectId, sessionId }, path } : undefined;
+      return <HtmlDocumentFrame key={`html-document-${path}-${reloadKey ?? ''}`} html={content} fileName={fileName} assets={assets} />;
+    }
     return <HtmlPreview path={path} fileName={fileName} reloadKey={reloadKey} />;
   }
 

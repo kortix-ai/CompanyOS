@@ -17,9 +17,8 @@ import { useWorkingSessionCopy } from './working-session-copy';
 const subscribeToHydration = () => () => {};
 
 /** Email is kept in memory only. Only the completed intake reaches Sales. */
-export function WorkingSessionEntry({ source }: { source: 'landing-hero' | 'working-session' }) {
+export function WorkingSessionEntry({ source }: { source: 'landing-hero' }) {
   const t = useWorkingSessionCopy();
-  const isBookingPage = source === 'working-session';
   const id = useId();
   const emailInput = useRef<HTMLInputElement>(null);
   const hydrated = useSyncExternalStore(
@@ -51,16 +50,15 @@ export function WorkingSessionEntry({ source }: { source: 'landing-hero' | 'work
         }}
       >
         <Field className="min-w-0 gap-2" data-invalid={error || undefined}>
-          <FieldLabel htmlFor={id} className={isBookingPage ? 'text-black' : undefined}>
+          <FieldLabel htmlFor={id}>
             {t('email')}
           </FieldLabel>
-          <div className={isBookingPage ? 'grid gap-3' : 'flex flex-wrap gap-2.5'}>
+          <div className="flex flex-wrap gap-2.5">
             <Input
               id={id}
               ref={emailInput}
               type="email"
               autoComplete="email"
-              placeholder={isBookingPage ? 'you@company.com' : 'you@example.com'}
               maxLength={254}
               required
               value={email}
@@ -68,15 +66,15 @@ export function WorkingSessionEntry({ source }: { source: 'landing-hero' | 'work
                 setEmail(event.currentTarget.value);
                 setError(false);
               }}
-              className={isBookingPage ? 'h-12 w-full md:text-base' : 'h-10 w-full sm:w-56'}
+              className="h-10 w-full sm:w-56"
               aria-invalid={error || undefined}
               aria-describedby={error ? `${id}-error` : undefined}
             />
             <MarketingButton
               type="submit"
               disabled={!hydrated}
-              size={isBookingPage ? 'lg' : 'md'}
-              className={isBookingPage ? 'w-full' : 'w-full sm:w-auto'}
+              size="md"
+              className="w-full sm:w-auto"
             >
               {t('cta')}
               <ArrowRightIcon aria-hidden />
@@ -86,7 +84,7 @@ export function WorkingSessionEntry({ source }: { source: 'landing-hero' | 'work
             <p
               id={`${id}-error`}
               role="alert"
-              className={isBookingPage ? 'text-sm font-medium' : 'text-destructive text-xs'}
+              className="text-destructive text-xs"
             >
               {t('errorEmail')}
             </p>

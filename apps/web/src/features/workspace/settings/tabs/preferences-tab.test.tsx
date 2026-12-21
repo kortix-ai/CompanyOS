@@ -92,6 +92,18 @@ describe('PreferencesTabView', () => {
     expect(switchTag(off)).toContain('aria-checked="false"');
   });
 
+  test('under Appearance the ring switch names the context window and shows its state', () => {
+    const switchTag = (out: string) => out.match(/<button[^>]*id="preferences-context-ring"[^>]*>/)?.[0] ?? '';
+    const ring = (enabled: boolean) =>
+      renderToStaticMarkup(
+        <PreferencesTabView copy={englishCopy} embedded contextRing={{ enabled, onChange: () => {} }} />,
+      );
+    expect(switchTag(ring(true))).toContain('aria-label="Show context window usage"');
+    expect(switchTag(ring(true))).toContain('aria-checked="true"');
+    expect(switchTag(ring(false))).toContain('aria-checked="false"');
+    expect(ring(true)).not.toContain('chat memory');
+  });
+
   test('offers both modifier keys and every shortcut', () => {
     const out = html();
     expect(out).toContain('>Cmd<');

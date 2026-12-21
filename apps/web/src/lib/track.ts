@@ -113,6 +113,13 @@ export const PERFORMANCE_EVENTS = [
    * `fetches`: React Query fetches it took.
    */
   'screen_ready',
+  /**
+   * A screen never showed its data: requests still in flight a minute after it opened, or
+   * when it was left after 10 s. Kept out of `screen_ready`, whose charts hold shown screens
+   * only. Its fields, plus `in_flight` (requests still running) and `token_wait_ms` (how
+   * long the auth token read the requests wait on had been pending).
+   */
+  'screen_stalled',
 ] as const;
 
 /**

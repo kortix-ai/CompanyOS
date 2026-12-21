@@ -13,7 +13,7 @@
  * connect loop's own timeout), the failure is a card with the composer's
  * surface, the detail, Restart, and a way back to project home, centred in the
  * page, with no composer (Jay, 2026-10-02: nothing can be sent). Web parity with the dashboard's "Session runtime is not ready"
- * screen (apps/web/.../sessions/[sessionId]/page.tsx InlineSessionError).
+ * screen (apps/web/.../sessions/(detail)/[sessionId]/project-session-view.tsx InlineSessionError).
  *
  * With a SAVED COPY (`thread`: the copy this device kept, then the server's;
  * `hooks/useSavedCopy.ts`) the view is the thread itself: its turns,

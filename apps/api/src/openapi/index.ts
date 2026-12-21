@@ -13,7 +13,7 @@ import type { Env } from 'hono';
 import { Scalar } from '@scalar/hono-api-reference';
 import { PUBLIC_OPERATIONS } from '../shared/openapi-public-operations';
 import { computeEtag, etagMatches } from '../shared/http-cache';
-import { COMPRESSION_MIN_BYTES, negotiateEncoding } from '../middleware/compress';
+import { COMPRESSION_MIN_BYTES, negotiateEncoding } from '../shared/response-encoding';
 
 /** Permissive error envelope — matches the platform's `{error,message,status}` 404 shape. */
 export const ErrorSchema = ErrorEnvelopeSchema.openapi('Error');

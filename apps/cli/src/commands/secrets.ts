@@ -89,7 +89,7 @@ Subcommands:
                                     App-only: not injected into this sandbox.
                                     App code controls its runtime secrets; do
                                     not deploy code that prints or exposes them.
-  request NAME [NAME …]             Mint a link (valid 7 days) for a human to
+  request NAME [NAME …]             Mint a link for a human to
                                     ENTER value(s) you do NOT have. Surface
                                     the URL (web: fill-in modal, Slack:
                                     tappable link). Reuse a live
@@ -101,7 +101,9 @@ Subcommands:
                                     workspace and credential. Never mints.
                                     Links minted elsewhere are not available.
                                     --scope runtime|connector|provider
-                                    --expires <min>
+                                    --expires <min> (at most 30 days).
+                                    Default: 30 days for runtime/connector;
+                                    7 days for provider or --login.
                                     runtime by default: the agent receives
                                     it as an env var. Pass connector for a
                                     key only a connector spends (server-side

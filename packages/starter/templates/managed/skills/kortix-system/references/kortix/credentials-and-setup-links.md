@@ -49,7 +49,10 @@ kortix secrets request DEEPSEEK_API_KEY --scope provider                    # a 
   A provider key on a `runtime` or `connector` link is a workspace secret the
   gateway never reads: the mint answer's `notice` says so.
 - One link asks for several keys. Ask for everything in one message.
-- A link lasts 7 days (`--expires <minutes>`, at most 30 days) and sets only its names.
+- New workspace-secret links (`runtime` or `connector`) last 30 days by default.
+  Website-login (`--login`) and provider-key links keep their 7-day default.
+  `--expires <minutes>` overrides the lifetime, at most 30 days. Existing links
+  keep their sealed expiry; an expired link must be reissued. A link sets only its names.
 - Every call makes a new link. A looping task (trigger, retry) records the
   link and its `expires_at` and mints again only when the secret is unset and
   the link expired. `kortix secrets request <names> --show` prints it.

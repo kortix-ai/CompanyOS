@@ -50,6 +50,7 @@ import { readLastTurnAnswer } from '../session-last-answer';
 import type { SessionInvocationSource } from '../../session-lifecycle/types';
 import { storedSandboxTurns } from '../../session-turn-ledger';
 import { genuiPostProblem } from './post-genui';
+import { finishAgentChatRun } from './runs';
 import { botKindOf } from './task-events';
 import { AgentBotError, botForbidden, botInvalid, botNotFound, type BotActor, loggedError } from './types';
 
@@ -700,14 +701,16 @@ export async function postStoppedNotice(chatId: string, root: string, sessionId:
  * A computer stop (`POST …/stop`) ends the box with its turn, and the box is
  * often gone before its end frame arrives: for each turn a thread's worker was
  * running, its thread says it stopped. A frame that still arrives writes the
- * same row. What the turn had written stays in its session. Never throws.
+ * same row. Settle the worker even with no captured turn: otherwise the chat
+ * keeps showing Working until the stale-run sweep. What the turn had written
+ * stays in its session. Call only after a confirmed stop. Never throws.
  */
 export async function noteStoppedTurns(sessionId: string, metadata: Record<string, unknown> | null | undefined): Promise<void> {
-  const turns = storedSandboxTurns(metadata).filter((turn) => turn.messageId);
-  if (turns.length === 0) return;
   try {
     const chat = await agentChatOfSession(sessionId);
     if (!chat?.flagOn || chat.trigger !== 'thread' || !chat.threadRootId) return;
+    await finishAgentChatRun(sessionId, 'done');
+    const turns = storedSandboxTurns(metadata).filter((turn) => turn.messageId);
     for (const turn of turns) await postStoppedNotice(chat.chatId, chat.threadRootId, sessionId, turn.messageId!);
   } catch (error) {
     warn('stop not noted', sessionId)(error);

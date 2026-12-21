@@ -516,6 +516,8 @@ describe('the worker answers in its thread', () => {
   });
 
   test('settleThreadWorkerTurn: a queued prompt runs next → nothing; else the run is done or failed; a settled run is not settled again', async () => {
+    // The preceding confirmed stop settled this run. A new prompt reopens it before this turn starts.
+    await db.update(agentChatRuns).set({ status: 'running', finishedAt: null }).where(eq(agentChatRuns.sessionId, workerA));
     expect(await settleThreadWorkerTurn(workerA, { promoted: true, failed: false, reply: 'x' })).toBeNull();
     expect((await workerOf(rootA)).status).toBe('running');
     // A reply's continue command still queued (or being delivered): its turn runs next, the run stays working.

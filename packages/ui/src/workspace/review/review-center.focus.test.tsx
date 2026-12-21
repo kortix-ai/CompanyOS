@@ -264,6 +264,33 @@ test('the active Review sidebar owns the only list, search, filter and merge con
   }
 });
 
+test('the Review sidebar leads with a decision and folds the low-risk batch under Merge all', async () => {
+  const pagePanel = document.createElement('div');
+  const pageTools = document.createElement('div');
+  document.body.append(pagePanel, pageTools);
+  const risky = { ...changeItem('cr:risky', 152, 'Rotate the billing keys'), risk: 'high' as const };
+  const { root } = await mount('', { deckEnabled: false, defaultView: 'list' }, { onMergeLowRisk: async () => {} }, { pagePanel, pageTools }, [risky]);
+  const rows = () => [...pagePanel.querySelectorAll('[data-row-open]')].map((row) => row.textContent ?? '');
+  const toggle = () => pagePanel.querySelector<HTMLButtonElement>('[data-testid="review-low-risk-toggle"]')!;
+  try {
+    // The decision leads; the two low-risk changes wait behind one row.
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(toggle().textContent).toContain('2');
+    expect(rows().length).toBe(1);
+    expect(rows()[0]).toContain('Rotate the billing keys');
+    expect(pagePanel.querySelector('[data-testid="review-merge-all"]')).toBeTruthy();
+    await act(async () => toggle().click());
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    expect(rows().length).toBe(3);
+    await act(async () => toggle().click());
+    expect(rows().length).toBe(1);
+  } finally {
+    act(() => root.unmount());
+    pagePanel.remove();
+    pageTools.remove();
+  }
+});
+
 test('a search reads later pages and prevents a partial filtered merge', async () => {
   let reads = 0;
   const { host, root } = await mount('', undefined, {

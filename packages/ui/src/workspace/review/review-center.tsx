@@ -300,6 +300,7 @@ const ItemRow = memo(function ItemRow({
   selectionSelecting,
   selectionDisabled,
   onToggleSelect,
+  rail,
 }: {
   item: ReviewItem;
   idx: number;
@@ -330,6 +331,8 @@ const ItemRow = memo(function ItemRow({
   selectionSelecting: boolean;
   selectionDisabled: boolean;
   onToggleSelect: (id: string, range: boolean) => void;
+  /** The rail's narrow list: one mark per fact, the reason line in place of "Version 1". */
+  rail?: boolean;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tBulk = useTranslations('hardcodedUi.reviewBulk');
@@ -433,7 +436,7 @@ const ItemRow = memo(function ItemRow({
               <WarningIcon aria-hidden className="text-kortix-orange size-3.5 shrink-0" />
               <span className="truncate">{tReview('canOnlyBeDenied')}</span>
             </span>
-          ) : item.kind === 'output' && item.detail.work ? (
+          ) : item.kind === 'output' && item.detail.work && !(rail && !outcome && item.detail.work.revision <= 1 && where) ? (
             <span className="truncate">
               {outcome && outcome.agent_name
                 ? tWork(outcome.kind === 'approve' ? 'approvedBy' : 'rejectedBy', { agent: outcome.agent_name })
@@ -473,7 +476,8 @@ const ItemRow = memo(function ItemRow({
     <span className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
       {/* A native span carries the label and Hint's ref: the weighted glyph
           wrappers (review-meta.ts) forward only `className`. */}
-      {item.kind === 'change' ? null : (
+      {/* In the rail, Needs you holds only pending items: the status mark says nothing. */}
+      {item.kind === 'change' || (rail && pending) ? null : (
         <Hint label={statusLabel}>
           <span role="img" aria-label={statusLabel} className="flex shrink-0">
             <glyph.icon className={cn('size-4 shrink-0', glyph.className)} />
@@ -482,7 +486,7 @@ const ItemRow = memo(function ItemRow({
       )}
       <span className="text-muted-foreground flex min-w-8 shrink-0 items-center justify-end gap-1 text-xs tabular-nums">
         {/* A change says high risk once, with its leading red square. */}
-        {highRisk && item.kind !== 'change' ? (
+        {highRisk && item.kind !== 'change' && !(rail && item.kind !== 'approval') ? (
           <Hint label={tBulk('riskHigh')}>
             <WarningIcon
               weight="fill"
@@ -501,7 +505,8 @@ const ItemRow = memo(function ItemRow({
   // With one line of title, it centres on the outputs-and-time column.
   const rowClass = cn(
     'relative flex rounded-lg px-2.5 py-1.5',
-    item.kind === 'change' ? 'items-center gap-1.5' : 'items-start gap-3',
+    // The rail lines every title up on one edge, changes and outputs alike.
+    item.kind === 'change' ? 'items-center gap-1.5' : cn('items-start', rail ? 'gap-1.5' : 'gap-3'),
   );
 
   // Select mode: the whole row is the option (trigger-list.tsx), with no
@@ -916,6 +921,11 @@ export function ReviewCenter({
   const panel = focus ? sidebar?.pagePanel : null;
   const railActive = !!panel && !!(sidebar?.open || sidebar?.peek);
   const [order, setOrder] = useState<ReviewOrder>('default');
+  // Rail list: the low-risk batch folds under its Merge all bar, closed by
+  // default, so the work that needs a decision leads the list.
+  const [lowRiskOpen, setLowRiskOpenState] = useState(false);
+  // The open (or focused) low-risk item already seen: folding over it stays folded.
+  const [lowRiskOpenedBy, setLowRiskOpenedBy] = useState<string | null>(null);
   const [dates, setDates] = useState(ALL_DATES);
   const cards = !focus && deckEnabled && view === 'cards' && segment === 'needs_you';
   // The Review page as cards: Needs you shows the swipe deck where the open
@@ -1020,12 +1030,35 @@ export function ReviewCenter({
     if (!easyApplyOn) return matchingItems;
     const easy = matchingItems.filter((i) => isEasyApply(i) && verdictAllowed(i, 'approve'));
     const ids = new Set(easy.map((i) => i.id));
-    return [...easy, ...matchingItems.filter((i) => !ids.has(i.id))];
-  }, [matchingItems, easyApplyOn, verdictAllowed, order]);
+    const rest = matchingItems.filter((i) => !ids.has(i.id));
+    // A folded batch goes last: the first item opened, and ↓, reach a decision first.
+    return panel && !lowRiskOpen ? [...rest, ...easy] : [...easy, ...rest];
+  }, [matchingItems, easyApplyOn, verdictAllowed, order, panel, lowRiskOpen]);
   const easyApply = useMemo(
     () => (easyApplyOn ? visible.filter((i) => isEasyApply(i) && verdictAllowed(i, 'approve')) : []),
     [visible, easyApplyOn, verdictAllowed],
   );
+  const easyIds = useMemo(() => new Set(easyApply.map((i) => i.id)), [easyApply]);
+  // The folded batch hides its rows only while it holds nothing open.
+  const lowRiskFolded = !!panel && order === 'default' && !lowRiskOpen && easyApply.length > 0;
+  const cursorId = kbNav ? visible[focusedIdx]?.id : undefined;
+  // Opening or folding reorders the rail list; the keyboard cursor keeps its item.
+  const setLowRiskOpen = (open: boolean) => {
+    if (open === lowRiskOpen) return;
+    const restCount = visible.length - easyApply.length;
+    const easyNow = !open; // folded: [rest, easy]; open: [easy, rest]
+    setFocusedIdx((idx) => {
+      if (easyNow) return idx >= restCount ? idx - restCount : idx + easyApply.length;
+      return idx < easyApply.length ? idx + restCount : idx - easyApply.length;
+    });
+    setLowRiskOpenState(open);
+  };
+  const lowRiskTarget = [idParam, cursorId].find((id): id is string => !!id && easyIds.has(id)) ?? null;
+  // Only a newly opened (or newly focused) low-risk item unfolds the batch.
+  if (lowRiskTarget !== lowRiskOpenedBy) {
+    setLowRiskOpenedBy(lowRiskTarget);
+    if (lowRiskFolded && lowRiskTarget) setLowRiskOpen(true);
+  }
   const allPages = !filtersActive && listLowRiskReady;
   const lowRiskCount = allPages ? Math.max(easyApply.length, lowRiskReadyTotal ?? 0) : easyApply.length;
   const paneRef = useRef<PaneHandle | null>(null);
@@ -1881,10 +1914,27 @@ export function ReviewCenter({
         </>
       ) : (
         <>
-          <span className={cn('text-sm font-medium', focus && !railActive && 'hidden @3xl/inbox:inline')}>
-            {tRisk('sectionTitle')}
-          </span>
-          <CountBadge count={lowRiskCount} className={focus && !railActive ? 'hidden @lg/inbox:inline-flex' : undefined} />
+          {panel ? (
+            // Same row as the Questions group below it: caret, name, count.
+            <button
+              type="button"
+              aria-expanded={lowRiskOpen}
+              data-testid="review-low-risk-toggle"
+              onClick={() => setLowRiskOpen(!lowRiskOpen)}
+              className="text-muted-foreground hover:bg-accent hover:text-foreground group -ml-2 flex h-8 min-w-0 items-center gap-2 rounded-md px-2.5 text-sm font-medium select-none"
+            >
+              <CaretRightIcon className="size-3.5 shrink-0 group-aria-expanded:rotate-90" />
+              {tRisk('sectionTitle')}
+              <CountBadge count={lowRiskCount} />
+            </button>
+          ) : (
+            <>
+              <span className={cn('text-sm font-medium', focus && !railActive && 'hidden @3xl/inbox:inline')}>
+                {tRisk('sectionTitle')}
+              </span>
+              <CountBadge count={lowRiskCount} className={focus && !railActive ? 'hidden @lg/inbox:inline-flex' : undefined} />
+            </>
+          )}
           <Button
             size="xs"
             variant="secondary"
@@ -1978,6 +2028,7 @@ export function ReviewCenter({
         selectionSelecting={!!selectMode}
         selectionDisabled={!isSelectable}
         onToggleSelect={handleRowToggleSelect}
+        rail={!!panel}
       />
     );
   };
@@ -2248,7 +2299,11 @@ export function ReviewCenter({
         >
           {visible
             .slice(focus ? 0 : easyApply.length)
-            .map((item, idx) => renderRow(item, focus ? idx : idx + easyApply.length, false))}
+            .map((item, idx) =>
+              lowRiskFolded && easyIds.has(item.id)
+                ? null
+                : renderRow(item, focus ? idx : idx + easyApply.length, false),
+            )}
         </ul>
       </div>
     );

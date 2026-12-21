@@ -63,7 +63,7 @@ export function canonicalizeGrantActions(grant: AgentGrant | null): AgentGrant |
  * tiers `loadProjectForUser` asks for, and `none` (an operation with no IAM
  * check: the caller's own profile, a public read).
  */
-const LIST_EXEMPT_ACTIONS: ReadonlySet<string> = new Set(['project.read', 'project.write', 'none']);
+export const LIST_EXEMPT_ACTIONS: ReadonlySet<string> = new Set(['project.read', 'project.write', 'none']);
 
 /**
  * An agent's `kortix_permissions` list read as rules: does it allow `action`?

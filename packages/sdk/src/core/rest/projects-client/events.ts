@@ -15,8 +15,10 @@
  */
 
 import { abortableDelay } from '../../http/abort';
-import { backendApi } from '../../http/api-client';
+import { ApiError, backendApi } from '../../http/api-client';
+import { platformConfig } from '../../http/config';
 import { querySuffix } from '../../http/url';
+import { platformEventTransport } from '../../stream/platform-event-transport';
 import { unwrap } from './shared';
 
 /** One recorded event. */
@@ -273,24 +275,73 @@ export async function listWorkspaceEventTypes(
 
 /**
  * Follow the log: yields each new event in order, from `after` (default: the
- * current head), until `signal` aborts. Polls every `intervalMs` (default 2 s)
- * while the log is quiet; a page of 200 is read back to back.
+ * current head), until `signal` aborts. Uses the authorized event stream, so
+ * hidden pages never stall the reader or expose their scan cursors. Reconnects
+ * from the last delivered event after `intervalMs` (default 2 s). A server
+ * without the stream endpoint fails visibly rather than silently losing progress.
  */
 export async function* tailWorkspaceEvents(
   projectId: string,
   options: Omit<WorkspaceEventQuery, 'before' | 'limit'> & { intervalMs?: number; signal?: AbortSignal } = {},
 ): AsyncGenerator<WorkspaceEvent> {
   const { intervalMs = 2_000, signal, ...query } = options;
-  let cursor = query.after ?? (await listWorkspaceEvents(projectId, { ...query, after: null, limit: 1 })).head_cursor;
-  while (!signal?.aborted) {
-    const page = await listWorkspaceEvents(projectId, { ...query, after: cursor, limit: 200 });
-    for (const event of page.events) {
+  if (signal?.aborted) return;
+  // Anchor once, even if the first connection drops before delivering a row.
+  let cursor = query.after;
+  if (cursor == null) {
+    try {
+      cursor = unwrap(await backendApi.get<WorkspaceEventPage>(
+        `${eventsPath(projectId)}${eventQuery({ ...query, after: null, limit: 1 })}`, { signal },
+      ), 'Events request failed').head_cursor;
+    } catch (error) {
       if (signal?.aborted) return;
-      cursor = event.cursor;
-      yield event;
+      throw error;
+    }
+  }
+  while (!signal?.aborted) {
+    const url = new URL(
+      `${platformConfig().backendUrl.replace(/\/$/, '')}${eventsPath(projectId)}/stream${eventQuery({ ...query, after: cursor })}`,
+      globalThis.location?.href,
+    );
+    const connection = new AbortController();
+    const abort = () => connection.abort();
+    // The server sends a heartbeat every 15 s. A half-open socket must not stall a tail forever.
+    let watchdog = setTimeout(abort, 60_000);
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) connection.abort();
+    try {
+      for await (const message of platformEventTransport({
+        url: url.href, headers: new Headers({ Accept: 'text/event-stream' }), signal: connection.signal,
+      })) {
+        if (connection.signal.aborted) break;
+        clearTimeout(watchdog);
+        watchdog = setTimeout(abort, 60_000);
+        if (message.data === undefined) continue;
+        const event: WorkspaceEvent = JSON.parse(message.data);
+        if (!event || typeof event.cursor !== 'string' || typeof event.id !== 'string') throw new SyntaxError('Invalid workspace event frame');
+        cursor = event.cursor;
+        yield event;
+      }
+    } catch (error) {
+      if (signal?.aborted) return;
+      // Refusals (including an old server's 404 and the stream cap's 429) are
+      // actionable errors, not an infinite reconnect against the same denial.
+      if (error instanceof SyntaxError || (error instanceof ApiError && error.status === undefined)) {
+        platformConfig().onError?.(error, { operation: 'events.tail', projectId });
+        throw error;
+      }
+      if (error instanceof Error && 'status' in error && typeof error.status === 'number' && error.status < 500) {
+        const refusal = new ApiError(error.message, { status: error.status });
+        platformConfig().onError?.(refusal, { operation: 'events.tail', projectId });
+        throw refusal;
+      }
+      // EOF and transport failures reconnect at the last delivered event.
+    } finally {
+      clearTimeout(watchdog);
+      connection.abort();
+      signal?.removeEventListener('abort', abort);
     }
     if (signal?.aborted) return;
-    if (page.events.length === 200) continue;
     try {
       await abortableDelay(intervalMs, signal);
     } catch (error) {

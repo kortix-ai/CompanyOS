@@ -260,6 +260,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'project_trigger_session_access_grants',
     'project_user_marks',
     'project_user_provider_connections',
+    // GitHub sync of a workspace (2026-12-19): the link carries project_id only; its files and conflicts carry link_id.
+    'repo_sync_links',
     'room_members',
     'session_peer_messages',
     'session_tasks',

@@ -9,7 +9,7 @@ import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { track } from '@/lib/track';
 
 import { EMAIL_RE } from './demo-booking';
-import { DemoQualifierModal } from './demo-qualifier-modal';
+import { DemoQualifierModal } from './lazy-demo-qualifier-modal';
 import { useWorkingSessionCopy } from './working-session-copy';
 
 // A server-rendered form has no submit handler until hydration. Do not let

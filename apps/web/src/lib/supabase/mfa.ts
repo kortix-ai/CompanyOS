@@ -1,5 +1,9 @@
-import { verifyMfaCode } from '@/lib/auth/session-api';
-import { createClient } from './client';
+import { AuthRouteError, verifyMfaCode } from '@/lib/auth/session-api';
+
+async function mfaClient() {
+  const { createClient } = await import('./client');
+  return createClient();
+}
 
 export interface FactorInfo {
   id: string;
@@ -128,6 +132,15 @@ function toErrorMessage(error: unknown): string {
   return String(error);
 }
 
+/**
+ * A failed code verify, rethrown with the route's status: the QueryClient never
+ * sends a 4xx again (`lib/query-retry.ts`), and a refused code is final.
+ */
+function verifyFailure(prefix: string, error: unknown): Error {
+  const message = `${prefix}: ${toErrorMessage(error)}`;
+  return error instanceof AuthRouteError ? new AuthRouteError(message, error.status, error.code) : new Error(message);
+}
+
 // Cutoff date for new user phone verification requirement
 // Users created after this date will be required to have phone verification
 // Users created before this date are grandfathered in and not required to verify
@@ -145,7 +158,7 @@ function isPhoneVerificationMandatory(): boolean {
  * labels differ.
  */
 async function challenge(factorId: string): Promise<ChallengeResponse> {
-  const supabase = createClient();
+  const supabase = await mfaClient();
 
   const response = await supabase.auth.mfa.challenge({
     factorId: factorId,
@@ -206,7 +219,7 @@ export const supabaseMFAService = {
    * Enroll phone number for SMS-based 2FA
    */
   async enrollPhoneNumber(data: PhoneVerificationEnroll): Promise<EnrollFactorResponse> {
-    const supabase = createClient();
+    const supabase = await mfaClient();
 
     try {
       const response = await supabase.auth.mfa.enroll({
@@ -240,7 +253,7 @@ export const supabaseMFAService = {
    * Enroll a new TOTP factor: the one place a TOTP factor is created.
    */
   async enrollTotp(): Promise<EnrollingFactor> {
-    const supabase = createClient();
+    const supabase = await mfaClient();
 
     // An unverified factor is an enrollment someone walked away from (a
     // closed tab, a reload). It can never sign anyone in, and it holds the
@@ -290,7 +303,7 @@ export const supabaseMFAService = {
       };
     } catch (error: unknown) {
       console.error('❌ Verify challenge failed:', error);
-      throw new Error(`Failed to verify SMS code: ${toErrorMessage(error)}`);
+      throw verifyFailure('Failed to verify SMS code', error);
     }
   },
 
@@ -310,7 +323,7 @@ export const supabaseMFAService = {
       };
     } catch (error: unknown) {
       console.error('❌ Verify code failed:', error);
-      throw new Error(`Failed to verify the code: ${toErrorMessage(error)}`);
+      throw verifyFailure('Failed to verify the code', error);
     }
   },
 
@@ -330,7 +343,7 @@ export const supabaseMFAService = {
    * List all enrolled MFA factors
    */
   async listFactors(): Promise<ListFactorsResponse> {
-    const supabase = createClient();
+    const supabase = await mfaClient();
 
     try {
       const {
@@ -365,7 +378,7 @@ export const supabaseMFAService = {
    * Remove phone verification from account
    */
   async unenrollFactor(factorId: string): Promise<PhoneVerificationResponse> {
-    const supabase = createClient();
+    const supabase = await mfaClient();
 
     try {
       const response = await supabase.auth.mfa.unenroll({
@@ -389,7 +402,7 @@ export const supabaseMFAService = {
    * Get Authenticator Assurance Level
    */
   async getAAL(): Promise<AALResponse> {
-    const supabase = createClient();
+    const supabase = await mfaClient();
 
     // If no active Supabase session (e.g. pre-login), return safe defaults.
     const {

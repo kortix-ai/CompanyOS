@@ -299,6 +299,25 @@ withDb('box disk billing on PostgreSQL', () => {
     expect(await ledger(bare)).toEqual([]);
   });
 
+  test("a box whose account and workspace were deleted is Kortix's own cost, not a failed charge", async () => {
+    const gone = `sbx_gone_${crypto.randomUUID()}`;
+    // session_sandboxes has no foreign keys: the row keeps the deleted owner's ids.
+    await db.insert(sessionSandboxes).values({
+      sandboxId: crypto.randomUUID(),
+      sessionId: crypto.randomUUID(),
+      accountId: crypto.randomUUID(),
+      projectId: crypto.randomUUID(),
+      provider: 'platinum',
+      externalId: gone,
+      status: 'stopped',
+    });
+    listed.stopped = [box(gone, 'stopped', '2026-10-31T00:00:00.000Z')];
+    now = at('2026-11-01T01:00:00.000Z');
+    const result = await syncBoxDiskCharges(deps);
+    expect(result).toMatchObject({ failed: 0, unattributed: 1, charged: 0 });
+    expect((await rows(gone))[0]).toMatchObject({ day: '2026-10-31', accountId: null, reason: 'owner_gone' });
+  });
+
   test('archived boxes are listed every 6 hours and on the first tick of a day', async () => {
     now = at('2026-10-31T07:00:00.000Z');
     await syncBoxDiskCharges(deps);

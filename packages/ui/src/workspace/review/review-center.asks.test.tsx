@@ -51,7 +51,7 @@ const ask: SessionAsk = {
   expires_at: null,
 };
 
-test('an open question sits in the Questions tab, not in Needs you, and opening it puts its link in the URL', async () => {
+test('Needs you and the Questions filter open the same session question', async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -71,20 +71,14 @@ test('an open question sits in the Questions tab, not in Needs you, and opening 
         </IntlTestProvider>,
       ),
     );
-    // Needs you holds review items only.
-    expect(host.querySelectorAll('[data-testid="review-ask-row"]').length).toBe(0);
-    const tab = [...host.querySelectorAll('[role="tab"]')].find((el) => el.textContent?.startsWith('Questions'));
-    expect(tab?.textContent).toContain('1');
-    await act(async () => {
-      tab!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
-      (tab as HTMLButtonElement).click();
-    });
+    const inboxRow = host.querySelector<HTMLButtonElement>('[data-testid="review-ask-row"]');
+    expect(inboxRow?.textContent).toContain(ask.title);
+    await act(async () => inboxRow!.click());
+    expect(opened).toEqual([`/?${new URLSearchParams({ id: ask.id })}`]);
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Questions');
     const rows = host.querySelectorAll('[data-testid="review-ask-row"]');
     expect(rows.length).toBe(1);
     expect(rows[0]?.textContent).toContain(ask.title);
-    await act(async () => (rows[0] as HTMLButtonElement).click());
-    // The ask's Review link: the URL names it, so it can be copied and shared.
-    expect(opened).toEqual([`/?${new URLSearchParams({ id: ask.id })}`]);
   } finally {
     act(() => root.unmount());
     host.remove();

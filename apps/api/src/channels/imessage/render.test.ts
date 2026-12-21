@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { imessagePlainText, splitForImessage } from './render';
 
-const URL = 'https://app.example.test/workspaces/w/bot/b';
+const URL = 'https://app.example.test/workspaces/w/agent/b';
 
 describe('imessagePlainText', () => {
   test('bold, headings, links and fences are stripped', () => {

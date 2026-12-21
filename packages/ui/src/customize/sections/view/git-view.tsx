@@ -63,7 +63,7 @@ import {
   platformConfig,
   stripTrailingSlashes,
 } from '@kortix/sdk';
-import { contract, qk, useConfigExport } from '@kortix/sdk/react';
+import { contract, qk, useConfigExport, useGitSync } from '@kortix/sdk/react';
 import {
   CaretDownIcon,
   CheckIcon,
@@ -79,6 +79,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 
 import { CopyButton } from '../../../markdown/copy-button';
 import { RepositoryDisconnectedBanner, repositoryDisconnectOf } from '../../../internal/components/repository-disconnected';
+import { GitSyncSection } from './git-sync-section';
 import {
   configExportReason,
   configExportStatus,
@@ -813,6 +814,23 @@ function ConfigExportSection({
 }
 
 /**
+ * GitHub sync, and the one-way export under it while the sync is off: the
+ * sync writes the same versions itself. Nothing is drawn until the sync is
+ * read, so the export never shows and then goes away. A workspace that keeps
+ * its config in git refuses both reads, and shows neither.
+ */
+function RepositorySync({ projectId, canRun, canPause }: { projectId: string; canRun: boolean; canPause: boolean }) {
+  const sync = useGitSync(projectId);
+  if (sync.isPending) return null;
+  return (
+    <>
+      {sync.data ? <GitSyncSection sync={sync} state={sync.data} canRun={canRun} /> : null}
+      {sync.data?.enabled ? null : <ConfigExportSection projectId={projectId} canRun={canRun} canPause={canPause} />}
+    </>
+  );
+}
+
+/**
  * One numbered step — a row in the steps group, not a card.
  *
  * The badge is `size-5`, which is exactly `text-sm`'s 20px line box, so it
@@ -1223,9 +1241,9 @@ export function GitView({ projectId }: { projectId: string }) {
             canManage={canEdit}
             managed={managed}
           />
-          {/* The export writes each config version into the repository above,
-              so it sits right under it. */}
-          <ConfigExportSection projectId={projectId} canRun={canRunExport} canPause={canPauseExport} />
+          {/* Both write the config into the repository above, so they sit
+              right under it. */}
+          <RepositorySync projectId={projectId} canRun={canRunExport} canPause={canPauseExport} />
           {/* Who can reach the repo comes before how to work on it locally:
               access is the decision, the local setup is the how-to. */}
           <RepoAccessSection

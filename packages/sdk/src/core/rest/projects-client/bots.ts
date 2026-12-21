@@ -58,7 +58,78 @@ export interface BotAccess {
   share: boolean;
 }
 
+interface ReviewRule {
+  mode: 'human' | 'agent' | 'automatic';
+  reviewer?: string;
+  instructions?: string;
+}
+
+/** Applies to future requests. Existing merge permissions remain in force. */
+export interface AgentReviewPolicy extends Partial<ReviewRule> {
+  /** An absent default preserves existing merge settings outside these workflows. */
+  workflows?: Record<string, ReviewRule>;
+}
+
+/**
+ * Sculptured Pixel Bot avatar configuration stored on `agents.<slug>.avatar`
+ * in `kortix.yaml`. Every field is optional and composes with deterministic
+ * defaults derived from the agent slug and `color`.
+ */
+export interface BotAvatar {
+  kind?: 'pixel-bot';
+  shape?:
+    | 'soft-pod'
+    | 'studio-pod'
+    | 'halo-crown'
+    | 'vinyl-neko'
+    | 'sprout-dome'
+    | 'fluted-arch'
+    | 'faceted-gem'
+    | 'puffy-pillow'
+    | 'astro-helmet'
+    | 'wavy-toy'
+    | 'jelly-frame'
+    | 'cloud-clover'
+    | 'crest-badge'
+    | 'stacked-totem'
+    | 'soft-diamond'
+    | 'aero-capsule'
+    | 'bear-vinyl'
+    | 'aero-wings'
+    | 'crown-crest'
+    | 'hex-pill'
+    | 'bunny-pod'
+    | 'fox-ears'
+    | 'dino-crest'
+    | 'owl-tuft'
+    | 'frog-dome'
+    | 'retro-tv'
+    | 'pocket-egg'
+    | 'deep-diver'
+    | 'cozy-beanie'
+    | 'boombox-pod'
+    | 'saturn-orb'
+    | 'crescent-moon'
+    | 'samurai-crest'
+    | 'star-plush'
+    | 'mecha-visor'
+    | 'wave-lantern'
+    | 'lotus-bloom'
+    | 'acorn-cap'
+    | 'ribbon-bow'
+    | 'twin-antenna';
+  color?: string;
+  finish?: 'ceramic' | 'voxel' | 'dither' | 'metal' | 'stealth' | 'flat2d';
+  grid_size?: 20 | 24 | 28 | 32 | 36;
+  led_color?: string;
+  display_mode?: 'eyes' | 'icon';
+  eye_style?: 'blocks' | 'ovals' | 'wink' | 'happy' | 'hearts' | 'cat' | 'visor' | 'chill';
+  work_style?: 'scan' | 'wave' | 'bounce' | 'sweep';
+  icon_name?: string;
+}
+
 export interface Bot {
+  review_policy?: AgentReviewPolicy;
   bot_id: string;
   project_id: string;
   name: string;
@@ -99,6 +170,8 @@ export interface Bot {
   // v1 (Bots = Agents): optional so a reader of an older server keeps compiling. A v1 server always sends them.
   /** The agent's color from kortix.yaml, for its mark. */
   color?: string | null;
+  /** The agent's Sculptured Pixel Bot avatar customization from kortix.yaml. */
+  avatar?: BotAvatar | null;
   /** My Kortix: the platform's own agent, listed first, not editable. */
   builtin?: boolean;
   /** The caller created it as a Personal Bot. */
@@ -129,6 +202,39 @@ export interface Bot {
   capabilities_limited?: boolean;
   /** The agent's model pin from kortix.yaml; null = the workspace default. */
   model?: string | null;
+  /**
+   * The Agent page's tabs after Chat, in order: the same for every member who
+   * opens the agent. Replace them with `setBotTabs`. Absent on older APIs (read it as `[]`).
+   */
+  tabs?: BotTab[];
+}
+
+/**
+ * What an Agent page's tab shows. `artifact`: an artifact id. `app`: an App
+ * id or slug. `goal`: a goal id. `page`: one of {@link BotTabPage}.
+ */
+export type BotTabKind = 'artifact' | 'app' | 'goal' | 'page';
+
+/** The workspace pages a `page` tab opens. */
+export type BotTabPage = 'drive' | 'review' | 'skills' | 'triggers' | 'connectors';
+
+/** One tab of an Agent page after Chat. Chat is always the first tab and is never listed. */
+export interface BotTab {
+  /** Stable; 1–64 of `A-Za-z0-9_-`, once per list. */
+  id: string;
+  /** 1–60 characters. */
+  title: string;
+  kind: BotTabKind;
+  /** The target, once per list with its `kind`. A `page` tab: a {@link BotTabPage}. */
+  ref: string;
+}
+
+/** The tabs of one Agent page (`setBotTabs`). */
+export interface BotTabsResponse {
+  bot_id: string;
+  tabs: BotTab[];
+  /** The caller may replace them: a person with `access.configure`, or the agent's own session. */
+  can_edit: boolean;
 }
 
 export interface BotCreateInput {
@@ -141,12 +247,15 @@ export interface BotCreateInput {
   visibility?: BotVisibility;
   /** v1: the agent's color, at most 32 characters. */
   color?: string | null;
+  /** v1: the agent's Sculptured Pixel Bot avatar customization. */
+  avatar?: BotAvatar | null;
   /** v1: the agent's model pin; null = the workspace default. */
   model?: string | null;
 }
 
 /** Every field optional. `visibility` needs `access.share`. */
 export type BotUpdateInput = Partial<BotCreateInput> & {
+  review_policy?: AgentReviewPolicy;
   /** The full new list of connector slugs the Bot may not use (replaces the old one). */
   blocked_connectors?: string[];
   /** v1: mount the Bot's own Drive folder in its sessions. Needs `access.configure`. */
@@ -347,6 +456,17 @@ export async function getBot(projectId: string, botId: string): Promise<Bot> {
 /** Change a Bot (`access.configure`; `visibility` needs `access.share`). */
 export async function updateBot(projectId: string, botId: string, input: BotUpdateInput): Promise<Bot> {
   return unwrap(await backendApi.patch<Bot>(botPath(projectId, botId), input, { showErrors: false }), 'Bot update failed');
+}
+
+/**
+ * Replace the Agent page's tabs after Chat with `tabs`, in order: add, remove,
+ * rename and reorder in one call (at most 20). Needs `access.configure`; the
+ * agent's own session may too. A refusal (403 `bot_forbidden`, 400
+ * `bot_invalid`) rejects with an `ApiError` and never reaches the host error
+ * handler. Resolves the tabs as stored.
+ */
+export async function setBotTabs(projectId: string, botId: string, tabs: BotTab[]): Promise<BotTabsResponse> {
+  return unwrap(await backendApi.put<BotTabsResponse>(`${botPath(projectId, botId)}/tabs`, { tabs }, { showErrors: false }), 'Bot tabs update failed');
 }
 
 /**

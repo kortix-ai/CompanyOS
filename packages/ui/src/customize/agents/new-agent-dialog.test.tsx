@@ -124,7 +124,7 @@ describe('New agent with kortix_v2_ux on', () => {
     await settle();
     expect(creates()).toEqual([`POST /workspaces/${PROJECT}/bots {"name":"Market Scan"}`]);
     expect(sessionCalls()).toEqual([]);
-    expect(pushes).toEqual([`/workspaces/${PROJECT}/bot/market-scan`]);
+    expect(pushes).toEqual([`/workspaces/${PROJECT}/agent/market-scan`]);
     expect(open).toBe(false);
   });
 
@@ -153,7 +153,7 @@ describe('New agent with kortix_v2_ux on', () => {
     await submit();
     expect(creates()).toHaveLength(2);
     expect(sessionCalls()).toEqual([]);
-    expect(pushes).toEqual([`/workspaces/${PROJECT}/bot/market-scan`]);
+    expect(pushes).toEqual([`/workspaces/${PROJECT}/agent/market-scan`]);
   });
 
   // The Agents page and both sidebar lists mount the one-field dialog directly.
@@ -162,6 +162,6 @@ describe('New agent with kortix_v2_ux on', () => {
     await mount('quick');
     await typeName('Market Scan');
     await submit();
-    expect(pushes).toEqual([`/workspaces/${PROJECT}/bot/market-scan`]);
+    expect(pushes).toEqual([`/workspaces/${PROJECT}/agent/market-scan`]);
   });
 });

@@ -51,6 +51,7 @@ import {
   assertProjectCapability,
   loadProjectForUser,
 } from '../lib/access';
+import { CONFIG_VOLUME_ROUTE, sessionReadsConfigOnly } from '../lib/http-project-access';
 import {
   type AgentBlock,
   agentConfigViewV3,
@@ -301,7 +302,8 @@ export function registerAgentConfigRoutes(): void {
       const agentName = c.req.param('agentName');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
+      // In view mode the agent's file is read at the config volume head, at the session's level (M1 is git only).
+      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row, CONFIG_VOLUME_ROUTE);
 
       // The manifest read stays forced: a GET right after a PUT may land on
       // another replica, and the editor must read back what was saved. It proves the default branch
@@ -438,7 +440,8 @@ export function registerAgentConfigRoutes(): void {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
+      // In view mode the save is on the config volume, at the session's level on the root manifest (M1 is git only).
+      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row, CONFIG_VOLUME_ROUTE);
       await assertProjectCapability(
         c,
         loaded.userId,
@@ -475,7 +478,10 @@ export function registerAgentConfigRoutes(): void {
 
       // A declared agent outside the caller's agent scope is not made the default: it answers as an undeclared one.
       const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest);
-      const closed = hidden?.agent(agentName) ?? false;
+      // In view mode a session reaches this route (M1 is git only): it makes the default only an agent whose file it
+      // reads. Any other name answers as an undeclared one, declared or not, so the form tells no hidden name.
+      const unseen = sessionReadsConfigOnly(c) ? await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row }) : null;
+      const closed = (hidden?.agent(agentName) ?? false) || (unseen?.agentConfig(agentName) ?? false);
       const applied = applyDefaultAgentV2(closed ? withoutAgent(manifest, agentName) : manifest, agentName);
       if (!applied.ok) {
         return c.json({ error: applied.error, code: 'invalid_config', ...boundedIssues(applied.issues) }, 400);
@@ -588,6 +594,8 @@ export function registerAgentConfigRoutes(): void {
       const agentName = c.req.param('agentName');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
+      // In view mode too (M1): the form takes a name, and its answers would tell a session whether an agent whose file
+      // it may not read exists. A session edits an agent file it may write with `kortix config push` or Files.
       await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
       // `project.agent.write`; with `path_access` on, read on the agent's file (the save decides: config-write-gate.ts).
       await assertConfigWriteGate(c, loaded, 'agent', () => [agentTreePath(agentName)]);

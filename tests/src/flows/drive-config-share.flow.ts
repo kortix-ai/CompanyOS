@@ -24,6 +24,7 @@ import { flow } from '../core/flow';
 import { waitForStatus } from '../core/poll';
 import { openWorld } from '../fixtures/agent-principals';
 import { CliSandbox } from '../fixtures/cli';
+import { makeFilesFolder } from '../fixtures/drive-folder';
 import { asPlatformAdmin } from '../fixtures/enterprise-access';
 import { setFeatureAsOperator } from '../fixtures/feature-flags';
 
@@ -308,6 +309,7 @@ flow(
 const FILE = '/v1/drives/:driveId/files/content';
 const CHANGES = '/v1/workspaces/:projectId/config/changes';
 const POLICIES = '/v1/connectors/projects/:projectId/connectors/:slug/policies';
+const CLOSE = '/v1/workspaces/:projectId/change-requests/:crId/close';
 
 flow(
   'DRIVE-12',
@@ -315,7 +317,7 @@ flow(
     domain: 'drives',
     requires: ['database', 'configVolume'],
     timeoutMs: 240_000,
-    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, 'GET /v1/drives', `GET ${ACCESS}`, `PUT ${ACCESS}`, `DELETE ${GRANT}`, `GET ${FILE}`, `PUT ${FILE}`, `GET ${VERSIONS}`, `POST ${CHANGES}`, `PUT ${POLICIES}`],
+    routes: [`POST ${IMPORT}`, `PUT ${FEATURES}`, 'GET /v1/drives', `GET ${ACCESS}`, `PUT ${ACCESS}`, `DELETE ${GRANT}`, `GET ${FILE}`, `PUT ${FILE}`, `GET ${VERSIONS}`, `POST ${CHANGES}`, `PUT ${POLICIES}`, `POST ${CLOSE}`],
   },
   async (ctx) => {
     const { project, world } = await openWorld(ctx);
@@ -353,7 +355,8 @@ flow(
         (await save(agent, `${folder}/a.md`, 'synthetic')).status(404);
       });
 
-      await ctx.step(`OWNER shares ${folder} with worker at read → the session reads its access at read; a save → 403`, async () => {
+      await ctx.step(`OWNER saves a file in ${folder}, then shares it with worker at read → the session reads its access at read; a save → 403`, async () => {
+        await makeFilesFolder(owner, driveId, folder);
         const grantId = await share(folder, 'read');
         (await access(agent, folder)).status(200).body().has('$.access', 'read');
         (await save(agent, `${folder}/a.md`, 'synthetic')).status(403);
@@ -361,15 +364,20 @@ flow(
         (await access(agent, folder)).status(404);
       });
 
-      await ctx.step(`OWNER shares ${config} with worker at write; with no rule that lets worker configure other agents, the save in Files and the config change → 403 agent_boundary each, the same body; the head stays`, async () => {
+      await ctx.step(`OWNER shares ${config} with worker at write; with no rule that lets worker configure other agents, the save in Files and the config change → 202 held for a person each (reason agent_boundary); the head stays; OWNER closes the held change`, async () => {
         await share(config, 'write');
         const base = await head();
-        const inFiles = (await save(agent, config, '# Daily, by worker\n')).status(403).json<Record<string, unknown>>();
+        type Held = { status?: string; change_request?: { cr_id?: string }; reason?: { code?: string } };
+        const inFiles = (await save(agent, config, '# Daily, by worker\n')).status(202).json<Held>();
         const pushed = (await agent.post(CHANGES, { base, message: 'ke2e: by worker', files: [{ path: 'workflows/daily.md', content: '# Daily, by worker\n' }], removes: [] }, { params: { projectId: project.id } }))
-          .status(403)
-          .json<Record<string, unknown>>();
-        if (inFiles.code !== 'agent_boundary' || JSON.stringify(inFiles) !== JSON.stringify(pushed)) fail('one refusal for both', { inFiles, pushed });
+          .status(202)
+          .json<Held>();
+        for (const held of [inFiles, pushed]) if (held.status !== 'held' || held.reason?.code !== 'agent_boundary' || !held.change_request?.cr_id) fail('held for a person, agent_boundary', { inFiles, pushed });
         if ((await head()) !== base) fail('the head stays', base);
+        // A held change of the session's agent would hold its next save too: OWNER closes it (one or two change requests).
+        for (const crId of new Set([inFiles.change_request!.cr_id!, pushed.change_request!.cr_id!])) {
+          (await owner.post(CLOSE, {}, { params: { projectId: project.id, crId } })).status(200);
+        }
       });
 
       await ctx.step(`OWNER allows "Configure other agents" (@agents: always_run) → the session's save of ${config} in Files → 200; OWNER reads the new text`, async () => {

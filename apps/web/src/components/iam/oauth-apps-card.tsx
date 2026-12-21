@@ -231,7 +231,7 @@ export interface OAuthAppsCardProps {
 /** What OAuth apps are, and the guide: the list's description, or the page's. */
 /**
  * The OAuth apps subtitle with its guide link. `quiet`: the link keeps the
- * subtitle's muted color (Keys and secrets › OAuth apps).
+ * subtitle's muted color (API keys › OAuth apps).
  */
 export function OAuthAppsDescription({ quiet = false }: { quiet?: boolean }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');

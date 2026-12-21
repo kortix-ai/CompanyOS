@@ -33,6 +33,7 @@ import { logger } from '@/lib/log/logger'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import { SECRET_CAPABILITIES_INSTRUCTION_PATH } from '@/services/sandbox-env/secret-capabilities'
 import { WORKSPACE_SETUP_NOTE_PATH, parseWorkspaceSetup } from '../shared/workspace-setup'
+import { WORKSPACE_VIEW_NOTE_PATH } from '@/services/workspace-view'
 import { withheldManagedSkills } from '@/services/skills/managed-skills'
 import { loadTools } from '@/services/tools/host'
 import { compiledAgentConfigFromEnv } from '@/services/config-provider/compiled-agent-config'
@@ -1752,6 +1753,7 @@ export class PiRuntime {
       // `abandonWork` already reported the abandoned turn's end.
       const finalText = outcome === 'completed' ? assistantFinalText(this.turnAssistant) : ''
       if (!abandoned && turn.stopRequested) this.dropUnreadSteers()
+      const timing = turn.clock?.ended()
       if (!abandoned)
         this.hooks.onTurnEnd?.({
           rootId: this.rootId,
@@ -1759,7 +1761,7 @@ export class PiRuntime {
           status: outcome === 'error' ? 'error' : 'idle',
           ...(error ? { error } : {}),
           ...(finalText ? { finalText } : {}),
-          ...(turn.clock?.timing() ? { timing: turn.clock.timing() } : {}),
+          ...(timing ? { timing } : {}),
         })
     }
     if (abandoned) return
@@ -2682,7 +2684,7 @@ export class PiRuntime {
       const callable = codemode === 'only' ? tools.filter((tool) => tool.name !== 'show') : [...tools]
       // A script's call runs the direct-call path (validation, both hooks), one at a time as the child's own calls do.
       let queue: Promise<unknown> = Promise.resolve()
-      const codemodeTool = await (await import('./codemode')).childCodemodeTool(callable, (call, signal) => {
+      const codemodeTool = await (await import('./codemode')).childCodemodeTool(callable, codemode, (call, signal) => {
         const run = queue.then(() => core.runToolCall(call, {
           tools: callable,
           assistantMessage: agent.state.messages.findLast((m) => m.role === 'assistant') as AssistantMessage,
@@ -3103,6 +3105,9 @@ export class PiRuntime {
     if (releaseNotice) parts.push(releaseNotice)
     const workspaceSetup = this.readInstruction(WORKSPACE_SETUP_NOTE_PATH)
     if (workspaceSetup) parts.push(workspaceSetup)
+    // The workspace's files in one tree laid out like the repository, while it is mounted (services/workspace-view).
+    const workspaceView = this.readInstruction(WORKSPACE_VIEW_NOTE_PATH)
+    if (workspaceView) parts.push(workspaceView)
     // The session agent's network; a child shares this sandbox, so it is told the same.
     const network = networkSection(this.compiledAgent()?.network)
     if (network) parts.push(network)

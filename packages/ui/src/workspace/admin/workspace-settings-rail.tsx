@@ -13,6 +13,7 @@ import {
   GearSixIcon,
   GitBranchIcon,
   KeyIcon,
+  LockKeyIcon,
   MonitorPlayIcon,
   NetworkIcon,
   PaintBrushIcon,
@@ -363,7 +364,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
             account: true,
           }
         : null;
-    // Keys and secrets › OAuth apps: API keys' "Sign in
+    // API keys › OAuth apps: API keys' "Sign in
     // with Kortix" clients as their own tab, for a caller who may manage them
     // (`token.create`, the rule API keys applies to them).
     const oauth: RailRow | null =
@@ -401,9 +402,12 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
       switch (key) {
         case 'account':
         case 'connect':
-        case 'keys':
         case 'security':
           return tSettings(`pages.${key}`);
+        case 'keys':
+          return label('api-keys');
+        case 'folders':
+          return tSettings('tabs.folders');
         case 'people':
         case 'billing':
         case 'evals':
@@ -425,7 +429,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     // reads as jargon takes a plainer word; the search still finds the old one.
     const TAB_WORDS: Partial<Record<SettingsSectionKey, string>> = {
       general: 'tabs.workspace',
-      sandbox: 'tabs.templates',
+      'api-keys': 'tabs.keys',
       drives: 'tabs.folders',
       repo: 'tabs.files',
       'personal-keys': 'tabs.keys',
@@ -496,6 +500,7 @@ const PAGE_ICONS: Partial<Record<SettingsPageKey, Icon>> = {
   general: GearSixIcon,
   models: CpuIcon,
   keys: KeyIcon,
+  secrets: LockKeyIcon,
   sandbox: CubeIcon,
   repository: GitBranchIcon,
   people: UsersThreeIcon,

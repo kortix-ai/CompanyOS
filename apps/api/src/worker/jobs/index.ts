@@ -61,6 +61,7 @@ import { startSpaceWatcher, stopSpaceWatcher } from './space-watcher';
 import { startSpaceMemoryJob, stopSpaceMemoryJob } from './space-memory';
 import { startGoalReconciler, stopGoalReconciler } from './goal-reconciler';
 import { startConfigGitExport, stopConfigGitExport } from './config-git-export';
+import { startRepoSync, stopRepoSync } from './repo-sync';
 import { startEvalRunner, stopEvalRunner } from './eval-runner';
 import { startWorkspaceCacheBuilder, stopWorkspaceCacheBuilder } from './workspace-cache-builder';
 import { startSlackTurnGc, stopSlackTurnGc } from './slack-turn-gc';
@@ -180,6 +181,9 @@ export const JOBS: readonly Job[] = [
   // Config volumes (flag `config_volume`): each version becomes one git commit. Every 20 s, 10 projects × 20 versions per tick.
   // Stale limit: 20 s between ticks + a tick of up to 10 projects' fetch, reads and push, with margin.
   { ticks: { 'config-git-export': 15 * MIN }, start: startConfigGitExport, stop: stopConfigGitExport },
+  // GitHub sync (a workspace setting): both directions between a repository's default branch, the config and /Project. Every 20 s, 4 workspaces at once.
+  // Stale limit: a first pass copies a whole repository: up to 90 s of writes after its reads, for each workspace in turn.
+  { ticks: { 'repo-sync': 30 * MIN }, start: startRepoSync, stop: stopRepoSync },
   // Workspace cache (flag `platinum_cache`): each project's daily rebuild by its recorded builder.
   { ticks: { 'workspace-cache-builder': 20 * MIN }, start: startWorkspaceCacheBuilder, stop: stopWorkspaceCacheBuilder },
   // Idle sessions off a fallback model once their own model serves again.

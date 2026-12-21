@@ -28,6 +28,7 @@ import {
   TriggerListSchema,
   TriggerReplayRequestSchema,
   TriggerRunListSchema,
+  TriggerRunOutcomeSchema,
   projectsApp,
 } from '../lib/app';
 import { guardSession } from '../lib/http-session-access';
@@ -65,6 +66,7 @@ import {
   listVisibleTriggerRuns,
   triggerRunApiStatus,
   loadTriggerRunForReplay,
+  visibleTriggerRunOutcome,
 } from '../trigger-runs';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { annotateAuditEvent } from '../../shared/audit-scope';
@@ -999,6 +1001,29 @@ export function registerTriggersRoutes(): void {
       },
     }),
     async (c) => listRunsRoute(c, { slug: c.req.param('slug') }),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/triggers/{slug}/runs/{run_id}/outcome',
+      operationId: 'triggers.runs.outcome',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_READ,
+      'x-kortix-exposure': 'agent',
+      tags: ['triggers'],
+      summary: 'Read one trigger execution outcome',
+      ...auth,
+      request: { params: z.object({ workspaceId: z.string(), slug: z.string(), run_id: z.string() }) },
+      responses: { 200: json(TriggerRunOutcomeSchema, 'Exact execution outcome'), ...errors(403, 404) },
+    }),
+    async (c) => {
+      const projectId = c.req.param('workspaceId');
+      const loaded = await loadProjectForUser(c, projectId, 'read');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_READ);
+      const outcome = await visibleTriggerRunOutcome({ loaded, binding: callerKortixSessionId(c), slug: c.req.param('slug'), runId: c.req.param('run_id') });
+      return outcome ? c.json(outcome, 200) : c.json({ error: 'Not found' }, 404);
+    },
   );
 
   // GET /v1/projects/:projectId/trigger-runs?status= — every trigger's runs.

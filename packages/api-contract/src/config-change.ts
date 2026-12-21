@@ -313,6 +313,22 @@ export const ConfigVersionDetailSchema = z.object({
 });
 export type ConfigVersionDetail = z.infer<typeof ConfigVersionDetailSchema>;
 
+/** The longest `cursor` `GET /config/versions/:id/files` takes: a config path at its longest (1,024 bytes) as UTF-16 code units. */
+export const CONFIG_VERSION_FILES_CURSOR_MAX = 1024;
+
+/**
+ * `GET /config/versions/:id/files`: one page of every file the version holds
+ * that the caller may read (sha256, size, mode as the detail names them), at
+ * most {@link CONFIG_VERSION_FILES_MAX}, in byte order. `next_cursor`: pass it
+ * as `cursor` for the next page; null on the last page. The cursor is the
+ * last path of the page, so it names only a path the caller may read.
+ */
+export const ConfigVersionFilesPageSchema = z.object({
+  files: z.array(ConfigVersionFileSchema),
+  next_cursor: z.string().nullable(),
+});
+export type ConfigVersionFilesPage = z.infer<typeof ConfigVersionFilesPageSchema>;
+
 /** A message a caller adds to a restore or a revert: after the generated first line. */
 const ConfigCallerMessageSchema = z.string().refine((message) => new TextEncoder().encode(message).byteLength <= CONFIG_CHANGE_MAX_MESSAGE_BYTES - 1024, {
   message: `A caller's message holds at most ${CONFIG_CHANGE_MAX_MESSAGE_BYTES - 1024} bytes.`,

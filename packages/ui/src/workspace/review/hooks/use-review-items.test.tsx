@@ -19,6 +19,8 @@ describe('invalidateReviewInbox', () => {
       [{ queryKey: qk.project.reviewItemsScope('proj-1') }],
       [{ queryKey: qk.project.reviewSummary('proj-1') }],
       [{ queryKey: qk.project.needsInput('proj-1') }],
+      [{ queryKey: qk.project.needsYou('proj-1') }],
+      [{ queryKey: qk.project.asks('proj-1') }],
     ]);
   });
 });

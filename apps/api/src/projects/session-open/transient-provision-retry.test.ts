@@ -122,4 +122,14 @@ describe('a transient provision failure on wake', () => {
     expect(retried?.stage).toBe('provisioning');
     expect(allocations).toHaveLength(1);
   });
+
+  test('a stored failure category and message are a recorded reason: no retry', async () => {
+    const deps = { claim: async () => true, allocate: async () => { throw new Error('must not re-provision'); }, canAllocate: () => true };
+    const row = failedWakeRow('', { initStatus: 'failed' });
+    const metadata = row.metadata as Record<string, unknown>;
+    for (const key of ['lastProvisioningError', 'failureTransient']) delete metadata[key];
+    metadata.failureCategory = 'provider-capacity';
+    metadata.errorMessage = 'The sandbox provider is at capacity right now. Stop another session and retry.';
+    expect(await retryTransientProvisionFailure(ARGS, row, at(60_000), deps)).toBeNull();
+  });
 });

@@ -33,6 +33,8 @@ import { config } from '../config';
 import { runAfterCommit } from '../shared/after-commit';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { db, withDbTransaction } from '../shared/db';
+import { CONFIG_FOLDERS, CONFIG_ROOT_FILES, manifestNames } from '../shared/config-folders';
+import { DRIVE_MOUNTS_FILE, type DriveMountsFileBody } from '@kortix/api-contract/sandbox-layout';
 import { driveVolumeName, skippedDrivesMessage } from './access';
 import {
   DESKTOP_MOUNT_PATH,
@@ -3251,6 +3253,35 @@ export async function moveDriveFolder(drive: DriveRow, from: string, to: string,
 /** Where a session's agent reads which folders it has and what needs attention. */
 export const DRIVE_NOTES_PATH = '/drives/README.md';
 
+/**
+ * The session's folders for the box itself ({@link DRIVE_MOUNTS_FILE}), beside {@link DRIVE_NOTES_PATH}:
+ * the daemon's workspace view (apps/kortix-sandbox-agent-server
+ * services/workspace-view) lays them out like the workspace repository at
+ * `/opt/kortix/workspace`. `hide`: the config names a `/Project` file never
+ * shows at there, since config comes from the release alone.
+ */
+const DRIVE_MOUNTS_FILE_PATH = DRIVE_MOUNTS_FILE;
+
+/** The body of {@link DRIVE_MOUNTS_FILE}. */
+export function driveMountsFile(mounts: readonly RecordedDriveMount[], manifestPath: string | null): string {
+  const body: DriveMountsFileBody = {
+    version: 1,
+    mounts: mounts.map((m) => ({ mount_path: m.mountPath, folder: m.subdir || '/', read_only: m.readOnly })),
+    hide: [...new Set([...manifestNames(manifestPath), ...CONFIG_ROOT_FILES, ...CONFIG_FOLDERS])],
+  };
+  return JSON.stringify(body);
+}
+
+async function sessionManifestPath(sessionId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ manifestPath: projectsView.manifestPath })
+    .from(projectSessions)
+    .innerJoin(projectsView, eq(projectsView.projectId, projectSessions.projectId))
+    .where(eq(projectSessions.sessionId, sessionId))
+    .limit(1);
+  return row?.manifestPath ?? null;
+}
+
 /** The agent's own folder (`/Agents/<agent>` at /drives/agent, Bots `kortix_v2_ux`). */
 function isAgentOwnMount(m: Pick<RecordedDriveMount, 'mountPath' | 'subdir'>): boolean {
   return m.mountPath === AGENT_MOUNT_PATH && isAgentFolder(m.subdir);
@@ -3467,6 +3498,7 @@ export async function refreshDriveNotes(sessionId: string): Promise<void> {
     if (!box) return;
     const { mounts, text } = await sessionDriveNotes(sessionId);
     const body = Buffer.from(text).toString('base64');
+    const list = Buffer.from(driveMountsFile(mounts, await sessionManifestPath(sessionId))).toString('base64');
     // Writable mounts belong to the runtime user. The image's drive-owner
     // helper keeps them so; this one-shot pass covers images built before it.
     const writable = mounts.filter((m) => !m.readOnly).map((m) => `'${m.mountPath.replace(/'/g, '')}'`);
@@ -3480,7 +3512,8 @@ export async function refreshDriveNotes(sessionId: string): Promise<void> {
       : '';
     await execInSandbox(
       box.externalId,
-      `${ownership}${desktop}mkdir -p /drives && echo ${body} | base64 -d > ${DRIVE_NOTES_PATH}.tmp && chmod 0644 ${DRIVE_NOTES_PATH}.tmp && mv ${DRIVE_NOTES_PATH}.tmp ${DRIVE_NOTES_PATH}`,
+      `${ownership}${desktop}mkdir -p /drives && echo ${body} | base64 -d > ${DRIVE_NOTES_PATH}.tmp && chmod 0644 ${DRIVE_NOTES_PATH}.tmp && mv ${DRIVE_NOTES_PATH}.tmp ${DRIVE_NOTES_PATH}` +
+        ` && echo ${list} | base64 -d > ${DRIVE_MOUNTS_FILE_PATH}.tmp && chmod 0644 ${DRIVE_MOUNTS_FILE_PATH}.tmp && mv ${DRIVE_MOUNTS_FILE_PATH}.tmp ${DRIVE_MOUNTS_FILE_PATH}`,
       60_000,
     );
   } catch (err) {

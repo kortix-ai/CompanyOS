@@ -61,6 +61,7 @@ mock.module('@/lib/icons', () => ({
   CheckIcon: host('icon-check'),
   MicrophoneIcon: host('icon-microphone'),
   PlusIcon: host('icon-plus'),
+  TrashIcon: host('icon-trash'),
   XIcon: host('icon-x'),
 }));
 // The seam under test: what the row hands each `Button`.

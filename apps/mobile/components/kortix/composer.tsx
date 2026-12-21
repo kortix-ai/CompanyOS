@@ -47,6 +47,7 @@ import {
   CheckIcon as Check,
   MicrophoneIcon as Microphone,
   PlusIcon as Plus,
+  TrashIcon as Trash,
   XIcon as X,
 } from '@/lib/icons';
 
@@ -162,6 +163,8 @@ const EXPANDED_HOME_INDICATOR = 34;
 const EXPANDED_MIN_HEIGHT = 160;
 /** Blur to collapse, in ms: a tap on a control in the card lands first. */
 const COLLAPSE_DELAY_MS = 140;
+/** Right padding that keeps text clear of the clear and expand controls (2 × 32 pt + 8). */
+const TOP_CONTROLS_INSET = 72;
 const INPUT_PADDING_TOP = 6;
 /** The hidden copy that measures the field: same box, never seen or touched. */
 const styles = StyleSheet.create({
@@ -331,6 +334,12 @@ export const Composer = React.memo(function Composer({
   const [contentHeight, setContentHeight] = React.useState(0);
   const [expanded, setExpanded] = React.useState(false);
   const canExpand = !compact && contentHeight > EXPAND_THRESHOLD;
+  // Trash beside expand: one tap empties the text (attachments stay).
+  const clearMessage = React.useCallback(() => {
+    haptics.tap();
+    setExpanded(false);
+    onChangeText('');
+  }, [onChangeText]);
   const [keyboardHeight, setKeyboardHeight] = React.useState(0);
   React.useEffect(() => {
     if (!expanded) return;
@@ -547,8 +556,8 @@ export const Composer = React.memo(function Composer({
           height: fieldHeight,
           maxHeight: fieldMaxHeight,
           paddingLeft: 10,
-          // Room for the expand control at the top right.
-          paddingRight: canExpand ? 40 : 10,
+          // Room for the clear and expand controls at the top right.
+          paddingRight: canExpand ? TOP_CONTROLS_INSET : 10,
           paddingTop: INPUT_PADDING_TOP,
           paddingBottom: INPUT_PADDING_BOTTOM,
           textAlignVertical: 'top',
@@ -569,7 +578,7 @@ export const Composer = React.memo(function Composer({
                 fontSize: mobileType.conversation.fontSize,
                 lineHeight: INPUT_LINE_HEIGHT,
                 paddingLeft: 10,
-                paddingRight: canExpand ? 40 : 10,
+                paddingRight: canExpand ? TOP_CONTROLS_INSET : 10,
                 paddingTop: INPUT_PADDING_TOP,
                 paddingBottom: INPUT_PADDING_BOTTOM,
               },
@@ -579,15 +588,26 @@ export const Composer = React.memo(function Composer({
           </Text>
         )}
         {canExpand ? (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="absolute right-0 top-0 rounded-full"
-            hitSlop={8}
-            onPress={() => setExpanded((open) => !open)}
-            accessibilityLabel={expanded ? 'Collapse the message field' : 'Expand the message field'}>
-            <Icon as={expanded ? ArrowsIn : ArrowsOut} size={17} className="text-muted-foreground" />
-          </Button>
+          <View className="absolute right-0 top-0 flex-row">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="rounded-full"
+              hitSlop={8}
+              onPress={clearMessage}
+              accessibilityLabel="Clear the message">
+              <Icon as={Trash} size={17} className="text-muted-foreground" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="rounded-full"
+              hitSlop={8}
+              onPress={() => setExpanded((open) => !open)}
+              accessibilityLabel={expanded ? 'Collapse the message field' : 'Expand the message field'}>
+              <Icon as={expanded ? ArrowsIn : ArrowsOut} size={17} className="text-muted-foreground" />
+            </Button>
+          </View>
         ) : null}
         </View>
 

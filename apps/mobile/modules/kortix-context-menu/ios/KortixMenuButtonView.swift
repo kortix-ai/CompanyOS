@@ -78,10 +78,44 @@ final class KortixMenuButtonView: ExpoView {
       preferredMenuElementOrder = .fixed
     }
 
+    private var gap: CGFloat { owner?.menuGap ?? 8 }
+
     /// The menu hangs from a point just above the button's leading edge, so
     /// it opens upward and leaves the button and the field below it visible.
     override func menuAttachmentPoint(for configuration: UIContextMenuConfiguration) -> CGPoint {
-      CGPoint(x: bounds.minX, y: bounds.minY - (owner?.menuGap ?? 8))
+      CGPoint(x: bounds.minX, y: bounds.minY - gap)
+    }
+
+    /// iOS 26 grows the menu out of its source preview and ignores the
+    /// attachment point. The source here is a clear strip as wide as the
+    /// button, just above it: the menu grows from there, upward.
+    override func contextMenuInteraction(
+      _ interaction: UIContextMenuInteraction,
+      configuration: UIContextMenuConfiguration,
+      highlightPreviewForItemWithIdentifier identifier: NSCopying
+    ) -> UITargetedPreview? {
+      sourceAbove()
+    }
+
+    override func contextMenuInteraction(
+      _ interaction: UIContextMenuInteraction,
+      configuration: UIContextMenuConfiguration,
+      dismissalPreviewForItemWithIdentifier identifier: NSCopying
+    ) -> UITargetedPreview? {
+      sourceAbove()
+    }
+
+    private func sourceAbove() -> UITargetedPreview? {
+      guard window != nil else { return nil }
+      let strip = UIView(frame: CGRect(x: 0, y: 0, width: bounds.width, height: 2))
+      strip.backgroundColor = .clear
+      let parameters = UIPreviewParameters()
+      parameters.backgroundColor = .clear
+      let target = UIPreviewTarget(
+        container: self,
+        center: CGPoint(x: bounds.midX, y: bounds.minY - gap - 1)
+      )
+      return UITargetedPreview(view: strip, parameters: parameters, target: target)
     }
   }
 }

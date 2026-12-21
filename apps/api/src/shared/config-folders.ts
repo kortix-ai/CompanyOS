@@ -33,6 +33,15 @@ export const CONFIG_FOLDERS = [
 /** One fixed config folder of {@link CONFIG_FOLDERS}. */
 export type ConfigFolder = (typeof CONFIG_FOLDERS)[number];
 
+/** The root files that are config by name (projects/config-source/config-paths.ts, class `convention`). */
+export const CONFIG_ROOT_FILES: readonly string[] = ['AGENTS.md', 'CLAUDE.md'];
+
+/** The manifest names: `<stem>.yaml`, `<stem>.yml`, `<stem>.toml` of `manifestPath`, and the root `kortix.yaml` / `kortix.yml`. */
+export function manifestNames(manifestPath: string | null | undefined): string[] {
+  const stem = (configRelativePath(manifestPath?.trim() || 'kortix.yaml') ?? 'kortix.yaml').replace(/\.(toml|ya?ml)$/i, '');
+  return [`${stem}.yaml`, `${stem}.yml`, `${stem}.toml`, 'kortix.yaml', 'kortix.yml'];
+}
+
 /**
  * A repository path as a file read opens it: empty and `.` segments dropped
  * (`memory//a`, `./memory/a`, `memory/./a`, `memory/a/` → `memory/a`), and

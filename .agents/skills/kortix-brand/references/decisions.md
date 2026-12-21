@@ -10,6 +10,16 @@ Ids: `D1` to `D8` and `D4a` to `D4k` come from the 2026-10-01 brand-kit build. `
 
 ---
 
+## 2026-12-20
+
+### D57 The homepage leads with team sharing
+- **Date:** 2026-12-20
+- **Decision:** Keep the home hero title. Use the approved subhead in [positioning.md](verbal/positioning.md) word for word in English, with translations for the other home routes. The homepage metadata, README and docs landing follow the same positioning.
+- **Why:** Lead with what teams share. Keep Git ownership in the technical explanation and make the model and hosting choices explicit.
+- **Where:** [positioning.md](verbal/positioning.md) section 1, the home locale catalogs, the website metadata, `README.md` and the docs landing.
+- **Supersedes:** D44 for the home hero, README lead, GitHub About wording and docs landing lead. The title stays unchanged.
+- **Source:** Approved homepage copy update, KRTX-5866.
+
 ## 2026-12-11
 
 ### D56 One radius ladder, nine steps from 2px to 24px; every control is 8px

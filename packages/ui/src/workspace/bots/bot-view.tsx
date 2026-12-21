@@ -363,7 +363,8 @@ function useBotLayoutState(botId: string): BotLayoutState {
  * never both: a file the chat opens takes the panel, and closing it brings
  * back the details if they were open before. The details are the Bot's own
  * Drive folder, where the workspace has Drive and the Bot keeps one (My Kortix
- * keeps none); without it the chat has no details panel. The panel button and
+ * keeps none), and the chat's computer (Browser, Files, Terminal) once the
+ * chat mounts a session; with neither the chat has no details panel. The panel button and
  * ⌘I open the details, close them, or swap a file for them. The gear opens the
  * agent editor dialog on General (a viewer who may not configure the Bot has no gear).
  */
@@ -393,9 +394,10 @@ function BotLayout({
     closeTerminal?.();
   }, [closeDetail, closeTerminal]);
   const { detailsOpen: detailsWanted, setDetailsOpen, settingsPane, settingsFocus, setSettingsPane } = layout;
-  // The details are the Bot's own folder: shown where the workspace has Drive and the Bot keeps one.
+  // The details: the Bot's own folder (where the workspace has Drive and the Bot keeps one) and the chat's computer.
   const drive = useDriveAvailability(projectId);
-  const hasDetails = drive.enabled && !bot.builtin && !!bot.drive_path;
+  const folder = drive.enabled && !bot.builtin && !!bot.drive_path;
+  const hasDetails = folder || !!sessionPanel;
   const detailsOpen = hasDetails && detailsWanted;
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   // Matches `canOpenAgentEditorDialog(bot)` without eagerly pulling the editor module graph.
@@ -524,7 +526,7 @@ function BotLayout({
               </Suspense>
             ) : (
               <Suspense fallback={<PanelLoading />}>
-                <BotPanel projectId={projectId} bot={bot} onClose={closeDetails} />
+                <BotPanel projectId={projectId} bot={bot} folder={folder} onClose={closeDetails} />
               </Suspense>
             )}
           </ResizablePanel>

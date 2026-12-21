@@ -35,7 +35,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 11;
+const AGENT_CHAT_NOTE_REVISION = 12;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -120,7 +120,7 @@ export function agentChatNote(input: AgentChatNoteInput): string {
     "- Keep the message in single quotes (double quotes drop `$15` and backticks); an apostrophe is `'\\''`.",
     '- Triggers paused: say the reminder waits until they resume. Never say it will fire.',
     '- When a reminder fires, its text arrives as a message: post ONE short line with it; if it asks for work, do it first.',
-    '- Work they did not ask for: offer it, never start it: `kortix board suggest "<verb-first title>" --detail "<why now, and where>"`.',
+    '- Work they did not ask for: offer it in your post, one line with why now, and start it only once they say yes.',
     "- A decision: ask it with the `question` tool, short options, one at a time. Your question shows in this chat and in the person's Needs you list. Never point them to a Review inbox.",
     ...(mounted ? [`- Memory: one fact per Markdown file in \`${memory}/\`. Read it before work that needs it.`] : []),
     '',

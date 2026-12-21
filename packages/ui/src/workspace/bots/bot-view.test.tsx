@@ -43,6 +43,16 @@ mock.module('@kortix/sdk/react', () => ({
   useBotChat: () => ({ data: undefined, isError: false, isFetching: true, error: null, isFetchedAfterMount: false, refetch: () => {} }),
 }));
 
+/** The chat's computer (its session panel), per test: null until the chat mounts a session. */
+let computer: Record<string, () => void> | null = null;
+const realPanel = await import('../../session/panel/session-panel-provider');
+mock.module('../../session/panel/session-panel-provider', () => ({
+  ...realPanel,
+  useOptionalSessionPanel: () => computer,
+}));
+const noop = () => {};
+const COMPUTER = { openBrowser: noop, openFiles: noop, openTerminal: noop };
+
 const { BotView } = await import('./bot-view');
 const { BotPanel } = await import('./bot-panel');
 const { TooltipProvider } = await import('../../primitives/tooltip');
@@ -74,12 +84,40 @@ describe('the Agent chat has no Tasks surface', () => {
     }
   });
 
-  test('without a folder of its own the Agent has no details panel button', () => {
+  test('without a folder of its own or a computer the Agent has no details panel button', () => {
     drives = true;
     try {
       expect(buttonLabels(render(<BotView projectId={PROJECT} botId="ledger" />))).not.toContain('Details');
     } finally {
       drives = false;
+    }
+  });
+
+  test('without a folder, the chat that mounts a computer keeps the details panel button', () => {
+    // Drive off, and on with a Bot that keeps no folder (My Kortix keeps none).
+    for (const drive of [false, true]) {
+      drives = drive;
+      computer = COMPUTER;
+      try {
+        expect(buttonLabels(render(<BotView projectId={PROJECT} botId="ledger" />))).toContain('Details');
+      } finally {
+        drives = false;
+        computer = null;
+      }
+    }
+  });
+
+  test('without a folder the panel lists the chat\'s Browser, Files and Terminal', () => {
+    computer = COMPUTER;
+    try {
+      const html = render(<BotPanel projectId={PROJECT} bot={{ ...BOT, drive_path: '/Agents/ledger' }} folder={false} onClose={() => {}} />);
+      expect(html).toMatch(/<h2[^>]*>Details<\/h2>/);
+      expect([...html.matchAll(/<button\b[^>]*>(?:<svg[\s\S]*?<\/svg>)?([^<]*)<\/button>/g)].map((m) => m[1])).toEqual(
+        expect.arrayContaining(['Browser', 'Files', 'Terminal']),
+      );
+      expect(html).not.toMatch(/<h2[^>]*>Folder<\/h2>/);
+    } finally {
+      computer = null;
     }
   });
 
@@ -95,7 +133,7 @@ describe('the Agent chat has no Tasks surface', () => {
   });
 
   test('the panel is the Folder: no task list, add field or Suggest tasks', () => {
-    const html = render(<BotPanel projectId={PROJECT} bot={{ ...BOT, drive_path: '/Agents/ledger' }} onClose={() => {}} />);
+    const html = render(<BotPanel projectId={PROJECT} bot={{ ...BOT, drive_path: '/Agents/ledger' }} folder onClose={() => {}} />);
     expect(html).toMatch(/<h2[^>]*>Folder<\/h2>/);
     expect(html).not.toMatch(/>Tasks</);
     expect(html).not.toContain('Add a task');

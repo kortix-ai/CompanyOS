@@ -28,15 +28,16 @@ function parentPath(path: string): string {
 const PANEL_BAR = 'kx-titlebar-row relative flex h-11 shrink-0 items-center gap-1 px-2';
 
 /**
- * The Bot's panel, on the right of its DM: the Bot's own Drive folder, under
- * one header row ("Folder"). The chat shows it only where the workspace has
- * Drive and the Bot keeps a folder (`BotLayout`). Its ⋯ opens the chat's
- * Browser, Files and Terminal here, where the chat mounts a session. The
- * Bot's configuration lives in the agent editor dialog the header's gear
- * opens, not here.
+ * The Bot's panel, on the right of its DM, under one header row. With a
+ * `folder` (the workspace has Drive and the Bot keeps one, `BotLayout`): the
+ * Bot's own Drive folder ("Folder"), and its ⋯ opens the chat's Browser,
+ * Files and Terminal here. Without one ("Details"): those three tools, listed.
+ * The chat shows the panel when it has either. The Bot's configuration lives
+ * in the agent editor dialog the header's gear opens, not here.
  */
-export function BotPanel({ projectId, bot, onClose }: { projectId: string; bot: Bot; onClose: () => void }) {
+export function BotPanel({ projectId, bot, folder, onClose }: { projectId: string; bot: Bot; folder: boolean; onClose: () => void }) {
   const t = useTranslations('botPage.panel');
+  const tChat = useTranslations('botPage.chatHeader');
   const tPage = useTranslations('bots.page');
   // The chat's computer, as on a session page: its browser, its files (the Bot's folder is
   // /drives/agent), its terminal. Each opens in this panel's place.
@@ -53,8 +54,8 @@ export function BotPanel({ projectId, bot, onClose }: { projectId: string; bot: 
     <aside data-bot-panel aria-label={t('label', { name: bot.name })} className="bg-background relative flex min-h-0 w-full flex-1 flex-col">
       <div className={PANEL_BAR}>
         {/* The bar's `px-2` plus `px-1`: the title starts on the edge of the list below it. */}
-        <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{tPage('files.tab')}</h2>
-        {tools.length > 0 ? (
+        <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{folder ? tPage('files.tab') : tChat('details')}</h2>
+        {folder && tools.length > 0 ? (
           <DropdownMenu>
             <Hint label={t('more')} side="bottom">
               <DropdownMenuTrigger asChild>
@@ -79,11 +80,26 @@ export function BotPanel({ projectId, bot, onClose }: { projectId: string; bot: 
           </Button>
         </Hint>
       </div>
-      {bot.drive_path ? (
+      {folder && bot.drive_path ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <BotFiles projectId={projectId} bot={bot} path={bot.drive_path} />
         </div>
-      ) : null}
+      ) : (
+        <ul className="px-2.5 py-2">
+          {tools.map((item) => (
+            <li key={item.key}>
+              <button
+                type="button"
+                onClick={item.open}
+                className="hover:bg-hover focus-visible:ring-ring duration-fast text-foreground flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 [&_svg]:text-muted-foreground [&_svg]:size-4 [&_svg]:shrink-0"
+              >
+                {item.icon}
+                {item.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </aside>
   );
 }

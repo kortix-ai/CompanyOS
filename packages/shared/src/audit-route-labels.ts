@@ -843,6 +843,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/projects/:workspaceId/config/changes': { action: 'config.change.save', title: 'Saved a config change' },
   'GET /v1/projects/:workspaceId/config/versions': { action: 'config.version.list', title: 'Viewed config versions' },
   'GET /v1/projects/:workspaceId/config/versions/:versionId': { action: 'config.version.read', title: 'Viewed a config version' },
+  'GET /v1/projects/:workspaceId/config/versions/:versionId/files': { action: 'config.version.files.list', title: 'Listed a config version\'s files' },
   'POST /v1/projects/:workspaceId/config/restore': { action: 'config.restore', title: 'Restored config to an older version' },
   'POST /v1/projects/:workspaceId/config/versions/:versionId/revert': { action: 'config.version.revert', title: 'Undid a config version' },
   'GET /v1/projects/:workspaceId/config/export': { action: 'config.export.read', title: 'Viewed the config git export' },

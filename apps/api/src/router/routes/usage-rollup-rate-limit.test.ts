@@ -52,6 +52,8 @@ mock.module('../../iam/authorize', () => ({
   ...realAuthorize,
   assertAuthorized: async () => {},
   authorize: async () => ({ allowed: true }),
+  // The rollups ask which projects the caller reads: every one, with no database.
+  listAccessible: async () => ({ mode: 'all' }),
 }));
 mock.module('../../projects/lib/access', () => ({ ...realAccess }));
 mock.module('../../iam/directory-visibility', () => ({

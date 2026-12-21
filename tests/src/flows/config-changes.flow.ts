@@ -33,6 +33,8 @@ import { join } from "node:path";
 const CHANGES = "/v1/workspaces/:projectId/config/changes";
 const VERSIONS = "/v1/workspaces/:projectId/config/versions";
 const VERSION = "/v1/workspaces/:projectId/config/versions/:versionId";
+/** Every file of a version, a page at a time: `kortix config pull` reads it. */
+const VERSION_FILES = "/v1/workspaces/:projectId/config/versions/:versionId/files";
 const RESTORE = "/v1/workspaces/:projectId/config/restore";
 const REVERT = "/v1/workspaces/:projectId/config/versions/:versionId/revert";
 const CONTENT = "/v1/workspaces/:projectId/files/content";
@@ -880,7 +882,7 @@ flow(
     domain: "config-versions",
     requires: ["database", "configVolume"],
     timeoutMs: 240_000,
-    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${RAW}`, `POST ${CHANGES}`, `POST ${RESTORE}`, `POST ${IMPORT}`, `PUT ${FEATURES}`],
+    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${VERSION_FILES}`, `GET ${RAW}`, `POST ${CHANGES}`, `POST ${RESTORE}`, `POST ${IMPORT}`, `PUT ${FEATURES}`],
   },
   async (ctx) => {
     const w = await configWorld(ctx);
@@ -1314,7 +1316,7 @@ flow(
     domain: "config-versions",
     requires: ["database", "configVolume"],
     timeoutMs: 240_000,
-    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${RAW}`, `POST ${IMPORT}`, `PUT ${FEATURES}`, "POST /v1/accounts/tokens", "POST /v1/workspaces/:projectId/resource-grants"],
+    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${VERSION_FILES}`, `GET ${RAW}`, `POST ${IMPORT}`, `PUT ${FEATURES}`, "POST /v1/accounts/tokens", "POST /v1/workspaces/:projectId/resource-grants"],
   },
   async (ctx) => {
     const { team, project, world } = await openWorld(ctx);

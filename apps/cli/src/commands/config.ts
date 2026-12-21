@@ -117,6 +117,13 @@ interface VersionDetail {
   files_truncated: boolean;
   diff: Array<{ path: string; status: string; patch: string | null; patch_omitted: string | null }>;
 }
+interface VersionFilesPage {
+  files: ConfigFileEntry[];
+  next_cursor: string | null;
+}
+
+/** The most pages of `GET /config/versions/:id/files` one read follows: 100,000 files. The API's own listing bound is 50,000 entries. */
+const VERSION_FILES_MAX_PAGES = 100;
 interface Applied {
   status: 'applied';
   version: { id: string };
@@ -179,6 +186,41 @@ async function fetchRaw(ctx: Ctx, path: string, ref: string): Promise<Uint8Array
   return new Uint8Array(await blob.arrayBuffer());
 }
 
+/**
+ * Every file of `version` that the caller may read, a page of 1,000 at a time
+ * (`GET /config/versions/:id/files`). `complete: false` when the pages stopped
+ * early. An API without that route (an older self-hosted one: a 404 that is not
+ * `config_version_not_found`) answers with the version detail: its first 1,000
+ * files, `complete` unless it says `files_truncated`.
+ */
+async function versionFileList(ctx: Ctx, version: string): Promise<{ files: ConfigFileEntry[]; complete: boolean; paged: boolean }> {
+  const files: ConfigFileEntry[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < VERSION_FILES_MAX_PAGES; page++) {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    let body: VersionFilesPage;
+    try {
+      body = await ctx.client.get<VersionFilesPage>(`${configBase(ctx)}/versions/${encodeURIComponent(version)}/files${query}`);
+    } catch (err) {
+      if (page > 0 || !routeMissing(err)) throw err;
+      const detail = await ctx.client.get<VersionDetail>(`${configBase(ctx)}/versions/${encodeURIComponent(version)}`);
+      return { files: detail.files, complete: !detail.files_truncated, paged: false };
+    }
+    files.push(...body.files);
+    // A cursor that does not move would page forever: the list stops there, incomplete.
+    if (!body.next_cursor || body.next_cursor === cursor) return { files, complete: !body.next_cursor, paged: true };
+    cursor = body.next_cursor;
+  }
+  return { files, complete: false, paged: true };
+}
+
+/** A 404 from a route the API does not have: not the refusal of a version it does not hold. */
+function routeMissing(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 404) return false;
+  const code = err.body && typeof err.body === 'object' ? (err.body as { code?: unknown }).code : undefined;
+  return code !== 'config_version_not_found';
+}
+
 /** The head and its files; null when the workspace keeps its config in git. */
 async function headFiles(ctx: Ctx): Promise<{ head: string; files: ConfigFileEntry[] } | null> {
   let list: VersionList;
@@ -188,9 +230,15 @@ async function headFiles(ctx: Ctx): Promise<{ head: string; files: ConfigFileEnt
     if (isVolumeOff(err)) return null;
     throw err;
   }
-  const detail = await ctx.client.get<VersionDetail>(`${configBase(ctx)}/versions/${encodeURIComponent(list.head)}`);
-  if (detail.files_truncated) throw new Error('The config holds more than 1,000 files: kortix config reads at most 1,000.');
-  return { head: list.head, files: detail.files };
+  const listed = await versionFileList(ctx, list.head);
+  if (!listed.complete) {
+    throw new Error(
+      listed.paged
+        ? `The config holds more than ${VERSION_FILES_MAX_PAGES * 1000} files: kortix config reads at most ${VERSION_FILES_MAX_PAGES * 1000}.`
+        : 'The config holds more than 1,000 files, and this API lists at most 1,000 of them: update the API to pull the whole config.',
+    );
+  }
+  return { head: list.head, files: listed.files };
 }
 
 /** Bring `dir` to `head`: write each file that moved and that you did not change; a file both changed keeps yours as .mine. */
@@ -272,15 +320,15 @@ async function syncTo(ctx: Ctx, dir: string, head: string, allFiles: ConfigFileE
  * the pull removes them as before.
  */
 async function hiddenSince(ctx: Ctx, version: string, paths: string[]): Promise<Set<string>> {
-  let detail: VersionDetail;
+  let listed: Awaited<ReturnType<typeof versionFileList>>;
   try {
-    detail = await ctx.client.get<VersionDetail>(`${configBase(ctx)}/versions/${encodeURIComponent(version)}`);
+    listed = await versionFileList(ctx, version);
   } catch {
     return new Set();
   }
-  if (detail.files_truncated) return new Set();
-  const listed = new Set(detail.files.map((file) => file.path));
-  return new Set(paths.filter((path) => !listed.has(path)));
+  if (!listed.complete) return new Set();
+  const named = new Set(listed.files.map((file) => file.path));
+  return new Set(paths.filter((path) => !named.has(path)));
 }
 
 // ─── volume ──────────────────────────────────────────────────────────────────

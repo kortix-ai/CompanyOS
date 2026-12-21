@@ -14,7 +14,7 @@ type Cell = AuthorizationMatrixCell;
 const fake = fakePlatinum();
 const V1 = 'vc_00000000000000000000000001';
 const V2 = 'vc_00000000000000000000000002';
-const operations = ['config.versions.list', 'config.versions.get', 'config.changes.create', 'config.restore', 'config.versions.revert', 'config.export.get', 'config.export.set', 'config.export.run', 'git.sync.get', 'git.sync.set', 'git.sync.run', 'git.sync.deletes.confirm'];
+const operations = ['config.versions.list', 'config.versions.get', 'config.versions.files', 'config.changes.create', 'config.restore', 'config.versions.revert', 'config.export.get', 'config.export.set', 'config.export.run', 'git.sync.get', 'git.sync.set', 'git.sync.run', 'git.sync.deletes.confirm'];
 /** They answer 202: a job does the work. */
 const DUE = new Set(['config.export.run', 'git.sync.run']);
 function manifest(cell: Cell) {
@@ -108,6 +108,14 @@ registerAuthorizationMatrix('git-config-versions-export', {
       const readback = await cell.request('config.versions.get', { params: { versionId: V2 }, credential: cell.person });
       expect(readback.status).toBe(200);
       expect(await readback.json()).toMatchObject({ version: { id: V2 }, files: expect.arrayContaining([expect.objectContaining({ path: 'notes.md', size: 16 })]), diff: expect.arrayContaining([expect.objectContaining({ path: 'notes.md', status: 'changed', patch: expect.stringContaining('+Second version.') })]) });
+    });
+  },
+  'config.versions.files': async cell => {
+    await volume(cell);
+    await call(cell, 'config.versions.files', { params: { versionId: V2 } }, manager(cell) && cell.caller !== 'service-account', async () => {
+      const readback = await cell.request('config.versions.files', { params: { versionId: V2 }, credential: cell.person });
+      expect(readback.status).toBe(200);
+      expect(await readback.json()).toMatchObject({ files: expect.arrayContaining([expect.objectContaining({ path: 'notes.md', size: 16 })]), next_cursor: null });
     });
   },
   'config.changes.create': async cell => { await configWrite(cell, 'config.changes.create'); },

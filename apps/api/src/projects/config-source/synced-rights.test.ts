@@ -67,6 +67,20 @@ describe('the rules agents follow in Kortix', () => {
   ] as const)
     test(`${what}: refused`, async () => expect(await refusalOf(before, after)).toMatchObject({ code: 'synced_access_change' }));
 
+  test('a default agent swapped for one that follows other rules in Kortix: refused, both ways', async () => {
+    const other = (set: string) => manifest(`${writer('all')}  inviter:\n    prompt: Invite.\n    kortix_permissions: all\n${set}`);
+    const loose = other('    policy_sets:\n      kortix:\n        policies:\n          - match: members.invite\n            action: always_run\n');
+    const swapped = (text: string) => text.replace('default_agent: writer', 'default_agent: inviter');
+    expect(await refusalOf(loose, swapped(loose))).toMatchObject({ code: 'synced_access_change', paths: ['kortix.yaml'] });
+    expect(await refusalOf(swapped(loose), loose)).toMatchObject({ code: 'synced_access_change' });
+    expect(await refusalOf(swapped(loose), swapped(loose).replace('default_agent: inviter\n', ''))).toMatchObject({ code: 'synced_access_change' });
+    expect(await refusalOf(loose, loose.replace('Write.', 'Write well.'))).toBeNull();
+    // The same rules on both agents, or rules on another connector: nothing about Kortix changes.
+    expect(await refusalOf(other(''), swapped(other('')))).toBeNull();
+    const mail = other('    policy_sets:\n      gmail: loose\n');
+    expect(await refusalOf(mail, swapped(mail))).toBeNull();
+  });
+
   test('rules on every other connector pass', async () => {
     expect(await refusalOf(all, `${all}connectors:\n  - slug: gmail\n    provider: mcp\n    url: https://example.test/mcp\n${ALLOW_INVITE}policies:\n  - match: gmail.send\n    action: always_run\n`)).toBeNull();
     expect(await refusalOf(all, manifest(writer('all', '    policy_sets:\n      gmail: loose\n')))).toBeNull();

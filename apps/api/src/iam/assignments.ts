@@ -280,7 +280,20 @@ export async function listAssignments(filter: AssignmentFilter): Promise<Assignm
  * route that reaches role_assignments stands on.
  */
 function refuseImpersonatedWriter(writer: Writer, accountId: string): void {
-  if (writer === SYSTEM_ACTOR || !isImpersonatingAccount(writer.userId, accountId)) return;
+  if (writer === SYSTEM_ACTOR) return;
+  refuseImpersonatedGrantor(writer.userId, accountId);
+}
+
+/**
+ * The same floor for a sharing row Kortix writes as SYSTEM_ACTOR on a
+ * person's decision: a folder or config share, a "Can list" row, a new
+ * folder's seed (`drives/service.ts`, `iam/path-access.ts`). `grantedBy` names
+ * that person. Under act-as it is the operator, and the row would outlive the
+ * one-hour grant, so it is refused with 403 `impersonation_invalid`, whichever
+ * route reached the writer. A row with no grantor (Kortix's own) is not.
+ */
+export function refuseImpersonatedGrantor(grantedBy: string | null, accountId: string): void {
+  if (!grantedBy || !isImpersonatingAccount(grantedBy, accountId)) return;
   throw new HTTPException(403, {
     message: 'Impersonated requests cannot change role assignments',
     res: new Response(

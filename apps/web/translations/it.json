@@ -90,6 +90,7 @@
     "reconnectDescription": "Accedi di nuovo a ChatGPT. L’account mantiene nome, accesso e selezioni di sessione.",
     "needsReconnection": "Da riconnettere",
     "refusedByAnthropic": "Rifiutato da Anthropic",
+    "refusedByOpenAi": "Rifiutato da OpenAI",
     "accountLabelPlaceholder": "es. Il mio account ChatGPT",
     "chooseProvider": "Scegli un fornitore.",
     "saved": "Segreto salvato",
@@ -112,6 +113,7 @@
     "keyVerified": "Verificata: {provider} ha accettato questa chiave",
     "keyInvalid": "{provider} ha rifiutato questa chiave: {message}",
     "loginForbidden": "Anthropic ha rifiutato questo account: {message} Kortix lo salta per 15 minuti dopo ogni rifiuto.",
+    "loginModelRefused": "OpenAI ha rifiutato un modello su questo account: {message} Verifica che il piano ChatGPT sia attivo. Kortix usa prima gli altri account.",
     "keyUnchecked": "Non verificata: {message}",
     "checkKey": "Verifica di nuovo",
     "savedVerified": "Chiave salvata e verificata",
@@ -1420,6 +1422,10 @@
         "canvas": {
           "name": "Tela",
           "description": "Modifica tavole HTML, note adesive, forme e attività su una tela infinita. Gli agenti possono aggiornarla con kortix canvas."
+        },
+        "google_ai_ultra": {
+          "name": "Accesso Google AI Ultra",
+          "description": "I membri collegano un piano personale Google AI Ultra in Provider → Google e usano i modelli Gemini con esso, senza chiave API Gemini."
         },
         "change_request_lifecycle": {
           "name": "Ciclo di vita delle richieste di modifica",
@@ -7471,6 +7477,7 @@
       "line221JsxTextDownloadSymbol": "Scarica simbolo",
       "line239JsxTextDownloadWordmark": "Scarica wordmark",
       "line259JsxTextDesignSystem": "Sistema di design",
+      "mainNavLabel": "Principale",
       "line301JsxTextRequestDemo": "Richiedi demo",
       "line312JsxTextGetStarted": "Inizia",
       "line322JsxAttrAriaLabelOpenMenu": "Apri menu",
@@ -24085,6 +24092,10 @@
     "peopleMore": "Persone in questa sessione: {names} e altre {count}",
     "more": "Altri {count} possono aprire questa sessione"
   },
+  "workingSession": {
+    "cta": "Prenota una sessione di lavoro",
+    "solutions": "Soluzioni"
+  },
   "demoBooking": {
     "meetingTitle": "Demo di Kortix",
     "stepDetails": "I tuoi dati",
@@ -24320,7 +24331,7 @@
     "followsRepository": "Segue l’accesso al repository",
     "givenByKortix": "Concesso da Kortix",
     "projectFolderNotGrantable": "Questa cartella segue l’accesso al repository: chi può leggere il repository del workspace la apre, e chi può fare push la modifica. Non si può condividere qui.",
-    "audienceRepositoryDescription": "Chi può leggere il repository la apre. Nessun agente la riceve finché non ne aggiungi uno.",
+    "audienceRepositoryDescription": "La aprono le persone e gli agenti il cui ruolo nello spazio di lavoro consente di leggere i file. Aggiungi un agente con «Può modificare» perché possa cambiare questa cartella.",
     "resultRepository": "Chi può leggere il repository del workspace può aprire questa cartella.",
     "audienceDerivedDescription": "Kortix decide chi la apre. Nessun agente la riceve finché non ne aggiungi uno.",
     "resultDerived": "Kortix decide chi può aprire questa cartella.",
@@ -24485,7 +24496,8 @@
       "config_tree_folder_needs_file": "Una cartella della configurazione del workspace appare quando contiene un file. Salva un file al suo interno.",
       "config_tree_block_upload": "Un file della configurazione del workspace si salva per intero. Aprilo e salvalo invece di caricarlo.",
       "general_access_not_stored": "Questo workspace non salva ancora l’accesso generale. Chiedi a un proprietario di disattivare e riattivare l’accesso per percorso.",
-      "general_role_top_folder_only": "L’accesso di un ruolo si imposta solo su /Config o su un file o una cartella direttamente in /Config."
+      "general_role_top_folder_only": "L’accesso di un ruolo si imposta solo su /Config o su un file o una cartella direttamente in /Config.",
+      "folder_busy": "Questa cartella è in fase di spostamento o eliminazione. Riprova tra un momento."
     },
     "suggestion": {
       "sent": "Inviato come suggerimento",
@@ -26654,7 +26666,7 @@
     "visibilityHint": {
       "private": "Solo tu e le persone che aggiungi.",
       "project": "Tutti i membri di questo workspace.",
-      "public": "Chiunque abbia il link, senza accedere."
+      "public": "Chiunque abbia il link, senza accedere. Gli altri lo vedono in Artefatti solo in una cartella."
     },
     "actions": "Azioni",
     "actionsFor": "Azioni per {name}",
@@ -26708,8 +26720,16 @@
       "conflict": "Modificato altrove",
       "tooLarge": "Non salvato. Troppo grande",
       "storageFull": "Non salvato. File pieno",
+      "storageCapacity": "Non salvato. Spazio esaurito",
       "denied": "Non salvato. Nessun permesso di modifica"
     },
+    "storageFullTitle": "File pieno",
+    "storageFullHint": "I file di questo spazio di lavoro usano {used} su {limit}. Libera spazio e le modifiche in questa scheda si salveranno da sole.",
+    "storageFullAccountHint": "I file del tuo account usano {used} su {limit}. Libera spazio e le modifiche in questa scheda si salveranno da sole.",
+    "storageFullHintNoNumbers": "Libera spazio in File e le modifiche in questa scheda si salveranno da sole.",
+    "storageCapacityTitle": "Lo spazio di Kortix è esaurito",
+    "storageCapacityHint": "Non è il limite di File del tuo piano. Le modifiche restano in questa scheda e si salvano da sole appena c’è spazio.",
+    "storageRetry": "Riprova",
     "placeholder": "Scrivi, o digita / per i blocchi",
     "placeholderHeading": "Titolo",
     "strike": "Barrato",
@@ -29207,6 +29227,27 @@
     "connectClaude": "Connetti Claude",
     "reconnectClaude": "Riconnetti Claude"
   },
+  "googleAiUltra": {
+    "title": "Piano Google AI Ultra",
+    "description": "Usa i modelli Gemini con il tuo piano personale Google AI Ultra invece di una chiave API Gemini. Solo tu puoi usare questa connessione.",
+    "signIn": "Accedi con Google",
+    "cancel": "Annulla",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Piano Google AI Ultra collegato",
+    "expired": "L’accesso è scaduto. Accedi di nuovo.",
+    "startError": "Impossibile avviare l’accesso con Google. Riprova.",
+    "starting": "Apertura di Google…",
+    "stepApproveTitle": "Approva su Google",
+    "stepApproveDescription": "Scegli l’account Google personale con il tuo piano Google AI Ultra. Lascia selezionata l’opzione “Use your Google Account to access generative AI capabilities”.",
+    "stepCopyTitle": "Copia l’indirizzo della pagina che non si carica",
+    "stepCopyDescription": "Dopo l’approvazione, Google apre una pagina 127.0.0.1 che non si carica. È previsto. Copia il suo indirizzo completo.",
+    "stepPasteTitle": "Incolla qui l’indirizzo",
+    "stepPasteDescription": "Google AI Ultra si collega solo dopo che incolli l’indirizzo. L’accesso vale 15 minuti.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Indirizzo della pagina aperta da Google",
+    "connect": "Collega",
+    "connecting": "Collegamento…"
+  },
   "chatgptDeviceCode": {
     "title": "Prima consenti i codici dispositivo in ChatGPT",
     "description": "ChatGPT rifiuta questo codice finché l’accesso con codice dispositivo non è attivo. In ChatGPT apri Settings → Security and login e attiva «Enable device code sign-in for Codex». Basta farlo una volta.",
@@ -29591,19 +29632,25 @@
       "count": "{count, plural, one {# ruolo} other {# ruoli}}",
       "owner": {
         "label": "Proprietario",
-        "blurb": "Controllo completo: fatturazione, persone ed eliminazione del workspace."
+        "blurb": "Controllo completo: fatturazione, persone ed eliminazione del workspace.",
+        "agents": "Può creare e modificare agenti."
       },
       "admin": {
         "label": "Amministratore",
-        "blurb": "Fatturazione e persone. Tutto tranne eliminare il workspace o trasferirne la proprietà."
+        "blurb": "Fatturazione e persone. Tutto tranne eliminare il workspace o trasferirne la proprietà.",
+        "agents": "Può creare e modificare agenti."
       },
       "manager": {
         "label": "Manager",
-        "blurb": "Personalizza e tutto ciò che contiene: ogni agente, competenza, connettore, segreto e trigger."
+        "blurb": "Personalizza e tutto ciò che contiene: ogni agente, competenza, connettore, segreto e trigger.",
+        "agents": "Può creare e modificare agenti.",
+        "agentsFolder": "Il ruolo Manager può creare e modificare agenti. L’accesso alla cartella /Config/agents in File può limitarlo."
       },
       "member": {
         "label": "Membro",
-        "blurb": "Lavora nelle sessioni con gli agenti che gli sono concessi."
+        "blurb": "Lavora nelle sessioni con gli agenti che gli sono concessi.",
+        "agents": "Non può creare agenti. Scegli Manager per consentirlo.",
+        "agentsFolder": "Il ruolo Membro non può creare agenti. L’accesso alla cartella /Config/agents in File, un ruolo personalizzato o un gruppo può comunque consentirlo."
       }
     },
     "invite": {
@@ -29632,7 +29679,9 @@
       "cancel": "Annulla",
       "save": "Salva",
       "savedToast": "{name} ora è {role}",
-      "saveFailed": "Impossibile cambiare il ruolo."
+      "saveFailed": "Impossibile cambiare il ruolo.",
+      "agentsByGrant": "Può creare agenti tramite un ruolo personalizzato o un gruppo, non con il ruolo Membro.",
+      "agentsMemberBaseline": "Il ruolo Membro non può creare agenti. Un ruolo personalizzato o un gruppo può comunque consentirlo."
     },
     "splitNotice": {
       "movedTitle": "Ora è un workspace a sé",
@@ -31179,6 +31228,86 @@
     "pauseFailed": "Impossibile mettere in pausa l’esportazione",
     "resumeFailed": "Impossibile riprendere l’esportazione"
   },
+  "gitSync": {
+    "title": "Sincronizzazione GitHub",
+    "description": "Mantiene uguali questo repository e il workspace, in entrambe le direzioni.",
+    "switchLabel": "Sincronizza con GitHub",
+    "warning": "Finché è attiva, chiunque possa fare push sul repository può modificare gli agenti, i loro prompt e i loro permessi, anche senza accesso in Kortix. Chiunque possa modificare la cartella Project modifica il repository.",
+    "onTitle": "Attivare la sincronizzazione GitHub?",
+    "onDescription": "Le modifiche in Kortix diventano commit su <code>{branch}</code>. I push su <code>{branch}</code> modificano la configurazione e la cartella Project. Se entrambi i lati modificano le stesse righe, resta la modifica più recente e l’altra viene conservata nella cronologia.",
+    "onAction": "Attiva sincronizzazione",
+    "onToast": "Sincronizzazione GitHub attiva",
+    "offToast": "Sincronizzazione GitHub disattivata",
+    "changeFailed": "Impossibile modificare la sincronizzazione GitHub",
+    "statusLabel": "Stato",
+    "status": {
+      "off": "Disattivata",
+      "starting": "Avvio",
+      "inSync": "Sincronizzato",
+      "syncing": "Sincronizzazione",
+      "retrying": "Nuovo tentativo",
+      "needsAttention": "Richiede attenzione"
+    },
+    "detail": {
+      "starting": "La prima sincronizzazione confronta tutti i file.",
+      "syncing": "Le modifiche sono in arrivo.",
+      "inSync": "Entrambi i lati corrispondono al commit <code>{commit}</code> su <code>{branch}</code>."
+    },
+    "askManager": "Un proprietario o un amministratore può risolvere.",
+    "problem": {
+      "configInvalid": "La configurazione in GitHub non è valida, quindi il workspace mantiene l’ultima configurazione valida. Correggila in GitHub.",
+      "accessChange": "Un push cambia chi ha accesso, o dove un connettore invia la sua credenziale, quindi resta fuori. Fai questa modifica in Kortix e la sincronizzazione riprende.",
+      "validator": "La configurazione dichiara un validatore, quindi le modifiche alla configurazione fatte in Kortix non arrivano in GitHub. Falle nel repository.",
+      "pushRejected": "GitHub ha rifiutato il push. Consenti alla GitHub App di Kortix di fare push su questo branch, poi sincronizza di nuovo.",
+      "largeDelete": "Molti file sono stati eliminati insieme. Restano dall’altro lato finché una persona non conferma.",
+      "repositoryChanged": "Il repository o il suo branch predefinito è cambiato. Disattiva e riattiva la sincronizzazione per seguirlo.",
+      "repositoryMissing": "Questo workspace non ha un repository. Collegane uno, poi sincronizza di nuovo.",
+      "branchMissing": "Il branch predefinito non esiste nel repository. Crealo, poi sincronizza di nuovo.",
+      "folderTaken": "File ha già una cartella chiamata Project. Sposta i suoi file altrove, poi sincronizza di nuovo.",
+      "storageFull": "Lo spazio di File è pieno, quindi alcuni file da GitHub non sono stati copiati. Libera spazio, poi sincronizza di nuovo.",
+      "tooManyFiles": "La cartella Project contiene più file di quanti la sincronizzazione ne supporti. Eliminane alcuni, poi sincronizza di nuovo.",
+      "other": "L’ultima sincronizzazione non è terminata. Riprova da sola."
+    },
+    "runAction": "Sincronizza ora",
+    "runToast": "Sincronizzazione in coda",
+    "runFailed": "Impossibile avviare la sincronizzazione",
+    "deletesLabel": "Eliminazioni da confermare",
+    "deletesFrom": {
+      "github": "{count} file su {total} sono stati eliminati in GitHub. Restano in Kortix finché non confermi.",
+      "kortix": "{count} file su {total} sono stati eliminati in Kortix. Restano in GitHub finché non confermi."
+    },
+    "deletesReview": "Controlla eliminazioni",
+    "deletesTitle": {
+      "github": "Eliminare questi file anche in Kortix?",
+      "kortix": "Eliminare questi file anche in GitHub?"
+    },
+    "deletesKeep": {
+      "github": "Sono stati eliminati in GitHub. Per tenerli, aggiungili di nuovo lì. La cronologia del repository li conserva in ogni caso.",
+      "kortix": "Sono stati eliminati in Kortix. Per tenerli, aggiungili di nuovo lì. La cronologia del repository li conserva in ogni caso."
+    },
+    "deletesAction": "Elimina file",
+    "deletesToast": "Eliminazioni confermate",
+    "deletesFailed": "Impossibile confermare le eliminazioni",
+    "conflictsLabel": "Modificati su entrambi i lati",
+    "conflictsDescription": "Una copia è rimasta. L’altra è conservata nella cronologia.",
+    "kept": {
+      "github": "È rimasta la copia di GitHub.",
+      "kortix": "È rimasta la copia di Kortix."
+    },
+    "otherInVersions": "L’altra è in Versioni.",
+    "otherInCommit": "L’altra è nel commit <code>{commit}</code>.",
+    "leftOutLabel": "Non sincronizzati",
+    "leftOutDescription": "Questi file restano solo dove sono.",
+    "leftOut": {
+      "secret": "Sembra contenere un segreto.",
+      "tooLarge": "È troppo grande.",
+      "workflow": "I file di GitHub Actions si modificano solo in GitHub.",
+      "configPath": "La configurazione ha già un file in questo percorso.",
+      "link": "Link e sottomoduli non vengono copiati.",
+      "name": "Il suo nome o la sua cartella non funziona su entrambi i lati."
+    },
+    "more": "{count, plural, one {# altro file} other {# altri file}}"
+  },
   "configVersions": {
     "title": "Versioni",
     "description": "Ogni modifica alla configurazione: chi l’ha fatta, perché e quali file ha cambiato.",
@@ -31504,14 +31633,7 @@
     "nav": {
       "you": "Tu: {text}",
       "unread": "Non letto",
-      "working": "Al lavoro",
-      "workingFor": "Al lavoro · {duration}",
-      "minutes": "{minutes} min",
-      "hours": "{hours} h {minutes} min",
-      "done": "Fatto",
-      "failed": "Non riuscito",
-      "progress": "{done} di {total}",
-      "untitledTask": "Attività senza titolo"
+      "working": "Al lavoro"
     },
     "home": {
       "title": "Tutti gli agenti",

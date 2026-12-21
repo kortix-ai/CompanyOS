@@ -55,7 +55,7 @@
  * names (`If-Match`). A version's message names no path: a reader of the
  * versions may not see every path.
  */
-import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_PATHS, CONFIG_FILE_NOT_TEXT_CODE } from '@kortix/api-contract';
+import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_PATHS, CONFIG_FILE_NOT_TEXT_CODE, type ConfigChangeRefused } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
 import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
 import { pathWithinFolder } from '../drives/folders';
@@ -424,6 +424,8 @@ export interface ConfigTreeRequest {
   onBehalfOfUserId?: string | null;
   /** `claimRequestAnswer(c)`: asked last, before a hold commits. */
   claimAnswer: () => boolean;
+  /** `configBoundaryHold(c)`: in view mode, the agent boundary refused the write, so it is held for a person with this reason. */
+  needsPerson?: ConfigChangeRefused | null;
 }
 
 /** The writer of a config tree write ({@link configTreeWriter}): a writer of the config write path. */

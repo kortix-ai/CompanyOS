@@ -90,6 +90,9 @@ import { withProjectGitAuth } from '../lib/git';
 import { loadProjectRow } from '../lib/project-access';
 import { configImportFailure, configTreeHash } from './import';
 import { findConfigVolume, readConfigFileBytes, whileIndexPending, type ConfigVolume } from './index';
+import { projectFolderPath, type ProjectFolderArea } from './project-folder-paths';
+
+export { projectFolderPath, type ProjectFolderArea };
 
 const ROOT = PROJECT_FOLDER_DIR;
 
@@ -222,9 +225,6 @@ export interface ProjectFolderProof {
   neither_paths: Array<{ path: string; why: NeitherReason }>;
 }
 
-/** The three parts of the project folder. */
-export type ProjectFolderArea = 'memory' | 'apps' | 'other';
-
 interface Count {
   files: number;
   bytes: number;
@@ -279,17 +279,8 @@ const capped = <T>(items: T[]) => items.slice(0, PROJECT_FOLDER_ANSWER_PATHS);
 const refused = (...args: ConstructorParameters<typeof ProjectFolderImportRefusedError>) => new ProjectFolderImportRefusedError(...args);
 const sortedPaths = (paths: Iterable<string>) => [...paths].sort();
 
-/** Where a git path lands in the project folder: its part and its Drive path. */
-export function projectFolderPath(path: string): { area: ProjectFolderArea; drivePath: string } {
-  const [first, ...rest] = path.split('/');
-  if (first === 'memory' && rest.length >= 1) return { area: 'memory', drivePath: `${ROOT}/${PROJECT_FOLDER_MEMORY_DIR}/${rest.join('/')}` };
-  // A file directly in `apps/` is no app's (config-paths.ts `isContentPath`): it keeps its path.
-  if (first === 'apps' && rest.length >= 2) return { area: 'apps', drivePath: `${ROOT}/${PROJECT_FOLDER_APPS_DIR}/${rest.join('/')}` };
-  return { area: 'other', drivePath: `${ROOT}/${path}` };
-}
-
 /** One path of the commit's tree: a file (`100644`, `100755`), a symlink (`120000`) or a submodule (`160000`). */
-interface GitTreePath {
+export interface GitTreePath {
   path: string;
   mode: string;
   oid: string;
@@ -302,7 +293,7 @@ interface Placed extends GitTreePath {
 }
 
 /** Every path of the tree of `sha`: blobs and submodules. */
-async function commitPaths(repoPath: string, sha: string): Promise<GitTreePath[]> {
+export async function commitPaths(repoPath: string, sha: string): Promise<GitTreePath[]> {
   await ensureCommitTrees(repoPath, [sha]);
   const { stdout } = await runGitBuffer(['ls-tree', '-r', '-z', '--full-tree', sha], repoPath, false, undefined, undefined, undefined, undefined, undefined, TREE_LISTING_MAX_BYTES);
   const paths: GitTreePath[] = [];
@@ -314,7 +305,7 @@ async function commitPaths(repoPath: string, sha: string): Promise<GitTreePath[]
 }
 
 /** The exact bytes of one blob the store holds. */
-async function gitBlob(repoPath: string, oid: string, size: number): Promise<Uint8Array<ArrayBuffer>> {
+export async function gitBlob(repoPath: string, oid: string, size: number): Promise<Uint8Array<ArrayBuffer>> {
   const { stdout } = await runGitBuffer(['cat-file', 'blob', oid], repoPath, false, undefined, undefined, undefined, undefined, undefined, size + 1);
   if (stdout.byteLength !== size) throw new Error(`git read ${stdout.byteLength} bytes of blob ${oid}, not the ${size} it listed`);
   return new Uint8Array(stdout);

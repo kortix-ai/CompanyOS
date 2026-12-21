@@ -90,6 +90,7 @@
     "reconnectDescription": "Поново се пријавите у ChatGPT. Налог задржава назив, приступ и изборе у сесијама.",
     "needsReconnection": "Потребно поновно повезивање",
     "refusedByAnthropic": "Odbio Anthropic",
+    "refusedByOpenAi": "Odbio OpenAI",
     "accountLabelPlaceholder": "нпр. Мој ChatGPT налог",
     "chooseProvider": "Изаберите провајдера.",
     "saved": "Тајна је сачувана",
@@ -112,6 +113,7 @@
     "keyVerified": "Provereno: {provider} je prihvatio ovaj ključ",
     "keyInvalid": "{provider} je odbio ovaj ključ: {message}",
     "loginForbidden": "Anthropic je odbio ovaj nalog: {message} Kortix ga preskače 15 minuta posle svakog odbijanja.",
+    "loginModelRefused": "OpenAI je odbio model na ovom nalogu: {message} Proverite da li je njegov ChatGPT plan aktivan. Kortix prvo koristi ostale naloge.",
     "keyUnchecked": "Nije provereno: {message}",
     "checkKey": "Proveri ponovo",
     "savedVerified": "Ključ je sačuvan i proveren",
@@ -1420,6 +1422,10 @@
         "canvas": {
           "name": "Platno",
           "description": "Uređujte HTML radne površine, lepljive beleške, oblike i zadatke na beskonačnom platnu. Agenti mogu da ga ažuriraju komandom kortix canvas."
+        },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra prijava",
+          "description": "Članovi povezuju lični Google AI Ultra plan u Provajderi → Google i pokreću Gemini modele na njemu, bez Gemini API ključa."
         },
         "change_request_lifecycle": {
           "name": "Životni ciklus zahteva za izmenu",
@@ -7471,6 +7477,7 @@
       "line221JsxTextDownloadSymbol": " Симбол за преузимање",
       "line239JsxTextDownloadWordmark": "Преузми лого",
       "line259JsxTextDesignSystem": "Систем дизајна",
+      "mainNavLabel": "Главна навигација",
       "line301JsxTextRequestDemo": "Затражите демо",
       "line312JsxTextGetStarted": "Започните",
       "line322JsxAttrAriaLabelOpenMenu": "Отворите мени",
@@ -24085,6 +24092,10 @@
     "peopleMore": "Особе у овој сесији: {names} и још {count}",
     "more": "Još {count} može da otvori ovu sesiju"
   },
+  "workingSession": {
+    "cta": "Zakažite radnu sesiju",
+    "solutions": "Rešenja"
+  },
   "demoBooking": {
     "meetingTitle": "Kortix demo",
     "stepDetails": "Vaši podaci",
@@ -24320,7 +24331,7 @@
     "followsRepository": "Прати приступ репозиторијуму",
     "givenByKortix": "Додељује Kortix",
     "projectFolderNotGrantable": "Ова фасцикла прати приступ репозиторијуму: ко сме да чита репозиторијум радног простора отвара је, а ко сме да у њега шаље измене уређује је. Овде не може да се дели.",
-    "audienceRepositoryDescription": "Ко сме да чита репозиторијум отвара је. Ниједан агент је не добија док не додаш једног.",
+    "audienceRepositoryDescription": "Отварају је људи и агенти чија улога у радном простору сме да чита датотеке. Додај агента са „Може да уређује“ да би могао да мења ову фасциклу.",
     "resultRepository": "Ко сме да чита репозиторијум радног простора може да отвори ову фасциклу.",
     "audienceDerivedDescription": "Kortix одлучује ко је отвара. Ниједан агент је не добија док не додаш једног.",
     "resultDerived": "Kortix одлучује ко може да отвори ову фасциклу.",
@@ -24485,7 +24496,8 @@
       "config_tree_folder_needs_file": "Фасцикла подешавања радног простора се појављује када садржи датотеку. Сачувајте датотеку у њој.",
       "config_tree_block_upload": "Датотека подешавања радног простора се чува цела. Отворите је и сачувајте уместо отпремања.",
       "general_access_not_stored": "Овај радни простор још не чува општи приступ. Замолите власника радног простора да искључи и поново укључи приступ по путањи.",
-      "general_role_top_folder_only": "Приступ улоге се подешава само на /Config или на датотеци или фасцикли директно у /Config."
+      "general_role_top_folder_only": "Приступ улоге се подешава само на /Config или на датотеци или фасцикли директно у /Config.",
+      "folder_busy": "Ова фасцикла се управо премешта или брише. Покушајте поново за тренутак."
     },
     "suggestion": {
       "sent": "Послато као предлог",
@@ -26654,7 +26666,7 @@
     "visibilityHint": {
       "private": "Само ти и особе које додаш.",
       "project": "Сви у овом радном простору.",
-      "public": "Свако са линком, без пријављивања."
+      "public": "Свако са линком, без пријављивања. Други га виде у Артефактима само у фасцикли."
     },
     "actions": "Радње",
     "actionsFor": "Радње за {name}",
@@ -26708,8 +26720,16 @@
       "conflict": "Измењено на другом месту",
       "tooLarge": "Није сачувано. Превелико",
       "storageFull": "Није сачувано. Датотеке су пуне",
+      "storageCapacity": "Није сачувано. Складиште је попуњено",
       "denied": "Није сачувано. Нема права измене"
     },
+    "storageFullTitle": "Датотеке су пуне",
+    "storageFullHint": "Датотеке овог радног простора заузимају {used} од {limit}. Ослободи простор и измене у овој картици ће се саме сачувати.",
+    "storageFullAccountHint": "Датотеке твог налога заузимају {used} од {limit}. Ослободи простор и измене у овој картици ће се саме сачувати.",
+    "storageFullHintNoNumbers": "Ослободи простор у Датотекама и измене у овој картици ће се саме сачувати.",
+    "storageCapacityTitle": "Kortix складиште је попуњено",
+    "storageCapacityHint": "Ово није ограничење Датотека твог плана. Измене остају у овој картици и сачуваће се саме чим буде места.",
+    "storageRetry": "Покушај поново",
     "placeholder": "Pišite ili ukucajte / za blokove",
     "placeholderHeading": "Наслов",
     "strike": "Прецртано",
@@ -29207,6 +29227,27 @@
     "connectClaude": "Poveži Claude",
     "reconnectClaude": "Ponovo poveži Claude"
   },
+  "googleAiUltra": {
+    "title": "Google AI Ultra pretplata",
+    "description": "Pokreći Gemini modele na svom ličnom Google AI Ultra planu umesto Gemini API ključa. Samo ti možeš da koristiš ovu vezu.",
+    "signIn": "Prijavi se preko Google-a",
+    "cancel": "Otkaži",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Google AI Ultra plan je povezan",
+    "expired": "Prijava je istekla. Prijavi se ponovo.",
+    "startError": "Pokretanje Google prijave nije uspelo. Pokušaj ponovo.",
+    "starting": "Otvaranje Google-a…",
+    "stepApproveTitle": "Odobri na Google-u",
+    "stepApproveDescription": "Izaberi lični Google nalog koji ima tvoj Google AI Ultra plan. Ostavi uključeno „Use your Google Account to access generative AI capabilities“.",
+    "stepCopyTitle": "Kopiraj adresu stranice koja se ne učitava",
+    "stepCopyDescription": "Kada odobriš, Google otvara 127.0.0.1 stranicu koja se ne učitava. To je očekivano. Kopiraj celu njenu adresu.",
+    "stepPasteTitle": "Nalepi adresu ovde",
+    "stepPasteDescription": "Google AI Ultra se povezuje tek kada nalepiš adresu. Prijava važi 15 minuta.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Adresa stranice koju je Google otvorio",
+    "connect": "Poveži",
+    "connecting": "Povezivanje…"
+  },
   "chatgptDeviceCode": {
     "title": "Прво дозволите кодове уређаја у ChatGPT-у",
     "description": "ChatGPT одбија овај кôд док пријава кодом уређаја није укључена. У ChatGPT-у отворите Settings → Security and login и укључите „Enable device code sign-in for Codex“. То се ради само једном.",
@@ -29591,19 +29632,25 @@
       "count": "{count, plural, one {# uloga} few {# uloge} other {# uloga}}",
       "owner": {
         "label": "Власник",
-        "blurb": "Потпуна контрола: наплата, људи и брисање радног простора."
+        "blurb": "Потпуна контрола: наплата, људи и брисање радног простора.",
+        "agents": "Може да прави и мења агенте."
       },
       "admin": {
         "label": "Администратор",
-        "blurb": "Наплата и људи. Све осим брисања радног простора или преноса власништва."
+        "blurb": "Наплата и људи. Све осим брисања радног простора или преноса власништва.",
+        "agents": "Може да прави и мења агенте."
       },
       "manager": {
         "label": "Менаџер",
-        "blurb": "Прилагођавање и све у њему: сваки агент, вештина, конектор, тајна и окидач."
+        "blurb": "Прилагођавање и све у њему: сваки агент, вештина, конектор, тајна и окидач.",
+        "agents": "Може да прави и мења агенте.",
+        "agentsFolder": "Улога Менаџер може да прави и мења агенте. Приступ фасцикли /Config/agents у Датотекама то може да ограничи."
       },
       "member": {
         "label": "Члан",
-        "blurb": "Ради у сесијама са агентима који су му додељени."
+        "blurb": "Ради у сесијама са агентима који су му додељени.",
+        "agents": "Не може да прави агенте. Изаберите Менаџер да бисте то дозволили.",
+        "agentsFolder": "Улога Члан не може да прави агенте. Приступ фасцикли /Config/agents у Датотекама, прилагођена улога или група то ипак може да дозволи."
       }
     },
     "invite": {
@@ -29632,7 +29679,9 @@
       "cancel": "Откажи",
       "save": "Сачувај",
       "savedToast": "{name} је сада {role}",
-      "saveFailed": "Улога није могла да се промени."
+      "saveFailed": "Улога није могла да се промени.",
+      "agentsByGrant": "Може да прави агенте преко прилагођене улоге или групе, не преко улоге Члан.",
+      "agentsMemberBaseline": "Улога Члан не може да прави агенте. Прилагођена улога или група то ипак може да дозволи."
     },
     "splitNotice": {
       "movedTitle": "Ово је сада засебан радни простор",
@@ -31179,6 +31228,86 @@
     "pauseFailed": "Извоз није могао да се паузира",
     "resumeFailed": "Извоз није могао да се настави"
   },
+  "gitSync": {
+    "title": "GitHub синхронизација",
+    "description": "Одржава овај репозиторијум и workspace истим, у оба смера.",
+    "switchLabel": "Синхронизуј са GitHub-ом",
+    "warning": "Док је укључено, свако ко може да уради push у репозиторијум може да мења агенте, њихове промптове и дозволе, чак и без приступа у Kortix-у. Свако ко може да мења фасциклу Project мења и репозиторијум.",
+    "onTitle": "Укључити GitHub синхронизацију?",
+    "onDescription": "Измене у Kortix-у постају commit-и на <code>{branch}</code>. Push на <code>{branch}</code> мења конфигурацију и фасциклу Project. Када обе стране измене исте редове, остаје новија измена, а друга се чува у историји.",
+    "onAction": "Укључи синхронизацију",
+    "onToast": "GitHub синхронизација је укључена",
+    "offToast": "GitHub синхронизација је искључена",
+    "changeFailed": "GitHub синхронизација није могла да се промени",
+    "statusLabel": "Статус",
+    "status": {
+      "off": "Искључено",
+      "starting": "Покреће се",
+      "inSync": "Синхронизовано",
+      "syncing": "Синхронизује се",
+      "retrying": "Нови покушај",
+      "needsAttention": "Потребна пажња"
+    },
+    "detail": {
+      "starting": "Прва синхронизација пореди све датотеке.",
+      "syncing": "Измене су на путу.",
+      "inSync": "Обе стране одговарају commit-у <code>{commit}</code> на <code>{branch}</code>."
+    },
+    "askManager": "Власник или админ може то да реши.",
+    "problem": {
+      "configInvalid": "Конфигурација на GitHub-у није исправна, па workspace задржава последњу исправну конфигурацију. Исправи је на GitHub-у.",
+      "accessChange": "Push мења ко има приступ, или где конектор шаље своје приступне податке, па остаје ван workspace-а. Направи ту измену у Kortix-у и синхронизација се наставља.",
+      "validator": "Конфигурација наводи валидатор, па измене конфигурације из Kortix-а не стижу на GitHub. Направи их у репозиторијуму.",
+      "pushRejected": "GitHub је одбио push. Дозволи Kortix GitHub апликацији да ради push на ову грану, па поново синхронизуј.",
+      "largeDelete": "Много датотека је обрисано одједном. Остају на другој страни док неко не потврди.",
+      "repositoryChanged": "Репозиторијум или његова подразумевана грана се променила. Искључи па поново укључи синхронизацију да је прати.",
+      "repositoryMissing": "Овај workspace нема репозиторијум. Повежи један, па поново синхронизуј.",
+      "branchMissing": "Подразумевана грана не постоји у репозиторијуму. Направи је, па поново синхронизуј.",
+      "folderTaken": "У Датотекама већ постоји фасцикла Project. Премести њене датотеке, па поново синхронизуј.",
+      "storageFull": "Простор за датотеке је пун, па неке датотеке са GitHub-а нису копиране. Ослободи простор, па поново синхронизуј.",
+      "tooManyFiles": "Фасцикла Project има више датотека него што синхронизација подржава. Обриши неке, па поново синхронизуј.",
+      "other": "Последња синхронизација се није завршила. Покушаће поново сама."
+    },
+    "runAction": "Синхронизуј сада",
+    "runToast": "Синхронизација заказана",
+    "runFailed": "Синхронизација није могла да се покрене",
+    "deletesLabel": "Брисања за потврду",
+    "deletesFrom": {
+      "github": "{count} од {total} датотека је обрисано на GitHub-у. Остају у Kortix-у док не потврдиш.",
+      "kortix": "{count} од {total} датотека је обрисано у Kortix-у. Остају на GitHub-у док не потврдиш."
+    },
+    "deletesReview": "Прегледај брисања",
+    "deletesTitle": {
+      "github": "Обрисати ове датотеке и у Kortix-у?",
+      "kortix": "Обрисати ове датотеке и на GitHub-у?"
+    },
+    "deletesKeep": {
+      "github": "Обрисане су на GitHub-у. Да их задржиш, додај их тамо поново. Историја репозиторијума их чува у сваком случају.",
+      "kortix": "Обрисане су у Kortix-у. Да их задржиш, додај их тамо поново. Историја репозиторијума их чува у сваком случају."
+    },
+    "deletesAction": "Обриши датотеке",
+    "deletesToast": "Брисања потврђена",
+    "deletesFailed": "Брисања нису могла да се потврде",
+    "conflictsLabel": "Измењено на обе стране",
+    "conflictsDescription": "Једна копија је остала. Друга се чува у историји.",
+    "kept": {
+      "github": "Остала је копија са GitHub-а.",
+      "kortix": "Остала је копија из Kortix-а."
+    },
+    "otherInVersions": "Друга је у Верзијама.",
+    "otherInCommit": "Друга је у commit-у <code>{commit}</code>.",
+    "leftOutLabel": "Није синхронизовано",
+    "leftOutDescription": "Ове датотеке остају само тамо где јесу.",
+    "leftOut": {
+      "secret": "Изгледа да садржи тајну.",
+      "tooLarge": "Превелика је.",
+      "workflow": "GitHub Actions фајлови се мењају само на GitHub-у.",
+      "configPath": "Конфигурација већ има датотеку на овој путањи.",
+      "link": "Линкови и подмодули се не копирају.",
+      "name": "Њен назив или фасцикла не раде на обе стране."
+    },
+    "more": "{count, plural, one {Још # датотека} few {Још # датотеке} other {Још # датотека}}"
+  },
   "configVersions": {
     "title": "Верзије",
     "description": "Свака измена конфигурације: ко ју је направио, зашто и које датотеке је променила.",
@@ -31504,14 +31633,7 @@
     "nav": {
       "you": "Ти: {text}",
       "unread": "Непрочитано",
-      "working": "Ради",
-      "workingFor": "Ради · {duration}",
-      "minutes": "{minutes} мин",
-      "hours": "{hours} ч {minutes} мин",
-      "done": "Готово",
-      "failed": "Није успело",
-      "progress": "{done} од {total}",
-      "untitledTask": "Задатак без наслова"
+      "working": "Ради"
     },
     "home": {
       "title": "Сви агенти",

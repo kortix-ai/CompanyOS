@@ -90,6 +90,7 @@
     "reconnectDescription": "请重新登录 ChatGPT。账户的名称、访问权限和会话选择保持不变。",
     "needsReconnection": "需要重新连接",
     "refusedByAnthropic": "被 Anthropic 拒绝",
+    "refusedByOpenAi": "被 OpenAI 拒绝",
     "accountLabelPlaceholder": "例如：我的 ChatGPT 账户",
     "chooseProvider": "请选择提供商。",
     "saved": "密钥已保存",
@@ -112,6 +113,7 @@
     "keyVerified": "已验证：{provider} 接受了此密钥",
     "keyInvalid": "{provider} 拒绝了此密钥：{message}",
     "loginForbidden": "Anthropic 拒绝了此账户：{message} 每次被拒绝后，Kortix 会跳过它 15 分钟。",
+    "loginModelRefused": "OpenAI 拒绝了此账户使用某个模型：{message} 请检查其 ChatGPT 套餐是否有效。Kortix 会优先使用其他账户。",
     "keyUnchecked": "未验证：{message}",
     "checkKey": "重新检查",
     "savedVerified": "密钥已保存并验证",
@@ -1420,6 +1422,10 @@
         "canvas": {
           "name": "画布",
           "description": "在无限画布上编辑 HTML 画板、便签、形状和任务。智能体可以通过 kortix canvas 更新画布。"
+        },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra 登录",
+          "description": "成员在“提供商 → Google”中连接个人 Google AI Ultra 方案，无需 Gemini API 密钥即可运行 Gemini 模型。"
         },
         "change_request_lifecycle": {
           "name": "变更请求生命周期",
@@ -7471,6 +7477,7 @@
       "line221JsxTextDownloadSymbol": "下载标志符号",
       "line239JsxTextDownloadWordmark": "下载文字标志",
       "line259JsxTextDesignSystem": "设计系统",
+      "mainNavLabel": "主导航",
       "line301JsxTextRequestDemo": "申请演示",
       "line312JsxTextGetStarted": "开始使用",
       "line322JsxAttrAriaLabelOpenMenu": "打开菜单",
@@ -24085,6 +24092,10 @@
     "peopleMore": "此会话中的成员：{names}，另有 {count} 人",
     "more": "另有 {count} 人可以打开此会话"
   },
+  "workingSession": {
+    "cta": "预约工作会议",
+    "solutions": "解决方案"
+  },
   "demoBooking": {
     "meetingTitle": "Kortix 演示",
     "stepDetails": "你的信息",
@@ -24320,7 +24331,7 @@
     "followsRepository": "跟随仓库访问权限",
     "givenByKortix": "由 Kortix 授予",
     "projectFolderNotGrantable": "此文件夹跟随仓库访问权限：可以读取工作区仓库的人可以打开它，可以推送到仓库的人可以编辑它。无法在此共享。",
-    "audienceRepositoryDescription": "可以读取仓库的人可以打开它。在你添加智能体之前，没有智能体会获得它。",
+    "audienceRepositoryDescription": "工作区角色可读取文件的人员和智能体可以打开它。以“可编辑”添加智能体，即可让它修改此文件夹。",
     "resultRepository": "可以读取工作区仓库的人可以打开此文件夹。",
     "audienceDerivedDescription": "由 Kortix 决定谁可以打开它。在你添加智能体之前，没有智能体会获得它。",
     "resultDerived": "由 Kortix 决定谁可以打开此文件夹。",
@@ -24485,7 +24496,8 @@
       "config_tree_folder_needs_file": "工作区设置中的文件夹在包含文件后才会显示。请在其中保存一个文件。",
       "config_tree_block_upload": "工作区设置中的文件需整体保存。请打开并保存，而不是上传。",
       "general_access_not_stored": "此工作区尚未保存常规访问权限。请让工作区所有者关闭再重新开启路径访问。",
-      "general_role_top_folder_only": "角色的访问权限只能在 /Config 或 /Config 下一级的文件或文件夹上设置。"
+      "general_role_top_folder_only": "角色的访问权限只能在 /Config 或 /Config 下一级的文件或文件夹上设置。",
+      "folder_busy": "此文件夹正在移动或删除。请稍后重试。"
     },
     "suggestion": {
       "sent": "已作为建议发送",
@@ -26654,7 +26666,7 @@
     "visibilityHint": {
       "private": "仅你和你添加的人可见。",
       "project": "此工作区中的所有成员。",
-      "public": "任何拥有链接的人，无需登录。"
+      "public": "任何拥有链接的人，无需登录。只有放入文件夹后，其他人才会在工件中看到它。"
     },
     "actions": "操作",
     "actionsFor": "{name} 的操作",
@@ -26708,8 +26720,16 @@
       "conflict": "已在别处更改",
       "tooLarge": "未保存。文件过大",
       "storageFull": "未保存。文件空间已满",
+      "storageCapacity": "未保存。存储空间已达上限",
       "denied": "未保存。没有编辑权限"
     },
+    "storageFullTitle": "文件空间已满",
+    "storageFullHint": "此工作区的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullAccountHint": "你账户的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullHintNoNumbers": "在文件中释放空间后，此标签页中的更改会自动保存。",
+    "storageCapacityTitle": "Kortix 存储空间已达上限",
+    "storageCapacityHint": "这不是你套餐的文件上限。你的更改会保留在此标签页中，有空间后会自动保存。",
+    "storageRetry": "重试",
     "placeholder": "输入内容，或键入 / 插入块",
     "placeholderHeading": "标题",
     "strike": "删除线",
@@ -29207,6 +29227,27 @@
     "connectClaude": "连接 Claude",
     "reconnectClaude": "重新连接 Claude"
   },
+  "googleAiUltra": {
+    "title": "Google AI Ultra 方案",
+    "description": "使用你个人的 Google AI Ultra 方案（而不是 Gemini API 密钥）运行 Gemini 模型。只有你可以使用此连接。",
+    "signIn": "使用 Google 登录",
+    "cancel": "取消",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "已连接 Google AI Ultra 方案",
+    "expired": "登录已过期。请重新登录。",
+    "startError": "无法开始 Google 登录。请重试。",
+    "starting": "正在打开 Google…",
+    "stepApproveTitle": "在 Google 上批准",
+    "stepApproveDescription": "选择拥有 Google AI Ultra 方案的个人 Google 账号。保持勾选“Use your Google Account to access generative AI capabilities”。",
+    "stepCopyTitle": "复制无法加载的页面地址",
+    "stepCopyDescription": "批准后，Google 会打开一个无法加载的 127.0.0.1 页面。这是正常的。复制它的完整地址。",
+    "stepPasteTitle": "在此粘贴地址",
+    "stepPasteDescription": "粘贴地址后 Google AI Ultra 才会连接。登录 15 分钟内有效。",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Google 打开的页面地址",
+    "connect": "连接",
+    "connecting": "正在连接…"
+  },
   "chatgptDeviceCode": {
     "title": "请先在 ChatGPT 中允许设备代码",
     "description": "在开启设备代码登录之前，ChatGPT 会拒绝此代码。请在 ChatGPT 中打开 Settings → Security and login，并开启“Enable device code sign-in for Codex”。只需设置一次。",
@@ -29591,19 +29632,25 @@
       "count": "{count, plural, other {# 个角色}}",
       "owner": {
         "label": "所有者",
-        "blurb": "完全控制:账单、成员和删除工作区。"
+        "blurb": "完全控制:账单、成员和删除工作区。",
+        "agents": "可以创建和更改智能体。"
       },
       "admin": {
         "label": "管理员",
-        "blurb": "账单和成员。除删除工作区或转让所有权外的一切。"
+        "blurb": "账单和成员。除删除工作区或转让所有权外的一切。",
+        "agents": "可以创建和更改智能体。"
       },
       "manager": {
         "label": "经理",
-        "blurb": "自定义及其中的一切:每个智能体、技能、连接器、密钥和触发器。"
+        "blurb": "自定义及其中的一切:每个智能体、技能、连接器、密钥和触发器。",
+        "agents": "可以创建和更改智能体。",
+        "agentsFolder": "经理角色可以创建和更改智能体。“文件”中的 /Config/agents 文件夹的访问权限可能会限制这一点。"
       },
       "member": {
         "label": "成员",
-        "blurb": "在会话中使用授予他们的智能体工作。"
+        "blurb": "在会话中使用授予他们的智能体工作。",
+        "agents": "不能创建智能体。选择经理即可允许。",
+        "agentsFolder": "成员角色不能创建智能体。“文件”中的 /Config/agents 文件夹的访问权限、自定义角色或群组仍可允许。"
       }
     },
     "invite": {
@@ -29632,7 +29679,9 @@
       "cancel": "取消",
       "save": "保存",
       "savedToast": "{name} 现在是 {role}",
-      "saveFailed": "无法更改角色。"
+      "saveFailed": "无法更改角色。",
+      "agentsByGrant": "可以通过自定义角色或群组创建智能体，而不是通过成员角色。",
+      "agentsMemberBaseline": "成员角色不能创建智能体。自定义角色或群组仍可允许。"
     },
     "splitNotice": {
       "movedTitle": "它现在是独立的工作区",
@@ -31179,6 +31228,86 @@
     "pauseFailed": "无法暂停导出",
     "resumeFailed": "无法恢复导出"
   },
+  "gitSync": {
+    "title": "GitHub 同步",
+    "description": "让此仓库与工作区双向保持一致。",
+    "switchLabel": "与 GitHub 同步",
+    "warning": "开启期间，任何能向该仓库推送的人都可以更改智能体及其提示词和权限，即使没有 Kortix 访问权限。任何能编辑 Project 文件夹的人都会更改该仓库。",
+    "onTitle": "开启 GitHub 同步？",
+    "onDescription": "在 Kortix 中的更改会成为 <code>{branch}</code> 上的提交。推送到 <code>{branch}</code> 会更改配置和 Project 文件夹。双方更改相同的行时，保留较新的更改，另一份保存在历史记录中。",
+    "onAction": "开启同步",
+    "onToast": "GitHub 同步已开启",
+    "offToast": "GitHub 同步已关闭",
+    "changeFailed": "无法更改 GitHub 同步",
+    "statusLabel": "状态",
+    "status": {
+      "off": "已关闭",
+      "starting": "正在启动",
+      "inSync": "已同步",
+      "syncing": "正在同步",
+      "retrying": "正在重试",
+      "needsAttention": "需要处理"
+    },
+    "detail": {
+      "starting": "首次同步会比较所有文件。",
+      "syncing": "更改正在同步。",
+      "inSync": "双方与 <code>{branch}</code> 上的提交 <code>{commit}</code> 一致。"
+    },
+    "askManager": "所有者或管理员可以解决。",
+    "problem": {
+      "configInvalid": "GitHub 中的配置无效，因此工作区保留上一个有效配置。请在 GitHub 中修复。",
+      "accessChange": "某次推送更改了谁拥有访问权限，或连接器发送凭据的地址，因此未被应用。请在 Kortix 中进行该更改，同步随后会继续。",
+      "validator": "配置声明了验证器，因此在 Kortix 中所做的配置更改不会到达 GitHub。请在仓库中更改。",
+      "pushRejected": "GitHub 拒绝了推送。允许 Kortix GitHub App 推送到此分支，然后重新同步。",
+      "largeDelete": "一次删除了许多文件。在有人确认之前，它们会保留在另一侧。",
+      "repositoryChanged": "仓库或其默认分支已更改。关闭同步后重新开启即可跟随。",
+      "repositoryMissing": "此工作区没有仓库。连接一个仓库，然后重新同步。",
+      "branchMissing": "仓库中不存在默认分支。创建该分支，然后重新同步。",
+      "folderTaken": "“文件”中已有名为 Project 的文件夹。将其中的文件移到别处，然后重新同步。",
+      "storageFull": "“文件”空间已满，因此部分 GitHub 文件未被复制。释放空间，然后重新同步。",
+      "tooManyFiles": "Project 文件夹中的文件数超过同步上限。删除一些文件，然后重新同步。",
+      "other": "上次同步未完成。它会自动重试。"
+    },
+    "runAction": "立即同步",
+    "runToast": "同步已排队",
+    "runFailed": "无法启动同步",
+    "deletesLabel": "待确认的删除",
+    "deletesFrom": {
+      "github": "GitHub 中删除了 {total} 个文件中的 {count} 个。在你确认之前，它们会保留在 Kortix 中。",
+      "kortix": "Kortix 中删除了 {total} 个文件中的 {count} 个。在你确认之前，它们会保留在 GitHub 中。"
+    },
+    "deletesReview": "查看删除",
+    "deletesTitle": {
+      "github": "也在 Kortix 中删除这些文件？",
+      "kortix": "也在 GitHub 中删除这些文件？"
+    },
+    "deletesKeep": {
+      "github": "它们已在 GitHub 中删除。要保留它们，请在 GitHub 中重新添加。无论如何，仓库历史记录都会保留它们。",
+      "kortix": "它们已在 Kortix 中删除。要保留它们，请在 Kortix 中重新添加。无论如何，仓库历史记录都会保留它们。"
+    },
+    "deletesAction": "删除文件",
+    "deletesToast": "删除已确认",
+    "deletesFailed": "无法确认删除",
+    "conflictsLabel": "双方都已更改",
+    "conflictsDescription": "保留了一份副本。另一份保存在历史记录中。",
+    "kept": {
+      "github": "保留了 GitHub 的副本。",
+      "kortix": "保留了 Kortix 的副本。"
+    },
+    "otherInVersions": "另一份在“版本”中。",
+    "otherInCommit": "另一份在提交 <code>{commit}</code> 中。",
+    "leftOutLabel": "未同步",
+    "leftOutDescription": "这些文件只保留在原来的位置。",
+    "leftOut": {
+      "secret": "它似乎包含密钥。",
+      "tooLarge": "文件太大。",
+      "workflow": "GitHub Actions 文件只能在 GitHub 中更改。",
+      "configPath": "配置中此路径已有文件。",
+      "link": "链接和子模块不会被复制。",
+      "name": "文件名或文件夹无法在双方使用。"
+    },
+    "more": "{count, plural, other {另外 # 个文件}}"
+  },
   "configVersions": {
     "title": "版本",
     "description": "配置的每一次更改：谁做的、为什么，以及更改了哪些文件。",
@@ -31504,14 +31633,7 @@
     "nav": {
       "you": "你：{text}",
       "unread": "未读",
-      "working": "工作中",
-      "workingFor": "工作中 · {duration}",
-      "minutes": "{minutes} 分钟",
-      "hours": "{hours} 小时 {minutes} 分钟",
-      "done": "已完成",
-      "failed": "失败",
-      "progress": "{done}/{total}",
-      "untitledTask": "未命名任务"
+      "working": "工作中"
     },
     "home": {
       "title": "所有智能体",

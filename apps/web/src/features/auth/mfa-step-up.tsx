@@ -136,6 +136,9 @@ export function MfaChallengeDialog({ open, dismissible, onDismiss, onVerified }:
       onVerified?.();
       window.dispatchEvent(new CustomEvent(MFA_VERIFIED_EVENT));
     },
+    // The inline alert under the code shows a wrong code. Without this no-op the
+    // QueryClient's default mutation `onError` adds a second, raw toast.
+    onError: () => {},
   });
   const canVerify = code.length === 6 && !verify.isPending;
   const noFactor = !factorsQuery.isLoading && !factor;

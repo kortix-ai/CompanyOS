@@ -1,7 +1,7 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
 import { configureKortix } from '../../http/config';
 import { invalidateTokenCache } from '../../http/auth';
-import { fetchWorkspaceFileRaw, listWorkspaceDirectory, listWorkspaceFiles, workspaceArchiveRequest, readWorkspaceFile, type WorkspaceDirectoryListing } from './files';
+import { fetchWorkspaceFileRaw, listWorkspaceDirectory, listWorkspaceFiles, workspaceArchiveRequest, workspaceFileRawRequest, readWorkspaceFile, type WorkspaceDirectoryListing } from './files';
 
 let calls: { url: string; method: string; body: unknown }[] = [];
 let nextResponse: { status: number; body: unknown } = { status: 200, body: {} };
@@ -119,6 +119,18 @@ test('projectArchiveRequest names the archive route with ref, path and the beare
   expect(request.url).toBe('http://test.local/workspaces/P%201/files/archive?ref=main&path=src%2Fapp');
   expect(request.headers.authorization).toBe('Bearer tok');
   expect(calls).toHaveLength(0);
+});
+
+test('workspaceFileRawRequest names the raw-bytes route with path, ref and the bearer, without fetching', async () => {
+  const request = await workspaceFileRawRequest('P 1', 'media/clip 1.mp4', 'main');
+  expect(request.url).toBe('http://test.local/workspaces/P%201/files/raw?path=media%2Fclip+1.mp4&ref=main');
+  expect(request.headers.authorization).toBe('Bearer tok');
+  expect(calls).toHaveLength(0);
+});
+
+test('workspaceFileRawRequest without a ref reads the default branch', async () => {
+  const request = await workspaceFileRawRequest('P1', 'a.png');
+  expect(request.url).toBe('http://test.local/workspaces/P1/files/raw?path=a.png');
 });
 
 test('fetchProjectFileRaw GETs /projects/:id/files/raw and returns the exact bytes', async () => {

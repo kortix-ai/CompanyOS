@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 // Drives on shared (live) volumes: the create, the open of a volume of
 // either type, and the calls a shared volume refuses (block upload, folder
 // usage) taken on its live path. A fake storage answers both types the way
@@ -194,7 +195,7 @@ for (const [status, code] of [[503, 'unavailable'], [429, 'transfer_limit_exceed
   test(`a shared upload's streamed file write refused ${status} ${code}: sent once, answered as that refusal`, async () => {
     const { volume, uploadId } = await stagedUpload('/A/big.bin', fileOf(MIB + 3, 5));
     refusal = { path: '/A/big.bin', status, code, times: Number.MAX_SAFE_INTEGER };
-    const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+    const sleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
     try {
       const err = await commitVolumeUpload(volume, uploadId).catch((e: unknown) => e);
       expect(err instanceof DriveStorageError ? { status: err.status, code: err.code } : err).toEqual({ status, code });
@@ -208,7 +209,7 @@ for (const [status, code] of [[503, 'unavailable'], [429, 'transfer_limit_exceed
 test('a byte body is still sent again: an empty file of a shared upload refused once with 503 unavailable lands on the second send', async () => {
   const { volume, uploadId } = await stagedUpload('/A/empty.bin', new Uint8Array());
   refusal = { path: '/A/empty.bin', status: 503, code: 'unavailable', times: 1 };
-  const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+  const sleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
   try {
     expect(await commitVolumeUpload(volume, uploadId)).toEqual({ outcome: 'written', commit_id: null, files: 1 });
   } finally {

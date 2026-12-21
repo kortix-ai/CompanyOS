@@ -1,3 +1,6 @@
+import { jsonRows } from '../shared/json-rows';
+import { projectsView } from '../workspaces/rows';
+import { peekRequestMemo } from '../lib/request-context';
 /**
  * The workspace's project-level rules (`policies:` in kortix.yaml), and the
  * `kortix` connector's own rules, as the rule engine reads them. Small on
@@ -53,6 +56,27 @@ export function loadProjectPoliciesFor(projectId: string): Promise<Policy[]> {
 
 export const projectPoliciesMemoKey = (projectId: string) => `connector_project_policies:${projectId}`;
 
+/** One gate read. Keep the project/account pair together for the session principal check. */
+export function gateProject(projectId: string) {
+  return requestMemo(`gate-project:${projectId}`, async () => {
+    const policies = db.select({ match: connectorProjectPolicies.match, action: connectorProjectPolicies.action,
+      position: connectorProjectPolicies.position, conditions: connectorProjectPolicies.conditions })
+      .from(connectorProjectPolicies).where(eq(connectorProjectPolicies.projectId, projectId));
+    const [row] = await db.select({ accountId: projectsView.accountId, repoUrl: projectsView.repoUrl,
+      defaultBranch: projectsView.defaultBranch, manifestPath: projectsView.manifestPath, metadata: projectsView.metadata,
+      policies: jsonRows(policies), platformId: connectors.connectorId })
+      .from(projectsView).leftJoin(connectors, and(eq(connectors.projectId, projectsView.projectId),
+        eq(connectors.slug, KORTIX_CONNECTOR_SLUG))).where(eq(projectsView.projectId, projectId)).limit(1);
+    return row;
+  });
+}
+
+export async function primeGateReads(projectId: string): Promise<void> {
+  const project = await gateProject(projectId);
+  await requestMemo(projectPoliciesMemoKey(projectId), async () => project?.policies.map(toPolicy) ?? []);
+  await requestMemo(`project-metadata:${projectId}`, async () => project?.metadata);
+}
+
 /**
  * A platform connector's own rules and, when the agent is assigned one, its
  * rule set on it, by project. The gate decides a direct API call with them,
@@ -67,12 +91,13 @@ export async function loadPlatformConnectorRules(
   /** The calling agent: its access row on this connector, when it has one, names the set. */
   agentName?: string | null,
 ): Promise<{ connectorPolicies: Policy[]; setPolicies: Policy[] | null | undefined }> {
-  const [row] = await db
+  const gate = slug === KORTIX_CONNECTOR_SLUG ? peekRequestMemo<Awaited<ReturnType<typeof gateProject>>>(`gate-project:${projectId}`) : undefined;
+  const [row] = gate ? [{ id: (await gate)?.platformId }] : await db
     .select({ id: connectors.connectorId })
     .from(connectors)
     .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
     .limit(1);
-  if (!row) return { connectorPolicies: [], setPolicies: manifestSetName ? null : undefined };
+  if (!row?.id) return { connectorPolicies: [], setPolicies: manifestSetName ? null : undefined };
   const [access] = agentName
     ? await db
         .select({ policySet: agentConnectorAccess.policySet })

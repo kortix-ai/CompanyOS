@@ -59,7 +59,7 @@ import { isSessionSandboxCredential } from '../../middleware/session-sandbox-cre
 import { storedLogReadDenial } from '../../middleware/rate-limit';
 import { auth, boundedIssues, errors, json } from '../../openapi';
 import type { AppEnv } from '../../types';
-import { agentSessionReadRefusal, assertProjectCapability, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
+import { agentSessionReadRefusal, assertProjectCapability, loadVisibleSessionRow, sessionIsTombstoned } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { parseBoundedPositiveInt } from '../lib/serializers';
 import { findSessionLogBlob, storeSessionLogBlob } from '../session-log-blobs';
@@ -177,7 +177,7 @@ async function sessionReadGate(
   const { loaded } = binding;
   await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_READ);
   // A read: a subagent reads the conversation of the sessions that spawned it.
-  const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), {
+  const visible = await loadVisibleSessionRow(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), {
     spawnAncestorRead: true,
     peerRead: true,
     triggerReaderRead: true,
@@ -191,7 +191,7 @@ async function sessionReadGate(
     const refusal = await agentSessionReadRefusal(loaded, sessionId, callerKortixSessionId(c));
     return { denied: refusal ? c.json(refusal, 403) : c.json({ error: 'Not found' }, 404) };
   }
-  return sessionIsTombstoned(visible.row)
+  return sessionIsTombstoned(visible)
     ? { denied: c.json({ error: 'Not found' }, 404) }
     : { denied: null, projectMetadata: loaded.row.metadata, userId: loaded.userId };
 }
@@ -419,6 +419,7 @@ export function registerSessionLogRoutes(): void {
           thread: z.string().optional(),
           before_seq: z.string().optional(),
           limit: z.string().optional(),
+          projection: z.string().optional().openapi({ description: '`attachments`: omit ordinary inline text bodies from stored pages; preserve pagination.' }),
           live: z.string().optional().openapi({ description: '`1` or `true`: the running box\'s page when it answers (`source: box`).' }),
         }),
       },
@@ -482,7 +483,14 @@ export function registerSessionLogRoutes(): void {
       // session): it stays on the log and reads it again at the next turn end (`useSessionLogSync`).
       if (!page) return c.json({ error: 'No session log for this session', code: 'session_log_missing' }, 404);
       if (page === 'unknown_thread') return c.json({ error: 'Unknown thread' }, 404);
-      return c.json({ ...page, source: 'store' as const }, 200);
+      const messages = query.projection === 'attachments' ? page.messages.map((message) => ({
+        ...message,
+        blocks: message.blocks.map((block) =>
+          block.type === 'text' && typeof block.text === 'string' && !block.text.includes('<file')
+            ? { ...block, text: '' }
+            : block),
+      })) : page.messages;
+      return c.json({ ...page, messages, source: 'store' as const }, 200);
     },
   );
 

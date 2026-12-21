@@ -475,15 +475,15 @@ export interface ConfigChangeHeld {
 
 type RefusalDetail = Omit<ConfigChangeRefused, 'status' | 'http_status' | 'code' | 'error'>;
 
-function refused(httpStatus: ConfigChangeRefused['http_status'], code: string, error: string, detail: RefusalDetail = {}): ConfigChangeRefused {
+export function refused(httpStatus: ConfigChangeRefused['http_status'], code: string, error: string, detail: RefusalDetail = {}): ConfigChangeRefused {
   return { status: 'refused', http_status: httpStatus, code, error, ...detail };
 }
 
 /** A file's text, the sha256 of its bytes, and its mode (null when the store names none); text and sha are null for a file over `CONFIG_FILE_MAX_BYTES`, which is never read. */
-type FileState = [text: string | null, sha: string | null, mode: number | null];
+export type FileState = [text: string | null, sha: string | null, mode: number | null];
 
 /** One normalized change, with each written file's bytes. */
-interface PlannedChange {
+export interface PlannedChange {
   files: Array<{ path: string; content: string; bytes: Uint8Array; sha: string }>;
   removes: string[];
 }
@@ -553,7 +553,7 @@ async function servingVolume(project: ConfigStoreProject): Promise<ConfigVolume 
  * Asked only once the config volume serves the workspace, so the flag never
  * decides a workspace git serves.
  */
-async function pathAccessState(project: ConfigStoreProject): Promise<PathAccessState | null> {
+export async function pathAccessState(project: ConfigStoreProject): Promise<PathAccessState | null> {
   const metadata = 'metadata' in project ? project.metadata : featureFlagDef('path_access').available() ? await projectMetadataOf(project.projectId) : undefined;
   if (metadata === undefined) return null;
   const on = resolveFeatureFlag(metadata, 'path_access');
@@ -565,7 +565,7 @@ async function pathAccessState(project: ConfigStoreProject): Promise<PathAccessS
  * `path_access` of a workspace a save writes ({@link pathAccessState}); `reconcile`: an earlier save's grant upkeep
  * failed; `general`: stored general access decides a person's rule (A2.12, iam/path-access.ts `generalAccessOn`).
  */
-interface PathAccessState {
+export interface PathAccessState {
   on: boolean;
   seeded: boolean;
   reconcile: boolean;
@@ -573,7 +573,7 @@ interface PathAccessState {
 }
 
 /** The principal and its config grants with `path_access` on, read at most once per request; null: the flag is off. */
-type ConfigPrincipalLoader = (() => Promise<Omit<ConfigAccessFacts, 'root'>>) | null;
+export type ConfigPrincipalLoader = (() => Promise<Omit<ConfigAccessFacts, 'root'>>) | null;
 
 /**
  * 400 `config_change_too_large` for a change past one of its 3 bounds, null
@@ -647,7 +647,7 @@ type PathState = { size: number | null; mode: number | null } | null;
  * One version of the store the change is written to, as the checks read it:
  * the compile reader (with the record it fills), and one path's file.
  */
-interface VersionView {
+export interface VersionView {
   id: string;
   reader: VersionReader;
   record: CompileRecord;
@@ -893,7 +893,7 @@ export async function gitVersionView(project: GitBackedProject, at: string): Pro
  * `file` and `folder` (at most `CONFIG_CHANGE_MAX_PATHS` per view), never a
  * listing of a folder.
  */
-async function volumeVersionView(cv: ConfigVolume, at: string, bounds: ReadBounds): Promise<VersionView> {
+export async function volumeVersionView(cv: ConfigVolume, at: string, bounds: ReadBounds): Promise<VersionView> {
   const stats = new Map<string, Promise<ConfigPathStat | null>>();
   const stat = (path: string) => {
     let read = stats.get(path);
@@ -1074,7 +1074,7 @@ async function applyToVolume(
   }
 }
 
-const changedPaths = (planned: PlannedChange) => [...planned.files.map((f) => f.path), ...planned.removes];
+export const changedPaths = (planned: PlannedChange) => [...planned.files.map((f) => f.path), ...planned.removes];
 
 /** The change removes nothing and writes each file with the bytes it holds at the base (its mode is the base's: `modeToSend`). */
 const unchanged = (planned: PlannedChange, atBase: Map<string, FileState | null>) =>
@@ -1189,7 +1189,7 @@ async function waitForHeadChange(cv: ConfigVolume, from: string, budgetMs: numbe
  * one that does not fit, is never read: its text and sha are null. A view
  * that names no size (git) reads every file within the per-file bound.
  */
-async function statesAt(view: VersionView, paths: string[]): Promise<Map<string, FileState | null>> {
+export async function statesAt(view: VersionView, paths: string[]): Promise<Map<string, FileState | null>> {
   const files = await mapWithConcurrency(paths, STAT_CONCURRENCY, (path) => view.file(path));
   let left = CONFIG_CHANGE_MAX_BYTES;
   const read = files.map((file) => {
@@ -1213,7 +1213,7 @@ async function statesAt(view: VersionView, paths: string[]): Promise<Map<string,
  * file answers the change. Every answer is recorded in `record`, which is
  * then the compile record of the version the save makes.
  */
-function overlay(base: VersionReader, baseRecord: CompileRecord, planned: PlannedChange): { reader: VersionReader; record: CompileRecord } {
+export function overlay(base: VersionReader, baseRecord: CompileRecord, planned: PlannedChange): { reader: VersionReader; record: CompileRecord } {
   const record = emptyRecord();
   const written = new Map(planned.files.map((f) => [f.path, f]));
   const removed = new Set(planned.removes);
@@ -1321,7 +1321,7 @@ function configPathRefusal(
  * `config_path_invalid` naming the content path each new content pair opens
  * and each new misspelled value as written; null when there is none.
  */
-async function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion, planned: PlannedChange, on: VersionView): Promise<ConfigChangeRefused | null> {
+export async function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion, planned: PlannedChange, on: VersionView): Promise<ConfigChangeRefused | null> {
   const rawBefore = parsedManifest(before);
   const rawAfter = parsedManifest(after);
   const pairs = (compiled: CompiledVersion, raw: Record<string, unknown> | null) => {
@@ -1359,6 +1359,9 @@ async function contentDeclarationRefusal(before: CompiledVersion, after: Compile
   return refused(400, 'config_path_invalid', why.join(' '), { paths: [...new Set([...content, ...misspelled])].sort() });
 }
 
+/** The files of a version for a walk past the manifest: it reads within the compile's read bounds, and fails closed past them. */
+export const boundedFilesOf = (reader: VersionReader): NestedFiles => nestedFilesOf(boundedFileReader(reader, readBudget(CONFIG_COMPILE_MAX_READ_BYTES), nestedReadRefusal));
+
 /**
  * The content paths of the nested declarations (`nestedContentDeclarations`)
  * the version after the change makes and the one before does not. Every
@@ -1380,8 +1383,6 @@ async function newNestedDeclarations(
 ): Promise<{ content: string[]; unchecked: NestedCheckTooLargeError | null }> {
   const none = { content: [], unchecked: null };
   if (!rawAfter || typeof rawAfter !== 'object') return none;
-  // Each walk reads within the compile's read bounds (config-volume/record.ts `boundedFileReader`), and fails closed past them.
-  const filesOf = (reader: VersionReader): NestedFiles => nestedFilesOf(boundedFileReader(reader, readBudget(CONFIG_COMPILE_MAX_READ_BYTES), nestedReadRefusal));
   const walk = async (raw: Record<string, unknown>, files: NestedFiles) => {
     try {
       return { found: await nestedContentDeclarations(raw, files), unchecked: null };
@@ -1391,11 +1392,11 @@ async function newNestedDeclarations(
     }
   };
   // The version after the change through its own overlay: the reads stay out of the record the save stores.
-  const after = await walk(rawAfter, filesOf(overlay(on.reader, on.record, planned).reader));
+  const after = await walk(rawAfter, boundedFilesOf(overlay(on.reader, on.record, planned).reader));
   if (after.unchecked) return { content: [], unchecked: after.unchecked };
   if (!after.found.length) return none;
   const pairOf = ({ key, value, path }: { key: string; value: string; path: string }) => `${key}\u0000${value}\u0000${path}`;
-  const had = new Set((rawBefore && typeof rawBefore === 'object' ? (await walk(rawBefore, filesOf(on.reader))).found : []).map(pairOf));
+  const had = new Set((rawBefore && typeof rawBefore === 'object' ? (await walk(rawBefore, boundedFilesOf(on.reader))).found : []).map(pairOf));
   return { content: after.found.filter((ref) => !had.has(pairOf(ref))).map(({ path }) => path), unchecked: null };
 }
 
@@ -1562,7 +1563,7 @@ function ownerCaller(actor: Actor, opts: ApplyConfigChangeOptions): OwnerCaller 
 }
 
 /** The merged manifest of `compiled`, parsed; null when it does not read (every private entry after it then counts as added). */
-function parsedManifest(compiled: CompiledVersion): Record<string, unknown> | null {
+export function parsedManifest(compiled: CompiledVersion): Record<string, unknown> | null {
   try {
     return compiled.manifest ? parseManifestText(compiled.manifest.content) : null;
   } catch {
@@ -1571,7 +1572,7 @@ function parsedManifest(compiled: CompiledVersion): Record<string, unknown> | nu
 }
 
 /** 403 `account_owner_only`: the private accounts the change gives that are not the caller's to give. */
-function accountOwnerRefusal(ungivable: readonly PrivateAccountEntry[]): ConfigChangeRefused {
+export function accountOwnerRefusal(ungivable: readonly PrivateAccountEntry[]): ConfigChangeRefused {
   const [first] = ungivable;
   const what = ungivable.length === 1 ? `"${first!.account}" on ${first!.connector} to agent ${first!.agent}` : `${ungivable.length} private accounts to agents`;
   return refused(403, 'account_owner_only', `Only the person who owns a private account can give it to an agent, or change its rules; this change gives ${what}. Nothing was saved.`);
@@ -2018,7 +2019,7 @@ async function readRefusal(input: AccessInput, root: string, allowed: (action: s
 }
 
 /** The root manifest's path, from the compiled sides, else the project's, else `kortix.yaml`. */
-function rootOf(before: CompiledVersion, after: CompiledVersion, manifestPath: string | null): string {
+export function rootOf(before: CompiledVersion, after: CompiledVersion, manifestPath: string | null): string {
   return after.manifest?.path ?? before.manifest?.path ?? manifestPath ?? 'kortix.yaml';
 }
 
@@ -2066,7 +2067,7 @@ function sectionOnlyFiles(
  * keyed on its name, so such a file would let a writer of one agent change
  * another. A held change's merge refuses it the same way.
  */
-function agentFileRefusal(planned: PlannedChange, atBase: Map<string, FileState | null>, root: string): ConfigChangeRefused | null {
+export function agentFileRefusal(planned: PlannedChange, atBase: Map<string, FileState | null>, root: string): ConfigChangeRefused | null {
   const sides: Array<[string, string | null]> = [
     ...planned.files.map((f): [string, string | null] => [f.path, f.content]),
     ...[...planned.files.map((f) => f.path), ...planned.removes].map((path): [string, string | null] => [path, atBase.get(path)?.[0] ?? null]),
@@ -2128,7 +2129,7 @@ function shownTo(named: PathTest, reads: (path: string) => Promise<boolean>): (p
  * the writer named or reads that file; otherwise a 422 of the same code that
  * names nothing. `shown` null (no person decides): named.
  */
-async function misplacedRefusalSeen(before: CompiledVersion, after: CompiledVersion, root: string, shown: ((path: string) => Promise<boolean>) | null): Promise<ConfigChangeRefused | null> {
+export async function misplacedRefusalSeen(before: CompiledVersion, after: CompiledVersion, root: string, shown: ((path: string) => Promise<boolean>) | null): Promise<ConfigChangeRefused | null> {
   const found = misplacedAgentRefusal(before, after, root) ?? misplacedResourceRefusal(before, after, root);
   if (!found) return null;
   return !shown || (await shown(found.file)) ? found.refusal : found.unseen;
@@ -2534,7 +2535,7 @@ function targetWords(target: string | null, at: string, facts: WriteLevelFacts):
 }
 
 /** The agent grants of one side: its manifest's; governed with the default session denied when it does not compile (an import that does not resolve). */
-function grantsOf(compiled: CompiledVersion) {
+export function grantsOf(compiled: CompiledVersion) {
   const grants = grantsOfManifestText(compiled.manifest?.content ?? null);
   return compiled.valid ? grants : unreadManifestGrants(grants);
 }
@@ -2550,7 +2551,7 @@ function scanChange(planned: PlannedChange, atBase: Map<string, FileState | null
 }
 
 /** The `-U0` hunks of one file (each `@@` header and its lines), as `scanFilePatches` reads them. With no time left, or a diff over it, every line of the new text counts as added. */
-function addedLines(before: string, after: string, timeoutMs: number): string[] {
+export function addedLines(before: string, after: string, timeoutMs: number): string[] {
   const diff = timeoutMs >= 1 ? structuredPatch('a', 'b', before, after, '', '', { context: 0, timeout: Math.floor(timeoutMs) }) : undefined;
   const lines = after.split('\n');
   const hunks = diff?.hunks ?? [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: lines.length, lines: lines.map((line) => `+${line}`) }];
@@ -2588,7 +2589,7 @@ function manifestVerdict(compiled: CompiledVersion) {
  * Drive-style Access Plan A7.8) refuses only when `before`, the version the
  * save is checked on, does not hold it too (`newManifestErrors`).
  */
-function invalidIssues(compiled: CompiledVersion, before: CompiledVersion): SavedIssue[] | null {
+export function invalidIssues(compiled: CompiledVersion, before: CompiledVersion): SavedIssue[] | null {
   if (!compiled.valid) {
     const issues = compiled.issues.flatMap((issue) => {
       if (issue.code === 'manifest_syntax' && compiled.manifest) return validateManifest(compiled.manifest.rootContent).issues;
@@ -2644,7 +2645,7 @@ async function issuesSeen(issues: SavedIssue[], compiled: CompiledVersion, root:
 }
 
 /** The after-save steps: the compile record, the path index, the steps that read the config. Each failure is logged; none undoes the save. The caller sends the notice after the grants (T36). */
-async function afterSave(
+export async function afterSave(
   cv: ConfigVolume,
   result: ConfigChangeApplied,
   record: CompileRecord,
@@ -2687,7 +2688,7 @@ async function afterSave(
  * read-only (AD27), and what the change removed or renamed takes its grants
  * along (T16). A failure is logged; the save stands.
  */
-async function keepGrantsAfterSave(
+export async function keepGrantsAfterSave(
   cv: ConfigVolume,
   version: string,
   project: ConfigStoreProject,
@@ -2695,7 +2696,7 @@ async function keepGrantsAfterSave(
   opts: ApplyConfigChangeOptions,
   principal: NonNullable<ConfigPrincipalLoader>,
   access: PathAccessState,
-  change: { planned: PlannedChange; atBase: Map<string, FileState | null>; before: CompiledVersion; compiled: CompiledVersion; manifestPath: string | null },
+  change: { planned: PlannedChange; atBase: Map<string, FileState | null>; before: CompiledVersion; compiled: CompiledVersion; manifestPath: string | null; keepsShares?: boolean },
 ): Promise<void> {
   if (!('accountId' in project)) return;
   const { planned, atBase, before, compiled } = change;
@@ -2718,6 +2719,7 @@ async function keepGrantsAfterSave(
       creator: await creatorOf(actor, opts, principal),
       seeded: access.seeded,
       on: access.on,
+      keepsShares: change.keepsShares === true,
       // A renamed agent's grants move only where the writer may share (AD18); Kortix itself moves every grant.
       mayShare:
         opts.system || actor.credential.kind === 'sandbox'

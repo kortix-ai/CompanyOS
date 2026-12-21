@@ -1,6 +1,6 @@
 {
-  "id": "5509f9ac-c4b1-4318-8026-76154361605e",
-  "prevId": "1a93a2e0-171e-405d-9160-1f2204724232",
+  "id": "75cdfcec-bfbb-488e-9d79-7fe91e049a1d",
+  "prevId": "16bb5f6b-0c5b-4cea-a89d-00ceeb6aea43",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19496,6 +19496,82 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "kortix.drive_path_leases": {
+      "name": "drive_path_leases",
+      "schema": "kortix",
+      "columns": {
+        "lease_id": {
+          "name": "lease_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "drive_id": {
+          "name": "drive_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "paths": {
+          "name": "paths",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_drive_path_leases_drive": {
+          "name": "idx_drive_path_leases_drive",
+          "columns": [
+            {
+              "expression": "drive_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "drive_path_leases_drive_id_drives_drive_id_fk": {
+          "name": "drive_path_leases_drive_id_drives_drive_id_fk",
+          "tableFrom": "drive_path_leases",
+          "tableTo": "drives",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "drive_id"
+          ],
+          "columnsTo": [
+            "drive_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
     "kortix.drives": {
       "name": "drives",
       "schema": "kortix",
@@ -33539,6 +33615,503 @@
         }
       },
       "isRLSEnabled": false
+    },
+    "kortix.repo_sync_conflicts": {
+      "name": "repo_sync_conflicts",
+      "schema": "kortix",
+      "columns": {
+        "conflict_id": {
+          "name": "conflict_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "kortix.uuid_v7()"
+        },
+        "link_id": {
+          "name": "link_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "side": {
+          "name": "side",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "winner": {
+          "name": "winner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "commit_sha": {
+          "name": "commit_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version_id": {
+          "name": "version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_repo_sync_conflicts_link": {
+          "name": "idx_repo_sync_conflicts_link",
+          "columns": [
+            {
+              "expression": "link_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "repo_sync_conflicts_link_id_repo_sync_links_link_id_fk": {
+          "name": "repo_sync_conflicts_link_id_repo_sync_links_link_id_fk",
+          "tableFrom": "repo_sync_conflicts",
+          "tableTo": "repo_sync_links",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "link_id"
+          ],
+          "columnsTo": [
+            "link_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "repo_sync_conflicts_winner_check": {
+          "name": "repo_sync_conflicts_winner_check",
+          "value": "\"kortix\".\"repo_sync_conflicts\".\"winner\" IN ('github', 'kortix')"
+        },
+        "repo_sync_conflicts_reason_check": {
+          "name": "repo_sync_conflicts_reason_check",
+          "value": "\"kortix\".\"repo_sync_conflicts\".\"reason\" IN ('newer', 'edit_kept', 'invalid')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "kortix.repo_sync_files": {
+      "name": "repo_sync_files",
+      "schema": "kortix",
+      "columns": {
+        "link_id": {
+          "name": "link_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "side": {
+          "name": "side",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "oid": {
+          "name": "oid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stamp": {
+          "name": "stamp",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hold_reason": {
+          "name": "hold_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hold_key": {
+          "name": "hold_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_repo_sync_files_holds": {
+          "name": "idx_repo_sync_files_holds",
+          "columns": [
+            {
+              "expression": "link_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "hold_reason",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"kortix\".\"repo_sync_files\".\"hold_reason\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "repo_sync_files_link_id_repo_sync_links_link_id_fk": {
+          "name": "repo_sync_files_link_id_repo_sync_links_link_id_fk",
+          "tableFrom": "repo_sync_files",
+          "tableTo": "repo_sync_links",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "link_id"
+          ],
+          "columnsTo": [
+            "link_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "repo_sync_files_link_id_path_pk": {
+          "name": "repo_sync_files_link_id_path_pk",
+          "columns": [
+            "link_id",
+            "path"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "repo_sync_files_side_check": {
+          "name": "repo_sync_files_side_check",
+          "value": "\"kortix\".\"repo_sync_files\".\"side\" IN ('config', 'folder')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "kortix.repo_sync_links": {
+      "name": "repo_sync_links",
+      "schema": "kortix",
+      "columns": {
+        "link_id": {
+          "name": "link_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "kortix.uuid_v7()"
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target": {
+          "name": "target",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'workspace'"
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "enabled_by": {
+          "name": "enabled_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enabled_at": {
+          "name": "enabled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "remote_key": {
+          "name": "remote_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "commit_sha": {
+          "name": "commit_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "config_version_id": {
+          "name": "config_version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seen_commit_sha": {
+          "name": "seen_commit_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seen_version_id": {
+          "name": "seen_version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seen_folder_token": {
+          "name": "seen_folder_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending": {
+          "name": "pending",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "folder_digest": {
+          "name": "folder_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "folder_since": {
+          "name": "folder_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "folder_changed_at": {
+          "name": "folder_changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'new'"
+        },
+        "last_error_code": {
+          "name": "last_error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error_message": {
+          "name": "last_error_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error_paths": {
+          "name": "last_error_paths",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletes": {
+          "name": "deletes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletes_confirmed": {
+          "name": "deletes_confirmed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_id": {
+          "name": "lease_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_until": {
+          "name": "lease_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_checked_at": {
+          "name": "last_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_synced_at": {
+          "name": "last_synced_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "uq_repo_sync_links_project_target": {
+          "name": "uq_repo_sync_links_project_target",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_repo_sync_links_due": {
+          "name": "idx_repo_sync_links_due",
+          "columns": [
+            {
+              "expression": "last_checked_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"kortix\".\"repo_sync_links\".\"enabled\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "repo_sync_links_project_id_projects_project_id_fk": {
+          "name": "repo_sync_links_project_id_projects_project_id_fk",
+          "tableFrom": "repo_sync_links",
+          "tableTo": "projects",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "repo_sync_links_target_check": {
+          "name": "repo_sync_links_target_check",
+          "value": "\"kortix\".\"repo_sync_links\".\"target\" IN ('workspace')"
+        },
+        "repo_sync_links_status_check": {
+          "name": "repo_sync_links_status_check",
+          "value": "\"kortix\".\"repo_sync_links\".\"status\" IN ('new', 'ok', 'retrying', 'blocked')"
+        }
+      },
+      "isRLSEnabled": true
     },
     "kortix.retention_erasures": {
       "name": "retention_erasures",

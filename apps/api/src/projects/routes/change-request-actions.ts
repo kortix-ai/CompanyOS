@@ -16,7 +16,8 @@ import { mayAcceptSuggestion } from '../../iam/path-access';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
-import { changeRequestHideAt, changeRequestReadFilter, heldChangeScope, readableCr } from '../lib/change-request-read';
+import { changeRequestHideAt, changeRequestReadFilter, heldChangeScope, ownHeldChangeRequest, readableCr } from '../lib/change-request-read';
+import { sessionReadsConfigOnly } from '../lib/http-project-access';
 import { viewHeldRecordHides, viewHistoryHides } from '../lib/workspace-git-access';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
@@ -73,6 +74,9 @@ export function registerChangeRequestActionsRoutes(): void {
       // With `path_access` on, a person's merge of a held change (a suggestion) is
       // decided by their level on every held path instead (AD17, held-changes.ts):
       // the gate's refusal waits until the request is read.
+      // In view mode a session reaches its own held config change (A4.6), which lives on the config volume and in
+      // Postgres, never in git: it gets the answer below that a person merges it, never git's refusal (M1).
+      const ownHeld = ownHeldChangeRequest(c, loaded, crId);
       let mergeGate: unknown = null;
       try {
         await assertProjectCapability(
@@ -81,9 +85,13 @@ export function registerChangeRequestActionsRoutes(): void {
           loaded.row.accountId,
           projectId,
           PROJECT_ACTIONS.PROJECT_GITOPS_MERGE,
+          undefined,
+          undefined,
+          ownHeld,
         );
       } catch (err) {
-        if (!personSuggests(loaded.row) || isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId))) throw err;
+        const ownHeldRead = sessionReadsConfigOnly(c);
+        if (!ownHeldRead && (!personSuggests(loaded.row) || isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId)))) throw err;
         mergeGate = err;
       }
 
@@ -95,7 +103,7 @@ export function registerChangeRequestActionsRoutes(): void {
       // `canonicalizeGrantActions`. Non-agent tokens (human dashboard / laptop
       // CLI) pass through.
 
-      const cr = await readableCr(c, loaded, crId);
+      const cr = await readableCr(c, loaded, crId, ownHeld);
       // A request the caller does not read answers 404 (a suggestion they may not accept, AD17); any other the gate's 403.
       if (mergeGate && cr && !isHeldChangeRequest(cr)) throw mergeGate;
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
@@ -384,10 +392,12 @@ export function registerChangeRequestActionsRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       // Managing a CR's lifecycle is part of the change-request capability,
-      // `project.gitops.push`, for humans and agents alike.
-      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH);
+      // `project.gitops.push`, for humans and agents alike. In view mode a session closes its own held config change
+      // (A4.6, no git), and only that one (M1).
+      const ownHeld = ownHeldChangeRequest(c, loaded, crId);
+      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH, undefined, undefined, ownHeld);
 
-      const cr = await readableCr(c, loaded, crId);
+      const cr = await readableCr(c, loaded, crId, ownHeld);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
       if (cr.status === 'merged') {
         return c.json({ error: 'Cannot close a merged change request', code: 'CR_NOT_OPEN', status: cr.status }, 409);

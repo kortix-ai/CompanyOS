@@ -132,7 +132,7 @@ const CARD_TWO_COLUMNS_MIN = 480;
 const GRID_GAP = 16;
 const INSET_PAD = 24;
 /** The transcript's side edge, and a list card's px-4 and its thumbnail gap (gap-3), in pt: the text column's estimate. */
-const TRANSCRIPT_EDGE = 16;
+export const TRANSCRIPT_EDGE = 16;
 const CARD_PAD_X = 16;
 const CARD_ROW_GAP = 12;
 

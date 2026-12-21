@@ -784,6 +784,25 @@ describe('full self-host Docker distribution', () => {
     expect(script).toContain('write_status "degraded"');
   });
 
+  test('updater.sh: a transient registry failure is retried before the pull fails the run', () => {
+    const script = kortixRuntimeAssets['updater.sh'];
+    const fn = script.slice(script.indexOf('pull_images() {'), script.indexOf('\n}\n', script.indexOf('pull_images() {')) + 3);
+    const run = (failures: number) => {
+      const harness = `${fn}
+log() { echo "LOG $*"; }
+n=0; fake_compose() { n=$((n + 1)); [ "$n" -gt ${failures} ]; }
+COMPOSE=fake_compose KORTIX_PULL_RETRY_BASE_S=0
+pull_images; echo "rc=$? calls=$n"`;
+      return Bun.spawnSync(['bash', '-c', harness]).stdout.toString();
+    };
+    // Two 502s, then a clean pull: the run continues.
+    expect(run(2)).toContain('rc=0 calls=3');
+    // Still failing after 4 attempts: the run is reported failed.
+    const out = run(9);
+    expect(out).toContain('rc=1 calls=4');
+    expect(out).toContain('docker compose pull failed after 4 attempts');
+  });
+
   test('updater.sh: the scheduler loop never lets a failed run exit/crash the standing container', () => {
     const script = kortixRuntimeAssets['updater.sh'];
     const loop = script.slice(script.lastIndexOf('while true; do'));
@@ -862,7 +881,7 @@ describe('full self-host Docker distribution', () => {
     const script = kortixRuntimeAssets['updater.sh'];
     const perform = script.slice(script.indexOf('\nperform_update() {'), script.indexOf('next_run_epoch()'));
     const preflightIdx = perform.indexOf('disk_preflight');
-    const pullIdx = perform.indexOf('$COMPOSE pull');
+    const pullIdx = perform.indexOf('pull_images');
     expect(preflightIdx).toBeGreaterThan(-1);
     expect(pullIdx).toBeGreaterThan(preflightIdx);
     // Restrict to the "some service actually changed" branch (after the

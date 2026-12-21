@@ -129,6 +129,8 @@ export interface GatewayConnector {
 }
 
 export interface GatewayAction {
+  /** Read with this action only; never reused by a later call in the same request. */
+  policySnapshot?: { rules: Policy[]; mode: DefaultMode };
   /** Full namespaced path (`slug.rel`). */
   path: string;
   /** Connector-relative path (what policies match). */
@@ -1348,9 +1350,9 @@ async function enforceCallPolicies(
 ): Promise<CallResult | null> {
   const policySet = input.policySet ?? null;
   const [connectorPolicies, projectPolicies, defaultMode, setPolicies] = await Promise.all([
-    deps.loadPolicies(connector.connectorId),
+    action.policySnapshot?.rules ?? deps.loadPolicies(connector.connectorId),
     deps.loadProjectPolicies?.(input.projectId) ?? Promise.resolve([] as Policy[]),
-    deps.loadDefaultMode?.(input.projectId) ?? Promise.resolve('allow_all' as DefaultMode),
+    action.policySnapshot?.mode ?? deps.loadDefaultMode?.(input.projectId) ?? Promise.resolve('allow_all' as DefaultMode),
     // Fail closed: no loader, a failed load and an unknown set all read as
     // missing, and a missing set blocks.
     policySet

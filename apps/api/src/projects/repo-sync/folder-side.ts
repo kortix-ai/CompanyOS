@@ -1,0 +1,269 @@
+/**
+ * The `/Project` half of GitHub sync: its listing, and writes that never
+ * replace a file somebody changed after the sync read it.
+ *
+ * `/Project` lives on the workspace's Drive. On a shared volume there are no
+ * commits: a listing is live, and each file has a version. On a block volume
+ * the listing is read at one commit.
+ */
+import { FOLDER_MARKER, pathWithinFolder } from '../../drives/folders';
+import { bareVersion } from '../../drives/same-bytes-write';
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE } from '../../drives/project-folder';
+import { DrivePathBusyError, withDrivePathLease } from '../../drives/path-leases';
+import { type DriveRow, driveVolume, enforceProjectMounts, listFolderGrants, listFolderListRows, openVolumeFor, removeFolderGrant } from '../../drives/service';
+import {
+  DriveStorageError,
+  driveVolumeHead,
+  listVolumeFilesPage,
+  readVolumeFile,
+  removeVolumeFile,
+  statVolumeFile,
+  writeVolumeFile,
+  type VolumeEntry,
+} from '../../drives/volumes';
+import { mapWithConcurrency } from '../../shared/map-with-concurrency';
+import { whileIndexPending } from '../config-volume';
+import { RepoSyncError } from './errors';
+
+/** Files one `/Project` may hold to be synced. */
+export const FOLDER_MAX_FILES = 50_000;
+
+export interface FolderFile {
+  drivePath: string;
+  size: number;
+  mtime: number;
+  /** Changes whenever the file does, its executable bit included: what the next pass compares. */
+  stamp: string;
+  /** Null when storage does not say. */
+  executable: boolean | null;
+  /** The version a conditional write names; null until the file is read or stat'ed. */
+  version: string | null;
+}
+
+export interface FolderListing {
+  /** Moves whenever anything in the Drive does; null when it holds nothing yet. */
+  token: string | null;
+  files: Map<string, FolderFile>;
+  folders: Set<string>;
+  /** Symlinks, which git and Kortix do not share. */
+  links: string[];
+}
+
+const EMPTY: FolderListing = { token: null, files: new Map(), folders: new Set(), links: [] };
+
+/** The stamp of a file: what storage says changed, and the executable bit it shows. */
+export const fileStamp = (changed: string, executable: boolean | null): string => `${changed}${executable === null ? '' : executable ? '+x' : '-x'}`;
+
+/** The executable bit a stamp recorded; null when storage showed none. */
+export const stampExecutable = (stamp: string | null): boolean | null => (stamp?.endsWith('+x') ? true : stamp?.endsWith('-x') ? false : null);
+
+function folderFile(entry: VolumeEntry): FolderFile {
+  const executable = entry.mode === undefined ? null : (entry.mode & 0o111) !== 0;
+  return {
+    drivePath: entry.path,
+    size: Number(entry.size),
+    mtime: Number(entry.mtime),
+    stamp: fileStamp(entry.version ?? `${Number(entry.size)}:${Number(entry.mtime)}`, executable),
+    executable,
+    version: entry.version ?? null,
+  };
+}
+
+/** What moves when the Drive does: one storage call. */
+export async function folderToken(drive: DriveRow | null): Promise<string | null> {
+  return drive?.platinumVolumeId ? (await driveVolumeHead(driveVolume(drive))).token : null;
+}
+
+/** Every file of `/Project`. A Drive whose volume is gone throws: it is never read as an empty folder. */
+export async function listProjectFolder(drive: DriveRow | null): Promise<FolderListing> {
+  if (!drive?.platinumVolumeId) return EMPTY;
+  const volume = driveVolume(drive);
+  const head = await driveVolumeHead(volume);
+  if (!head.token) return EMPTY;
+  const out: FolderListing = { token: head.token, files: new Map(), folders: new Set(), links: [] };
+  let cursor: string | undefined;
+  do {
+    let page: Awaited<ReturnType<typeof listVolumeFilesPage>>;
+    try {
+      page = await whileIndexPending(() =>
+        listVolumeFilesPage(volume, PROJECT_FOLDER_DIR, { recursive: true, cursor, signal: AbortSignal.timeout(60_000), ...(head.commit ? { at: head.commit } : {}) }),
+      );
+    } catch (err) {
+      // No `/Project` yet. A missing volume is an error.
+      if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found') return out;
+      throw err;
+    }
+    for (const entry of page.entries) {
+      if (entry.path === PROJECT_FOLDER_DIR || !pathWithinFolder(entry.path, PROJECT_FOLDER_DIR)) continue;
+      if (entry.type === 'dir') out.folders.add(entry.path);
+      else if (entry.type === 'symlink') out.links.push(entry.path);
+      // The marker that keeps an empty folder is Kortix's, not a person's file.
+      else if (!entry.path.endsWith(`/${FOLDER_MARKER}`)) out.files.set(entry.path, folderFile(entry));
+    }
+    if (out.files.size > FOLDER_MAX_FILES) throw new RepoSyncError('too_many_files', `/Project holds more than ${FOLDER_MAX_FILES} files, more than GitHub sync keeps in step.`);
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor);
+  return out;
+}
+
+const isGone = (err: unknown) => err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found';
+
+/** The file's bytes as they are now, with its version kept for a conditional write; null when it is gone. */
+export async function readFolderFile(drive: DriveRow, file: FolderFile): Promise<Uint8Array<ArrayBuffer> | null> {
+  try {
+    const answer = await whileIndexPending(() => readVolumeFile(driveVolume(drive), file.drivePath));
+    const tag = answer.headers.get('etag');
+    if (tag) file.version = bareVersion(tag);
+    return new Uint8Array(await answer.arrayBuffer());
+  } catch (err) {
+    if (isGone(err)) return null;
+    throw err;
+  }
+}
+
+/** The file is still the one the listing named: its version for a conditional write, or null when it changed or is gone. */
+async function unchangedVersion(drive: DriveRow, file: FolderFile): Promise<string | null> {
+  try {
+    const now = await statVolumeFile(driveVolume(drive), file.drivePath);
+    if (now.type !== 'file') return null;
+    const same = file.version ? now.version === file.version : now.size === file.size && now.mtime === file.mtime;
+    return same ? now.version : null;
+  } catch (err) {
+    if (isGone(err)) return null;
+    throw err;
+  }
+}
+
+/** `changed`: somebody wrote the path since the sync read it, so nothing happened. */
+export type FolderWrite = 'done' | 'changed' | 'full' | 'refused';
+
+const outcome = (err: unknown): FolderWrite => {
+  if (!(err instanceof DriveStorageError)) throw err;
+  if (err.code === 'file_changed' || err.code === 'path_exists') return 'changed';
+  if (err.code === 'storage_limit_exceeded') return 'full';
+  // The path itself is refused (a folder there, a file above it): the same write never lands.
+  if ((err.status === 400 || err.status === 409) && err.code !== 'volume_busy' && err.code !== 'index_pending') return 'refused';
+  throw err;
+};
+
+/** Write one file over `replaces` (null: no file was there), only while that is still so. */
+async function writeFolderFile(drive: DriveRow, drivePath: string, bytes: Uint8Array<ArrayBuffer>, mode: number, replaces: FolderFile | null): Promise<{ result: FolderWrite; version: string | null }> {
+  try {
+    const ifMatch = replaces ? (replaces.version ?? (await unchangedVersion(drive, replaces))) : undefined;
+    if (ifMatch === null) return { result: 'changed', version: null };
+    const written = await writeVolumeFile(driveVolume(drive), drivePath, bytes, { overwrite: replaces !== null, mode, ...(ifMatch ? { ifMatch } : {}) });
+    return { result: 'done', version: written.version ?? null };
+  } catch (err) {
+    return { result: outcome(err), version: null };
+  }
+}
+
+/** Remove one file while it is still the one the sync read. */
+async function removeFolderFile(drive: DriveRow, file: FolderFile): Promise<FolderWrite> {
+  if ((await unchangedVersion(drive, file)) === null) {
+    // Gone already is what the removal wanted.
+    return (await stillThere(drive, file.drivePath)) ? 'changed' : 'done';
+  }
+  try {
+    await removeVolumeFile(driveVolume(drive), file.drivePath, false);
+    return 'done';
+  } catch (err) {
+    return isGone(err) ? 'done' : outcome(err);
+  }
+}
+
+async function stillThere(drive: DriveRow, drivePath: string): Promise<boolean> {
+  try {
+    await statVolumeFile(driveVolume(drive), drivePath);
+    return true;
+  } catch (err) {
+    if (isGone(err)) return false;
+    throw err;
+  }
+}
+
+/**
+ * Remove files, then the folders that leaves empty (git keeps none), under
+ * one path lease: a share, a move or a delete of the same paths waits, as it
+ * does for a delete a person makes (decision AD98). The sharing of a removed
+ * file goes with it. Answers what happened to each path.
+ */
+export async function removeFolderFiles(drive: DriveRow, files: readonly FolderFile[], alive: () => Promise<void>): Promise<Map<string, FolderWrite>> {
+  const results = new Map<string, FolderWrite>();
+  if (!files.length) return results;
+  const paths = files.map((file) => file.drivePath);
+  try {
+    await withDrivePathLease(drive.driveId, paths, async () => {
+      for (const chunk of chunksOf(files)) {
+        await alive();
+        await mapWithConcurrency(chunk, WRITE_CONCURRENCY, async (file) => void results.set(file.drivePath, await removeFolderFile(drive, file)));
+      }
+      const removed = paths.filter((path) => results.get(path) === 'done');
+      const shares = [...(await listFolderGrants(drive)), ...(await listFolderListRows(drive))];
+      const gone = new Set(removed);
+      const stale = shares.filter((share) => share.grantId && gone.has(share.path));
+      for (const share of stale) await removeFolderGrant(drive, share.grantId!);
+      await removeEmptyFolders(drive, removed, shares.filter((share) => !gone.has(share.path)).map((share) => share.path));
+      if (stale.length) await enforceProjectMounts(drive);
+    });
+  } catch (err) {
+    if (!(err instanceof DrivePathBusyError)) throw err;
+    // A person moves or deletes the same paths now: the next pass reads what that left.
+    for (const path of paths) if (!results.has(path)) results.set(path, 'changed');
+  }
+  return results;
+}
+
+/** Files one lease renewal covers. */
+const WRITE_CHUNK = 100;
+const WRITE_CONCURRENCY = 8;
+
+export function chunksOf<T>(items: readonly T[], size = WRITE_CHUNK): T[][] {
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+}
+
+/**
+ * A folder with anything in it stays, and so does one that is shared, or one
+ * Kortix made. Best effort: an empty folder left behind holds nothing.
+ */
+async function removeEmptyFolders(drive: DriveRow, removed: readonly string[], shared: readonly string[]): Promise<void> {
+  const done = new Set<string>();
+  for (const path of removed) {
+    for (let at = path.lastIndexOf('/'); at > PROJECT_FOLDER_DIR.length; at = path.lastIndexOf('/', at - 1)) {
+      const folder = path.slice(0, at);
+      if (done.has(folder)) continue;
+      if (PROJECT_FOLDER_STRUCTURE.includes(folder) || shared.some((grant) => pathWithinFolder(grant, folder))) break;
+      const gone = await removeVolumeFile(driveVolume(drive), folder, false).then(() => true, () => false);
+      if (!gone) break;
+      done.add(folder);
+    }
+  }
+}
+
+export interface FolderWriteRequest {
+  drivePath: string;
+  mode: number;
+  /** The file the pass read there; null: none. */
+  replaces: FolderFile | null;
+  bytes(): Promise<Uint8Array<ArrayBuffer> | null>;
+}
+
+/** Write files until `until` passes: a path with no result waits for the next pass. */
+export async function writeFolderFiles(
+  drive: DriveRow,
+  writes: readonly FolderWriteRequest[],
+  alive: () => Promise<void>,
+  until: number,
+): Promise<Map<string, { result: FolderWrite; version: string | null }>> {
+  const results = new Map<string, { result: FolderWrite; version: string | null }>();
+  if (writes.length && !drive.platinumVolumeId) await openVolumeFor(drive);
+  for (const chunk of chunksOf(writes)) {
+    if (Date.now() > until) break;
+    await alive();
+    await mapWithConcurrency(chunk, WRITE_CONCURRENCY, async (write) => {
+      const bytes = await write.bytes();
+      if (bytes) results.set(write.drivePath, await writeFolderFile(drive, write.drivePath, bytes, write.mode, write.replaces));
+    });
+  }
+  return results;
+}

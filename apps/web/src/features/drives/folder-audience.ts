@@ -285,16 +285,14 @@ export type SharePrincipalKind = 'member' | 'group' | 'agent';
  * Whom a path can be shared with, as the share API takes them:
  * - `path_access` off: agents only (today's dialog).
  * - a config path: people, teams and agents.
- * - a Files folder: people and teams, plus agents while `shared_drives` is on
- *   (else an agent share answers 403 `feature_disabled`); in `/Project` no
- *   person or team (409 `project_folder_follows_repository`).
+ * - a Files folder, `/Project` included (decision AD98): people and teams,
+ *   plus agents while `shared_drives` is on (else an agent share answers 403
+ *   `feature_disabled`).
  */
 export function sharePrincipalKinds(input: { pathAccess: boolean; sharedDrives: boolean; config: boolean; path: string }): SharePrincipalKind[] {
   if (!input.pathAccess) return ['agent'];
   if (input.config) return ['member', 'group', 'agent'];
-  const agents: SharePrincipalKind[] = input.sharedDrives ? ['agent'] : [];
-  if (inProjectFolder(input.path)) return agents;
-  return ['member', 'group', ...agents];
+  return ['member', 'group', ...(input.sharedDrives ? (['agent'] as const) : [])];
 }
 
 /** One general access row of a config path as the dialog edits it: everyone in the workspace, or the holders of one role. */

@@ -632,20 +632,6 @@
   }
 }
 
-/* A page that marks an element `data-shadows="none"` (the /workspaces
-   chooser) draws no shadow anywhere, the menus it opens included: they
-   render in a portal outside the page, so the scope is `body:has(...)`.
-   Only Tailwind's shadow layers go to zero; the ring layers stay, so focus
-   rings still show. `!important` beats the `shadow-*` utilities in every
-   layer. */
-body:has([data-shadows='none']) *,
-body:has([data-shadows='none']) *::before,
-body:has([data-shadows='none']) *::after {
-  --tw-shadow: 0 0 #0000 !important;
-  --tw-inset-shadow: 0 0 #0000 !important;
-  --tw-drop-shadow: drop-shadow(0 0 #0000) !important;
-}
-
 /* Marketing button (the "inner stroke" button): `kx-button`, rendered by
    `features/marketing/kit/marketing-button.tsx` and nowhere else. Ink and
    paper only: no brand-blue fill (Jay, 2026-11-18). Ring blue stays the
@@ -1084,18 +1070,16 @@ html[data-desktop-platform='macos'] .kx-desktop-drag {
    `pointer-events: none` on the strip and its child fixes 2 and keeps 1:
    Chromium applies app regions at the compositor level and ignores
    `pointer-events` (see apps/desktop-electron/src/window-chrome.js). */
-html[data-desktop-titlebar='overlay'] body:not(:has([data-kx-titlebar-owner])) .kx-desktop-chrome,
-html[data-desktop-platform='macos'] body:not(:has([data-kx-titlebar-owner])) .kx-desktop-chrome {
+html[data-desktop-titlebar='overlay']:not(:has([data-kx-titlebar-owner])) body .kx-desktop-chrome,
+html[data-desktop-platform='macos']:not(:has([data-kx-titlebar-owner])) body .kx-desktop-chrome {
   height: max(6px, var(--kx-titlebar-inset));
 }
-html[data-desktop-titlebar='overlay'] body:not(:has([data-kx-titlebar-owner])) .kx-desktop-chrome,
-html[data-desktop-titlebar='overlay']
-  body:not(:has([data-kx-titlebar-owner]))
+html[data-desktop-titlebar='overlay']:not(:has([data-kx-titlebar-owner])) body .kx-desktop-chrome,
+html[data-desktop-titlebar='overlay']:not(:has([data-kx-titlebar-owner])) body
   .kx-desktop-chrome
   > *,
-html[data-desktop-platform='macos'] body:not(:has([data-kx-titlebar-owner])) .kx-desktop-chrome,
-html[data-desktop-platform='macos']
-  body:not(:has([data-kx-titlebar-owner]))
+html[data-desktop-platform='macos']:not(:has([data-kx-titlebar-owner])) body .kx-desktop-chrome,
+html[data-desktop-platform='macos']:not(:has([data-kx-titlebar-owner])) body
   .kx-desktop-chrome
   > * {
   pointer-events: none;
@@ -1247,7 +1231,7 @@ html[data-desktop-titlebar='overlay'] [data-side='right'] [data-sidebar='header'
 html[data-desktop='true'] .kx-desktop-back {
   display: flex;
 }
-html[data-desktop='true'] body:has([data-kx-titlebar-owner]) .kx-desktop-back {
+html[data-desktop='true']:has([data-kx-titlebar-owner]) body .kx-desktop-back {
   display: none;
 }
 /* A row pinned to the top of a screen without a shell (`/workspaces/new`, the landing
@@ -1334,8 +1318,7 @@ html[data-desktop='true'] .kx-titlebar-spacer {
    `/workspaces/new`) get the transparent root band below instead. Content under it is
    visible, so the shell's rule must keep every control there clickable.
    `:where()` keeps the specificity of the owner rule below unchanged. */
-html[data-desktop-titlebar='overlay']
-  :where(body:has([data-kx-titlebar-owner]))
+html[data-desktop-titlebar='overlay']:where(:has([data-kx-titlebar-owner]))
   :is(
     button,
     a,
@@ -1356,8 +1339,7 @@ html[data-desktop-titlebar='overlay']
     [contenteditable],
     [data-no-drag]
   ),
-html[data-desktop-platform='macos']
-  :where(body:has([data-kx-titlebar-owner]))
+html[data-desktop-platform='macos']:where(:has([data-kx-titlebar-owner]))
   :is(
     button,
     a,

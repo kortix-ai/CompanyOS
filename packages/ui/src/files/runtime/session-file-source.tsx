@@ -1,6 +1,6 @@
 'use client';
 
-import { getProjectSession, getSandboxUrlForExternalId, isSandboxNotReadyError, readBlob, readFile, startWorkspaceSession } from '@kortix/sdk';
+import { authenticatedFetch, getProjectSession, getSandboxUrlForExternalId, isAttachmentPartRef, isSandboxNotReadyError, readBlob, readFile, startWorkspaceSession } from '@kortix/sdk';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -26,6 +26,24 @@ export const NO_OWNER: FileOwner = { projectId: '', sessionId: '' };
 /** How long an opened file waits for its session's computer to wake. */
 const WAKE_TIMEOUT_MS = 90_000;
 
+async function ownerRuntimeUrl({ projectId, sessionId }: FileOwner): Promise<string> {
+  const row = await getProjectSession(projectId, sessionId, { showErrors: false });
+  const externalId = row.sandbox_url?.match(/\/p\/([^/]+)\//)?.[1];
+  if (!externalId) throw new Error('This session has no available computer.');
+  return getSandboxUrlForExternalId(externalId);
+}
+
+/** A transcript part is served by its daemon, not by the workspace file API. */
+export async function readOwnedAttachmentPart(owner: FileOwner, ref: string, signal?: AbortSignal): Promise<Blob> {
+  if (!isAttachmentPartRef(ref)) throw new Error('Invalid attachment part reference.');
+  const base = await ownerRuntimeUrl(owner);
+  const url = new URL(`${base}${ref}`);
+  if (!url.href.startsWith(`${base}/kortix/part/`)) throw new Error('Invalid attachment part reference.');
+  const response = await authenticatedFetch(url, { signal });
+  if (!response.ok) throw new Error(`Attachment part fetch failed: ${response.status}`);
+  return response.blob();
+}
+
 /** Wake the session's computer, as opening the session does, and resolve once it answers. */
 async function wakeSession({ projectId, sessionId }: FileOwner): Promise<void> {
   const deadline = Date.now() + WAKE_TIMEOUT_MS;
@@ -40,8 +58,8 @@ async function wakeSession({ projectId, sessionId }: FileOwner): Promise<void> {
 
 /**
  * What a read does when the session's computer sleeps:
- *   report  hand on the runtime's own "not ready" error (an embedded session).
- *   skip    the file is unreadable for now: a card that only previews it wakes nothing. Its Download does.
+ *   report  report an unavailable file without waking the computer, including on download.
+ *   skip    the card wakes nothing, but its explicit Download does.
  *   wake    wake the computer, then read: the person opened the file.
  */
 export type AsleepPolicy = 'report' | 'skip' | 'wake';
@@ -59,29 +77,24 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
     const filesKey = sessionFilesKey({ projectId, sessionId });
     // An opened file reads under its own key: joined to a card's read in flight, it would wake nothing.
     const policyKey = asleep === 'wake' ? ['wake'] : [];
-    async function runtimeUrl() {
-      const row = await getProjectSession(projectId, sessionId, { showErrors: false });
-      if (!row.sandbox_url) throw new Error('This session has no available computer.');
-      const externalId = row.sandbox_url.match(/\/p\/([^/]+)\//)?.[1];
-      if (!externalId) throw new Error('This session has no available computer.');
-      return getSandboxUrlForExternalId(externalId);
-    }
+    const owner = { projectId, sessionId };
     async function readFrom<T>(read: (url: string) => Promise<T>, policy: AsleepPolicy): Promise<T> {
       try {
-        return await read(await runtimeUrl());
+        return await read(await ownerRuntimeUrl(owner));
       } catch (error) {
-        if (policy === 'report' || !isSandboxNotReadyError(error)) throw error;
-        if (policy === 'skip') throw new Error('This session has no available computer.');
+        if (!isSandboxNotReadyError(error)) throw error;
+        // Unlike the active file client, these queries do not poll a sleeping computer.
+        if (policy !== 'wake') throw new Error('This session has no available computer.', { cause: error });
         await wakeSession({ projectId, sessionId });
         // The cards draw now. A first read still in flight may yet answer "asleep", and an invalidation would join it: drop it.
         const cards = { queryKey: filesKey, predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => queryKey.at(-1) !== 'wake' };
         void client.cancelQueries(cards).then(() => client.invalidateQueries(cards));
-        return read(await runtimeUrl());
+        return read(await ownerRuntimeUrl(owner));
       }
     }
     /** The bytes at `path`: from the session's Workspace Volume when it has one, else from its computer under `policy`. */
     async function bytes(path: string, policy: AsleepPolicy): Promise<Blob> {
-      const volume = await ownerVolumeForRead({ projectId, sessionId }, path);
+      const volume = await ownerVolumeForRead(owner, path);
       return volume ? readVolumeBlob(volume, path) : readFrom((url) => readBlob(path, url), policy);
     }
     const scope = fileOwnerScope({ projectId, sessionId });

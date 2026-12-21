@@ -25,6 +25,9 @@ import * as realPreviewOwnership from '../../shared/preview-ownership';
 import * as realRetryBudget from '../preview-retry-budget';
 import { PROXY_ATTEMPT_TIMEOUT_MS, PROXY_IMPORT_ATTEMPT_TIMEOUT_MS } from '../preview-retry-budget';
 
+const realIam = await import('../../iam');
+mock.module('../../iam', () => ({ ...realIam, authorize: async () => ({ allowed: true, reason: 'allowed' }) }));
+
 const ACTIVE_RECORD = {
   status: 'active',
   serviceKey: 'svc-key',
@@ -193,6 +196,7 @@ const ORIGINAL_SET_TIMEOUT = globalThis.setTimeout;
 
 const principal = {
   kind: 'principal' as const,
+  workspaceWriteActor: async (accountId: string) => ({ userId: 'u1', accountId, credential: { kind: 'jwt' as const }, ctx: {} }),
   userId: 'u1',
   callerSessionId: null,
   boundCredentialSessionId: null,

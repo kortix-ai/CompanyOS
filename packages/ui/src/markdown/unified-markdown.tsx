@@ -8,7 +8,7 @@ import { Github } from '../internal/icons/github';
 import { SlackLogoIcon } from '@phosphor-icons/react';
 import { LinearMark, FigmaMark, NotionMark, GoogleDocsMark, GoogleSheetsMark, GoogleSlidesMark } from './app-link-icons';
 
-import { toSandboxAbsolutePath } from '@kortix/sdk';
+import { isProxiableLocalhostUrl, toSandboxAbsolutePath } from '@kortix/sdk';
 
 import { useTranslations } from '../i18n';
 
@@ -268,7 +268,9 @@ function PlainMarkdownLink({
     return <span className={cn(LINK_CLASS, 'group')}>{children}</span>;
   }
 
-  const resolvedHref = proxy(href) ?? href ?? '#';
+  const proxiedHref = proxy(href);
+  if (!proxiedHref && href && isProxiableLocalhostUrl(href)) return <span className={linkClass ?? LINK_CLASS}>{children}</span>;
+  const resolvedHref = proxiedHref ?? href ?? '#';
   const presentation = href === resolvedHref ? appLink(resolvedHref) : null;
   const Mark = presentation
     ? {
@@ -349,7 +351,7 @@ function PlainMarkdownLink({
     return withCard(
       <a
         {...anchorProps}
-        href={href}
+        href={resolvedHref}
         className={anchorClass}
         target="_blank"
         rel="noopener noreferrer"
@@ -430,7 +432,9 @@ export function MarkdownImage({
   const tHardcodedUi = useTranslations('hardcodedUi');
   const [loadRequested, setLoadRequested] = useState(false);
   if (!src) return null;
-  const resolvedSrc = proxy(src) ?? src;
+  const proxiedSrc = proxy(src);
+  if (!proxiedSrc && isProxiableLocalhostUrl(src)) return null;
+  const resolvedSrc = proxiedSrc ?? src;
   const remoteHost = remoteImageHost(src, resolvedSrc);
   if (policy.remoteImages === 'click-to-load' && remoteHost && !loadRequested) {
     const label = tHardcodedUi('componentsMarkdownUnifiedMarkdown.loadRemoteImage', { host: remoteHost });

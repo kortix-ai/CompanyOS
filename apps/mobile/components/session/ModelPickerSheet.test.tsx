@@ -45,6 +45,7 @@ mock.module('react-native-reanimated', () => ({
   default: { View: host('animated-view') },
   useAnimatedStyle: () => ({}),
   useDerivedValue: (fn: () => unknown) => ({ value: fn() }),
+  interpolateColor: () => '#000',
   useReducedMotion: () => false,
   useSharedValue: (v: unknown) => ({ value: v }),
   withSpring: (v: unknown) => v,
@@ -52,7 +53,7 @@ mock.module('react-native-reanimated', () => ({
   Easing: { bezier: () => [], out: (e: unknown) => e, cubic: () => 0 },
   FadeInDown: { duration: () => ({ easing: () => ({ withInitialValues: () => ({}) }) }) },
 }));
-mock.module('@/components/session/ThinkingPixels', () => ({ ThinkingPixels: host('thinking-pixels') }));
+mock.module('@/components/session/ThinkingSparkles', () => ({ ThinkingSparkles: host('thinking-sparkles') }));
 mock.module('@/lib/utils/theme', () => ({
   THEME: { light: { foreground: 'hsl(0 0% 10%)' }, dark: { foreground: 'hsl(0 0% 95%)' } },
   toHexColor: () => '#1a1a1a',

@@ -52,3 +52,24 @@ export const NativeContextMenu: React.ComponentType<NativeContextMenuProps> | nu
   Platform.OS === 'ios' && requireOptionalNativeModule('KortixContextMenu') != null
     ? requireNativeView<NativeContextMenuProps>('KortixContextMenu')
     : null;
+
+interface NativeMenuButtonViewProps extends ViewProps {
+  actions: NativeContextMenuAction[];
+  /** Points between the button's top edge and the menu. Default `8`. */
+  menuGap?: number;
+  enabled?: boolean;
+  onPressAction?: (event: { nativeEvent: { id: string } }) => void;
+}
+
+/**
+ * A tap-to-open system menu (`UIButton.menu`, Liquid Glass on iOS 26) that
+ * opens ABOVE the button and never covers it. The children draw the button's
+ * face (give them `pointerEvents="none"`); the native view takes the tap.
+ *
+ * `null` on Android and on a binary built before this view (an OTA update can
+ * reach one): the caller keeps its other menu there.
+ */
+export const NativeMenuButtonView: React.ComponentType<NativeMenuButtonViewProps> | null =
+  Platform.OS === 'ios' && requireOptionalNativeModule('KortixMenuButton') != null
+    ? requireNativeView<NativeMenuButtonViewProps>('KortixMenuButton')
+    : null;

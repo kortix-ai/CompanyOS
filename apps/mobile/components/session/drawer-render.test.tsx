@@ -434,11 +434,11 @@ describe('ProjectLeftDrawer renders', () => {
     expect(selected[0]).toStartWith('Child 6, sub-session of ');
   });
 
-  test('the nav pills are Files, Library, Review and Triggers (with no Explore or Agents), while Avatar, Search icon and + New session pill sit in the bottom bar', async () => {
+  test('the nav pills are Search, Files, Library, Review and Triggers (with no Explore or Agents), while Avatar and + New session pill sit in the bottom bar', async () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files', 'library.title', 'Review', 'Triggers']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title', 'Review', 'Triggers']);
     expect(botsRenders).toHaveLength(0);
 
     const accountButtons = tree.root.findAll(
@@ -450,8 +450,7 @@ describe('ProjectLeftDrawer renders', () => {
     const searchButtons = tree.root.findAll(
       (node: any) => node.type === 'Button' && node.props.accessibilityLabel === 'Search'
     );
-    expect(searchButtons).toHaveLength(1);
-    expect(searchButtons[0].props.size).toBe('icon-lg');
+    expect(searchButtons).toHaveLength(0);
 
     const newSessionButtons = tree.root.findAll(
       (node: any) => node.type === 'Button' && node.props.accessibilityLabel === 'New session'
@@ -552,7 +551,7 @@ describe('ProjectLeftDrawer renders', () => {
     });
     const labels = [...new Set(navPills.map((p) => p.label))];
     expect(labels).not.toContain('Explore');
-    expect(labels).toEqual(['Files', 'library.title', 'Review', 'Goals', 'Triggers']);
+    expect(labels).toEqual(['Search', 'Files', 'library.title', 'Review', 'Goals', 'Triggers']);
     expect(navPills.find((p) => p.label === 'Goals')?.active).toBe(true);
     expect(botsRenders).toHaveLength(0);
   });
@@ -578,14 +577,14 @@ describe('ProjectLeftDrawer renders', () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files']);
     appCount = 1;
     navPills = [];
     await act(async () => {
       tree.unmount();
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files', 'library.title']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title']);
   });
 
   test('Library follows Files when the project stores a Drive and the caller may read artifacts', async () => {
@@ -593,7 +592,7 @@ describe('ProjectLeftDrawer renders', () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files', 'library.title', 'Review', 'Triggers']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title', 'Review', 'Triggers']);
   });
 
   test('no Drive, or no read leaf, and no App hides Library', async () => {
@@ -641,13 +640,6 @@ describe('ProjectLeftDrawer closes before it navigates', () => {
     for (const callback of pending) callback();
   };
   const press = async (label: string) => {
-    if (label === 'Search') {
-      const searchButton = tree.root.find(
-        (node: any) => node.type === 'Button' && node.props.accessibilityLabel === 'Search'
-      );
-      await act(async () => searchButton.props.onPress());
-      return;
-    }
     const pill = navPills.filter((props) => props.label === label).at(-1);
     if (!pill) throw new Error(`no ${label} pill`);
     await act(async () => pill.onPress());

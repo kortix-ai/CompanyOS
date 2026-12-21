@@ -303,9 +303,19 @@ export const Composer = React.memo(function Composer({
   React.useEffect(() => () => {
     if (collapseTimer.current) clearTimeout(collapseTimer.current);
   }, []);
+  // A touch on the attach control holds the card open: the native `+` menu
+  // takes focus from the field, and the card must not fold into the pill
+  // under the menu. The hold ends when the field is focused again.
+  const [attachHold, setAttachHold] = React.useState(false);
+  const holdForAttach = React.useCallback(() => {
+    if (collapseTimer.current) clearTimeout(collapseTimer.current);
+    collapseTimer.current = null;
+    setAttachHold(true);
+  }, []);
   const handleFocus = React.useCallback(() => {
     if (collapseTimer.current) clearTimeout(collapseTimer.current);
     collapseTimer.current = null;
+    setAttachHold(false);
     setFocused(true);
   }, []);
   const handleBlur = React.useCallback(() => {
@@ -314,7 +324,7 @@ export const Composer = React.memo(function Composer({
   }, []);
   const hasContent =
     value.length > 0 || attachments.length > 0 || pastes.length > 0 || !!header || !!keptClip;
-  const compact = collapsible && !focused && !hasContent && !dictation.active;
+  const compact = collapsible && !focused && !attachHold && !hasContent && !dictation.active;
   // The field's height comes from a hidden copy of the text, laid out in the
   // same box. `onContentSizeChange` misses a value set in code (a picked
   // suggestion, a restored draft), and the field then kept its old height.
@@ -367,7 +377,8 @@ export const Composer = React.memo(function Composer({
 
   const attachSlot =
     attachControl !== undefined ? (
-      attachControl
+      // Only an open card holds: from the pill, + opens its menu over the pill.
+      <View onTouchStart={compact ? undefined : holdForAttach}>{attachControl}</View>
     ) : onAttach ? (
       <ControlButton
         variant={glass ? 'ghost' : 'secondary'}

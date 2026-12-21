@@ -10,7 +10,7 @@
  * - Switcher row (COR-124/COR-157, Task 4): the workspace chalk tile, the
  *   workspace name, and a switcher caret. Tap calls `onOpenSwitcher`:
  *   ProjectScreen opens `ProjectSwitcherSheet` over the drawer.
- * - Primary nav rows, the first rows of the scrolling list: Files, Library
+ * - Primary nav rows, the first rows of the scrolling list: Search, Files, Library
  *   (when Drive artifacts or Apps are available), Review (with a trailing
  *   count pill while items wait), Goals, and Triggers when permitted.
  * - "Pinned" first (KRTX-2418): the sessions the viewer pinned, any starter
@@ -48,10 +48,11 @@
  *   `useSessionContextMenu`), the same items.
  * - Pinned bottom bar (`PinnedBar`, a fade of the drawer surface): the user's
  *   profile photo in its plan's gradient ring (`PlanRingAvatar`; → the
- *   Settings sheet at /projects/[id]/account) · Search icon button · New
- *   session (large accent-tinted pill). On iOS 26 all three sit on native
- *   Liquid Glass (`GlassButtons` inside one `GlassGroup`); elsewhere the
- *   avatar is bare, Search is secondary, and New session is the primary pill.
+ *   Settings sheet at /projects/[id]/account) · New session (an
+ *   accent-tinted pill as wide as its label, at the trailing edge). On
+ *   iOS 26 both sit on native Liquid Glass (`GlassButtons` inside one
+ *   `GlassGroup`); elsewhere the avatar is bare
+ *   and New session is the primary pill.
  *
  * Every action closes the drawer first, except the switcher row: it opens a
  * sheet over the drawer, and only a pick inside that sheet closes the drawer;
@@ -144,7 +145,7 @@ import { useAccentTint } from '@/lib/ui/accent-tint';
 import { BUTTON_LABEL_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
 import { THEME, toHexColor, withAlpha } from '@/lib/utils/theme';
 
-/** `Button size="lg"` height: the bottom bar's avatar, search button and new-session pill match it. */
+/** `Button size="lg"` height: the bottom bar's avatar and new-session pill match it. */
 const BAR_CONTROL_HEIGHT = 44;
 /** Fixed capsule radius for the 44pt bottom bar controls (skips onLayout radius flash). */
 const BAR_RADIUS = BAR_CONTROL_HEIGHT / 2;
@@ -173,7 +174,7 @@ const SHOW_MORE_INSET = 'pl-10';
  * never dimmed, fully shown once a row has scrolled under the switcher row.
  */
 const LIST_TOP_FADE_HEIGHT = 24;
-/** The bottom bar's fade reaches this far above its controls: rows clear the avatar, Search and New session. */
+/** The bottom bar's fade reaches this far above its controls: rows clear the avatar and New session. */
 const DRAWER_BAR_FADE_ABOVE = 96;
 /** A session row's height (44pt touch target), to estimate the rows the bottom bar covers. */
 const DRAWER_ROW_HEIGHT = 44;
@@ -193,6 +194,8 @@ const BOTTOM_BAR_GROUP_STYLE = {
   flex: 1,
   flexDirection: 'row',
   alignItems: 'center',
+  // The avatar holds the leading edge; New session, sized to its label, the trailing one.
+  justifyContent: 'space-between',
   gap: 8,
 } as const;
 const SECTION_HEADER_TEXT_STYLE = { fontSize: 13, lineHeight: 18, letterSpacing: -0.05 } as const;
@@ -1029,6 +1032,11 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       <View>
         <View className={ROW_COLUMN}>
           <NavPill
+            icon={MagnifyingGlassIcon}
+            label={t('sidebar.search', 'Search')}
+            onPress={goToSearch}
+          />
+          <NavPill
             icon={FileTextIcon}
             label={t('sidebar.files', 'Files')}
             onPress={goToFiles}
@@ -1079,6 +1087,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       </View>
     ),
     [
+      goToSearch,
       goToFiles,
       goToArtifacts,
       t,
@@ -1262,7 +1271,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     [newSessionFg]
   );
   const newSessionLabel = t('sidebar.newSession', 'New session');
-  const searchLabel = t('sidebar.search', 'Search');
   const accountLabel = planName
     ? t('sidebar.accountPlan', { defaultValue: 'Account, {{plan}} plan', plan: planName })
     : t('sidebar.account', 'Account');
@@ -1326,7 +1334,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
         </Animated.View>
       </View>
 
-      {/* 3-part floating bottom bar: Avatar · Search icon · + New session pill,
+      {/* 2-part floating bottom bar: Avatar · + New session pill,
           sharing one `GlassGroup` (`GlassContainer`) over the drawer surface's fade. */}
       <PinnedBar
         controlHeight={BAR_CONTROL_HEIGHT}
@@ -1359,21 +1367,11 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               </View>
             </Button>
           </GlassButtons>
-          <GlassButtons radius={BAR_RADIUS}>
-            <Button
-              variant={glassy ? 'ghost' : 'secondary'}
-              size="icon-lg"
-              className="rounded-full"
-              onPress={goToSearch}
-              accessibilityLabel={searchLabel}>
-              <Icon as={MagnifyingGlassIcon} size={20} className="text-foreground" />
-            </Button>
-          </GlassButtons>
           <GlassButtons tintColor={newSessionTint} radius={BAR_RADIUS}>
             <Button
               size="default"
               variant="default"
-              className="flex-1 rounded-full"
+              className="rounded-full"
               style={newSessionStyle}
               onPress={handleNewSession}
               accessibilityLabel={newSessionLabel}>

@@ -2,7 +2,7 @@
 
 import type { BotRun, BotTask, ToolCallBlock } from '@kortix/sdk';
 import { useBotTasks, useBotThreadLiveReply, usePrefetchBotTask, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
-import { BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
+import { ArrowBendDownRightIcon, BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
 import { Fragment, memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
@@ -430,7 +430,7 @@ function ThreadWorkingItem({
 }) {
   const t = useTranslations('botPage.chat');
   const { projectId } = useSessionIds();
-  const line = <WorkingLine name={agentName} about={item.about} />;
+  const line = item.about ? <BackgroundWorkLine about={item.about} /> : <WorkingLine name={agentName} />;
   return (
     <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
       {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
@@ -467,21 +467,33 @@ function TypingBubble({ name = 'Kortix' }: { name?: string }) {
   );
 }
 
-/**
- * The Agent works and writes no text yet: the typing bubble, then
- * `about`, the title of the session it is about.
- */
-export function WorkingLine({ name, about, className }: { name?: string; about?: string; className?: string }) {
+/** The Agent works and writes no text yet: the typing bubble. */
+export function WorkingLine({ name, className }: { name?: string; className?: string }) {
   return (
     <div className={cn('flex max-w-full min-w-0 items-center gap-2', className)}>
       {/* The bubble is its own `role="status"` region: a second one around it would announce twice. */}
       <TypingBubble name={name} />
-      {about ? (
-        <span className="text-muted-foreground min-w-0 truncate text-sm" title={about}>
-          {about}
-        </span>
-      ) : null}
     </div>
+  );
+}
+
+/**
+ * Work the Agent handed off and that still runs, at the end of the chat: one
+ * quiet meta line, "↳ Started <title>" with the task's running mark. It is
+ * no typing bubble: the Agent writes nothing here, the work runs in another
+ * session. The line goes when the run settles (`finishAgentChatRun`).
+ */
+function BackgroundWorkLine({ about }: { about: string }) {
+  const t = useTranslations('botPage.chat');
+  return (
+    <p className="text-muted-foreground flex max-w-full min-w-0 items-center gap-1.5 px-1 text-xs">
+      <ArrowBendDownRightIcon className="size-3.5 shrink-0" aria-hidden />
+      <span className="shrink-0">{t('startedWork')}</span>
+      <span className="text-foreground min-w-0 truncate" title={about}>
+        {about}
+      </span>
+      <TaskStatusGlyph task={{ kind: 'task', status: 'working' }} />
+    </p>
   );
 }
 

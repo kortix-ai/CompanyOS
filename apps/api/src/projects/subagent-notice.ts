@@ -124,9 +124,18 @@ export function subagentNoticeText(input: {
   ].join('\n');
 }
 
+/** True when the server wrote the child's parent link: its parent's own box started it. */
+function spawnedByParent(row: Pick<ProjectSessionRow, 'parentSessionId' | 'metadata'>): boolean {
+  const meta = (row.metadata ?? {}) as Record<string, unknown>;
+  return !!row.parentSessionId && meta.spawned_by_session === row.parentSessionId;
+}
+
 /**
- * A turn of `sessionId` ended (`settleTurnEnd`). Deliver the notice to its
- * parent when it is a settled background subagent. True when a row was written.
+ * A turn of `sessionId` ended (`settleTurnEnd`). A settled child its parent
+ * started settles its Bot run, foreground or background: session create
+ * records every such child as a run (`recordAgentChatChildRun`), and a run
+ * left `running` shows as work in the Bot chat. Only a background subagent or
+ * a teammate then tells its parent. True when a notice row was written.
  */
 export async function notifyParentOfSubagentTurn(input: {
   sessionId: string;
@@ -136,9 +145,9 @@ export async function notifyParentOfSubagentTurn(input: {
 }): Promise<boolean> {
   try {
     const child = await loadSession(input.sessionId);
-    const parentId = child && noticeParentOf(child);
-    if (!child || !parentId) return false;
+    if (!child || !spawnedByParent(child) || typeof (child.metadata as Record<string, unknown> | null)?.deletedAt === 'string') return false;
     if (await stillWorking(child.sessionId)) return false;
+    const parentId = noticeParentOf(child);
     const aborted = !!input.errorInfo && (ABORT_END_ERROR_NAMES.includes(input.errorInfo.name ?? '') || input.errorInfo.code === 'aborted');
     const status: SubagentNoticeStatus = input.status === 'idle' ? 'completed' : aborted ? 'stopped' : 'error';
     const read = await readReport(child);
@@ -150,6 +159,8 @@ export async function notifyParentOfSubagentTurn(input: {
       outputs: reportOutputs(read.text),
     });
     if (ready) void notifyTaskReady(ready, read.text);
+    // A foreground child: its parent already holds the answer as the tool result.
+    if (!parentId) return false;
     const turnError = input.status === 'error' ? [input.errorInfo?.name, input.errorInfo?.message].filter(Boolean).join(': ') : '';
     return await deliver(child, parentId, input.turnMessageId ?? `ended:${Date.now()}`, {
       status: read.error && status === 'completed' ? 'error' : status,

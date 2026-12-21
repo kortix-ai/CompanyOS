@@ -30817,6 +30817,7 @@
       "workingCount": "{count} en curso",
       "waitingCount": "{count} en espera",
       "viewWork": "Ver trabajo",
+      "startedWork": "Iniciado",
       "modelSaveFailed": "No se pudo cambiar el modelo.",
       "threadLimit": "{name} ya está trabajando en 25 tareas. Vuelve a intentarlo cuando termine alguna.",
       "driveFilesOnly": "Este archivo no se puede enviar aquí. Envía un archivo de tu dispositivo, de tu carpeta o de la carpeta del Agente.",

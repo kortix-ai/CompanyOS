@@ -353,9 +353,9 @@ README section "Experiments" lists them and holds the launch steps.
 - Launch only after the code that reads the flag is live in production: the
   flag stays `active = false` until then.
 
-| Flag | Since | Question | Primary metric |
+| Flag | Ran | Question | Primary metric |
 |---|---|---|---|
-| `signup-workspace-name-step` | 2026-12-17 | Does a "Name your workspace" step right before the trial card change how many people add the card? Browser event `onboarding_workspace_named` (`named`) says whether the person typed a name or skipped | `subscription_activated`, `signup_trial = true` |
+| `signup-workspace-name-step` | 2026-12-17 to 2026-12-21, stopped early by decision: control stays, the step and its event `onboarding_workspace_named` are gone from the code | Does a "Name your workspace" step right before the trial card change how many people add the card? | `subscription_activated`, `signup_trial = true` |
 
 ## Activation funnels
 

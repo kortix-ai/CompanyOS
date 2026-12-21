@@ -4364,17 +4364,6 @@
       "heldMeta": "Reçoit un e-mail dès que votre essai commence",
       "added": "Ajouté"
     },
-    "name": {
-      "title": "Nommez votre workspace",
-      "description": "Votre équipe voit ce nom. Vous pourrez le modifier plus tard dans les paramètres.",
-      "label": "Nom du workspace",
-      "saveFailed": "Impossible de renommer le workspace. {reason}",
-      "validation": {
-        "nameRequired": "Le nom est obligatoire",
-        "nameCharacters": "Utilisez uniquement des lettres, des chiffres, des espaces, des tirets, des tirets bas ou des points",
-        "nameTooLong": "Le nom doit comporter au maximum {max} caractères"
-      }
-    },
     "finish": {
       "cta": "Ouvrir le workspace",
       "failed": "La configuration n'a pas pu être terminée. {reason}",

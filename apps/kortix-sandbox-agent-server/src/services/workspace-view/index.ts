@@ -27,17 +27,27 @@ const POLL_MS = 2_000
 const RETRY_MS = 30_000
 const DRIVES_ROOT = '/drives'
 
-/** The note while `plan` is mounted. */
+/** A folder path the note may quote: anything else could end its code span and read as instructions. */
+const PLAIN_PATH = /^[A-Za-z0-9._@+/-]+$/
+
+/** `paths` as code spans, the plain ones only; the rest are counted and left to `/drives/README.md`. */
+function quoted(paths: readonly string[]): string {
+  const plain = paths.filter((path) => PLAIN_PATH.test(path)).map((path) => `\`${path}/\``)
+  const other = paths.length - plain.length
+  return [...plain, ...(other ? [`${other} other folder${other === 1 ? '' : 's'} named in \`/drives/README.md\``] : [])].join(', ')
+}
+
+/** The note while `plan` is mounted. Folder names come from Files, so only plain ones are quoted. */
 export function workspaceViewNote(plan: ViewPlan): string {
   const files = plan.project
     ? 'its other files (`memory/`, `apps/` and the rest of `/Project`)'
-    : `the folders of \`/Project\` it mounts (${plan.binds.map((b) => `\`${b.target}/\``).join(', ')})`
-  const writable = plan.binds.filter((b) => !b.readOnly).map((b) => `\`${b.target}/\``)
+    : `the folders of \`/Project\` it mounts (${quoted(plan.binds.map((b) => b.target))})`
+  const writable = plan.binds.filter((b) => !b.readOnly).map((b) => b.target)
   return [
     '## Workspace files',
     '',
     `\`${WORKSPACE_VIEW_PATH}\` holds the workspace's files this session may read, laid out like the workspace repository: its config (agents, skills, tools) and ${files}.`,
-    `It is read-only${writable.length ? `, except the folders shared with this agent at write: ${writable.join(', ')}` : ''}.`,
+    `It is read-only${writable.length ? `, except the folders shared with this agent at write: ${quoted(writable)}` : ''}.`,
     "Run the workspace's scripts from there. Change config with `kortix config pull` and `kortix config push`.",
     '',
   ].join('\n')

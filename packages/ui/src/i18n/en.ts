@@ -13950,23 +13950,6 @@ const catalog = {
     }
   },
   "botTasks": {
-    "title": "Tasks",
-    "planning": "Planning the steps…",
-    "tabsLabel": "Task views",
-    "tabs": {
-      "all": "All",
-      "suggested": "Suggested",
-      "scheduled": "Scheduled"
-    },
-    "groups": {
-      "needs_you": "Needs you",
-      "failed": "Failed",
-      "ready": "Ready for review",
-      "working": "Working",
-      "scheduled": "Scheduled",
-      "suggested": "Suggested",
-      "done": "Done"
-    },
     "status": {
       "suggested": "Suggested",
       "needs_you": "Needs you",
@@ -13981,108 +13964,6 @@ const catalog = {
       "today": "{time}",
       "tomorrow": "Tomorrow {time}",
       "weekday": "{day} {time}"
-    },
-    "row": {
-      "markDone": "Mark “{title}” as done",
-      "more": "More actions for “{title}”",
-      "open": "Open",
-      "waiting": "Waiting for your answer",
-      "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
-    },
-    "add": {
-      "label": "Add a task",
-      "placeholder": "Add a task and {bot} starts on it",
-      "yourBot": "your agent",
-      "botPicker": "Choose the agent",
-      "botPicked": "Agent: {bot}. Choose another",
-      "botSearch": "Search agents"
-    },
-    "filter": {
-      "label": "Show the tasks of one agent",
-      "all": "All agents"
-    },
-    "empty": {
-      "title": "No tasks yet",
-      "description": "Add a task above, or start from a suggestion.",
-      "viewSuggestions": "View suggestions",
-      "nothingOpen": "Nothing open."
-    },
-    "emptyScheduled": {
-      "title": "Nothing scheduled",
-      "description": "Timed tasks and reminders show up here."
-    },
-    "suggested": {
-      "ask": "Suggest tasks",
-      "askBot": "Suggest more tasks",
-      "looking": "{bot} is looking for tasks…",
-      "lookingIn": "{bot} is looking through {apps}…",
-      "emptyTitle": "No suggestions yet",
-      "emptyDescription": "Ask {bot} to look for work in your connected apps.",
-      "noneTitle": "Nothing to suggest right now",
-      "noneDescription": "{bot} says why in the chat.",
-      "noAppsTitle": "No app connected",
-      "noAppsDescription": "Connect an app so {bot} can find work for you.",
-      "connect": "Connect an app",
-      "start": "Start",
-      "startTask": "Start “{title}”",
-      "dismiss": "Dismiss “{title}”"
-    },
-    "loadFailed": "Tasks did not load",
-    "loadFailedDescription": "Check the connection, then try again.",
-    "tryAgain": "Try again",
-    "detail": {
-      "back": "Back to tasks",
-      "pager": "{index} of {total}",
-      "prev": "Previous task",
-      "next": "Next task",
-      "more": "Task actions",
-      "markDone": "Mark as done",
-      "rename": "Rename",
-      "renameLabel": "Task title",
-      "reopen": "Reopen",
-      "archive": "Archive",
-      "remindMe": "Remind me",
-      "remind": {
-        "hour": "In 1 hour",
-        "later": "Later today",
-        "tomorrow": "Tomorrow"
-      },
-      "remindPrompt": "Remind me about: {title}",
-      "updated": "Updated {time}",
-      "openInChat": "Open in chat",
-      "outputs": "Files from this task",
-      "reply": "Reply to task",
-      "starting": "The task is starting…",
-      "send": "Send",
-      "select": "Select a task to see its work.",
-      "notFound": "This task is not here",
-      "notFoundDescription": "It was archived, or it belongs to someone else.",
-      "loadFailed": "This task did not load",
-      "startTask": "Start task"
-    },
-    "toast": {
-      "done": "Marked as done",
-      "undo": "Undo",
-      "retry": "Retry",
-      "doneFailed": "The task was not marked as done",
-      "archived": "Task archived",
-      "archiveFailed": "The task was not archived",
-      "addFailed": "The task was not added",
-      "limit": "Too many tasks started. Try again at {time}.",
-      "renameFailed": "The task was not renamed",
-      "reopenFailed": "The task was not reopened",
-      "replyFailed": "The reply was not sent",
-      "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "The reminder was not set",
-      "started": "Task started",
-      "startFailed": "The task was not started",
-      "dismissFailed": "The suggestion was not dismissed",
-      "dismissed": "Suggestion dismissed",
-      "suggestFailed": "The request did not reach {bot}",
-      "suggestLimit": "Start or dismiss a suggestion first",
-      "reminderCancelled": "Reminder cancelled",
-      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {

@@ -711,14 +711,14 @@ export async function noteStoppedTurns(sessionId: string, metadata: Record<strin
   try {
     const chat = await agentChatOfSession(sessionId);
     if (!chat?.flagOn || chat.trigger !== 'thread' || !chat.threadRootId) return;
-    const stopped = await withDbTransaction(async () => {
+    await withDbTransaction(async () => {
       // Same lock order as stop/wake: a resume cannot commit between this
       // generation check and the run update, even if either has to wait.
       await db.select({ sessionId: projectSessions.sessionId }).from(projectSessions)
         .where(eq(projectSessions.sessionId, sessionId)).for('update');
       const [sandbox] = await db.select({ status: sessionSandboxes.status, metadata: sessionSandboxes.metadata })
         .from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)).for('update');
-      if (sandbox?.status !== 'stopped' || sandbox.metadata?.stoppedAt !== stoppedAt.toISOString() || sandbox.metadata?.runtimeWakeId) return false;
+      if (sandbox?.status !== 'stopped' || sandbox.metadata?.stoppedAt !== stoppedAt.toISOString() || sandbox.metadata?.runtimeWakeId) return;
       // A reply reopens the run before claiming a wake. The session lock
       // fences new enqueues through their FK; already accepted work must also
       // survive this stop, unless Stop held it out of the delivery queue.
@@ -730,9 +730,9 @@ export async function noteStoppedTurns(sessionId: string, metadata: Record<strin
           and(eq(sessionLifecycleCommands.status, 'succeeded'), gte(sessionLifecycleCommands.createdAt, stoppedAt))),
       )).limit(1);
       if (!next) await finishAgentChatRun(sessionId, 'done');
-      return true;
     });
-    if (!stopped) return;
+    // These captured turns belong to the confirmed stop, even if a newer wake
+    // now owns the session. Fence settlement only, not their historical notice.
     const turns = storedSandboxTurns(metadata).filter((turn) => turn.messageId);
     for (const turn of turns) await postStoppedNotice(chat.chatId, chat.threadRootId, sessionId, turn.messageId!);
   } catch (error) {

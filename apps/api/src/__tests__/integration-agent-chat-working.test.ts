@@ -1,8 +1,8 @@
 /** A confirmed computer stop must settle its chat worker even when no turn-end frame arrives. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { accounts, projectSessions, projects, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
-import { agentChatRuns, agentChats } from '@kortix/db/schema';
-import { eq, sql } from 'drizzle-orm';
+import { agentChatMessages, agentChatRuns, agentChats } from '@kortix/db/schema';
+import { and, eq, sql } from 'drizzle-orm';
 import { openThreadedAgentChat } from '../projects/lib/agent-bots/chat';
 import { noteStoppedTurns } from '../projects/lib/agent-bots/messages';
 import { finishAgentChatRun, loadChildRunCounts, recordAgentChatSessionRun, reopenAgentChatRun } from '../projects/lib/agent-bots/runs';
@@ -67,7 +67,9 @@ describe('My Kortix chat working lifecycle', () => {
     expect(await stateOf(RUNNING)).toBe('running');
   });
 
-  test('a delayed confirmed stop cannot settle a resumed turn in the same session', async () => {
+  test('a delayed confirmed stop preserves its notice without settling a resumed turn in the same session', async () => {
+    const stoppedTurn = { token: 'stopped-turn', state: 'active', runtimeSessionId: 'stopped-runtime', messageId: 'stopped-message', startedAtMs: 1 };
+    const captured = { activeTurns: { 'stopped-turn': stoppedTurn } };
     await db.update(projectSessions).set({ status: 'stopped' }).where(eq(projectSessions.sessionId, RESUMED));
     await db.update(sessionSandboxes).set({ status: 'stopped', metadata: { stoppedAt: STOP_AT.toISOString() } }).where(eq(sessionSandboxes.sessionId, RESUMED));
     let pending: Promise<void> | undefined;
@@ -75,7 +77,7 @@ describe('My Kortix chat working lifecycle', () => {
       // Match lifecycle lock order. The rejected code instead waits on the run.
       await tx.select().from(projectSessions).where(eq(projectSessions.sessionId, RESUMED)).for('update');
       await tx.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, RESUMED)).for('update');
-      pending = noteStoppedTurns(RESUMED, {}, STOP_AT);
+      pending = noteStoppedTurns(RESUMED, captured, STOP_AT);
       let blocked = false;
       for (let attempt = 0; attempt < 200; attempt++) {
         const [row] = await tx.execute<{ blocked: boolean }>(sql`
@@ -92,6 +94,23 @@ describe('My Kortix chat working lifecycle', () => {
       await tx.update(sessionSandboxes).set({ status: 'active', metadata: { activeTurns: { resumed: { token: 'resumed', state: 'active', messageId: 'message-resumed', startedAtMs: Date.now() } } } }).where(eq(sessionSandboxes.sessionId, RESUMED));
     });
     await pending;
+    expect((await readSessionsWorking([RESUMED])).get(RESUMED)?.state).toBe('working');
+    expect(await stateOf(RESUMED)).toBe('running');
+    // The historical stopped turn still needs its notice, even after a newer
+    // wake wins the settlement lock.
+    const [run] = await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, RESUMED));
+    if (!run?.threadRootId) throw new Error('resumed thread fixture missing');
+    const notices = await db.select().from(agentChatMessages).where(and(
+      eq(agentChatMessages.chatId, chatId), eq(agentChatMessages.threadRootId, run.threadRootId),
+    ));
+    expect(notices.map(({ source, text }) => ({ source, text }))).toEqual([
+      { source: 'notice', text: 'Stopped before it finished. Reply to go on.' },
+    ]);
+    // Replaying Stop cannot duplicate the old notice or settle the new turn.
+    await noteStoppedTurns(RESUMED, captured, STOP_AT);
+    expect(await db.select().from(agentChatMessages).where(and(
+      eq(agentChatMessages.chatId, chatId), eq(agentChatMessages.threadRootId, run.threadRootId),
+    ))).toEqual(notices);
     expect((await readSessionsWorking([RESUMED])).get(RESUMED)?.state).toBe('working');
     expect(await stateOf(RESUMED)).toBe('running');
   });

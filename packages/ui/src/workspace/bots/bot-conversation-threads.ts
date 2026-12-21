@@ -192,7 +192,7 @@ export function chatTimeline({ messages, workers, waitingRoots = [], now, backgr
   const row = { kind: 'working' as const, key: 'working', at, rootId, sessionId: rootId === null ? null : runningWorker(workers, rootId) };
   if (started) {
     const steps = started.steps ?? [];
-    out.push({ ...row, about: taskTitle(started.title), ...(steps.length > 0 ? { steps } : {}) });
+    out.push({ ...row, about: taskTitle(started.title), workSessionId: started.session_id, ...(steps.length > 0 ? { steps } : {}) });
   } else if (rootId !== null && startIsSlow(rootId, { replies, root: rootsById.get(rootId), workers, now })) out.push({ ...row, slowStart: true });
   else out.push(row);
   return out;

@@ -97,6 +97,8 @@ export type ConversationItem =
       slowStart?: true;
       /** The plan of the session the Agent started (`BotRun.steps`), drawn under the line. Absent: it wrote none. */
       steps?: readonly BotRunStep[];
+      /** The session the Agent started, when the line is about one (`about`): a click on the line can open it. */
+      workSessionId?: string;
     };
 
 /** The message another one answers: its thread, and one plain line of its text. */

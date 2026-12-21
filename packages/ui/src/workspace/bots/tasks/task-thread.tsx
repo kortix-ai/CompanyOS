@@ -33,7 +33,7 @@ export const RESULT_CLASS = cn(
 );
 
 /** Every stored message of the task session, oldest first, from the API's store: no box wakes for it. */
-async function readTaskLog(projectId: string, sessionId: string): Promise<SessionLogMessage[]> {
+export async function readTaskLog(projectId: string, sessionId: string): Promise<SessionLogMessage[]> {
   const pages: SessionLogMessage[][] = [];
   let before: number | undefined;
   for (let i = 0; i < LOG_PAGES; i++) {

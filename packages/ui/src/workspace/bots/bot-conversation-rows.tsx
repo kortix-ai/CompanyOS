@@ -2,7 +2,7 @@
 
 import type { BotRun, BotTask, ToolCallBlock } from '@kortix/sdk';
 import { useBotTasks, useBotThreadLiveReply, usePrefetchBotTask, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
-import { BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
+import { ArrowBendDownRightIcon, BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
 import { Fragment, memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
@@ -104,6 +104,8 @@ export interface GroupProps {
   senderName?: (item: ConversationItem) => string | null;
   /** A threaded 1:1: scroll to a message (the line over a message that names what it answers). Absent: that line is plain text. */
   onShowMessage?: (messageId: string) => void;
+  /** Open a session the Agent started in the chat's right panel (My Kortix only). Absent: the started line is plain text. */
+  onOpenWork?: (sessionId: string, title: string) => void;
 }
 
 type RowViewProps = GroupProps & {
@@ -195,6 +197,7 @@ export function BotGroup({
   onReply,
   agentName,
   onShowMessage,
+  onOpenWork,
 }: GroupProps & { items: ConversationItem[] }) {
   const last = items[items.length - 1];
   const shapes = runPartCorners(items, 'start');
@@ -213,6 +216,7 @@ export function BotGroup({
             onReply={onReply}
             onShowMessage={onShowMessage}
             agentName={agentName}
+            onOpenWork={onOpenWork}
           />
         );
         return withUnread(item, index, unread, node);
@@ -258,6 +262,7 @@ function BotItem({
   onReply,
   onShowMessage,
   agentName,
+  onOpenWork,
 }: {
   item: ConversationItem;
   /** The corners of this item's parts in its run: its bubble, then each card under it (`runPartCorners`). */
@@ -269,6 +274,7 @@ function BotItem({
   onReply?: (item: ConversationItem) => void;
   onShowMessage?: (messageId: string) => void;
   agentName?: string;
+  onOpenWork?: (sessionId: string, title: string) => void;
 }) {
   const t = useTranslations('botPage');
   const { projectId } = useSessionIds();
@@ -305,7 +311,7 @@ function BotItem({
     ) : (
       <NoticeRow text={item.text} className={cn('py-1', entering && ENTER)} />
     );
-  if (item.kind === 'working') return <ThreadWorkingItem item={item} entering={entering} agentName={agentName} />;
+  if (item.kind === 'working') return <ThreadWorkingItem item={item} entering={entering} agentName={agentName} onOpenWork={onOpenWork} />;
   if (item.kind === 'failed') {
     // A Retry that only a file blocks says so, where the Retry would stand.
     const reattach = retry === 'reattach' ? <p className="text-muted-foreground text-xs">{t('chat.reattachToRetry')}</p> : null;
@@ -423,14 +429,19 @@ function ThreadWorkingItem({
   item,
   entering,
   agentName,
+  onOpenWork,
 }: {
   item: Extract<ConversationItem, { kind: 'working' }>;
   entering: boolean;
   agentName?: string;
+  onOpenWork?: (sessionId: string, title: string) => void;
 }) {
   const t = useTranslations('botPage.chat');
   const { projectId } = useSessionIds();
-  const line = <WorkingLine name={agentName} about={item.about} />;
+  const about = item.about;
+  const workSessionId = item.workSessionId;
+  const open = about && workSessionId && onOpenWork ? () => onOpenWork(workSessionId, about) : undefined;
+  const line = about ? <BackgroundWorkLine about={about} onOpen={open} /> : <WorkingLine name={agentName} />;
   return (
     <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
       {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
@@ -467,20 +478,48 @@ function TypingBubble({ name = 'Kortix' }: { name?: string }) {
   );
 }
 
-/**
- * The Agent works and writes no text yet: the typing bubble, then
- * `about`, the title of the session it is about.
- */
-export function WorkingLine({ name, about, className }: { name?: string; about?: string; className?: string }) {
+/** The Agent works and writes no text yet: the typing bubble. */
+export function WorkingLine({ name, className }: { name?: string; className?: string }) {
   return (
     <div className={cn('flex max-w-full min-w-0 items-center gap-2', className)}>
       {/* The bubble is its own `role="status"` region: a second one around it would announce twice. */}
       <TypingBubble name={name} />
-      {about ? (
-        <span className="text-muted-foreground min-w-0 truncate text-sm" title={about}>
-          {about}
-        </span>
-      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Work the Agent handed off and that still runs, at the end of the chat: one
+ * quiet meta line, "↳ Started <title>" with the task's running mark. It is
+ * no typing bubble: the Agent writes nothing here, the work runs in another
+ * session. The line goes when the run settles (`finishAgentChatRun`).
+ */
+function BackgroundWorkLine({ about, onOpen }: { about: string; onOpen?: () => void }) {
+  const t = useTranslations('botPage.chat');
+  const body = (
+    <>
+      <ArrowBendDownRightIcon className="size-3.5 shrink-0" aria-hidden />
+      {/* One sentence per locale: the word order is the translation's. */}
+      <span className="min-w-0 truncate" title={about}>
+        {t.rich('startedWork', { title: about, b: (chunks) => <span className="text-foreground underline-offset-2 group-hover:underline">{chunks}</span> })}
+      </span>
+      {/* The arrow's size, so the mark sits in the meta line and does not lead it. */}
+      <TaskStatusGlyph task={{ kind: 'task', status: 'working' }} className="size-3 [&_svg]:size-3" />
+    </>
+  );
+  const line = 'text-muted-foreground flex max-w-full min-w-0 items-center gap-1.5 px-1 text-xs';
+  // A polite status region: the running mark is hidden from assistive tech, the words say it.
+  if (!onOpen) return <p role="status" className={line}>{body}</p>;
+  // My Kortix: the line opens the session it started in the right panel.
+  return (
+    <div role="status" className="flex max-w-full min-w-0">
+      <button
+        type="button"
+        onClick={onOpen}
+        className={cn(line, 'group hover:text-foreground focus-visible:ring-ring -mx-1 rounded-md py-0.5 outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2')}
+      >
+        {body}
+      </button>
     </div>
   );
 }

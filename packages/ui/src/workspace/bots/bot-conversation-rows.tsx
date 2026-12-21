@@ -501,7 +501,7 @@ function BackgroundWorkLine({ about, onOpen }: { about: string; onOpen?: () => v
       <ArrowBendDownRightIcon className="size-3.5 shrink-0" aria-hidden />
       {/* One sentence per locale: the word order is the translation's. */}
       <span className="min-w-0 truncate" title={about}>
-        {t.rich('startedWork', { title: about, b: (chunks) => <span className="text-foreground">{chunks}</span> })}
+        {t.rich('startedWork', { title: about, b: (chunks) => <span className="text-foreground underline-offset-2 group-hover:underline">{chunks}</span> })}
       </span>
       {/* The arrow's size, so the mark sits in the meta line and does not lead it. */}
       <TaskStatusGlyph task={{ kind: 'task', status: 'working' }} className="size-3 [&_svg]:size-3" />
@@ -516,7 +516,7 @@ function BackgroundWorkLine({ about, onOpen }: { about: string; onOpen?: () => v
       <button
         type="button"
         onClick={onOpen}
-        className={cn(line, 'hover:text-foreground focus-visible:ring-ring -mx-1 rounded-md py-0.5 outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2')}
+        className={cn(line, 'group hover:text-foreground focus-visible:ring-ring -mx-1 rounded-md py-0.5 outline-none transition-colors duration-(--duration-fast) focus-visible:ring-2')}
       >
         {body}
       </button>

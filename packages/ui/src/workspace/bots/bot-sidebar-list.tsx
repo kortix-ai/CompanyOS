@@ -106,7 +106,7 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
  * else the description), and a fixed trailing lane (the unread dot, else the
  * working ring; never a count). Above 10 Bots a search field sits on top.
  * What waits on the person (asks, results to review, what closed today) lives
- * on the Tasks page and in Review, not here.
+ * in Review, not here.
  *
  * One column, two hosts: the sidebar panel beside the rail, and the Bots
  * page's own column under the agent rail. The plain sidebar draws the same

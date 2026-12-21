@@ -182,7 +182,7 @@ describe('chatTimeline', () => {
     });
     // No plan yet: the line alone.
     expect(chatTimeline({ messages, background: [{ ...background[0]!, steps: [] }], now: later }).at(-1)).not.toHaveProperty('steps');
-    // A running thread is the row: the session's plan stays in the Tasks panel.
+    // A running thread is the row: the session's plan is not drawn under it.
     expect(chatTimeline({ messages, background, workers: [worker('a', 'running', 's-a')], now: later }).at(-1)).not.toHaveProperty('steps');
   });
 

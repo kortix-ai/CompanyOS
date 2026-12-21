@@ -30,7 +30,6 @@ import { sessionLifecycleCommands } from '@kortix/db';
 import { agentChatRuns, agentChatTasks, agentChats } from '@kortix/db/schema';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
-import type { Actor } from '../../../iam/actor';
 import type { AnalyticsSource } from '../../../middleware/analytics-source';
 import { logger } from '../../../lib/logger';
 import { captureProductEvent } from '../../../shared/product-analytics';
@@ -752,53 +751,3 @@ async function stopIdleTaskSession(project: ProjectRow, userId: string, sessionI
   }
 }
 
-/** A task of the person for the Needs you feed (`task_ready`). */
-export interface NeedsYouTaskFact {
-  taskId: string;
-  title: string;
-  summary: string | null;
-  sessionId: string | null;
-  agentName: string;
-  /** When it became ready (its run settled), or its last update. */
-  readyAt: Date;
-  doneAt: Date | null;
-}
-
-const needsYouFactOf = (entry: LoadedTask): NeedsYouTaskFact => ({
-  taskId: entry.task.taskId,
-  title: entry.task.title,
-  summary: taskSummaryOf(entry.run?.report),
-  sessionId: entry.task.sessionId,
-  agentName: entry.agentName,
-  readyAt: entry.run?.finishedAt ?? entry.task.updatedAt,
-  doneAt: entry.task.doneAt,
-});
-
-/**
- * The person's chats in the workspace with a Bot they may use now: the same scope as the task
- * routes (`chatScopeOf`), so the feed never lists a task the person cannot open or close.
- */
-async function personChatIds(project: ProjectRow, userId: string, iam: Actor): Promise<string[]> {
-  const actor: BotActor = { userId, iam, mayWriteAgents: false, sessionId: null, sessionBound: false };
-  return (await chatScopeOf(project, actor, null)).chatIds;
-}
-
-/**
- * The person's open tasks whose status is `ready_for_review` (Needs you, `task_ready`). A task with
- * an open ask is `needs_you` and reaches the feed through that ask instead. At most 200. `iam`: the
- * request's actor, for the agent gate of the Bots.
- */
-export async function readyBotTasksOf(project: ProjectRow, userId: string, iam: Actor): Promise<NeedsYouTaskFact[]> {
-  const chatIds = await personChatIds(project, userId, iam);
-  const open = await loadTasks(chatIds, and(eq(agentChatTasks.state, 'started'), eq(agentChatRuns.status, 'done')), BOT_TASK_LIMITS.list_max);
-  if (open.length === 0) return [];
-  const facts = await loadSessionFacts(project, open.map((entry) => entry.task.sessionId).filter((id): id is string => !!id));
-  return open.filter((entry) => serializeTask(entry, facts).status === 'ready_for_review').map(needsYouFactOf);
-}
-
-/** The person's tasks marked done since `since` (Needs you `resolved_today`), newest first, at most `limit`. */
-export async function doneBotTasksSince(project: ProjectRow, userId: string, iam: Actor, since: Date, limit: number): Promise<NeedsYouTaskFact[]> {
-  const chatIds = await personChatIds(project, userId, iam);
-  const done = await loadTasks(chatIds, and(eq(agentChatTasks.state, 'done'), gte(agentChatTasks.doneAt, since)), limit);
-  return done.map(needsYouFactOf);
-}

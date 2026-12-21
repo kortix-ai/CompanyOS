@@ -263,7 +263,7 @@ test('the active Review sidebar owns one full list, High risk on top, with searc
   }
 });
 
-test('a search reads later pages and prevents a partial filtered merge', async () => {
+test('in the page list, a search filters the loaded rows only and reads no later page', async () => {
   let reads = 0;
   const { host, root } = await mount('', undefined, {
     onMergeLowRisk: async () => {},
@@ -277,10 +277,33 @@ test('a search reads later pages and prevents a partial filtered merge', async (
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'onboarding');
       search.dispatchEvent(new window.Event('input', { bubbles: true }));
     });
-    expect(reads).toBeGreaterThan(0);
-    expect(host.querySelector<HTMLButtonElement>('[data-testid="review-merge-all"]')?.disabled).toBe(true);
+    expect(reads).toBe(0);
   } finally {
     act(() => root.unmount());
+  }
+});
+
+test('in the Review sidebar, a search reads later pages and prevents a partial filtered merge', async () => {
+  let reads = 0;
+  const pagePanel = document.createElement('div');
+  const pageTools = document.createElement('div');
+  document.body.append(pagePanel, pageTools);
+  const { root } = await mount('', { deckEnabled: false, defaultView: 'list' }, {
+    onMergeLowRisk: async () => {},
+    loadMore: { onLoadMore: () => { reads++; }, isLoading: false, isError: false },
+  }, { pagePanel, pageTools });
+  try {
+    const search = pagePanel.querySelector<HTMLInputElement>('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'onboarding');
+      search.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    expect(reads).toBeGreaterThan(0);
+    expect(pageTools.querySelector<HTMLButtonElement>('[data-testid="review-merge-all"]')?.disabled).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    pagePanel.remove();
+    pageTools.remove();
   }
 });
 

@@ -127,7 +127,9 @@ Use it for Kortix cloud state and the config (`<config>`). Use `git` and the fil
 | Score an agent on tasks (flag `evals`, `<evals>`) | `kortix evals datasets\|tasks\|run\|jobs\|show\|compare\|rerun\|judge` |
 | Kortix itself is broken, confusing or missing something | `kortix feedback "<what happened, what you expected>" --kind bug\|friction\|idea`: it reaches the Kortix team with this session's id. File it when it happens, once per problem, then continue with a workaround |
 
-### Review a deliverable
+### Review a deliverable (flag `review_outcome`)
+
+This needs the workspace flag `review_outcome`. When `kortix review submit --work` answers 403 `feature_disabled`, the flag is off: do not retry and do not wait for a review, finish the work and tell the person where the files are.
 
 When work needs review, self-check it and push the exact files to the workspace branch. Pick the most useful preview first, such as a video, image, document, or HTML demo. Keep simple questions in the question tool. Include a visual when it clarifies a choice.
 

@@ -20,6 +20,8 @@ import {
 } from '../../primitives/dropdown-menu';
 import { invalidateReviewInbox } from './hooks/use-review-items';
 
+const MAX_CANDIDATES = 60;
+
 export function ReassignReview({
   projectId,
   itemId,
@@ -38,7 +40,8 @@ export function ReassignReview({
   const [open, setOpen] = useState(false);
   const viewer = useUiViewerId();
   const { emailByUserId, avatarByUserId } = useAccountMembers(useBillingAccountId());
-  const members = [...emailByUserId.keys()].filter((id) => id !== work.reviewer_id);
+  // At most 60 candidates (3 checks of 20): each one is a full permission check on the server.
+  const members = [...emailByUserId.keys()].filter((id) => id !== work.reviewer_id).slice(0, MAX_CANDIDATES);
   const reviewers = useQuery({
     queryKey: ['reviewers', projectId, itemId, work.revision, work.reviewer_id, members],
     enabled: open && editable && !!work.can_act,

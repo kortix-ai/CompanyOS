@@ -531,6 +531,19 @@ function statusForReviewer(caller: ApprovalCaller) {
 }
 
 /**
+ * `statusForReviewer(caller) in statuses`, plus the plain status filter it
+ * implies, so the planner keeps idx_review_items_project_status: the CASE only
+ * turns a `needs_you` row into `waiting`.
+ */
+function reviewerStatusIn(status: SQL, statuses: readonly ReviewItemRow['status'][]) {
+  const stored = statuses.includes('waiting') ? [...new Set([...statuses, 'needs_you' as const])] : [...statuses];
+  return and(inArray(reviewItems.status, stored), inArray(status, statuses));
+}
+
+/** Needs you reads at most this many rows per source on each poll. */
+const OPEN_SUMMARY_LIMIT = 500;
+
+/**
  * Open decisions for Needs you. Only read the fields the feed displays.
  * A badge poll must never walk pages of file previews or schedule risk jobs.
  * Use the same assignment, branch and session gates as the full inbox.
@@ -551,9 +564,9 @@ export async function openReviewSummaries(
       created: reviewItems.createdAt,
     }).from(reviewItems).where(and(
       eq(reviewItems.projectId, projectId),
-      inArray(statusForReviewer(caller), statusesForSegment('needs_you')),
+      reviewerStatusIn(statusForReviewer(caller), statusesForSegment('needs_you')),
       reviewRowsVisible(view),
-    )) : [],
+    )).orderBy(desc(reviewItems.createdAt)).limit(OPEN_SUMMARY_LIMIT) : [],
     mayAct ? db.select({
       id: changeRequests.crId,
       origin_session_id: changeRequests.originSessionId,
@@ -564,7 +577,7 @@ export async function openReviewSummaries(
       eq(changeRequests.projectId, projectId),
       inArray(changeRequests.status, changeRequestStatusesForSegment('needs_you')),
       changeRequestRowsVisible(view),
-    )) : [],
+    )).orderBy(desc(changeRequests.createdAt)).limit(OPEN_SUMMARY_LIMIT) : [],
     pendingConnectorCalls(projectId, view),
   ]);
   const verdict = await connectorCallVerdicts(calls, async () => caller);
@@ -603,7 +616,7 @@ export async function listInboxItems(
           .where(
             and(
               eq(reviewItems.projectId, projectId),
-              q.segment ? inArray(status, statusesForSegment(q.segment)) : undefined,
+              q.segment ? reviewerStatusIn(status, statusesForSegment(q.segment)) : undefined,
               q.kind ? eq(reviewItems.kind, q.kind) : undefined,
               q.sessionId ? eq(reviewItems.originSessionId, q.sessionId) : undefined,
               reviewRowsVisible(view),
@@ -755,7 +768,7 @@ export async function reviewSummary(
         .where(
           and(
             eq(reviewItems.projectId, projectId),
-            inArray(status, statusesForSegment('needs_you')),
+            reviewerStatusIn(status, statusesForSegment('needs_you')),
             reviewRowsVisible(view),
           ),
         )
@@ -809,7 +822,7 @@ async function segmentTotal(projectId: string, segment: 'waiting' | 'done', view
         .where(
           and(
             eq(reviewItems.projectId, projectId),
-            inArray(status, statusesForSegment(segment)),
+            reviewerStatusIn(status, statusesForSegment(segment)),
             reviewRowsVisible(view),
           ),
         ),

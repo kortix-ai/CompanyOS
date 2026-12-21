@@ -1035,6 +1035,9 @@ export function ReviewCenter({
     [visible, easyApplyOn, verdictAllowed],
   );
   const allPages = !filtersActive && listLowRiskReady;
+  // The sidebar list (flag review_outcome) reads up to 20 pages for a filter.
+  // Past that, or in the page list, Merge all takes the loaded matches it shows.
+  const filterReading = !!panel && filtersActive && !!loadMore && (loadMore.pages ?? 0) < 20;
   const lowRiskCount = allPages ? Math.max(easyApply.length, lowRiskReadyTotal ?? 0) : easyApply.length;
   const paneRef = useRef<PaneHandle | null>(null);
   const tV2 = useTranslations('hardcodedUi.reviewV2');
@@ -1042,7 +1045,7 @@ export function ReviewCenter({
   // Resolve the batch before confirmation. A later page or refetch cannot add
   // changes once the reviewer has seen the count. A filtered batch waits for the last page.
   const prepareMerge = async () => {
-    if (filtersActive && loadMore) return;
+    if (filterReading) return;
     const batch: { ids?: string[] } = {};
     setMergeConfirm(batch);
     try {
@@ -1113,7 +1116,7 @@ export function ReviewCenter({
   // Read matching candidates through the normal page cache. Beyond 20 pages
   // the reviewer can continue manually. Never retry a failed page in a loop.
   const readAhead = !showQuestions && query === deferredQuery &&
-    (filtersActive || order !== 'default'
+    (panel && (filtersActive || order !== 'default')
       ? (loadMore?.pages ?? 0) < 20
       : (cards || focusCards) && visible.length < 3);
   useEffect(() => {
@@ -1901,7 +1904,7 @@ export function ReviewCenter({
             variant="secondary"
             className="ml-auto"
             data-testid="review-merge-all"
-            disabled={query !== deferredQuery || !!mergeConfirm || (filtersActive && !!loadMore)}
+            disabled={query !== deferredQuery || !!mergeConfirm || filterReading}
             onClick={() => void prepareMerge()}
           >
             {tRisk('mergeAll')}

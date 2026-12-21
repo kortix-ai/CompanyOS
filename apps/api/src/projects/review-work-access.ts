@@ -16,9 +16,10 @@ import { mayPromptSessions } from '../notifications/access';
 import { fileRiskReason, RISK_MAX_LINES } from './change-request-risk';
 import { scanFilePatches } from './secret-scan';
 import { refreshMirror, runGit } from './git/mirror';
-import { readRepoFileBytes, resolveServedCommit } from './git/files';
+import { resolveServedCommit } from './git/files';
+import { configSourceFor } from './config-source';
 import { withProjectGitAuth } from './lib/git';
-import { assertProjectCapability, projectCapabilityAllowed, type loadProjectForUser } from './lib/http-project-access';
+import { assertConfigRead, type loadProjectForUser } from './lib/http-project-access';
 import { projectReadView, type ProjectReadView } from './lib/project-read-view';
 import { resourceDeniersAtRefs, resourceScopeApplies } from './lib/project-resources';
 import { loadVisibleSession, sessionIsTombstoned } from './lib/session-visibility';
@@ -41,6 +42,9 @@ export function evidenceOf(work: ReviewWork): Files {
 // Read paths and refs only. An earlier revision can still be named in a note,
 // so a hidden file hides the entire discussion. Bind the result to the revision
 // checked: a concurrent resubmission cannot inherit the previous file check.
+/** The newest work rows a path-scoped reader is checked against per request. */
+const SCOPED_WORK_ROWS = 300;
+
 export async function scopedWorkWhere(
   projectId: string,
   view: Pick<ProjectReadView, 'where'>,
@@ -63,7 +67,10 @@ export async function scopedWorkWhere(
         view.where(reviewItems.originSessionId),
       ),
     )
-    .orderBy(desc(reviewItems.updatedAt), desc(reviewItems.reviewItemId));
+    .orderBy(desc(reviewItems.updatedAt), desc(reviewItems.reviewItemId))
+    // Bounded per request. A path-scoped reader does not see older outputs past
+    // this window: hidden, never shown unchecked.
+    .limit(itemId ? 1 : SCOPED_WORK_ROWS);
   if (!rows.length) return sql`false`;
   const refs = [...new Set(rows.flatMap((row) => row.files.map((file) => file.ref)))];
   const at = await deniers(refs);
@@ -83,9 +90,12 @@ export async function reviewReadView(
   const { row, actor, userId } = loaded;
   const projectId = row.projectId;
   const ctx = { actor, row, projectId };
-  if (!(await projectCapabilityAllowed(c, userId, row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ))) {
-    return { ...view, workWhere: sql`false` };
-  }
+  // Outputs are workspace files: a reader needs the whole file read, not a path level.
+  const fileRead = await assertConfigRead(c, row.accountId, projectId, { row, paths: [''], under: true }).then(
+    (verdict) => verdict.fileRead,
+    () => false,
+  );
+  if (!fileRead) return { ...view, workWhere: sql`false` };
   if (!(await resourceScopeApplies(ctx))) return view;
   const workWhere = await scopedWorkWhere(
     projectId,
@@ -135,7 +145,8 @@ async function lowRiskDocument(
 
 export async function verifyReviewFiles(c: Context<AppEnv>, loaded: Project, files: ReviewWork['files']) {
   const { row, actor, userId } = loaded;
-  await assertProjectCapability(c, userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+  const { fileRead } = await assertConfigRead(c, row.accountId, row.projectId, { row, paths: files.map((f) => f.path) });
+  if (!fileRead) throw new WorkError(404, 'Review file not found.');
   const at = await resourceDeniersAtRefs(
     { actor, projectId: row.projectId, row },
     files.map((f) => f.ref),
@@ -149,7 +160,7 @@ export async function verifyReviewFiles(c: Context<AppEnv>, loaded: Project, fil
     try {
       if ((await resolveServedCommit(project, ref, { freshOnMiss: true, path })) !== ref)
         throw new WorkError(404, 'Commit not found.');
-      const bytes = await readRepoFileBytes(project, path, ref);
+      const bytes = Buffer.from(await configSourceFor(row).readFileBytes(path, { at: ref }));
       lowRisk &&= await lowRiskDocument(project, row.manifestPath ?? 'kortix.yaml', path, ref, bytes);
     } catch {
       throw new WorkError(409, 'Could not open the submitted version. Check the file and commit.');

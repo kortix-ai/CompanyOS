@@ -1,5 +1,5 @@
 import { AgentReviewPolicySchema } from '@kortix/api-contract';
-import { agentProfiles, projects, projectSessions } from '@kortix/db/schema';
+import { agentProfiles, projectSessions } from '@kortix/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { mayPromptSessions } from '../notifications/access';
@@ -8,7 +8,8 @@ import { authorize, filterAccessibleObjects } from '../iam/authorize';
 import { createGatewayKey, deleteGatewayKey } from '../llm-gateway/gateway-keys';
 import { db } from '../shared/db';
 import { REVIEW_AUTHOR_KEY } from './change-requests';
-import { readRepoFileBytes } from './git/files';
+import { configSourceFor } from './config-source';
+import { loadProjectRow } from './lib/project-access';
 import { getBranchDiff } from './git/merge';
 import { botPrompts, botPromptScope, loadBotRoster } from './lib/agent-bots/roster';
 import { withProjectGitAuth } from './lib/git';
@@ -132,7 +133,9 @@ async function evaluate(
     });
     if (!response.ok) throw Error('Reviewer unavailable');
     const body = (await response.json()) as { choices?: { message?: { content?: string } }[] };
-    return { name, result: decision.parse(JSON.parse(body.choices?.[0]?.message?.content ?? '')) };
+    // Some models wrap JSON in a Markdown fence.
+    const content = (body.choices?.[0]?.message?.content ?? '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+    return { name, result: decision.parse(JSON.parse(content)) };
   } finally {
     await deleteGatewayKey(projectId, key.key_id);
   }
@@ -154,7 +157,7 @@ export async function runWorkReview(row: ReviewWorkRow): Promise<void> {
         feedback: 'Three rounds of corrections are complete. Please check the latest version.',
       };
     } else {
-      const [project] = await db.select().from(projects).where(eq(projects.projectId, row.projectId));
+      const project = await loadProjectRow(row.projectId);
       if (!project || config.userId !== work.reviewer_id || row.risk !== 'low') throw Error('Human required');
       const sessionId = row.originSessionId;
       if (!(await mayPromptSessions(config.userId, project.accountId, [sessionId])).has(sessionId)) throw Error('Human required');
@@ -170,12 +173,11 @@ export async function runWorkReview(row: ReviewWorkRow): Promise<void> {
         config.rule,
         evidenceOf(work),
         async () => {
-          const git = await withProjectGitAuth(project);
           const documents = [];
           for (const file of work.files) {
             if (!/\.(txt|md|markdown|csv|tsv)$/i.test(file.path))
               throw Error('Human inspection needed');
-            const bytes = await readRepoFileBytes(git, file.path, file.ref);
+            const bytes = Buffer.from(await configSourceFor(project).readFileBytes(file.path, { at: file.ref }));
             if (bytes.length > 60000) throw Error('Large file');
             documents.push({ path: file.path, text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) });
           }
@@ -225,15 +227,21 @@ export async function checkMergeReview(
   const files = [...new Set([sha, diff.base_sha, diff.merge_base])].flatMap((ref) =>
     [...paths].map((path) => ({ path, ref })),
   );
-  const { result } = await evaluate(
-    project,
-    config.userId,
-    config.author,
-    config.rule,
-    files,
-    async () => diff.patch,
-    'Review this proposed change for correctness.',
-  );
+  // A failed review (no model, a large diff, a timeout, an unreadable reply) holds the merge for a person.
+  let result: Decision;
+  try {
+    ({ result } = await evaluate(
+      project,
+      config.userId,
+      config.author,
+      config.rule,
+      files,
+      async () => diff.patch,
+      'Review this proposed change for correctness.',
+    ));
+  } catch {
+    return unavailable.feedback;
+  }
   const current = await settings(project.projectId, sessionId, metadata);
   if (JSON.stringify(config) !== JSON.stringify(current)) return 'Review settings changed.';
   return result.verdict === 'approve' ? { baseSha: diff.base_sha } : result.feedback;

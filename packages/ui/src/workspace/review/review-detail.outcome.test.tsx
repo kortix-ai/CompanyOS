@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { qk } from '@kortix/sdk/react';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -71,6 +72,8 @@ async function mount(item: ReviewItem, acts: ReviewActions, projectId = 'p1') {
   document.body.append(host);
   const root = createRoot(host);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Review outcomes (flag review_outcome) is on: the artifact pane beside a change is part of it.
+  qc.setQueryData(qk.project.summary(projectId), { project_id: projectId, experimental: { review_outcome: true } });
   await act(async () =>
     root.render(
       <QueryClientProvider client={qc}>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useFeatureFlag } from '@kortix/sdk/react';
 import { reviewArtifactUrl, ReviewArtifact } from './review-artifact';
 import { createPortal } from 'react-dom';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
@@ -1793,7 +1794,9 @@ export function ReviewDetail({
                 : mergeNote(item.detail, (key, values) => tChange(key as never, values as never));
 
   const change = item.kind === 'change' ? item : null;
-  const artifactUrl = change && reviewArtifactUrl(change.detail.previewUrl, composerProjectId);
+  // The artifact panel beside a change is part of Review outcomes (flag review_outcome).
+  const outcomeOn = useFeatureFlag(composerProjectId, 'review_outcome').enabled === true;
+  const artifactUrl = outcomeOn && change ? reviewArtifactUrl(change.detail.previewUrl, composerProjectId) : null;
   const versioned = item.kind === 'output' && item.detail.work;
 
   // ── Review v2: reply, choices, risk, Dismiss with a reason ──

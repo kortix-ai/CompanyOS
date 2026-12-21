@@ -20,6 +20,12 @@ describe('shouldRetryQuery', () => {
     }
   });
 
+  test("a timed-out read is final: the SDK already sent it three times, so the screen settles in its error state", () => {
+    // `makeRequest` gives a GET three attempts of 30 s and then answers `code: 'TIMEOUT'` with no status.
+    const timedOut = Object.assign(new Error('Request timed out after 30s: /workspaces/w/keys'), { code: 'TIMEOUT' });
+    expect(shouldRetryQuery(0, timedOut)).toBe(false);
+  });
+
   test('a 5xx or a network failure keeps three tries', () => {
     expect(shouldRetryQuery(2, { status: 503 })).toBe(true);
     expect(shouldRetryQuery(3, { status: 503 })).toBe(false);

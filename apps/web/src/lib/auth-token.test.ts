@@ -5,6 +5,7 @@ import {
   __setFetchTokenForTests,
   getSupabaseAccessToken,
   kortixGetToken,
+  pendingTokenReadMs,
   setBootstrapAuthToken,
   setCachedAuthToken,
 } from './auth-token';
@@ -233,5 +234,33 @@ describe('401 recovery: the SDK getter forces a fresh token', () => {
     kortixGetToken.invalidate('stale-older-token');
     expect(await kortixGetToken()).toBe('tok1');
     expect(n).toBe(1);
+  });
+});
+
+describe('pendingTokenReadMs: how long API requests have waited on the token', () => {
+  test('0 with no read pending; the age of the one shared read while it runs; 0 again once it answers', async () => {
+    const now = spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      expect(pendingTokenReadMs()).toBe(0);
+      const fetch = deferred<string | null>();
+      __setFetchTokenForTests(() => fetch.promise);
+      const first = getSupabaseAccessToken();
+      now.mockReturnValue(8_000);
+      const second = getSupabaseAccessToken(); // piggybacks: the wait still counts from the first caller
+      expect(pendingTokenReadMs()).toBe(7_000);
+      fetch.resolve('tok');
+      expect(await Promise.all([first, second])).toEqual(['tok', 'tok']);
+      expect(pendingTokenReadMs()).toBe(0);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('a sign-out that drops the pending read ends the wait', () => {
+    const fetch = deferred<string | null>();
+    __setFetchTokenForTests(() => fetch.promise);
+    void getSupabaseAccessToken();
+    setCachedAuthToken(null);
+    expect(pendingTokenReadMs()).toBe(0);
   });
 });

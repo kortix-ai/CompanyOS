@@ -36,6 +36,7 @@ import { createPiTurnService } from '@/harness/pi/turns'
 import { createProjectEnvStore } from '@/services/sandbox-env/project-env'
 import { createEnvRouter } from '@/routes/kortix/env'
 import { expandCommandTemplate, type PiRuntimeHooks } from '@/harness/pi/runtime'
+import { WORKSPACE_VIEW_NOTE_PATH } from '@/services/workspace-view'
 import { MessageIdClock } from '@/harness/pi/message-id'
 import { permissionArgsHash } from '@/harness/pi/interactions'
 import { PARKED_QUESTION_RESULT } from '@/harness/pi/tools'
@@ -94,6 +95,8 @@ function startFakeGateway() {
   const sent: Array<Array<{ role: string; content: unknown }>> = []
   /** The sampling fields of each request body. */
   const sampling: Array<{ temperature?: number; top_p?: number; tool_choice?: unknown; tools: number; toolNames: string[]; reasoning_effort?: string }> = []
+  /** Each request's tool descriptions, by tool name. */
+  const toolDescriptions: Array<Record<string, string>> = []
   /** `/images/generations` (the image_gen tool's route), when a test sets it. */
   let images: ((body: { prompt: string }) => Response | Promise<Response>) | null = null
   /** `GET /models?scope=picker`, the live catalog pi sizes models from; null answers 503. */
@@ -114,8 +117,9 @@ function startFakeGateway() {
         return catalog ? Response.json({ models: catalog }) : new Response('down', { status: 503 })
       }
       if (req.method !== 'POST' || !url.pathname.endsWith('/chat/completions')) return new Response('not found', { status: 404 })
-      const json = (await req.json()) as { model: string; messages: Array<{ role: string; content: unknown }>; temperature?: number; top_p?: number; tool_choice?: unknown; tools?: Array<{ function?: { name?: string } }>; reasoning_effort?: string }
+      const json = (await req.json()) as { model: string; messages: Array<{ role: string; content: unknown }>; temperature?: number; top_p?: number; tool_choice?: unknown; tools?: Array<{ function?: { name?: string; description?: string } }>; reasoning_effort?: string }
       requestedModels.push(json.model)
+      toolDescriptions.push(Object.fromEntries((json.tools ?? []).map((t) => [String(t.function?.name), String(t.function?.description ?? '')])))
       sent.push(json.messages)
       sampling.push({ temperature: json.temperature, top_p: json.top_p, tool_choice: json.tool_choice, tools: json.tools?.length ?? 0, toolNames: (json.tools ?? []).map((t) => String(t.function?.name)), reasoning_effort: json.reasoning_effort })
       requests.push({ path: url.pathname, auth: req.headers.get('authorization') })
@@ -178,6 +182,7 @@ function startFakeGateway() {
     requestedModels,
     sent,
     sampling,
+    toolDescriptions,
     script: (steps: Step[]) => {
       script = [...steps]
     },
@@ -717,7 +722,7 @@ describe('pi harness', () => {
     }
     expect(await r.user('/command').then((res) => res.json())).toEqual([])
     const tools = toolIds(r)
-    expect([...tools]).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect([...tools]).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode'])
     expect((await r.user('/session/status').then((res) => res.json()))).toEqual({})
     expect((await r.user('/no/such/route')).status).toBe(404)
   })
@@ -1913,7 +1918,7 @@ describe('project tools on pi', () => {
       env: { KORTIX_COMPILED_AGENT_CONFIG: compiled({ lookup_order: 'integrations/orders/lookup.ts' }) },
       prepare: (workspace) => write(workspace, 'integrations/orders/lookup.ts', LOOKUP),
     })
-    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'lookup_order', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'lookup_order', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode'])
     await promptAndSettle(r, 'look up order 42')
     const part = toolParts(await page(r), 'lookup_order')[0]!
     expect(part.state.status).toBe('completed')
@@ -1942,7 +1947,7 @@ describe('project tools on pi', () => {
       script: [{ tool: 'show', args: { action: 'show', type: 'text', content: 'hi' } }, { tool: 'memory', args: { command: 'view', path: 'memory' } }, { text: 'done' }],
       env: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { build: {} }, kortix_tools: ['web_search', 'image_search', 'scrape_webpage', 'memory'] }) },
     })
-    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'scrape_webpage', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'scrape_webpage', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode'])
     await promptAndSettle(r, 'show hi, then view memory')
     const show = toolParts(await page(r), 'show')[0]!
     expect(show.state.status).toBe('error')
@@ -2104,6 +2109,25 @@ describe('pi extensions', () => {
       expect(prompt).toContain(`- web link: https://kortix.com/workspaces/project-1/sessions/${session} (this session in the Kortix web app; build every Kortix web link from https://kortix.com, never another host)`)
       expect(prompt).not.toContain('app.kortix.com')
     }
+  })
+
+  test('a workspace view note that appears after the runtime started reaches the next model request, and leaves it when removed', async () => {
+    const r = await boot({ script: [{ text: 'a' }, { text: 'b' }, { text: 'c' }] })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    writeFileSync(WORKSPACE_VIEW_NOTE_PATH, '## Workspace files\n\n`/opt/kortix/workspace` holds the files.')
+    try {
+      r.service.runtime()!.refreshSystemPrompt()
+      await promptAndSettle(r, 'two')
+    } finally {
+      rmSync(WORKSPACE_VIEW_NOTE_PATH, { force: true })
+    }
+    r.service.runtime()!.refreshSystemPrompt()
+    await promptAndSettle(r, 'three')
+    const [one, two, three] = gateway.sent.slice(sentBefore).map(systemSent)
+    expect(one).not.toContain('## Workspace files')
+    expect(two).toContain('## Workspace files\n\n`/opt/kortix/workspace` holds the files.')
+    expect(three).not.toContain('## Workspace files')
   })
 
   test('a box with no web origin gets no web link line, so it never names a host it was not given', async () => {
@@ -3456,14 +3480,14 @@ describe('pi subagents extension', () => {
     const compiled = (tools?: Record<string, boolean>) => JSON.stringify({ agent: { build: { tools } } })
     const r = await boot({ script: [{ text: 'ok' }], env: { KORTIX_COMPILED_AGENT_CONFIG: compiled({ bash: false }) } })
     const ids = async () => toolIds(r)
-    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode'])
     const runtime = r.service.runtime()! as unknown as { env: NodeJS.ProcessEnv; reconfigure: () => Promise<unknown> }
     runtime.env.KORTIX_COMPILED_AGENT_CONFIG = compiled()
     await runtime.reconfigure()
-    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode', 'bash'])
     runtime.env.KORTIX_COMPILED_AGENT_CONFIG = compiled({ grep: false })
     await runtime.reconfigure()
-    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow', 'codemode', 'bash'])
   })
 
   test('several task calls in one message run their subagents concurrently', async () => {
@@ -6448,6 +6472,8 @@ describe('pi codemode', () => {
       first = gateway.sampling.length
       await promptAndSettle(r, 'go')
       expect(gateway.sampling[first + 1]!.toolNames).toEqual(expect.arrayContaining(['bash', 'codemode']))
+      // `on`: bash stays declared, so the codemode description carries no declarations.
+      expect(gateway.toolDescriptions[first + 1]!.codemode).not.toContain('bash(')
       expect(String(gateway.sent[first + 1]!.find((m) => m.role === 'system')?.content)).toContain('Use codemode to batch independent tool calls')
       const { parts } = await child(r)
       expect(parts.map((p) => p.tool)).toEqual(['codemode'])
@@ -6507,6 +6533,8 @@ export default function (pi) {
       expect(gateway.sampling[first + 1]!.toolNames).toContain('codemode')
       expect(gateway.sampling[first + 1]!.toolNames).not.toContain('bash')
       expect(String(gateway.sent[first + 1]!.find((m) => m.role === 'system')?.content)).toContain('Every other tool runs from a codemode script')
+      // A child has no `codemode` prompt section, so the hidden tools' declarations ride in the tool's description.
+      expect(gateway.toolDescriptions[first + 1]!.codemode).toContain('bash(')
       // The script still reaches bash through the executor, and only its output returns.
       const { parts } = await child(r)
       expect(parts.map((p) => p.tool)).toEqual(['codemode'])

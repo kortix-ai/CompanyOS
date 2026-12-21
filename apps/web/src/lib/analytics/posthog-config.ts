@@ -195,6 +195,8 @@ const ROUTE_WORDS = new Set([
   'members',
   'tokens',
   'api-keys',
+  // Settings › Keys and secrets (`/workspaces/<id>/settings/keys`).
+  'keys',
   'webhooks',
   'schedules',
   'secrets',

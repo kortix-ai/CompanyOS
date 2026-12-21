@@ -1,7 +1,7 @@
 'use client';
 
 import { ApiError, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
-import { qk, useBot, useBotChat, useBotRuns, useFeatureFlag, useSession } from '@kortix/sdk/react';
+import { qk, useBot, useBotChat, useFeatureFlag, useSession } from '@kortix/sdk/react';
 import { CaretLeftIcon, CaretRightIcon, GearSixIcon, InfoIcon, ListChecksIcon } from '@phosphor-icons/react';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQueryClient } from '@tanstack/react-query';
@@ -35,7 +35,6 @@ import type { AgentEditorRow } from '../../customize/agents/agent-editor-dialog'
 import type { AgentEditorFocus } from '../../customize/agents/agent-tabs';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { isMyKortixBot } from '../../lib/bot-identity';
-import { BotStatusDot } from './bot-status';
 import { MyKortixHoverCard } from './my-kortix-hover-card';
 import { useChatSidePanel, usePanelFullScreen } from './use-chat-side-panel';
 import { MOD_KEY } from './tasks/task-model';
@@ -177,7 +176,6 @@ function BotChat({
               projectId={projectId}
               bot={bot}
               layout={layout}
-              threadsWorking={(chat.data?.workers ?? []).filter((worker) => worker.status === 'running').length}
             >
               {main}
             </BotLayout>
@@ -400,14 +398,11 @@ function BotLayout({
   projectId,
   bot,
   layout,
-  threadsWorking,
   children,
 }: {
   projectId: string;
   bot: Bot;
   layout: BotLayoutState;
-  /** Set on a threaded chat: how many of its threads' workers run (`BotHeader`). Absent: a session chat. */
-  threadsWorking?: number;
   children: ReactNode;
 }) {
   const sessionPanel = useOptionalSessionPanel();
@@ -577,7 +572,6 @@ function BotLayout({
           onToggleDetails={toggleDetails}
           onToggleTasks={toggleTasks}
           onOpenSettings={openSettings}
-          threadsWorking={threadsWorking}
           ruled={openTab !== null}
         />
         {/* A kept artifact or App takes the frame. The chat stays mounted under it: its scroll place, its draft and its stream hold. */}
@@ -643,16 +637,10 @@ function BotHeader({
   onToggleDetails,
   onToggleTasks,
   onOpenSettings,
-  threadsWorking,
   ruled = false,
 }: {
   projectId: string;
   bot: Bot;
-  /**
-   * Set on a threaded chat: how many threads' workers run. Absent: `bot.status`
-   * says the chat works.
-   */
-  threadsWorking?: number;
   /** A kept artifact or App fills the frame: the bar ends in a rule, since no chat dissolves under it. */
   ruled?: boolean;
   /** The right panel is open: it holds its own close, so the toggle hides. */
@@ -665,17 +653,6 @@ function BotHeader({
   onOpenSettings?: () => void;
 }) {
   const t = useTranslations('botPage');
-  // What it works on now: each thread and each task that runs (a session chat's own run never settles, so it does not count). The chat's own read of the runs, shared.
-  const botRuns = useBotRuns(projectId, bot.bot_id);
-  const running = useMemo(
-    () => (botRuns.data ?? []).filter((run) => run.trigger === 'child' && run.status === 'running').length,
-    [botRuns.data],
-  );
-  // Only "working": what waits on the viewer is in the Agents panel.
-  // It stays in view when the chat is scrolled away from its end, where the working rows are.
-  const things = running + (threadsWorking ?? 0);
-  const working = things > 0 || (threadsWorking === undefined && bot.status === 'working');
-  const liveStatus = things > 1 ? t('header.workingOn', { count: things }) : working ? t('status.working') : null;
   const botsHref = uiRoutes().bots?.(projectId);
   const sidebar = useOptionalSidebar();
   // The v2 Agent page: the name at the leading edge, with its tabs. Without the flag the bar is as it was.
@@ -733,15 +710,8 @@ function BotHeader({
             })()}
             {/* Chat and what the person keeps beside it, then the "+" that adds more. */}
             <span aria-hidden className="bg-border mx-1 h-4 w-px shrink-0" />
-            <BotTabs projectId={projectId} botId={bot.bot_id} />
+            <BotTabs projectId={projectId} botId={bot.bot_id} canEdit={bot.access.configure} />
             <BotAddMenu projectId={projectId} botId={bot.bot_id} canConfigure={bot.access.configure} />
-            {/* What it works on now, after the name. */}
-            {liveStatus ? (
-              <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate ps-1 text-xs tabular-nums">
-                <BotStatusDot status={working ? 'working' : bot.status} className="flex items-center" />
-                {liveStatus}
-              </span>
-            ) : null}
           </div>
       ) : (
         <>
@@ -755,13 +725,6 @@ function BotHeader({
             ) : null}
             {/* The way back to a collapsed sidebar: the chat has no other bar to hold it. */}
             <SidebarToggle />
-            {/* What it works on now, at the bar's leading edge: the centre holds who it is. */}
-            {liveStatus ? (
-              <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums">
-                <BotStatusDot status={working ? 'working' : bot.status} className="flex items-center" />
-                {liveStatus}
-              </span>
-            ) : null}
           </div>
           {/* Who the chat is with, centred and hanging below the bar: the mark, then its name in a pill that opens
               the settings. The messages dissolve under both (the conversation's top fade). */}

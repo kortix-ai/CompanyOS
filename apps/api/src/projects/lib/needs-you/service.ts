@@ -93,14 +93,16 @@ export async function listNeedsYou(input: {
   bot: string | null;
   /** Skip the resolved stores (`resolved_today` empty): for a caller that reads only `by_bot`. */
   openOnly?: boolean;
+  after?: Parameters<typeof assembleNeedsYou>[0]['after'];
 }): Promise<NeedsYouResponse> {
   const { caller, dayStart, project } = input;
   const id = project.projectId;
   const none = async (): Promise<SourceItem[]> => [];
   const failed: NeedsYouSource[] = [];
-  const [{ roster, usable }, openAsks, openReview, openGoals, openTasks, doneAsks, doneReview, doneGoals, doneTasks] = await Promise.all([
+  const [{ roster, usable }, openAsks, openGrants, openReview, openGoals, openTasks, doneAsks, doneReview, doneGoals, doneTasks] = await Promise.all([
     rosterAndUsable(project, caller.userId, caller.actor),
-    isolated('asks', 'asks', failed, id, async () => [...(await readOpenAsks(caller)), ...(await readOpenSessionlessGrants(caller))]),
+    isolated('asks', 'asks', failed, id, () => readOpenAsks(caller)),
+    isolated('grants', 'asks', failed, id, () => readOpenSessionlessGrants(caller)),
     isolated('review', 'review', failed, id, () => readOpenReview(caller)),
     isolated('goals', 'goals', failed, id, () => readOpenGoals(caller)),
     isolated('tasks', 'tasks', failed, id, () => readOpenTasks(project, caller)),
@@ -109,7 +111,7 @@ export async function listNeedsYou(input: {
     input.openOnly ? none() : isolated('goals_resolved', 'goals', failed, id, () => readResolvedGoals(caller, dayStart)),
     input.openOnly ? none() : isolated('tasks_resolved', 'tasks', failed, id, () => readResolvedTasks(project, caller, dayStart)),
   ]);
-  const open = [...openAsks, ...openReview, ...openGoals, ...openTasks];
+  const open = [...openAsks, ...openGrants, ...openReview, ...openGoals, ...openTasks];
   const resolved = [...doneAsks, ...doneReview, ...doneGoals, ...doneTasks];
   let chains: Awaited<ReturnType<typeof loadSessionChains>> = [];
   try {
@@ -120,7 +122,7 @@ export async function listNeedsYou(input: {
       error: error instanceof Error ? error.message : String(error),
     });
   }
-  return assembleNeedsYou({ open, resolved, attribution: attributeChains(chains, roster, usable), bot: input.bot, failed });
+  return assembleNeedsYou({ open, resolved, attribution: attributeChains(chains, roster, usable), bot: input.bot, after: input.after, failed });
 }
 
 /** How long one caller's per-Bot counts are reused: the Bot list's poll interval. */

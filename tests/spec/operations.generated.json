@@ -4601,6 +4601,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/tabs",
+    "typed": true,
+    "operation_id": "bots.tabs.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Read the tabs of an agent's page",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/branches",
     "typed": true,
     "operation_id": "branches.list",
@@ -14413,6 +14425,18 @@
     "action": "project.read",
     "exposure": "human",
     "summary": "Share a Bot (retired)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/tabs",
+    "typed": true,
+    "operation_id": "bots.tabs.set",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Replace the tabs of an agent's page",
     "tags": [
       "workspaces"
     ]

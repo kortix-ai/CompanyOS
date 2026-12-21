@@ -116,7 +116,7 @@ const DEFAULT_ROUTES = {
   inbox: () => '/inbox',
   sessionSpaces: (p: string) => `/workspaces/${p}/spaces`,
   sessionSpace: (p: string, groupId: string) => `/workspaces/${p}/space/${encodeURIComponent(groupId)}`,
-  bots: (p: string, botId?: string) => `/workspaces/${p}/bot${botId ? `/${encodeURIComponent(botId)}` : ''}`,
+  bots: (p: string, botId?: string) => `/workspaces/${p}/agent${botId ? `/${encodeURIComponent(botId)}` : ''}`,
   tasks: (p: string, taskId?: string) => `/workspaces/${p}/tasks${taskId ? `?task=${encodeURIComponent(taskId)}` : ''}`,
 };
 

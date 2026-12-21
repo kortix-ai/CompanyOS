@@ -1462,6 +1462,10 @@
         "review_automation": {
           "description": "Le persone vengono avvisate delle modifiche proposte in attesa di revisione: il 2° giorno lavorativo chi ha avviato la sessione, il 5° anche chi può unire. Circa una settimana dopo l’ultima attività, e un giorno dopo l’ultimo promemoria, una modifica ancora in attesa viene ignorata; il suo lavoro resta e Riapri la riporta indietro e fa ripartire l’attesa. Nulla viene mai unito per la sua età.",
           "name": "Promemoria di revisione"
+        },
+        "review_outcome": {
+          "name": "Esiti della revisione",
+          "description": "Gli agenti inviano il lavoro finito a Revisione come risultati: ogni nuova versione, la sua anteprima e la sua attività restano in un'unica revisione, e una persona la approva, chiede modifiche o la passa a un'altra persona. Ogni agente ha impostazioni di revisione (revisione umana, revisione da agente o automatica), le domande possono mostrare un'immagine per ogni opzione e, con la barra laterale attiva, l'elenco Revisione passa nella barra laterale."
         }
       },
       "channelsSwitch": {
@@ -11775,9 +11779,7 @@
       "text17e9f72b9ba8": "Aggiunge",
       "text17eb3c0168d0": "disabilitato",
       "text17f204181cdb": "enterpriseAccordionSocBody",
-      "text180041804cd1": "Cambia cosa può fare {value0} in {value1}.",
       "text1801bed8cea5": "Copia non riuscita: seleziona e copia manualmente",
-      "text18038f7fc7e0": "L'accesso concesso verrà rimosso automaticamente a questo momento.",
       "text1803aa5595d8": "Caricamento dei tuoi workspace…",
       "text1806843c0554": "Il CompanyOS open-source",
       "text18093cad2644": "Modale",
@@ -19100,7 +19102,6 @@
       "textec89d54062ea": "Instrada gli accessi del tuo dominio tramite l'identity provider — Configure guida passo passo per Entra, Okta, Google e altri, inclusi tutti i dati richiesti dall'IdP.",
       "textec9036582701": "Accesso aggiornato",
       "textec90ac92e442": "Kortix per i team di data science",
-      "textec91fdd9256c": "facoltativo",
       "textec963ffc911b": "Verifica in corso…",
       "textec9f8a9109ec": "Consenti per la sessione",
       "texteca0eeacbef7": "Nell'oggetto JSON \"Settings\" sotto il campo callback, imposta DUE valori: (1) \"audience\" = Entity ID di Kortix e (2) forza NameID sull'email dell'utente — per impostazione predefinita usa l'Auth0 user_id opaco (auth0|…), che Kortix non può associare. Aggiungi: \"audience\": \"…/saml/metadata\", \"nameIdentifierFormat\": \"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\", \"nameIdentifierProbes\": [\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress\"]. Poi scorri verso il basso e fai clic su \"Enable\".",
@@ -22408,6 +22409,78 @@
       "linkCopied": "Link copiato",
       "copyFailed": "Impossibile copiare"
     },
+    "reviewWork": {
+      "closeActivity": "Chiudi attività",
+      "reassign": "Riassegna",
+      "reassignFailed": "Impossibile riassegnare questa revisione. Riprova.",
+      "noReviewers": "Nessun altro membro può rivedere questo lavoro.",
+      "checkingReviewers": "Verifica dell’accesso…",
+      "waitingForChanges": "In attesa di una versione rivista dall’agente.",
+      "waitingForReviewer": "In attesa del revisore assegnato.",
+      "autoMergedBy": "Unito automaticamente da {agent}",
+      "approvedBy": "Approvato da {agent}",
+      "rejectedBy": "Rifiutato da {agent}",
+      "version": "Versione {number}",
+      "latest": "Apri l’ultima versione (v{number})",
+      "draft": "Torna alla bozza",
+      "you": "Tu",
+      "reviewer": "Revisore",
+      "unavailable": "Impossibile caricare questa versione.",
+      "retry": "Riprova",
+      "expand": "Schermo intero",
+      "pin": "Segna un punto sull’immagine o descrivi la posizione.",
+      "compare": "Confronta",
+      "hideComparison": "Nascondi confronto",
+      "newFile": "Questo file è stato aggiunto nella versione successiva.",
+      "approve": "Approva v{number}",
+      "history": "Attività",
+      "allFiles": "Apri ogni file prima di approvare questa versione.",
+      "more": "Altre azioni",
+      "takeover": "Prendi in carico la revisione",
+      "failed": "Impossibile confermare la tua risposta. Controlla l’attività prima di riprovare.",
+      "saving": "Salvataggio…",
+      "location": "Posizione",
+      "cancel": "Annulla",
+      "mode": {
+        "ask": "Chiedi all’agente",
+        "changes": "Richiedi modifiche",
+        "reject": "Rifiuta questa versione",
+        "comment": "Aggiungi commento"
+      },
+      "send": {
+        "ask": "Invia domanda",
+        "changes": "Richiedi modifiche",
+        "reject": "Rifiuta versione",
+        "comment": "Pubblica commento"
+      },
+      "event": {
+        "reassign": "ha riassegnato",
+        "submitted": "ha inviato",
+        "ask": "ha chiesto informazioni su",
+        "comment": "ha commentato",
+        "changes": "ha richiesto modifiche a",
+        "approve": "ha approvato",
+        "reject": "ha rifiutato",
+        "takeover": "ha preso in carico la revisione di",
+        "escalate": "ha richiesto una revisione umana di"
+      },
+      "delivery": {
+        "pending": "In attesa dell’agente.",
+        "sent": "Inviato all’agente.",
+        "failed": "Salvato, ma l’agente non l’ha ricevuto."
+      },
+      "receipt": {
+        "reassign": "Revisione riassegnata.",
+        "submitted": "Nuova versione inviata.",
+        "ask": "Domanda salvata. La revisione resta aperta.",
+        "changes": "Modifiche richieste.",
+        "approve": "Versione approvata.",
+        "reject": "Versione rifiutata.",
+        "comment": "Commento salvato.",
+        "takeover": "Stai rivedendo questa versione.",
+        "escalate": "Una persona deve rivedere questa versione."
+      }
+    },
     "reviewPage": {
       "review": "Rivedi",
       "breadcrumb": "Percorso di navigazione",
@@ -22481,12 +22554,24 @@
       },
       "filter": {
         "title": "Filtra",
+        "search": "Cerca revisioni",
+        "type": "Tipo",
+        "sort": "Ordina per",
+        "default": "Consigliato",
+        "newest": "Più recenti prima",
+        "oldest": "Meno recenti prima",
+        "highest": "Rischio più alto prima",
+        "lowest": "Rischio più basso prima",
+        "dates": "Intervallo personalizzato",
+        "from": "Da",
+        "to": "A",
         "active": "{count, plural, one {# filtro attivo} other {# filtri attivi}}",
         "clear": "Cancella filtri",
         "emptyTitle": "Nessun risultato",
         "emptyDescription": "Nessun elemento di questa vista corrisponde a questi filtri.",
         "risk": {
           "title": "Rischio",
+          "none": "Nessun rischio",
           "high": "Rischio alto",
           "medium": "Rischio medio",
           "low": "Rischio basso"
@@ -23057,9 +23142,13 @@
     "allLabel": "Ogni App di questo workspace, comprese quelle aggiunte in seguito.",
     "needsGrant": "Decide la concessione",
     "openWithoutGrant": "Nessuna concessione necessaria",
-    "grantNote": "L'agente ha bisogno anche di project.app.read nei suoi permessi Kortix.",
+    "grantNote": "L'agente ha bisogno anche di <code>project.app.read</code> nei suoi permessi Kortix.",
     "emptyTitle": "Ancora nessuna App",
-    "emptyDescription": "Le App distribuite in questo workspace compaiono qui perché l'agente le scelga."
+    "emptyDescription": "Le App distribuite in questo workspace compaiono qui perché l'agente le scelga.",
+    "viewLabel": "Quali App",
+    "viewAll": "Tutte le app",
+    "mineEmptyTitle": "Questo agente non ha ancora creato App",
+    "mineEmptyDescription": "Le App che questo agente pubblica appaiono qui. Apri Tutte le app per dargliene una creata da altri."
   },
   "agentScope": {
     "modeAll": "Tutti",
@@ -26449,7 +26538,7 @@
         "triggers": "Trigger",
         "connections": "Connessioni",
         "apps": "App",
-        "files": "File",
+        "files": "Cartelle",
         "secrets": "Segreti",
         "identity": "Identità",
         "kortix": "In Kortix",
@@ -26514,7 +26603,9 @@
       "ownedHint": "{name} è tuo. Chi ha accesso a {name} può usarlo, ognuno nella propria chat.",
       "grantsTitle": "Chi può usarlo",
       "grantsHint": "Le persone con accesso a {name} possono usarlo, ognuna nella propria chat.",
-      "grantsCount": "Accesso per {count, plural, =0 {ancora nessuno} one {# persona o gruppo} other {# persone o gruppi}}. Ognuno ha la propria chat con {name}."
+      "grantsCount": "Accesso per {count, plural, =0 {ancora nessuno} one {# persona o gruppo} other {# persone o gruppi}}. Ognuno ha la propria chat con {name}.",
+      "accessTitle": "Persone con accesso",
+      "emptyHint": "Nessuno ha ancora accesso. Ogni persona che aggiungi ha la sua chat con {name}."
     },
     "identity": {
       "failed": "Impossibile modificare l'impostazione",
@@ -26541,7 +26632,9 @@
       "hint": "I suoi file e appunti. Le sue sessioni la vedono in /drives/agent.",
       "pathHint": "Dove si trova la cartella in Drive",
       "open": "Apri",
-      "failed": "Impossibile modificare l’impostazione della cartella"
+      "failed": "Impossibile modificare l’impostazione della cartella",
+      "ownTitle": "La sua cartella",
+      "ownHint": "Dove {name} tiene i suoi file e le sue note."
     },
     "linkOut": {
       "triggers": "I trigger che avviano {name} si aprono nella sua pagina completa delle impostazioni.",
@@ -26562,6 +26655,18 @@
       "discard": "Scarta",
       "loadError": "Impossibile caricare le impostazioni di {name}",
       "retry": "Riprova"
+    },
+    "inherits": {
+      "missing": "Questo connettore non è più nello spazio di lavoro.",
+      "noAccounts": "Nessun account collegato.",
+      "noAccountNeeded": "Funziona senza account.",
+      "personal": "Personale",
+      "shared": "Condiviso",
+      "state": {
+        "disabled": "Disattivato",
+        "error": "Non funziona",
+        "needs_account": "Serve un account"
+      }
     }
   },
   "turnShare": {
@@ -28908,7 +29013,14 @@
     "title": "Drives",
     "projectLead": "Cartelle di Files montate da ogni nuova sessione.",
     "unmountProjectDescription": "Le nuove sessioni non montano più questa cartella e quelle attive la perdono subito. I file restano in File.",
-    "pickerProjectDescription": "Scegli una cartella in File. Ogni sessione di questo workspace la vede sotto /drives."
+    "pickerProjectDescription": "Scegli una cartella in File. Ogni sessione di questo workspace la vede sotto /drives.",
+    "agentTitle": "Cartelle che può aprire",
+    "agentLead": "Cartelle di File che {name} può aprire mentre lavora.",
+    "canView": "Può vedere",
+    "canEdit": "Può modificare",
+    "whoAgent": "Solo questo agente",
+    "whoProject": "Tutti in questo spazio di lavoro",
+    "sessionPath": "Nelle sue sessioni: {path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -29572,7 +29684,6 @@
         "account": "Account",
         "preferences": "Preferenze",
         "connect": "Connetti",
-        "keys": "Chiavi e segreti",
         "security": "Sicurezza"
       },
       "tabs": {
@@ -29580,8 +29691,7 @@
         "folders": "Cartelle",
         "rules": "Regole",
         "files": "File",
-        "workspace": "Workspace",
-        "templates": "Modelli"
+        "workspace": "Workspace"
       }
     },
     "cli": {
@@ -30572,6 +30682,33 @@
     "trigger": "Trigger"
   },
   "botPage": {
+    "reviewSettings": {
+      "title": "Revisione",
+      "edit": "Impostazioni di revisione",
+      "suggest": "Lascia che un revisore controlli il lavoro futuro",
+      "explain": "Un secondo agente può richiedere correzioni. Solo le modifiche consentite dalle impostazioni di unione automatica possono essere unite automaticamente.",
+      "dismiss": "Non ora",
+      "setup": "Configura revisore",
+      "future": "Si applica al lavoro futuro di {name}.",
+      "workflow": "Flusso di lavoro",
+      "default": "Predefinito dell’agente",
+      "mode": "Modalità di revisione",
+      "inherit": "Usa il predefinito dell’agente ({name})",
+      "human": "Revisione umana",
+      "agent": "Revisione dell’agente",
+      "automatic": "Automatica",
+      "reviewer": "Revisore",
+      "builtin": "Revisore Kortix",
+      "unavailable": "Revisore non disponibile",
+      "instructions": "Cosa deve controllare il revisore?",
+      "humanHint": "Una persona decide quali versioni accettare. Salvare Revisione umana sospende anche l’unione automatica per questo agente.",
+      "defaultMode": "Revisione umana per il lavoro. Si applicano le impostazioni di unione automatica esistenti.",
+      "automaticHint": "Si applicano i permessi e le regole di unione automatica esistenti. Il lavoro che richiede una persona resta in Revisione.",
+      "failed": "Impossibile salvare le impostazioni di revisione. Controlla il revisore e riprova.",
+      "cancel": "Annulla",
+      "saving": "Salvataggio…",
+      "save": "Salva modifiche"
+    },
     "title": "Agenti",
     "description": "Un agente lavora in background e ti porta il risultato.",
     "newBot": "Nuovo agente",
@@ -30708,7 +30845,8 @@
       "review": "Review",
       "skills": "Skill",
       "triggers": "Trigger",
-      "connectors": "Connettori"
+      "connectors": "Connettori",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "Dettagli di {name}",
@@ -30963,15 +31101,7 @@
       "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}"
     },
     "sections": {
-      "label": "Sezioni di {name}",
-      "automations": "Automazioni",
-      "knowledge": "Conoscenza",
-      "connections": "Connessioni",
-      "backToChat": "Torna alla chat",
-      "loadError": "Impossibile caricare questo agente",
-      "retry": "Riprova",
-      "emptyTitle": "Niente da impostare qui",
-      "emptyBody": "Non puoi modificare questa parte dell’agente."
+      "label": "Sezioni di {name}"
     },
     "myKortix": {
       "subtitle": "Il tuo agente personale",
@@ -31607,7 +31737,7 @@
   "agentChannels": {
     "title": "Canali",
     "description": "Numeri, caselle e thread che rispondono come {agent}.",
-    "manage": "Gestisci canali",
+    "platforms": "Piattaforme",
     "empty": "Nessun canale risponde ancora come {agent}.",
     "phoneNumbers": "Numeri di telefono",
     "emailInboxes": "Caselle email",

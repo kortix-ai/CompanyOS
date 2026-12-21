@@ -1339,6 +1339,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `top_p` | number | the model's | Nucleus sampling. |
 | `steps` | integer, 1 or more | no limit | Model requests in one run. The request that reaches the limit gets no tools, so the model answers. |
 | `color` | string or `primary`, `secondary`, `accent`, `success`, `warning`, `error`, `info` | — | Accepted. Sessions do not use it. |
+| `avatar` | map | — | Sculptured Pixel Bot avatar customization (shape, 2D/3D finish, pixel density, eyes, working animation, LED color, or icon mode). |
 | `options` | map | — | Accepted. Sessions do not use it. |
 | `tool_permissions` | `ask`, `allow`, `deny` or map | `allow` | Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`"*"` and `all` also mean `allow`), for every tool or per tool, with glob patterns per tool. `skill` belongs to `skills`; `task` is an error: which agents an agent calls is a rule on its Kortix page. See [Tool permissions](#tool-permissions). |
 | `prompt` | string | — | The system prompt. Set `prompt` or `prompt_file`, not both. Not with `run`. |

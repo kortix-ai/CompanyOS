@@ -92,6 +92,7 @@ import { safeAgentFile, safeRepoPath, safeToolFile } from './layout';
 import { nonCanonicalPathIssues } from './repo-paths';
 import { validateEvals } from './evals';
 import { BUILTIN_AGENT_KEYS, BUILTIN_AGENTS, LEGACY_MY_KORTIX_AGENT_NAME, type BuiltinAgentKey } from '@kortix/shared/my-kortix-agent';
+import type { BotAvatar } from '@kortix/shared/pixel-bot-avatar';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -167,6 +168,8 @@ export interface AgentBlockV3 {
   steps?: number;
   options?: Record<string, unknown>;
   color?: string;
+  /** Sculptured Pixel Bot avatar customization (`shape`, `finish`, `grid_size`, `eye_style`, `work_style`, `led_color`, `display_mode`, `icon_name`). */
+  avatar?: BotAvatar;
   /** @deprecated Changes nothing: deprecation `agent-hidden`. */
   hidden?: boolean;
   prompt?: string;
@@ -431,6 +434,7 @@ const BEHAVIOR_KEYS_V3 = [
   'steps',
   'options',
   'color',
+  'avatar',
   'hidden',
   'tool_permissions',
 ] as const;

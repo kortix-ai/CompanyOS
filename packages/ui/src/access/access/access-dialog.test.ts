@@ -215,7 +215,7 @@ describe('accessDialogCopy', () => {
     ).toBe('Grant access (3)');
   });
 
-  test('edit names the principal and the scope', () => {
+  test('edit has no subtitle: the principal row under the title names them', () => {
     const mode: AccessDialogMode = {
       kind: 'edit',
       principal: { type: 'member', id: 'u_1', label: 'alice@corp.com' },
@@ -223,23 +223,9 @@ describe('accessDialogCopy', () => {
     };
     expect(accessDialogCopy(PROJECT, mode, undefined, testUiTranslator)).toEqual({
       title: 'Edit access',
-      description: 'Change what alice@corp.com can do in Atlas.',
+      description: null,
       submitLabel: 'Save',
     });
-  });
-
-  test('account scope falls back to "this workspace" without an account name', () => {
-    const mode: AccessDialogMode = {
-      kind: 'edit',
-      principal: { type: 'member', id: 'u_1', label: 'alice@corp.com' },
-      current: { role: builtinRole('member') },
-    };
-    expect(accessDialogCopy(ACCOUNT, mode, undefined, testUiTranslator).description).toContain(
-      'in this workspace.',
-    );
-    expect(
-      accessDialogCopy(ACCOUNT, mode, { accountName: 'Kortix' }, testUiTranslator).description,
-    ).toContain('in Kortix.');
   });
 
   test('attach reads as a grant and submits as Attach', () => {

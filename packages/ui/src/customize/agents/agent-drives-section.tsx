@@ -24,6 +24,7 @@ import { ManageButton } from '../sections/view/agent-editor-access-fields';
 import { EditorList } from '../sections/view/agent-editor-primitives';
 import { CapabilityPageShell } from '../shared/capability-page-shell';
 import { ListRowsSkeleton, useLoadReveal } from '../shared/capability-skeleton';
+import { FolderCrumbs, FolderTile } from './folder-crumbs';
 
 /**
  * Drives as mounts, ONE component in two modes (Marko, 2026-10-27: "folder
@@ -48,10 +49,13 @@ import { ListRowsSkeleton, useLoadReveal } from '../shared/capability-skeleton';
 export function AgentDrivesSection({
   projectId,
   agentName,
+  ownPath,
 }: {
   projectId: string;
   /** Absent: the project's mounts (Project admin). */
   agentName?: string;
+  /** The agent's own folder. The page shows it above this list, so the list leaves it out. */
+  ownPath?: string;
 }) {
   const t = useTranslations('agentMounts');
   const drive = useProjectDrive(projectId);
@@ -64,6 +68,8 @@ export function AgentDrivesSection({
   const canMount = root.data?.access === 'manage';
   const [picking, setPicking] = useState(false);
 
+  const own = ownPath ? `/${ownPath.split('/').filter(Boolean).join('/')}` : null;
+  const mounts = (plan.data?.mounts ?? []).filter((mount) => mount.path !== own);
   const loading = drive.isLoading || plan.isLoading;
   const reveal = useLoadReveal(loading);
   let body;
@@ -85,9 +91,9 @@ export function AgentDrivesSection({
         }
       />
     );
-  } else if (plan.data.mounts.length === 0 && agentName) {
+  } else if (mounts.length === 0 && agentName) {
     body = <p className="text-muted-foreground text-sm">{t('emptyDescription')}</p>;
-  } else if (plan.data.mounts.length === 0) {
+  } else if (mounts.length === 0) {
     body = (
       <EmptyState media={<EmptyArt icon={HardDrivesIcon} />} title={t('emptyTitle')} description={agentName ? t('emptyDescription') : t('projectEmptyDescription')} />
     );
@@ -95,7 +101,7 @@ export function AgentDrivesSection({
     body = (
       <div className={cn('space-y-3', reveal)}>
         <EditorList>
-          {plan.data.mounts.map((mount) => (
+          {mounts.map((mount) => (
             <MountRow key={mount.path} driveId={driveId} agentName={agentName} mount={mount} />
           ))}
         </EditorList>
@@ -110,8 +116,8 @@ export function AgentDrivesSection({
 
   return (
     <CapabilityPageShell
-      title={t('title')}
-      description={agentName ? t('lead') : t('projectLead')}
+      title={agentName ? t('agentTitle') : t('title')}
+      description={agentName ? t('agentLead', { name: agentDisplayName(agentName) }) : t('projectLead')}
       action={
         <>
           {canMount && driveId ? (
@@ -170,12 +176,21 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
     }
   };
 
-  const who = mount.via === 'agent' ? t('viaAgent') : t('viaProject');
+  const who = mount.via === 'agent' ? t('whoAgent') : t('whoProject');
+  const segments = mount.path.split('/').filter(Boolean);
+  const name = segments.at(-1) ?? t('pickerRoot');
+  const parent = `/${segments.slice(0, -1).join('/')}`;
   return (
-    <li className="flex min-h-12 items-center gap-3 px-4 py-2">
-      <span className="min-w-0 flex-1">
-        <span className="text-foreground block truncate font-mono text-sm">{mount.mountPath}</span>
-        <span className="text-muted-foreground block truncate text-xs">{t('from', { path: mount.path, who })}</span>
+    <li className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+      <FolderTile />
+      {/* The folder by name, where it sits in Files, and who it is shared through. The session path is for agents: in the tooltip. */}
+      <span className="min-w-0 flex-1" title={t('sessionPath', { path: mount.mountPath })}>
+        <span className="text-foreground block truncate text-sm font-medium">{name}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <FolderCrumbs path={parent} className="min-w-0" />
+          <span aria-hidden className="text-muted-foreground text-xs">·</span>
+          <span className="text-muted-foreground shrink-0 truncate text-xs">{who}</span>
+        </span>
       </span>
       {canChange ? (
         <>
@@ -184,8 +199,8 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
-              <SelectItem value="read">{t('readOnly')}</SelectItem>
-              <SelectItem value="write">{t('readWrite')}</SelectItem>
+              <SelectItem value="read">{t('canView')}</SelectItem>
+              <SelectItem value="write">{t('canEdit')}</SelectItem>
             </SelectContent>
           </Select>
           <Hint label={t('unmountLabel', { path: mount.path })}>
@@ -211,7 +226,7 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
           />
         </>
       ) : (
-        <span className="text-muted-foreground shrink-0 text-xs">{mount.readOnly ? t('readOnly') : t('readWrite')}</span>
+        <span className="text-muted-foreground shrink-0 text-sm">{mount.readOnly ? t('canView') : t('canEdit')}</span>
       )}
     </li>
   );
@@ -315,8 +330,8 @@ function FolderPicker({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="read">{t('readOnly')}</SelectItem>
-              <SelectItem value="write">{t('readWrite')}</SelectItem>
+              <SelectItem value="read">{t('canView')}</SelectItem>
+              <SelectItem value="write">{t('canEdit')}</SelectItem>
             </SelectContent>
           </Select>
           <Button onClick={() => void mount()} disabled={path === '/' || share.isPending} aria-busy={share.isPending}>

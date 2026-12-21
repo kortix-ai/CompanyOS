@@ -1,14 +1,12 @@
 /**
- * An Agent's own pages (`kortix_v2_ux`): the chat, then three sections under
- * the Agent in the sidebar. Each section is one row of the agent editor
- * (`agent-editor.tsx`), drawn as a page of its own:
+ * An Agent's own addresses (`kortix_v2_ux`): its chat, and its chat with the
+ * agent editor dialog open on one row. The sidebar lists three rows under the
+ * open Agent (Triggers, Folders, Connections); each opens that row of the
+ * dialog, the one the chat header's gear opens.
  *
- *   /bot/<id>                    → the chat
- *   /bot/<id>/automations        → Triggers (schedules, events, webhooks)
- *   /bot/<id>/knowledge          → Files (the Agent's folder and its drives)
- *   /bot/<id>/connections        → Connections
- *   /bot/<id>?settings=<row>     → the chat with the agent editor dialog open
- *                                  on any other row (the header gear)
+ *   /agent/<id>                    → the chat
+ *   /agent/<id>?settings=<row>     → the chat with the agent editor dialog open on <row>
+ *   /agent/<id>/<section>          → an old section page address: it opens the dialog on its row
  *
  * Workspace Customize no longer lists Agents, Skills, Triggers or Connectors
  * with the flag on: they live here, one Agent at a time. Pure.
@@ -25,7 +23,7 @@ import {
 export const AGENT_SECTIONS = ['automations', 'knowledge', 'connections'] as const;
 export type AgentSection = (typeof AGENT_SECTIONS)[number];
 
-/** The one editor row each section draws. The settings dialog draws the rest. */
+/** The editor row each section opens in the settings dialog. */
 export const AGENT_SECTION_ROW = {
   automations: 'triggers',
   knowledge: 'files',
@@ -35,40 +33,18 @@ export const AGENT_SECTION_ROW = {
 /** The query word that opens the agent editor dialog over the chat. */
 export const AGENT_SETTINGS_PARAM = 'settings';
 
-const OWNED_ROWS: ReadonlySet<AgentEditorRow> = new Set(Object.values(AGENT_SECTION_ROW));
-
 export function isAgentSection(value: string | null | undefined): value is AgentSection {
   return !!value && (AGENT_SECTIONS as readonly string[]).includes(value);
 }
 
-/** The editor rows a section draws, from the rows the viewer may open (`agentEditorRows`). */
-export function agentSectionRows(section: AgentSection, rows: readonly AgentEditorRow[]): AgentEditorRow[] {
-  return rows.filter((row) => row === AGENT_SECTION_ROW[section]);
-}
-
-/** True when the settings dialog, not a section page, edits this row. */
-export function isAgentSettingsRow(row: AgentEditorRow): boolean {
-  return !OWNED_ROWS.has(row);
-}
-
-/** The sections a viewer gets, in sidebar order: only those with a row to draw. */
+/** The sections a viewer gets, in sidebar order: only those whose row the viewer may open. */
 export function agentSectionsFor(rows: readonly AgentEditorRow[]): AgentSection[] {
-  return AGENT_SECTIONS.filter((section) => agentSectionRows(section, rows).length > 0);
+  return AGENT_SECTIONS.filter((section) => rows.includes(AGENT_SECTION_ROW[section]));
 }
 
-/** The section page that draws an editor row; null: the settings dialog draws it. */
-export function agentSectionOfRow(row: AgentEditorRow): AgentSection | null {
-  return AGENT_SECTIONS.find((section) => AGENT_SECTION_ROW[section] === row) ?? null;
-}
-
-/**
- * The address of an Agent's chat (`section` null) or one of its sections.
- * Null when the host maps no Bot pages.
- */
-export function agentSectionHref(projectId: string, botId: string, section: AgentSection | null): string | null {
-  const base = uiRoutes().bots?.(projectId, botId);
-  if (!base) return null;
-  return section ? `${base}/${section}` : base;
+/** The address of an Agent's chat. Null when the host maps no Bot pages. */
+export function agentChatHref(projectId: string, botId: string): string | null {
+  return uiRoutes().bots?.(projectId, botId) ?? null;
 }
 
 /**
@@ -81,26 +57,10 @@ export function agentSettingsHref(
   row: AgentEditorRow = 'general',
   focus?: AgentEditorFocus,
 ): string | null {
-  const base = agentSectionHref(projectId, botId, null);
+  const base = agentChatHref(projectId, botId);
   if (!base) return null;
   const href = `${base}?${AGENT_SETTINGS_PARAM}=${encodeURIComponent(row)}`;
   return focus ? `${href}&view=${encodeURIComponent(focus)}` : href;
-}
-
-/**
- * The address that edits one editor row of an Agent: its section page, else
- * the settings dialog. `focus` rides along as `?view=` on both.
- */
-export function agentRowHref(
-  projectId: string,
-  botId: string,
-  row: AgentEditorRow,
-  focus?: AgentEditorFocus,
-): string | null {
-  const section = agentSectionOfRow(row);
-  if (!section) return agentSettingsHref(projectId, botId, row, focus);
-  const href = agentSectionHref(projectId, botId, section);
-  return href && focus ? `${href}?view=${encodeURIComponent(focus)}` : href;
 }
 
 /**
@@ -121,14 +81,6 @@ export function agentSettingsRowOf(word: string | null | undefined): AgentEditor
   return MERGED_EDITOR_ROW[location.row]?.row ?? location.row;
 }
 
-/** The section a `/bot/<id>/<section>` path opens; null on the chat or any other route. */
-export function agentSectionFromPath(projectId: string, pathname: string | null | undefined): AgentSection | null {
-  const base = uiRoutes().bots?.(projectId);
-  if (!base || !pathname?.startsWith(`${base}/`)) return null;
-  const segment = pathname.slice(base.length + 1).split('/')[1];
-  return isAgentSection(segment) ? segment : null;
-}
-
 /** The editor row each workspace page an Agent's tabs once kept now lives on. */
 const KEPT_PAGE_ROW: Readonly<Record<string, AgentEditorRow>> = {
   skills: 'skills',
@@ -144,5 +96,5 @@ const KEPT_PAGE_ROW: Readonly<Record<string, AgentEditorRow>> = {
  */
 export function keptPageTabHref(projectId: string, botId: string, pageId: string): string | null {
   const row = Object.hasOwn(KEPT_PAGE_ROW, pageId) ? KEPT_PAGE_ROW[pageId] : undefined;
-  return row ? agentRowHref(projectId, botId, row) : null;
+  return row ? agentSettingsHref(projectId, botId, row) : null;
 }

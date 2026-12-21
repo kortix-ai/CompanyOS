@@ -1,6 +1,6 @@
 'use client';
 
-import { useReviewSessionSummary } from '../../../internal/hooks/use-review-session-summary';
+import { useReviewQueueTotal, useReviewSessionSummary } from '../../../internal/hooks/use-review-session-summary';
 import { GrantRequestsSection } from '../../../access/grant-requests/grant-requests-section';
 import { useTranslations } from '../../../i18n';
 /**
@@ -33,6 +33,7 @@ import {
   type ChangeRequestDismissInput,
   type ReviewSegment,
   type ReviewVerdict,
+  changeRequestControlsFrom,
   closeChangeRequest,
   listProjectSessions,
   listReviewItems,
@@ -469,6 +470,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   }
 
   // The Needs you tab's count: review items waiting on the viewer (the server's total, every page).
+  const queueTotal = useReviewQueueTotal(projectId);
   const { totalNeedsYou: needsYouTotal, segmentTotals } = useReviewSessionSummary(projectId, {
     enabled: !!projectId,
   });
@@ -481,7 +483,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       selectedAskId={currentAskId}
       needsYouDeck={
         projectId && deckShows
-          ? ({ paused }) => (
+          ? ({ paused, visibleAskIds }) => (
               // `empty={null}`: in the 5 s Undo window after the last card,
               // the deck draws nothing (the inbox shows its own empty state)
               // rather than "Nothing waits on you" beside rows that do.
@@ -491,6 +493,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
                   onOpenSession={openSession}
                   empty={null}
                   paused={paused}
+                  visibleAskIds={visibleAskIds}
                   onCurrentAskChange={setCurrentAskId}
                   onHiddenAskIdsChange={setHiddenAskIds}
                   selectedAskId={askParam}
@@ -511,7 +514,8 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       loadMore={
         hasNextPage
           ? {
-              onLoadMore: () => void fetchNextPage(),
+              pages: data?.pages.length,
+              onLoadMore: () => void fetchNextPage({ cancelRefetch: false }),
               isLoading: isFetchingNextPage,
               isError: isFetchNextPageError,
             }
@@ -528,7 +532,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       onBulkAct={handleBulkAct}
       // Merge all in the Low risk section: one merge per change, low risk only.
       // The server rates each one again on the commits it lands.
-      onMergeLowRisk={async (id) => {
+      onMergeLowRisk={!changeRequestControlsFrom(cans).canMerge ? undefined : async (id) => {
         const crId = crChangeRequestId(id);
         if (!crId) throw new Error('Not a change request');
         try {
@@ -550,13 +554,14 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
         }
       }}
       onMergeLowRiskDone={refreshInbox}
-      verdictAllowed={(item, verdict) => reviewVerdictAllowed(item, verdict, cans)}
+      // Work decisions need the displayed revision. Neither a swipe nor a bulk action carries it.
+      verdictAllowed={(item, verdict) => !(item.kind === 'output' && item.detail.work) && reviewVerdictAllowed(item, verdict, cans)}
       onRefresh={() => void refetch()}
       recoveringCrId={startingCrId}
       onRecoverChange={recoverChange}
       onOpenSession={openSession}
       lowRiskReadyTotal={lowRiskReadyTotal}
-      needsYouTotal={needsYouTotal}
+      needsYouTotal={queueTotal ?? (needsYouTotal + deckAsks.length)}
       segmentTotals={segmentTotals}
       listLowRiskReady={listLowRiskReady}
       onPrefetch={(item) => {

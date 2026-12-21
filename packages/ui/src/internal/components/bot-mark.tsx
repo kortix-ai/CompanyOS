@@ -1,12 +1,13 @@
 'use client';
 
-import type { Bot } from '@kortix/sdk';
+import type { Bot, BotAvatar } from '@kortix/sdk';
 import type { CSSProperties } from 'react';
 
 import { isMyKortixBot } from '../../lib/bot-identity';
 import { cn } from '../../lib/utils';
 import { KortixLogo } from '../../primitives/kortix-logo';
 import { AgentMarkGlyph, agentMarkTileClass, agentMarkVars, type AgentMarkSize } from './agent-mark';
+import { PixelBotAvatar } from './pixel-bot';
 
 /** Mark size to tile edge in px, as `AgentMark` pairs them (whole-pixel cells). */
 const BOT_TILE = { 14: 20, 21: 28, 28: 40, 42: 56 } as const;
@@ -70,17 +71,26 @@ export function PixelMarkTile({
  * hero): the one Bot face on every surface. 14px on a 20px tile by default;
  * 21px on 28px, 28px on 40px, 42px on 56px, or on `tile` px when it is set. My Kortix
  * shows the Kortix logo on the sidebar-accent tile, as the agent rail draws it;
- * every other Bot shows its pixel mark in its own color.
+ * every other Bot shows its Sculptured Pixel Bot avatar.
  */
 export function BotMarkTile({
   bot,
   size = 14,
   tile,
+  animated = true,
+  interactive = false,
   className,
 }: {
-  bot: Pick<Bot, 'bot_id'> & { color?: string | null; builtin?: boolean };
+  bot: Pick<Bot, 'bot_id'> & {
+    color?: string | null;
+    avatar?: BotAvatar | null;
+    status?: Bot['status'];
+    builtin?: boolean;
+  };
   size?: keyof typeof BOT_TILE;
   tile?: number;
+  animated?: boolean;
+  interactive?: boolean;
   className?: string;
 }) {
   const edge = tile ?? BOT_TILE[size];
@@ -104,5 +114,22 @@ export function BotMarkTile({
       </span>
     );
   }
-  return <PixelMarkTile slug={bot.bot_id} size={size} tile={edge} color={bot.color} className={className} />;
+  return (
+    <span
+      aria-hidden
+      data-slot="agent-mark"
+      style={{ width: edge, height: edge }}
+      className={cn('inline-flex shrink-0 items-center justify-center', className)}
+    >
+      <PixelBotAvatar
+        slug={bot.bot_id}
+        color={bot.color}
+        avatar={bot.avatar}
+        status={bot.status ?? 'idle'}
+        size={edge}
+        animated={animated}
+        interactive={interactive}
+      />
+    </span>
+  );
 }

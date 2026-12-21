@@ -16,6 +16,7 @@
     "./brand-css": "./src/brand-css.generated.ts",
     "./wordmark": "./src/wordmark.ts",
     "./pixel-mark": "./src/pixel-mark.ts",
+    "./pixel-bot-avatar": "./src/pixel-bot-avatar.ts",
     "./tools": "./src/tools/index.ts",
     "./utils": "./src/utils/index.ts",
     "./guards": "./src/utils/guards.ts",

@@ -1,11 +1,12 @@
 'use client';
 
-import { authenticatedFetch, getProjectSession, getSandboxUrlForExternalId, isAttachmentPartRef, isSandboxNotReadyError, readBlob, readFile, startWorkspaceSession } from '@kortix/sdk';
+import { authenticatedFetch, findFiles, getProjectSession, getSandboxUrlForExternalId, isAttachmentPartRef, isSandboxNotReadyError, listFiles, readBlob, readFile, startWorkspaceSession } from '@kortix/sdk';
+import { createWorkspaceSearchClient } from '@kortix/sdk/workspace-search';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
 import { blobToFileContent } from '../../internal/files/session-drive-files';
-import { ownerVolumeForRead, readVolumeBlob } from '../../internal/files/session-workspace-volume';
+import { listVolumeFolder, ownerVolumeForRead, readVolumeBlob } from '../../internal/files/session-workspace-volume';
 import { type FileOwner, fileOwnerScope } from '../../internal/stores/file-preview-store';
 import type { FileSource } from '../viewer/file-source';
 import { keepBlobIfUnchanged } from './hooks/blob-identity';
@@ -42,6 +43,25 @@ export async function readOwnedAttachmentPart(owner: FileOwner, ref: string, sig
   const response = await authenticatedFetch(url, { signal });
   if (!response.ok) throw new Error(`Attachment part fetch failed: ${response.status}`);
   return response.blob();
+}
+
+/** One search client, and so one cached index, per owner and the place its files are read from. */
+const ownedSearches = new Map<string, ReturnType<typeof createWorkspaceSearchClient>>();
+
+/** Paths matching `query` in `owner`'s workspace: its Workspace Volume, else its own computer. Never the active runtime. */
+export async function searchOwnedFiles(owner: FileOwner, query: string): Promise<string[]> {
+  const volume = await ownerVolumeForRead(owner, '/workspace');
+  const base = volume ? '' : await ownerRuntimeUrl(owner);
+  const key = `${fileOwnerScope(owner)}:${base || 'volume'}`;
+  const search = ownedSearches.get(key) ?? createWorkspaceSearchClient(
+    volume
+      // A Workspace Volume has no find: its search reads the volume's listings.
+      ? { listFiles: (path) => listVolumeFolder(volume, path), findFiles: async () => [] }
+      : { listFiles: (path) => listFiles(path, base), findFiles: (q, options) => findFiles(q, options, base) },
+    () => key,
+  );
+  ownedSearches.set(key, search);
+  return search.searchWorkspaceFilePaths(query, { limit: 50, apiLimit: 100 });
 }
 
 /** Wake the session's computer, as opening the session does, and resolve once it answers. */

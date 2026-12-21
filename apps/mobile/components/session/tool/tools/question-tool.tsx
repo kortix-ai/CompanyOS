@@ -24,6 +24,7 @@ import { View } from 'react-native';
 import { toToolView, type ParsedQuestion } from '@kortix/sdk';
 import { useColorScheme } from 'nativewind';
 import { TextShimmer } from '@/components/kortix/text-shimmer';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { usePendingQuestions } from '@/lib/session/session-store';
@@ -65,16 +66,20 @@ function AnswerText({ answers, options }: { answers: string[]; options: ParsedQu
       {answers.map((label) => {
         const opt = options.find((o) => o.label === label);
         return (
-          <Text key={label} variant="muted" selectable style={[TURN_TYPE.xs, { color: palette.foreground }]}>
-            <Text variant="muted" style={[TURN_TYPE.xs, { fontFamily: FONT_MEDIUM, color: palette.foreground }]}>
+          <MarkdownText
+            key={label}
+            selectable
+            style={[TURN_TYPE.xs, { fontFamily: 'Roobert-Regular', color: palette.foreground }]}
+          >
+            <MarkdownText style={[TURN_TYPE.xs, { fontFamily: FONT_MEDIUM, color: palette.foreground }]}>
               {label}
-            </Text>
+            </MarkdownText>
             {opt?.description ? (
-              <Text variant="muted" style={[TURN_TYPE.xs, { color: palette.mutedForeground }]}>
+              <MarkdownText style={[TURN_TYPE.xs, { fontFamily: 'Roobert-Regular', color: palette.mutedForeground }]}>
                 {` ${opt.description}`}
-              </Text>
+              </MarkdownText>
             ) : null}
-          </Text>
+          </MarkdownText>
         );
       })}
     </View>

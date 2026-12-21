@@ -84,7 +84,10 @@ function ControlButton({ className, ...props }: React.ComponentProps<typeof Butt
 
 // Translucent button fill inside a Liquid Glass composer card: replaces opaque
 // `bg-secondary` + `shadow-sm` so inner controls refract harmoniously.
-const GLASS_SECONDARY_FILL = 'bg-foreground/[0.08] dark:bg-foreground/12 shadow-none';
+const GLASS_SECONDARY_FILL = 'bg-foreground/[0.08] dark:bg-foreground/[0.12] shadow-none';
+// Disabled Send on glass keeps a legible circle fill instead of stacking
+// `opacity-50` over an 8% fill; only the arrow glyph mutes to `muted-foreground`.
+const GLASS_IDLE_SEND_FILL = 'bg-foreground/[0.10] dark:bg-foreground/[0.14] shadow-none opacity-100';
 
 // The frosted card (web `backdrop-blur-sm`): a blur of what scrolls under the
 // floating composer, under a page-colour tint that keeps the text legible.
@@ -457,14 +460,22 @@ export const Composer = React.memo(function Composer({
                 {busy && onStop && !canSend && !sending ? null : (
                   <ControlButton
                     variant={canSend ? 'default' : glass ? 'ghost' : 'secondary'}
-                    className={!canSend && glass ? GLASS_SECONDARY_FILL : undefined}
+                    className={!canSend && glass ? GLASS_IDLE_SEND_FILL : undefined}
                     onPress={() => {
                       haptics.tap();
                       onSubmit();
                     }}
                     disabled={!canSend || sending}
                     accessibilityLabel="Send">
-                    {sending ? <KortixLoader size="small" /> : <Icon as={ArrowUp} size={18} />}
+                    {sending ? (
+                      <KortixLoader size="small" />
+                    ) : (
+                      <Icon
+                        as={ArrowUp}
+                        size={18}
+                        className={!canSend && glass ? 'text-muted-foreground' : undefined}
+                      />
+                    )}
                   </ControlButton>
                 )}
               </Animated.View>

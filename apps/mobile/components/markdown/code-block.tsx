@@ -274,6 +274,7 @@ function CodeSheet({
       snapPoints={FULL_SCREEN}
       enableDynamicSizing={false}
       enablePanDownToClose
+      enableContentPanningGesture={false}
       onDismiss={onDismiss}
     >
       {/* The lines' own 14.72pt side padding keeps the code off the sheet's edges. */}

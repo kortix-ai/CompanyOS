@@ -68,6 +68,10 @@ interface PageListProps<T = unknown> {
   scrollY?: SharedValue<number>;
   /** Top content padding (used with a floating `CollapsibleLargeHeader`). Suppresses the plain TopFade. */
   topInset?: number;
+  /** Virtualised list batching (`FlatList` only). */
+  initialNumToRender?: number;
+  maxToRenderPerBatch?: number;
+  windowSize?: number;
 }
 
 export function PageList<T = unknown>({
@@ -87,6 +91,9 @@ export function PageList<T = unknown>({
   bottomInset,
   scrollY: externalScrollY,
   topInset,
+  initialNumToRender = 6,
+  maxToRenderPerBatch = 4,
+  windowSize = 5,
 }: PageListProps<T>) {
   const insets = useSafeAreaInsets();
   const { onScroll: fadeOnScroll, topFadeStyle } = useScrollFade();
@@ -127,6 +134,29 @@ export function PageList<T = unknown>({
     [renderItem]
   );
 
+  const listHeaderComponent = React.useMemo(
+    () =>
+      state === 'rows' ? (
+        <>{header}</>
+      ) : (
+        <>
+          {header}
+          <PageListState
+            state={state}
+            errorMessage={errorMessage}
+            emptyLabel={emptyLabel}
+            onRetry={onRetry}
+          />
+        </>
+      ),
+    [emptyLabel, errorMessage, header, onRetry, state]
+  );
+
+  const listFooterComponent = React.useMemo(
+    () => (footer ? <>{footer}</> : undefined),
+    [footer]
+  );
+
   if (data) {
     return (
       <View className="flex-1">
@@ -137,30 +167,17 @@ export function PageList<T = unknown>({
           keyExtractor={keyExtractor}
           onViewableItemsChanged={onViewableItemsChanged}
           viewabilityConfig={viewabilityConfig}
-          ListHeaderComponent={
-            state === 'rows' ? (
-              <>{header}</>
-            ) : (
-              <>
-                {header}
-                <PageListState
-                  state={state}
-                  errorMessage={errorMessage}
-                  emptyLabel={emptyLabel}
-                  onRetry={onRetry}
-                />
-              </>
-            )
-          }
-          ListFooterComponent={footer ? <>{footer}</> : undefined}
+          ListHeaderComponent={listHeaderComponent}
+          ListFooterComponent={listFooterComponent}
           onScroll={onScroll}
           scrollEventThrottle={16}
           contentContainerStyle={contentContainerStyle}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={keyboardDismissMode}
-          initialNumToRender={16}
-          windowSize={11}
+          initialNumToRender={initialNumToRender}
+          maxToRenderPerBatch={maxToRenderPerBatch}
+          windowSize={windowSize}
           refreshControl={refreshControl}
         />
         {showTopFade ? <TopFade style={topFadeStyle} /> : null}

@@ -123,9 +123,32 @@ function computePressDelta(rest: ViewStyle, pressed: ViewStyle): {
   };
 }
 
+const COMMA_HSL_RE = /^hsl\(\s*([\d.]+)\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*\)$/i;
+const SPACE_HSL_RE = /^hsl\(\s*[\d.]+\s+[\d.]+%\s+[\d.]+%\s*\)$/i;
+const COMMA_HSLA_RE = /^hsla\(\s*([\d.]+)\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*,\s*[\d.]+\s*\)$/i;
+const RGB_RE = /^rgb\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*\)$/i;
+const RGBA_RE = /^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*[\d.]+\s*\)$/i;
+const HEX3_RE = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i;
+const HEX6_RE = /^#([0-9a-f]{6})$/i;
+const HEX8_RE = /^#([0-9a-f]{6})[0-9a-f]{2}$/i;
+
 function zeroAlphaColor(color: string): string {
-  if (color.startsWith('hsl(')) return withAlpha(color, 0);
-  if (color.startsWith('hsla(')) return color.replace(/,\s*[\d.]+\s*\)$/, ', 0)');
+  const trimmed = color.trim();
+  if (SPACE_HSL_RE.test(trimmed)) return withAlpha(trimmed, 0);
+  const commaHsl = COMMA_HSL_RE.exec(trimmed);
+  if (commaHsl) return `hsla(${commaHsl[1]}, ${commaHsl[2]}%, ${commaHsl[3]}%, 0)`;
+  const commaHsla = COMMA_HSLA_RE.exec(trimmed);
+  if (commaHsla) return `hsla(${commaHsla[1]}, ${commaHsla[2]}%, ${commaHsla[3]}%, 0)`;
+  const rgb = RGB_RE.exec(trimmed);
+  if (rgb) return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, 0)`;
+  const rgba = RGBA_RE.exec(trimmed);
+  if (rgba) return `rgba(${rgba[1]}, ${rgba[2]}, ${rgba[3]}, 0)`;
+  const hex3 = HEX3_RE.exec(trimmed);
+  if (hex3) return `#${hex3[1]}${hex3[1]}${hex3[2]}${hex3[2]}${hex3[3]}${hex3[3]}00`;
+  const hex6 = HEX6_RE.exec(trimmed);
+  if (hex6) return `#${hex6[1]}00`;
+  const hex8 = HEX8_RE.exec(trimmed);
+  if (hex8) return `#${hex8[1]}00`;
   return 'transparent';
 }
 
@@ -146,6 +169,58 @@ function extractSimpleScale(transform: ViewStyle['transform']): number | null {
   return typeof entry?.scale === 'number' && Object.keys(entry).length === 1 ? entry.scale : null;
 }
 
+function flatStylesEqual(a: ViewStyle, b: ViewStyle): boolean {
+  if (a === b) return true;
+  const aRec = a as Record<string, unknown>;
+  const bRec = b as Record<string, unknown>;
+  const aKeys = Object.keys(aRec);
+  const bKeys = Object.keys(bRec);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(bRec, key)) return false;
+    if (!valuesEqual(aRec[key], bRec[key])) return false;
+  }
+  return true;
+}
+
+function pairsEqual(a: [string, string] | null, b: [string, string] | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a[0] === b[0] && a[1] === b[1];
+}
+
+interface PressAnimConfig {
+  hasDelta: boolean;
+  restDelta: ViewStyle;
+  pressedDelta: ViewStyle;
+  hasOpacity: boolean;
+  restOpacity: number;
+  pressedOpacity: number;
+  bgPair: [string, string] | null;
+  borderPair: [string, string] | null;
+  hasTransformDelta: boolean;
+  restSimpleScale: number | null;
+  pressedSimpleScale: number | null;
+  baseTransform: ViewStyle['transform'] | null;
+}
+
+function animConfigsEqual(a: PressAnimConfig, b: PressAnimConfig): boolean {
+  return (
+    a.hasDelta === b.hasDelta &&
+    a.hasOpacity === b.hasOpacity &&
+    a.restOpacity === b.restOpacity &&
+    a.pressedOpacity === b.pressedOpacity &&
+    a.hasTransformDelta === b.hasTransformDelta &&
+    a.restSimpleScale === b.restSimpleScale &&
+    a.pressedSimpleScale === b.pressedSimpleScale &&
+    pairsEqual(a.bgPair, b.bgPair) &&
+    pairsEqual(a.borderPair, b.borderPair) &&
+    valuesEqual(a.baseTransform, b.baseTransform) &&
+    flatStylesEqual(a.restDelta, b.restDelta) &&
+    flatStylesEqual(a.pressedDelta, b.pressedDelta)
+  );
+}
+
 export function PressableSurface({
   style,
   pressScale = 1,
@@ -156,75 +231,84 @@ export function PressableSurface({
 }: PressableSurfaceProps) {
   const pressed = useSharedValue(0);
   const reducedMotion = useReducedMotion() ?? false;
-  const restStyle = flattenStyle(style({ pressed: false }));
-  const pressedStyle = flattenStyle(style({ pressed: true }));
-  const { hasDelta, restDelta, pressedDelta } = computePressDelta(restStyle, pressedStyle);
+  const nextRestStyle = flattenStyle(style({ pressed: false }));
+  const nextPressedStyle = flattenStyle(style({ pressed: true }));
+
+  const restStyleRef = React.useRef<ViewStyle>(nextRestStyle);
+  if (!flatStylesEqual(restStyleRef.current, nextRestStyle)) {
+    restStyleRef.current = nextRestStyle;
+  }
+  const stableRestStyle = restStyleRef.current;
+
+  const { hasDelta, restDelta, pressedDelta } = computePressDelta(nextRestStyle, nextPressedStyle);
+  const hasTransformDelta = restDelta.transform !== undefined || pressedDelta.transform !== undefined;
+  const nextConfig: PressAnimConfig = {
+    hasDelta,
+    restDelta,
+    pressedDelta,
+    hasOpacity: restDelta.opacity !== undefined || pressedDelta.opacity !== undefined,
+    restOpacity: typeof restDelta.opacity === 'number' ? restDelta.opacity : 1,
+    pressedOpacity: typeof pressedDelta.opacity === 'number' ? pressedDelta.opacity : 1,
+    bgPair:
+      restDelta.backgroundColor !== undefined || pressedDelta.backgroundColor !== undefined
+        ? resolveColorPair(restDelta.backgroundColor, pressedDelta.backgroundColor)
+        : null,
+    borderPair:
+      restDelta.borderColor !== undefined || pressedDelta.borderColor !== undefined
+        ? resolveColorPair(restDelta.borderColor, pressedDelta.borderColor)
+        : null,
+    hasTransformDelta,
+    restSimpleScale: hasTransformDelta ? extractSimpleScale(restDelta.transform) : null,
+    pressedSimpleScale: hasTransformDelta ? extractSimpleScale(pressedDelta.transform) : null,
+    baseTransform: !hasTransformDelta && Array.isArray(nextRestStyle.transform) ? nextRestStyle.transform : null,
+  };
+
+  // Keep a stable object identity across renders when style values match so
+  // `useAnimatedStyle` does not rebuild its UI-thread worklet on every render.
+  const configRef = React.useRef<PressAnimConfig>(nextConfig);
+  if (!animConfigsEqual(configRef.current, nextConfig)) {
+    configRef.current = nextConfig;
+  }
+  const config = configRef.current;
 
   const hasScale = pressScale !== 1 && !reducedMotion;
-  const hasAnimation = hasDelta || hasScale;
-
-  const hasOpacity = restDelta.opacity !== undefined || pressedDelta.opacity !== undefined;
-  const restOpacity = typeof restDelta.opacity === 'number' ? restDelta.opacity : 1;
-  const pressedOpacity = typeof pressedDelta.opacity === 'number' ? pressedDelta.opacity : 1;
-
-  const bgPair =
-    restDelta.backgroundColor !== undefined || pressedDelta.backgroundColor !== undefined
-      ? resolveColorPair(restDelta.backgroundColor, pressedDelta.backgroundColor)
-      : null;
-  const borderPair =
-    restDelta.borderColor !== undefined || pressedDelta.borderColor !== undefined
-      ? resolveColorPair(restDelta.borderColor, pressedDelta.borderColor)
-      : null;
-
-  const hasTransformDelta = restDelta.transform !== undefined || pressedDelta.transform !== undefined;
-  const restSimpleScale = hasTransformDelta ? extractSimpleScale(restDelta.transform) : null;
-  const pressedSimpleScale = hasTransformDelta ? extractSimpleScale(pressedDelta.transform) : null;
-  const baseTransform = !hasTransformDelta && Array.isArray(restStyle.transform) ? restStyle.transform : null;
+  const hasAnimation = config.hasDelta || hasScale;
 
   const animatedDelta = useAnimatedStyle(() => {
     const t = pressed.value;
-    const out: Record<string, unknown> = t >= 0.5 ? { ...pressedDelta } : { ...restDelta };
+    const out: Record<string, unknown> = t >= 0.5 ? { ...config.pressedDelta } : { ...config.restDelta };
 
-    if (hasOpacity) {
-      out.opacity = restOpacity + (pressedOpacity - restOpacity) * t;
+    if (config.hasOpacity) {
+      out.opacity = config.restOpacity + (config.pressedOpacity - config.restOpacity) * t;
     }
-    if (bgPair) {
-      out.backgroundColor = interpolateColor(t, [0, 1], bgPair);
+    if (config.bgPair) {
+      out.backgroundColor = interpolateColor(t, [0, 1], config.bgPair);
     }
-    if (borderPair) {
-      out.borderColor = interpolateColor(t, [0, 1], borderPair);
+    if (config.borderPair) {
+      out.borderColor = interpolateColor(t, [0, 1], config.borderPair);
     }
-    if (hasTransformDelta) {
-      if (restSimpleScale !== null && pressedSimpleScale !== null) {
-        const deltaScale = restSimpleScale + (pressedSimpleScale - restSimpleScale) * t;
+    if (config.hasTransformDelta) {
+      if (config.restSimpleScale !== null && config.pressedSimpleScale !== null) {
+        const deltaScale = config.restSimpleScale + (config.pressedSimpleScale - config.restSimpleScale) * t;
         const optScale = hasScale ? 1 + (pressScale - 1) * t : 1;
         out.transform = [{ scale: deltaScale * optScale }];
       } else if (hasScale) {
         const optScale = 1 + (pressScale - 1) * t;
-        const active = (t >= 0.5 ? pressedDelta.transform : restDelta.transform) ?? IDENTITY_TRANSFORM;
+        const active = (t >= 0.5 ? config.pressedDelta.transform : config.restDelta.transform) ?? IDENTITY_TRANSFORM;
         out.transform = Array.isArray(active) ? [...active, { scale: optScale }] : [{ scale: optScale }];
       }
     } else if (hasScale) {
       const scale = 1 + (pressScale - 1) * t;
-      out.transform = baseTransform ? [...baseTransform, { scale }] : [{ scale }];
+      out.transform = config.baseTransform ? [...config.baseTransform, { scale }] : [{ scale }];
     }
 
     return out as ViewStyle;
-  }, [
-    restDelta,
-    pressedDelta,
-    hasOpacity,
-    restOpacity,
-    pressedOpacity,
-    bgPair,
-    borderPair,
-    hasTransformDelta,
-    restSimpleScale,
-    pressedSimpleScale,
-    hasScale,
-    pressScale,
-    baseTransform,
-  ]);
+  }, [config, hasScale, pressScale]);
+
+  const combinedStyle = React.useMemo(
+    () => (hasAnimation ? [stableRestStyle, animatedDelta] : stableRestStyle),
+    [hasAnimation, stableRestStyle, animatedDelta],
+  );
 
   const resolvedRipple =
     android_ripple ?? (Platform.OS === 'android' && !props.disabled ? DEFAULT_ANDROID_RIPPLE : undefined);
@@ -256,7 +340,7 @@ export function PressableSurface({
         android_ripple={resolvedRipple}
         onPressIn={onPressIn}
         onPressOut={onPressOut}
-        style={restStyle}
+        style={stableRestStyle}
       />
     );
   }
@@ -267,7 +351,7 @@ export function PressableSurface({
       android_ripple={resolvedRipple}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
-      style={hasAnimation ? [restStyle, animatedDelta] : restStyle}
+      style={combinedStyle}
     />
   );
 }

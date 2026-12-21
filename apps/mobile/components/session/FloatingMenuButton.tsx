@@ -34,7 +34,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
-import { GlassGroup, LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
+import { LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { MenuButton } from '@/components/kortix/menu-button';
 import { Text, TextClassContext } from '@/components/ui/text';
 import { withAlpha } from '@/lib/utils/theme';
@@ -192,9 +192,12 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
         <View className="flex-1" pointerEvents="none" />
         <View onLayout={onTrailingLayout} className="flex-row items-center">
           {children ? (
-            <GlassGroup spacing={8} style={{ flexDirection: 'row', alignItems: 'center', gap: glassy ? 8 : 0 }}>
+            // Keep a plain View here: trailing slots hold non-glass controls
+            // (dev Debug pill, badge wrappers, ProjectHeaderActions) that must
+            // not be mounted directly inside `UIGlassContainerEffect`.
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: glassy ? 8 : 0 }}>
               {children}
-            </GlassGroup>
+            </View>
           ) : null}
         </View>
       </View>

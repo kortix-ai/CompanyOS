@@ -190,10 +190,11 @@ export function BottomSearchBar({
   const rowLayout = reducedMotion ? undefined : ROW_TRANSITION;
 
   const primaryFill = isDark ? THEME.dark.primary : THEME.light.primary;
-  // Translucent primary tint so Apple Liquid Glass refraction survives on the action pill.
+  // Pass the opaque primary colour straight to UIKit's `UIGlassEffect.tintColor`;
+  // UIKit blends the tint into Liquid Glass itself.
   const actionTint =
-    typeof themeModule.withAlpha === 'function' && primaryFill.startsWith('hsl(')
-      ? themeModule.withAlpha(primaryFill, 0.78)
+    typeof themeModule.toHexColor === 'function' && primaryFill.startsWith('hsl(')
+      ? themeModule.toHexColor(primaryFill)
       : primaryFill;
 
   const expand = () => {
@@ -212,7 +213,7 @@ export function BottomSearchBar({
       <Button
         variant={glassy ? 'ghost' : 'secondary'}
         size={HEADER_BUTTON_SIZE}
-        className={glassy ? 'rounded-full shadow-none' : 'rounded-full'}
+        className="rounded-full"
         onPress={onPress}
         accessibilityLabel={label}>
         <Icon as={icon} size={HEADER_ICON_SIZE} className="text-foreground" />
@@ -227,8 +228,7 @@ export function BottomSearchBar({
       <Button
         size="lg"
         variant="default"
-        // On glass the translucent tint is the fill: strip solid primary and shadow-sm.
-        className={glassy ? 'rounded-full bg-transparent shadow-none dark:bg-transparent' : 'rounded-full'}
+        className="rounded-full"
         disabled={action.disabled}
         accessibilityLabel={action.accessibilityLabel}
         onPress={() => {
@@ -394,7 +394,7 @@ export function GlassSearchField({
                 <Button
                   variant={glassy ? 'ghost' : 'secondary'}
                   size={HEADER_BUTTON_SIZE}
-                  className={glassy ? 'rounded-full shadow-none' : 'rounded-full'}
+                  className="rounded-full"
                   onPress={() => {
                     haptics.tap();
                     onChangeText('');

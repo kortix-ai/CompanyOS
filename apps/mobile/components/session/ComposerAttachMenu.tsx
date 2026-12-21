@@ -58,7 +58,7 @@ const CONTROL_HIT_SLOP = 4;
 const POPOVER_RADIUS = 22;
 const POPOVER_MIN_WIDTH = 216;
 const POPOVER_SIDE_OFFSET = 10;
-const GLASS_SECONDARY_FILL = 'bg-foreground/[0.08] dark:bg-foreground/12 shadow-none';
+const GLASS_SECONDARY_FILL = 'bg-foreground/[0.08] dark:bg-foreground/[0.12] shadow-none';
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const LIGHT_POPOVER_SHADOW = `0px 10px 28px ${withAlpha(THEME.light.foreground, 0.14)}`;
 
@@ -398,7 +398,7 @@ function AnimatedPopoverCard({
 
   return (
     <Reanimated.View
-      className="overflow-hidden rounded-[22px] border-border bg-popover py-1.5"
+      className="overflow-hidden border-border bg-popover py-1.5"
       style={[
         {
           minWidth: POPOVER_MIN_WIDTH,
@@ -444,7 +444,7 @@ function PopoverMenuRow({
       className="flex-row items-center gap-3 px-4 py-2.5 active:bg-accent"
       style={{ minHeight: 44 }}>
       <Icon as={icon} size={20} className="text-popover-foreground" />
-      <Text className="font-roobert text-[16px] leading-[22px] text-popover-foreground" numberOfLines={1}>
+      <Text className="text-popover-foreground" style={{ lineHeight: 22 }} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>

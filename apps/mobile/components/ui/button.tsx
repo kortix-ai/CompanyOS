@@ -13,7 +13,7 @@ const buttonVariants = cva(
     'group shrink-0 flex-row items-center justify-center gap-2 rounded-md shadow-none',
     Platform.select({
       android: 'overflow-hidden',
-      web: "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive whitespace-nowrap outline-none transition-all focus-visible:ring-[3px] disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
+      web: "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 aria-invalid:border-destructive whitespace-nowrap outline-none transition-colors focus-visible:ring-[3px] disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
     })
   ),
   {
@@ -25,17 +25,17 @@ const buttonVariants = cva(
           Platform.select({ web: 'hover:bg-primary/90' })
         ),
         destructive: cn(
-          'bg-destructive active:bg-destructive/90 dark:bg-destructive/60',
+          'bg-destructive active:bg-destructive/90',
           IOS_SHADOW,
           Platform.select({
-            web: 'hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40',
+            web: 'hover:bg-destructive/90 focus-visible:ring-destructive/20',
           })
         ),
         outline: cn(
-          'border-border bg-background active:bg-accent dark:bg-input/30 dark:border-input dark:active:bg-input/50 border',
+          'border-border bg-background active:bg-accent dark:bg-card dark:border-border dark:active:bg-accent dark:shadow-none border',
           IOS_SHADOW,
           Platform.select({
-            web: 'hover:bg-accent dark:hover:bg-input/50',
+            web: 'hover:bg-accent',
           })
         ),
         secondary: cn(
@@ -44,8 +44,8 @@ const buttonVariants = cva(
           Platform.select({ web: 'hover:bg-secondary/80' })
         ),
         ghost: cn(
-          'active:bg-accent dark:active:bg-accent/50',
-          Platform.select({ web: 'hover:bg-accent dark:hover:bg-accent/50' })
+          'active:bg-accent',
+          Platform.select({ web: 'hover:bg-accent' })
         ),
         link: '',
       },
@@ -78,7 +78,7 @@ const buttonTextVariants = cva(
     variants: {
       variant: {
         default: 'text-primary-foreground',
-        destructive: 'text-white',
+        destructive: 'text-destructive-foreground',
         outline: cn(
           'group-active:text-accent-foreground',
           Platform.select({ web: 'group-hover:text-accent-foreground' })
@@ -137,8 +137,9 @@ const useAndroidButtonRipple = (() => {
 })();
 
 function Button({ className, variant, size, hitSlop, android_ripple, children, ...props }: ButtonProps) {
-  // Kortix delta: inside `GlassButtons` (iOS 26 Liquid Glass) the content sits
-  // in the glass, and the glass draws the press instead of the pressed fill.
+  // Kortix delta: inside `GlassButtons` (iOS 26 Liquid Glass) the glass draws
+  // the fill and press response; keep `buttonTextVariants` for the caller's
+  // `variant` while stripping opaque fills, pressed fills, and shadow.
   const glass = React.useContext(GlassButtonContext);
   const defaultRipple = useAndroidButtonRipple(variant, props.disabled);
   return (
@@ -146,9 +147,9 @@ function Button({ className, variant, size, hitSlop, android_ripple, children, .
       <Pressable
         className={cn(
           props.disabled && 'opacity-50',
-          buttonVariants({ variant, size }),
+          buttonVariants({ variant: glass ? 'link' : variant, size }),
           className,
-          glass && 'active:bg-transparent dark:active:bg-transparent'
+          glass && 'bg-transparent active:bg-transparent shadow-none'
         )}
         role="button"
         android_ripple={android_ripple ?? defaultRipple}

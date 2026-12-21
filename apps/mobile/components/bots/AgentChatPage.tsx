@@ -73,8 +73,9 @@ import { QuestionPrompt } from '@/components/session/QuestionPrompt';
 import { PermissionPromptCard } from '@/components/session/PermissionPromptCard';
 import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
 import type { PermissionReply } from '@/components/session/tool/tool-part-renderer';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { TextPartBlock } from '@/components/session/turn/text-part';
-import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-message';
+import { UserMessageBubble } from '@/components/session/turn/user-message';
 import { AgentPixelMark } from '@/components/session/tool/shared/agent-pixel-mark';
 import { openArtifactLink } from '@/lib/artifacts/open-artifact-link';
 import {
@@ -102,6 +103,7 @@ import { ArrowBendUpLeftIcon, CaretRightIcon, ClockCounterClockwiseIcon, FileTex
 import { useProjectBranches, useProjectFileContent } from '@/lib/projects/hooks';
 import type { QuestionAnswer } from '@/lib/session/types';
 import { openLink } from '@/lib/utils/open-link';
+import mobileType from '@/lib/ui/type-scale.json';
 import { THEME } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
 import { useArtifactViewerStore } from '@/stores/artifact-viewer-store';
@@ -114,7 +116,7 @@ const LIVE_MS = 5_000;
 /** How often "Working…" re-checks a send that has no reply yet. */
 const AWAIT_TICK_MS = 15_000;
 /** Mention chips have no sessions to name here. */
-const NO_SESSIONS: { id: string; title: string }[] = [];
+const PERSON_MESSAGE_TEXT_STYLE = { fontFamily: 'Roobert-Regular', ...mobileType.conversation } as const;
 /** File preview sheet partial detent so iOS 26 sheet glass activates (`withFullDetent` adds full screen). */
 const FILE_SHEET_SNAP_POINTS = ['88%'];
 
@@ -868,7 +870,12 @@ const ChatRow = React.memo(function ChatRow({
         <View className="items-end self-end gap-1.5" style={{ maxWidth: '80%' }}>
           {message.text ? (
             <UserMessageBubble isDark={isDark} fullText={message.text}>
-              <MessageBody text={message.text} sessions={NO_SESSIONS} />
+              <MarkdownText
+                selectable
+                style={[PERSON_MESSAGE_TEXT_STYLE, { color: THEME[isDark ? 'dark' : 'light'].foreground }]}
+              >
+                {message.text}
+              </MarkdownText>
             </UserMessageBubble>
           ) : null}
           {files}

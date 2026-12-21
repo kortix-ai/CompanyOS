@@ -14,6 +14,7 @@
 
 import { useCallback, useState } from 'react';
 import { View } from 'react-native';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
 import { NEEDS_INPUT_PRIMARY_BUTTON, NEEDS_INPUT_PRIMARY_LABEL } from './needs-input-primary';
@@ -22,6 +23,9 @@ import { haptics } from '@/lib/haptics';
 import { ShieldWarningIcon } from '@/lib/icons';
 import { permissionPromptDetail, permissionPromptTitle } from '@/lib/session/permission-prompt';
 import { BUTTON_LABEL_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
+import { MONO_FONT_FAMILY } from '@/lib/utils/mono-font';
+import { THEME } from '@/lib/utils/theme';
+import { useTone } from '@/lib/utils/tone';
 import type { PermissionRequest } from '@/lib/session/types';
 import type { PermissionReply } from '@/components/session/tool/tool-part-renderer';
 
@@ -31,6 +35,7 @@ interface PermissionPromptCardProps {
 }
 
 export function PermissionPromptCard({ permission, onReply }: PermissionPromptCardProps) {
+  const colors = THEME[useTone()];
   const [replying, setReplying] = useState(false);
 
   const reply = useCallback(
@@ -58,14 +63,21 @@ export function PermissionPromptCard({ permission, onReply }: PermissionPromptCa
           Permission needed
         </Text>
       </View>
-      <Text variant="small" className="leading-5">
+      <MarkdownText
+        selectable
+        style={{ fontFamily: 'Roobert-Medium', fontSize: 14, lineHeight: 20, color: colors.foreground }}
+      >
         {title}
-      </Text>
+      </MarkdownText>
       {detail ? (
         <View className="rounded-lg bg-secondary px-3 py-2">
-          <Text className="font-mono text-xs text-muted-foreground" numberOfLines={4}>
+          <MarkdownText
+            selectable
+            numberOfLines={4}
+            style={{ fontFamily: MONO_FONT_FAMILY, fontSize: 12, lineHeight: 16, color: colors.mutedForeground }}
+          >
             {detail}
-          </Text>
+          </MarkdownText>
         </View>
       ) : null}
       <View className="flex-row gap-2">

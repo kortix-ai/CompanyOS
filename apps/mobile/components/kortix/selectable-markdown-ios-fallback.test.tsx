@@ -147,7 +147,7 @@ describe('the iOS selection fallback (no RNUITextView in the binary)', () => {
     expect(texts(tree!)).not.toContain('Select Text');
   });
 
-  test('a double tap opens the sheet: title, hint, Copy All, and the read-only live-markdown input with the text', () => {
+  test('a double tap opens the sheet: title, hint, Copy All, and selectable text with content panning disabled', () => {
     render('hello **world**');
     const press = tapTarget();
     act(() => {
@@ -158,14 +158,17 @@ describe('the iOS selection fallback (no RNUITextView in the binary)', () => {
     expect(labels).toContain('Select Text');
     expect(labels).toContain('Tap and hold text to select');
     expect(labels).toContain('Copy All');
-    // The sheet's input is the live-markdown one, read-only, holding the text.
-    expect(markdownInputs.length).toBeGreaterThan(0);
-    const input = markdownInputs[markdownInputs.length - 1];
-    expect(input.value).toBe('hello **world**');
-    expect(input.editable).toBe(false);
-    expect(input.multiline).toBe(true);
-    expect(input.allowFontScaling).not.toBe(false);
-    expect(flatten(input.style)).toMatchObject({ fontSize: 16, lineHeight: 24 });
+    const modal = tree!.root.findByType('sheet-modal' as never);
+    expect(modal.props.enableContentPanningGesture).toBe(false);
+    // The sheet renders selectable MarkdownText (never a read-only TextInput).
+    expect(markdownInputs).toHaveLength(0);
+    const selectableNode = tree!.root
+      .findAllByType('rntext' as never)
+      .find((n: { props: { selectable?: unknown } }) => n.props.selectable === true);
+    expect(selectableNode).toBeTruthy();
+    expect(selectableNode?.props.children).toBe('hello **world**');
+    expect(selectableNode?.props.allowFontScaling).not.toBe(false);
+    expect(flatten(selectableNode?.props.style)).toMatchObject({ fontSize: 16, lineHeight: 24 });
   });
 
   test('a second double tap while the sheet is already open leaves it open (no crash)', () => {
@@ -182,7 +185,11 @@ describe('the iOS selection fallback (no RNUITextView in the binary)', () => {
       press?.();
     });
     expect(texts(tree!)).toContain('Select Text');
-    expect(markdownInputs.length).toBeGreaterThanOrEqual(1);
+    expect(
+      tree!.root
+        .findAllByType('rntext' as never)
+        .filter((n: { props: { selectable?: unknown } }) => n.props.selectable === true)
+    ).toHaveLength(1);
   });
 
   test('a reply with a generative UI block shows and copies its markdown, not OpenUI source', async () => {
@@ -192,7 +199,10 @@ describe('the iOS selection fallback (no RNUITextView in the binary)', () => {
       press?.();
       press?.();
     });
-    expect(markdownInputs[markdownInputs.length - 1].value).toBe('Done.\n\n[shipped]');
+    const selectableNode = tree!.root
+      .findAllByType('rntext' as never)
+      .find((n: { props: { selectable?: unknown } }) => n.props.selectable === true);
+    expect(selectableNode?.props.children).toBe('Done.\n\n[shipped]');
     const copyAll = tree!.root.findByType('bs-touchable' as never);
     await act(async () => {
       await (copyAll.props.onPress as () => Promise<void>)();

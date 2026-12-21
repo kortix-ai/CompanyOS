@@ -52,6 +52,8 @@ import { log } from '@/lib/logger';
 import { analytics } from '@/lib/analytics';
 import { useThemeStore } from '@/stores/theme-store';
 import { useBootStore } from '@/stores/boot-store';
+import { useCurrentAccountStore } from '@/stores/current-account-store';
+import { useLastProjectStore } from '@/stores/last-project-store';
 import { SPLASH_SAFETY_TIMEOUT_MS, shouldHideSplash } from '@/lib/boot/splash-gate';
 import { OtaUpdateManager } from '@/components/updates/OtaUpdateManager';
 import { UpdateRequiredGate } from '@/components/updates/UpdateRequiredGate';
@@ -191,17 +193,19 @@ export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(ROOBERT_FONTS);
 
   useEffect(() => {
-    // Restore the persisted theme once; the store applies it to NativeWind.
+    // Restore the persisted theme and landing stores in parallel with font loading.
     void useThemeStore.getState().initialize();
+    if (!useLastProjectStore.persist.hasHydrated()) {
+      void useLastProjectStore.persist.rehydrate();
+    }
+    if (!useCurrentAccountStore.persist.hasHydrated()) {
+      void useCurrentAccountStore.persist.rehydrate();
+    }
   }, []);
 
   useEffect(() => {
-    const activeScheme = colorScheme ?? 'light';
-    // Nearest THEME tokens to the old literals (light: --muted L=96.1% is an
-    // exact match for F5F5F5; the dark surface token (L=7.8%) is the closest achromatic
-    // match to 121215's ~18,18,21 — see the (settings) layout for the same pair).
-    const backgroundColor = activeScheme === 'dark' ? THEME.dark.surface : THEME.light.muted;
-    SystemUI.setBackgroundColorAsync(backgroundColor).catch(() => {});
+    const activeScheme = colorScheme === 'dark' ? 'dark' : 'light';
+    SystemUI.setBackgroundColorAsync(THEME[activeScheme].background).catch(() => {});
   }, [colorScheme]);
 
   // The splash stays until the start route resolves (`SplashGate`); this is

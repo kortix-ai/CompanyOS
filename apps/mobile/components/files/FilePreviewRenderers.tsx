@@ -256,13 +256,18 @@ function CsvPreview({ content }: { content: string }) {
               key={index}
               style={{ width: 120, marginRight: 12 }}
             >
-              <Text
-                style={{ color: isDark ? THEME.dark.foreground : THEME.light.foreground }}
-                className="text-xs font-roobert-semibold"
+              <MarkdownText
+                selectable
+                style={{
+                  fontFamily: 'Roobert-SemiBold',
+                  fontSize: 12,
+                  lineHeight: 16,
+                  color: isDark ? THEME.dark.foreground : THEME.light.foreground,
+                }}
                 numberOfLines={1}
               >
                 {header}
-              </Text>
+              </MarkdownText>
             </View>
           ))}
         </View>
@@ -283,13 +288,18 @@ function CsvPreview({ content }: { content: string }) {
                   key={cellIndex}
                   style={{ width: 120, marginRight: 12 }}
                 >
-                  <Text
-                    style={{ color: isDark ? withAlpha(THEME.dark.foreground, 0.8) : withAlpha(THEME.light.foreground, 0.8) }}
-                    className="text-xs font-roobert"
+                  <MarkdownText
+                    selectable
+                    style={{
+                      fontFamily: 'Roobert-Regular',
+                      fontSize: 12,
+                      lineHeight: 16,
+                      color: isDark ? withAlpha(THEME.dark.foreground, 0.8) : withAlpha(THEME.light.foreground, 0.8),
+                    }}
                     numberOfLines={2}
                   >
                     {cell}
-                  </Text>
+                  </MarkdownText>
                 </View>
               ))}
             </View>

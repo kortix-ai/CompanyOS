@@ -1,6 +1,7 @@
 /**
- * TextShimmer: both platforms draw the masked gradient sweep while motion is on.
- * A tool row in a finished turn turns motion off and gets still text.
+ * TextShimmer: both iOS and Android pulse opacity on the UI thread with zero
+ * `RNCMaskedView` offscreen bitmap pass. Reduced motion and finished turns draw
+ * still text in the base token colour.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
@@ -10,8 +11,9 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 type HostProps = React.PropsWithChildren<Record<string, unknown>>;
 const host = (name: string) => ({ children, ...props }: HostProps) => React.createElement(name, props, children);
 
-const platform = { OS: 'android' };
+const platform = { OS: 'ios' };
 const repeats: unknown[][] = [];
+let cancels = 0;
 let reduceMotion = false;
 
 mock.module('react-native', () => ({
@@ -20,8 +22,6 @@ mock.module('react-native', () => ({
   View: host('view'),
 }));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: host('lottie') }));
-mock.module('@react-native-masked-view/masked-view', () => ({ default: host('masked-view') }));
-mock.module('expo-linear-gradient', () => ({ LinearGradient: host('linear-gradient') }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/lib/utils/theme', () => ({
@@ -33,14 +33,14 @@ mock.module('@/lib/utils/theme', () => ({
 }));
 mock.module('@/lib/session/activity', () => ({
   SHIMMER: { sweepMs: 2000, holdMs: 500, spreadPerChar: 2 },
-  shimmerBandCenter: () => 0,
-  shimmerSpread: (text: string, perChar: number) => text.length * perChar,
 }));
 mock.module('react-native-reanimated', () => ({
   default: { View: host('animated-view') },
   Easing: { linear: 'linear', ease: 'ease', inOut: (easing: unknown) => easing },
-  cancelAnimation: () => {},
-  useAnimatedStyle: () => ({}),
+  cancelAnimation: () => {
+    cancels += 1;
+  },
+  useAnimatedStyle: () => ({ opacity: 1 }),
   useReducedMotion: () => reduceMotion,
   useSharedValue: (value: unknown) => React.useRef({ value }).current,
   withRepeat: (...args: unknown[]) => {
@@ -63,8 +63,9 @@ beforeAll(async () => {
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   repeats.length = 0;
+  cancels = 0;
   reduceMotion = false;
-  platform.OS = 'android';
+  platform.OS = 'ios';
 });
 afterEach(() => {
   if (tree) act(() => tree?.unmount());
@@ -73,51 +74,45 @@ afterEach(() => {
 
 const render = (label: string, props: Record<string, unknown> = {}) =>
   React.createElement(TextShimmer as unknown as React.ComponentType<Record<string, unknown>>, props, label);
-const measure = () =>
-  act(() => tree!.root.findAllByType('text' as never)[0].props.onLayout?.({ nativeEvent: { layout: { width: 80 } } }));
 const types = () => tree!.root.findAll(() => true).map((node: { type: unknown }) => String(node.type));
 
 describe('TextShimmer while motion is on', () => {
-  test('ios: draws the masked gradient sweep once the label is measured', () => {
-    platform.OS = 'ios';
-    act(() => {
-      tree = create(render('Working'));
+  for (const os of ['ios', 'android']) {
+    test(`${os}: pulses opacity on UI thread with no RNCMaskedView offscreen pass`, () => {
+      platform.OS = os;
+      act(() => {
+        tree = create(render('Working'));
+      });
+      expect(types()).not.toContain('masked-view');
+      expect(types()).not.toContain('linear-gradient');
+      expect(types()).toContain('animated-view');
+      expect(repeats.length).toBe(1);
+      expect(tree!.root.findByType('text' as never).props.style).toEqual([undefined, { color: 'black' }]);
     });
-    expect(types()).not.toContain('masked-view');
-    measure();
-    expect(types()).toContain('masked-view');
-    expect(types()).toContain('linear-gradient');
-  });
+  }
 
-  test('android: pulses opacity on UI thread with no RNCMaskedView offscreen bitmap', () => {
-    platform.OS = 'android';
-    act(() => {
-      tree = create(render('Working'));
+  for (const os of ['ios', 'android']) {
+    test(`${os}: OS reduce motion draws still base text with no animation`, () => {
+      platform.OS = os;
+      reduceMotion = true;
+      act(() => {
+        tree = create(render('Working'));
+      });
+      expect(repeats).toHaveLength(0);
+      expect(types()).not.toContain('masked-view');
+      expect(types()).not.toContain('linear-gradient');
+      const textNode = tree!.root.findByType('text' as never);
+      expect(textNode.props.children).toBe('Working');
+      expect(textNode.props.style).toEqual([undefined, { color: 'gray' }]);
     });
-    measure();
-    expect(types()).not.toContain('masked-view');
-    expect(types()).not.toContain('linear-gradient');
-    expect(repeats.length).toBeGreaterThan(0);
-  });
-
-  test('OS reduce motion (live hook) draws the base text with no mask or gradient', () => {
-    reduceMotion = true;
-    act(() => {
-      tree = create(render('Working'));
-    });
-    measure();
-    expect(types()).not.toContain('masked-view');
-    expect(types()).not.toContain('linear-gradient');
-    expect(tree!.root.findByType('text' as never).props.children).toBe('Working');
-  });
+  }
 });
 
 describe('a shimmer that does not own the turn (loop motion off)', () => {
-  test('draws the base text with no mask, gradient or repeat', () => {
+  test('draws the base text with no pulse or repeat', () => {
     act(() => {
       tree = create(React.createElement(LoopMotionContext.Provider, { value: false }, render('Running command')));
     });
-    measure();
     expect(repeats).toHaveLength(0);
     expect(types()).not.toContain('masked-view');
     expect(types()).not.toContain('linear-gradient');
@@ -129,29 +124,30 @@ describe('a mounted shimmer whose contexts flip', () => {
   const withLoop = (value: boolean) =>
     React.createElement(LoopMotionContext.Provider, { value }, render('Running command'));
 
-  test('loop motion true -> false -> true switches sweep and still without a hook-count crash', () => {
+  test('loop motion true -> false -> true toggles pulse and still without a hook-count crash', () => {
     platform.OS = 'ios';
     act(() => {
       tree = create(withLoop(true));
     });
-    measure();
-    expect(types()).toContain('masked-view');
+    expect(repeats).toHaveLength(1);
     act(() => tree!.update(withLoop(false)));
-    expect(types()).not.toContain('masked-view');
+    expect(cancels).toBeGreaterThan(0);
+    expect(tree!.root.findByType('text' as never).props.style).toEqual([undefined, { color: 'gray' }]);
     act(() => tree!.update(withLoop(true)));
-    measure();
-    expect(types()).toContain('masked-view');
+    expect(repeats).toHaveLength(2);
+    expect(tree!.root.findByType('text' as never).props.style).toEqual([undefined, { color: 'black' }]);
   });
 
-  test('tool motion true -> false on a mounted shimmer does not crash', () => {
+  test('tool motion true -> false on a mounted shimmer cancels animation without crashing', () => {
     const tool = (value: boolean) =>
       React.createElement(ToolMotionContext.Provider, { value }, render('Running command'));
     act(() => {
       tree = create(tool(true));
     });
-    measure();
+    expect(repeats).toHaveLength(1);
     act(() => tree!.update(tool(false)));
-    expect(types()).not.toContain('masked-view');
+    expect(cancels).toBeGreaterThan(0);
+    expect(tree!.root.findByType('text' as never).props.style).toEqual([undefined, { color: 'gray' }]);
   });
 });
 
@@ -165,7 +161,6 @@ describe('a tool row in a finished turn (motion off)', () => {
       act(() => {
         tree = create(still(render('Running command')));
       });
-      measure();
       expect(repeats).toHaveLength(0);
       expect(types()).not.toContain('masked-view');
       expect(types()).not.toContain('linear-gradient');
@@ -173,7 +168,7 @@ describe('a tool row in a finished turn (motion off)', () => {
     });
   }
 
-  test('RunningLoader keeps its box but draws no Lottie', () => {
+  test('RunningLoader keeps its box but draws no spinner', () => {
     act(() => {
       tree = create(still(React.createElement(RunningLoader, { size: 12 })));
     });
@@ -181,7 +176,7 @@ describe('a tool row in a finished turn (motion off)', () => {
     expect(tree!.root.findByType('view' as never).props.style).toEqual({ width: 12, height: 12 });
   });
 
-  test('RunningLoader draws the Lottie while motion is on', () => {
+  test('RunningLoader draws the spinner while motion is on', () => {
     act(() => {
       tree = create(React.createElement(RunningLoader, { size: 12 }));
     });

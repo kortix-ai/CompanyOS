@@ -18,6 +18,7 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { GatewayAttemptFailure } from '@kortix/sdk';
 
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
 import { FONT_MEDIUM, TURN_SPACE, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
 import { CaretRightIcon, type AppIcon } from '@/lib/icons';
@@ -122,21 +123,29 @@ export function ItemContent({ children, gap }: { children: ReactNode; gap: numbe
 export function ItemTitle({ children, tabular = false }: { children: ReactNode; tabular?: boolean }) {
   const palette = useTurnPalette();
   return (
-    <Text
-      variant="small"
+    <MarkdownText
+      selectable
       style={[ITEM_TITLE_TYPE, { color: palette.foreground }, tabular && { fontVariant: ['tabular-nums'] }]}
     >
       {children}
-    </Text>
+    </MarkdownText>
   );
 }
 
 /** `ItemDescription` with web's `text-xs line-clamp-none` override. */
 export function ItemDescription({ children, tabular = false }: { children: ReactNode; tabular?: boolean }) {
+  const palette = useTurnPalette();
   return (
-    <Text variant="muted" style={[TURN_TYPE.xs, tabular && { fontVariant: ['tabular-nums'] }]}>
+    <MarkdownText
+      selectable
+      style={[
+        TURN_TYPE.xs,
+        { fontFamily: 'Roobert-Regular', color: palette.mutedForeground },
+        tabular && { fontVariant: ['tabular-nums'] },
+      ]}
+    >
       {children}
-    </Text>
+    </MarkdownText>
   );
 }
 
@@ -148,12 +157,13 @@ export function GatewayMetaLine({
   leading?: string;
   details?: Partial<GatewayMetaDetails> | null;
 }) {
+  const palette = useTurnPalette();
   const metadata = gatewayMetaLine(leading, details ?? undefined);
   if (!metadata) return null;
   return (
-    <Text variant="muted" style={TURN_TYPE.xs}>
+    <MarkdownText selectable style={[TURN_TYPE.xs, { fontFamily: 'Roobert-Regular', color: palette.mutedForeground }]}>
       {metadata}
-    </Text>
+    </MarkdownText>
   );
 }
 
@@ -186,13 +196,17 @@ export function GatewayAttemptFailureList({ details }: { details?: Partial<Gatew
       {open ? (
         <View style={{ marginTop: webSpace(1), gap: webSpace(1), paddingLeft: webSpace(4) }}>
           {failures.map((failure, index) => (
-            <Text key={failure.attempt} variant="muted" style={TURN_TYPE.xs}>
+            <MarkdownText
+              key={failure.attempt}
+              selectable
+              style={[TURN_TYPE.xs, { fontFamily: 'Roobert-Regular', color: palette.mutedForeground }]}
+            >
               {`${index + 1}. `}
-              <Text variant="muted" style={[TURN_TYPE.xs, { fontFamily: FONT_MEDIUM, color: palette.foreground }]}>
+              <MarkdownText style={[TURN_TYPE.xs, { fontFamily: FONT_MEDIUM, color: palette.foreground }]}>
                 {failureTarget(failure)}
-              </Text>
+              </MarkdownText>
               {failureLine(failure)}
-            </Text>
+            </MarkdownText>
           ))}
         </View>
       ) : null}

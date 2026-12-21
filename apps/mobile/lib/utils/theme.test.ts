@@ -184,17 +184,17 @@ describe('extractBlock parses distinct light/dark blocks', () => {
 
   it('light block does not include .dark:root declarations', () => {
     const lightBlock = extractBlock(':root');
-    // --sidebar-border differs between light (210.1 13.7% 88.5%) and dark
-    // (211 14.5% 10.8%); if the parser bled into the dark block the light
+    // --sidebar-border differs between light (210.1 6.7% 89.9%) and dark
+    // (211.1 5.6% 11.2%); if the parser bled into the dark block the light
     // block would contain the dark value instead of its own.
-    expect(lightBlock).toContain('--sidebar-border: 210.1 13.7% 88.5%');
-    expect(lightBlock).not.toContain('--sidebar-border: 211 14.5% 10.8%');
+    expect(lightBlock).toContain('--sidebar-border: 210.1 6.7% 89.9%');
+    expect(lightBlock).not.toContain('--sidebar-border: 211.1 5.6% 11.2%');
   });
 
   it('dark block does not include :root (light) declarations', () => {
     const darkBlock = extractBlock('.dark:root');
-    expect(darkBlock).toContain('--sidebar-border: 211 14.5% 10.8%');
-    expect(darkBlock).not.toContain('--sidebar-border: 210.1 13.7% 88.5%');
+    expect(darkBlock).toContain('--sidebar-border: 211.1 5.6% 11.2%');
+    expect(darkBlock).not.toContain('--sidebar-border: 210.1 6.7% 89.9%');
   });
 });
 
@@ -588,7 +588,7 @@ const webCss = readFileSync(WEB_CSS_PATH, 'utf8');
 const WEB_THEME_PATH = join(__dirname, '../../../../packages/ui/src/styles/theme.css');
 const webThemeCss = readFileSync(WEB_THEME_PATH, 'utf8');
 // Mobile neutral surface/ink tokens may define `mobile_light` / `mobile_dark`
-// overrides in visual-system.json (1.5% creamy ring-accent-blue tint) while
+// overrides in visual-system.json (1% creamy ring-accent-blue tint) while
 // keeping every non-overridden token pinned directly to web.
 const VISUAL_SYSTEM_PATH = join(
   __dirname,

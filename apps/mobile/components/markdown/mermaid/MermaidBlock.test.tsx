@@ -206,4 +206,17 @@ describe('MermaidBlock', () => {
     expect(svgXmls()).toBe(0);
     expect(webviews()).toBe(0);
   });
+
+  test('normalizes SVG 2 orient="auto-start-reverse" for Android react-native-svg MarkerView safety', async () => {
+    const markerChart = 'flowchart TD;A<-->B';
+    const markerSvg = '<svg viewBox="0 0 100 50"><defs><marker orient="auto-start-reverse" id="m"/></defs></svg>';
+    renderBlock(markerChart);
+    mermaidRenderQueue.attach(inject);
+    await answer(markerSvg);
+    fireLayout();
+
+    expect(svgXmls()).toBe(1);
+    expect(svgXmlProps[0].xml).toContain('orient="auto"');
+    expect(svgXmlProps[0].xml).not.toContain('auto-start-reverse');
+  });
 });

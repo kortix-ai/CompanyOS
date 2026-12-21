@@ -7,6 +7,7 @@ import {
   allowPreviewNavigation,
   appPreviewState,
   createPreviewSlots,
+  isBlankSnapshot,
 } from './app-preview';
 
 const running = {
@@ -158,5 +159,38 @@ describe('PREVIEW_CONTENT_JS', () => {
   });
   test('a page still loading is checked on load', () => {
     expect(check({ text: 'Drawn by a script' }, 'loading')).toEqual(['content']);
+  });
+});
+
+describe('isBlankSnapshot', () => {
+  test('treats empty, missing, single-pixel, and flat buffers as blank', () => {
+    expect(isBlankSnapshot(null)).toBe(true);
+    expect(isBlankSnapshot(undefined)).toBe(true);
+    expect(isBlankSnapshot(new Uint8Array(0))).toBe(true);
+    expect(isBlankSnapshot(new Uint8Array([255, 255, 255, 255]))).toBe(true);
+    expect(isBlankSnapshot(new Uint8Array([255, 255, 255, 255, 255, 255, 255, 255]))).toBe(true);
+  });
+
+  test('detects non-blank pixels in small and large strided buffers', () => {
+    expect(isBlankSnapshot(new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255]))).toBe(false);
+
+    // 1024x640 RGBA buffer (~2.6M bytes) — flat is blank, drawn block is non-blank.
+    const large = new Uint8Array(1024 * 640 * 4);
+    large.fill(255);
+    expect(isBlankSnapshot(large)).toBe(true);
+
+    // Paint a small drawn band near the center.
+    const bandStart = 1024 * 320 * 4;
+    for (let i = 0; i < 4000; i += 4) {
+      large[bandStart + i] = 12;
+      large[bandStart + i + 1] = 34;
+      large[bandStart + i + 2] = 56;
+    }
+    expect(isBlankSnapshot(large)).toBe(false);
+
+    // Paint only the last pixel in a large buffer.
+    large.fill(255);
+    large[large.length - 4] = 0;
+    expect(isBlankSnapshot(large)).toBe(false);
   });
 });

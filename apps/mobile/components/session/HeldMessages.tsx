@@ -9,6 +9,7 @@ import { ScrollView, View } from 'react-native';
 import { peerHandleLabel } from '@kortix/shared';
 import { heldMessages, type PeerMessage } from '@kortix/sdk';
 import { usePeerMessages } from '@kortix/sdk/react';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { useToast } from '@/components/kortix/toast-provider';
@@ -48,11 +49,15 @@ export function HeldMessageCard({ message, pending, onApprove, onDeny }: HeldMes
           <SessionStatusMark status="needs-you" waitingOn="answer" />
         </View>
         {/* The whole message: a person approves only what they can read. */}
-        {message.summary?.trim() ? <Text style={[TURN_TYPE.sm, { color: palette.mutedForeground }]}>{message.summary.trim()}</Text> : null}
+        {message.summary?.trim() ? (
+          <MarkdownText selectable style={[TURN_TYPE.sm, { fontFamily: 'Roobert-Regular', color: palette.mutedForeground }]}>
+            {message.summary.trim()}
+          </MarkdownText>
+        ) : null}
         <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled>
-          <Text selectable style={[TURN_TYPE.sm, { color: palette.foreground }]}>
+          <MarkdownText selectable style={[TURN_TYPE.sm, { fontFamily: 'Roobert-Regular', color: palette.foreground }]}>
             {message.message.trim()}
-          </Text>
+          </MarkdownText>
         </ScrollView>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: webSpace(2) }}>
           <Text numberOfLines={1} style={[TURN_TYPE.xs, { flex: 1, color: palette.mutedForeground }]}>

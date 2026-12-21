@@ -83,8 +83,6 @@ import {
 } from '@/lib/projects/projects-client';
 import { getUpgradeGate } from '@/lib/billing/upgrade-gate';
 import { useUpgradeSheetStore } from '@/stores/upgrade-sheet-store';
-import { useStreamHealthStore } from '@/lib/session/live-updates';
-import { dispatchStreamEndToHealth } from '@/lib/session/runtime-stream';
 import { haptics } from '@/lib/haptics';
 import { subscribeOnlineStatus } from '@/lib/network/use-online-status';
 import { playSound } from '@/lib/sounds';
@@ -93,7 +91,7 @@ import { requestPushPermissionOnce } from '@/lib/notifications/registration';
 import { Icon } from '@/components/ui/icon';
 import { MOTION, THEME } from '@/lib/utils/theme';
 import { ComposerBottomFade, composerSafeAreaPadding } from '@/components/session/composer-bottom-fade';
-import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
+import { GlassButtons, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 
 import { useThreadWithoutEchoedSeed } from '@/lib/session/first-prompt-seed';
 import {
@@ -566,11 +564,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // stand down — the box's ring replays what a reconnect missed.
   const streamConnected = useSessionStreamConnected(projectId ?? '', projectSessionId ?? '');
   const streamEnded = useSessionStreamEnd(projectId ?? '', projectSessionId ?? '');
-  useEffect(() => {
-    if (!streamEnded) return;
-    const store = useStreamHealthStore.getState();
-    dispatchStreamEndToHealth(streamEnded, store.dispatch, store.health.lastEventAt);
-  }, [streamEnded]);
 
   // Mid-session runtime drop / stop / revocation recovery state. Only active
   // for root threads bound to a project session; a sub-thread or an unbound
@@ -2168,7 +2161,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       const last = scrollGeometryRef.current;
       const geometryChanged =
         contentSize.height !== last.contentHeight || layoutMeasurement.height !== last.viewportHeight;
-      scrollGeometryRef.current = { contentHeight: contentSize.height, viewportHeight: layoutMeasurement.height };
+      last.contentHeight = contentSize.height;
+      last.viewportHeight = layoutMeasurement.height;
       // At the native end with no finger down: is that the laid-out end too?
       const nativeDistance = distanceFromEnd({
         offset,
@@ -2382,7 +2376,28 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // callback to be one stable function, so it reads the id through a ref.
   // ponytail: per turn, not per row. A tall working turn whose top is visible
   // counts as on screen; go per row if that measurably costs frames.
-  const [workingTurnOnScreen, setWorkingTurnOnScreen] = useState(true);
+  // The agent-run layout, session status, and working-turn viewability reach
+  // the rows through a store, not through `renderTurn`: a new `renderTurn`
+  // re-renders every mounted cell, and these change while a reply streams or
+  // while the user scrolls. Each row selects its own slice (`TurnRow`); only a
+  // row whose slice changed re-renders.
+  const [turnLiveStore] = useState(() =>
+    createRowStore<TurnLive>({ layout: agentRunLayout, status: sessionStatus, workingOnScreen: true }),
+  );
+  useLayoutEffect(() => {
+    const current = turnLiveStore.get();
+    if (current.layout === agentRunLayout && current.status === sessionStatus) return;
+    turnLiveStore.set({ layout: agentRunLayout, status: sessionStatus, workingOnScreen: current.workingOnScreen });
+  }, [turnLiveStore, agentRunLayout, sessionStatus]);
+
+  const setWorkingTurnOnScreen = useCallback(
+    (onScreen: boolean) => {
+      const current = turnLiveStore.get();
+      if (current.workingOnScreen === onScreen) return;
+      turnLiveStore.set({ ...current, workingOnScreen: onScreen });
+    },
+    [turnLiveStore],
+  );
   const workingTurnIdRef = useRef(workingTurnId);
   workingTurnIdRef.current = workingTurnId;
   // The list re-checks viewability on a data change or the next scroll, but
@@ -2394,22 +2409,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   useEffect(() => {
     const keys = viewableKeysRef.current;
     setWorkingTurnOnScreen(keys == null || workingTurnId == null || keys.has(workingTurnId));
-  }, [workingTurnId]);
+  }, [workingTurnId, setWorkingTurnOnScreen]);
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: { key: string }[] }) => {
-    const keys = new Set(viewableItems.map((v) => v.key));
+    const keys = new Set<string>();
+    for (let i = 0; i < viewableItems.length; i++) keys.add(viewableItems[i].key);
     viewableKeysRef.current = keys;
     const id = workingTurnIdRef.current;
     setWorkingTurnOnScreen(id == null || keys.has(id));
   }).current;
-
-  // The agent-run layout and the session status reach the rows through a
-  // store, not through `renderTurn`: a new `renderTurn` re-renders every
-  // mounted cell, and both change while a reply streams. Each row selects its
-  // own slice (`TurnRow`); only a row whose slice changed re-renders.
-  const [turnLiveStore] = useState(() => createRowStore<TurnLive>({ layout: agentRunLayout, status: sessionStatus }));
-  useLayoutEffect(() => {
-    turnLiveStore.set({ layout: agentRunLayout, status: sessionStatus });
-  }, [turnLiveStore, agentRunLayout, sessionStatus]);
 
   // Memoize per-turn failed-send uploadStatus objects so `React.memo` on
   // `SessionTurn` stays valid across stream renders.
@@ -2424,7 +2431,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   }, [failedSends, handleRetrySend]);
 
   const renderTurnBody = useCallback<TurnBodyRender>(
-    (item, index, runProps, absorbed, isWorkingTurn, status) => {
+    (item, index, runProps, absorbed, isWorkingTurn, status, onScreen) => {
       const id = item.id;
       // Web: a failed compaction attempt with a later compaction turn is
       // history — it keeps its row (stable keys, layout) but renders nothing.
@@ -2467,7 +2474,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             sender={senderOf(id)}
             sessionAuthor={sessionAuthorOf(id)}
             stoppedBy={stoppedByOf(id)}
-            onScreen={isWorkingTurn ? workingTurnOnScreen : true}
+            onScreen={onScreen}
             changeRequests={changesByTurn.get(id)}
             changeRequestsOf={runProps.runTurns ? changeRequestsOf : undefined}
             onOpenChangeRequest={openChangeRequest}
@@ -2476,7 +2483,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         </View>
       );
     },
-    [lastCompactionTurnIndex, suppressWorkingBusy, turnGapAt, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, uploadStatusByTurnId, senderOf, workingTurnOnScreen, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
+    [lastCompactionTurnIndex, suppressWorkingBusy, turnGapAt, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, uploadStatusByTurnId, senderOf, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
   );
 
   const renderTurn = useCallback(
@@ -2752,14 +2759,16 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           maxToRenderPerBatch={5}
           // 5 screens (2 above, 2 below the viewport): a turn is a tall
           // render unit; keep memory and virtualization work bounded.
+          // Never enable `removeClippedSubviews` on Android: detaching
+          // selectable `ReactTextView`s causes "Selection cancelled" /
+          // `android.widget.Editor` crashes.
           windowSize={5}
-          removeClippedSubviews={Platform.OS === 'android'}
           updateCellsBatchingPeriod={32}
           contentContainerStyle={listContentContainerStyle}
           ListHeaderComponent={olderHistoryHeader ?? undefined}
           maintainVisibleContentPosition={holdPosition ? MAINTAIN_FIRST_VISIBLE : undefined}
           showsVerticalScrollIndicator={false}
-          scrollEventThrottle={16}
+          scrollEventThrottle={32}
           onScroll={handleListScroll}
           onScrollBeginDrag={handleScrollBeginDrag}
           onMomentumScrollEnd={handleMomentumScrollEnd}
@@ -2789,7 +2798,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         <ComposerBottomFade testID="session-composer-fade" background={pageBackground} bottomInset={insets.bottom} />
         <View
           pointerEvents="box-none"
-          style={[FILL, settledKeyboardHeight > 0 ? { paddingBottom: settledKeyboardHeight } : undefined]}
+          style={[FILL, !hasQuestion && settledKeyboardHeight > 0 ? { paddingBottom: settledKeyboardHeight } : undefined]}
         >
         {(heroMounted || showFreshHero) && !hasQuestion ? <FreshSessionHero opacity={heroOpacity} visible={showFreshHero} /> : null}
         {placeholder !== 'none' && !isBusy && queuedMessages.length === 0 && !hasQuestion ? (
@@ -2801,7 +2810,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             chat input asks the agent about the question (a clarification,
             never an answer), as on web. */}
         {hasQuestion && activeQuestion ? (
-          <View style={[FILL, { paddingTop: insets.top + QUESTION_TOP_GAP }]}>
+          <QuestionPromptOverlay
+            topPadding={insets.top + QUESTION_TOP_GAP}
+            bottomInset={bottomInset}
+            keyboardInset={keyboardInset}
+            keyboardProgress={keyboardProgress}
+          >
             <QuestionPrompt
               key={activeQuestion.id}
               request={activeQuestion}
@@ -2810,7 +2824,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
               onStepChange={handleQuestionStepChange}
               fill
             />
-          </View>
+          </QuestionPromptOverlay>
         ) : null}
         </View>
 
@@ -3085,10 +3099,38 @@ function ComposerGestureArea({
   );
 }
 
+/**
+ * Animates the QuestionPrompt overlay's bottom clearance on the UI thread in
+ * lockstep with `composerTranslateStyle` while a question is active, instead of
+ * snapping only after keyboard `onEnd`. Unmounted when no question is active so
+ * normal chat keyboard motion pays zero per-frame layout work.
+ */
+const QuestionPromptOverlay = React.memo(function QuestionPromptOverlay({
+  topPadding,
+  bottomInset,
+  keyboardInset,
+  keyboardProgress,
+  children,
+}: {
+  topPadding: number;
+  bottomInset: number;
+  keyboardInset: SharedValue<number>;
+  keyboardProgress: SharedValue<number>;
+  children: React.ReactNode;
+}) {
+  const animatedStyle = useAnimatedStyle(() => {
+    const shift = Math.max(0, keyboardInset.value - bottomInset * keyboardProgress.value);
+    return { paddingTop: topPadding, paddingBottom: shift };
+  }, [topPadding, bottomInset]);
+
+  return <Reanimated.View style={[FILL, animatedStyle]}>{children}</Reanimated.View>;
+});
+
 /** What the transcript's rows read through `TurnRow` instead of `renderTurn`. */
 interface TurnLive {
   layout: AgentRunLayout;
   status: SessionStatus | undefined;
+  workingOnScreen: boolean;
 }
 
 type TurnBodyRender = (
@@ -3098,13 +3140,15 @@ type TurnBodyRender = (
   absorbed: boolean,
   isWorkingTurn: boolean,
   sessionStatus: SessionStatus | undefined,
+  onScreen: boolean,
 ) => React.ReactElement;
 
 /**
  * One transcript row. It reads its agent-run props and, for the working
- * turn only, the session status from the page's store. A status change
- * re-renders the working row alone; a run change re-renders the rows whose
- * run props changed (`useAgentRunLayout` keeps the others' objects).
+ * turn only, the session status and viewport visibility from the page's store.
+ * A status or scroll-viewability change re-renders the working row alone; a
+ * run change re-renders only the rows whose run props changed
+ * (`useAgentRunLayout` keeps the others' objects).
  */
 const TurnRow = React.memo(function TurnRow({
   store,
@@ -3123,7 +3167,8 @@ const TurnRow = React.memo(function TurnRow({
   // A hosted run's report that still works draws inside this row (KRTX-5377).
   const isWorkingTurn = item.live || (!!runProps.runHosted && !!runProps.runTurns?.some((turn) => turn.live));
   const sessionStatus = useRowStore(store, (live) => (isWorkingTurn ? live.status : undefined));
-  return render(item, index, runProps, absorbed, isWorkingTurn, sessionStatus);
+  const onScreen = useRowStore(store, (live) => (isWorkingTurn ? live.workingOnScreen : true));
+  return render(item, index, runProps, absorbed, isWorkingTurn, sessionStatus, onScreen);
 });
 
 /** Web: `ease-[cubic-bezier(0.23,1,0.32,1)]` on the scroll-to-bottom button. */
@@ -3160,6 +3205,7 @@ function ScrollToBottomButton({
   reduceMotion: boolean;
   onPress: () => void;
 }) {
+  const isLiquidGlass = useLiquidGlassAvailable();
   const progress = useSharedValue(visibleValue.value);
   // Conditionally mount the glass view ONLY while visible or fading out:
   // a permanently mounted `GlassView` at `opacity: 0` runs a permanent 120Hz
@@ -3206,8 +3252,6 @@ function ScrollToBottomButton({
   }));
 
   if (!mounted) return null;
-
-  const isLiquidGlass = LIQUID_GLASS_AVAILABLE === true;
 
   return (
     <Reanimated.View

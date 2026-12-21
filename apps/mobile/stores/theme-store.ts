@@ -51,36 +51,36 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       log.log('🌓 Theme store: Loading preference from storage:', saved);
 
       const preference = parseThemePreference(saved);
+      // Apply to NativeWind BEFORE reading `Appearance.getColorScheme()` so a
+      // `'system'` preference clears any prior `Appearance.setColorScheme`
+      // override and resolves the true OS color scheme.
+      nativewindColorScheme.set(preference);
       const resolvedTheme = resolveTheme(preference);
-      
+
       log.log('🌓 Theme store: Initialized with:', { preference, resolvedTheme });
 
       set({ preference, resolvedTheme, isLoaded: true });
-      // Apply to NativeWind so every `dark:` class / useColorScheme() consumer
-      // follows the persisted preference. This is the app's only theme restore
-      // (called once from the root layout).
-      nativewindColorScheme.set(preference);
     } catch (error) {
       log.error('🌓 Theme store: Failed to load preference:', error);
+      nativewindColorScheme.set(DEFAULT_THEME_PREFERENCE);
       set({
         preference: DEFAULT_THEME_PREFERENCE,
         resolvedTheme: resolveTheme(DEFAULT_THEME_PREFERENCE),
         isLoaded: true,
       });
-      nativewindColorScheme.set(DEFAULT_THEME_PREFERENCE);
     }
   },
 
   setPreference: async (preference: ThemePreference) => {
+    // Apply to NativeWind BEFORE reading `Appearance.getColorScheme()` so
+    // switching from `'light'`/`'dark'` back to `'system'` clears the override
+    // first and never resolves a stale color scheme.
+    nativewindColorScheme.set(preference);
     const resolvedTheme = resolveTheme(preference);
 
     log.log('🌓 Theme store: Setting preference:', { preference, resolvedTheme });
 
     set({ preference, resolvedTheme });
-    // The whole app styles via NativeWind (`dark:` classes + useColorScheme),
-    // so applying here is what actually flips the theme live. NativeWind
-    // handles 'system' natively (it tracks OS appearance changes itself).
-    nativewindColorScheme.set(preference);
 
     try {
       await AsyncStorage.setItem(THEME_PREFERENCE_KEY, preference);

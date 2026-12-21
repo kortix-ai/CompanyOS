@@ -31,8 +31,8 @@
 import * as React from 'react';
 import { Keyboard, View } from 'react-native';
 
-import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
-import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
+import { HEADER_BUTTON_PT, HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
+import { GlassButtons, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { NATIVE_MENU_AVAILABLE, NativeMenuButton, type NativeMenuItem, type SFSymbol } from '@/components/kortix/native-menu-button';
 import { useSessionActionsContext, useSessionMenuSnapshot } from '@/components/session/use-session-actions';
 import { Button } from '@/components/ui/button';
@@ -47,23 +47,25 @@ interface ProjectHeaderActionsProps {
 }
 
 export function ProjectHeaderActions({ onOpenMore, children }: ProjectHeaderActionsProps) {
+  const glassy = useLiquidGlassAvailable();
   const nativeItems = useNativeSessionMenu(!!onOpenMore);
+  const buttonRadius = HEADER_BUTTON_PT / 2;
   return (
     <View className="shrink flex-row items-center">
       {children}
       {nativeItems ? (
         // One glass capsule around the 44pt menu glyph: a circle.
-        <View className={LIQUID_GLASS_AVAILABLE ? undefined : '-mr-2.5'}>
-          <GlassButtons shared>
+        <View className={glassy ? undefined : '-mr-2.5'}>
+          <GlassButtons shared radius={buttonRadius}>
             <NativeMenuButton systemImage="ellipsis" accessibilityLabel="Session actions" items={nativeItems} />
           </GlassButtons>
         </View>
       ) : onOpenMore ? (
-        <GlassButtons>
+        <GlassButtons radius={buttonRadius}>
           <Button
             variant="ghost"
             size={HEADER_BUTTON_SIZE}
-            className={LIQUID_GLASS_AVAILABLE ? 'rounded-full' : '-mr-2.5 rounded-full bg-background'}
+            className={glassy ? 'rounded-full' : '-mr-2.5 rounded-full bg-background'}
             onPress={() => {
               Keyboard.dismiss();
               onOpenMore();

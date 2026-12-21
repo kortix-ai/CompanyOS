@@ -3,12 +3,13 @@
  *
  * Mounted once in `ProjectScreen`; `useArtifactViewerStore` drives it.
  *
- * - iOS: renders inside `FullWindowOverlay` (wrapped in its own
- *   `GestureHandlerRootView` so pan gestures attach directly to the overlay
- *   window).
- * - Android: renders in the root `@rn-primitives/portal` host (edge-to-edge
- *   above the navigation stack while keeping `ArtifactActionsSheet`, dialogs
- *   and toasts above it) with a LIFO `BackHandler` subscription.
+ * - Both iOS and Android render in the root `@rn-primitives/portal` host
+ *   (inside the root `GestureHandlerRootView`, edge-to-edge above the
+ *   navigation stack while keeping `ArtifactActionsSheet`, dialogs, toasts,
+ *   and UIKit's `UIEditMenuInteraction` text-selection callout unobstructed —
+ *   never `FullWindowOverlay`, whose container sits in front of UIKit's edit
+ *   menu and breaks tap-and-hold text selection in `WKWebView`). Android also
+ *   registers a LIFO `BackHandler` subscription.
  * - Opening: 100% UI-thread Reanimated 4 FLIP reveal (`computeFlipFrame`) from
  *   the tapped card's exact window bounds (`sourceRect`) and continuous corner
  *   radius (`sourceRadius`) into full screen, with the cached card snapshot
@@ -38,7 +39,7 @@ import {
 import { Portal } from '@rn-primitives/portal';
 import { Image, type ImageRef } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -63,7 +64,8 @@ import {
 } from '@/components/artifacts/ArtifactActionsSheet';
 import { ArtifactWebView } from '@/components/artifacts/ArtifactWebView';
 import { useConfirmDialog } from '@/components/kortix/confirm-dialog';
-import { FullWindowOverlay } from '@/components/kortix/full-window-overlay';
+import { MarkdownText } from '@/components/markdown/markdown-text';
+import { FONT_FAMILY } from '@/lib/utils/fonts';
 import {
   HEADER_BUTTON_PT,
   HEADER_BUTTON_SIZE,
@@ -109,6 +111,9 @@ const DISMISS_DRAG_DISTANCE = 110;
 const DISMISS_DRAG_VELOCITY = 650;
 const WEBVIEW_FADE_MS = 200;
 const REDUCED_MOTION_FADE_MS = 180;
+const FLIP_OPEN_MS = 300;
+const FLIP_CLOSE_MS = 280;
+const DRAG_RESET_MS = 260;
 const CROSSFADE_EASING = Easing.bezier(0.23, 1, 0.32, 1);
 
 interface ActiveViewerSession {
@@ -223,9 +228,9 @@ export function ArtifactViewerSheet({
       return;
     }
     if (activeSourceRect) {
-      progress.value = withSpring(1, { duration: 360, dampingRatio: 0.92 });
+      progress.value = withSpring(1, { duration: FLIP_OPEN_MS, dampingRatio: 0.92 });
     } else {
-      progress.value = withSpring(1, { duration: 300, dampingRatio: 0.95 });
+      progress.value = withSpring(1, { duration: FLIP_OPEN_MS, dampingRatio: 0.95 });
     }
   }, [activeSourceRect, dragX, dragY, progress, reducedMotion, sessionKey]);
 
@@ -257,12 +262,12 @@ export function ArtifactViewerSheet({
         options?.velocityY && options.velocityY > 0
           ? -Math.min(6, options.velocityY / Math.max(300, windowSize.height * 0.6))
           : 0;
-      dragX.value = withSpring(0, { duration: 300, dampingRatio: 0.94 });
-      dragY.value = withSpring(0, { duration: 300, dampingRatio: 0.94 });
+      dragX.value = withSpring(0, { duration: FLIP_CLOSE_MS, dampingRatio: 0.94 });
+      dragY.value = withSpring(0, { duration: FLIP_CLOSE_MS, dampingRatio: 0.94 });
       progress.value = withSpring(
         0,
         {
-          duration: 320,
+          duration: FLIP_CLOSE_MS,
           dampingRatio: 0.92,
           ...(normalizedVelocity !== 0 ? { velocity: normalizedVelocity } : null),
         },
@@ -488,14 +493,14 @@ export function ArtifactViewerSheet({
             scheduleOnRN(haptics.tap);
             scheduleOnRN(animateClose, { velocityY: event.velocityY });
           } else {
-            dragX.value = withSpring(0, { duration: 260, dampingRatio: 0.92 });
-            dragY.value = withSpring(0, { duration: 260, dampingRatio: 0.92 });
+            dragX.value = withSpring(0, { duration: DRAG_RESET_MS, dampingRatio: 0.92 });
+            dragY.value = withSpring(0, { duration: DRAG_RESET_MS, dampingRatio: 0.92 });
           }
         })
         .onFinalize((_event, success) => {
           if (!success && !reducedMotion) {
-            dragX.value = withSpring(0, { duration: 260, dampingRatio: 0.92 });
-            dragY.value = withSpring(0, { duration: 260, dampingRatio: 0.92 });
+            dragX.value = withSpring(0, { duration: DRAG_RESET_MS, dampingRatio: 0.92 });
+            dragY.value = withSpring(0, { duration: DRAG_RESET_MS, dampingRatio: 0.92 });
           }
         }),
     [animateClose, dragX, dragY, reducedMotion]
@@ -520,6 +525,21 @@ export function ArtifactViewerSheet({
       return {
         opacity: progress.value,
         borderRadius: 0,
+        transform: [],
+      };
+    }
+    // Once settled at full screen with no active drag, omit transforms so
+    // WKWebView sits in an untransformed coordinate space for native iOS text
+    // selection handles, loupe, and edit-menu positioning.
+    if (
+      Math.abs(progress.value - 1) < 1e-4 &&
+      Math.abs(dragY.value) < 0.01 &&
+      Math.abs(dragX.value) < 0.01
+    ) {
+      return {
+        opacity: 1,
+        borderRadius: 0,
+        transform: [],
       };
     }
     const frame = computeFlipFrame(
@@ -737,19 +757,11 @@ export function ArtifactViewerSheet({
 
   return (
     <>
-      {Platform.OS === 'ios' ? (
-        <FullWindowOverlay>
-          <GestureHandlerRootView style={StyleSheet.absoluteFill} pointerEvents="box-none">
-            {overlayContent}
-          </GestureHandlerRootView>
-        </FullWindowOverlay>
-      ) : (
-        <Portal name="artifact-viewer">
-          <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-            {overlayContent}
-          </View>
-        </Portal>
-      )}
+      <Portal name="artifact-viewer">
+        <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+          {overlayContent}
+        </View>
+      </Portal>
       <ArtifactActionsSheet
         ref={actionsRef}
         projectId={session.target.projectId}
@@ -781,6 +793,8 @@ function ArtifactBody({
   onRetry: () => void;
 }) {
   const { t } = useTranslation();
+  const tone = useTone();
+  const palette = THEME[tone];
   const reducedMotion = useReducedMotion() ?? false;
   const [pageError, setPageError] = React.useState(false);
   const [underlayHidden, setUnderlayHidden] = React.useState(false);
@@ -900,12 +914,18 @@ function ArtifactBody({
       <View
         className="flex-1 items-center justify-center gap-3 px-8"
         style={{ paddingTop: topInset, paddingBottom: bottomInset }}>
-        <Text variant="large" className="text-center" numberOfLines={2}>
+        <MarkdownText
+          selectable
+          numberOfLines={2}
+          style={[styles.unsupportedTitle, { color: palette.foreground }]}>
           {fileLabel}
-        </Text>
-        <Text variant="muted" className="text-center" accessibilityLiveRegion="polite">
+        </MarkdownText>
+        <MarkdownText
+          selectable
+          accessibilityLiveRegion="polite"
+          style={[styles.unsupportedDetail, { color: palette.mutedForeground }]}>
           {t('artifacts.fileNoPreview')}
-        </Text>
+        </MarkdownText>
         <View className="mt-2 w-full max-w-[260px] gap-2">
           <Button
             size="lg"
@@ -1037,5 +1057,19 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 21,
     letterSpacing: -0.25,
+  },
+  unsupportedTitle: {
+    fontFamily: FONT_FAMILY.semibold,
+    fontWeight: '600',
+    fontSize: 18,
+    lineHeight: 24,
+    textAlign: 'center',
+  },
+  unsupportedDetail: {
+    fontFamily: FONT_FAMILY.regular,
+    fontWeight: '400',
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
   },
 });

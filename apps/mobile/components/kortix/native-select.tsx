@@ -154,11 +154,11 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
   const { THEME, toHexColor } = iosNative.theme;
   const useGlass = iosNative.liquidGlass?.useLiquidGlassAvailable ?? useNoLiquidGlass;
   const glassy = useGlass();
-  const ink = colorScheme === 'dark' ? 'white' : 'black';
-
   const scheme = colorScheme === 'dark' ? 'dark' : 'light';
   const theme = THEME[scheme];
+  const ink = toHexColor(theme.foreground);
   const muted = toHexColor(theme.mutedForeground);
+  const pillFill = toHexColor(theme.secondary);
   const chosen = options.find((option) => option.value === value)?.label ?? '';
 
   const label =
@@ -204,13 +204,10 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
       <HStack
         spacing={6}
         modifiers={[
-          ...(glassy
-            ? [
-                m.padding({ horizontal: 16 }),
-                m.frame({ height: VALUE_TRIGGER_HEIGHT }),
-                m.contentShape(m.shapes.capsule()),
-              ]
-            : []),
+          m.padding({ horizontal: 16 }),
+          m.frame({ height: VALUE_TRIGGER_HEIGHT }),
+          ...(!glassy ? [m.background(pillFill, m.shapes.capsule())] : []),
+          m.contentShape(m.shapes.capsule()),
           m.foregroundStyle(ink),
           m.accessibilityLabel(accessibilityLabel),
         ]}>
@@ -224,27 +221,28 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
 
   // Never use `m.buttonStyle('glass')` inside `<Host matchContents>`: SwiftUI's
   // glass button draws a ~17pt shadow that the Host clips into a square halo.
-  // On iOS 26, wrap the plain menu label in UIKit `LiquidGlass` instead.
+  // On iOS 26, wrap the plain menu label in UIKit `LiquidGlass` instead; off
+  // glass, keep the same 44pt capsule filled with the `secondary` token.
   const menu = (
     <Menu
       label={label}
       modifiers={
         ios.kind === 'label'
-          ? glassy
-            ? [m.buttonStyle('plain'), m.menuIndicator('hidden')]
-            : [m.buttonStyle('bordered'), m.controlSize('large')]
-          : ios.kind === 'value'
-            ? // A choice list keeps its order when the menu opens upward (a row low on the page).
-              [m.menuOrder('fixed')]
-            : ios.kind === 'field'
-              ? [
-                  m.menuStyle('button'),
-                  m.buttonStyle('plain'),
-                  m.menuIndicator('hidden'),
-                  m.menuOrder('fixed'),
-                  m.accessibilityLabel(`${accessibilityLabel}, ${ios.text}`),
-                ]
-              : undefined
+          ? [m.buttonStyle('plain'), m.menuIndicator('hidden')]
+          : ios.kind === 'icon'
+            ? [m.buttonStyle('plain')]
+            : ios.kind === 'value'
+              ? // A choice list keeps its order when the menu opens upward (a row low on the page).
+                [m.menuOrder('fixed')]
+              : ios.kind === 'field'
+                ? [
+                    m.menuStyle('button'),
+                    m.buttonStyle('plain'),
+                    m.menuIndicator('hidden'),
+                    m.menuOrder('fixed'),
+                    m.accessibilityLabel(`${accessibilityLabel}, ${ios.text}`),
+                  ]
+                : undefined
       }>
       {/* An inline Picker: iOS draws the checkmark on the chosen row and
           VoiceOver reads it as selected. */}

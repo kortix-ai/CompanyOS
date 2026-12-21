@@ -33,7 +33,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { useColorScheme } from 'nativewind';
 
 import { GlassButtonContext, type GlassButtonContent } from '@/components/kortix/glass-button-context';
-import { hasLiquidGlassRuntime, supportsLiquidGlass, translucentGlassTint } from '@/lib/ui/liquid-glass';
+import { hasLiquidGlassRuntime, resolveGlassTint, supportsLiquidGlass } from '@/lib/ui/liquid-glass';
 
 type GlassEffectModule = typeof import('expo-glass-effect');
 
@@ -132,7 +132,7 @@ export function LiquidGlass({
   style,
 }: {
   children: React.ReactNode;
-  /** Tints the glass (a prominent glass button: the primary colour). Always clamped translucent so refraction survives. */
+  /** Tints the glass (e.g. a prominent primary glass button). Passed straight to UIKit's `UIGlassEffect.tintColor` without double-diluting alpha. */
   tintColor?: string;
   /** Fixed corner radius. Omit for a capsule. */
   radius?: number;
@@ -149,7 +149,7 @@ export function LiquidGlass({
     const next = e.nativeEvent.layout.height / 2;
     setCapsuleRadius((prev) => (prev === next ? prev : next));
   }, []);
-  const resolvedTint = React.useMemo(() => translucentGlassTint(tintColor), [tintColor]);
+  const resolvedTint = React.useMemo(() => resolveGlassTint(tintColor), [tintColor]);
 
   if (!available || !glassModule) return <>{children}</>;
   const { GlassView } = glassModule;
@@ -197,93 +197,71 @@ const ROW: ViewStyle = { flexDirection: 'row', alignItems: 'center' };
 
 const FILL_CENTER: StyleProp<ViewStyle> = [StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }];
 
-/**
- * Fixed height, capsule radius, and padding metrics matching `buttonVariants`
- * in `components/ui/button.tsx` so glass capsules skip `onLayout` flashes and
- * non-icon pills render children inside `GlassView` edge-to-edge.
- */
-const BUTTON_SIZE_METRICS: Record<
-  string,
-  { height: number; radius: number; padX: number; padY: number; gap: number }
-> = {
-  default: { height: 40, radius: 20, padX: 16, padY: 8, gap: 8 },
-  sm: { height: 36, radius: 18, padX: 12, padY: 0, gap: 6 },
-  lg: { height: 44, radius: 22, padX: 24, padY: 0, gap: 8 },
-  xl: { height: 48, radius: 24, padX: 24, padY: 0, gap: 8 },
-  icon: { height: 40, radius: 20, padX: 0, padY: 0, gap: 0 },
-  'icon-lg': { height: 44, radius: 22, padX: 0, padY: 0, gap: 0 },
-  'icon-xl': { height: 56, radius: 28, padX: 0, padY: 0, gap: 0 },
-  'icon-md': { height: 36, radius: 18, padX: 0, padY: 0, gap: 0 },
-  'icon-sm': { height: 28, radius: 14, padX: 0, padY: 0, gap: 0 },
+const PILL_CONTENT: ViewStyle = {
+  flexDirection: 'row',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 8,
+  flexShrink: 1,
+  minWidth: 0,
+};
+
+const PILL_CONTENT_SM: ViewStyle = {
+  flexDirection: 'row',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 6,
+  flexShrink: 1,
+  minWidth: 0,
 };
 
 /**
- * Each button draws its own glass, inside its `Pressable`.
- * - An icon button has a fixed box: the glass fills it and holds the icon,
- *   so the icon moves with the glass.
- * - Any other size (`default`, `sm`, `lg`, `xl`) renders its children INSIDE
- *   `LiquidGlass` (offsetting the outer `Pressable`'s padding via negative
- *   margins and applying the same padding inside the glass), so icon + label
- *   bounce and scale synchronously with `UIGlassEffect.isInteractive`.
+ * Each button draws its own glass inside its `Pressable`:
+ * - Icon buttons fill the fixed box and place their glyph inside `GlassView`.
+ * - Pill buttons (`default`, `sm`, `lg`, `xl`) anchor `LiquidGlass` to the
+ *   outer `Pressable` bounds with `StyleSheet.absoluteFill` (no negative
+ *   margins or hardcoded heights, so shrinking pills and `sm:` viewports match
+ *   exact button bounds) and layer children in a `pointerEvents="none"` row
+ *   above the glass so every tap reaches `UIGlassEffect.isInteractive`.
+ * `Button` itself strips opaque fill and shadow whenever `GlassButtonContext`
+ * is active, for every variant (including omitted `variant`) and `shared` bars.
  */
 const glassContent =
   (tintColor?: string, explicitRadius?: number, styleType?: LiquidGlassStyleType): GlassButtonContent =>
   (children, size) => {
-    const metrics = BUTTON_SIZE_METRICS[size ?? 'default'] ?? BUTTON_SIZE_METRICS.default;
-    const radius = explicitRadius ?? metrics.radius;
     if (size?.startsWith('icon')) {
       return (
-        <LiquidGlass tintColor={tintColor} radius={radius} styleType={styleType} style={FILL_CENTER}>
+        <LiquidGlass tintColor={tintColor} radius={explicitRadius} styleType={styleType} style={FILL_CENTER}>
           {children}
         </LiquidGlass>
       );
     }
     return (
-      <LiquidGlass
-        tintColor={tintColor}
-        radius={radius}
-        styleType={styleType}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexGrow: 1,
-          flexShrink: 1,
-          gap: metrics.gap,
-          height: metrics.height,
-          paddingHorizontal: metrics.padX,
-          marginHorizontal: -metrics.padX,
-          ...(metrics.padY ? { paddingVertical: metrics.padY, marginVertical: -metrics.padY } : null),
-        }}>
-        {children}
-      </LiquidGlass>
+      <>
+        <LiquidGlass
+          tintColor={tintColor}
+          radius={explicitRadius}
+          styleType={styleType}
+          style={StyleSheet.absoluteFill}>
+          {null}
+        </LiquidGlass>
+        <View pointerEvents="none" style={size === 'sm' ? PILL_CONTENT_SM : PILL_CONTENT}>
+          {children}
+        </View>
+      </>
     );
   };
 const ownGlass = glassContent();
 /** The group's shared capsule already draws the glass. */
 const sharedGlass: GlassButtonContent = (children) => children;
 
-/** Strips `shadow-sm` from non-ghost `Button` children when mounted on Liquid Glass. */
-function stripGlassButtonShadow(children: React.ReactNode): React.ReactNode {
-  return React.Children.map(children, (child) => {
-    if (!React.isValidElement<{ className?: string; variant?: string }>(child)) return child;
-    if (typeof child.type === 'string') return child;
-    if (!('variant' in child.props) || child.props.variant === 'ghost') return child;
-    const existing = child.props.className ?? '';
-    if (existing.includes('shadow-none')) return child;
-    return React.cloneElement(child, {
-      className: existing ? `${existing} shadow-none` : 'shadow-none',
-    });
-  });
-}
-
 /**
  * Puts every `Button` inside on iOS 26 Liquid Glass. The `Pressable` stays the
  * outer view, so its `hitSlop` keeps working: UIKit only hit-tests a child
  * inside its parent's bounds, so a glass view around the button would cut
- * the touch area to the glass. The glass sits inside the `Pressable` around
- * the content, so a press on the button is a press on the glass. The
- * ghost variant's pressed fill goes: the glass draws the press.
+ * the touch area to the glass. The glass sits inside the `Pressable`, so a
+ * press on the button is a press on the glass. `Button` automatically strips
+ * its opaque fill, pressed fill, and shadow when mounted inside this context.
  *
  * `shared`: one glass capsule around the whole group (a button group); the
  * buttons inside draw no glass of their own.
@@ -316,9 +294,8 @@ export function GlassButtons({
   // row's trailing slot) its buttons would stack (the Android workspace
   // switcher's gear and plus).
   if (!available) return shared ? <View style={ROW}>{children}</View> : <>{children}</>;
-  const cleanedChildren = shared ? children : stripGlassButtonShadow(children);
   const provided = (
-    <GlassButtonContext.Provider value={shared ? sharedGlass : content}>{cleanedChildren}</GlassButtonContext.Provider>
+    <GlassButtonContext.Provider value={shared ? sharedGlass : content}>{children}</GlassButtonContext.Provider>
   );
   return shared ? (
     <LiquidGlass radius={radius} styleType={styleType} style={ROW}>

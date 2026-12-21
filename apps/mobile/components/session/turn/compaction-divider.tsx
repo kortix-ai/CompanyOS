@@ -30,10 +30,11 @@ import { useColorScheme } from 'nativewind';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { TextShimmer } from '@/components/kortix/text-shimmer';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Separator } from '@/components/ui/separator';
 import { Text } from '@/components/ui/text';
 import { usePressScale } from '@/components/session/use-press-scale';
-import { TURN_SPACE, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
+import { FONT_MEDIUM, TURN_SPACE, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
 import { TextPartBlock } from '@/components/session/turn/text-part';
 import { CaretDownIcon, StackIcon } from '@/lib/icons';
 import {
@@ -229,18 +230,25 @@ function CompactionFailedRowImpl({ error, isAbort }: CompactionFailedRowProps) {
       style={{ flexDirection: 'row', alignItems: 'center', gap: webSpace(0.5), overflow: 'hidden' }}
     >
       <StackIcon size={TURN_SPACE.icon} color={palette.mutedForeground} />
-      <Text
-        variant="small"
+      <MarkdownText
+        selectable
         numberOfLines={1}
-        style={{ flexShrink: 1, paddingHorizontal: webSpace(1), color: palette.mutedForeground }}
+        style={{
+          flexShrink: 1,
+          paddingHorizontal: webSpace(1),
+          fontFamily: FONT_MEDIUM,
+          fontSize: 14,
+          lineHeight: 18,
+          color: palette.mutedForeground,
+        }}
       >
         {label}
         {detail ? (
-          <Text variant="muted" style={{ fontSize: 14, color: palette.muted70 }}>
+          <MarkdownText style={{ fontFamily: 'Roobert-Regular', fontSize: 14, color: palette.muted70 }}>
             {` · ${detail}`}
-          </Text>
+          </MarkdownText>
         ) : null}
-      </Text>
+      </MarkdownText>
       <Separator style={RULE_STYLE} />
     </View>
   );

@@ -14,10 +14,11 @@
  */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Platform, Pressable, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { Keyboard, Pressable, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useColorScheme } from 'nativewind';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -505,17 +506,29 @@ function UserMessageImpl({
   // A prompt a person did not type here (Slack / Teams / Telegram, a reminder,
   // a trigger): the source pill over the files a channel sender sent and the
   // same bubble a typed message uses, web's `ChannelMessage` /
-  // `PlatformPromptMessage`. Long press keeps Copy.
+  // `PlatformPromptMessage`. Long press keeps Copy and Select text.
   const platformMessage = (pill: React.ReactNode, body: React.ReactNode, fullText?: string, files?: MessageAttachment[]) => (
     <Reanimated.View className="px-4" style={dimStyle}>
       <View className="items-end self-end" style={{ maxWidth: '80%', gap: webSpace(1.5) }}>
         {pill}
         {files?.length ? <MessageAttachments attachments={files} onOpenPath={onFileMention} /> : null}
         {body ? (
-          <MessageMenu {...menuProps}>
+          <MessageMenu
+            {...menuProps}
+            selecting={selecting}
+            onSelectText={fullText ? () => setSelecting(true) : undefined}
+          >
             <View className="items-end">
-              <UserMessageBubble isDark={isDark} onLongPress={longPress} fullText={fullText}>
-                {body}
+              <UserMessageBubble
+                isDark={isDark}
+                onLongPress={selecting ? undefined : longPress}
+                fullText={selecting ? undefined : fullText}
+              >
+                {selecting && fullText ? (
+                  <SelectableMessageText text={fullText} isDark={isDark} />
+                ) : (
+                  body
+                )}
               </UserMessageBubble>
             </View>
           </MessageMenu>
@@ -743,10 +756,8 @@ function MessageMenu({
 
 /**
  * Select text: the message, selectable in its own bubble, in the bubble's type.
- * Android: a selectable `Text` is a TextView with range selection. iOS: a
- * selectable `Text` offers only "Copy" of the whole text, so a read-only raw
- * `TextInput` (not `Input`: it is not a field, and `Input` draws one) gives
- * range selection.
+ * Uses `MarkdownText` (`RNUITextView` on iOS, selectable `Text` on Android) for
+ * native range selection without a `TextInput` responder clash.
  */
 function SelectableMessageText({
   text,
@@ -755,21 +766,13 @@ function SelectableMessageText({
   text: string;
   isDark: boolean;
 }) {
-  if (Platform.OS === 'ios') {
-    return (
-      <TextInput
-        value={text}
-        editable={false}
-        multiline
-        scrollEnabled={false}
-        style={[BUBBLE_TEXT_STYLE, { color: paletteFor(isDark).foreground, padding: 0 }]}
-      />
-    );
-  }
   return (
-    <Text selectable style={BUBBLE_TEXT_STYLE}>
+    <MarkdownText
+      selectable
+      style={[BUBBLE_TEXT_STYLE, { color: paletteFor(isDark).foreground }]}
+    >
       {text}
-    </Text>
+    </MarkdownText>
   );
 }
 
@@ -929,9 +932,18 @@ export function UserMessageBubble({
                   marginBottom: quoteMarginBottom(i, quotes.length, Boolean(children)),
                 }}
               >
-                <Text variant="muted" numberOfLines={2} style={{ lineHeight: webSpace(5) }}>
+                <MarkdownText
+                  selectable
+                  numberOfLines={2}
+                  style={{
+                    fontFamily: 'Roobert-Regular',
+                    fontSize: 14,
+                    lineHeight: webSpace(5),
+                    color: palette.mutedForeground,
+                  }}
+                >
                   {quote}
-                </Text>
+                </MarkdownText>
               </View>
             ))
           : null}
@@ -975,8 +987,7 @@ export function UserMessageBubble({
  * Copy at the far right (`CopyContentButton`), the text below in a scroll view.
  * Opens at full screen; swipe down to close.
  * The text is selectable: press and hold to select, then the system menu
- * copies the selection (`SelectableMessageText`, a read-only `TextInput` on
- * iOS, where `Text selectable` cannot select part of a text).
+ * copies the selection (`SelectableMessageText` renders `MarkdownText`).
  */
 function FullMessageSheet({
   sheetRef,
@@ -996,6 +1007,7 @@ function FullMessageSheet({
       snapPoints={FULL_SCREEN}
       enableDynamicSizing={false}
       enablePanDownToClose
+      enableContentPanningGesture={false}
     >
       <SheetScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) + 16 }}

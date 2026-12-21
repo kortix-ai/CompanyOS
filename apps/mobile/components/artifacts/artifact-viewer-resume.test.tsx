@@ -36,6 +36,7 @@ const panChain = () => {
 
 mock.module('react-native', () => ({
   View: host('view'),
+  Text: host('text'),
   Platform: { OS: 'ios' },
   BackHandler: { addEventListener: () => ({ remove: none }) },
   Share: { share: async () => {} },
@@ -45,7 +46,9 @@ mock.module('react-native', () => ({
   },
   useWindowDimensions: () => ({ width: 393, height: 852 }),
 }));
-mock.module('@rn-primitives/portal', () => ({ Portal: Pass }));
+mock.module('@rn-primitives/portal', () => ({
+  Portal: (props: Props) => React.createElement('portal', props, props.children),
+}));
 mock.module('expo-image', () => ({ Image: host('image') }));
 mock.module('expo-linear-gradient', () => ({ LinearGradient: host('gradient') }));
 mock.module('react-native-gesture-handler', () => ({
@@ -107,7 +110,9 @@ mock.module('@/components/artifacts/ArtifactWebView', () => ({
 mock.module('@/components/kortix/confirm-dialog', () => ({
   useConfirmDialog: () => ({ confirm: none, dialog: null }),
 }));
-mock.module('@/components/kortix/full-window-overlay', () => ({ FullWindowOverlay: Pass }));
+mock.module('@/lib/utils/fonts', () => ({
+  FONT_FAMILY: { regular: 'Roobert-Regular', medium: 'Roobert-Medium', semibold: 'Roobert-SemiBold' },
+}));
 mock.module('@/components/kortix/header-button', () => ({
   HEADER_BUTTON_PT: 44,
   HEADER_BUTTON_SIZE: 'icon-lg',
@@ -260,4 +265,27 @@ test('a forbidden Reload result hides the previously loaded content', async () =
   });
   expect(tree?.root.findAllByProps({ 'data-artifact-page': true })).toHaveLength(0);
   expect(JSON.stringify(tree?.toJSON())).toContain('artifacts.notFoundTitle');
+});
+
+test('renders via root Portal on iOS (never FullWindowOverlay) with empty transform when settled', async () => {
+  store.setState({ userId: 'user-a' });
+  store.getState().setProjectId('project-a');
+  store.getState().open({ projectId: 'project-a', artifactId: 'artifact-a' });
+  await act(async () => {
+    tree = create(screen());
+  });
+  const portals = tree?.root.findAll(
+    (node) => String(node.type) === 'portal' && node.props.name === 'artifact-viewer'
+  );
+  expect(portals).toHaveLength(1);
+  // Once settled (progress === 1, drag === 0), the viewer surface omits transforms so WKWebView stays untransformed.
+  const animatedViews = tree?.root.findAll((node) => String(node.type) === 'animated-view') ?? [];
+  const surface = animatedViews.find((node) => {
+    const styles = Array.isArray(node.props.style) ? node.props.style : [node.props.style];
+    return styles.some((s: Record<string, unknown> | null) => s && Array.isArray(s.transform));
+  });
+  expect(surface).toBeTruthy();
+  const styles = Array.isArray(surface?.props.style) ? surface.props.style : [surface?.props.style];
+  const animated = styles.find((s: Record<string, unknown> | null) => s && Array.isArray(s.transform));
+  expect(animated?.transform).toEqual([]);
 });

@@ -95,6 +95,7 @@ export function PlatformButton({
       disabled: disabledModifier,
       fixedSize,
       font,
+      foregroundStyle,
       frame,
       lineLimit,
       padding,
@@ -121,12 +122,15 @@ export function PlatformButton({
     // clipped to a circle / capsule, keeps native press behaviour with no
     // shadow to clip. The fill must be hex: the modifier silently drops hsl
     // and UIKit semantic names (`secondarySystemFill` rendered no fill at all).
-    const fill = toHexColor(THEME[colorScheme === 'dark' ? 'dark' : 'light'].secondary);
+    const scheme = colorScheme === 'dark' ? 'dark' : 'light';
+    const fill = toHexColor(THEME[scheme].secondary);
+    const ink = toHexColor(THEME[scheme].foreground);
     return (
-      <Host matchContents colorScheme={colorScheme === 'dark' ? 'dark' : 'light'}>
+      <Host matchContents colorScheme={scheme}>
         <NativeButton
           modifiers={[
             buttonStyle('plain'),
+            foregroundStyle(ink),
             label
               ? padding({ horizontal: 14 })
               : frame({ width: ICON_BUTTON_SIZE, height: ICON_BUTTON_SIZE }),

@@ -52,7 +52,7 @@ import {
 } from '@shopify/react-native-skia';
 import { useIsFocused } from 'expo-router';
 import Animated, {
-  runOnJS,
+  Easing,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
@@ -60,6 +60,7 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { KortixLogo } from '@/components/kortix/KortixLogo';
 import { TiltSensorDriver } from '@/hooks/useTiltMotion';
@@ -103,6 +104,27 @@ const SKSL: Record<LogoStyleId, string> = {
   dither: DITHERING_SKSL,
 };
 
+type SkiaImage = NonNullable<ReturnType<typeof useImage>>;
+type SkiaEffect = NonNullable<ReturnType<typeof Skia.RuntimeEffect.Make>>;
+
+/**
+ * Module-scope cache of compiled `Skia.RuntimeEffect` instances keyed by
+ * `LogoStyleId`. SkSL runtime effects are immutable; keeping the compiled
+ * shaders warm avoids recompiling + disposing the fragment shader on every
+ * navigation and eliminates the flat-logo flash on re-entry.
+ */
+const EFFECT_CACHE = new Map<LogoStyleId, SkiaEffect | null>();
+
+function getCompiledEffect(style: LogoStyleId): SkiaEffect | null {
+  if (EFFECT_CACHE.has(style)) return EFFECT_CACHE.get(style) ?? null;
+  const made = Skia.RuntimeEffect.Make(SKSL[style]);
+  if (!made && __DEV__) console.warn(`MetalKortixLogo: the ${style} shader did not compile`);
+  EFFECT_CACHE.set(style, made ?? null);
+  return made ?? null;
+}
+
+const CROSSFADE_EASING = Easing.bezier(0.23, 1, 0.32, 1);
+
 interface MetalKortixLogoProps {
   /** Side of the layout box, in points. Same meaning as `KortixLogo.size`. */
   size: number;
@@ -122,6 +144,7 @@ const LOGO_STYLE_CROSSFADE_MS = 260;
 
 export function MetalKortixLogo(props: MetalKortixLogoProps) {
   const { size, tone, style, palette, front } = props;
+  const reduceMotion = useReducedMotion();
   const [previous, setPrevious] = React.useState<{ style: LogoStyleId; props: MetalKortixLogoProps } | null>(null);
   const fade = useSharedValue(1);
   // Plain refs, not state: they only feed the plain-JS comparison below, and
@@ -132,15 +155,20 @@ export function MetalKortixLogo(props: MetalKortixLogoProps) {
   React.useEffect(() => {
     const currentProps: MetalKortixLogoProps = { size, tone, style, palette, front };
     if (style !== lastStyleRef.current) {
-      setPrevious({ style: lastStyleRef.current, props: lastPropsRef.current });
-      fade.value = 0;
-      fade.value = withTiming(1, { duration: LOGO_STYLE_CROSSFADE_MS }, (finished) => {
-        if (finished) runOnJS(setPrevious)(null);
-      });
+      if (reduceMotion) {
+        setPrevious(null);
+        fade.value = 1;
+      } else {
+        setPrevious({ style: lastStyleRef.current, props: lastPropsRef.current });
+        fade.value = 0;
+        fade.value = withTiming(1, { duration: LOGO_STYLE_CROSSFADE_MS, easing: CROSSFADE_EASING }, (finished) => {
+          if (finished) scheduleOnRN(setPrevious, null);
+        });
+      }
     }
     lastStyleRef.current = style;
     lastPropsRef.current = currentProps;
-  }, [size, tone, style, palette, front, fade]);
+  }, [size, tone, style, palette, front, fade, reduceMotion]);
 
   const topStyle = useAnimatedStyle(() => ({ opacity: fade.value }));
   const bottomStyle = useAnimatedStyle(() => ({ opacity: 1 - fade.value }));
@@ -159,22 +187,10 @@ export function MetalKortixLogo(props: MetalKortixLogoProps) {
   );
 }
 
-/** The single shader for one style, with the flat fallback while its texture and shader load. */
+/** The single shader for one style, with the flat fallback while its texture loads. */
 function SingleStyleLogo({ size, tone, style, palette, front }: MetalKortixLogoProps) {
   const image = useImage(style === 'heatmap' ? HEATMAP_TEXTURE : SYMBOL_TEXTURE);
-  // Compile in an effect and match against `style` before passing to `<Shader>`
-  // so old `SkRuntimeEffect` objects are always disposed on style change and
-  // unmount without risking a UI-thread use-after-dispose.
-  const [compiled, setCompiled] = React.useState<{ style: LogoStyleId; effect: SkiaEffect | null } | null>(null);
-  React.useEffect(() => {
-    const made = Skia.RuntimeEffect.Make(SKSL[style]);
-    if (!made && __DEV__) console.warn(`MetalKortixLogo: the ${style} shader did not compile`);
-    setCompiled({ style, effect: made });
-    return () => {
-      made?.dispose();
-    };
-  }, [style]);
-  const effect = compiled?.style === style ? compiled.effect : null;
+  const effect = React.useMemo(() => getCompiledEffect(style), [style]);
 
   if (!image || !effect) return <KortixLogo size={size} color={tone} />;
 
@@ -182,9 +198,6 @@ function SingleStyleLogo({ size, tone, style, palette, front }: MetalKortixLogoP
     <ShaderLogo size={size} tone={tone} style={style} palette={palette} front={front} image={image} effect={effect} />
   );
 }
-
-type SkiaImage = NonNullable<ReturnType<typeof useImage>>;
-type SkiaEffect = NonNullable<ReturnType<typeof Skia.RuntimeEffect.Make>>;
 
 /** The texture and shader are ready: mount the IMU driver only while running and draw the chosen style. */
 function ShaderLogo({

@@ -23,11 +23,12 @@ import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
 
 type SwiftUIModule = typeof import('@expo/ui/swift-ui');
 type SwiftUIModifiers = typeof import('@expo/ui/swift-ui/modifiers');
+type ThemeModule = typeof import('@/lib/utils/theme');
 /** An SF Symbol name `@expo/ui` accepts. */
 export type SFSymbol = NonNullable<React.ComponentProps<SwiftUIModule['Image']>['systemName']>;
 
 /** `@expo/ui` only where the binary has it: required, not imported, so Android and bun tests never load it. */
-const swiftUI: { ui: SwiftUIModule; modifiers: SwiftUIModifiers } | null = (() => {
+const swiftUI: { ui: SwiftUIModule; modifiers: SwiftUIModifiers; theme: ThemeModule } | null = (() => {
   if (Platform?.OS !== 'ios') return null;
   try {
     const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
@@ -35,6 +36,8 @@ const swiftUI: { ui: SwiftUIModule; modifiers: SwiftUIModifiers } | null = (() =
     return {
       ui: require('@expo/ui/swift-ui') as SwiftUIModule,
       modifiers: require('@expo/ui/swift-ui/modifiers') as SwiftUIModifiers,
+      // Lazy-loaded alongside ExpoUI so bun tests never pull expo-router via `lib/utils/theme`.
+      theme: require('@/lib/utils/theme') as ThemeModule,
     };
   } catch {
     return null;
@@ -124,12 +127,15 @@ export function NativeMenuButton({
     shapes,
     disabled,
     accessibilityLabel: a11yLabel,
+    buttonStyle,
     foregroundStyle,
     background,
     menuOrder,
     opacity,
   } = swiftUI.modifiers;
-  const ink = colorScheme === 'dark' ? 'white' : 'black';
+  const { THEME, toHexColor } = swiftUI.theme;
+  const scheme = colorScheme === 'dark' ? 'dark' : 'light';
+  const ink = toHexColor(THEME[scheme].foreground);
   const hitSize = Math.max(size, MIN_HIT_TARGET_PT);
   const hitOverflow = (hitSize - size) / 2;
 
@@ -175,6 +181,7 @@ export function NativeMenuButton({
   };
 
   const menuModifiers = [
+    buttonStyle('plain'),
     ...(menuOrderProp ? [menuOrder(menuOrderProp)] : []),
     ...(isDisabled ? [disabled(true)] : []),
   ];
@@ -200,9 +207,9 @@ export function NativeMenuButton({
           ? { width: hitSize, height: hitSize, margin: -hitOverflow }
           : { width: hitSize, height: hitSize }
       }>
-      <Host style={{ width: hitSize, height: hitSize }} colorScheme={colorScheme === 'dark' ? 'dark' : 'light'}>
+      <Host style={{ width: hitSize, height: hitSize }} colorScheme={scheme}>
         <Menu
-          modifiers={menuModifiers.length > 0 ? menuModifiers : undefined}
+          modifiers={menuModifiers}
           label={<Image systemName={systemImage} size={iconSize} modifiers={labelModifiers} />}>
           {sections
             ? sections

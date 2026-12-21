@@ -50,6 +50,18 @@ import { MermaidRendererPortal } from './MermaidRendererHost';
 const CARD_MIN_HEIGHT = 200;
 const ORIGIN_WHITELIST = ['*'];
 const FOREIGN_OBJECT_TAG = /<foreignObject\b/i;
+/**
+ * `react-native-svg`'s Android `MarkerView.renderMarker` calls
+ * `Double.parseDouble(mOrient)` for any value other than `"auto"`, crashing
+ * with `NumberFormatException: For input string: "auto-start-reverse"` on
+ * Mermaid 11 bidirectional arrowheads. Normalize SVG 2 `auto-start-reverse` to
+ * `"auto"` before passing XML to `SvgXml`.
+ */
+const MARKER_AUTO_START_REVERSE = /\borient=(["'])auto-start-reverse\1/gi;
+
+export function sanitizeMermaidInlineSvg(svg: string): string {
+  return svg.replace(MARKER_AUTO_START_REVERSE, 'orient=$1auto$1');
+}
 
 /**
  * Pure SVG diagrams (no HTML `<foreignObject>` labels) with valid viewBox
@@ -178,7 +190,7 @@ function MermaidDiagramCard({
         <View onLayout={onLayout} pointerEvents="none" style={{ height }}>
           {width > 0 && height > 0 ? (
             useInlineSvg ? (
-              <SvgXml xml={diagram.svg} width="100%" height={height} onError={onSvgError} />
+              <SvgXml xml={sanitizeMermaidInlineSvg(diagram.svg)} width="100%" height={height} onError={onSvgError} />
             ) : (
               <WebView
                 source={{ html: displayHtml(diagram.svg) }}

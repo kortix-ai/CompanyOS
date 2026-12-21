@@ -54,7 +54,7 @@ export function SessionParticipantStack({ participants, onPress }: SessionPartic
             key="more"
             className={
               glassy
-                ? 'items-center justify-center bg-foreground/[0.08] dark:bg-foreground/12'
+                ? 'items-center justify-center bg-foreground/[0.08] dark:bg-foreground/[0.12]'
                 : 'items-center justify-center bg-muted'
             }
             // Grows with the count (+97), never narrower than a face.

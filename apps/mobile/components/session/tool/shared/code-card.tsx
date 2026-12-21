@@ -20,7 +20,7 @@ import { memo, type ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import { SelectableMarkdownText } from '@/components/kortix/selectable-markdown';
-import { CodeText } from '@/components/markdown/markdown-text';
+import { CodeText, MarkdownText } from '@/components/markdown/markdown-text';
 import { Badge } from '@/components/ui/badge';
 import { Text } from '@/components/ui/text';
 import { useCodeTokens } from '@/lib/highlight/use-code-tokens';
@@ -124,9 +124,9 @@ function FrontmatterScalar({ value }: { value: string }) {
   const palette = useTurnPalette();
   const v = value.replace(/^['"](.*)['"]$/, '$1');
   return (
-    <Text variant="muted" style={[TURN_TYPE.xs, { color: palette.foreground90 }]}>
+    <MarkdownText selectable style={[TURN_TYPE.xs, { fontFamily: 'Roobert-Regular', color: palette.foreground90 }]}>
       {v || '—'}
-    </Text>
+    </MarkdownText>
   );
 }
 
@@ -153,9 +153,9 @@ export function MarkdownFrontmatterCard({ data }: { data: Record<string, Frontma
     >
       {entries.map(([key, value]) => (
         <View key={key} style={{ flexDirection: 'row', gap: webSpace(3), alignItems: 'flex-start' }}>
-          <Text variant="muted" style={[TURN_TYPE.xs, { width: webSpace(24), color: palette.muted70, fontFamily: monoFont }]}>
+          <MarkdownText selectable style={[TURN_TYPE.xs, { width: webSpace(24), color: palette.muted70, fontFamily: monoFont }]}>
             {key}
-          </Text>
+          </MarkdownText>
           <View style={{ flex: 1, minWidth: 0 }}>
             {typeof value === 'string' ? (
               <FrontmatterScalar value={value} />
@@ -167,9 +167,9 @@ export function MarkdownFrontmatterCard({ data }: { data: Record<string, Frontma
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: webSpace(1) }}>
                 {Object.entries(value).map(([k, v]) => (
                   <Badge key={k} variant="secondary">
-                    <Text>
-                      {k}: {v.replace(/^['"](.*)['"]$/, '$1') || '—'}
-                    </Text>
+                    <MarkdownText selectable style={{ fontSize: 12, lineHeight: 16, fontFamily: 'Roobert-Medium', color: palette.foreground }}>
+                      {`${k}: ${v.replace(/^['"](.*)['"]$/, '$1') || '—'}`}
+                    </MarkdownText>
                   </Badge>
                 ))}
               </View>

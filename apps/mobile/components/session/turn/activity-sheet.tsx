@@ -30,12 +30,12 @@ import { BackHandler, Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
-import { Text } from '@/components/ui/text';
 import { KortixBottomSheetModal, useContentSheetBottomInset } from '@/components/kortix/sheet';
 import { POP_IN, PUSH_IN, SheetBackButton } from '@/components/kortix/sheet-push';
 import { LoopMotionContext, TextShimmer } from '@/components/kortix/text-shimmer';
 import { CodeBlockFullHeightContext } from '@/components/markdown/code-block';
 import { MarkdownActionsProvider, type MarkdownActions } from '@/components/markdown/inline-code';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { usePendingPermissions } from '@/lib/session/session-store';
 import { activitySheetEntries, burstHasPendingPermission, type ActivitySheetEntry } from '@/lib/session/activity-sheet';
 import { useActivitySheetStore } from '@/lib/session/activity-sheet-store';
@@ -73,6 +73,8 @@ const SHEET = {
 
 /** The dot sits centred on the step's first line. */
 const DOT_TOP = (TURN_TYPE.sheetStep.lineHeight - SHEET.dot) / 2;
+/** Loaded Roobert Regular face for selectable native text nodes. */
+const SHEET_TEXT_FONT = { fontFamily: 'Roobert-Regular' } as const;
 
 // ─── Timeline ────────────────────────────────────────────────────────────────
 
@@ -93,7 +95,7 @@ function EntryDot({ entry }: { entry: ActivitySheetEntry }) {
   );
 }
 
-function EntryTitle({ entry }: { entry: ActivitySheetEntry }) {
+function EntryTitle({ entry, onPress }: { entry: ActivitySheetEntry; onPress?: () => void }) {
   const palette = useTurnPalette();
   // A tool step is one label, two lines at most; interim text reads in full.
   const lines = entry.kind === 'tool' ? 2 : undefined;
@@ -105,9 +107,15 @@ function EntryTitle({ entry }: { entry: ActivitySheetEntry }) {
     );
   }
   return (
-    <Text numberOfLines={lines} style={[TURN_TYPE.sheetStep, { color: palette.foreground }]}>
+    <MarkdownText
+      selectable
+      numberOfLines={lines}
+      onPress={onPress}
+      suppressHighlighting
+      style={[SHEET_TEXT_FONT, TURN_TYPE.sheetStep, { color: palette.foreground }]}
+    >
       {entry.title}
-    </Text>
+    </MarkdownText>
   );
 }
 
@@ -121,6 +129,7 @@ function TimelineEntry({
   onOpen: (key: string) => void;
 }) {
   const palette = useTurnPalette();
+  const handlePress = entry.openable ? () => onOpen(entry.key) : undefined;
   // The row layout lives on a plain View. NativeWind's css-interop drops a
   // function `style` on `Pressable`, which stacked the marker above the title
   // and ran the rail through the text; press feedback is an `active:` class.
@@ -130,7 +139,7 @@ function TimelineEntry({
       accessibilityHint={entry.openable ? 'Opens the details' : undefined}
       accessibilityLabel={entry.failed ? `${entry.title}, failed${entry.error ? `: ${entry.error}` : ''}` : undefined}
       disabled={!entry.openable}
-      onPress={() => onOpen(entry.key)}
+      onPress={handlePress}
       className="active:opacity-60"
     >
       <View style={{ flexDirection: 'row', gap: SHEET.textGap, paddingBottom: last ? 0 : SHEET.entryGap }}>
@@ -150,11 +159,17 @@ function TimelineEntry({
           />
         )}
         <View style={{ flex: 1, minWidth: 0 }}>
-          <EntryTitle entry={entry} />
+          <EntryTitle entry={entry} onPress={handlePress} />
           {entry.failed && entry.error ? (
-            <Text numberOfLines={2} style={[TURN_TYPE.sheetStepNote, { color: palette.mutedForeground }]}>
+            <MarkdownText
+              selectable
+              numberOfLines={2}
+              onPress={handlePress}
+              suppressHighlighting
+              style={[SHEET_TEXT_FONT, TURN_TYPE.sheetStepNote, { color: palette.mutedForeground }]}
+            >
               {entry.error}
-            </Text>
+            </MarkdownText>
           ) : null}
         </View>
       </View>

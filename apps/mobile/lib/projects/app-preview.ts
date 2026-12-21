@@ -162,16 +162,50 @@ true;`;
 /** A Library thumbnail captures its page this long after the page reports content: the shown frame has painted by then. */
 export const SNAPSHOT_DELAY_MS = 300;
 
+/** Target number of pixels sampled when checking whether a captured thumbnail is flat/blank. */
+const BLANK_SAMPLE_BUDGET = 3500;
+
 /**
  * Is a captured thumbnail blank? `pixels` is the capture's raw pixels, 4
  * channels each. A page that reported content is never one flat colour, so a
  * flat capture is a failed one (a WebView the platform drew empty): the tile
  * keeps its live page instead.
+ *
+ * Samples with an odd stride (~3,500 pixels across the buffer instead of
+ * scanning millions of RGBA bytes synchronously on the JS thread) so power-of-two
+ * widths do not lock onto a single column. Small buffers (<= 3,500 pixels) check
+ * every pixel.
  */
 export function isBlankSnapshot(pixels: ArrayLike<number> | null | undefined): boolean {
   if (!pixels || pixels.length < 4) return true;
-  for (let i = 4; i < pixels.length; i++) {
-    if (pixels[i] !== pixels[i % 4]) return false;
+  const pixelCount = Math.floor(pixels.length / 4);
+  if (pixelCount <= 1) return true;
+  const rawStride = Math.max(1, Math.floor(pixelCount / BLANK_SAMPLE_BUDGET));
+  const pixelStride = rawStride > 1 ? rawStride | 1 : 1;
+  const byteStride = pixelStride * 4;
+  const r0 = pixels[0];
+  const g0 = pixels[1];
+  const b0 = pixels[2];
+  const a0 = pixels[3];
+  const limit = pixelCount * 4;
+  for (let i = byteStride; i < limit; i += byteStride) {
+    if (
+      pixels[i] !== r0 ||
+      pixels[i + 1] !== g0 ||
+      pixels[i + 2] !== b0 ||
+      pixels[i + 3] !== a0
+    ) {
+      return false;
+    }
+  }
+  const last = limit - 4;
+  if (
+    pixels[last] !== r0 ||
+    pixels[last + 1] !== g0 ||
+    pixels[last + 2] !== b0 ||
+    pixels[last + 3] !== a0
+  ) {
+    return false;
   }
   return true;
 }

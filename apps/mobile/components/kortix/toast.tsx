@@ -241,7 +241,9 @@ export function useToastSkin(): ToastSkin {
   return React.useMemo<ToastSkin>(
     () => ({
       toast: {
-        backgroundColor: isDark ? theme.card : theme.background,
+        // On iOS 26 Liquid Glass the card must stay transparent so
+        // `backgroundComponent: <LiquidGlass />` is visible instead of covered.
+        backgroundColor: glassy ? 'transparent' : isDark ? theme.card : theme.background,
         borderRadius: glassy ? TOAST_GLASS_RADIUS : 12,
         ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : null),
         borderWidth: isAndroid ? 1 : isDark && !glassy ? StyleSheet.hairlineWidth : 0,

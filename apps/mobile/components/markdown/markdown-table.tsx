@@ -1,5 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import {
+  Platform,
+  Text as RNText,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+  type TextProps,
+} from 'react-native';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 
 import { InlineCode } from '@/components/markdown/inline-code';
@@ -30,15 +37,31 @@ export type AstNode = {
   children: AstNode[];
 };
 
+function noop() {}
+
+/**
+ * Android: a selectable `Text` with no press handler of its own drops taps on
+ * nested link spans (KRTX-562). A no-op handler restores link taps while
+ * `accessibilityRole="text"` keeps TalkBack from announcing cells as links.
+ */
+const ANDROID_LINK_TAPS: Partial<TextProps> =
+  Platform.OS === 'android' ? { onPress: noop, accessibilityRole: 'text' as const } : {};
+
 /** `SelectableMarkdownTextProps.surface`, for the tables below. */
 export const MarkdownSurfaceContext = createContext<string | undefined>(undefined);
 
 /** Inline content of a table cell: bold, italic, strike, code, links. */
-function renderCellContent(cell: AstNode, isDark: boolean, palette: MarkdownPalette): React.ReactNode {
+function renderCellContent(
+  cell: AstNode,
+  isDark: boolean,
+  palette: MarkdownPalette,
+  plain = false,
+): React.ReactNode {
   const inline = cell.children ?? [];
   // Cells usually hold one wrapper node around the actual inline content.
   const nodes = inline.length === 1 && inline[0].children?.length ? inline[0].children : inline;
   if (nodes.length === 0) return nodeText(cell);
+  const SpanText = plain ? RNText : MarkdownText;
 
   return nodes.map((n, i) => {
     switch (n.type) {
@@ -49,21 +72,21 @@ function renderCellContent(cell: AstNode, isDark: boolean, palette: MarkdownPale
         return '\n';
       case 'strong':
         return (
-          <MarkdownText key={i} style={{ fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong }}>
+          <SpanText key={i} style={{ fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong }}>
             {nodeText(n)}
-          </MarkdownText>
+          </SpanText>
         );
       case 'em':
         return (
-          <MarkdownText key={i} style={{ fontStyle: 'italic', color: palette.em }}>
+          <SpanText key={i} style={{ fontStyle: 'italic', color: palette.em }}>
             {nodeText(n)}
-          </MarkdownText>
+          </SpanText>
         );
       case 's':
         return (
-          <MarkdownText key={i} style={{ textDecorationLine: 'line-through', color: palette.muted }}>
+          <SpanText key={i} style={{ textDecorationLine: 'line-through', color: palette.muted }}>
             {nodeText(n)}
-          </MarkdownText>
+          </SpanText>
         );
       case 'code_inline':
         return <InlineCode key={i} code={n.content ?? ''} isDark={isDark} line={TYPE.sm} />;
@@ -73,7 +96,7 @@ function renderCellContent(cell: AstNode, isDark: boolean, palette: MarkdownPale
         );
       case 'link':
         return (
-          <MarkdownText
+          <SpanText
             key={i}
             accessibilityRole="link"
             style={{
@@ -83,10 +106,10 @@ function renderCellContent(cell: AstNode, isDark: boolean, palette: MarkdownPale
               textDecorationLine: 'underline',
               textDecorationColor: palette.linkDecoration,
             }}
-            onPress={() => openExternalLink(n.attributes?.href)}
+            onPress={plain ? undefined : () => openExternalLink(n.attributes?.href)}
           >
             {nodeText(n)}
-          </MarkdownText>
+          </SpanText>
         );
       default:
         return nodeText(n);
@@ -244,8 +267,9 @@ function MeasuredTable({
           {sections.flatMap((section) =>
             section.rows.flatMap((row) =>
               row.map((cell) => (
-                <MarkdownText
+                <RNText
                   key={cell.key}
+                  selectable={false}
                   style={{
                     ...textStyle,
                     fontFamily: section.isHeader ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
@@ -283,8 +307,8 @@ function MeasuredTable({
                       });
                     }
                   }}>
-                  {renderCellContent(cell, isDark, palette)}
-                </MarkdownText>
+                  {renderCellContent(cell, isDark, palette, true)}
+                </RNText>
               ))
             )
           )}
@@ -314,7 +338,8 @@ function MeasuredTable({
                     }}>
                     <MarkdownText
                       selectable
-                      accessibilityRole={section.isHeader ? 'header' : undefined}
+                      {...ANDROID_LINK_TAPS}
+                      accessibilityRole={section.isHeader ? 'header' : ANDROID_LINK_TAPS.accessibilityRole}
                       accessibilityLabel={
                         section.isHeader
                           ? label(col)
@@ -349,8 +374,11 @@ function MeasuredTable({
                     <MarkdownText
                       key={col}
                       selectable
+                      {...ANDROID_LINK_TAPS}
                       accessibilityRole={
-                        col === 0 && nodeText(row[0]).trim() ? 'header' : undefined
+                        col === 0 && nodeText(row[0]).trim()
+                          ? 'header'
+                          : ANDROID_LINK_TAPS.accessibilityRole
                       }
                       accessibilityLabel={`${label(col)}: ${nodeText(row[col]) || '—'}`}
                       style={{

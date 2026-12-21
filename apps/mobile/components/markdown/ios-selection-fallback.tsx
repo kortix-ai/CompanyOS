@@ -1,13 +1,14 @@
 /**
  * The iOS selection fallback, moved out of `selectable-markdown.tsx`
  * (KRTX-1292): on an iOS binary without `RNUITextView` (`IOS_TEXT_VIEW`
- * false), a double tap on the message opens this selection sheet — a read-only
- * selectable stock `TextInput` of the raw text. This module imports only leaf
- * modules; the main markdown module passes the rendered blocks in as `children`,
- * so nothing here imports back into it.
+ * false), a double tap on the message opens this selection sheet with
+ * selectable `MarkdownText` (avoiding stock `TextInput` responder clashes
+ * with `KeyboardGestureArea`). This module imports only leaf modules; the main
+ * markdown module passes the rendered blocks in as `children`, so nothing here
+ * imports back into it.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text as RNText, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text as RNText, View } from 'react-native';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import {
   SheetScrollView,
@@ -24,6 +25,7 @@ import { TYPE } from '@/lib/markdown/markdown-layout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { log } from '@/lib/logger';
 import { KortixBottomSheetModal } from '@/components/kortix/sheet';
+import { MarkdownText } from './markdown-text';
 
 interface TextSelectionModalProps {
   sheetRef: React.RefObject<BottomSheetModal | null>;
@@ -63,6 +65,7 @@ function TextSelectionModal({ sheetRef, text, isDark, onDismiss }: TextSelection
       snapPoints={snapPoints}
       index={0}
       enablePanDownToClose
+      enableContentPanningGesture={false}
       enableDynamicSizing={false}
       onDismiss={onDismiss}
       style={{
@@ -78,6 +81,7 @@ function TextSelectionModal({ sheetRef, text, isDark, onDismiss }: TextSelection
           </RNText>
           <BottomSheetTouchable
             onPress={handleCopyAll}
+            hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
             style={[drawerStyles.copyButton, {
               backgroundColor: 'transparent',
               borderColor: isDark ? THEME.dark.border : THEME.light.border,
@@ -95,26 +99,24 @@ function TextSelectionModal({ sheetRef, text, isDark, onDismiss }: TextSelection
           Tap and hold text to select
         </RNText>
 
-        {/* Scrollable + selectable using stock React Native TextInput */}
+        {/* Scrollable + natively selectable text (`RNUITextView` on iOS when available, `RNText selectable` otherwise) */}
         <SheetScrollView
           contentContainerStyle={{
             paddingHorizontal: 24,
             paddingBottom: insets.bottom + 24,
           }}
         >
-          <TextInput
-            value={markdown}
-            editable={false}
-            multiline
-            scrollEnabled={false}
+          <MarkdownText
+            selectable
             style={[
               drawerStyles.textContent,
               {
                 color: colors.text,
-                textAlignVertical: 'top',
               },
             ]}
-          />
+          >
+            {markdown}
+          </MarkdownText>
         </SheetScrollView>
       </SheetView>
     </KortixBottomSheetModal>

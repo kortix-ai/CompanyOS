@@ -10,23 +10,19 @@
  * `lib/ui/drawer-layout.ts`):
  * - corner radius 44pt (iOS) / 28pt (Android), the display corners, as soon
  *   as the card leaves rest (0 at rest). A step, not a ramp: a radius that
- *   changes every frame re-rasterizes the clip of a full-screen view with a
- *   shadow on every frame of the drawer's travel.
+ *   changes every frame re-rasterizes the clip of a full-screen view on every
+ *   frame of the drawer's travel.
  * - a veil of the page's own colour, 0 → 50%: the content fades toward the
  *   surface, so the card stays light beside the sidebar (never an ink dim,
  *   which turned it grey)
- * - a hairline edge in the border token, and a faint shadow: the card reads
- *   against the sidebar without a dark band.
+ * - a hairline edge in the border token, and a lightweight 14pt left-edge
+ *   gradient drop-shadow strip (never a full-screen 3x Retina `boxShadow`
+ *   offscreen pass on frame 1).
  * The card keeps its full size: a scaled card left a gap beside the sidebar.
- *
- * Two layers: the outer view casts the shadow (a clipping view cannot) with a
- * fixed radius and shadow, so it is drawn once, never per frame. The inner
- * view clips the page to the stepped radius and holds the veil and the edge.
- * The drawer's own overlay (transparent, `ProjectScreen`) lies over the card
- * and closes the drawer on a tap on the peek strip.
  */
 import * as React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useDrawerProgress } from 'react-native-drawer-layout';
 import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { useColorScheme } from 'nativewind';
@@ -35,6 +31,13 @@ import { PEEK_CARD_RADIUS, SIDEBAR_DIM, peekCardFrame, sidebarDim } from '@/lib/
 import { THEME, withAlpha } from '@/lib/utils/theme';
 
 const RADIUS = Platform.OS === 'ios' ? PEEK_CARD_RADIUS.ios : PEEK_CARD_RADIUS.android;
+const SHADOW_STRIP_WIDTH = 14;
+const SHADOW_STRIP_COLORS = [
+  withAlpha(THEME.dark.primaryForeground, 0),
+  withAlpha(THEME.dark.primaryForeground, 0.08),
+] as const;
+const SHADOW_STRIP_START = { x: 0, y: 0.5 } as const;
+const SHADOW_STRIP_END = { x: 1, y: 0.5 } as const;
 
 /**
  * Android drawer wrapper: avoids toggling full-screen `boxShadow` and rounded
@@ -79,17 +82,14 @@ function IosDrawerPeekCard({ children }: { children: React.ReactNode }) {
   // a transparent screen while the page under it draws nothing yet.
   const surface = isDark ? THEME.dark.background : THEME.light.background;
   const edge = isDark ? THEME.dark.border : THEME.light.border;
-  // A faint lift, not a band: the light theme's ink both ways.
-  const shadow = `0px 0px 12px 0px ${withAlpha(THEME.light.foreground, isDark ? 0.3 : 0.06)}`;
 
-  // The radius steps from 0 (at rest) to RADIUS on the UI thread. A shared
-  // value notifies only when its value changes, so the radius and shadow styles
-  // below run twice per drawer travel (leave rest, return to it), not every frame,
-  // avoiding permanent full-screen offscreen shadow compositing while closed.
+  // The radius steps from 0 (at rest) to RADIUS on the UI thread. A derived
+  // value notifies only when its value changes, so the radius style updates
+  // twice per drawer travel (leave rest, return to it), not every frame.
   const radius = useDerivedValue(() => (progress.value > 0 ? RADIUS : 0));
   const radiusStyle = useAnimatedStyle(() => ({ borderRadius: radius.value }));
-  const cardShadowStyle = useAnimatedStyle(() => ({
-    boxShadow: radius.value > 0 ? shadow : 'none',
+  const shadowStripStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, Math.max(0, progress.value)),
   }));
   const veilStyle = useAnimatedStyle(() => ({
     opacity: peekCardFrame(progress.value, RADIUS).veil,
@@ -99,16 +99,30 @@ function IosDrawerPeekCard({ children }: { children: React.ReactNode }) {
   const edgeStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, progress.value * 4) }));
 
   return (
-    <Animated.View style={[styles.card, cardShadowStyle]}>
+    <View style={styles.card}>
+      <Animated.View pointerEvents="none" style={[styles.iosShadowStrip, shadowStripStyle]}>
+        <LinearGradient
+          colors={SHADOW_STRIP_COLORS}
+          start={SHADOW_STRIP_START}
+          end={SHADOW_STRIP_END}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
       <Animated.View style={[styles.clip, { backgroundColor: surface }, radiusStyle]}>
         {children}
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: surface }, veilStyle]} />
       </Animated.View>
       <Animated.View
         pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { borderWidth: StyleSheet.hairlineWidth, borderColor: edge }, radiusStyle, edgeStyle]}
+        style={[
+          StyleSheet.absoluteFill,
+          styles.iosEdge,
+          { borderWidth: StyleSheet.hairlineWidth, borderColor: edge },
+          radiusStyle,
+          edgeStyle,
+        ]}
       />
-    </Animated.View>
+    </View>
   );
 }
 
@@ -118,19 +132,27 @@ export function DrawerPeekCard({ children }: { children: React.ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  // No fill: the corners outside the clip show the sidebar surface.
-  card: { flex: 1, borderRadius: RADIUS },
-  clip: { flex: 1, overflow: 'hidden' },
+  // No fill or overflow clip: the corners outside `clip` show the sidebar
+  // surface and the 14pt left-edge drop-shadow strip extends cleanly to -14pt.
+  card: { flex: 1 },
+  clip: { flex: 1, overflow: 'hidden', borderCurve: 'continuous' },
+  iosEdge: { borderCurve: 'continuous' },
+  iosShadowStrip: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: -SHADOW_STRIP_WIDTH,
+    width: SHADOW_STRIP_WIDTH,
+  },
   androidCard: { flex: 1 },
   androidEdge: { position: 'absolute', top: 0, bottom: 0, left: 0, width: StyleSheet.hairlineWidth },
   sidebar: { flex: 1 },
-  // hex-allowlist: pure black (#000), a dim not a colour; its alpha is SIDEBAR_DIM.
-  dim: { backgroundColor: '#000' },
+  dim: { backgroundColor: THEME.dark.primaryForeground },
 });
 
 /**
  * DrawerSidebarDim — the sidebar under the card (Claude iOS). It wraps the
- * drawer content in `ProjectScreen`. A black layer over the sidebar fades
+ * drawer content in `ProjectScreen`. A dark layer over the sidebar fades
  * from `SIDEBAR_DIM` (card fully over it) to 0 (drawer open), so the sidebar
  * reads as the layer BEHIND the page. It takes no touches, and it is
  * transparent whenever the drawer is open, so the sidebar is never dimmed

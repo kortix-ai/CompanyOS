@@ -109,8 +109,7 @@ import { TurnStoppedBy } from './turn/turn-stopped-by';
 import { SessionChangeRequests } from './SessionChangeRequests';
 import { UserMessage, type SessionSourceAuthor, type UserMessageUploadStatus } from './turn/user-message';
 import { WorkRow } from './turn/work-row';
-import { useWorkFoldOpen } from '@/lib/session/work-fold-open';
-import { workSheetSteps } from '@/lib/session/activity-sheet';
+import { runWorkSheetSteps, workSheetSteps } from '@/lib/session/activity-sheet';
 import { useActivitySheetStore } from '@/lib/session/activity-sheet-store';
 
 /** Web turn root `space-y-2.5`. */
@@ -407,9 +406,6 @@ function SessionTurnImpl({
     [segments, working, foldStartedWork],
   );
   const durationMs = useMemo(() => (workSplit ? turnDurationMs(turn) : null), [workSplit, turn]);
-  // An agent run's opened row (KRTX-4732), kept outside the turn so a FlatList remount does not close it.
-  // A turn's own "Worked for" row never opens inline: it opens the activity sheet.
-  const [workOpen, toggleWork] = useWorkFoldOpen(turn.id);
   const workSegments = useMemo(() => new Set<TurnSegment>(workSplit?.work ?? []), [workSplit]);
   const openWorkSheet = useCallback(() => {
     if (!workSplit) return;
@@ -419,13 +415,22 @@ function SessionTurnImpl({
       workedForLabel(durationMs),
     );
   }, [workSplit, sessionId, onFileMention, onPermissionReply, durationMs]);
+  const openRunWorkSheet = useCallback(() => {
+    if (!runLabel) return;
+    const steps = runWorkSheetSteps(workSplit?.work, runTurns, runHosted);
+    if (steps.length === 0) return;
+    useActivitySheetStore.getState().showWork(
+      steps,
+      { sessionId, turnLive: false, onOpenFile: onFileMention, toDisplayPath: displayPath, onPermissionReply },
+      runLabel,
+    );
+  }, [runLabel, workSplit, runTurns, runHosted, sessionId, onFileMention, onPermissionReply]);
   // A turn seen live keeps its (now hidden) work mounted, so nothing remounts at settle.
-  // An agent run's fold renders its members' work on the first open.
-  const [workWasMounted, setWorkWasMounted] = useState(working || workOpen);
+  const [workWasMounted, setWorkWasMounted] = useState(working);
   useLayoutEffect(() => {
-    if (!workWasMounted && (working || workOpen)) setWorkWasMounted(true);
-  }, [workWasMounted, working, workOpen]);
-  const workMounted = workWasMounted || working || workOpen;
+    if (!workWasMounted && working) setWorkWasMounted(true);
+  }, [workWasMounted, working]);
+  const workMounted = workWasMounted || working;
 
   // ── Errors, retry, status ──
   const turnError = useMemo(() => turnErrorText(turn), [turn]);
@@ -765,7 +770,7 @@ function SessionTurnImpl({
   const runFold = !!runLabel;
   const row = runFold ? (
     <View className="px-4">
-      <WorkRow label={runLabel} durationMs={null} open={workOpen} onPress={toggleWork} />
+      <WorkRow label={runLabel} durationMs={null} onPress={openRunWorkSheet} />
     </View>
   ) : null;
   const member = (part: 'work' | 'answer', turnOfRun: SessionLogTurn) => (
@@ -789,10 +794,10 @@ function SessionTurnImpl({
     />
   );
 
-  // A run hosted on this person's turn (KRTX-5377): the prompt, the run's one row, this turn's
-  // answer, then each report in call order: its notice and steps fold under the row, its answer
-  // stays in view. A report still being answered keeps its notice, its live work and its busy
-  // line in view. The busy line and the one action bar close the run.
+  // A run hosted on this person's turn (KRTX-5377): the prompt, the run's one row (which opens the
+  // activity stepper sheet with the host and settled report steps), this turn's answer, then each
+  // report's answer in call order. A report still being answered keeps its notice, live work and
+  // busy line visible inline. The busy line and the one action bar close the run.
   if (runFold && runHosted) {
     const tail = (node: React.ReactNode) => React.isValidElement(node) && (node.key === 'busy' || node.key === 'actions');
     const own = body.filter((node) => !tail(node));
@@ -808,10 +813,7 @@ function SessionTurnImpl({
         ) : null}
         {runTurns?.map((report) => (
           <React.Fragment key={report.id}>
-            {/* `display: none` takes no gap: a closed row has no blank rows under it. */}
-            {workMounted || report.live ? (
-              <View style={workOpen || report.live ? RUN_STACK : RUN_STACK_HIDDEN}>{member('work', report)}</View>
-            ) : null}
+            {report.live ? <View style={RUN_STACK}>{member('work', report)}</View> : null}
             {member('answer', report)}
           </React.Fragment>
         ))}
@@ -824,23 +826,15 @@ function SessionTurnImpl({
     );
   }
 
-  // A run left on its own anchor, a report turn with no prompt before it (KRTX-4732): one row,
-  // then every answer of the run. Opened, the row shows each other turn's report and work, then
-  // this turn's own report, then its work. While the turn works, its own report stays in view.
+  // A run left on its own anchor, a report turn with no prompt before it (KRTX-4732): one row
+  // (opening the activity stepper sheet), then every answer of the run. While the turn works, its
+  // own report stays in view.
   const noticeInFold = runFold && !working;
-  const members = runFold ? runTurns?.map((report) => member('work', report)) : null;
   const answers = runFold ? runTurns?.map((report) => member('answer', report)) : null;
 
   return (
     <View style={{ gap: TURN_STACK_GAP }}>
       {row}
-      {/* `display: none` takes no gap: a closed run row has no blank rows under it. */}
-      {runFold && workMounted ? (
-        <View style={workOpen ? RUN_STACK : RUN_STACK_HIDDEN}>
-          {members}
-          {noticeInFold ? userMessage : null}
-        </View>
-      ) : null}
       {noticeInFold ? null : userMessage}
       {answers}
       {body.length > 0 ? (
@@ -853,7 +847,6 @@ function SessionTurnImpl({
 }
 
 const RUN_STACK = { gap: TURN_STACK_GAP };
-const RUN_STACK_HIDDEN = { ...RUN_STACK, ...HIDDEN };
 
 /** A working turn shows no sources yet. */
 const NO_SOURCES: readonly TurnSource[] = [];

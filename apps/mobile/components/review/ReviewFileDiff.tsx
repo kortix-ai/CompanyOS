@@ -82,7 +82,6 @@ export function ReviewFileDiff({ patch, path, isLoading, isError, isDark, bottom
       initialNumToRender={40}
       maxToRenderPerBatch={40}
       windowSize={9}
-      removeClippedSubviews
       showsVerticalScrollIndicator
       contentContainerStyle={{ paddingBottom: bottomInset }}
     />

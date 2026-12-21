@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, TextInput, View, useWindowDimensions } from 'react-native';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
 import { NEEDS_INPUT_PRIMARY_BUTTON, NEEDS_INPUT_PRIMARY_LABEL } from './needs-input-primary';
@@ -189,9 +190,13 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
         </View>
 
         <View className="gap-1 px-5 pb-1 pt-2">
-          <Text className="font-roobert-medium text-xl leading-7 text-foreground" accessibilityRole="header">
+          <MarkdownText
+            selectable
+            accessibilityRole="header"
+            style={{ fontFamily: 'Roobert-Medium', fontSize: 20, lineHeight: 28, color: colors.foreground }}
+          >
             {question.question}
-          </Text>
+          </MarkdownText>
           {isMulti ? (
             <Text className="font-roobert text-sm text-muted-foreground">Select all that apply</Text>
           ) : null}
@@ -226,9 +231,14 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
                 <View className="flex-1 gap-0.5">
                   <Text className="font-roobert-medium text-base leading-6 text-foreground">{opt.label}</Text>
                   {opt.description ? (
-                    <Text className="font-roobert text-sm leading-5 text-muted-foreground">
+                    <MarkdownText
+                      selectable
+                      onPress={replying ? undefined : () => pick(opt.label)}
+                      suppressHighlighting
+                      style={{ fontFamily: 'Roobert-Regular', fontSize: 14, lineHeight: 20, color: colors.mutedForeground }}
+                    >
                       {opt.description}
-                    </Text>
+                    </MarkdownText>
                   ) : null}
                 </View>
                 {/* The slot keeps its width, so a pick never shifts the text. */}
@@ -271,7 +281,21 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
         ) : null}
         </ScrollView>
 
-        {error ? <Text variant="muted" className="px-5 pb-1">{error}</Text> : null}
+        {error ? (
+          <MarkdownText
+            selectable
+            style={{
+              paddingHorizontal: 20,
+              paddingBottom: 4,
+              fontFamily: 'Roobert-Regular',
+              fontSize: 14,
+              lineHeight: 20,
+              color: colors.mutedForeground,
+            }}
+          >
+            {error}
+          </MarkdownText>
+        ) : null}
 
         {/* Skip leaves the step to the agent; Next (Send on the last step) moves on. */}
         <View className="flex-row items-center gap-2 px-4 pt-2">

@@ -23,11 +23,12 @@
  * the surrounding paragraph does not include the code.
  */
 import { createContext, useContext } from 'react';
-import { Platform, Text as RNText, useWindowDimensions, View } from 'react-native';
+import { Platform, useWindowDimensions, View } from 'react-native';
 
 import { classifyInlineCode, splitInlineCode } from '@/lib/markdown/inline-code';
 import { INLINE_CODE, inlineCodeAnchor, RADIUS, TYPE } from '@/lib/markdown/markdown-layout';
 
+import { IOS_TEXT_VIEW, MarkdownText } from './markdown-text';
 import { markdownPalette, MONO_FONT, type MarkdownPalette } from './markdown-theme';
 import { openExternalLink } from '@/lib/utils/open-link';
 
@@ -132,13 +133,55 @@ export function InlineCode({
 
   const anchor = inlineCodeAnchor(Platform.OS, line, fontScale);
   const textBaseline = INLINE_CODE.textBaselineFromBottom * fontScale;
+  const lineHeight = line.lineHeight ?? TYPE.body.lineHeight;
+
+  // On iOS with `RNUITextView`, render inline code as a styled `MarkdownText`
+  // span rather than an inline `<View>` attachment so selecting across a
+  // paragraph selects and copies inline code cleanly with zero `\uFFFC`
+  // object-replacement characters and zero native attachment layout overhead.
+  if (IOS_TEXT_VIEW) {
+    const codeSpan = (
+      <MarkdownText
+        onPress={onPress}
+        accessibilityRole={onPress ? (kind === 'url' ? 'link' : 'button') : undefined}
+        style={{
+          fontFamily: MONO_FONT,
+          fontSize: INLINE_CODE.fontSize,
+          lineHeight,
+          fontWeight: '500',
+          letterSpacing: INLINE_CODE.letterSpacing,
+          color: palette.text,
+          backgroundColor: palette.inlineCodeBg,
+        }}
+      >
+        {code}
+      </MarkdownText>
+    );
+
+    if (kind !== 'hex') {
+      return codeSpan;
+    }
+
+    return (
+      <>
+        <MarkdownText style={{ fontFamily: 'System', fontSize: line.fontSize, lineHeight }}>
+          {JOINER}
+        </MarkdownText>
+        <HexSwatch hex={text} palette={palette} baseline={textBaseline} />
+        {codeSpan}
+      </>
+    );
+  }
+
   const pieces = kind === 'hex' ? [code] : splitInlineCode(code);
   const last = pieces.length - 1;
 
   return (
     <>
       {Platform.OS === 'ios' ? (
-        <RNText style={{ fontFamily: 'System', fontSize: line.fontSize, lineHeight: line.lineHeight }}>{JOINER}</RNText>
+        <MarkdownText style={{ fontFamily: 'System', fontSize: line.fontSize, lineHeight }}>
+          {JOINER}
+        </MarkdownText>
       ) : null}
       {pieces.map((piece, index) => {
         const isFirst = index === 0;
@@ -181,7 +224,7 @@ export function InlineCode({
               }}
             >
               {kind === 'hex' ? <HexSwatch hex={text} palette={palette} baseline={textBaseline} /> : null}
-              <RNText
+              <MarkdownText
                 selectable={!insideLink}
                 numberOfLines={1}
                 onPress={onPress}
@@ -198,7 +241,7 @@ export function InlineCode({
                 }}
               >
                 {piece}
-              </RNText>
+              </MarkdownText>
             </View>
           </View>
         );

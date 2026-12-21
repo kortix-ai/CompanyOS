@@ -64,11 +64,67 @@ function alphaHexByte(alpha: number): string {
     .padStart(2, '0');
 }
 
+function hslToHex(hDeg: number, sPct: number, lPct: number): string {
+  const h = (((hDeg % 360) + 360) % 360) / 360;
+  const s = clampAlpha(sPct / 100, 1);
+  const l = clampAlpha(lPct / 100, 1);
+  const hueToChannel = (p: number, q: number, tIn: number) => {
+    let t = tIn;
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  let r = l;
+  let g = l;
+  let b = l;
+  if (s !== 0) {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hueToChannel(p, q, h + 1 / 3);
+    g = hueToChannel(p, q, h);
+    b = hueToChannel(p, q, h - 1 / 3);
+  }
+  const ch = (v: number) => Math.round(v * 255).toString(16).padStart(2, '0');
+  return `#${ch(r)}${ch(g)}${ch(b)}`;
+}
+
 /**
- * Ensures a `tintColor` passed to `GlassView` is never opaque (`alpha = 1.0`),
- * which turns Apple Liquid Glass into flat chalk/charcoal. Opaque colors get
- * `maxAlpha` (default `0.78`); translucent colors with alpha > `maxAlpha` are
- * clamped to `maxAlpha`; already-softer tints keep their alpha.
+ * Normalizes a `tintColor` for UIKit's `UIGlassEffect.tintColor` without
+ * pre-diluting its alpha. UIKit's glass material already blends an opaque tint
+ * into Liquid Glass (matching `.glassEffect(.regular.tint(...))`); clamping
+ * opaque tints to translucent alpha double-blends dark-mode primary buttons
+ * into muddy grey.
+ *
+ * Space-separated THEME `hsl(H S% L%)` and comma `hsl(H, S%, L%)` values are
+ * converted to opaque `#rrggbb` so native `UIColor` conversion always decodes
+ * them accurately. Explicit hex, rgb/rgba, hsla, and named colors pass straight
+ * through unchanged.
+ */
+export function resolveGlassTint(tintColor: string | undefined): string | undefined {
+  if (!tintColor) return undefined;
+  const trimmed = tintColor.trim();
+  if (!trimmed) return undefined;
+
+  if (/^hsl\(\s*[\d.]+\s+[\d.]+%\s+[\d.]+%\s*\)$/i.test(trimmed)) {
+    const { h, s, l } = parseHsl(trimmed, 'resolveGlassTint');
+    return hslToHex(Number(h), Number(s), Number(l));
+  }
+
+  const commaHsl = COMMA_HSL.exec(trimmed);
+  if (commaHsl) {
+    return hslToHex(Number(commaHsl[1]), Number(commaHsl[2]), Number(commaHsl[3]));
+  }
+
+  return trimmed;
+}
+
+/**
+ * Ensures a `tintColor` passed to `GlassView` is never opaque (`alpha = 1.0`).
+ * Kept exported for callers that explicitly want a pre-softened tint; primary
+ * glass surfaces should use `resolveGlassTint` so UIKit blends the tint once.
  */
 export function translucentGlassTint(
   tintColor: string | undefined,

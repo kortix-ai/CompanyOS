@@ -20,10 +20,22 @@ import {
   sessionLogOpenCall,
   stepLabel,
   type SessionLogBlock,
+  type SessionLogTurn,
   type ToolCallBlock,
 } from '@kortix/sdk';
 import type { SessionLogBurstStep } from '@kortix/sdk';
 import { burstView } from './activity';
+import {
+  answeredQuestionCalls,
+  inlineContentItems,
+  segmentInputBlocks,
+  standaloneCallIdsFor,
+  turnBlocks,
+  turnHasSteps,
+  turnSegments,
+  turnWorkSplit,
+  withoutRelayCalls,
+} from './turn-body';
 import { firstMeaningfulLine, looksLikeError, parseJsonFailure, partError, partRawOutput } from './tool-part-accessors';
 
 export interface ActivitySheetEntry {
@@ -125,7 +137,7 @@ export function activitySheetEntries(view: ActivitySheetSource): ActivitySheetEn
 // ─── "Worked for" ────────────────────────────────────────────────────────────
 
 /** The segment shapes a settled turn's work holds (`turnWorkSplit(...).work`). */
-type WorkSegment =
+export type WorkSegment =
   | { kind: 'burst'; blocks: ReadonlyArray<SessionLogBlock> }
   | { kind: 'standalone'; block: ToolCallBlock }
   | { kind: 'text'; block: { id: string; text: string } };
@@ -142,6 +154,44 @@ export function workSheetSteps(work: ReadonlyArray<WorkSegment>): ActivitySheetS
     const text = segment.block.text.trim();
     return text ? [{ kind: 'text', key: segment.block.id, text }] : [];
   });
+}
+
+const EMPTY_CALL_IDS: ReadonlySet<string> = new Set();
+const EMPTY_PERMISSIONS: ReadonlyArray<{ sessionID?: string; tool?: { callID?: string } }> = [];
+
+/**
+ * Extracts a settled sub-agent report turn's folded work segments as sheet
+ * steps, mirroring `SessionTurn`'s segmentation inside an agent run (relay
+ * calls stripped). Still-live report turns stay visible inline, so they are
+ * excluded.
+ */
+function reportTurnWorkSteps(turn: SessionLogTurn): ActivitySheetStep[] {
+  if (turn.live || turn.compaction || turn.shell) return [];
+  const blocks = turnBlocks(turn);
+  const answered = answeredQuestionCalls(turn.assistant, EMPTY_CALL_IDS);
+  const answeredById = new Map(answered.map((call) => [call.id, call]));
+  const showInline = !turnHasSteps(blocks) && !!inlineContentItems(blocks, answeredById);
+  const standalone = standaloneCallIdsFor(EMPTY_PERMISSIONS, undefined, blocks, false);
+  const segments = withoutRelayCalls(turnSegments(segmentInputBlocks(blocks, answeredById, showInline), standalone));
+  const split = turnWorkSplit(segments, false);
+  return split ? workSheetSteps(split.work) : [];
+}
+
+/**
+ * The steps of an agent run's "Worked for … · N agents" sheet, in chronological
+ * order: the host turn's own folded work segments plus each settled sub-agent
+ * report turn's folded work segments. When `hosted` is false (a run anchored on
+ * its last report turn rather than the person's launch prompt), `runTurns` came
+ * before the anchor turn, so their steps precede `hostWork`.
+ */
+export function runWorkSheetSteps(
+  hostWork: ReadonlyArray<WorkSegment> | undefined,
+  runTurns: ReadonlyArray<SessionLogTurn> | undefined,
+  hosted = true,
+): ActivitySheetStep[] {
+  const hostSteps = hostWork && hostWork.length > 0 ? workSheetSteps(hostWork) : [];
+  const reportSteps = runTurns && runTurns.length > 0 ? runTurns.flatMap(reportTurnWorkSteps) : [];
+  return hosted ? [...hostSteps, ...reportSteps] : [...reportSteps, ...hostSteps];
 }
 
 /** Every tool call id in a sheet's steps: the calls a permission prompt can name. */

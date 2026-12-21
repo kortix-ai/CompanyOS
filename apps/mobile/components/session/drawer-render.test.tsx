@@ -67,7 +67,6 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/kortix/liquid-glass': {
     GlassButtons: host('GlassButtons'),
     GlassGroup: host('GlassGroup'),
-    LiquidGlass: host('LiquidGlass'),
     LIQUID_GLASS_AVAILABLE: false,
     useLiquidGlassAvailable: () => false,
   },
@@ -102,6 +101,7 @@ const fakes: Record<string, Record<string, unknown>> = {
       light: { mutedForeground: 'm', foreground: 'f', chromeBackground: 'c', primary: 'p' },
       dark: { mutedForeground: 'm', foreground: 'f', chromeBackground: 'c', primary: 'p' },
     },
+    toHexColor: (color: string) => color,
     withAlpha: (color: string) => color,
   },
   '@/lib/ui/font-scale': { BUTTON_LABEL_MAX_FONT_SCALE: { sm: 1, lg: 1 }, maxFontScaleForBox: () => 1 },
@@ -359,16 +359,41 @@ describe('ProjectLeftDrawer renders', () => {
     expect(selected[0]).toStartWith('Child 6, sub-session of ');
   });
 
-  test('the nav pills are Files, Library and Review, while Search and New session sit in the bottom bar', async () => {
+  test('the nav pills are Files, Library and Review, while Search icon and + New session pill sit in the bottom bar', async () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
     expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files', 'library.title', 'Review']);
+    const searchButtons = tree.root.findAll(
+      (node: any) => node.type === 'Button' && node.props.accessibilityLabel === 'Search'
+    );
+    expect(searchButtons).toHaveLength(1);
+    expect(searchButtons[0].props.size).toBe('icon-lg');
+
+    const newSessionButtons = tree.root.findAll(
+      (node: any) => node.type === 'Button' && node.props.accessibilityLabel === 'New session'
+    );
+    expect(newSessionButtons).toHaveLength(1);
+    expect(newSessionButtons[0].props.size).toBe('lg');
+    const newSessionText = newSessionButtons[0]
+      .findAll((node: any) => node.type === 'Text')
+      .map((node: any) => (node.children ?? []).join(''));
+    expect(newSessionText).toContain('New session');
+  });
+
+  test('already-loaded own rows stay visible while Shared and Automated fetch on first open', async () => {
+    paged = {
+      me: page([row('s-1'), row('s-2')]),
+      pinned: page([]),
+      others: { ...page([]), isPending: true },
+      automated: { ...page([]), isPending: true },
+    };
+    await act(async () => {
+      tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
+    });
+    expect(tree.root.findAll((node: any) => node.type === 'Loader')).toHaveLength(0);
     expect(
-      tree.root.findAll((node: any) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Search')
-    ).toHaveLength(1);
-    expect(
-      tree.root.findAll((node: any) => node.type === 'Button' && node.props.accessibilityLabel === 'New session')
+      tree.root.findAll((node: any) => node.type === 'Pressable' && String(node.props.accessibilityLabel).startsWith('s-1, '))
     ).toHaveLength(1);
   });
 
@@ -441,10 +466,10 @@ describe('ProjectLeftDrawer closes before it navigates', () => {
   };
   const press = async (label: string) => {
     if (label === 'Search') {
-      const searchPill = tree.root.find(
-        (node: any) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Search'
+      const searchButton = tree.root.find(
+        (node: any) => node.type === 'Button' && node.props.accessibilityLabel === 'Search'
       );
-      await act(async () => searchPill.props.onPress());
+      await act(async () => searchButton.props.onPress());
       return;
     }
     const pill = navPills.filter((props) => props.label === label).at(-1);

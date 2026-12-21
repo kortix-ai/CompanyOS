@@ -11,8 +11,14 @@ import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useTranslation } from 'react-i18next';
 
 import { KortixBottomSheetModal } from '@/components/kortix/sheet';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Separator } from '@/components/ui/separator';
 import { Text } from '@/components/ui/text';
+import { THEME } from '@/lib/utils/theme';
+import { useTone } from '@/lib/utils/tone';
+
+const SM_STYLE = { fontFamily: 'Roobert-Regular', fontSize: 14, lineHeight: 20 } as const;
+const SM_MEDIUM_STYLE = { fontFamily: 'Roobert-Medium', fontSize: 14, lineHeight: 20 } as const;
 
 export type Cell = string | number | null;
 export type Slice = { key: string; label: string; value: number; percent: number; fill: string };
@@ -95,14 +101,15 @@ export function ChartCard({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const theme = THEME[useTone()];
   const sheet = useRef<BottomSheetModal>(null);
   return (
     <View style={{ minHeight }} className="gap-2 rounded-2xl bg-card p-4">
       {/* Header row: the source as the title on the left, Show data on the right. */}
       <View className="flex-row items-center gap-3">
-        <Text variant="small" numberOfLines={1} className="flex-1 leading-5">
+        <MarkdownText selectable numberOfLines={1} style={[SM_MEDIUM_STYLE, { flex: 1, color: theme.foreground }]}>
           {title}
-        </Text>
+        </MarkdownText>
         <Pressable
           accessibilityRole="button"
           hitSlop={8}
@@ -129,9 +136,9 @@ export function ChartCard({
       <KortixBottomSheetModal ref={sheet} title={t('genui.showData', 'Show data')} snapPoints={['60%']} enableDynamicSizing={false}>
         {/* The table scrolls inside the sheet, so a 365-point series keeps the title row in view. */}
         <SheetScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
-          <Text variant="muted" className="pb-2">
+          <MarkdownText selectable style={[SM_STYLE, { paddingBottom: 8, color: theme.mutedForeground }]}>
             {title}
-          </Text>
+          </MarkdownText>
           <DataTable head={head} rows={rows} format={format} />
         </SheetScrollView>
       </KortixBottomSheetModal>
@@ -141,14 +148,19 @@ export function ChartCard({
 
 /** Every value as text, so color never carries a number alone. Label column wider; values align right. */
 function DataTable({ head, rows, format }: { head: string[]; rows: Cell[][]; format: (value: Cell) => string }) {
+  const theme = THEME[useTone()];
   const flex = (c: number) => ({ flex: c === 0 ? 1.4 : 1 });
   return (
     <View>
       <View className="flex-row gap-3 py-1.5">
         {head.map((cell, c) => (
-          <Text key={c} style={flex(c)} variant="muted" className={c > 0 ? 'text-right' : ''}>
+          <MarkdownText
+            key={c}
+            selectable
+            style={[flex(c), SM_STYLE, { color: theme.mutedForeground }, c > 0 && { textAlign: 'right' }]}
+          >
             {cell}
-          </Text>
+          </MarkdownText>
         ))}
       </View>
       {rows.map((row, r) => (
@@ -157,13 +169,21 @@ function DataTable({ head, rows, format }: { head: string[]; rows: Cell[][]; for
           <View className="flex-row gap-3 py-1.5">
             {row.map((cell, c) =>
               c === 0 ? (
-                <Text key={c} style={flex(c)} variant="muted">
+                <MarkdownText key={c} selectable style={[flex(c), SM_STYLE, { color: theme.mutedForeground }]}>
                   {format(cell)}
-                </Text>
+                </MarkdownText>
               ) : (
-                <Text key={c} style={flex(c)} variant="small" className="text-right leading-5 tabular-nums">
+                <MarkdownText
+                  key={c}
+                  selectable
+                  style={[
+                    flex(c),
+                    SM_MEDIUM_STYLE,
+                    { textAlign: 'right', fontVariant: ['tabular-nums'], color: theme.foreground },
+                  ]}
+                >
                   {format(cell)}
-                </Text>
+                </MarkdownText>
               ),
             )}
           </View>

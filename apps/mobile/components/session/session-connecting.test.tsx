@@ -25,6 +25,7 @@ mock.module('@/components/session/turn/user-message', () => ({ MessageBody: ({ t
 mock.module('@/components/session/SessionTurn', () => ({ SessionTurn: Empty }));
 mock.module('@/components/session/dot-matrix/session-dot-matrix', () => ({ SessionDotMatrix: Empty }));
 mock.module('@/components/session/tool/shared/navigation', () => ({ ToolFilePreviewHost: Empty, useToolFilePreviewStore: { getState: () => ({ openPreview() {} }) } }));
+mock.module('@/components/session/turn/activity-sheet', () => ({ ActivitySheetHost: Empty }));
 mock.module('@/lib/utils/theme', () => ({ THEME: { light: { background: 'white', primaryForeground: 'white' }, dark: { background: 'black' }, accent: { light: { yellow: 'yellow' }, dark: { yellow: 'yellow' } } } }));
 mock.module('@/lib/projects/hooks', () => ({ useSessionParticipants: () => ({}), useSessionMessageAuthors: () => ({}) }));
 

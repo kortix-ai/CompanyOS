@@ -313,6 +313,29 @@ const createMarkdownRules = (isDark: boolean) => {
         {children}
       </MarkdownText>
     ),
+    // Explicit inline text rules so react-native-markdown-display never falls
+    // back to raw `<RNText>` inside `RNUITextView` (which turned line breaks
+    // into `\uFFFC` attachment characters and broke native attachment layout).
+    hardbreak: (node: AstNode, _children: unknown, _parent: unknown, styles: any) => (
+      <MarkdownText key={node.key} style={styles.hardbreak}>
+        {'\n'}
+      </MarkdownText>
+    ),
+    softbreak: (node: AstNode, _children: unknown, _parent: unknown, styles: any) => (
+      <MarkdownText key={node.key} style={styles.softbreak}>
+        {'\n'}
+      </MarkdownText>
+    ),
+    inline: (node: AstNode, children: React.ReactNode, _parent: unknown, styles: any) => (
+      <MarkdownText key={node.key} style={styles.inline}>
+        {children}
+      </MarkdownText>
+    ),
+    span: (node: AstNode, children: React.ReactNode, _parent: unknown, styles: any) => (
+      <MarkdownText key={node.key} style={styles.span}>
+        {children}
+      </MarkdownText>
+    ),
     paragraph: (node: AstNode, children: React.ReactNode, _parent: unknown, styles: any) => (
       <View key={node.key} style={styles._VIEW_SAFE_paragraph}>
         {children}

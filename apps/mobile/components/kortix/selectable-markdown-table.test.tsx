@@ -191,7 +191,9 @@ function layout(root: Root, width: number) {
 }
 /** Native layout is an adapter: inject measured widths, not a second text-width estimator. */
 function measure(root: Root, widths: number[]) {
-  const probes = root.findAll((n) => String(n.type) === 'uitextview' && n.props.onLayout);
+  // Hidden measurement probes must use plain RNText, never invisible RNUITextViews.
+  expect(root.findAll((n) => String(n.type) === 'uitextview' && n.props.onLayout)).toHaveLength(0);
+  const probes = root.findAll((n) => String(n.type) === 'rntext' && n.props.onLayout);
   expect(probes).toHaveLength(widths.length);
   act(() =>
     probes.forEach((probe, i) =>
@@ -209,7 +211,7 @@ const COMPACT = '| Target | Downlink |\n|---|---|\n| Probe | 2 Mb/s |\n| Moon | 
 test('overflowing rows expose every labeled value without horizontal scrolling', () => {
   const root = renderTable(WIDE);
   layout(root, 320);
-  const probes = root.findAll((n) => String(n.type) === 'uitextview' && n.props.onLayout);
+  const probes = root.findAll((n) => String(n.type) === 'rntext' && n.props.onLayout);
   if (probes.length > 0) {
     measure(root, [44, 30, 40, 45, 50, 25, 55, 40, 30, 35, 560, 40, 10, 40, 40, 30, 35, 0, 40, 12, 20]);
   }

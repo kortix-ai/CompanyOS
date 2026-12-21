@@ -40,6 +40,7 @@ import { useColorScheme } from 'nativewind';
 import { buildStaticFileLocalUrl, wsFavicon, type ShowLoadStatus } from '@kortix/sdk';
 import { safeHttpUrl } from '@kortix/shared';
 import { MermaidBlock } from '@/components/markdown/mermaid/MermaidBlock';
+import { MarkdownText } from '@/components/markdown/markdown-text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { useSandboxImage } from '@/components/session/turn/use-sandbox-image';
@@ -568,9 +569,9 @@ export function ShowContentRenderer({
       if (path && !content) return <FileCard title={title} fileName={fileName} path={path} />;
       return framed(
         <TextScroll fill={fill}>
-          <Text variant="muted" selectable style={[TURN_TYPE.xsRelaxed, { fontFamily: monoFont, color: palette.foreground90 }]}>
+          <MarkdownText selectable style={[TURN_TYPE.xsRelaxed, { fontFamily: monoFont, color: palette.foreground90 }]}>
             {content}
-          </Text>
+          </MarkdownText>
         </TextScroll>,
       );
     case 'sandbox-file': {
@@ -634,9 +635,9 @@ export function ShowContentRenderer({
             <View style={{ marginTop: webSpace(0.5) }}>
               <WarningIcon size={TURN_SPACE.icon} color={palette.destructive} />
             </View>
-            <Text variant="muted" selectable style={[TURN_TYPE.sm, { flex: 1, color: palette.foreground }]}>
+            <MarkdownText selectable style={[TURN_TYPE.sm, { flex: 1, fontFamily: 'Roobert-Regular', color: palette.foreground }]}>
               {content}
-            </Text>
+            </MarkdownText>
           </View>
         </View>
       );

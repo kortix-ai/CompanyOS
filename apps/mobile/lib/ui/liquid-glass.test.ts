@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   DEFAULT_GLASS_TINT_ALPHA,
   hasLiquidGlassRuntime,
+  resolveGlassTint,
   supportsLiquidGlass,
   translucentGlassTint,
 } from './liquid-glass';
@@ -92,5 +93,28 @@ describe('translucentGlassTint', () => {
   test('returns undefined for empty inputs', () => {
     expect(translucentGlassTint(undefined)).toBeUndefined();
     expect(translucentGlassTint('')).toBeUndefined();
+  });
+});
+
+describe('resolveGlassTint', () => {
+  test('converts opaque THEME hsl tokens to opaque hex without double-diluting alpha', () => {
+    expect(resolveGlassTint('hsl(0 0% 12.2%)')).toBe('#1f1f1f');
+    expect(resolveGlassTint('hsl(211.1 5.3% 12.2%)')).toBe('#1d1f21');
+    expect(resolveGlassTint('hsl(210.1 67.9% 99.5%)')).toBe('#fdfeff');
+    expect(resolveGlassTint('hsl(0, 0%, 100%)')).toBe('#ffffff');
+  });
+
+  test('passes hex and explicit alpha tints straight through unchanged', () => {
+    expect(resolveGlassTint('#1d1f21')).toBe('#1d1f21');
+    expect(resolveGlassTint('#fdfeff')).toBe('#fdfeff');
+    expect(resolveGlassTint('#1f1f1f40')).toBe('#1f1f1f40');
+    expect(resolveGlassTint('hsla(0, 0%, 12.2%, 0.45)')).toBe('hsla(0, 0%, 12.2%, 0.45)');
+    expect(resolveGlassTint('rgba(20, 20, 20, 0.5)')).toBe('rgba(20, 20, 20, 0.5)');
+  });
+
+  test('returns undefined for empty inputs', () => {
+    expect(resolveGlassTint(undefined)).toBeUndefined();
+    expect(resolveGlassTint('')).toBeUndefined();
+    expect(resolveGlassTint('   ')).toBeUndefined();
   });
 });

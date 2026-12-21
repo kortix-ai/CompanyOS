@@ -92,10 +92,15 @@ mock.module('react-native-webview', () => ({
 }));
 /** What the next Skia capture reads back: 4 channels a pixel. */
 let capturedPixels = new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255]);
+let lastEncodeArgs: unknown[] = [];
 mock.module('@shopify/react-native-skia', () => ({
+  ImageFormat: { JPEG: 3, PNG: 4, WEBP: 6 },
   makeImageFromView: async () => ({
     readPixels: () => capturedPixels,
-    encodeToBase64: () => 'UE5H',
+    encodeToBase64: (...args: unknown[]) => {
+      lastEncodeArgs = args;
+      return 'SlBFRw==';
+    },
     dispose: noop,
   }),
 }));
@@ -174,6 +179,7 @@ mock.module('@/components/kortix/bottom-search-bar', () => ({
 mock.module('@/components/kortix/liquid-glass', () => ({
   GlassButtons: Pass,
   LIQUID_GLASS_AVAILABLE: false,
+  useLiquidGlassAvailable: () => false,
 }));
 mock.module('@/components/kortix/pinned-bar', () => ({
   PinnedBar: Pass,
@@ -192,6 +198,12 @@ mock.module('@/components/kortix/settings-list', () => ({
 }));
 mock.module('@/components/kortix/toast-provider', () => ({ useToast: () => ({ error: noop }) }));
 mock.module('@/components/ui/button', () => ({ Button: Pass }));
+mock.module('@/components/ui/context-menu', () => ({
+  ContextMenu: Pass,
+  ContextMenuTrigger: Pass,
+  ContextMenuContent: Empty,
+  ContextMenuItem: Empty,
+}));
 mock.module('@/components/ui/icon', () => ({
   Icon: ({ as }: { as: { glyph: string } }) => React.createElement('glyph', { glyph: as.glyph }),
 }));
@@ -199,13 +211,16 @@ mock.module('@/components/ui/text', () => ({ Text: Pass }));
 const icon = (name: string) => Object.assign(() => null, { glyph: name });
 mock.module('@/lib/icons', () => ({
   AppWindowIcon: icon('app'),
+  ArrowSquareOutIcon: icon('open-external'),
   ArrowUpRightIcon: icon('external'),
   BooksIcon: icon('books'),
   BrowserIcon: icon('page'),
   CaretDownIcon: icon('caret'),
   CaretRightIcon: icon('caret-right'),
   CaretUpDownIcon: icon('sort'),
+  CopyIcon: icon('copy'),
   DotsThreeIcon: icon('dots'),
+  ExportIcon: icon('share'),
   FilePdfIcon: icon('pdf'),
   FileTextIcon: icon('doc'),
   HashIcon: icon('canvas'),
@@ -218,7 +233,9 @@ mock.module('@/lib/icons', () => ({
   XIcon: icon('x'),
 }));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: Empty }));
-mock.module('@/lib/haptics', () => ({ haptics: { tap: noop, selection: noop } }));
+mock.module('@/lib/haptics', () => ({
+  haptics: { tap: noop, selection: noop, medium: noop, success: noop, warning: noop },
+}));
 mock.module('@/lib/projects/hooks', () => ({
   projectKeys: { apps: (id: string) => ['apps', id] },
 }));
@@ -348,15 +365,15 @@ test('an App with an icon shows it in its tile instead of the App glyph, and the
   expect(tile('Synthetic app').findAll((node) => node.props.testID === 'library-app-icon')).toHaveLength(0);
 });
 
-test('rows on screen load at most three previews at once, hidden until their page has drawn', async () => {
+test('rows on screen load at most two previews at once on iOS, hidden until their page has drawn', async () => {
   await mount();
   await onScreen('doc-1', 'page-1', 'pdf-1', 'doc-2', 'doc-3', 'app:app-1');
-  // A PDF never frames; doc-3 and the App wait for a slot.
+  // A PDF never frames; on iOS at most 2 WebViews load concurrently so doc-2, doc-3 and the App wait.
   expect(
     ['index.md', 'index.html', 'report.pdf', 'notes.md', 'plan.md', 'Synthetic app'].map(
       (l) => !!frame(l)
     )
-  ).toEqual([true, true, false, true, false, false]);
+  ).toEqual([true, true, false, false, false, false]);
   const doc = mounted('index.md');
   expect(doc.props.source).toEqual({ uri: 'https://api.example.test/v1/artifacts/s/token-doc-1/' });
   expect(doc.props.incognito).toBe(true);
@@ -367,10 +384,14 @@ test('rows on screen load at most three previews at once, hidden until their pag
   await post('index.md', 'content');
   expect(mounted('index.md').props.style.opacity).toBe(1);
   // Its slot goes to the next row on screen.
+  expect(!!frame('notes.md')).toBe(true);
+  expect(!!frame('plan.md')).toBe(false);
+
+  await post('index.html', 'content');
   expect(!!frame('plan.md')).toBe(true);
   expect(!!frame('Synthetic app')).toBe(false);
 
-  await post('index.html', 'content');
+  await post('notes.md', 'content');
   const app = mounted('Synthetic app');
   expect(app.props.source).toEqual({ uri: 'https://app-1.apps.example.test/' });
   expect(app.props.incognito).toBe(false);
@@ -410,14 +431,29 @@ test('a frame refuses to leave its artifact page; only exact content messages co
 // react-native-webview's Android `incognito` calls the process-wide
 // `CookieManager.removeAllCookies`: one artifact preview mounting would sign
 // out every App WebView. The content server's CSP sandbox isolates the page.
-test('Android: artifact and App previews load side by side; no frame empties the shared cookie store', async () => {
+test('Android: loads one preview at a time; artifact and App previews share cookies safely', async () => {
   platform.OS = 'android';
   await mount();
   await onScreen('app:app-1', 'doc-1', 'page-1');
-  const frames = ['Synthetic app', 'index.md', 'index.html'].map(mounted);
-  expect(frames.map((f) => f.props.incognito)).toEqual([false, false, false]);
-  // The artifact pages take no third-party cookie; the App frame keeps the Apps card's defaults.
-  expect(frames.map((f) => f.props.thirdPartyCookiesEnabled)).toEqual([true, false, false]);
+  // Android caps concurrent preview WebViews to 1 (list order: index.md -> index.html -> Synthetic app).
+  expect(['index.md', 'index.html', 'Synthetic app'].map((l) => !!frame(l))).toEqual([
+    true,
+    false,
+    false,
+  ]);
+  expect(mounted('index.md').props.incognito).toBe(false);
+  expect(mounted('index.md').props.thirdPartyCookiesEnabled).toBe(false);
+
+  await post('index.md', 'content');
+  expect(mounted('index.md').props.style.opacity).toBe(1);
+  expect(mounted('index.html').props.incognito).toBe(false);
+  expect(mounted('index.html').props.thirdPartyCookiesEnabled).toBe(false);
+  expect(!!frame('Synthetic app')).toBe(false);
+
+  await post('index.html', 'content');
+  expect(mounted('Synthetic app').props.incognito).toBe(false);
+  // The App frame keeps the Apps card's third-party cookie default.
+  expect(mounted('Synthetic app').props.thirdPartyCookiesEnabled).toBe(true);
   await post('Synthetic app', 'content');
   expect(mounted('Synthetic app').props.style.opacity).toBe(1);
 });
@@ -439,8 +475,9 @@ async function capture() {
 const snapshot = (label: string) =>
   row(label).findAll((node) => node.props.testID === 'library-snapshot')[0];
 
-test('a drawn page is captured once: the tile shows the picture, drops its frame, and loads nothing when it returns', async () => {
+test('a drawn page is captured once as JPEG: the tile shows the picture, drops its frame, and loads nothing when it returns', async () => {
   jest.useFakeTimers();
+  lastEncodeArgs = [];
   try {
     artifacts = [view('snap-1', 'snap.md'), view('snap-2', 'other.md')];
     await mount();
@@ -449,7 +486,10 @@ test('a drawn page is captured once: the tile shows the picture, drops its frame
     expect(mounted('snap.md').props.style.opacity).toBe(1);
     await capture();
     expect(frame('snap.md')).toBeUndefined();
-    expect(snapshot('snap.md')?.props.source).toEqual({ source: { uri: 'data:image/png;base64,UE5H' } });
+    expect(lastEncodeArgs).toEqual([3, 75]);
+    expect(snapshot('snap.md')?.props.source).toEqual({
+      source: { uri: 'data:image/jpeg;base64,SlBFRw==' },
+    });
     // The glyph stays under the picture.
     expect(glyph(tile('snap.md'))).toBe('doc');
 

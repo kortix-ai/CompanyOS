@@ -162,7 +162,8 @@ export function ArtifactWebView({
         allowsFullscreenVideo
         mediaPlaybackRequiresUserAction
         allowsLinkPreview={false}
-        allowsBackForwardNavigationGestures
+        // Keep left-edge text-selection drags from hijacking into WKWebView swipe-back.
+        allowsBackForwardNavigationGestures={false}
         contentInset={{ top: topInset, bottom: bottomInset }}
         automaticallyAdjustContentInsets={false}
         startInLoadingState={showBuiltInLoader}

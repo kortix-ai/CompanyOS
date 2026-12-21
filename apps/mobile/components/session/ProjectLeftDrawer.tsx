@@ -122,7 +122,7 @@ import { PixelDeadFlower } from '@/components/kortix/PixelDeadFlower';
 import { DrawerSessionNode, NESTED_SESSION_INDENT, useSessionStarterOf } from './DrawerSessionRows';
 import { SubsessionTreeMemory } from '@/components/session/SessionSubsessionTree';
 import { CountBadge } from '@/components/kortix/count-badge';
-import { GlassButtons, GlassGroup, LIQUID_GLASS_AVAILABLE, LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
+import { GlassButtons, GlassGroup, LIQUID_GLASS_AVAILABLE, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
 import { NavPill, SwitcherRow } from './DrawerNavRows';
 import { SessionChildren, type SessionChildrenProps } from '@/components/session/SessionTreeParts';
@@ -161,9 +161,9 @@ import { parentKey, sectionKey, useSessionTreeStore } from '@/stores/session-tre
 import { useAuthContext } from '@/contexts';
 import type { SessionNeedsYou } from '@/lib/session/needs-you';
 import { BUTTON_LABEL_MAX_FONT_SCALE } from '@/lib/ui/font-scale';
-import { THEME, withAlpha } from '@/lib/utils/theme';
+import { THEME, toHexColor, withAlpha } from '@/lib/utils/theme';
 
-/** `Button size="lg"` height: the bottom bar's avatar, search pill and new-session circle match it. */
+/** `Button size="lg"` height: the bottom bar's avatar, search button and new-session pill match it. */
 const BAR_CONTROL_HEIGHT = 44;
 /** Fixed capsule radius for the 44pt bottom bar controls (skips onLayout radius flash). */
 const BAR_RADIUS = BAR_CONTROL_HEIGHT / 2;
@@ -194,8 +194,8 @@ const SHOW_MORE_INSET = 'pl-10';
 const LIST_TOP_FADE_HEIGHT = 24;
 /** A session row's height (44pt touch target), to estimate the rows the bottom bar covers. */
 const DRAWER_ROW_HEIGHT = 44;
-/** The open refetch waits out the drawer's 420ms slide (`DRAWER_OPEN`). */
-const DRAWER_REFETCH_DELAY_MS = 450;
+/** The open refetch waits out the drawer's ~260ms open spring (`DRAWER_OPEN`). */
+const DRAWER_REFETCH_DELAY_MS = 340;
 /** A section header's slop: its 36pt row (12 + 20 + 4) grows to the 44pt target. */
 const SECTION_HEADER_HIT_SLOP = { top: 4, bottom: 4 } as const;
 /** The open thread's row, scrolled into view on open, sits this far down the list. */
@@ -210,18 +210,9 @@ const BOTTOM_BAR_GROUP_STYLE = {
   flex: 1,
   flexDirection: 'row',
   alignItems: 'center',
-  gap: 10,
+  gap: 8,
 } as const;
 const SECTION_HEADER_TEXT_STYLE = { fontSize: 13, lineHeight: 18, letterSpacing: -0.05 } as const;
-const SEARCH_PILL_GLASS_STYLE = {
-  flex: 1,
-  height: BAR_CONTROL_HEIGHT,
-  flexDirection: 'row',
-  alignItems: 'center',
-  gap: 8,
-  paddingHorizontal: 14,
-} as const;
-const SEARCH_PILL_LABEL_STYLE = { fontSize: 15, lineHeight: 20, letterSpacing: -0.1 } as const;
 
 /**
  * The empty session list's art. The petal loop runs only while the drawer is
@@ -310,9 +301,11 @@ const DrawerShowMoreCell = React.memo(function DrawerShowMoreCell({ section }: {
  */
 export function useOpenAfterFrame(open: boolean): boolean {
   const [deferred, setDeferred] = useState(open);
-  if (!open && deferred) setDeferred(false);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setDeferred(false);
+      return;
+    }
     if (typeof requestAnimationFrame !== 'function') {
       setDeferred(true);
       return;
@@ -517,10 +510,12 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // Shared and Automated load one small page each from the drawer's first
   // open on, and stay loaded: a section shows only when it has a row, so the
   // open drawer must know whether it has one. Closed, nothing shows them, so
-  // opening a project does not wait on them. Pinned and the viewer's own list
-  // load at once. The open drawer renders no section until all four answer.
+  // opening a project does not wait on them. Switched on in an effect after
+  // the open frame so opening never triggers a synchronous setState during render.
   const [sidesWanted, setSidesWanted] = useState(open);
-  if (queriesOpen && !sidesWanted) setSidesWanted(true);
+  useEffect(() => {
+    if (queriesOpen && !sidesWanted) setSidesWanted(true);
+  }, [queriesOpen, sidesWanted]);
   const shared = useProjectSessionsPaged(projectId, {
     poll: false,
     enabled: sidesWanted,
@@ -639,22 +634,12 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       }),
     [choices, projectId, activeParentSessionId]
   );
-  // While the viewer's own list loads, no section renders: Shared (a smaller
-  // page, often first back) and Automated (always shown) read as an empty
-  // drawer under the loader. Pinned waits too: it lands above every row, and
-  // arriving later it would push the list down under the finger.
-  // Shared and Automated wait too once the drawer wants them: their rows feed
-  // Needs you at the top, so a late answer would push the list down. A read
-  // paused offline does not hold the drawer: it may wait for a network for good.
-  // Once the list has shown, a side read that resumes (back online) does not
-  // hide it again behind the loader.
-  const sideFirstRead = (query: typeof shared) => query.isPending && query.fetchStatus !== 'paused';
-  const [listShown, setListShown] = useState(false);
-  const sessionsLoading =
-    projectSessionsPending ||
-    pinned.isPending ||
-    (!listShown && sidesWanted && (sideFirstRead(shared) || sideFirstRead(automated)));
-  if (!sessionsLoading && !listShown) setListShown(true);
+  // While the viewer's own list or Pinned still loads, no section renders so
+  // Pinned does not push rows down under the finger when it arrives. Already-
+  // loaded `mine`/`pinned` rows are NEVER blanked with a loader while `shared`
+  // or `automated` fetch on first open (`sidesSettled` still holds the empty
+  // wilted flower until they answer).
+  const sessionsLoading = projectSessionsPending || pinned.isPending;
   // A side section with no row to show has no header, so no Show more: when
   // its loaded rows all sit in an earlier section or in Needs you and it has
   // a next page, read on once on its own (the same bounded read).
@@ -1316,24 +1301,31 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     revealRetriedRef.current = false;
     listRef.current?.scrollToIndex({ index, viewPosition: ACTIVE_ROW_VIEW_POSITION, animated: false });
   }, []);
+  const openRef = useRef(open);
+  openRef.current = open;
   revealOnLayoutRef.current = () => {
-    if (revealPendingRef.current) revealActiveRow();
+    if (!openRef.current && revealPendingRef.current) revealActiveRow();
   };
+  // Pre-position the active row while the drawer is closed whenever the active
+  // session changed — never scroll on frame 0 of the open slide.
+  const lastRevealedSessionRef = useRef<string | null>(null);
   useEffect(() => {
-    revealPendingRef.current = open;
-    if (open) revealActiveRow();
-  }, [open, revealActiveRow]);
+    if (activeProjectSessionId === lastRevealedSessionRef.current) return;
+    lastRevealedSessionRef.current = activeProjectSessionId;
+    revealPendingRef.current = Boolean(activeProjectSessionId);
+    if (!openRef.current && revealPendingRef.current) revealActiveRow();
+  }, [activeProjectSessionId, revealActiveRow]);
   const stopReveal = useCallback(() => {
     revealPendingRef.current = false;
   }, []);
   useEffect(() => {
-    if (open && revealPendingRef.current) revealActiveRow();
-  }, [open, items, revealActiveRow]);
+    if (!openRef.current && revealPendingRef.current) revealActiveRow();
+  }, [items, revealActiveRow]);
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ListViewToken[] }) => {
       visibleKeysRef.current = new Set(viewableItems.map((token) => token.key));
       lastVisibleIndexRef.current = Math.max(-1, ...viewableItems.map((token) => token.index ?? -1));
-      if (revealPendingRef.current) revealActiveRow();
+      if (!openRef.current && revealPendingRef.current) revealActiveRow();
     },
     [revealActiveRow]
   );
@@ -1393,12 +1385,13 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     [refreshing, handleRefresh, mutedColor]
   );
   const glassy = useGlass();
-  // New session's glass tint: translucent primary fill so iOS 26 Liquid Glass refracts cleanly.
-  const primaryFill = isDark ? THEME.dark.primary : THEME.light.primary;
-  const primaryTint =
-    typeof withAlpha === 'function' && typeof primaryFill === 'string' && primaryFill.startsWith('hsl(')
-      ? withAlpha(primaryFill, 0.78)
-      : primaryFill;
+  const tone = isDark ? 'dark' : 'light';
+  // Opaque hex primary tint so dark/light iOS 26 Liquid Glass primary pill stays crisp.
+  const primaryToken = THEME[tone].primary;
+  const primaryFill =
+    typeof toHexColor === 'function' && typeof primaryToken === 'string' && primaryToken.startsWith('hsl(')
+      ? toHexColor(primaryToken)
+      : primaryToken;
 
   return (
     // One icon column: nav icons and session status marks each sit in a 20pt
@@ -1433,7 +1426,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               scrollEventThrottle={16}
               windowSize={5}
               maxToRenderPerBatch={8}
-              removeClippedSubviews={Platform.OS === 'android'}
               contentContainerStyle={listContentContainerStyle}
               ListHeaderComponent={listHeader}
               // Load the next page about one screen before the end of the list.
@@ -1461,7 +1453,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
         </Animated.View>
       </View>
 
-      {/* Claude iOS 3-part floating bottom bar: Avatar · Search pill · New session,
+      {/* 3-part floating bottom bar: Avatar · Search icon · + New session pill,
           sharing one `GlassGroup` (`GlassContainer`) over the drawer surface's fade. */}
       <PinnedBar
         controlHeight={BAR_CONTROL_HEIGHT}
@@ -1470,7 +1462,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
         dark={isDark}
         bottomGap={DRAWER_BAR_BOTTOM_GAP}
         className="px-4">
-        <GlassGroup spacing={10} style={BOTTOM_BAR_GROUP_STYLE}>
+        <GlassGroup spacing={8} style={BOTTOM_BAR_GROUP_STYLE}>
           <GlassButtons radius={BAR_RADIUS}>
             <Button
               variant="ghost"
@@ -1492,35 +1484,27 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               </View>
             </Button>
           </GlassButtons>
-          <Pressable
-            onPress={goToSearch}
-            accessibilityRole="button"
-            accessibilityLabel="Search"
-            className={
-              glassy
-                ? 'h-11 flex-1 rounded-full'
-                : 'h-11 flex-1 flex-row items-center gap-2 rounded-full bg-sidebar-accent px-3.5 active:opacity-80'
-            }>
-            <LiquidGlass radius={BAR_RADIUS} interactive style={SEARCH_PILL_GLASS_STYLE}>
-              <Icon as={MagnifyingGlassIcon} size={17} className="text-muted-foreground" />
-              <Text
-                className="flex-1 font-roobert text-muted-foreground"
-                style={SEARCH_PILL_LABEL_STYLE}
-                numberOfLines={1}
-                maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.lg}>
-                Search
-              </Text>
-            </LiquidGlass>
-          </Pressable>
-          <GlassButtons tintColor={primaryTint} radius={BAR_RADIUS}>
+          <GlassButtons radius={BAR_RADIUS}>
             <Button
+              variant={glassy ? 'ghost' : 'secondary'}
               size="icon-lg"
+              className="rounded-full"
+              onPress={goToSearch}
+              accessibilityLabel="Search">
+              <Icon as={MagnifyingGlassIcon} size={20} className="text-foreground" />
+            </Button>
+          </GlassButtons>
+          <GlassButtons tintColor={primaryFill} radius={BAR_RADIUS}>
+            <Button
+              size="lg"
               variant="default"
-              // On glass the translucent tint is the fill: strip solid primary and shadow.
-              className={glassy ? 'rounded-full bg-transparent shadow-none' : 'rounded-full'}
+              className="flex-1 rounded-full"
               onPress={handleNewSession}
               accessibilityLabel="New session">
               <Icon as={PlusIcon} size={20} />
+              <Text numberOfLines={1} maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.lg}>
+                New session
+              </Text>
             </Button>
           </GlassButtons>
         </GlassGroup>

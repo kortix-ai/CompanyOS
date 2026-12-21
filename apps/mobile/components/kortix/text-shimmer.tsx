@@ -1,42 +1,21 @@
 /**
- * TextShimmer — the "still going" label: a highlight band sweeping across text.
+ * TextShimmer — the "still going" label: a gentle UI-thread opacity pulse on
+ * both iOS and Android (zero `RNCMaskedView` offscreen bitmap compositing on
+ * every 120Hz frame).
  *
- * Mirrors apps/web `components/ui/text-shimmer.tsx`:
- * - text painted in a base colour, a highlight band on top, clipped to the glyphs;
- * - background 250% of the text width, `background-position` 100% → 0% linear
- *   over `duration` (2s), then a 0.5s hold, looping;
- * - band half-width (`--spread`) = text length × `spread` px (2px);
- * - reduced motion (the live OS toggle), or a `LoopMotionContext` of `false`:
- *   base colour only, no sweep. A turn lets ONE label sweep at a time.
- *
- * The text width is MEASURED (`onLayout` on the real label), never estimated
- * from the character count, so the sweep covers exactly the rendered glyphs,
- * including a truncated line.
+ * Reduced motion (the live OS toggle), `ToolMotionContext` of `false`, or
+ * `LoopMotionContext` of `false`: draws still text in the base token colour
+ * with no animation.
  *
  * Tones:
- * - `default` — web's hard-coded ramp: light `#a1a1aa` → `#000`, dark
- *   `#71717a` → `#fff`. `#000` / `#fff` are the `foreground` tokens; the two
- *   zinc greys have no token and live ONLY in `SHIMMER_BASE` below.
- * - `muted` — the burst summary line: `muted-foreground` at 55% → `muted-foreground`.
+ * - `default` — `foreground` highlight pulsing down to `PULSE_MIN_OPACITY`,
+ *   `mutedForeground` when still.
+ * - `muted` — `mutedForeground` highlight pulsing down to `PULSE_MIN_OPACITY`,
+ *   `mutedForeground` at 55% when still.
  */
 
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useState, type ComponentProps } from 'react';
-import {
-  Platform,
-  StyleSheet,
-  View,
-  type LayoutChangeEvent,
-  type StyleProp,
-  type TextStyle,
-  type ViewStyle,
-} from 'react-native';
-import MaskedViewNative from '@react-native-masked-view/masked-view';
-// masked-view 0.3.2 types its class on `NativeMethods`, which react-native
-// 0.88's strict types no longer export, so its JSX type does not resolve.
-const MaskedView = MaskedViewNative as unknown as React.ComponentType<
-  React.ComponentProps<typeof View> & { maskElement: React.ReactElement }
->;
-import { LinearGradient } from 'expo-linear-gradient';
+import { createContext, memo, useContext, useEffect, useMemo, type ComponentProps } from 'react';
+import { StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import Animated, {
   Easing,
@@ -50,20 +29,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { Text } from '@/components/ui/text';
-import { SHIMMER, shimmerBandCenter, shimmerSpread } from '@/lib/session/activity';
+import { SHIMMER } from '@/lib/session/activity';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 
-/**
- * Web's shimmer base greys. No THEME token has these values (muted-foreground
- * is hsl(0 0% 40%) / hsl(0 0% 60%)), so they are named here, once.
- */
-const SHIMMER_BASE = {
-  light: 'hsl(240 5% 64.9%)', // hex-allowlist: web text-shimmer `#a1a1aa` (zinc-400) = hsl(240 5% 64.9%)
-  dark: 'hsl(240 3.8% 46.1%)', // hex-allowlist: web text-shimmer `#71717a` (zinc-500) = hsl(240 3.8% 46.1%)
-} as const;
-
-/** Lower bound for the Android UI-thread opacity pulse (matches base/highlight contrast). */
-const ANDROID_PULSE_MIN_OPACITY = 0.45;
+/** Lower bound for the UI-thread opacity pulse (matches base/highlight contrast). */
+const PULSE_MIN_OPACITY = 0.45;
 
 type TextShimmerTone = 'default' | 'muted';
 
@@ -73,13 +43,13 @@ interface TextShimmerProps {
   children: string;
   /** The closest `Text` variant; `style` overrides size, leading, and weight. */
   variant?: TextVariant;
-  /** Typography of the label. Same style is applied to the mask. */
+  /** Typography of the label. */
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
   tone?: TextShimmerTone;
-  /** Sweep duration in seconds (web `duration`, default 2). */
+  /** Cycle duration in seconds (default 2). */
   duration?: number;
-  /** Band half-width per character in px (web `spread`, default 2). */
+  /** Kept for caller compatibility with web `text-shimmer`. */
   spread?: number;
   /** Layout of the wrapper (flex, min width). */
   containerStyle?: StyleProp<ViewStyle>;
@@ -88,7 +58,7 @@ interface TextShimmerProps {
 /**
  * Whether the tool row around this label may animate. A tool row in a finished
  * turn (Stop, an interrupt, a crash) provides `false`: its call will never
- * finish, so `TextShimmer` draws still text and `RunningLoader` draws no Lottie.
+ * finish, so `TextShimmer` draws still text and `RunningLoader` draws no loader.
  */
 export const ToolMotionContext = createContext(true);
 
@@ -100,7 +70,7 @@ export const ToolMotionContext = createContext(true);
  */
 export const LoopMotionContext = createContext(true);
 
-/** The Lottie twin of `TextShimmer`: while motion is off it keeps the box and draws nothing. */
+/** The spinner twin of `TextShimmer`: while motion is off it keeps the box and draws nothing. */
 export function RunningLoader({ size }: { size: number }) {
   return useContext(ToolMotionContext) ? <KortixLoader customSize={size} /> : <View style={{ width: size, height: size }} />;
 }
@@ -110,7 +80,7 @@ function shimmerColors(tone: TextShimmerTone, isDark: boolean) {
   if (tone === 'muted') {
     return { base: withAlpha(t.mutedForeground, 0.55), highlight: t.mutedForeground };
   }
-  return { base: isDark ? SHIMMER_BASE.dark : SHIMMER_BASE.light, highlight: t.foreground };
+  return { base: t.mutedForeground, highlight: t.foreground };
 }
 
 export const TextShimmer = memo(function TextShimmer({
@@ -120,137 +90,62 @@ export const TextShimmer = memo(function TextShimmer({
   numberOfLines,
   tone = 'default',
   duration = SHIMMER.sweepMs / 1000,
-  spread = SHIMMER.spreadPerChar,
   containerStyle,
 }: TextShimmerProps) {
-  const isAndroid = Platform.OS === 'android';
   const { colorScheme } = useColorScheme();
   const { base, highlight } = useMemo(() => shimmerColors(tone, colorScheme === 'dark'), [tone, colorScheme]);
   const toolMotion = useContext(ToolMotionContext);
   const loopMotion = useContext(LoopMotionContext);
   const reduceMotion = useReducedMotion();
   // All hooks run every render: a mounted label's contexts flip when a turn
-  // ends or a segment is appended. With motion off the sweep/pulse never starts.
+  // ends or a segment is appended. With motion off the pulse never starts.
   const motionOn = toolMotion && loopMotion && !reduceMotion;
-  const band = shimmerSpread(children, spread);
 
-  const [measured, setMeasured] = useState(false);
-  const width = useSharedValue(0);
-  const progress = useSharedValue(0);
   const pulseOpacity = useSharedValue(1);
-
-  const onLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      width.value = event.nativeEvent.layout.width;
-      if (!measured && event.nativeEvent.layout.width > 0) setMeasured(true);
-    },
-    [measured, width],
-  );
 
   useEffect(() => {
     if (!motionOn) {
-      if (isAndroid) {
-        cancelAnimation(pulseOpacity);
-        pulseOpacity.value = 1;
-      }
+      cancelAnimation(pulseOpacity);
+      pulseOpacity.value = 1;
       return;
     }
-    if (isAndroid) {
-      // Android avoids RNCMaskedView offscreen bitmap + PorterDuff.DST_IN every
-      // frame during streaming; a UI-thread opacity pulse stays silky at 60/120fps.
-      const halfMs = Math.max(400, Math.round((duration * 1000) / 2));
-      pulseOpacity.value = 1;
-      pulseOpacity.value = withRepeat(
-        withSequence(
-          withTiming(ANDROID_PULSE_MIN_OPACITY, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
-          withTiming(1, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
-        ),
-        -1,
-        false,
-      );
-      return () => {
-        cancelAnimation(pulseOpacity);
-        pulseOpacity.value = 1;
-      };
-    }
-    const sweepMs = duration * 1000;
-    progress.value = withRepeat(
+    // Smooth UI-thread opacity pulse on both iOS and Android — avoids
+    // RNCMaskedView offscreen bitmap compositing every 120Hz frame.
+    const halfMs = Math.max(400, Math.round((duration * 1000) / 2));
+    pulseOpacity.value = 1;
+    pulseOpacity.value = withRepeat(
       withSequence(
-        withTiming(0, { duration: 0 }),
-        withTiming(1, { duration: sweepMs, easing: Easing.linear }),
-        // web `kx-shimmer-sweep-hold`: the hold is 25% of the sweep (0.5s at 2s).
-        withTiming(1, { duration: sweepMs * (SHIMMER.holdMs / SHIMMER.sweepMs) }),
+        withTiming(PULSE_MIN_OPACITY, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
       ),
       -1,
       false,
     );
-    return () => cancelAnimation(progress);
-  }, [duration, isAndroid, motionOn, progress, pulseOpacity]);
+    return () => {
+      cancelAnimation(pulseOpacity);
+      pulseOpacity.value = 1;
+    };
+  }, [duration, motionOn, pulseOpacity]);
 
-  const bandStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: shimmerBandCenter(progress.value, width.value) - band }],
-  }));
   const pulseStyle = useAnimatedStyle(() => ({
     opacity: pulseOpacity.value,
   }));
 
-  if (isAndroid) {
-    return (
-      <Animated.View style={[styles.container, containerStyle, motionOn ? pulseStyle : undefined]}>
-        <Text
-          variant={variant}
-          style={[style, { color: motionOn ? highlight : base }]}
-          numberOfLines={numberOfLines}
-        >
-          {children}
-        </Text>
-      </Animated.View>
-    );
-  }
-
-  const animate = motionOn && measured;
-
   return (
-    <View style={[styles.container, containerStyle]}>
-      {/* The measuring label. It paints the base colour until the overlay has a
-          width to draw into, then steps aside so glyph edges are drawn once. */}
+    <Animated.View style={[styles.container, containerStyle, motionOn ? pulseStyle : undefined]}>
       <Text
         variant={variant}
-        style={[style, { color: animate ? 'transparent' : base }]}
+        style={[style, { color: motionOn ? highlight : base }]}
         numberOfLines={numberOfLines}
-        onLayout={onLayout}
       >
         {children}
       </Text>
-      {animate && (
-        <MaskedView
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-          maskElement={
-            // Only the mask's alpha is read, so any opaque token works.
-            <Text variant={variant} style={[style, { color: THEME.light.foreground }]} numberOfLines={numberOfLines}>
-              {children}
-            </Text>
-          }
-        >
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: base }]} />
-          <Animated.View style={[styles.band, { width: band * 2 }, bandStyle]}>
-            <LinearGradient
-              colors={[withAlpha(highlight, 0), highlight, withAlpha(highlight, 0)]}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={StyleSheet.absoluteFill}
-            />
-          </Animated.View>
-        </MaskedView>
-      )}
-    </View>
+    </Animated.View>
   );
 });
 TextShimmer.displayName = 'TextShimmer';
 
 const styles = StyleSheet.create({
   container: { flexShrink: 1, minWidth: 0 },
-  band: { position: 'absolute', top: 0, bottom: 0, left: 0 },
 });
 

@@ -10,7 +10,7 @@
  * on web.
  */
 import { memo, useContext, useEffect, useState } from 'react';
-import { Text as RNText, View } from 'react-native';
+import { View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { SvgXml } from 'react-native-svg';
 
@@ -19,6 +19,7 @@ import { RADIUS, TYPE, web } from '@/lib/markdown/markdown-layout';
 import { FONT_FAMILY } from '@/lib/utils/fonts';
 
 import { OpenFenceContext, StreamingBlockContext } from './markdown-streaming-context';
+import { MarkdownText } from './markdown-text';
 import { markdownPalette, MONO_FONT } from './markdown-theme';
 
 /** `.kortix-markdown .katex { font-size: 1.05em }`. */
@@ -124,7 +125,7 @@ export const InlineMath = memo(function InlineMath({
   const palette = markdownPalette(isDark);
 
   if (!svg) {
-    return <RNText style={{ color: palette.muted }}>{tex}</RNText>;
+    return <MarkdownText style={{ color: palette.muted }}>{tex}</MarkdownText>;
   }
 
   const em = fontSize * MATH_EM_SCALE;
@@ -182,7 +183,7 @@ export const BlockMath = memo(function BlockMath({
             borderRadius: RADIUS.md,
           }}
           contentContainerStyle={{ paddingHorizontal: web(4), paddingVertical: web(3) }}>
-          <RNText
+          <MarkdownText
             selectable
             style={{
               fontFamily: MONO_FONT,
@@ -192,13 +193,13 @@ export const BlockMath = memo(function BlockMath({
               color: palette.muted,
             }}>
             {source}
-          </RNText>
+          </MarkdownText>
         </ScrollView>
       );
     }
     // Like KaTeX's `span.katex-error`: use the surrounding message type.
     return (
-      <RNText
+      <MarkdownText
         selectable
         style={{
           fontFamily: FONT_FAMILY.regular,
@@ -207,7 +208,7 @@ export const BlockMath = memo(function BlockMath({
           color: palette.muted,
         }}>
         {source}
-      </RNText>
+      </MarkdownText>
     );
   }
 

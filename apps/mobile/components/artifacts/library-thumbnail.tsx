@@ -71,6 +71,30 @@ import { useTone } from '@/lib/utils/tone';
 const ROW_THUMBNAIL_WIDTH = 56;
 const ROW_THUMBNAIL_HEIGHT = 38;
 const CARD_PREVIEW_ASPECT = 16 / 9;
+const SNAPSHOT_JPEG_QUALITY = 75;
+
+/**
+ * At most this many Library thumbnail WebViews load concurrently: 1 on Android
+ * (heavy Chromium renderer surface per WebView) and 2 on iOS.
+ */
+export function libraryPreviewConcurrency(): number {
+  return Platform.OS === 'android' ? 1 : 2;
+}
+
+let snapshotFileSeq = 0;
+
+async function writeSnapshotCacheFile(bytes: Uint8Array): Promise<string | null> {
+  try {
+    const fs = (await import('expo-file-system')) as typeof import('expo-file-system');
+    if (!fs?.File || !fs?.Paths?.cache) return null;
+    const file = new fs.File(fs.Paths.cache, `library-thumb-${Date.now()}-${++snapshotFileSeq}.jpg`);
+    file.create({ overwrite: true });
+    await file.write(bytes);
+    return file.uri;
+  } catch {
+    return null;
+  }
+}
 
 export type LibraryThumbnailVariant = 'row' | 'card';
 
@@ -113,14 +137,30 @@ async function captureSnapshot(view: React.RefObject<FrameView | null>): Promise
   if (Platform.OS === 'web') return null;
   try {
     // Loaded on first capture: the Library screen does not pull Skia in at startup.
-    const { makeImageFromView } = await import('@shopify/react-native-skia');
+    const { ImageFormat, makeImageFromView } = await import('@shopify/react-native-skia');
     // Skia reads the ref's native tag (`findNodeHandle`); its type predates React Native's element refs.
     const shot = await makeImageFromView(view as unknown as React.RefObject<number>);
     if (!shot) return null;
-    const blank = isBlankSnapshot(shot.readPixels());
-    const png = blank ? null : shot.encodeToBase64();
-    shot.dispose();
-    return png ? await Image.loadAsync({ uri: `data:image/png;base64,${png}` }) : null;
+    const jpegFormat = ImageFormat?.JPEG;
+    let uri: string | null = null;
+    try {
+      if (!isBlankSnapshot(shot.readPixels())) {
+        const bytes =
+          typeof shot.encodeToBytes === 'function'
+            ? shot.encodeToBytes(jpegFormat, SNAPSHOT_JPEG_QUALITY)
+            : null;
+        if (bytes && bytes.length > 0) {
+          uri = await writeSnapshotCacheFile(bytes);
+        }
+        if (!uri) {
+          const jpeg = shot.encodeToBase64(jpegFormat, SNAPSHOT_JPEG_QUALITY);
+          if (jpeg) uri = `data:image/jpeg;base64,${jpeg}`;
+        }
+      }
+    } finally {
+      shot.dispose();
+    }
+    return uri ? await Image.loadAsync({ uri }) : null;
   } catch {
     return null;
   }

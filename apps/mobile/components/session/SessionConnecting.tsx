@@ -60,6 +60,7 @@ import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-m
 import { SessionTurn } from '@/components/session/SessionTurn';
 import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
 import { ToolFilePreviewHost, useToolFilePreviewStore } from '@/components/session/tool/shared/navigation';
+import { ActivitySheetHost } from '@/components/session/turn/activity-sheet';
 import { ConnectorHandoffContext } from '@/components/session/tool/shared/connector-handoff-context';
 import { turnTopGap } from '@/lib/session/auto-scroll';
 import { THEME } from '@/lib/utils/theme';
@@ -447,6 +448,13 @@ function SavedThread({
         </FloatingComposerArea>
 
         <ToolFilePreviewHost />
+        {sessionId ? (
+          <ActivitySheetHost
+            sessionId={sessionId}
+            markdownActions={SAVED_MARKDOWN_ACTIONS}
+            connectorHandoff={handoffValue}
+          />
+        ) : null}
       </View>
     </ConnectorHandoffContext.Provider>
   );
@@ -459,6 +467,8 @@ function savedTurnKey(turn: SessionLogTurn) {
 function openFilePreview(path: string) {
   useToolFilePreviewStore.getState().openPreview(path);
 }
+
+const SAVED_MARKDOWN_ACTIONS = { onOpenFile: openFilePreview };
 
 /**
  * The failure: the composer card's surface, the words on top, and Back to

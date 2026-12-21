@@ -49,16 +49,21 @@ mock.module('./turn/work-row', () => ({ WorkRow: host('work-row') }));
 
 let SessionTurn: typeof import('./SessionTurn').SessionTurn;
 let useAgentRunLayout: typeof import('@/lib/session/agent-runs').useAgentRunLayout;
+let useActivitySheetStore: typeof import('@/lib/session/activity-sheet-store').useActivitySheetStore;
+let activitySheetEntries: typeof import('@/lib/session/activity-sheet').activitySheetEntries;
 beforeAll(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   ({ SessionTurn } = await import('./SessionTurn'));
   ({ useAgentRunLayout } = await import('@/lib/session/agent-runs'));
+  ({ useActivitySheetStore } = await import('@/lib/session/activity-sheet-store'));
+  ({ activitySheetEntries } = await import('@/lib/session/activity-sheet'));
 });
 
 let tree: ReactTestRenderer | undefined;
 afterEach(() => {
   act(() => tree?.unmount());
   tree = undefined;
+  useActivitySheetStore.getState().close();
 });
 
 // ─── Fixture: one prompt, one agent that reports back three times ─────────────
@@ -192,9 +197,9 @@ describe('an agent that reports back three times (KRTX-5377)', () => {
     expect(read().slice(0, 2)).toEqual(['prompt:launch', 'row:Worked for 5m 6s · 1 agent']);
   });
 
-  test('closed, every answer stays in view in call order; opened, each report\'s notice and steps sit between them', () => {
+  test('every answer stays in view in call order; tapping the run row opens the activity stepper sheet with host and settled report steps', () => {
     render(turnsOf(settledRows, false));
-    expect(read()).toEqual([
+    const expectedInline = [
       'prompt:launch',
       'row:Worked for 5m 6s · 1 agent',
       'answer:A colleague is on it.',
@@ -202,27 +207,32 @@ describe('an agent that reports back three times (KRTX-5377)', () => {
       'answer:Answer 2.',
       'answer:Answer 3.',
       'actions',
-    ]);
-    toggleRow();
-    const open = read();
-    expect(open.filter((word) => word.startsWith('row:'))).toHaveLength(1);
-    const at = (word: string) => open.indexOf(word);
-    const order = [
-      'answer:A colleague is on it.',
-      'notice:r1', 'steps:r1-a-tool', 'answer:Answer 1.',
-      'notice:r2', 'steps:r2-a-tool', 'answer:Answer 2.',
-      'notice:r3', 'steps:r3-a-tool', 'answer:Answer 3.',
-      'actions',
     ];
-    expect(order.map(at).every((i) => i > -1)).toBe(true);
-    expect(order.map(at)).toEqual([...order.map(at)].sort((a, b) => a - b));
+    expect(read()).toEqual(expectedInline);
     // One action bar for the whole run, under its last answer: its Copy copies that answer.
-    expect(open.filter((word) => word === 'actions')).toHaveLength(1);
     expect(tree!.root.findByType('actions' as never).props.response).toBe('Answer 3.');
+
     toggleRow();
+    // Tapping opens the bottom activity sheet instead of expanding notices/steps inline.
+    expect(read()).toEqual(expectedInline);
+    const sheet = useActivitySheetStore.getState().sheet;
+    expect(sheet?.title).toBe('Worked for 5m 6s · 1 agent');
+    expect(sheet?.blockIds).toEqual([]);
+    const entries = activitySheetEntries(sheet!.view);
+    expect(entries.map((entry) => entry.block?.id)).toEqual([
+      'launch-a-tool',
+      'r1-a-tool',
+      'r2-a-tool',
+      'r3-a-tool',
+    ]);
+    expect(entries.slice(1).map((entry) => [entry.kind, entry.title])).toEqual([
+      ['tool', 'Read notes-1.md'],
+      ['tool', 'Read notes-2.md'],
+      ['tool', 'Read notes-3.md'],
+    ]);
   });
 
-  test('while a report is still being answered, its live steps and the busy line stay in view', () => {
+  test('while a report is still being answered, its live steps and the busy line stay in view while settled steps open in the sheet', () => {
     render(turnsOf(liveRows, true));
     const words = read();
     expect(words.filter((word) => word.startsWith('row:'))).toHaveLength(1);
@@ -234,6 +244,16 @@ describe('an agent that reports back three times (KRTX-5377)', () => {
     expect(words.indexOf('steps:r3-a-tool')).toBeLessThan(words.indexOf('busy'));
     // No action bar while the run still works.
     expect(words).not.toContain('actions');
+
+    toggleRow();
+    const sheet = useActivitySheetStore.getState().sheet;
+    expect(sheet).not.toBeNull();
+    // Host step + settled reports (r1, r2) open in the sheet; the live report (r3) stays inline.
+    expect(activitySheetEntries(sheet!.view).map((entry) => entry.block?.id)).toEqual([
+      'launch-a-tool',
+      'r1-a-tool',
+      'r2-a-tool',
+    ]);
   });
 });
 
@@ -248,10 +268,7 @@ describe('a settled turn\'s own "Worked for" row', () => {
     ]),
   ];
 
-  test('never opens inline: a tap opens the activity sheet with the steps and interim text', async () => {
-    const { useActivitySheetStore } = await import('@/lib/session/activity-sheet-store');
-    const { activitySheetEntries } = await import('@/lib/session/activity-sheet');
-    useActivitySheetStore.getState().close();
+  test('never opens inline: a tap opens the activity sheet with the steps and interim text', () => {
     render(turnsOf(rows, false));
     expect(read()).toEqual(['notice:q', 'row:own', 'answer:All good.', 'actions']);
     toggleRow();
@@ -265,6 +282,5 @@ describe('a settled turn\'s own "Worked for" row', () => {
       ['text', 'Reading them first.'],
       ['tool', 'Ran ls'],
     ]);
-    useActivitySheetStore.getState().close();
   });
 });

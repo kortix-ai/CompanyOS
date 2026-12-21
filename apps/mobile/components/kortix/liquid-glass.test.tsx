@@ -36,7 +36,16 @@ mock.module('react-native', () => ({
       };
     },
   },
-  Platform: platform,
+  Platform: {
+    get OS() {
+      return platform.OS;
+    },
+    get Version() {
+      return platform.Version;
+    },
+    select: (map: Record<string, unknown>) => map[platform.OS] ?? map.default,
+  },
+  Pressable: host('pressable'),
   StyleSheet: { absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 } },
   View: host('view'),
 }));
@@ -50,6 +59,9 @@ mock.module('expo-glass-effect', () => ({
   isLiquidGlassAvailable: () => liquidGlassAvailable,
 }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
+mock.module('@/components/ui/text', () => ({
+  TextClassContext: React.createContext<string | undefined>(undefined),
+}));
 
 type LiquidGlassMod = typeof import('./liquid-glass');
 
@@ -130,7 +142,7 @@ describe('GlassButtons and GlassGroup without Liquid Glass', () => {
 });
 
 describe('iOS 26 Liquid Glass', () => {
-  test('LiquidGlass passes styleType, borderCurve, explicit radius (no onLayout), and translucent tint', () => {
+  test('LiquidGlass passes styleType, borderCurve, explicit radius (no onLayout), and opaque tint', () => {
     const { LiquidGlass } = ios26;
     const rendered = render(
       <LiquidGlass radius={24} interactive={false} styleType="clear" tintColor="hsl(0 0% 12.2%)">
@@ -140,9 +152,20 @@ describe('iOS 26 Liquid Glass', () => {
     const gv = rendered.root.findByType('glass-view' as never);
     expect(gv.props.glassEffectStyle).toBe('clear');
     expect(gv.props.isInteractive).toBe(false);
-    expect(gv.props.tintColor).toBe('hsla(0, 0%, 12.2%, 0.78)');
+    expect(gv.props.tintColor).toBe('#1f1f1f');
     expect(gv.props.onLayout).toBeUndefined();
     expect(gv.props.style[0]).toEqual({ borderRadius: 24, borderCurve: 'continuous' });
+  });
+
+  test('LiquidGlass preserves opaque hex tints without double-diluting dark-mode primary buttons', () => {
+    const { LiquidGlass } = ios26;
+    const rendered = render(
+      <LiquidGlass radius={22} tintColor="#fdfeff">
+        {React.createElement('content')}
+      </LiquidGlass>,
+    );
+    const gv = rendered.root.findByType('glass-view' as never);
+    expect(gv.props.tintColor).toBe('#fdfeff');
   });
 
   test('GlassGroup renders GlassContainer with spacing on iOS 26', () => {
@@ -158,24 +181,62 @@ describe('iOS 26 Liquid Glass', () => {
     expect(container.props.style).toEqual({ flexDirection: 'row' });
   });
 
-  test('non-icon GlassButtons renders children INSIDE GlassView with explicit radius and strips shadow-sm', () => {
+  test('non-icon GlassButtons anchors GlassView via absoluteFill and layers pointerEvents-none children above it', () => {
     const { GlassButtons } = ios26;
     const rendered = render(
-      <GlassButtons tintColor="hsl(0 0% 12.2%)" radius={22}>
-        <FakeButton size="lg" variant="default" className="rounded-full bg-transparent">
+      <GlassButtons tintColor="#1d1f21" radius={22}>
+        <FakeButton size="lg" variant="default" className="rounded-full">
           {React.createElement('icon-plus')}
           {React.createElement('label-text')}
         </FakeButton>
       </GlassButtons>,
     );
-    const btn = rendered.root.findByType('fake-button' as never);
-    expect(btn.props.className).toContain('shadow-none');
     const gv = rendered.root.findByType('glass-view' as never);
-    expect(gv.props.tintColor).toBe('hsla(0, 0%, 12.2%, 0.78)');
+    expect(gv.props.tintColor).toBe('#1d1f21');
     expect(gv.props.style[0]).toEqual({ borderRadius: 22, borderCurve: 'continuous' });
-    // Children live INSIDE GlassView so icon + label bounce synchronously with UIGlassEffect.isInteractive.
-    const childTypes = (gv.children as ReactTestInstance[]).map((c) => String(c.type));
+    // GlassView fills the Pressable bounds directly without hardcoded negative margins or height.
+    expect(gv.props.style[1]).toEqual({ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 });
+    const overlay = rendered.root.findByType('view' as never);
+    expect(overlay.props.pointerEvents).toBe('none');
+    expect(overlay.props.style).toMatchObject({ flexDirection: 'row', flexShrink: 1, minWidth: 0 });
+    const childTypes = (overlay.children as ReactTestInstance[]).map((c) => String(c.type));
     expect(childTypes).toEqual(['icon-plus', 'label-text']);
+  });
+
+  test('Button strips opaque fill and shadow inside GlassButtons even with omitted variant', async () => {
+    const { Button } = await import('@/components/ui/button');
+    const { GlassButtons } = ios26;
+    const rendered = render(
+      <GlassButtons tintColor="#fdfeff" radius={22}>
+        <Button size="lg" className="rounded-full">
+          {React.createElement('label-text')}
+        </Button>
+      </GlassButtons>,
+    );
+    const pressable = rendered.root.findByType('pressable' as never);
+    const cls = String(pressable.props.className);
+    expect(cls).toContain('bg-transparent');
+    expect(cls).toContain('shadow-none');
+    expect(cls).not.toContain('bg-primary');
+    expect(cls).not.toContain('shadow-sm');
+  });
+
+  test('Button strips opaque fill and shadow inside shared GlassButtons too', async () => {
+    const { Button } = await import('@/components/ui/button');
+    const { GlassButtons } = ios26;
+    const rendered = render(
+      <GlassButtons shared radius={22}>
+        <Button variant="secondary" size="icon-lg" className="rounded-full">
+          {React.createElement('icon-a')}
+        </Button>
+      </GlassButtons>,
+    );
+    const pressable = rendered.root.findByType('pressable' as never);
+    const cls = String(pressable.props.className);
+    expect(cls).toContain('bg-transparent');
+    expect(cls).toContain('shadow-none');
+    expect(cls).not.toContain('bg-secondary');
+    expect(cls).not.toContain('shadow-sm');
   });
 
   test('useLiquidGlassAvailable falls back to opaque surfaces when Reduce Transparency is enabled', () => {

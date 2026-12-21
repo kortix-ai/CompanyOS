@@ -136,80 +136,80 @@ export const THEME: {
   readonly chart: readonly [string, string, string, string, string];
 } = {
   light: {
-    background: 'hsl(210.1 87.2% 99.1%)', // --background
-    foreground: 'hsl(210.9 16.2% 11.8%)', // --foreground
-    card: 'hsl(210.1 30.4% 95.5%)', // --card
-    cardForeground: 'hsl(210.9 16.2% 11.8%)', // --card-foreground
-    popover: 'hsl(199.4 100% 99.7%)', // --popover
-    popoverForeground: 'hsl(210.9 16.2% 11.8%)', // --popover-foreground
-    primary: 'hsl(210.9 16.2% 11.8%)', // --primary
-    primaryForeground: 'hsl(209.8 100% 99.5%)', // --primary-foreground
-    secondary: 'hsl(210.1 23.3% 92.7%)', // --secondary
-    secondaryForeground: 'hsl(210.9 16.2% 11.8%)', // --secondary-foreground
-    muted: 'hsl(210.1 23.3% 92.7%)', // --muted
-    mutedForeground: 'hsl(209.9 6.9% 39.5%)', // --muted-foreground
-    accent: 'hsl(210.1 26.2% 94.1%)', // --accent
-    accentForeground: 'hsl(210.9 16.2% 11.8%)', // --accent-foreground
+    background: 'hsl(210.1 90.1% 99.5%)', // --background
+    foreground: 'hsl(211.1 5.3% 12.2%)', // --foreground
+    card: 'hsl(210.1 23.5% 97.5%)', // --card
+    cardForeground: 'hsl(211.1 5.3% 12.2%)', // --card-foreground
+    popover: 'hsl(197.6 100% 99.8%)', // --popover
+    popoverForeground: 'hsl(211.1 5.3% 12.2%)', // --popover-foreground
+    primary: 'hsl(211.1 5.3% 12.2%)', // --primary
+    primaryForeground: 'hsl(197.6 100% 99.8%)', // --primary-foreground
+    secondary: 'hsl(210.1 13.3% 94.9%)', // --secondary
+    secondaryForeground: 'hsl(211.1 5.3% 12.2%)', // --secondary-foreground
+    muted: 'hsl(210.1 13.3% 94.9%)', // --muted
+    mutedForeground: 'hsl(210.1 1.9% 40.1%)', // --muted-foreground
+    accent: 'hsl(210.1 15.6% 95.9%)', // --accent
+    accentForeground: 'hsl(211.1 5.3% 12.2%)', // --accent-foreground
     destructive: 'hsl(357.2 100% 45.3%)', // --destructive
-    destructiveForeground: 'hsl(60 0% 98%)', // --destructive-foreground
-    border: 'hsl(210 13% 86.2%)', // --border
-    input: 'hsl(210.1 23.3% 92.7%)', // --input
+    destructiveForeground: 'hsl(0 0% 98%)', // --destructive-foreground
+    border: 'hsl(210.1 5.9% 87.7%)', // --border
+    input: 'hsl(210.1 13.3% 94.9%)', // --input
     ring: 'hsl(204 100% 50%)', // --ring
-    pane: 'hsl(210.1 87.2% 99.1%)', // --pane
-    surface: 'hsl(210.1 53.3% 98.1%)', // --surface
+    pane: 'hsl(210.1 90.1% 99.5%)', // --pane
+    surface: 'hsl(210.1 47% 99%)', // --surface
     hover: 'hsla(0, 0%, 0%, 0.045)', // --hover
     active: 'hsla(0, 0%, 0%, 0.075)', // --active
     focusRing: 'hsl(204 100% 50%)', // --focus-ring (= var(--ring))
-    chromeBackground: 'hsl(210.1 31.4% 96%)', // --chrome-background (= var(--sidebar))
-    foregroundStrong: 'hsl(210.9 16.2% 11.8%)', // --foreground-strong (= var(--foreground))
-    foregroundWeak: 'hsl(209.9 6.9% 39.5%)', // --foreground-weak (= var(--muted-foreground))
-    sidebar: 'hsl(210.1 31.4% 96%)', // --sidebar
-    sidebarForeground: 'hsl(210.9 16.2% 11.8%)', // --sidebar-foreground
-    sidebarPrimary: 'hsl(204 100% 50%)', // --sidebar-primary
+    chromeBackground: 'hsl(210.1 27.3% 98%)', // --chrome-background (= var(--sidebar))
+    foregroundStrong: 'hsl(211.1 5.3% 12.2%)', // --foreground-strong (= var(--foreground))
+    foregroundWeak: 'hsl(210.1 1.9% 40.1%)', // --foreground-weak (= var(--muted-foreground))
+    sidebar: 'hsl(210.1 27.3% 98%)', // --sidebar
+    sidebarForeground: 'hsl(211.1 5.3% 12.2%)', // --sidebar-foreground
+    sidebarPrimary: 'hsl(211.1 5.3% 12.2%)', // --sidebar-primary
     sidebarPrimaryForeground: 'hsl(0 0% 100%)', // --sidebar-primary-foreground
-    sidebarAccent: 'hsl(210 23.1% 91.7%)', // --sidebar-accent
-    sidebarAccentForeground: 'hsl(210.9 16.2% 11.8%)', // --sidebar-accent-foreground
-    sidebarBorder: 'hsl(210.1 13.7% 88.5%)', // --sidebar-border
+    sidebarAccent: 'hsl(210.1 12.9% 94.3%)', // --sidebar-accent
+    sidebarAccentForeground: 'hsl(211.1 5.3% 12.2%)', // --sidebar-accent-foreground
+    sidebarBorder: 'hsl(210.1 6.7% 89.9%)', // --sidebar-border
     sidebarRing: 'hsl(204 100% 50%)', // --sidebar-ring
     success: 'hsl(138.6 95.3% 22.8%)', // --success
     warning: 'hsl(38.2 92% 36.8%)', // --warning
     radius: '0.625rem', // --radius
   },
   dark: {
-    background: 'hsl(210.9 21.5% 5%)', // --background
-    foreground: 'hsl(210.1 51.3% 98.3%)', // --foreground
-    card: 'hsl(211 17.2% 8.5%)', // --card
-    cardForeground: 'hsl(210.1 51.3% 98.3%)', // --card-foreground
-    popover: 'hsl(211 17.3% 8.7%)', // --popover
-    popoverForeground: 'hsl(210.1 51.3% 98.3%)', // --popover-foreground
-    primary: 'hsl(210.1 51.3% 98.3%)', // --primary
-    primaryForeground: 'hsl(211.8 25% 4.1%)', // --primary-foreground
-    secondary: 'hsl(211 14.9% 11.8%)', // --secondary
-    secondaryForeground: 'hsl(210.1 51.3% 98.3%)', // --secondary-foreground
-    muted: 'hsl(211 14.9% 11.8%)', // --muted
-    mutedForeground: 'hsl(210 7% 61%)', // --muted-foreground
-    accent: 'hsl(211 16.2% 10.1%)', // --accent
-    accentForeground: 'hsl(210.1 51.3% 98.3%)', // --accent-foreground
+    background: 'hsl(211.1 9.3% 4.6%)', // --background
+    foreground: 'hsl(210.1 67.9% 99.5%)', // --foreground
+    card: 'hsl(211.1 7% 8.3%)', // --card
+    cardForeground: 'hsl(210.1 67.9% 99.5%)', // --card-foreground
+    popover: 'hsl(211.1 7% 8.7%)', // --popover
+    popoverForeground: 'hsl(210.1 67.9% 99.5%)', // --popover-foreground
+    primary: 'hsl(210.1 67.9% 99.5%)', // --primary
+    primaryForeground: 'hsl(211.8 9.1% 3.8%)', // --primary-foreground
+    secondary: 'hsl(211.1 5.6% 12%)', // --secondary
+    secondaryForeground: 'hsl(210.1 67.9% 99.5%)', // --secondary-foreground
+    muted: 'hsl(211.1 5.6% 12%)', // --muted
+    mutedForeground: 'hsl(210.1 2% 60.5%)', // --muted-foreground
+    accent: 'hsl(211.1 6.1% 10.3%)', // --accent
+    accentForeground: 'hsl(210.1 67.9% 99.5%)', // --accent-foreground
     destructive: 'hsl(358.8 100% 69.6%)', // --destructive
-    destructiveForeground: 'hsl(60 0% 98%)', // --destructive-foreground
-    border: 'hsl(211 11.3% 17.9%)', // --border
-    input: 'hsl(211 14.9% 11.8%)', // --input
+    destructiveForeground: 'hsl(0 0% 98%)', // --destructive-foreground
+    border: 'hsl(211.1 4.2% 17.9%)', // --border
+    input: 'hsl(211.1 5.6% 12%)', // --input
     ring: 'hsl(204 100% 50%)', // --ring
-    pane: 'hsl(211 20% 5.7%)', // --pane
-    surface: 'hsl(211 17.4% 8.3%)', // --surface
+    pane: 'hsl(211.1 9.1% 5.1%)', // --pane
+    surface: 'hsl(211.1 7.2% 8%)', // --surface
     hover: 'hsla(0, 0%, 100%, 0.06)', // --hover
     active: 'hsla(0, 0%, 100%, 0.1)', // --active
     focusRing: 'hsl(204 100% 50%)', // --focus-ring (= var(--ring))
-    chromeBackground: 'hsl(211 18.2% 7.4%)', // --chrome-background (= var(--sidebar))
-    foregroundStrong: 'hsl(210.1 51.3% 98.3%)', // --foreground-strong (= var(--foreground))
-    foregroundWeak: 'hsl(210 7% 61%)', // --foreground-weak (= var(--muted-foreground))
-    sidebar: 'hsl(211 18.2% 7.4%)', // --sidebar
-    sidebarForeground: 'hsl(210.1 51.3% 98.3%)', // --sidebar-foreground
-    sidebarPrimary: 'hsl(204 100% 50%)', // --sidebar-primary
-    sidebarPrimaryForeground: 'hsl(0 0% 100%)', // --sidebar-primary-foreground
-    sidebarAccent: 'hsl(211 14.9% 11.8%)', // --sidebar-accent
-    sidebarAccentForeground: 'hsl(210.1 51.3% 98.3%)', // --sidebar-accent-foreground
-    sidebarBorder: 'hsl(211 14.5% 10.8%)', // --sidebar-border
+    chromeBackground: 'hsl(211.1 7.2% 7.5%)', // --chrome-background (= var(--sidebar))
+    foregroundStrong: 'hsl(210.1 67.9% 99.5%)', // --foreground-strong (= var(--foreground))
+    foregroundWeak: 'hsl(210.1 2% 60.5%)', // --foreground-weak (= var(--muted-foreground))
+    sidebar: 'hsl(211.1 7.2% 7.5%)', // --sidebar
+    sidebarForeground: 'hsl(210.1 67.9% 99.5%)', // --sidebar-foreground
+    sidebarPrimary: 'hsl(210.1 67.9% 99.5%)', // --sidebar-primary
+    sidebarPrimaryForeground: 'hsl(211.8 9.1% 3.8%)', // --sidebar-primary-foreground
+    sidebarAccent: 'hsl(211.1 5.6% 12%)', // --sidebar-accent
+    sidebarAccentForeground: 'hsl(210.1 67.9% 99.5%)', // --sidebar-accent-foreground
+    sidebarBorder: 'hsl(211.1 5.6% 11.2%)', // --sidebar-border
     sidebarRing: 'hsl(204 100% 50%)', // --sidebar-ring
     success: 'hsl(135 70.5% 33.8%)', // --success
     warning: 'hsl(37.1 78.7% 45.9%)', // --warning

@@ -66,7 +66,7 @@ import {
   useCollapsibleHeaderScroll,
 } from '@/components/kortix/collapsible-large-header';
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
-import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
+import { GlassButtons, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
 import { SearchListHeader } from '@/components/kortix/search-list-header';
 import { BottomSearchBar, useBottomSearchInset, usesBottomSearch } from '@/components/kortix/bottom-search-bar';
@@ -261,6 +261,7 @@ export function FileSheetBody({
 }) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const glassy = useLiquidGlassAvailable();
   const pageBackground = THEME[isDark ? 'dark' : 'light'].background;
   const contentInset = usePinnedBarInset(BAR_CONTROL_HEIGHT);
   const toast = useToast();
@@ -457,6 +458,7 @@ export function FilesNavPage({
 }: FilesNavPageProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const glassy = useLiquidGlassAvailable();
   const pageBackground = THEME[isDark ? 'dark' : 'light'].background;
   const insets = useSafeAreaInsets();
   const sheetBottomInset = useContentSheetBottomInset();
@@ -707,7 +709,7 @@ export function FilesNavPage({
   const versionSwitcher = (
     <GlassButtons>
       <Button
-        variant={LIQUID_GLASS_AVAILABLE ? 'ghost' : 'secondary'}
+        variant={glassy ? 'ghost' : 'secondary'}
         // `lg` beside the bottom search's 44pt circle; 40pt alone.
         size={bottomSearch ? 'lg' : 'default'}
         className="shrink rounded-full"

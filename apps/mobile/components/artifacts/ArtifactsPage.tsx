@@ -65,6 +65,7 @@ import {
   ArtifactThumbnail,
   artifactPreviewKey,
   getCachedLibrarySnapshot,
+  libraryPreviewConcurrency,
 } from '@/components/artifacts/library-thumbnail';
 import {
   BottomSearchBar,
@@ -79,7 +80,7 @@ import {
 import { useConfirmDialog } from '@/components/kortix/confirm-dialog';
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
-import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
+import { GlassButtons, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import {
   NATIVE_MENU_AVAILABLE,
   NativeMenuButton,
@@ -92,7 +93,14 @@ import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { SearchListHeader } from '@/components/kortix/search-list-header';
 import { useToast } from '@/components/kortix/toast-provider';
+import type { TriggerRef } from '@rn-primitives/context-menu';
 import { Button } from '@/components/ui/button';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import {
@@ -106,13 +114,16 @@ import {
 import { haptics } from '@/lib/haptics';
 import {
   AppWindowIcon,
+  ArrowSquareOutIcon,
   ArrowUpRightIcon,
   BooksIcon,
   BrowserIcon,
   CaretDownIcon,
   CaretRightIcon,
   CaretUpDownIcon,
+  CopyIcon,
   DotsThreeIcon,
+  ExportIcon,
   FilePdfIcon,
   FileTextIcon,
   HashIcon,
@@ -312,6 +323,7 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
   const isDark = tone === 'dark';
   const palette = THEME[tone];
   const background = palette.background;
+  const glassy = useLiquidGlassAvailable();
 
   const actionsRef = React.useRef<ArtifactActionsSheetRef>(null);
   const bottomSearch = usesBottomSearch();
@@ -438,13 +450,13 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
   }, [folderId, goUp]);
 
   const openArtifact = React.useCallback(
-    (artifact: Artifact, transition?: ArtifactViewerTransition) => {
+    (artifact: Artifact, viewerTransition?: ArtifactViewerTransition) => {
       haptics.tap();
       useArtifactViewerStore
         .getState()
         .open(
           { projectId, artifactId: artifact.artifact_id, title: artifact.title },
-          transition
+          viewerTransition
         );
     },
     [projectId]
@@ -473,6 +485,41 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
         });
     },
     [openingAppsTracker, projectId, t, toast]
+  );
+
+  const handleAppContextAction = React.useCallback(
+    (app: App, actionId: string) => {
+      const appUrl = app.external_url || app.url || '';
+      switch (actionId) {
+        case 'open':
+          openOneApp(app);
+          return;
+        case 'copy-url': {
+          if (!appUrl) return;
+          void import('expo-clipboard')
+            .then((Clipboard) => Clipboard.setStringAsync(appUrl))
+            .then(() => {
+              haptics.success();
+              toast.success(t('library.urlCopied', { defaultValue: 'URL copied' }));
+            })
+            .catch((error) => {
+              log.warn('[ArtifactsPage] Copy app URL failed:', error);
+            });
+          return;
+        }
+        case 'share': {
+          if (!appUrl) return;
+          haptics.tap();
+          Share.share(Platform.OS === 'ios' ? { url: appUrl } : { message: appUrl }).catch(
+            (error) => log.warn('[ArtifactsPage] Share app failed:', error)
+          );
+          return;
+        }
+        default:
+          return;
+      }
+    },
+    [openOneApp, t, toast]
   );
 
   const openActions = React.useCallback(
@@ -570,7 +617,7 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
 
   // Previews run only for rows on screen, while this page is in front.
   const focused = useIsFocused();
-  const [slots] = React.useState(createPreviewSlots);
+  const [slots] = React.useState(() => createPreviewSlots(libraryPreviewConcurrency()));
   const visibilityTracker = React.useMemo(() => new KeySetTracker(), []);
   const failedPreviewsTracker = React.useMemo(() => new KeySetTracker(), []);
 
@@ -667,7 +714,7 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
       renderTrigger={(open) => (
         <GlassButtons>
           <Button
-            variant={LIQUID_GLASS_AVAILABLE ? 'ghost' : 'secondary'}
+            variant={glassy ? 'ghost' : 'secondary'}
             // `lg` beside the bottom search's 44pt circle; 40pt alone.
             size={bottomSearch ? 'lg' : 'default'}
             className="shrink rounded-full"
@@ -923,6 +970,8 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
               slots={slots}
               onFail={failPreview}
               onOpen={openOneApp}
+              onContextAction={handleAppContextAction}
+              longPressLabel={moreLabel}
             />
           );
         }
@@ -964,6 +1013,8 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
             slots={slots}
             onFail={failPreview}
             onOpen={openOneApp}
+            onContextAction={handleAppContextAction}
+            longPressLabel={moreLabel}
           />
         );
       }
@@ -993,6 +1044,7 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
       failPreview,
       failedPreviewsTracker,
       focused,
+      handleAppContextAction,
       handleContextAction,
       hasAnyFolders,
       itemCount,
@@ -1010,40 +1062,56 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
     ]
   );
 
-  const listHeader = (
-    <View>
-      <CollapsibleLargeTitle title={pageTitle} scrollY={scrollY} />
-      {bottomSearch ? null : (
-        <SearchListHeader
-          value={query}
-          onChangeText={setQuery}
-          placeholder={t('library.search')}
-          inputProps={{ accessibilityLabel: t('library.search'), returnKeyType: 'search' }}
-        />
-      )}
-      {filterSummary ? (
-        <View className="flex-row px-4 pb-2.5">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="rounded-full"
-            onPress={resetFilters}
-            accessibilityLabel={filterSummary}
-            accessibilityHint={t('library.clearFilter', { defaultValue: 'Shows everything again' })}>
-            <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}>{filterSummary}</Text>
-            <Icon as={XIcon} size={14} className="text-muted-foreground" />
-          </Button>
-        </View>
-      ) : null}
-      {childFolders.length > 0 ? (
-        <FolderChipsStrip
-          folders={childFolders}
-          isDark={isDark}
-          borderColor={withAlpha(palette.border, 0.7)}
-          onOpenFolder={openFolder}
-        />
-      ) : null}
-    </View>
+  const folderChipBorderColor = withAlpha(palette.border, 0.7);
+  const listHeader = React.useMemo(
+    () => (
+      <View>
+        <CollapsibleLargeTitle title={pageTitle} scrollY={scrollY} />
+        {bottomSearch ? null : (
+          <SearchListHeader
+            value={query}
+            onChangeText={setQuery}
+            placeholder={t('library.search')}
+            inputProps={{ accessibilityLabel: t('library.search'), returnKeyType: 'search' }}
+          />
+        )}
+        {filterSummary ? (
+          <View className="flex-row px-4 pb-2.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="rounded-full"
+              onPress={resetFilters}
+              accessibilityLabel={filterSummary}
+              accessibilityHint={t('library.clearFilter', { defaultValue: 'Shows everything again' })}>
+              <Text maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}>{filterSummary}</Text>
+              <Icon as={XIcon} size={14} className="text-muted-foreground" />
+            </Button>
+          </View>
+        ) : null}
+        {childFolders.length > 0 ? (
+          <FolderChipsStrip
+            folders={childFolders}
+            isDark={isDark}
+            borderColor={folderChipBorderColor}
+            onOpenFolder={openFolder}
+          />
+        ) : null}
+      </View>
+    ),
+    [
+      bottomSearch,
+      childFolders,
+      filterSummary,
+      folderChipBorderColor,
+      isDark,
+      openFolder,
+      pageTitle,
+      query,
+      resetFilters,
+      scrollY,
+      t,
+    ]
   );
 
   return (
@@ -1106,25 +1174,122 @@ function artifactKindLabel(
   return t(`library.kind.${kind}`, { defaultValue: kind });
 }
 
-function usePressScale(targetScale: number) {
+function usePressScale(targetScale: number, enabled = true) {
   const reducedMotion = useReducedMotion() ?? false;
   const scale = useSharedValue(1);
 
   const onPressIn = React.useCallback(() => {
-    if (reducedMotion) return;
+    if (!enabled || reducedMotion) return;
     scale.value = withTiming(targetScale, { duration: PRESS_IN_MS, easing: PRESS_EASING });
-  }, [reducedMotion, scale, targetScale]);
+  }, [enabled, reducedMotion, scale, targetScale]);
 
   const onPressOut = React.useCallback(() => {
-    if (reducedMotion) return;
+    if (!enabled || reducedMotion) return;
     scale.value = withTiming(1, { duration: PRESS_OUT_MS, easing: PRESS_EASING });
-  }, [reducedMotion, scale]);
+  }, [enabled, reducedMotion, scale]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
+    transform: enabled ? [{ scale: scale.value }] : [],
   }));
 
   return { animatedStyle, onPressIn, onPressOut };
+}
+
+function useAppContextMenuActions(app: App): NativeContextMenuAction[] {
+  const { t } = useTranslation();
+  const hasUrl = Boolean(app.external_url || app.url);
+  return React.useMemo<NativeContextMenuAction[]>(() => {
+    const actions: NativeContextMenuAction[] = [
+      {
+        id: 'open',
+        title: t('artifacts.openInBrowser'),
+        systemImage: 'safari',
+        section: 0,
+      },
+    ];
+    if (hasUrl) {
+      actions.push(
+        {
+          id: 'copy-url',
+          title: t('library.copyUrl', { defaultValue: 'Copy URL' }),
+          systemImage: 'doc.on.doc',
+          section: 0,
+        },
+        {
+          id: 'share',
+          title: t('artifacts.shareLink'),
+          systemImage: 'square.and.arrow.up',
+          section: 0,
+        }
+      );
+    }
+    return actions;
+  }, [hasUrl, t]);
+}
+
+function AppContextMenuWrapper({
+  app,
+  denied,
+  previewCornerRadius,
+  menuRef,
+  onContextAction,
+  children,
+}: {
+  app: App;
+  denied: boolean;
+  previewCornerRadius: number;
+  menuRef: React.RefObject<TriggerRef | null>;
+  onContextAction: (app: App, actionId: string) => void;
+  children: React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  const actions = useAppContextMenuActions(app);
+  const hasUrl = Boolean(app.external_url || app.url);
+  const handleNativeAction = React.useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      onContextAction(app, event.nativeEvent.id);
+    },
+    [app, onContextAction]
+  );
+
+  if (denied) return <>{children}</>;
+
+  if (NativeContextMenu) {
+    return (
+      <NativeContextMenu
+        actions={actions}
+        previewCornerRadius={previewCornerRadius}
+        onPressAction={handleNativeAction}>
+        {children}
+      </NativeContextMenu>
+    );
+  }
+
+  return (
+    <ContextMenu relativeTo="trigger">
+      <ContextMenuTrigger ref={menuRef} asChild>
+        <View>{children}</View>
+      </ContextMenuTrigger>
+      <ContextMenuContent side="bottom" align="end" sideOffset={6} className="min-w-48">
+        <ContextMenuItem onPress={() => onContextAction(app, 'open')}>
+          <Icon as={ArrowSquareOutIcon} size={16} className="text-foreground" />
+          <Text>{t('artifacts.openInBrowser')}</Text>
+        </ContextMenuItem>
+        {hasUrl ? (
+          <>
+            <ContextMenuItem onPress={() => onContextAction(app, 'copy-url')}>
+              <Icon as={CopyIcon} size={16} className="text-foreground" />
+              <Text>{t('library.copyUrl', { defaultValue: 'Copy URL' })}</Text>
+            </ContextMenuItem>
+            <ContextMenuItem onPress={() => onContextAction(app, 'share')}>
+              <Icon as={ExportIcon} size={16} className="text-foreground" />
+              <Text>{t('artifacts.shareLink')}</Text>
+            </ContextMenuItem>
+          </>
+        ) : null}
+      </ContextMenuContent>
+    </ContextMenu>
+  );
 }
 
 function useArtifactContextMenuActions(
@@ -1327,7 +1492,9 @@ const LibraryArtifactCard = React.memo(function LibraryArtifactCard({
   const isVisible = useTrackedKey(visibilityTracker, key);
   const previewKeyStr = artifactPreviewKey(artifact);
   const isFailed = useTrackedKey(failedTracker, previewKeyStr);
-  const { animatedStyle, onPressIn, onPressOut } = usePressScale(0.98);
+  // Disable inner scale while iOS UIContextMenuInteraction owns hold feedback
+  // so its native lift preview never fights a 0.98 inner scale or gets stuck.
+  const { animatedStyle, onPressIn, onPressOut } = usePressScale(0.98, !NativeContextMenu);
   const menuActions = useArtifactContextMenuActions(artifact, hasFolders);
 
   const handlePress = React.useCallback(() => {
@@ -1424,7 +1591,7 @@ const LibraryArtifactCard = React.memo(function LibraryArtifactCard({
       {NativeContextMenu ? (
         <NativeContextMenu
           actions={menuActions}
-          previewCornerRadius={22}
+          previewCornerRadius={24}
           onPressAction={handleNativeMenuAction}>
           {cardContent}
         </NativeContextMenu>
@@ -1448,6 +1615,8 @@ const LibraryAppCard = React.memo(function LibraryAppCard({
   slots,
   onFail,
   onOpen,
+  onContextAction,
+  longPressLabel,
 }: {
   app: App;
   projectId: string;
@@ -1461,16 +1630,19 @@ const LibraryAppCard = React.memo(function LibraryAppCard({
   slots: PreviewSlots;
   onFail: (key: string) => void;
   onOpen: (app: App) => void;
+  onContextAction: (app: App, actionId: string) => void;
+  longPressLabel: string;
 }) {
   const tone = useTone();
   const isDark = tone === 'dark';
   const palette = THEME[tone];
+  const menuRef = React.useRef<TriggerRef>(null);
   const isVisible = useTrackedKey(visibilityTracker, key);
   const isFailed = useTrackedKey(failedTracker, previewKey(app));
   const opening = useTrackedKey(openingTracker, app.app_id);
-  const { animatedStyle, onPressIn, onPressOut } = usePressScale(0.98);
 
   const denied = app.viewer_can_access === false;
+  const { animatedStyle, onPressIn, onPressOut } = usePressScale(0.98, !NativeContextMenu || denied);
   const status = appStatus(app);
   const detail = denied
     ? 'No access'
@@ -1478,63 +1650,90 @@ const LibraryAppCard = React.memo(function LibraryAppCard({
       ? formatRelativeTime(timestamp)
       : status;
   const handlePress = React.useCallback(() => onOpen(app), [app, onOpen]);
+  const handleLongPress = React.useCallback(() => {
+    if (denied) return;
+    haptics.medium();
+    menuRef.current?.open();
+  }, [denied]);
+
+  const cardContent = (
+    <Animated.View style={animatedStyle}>
+      <View
+        className="bg-popover"
+        style={[
+          styles.gridCard,
+          {
+            borderColor: palette.border,
+            opacity: denied ? 0.65 : 1,
+            ...(isDark ? null : styles.cardShadowLight),
+          },
+        ]}>
+        <Pressable
+          testID="library-item"
+          disabled={denied}
+          onPress={handlePress}
+          onLongPress={NativeContextMenu || denied ? undefined : handleLongPress}
+          onPressIn={onPressIn}
+          onPressOut={onPressOut}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: denied }}
+          accessibilityLabel={`${app.name}, ${kindLabel}, ${detail}`}
+          accessibilityActions={
+            NativeContextMenu || denied ? undefined : [{ name: 'longpress', label: longPressLabel }]
+          }
+          onAccessibilityAction={
+            NativeContextMenu || denied
+              ? undefined
+              : (event) => {
+                  if (event.nativeEvent.actionName === 'longpress') handleLongPress();
+                }
+          }>
+          <AppThumbnail
+            app={app}
+            projectId={projectId}
+            icon={AppWindowIcon}
+            variant="card"
+            live={focused && isVisible}
+            failed={isFailed}
+            slots={slots}
+            onFail={onFail}
+          />
+          <View className="flex-row items-center justify-between gap-2 px-1.5 pb-0.5 pt-2.5">
+            <View className="min-w-0 flex-1">
+              <Text
+                numberOfLines={1}
+                className="font-roobert-medium text-foreground"
+                style={styles.cardTitle}>
+                {app.name}
+              </Text>
+              <Text
+                numberOfLines={1}
+                className="mt-0.5 font-roobert text-muted-foreground"
+                style={styles.cardMeta}>
+                {kindLabel} · {detail}
+              </Text>
+            </View>
+            {opening ? (
+              <KortixLoader size="small" />
+            ) : !denied ? (
+              <Icon as={ArrowUpRightIcon} size={16} className="text-muted-foreground" />
+            ) : null}
+          </View>
+        </Pressable>
+      </View>
+    </Animated.View>
+  );
 
   return (
     <View className="mx-4 mb-3.5">
-      <Animated.View style={animatedStyle}>
-        <View
-          className="bg-popover"
-          style={[
-            styles.gridCard,
-            {
-              borderColor: palette.border,
-              opacity: denied ? 0.65 : 1,
-              ...(isDark ? null : styles.cardShadowLight),
-            },
-          ]}>
-          <Pressable
-            testID="library-item"
-            disabled={denied}
-            onPress={handlePress}
-            onPressIn={onPressIn}
-            onPressOut={onPressOut}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: denied }}
-            accessibilityLabel={`${app.name}, ${kindLabel}, ${detail}`}>
-            <AppThumbnail
-              app={app}
-              projectId={projectId}
-              icon={AppWindowIcon}
-              variant="card"
-              live={focused && isVisible}
-              failed={isFailed}
-              slots={slots}
-              onFail={onFail}
-            />
-            <View className="flex-row items-center justify-between gap-2 px-1.5 pb-0.5 pt-2.5">
-              <View className="min-w-0 flex-1">
-                <Text
-                  numberOfLines={1}
-                  className="font-roobert-medium text-foreground"
-                  style={styles.cardTitle}>
-                  {app.name}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  className="mt-0.5 font-roobert text-muted-foreground"
-                  style={styles.cardMeta}>
-                  {kindLabel} · {detail}
-                </Text>
-              </View>
-              {opening ? (
-                <KortixLoader size="small" />
-              ) : !denied ? (
-                <Icon as={ArrowUpRightIcon} size={16} className="text-muted-foreground" />
-              ) : null}
-            </View>
-          </Pressable>
-        </View>
-      </Animated.View>
+      <AppContextMenuWrapper
+        app={app}
+        denied={denied}
+        previewCornerRadius={24}
+        menuRef={menuRef}
+        onContextAction={onContextAction}>
+        {cardContent}
+      </AppContextMenuWrapper>
     </View>
   );
 });
@@ -1615,9 +1814,10 @@ const LibraryArtifactListRow = React.memo(function LibraryArtifactListRow({
   const first = index === 0;
   const last = index === count - 1;
   const relative = formatRelativeTime(timestamp);
+  const previewRadius = first || last ? 24 : 0;
 
   const rowBody = (
-    <View ref={rowRef} collapsable={false}>
+    <View ref={rowRef} collapsable={false} className="bg-popover">
       <PressableSurface
         testID="library-item"
         onPress={handlePress}
@@ -1686,6 +1886,16 @@ const LibraryArtifactListRow = React.memo(function LibraryArtifactListRow({
           borderBottomWidth: last ? StyleSheet.hairlineWidth : 0,
         },
       ]}>
+      {NativeContextMenu ? (
+        <NativeContextMenu
+          actions={menuActions}
+          previewCornerRadius={previewRadius}
+          onPressAction={handleNativeMenuAction}>
+          {rowBody}
+        </NativeContextMenu>
+      ) : (
+        rowBody
+      )}
       {!first ? (
         <View
           pointerEvents="none"
@@ -1693,16 +1903,6 @@ const LibraryArtifactListRow = React.memo(function LibraryArtifactListRow({
           style={styles.listSeparator}
         />
       ) : null}
-      {NativeContextMenu ? (
-        <NativeContextMenu
-          actions={menuActions}
-          previewCornerRadius={14}
-          onPressAction={handleNativeMenuAction}>
-          {rowBody}
-        </NativeContextMenu>
-      ) : (
-        rowBody
-      )}
     </View>
   );
 });
@@ -1722,6 +1922,8 @@ const LibraryAppListRow = React.memo(function LibraryAppListRow({
   slots,
   onFail,
   onOpen,
+  onContextAction,
+  longPressLabel,
 }: {
   app: App;
   projectId: string;
@@ -1737,9 +1939,12 @@ const LibraryAppListRow = React.memo(function LibraryAppListRow({
   slots: PreviewSlots;
   onFail: (key: string) => void;
   onOpen: (app: App) => void;
+  onContextAction: (app: App, actionId: string) => void;
+  longPressLabel: string;
 }) {
   const tone = useTone();
   const palette = THEME[tone];
+  const menuRef = React.useRef<TriggerRef>(null);
   const isVisible = useTrackedKey(visibilityTracker, key);
   const isFailed = useTrackedKey(failedTracker, previewKey(app));
   const opening = useTrackedKey(openingTracker, app.app_id);
@@ -1752,39 +1957,36 @@ const LibraryAppListRow = React.memo(function LibraryAppListRow({
       ? formatRelativeTime(timestamp)
       : status;
   const handlePress = React.useCallback(() => onOpen(app), [app, onOpen]);
+  const handleLongPress = React.useCallback(() => {
+    if (denied) return;
+    haptics.medium();
+    menuRef.current?.open();
+  }, [denied]);
 
   const first = index === 0;
   const last = index === count - 1;
+  const previewRadius = first || last ? 24 : 0;
 
-  return (
-    <View
-      className="mx-4 overflow-hidden bg-popover"
-      style={[
-        styles.listGroupItem,
-        {
-          borderColor: palette.border,
-          borderTopLeftRadius: first ? 24 : 0,
-          borderTopRightRadius: first ? 24 : 0,
-          borderBottomLeftRadius: last ? 24 : 0,
-          borderBottomRightRadius: last ? 24 : 0,
-          borderTopWidth: first ? StyleSheet.hairlineWidth : 0,
-          borderBottomWidth: last ? StyleSheet.hairlineWidth : 0,
-        },
-      ]}>
-      {!first ? (
-        <View
-          pointerEvents="none"
-          className="bg-border"
-          style={styles.listSeparator}
-        />
-      ) : null}
+  const rowBody = (
+    <View className="bg-popover">
       <PressableSurface
         testID="library-item"
         disabled={denied}
         onPress={handlePress}
+        onLongPress={NativeContextMenu || denied ? undefined : handleLongPress}
         accessibilityRole="button"
         accessibilityState={{ disabled: denied }}
         accessibilityLabel={`${app.name}, ${kindLabel}, ${detail}`}
+        accessibilityActions={
+          NativeContextMenu || denied ? undefined : [{ name: 'longpress', label: longPressLabel }]
+        }
+        onAccessibilityAction={
+          NativeContextMenu || denied
+            ? undefined
+            : (event) => {
+                if (event.nativeEvent.actionName === 'longpress') handleLongPress();
+              }
+        }
         style={({ pressed }) => [
           styles.listRowInner,
           denied ? { opacity: 0.6 } : null,
@@ -1820,6 +2022,39 @@ const LibraryAppListRow = React.memo(function LibraryAppListRow({
           <Icon as={ArrowUpRightIcon} size={16} className="text-muted-foreground" />
         ) : null}
       </PressableSurface>
+    </View>
+  );
+
+  return (
+    <View
+      className="mx-4 overflow-hidden bg-popover"
+      style={[
+        styles.listGroupItem,
+        {
+          borderColor: palette.border,
+          borderTopLeftRadius: first ? 24 : 0,
+          borderTopRightRadius: first ? 24 : 0,
+          borderBottomLeftRadius: last ? 24 : 0,
+          borderBottomRightRadius: last ? 24 : 0,
+          borderTopWidth: first ? StyleSheet.hairlineWidth : 0,
+          borderBottomWidth: last ? StyleSheet.hairlineWidth : 0,
+        },
+      ]}>
+      <AppContextMenuWrapper
+        app={app}
+        denied={denied}
+        previewCornerRadius={previewRadius}
+        menuRef={menuRef}
+        onContextAction={onContextAction}>
+        {rowBody}
+      </AppContextMenuWrapper>
+      {!first ? (
+        <View
+          pointerEvents="none"
+          className="bg-border"
+          style={styles.listSeparator}
+        />
+      ) : null}
     </View>
   );
 });

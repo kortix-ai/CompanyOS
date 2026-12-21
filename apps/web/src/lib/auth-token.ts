@@ -145,8 +145,8 @@ export async function getSupabaseAccessToken(): Promise<string | null> {
 
 /**
  * How long the token read every API request is waiting on has been pending, in
- * ms; 0 when none is. `screen_ready` reports it for a stalled screen: a long
- * wait means its requests never left the browser.
+ * ms; 0 when none is. `screen_stalled` reports it: a long wait means its
+ * requests never left the browser.
  */
 export function pendingTokenReadMs(now = Date.now()): number {
   return inflight ? now - inflightStartedAt : 0;

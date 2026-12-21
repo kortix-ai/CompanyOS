@@ -18,23 +18,25 @@
  * `load` on the screen it lands on. A hidden tab ends the measurement without
  * an event: background tabs run timers late.
  *
- * A screen whose requests never settle (still in flight at `MAX_MS`, or when it
- * is left after `STALLED_MS`) reports `stalled: true`, the requests still in
- * flight, and `token_wait_ms`: how long the auth token read every API request
- * waits on had been pending. A long token wait means the requests never left the
- * browser; none means they were sent, and the API logs hold their time.
+ * `screen_stalled`: a screen whose requests never settle (still in flight at
+ * `MAX_MS`, or when it is left after `STALLED_MS`). A separate event, so the
+ * `screen_ready` charts only ever hold screens that showed their data. It adds
+ * `in_flight`, the requests still running, and `token_wait_ms`: how long the
+ * auth token read every API request waits on had been pending. A long token
+ * wait means the requests never left the browser; none means they were sent,
+ * and the API logs hold their time.
  */
 
 import { isPrivatePath, routeTemplate } from './posthog-config';
 
 export const QUIET_MS = 500;
 export const MAX_MS = 60_000;
-/** A screen left this long after it opened, still loading, reports `stalled`. */
+/** A screen left this long after it opened, still loading, sends `screen_stalled`. */
 export const STALLED_MS = 10_000;
 /** Route templates that report through `markScreenReady`, never the request settle. */
 export const MARKED_SCREENS: ReadonlySet<string> = new Set(['/workspaces/:id/sessions/:id']);
 
-type ScreenMeasured = {
+export type ScreenReady = {
   /** The route template (`/workspaces/:id`): ids never leave the browser. */
   screen: string;
   duration_ms: number;
@@ -43,10 +45,13 @@ type ScreenMeasured = {
   fetches: number;
 };
 
-/** A screen that showed its data, or one that never did (`stalled`). */
-export type ScreenReady =
-  | ScreenMeasured
-  | (ScreenMeasured & { stalled: true; in_flight: number; token_wait_ms: number });
+/** A screen that never showed its data: `duration_ms` is when it was given up. */
+export type ScreenStalled = ScreenReady & { in_flight: number; token_wait_ms: number };
+
+type ScreenEmit = {
+  ready(event: ScreenReady): void;
+  stalled(event: ScreenStalled): void;
+};
 
 export type ScreenClock = {
   now(): number;
@@ -68,7 +73,7 @@ export type ScreenTimer = ReturnType<typeof createScreenTimer>;
 
 export function createScreenTimer(
   clock: ScreenClock,
-  emit: (event: ScreenReady) => void,
+  emit: ScreenEmit,
   /** How long the pending auth token read has waited, in ms; 0 when none is pending. */
   tokenWaitMs: () => number = () => 0,
 ) {
@@ -96,7 +101,7 @@ export function createScreenTimer(
     if (done.navigation === 'load') loadOpen = false;
     const duration = Math.round(at - done.start);
     if (duration < 0 || duration > MAX_MS) return;
-    emit({ screen: done.screen, duration_ms: duration, navigation: done.navigation, fetches: done.fetches });
+    emit.ready({ screen: done.screen, duration_ms: duration, navigation: done.navigation, fetches: done.fetches });
   };
 
   /** Requests still in flight at `at`, STALLED_MS or more after the screen opened. The session screen polls on purpose. */
@@ -107,12 +112,11 @@ export function createScreenTimer(
     const done = clear();
     if (!done) return;
     if (done.navigation === 'load') loadOpen = false;
-    emit({
+    emit.stalled({
       screen: done.screen,
       duration_ms: Math.round(at - done.start),
       navigation: done.navigation,
       fetches: done.fetches,
-      stalled: true,
       in_flight: done.inFlight,
       token_wait_ms: Math.round(tokenWaitMs()),
     });
@@ -181,7 +185,7 @@ let readInFlight: () => number = () => 0;
 
 /** The page's one timer. `inFlight` reads React Query's fetch count (`ScreenTimingHost`). */
 export function screenTimer(
-  emit: (event: ScreenReady) => void,
+  emit: ScreenEmit,
   inFlight?: () => number,
   tokenWaitMs?: () => number,
 ): ScreenTimer {

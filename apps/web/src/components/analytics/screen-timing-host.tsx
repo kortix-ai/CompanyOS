@@ -1,9 +1,10 @@
 'use client';
 
 /**
- * Feeds route changes and React Query activity into the `screen_ready`
- * timer (lib/analytics/screen-timing.ts). Renders nothing. Not a dynamic
- * chunk: it must see the first route's requests, which start at hydration.
+ * Feeds route changes and React Query activity into the `screen_ready` and
+ * `screen_stalled` timer (lib/analytics/screen-timing.ts). Renders nothing.
+ * Not a dynamic chunk: it must see the first route's requests, which start at
+ * hydration.
  */
 
 import { screenTimer } from '@/lib/analytics/screen-timing';
@@ -19,7 +20,10 @@ export function ScreenTimingHost() {
   // Created during render, before any page effect can call `markScreenReady`.
   const [timer] = useState(() =>
     screenTimer(
-      (event) => track('screen_ready', event),
+      {
+        ready: (event) => track('screen_ready', event),
+        stalled: (event) => track('screen_stalled', event),
+      },
       () => queryClient.isFetching(),
       () => pendingTokenReadMs(),
     ),

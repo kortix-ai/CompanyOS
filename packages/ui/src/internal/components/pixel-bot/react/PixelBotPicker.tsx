@@ -1,7 +1,7 @@
 'use client';
 
-import { PROJECT_GLYPH_GROUPS, type BotAvatar, type PixelBotShapeId } from '@kortix/shared';
-import { MagnifyingGlassIcon, ShuffleIcon, XIcon } from '@phosphor-icons/react';
+import { PROJECT_GLYPH_COLORS, PROJECT_GLYPH_GROUPS, type BotAvatar, type PixelBotShapeId } from '@kortix/shared';
+import { CheckIcon, MagnifyingGlassIcon, ShuffleIcon, XIcon } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { Button } from '../../../../primitives/button';
@@ -9,12 +9,20 @@ import { Input } from '../../../../primitives/input';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../../primitives/popover';
 import { Tabs, TabsList, TabsTrigger } from '../../../../primitives/tabs';
 import { loadGlyphPaths } from '../../../../primitives/glyph-face';
+import {
+  COLOR_DOT,
+  COLOR_DOT_RAINBOW,
+  CustomColor,
+  DOT_SELECTED,
+  PRESET_HEX,
+  SWATCH,
+  matchesSearch,
+} from '../../../../primitives/glyph-picker';
+import { glyphComponent } from '../../../../primitives/glyph-registry';
 import { cn } from '../../../lib/utils';
 import {
-  PIXEL_BOT_BUILTIN_ICON_META,
   PIXEL_BOT_ICON_FRAME_SHELLS,
   PIXEL_BOT_SHELLS,
-  PIXEL_BOT_SWATCHES,
   resolvePixelBotConfig,
   type ResolvedPixelBotConfig,
 } from '../core';
@@ -93,33 +101,24 @@ export function PixelBotCustomizer({
 
   const normalizedQuery = iconQuery.trim().toLowerCase();
 
-  const filteredBuiltinIcons = useMemo(() => {
-    if (!normalizedQuery) return PIXEL_BOT_BUILTIN_ICON_META;
-    return PIXEL_BOT_BUILTIN_ICON_META.filter(
-      (ic) => ic.id.includes(normalizedQuery) || ic.label.toLowerCase().includes(normalizedQuery),
-    );
-  }, [normalizedQuery]);
-
-  const filteredPhosphorNames = useMemo(() => {
+  // The workspace icon catalogue (`PROJECT_GLYPH_GROUPS`), in its groups: every
+  // glyph the screen can draw on the LED grid (one with a loaded path).
+  const iconGroups = useMemo(() => {
     if (!phosphorPaths) return [];
-    const results: string[] = [];
-    for (const group of PROJECT_GLYPH_GROUPS) {
-      if (group.label === 'Kortix' || group.label === 'Brand') continue;
-      const groupMatch = normalizedQuery.length > 0 && group.label.toLowerCase().includes(normalizedQuery);
-      for (const name of group.names) {
-        if (!Object.hasOwn(phosphorPaths, name)) continue;
-        if (!normalizedQuery || groupMatch || name.toLowerCase().includes(normalizedQuery)) {
-          results.push(name);
-          if (results.length >= 200) return results;
-        }
-      }
-    }
-    return results;
+    return PROJECT_GLYPH_GROUPS.map((group) => ({
+      label: group.label,
+      names: (group.names as readonly string[]).filter(
+        (name) => Object.hasOwn(phosphorPaths, name) && matchesSearch(name, normalizedQuery),
+      ),
+    })).filter((group) => group.names.length > 0);
   }, [phosphorPaths, normalizedQuery]);
+
+  const [customColorOpen, setCustomColorOpen] = useState(false);
+  const presetMatch = PROJECT_GLYPH_COLORS.find((preset) => PRESET_HEX[preset] === resolved.color.toLowerCase());
 
   const handleShuffle = () => {
     const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
-    const color = pick(PIXEL_BOT_SWATCHES.slice(0, 10));
+    const color = PRESET_HEX[pick(PROJECT_GLYPH_COLORS)];
     if (tab === 'icons') {
       patch({ shape: pick(PIXEL_BOT_ICON_FRAME_SHELLS).id, color, display_mode: 'icon' });
     } else {
@@ -169,8 +168,6 @@ export function PixelBotCustomizer({
       </button>
     );
   };
-
-  const customColor = !PIXEL_BOT_SWATCHES.some((hex) => hex.toLowerCase() === resolved.color.toLowerCase());
 
   return (
     <div className={cn('flex w-full flex-col', className)} data-testid="pixel-bot-customizer">
@@ -229,32 +226,25 @@ export function PixelBotCustomizer({
               className="pl-8"
             />
           </div>
-          <div className="grid h-[168px] grid-cols-9 content-start gap-0.5 overflow-y-auto">
-            {filteredBuiltinIcons.map((ic) =>
-              iconButton(
-                ic.id,
-                ic.label,
-                <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="square" strokeLinejoin="miter">
-                  <path d={ic.path} />
-                </svg>,
-              ),
-            )}
-            {filteredPhosphorNames.map((name) => {
-              const pathD = phosphorPaths?.[name];
-              if (!pathD) return null;
-              return iconButton(
-                name,
-                name,
-                <svg viewBox="0 0 256 256" className="size-4" fill="currentColor">
-                  <path d={pathD} />
-                </svg>,
-              );
-            })}
+          <div className="relative h-[220px] overflow-y-auto select-none">
             {!phosphorPaths ? (
-              <p className="text-muted-foreground col-span-full py-2 text-center text-xs">Loading icons…</p>
-            ) : filteredBuiltinIcons.length === 0 && filteredPhosphorNames.length === 0 ? (
-              <p className="text-muted-foreground col-span-full py-2 text-center text-xs">No matching icons</p>
-            ) : null}
+              <p className="text-muted-foreground py-2 text-center text-xs">Loading icons…</p>
+            ) : iconGroups.length === 0 ? (
+              <p className="text-muted-foreground py-2 text-center text-xs">No icons for &ldquo;{iconQuery}&rdquo;</p>
+            ) : (
+              iconGroups.map((group) => (
+                <section key={group.label} aria-label={group.label}>
+                  <h3 className="text-muted-foreground px-1 pt-2 pb-1 text-xs font-medium">{group.label}</h3>
+                  <div className="grid grid-cols-9">
+                    {group.names.map((name) => {
+                      const Glyph = glyphComponent(name);
+                      if (!Glyph) return null;
+                      return iconButton(name, name, <Glyph weight="fill" className="size-[18px]" />);
+                    })}
+                  </div>
+                </section>
+              ))
+            )}
           </div>
           <div className="flex items-center justify-between gap-1" role="radiogroup" aria-label="Icon frame">
             {PIXEL_BOT_ICON_FRAME_SHELLS.map((frame) => {
@@ -278,46 +268,43 @@ export function PixelBotCustomizer({
         </div>
       )}
 
-      <div className="border-border flex items-center justify-between gap-1 border-t px-3 py-2.5" role="radiogroup" aria-label="Color">
-        {PIXEL_BOT_SWATCHES.map((hex) => {
-          const active = resolved.color.toLowerCase() === hex.toLowerCase();
-          return (
-            <button
-              key={hex}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              aria-label={hex}
-              onClick={() => patch({ color: hex })}
-              style={{ backgroundColor: hex }}
-              className={cn(
-                'size-5 shrink-0 cursor-pointer rounded-full transition-transform duration-fast ease-out hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                active && 'ring-foreground ring-offset-popover ring-2 ring-offset-2',
-              )}
-            />
-          );
-        })}
-        <label
-          aria-label="Custom color"
-          title="Custom color"
-          className={cn(
-            'relative size-5 shrink-0 cursor-pointer rounded-full transition-transform duration-fast ease-out hover:scale-110',
-            customColor && 'ring-foreground ring-offset-popover ring-2 ring-offset-2',
-          )}
-          style={{
-            background: customColor
-              ? resolved.color
-              : 'conic-gradient(#ef4444, #f59e0b, #84cc16, #14b8a6, #3b82f6, #a855f7, #ef4444)',
-          }}
-        >
-          <input
-            type="color"
-            value={resolved.color}
-            onChange={(e) => patch({ color: e.target.value.toLowerCase() })}
-            className="absolute inset-0 cursor-pointer opacity-0"
+      {customColorOpen ? (
+        <div className="border-border border-t">
+          <CustomColor
+            color={resolved.color}
+            onChange={(hex) => patch({ color: hex.toLowerCase() })}
+            onClose={() => setCustomColorOpen(false)}
           />
-        </label>
-      </div>
+        </div>
+      ) : (
+        <div className="border-border flex h-12 items-center justify-between border-t px-3" role="radiogroup" aria-label="Color">
+          {PROJECT_GLYPH_COLORS.map((preset) => {
+            const selected = preset === presetMatch;
+            return (
+              <button
+                key={preset}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                aria-label={`Colour: ${preset}`}
+                onClick={() => patch({ color: PRESET_HEX[preset] })}
+                style={selected ? ({ '--glyph': PRESET_HEX[preset] } as never) : undefined}
+                className={cn(COLOR_DOT, SWATCH[preset], selected && DOT_SELECTED)}
+              >
+                {selected ? <CheckIcon weight="bold" className="size-3 text-white" /> : null}
+              </button>
+            );
+          })}
+          <span aria-hidden className="bg-border h-5 w-px" />
+          <button
+            type="button"
+            aria-pressed={!presetMatch}
+            aria-label="Custom colour"
+            onClick={() => setCustomColorOpen(true)}
+            className={cn(COLOR_DOT, COLOR_DOT_RAINBOW, !presetMatch && 'ring-foreground ring-offset-popover ring-[1.5px] ring-offset-2')}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -347,7 +334,7 @@ export function PixelBotPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align={align} side={side} className="w-[316px] overflow-hidden p-0">
+      <PopoverContent align={align} side={side} className="w-[340px] overflow-hidden p-0">
         <PixelBotCustomizer
           slug={slug}
           color={color}

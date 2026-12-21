@@ -1040,6 +1040,7 @@
     "ListAccountResourceGrantsFilter",
     "ListAccountTokensOptions",
     "ListAppEventsOptions",
+    "ListAppsOptions",
     "ListArtifactsOptions",
     "ListAssignmentsFilter",
     "ListAuditFilter",

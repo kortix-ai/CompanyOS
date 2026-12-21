@@ -101,6 +101,7 @@ import { errorToast, successToast } from '../../primitives/toast';
 import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { UiLink as Link, useUiComponents, useUiPathname, useUiRouter, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 import { isEqualBotAvatar } from '@kortix/shared/pixel-bot-avatar';
+import type { BotAvatar } from '@kortix/shared';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { AgentConnections } from '../access/agent-connections';
 import type { RulesDraftHost } from '../connectors/detail/connector-tools';
@@ -480,6 +481,44 @@ export function AgentEditor({
   const [rulesDraft, setRulesDraft] = useState<RulesDraftHost | null>(null);
   const onRulesDraft = useCallback((next: RulesDraftHost | null) => setRulesDraft(next), []);
 
+  // The avatar picker saves at once: only the avatar and its color go out, on
+  // the saved block, and the rest of the draft stays unsaved. Writes run in
+  // order, so the last pick is the one kept.
+  const editorRef = useRef(editor);
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+  const avatarWrites = useRef<Promise<unknown>>(Promise.resolve());
+  const saveAvatarNow = useCallback(
+    (avatar: BotAvatar | undefined, color: string | undefined) => {
+      const write = async () => {
+        const current = editorRef.current;
+        const behavior = { ...(current.baseline.behavior ?? {}) };
+        if (avatar) behavior.avatar = avatar;
+        else delete behavior.avatar;
+        if (color) behavior.color = color;
+        else delete behavior.color;
+        const after = { ...current.baseline, behavior } as AgentConfigBlock;
+        try {
+          if (mode === 'config') {
+            const response = await updateConfig.mutateAsync(after);
+            editorRef.current.rebase(response.block ?? after);
+          } else if (mode === 'bot' && bot) {
+            const input = botUpdateFromDraft(current.baseline, after, { instructionsUnavailable: instructionsLocked });
+            if (Object.keys(input).length > 0) await updateBot.mutateAsync({ botId: bot.bot_id, input });
+            editorRef.current.rebase(after);
+            await queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, agent.name) });
+          }
+        } catch (error) {
+          // The pick stays in the draft: the Save bar offers it again.
+          errorToast((error as Error)?.message || t('dialog.saveFailed', { name }));
+        }
+      };
+      avatarWrites.current = avatarWrites.current.then(write, write);
+    },
+    [mode, updateConfig, bot, updateBot, instructionsLocked, queryClient, projectId, agent.name, t, name],
+  );
+
   // ── Save ───────────────────────────────────────────────────────────────
   const [saving, setSaving] = useState(false);
   const dirty = writes && (editor.isDirty || rulesDraft !== null);
@@ -650,6 +689,7 @@ export function AgentEditor({
             canEditIdentity={writes}
             canEditSettings={mode === 'config'}
             builtin={builtin}
+            onAvatarSave={writes ? saveAvatarNow : undefined}
             onDelete={mode === 'config' && !builtin ? () => configure.compose(tTabs('deletePrompt', { name: agent.name, path: agent.path })) : undefined}
             meta={metaLine}
             showSpace={spacesOn}

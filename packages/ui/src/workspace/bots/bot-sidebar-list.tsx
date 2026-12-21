@@ -303,7 +303,7 @@ export function BotSidebarRow({
         {/* A lane at the row's end, at least 22px, so every name ends on one x whether or not it has a
             state. It grows for a wide count ("99+"): the menu button truncates its last child, and a
             fixed lane clipped the count's left edge. */}
-        <span className={cn('flex min-w-6 shrink-0 items-center justify-end', !compact && 'group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0')}>
+        <span className={cn('flex min-w-6 shrink-0 items-center justify-end', !compact && 'group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0 group-has-[[aria-expanded=true]]/menu-item:opacity-0')}>
           <BotRowState projectId={projectId} bot={bot} />
         </span>
       </HoverPrefetchLink>
@@ -350,7 +350,7 @@ function BotRowMenu({ projectId, bot, href }: { projectId: string; bot: Bot; hre
           <button
             type="button"
             aria-label={`${bot.name} options`}
-            className="text-sidebar-foreground hover:bg-hover hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring data-[state=open]:bg-hover absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-lg outline-hidden transition-opacity duration-fast focus-visible:ring-2 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 data-[state=open]:opacity-100 md:opacity-0 [&>svg]:size-4"
+            className="text-muted-foreground hover:text-foreground aria-expanded:text-foreground focus-visible:ring-sidebar-ring absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-lg outline-hidden transition-[opacity,color] duration-fast focus-visible:ring-2 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 aria-expanded:opacity-100 md:opacity-0 [&>svg]:size-4"
           >
             <DotsThreeIcon weight="bold" />
           </button>

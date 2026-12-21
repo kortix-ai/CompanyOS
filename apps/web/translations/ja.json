@@ -23057,9 +23057,13 @@
     "allLabel": "このワークスペースのすべてのアプリ（後から追加されるものも含む）。",
     "needsGrant": "許可が判定",
     "openWithoutGrant": "許可は不要",
-    "grantNote": "エージェントには Kortix 権限に project.app.read も必要です。",
+    "grantNote": "エージェントには Kortix 権限に <code>project.app.read</code> も必要です。",
     "emptyTitle": "アプリはまだありません",
-    "emptyDescription": "このワークスペースにデプロイしたアプリが、エージェントの選択肢としてここに表示されます。"
+    "emptyDescription": "このワークスペースにデプロイしたアプリが、エージェントの選択肢としてここに表示されます。",
+    "viewLabel": "表示するアプリ",
+    "viewAll": "すべてのアプリ",
+    "mineEmptyTitle": "このエージェントはまだアプリを作成していません",
+    "mineEmptyDescription": "このエージェントがデプロイしたアプリがここに表示されます。ほかのアプリを渡すには「すべてのアプリ」を開きます。"
   },
   "agentScope": {
     "modeAll": "すべて",
@@ -26514,7 +26518,9 @@
       "ownedHint": "{name} の所有者はあなたです。{name} へのアクセス権がある人は、それぞれのチャットで使えます。",
       "grantsTitle": "使える人",
       "grantsHint": "{name} へのアクセス権がある人は、それぞれ自分のチャットで使えます。",
-      "grantsCount": "許可先: {count, plural, =0 {まだいません} other {# 人またはグループ}}。それぞれが {name} との自分のチャットを持ちます。"
+      "grantsCount": "許可先: {count, plural, =0 {まだいません} other {# 人またはグループ}}。それぞれが {name} との自分のチャットを持ちます。",
+      "accessTitle": "アクセスできるユーザー",
+      "emptyHint": "まだ誰もアクセスできません。追加した人はそれぞれ {name} との専用チャットを持ちます。"
     },
     "identity": {
       "failed": "設定を変更できませんでした",
@@ -26541,7 +26547,9 @@
       "hint": "ファイルとメモの場所。セッションからは /drives/agent に見えます。",
       "pathHint": "Drive 内のフォルダーの場所",
       "open": "開く",
-      "failed": "フォルダーの設定を変更できませんでした"
+      "failed": "フォルダーの設定を変更できませんでした",
+      "ownTitle": "専用フォルダ",
+      "ownHint": "{name} がファイルやメモを保存する場所です。"
     },
     "linkOut": {
       "triggers": "{name} を起動するトリガーは、完全な設定ページで開きます。",
@@ -26562,6 +26570,18 @@
       "discard": "破棄",
       "loadError": "{name} の設定を読み込めませんでした",
       "retry": "再試行"
+    },
+    "inherits": {
+      "missing": "このコネクタはワークスペースにありません。",
+      "noAccounts": "まだアカウントが接続されていません。",
+      "noAccountNeeded": "アカウントなしで動作します。",
+      "personal": "個人",
+      "shared": "共有",
+      "state": {
+        "disabled": "オフ",
+        "error": "動作していません",
+        "needs_account": "アカウントが必要です"
+      }
     }
   },
   "turnShare": {
@@ -28908,7 +28928,14 @@
     "title": "Drives",
     "projectLead": "新しいセッションがマウントする Files のフォルダー。",
     "unmountProjectDescription": "新しいセッションではこのフォルダーをマウントせず、実行中のセッションからは直ちに解除されます。ファイルは「ファイル」に残ります。",
-    "pickerProjectDescription": "ファイルでフォルダーを選択します。このワークスペースのすべてのセッションで /drives 配下に表示されます。"
+    "pickerProjectDescription": "ファイルでフォルダーを選択します。このワークスペースのすべてのセッションで /drives 配下に表示されます。",
+    "agentTitle": "開けるフォルダ",
+    "agentLead": "{name} が作業中に開けるファイルのフォルダです。",
+    "canView": "閲覧可",
+    "canEdit": "編集可",
+    "whoAgent": "このエージェントのみ",
+    "whoProject": "このワークスペースの全員",
+    "sessionPath": "セッション内: {path}"
   },
   "projectAdmin": {
     "tools": "Tools",

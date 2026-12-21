@@ -295,14 +295,10 @@ function Harness() {
     slug: 'scout',
     name: title.trim() || 'Scout',
     nameValue: title,
-    description: '',
     color: undefined,
     builtin: false,
-    meta: '',
     editable: true,
     onName: setTitle,
-    onDescription: () => {},
-    onColor: () => {},
   });
 }
 

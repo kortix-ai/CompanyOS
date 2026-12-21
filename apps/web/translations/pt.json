@@ -23057,9 +23057,13 @@
     "allLabel": "Todos os Apps deste espaço de trabalho, incluindo os adicionados depois.",
     "needsGrant": "A concessão decide",
     "openWithoutGrant": "Não precisa de concessão",
-    "grantNote": "O agente também precisa de project.app.read nas permissões Kortix dele.",
+    "grantNote": "O agente também precisa de <code>project.app.read</code> nas permissões Kortix dele.",
     "emptyTitle": "Ainda sem Apps",
-    "emptyDescription": "Os Apps implantados neste espaço de trabalho aparecem aqui para o agente escolher."
+    "emptyDescription": "Os Apps implantados neste espaço de trabalho aparecem aqui para o agente escolher.",
+    "viewLabel": "Quais Apps",
+    "viewAll": "Todos os apps",
+    "mineEmptyTitle": "Este agente ainda não criou nenhum App",
+    "mineEmptyDescription": "Os Apps que este agente publica aparecem aqui. Abra Todos os apps para dar a ele um feito por outra pessoa."
   },
   "agentScope": {
     "modeAll": "Todos",
@@ -26514,7 +26518,9 @@
       "ownedHint": "{name} é seu. Quem tem acesso a {name} pode usá-lo, cada um no próprio chat.",
       "grantsTitle": "Quem pode usar",
       "grantsHint": "As pessoas com acesso a {name} podem usá-lo, cada uma no próprio chat.",
-      "grantsCount": "Acesso para {count, plural, =0 {ninguém ainda} one {# pessoa ou grupo} other {# pessoas ou grupos}}. Cada um tem o próprio chat com {name}."
+      "grantsCount": "Acesso para {count, plural, =0 {ninguém ainda} one {# pessoa ou grupo} other {# pessoas ou grupos}}. Cada um tem o próprio chat com {name}.",
+      "accessTitle": "Pessoas com acesso",
+      "emptyHint": "Ninguém tem acesso ainda. Cada pessoa que você adicionar terá seu próprio chat com {name}."
     },
     "identity": {
       "failed": "Não foi possível alterar a configuração",
@@ -26541,7 +26547,9 @@
       "hint": "Os arquivos e notas dele. As sessões dele a veem em /drives/agent.",
       "pathHint": "Onde a pasta fica no Drive",
       "open": "Abrir",
-      "failed": "Não foi possível alterar a configuração da pasta"
+      "failed": "Não foi possível alterar a configuração da pasta",
+      "ownTitle": "Pasta própria",
+      "ownHint": "Onde {name} guarda seus arquivos e notas."
     },
     "linkOut": {
       "triggers": "Os gatilhos que iniciam {name} abrem na página completa de configurações dele.",
@@ -26562,6 +26570,18 @@
       "discard": "Descartar",
       "loadError": "Não foi possível carregar as configurações de {name}",
       "retry": "Tentar novamente"
+    },
+    "inherits": {
+      "missing": "Este conector não está mais no espaço de trabalho.",
+      "noAccounts": "Nenhuma conta conectada ainda.",
+      "noAccountNeeded": "Funciona sem conta.",
+      "personal": "Pessoal",
+      "shared": "Compartilhada",
+      "state": {
+        "disabled": "Desativado",
+        "error": "Não está funcionando",
+        "needs_account": "Precisa de uma conta"
+      }
     }
   },
   "turnShare": {
@@ -28908,7 +28928,14 @@
     "title": "Drives",
     "projectLead": "Pastas do Files que cada nova sessão monta.",
     "unmountProjectDescription": "Novas sessões deixam de montar esta pasta, e as em execução a perdem agora. Os arquivos ficam em Arquivos.",
-    "pickerProjectDescription": "Escolha uma pasta em Arquivos. Todas as sessões deste espaço de trabalho a veem em /drives."
+    "pickerProjectDescription": "Escolha uma pasta em Arquivos. Todas as sessões deste espaço de trabalho a veem em /drives.",
+    "agentTitle": "Pastas que ele pode abrir",
+    "agentLead": "Pastas de Arquivos que {name} pode abrir enquanto trabalha.",
+    "canView": "Pode ver",
+    "canEdit": "Pode editar",
+    "whoAgent": "Somente este agente",
+    "whoProject": "Todos neste espaço de trabalho",
+    "sessionPath": "Nas sessões dele: {path}"
   },
   "projectAdmin": {
     "tools": "Tools",

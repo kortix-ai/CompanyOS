@@ -1,6 +1,7 @@
 'use client';
 
 import { AgentMark } from '../../internal/components/agent-mark';
+import { AgentInheritsPreview } from './agent-inherits-preview';
 import type { UiTranslator } from '../../i18n';
 import { useTranslations as useI18nTranslations } from '../../i18n';
 // AccessDialog — THE modal for every "give / edit access" interaction.
@@ -1366,7 +1367,7 @@ function PrincipalAccessDialog({
 
             {/* 4. Agents (project scope) */}
             {showAgents && agentsFixed && mode.kind === 'grant' ? (
-              selectedAgentDeclares ? <BlastRadiusPreview declares={selectedAgentDeclares} /> : null
+              selectedAgentDeclares ? <AgentInheritsPreview projectId={scope.kind === 'project' ? scope.projectId : undefined} declares={selectedAgentDeclares} /> : null
             ) : showAgents ? (
               <Field className="gap-1.5">
                 <div className="flex items-center justify-between gap-3">
@@ -1425,7 +1426,7 @@ function PrincipalAccessDialog({
                   )
                 ) : null}
                 {selectedAgentDeclares ? (
-                  <BlastRadiusPreview declares={selectedAgentDeclares} />
+                  <AgentInheritsPreview projectId={scope.kind === 'project' ? scope.projectId : undefined} declares={selectedAgentDeclares} />
                 ) : null}
               </Field>
             ) : null}
@@ -1581,24 +1582,6 @@ function FixedPrincipals({ principals }: { principals: AccessDialogPrincipal[] }
         </li>
       ))}
     </ul>
-  );
-}
-
-export function BlastRadiusPreview({
-  declares,
-}: {
-  declares: { secrets: string[] | 'all'; connectors: string[] | 'all' };
-}) {
-  const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
-  const secrets = declares.secrets === 'all' ? [] : declares.secrets;
-  const connectors = declares.connectors === 'all' ? [] : declares.connectors;
-  const names = [...connectors, ...secrets];
-  if (names.length === 0) return null;
-  return (
-    <p className="text-muted-foreground text-xs text-pretty" data-testid="agent-inherits">
-      {tI18nComplete.raw('text4fb37eec9d1d')}{' '}
-      <span className="text-foreground">{names.join(', ')}</span>
-    </p>
   );
 }
 

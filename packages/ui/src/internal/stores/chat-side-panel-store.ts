@@ -14,7 +14,11 @@ import { getActivePanelSessionId } from './session-browser-store';
  * (`useChatSidePanel`), and the intents open in its right panel instead. A
  * mounted session panel always wins.
  */
-export type ChatSidePanelTarget = { kind: 'file'; path: string; /** The session whose computer holds it. Absent: a Drive file. */ owner?: FileOwner } | { kind: 'artifact'; url: string };
+export type ChatSidePanelTarget =
+  | { kind: 'file'; path: string; /** The session whose computer holds it. Absent: a Drive file. */ owner?: FileOwner }
+  | { kind: 'artifact'; url: string }
+  /** A session the Agent started (My Kortix's started line): its transcript, read from the stored log. */
+  | { kind: 'session'; sessionId: string; title: string };
 
 interface ChatSidePanelState {
   /** Mounted chats that own a right panel. Usually 0 or 1. */

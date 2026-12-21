@@ -30818,6 +30818,7 @@
       "waitingCount": "{count} in attesa",
       "viewWork": "Vedi lavoro",
       "startedWork": "Avviato <b>{title}</b>",
+      "workNoMessages": "Ancora niente qui.",
       "modelSaveFailed": "Impossibile cambiare il modello.",
       "threadLimit": "{name} sta già lavorando a 25 attività. Riprova quando una finisce.",
       "driveFilesOnly": "Questo file non si può inviare qui. Invia un file dal tuo dispositivo, dalla tua cartella o dalla cartella dell'Agente.",

@@ -9,18 +9,22 @@
  *   live mount; a stopped box's volume only in `drive` sync mode. Otherwise
  *   409 `workspace_volume_mounted`, and Platinum gets no write.
  * - Paths stay inside /workspace; a write that lost a race answers 409.
- * - Only who sees the session reaches it; another session's credential reads only.
+ * - Reads need session visibility; writes also need project.session.start.
+ *   Another session's credential reads only.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, projectMembers, projectSessions, sessionSandboxes } = await import('@kortix/db');
+const { accountMembers, iamRoleActions, iamRoles, projectMembers, projectSessions, serviceAccounts, sessionSandboxes } = await import('@kortix/db');
 const { config } = await import('../config');
 const { db } = await import('../shared/db');
 const { app } = await import('../index');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { seedProject, seedSession } = await import('./helpers/integration-fixtures');
+const { clearAuthorizeCaches } = await import('../iam/authorize');
+const { mintPreviewSession, verifyPreviewSession } = await import('../sandbox-proxy/preview-session');
+const { handlePreviewOriginRequest } = await import('../sandbox-proxy/preview-origin');
 const { __resetPlatinumSandboxOriginsForTests } = await import('../shared/platinum');
 
 const OWNER = crypto.randomUUID();
@@ -50,8 +54,8 @@ const minted: string[] = [];
 
 const writes = () => calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
 
-async function volumeSession(record = true): Promise<string> {
-  const sessionId = await seedSession(project, OWNER);
+async function volumeSession(record = true, userId = OWNER): Promise<string> {
+  const sessionId = await seedSession(project, userId);
   if (record) {
     await db
       .update(projectSessions)
@@ -91,12 +95,22 @@ beforeAll(async () => {
   config.ALLOWED_SANDBOX_PROVIDERS = ['platinum'];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    if (url.origin === 'https://box.synthetic.test') {
+      const method = init?.method ?? 'GET';
+      calls.push({ method, origin: url.origin, path: url.pathname, query: url.search, headers: new Headers(init?.headers), body: '' });
+      if (url.pathname === '/kortix/health') return Response.json({ capabilities: ['file.import'] });
+      if (url.pathname === '/file/import') return Response.json({ path: '/workspace/uploads/.kortix-inbox/synthetic/1-note.txt', size: 4, sha256: 'a'.repeat(64) });
+      if (url.pathname === '/file/upload') return Response.json([{ path: '/workspace/uploads/.kortix-inbox/synthetic/.temporary', size: 4 }]);
+      return Response.json({ ok: true });
+    }
     if (url.origin !== PT && url.origin !== US) return realFetch(input, init);
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : typeof init?.body === 'string' ? init.body : '';
     calls.push({ method, origin: url.origin, path: url.pathname, query: url.search, headers: new Headers(init?.headers), body });
     const custom = answer(url.pathname, method, url.searchParams);
     if (custom) return custom;
+    if (url.pathname.endsWith('/expose')) return Response.json({ port: 8000, url: 'https://box.synthetic.test', token: 'synthetic-preview' });
+    if (url.pathname.startsWith('/v1/sandboxes/')) return Response.json({ metadata: {} });
     if (method === 'GET' && /^\/v1\/volumes\/[^/]+$/.test(url.pathname)) return Response.json({ name: url.pathname.split('/').pop(), type: 'block', region: 'eu-west', ...volumeInfo });
     if (method === 'GET' && url.pathname.endsWith('/health')) return Response.json({ status: 'ok' });
     if (method === 'GET' && url.pathname.endsWith('/mounts')) return Response.json({ mounts });
@@ -142,6 +156,175 @@ afterAll(async () => {
 });
 
 describe('session workspace volume', () => {
+  test('workspace write actions: custom keys keep reads but need session.start for every volume mutation', async () => {
+    const s = await volumeSession();
+    const key = await createAccountToken({ accountId: project.account_id, userId: OWNER, projectId: project.project_id, name: 'synthetic-unrelated-write', scopes: { permissions: ['project.session.read', 'project.file.write'] } });
+    minted.push(key.tokenId);
+    expect((await call(key.secretKey, s, '')).status).toBe(200);
+    expect((await call(key.secretKey, s, '/files')).status).toBe(200);
+    expect((await call(key.secretKey, s, '/files/content?path=a.txt')).status).toBe(200);
+    calls = [];
+    for (const response of [
+      await put(key.secretKey, s, '/workspace/a.txt', 'x'),
+      await post(key.secretKey, s, '/files/mkdir', { path: '/workspace/empty' }),
+      await post(key.secretKey, s, '/files/move', { from: '/workspace/a.txt', to: '/workspace/b.txt' }),
+      await call(key.secretKey, s, '/files?path=/workspace/a.txt', { method: 'DELETE' }),
+    ]) {
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: 'key_scope_insufficient' });
+    }
+    expect(calls).toEqual([]);
+    expect((await put(ownerSecret, s, '/workspace/a.txt', 'full')).status).toBe(200);
+    const writer = await createAccountToken({ accountId: project.account_id, userId: OWNER, projectId: project.project_id, name: 'synthetic-session-writer', scopes: { permissions: ['project.session.start'] } });
+    minted.push(writer.tokenId);
+    expect((await put(writer.secretKey, s, '/workspace/a.txt', 'scoped')).status).toBe(200);
+  });
+
+  test('workspace write actions: the HTTP proxy and preview cookie keep the key scope, while full keys write', async () => {
+    const s = await volumeSession();
+    await box(s, 'active');
+    const external = `sbx_${s.slice(0, 8)}`;
+    const key = await createAccountToken({ accountId: project.account_id, userId: OWNER, projectId: project.project_id, name: 'synthetic-proxy-write', scopes: { permissions: ['project.session.read', 'project.file.write'] } });
+    minted.push(key.tokenId);
+    const proxy = (secret: string, method: string, path = '/file/mkdir') => app.request(`/v1/p/${external}/8000${path}`, { method, headers: { Authorization: `Bearer ${secret}`, 'content-type': 'application/json' }, ...(method === 'GET' ? {} : { body: JSON.stringify({ path: '/workspace/new' }) }) });
+    calls = [];
+    for (const [method, path] of [['POST', '/file/mkdir'], ['POST', '/file/upload'], ['POST', '/file/append'], ['POST', '/file/rename'], ['POST', '/file/import'], ['DELETE', '/file'], ['POST', '/%66ile/mkdir'], ['POST', '/proxy/8000/file/mkdir']]) {
+      const denied = await proxy(key.secretKey, method, path);
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toMatchObject({ code: 'key_scope_insufficient' });
+    }
+    expect(calls).toEqual([]);
+    expect((await proxy(key.secretKey, 'GET', '/file')).status).toBe(200);
+    expect((await proxy(key.secretKey, 'POST', '/proxy/3000/file/mkdir')).status).toBe(200);
+    expect((await proxy(ownerSecret, 'POST')).status).toBe(200);
+    expect(calls.some((c) => c.origin === 'https://box.synthetic.test' && c.method === 'POST')).toBe(true);
+    const url = new URL(`http://p8000-${external.replaceAll('_', '-')}.localhost/file`);
+    const first = await handlePreviewOriginRequest(new Request(url, { headers: { Authorization: `Bearer ${key.secretKey}` } }), url);
+    expect(first?.status).toBe(200);
+    const cookie = first?.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') ?? '';
+    expect(cookie).not.toBe('');
+    url.pathname = '/file/mkdir';
+    calls = [];
+    const refused = await handlePreviewOriginRequest(new Request(url, { method: 'POST', headers: { Cookie: cookie, Origin: url.origin, 'content-type': 'application/json' }, body: JSON.stringify({ path: '/workspace/new' }) }), url);
+    expect(refused?.status).toBe(403);
+    expect(calls).toEqual([]);
+    const full = await handlePreviewOriginRequest(new Request(url, { method: 'POST', headers: { Authorization: `Bearer ${ownerSecret}`, Origin: url.origin, 'content-type': 'application/json' }, body: JSON.stringify({ path: '/workspace/new' }) }), url);
+    expect(full?.status).toBe(200);
+    expect(calls.some((c) => c.origin === 'https://box.synthetic.test' && c.method === 'POST')).toBe(true);
+    // A cookie keeps a reference to the key, not its former permissions or status.
+    const fullCookie = full?.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') ?? '';
+    calls = [];
+    const saved = await handlePreviewOriginRequest(new Request(url, { method: 'POST', headers: { Cookie: fullCookie, Origin: url.origin }, body: '{}' }), url);
+    expect(saved?.status).toBe(200);
+    await db.execute(sql`update kortix.account_tokens set scopes = '{"permissions":["project.session.read","project.file.write"]}'::jsonb where token_id = ${minted[0]}`);
+    try {
+      calls = [];
+      const narrowed = await handlePreviewOriginRequest(new Request(url, { method: 'POST', headers: { Cookie: fullCookie, Origin: url.origin }, body: '{}' }), url);
+      expect(narrowed?.status).toBe(403);
+      expect(calls).toEqual([]);
+    } finally {
+      await db.execute(sql`update kortix.account_tokens set scopes = null where token_id = ${minted[0]}`);
+    }
+    await db.execute(sql`update kortix.account_tokens set status = 'revoked' where token_id = ${key.tokenId}`);
+    calls = [];
+    const revoked = await handlePreviewOriginRequest(new Request(url, { method: 'POST', headers: { Cookie: cookie, Origin: url.origin }, body: '{}' }), url);
+    expect(revoked?.status).toBe(403);
+    expect(calls).toEqual([]);
+    // Old cookies carry no credential reference: reads remain valid, writes fail closed.
+    const target = { sandboxLabel: external.replaceAll('_', '-'), port: 8000 };
+    const encoded = first?.headers.getSetCookie()[0]?.split(';')[0]?.split('=')[1];
+    const session = verifyPreviewSession(encoded, target);
+    if (!session || session.kind !== 'principal') throw new Error('Expected the signed preview session');
+    const { credential: _credential, exp: _exp, iat: _iat, ...legacy } = session;
+    const legacyCookie = `__kortix_preview=${mintPreviewSession(legacy, 60)}`;
+    const old = await handlePreviewOriginRequest(new Request(url, { method: 'POST', headers: { Cookie: legacyCookie, Origin: url.origin }, body: '{}' }), url);
+    expect(old?.status).toBe(403);
+    expect(calls).toEqual([]);
+  });
+
+  test('workspace write actions: session credentials read sibling boxes but write only their own through either proxy door', async () => {
+    const own = await volumeSession();
+    const sibling = await volumeSession();
+    for (const sessionId of [own, sibling]) {
+      await db.update(projectSessions).set({ status: 'running' }).where(eq(projectSessions.sessionId, sessionId));
+      await box(sessionId, 'active');
+    }
+    const key = await createAccountToken({ accountId: project.account_id, userId: OWNER, projectId: project.project_id, sessionId: own, name: 'synthetic-bound-writer' });
+    minted.push(key.tokenId);
+    const request = (sessionId: string, method: string) => app.request(`/v1/p/sbx_${sessionId.slice(0, 8)}/8000/file`, {
+      method, headers: { Authorization: `Bearer ${key.secretKey}`, 'content-type': 'application/json' },
+      ...(method === 'GET' ? {} : { body: '{}' }),
+    });
+    expect((await request(sibling, 'GET')).status).toBe(200);
+    calls = [];
+    for (const method of ['POST', 'PUT', 'DELETE']) {
+      const denied = await request(sibling, method);
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toMatchObject({ code: 'session_read_only' });
+    }
+    expect(calls).toEqual([]);
+    expect((await request(own, 'POST')).status).toBe(200);
+    const url = new URL(`http://p8000-sbx-${sibling.slice(0, 8)}.localhost/file`);
+    const first = await handlePreviewOriginRequest(new Request(url, { headers: { Authorization: `Bearer ${key.secretKey}` } }), url);
+    expect(first?.status).toBe(200);
+    const cookie = first?.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') ?? '';
+    expect(cookie).not.toBe('');
+    calls = [];
+    const denied = await handlePreviewOriginRequest(new Request(url, { method: 'POST', headers: { Cookie: cookie, Origin: url.origin }, body: '{}' }), url);
+    expect(denied?.status).toBe(403);
+    expect(await denied?.json()).toMatchObject({ code: 'session_read_only' });
+    expect(calls).toEqual([]);
+  });
+
+  test('workspace write actions: admitted prompt files are target-bound and external callers cannot claim delivery', async () => {
+    const { writeRuntimePromptFile, importRuntimePromptAttachment } = await import('../projects/session-lifecycle/runtime-prompt-file');
+    const { forwardToSandbox } = await import('../sandbox-proxy/forward');
+    const s = await volumeSession();
+    await box(s, 'active');
+    const targetPath = '/workspace/uploads/.kortix-inbox/synthetic/1-note.txt';
+    await expect(writeRuntimePromptFile({
+      externalId: `sbx_${s.slice(0, 8)}`, sessionId: s, userId: OWNER,
+      targetPath, filename: 'note.txt', mime: 'text/plain', bytes: new TextEncoder().encode('note'),
+    })).resolves.toEqual({ path: targetPath, size: 4 });
+    expect(calls.filter((c) => c.origin === 'https://box.synthetic.test').map((c) => c.path)).toEqual(['/file/upload', '/file/rename']);
+    const parent = await volumeSession();
+    await writeRuntimePromptFile({
+      externalId: `sbx_${s.slice(0, 8)}`, sessionId: s, userId: OWNER, boundCredentialSessionId: parent,
+      targetPath, filename: 'note.txt', mime: 'text/plain', bytes: new TextEncoder().encode('note'),
+    });
+    expect(await importRuntimePromptAttachment({ externalId: `sbx_${s.slice(0, 8)}`, sessionId: s, userId: OWNER, commandId: crypto.randomUUID(), attachmentId: crypto.randomUUID(), partIndex: 1 })).toEqual({ path: targetPath, size: 4, sha256: 'a'.repeat(64) });
+    calls = [];
+    for (const [sandboxAuthored, deliverySession] of [[false, parent], [true, s]] as const) {
+      const denied = await forwardToSandbox(`sbx_${s.slice(0, 8)}`, 8000, {
+        kind: 'principal', userId: OWNER, callerSessionId: s, boundCredentialSessionId: null, sandboxAuthored,
+      }, 'POST', '/file/mkdir', '', new Headers(), new TextEncoder().encode('{}').buffer, '', undefined, undefined, { promptFileDeliverySessionId: deliverySession });
+      expect(denied.status).toBe(403);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test('workspace write actions: a role that sees its own session but cannot start it cannot mutate either path', async () => {
+    const userId = crypto.randomUUID();
+    await db.insert(serviceAccounts).values({ serviceAccountId: userId, accountId: project.account_id, name: 'Synthetic session reader', secretHash: crypto.randomUUID(), publicPrefix: 'synthetic' });
+    const roleId = crypto.randomUUID();
+    await db.insert(iamRoles).values({ roleId, accountId: project.account_id, key: `reader-${roleId.slice(0, 8)}`, name: 'Synthetic session reader', scopeType: 'project' });
+    await db.insert(iamRoleActions).values(['project.read', 'project.session.read'].map((action) => ({ roleId, action })));
+    await db.execute(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+      values (${project.account_id}, 'service_account', ${userId}, ${roleId}, 'project', ${project.project_id})`);
+    clearAuthorizeCaches();
+    const key = await createAccountToken({ accountId: project.account_id, userId, serviceAccountId: userId, projectId: project.project_id, name: 'synthetic-role-reader' });
+    minted.push(key.tokenId);
+    const s = await volumeSession(true, userId);
+    expect((await call(key.secretKey, s, '/files')).status).toBe(200);
+    calls = [];
+    expect((await put(key.secretKey, s, '/workspace/a.txt', 'x')).status).toBe(403);
+    expect(calls).toEqual([]);
+    await box(s, 'active');
+    const response = await app.request(`/v1/p/sbx_${s.slice(0, 8)}/8000/file/mkdir`, { method: 'POST', headers: { Authorization: `Bearer ${key.secretKey}`, 'content-type': 'application/json' }, body: '{"path":"/workspace/new"}' });
+    expect(response.status).toBe(403);
+    expect(calls).toEqual([]);
+  });
+
   test('a session whose box never started: the view names the volume, and every file operation reaches Platinum without a box', async () => {
     const s = await volumeSession();
     const view = await call(ownerSecret, s, '');

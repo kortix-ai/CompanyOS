@@ -2,11 +2,12 @@ import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { MAX_DRIVE_REQUEST_BYTES } from '../../drives/limits';
 import { DriveStorageError } from '../../drives/volumes';
+import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json } from '../../openapi';
 import { isUuid } from '../../shared/validate';
 import { workspaceIdParam } from '../../shared/route-params';
-import { loadProjectForUser } from '../lib/access';
+import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { guardSession } from '../lib/http-session-access';
 import {
@@ -23,7 +24,8 @@ import {
 // A session's Workspace Volume: the Platinum volume every box of the session
 // mounts at /workspace, as files the API reads and writes without a box
 // (projects/lib/workspace-volume-files.ts). Who may use it is who may use the
-// session's files through its box: whoever sees the session. A credential
+// session's files through its box: reads require visibility; writes also
+// require project.session.start. A credential
 // bound to another session only reads, as at the sandbox proxy.
 
 const Params = z.object({ workspaceId: z.string(), sessionId: z.string() });
@@ -77,6 +79,7 @@ async function sessionFor(c: Context, write: boolean): Promise<Gated | Refusal> 
   if (write && binding && binding !== sessionId) {
     return { status: 403, body: { error: 'A session can only change its own workspace files', code: 'session_read_only' } };
   }
+  if (write) await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_START);
   return { sessionId, metadata: guard.session.row.metadata };
 }
 
@@ -96,9 +99,9 @@ function refuse(c: Context, refusal: Refusal) {
 
 const isRefusal = (s: Gated | Refusal): s is Refusal => 'status' in s;
 
-const meta = (operationId: string, summary: string, description: string) => ({
+const meta = (operationId: string, summary: string, description: string, action: string = PROJECT_ACTIONS.PROJECT_READ) => ({
   operationId,
-  'x-kortix-action': 'project.read',
+  'x-kortix-action': action,
   'x-kortix-exposure': 'agent' as const,
   tags: ['sessions'],
   summary,
@@ -198,6 +201,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
         'sessions.workspace_volume.files.content.put',
         'Write a file to the Workspace Volume',
         `The request body is the file, at most ${MAX_DRIVE_REQUEST_BYTES / 1024 / 1024} MiB. \`overwrite=false\` refuses an existing path (409). \`If-Match\` lands the write only on that version (409 \`file_changed\`). ${MOUNTED} Never starts a box.`,
+        PROJECT_ACTIONS.PROJECT_SESSION_START,
       ),
       request: { params: Params, query: z.object({ path: z.string(), overwrite: z.string().optional() }) },
       responses: { 200: json(WriteSchema, 'Written'), ...ERRORS },
@@ -225,7 +229,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'post',
       path: `${base}/files/mkdir`,
-      ...meta('sessions.workspace_volume.files.mkdir', 'Create a folder in the Workspace Volume', `With any missing parents; an existing folder is fine. ${MOUNTED}`),
+      ...meta('sessions.workspace_volume.files.mkdir', 'Create a folder in the Workspace Volume', `With any missing parents; an existing folder is fine. ${MOUNTED}`, PROJECT_ACTIONS.PROJECT_SESSION_START),
       request: { params: Params, body: { content: { 'application/json': { schema: z.object({ path: z.string() }) } } } },
       responses: { 200: json(z.object({ path: z.string() }), 'Created'), ...ERRORS },
     }),
@@ -245,7 +249,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'post',
       path: `${base}/files/move`,
-      ...meta('sessions.workspace_volume.files.move', 'Rename or move a file or folder in the Workspace Volume', `Never over an existing path (409). ${MOUNTED}`),
+      ...meta('sessions.workspace_volume.files.move', 'Rename or move a file or folder in the Workspace Volume', `Never over an existing path (409). ${MOUNTED}`, PROJECT_ACTIONS.PROJECT_SESSION_START),
       request: { params: Params, body: { content: { 'application/json': { schema: z.object({ from: z.string(), to: z.string() }) } } } },
       responses: { 200: json(z.object({ from: z.string(), to: z.string() }), 'Moved'), ...ERRORS },
     }),
@@ -266,7 +270,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'delete',
       path: `${base}/files`,
-      ...meta('sessions.workspace_volume.files.delete', 'Delete a file or folder of the Workspace Volume', `\`recursive=true\` deletes a folder with its contents. ${MOUNTED}`),
+      ...meta('sessions.workspace_volume.files.delete', 'Delete a file or folder of the Workspace Volume', `\`recursive=true\` deletes a folder with its contents. ${MOUNTED}`, PROJECT_ACTIONS.PROJECT_SESSION_START),
       request: { params: Params, query: z.object({ path: z.string(), recursive: z.string().optional() }) },
       responses: { 200: json(z.object({ path: z.string() }), 'Deleted'), ...ERRORS },
     }),

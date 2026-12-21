@@ -383,7 +383,7 @@ describe('turn end', () => {
     try {
       expect(await end('msg_turn_d', 'May so far: 2,300', 'error')).toBeNull();
       const turn = { token: 'tok_stop', state: 'active', runtimeSessionId: 'ses_stop', messageId: 'msg_turn_d', startedAtMs: 1 };
-      await noteStoppedTurns(chatSession, { activeTurns: { tok_stop: turn } });
+      await noteStoppedTurns(chatSession, { activeTurns: { tok_stop: turn } }, new Date());
     } finally {
       storedAnswer = null;
     }

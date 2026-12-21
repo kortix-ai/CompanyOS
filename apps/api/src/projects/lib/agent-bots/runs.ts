@@ -4,8 +4,8 @@
  * recorded by the create (`recordAgentChatSessionRun`) before the box boots,
  * and settled at each turn end (`settleThreadWorkerTurn`) or by the sweep.
  * `chat`: the chat's own sessions from before threads (one per generation),
- * recorded the same way. `child`: background work a chat session (or one of its child
- * runs) starts with the `agent` tool, recorded when session create sees the
+ * recorded the same way. `child`: work a chat session (or one of its child runs)
+ * starts with the `agent` tool, in the foreground or the background, recorded when session create sees the
  * server-written spawn edge (`recordAgentChatChildRun`), and settled when its
  * turn ends (`finishAgentChatRun`, from `subagent-notice.ts`) or by the
  * `bot-runs` sweep (`sweepStaleAgentChatRuns`).

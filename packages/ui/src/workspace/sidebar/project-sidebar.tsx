@@ -271,7 +271,8 @@ export function ProjectSidebar({
   menu?: ReactNode;
 }) {
   const isMobile = useIsMobile();
-  const railFlag = useFeatureFlag(projectId, 'sidebar_rail').enabled;
+  // The icon rail is part of the v2 UX: one switch, `kortix_v2_ux` (`sidebar_rail` is withdrawn into it).
+  const railFlag = useFeatureFlag(projectId, 'kortix_v2_ux').enabled;
   const agentRailFlag = useFeatureFlag(projectId, 'agent_rail').enabled;
   const agentRail = !isMobile && agentRailFlag;
   const railed = !isMobile && (railFlag || agentRail);
@@ -721,7 +722,7 @@ function StandardProjectSidebar({
   );
 }
 
-/** Railed sidebar (`sidebar_rail` or `agent_rail`, desktop only): route hooks live here so the default sidebar skips them. */
+/** Railed sidebar (`kortix_v2_ux` or `agent_rail`, desktop only): route hooks live here so the default sidebar skips them. */
 function RailedProjectSidebar({
   projectId,
   agentRail,

@@ -28,12 +28,18 @@ const previousComputerState = useKortixComputerStore.getState();
 const requests: string[] = [];
 let childAvailable = true;
 let childAsleep = false;
+/** The child keeps /workspace on a Workspace Volume. */
+let childVolume = false;
+let childVolumeLookupStatus: number | null = null;
 /** Holds the first text read, which then answers "asleep". */
 let slowFirst: Promise<void> | null = null;
 configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input) => {
   const url = String(input);
   requests.push(url);
   if (url.includes('/ses_child/start')) { childAsleep = false; return Response.json({ stage: 'ready', agent_name: 'a', retriable: false, sandbox: null }); }
+  if (url.endsWith('/sessions/ses_child/workspace-volume') && childVolumeLookupStatus !== null) return Response.json({ error: 'Volume lookup refused' }, { status: childVolumeLookupStatus });
+  if (url.endsWith('/sessions/ses_child/workspace-volume')) return childVolume ? Response.json({ name: 'kws-ses_child', region: null, mount: '/workspace', box: childAsleep ? 'stopped' : 'running', writable: childAsleep }) : Response.json({ error: 'no volume', code: 'no_workspace_volume' }, { status: 404 });
+  if (childVolume && url.includes('/sessions/ses_child/workspace-volume/files/content')) return new Response('VOLUME CONTENT', { headers: { etag: '"v1"' } });
   if (slowFirst && url.includes('/file/content')) { const wait = slowFirst; slowFirst = null; await wait; return Response.json({ error: 'sandbox not ready (status: stopped)', code: 'sandbox_not_ready' }, { status: 503 }); }
   if (childAsleep && url.includes('/p/child-box/')) return Response.json({ error: 'sandbox not ready (status: stopped)', code: 'sandbox_not_ready' }, { status: 503 });
   if (url.includes('/sessions/')) return Response.json({ session_id: 'ses_child', sandbox_url: childAvailable ? 'https://stale-origin.example.test/v1/p/child-box/8000' : null });
@@ -74,6 +80,8 @@ afterEach(async () => {
   requests.length = 0;
   childAvailable = true;
   childAsleep = false;
+  childVolume = false;
+  childVolumeLookupStatus = null;
   useSessionBrowserStore.setState({ fileOpenBySession: {} });
   useFilePreviewStore.getState().closePreview();
 });
@@ -153,4 +161,30 @@ test('a card whose first read answers "asleep" only after the wake still draws',
   release();
   for (let i = 0; i < 40; i++) await tick();
   expect(texts()).toEqual([true, true]);
+});
+
+test('a sleeping computer whose session keeps /workspace on a Workspace Volume: opening the file reads the volume and never wakes it', async () => {
+  childAsleep = true;
+  childVolume = true;
+  const host = await mount(<OwnedContent owner={{ projectId: 'proj_test', sessionId: 'ses_child' }} asleep="wake" />);
+  const drawn = () => host.querySelector('[data-content]')?.textContent ?? '';
+  for (let i = 0; i < 40 && !(drawn().includes('VOLUME CONTENT') && host.querySelector('[data-binary]')?.textContent); i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(drawn()).toContain('VOLUME CONTENT');
+  expect(host.querySelector('[data-binary]')?.textContent).toBe(String('VOLUME CONTENT'.length));
+  expect(requests.some((url) => url.includes('/start'))).toBe(false);
+  expect(requests.some((url) => url.includes('/p/child-box/'))).toBe(false);
+});
+
+
+test.each([503, 404])('opening a child file when volume lookup returns HTTP %i shows the refusal without waking or contacting the box', async (status) => {
+  childAsleep = true;
+  childVolume = true;
+  childVolumeLookupStatus = status;
+  const host = await mount(<OwnedContent owner={{ projectId: 'proj_test', sessionId: 'ses_child' }} asleep="wake" />);
+  const drawn = () => host.querySelector('[data-content]')?.textContent;
+  for (const deadline = Date.now() + 1_000; !drawn()?.includes('Volume lookup refused') && Date.now() < deadline;) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+  }
+  expect(requests.filter((url) => !url.endsWith('/sessions/ses_child/workspace-volume'))).toEqual([]);
+  expect(drawn()).toContain('Volume lookup refused');
 });

@@ -8,6 +8,7 @@ import { fileOwnerScope } from '../../internal/stores/file-preview-store';
 import { closeChatSidePanel, type ChatSidePanelTarget } from '../../internal/stores/chat-side-panel-store';
 import { DetailLayer, type Detail } from '../../session/panel/easy/detail-view';
 import { FilePreview } from '../../session/panel/easy/file-preview';
+import { WorkSessionTranscript } from './work-session-transcript';
 
 const fileName = (path: string) => path.replace(/\/+$/, '').split('/').pop() || path;
 
@@ -34,6 +35,9 @@ export function ChatSidePanel({ target }: { target: ChatSidePanelTarget }) {
   );
   const detail = useMemo<Detail>(() => {
     const shared = { hideHeader: true, padded: false } as const;
+    // A session the Agent started: the panel's own header names it, and its close button closes the panel.
+    if (target.kind === 'session')
+      return { padded: false, key: `session:${target.sessionId}`, title: target.title, body: <WorkSessionTranscript key={target.sessionId} sessionId={target.sessionId} /> };
     if (target.kind === 'artifact')
       return {
         ...shared,

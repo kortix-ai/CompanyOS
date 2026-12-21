@@ -50,7 +50,7 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
  *
  * `bots` (`kortix_v2_ux`) is last: a section, the Bots row and one row per Bot
  * (`ProjectBotsNavItem`), right above the session list. Last, so its rows
- * never push the fixed rows down. The icon rail (`sidebar_rail`) draws its own
+ * never push the fixed rows down. The icon rail (`kortix_v2_ux`) draws its own
  * Bots button, so its More menu leaves it out.
  */
 /** The customizable rows, Bots and Tasks (`ProjectBotNavItems`). */
@@ -89,7 +89,7 @@ export const ProjectNavItems = memo(function ProjectNavItems({
   review?: boolean;
   /** False: the host shows the Bots row elsewhere (`chat` on: first in `ProjectSpacesNav`; the icon rail: its own button). */
   bots?: boolean;
-  /** False: Customize has its own control (the icon rail's, `sidebar_rail`). */
+  /** False: Customize has its own control (the icon rail's, `kortix_v2_ux`). */
   customize?: boolean;
   /** The rail's More menu: each row gets a pin button that shows the page on the rail. */
   pin?: { pins: readonly PinnablePage[]; toggle: (id: PinnablePage) => void };

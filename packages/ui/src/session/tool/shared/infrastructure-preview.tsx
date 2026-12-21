@@ -84,7 +84,7 @@ export function useToolNavigation() {
 export function useProxyUrl(localhostUrl: string): { proxyUrl: string; port: number } | null {
   const { proxyUrl, subdomainOpts } = useSandboxProxy();
   const { owner } = useFilePreview();
-  const ownerRow = useWorkspaceSession(owner?.projectId, owner?.sessionId, { enabled: !!owner });
+  const ownerRow = useWorkspaceSession(owner?.projectId, owner?.sessionId, { enabled: !!owner && isProxiableLocalhostUrl(localhostUrl) });
   const ownerSandboxId = ownerRow.data?.sandbox_url?.match(/\/p\/([^/]+)\//)?.[1] ?? '';
 
   return useMemo(() => {

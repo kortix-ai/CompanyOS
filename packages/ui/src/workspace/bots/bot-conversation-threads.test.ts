@@ -149,7 +149,7 @@ describe('chatTimeline', () => {
     const followUp = [...messages, msg('f', 9, 'person', { thread_root_id: 'a' })];
     expect(row({ messages: followUp, workers: [worker('b', 'running', 's-b'), worker('a', 'running', 's-a')] })).toMatchObject({ rootId: 'a', sessionId: 's-a' });
     const run = (id: string, title: string, steps?: BotRun['steps']) => ({ run_id: id, session_id: `s-${id}`, title, created_at: at(4), ...(steps ? { steps } : {}) });
-    expect(row({ background: [run('new', 'Build the launch page. It has three sections.')] })).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: null, sessionId: null, about: 'Build the launch page' });
+    expect(row({ background: [run('new', 'Build the launch page. It has three sections.')] })).toEqual({ kind: 'working', key: 'working', at: at(3), rootId: null, sessionId: null, about: 'Build the launch page', workSessionId: 's-new' });
     // Two running threads, a session of the Agent and three threads in line: still the one line of the thread written to last.
     expect(row({ workers: [worker('b', 'running', 's-b'), worker('a', 'running', 's-a')], background: [run('new', 'Draft the post')], waitingRoots: ['c'] })).toEqual({
       kind: 'working',
@@ -177,6 +177,7 @@ describe('chatTimeline', () => {
       rootId: null,
       sessionId: null,
       about: 'Launch page for Northwind Pottery',
+      workSessionId: 's-1',
       steps,
     });
     // No plan yet: the line alone.

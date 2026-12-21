@@ -1,14 +1,6 @@
 name: Public API performance
 on:
-  pull_request:
-    branches: [dev]
-    paths:
-      - apps/api/src/openapi/index.ts
-      - apps/api/src/middleware/compress.ts
-      - apps/api/src/http-middleware.ts
-      - apps/api/src/routes/system.ts
-      - apps/api/scripts/perf/**
-      - .github/workflows/api-public-perf.yml
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

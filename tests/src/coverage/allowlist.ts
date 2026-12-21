@@ -57,12 +57,28 @@ const MANAGED_PI_ROUTES: Array<[string, string]> = [
   ["POST", "/internal/managed-pi/:*/kortix/runtime/sessions/:*/prompt"],
 ];
 
+/** One reason for the 7 session workspace-volume file routes (#14876). */
+const WORKSPACE_VOLUME_REASON =
+  "session workspace volume files: list, read, write, mkdir, move and delete a session's files on its Platinum block volume without waking its computer. The local profile excludes Platinum. Covered over HTTP against the real app, a real database and a fake Platinum in apps/api/src/__tests__/integration-session-workspace-volume.test.ts: access (no volume 404, a stranger 403, anonymous 401, another session's credential reads but does not write), key scopes, a running box commits before a read and refuses writes, 409 file_changed on a stale save, 415 for an executable upload, and paths outside /workspace refused before storage.";
+
+/** The workspace-volume routes WORKSPACE_VOLUME_REASON covers, as [method, path] pairs. */
+const WORKSPACE_VOLUME_ROUTES: Array<[string, string]> = [
+  ["GET", "/v1/projects/:*/sessions/:*/workspace-volume"],
+  ["GET", "/v1/projects/:*/sessions/:*/workspace-volume/files"],
+  ["GET", "/v1/projects/:*/sessions/:*/workspace-volume/files/content"],
+  ["PUT", "/v1/projects/:*/sessions/:*/workspace-volume/files/content"],
+  ["POST", "/v1/projects/:*/sessions/:*/workspace-volume/files/mkdir"],
+  ["POST", "/v1/projects/:*/sessions/:*/workspace-volume/files/move"],
+  ["DELETE", "/v1/projects/:*/sessions/:*/workspace-volume/files"],
+];
+
 const allowFor = (routes: Array<[string, string]>, reason: string): AllowEntry[] =>
   routes.map(([method, path]) => ({ method, path, reason }));
 
 export const uncoveredAllow: AllowEntry[] = [
     ...allowFor(DRIVE_SYNC_ROUTES, DRIVE_SYNC_REASON),
     ...allowFor(MANAGED_PI_ROUTES, MANAGED_PI_REASON),
+    ...allowFor(WORKSPACE_VOLUME_ROUTES, WORKSPACE_VOLUME_REASON),
   // A session's own box wakes its session (a background job finished, a
   // Monitor saw an event): called only by the in-guest daemon with its session
   // sandbox credential, the drive-sync case.

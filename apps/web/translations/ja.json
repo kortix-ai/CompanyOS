@@ -1822,7 +1822,8 @@
       "loadError": "このリストを読み込めませんでした",
       "searchGoals": "目標を検索",
       "noMatches": "一致するものはありません",
-      "bot": "エージェント"
+      "bot": "エージェント",
+      "unpinBot": "左のレールから固定を解除"
     },
     "customize": "カスタマイズ",
     "sessions": "セッション",
@@ -26607,7 +26608,8 @@
       "instructionsTitle": "指示",
       "noInstructions": "指示はまだありません",
       "instructionsUnavailable": "指示ファイルを読み込めませんでした。しばらくしてからもう一度お試しください。",
-      "usesTitle": "使えるもの"
+      "usesTitle": "使えるもの",
+      "changeAvatar": "アバターを変更"
     },
     "people": {
       "manage": "アクセスを管理",
@@ -30783,7 +30785,8 @@
         "operations": "オペレーション"
       },
       "showAll": "すべてのテンプレートを表示",
-      "customTitle": "自分だけのエージェント"
+      "customTitle": "自分だけのエージェント",
+      "customizeAvatar": "エージェントのアバターをカスタマイズ"
     },
     "chat": {
       "privateHint": "プライベートチャット。あなただけが見られます。",
@@ -30856,20 +30859,20 @@
       "uploadFailed": "ファイルをアップロードできませんでした。もう一度お試しください。"
     },
     "add": {
-      "label": "Add",
-      "tabsLabel": "Agent tabs",
-      "chat": "Chat",
-      "new": "New {kind}",
-      "newGoal": "New goal",
-      "import": "Import",
-      "all": "View all",
-      "remove": "Remove {name}",
-      "drive": "Drive",
-      "review": "Review",
+      "label": "追加",
+      "tabsLabel": "エージェントのタブ",
+      "chat": "チャット",
+      "new": "新規{kind}",
+      "newGoal": "新しい目標",
+      "import": "インポート",
+      "all": "すべて表示",
+      "remove": "{name}を削除",
+      "drive": "ドライブ",
+      "review": "レビュー",
       "skills": "スキル",
       "triggers": "トリガー",
       "connectors": "コネクタ",
-      "saveFailed": "The tabs were not saved. Try again."
+      "saveFailed": "タブを保存できませんでした。もう一度お試しください。"
     },
     "panel": {
       "label": "{name} の詳細",
@@ -31007,7 +31010,14 @@
       "showBots": "エージェントを表示",
       "hideBots": "エージェントを非表示",
       "showArchived": "アーカイブ済みを表示",
-      "compactView": "コンパクト表示"
+      "compactView": "コンパクト表示",
+      "copyLink": "リンクをコピー",
+      "linkCopied": "リンクをコピーしました",
+      "pinTop": "上部に固定",
+      "unpinTop": "上部への固定を解除",
+      "pinRail": "左のレールに固定",
+      "unpinRail": "左のレールから固定を解除",
+      "chatSettings": "チャット設定"
     },
     "home": {
       "templates": "テンプレートから始める",
@@ -31955,5 +31965,18 @@
     "startFreshDescription": "エージェントはこのチャットの記憶をリセットして、最初からやり直します。詳細が必要なときは以前のメッセージを見返せます。チャットはこのまま残ります。",
     "myKortixExplained": "My Kortix は Kortix の中のあなた専用のアシスタントです。あなたとして、あなたのアクセス権で動くので、あなたにできることができます。ファイルを読む、接続済みのアプリを使う、ほかのエージェントを実行する、許可があればメンバーを招待したり設定を変えたりする、などです。管理者はワークスペースの設定ファイルでオフにできます。",
     "usage": "使用状況"
+  },
+  "pixelBot": {
+    "characters": "キャラクター",
+    "icons": "アイコン",
+    "shuffle": "ランダム",
+    "close": "閉じる",
+    "characterShape": "キャラクターの形",
+    "searchIcons": "アイコンを検索",
+    "loadingIcons": "アイコンを読み込み中…",
+    "noIcons": "「{query}」のアイコンはありません",
+    "iconFrame": "アイコンの枠",
+    "color": "色",
+    "customColor": "カスタムカラー"
   }
 }

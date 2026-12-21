@@ -328,6 +328,7 @@ export function BotSidebarRow({
  * rows open the agent editor here, for a viewer who may configure the Agent.
  */
 function BotRowMenu({ projectId, bot, href, compact = false }: { projectId: string; bot: Bot; href: string; compact?: boolean }) {
+  const t = useTranslations('botPage.sidebar');
   const pins = useBotPins(projectId);
   const [editorRow, setEditorRow] = useState<AgentEditorRow | null>(null);
   const editorMounted = useMountAfterOpen(editorRow !== null);
@@ -337,7 +338,7 @@ function BotRowMenu({ projectId, bot, href, compact = false }: { projectId: stri
 
   const copyLink = () => {
     const url = typeof window === 'undefined' ? href : new URL(href, window.location.origin).toString();
-    void navigator.clipboard?.writeText(url).then(() => successToast('Link copied'));
+    void navigator.clipboard?.writeText(url).then(() => successToast(t('linkCopied')));
   };
 
   return (
@@ -361,20 +362,20 @@ function BotRowMenu({ projectId, bot, href, compact = false }: { projectId: stri
         <DropdownMenuContent side="right" align="start" className="min-w-52">
           <DropdownMenuItem onSelect={copyLink}>
             <LinkIcon />
-            Copy link
+            {t('copyLink')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => pins.toggle('top', bot.bot_id)}>
             {pinnedTop ? <PushPinSlashIcon /> : <PushPinIcon />}
-            {pinnedTop ? 'Unpin from top' : 'Pin to top'}
+            {pinnedTop ? t('unpinTop') : t('pinTop')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => pins.toggle('rail', bot.bot_id)}>
             <RailPinIcon />
-            {pinnedRail ? 'Unpin from left rail' : 'Pin to left rail'}
+            {pinnedRail ? t('unpinRail') : t('pinRail')}
           </DropdownMenuItem>
           {canConfigure ? (
             <DropdownMenuItem onSelect={() => setEditorRow('general')}>
               <SlidersHorizontalIcon />
-              Chat settings
+              {t('chatSettings')}
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>

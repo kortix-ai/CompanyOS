@@ -101,9 +101,13 @@ const LAYER: Record<string, number> = {
 };
 
 const KNOWN_UPWARD: string[] = [
+  // The agent access preview names connectors with the connector page's display-name hook.
+  'access/access/agent-inherits-preview.tsx -> customize/connectors/connector-filter.ts',
   // Migrate repository (KRTX-5409) is one dialog for General › Compliance › Data boundary
   // and Workspace settings › Git; it composes the workspace repository picker.
   'access/iam/data-boundary-card.tsx -> workspace/git/migrate-git-dialog.tsx',
+  // The agent editor embeds the agent's review settings (#14721, flag `review_outcome`).
+  'customize/agents/agent-editor.tsx -> workspace/bots/review-settings.tsx',
   // My Kortix › General links to the settings section it explains (#14744).
   'customize/agents/my-kortix-general-info.tsx -> workspace/admin/simple-settings.ts',
   'customize/connectors/connectors-page.tsx -> workspace/projects/policies-panel.tsx',

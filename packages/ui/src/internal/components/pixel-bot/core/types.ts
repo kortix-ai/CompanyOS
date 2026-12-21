@@ -64,54 +64,19 @@ export interface ResolvedPixelBotConfig {
   iconName: string;
 }
 
-export interface FinishMeta {
-  id: PixelBotFinish;
-  label: string;
-  dimension: '2d' | '3d';
-  note: string;
-}
-
-export const PIXEL_BOT_FINISH_META: readonly FinishMeta[] = [
-  { id: 'ceramic', label: 'Ceramic 3D', dimension: '3d', note: 'Smooth dome shading' },
-  { id: 'voxel', label: 'Voxel Brick', dimension: '3d', note: 'Beveled 3D pixel bricks' },
-  { id: 'dither', label: 'Bayer Dither', dimension: '3d', note: 'Retro 2×2 halftone shade' },
-  { id: 'metal', label: 'Pixel Metal', dimension: '3d', note: 'Diagonal brushed sheen' },
-  { id: 'stealth', label: 'Stealth Rim', dimension: '3d', note: 'Obsidian shell + colored rim' },
-  { id: 'flat2d', label: 'Flat 2D', dimension: '2d', note: 'Crisp 2D pixel sprite' },
-] as const;
-
-export const PIXEL_BOT_EYE_META: ReadonlyArray<{ id: PixelBotEyeStyle; label: string }> = [
-  { id: 'blocks', label: 'Blocks' },
-  { id: 'ovals', label: 'Rounded' },
-  { id: 'wink', label: 'Wink' },
-  { id: 'happy', label: 'Happy' },
-  { id: 'hearts', label: 'Hearts' },
-  { id: 'cat', label: 'Cat Slit' },
-  { id: 'visor', label: 'Wide Bar' },
-  { id: 'chill', label: 'Chill' },
-] as const;
-
-export const PIXEL_BOT_WORK_META: ReadonlyArray<{ id: PixelBotWorkStyle; label: string }> = [
-  { id: 'scan', label: 'Scan Line' },
-  { id: 'wave', label: 'Equalizer' },
-  { id: 'bounce', label: '3-Dot Bounce' },
-  { id: 'sweep', label: 'Sweep' },
-] as const;
-
 export interface LedPalette {
   id: string;
   hex: string;
   core: string;
-  label: string;
 }
 
 export const PIXEL_BOT_LED_META: readonly LedPalette[] = [
-  { id: 'cyan', hex: '#38e8ff', core: '#ebfdff', label: 'Cyan' },
-  { id: 'amber', hex: '#ffb830', core: '#fff5d6', label: 'Gold' },
-  { id: 'mint', hex: '#34f5a8', core: '#e6fff4', label: 'Mint' },
-  { id: 'rose', hex: '#ff5eb8', core: '#ffe6f5', label: 'Rose' },
-  { id: 'white', hex: '#d8f0ff', core: '#ffffff', label: 'White' },
-  { id: 'match', hex: '#38e8ff', core: '#ffffff', label: 'Match' },
+  { id: 'cyan', hex: '#38e8ff', core: '#ebfdff' },
+  { id: 'amber', hex: '#ffb830', core: '#fff5d6' },
+  { id: 'mint', hex: '#34f5a8', core: '#e6fff4' },
+  { id: 'rose', hex: '#ff5eb8', core: '#ffe6f5' },
+  { id: 'white', hex: '#d8f0ff', core: '#ffffff' },
+  { id: 'match', hex: '#38e8ff', core: '#ffffff' },
 ] as const;
 
 export const PIXEL_BOT_SWATCHES: readonly string[] = [
@@ -132,21 +97,20 @@ export const PIXEL_BOT_SWATCHES: readonly string[] = [
 /** Built-in crisp 24×24 stroke SVG paths for zero-latency Icon Mode. */
 export const PIXEL_BOT_BUILTIN_ICON_META: ReadonlyArray<{
   id: PixelBotBuiltinIcon;
-  label: string;
   path: string;
 }> = [
-  { id: 'code', label: 'Code', path: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 5l-4 14' },
-  { id: 'terminal', label: 'Terminal', path: 'M4 7l5 5-5 5M11 17h9' },
-  { id: 'bolt', label: 'Bolt', path: 'M13 3L5 14h6l-1 7 9-11h-6z' },
-  { id: 'spark', label: 'Spark', path: 'M12 3l2.1 6.9L21 12l-6.9 2.1L12 21l-2.1-6.9L3 12l6.9-2.1z' },
-  { id: 'shield', label: 'Shield', path: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z' },
-  { id: 'rocket', label: 'Rocket', path: 'M12 3c4 2 6 6 6 11l-4 2-2 4-2-4-4-2c0-5 2-9 6-11z' },
-  { id: 'brain', label: 'Brain', path: 'M9 4a4 4 0 0 0-4 4c0 1 .4 2 1 2.7A3.5 3.5 0 0 0 7.5 17H11V4H9zm6 0h-2v13h3.5a3.5 3.5 0 0 0 1.5-6.3c.6-.7 1-1.7 1-2.7a4 4 0 0 0-4-4z' },
-  { id: 'globe', label: 'Globe', path: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 3 2.5 15 0 18M12 3c-2.5 3-2.5 15 0 18' },
-  { id: 'database', label: 'Data', path: 'M5 6c0 1.7 3.1 3 7 3s7-1.3 7-3-3.1-3-7-3-7 1.3-7 3zm0 0v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3' },
-  { id: 'chat', label: 'Chat', path: 'M4 5h16v11H9l-5 4V5z' },
-  { id: 'gear', label: 'Gear', path: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-5v2m0 14v2m9-9h-2M5 12H3m15.4-6.4-1.4 1.4M7 17l-1.4 1.4m12.8 0L17 17M7 7 5.6 5.6' },
-  { id: 'heart', label: 'Heart', path: 'M12 20s-7-4.5-8.5-9A4.8 4.8 0 0 1 12 6.6 4.8 4.8 0 0 1 20.5 11C19 15.5 12 20 12 20z' },
+  { id: 'code', path: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 5l-4 14' },
+  { id: 'terminal', path: 'M4 7l5 5-5 5M11 17h9' },
+  { id: 'bolt', path: 'M13 3L5 14h6l-1 7 9-11h-6z' },
+  { id: 'spark', path: 'M12 3l2.1 6.9L21 12l-6.9 2.1L12 21l-2.1-6.9L3 12l6.9-2.1z' },
+  { id: 'shield', path: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z' },
+  { id: 'rocket', path: 'M12 3c4 2 6 6 6 11l-4 2-2 4-2-4-4-2c0-5 2-9 6-11z' },
+  { id: 'brain', path: 'M9 4a4 4 0 0 0-4 4c0 1 .4 2 1 2.7A3.5 3.5 0 0 0 7.5 17H11V4H9zm6 0h-2v13h3.5a3.5 3.5 0 0 0 1.5-6.3c.6-.7 1-1.7 1-2.7a4 4 0 0 0-4-4z' },
+  { id: 'globe', path: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 3 2.5 15 0 18M12 3c-2.5 3-2.5 15 0 18' },
+  { id: 'database', path: 'M5 6c0 1.7 3.1 3 7 3s7-1.3 7-3-3.1-3-7-3-7 1.3-7 3zm0 0v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3' },
+  { id: 'chat', path: 'M4 5h16v11H9l-5 4V5z' },
+  { id: 'gear', path: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-5v2m0 14v2m9-9h-2M5 12H3m15.4-6.4-1.4 1.4M7 17l-1.4 1.4m12.8 0L17 17M7 7 5.6 5.6' },
+  { id: 'heart', path: 'M12 20s-7-4.5-8.5-9A4.8 4.8 0 0 1 12 6.6 4.8 4.8 0 0 1 20.5 11C19 15.5 12 20 12 20z' },
 ] as const;
 
 export const PIXEL_BOT_BUILTIN_ICON_MAP: ReadonlyMap<string, string> = new Map(

@@ -19,6 +19,7 @@ import {
   matchesSearch,
 } from '../../../../primitives/glyph-picker';
 import { glyphComponent } from '../../../../primitives/glyph-registry';
+import { useTranslations } from '../../../../i18n';
 import { cn } from '../../../lib/utils';
 import {
   PIXEL_BOT_ICON_FRAME_SHELLS,
@@ -61,6 +62,7 @@ export function PixelBotCustomizer({
   onClose?: () => void;
   className?: string;
 }) {
+  const t = useTranslations('pixelBot');
   const resolved: ResolvedPixelBotConfig = useMemo(
     () => resolvePixelBotConfig(slug, color, avatar),
     [slug, color, avatar],
@@ -174,16 +176,16 @@ export function PixelBotCustomizer({
       <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
         <Tabs value={tab} onValueChange={(v) => setTab(v as PickerTab)}>
           <TabsList type="secondary" size="sm">
-            <TabsTrigger value="characters">Characters</TabsTrigger>
-            <TabsTrigger value="icons">Icons</TabsTrigger>
+            <TabsTrigger value="characters">{t('characters')}</TabsTrigger>
+            <TabsTrigger value="icons">{t('icons')}</TabsTrigger>
           </TabsList>
         </Tabs>
         <div className="flex items-center gap-0.5">
-          <Button type="button" size="icon-sm" variant="ghost" aria-label="Shuffle" title="Shuffle" onClick={handleShuffle}>
+          <Button type="button" size="icon-sm" variant="ghost" aria-label={t('shuffle')} title={t('shuffle')} onClick={handleShuffle}>
             <ShuffleIcon className="size-4" />
           </Button>
           {onClose ? (
-            <Button type="button" size="icon-sm" variant="ghost" aria-label="Close" title="Close" onClick={onClose}>
+            <Button type="button" size="icon-sm" variant="ghost" aria-label={t('close')} title={t('close')} onClick={onClose}>
               <XIcon className="size-4" />
             </Button>
           ) : null}
@@ -194,7 +196,7 @@ export function PixelBotCustomizer({
         <div
           className="grid max-h-[232px] grid-cols-6 gap-1 overflow-y-auto px-3 pb-2"
           role="radiogroup"
-          aria-label="Character shape"
+          aria-label={t('characterShape')}
         >
           {PIXEL_BOT_SHELLS.map((sh) => {
             const selected = resolved.displayMode !== 'icon' && resolved.shape === sh.id;
@@ -221,16 +223,16 @@ export function PixelBotCustomizer({
             <Input
               value={iconQuery}
               onChange={(e) => setIconQuery(e.target.value)}
-              placeholder="Search icons"
-              aria-label="Search icons"
+              placeholder={t('searchIcons')}
+              aria-label={t('searchIcons')}
               className="pl-8"
             />
           </div>
           <div className="relative h-[220px] overflow-y-auto select-none">
             {!phosphorPaths ? (
-              <p className="text-muted-foreground py-2 text-center text-xs">Loading icons…</p>
+              <p className="text-muted-foreground py-2 text-center text-xs">{t('loadingIcons')}</p>
             ) : iconGroups.length === 0 ? (
-              <p className="text-muted-foreground py-2 text-center text-xs">No icons for &ldquo;{iconQuery}&rdquo;</p>
+              <p className="text-muted-foreground py-2 text-center text-xs">{t('noIcons', { query: iconQuery })}</p>
             ) : (
               iconGroups.map((group) => (
                 <section key={group.label} aria-label={group.label}>
@@ -246,7 +248,7 @@ export function PixelBotCustomizer({
               ))
             )}
           </div>
-          <div className="flex items-center justify-between gap-1" role="radiogroup" aria-label="Icon frame">
+          <div className="flex items-center justify-between gap-1" role="radiogroup" aria-label={t('iconFrame')}>
             {PIXEL_BOT_ICON_FRAME_SHELLS.map((frame) => {
               const active = resolved.displayMode === 'icon' && resolved.shape === frame.id;
               return (
@@ -277,7 +279,7 @@ export function PixelBotCustomizer({
           />
         </div>
       ) : (
-        <div className="border-border flex h-12 items-center justify-between border-t px-3" role="radiogroup" aria-label="Color">
+        <div className="border-border flex h-12 items-center justify-between border-t px-3" role="radiogroup" aria-label={t('color')}>
           {PROJECT_GLYPH_COLORS.map((preset) => {
             const selected = preset === presetMatch;
             return (
@@ -299,7 +301,7 @@ export function PixelBotCustomizer({
           <button
             type="button"
             aria-pressed={!presetMatch}
-            aria-label="Custom colour"
+            aria-label={t('customColor')}
             onClick={() => setCustomColorOpen(true)}
             className={cn(COLOR_DOT, COLOR_DOT_RAINBOW, !presetMatch && 'ring-foreground ring-offset-popover ring-[1.5px] ring-offset-2')}
           />

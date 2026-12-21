@@ -1822,7 +1822,8 @@
       "loadError": "无法加载此列表",
       "searchGoals": "搜索目标",
       "noMatches": "没有匹配项",
-      "bot": "智能体"
+      "bot": "智能体",
+      "unpinBot": "从左侧栏取消固定"
     },
     "customize": "自定义",
     "sessions": "会话",
@@ -26607,7 +26608,8 @@
       "instructionsTitle": "指令",
       "noInstructions": "还没有指令",
       "instructionsUnavailable": "无法读取说明文件。请稍后重试。",
-      "usesTitle": "它可以使用的内容"
+      "usesTitle": "它可以使用的内容",
+      "changeAvatar": "更换头像"
     },
     "people": {
       "manage": "管理访问",
@@ -30783,7 +30785,8 @@
         "operations": "运营"
       },
       "showAll": "显示全部模板",
-      "customTitle": "你自己的智能体"
+      "customTitle": "你自己的智能体",
+      "customizeAvatar": "自定义智能体头像"
     },
     "chat": {
       "privateHint": "私聊。只有你能看到。",
@@ -30856,20 +30859,20 @@
       "uploadFailed": "文件未上传。请重试。"
     },
     "add": {
-      "label": "Add",
-      "tabsLabel": "Agent tabs",
-      "chat": "Chat",
-      "new": "New {kind}",
-      "newGoal": "New goal",
-      "import": "Import",
-      "all": "View all",
-      "remove": "Remove {name}",
-      "drive": "Drive",
-      "review": "Review",
+      "label": "添加",
+      "tabsLabel": "智能体标签页",
+      "chat": "聊天",
+      "new": "新建{kind}",
+      "newGoal": "新建目标",
+      "import": "导入",
+      "all": "查看全部",
+      "remove": "移除 {name}",
+      "drive": "云盘",
+      "review": "审核",
       "skills": "技能",
       "triggers": "触发器",
       "connectors": "连接器",
-      "saveFailed": "The tabs were not saved. Try again."
+      "saveFailed": "标签页未保存，请重试。"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -31007,7 +31010,14 @@
       "showBots": "显示智能体",
       "hideBots": "隐藏智能体",
       "showArchived": "显示已归档",
-      "compactView": "紧凑视图"
+      "compactView": "紧凑视图",
+      "copyLink": "复制链接",
+      "linkCopied": "链接已复制",
+      "pinTop": "置顶",
+      "unpinTop": "取消置顶",
+      "pinRail": "固定到左侧栏",
+      "unpinRail": "从左侧栏取消固定",
+      "chatSettings": "聊天设置"
     },
     "home": {
       "templates": "从模板开始",
@@ -31955,5 +31965,18 @@
     "startFreshDescription": "智能体会清空对这段对话的记忆并重新开始。需要细节时，它仍可以查看之前的消息，这段对话也会原样保留在这里。",
     "myKortixExplained": "My Kortix 是你在 Kortix 中的专属助手。它以你的身份、用你的权限工作，所以你能做的它都能做：读取你的文件、使用你已连接的应用、运行你的其他智能体，以及在你有权限时邀请成员或更改设置。管理员可以在工作区设置文件中关闭它。",
     "usage": "用量"
+  },
+  "pixelBot": {
+    "characters": "角色",
+    "icons": "图标",
+    "shuffle": "随机",
+    "close": "关闭",
+    "characterShape": "角色形状",
+    "searchIcons": "搜索图标",
+    "loadingIcons": "正在加载图标…",
+    "noIcons": "没有与“{query}”匹配的图标",
+    "iconFrame": "图标边框",
+    "color": "颜色",
+    "customColor": "自定义颜色"
   }
 }

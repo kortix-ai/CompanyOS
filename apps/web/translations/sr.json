@@ -1822,7 +1822,8 @@
       "loadError": "Ova lista nije mogla da se učita",
       "searchGoals": "Pretraži ciljeve",
       "noMatches": "Nema rezultata",
-      "bot": "Агенти"
+      "bot": "Агенти",
+      "unpinBot": "Откачи са леве траке"
     },
     "customize": "Прилагоди",
     "sessions": "Сесије",
@@ -26607,7 +26608,8 @@
       "instructionsTitle": "Упутства",
       "noInstructions": "Још нема упутстава",
       "instructionsUnavailable": "Датотека са упутствима није могла да се прочита. Покушајте поново касније.",
-      "usesTitle": "Шта може да користи"
+      "usesTitle": "Шта може да користи",
+      "changeAvatar": "Промени аватар"
     },
     "people": {
       "manage": "Управљај приступом",
@@ -30783,7 +30785,8 @@
         "operations": "Операције"
       },
       "showAll": "Прикажи све шаблоне",
-      "customTitle": "Ваш сопствени агент"
+      "customTitle": "Ваш сопствени агент",
+      "customizeAvatar": "Прилагоди аватар агента"
     },
     "chat": {
       "privateHint": "Приватни чет. Само га ви видите.",
@@ -30856,20 +30859,20 @@
       "uploadFailed": "Датотека није отпремљена. Покушај поново."
     },
     "add": {
-      "label": "Add",
-      "tabsLabel": "Agent tabs",
-      "chat": "Chat",
-      "new": "New {kind}",
-      "newGoal": "New goal",
-      "import": "Import",
-      "all": "View all",
-      "remove": "Remove {name}",
-      "drive": "Drive",
-      "review": "Review",
+      "label": "Додај",
+      "tabsLabel": "Картице агента",
+      "chat": "Ћаскање",
+      "new": "Ново: {kind}",
+      "newGoal": "Нови циљ",
+      "import": "Увези",
+      "all": "Прикажи све",
+      "remove": "Уклони {name}",
+      "drive": "Диск",
+      "review": "Преглед",
       "skills": "Вештине",
       "triggers": "Окидачи",
       "connectors": "Конектори",
-      "saveFailed": "The tabs were not saved. Try again."
+      "saveFailed": "Картице нису сачуване. Покушај поново."
     },
     "panel": {
       "label": "Детаљи за {name}",
@@ -31007,7 +31010,14 @@
       "showBots": "Прикажи агенте",
       "hideBots": "Сакриј агенте",
       "showArchived": "Prikaži arhivirane",
-      "compactView": "Kompaktan prikaz"
+      "compactView": "Kompaktan prikaz",
+      "copyLink": "Копирај везу",
+      "linkCopied": "Веза је копирана",
+      "pinTop": "Закачи на врх",
+      "unpinTop": "Откачи са врха",
+      "pinRail": "Закачи на леву траку",
+      "unpinRail": "Откачи са леве траке",
+      "chatSettings": "Подешавања ћаскања"
     },
     "home": {
       "templates": "Počni od šablona",
@@ -31955,5 +31965,18 @@
     "startFreshDescription": "Агент брише своју меморију овог разговора и почиње испочетка. И даље може да погледа раније поруке када му затреба неки детаљ, а разговор остаје овде какав јесте.",
     "myKortixExplained": "My Kortix је твој лични асистент у Kortix-у. Ради као ти, са твојим приступом, па може оно што и ти: да чита твоје фајлове, користи твоје повезане апликације, покреће твоје друге агенте и позива људе или мења подешавања ако ти то смеш. Администратор може да га искључи у фајлу подешавања радног простора.",
     "usage": "Потрошња"
+  },
+  "pixelBot": {
+    "characters": "Ликови",
+    "icons": "Иконе",
+    "shuffle": "Насумично",
+    "close": "Затвори",
+    "characterShape": "Облик лика",
+    "searchIcons": "Претражи иконе",
+    "loadingIcons": "Учитавање икона…",
+    "noIcons": "Нема икона за „{query}“",
+    "iconFrame": "Оквир иконе",
+    "color": "Боја",
+    "customColor": "Прилагођена боја"
   }
 }

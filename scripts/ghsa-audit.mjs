@@ -26,7 +26,15 @@ import { spawnSync } from 'node:child_process';
 // mobile app ships react-native-svg without its css entry, which nothing
 // imports. The only fix, 8.1.0, is ESM-only, and css-select 4 and 5 load it
 // with require(). Remove the exception when css-select ships on css-what 8.1+.
+// Exception: GHSA-rwwr-mcmf-whxp (plist < 5.0.1, unbounded recursion on a
+// crafted property list). plist runs only at build time, on our own files:
+// electron-builder signs and packs the desktop app, and Expo's config plugins
+// (xcode > simple-plist) write the iOS Info.plist. No shipped app or server
+// parses a plist. The only fix, 5.0.1, is ESM-only and a new major, and
+// app-builder-lib and simple-plist load plist 3 with require(). Remove the
+// exception when electron-builder and simple-plist ship on plist 5.
 const IGNORE = new Set([
+  'GHSA-rwwr-mcmf-whxp',
   'GHSA-q84f-53jg-9ppm',
   'GHSA-r4xp-prcw-77qf',
   'GHSA-965c-763c-88jm',

@@ -1822,7 +1822,8 @@
       "loadError": "Diese Liste konnte nicht geladen werden",
       "searchGoals": "Ziele suchen",
       "noMatches": "Keine Treffer",
-      "bot": "Agenten"
+      "bot": "Agenten",
+      "unpinBot": "Von linker Leiste lösen"
     },
     "customize": "Anpassen",
     "sessions": "Sitzungen",
@@ -26607,7 +26608,8 @@
       "instructionsTitle": "Anweisungen",
       "noInstructions": "Noch keine Anweisungen",
       "instructionsUnavailable": "Die Anweisungsdatei konnte nicht gelesen werden. Versuche es später erneut.",
-      "usesTitle": "Was er nutzen kann"
+      "usesTitle": "Was er nutzen kann",
+      "changeAvatar": "Avatar ändern"
     },
     "people": {
       "manage": "Zugriff verwalten",
@@ -30783,7 +30785,8 @@
         "operations": "Betrieb"
       },
       "showAll": "Alle Vorlagen anzeigen",
-      "customTitle": "Ein eigener Agent"
+      "customTitle": "Ein eigener Agent",
+      "customizeAvatar": "Agent-Avatar anpassen"
     },
     "chat": {
       "privateHint": "Privater Chat. Nur du siehst ihn.",
@@ -30856,20 +30859,20 @@
       "uploadFailed": "Die Datei wurde nicht hochgeladen. Versuche es noch einmal."
     },
     "add": {
-      "label": "Add",
-      "tabsLabel": "Agent tabs",
+      "label": "Hinzufügen",
+      "tabsLabel": "Agent-Tabs",
       "chat": "Chat",
-      "new": "New {kind}",
-      "newGoal": "New goal",
-      "import": "Import",
-      "all": "View all",
-      "remove": "Remove {name}",
+      "new": "Neu: {kind}",
+      "newGoal": "Neues Ziel",
+      "import": "Importieren",
+      "all": "Alle anzeigen",
+      "remove": "{name} entfernen",
       "drive": "Drive",
-      "review": "Review",
+      "review": "Prüfung",
       "skills": "Skills",
       "triggers": "Trigger",
       "connectors": "Connectoren",
-      "saveFailed": "The tabs were not saved. Try again."
+      "saveFailed": "Die Tabs wurden nicht gespeichert. Versuche es erneut."
     },
     "panel": {
       "label": "Details zu {name}",
@@ -31007,7 +31010,14 @@
       "showBots": "Agenten anzeigen",
       "hideBots": "Agenten ausblenden",
       "showArchived": "Archivierte anzeigen",
-      "compactView": "Kompakte Ansicht"
+      "compactView": "Kompakte Ansicht",
+      "copyLink": "Link kopieren",
+      "linkCopied": "Link kopiert",
+      "pinTop": "Oben anheften",
+      "unpinTop": "Oben lösen",
+      "pinRail": "An linke Leiste anheften",
+      "unpinRail": "Von linker Leiste lösen",
+      "chatSettings": "Chat-Einstellungen"
     },
     "home": {
       "templates": "Mit einer Vorlage starten",
@@ -31955,5 +31965,18 @@
     "startFreshDescription": "Der Agent leert sein Gedächtnis für diesen Chat und fängt neu an. Frühere Nachrichten kann er weiter nachschlagen, wenn er ein Detail braucht, und der Chat bleibt hier, wie er ist.",
     "myKortixExplained": "My Kortix ist dein eigener Assistent in Kortix. Er arbeitet als du, mit deinen Zugriffsrechten, und kann daher, was du kannst: deine Dateien lesen, deine verbundenen Apps nutzen, deine anderen Agenten ausführen und Personen einladen oder Einstellungen ändern, wenn du das darfst. Ein Admin kann ihn in der Einstellungsdatei des Workspace ausschalten.",
     "usage": "Nutzung"
+  },
+  "pixelBot": {
+    "characters": "Figuren",
+    "icons": "Symbole",
+    "shuffle": "Zufällig",
+    "close": "Schließen",
+    "characterShape": "Form der Figur",
+    "searchIcons": "Symbole suchen",
+    "loadingIcons": "Symbole werden geladen…",
+    "noIcons": "Keine Symbole für „{query}“",
+    "iconFrame": "Symbolrahmen",
+    "color": "Farbe",
+    "customColor": "Eigene Farbe"
   }
 }

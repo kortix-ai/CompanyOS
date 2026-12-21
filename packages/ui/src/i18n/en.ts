@@ -1285,7 +1285,8 @@ const catalog = {
       "loadError": "Could not load this list",
       "searchGoals": "Search goals",
       "noMatches": "No matches",
-      "bot": "Agents"
+      "bot": "Agents",
+      "unpinBot": "Unpin from left rail"
     },
     "customize": "Customize",
     "sessions": "Sessions",
@@ -9761,7 +9762,8 @@ const catalog = {
       "instructionsTitle": "Instructions",
       "noInstructions": "No instructions yet",
       "instructionsUnavailable": "The instructions file could not be read. Try again later.",
-      "usesTitle": "What it can use"
+      "usesTitle": "What it can use",
+      "changeAvatar": "Change avatar"
     },
     "people": {
       "manage": "Manage access",
@@ -13589,7 +13591,8 @@ const catalog = {
         "operations": "Operations"
       },
       "showAll": "Show all templates",
-      "customTitle": "An agent of your own"
+      "customTitle": "An agent of your own",
+      "customizeAvatar": "Customize agent avatar"
     },
     "chat": {
       "privateHint": "Private chat. Only you see it.",
@@ -13813,7 +13816,14 @@ const catalog = {
       "showBots": "Show agents",
       "hideBots": "Hide agents",
       "showArchived": "Show archived",
-      "compactView": "Compact view"
+      "compactView": "Compact view",
+      "copyLink": "Copy link",
+      "linkCopied": "Link copied",
+      "pinTop": "Pin to top",
+      "unpinTop": "Unpin from top",
+      "pinRail": "Pin to left rail",
+      "unpinRail": "Unpin from left rail",
+      "chatSettings": "Chat settings"
     },
     "home": {
       "templates": "Start from a template",
@@ -14536,6 +14546,19 @@ const catalog = {
     "startFreshDescription": "The agent clears its memory of this chat and starts over. It can still look up earlier messages when it needs a detail, and the chat stays here as it is.",
     "myKortixExplained": "My Kortix is your own assistant in Kortix. It works as you, with your access, so it can do what you can: read your files, use your connected apps, run your other agents, and invite people or change settings if you are allowed to. An admin can turn it off in the workspace settings file.",
     "usage": "Usage"
+  },
+  "pixelBot": {
+    "characters": "Characters",
+    "icons": "Icons",
+    "shuffle": "Shuffle",
+    "close": "Close",
+    "characterShape": "Character shape",
+    "searchIcons": "Search icons",
+    "loadingIcons": "Loading icons…",
+    "noIcons": "No icons for “{query}”",
+    "iconFrame": "Icon frame",
+    "color": "Color",
+    "customColor": "Custom color"
   }
 };
 

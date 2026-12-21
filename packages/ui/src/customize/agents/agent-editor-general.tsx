@@ -249,8 +249,8 @@ export function IdentityHero({
         <PixelBotPicker slug={slug} color={color} avatar={avatar} onChange={onAvatar} onReset={onResetAvatar} align="center">
           <button
             type="button"
-            aria-label="Change avatar"
-            title="Change avatar"
+            aria-label={t('changeAvatar')}
+            title={t('changeAvatar')}
             className="focus-visible:ring-ring cursor-pointer rounded-xl transition-transform duration-fast ease-out focus-visible:outline-none focus-visible:ring-2 active:scale-[0.96]"
           >
             {heroMark}

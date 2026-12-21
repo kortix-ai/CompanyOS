@@ -406,6 +406,7 @@ describe('useFeatureFlags', () => {
     'untrusted_sessions',
     'canvas',
     'review_automation',
+    'review_outcome',
     'google_ai_ultra',
   ] as const;
 

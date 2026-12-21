@@ -698,7 +698,7 @@
         "toggleRightSidebar": "Basculer la barre latérale droite",
         "toggleSessionActionPanel": "Basculer le panneau d'action de la session"
       },
-      "contextRingTitle": "Afficher la mémoire du chat",
+      "contextRingTitle": "Afficher l’utilisation de la fenêtre de contexte",
       "contextRingDescription": "Un anneau à côté de la zone de message indique quelle part du chat l’agent peut garder en tête."
     },
     "profile": {
@@ -31946,7 +31946,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Mémoire du chat",
+    "memoryTitle": "Fenêtre de contexte",
     "memoryDescription": "La part de ce chat que l’agent peut garder en tête en même temps.",
     "showEarlierMessages": "Afficher les messages précédents",
     "reloadAgentSettings": "Recharger les réglages de l’agent",

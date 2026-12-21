@@ -14646,7 +14646,7 @@ const catalog = {
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Chat memory",
+    "memoryTitle": "Context window",
     "memoryDescription": "How much of this chat the agent can keep in mind at once.",
     "showEarlierMessages": "Show earlier messages",
     "reloadAgentSettings": "Reload agent settings",

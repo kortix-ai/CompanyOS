@@ -698,7 +698,7 @@
         "toggleRightSidebar": "切换右侧边栏",
         "toggleSessionActionPanel": "切换会话操作面板"
       },
-      "contextRingTitle": "显示对话记忆",
+      "contextRingTitle": "显示上下文窗口用量",
       "contextRingDescription": "消息框旁的圆环会显示智能体能记住这段对话的多少内容。"
     },
     "profile": {
@@ -31946,7 +31946,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "对话记忆",
+    "memoryTitle": "上下文窗口",
     "memoryDescription": "智能体一次能记住这段对话的多少内容。",
     "showEarlierMessages": "显示之前的消息",
     "reloadAgentSettings": "重新加载智能体设置",

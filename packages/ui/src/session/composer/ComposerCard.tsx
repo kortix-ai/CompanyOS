@@ -343,7 +343,7 @@ export function ComposerCard({
   // The agent rail (`agent_rail`, desktop): the agent is the one picked on the rail, whose
   // sidebar is open, so the composer offers no second way to change it.
   const agentRailOn = useFeatureFlag(projectId ?? null, 'agent_rail').enabled;
-  // the chat memory ring is opt-in (Settings › Appearance).
+  // The context window ring shows unless turned off in Settings › Appearance.
   const contextRingVisible = useContextRingVisible();
   const hideContextMeter = hideContextMeterProp || !contextRingVisible;
   const isMobile = useIsMobile();

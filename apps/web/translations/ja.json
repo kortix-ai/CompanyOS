@@ -698,7 +698,7 @@
         "toggleRightSidebar": "右サイドバーを切り替えます",
         "toggleSessionActionPanel": "セッションアクションパネルの切り替え"
       },
-      "contextRingTitle": "チャットの記憶を表示",
+      "contextRingTitle": "コンテキストウィンドウの使用量を表示",
       "contextRingDescription": "メッセージ入力欄の横のリングに、エージェントがチャットをどれだけ覚えておけるかが表示されます。"
     },
     "profile": {
@@ -31946,7 +31946,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "チャットの記憶",
+    "memoryTitle": "コンテキストウィンドウ",
     "memoryDescription": "このチャットのうち、エージェントが一度に覚えておける量です。",
     "showEarlierMessages": "以前のメッセージを表示",
     "reloadAgentSettings": "エージェント設定を再読み込み",

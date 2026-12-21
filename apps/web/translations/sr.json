@@ -551,7 +551,7 @@
         "toggleRightSidebar": "Прикажи или сакриј десну бочну траку",
         "toggleSessionActionPanel": "Прикажи или сакриј панел радњи сесије"
       },
-      "contextRingTitle": "Прикажи меморију разговора",
+      "contextRingTitle": "Прикажи искоришћеност контекстног прозора",
       "contextRingDescription": "Прстен поред поља за поруку показује колико разговора агент може да има на уму."
     },
     "general": {
@@ -31946,7 +31946,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Меморија разговора",
+    "memoryTitle": "Контекстни прозор",
     "memoryDescription": "Колико овог разговора агент може да има на уму одједном.",
     "showEarlierMessages": "Прикажи раније поруке",
     "reloadAgentSettings": "Поново учитај подешавања агента",

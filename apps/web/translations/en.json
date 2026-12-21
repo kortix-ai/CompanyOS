@@ -1484,8 +1484,8 @@
         "toggleRightSidebar": "Toggle right sidebar",
         "toggleSessionActionPanel": "Toggle session action panel"
       },
-      "contextRingTitle": "Show chat memory",
-      "contextRingDescription": "A ring next to the message box shows how much of the chat the agent can keep in mind."
+      "contextRingTitle": "Show context window usage",
+      "contextRingDescription": "A ring next to the message box shows how much of the context window this chat uses."
     },
     "general": {
       "title": "General settings",
@@ -31946,7 +31946,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Chat memory",
+    "memoryTitle": "Context window",
     "memoryDescription": "How much of this chat the agent can keep in mind at once.",
     "showEarlierMessages": "Show earlier messages",
     "reloadAgentSettings": "Reload agent settings",

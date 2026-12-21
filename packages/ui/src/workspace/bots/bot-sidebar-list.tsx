@@ -30,7 +30,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
-import { SidebarMenu, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } from '../../primitives/sidebar';
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } from '../../primitives/sidebar';
 import { successToast } from '../../primitives/toast';
 import type { AgentEditorRow } from '../../customize/agents/agent-tabs';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
@@ -346,13 +346,14 @@ function BotRowMenu({ projectId, bot, href }: { projectId: string; bot: Bot; hre
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <SidebarMenuAction
-            showOnHover
+          {/* A plain <button> child: the trigger's native-button check sees it on the first render. */}
+          <button
+            type="button"
             aria-label={`${bot.name} options`}
-            className="top-1.5! right-1.5 size-6 w-6 data-[state=open]:bg-hover"
+            className="text-sidebar-foreground hover:bg-hover hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring data-[state=open]:bg-hover absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-lg outline-hidden transition-opacity duration-fast focus-visible:ring-2 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 data-[state=open]:opacity-100 md:opacity-0 [&>svg]:size-4"
           >
             <DotsThreeIcon weight="bold" />
-          </SidebarMenuAction>
+          </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="right" align="start" className="min-w-52">
           <DropdownMenuItem onSelect={copyLink}>

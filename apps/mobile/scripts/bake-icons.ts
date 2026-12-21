@@ -41,6 +41,7 @@ const KEYLINE_MAP: Readonly<Record<string, string | null>> = {
   ArrowBendUpLeft: 'reply',
   ArrowClockwise: 'rotate-cw',
   ArrowCounterClockwise: 'rotate-ccw',
+  ArrowDown: 'arrow-down',
   ArrowElbowLeftUp: 'corner-left-up',
   ArrowLeft: 'arrow-left',
   ArrowRight: 'arrow-right',

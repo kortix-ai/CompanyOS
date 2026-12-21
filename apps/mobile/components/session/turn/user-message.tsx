@@ -847,6 +847,7 @@ function SelectableMessageText({
   return (
     <MarkdownText
       selectable
+      iosFallbackTextInput
       selectionColor={resolvedSelection}
       style={[BUBBLE_TEXT_STYLE, { color }]}
     >

@@ -1,29 +1,32 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import {
   Platform,
-  Text as RNText,
+  StyleSheet,
   View,
   useWindowDimensions,
   type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type TextProps,
+  type TextStyle,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 
 import { InlineCode } from '@/components/markdown/inline-code';
 import { InlineMath } from '@/components/markdown/math';
 import { MarkdownText } from '@/components/markdown/markdown-text';
-import { OpenFenceContext, StreamingBlockContext } from '@/components/markdown/markdown-streaming-context';
 import { openExternalLink } from '@/lib/utils/open-link';
 import type { MarkdownPalette } from '@/components/markdown/markdown-theme';
 import { FONT_FAMILY } from '@/lib/utils/fonts';
-import { MARKDOWN_BORDER_WIDTH, RADIUS, TYPE } from '@/lib/markdown/markdown-layout';
+import { TYPE } from '@/lib/markdown/markdown-layout';
+import { withAlpha } from '@/lib/utils/theme';
 import {
+  TABLE_COLUMN_GAP,
+  computeMobileTableLayout,
   nodeText,
-  TABLE_CELL_PADDING_X,
-  TABLE_CELL_PADDING_Y,
-  fitColumnWidths,
+  tableColumnMeta,
   tableSections,
-  type TableSection,
 } from '@/lib/markdown/table-layout';
 
 export type AstNode = {
@@ -47,21 +50,53 @@ function noop() {}
 const ANDROID_LINK_TAPS: Partial<TextProps> =
   Platform.OS === 'android' ? { onPress: noop, accessibilityRole: 'text' as const } : {};
 
-/** `SelectableMarkdownTextProps.surface`, for the tables below. */
+/** `SelectableMarkdownTextProps.surface`, for the right-edge horizontal scroll fade. */
 export const MarkdownSurfaceContext = createContext<string | undefined>(undefined);
 
-/** Inline content of a table cell: bold, italic, strike, code, links. */
+const HEADER_TEXT_STYLE: TextStyle = {
+  fontSize: 14,
+  lineHeight: 19,
+  fontFamily: FONT_FAMILY.semibold,
+  fontWeight: '600',
+};
+
+const BODY_TEXT_STYLE: TextStyle = {
+  fontSize: 14.5,
+  lineHeight: 20,
+  fontFamily: FONT_FAMILY.regular,
+  fontWeight: '400',
+};
+
+const HEADER_PAD_TOP = 6;
+const HEADER_PAD_BOTTOM = 10;
+const ROW_PAD_VERTICAL = 12;
+const SCROLL_FADE_WIDTH = 28;
+const SCROLL_END_TOLERANCE = 6;
+
+const HAIRLINE = StyleSheet.hairlineWidth ?? 0.5;
+
+/** Checks if a cell AST contains links, inline code, or inline math (needs native press/inline views). */
+function cellHasRichInline(cell: AstNode | undefined): boolean {
+  if (!cell) return false;
+  const inline = cell.children ?? [];
+  const nodes = inline.length === 1 && inline[0].children?.length ? inline[0].children : inline;
+  for (let i = 0; i < nodes.length; i++) {
+    const t = nodes[i].type;
+    if (t === 'link' || t === 'code_inline' || t === 'math_inline') return true;
+  }
+  return false;
+}
+
+/** Inline content of a table cell: bold, italic, strike, code, math, links. */
 function renderCellContent(
   cell: AstNode,
   isDark: boolean,
   palette: MarkdownPalette,
-  plain = false,
 ): React.ReactNode {
   const inline = cell.children ?? [];
   // Cells usually hold one wrapper node around the actual inline content.
   const nodes = inline.length === 1 && inline[0].children?.length ? inline[0].children : inline;
   if (nodes.length === 0) return nodeText(cell);
-  const SpanText = plain ? RNText : MarkdownText;
 
   return nodes.map((n, i) => {
     switch (n.type) {
@@ -72,21 +107,21 @@ function renderCellContent(
         return '\n';
       case 'strong':
         return (
-          <SpanText key={i} style={{ fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong }}>
+          <MarkdownText key={i} style={{ fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong }}>
             {nodeText(n)}
-          </SpanText>
+          </MarkdownText>
         );
       case 'em':
         return (
-          <SpanText key={i} style={{ fontStyle: 'italic', color: palette.em }}>
+          <MarkdownText key={i} style={{ fontStyle: 'italic', color: palette.em }}>
             {nodeText(n)}
-          </SpanText>
+          </MarkdownText>
         );
       case 's':
         return (
-          <SpanText key={i} style={{ textDecorationLine: 'line-through', color: palette.muted }}>
+          <MarkdownText key={i} style={{ textDecorationLine: 'line-through', color: palette.muted }}>
             {nodeText(n)}
-          </SpanText>
+          </MarkdownText>
         );
       case 'code_inline':
         return <InlineCode key={i} code={n.content ?? ''} isDark={isDark} line={TYPE.sm} />;
@@ -96,7 +131,7 @@ function renderCellContent(
         );
       case 'link':
         return (
-          <SpanText
+          <MarkdownText
             key={i}
             accessibilityRole="link"
             style={{
@@ -106,10 +141,10 @@ function renderCellContent(
               textDecorationLine: 'underline',
               textDecorationColor: palette.linkDecoration,
             }}
-            onPress={plain ? undefined : () => openExternalLink(n.attributes?.href)}
+            onPress={() => openExternalLink(n.attributes?.href)}
           >
             {nodeText(n)}
-          </SpanText>
+          </MarkdownText>
         );
       default:
         return nodeText(n);
@@ -117,45 +152,16 @@ function renderCellContent(
   });
 }
 
-const EMPTY_MEASURED: Readonly<Record<string, number>> = Object.freeze({});
-
 /**
- * Lightweight content + inline-type signature for invalidating cached cell widths
- * when AST node keys stay structurally stable across updates without remounting
- * the table or running `JSON.stringify` over the entire AST.
+ * Native mobile borderless Markdown table:
+ * - Zero outer box border, zero vertical cell dividers, zero filled header box.
+ * - First column aligns flush with surrounding prose.
+ * - Semibold headers over a crisp bottom hairline; airy body rows over subtle
+ *   horizontal hairlines; numeric columns right-aligned with `tabular-nums`.
+ * - Compact tables (2–4 cols) fit naturally inside the viewport with clean cell
+ *   wrapping; genuinely wide tables scroll smoothly horizontally with a subtle
+ *   right-edge fade cue instead of collapsing into stacked key-value cards.
  */
-function inlineSignature(node: AstNode): string {
-  if (!node.children || node.children.length === 0) {
-    return `${node.type}:${node.content ?? ''}`;
-  }
-  let out = `${node.type}(`;
-  for (let i = 0; i < node.children.length; i++) {
-    if (i > 0) out += ',';
-    out += inlineSignature(node.children[i]);
-  }
-  return `${out})`;
-}
-
-function tableSignature(sections: TableSection<AstNode>[]): string {
-  let out = '';
-  for (let s = 0; s < sections.length; s++) {
-    const sec = sections[s];
-    out += sec.isHeader ? 'H[' : 'B[';
-    for (let r = 0; r < sec.rows.length; r++) {
-      if (r > 0) out += ';';
-      const row = sec.rows[r];
-      for (let c = 0; c < row.length; c++) {
-        if (c > 0) out += '|';
-        const cell = row[c];
-        out += `${cell.key}=${inlineSignature(cell)}`;
-      }
-    }
-    out += ']';
-  }
-  return out;
-}
-
-/** Native text measurement decides the mode; the estimate used by GenUI stays separate. */
 export function MarkdownTable({
   node,
   palette,
@@ -165,246 +171,160 @@ export function MarkdownTable({
   palette: MarkdownPalette;
   isDark: boolean;
 }) {
-  const { fontScale } = useWindowDimensions();
-  return <MeasuredTable key={fontScale} node={node} palette={palette} isDark={isDark} />;
-}
-
-function MeasuredTable({
-  node,
-  palette,
-  isDark,
-}: {
-  node: AstNode;
-  palette: MarkdownPalette;
-  isDark: boolean;
-}) {
-  const fill = useContext(MarkdownSurfaceContext) ?? palette.tableBody;
-  const isOpenFence = useContext(OpenFenceContext);
-  const isStreamingBlock = useContext(StreamingBlockContext);
-  const isStreaming = isOpenFence || isStreamingBlock;
-
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const surface = useContext(MarkdownSurfaceContext) ?? palette.tableBody;
   const [viewport, setViewport] = useState(0);
-  const [measuredState, setMeasuredState] = useState<{
-    signature: string;
-    widths: Readonly<Record<string, number>>;
-  }>({ signature: '', widths: EMPTY_MEASURED });
+  const [atScrollEnd, setAtScrollEnd] = useState(false);
 
   const sections = useMemo(() => tableSections(node), [node]);
-  const signature = useMemo(() => (isStreaming ? '' : tableSignature(sections)), [isStreaming, sections]);
-  const measured = !isStreaming && measuredState.signature === signature ? measuredState.widths : EMPTY_MEASURED;
-
   const colCount = useMemo(
     () => Math.max(0, ...sections.flatMap((s) => s.rows.map((r) => r.length))),
-    [sections]
+    [sections],
   );
-  const cells = useMemo(() => sections.flatMap((s) => s.rows.flat()), [sections]);
-  const uniqueCellCount = useMemo(() => new Set(cells.map((cell) => cell.key)).size, [cells]);
-  const ready = !isStreaming && cells.length > 0 && cells.every((cell) => measured[cell.key] !== undefined);
+  const columnMeta = useMemo(() => tableColumnMeta(sections, colCount), [sections, colCount]);
 
-  const pendingRef = useRef<{
-    signature: string;
-    widths: Record<string, number>;
-    count: number;
-    raf: number | null;
-  }>({ signature: '', widths: {}, count: 0, raf: null });
-
-  useEffect(
-    () => () => {
-      if (pendingRef.current.raf !== null && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(pendingRef.current.raf);
-        pendingRef.current.raf = null;
-      }
-    },
-    []
+  // Seed with typical transcript width (`windowWidth - 32`) before onLayout
+  // reports so there is zero mount flicker or layout jump.
+  const effectiveViewport = viewport > 0 ? viewport : Math.max(0, windowWidth - 32);
+  const layout = useMemo(
+    () => computeMobileTableLayout(sections, colCount, effectiveViewport, fontScale),
+    [sections, colCount, effectiveViewport, fontScale],
   );
 
-  const widths = useMemo(
-    () =>
-      Array.from({ length: colCount }, (_, col) =>
-        Math.ceil(
-          Math.max(0, ...sections.flatMap((s) => s.rows.map((row) => measured[row[col]?.key] ?? 0))) +
-            2 * TABLE_CELL_PADDING_X +
-            MARKDOWN_BORDER_WIDTH
-        )
-      ),
-    [colCount, sections, measured]
-  );
-  const fits = ready && viewport > 0 && widths.reduce((sum, width) => sum + width, 0) <= viewport;
-  const colWidths = useMemo(() => fitColumnWidths(widths, viewport), [widths, viewport]);
-  const body = useMemo(() => sections.filter((section) => !section.isHeader), [sections]);
   const headers = sections.find((s) => s.isHeader)?.rows[0] ?? [];
   const label = (col: number) => nodeText(headers[col]).trim() || String(col + 1);
-  const textStyle = useMemo(
-    () => ({ ...TYPE.sm, fontFamily: FONT_FAMILY.regular, color: palette.strong }),
-    [palette.strong],
-  );
-  const handleTableLayout = useCallback((e: LayoutChangeEvent) => {
-    const next = e.nativeEvent.layout.width - 2 * MARKDOWN_BORDER_WIDTH;
+
+  const headerBorderColor = palette.tableHeaderBorder ?? palette.border;
+  const rowBorderColor = palette.tableRowBorder ?? palette.border;
+
+  const handleLayout = useCallback((e: LayoutChangeEvent) => {
+    const next = Math.floor(e.nativeEvent.layout.width);
     setViewport((prev) => (prev === next ? prev : next));
   }, []);
+
+  const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    const ended = contentOffset.x + layoutMeasurement.width >= contentSize.width - SCROLL_END_TOLERANCE;
+    setAtScrollEnd((prev) => (prev === ended ? prev : ended));
+  }, []);
+
+  const fadeColors = useMemo(
+    () => [withAlpha(surface, 0), withAlpha(surface, 0.92)] as const,
+    [surface],
+  );
+
   if (colCount === 0) return <View />;
 
-  return (
-    <View
-      testID="markdown-table"
-      onLayout={handleTableLayout}
-      style={{
-        borderWidth: MARKDOWN_BORDER_WIDTH,
-        borderColor: palette.border,
-        borderRadius: RADIUS.sm,
-        backgroundColor: fill,
-      }}>
-      {!isStreaming && !ready && viewport > 0 ? (
-        // A horizontal content box gives text its intrinsic width on both native engines.
-        // It is invisible, non-interactive and absent from the accessibility tree.
-        <GHScrollView
-          horizontal
-          scrollEnabled={false}
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          style={{ position: 'absolute', height: 1, width: '100%', opacity: 0 }}>
-          {sections.flatMap((section) =>
-            section.rows.flatMap((row) =>
-              row.map((cell) => (
-                <RNText
-                  key={cell.key}
-                  selectable={false}
-                  style={{
-                    ...textStyle,
-                    fontFamily: section.isHeader ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
-                    fontWeight: section.isHeader ? '600' : '400',
-                  }}
-                  onLayout={(e) => {
-                    const width = e.nativeEvent.layout.width;
-                    const pending = pendingRef.current;
-                    if (pending.signature !== signature) {
-                      if (pending.raf !== null && typeof cancelAnimationFrame === 'function') {
-                        cancelAnimationFrame(pending.raf);
-                        pending.raf = null;
-                      }
-                      pending.signature = signature;
-                      pending.widths = {};
-                      pending.count = 0;
-                    }
-                    if (pending.widths[cell.key] === undefined) {
-                      pending.count += 1;
-                    }
-                    pending.widths[cell.key] = width;
-                    if (pending.count >= uniqueCellCount) {
-                      if (pending.raf !== null && typeof cancelAnimationFrame === 'function') {
-                        cancelAnimationFrame(pending.raf);
-                        pending.raf = null;
-                      }
-                      const committed = { ...pending.widths };
-                      setMeasuredState({ signature, widths: committed });
-                    } else if (pending.raf === null && typeof requestAnimationFrame === 'function') {
-                      const capturedSignature = signature;
-                      pending.raf = requestAnimationFrame(() => {
-                        pending.raf = null;
-                        if (pending.signature !== capturedSignature) return;
-                        setMeasuredState({ signature: capturedSignature, widths: { ...pending.widths } });
-                      });
-                    }
-                  }}>
-                  {renderCellContent(cell, isDark, palette, true)}
-                </RNText>
-              ))
-            )
-          )}
-        </GHScrollView>
-      ) : null}
-      {fits
-        ? sections.flatMap((section, sIdx) =>
-            section.rows.map((row, rIdx) => (
-              <View
-                key={`${sIdx}-${rIdx}`}
-                style={{
-                  flexDirection: 'row',
-                  borderTopWidth: sIdx + rIdx > 0 ? MARKDOWN_BORDER_WIDTH : 0,
-                  borderTopColor: palette.border,
-                  backgroundColor: section.isHeader ? palette.tableHeader : undefined,
-                }}>
-                {Array.from({ length: colCount }, (_, col) => (
-                  <View
-                    key={col}
-                    style={{
-                      width: colWidths[col],
-                      alignItems: 'flex-start',
-                      borderLeftWidth: col > 0 ? MARKDOWN_BORDER_WIDTH : 0,
-                      borderLeftColor: palette.border,
-                      paddingHorizontal: TABLE_CELL_PADDING_X,
-                      paddingVertical: TABLE_CELL_PADDING_Y,
-                    }}>
-                    <MarkdownText
-                      selectable
-                      {...ANDROID_LINK_TAPS}
-                      accessibilityRole={section.isHeader ? 'header' : ANDROID_LINK_TAPS.accessibilityRole}
-                      accessibilityLabel={
-                        section.isHeader
-                          ? label(col)
-                          : `${label(col)}: ${nodeText(row[col]) || '—'}`
-                      }
-                      style={{
-                        ...textStyle,
-                        fontFamily: section.isHeader ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
-                        fontWeight: section.isHeader ? '600' : '400',
-                        textAlign: 'left',
-                        maxWidth: '100%',
-                      }}>
-                      {row[col] && nodeText(row[col]) ? renderCellContent(row[col], isDark, palette) : '—'}
-                    </MarkdownText>
-                  </View>
-                ))}
-              </View>
-            ))
-          )
-        : (body.length ? body : sections)
-            .flatMap((section, sIdx) =>
-              section.rows.map((row, rIdx) => (
+  const flatRows: Array<{ isHeader: boolean; row: AstNode[]; key: string }> = [];
+  for (let sIdx = 0; sIdx < sections.length; sIdx++) {
+    const section = sections[sIdx];
+    for (let rIdx = 0; rIdx < section.rows.length; rIdx++) {
+      flatRows.push({
+        isHeader: section.isHeader,
+        row: section.rows[rIdx],
+        key: `${sIdx}-${rIdx}`,
+      });
+    }
+  }
+
+  const tableContent = (
+    <View style={{ width: layout.scrollable ? layout.totalWidth : '100%' }}>
+      {flatRows.map(({ isHeader, row, key }, rowIndex) => {
+        const isLastRow = rowIndex === flatRows.length - 1;
+        const borderBottomWidth = isHeader || !isLastRow ? HAIRLINE : 0;
+        const borderBottomColor = isHeader ? headerBorderColor : rowBorderColor;
+        return (
+          <View
+            key={key}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              paddingTop: isHeader ? HEADER_PAD_TOP : ROW_PAD_VERTICAL,
+              paddingBottom: isHeader ? HEADER_PAD_BOTTOM : ROW_PAD_VERTICAL,
+              borderBottomWidth,
+              borderBottomColor,
+            }}
+          >
+            {Array.from({ length: colCount }, (_, col) => {
+              const cell = row[col];
+              const raw = nodeText(cell);
+              const meta = columnMeta[col] ?? { align: 'left', numeric: false };
+              const alignItems =
+                meta.align === 'right'
+                  ? 'flex-end'
+                  : meta.align === 'center'
+                    ? 'center'
+                    : 'flex-start';
+              const cellStyle: TextStyle = {
+                ...(isHeader ? HEADER_TEXT_STYLE : BODY_TEXT_STYLE),
+                color: isHeader || col === 0 ? palette.strong : palette.text,
+                textAlign: meta.align,
+                fontVariant: meta.numeric ? ['tabular-nums'] : undefined,
+                maxWidth: '100%',
+              };
+              const interactive = cellHasRichInline(cell);
+              return (
                 <View
-                  key={`${sIdx}-${rIdx}`}
+                  key={col}
                   style={{
-                    padding: TABLE_CELL_PADDING_X,
-                    gap: TABLE_CELL_PADDING_Y,
-                    borderTopWidth: sIdx + rIdx > 0 ? MARKDOWN_BORDER_WIDTH : 0,
-                    borderTopColor: palette.border,
-                  }}>
-                  {Array.from({ length: colCount }, (_, col) => (
-                    <MarkdownText
-                      key={col}
-                      selectable
-                      {...ANDROID_LINK_TAPS}
-                      accessibilityRole={
-                        col === 0 && nodeText(row[0]).trim()
-                          ? 'header'
-                          : ANDROID_LINK_TAPS.accessibilityRole
-                      }
-                      accessibilityLabel={`${label(col)}: ${nodeText(row[col]) || '—'}`}
-                      style={{
-                        ...textStyle,
-                        maxWidth: '100%',
-                        fontFamily:
-                          col === 0 && nodeText(row[0]).trim()
-                            ? FONT_FAMILY.semibold
-                            : FONT_FAMILY.regular,
-                      }}>
-                      <MarkdownText
-                        style={{
-                          fontFamily: FONT_FAMILY.medium,
-                          fontWeight: '500',
-                          color: palette.muted,
-                        }}>
-                        {label(col)}:{' '}
-                      </MarkdownText>
-                      {row[col] && nodeText(row[col])
-                        ? renderCellContent(row[col], isDark, palette)
-                        : '—'}
-                    </MarkdownText>
-                  ))}
+                    width: layout.colWidths[col],
+                    marginLeft: col > 0 ? TABLE_COLUMN_GAP : 0,
+                    alignItems,
+                  }}
+                >
+                  <MarkdownText
+                    selectable
+                    iosFallbackTextInput={!interactive}
+                    {...ANDROID_LINK_TAPS}
+                    accessibilityRole={isHeader ? 'header' : ANDROID_LINK_TAPS.accessibilityRole}
+                    accessibilityLabel={
+                      isHeader ? label(col) : `${label(col)}: ${raw || '—'}`
+                    }
+                    style={cellStyle}
+                  >
+                    {cell && raw ? renderCellContent(cell, isDark, palette) : '—'}
+                  </MarkdownText>
                 </View>
-              ))
-            )}
+              );
+            })}
+          </View>
+        );
+      })}
+    </View>
+  );
+
+  return (
+    <View testID="markdown-table" onLayout={handleLayout}>
+      {layout.scrollable ? (
+        <View style={{ position: 'relative' }}>
+          <GHScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator={false}
+            onScroll={handleScroll}
+            scrollEventThrottle={32}
+          >
+            {tableContent}
+          </GHScrollView>
+          {!atScrollEnd ? (
+            <LinearGradient
+              pointerEvents="none"
+              colors={fadeColors}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={{
+                position: 'absolute',
+                top: 0,
+                right: 0,
+                bottom: 0,
+                width: SCROLL_FADE_WIDTH,
+              }}
+            />
+          ) : null}
+        </View>
+      ) : (
+        tableContent
+      )}
     </View>
   );
 }

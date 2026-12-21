@@ -52,9 +52,9 @@ const SWAP_SPRING_MS = 300;
 const SWAP_SPRING = { duration: SWAP_SPRING_MS, dampingRatio: 1 } as const;
 /** Web: `scale: 0.25` at the hidden end of the swap. */
 const HIDDEN_SCALE = 0.25;
-/** Crisp 18pt Keyline icon size inside a 36pt (`icon-md`) button with 44pt touch target. */
-const ACTION_ICON_SIZE = 18;
-const ACTION_HIT_SLOP = { top: 4, bottom: 4, left: 4, right: 4 } as const;
+/** Compact 16pt Keyline icon inside a 32pt (`icon-sm`) button with 44pt vertical touch target. */
+const ACTION_ICON_SIZE = 16;
+const ACTION_HIT_SLOP = { top: 6, bottom: 6, left: 2, right: 2 } as const;
 
 interface TurnActionsProps {
   /** The response text Copy writes to the clipboard. Empty → no Copy button. */
@@ -69,9 +69,9 @@ interface TurnActionsProps {
 
 export function TurnActions({ response, turn, costInfo, sources = NO_SOURCES }: TurnActionsProps) {
   return (
-    // `icon-md` (36pt) buttons with 18pt glyphs and `gap-2` spacing; `-ml-2`
-    // aligns the first glyph with the assistant prose edge.
-    <View className="-ml-2 flex-row items-center gap-2" testID="session-turn-actions">
+    // `icon-sm` (32pt) buttons with 16pt glyphs and tight `gap-1` spacing; `-ml-2`
+    // aligns the 16pt Copy glyph flush with the assistant prose left edge.
+    <View className="-ml-2 flex-row items-center gap-1" testID="session-turn-actions">
       {response ? <CopyResponseButton response={response} /> : null}
       <TurnSources sources={sources} />
       <SessionTurnMeta endedAt={turnEndedAt(turn)} durationMs={turnDurationMs(turn)} cost={costInfo} />
@@ -120,7 +120,7 @@ function CopyResponseButton({ response }: { response: string }) {
   return (
     <Button
       variant="ghost"
-      size="icon-md"
+      size="icon-sm"
       hitSlop={ACTION_HIT_SLOP}
       onPress={handleCopy}
       accessibilityLabel={copied ? 'Copied' : 'Copy response'}

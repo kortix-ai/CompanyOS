@@ -4,7 +4,7 @@
  * so the table and selection-fallback renderers import them without a cycle
  * through the main module).
  */
-import { useContext, useMemo } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 // Namespace import for `Text` / `UIManager`: component tests that mock
 // `react-native` with only the names their own graph uses still load this
 // module safely. `Platform` is imported directly for Metro platform shaking.
@@ -15,11 +15,31 @@ import { StreamingBlockContext } from '@/components/markdown/markdown-streaming-
 
 /**
  * The running iOS binary has `react-native-uitextview`'s native view. An OTA
- * update can reach a binary built before it: that binary renders plain `Text`
- * and keeps the double-tap selection sheet.
+ * update or Expo Go session runs without it: there, selectable non-interactive
+ * prose renders inside a read-only multiline `TextInput` (native UIKit
+ * `UITextView`) so users still get drag selection handles and the full edit
+ * menu (`Copy | Select All | Look Up | Translate`) instead of RN `Text`'s
+ * single-block Copy popover.
  */
 export const IOS_TEXT_VIEW =
   Platform.OS === 'ios' && Boolean(RN.UIManager?.hasViewManagerConfig?.('RNUITextView'));
+
+/**
+ * True when nested inside a read-only iOS fallback `TextInput`: nested
+ * `MarkdownText` spans render as plain `RN.Text` children so Fabric's
+ * `BaseTextInputShadowNode` builds one rich `NSAttributedString`.
+ */
+const IosFallbackInputContext = createContext(false);
+
+const READONLY_TEXT_INPUT_STYLE: TextStyle = {
+  padding: 0,
+  paddingTop: 0,
+  paddingBottom: 0,
+  paddingHorizontal: 0,
+  paddingVertical: 0,
+  margin: 0,
+  backgroundColor: 'transparent',
+};
 
 let cachedUITextView: typeof import('react-native-uitextview').UITextView | null = null;
 function getUITextView() {
@@ -31,6 +51,15 @@ function getUITextView() {
   return cachedUITextView;
 }
 
+export interface MarkdownTextProps extends TextProps {
+  /**
+   * On iOS runtimes without `RNUITextView` (e.g. Expo Go), use a read-only
+   * multiline `TextInput` (native `UITextView`) for true range selection
+   * handles when `selectable` is true and there are no tappable links inside.
+   */
+  iosFallbackTextInput?: boolean;
+}
+
 /**
  * Every text node of the markdown. On iOS it is a `UITextView`: the outermost
  * one is the selectable view, nested ones are its styled spans, so every text
@@ -40,8 +69,9 @@ function getUITextView() {
  * selectable `UITextView` once the block settles. Elsewhere it is React
  * Native's `Text`, which reads `selectable` from the outermost node only.
  */
-export function MarkdownText(props: TextProps) {
+export function MarkdownText({ iosFallbackTextInput = false, ...props }: MarkdownTextProps) {
   const isStreamingBlock = useContext(StreamingBlockContext);
+  const inFallbackInput = useContext(IosFallbackInputContext);
   const RNText = RN.Text;
   if (isStreamingBlock) {
     return <RNText {...props} selectable={false} />;
@@ -49,6 +79,47 @@ export function MarkdownText(props: TextProps) {
   if (IOS_TEXT_VIEW) {
     const UITextView = getUITextView();
     return <UITextView uiTextView {...props} />;
+  }
+  if (
+    Platform.OS === 'ios' &&
+    iosFallbackTextInput &&
+    !inFallbackInput &&
+    props.selectable &&
+    !props.onPress &&
+    !props.onLongPress &&
+    RN.TextInput
+  ) {
+    const RNTextInput = RN.TextInput;
+    const {
+      style,
+      children,
+      selectionColor,
+      allowFontScaling,
+      maxFontSizeMultiplier,
+      accessibilityLabel,
+      accessibilityRole,
+      testID,
+    } = props;
+    return (
+      <IosFallbackInputContext.Provider value={true}>
+        <RNTextInput
+          editable={false}
+          multiline
+          scrollEnabled={false}
+          caretHidden
+          contextMenuHidden={false}
+          selectionColor={selectionColor}
+          allowFontScaling={allowFontScaling}
+          maxFontSizeMultiplier={maxFontSizeMultiplier}
+          accessibilityLabel={accessibilityLabel}
+          accessibilityRole={accessibilityRole}
+          testID={testID}
+          style={[style, READONLY_TEXT_INPUT_STYLE]}
+        >
+          {children}
+        </RNTextInput>
+      </IosFallbackInputContext.Provider>
+    );
   }
   return <RNText {...props} />;
 }
@@ -101,7 +172,7 @@ function mergeCodeLines(lines: CodeLine[]): MergedCodeRun[] {
 export function CodeText({ lines, style }: { lines: CodeLine[]; style: StyleProp<TextStyle> }) {
   const runs = useMemo(() => mergeCodeLines(lines), [lines]);
   return (
-    <MarkdownText selectable style={style}>
+    <MarkdownText selectable iosFallbackTextInput style={style}>
       {runs.map((run, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: Runs have no IDs and carry no state; positions preserve repeated text and streaming updates.
         <MarkdownText key={index} style={run.color ? { color: run.color } : undefined}>

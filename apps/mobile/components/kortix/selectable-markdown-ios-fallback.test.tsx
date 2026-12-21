@@ -25,9 +25,9 @@ mock.module('react-native', () => ({
   StyleSheet: { flatten, create: (s: unknown) => s, absoluteFill: {} },
   View: host('view'),
   Text: host('rntext'),
-  TextInput: (props: Record<string, unknown>) => {
-    markdownInputs.push(props);
-    return React.createElement('markdown-input', { value: props.value, editable: props.editable });
+  TextInput: ({ children, ...props }: HostProps) => {
+    markdownInputs.push({ ...props, children });
+    return React.createElement('markdown-input', { ...props }, children);
   },
   Pressable: ({ onPress, ...props }: HostProps & { onPress?: unknown }) => {
     pressables.push({ onPress });
@@ -91,7 +91,7 @@ mock.module('@/components/markdown/code-block', () => ({
   fenceCode: (content: string) => content.replace(/\n$/, ''),
   fenceLanguage: (info: string) => info.trim().split(/\s+/)[0] ?? '',
 }));
-mock.module('@/components/markdown/inline-code', () => ({ InlineCode: host('inline-code') }));
+mock.module('@/components/markdown/inline-code', () => ({ InlineCode: host('inline-code'), useMarkdownActions: () => ({}) }));
 mock.module('@/components/markdown/math', () => ({ BlockMath: none, InlineMath: host('inline-math') }));
 mock.module('@/components/markdown/mermaid/MermaidBlock', () => ({ MermaidBlock: none }));
 // A block that falls back to markdown (Rich answers off), with the markdown a test sets.
@@ -147,7 +147,7 @@ describe('the iOS selection fallback (no RNUITextView in the binary)', () => {
     expect(texts(tree!)).not.toContain('Select Text');
   });
 
-  test('a double tap opens the sheet: title, hint, Copy All, and selectable text with content panning disabled', () => {
+  test('a double tap opens the sheet: title, hint, Copy All, and read-only UITextView (TextInput) selection', () => {
     render('hello **world**');
     const press = tapTarget();
     act(() => {
@@ -160,15 +160,16 @@ describe('the iOS selection fallback (no RNUITextView in the binary)', () => {
     expect(labels).toContain('Copy All');
     const modal = tree!.root.findByType('sheet-modal' as never);
     expect(modal.props.enableContentPanningGesture).toBe(false);
-    // The sheet renders selectable MarkdownText (never a read-only TextInput).
-    expect(markdownInputs).toHaveLength(0);
-    const selectableNode = tree!.root
-      .findAllByType('rntext' as never)
-      .find((n: { props: { selectable?: unknown } }) => n.props.selectable === true);
-    expect(selectableNode).toBeTruthy();
-    expect(selectableNode?.props.children).toBe('hello **world**');
-    expect(selectableNode?.props.allowFontScaling).not.toBe(false);
-    expect(flatten(selectableNode?.props.style)).toMatchObject({ fontSize: 16, lineHeight: 24 });
+    // On iOS without RNUITextView, the sheet uses a read-only multiline TextInput
+    // (native UIKit UITextView) for real range drag handles instead of RNText's Copy-only pill.
+    expect(markdownInputs).toHaveLength(1);
+    const input = markdownInputs[0];
+    expect(input.editable).toBe(false);
+    expect(input.multiline).toBe(true);
+    expect(input.scrollEnabled).toBe(false);
+    expect(input.children).toBe('hello **world**');
+    expect(input.allowFontScaling).not.toBe(false);
+    expect(flatten(input.style)).toMatchObject({ fontSize: 16.5, lineHeight: 25 });
   });
 
   test('a second double tap while the sheet is already open leaves it open (no crash)', () => {
@@ -185,11 +186,7 @@ describe('the iOS selection fallback (no RNUITextView in the binary)', () => {
       press?.();
     });
     expect(texts(tree!)).toContain('Select Text');
-    expect(
-      tree!.root
-        .findAllByType('rntext' as never)
-        .filter((n: { props: { selectable?: unknown } }) => n.props.selectable === true)
-    ).toHaveLength(1);
+    expect(tree!.root.findAllByType('markdown-input' as never)).toHaveLength(1);
   });
 
   test('a reply with a generative UI block shows and copies its markdown, not OpenUI source', async () => {
@@ -199,10 +196,8 @@ describe('the iOS selection fallback (no RNUITextView in the binary)', () => {
       press?.();
       press?.();
     });
-    const selectableNode = tree!.root
-      .findAllByType('rntext' as never)
-      .find((n: { props: { selectable?: unknown } }) => n.props.selectable === true);
-    expect(selectableNode?.props.children).toBe('Done.\n\n[shipped]');
+    const selectableNode = tree!.root.findByType('markdown-input' as never);
+    expect(selectableNode.props.children).toBe('Done.\n\n[shipped]');
     const copyAll = tree!.root.findByType('bs-touchable' as never);
     await act(async () => {
       await (copyAll.props.onPress as () => Promise<void>)();

@@ -99,7 +99,7 @@ function TextSelectionModal({ sheetRef, text, isDark, onDismiss }: TextSelection
           Tap and hold text to select
         </RNText>
 
-        {/* Scrollable + natively selectable text (`RNUITextView` on iOS when available, `RNText selectable` otherwise) */}
+        {/* Scrollable + natively selectable text (`RNUITextView` on iOS when available, read-only `UITextView` via `TextInput` otherwise) */}
         <SheetScrollView
           contentContainerStyle={{
             paddingHorizontal: 24,
@@ -108,6 +108,7 @@ function TextSelectionModal({ sheetRef, text, isDark, onDismiss }: TextSelection
         >
           <MarkdownText
             selectable
+            iosFallbackTextInput
             style={[
               drawerStyles.textContent,
               {

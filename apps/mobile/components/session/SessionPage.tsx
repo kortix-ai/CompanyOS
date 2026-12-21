@@ -49,7 +49,7 @@ import { Button } from '@/components/ui/button';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowCounterClockwiseIcon, CaretDownIcon } from '@/lib/icons';
+import { ArrowCounterClockwiseIcon, ArrowDownIcon } from '@/lib/icons';
 import type { SheetRef } from '@/components/kortix/sheet';
 import { COMPOSER_CARD_CLASS } from '@/components/kortix/composer';
 import { FLOATING_MENU_CLEARANCE, FloatingMenuButton } from '@/components/session/FloatingMenuButton';
@@ -3258,13 +3258,14 @@ const HERO_ENTER_MS = 200;
 const SCROLL_BUTTON_SPRING_MS = 200;
 /** The ↓ button's entrance: a short spring with no overshoot (damping ratio 1). */
 const SCROLL_BUTTON_SPRING = { duration: SCROLL_BUTTON_SPRING_MS, dampingRatio: 1 } as const;
-const SCROLL_BUTTON_SIZE = { width: 40, height: 40 } as const;
+const SCROLL_BUTTON_SIZE = { width: 34, height: 34 } as const;
+const SCROLL_BUTTON_HIT_SLOP = { top: 6, bottom: 6, left: 6, right: 6 } as const;
 const SCROLL_BUTTON_WRAPPER = {
   position: 'absolute',
   left: 0,
   right: 0,
   bottom: '100%',
-  marginBottom: 10,
+  paddingBottom: 12,
   alignItems: 'center',
   zIndex: 20,
 } as const;
@@ -3334,16 +3335,17 @@ function ScrollToBottomButton({
         importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
         style={style}
       >
-        <GlassButtons radius={20}>
+        <GlassButtons radius={17}>
           <Button
             variant={isLiquidGlass ? 'ghost' : 'secondary'}
             size="icon"
+            hitSlop={SCROLL_BUTTON_HIT_SLOP}
             style={SCROLL_BUTTON_SIZE}
             className={isLiquidGlass ? 'rounded-full' : 'rounded-full border border-border'}
             accessibilityLabel="Scroll to bottom"
             onPress={onPress}
           >
-            <Icon as={CaretDownIcon} size={20} className="text-foreground" />
+            <Icon as={ArrowDownIcon} size={16} className="text-foreground" />
           </Button>
         </GlassButtons>
       </Reanimated.View>

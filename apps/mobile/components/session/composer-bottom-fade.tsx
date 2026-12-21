@@ -14,10 +14,8 @@ import { withAlpha } from '@/lib/utils/theme';
 const useGlass =
   typeof useLiquidGlassAvailable === 'function' ? useLiquidGlassAvailable : () => LIQUID_GLASS_AVAILABLE;
 
-/** The drawer fade's height above the safe-area inset: 16pt gap + 44pt controls + 36pt above them. */
-const DRAWER_FADE_HEIGHT = 16 + 44 + 36;
-/** The composer fade: a quarter of the drawer's, plus 15%. */
-const COMPOSER_FADE_SCALE = 0.2875;
+/** Height above the bottom safe-area inset covered by the feathered fade behind the composer. */
+const COMPOSER_FADE_ABOVE_INSET = 128;
 
 /** The composer's own gap under its card: `pb-3` in `SessionChatInput`, and its gap above the keyboard. */
 const COMPOSER_GAP = 12;
@@ -44,18 +42,33 @@ export function ComposerBottomFade({
   testID?: string;
 }) {
   const glassy = useGlass();
+  const height = bottomInset + COMPOSER_FADE_ABOVE_INSET;
+  // Transition to opaque page background at the bottom edge of the composer so
+  // scrolled transcript lines dissolve cleanly and never peek out chopped under
+  // the home-indicator strip.
+  const solidStart = Math.max(0.68, Math.min(0.86, 1 - (bottomInset + 6) / Math.max(height, 1)));
   return (
     <View
       testID={testID}
       pointerEvents="none"
-      style={{ position: 'absolute', right: 0, bottom: 0, left: 0, height: (bottomInset + DRAWER_FADE_HEIGHT) * COMPOSER_FADE_SCALE }}>
+      style={{ position: 'absolute', right: 0, bottom: 0, left: 0, height }}>
       <LinearGradient
         colors={
           glassy
-            ? [withAlpha(background, 0), withAlpha(background, 0.35), withAlpha(background, 0.65)]
-            : [withAlpha(background, 0), withAlpha(background, 0.85), withAlpha(background, 1)]
+            ? [
+                withAlpha(background, 0),
+                withAlpha(background, 0.55),
+                withAlpha(background, 0.92),
+                withAlpha(background, 1),
+              ]
+            : [
+                withAlpha(background, 0),
+                withAlpha(background, 0.7),
+                withAlpha(background, 0.96),
+                withAlpha(background, 1),
+              ]
         }
-        locations={[0, 0.45, 1]}
+        locations={[0, 0.38, solidStart - 0.08, solidStart]}
         style={StyleSheet.absoluteFill}
       />
     </View>

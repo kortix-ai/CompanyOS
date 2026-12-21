@@ -434,11 +434,12 @@ describe('ProjectLeftDrawer renders', () => {
     expect(selected[0]).toStartWith('Child 6, sub-session of ');
   });
 
-  test('the nav pills are Files, Library, Review and Explore, while Avatar, Search icon and + New session pill sit in the bottom bar', async () => {
+  test('the nav pills are Files, Library, Review and Triggers (with no Explore or Agents), while Avatar, Search icon and + New session pill sit in the bottom bar', async () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files', 'library.title', 'Review', 'Explore']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files', 'library.title', 'Review', 'Triggers']);
+    expect(botsRenders).toHaveLength(0);
 
     const accountButtons = tree.root.findAll(
       (node: any) => node.type === 'Button' && node.props.accessibilityLabel === 'Account'
@@ -535,35 +536,7 @@ describe('ProjectLeftDrawer renders', () => {
     expect(markProps.filter((p) => p.status === 'needs-you')).toHaveLength(2);
   });
 
-  test('Explore renders collapsed, hides itself on tap, persists choice, and reveals inline Bots plus Goals and Triggers', async () => {
-    botsAvailable = true;
-    goalsAvailable = true;
-    await act(async () => {
-      tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
-    });
-    // Collapsed: Explore shows; Bots, Goals, Triggers are hidden.
-    expect(navPills.map((p) => p.label)).toEqual(['Files', 'library.title', 'Review', 'Explore']);
-    expect(botsRenders).toHaveLength(0);
-
-    // Tap Explore.
-    const explorePill = navPills.find((p) => p.label === 'Explore');
-    expect(explorePill).toBeDefined();
-    navPills = [];
-    await act(async () => explorePill.onPress());
-
-    expect(selectionHaptics).toBe(1);
-    expect(TreeStore.useSessionTreeStore.getState().choices[TreeStore.exploreKey('proj')]).toBe(true);
-    // Expanded: Explore button is hidden; Goals and Triggers appear inline.
-    const expandedLabels = [...new Set(navPills.map((p) => p.label))];
-    expect(expandedLabels).not.toContain('Explore');
-    expect(expandedLabels).toEqual(['Files', 'library.title', 'Review', 'Goals', 'Triggers']);
-    // Workspace Bots mount inline without hideSessionIds.
-    expect(botsRenders.length).toBeGreaterThan(0);
-    expect(botsRenders.at(-1).inline).toBe(true);
-    expect(botsRenders.at(-1).hideSessionIds).toBeUndefined();
-  });
-
-  test('activeBotId or activeNavKey=goals automatically expands Explore without showing the Explore button', async () => {
+  test('Explore and workspace Agents are hidden in the sidebar while Goals and Triggers render directly when enabled', async () => {
     botsAvailable = true;
     goalsAvailable = true;
     await act(async () => {
@@ -572,30 +545,16 @@ describe('ProjectLeftDrawer renders', () => {
           projectId: 'proj',
           ...handlers,
           activeBotId: 'my-kortix',
-          open: true,
-        })
-      );
-    });
-    expect(navPills.map((p) => p.label)).not.toContain('Explore');
-    expect(navPills.map((p) => p.label)).toContain('Goals');
-    expect(botsRenders.at(-1)?.inline).toBe(true);
-    expect(botsRenders.at(-1)?.activeBotId).toBe('my-kortix');
-
-    await act(async () => tree.unmount());
-    navPills = [];
-    botsRenders = [];
-    await act(async () => {
-      tree = create(
-        React.createElement(Drawer.ProjectLeftDrawer, {
-          projectId: 'proj',
-          ...handlers,
           activeNavKey: 'goals',
           open: true,
         })
       );
     });
-    expect(navPills.map((p) => p.label)).not.toContain('Explore');
+    const labels = [...new Set(navPills.map((p) => p.label))];
+    expect(labels).not.toContain('Explore');
+    expect(labels).toEqual(['Files', 'library.title', 'Review', 'Goals', 'Triggers']);
     expect(navPills.find((p) => p.label === 'Goals')?.active).toBe(true);
+    expect(botsRenders).toHaveLength(0);
   });
 
   test('already-loaded own rows stay visible while Shared and Automated fetch on first open', async () => {
@@ -634,7 +593,7 @@ describe('ProjectLeftDrawer renders', () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files', 'library.title', 'Review', 'Explore']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Files', 'library.title', 'Review', 'Triggers']);
   });
 
   test('no Drive, or no read leaf, and no App hides Library', async () => {

@@ -5,11 +5,13 @@ import type { AstNode } from './markdown-table';
 import type { MarkdownPalette } from './markdown-theme';
 
 // The Android adapter uses RN Text, not UITextView. Only native hosts are stubbed.
-const host = (name: string) => function NativeHost({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) {
-  return React.createElement(name, props, children);
-};
+const host = (name: string) =>
+  function NativeHost({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) {
+    return React.createElement(name, props, children);
+  };
 let fontScale = 1;
 mock.module('react-native', () => ({
+  StyleSheet: { hairlineWidth: 0.5 },
   View: host('view'),
   Text: host('text'),
   Platform: { OS: 'android' },
@@ -22,12 +24,17 @@ mock.module('react-native-uitextview', () => ({
   },
 }));
 mock.module('react-native-gesture-handler', () => ({ ScrollView: host('scroll') }));
+mock.module('expo-linear-gradient', () => ({ LinearGradient: host('gradient') }));
 mock.module('@/components/markdown/inline-code', () => ({ InlineCode: host('code') }));
 mock.module('@/components/markdown/math', () => ({ InlineMath: host('math') }));
 mock.module('@/lib/utils/open-link', () => ({ openExternalLink: () => {} }));
 mock.module('@/lib/utils/fonts', () => ({
   FONT_FAMILY: { regular: 'regular', medium: 'medium', semibold: 'semibold' },
 }));
+mock.module('@/lib/utils/theme', () => ({
+  withAlpha: (c: string) => c,
+}));
+
 let MarkdownTable: typeof import('./markdown-table').MarkdownTable;
 let tree: ReactTestRenderer | undefined;
 beforeAll(async () => {
@@ -37,7 +44,11 @@ beforeAll(async () => {
   });
   ({ MarkdownTable } = await import('./markdown-table'));
 });
-afterEach(() => act(() => tree?.unmount()));
+afterEach(() => {
+  act(() => tree?.unmount());
+  fontScale = 1;
+});
+
 const cell = (content: string, key: string): AstNode => ({
   key,
   type: 'td',
@@ -84,8 +95,11 @@ const palette: MarkdownPalette = {
   linkDecoration: 'link',
   bulletMarker: 'ink',
   orderedMarker: 'ink',
+  tableHeaderBorder: 'hsl(0 0% 80%)',
+  tableRowBorder: 'hsl(0 0% 90%)',
   tableHeader: 'hsl(0 0% 92.9%)',
   tableBody: 'hsl(0 0% 100%)',
+  inlineCodeTint: 'hsl(0 0% 94%)',
   codeFrame: 'hsl(0 0% 95.7%)',
   codeBody: 'hsl(0 0% 100%)',
   inlineCodeBg: 'hsl(0 0% 95.7%)',
@@ -95,9 +109,8 @@ const palette: MarkdownPalette = {
   imageOutline: 'edge',
 };
 
-test('Android shares compact column widths, stacks on overflow and remeasures after text scaling', () => {
-  let current = node;
-  const element = () => <MarkdownTable node={current} palette={palette} isDark={false} />;
+test('Android renders compact borderless rows, keeps real columns on overflow via horizontal scroll, and adapts to text scaling', () => {
+  const element = () => <MarkdownTable node={node} palette={palette} isDark={false} />;
   act(() => {
     tree = create(element());
   });
@@ -108,45 +121,22 @@ test('Android shares compact column widths, stacks on overflow and remeasures af
     root.find((n) => typeof n.type === 'string' && n.props.testID === 'markdown-table');
   const layout = (width: number) =>
     act(() => frame().props.onLayout({ nativeEvent: { layout: { width } } }));
-  const measure = (widths: number[]) => {
-    const probes = root
-      .findAll((n) => String(n.type) === 'scroll')[0]
-      .findAll((n) => String(n.type) === 'text' && n.props.onLayout);
-    expect(probes).toHaveLength(4);
-    act(() =>
-      probes.forEach((probe, i) =>
-        probe.props.onLayout({ nativeEvent: { layout: { width: widths[i] } } })
-      )
-    );
-  };
   const rows = () =>
-    root.findAll((n) => String(n.type) === 'view' && n.props.style.flexDirection === 'row');
+    root.findAll((n) => String(n.type) === 'view' && n.props.style?.flexDirection === 'row');
+
   layout(320);
-  measure([40, 60, 35, 0]);
   expect(rows()).toHaveLength(2);
   expect(root.findAll((n) => String(n.type) === 'scroll')).toHaveLength(0);
-  layout(130);
-  expect(rows()).toHaveLength(0);
   expect(
     root
       .findAll((n) => String(n.type) === 'text' && n.props.accessibilityLabel)
       .map((n) => n.props.accessibilityLabel)
-  ).toEqual(['Target: Probe', 'Downlink: —']);
-  current = structuredClone(node);
-  current.children[1].children[0].children[0].content = 'A distant probe with a long target description';
+  ).toEqual(['Target', 'Downlink', 'Target: Probe', 'Downlink: —']);
+
+  // On a very tight viewport or large text scale, stays a real tabular grid with horizontal scroll.
+  fontScale = 2.5;
   act(() => mounted.update(element()));
-  layout(320);
-  measure([40, 60, 420, 0]);
-  expect(rows()).toHaveLength(0);
-  current = node;
-  act(() => mounted.update(element()));
-  layout(320);
-  measure([40, 60, 35, 0]);
+  layout(180);
   expect(rows()).toHaveLength(2);
-  fontScale = 2;
-  act(() => mounted.update(element()));
-  layout(230);
-  measure([80, 120, 70, 0]);
-  expect(rows()).toHaveLength(0);
-  expect(root.findAll((n) => String(n.type) === 'scroll')).toHaveLength(0);
+  expect(root.findAll((n) => String(n.type) === 'scroll')).toHaveLength(1);
 });

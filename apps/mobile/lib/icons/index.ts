@@ -19,6 +19,7 @@ export const ArchiveIcon = withAppWeight('Archive', 'ArchiveIcon');
 export const ArrowBendUpLeftIcon = withAppWeight('ArrowBendUpLeft', 'ArrowBendUpLeftIcon');
 export const ArrowClockwiseIcon = withAppWeight('ArrowClockwise', 'ArrowClockwiseIcon');
 export const ArrowCounterClockwiseIcon = withAppWeight('ArrowCounterClockwise', 'ArrowCounterClockwiseIcon');
+export const ArrowDownIcon = withAppWeight('ArrowDown', 'ArrowDownIcon');
 export const ArrowElbowLeftUpIcon = withAppWeight('ArrowElbowLeftUp', 'ArrowElbowLeftUpIcon');
 export const ArrowLeftIcon = withAppWeight('ArrowLeft', 'ArrowLeftIcon');
 export const ArrowRightIcon = withAppWeight('ArrowRight', 'ArrowRightIcon');

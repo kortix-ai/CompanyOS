@@ -26,13 +26,18 @@ export function markdownPalette(isDark: boolean) {
     /** `text-kortix-blue`, underline `decoration-kortix-blue/40`. */
     link: accent.blue,
     linkDecoration: withAlpha(accent.blue, 0.4),
-    /** `marker:text-muted-foreground/60` (ul) and `/80` (ol). */
-    bulletMarker: withAlpha(t.mutedForeground, 0.6),
-    orderedMarker: withAlpha(t.mutedForeground, 0.8),
-    /** `thead bg-muted`. */
+    /** Crisp high-contrast markers matching native mobile lists. */
+    bulletMarker: withAlpha(t.foreground, 0.85),
+    orderedMarker: withAlpha(t.foreground, 0.8),
+    /** Subtle hairline separator under table header and between rows. */
+    tableHeaderBorder: withAlpha(t.foreground, isDark ? 0.22 : 0.16),
+    tableRowBorder: withAlpha(t.foreground, isDark ? 0.12 : 0.09),
+    /** `thead bg-muted` (kept for compatibility). */
     tableHeader: t.muted,
     /** Table body fill, so its edge fades start from an opaque colour. */
     tableBody: t.background,
+    /** Subtle inline-code background tint for compact single-token spans. */
+    inlineCodeTint: withAlpha(t.foreground, isDark ? 0.08 : 0.05),
     /** Code block frame: `bg-card dark:bg-muted`; body: `bg-popover`. */
     codeFrame: isDark ? t.muted : t.card,
     codeBody: t.popover,

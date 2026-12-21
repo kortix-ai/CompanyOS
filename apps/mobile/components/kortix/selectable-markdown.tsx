@@ -60,17 +60,26 @@ import { FONT_FAMILY } from '@/lib/utils/fonts';
 import { isMathFenceLanguage, isMermaidCode, prepareMarkdownForMath } from '@kortix/shared';
 import { genuiVersionOf, separateGenuiClosers } from '@kortix/sdk/genui/fence';
 import { CodeBlock, fenceCode, fenceLanguage } from '@/components/markdown/code-block';
-import { InlineCode } from '@/components/markdown/inline-code';
+import { InlineCode, useMarkdownActions } from '@/components/markdown/inline-code';
 import { BlockMath, InlineMath } from '@/components/markdown/math';
 import { OpenFenceContext, StreamingBlockContext } from '@/components/markdown/markdown-streaming-context';
 import { mathPlugin } from '@/lib/markdown/math-plugin';
-import { markdownPalette, type MarkdownPalette } from '@/components/markdown/markdown-theme';
+import { markdownPalette, MONO_FONT, type MarkdownPalette } from '@/components/markdown/markdown-theme';
 import { isMarkdownSeparatorBlock, splitMarkdown } from '@/lib/markdown/split-blocks';
+import {
+  compileProseBlock,
+  mergeCompiledProseBlocks,
+  type CompiledProseBlock,
+  type MarkdownItLike,
+  type ProseHeadingLevel,
+  type ProseRun,
+} from '@/lib/markdown/unified-prose';
 import { groupImageBlocks, imageSourceKey } from '@/lib/markdown/markdown-image';
 import { MarkdownImage, MarkdownImageGallery, MarkdownImagesContext, type MarkdownRemoteImages } from '@/components/markdown/markdown-image';
 import {
   classifyBlock,
   collapsedGap,
+  INLINE_CODE,
   kindOfNode,
   orderedListGutter,
   TYPE,
@@ -654,6 +663,179 @@ function blockKinds(block: string): BlockKinds {
   return isMarkdownSeparatorBlock(block) ? { first: 'hr', last: 'hr' } : classifyBlock(block);
 }
 
+const PROSE_HEADING_SCALE: Record<ProseHeadingLevel, { fontSize: number; lineHeight: number; letterSpacing?: number }> = {
+  1: TYPE.h1,
+  2: TYPE.h2,
+  3: TYPE.h3,
+  4: TYPE.h3,
+  5: TYPE.base,
+  6: { ...TYPE.base, letterSpacing: 0.4 },
+};
+
+/**
+ * Renders one contiguous run of settled prose blocks (paragraphs, headings,
+ * bullet/ordered lists) inside a SINGLE native selectable text view so users
+ * can drag selection handles seamlessly across paragraphs, headings, and lists.
+ */
+const UnifiedProseBlock = memo(function UnifiedProseBlock({
+  runs,
+  isDark,
+  marginTop,
+  allowFallbackTextInput,
+}: {
+  runs: readonly ProseRun[];
+  isDark: boolean;
+  marginTop: number;
+  allowFallbackTextInput: boolean;
+}) {
+  const palette = markdownPalette(isDark);
+  const { onOpenFile } = useMarkdownActions();
+
+  const bodyStyle = useMemo<TextStyle>(
+    () => ({
+      color: palette.text,
+      ...TYPE.body,
+      fontFamily: FONT_FAMILY.regular,
+      fontWeight: '400',
+    }),
+    [palette.text],
+  );
+
+  return (
+    <View style={marginTop ? { marginTop } : undefined}>
+      <MarkdownText
+        selectable
+        iosFallbackTextInput={allowFallbackTextInput}
+        style={bodyStyle}
+        {...ANDROID_LINK_TAPS}
+      >
+        {runs.map((run, index) => {
+          if (run.spacerHeight) {
+            return (
+              <MarkdownText
+                // biome-ignore lint/suspicious/noArrayIndexKey: Flat compiled runs carry no internal state.
+                key={index}
+                style={{ fontSize: run.spacerHeight, lineHeight: run.spacerHeight }}
+              >
+                {run.text}
+              </MarkdownText>
+            );
+          }
+
+          let spanStyle: TextStyle | undefined;
+          let onPress: (() => void) | undefined;
+          let accessibilityRole: TextProps['accessibilityRole'];
+
+          if (run.heading) {
+            const scale = PROSE_HEADING_SCALE[run.heading];
+            spanStyle = {
+              fontSize: scale.fontSize,
+              lineHeight: scale.lineHeight,
+              letterSpacing: scale.letterSpacing,
+              fontFamily: FONT_FAMILY.semibold,
+              fontWeight: '600',
+              color: palette.strong,
+            };
+          } else if (run.marker) {
+            spanStyle = {
+              color: run.marker === 'ordered' ? palette.orderedMarker : palette.bulletMarker,
+              fontFamily: run.marker === 'bullet' ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
+              fontWeight: run.marker === 'bullet' ? '600' : '400',
+              fontVariant: run.marker === 'ordered' ? ['tabular-nums'] : undefined,
+            };
+          }
+
+          if (run.code) {
+            // Only apply background tint to compact single-token code spans; multi-word
+            // or long wrapped spans avoid TextKit trailing-edge highlight bars.
+            const tintBg = !/\s/.test(run.text) && run.text.length <= 24;
+            spanStyle = {
+              ...spanStyle,
+              fontFamily: MONO_FONT,
+              fontSize: INLINE_CODE.fontSize + 1,
+              lineHeight: run.heading ? PROSE_HEADING_SCALE[run.heading].lineHeight : TYPE.body.lineHeight,
+              fontWeight: '500',
+              letterSpacing: INLINE_CODE.letterSpacing,
+              color: run.linkHref ? palette.link : palette.strong,
+              backgroundColor: tintBg ? palette.inlineCodeTint : undefined,
+            };
+          } else {
+            if (run.bold) {
+              spanStyle = {
+                ...spanStyle,
+                fontFamily: FONT_FAMILY.semibold,
+                fontWeight: '600',
+                color: run.linkHref ? palette.link : palette.strong,
+              };
+            }
+            if (run.italic) {
+              spanStyle = {
+                ...spanStyle,
+                fontStyle: 'italic',
+                color: run.linkHref ? palette.link : spanStyle?.color ?? palette.em,
+              };
+            }
+            if (run.strike) {
+              spanStyle = {
+                ...spanStyle,
+                textDecorationLine: 'line-through',
+                textDecorationColor: palette.mutedDecoration,
+                color: palette.muted,
+              };
+            }
+          }
+
+          if (run.linkHref) {
+            spanStyle = {
+              ...spanStyle,
+              color: palette.link,
+              fontFamily: run.bold ? FONT_FAMILY.semibold : FONT_FAMILY.medium,
+              fontWeight: run.bold ? '600' : '500',
+              textDecorationLine: 'underline',
+              textDecorationColor: palette.linkDecoration,
+            };
+            accessibilityRole = 'link';
+            const href = run.linkHref;
+            onPress = () => openExternalLink(href);
+          } else if (run.codeAction) {
+            if (run.codeAction.kind === 'url') {
+              accessibilityRole = 'link';
+              const url = run.codeAction.value;
+              onPress = () => openExternalLink(url);
+            } else if (run.codeAction.kind === 'path' && onOpenFile) {
+              accessibilityRole = 'button';
+              const path = run.codeAction.value;
+              onPress = () => onOpenFile(path);
+            }
+          }
+
+          return (
+            <MarkdownText
+              // biome-ignore lint/suspicious/noArrayIndexKey: Flat compiled runs carry no internal state.
+              key={index}
+              style={spanStyle}
+              accessibilityRole={accessibilityRole}
+              onPress={onPress}
+            >
+              {run.text}
+            </MarkdownText>
+          );
+        })}
+      </MarkdownText>
+    </View>
+  );
+});
+
+type RenderItem =
+  | ReturnType<typeof groupImageBlocks>[number]
+  | {
+      kind: 'prose';
+      index: number;
+      last: number;
+      runs: ProseRun[];
+      hasInteractiveSpan: boolean;
+    };
+
 function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: boolean; isStreaming?: boolean }) {
   // Split raw text first so `splitMarkdown`'s prefix cache stays O(delta) while
   // streaming; math normalization runs inside each memoized `MarkdownBlock` so
@@ -676,8 +858,50 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
   const kinds = useMemo(() => blocks.map(blockKinds), [blocks]);
 
   // A run of image-only blocks with two or more images is one swipeable
-  // gallery; every other block renders as markdown.
-  const items = useMemo(() => groupImageBlocks(blocks), [blocks]);
+  // gallery; every other block renders as markdown. When the message is settled
+  // (`!isStreaming`), consecutive pure-prose blocks merge into ONE selectable
+  // text view so drag handles cross paragraphs, headings, and list items.
+  const items = useMemo<RenderItem[]>(() => {
+    const grouped = groupImageBlocks(blocks);
+    if (isStreaming) return grouped;
+    const allowInteractiveSpans = IOS_TEXT_VIEW || Platform.OS !== 'ios';
+    const md = MARKDOWN_IT as unknown as MarkdownItLike;
+    if (typeof md?.parse !== 'function') return grouped;
+
+    const merged: RenderItem[] = [];
+    let pending: { index: number; last: number; compiled: CompiledProseBlock[] } | null = null;
+    const flushPending = () => {
+      if (!pending) return;
+      merged.push({
+        kind: 'prose',
+        index: pending.index,
+        last: pending.last,
+        runs: mergeCompiledProseBlocks(pending.compiled),
+        hasInteractiveSpan: pending.compiled.some((c) => c.hasInteractiveSpan),
+      });
+      pending = null;
+    };
+
+    for (let i = 0; i < grouped.length; i++) {
+      const item = grouped[i];
+      if (item.kind === 'markdown' && !isMarkdownSeparatorBlock(item.text)) {
+        const compiled = compileProseBlock(prepareMarkdownForMath(item.text), md, { allowInteractiveSpans });
+        if (compiled) {
+          if (!pending) {
+            pending = { index: item.index, last: item.index, compiled: [compiled] };
+          } else {
+            pending.last = item.index;
+            pending.compiled.push(compiled);
+          }
+          continue;
+        }
+      }
+      flushPending();
+      merged.push(item);
+    }
+    flushPending();
+    return merged;
+  }, [blocks, isStreaming]);
 
   return (
     <View>
@@ -686,13 +910,28 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
         // block N, and a gallery keeps the index of its first block.
         const index = item.index;
         const previous = itemIndex === 0 ? null : items[itemIndex - 1];
-        const previousLast = previous ? (previous.kind === 'gallery' ? previous.last : previous.index) : null;
+        const previousLast = previous
+          ? previous.kind === 'gallery' || previous.kind === 'prose'
+            ? previous.last
+            : previous.index
+          : null;
         const marginTop = collapsedGap(previousLast === null ? null : kinds[previousLast].last, kinds[index].first);
         if (item.kind === 'gallery') {
           return (
             <View key={index} style={marginTop ? { marginTop } : undefined}>
               <MarkdownImageGallery images={item.images} isDark={isDark} />
             </View>
+          );
+        }
+        if (item.kind === 'prose') {
+          return (
+            <UnifiedProseBlock
+              key={`prose-${index}`}
+              runs={item.runs}
+              isDark={isDark}
+              marginTop={marginTop}
+              allowFallbackTextInput={!item.hasInteractiveSpan}
+            />
           );
         }
         return (

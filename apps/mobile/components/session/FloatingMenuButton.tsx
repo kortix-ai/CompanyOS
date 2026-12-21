@@ -33,7 +33,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
-import { LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
+import { useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { MenuButton } from '@/components/kortix/menu-button';
 import { Text, TextClassContext } from '@/components/ui/text';
 import { withAlpha } from '@/lib/utils/theme';
@@ -137,22 +137,7 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
       <TextClassContext.Provider value={TITLE_TEXT_CLASS}>{title}</TextClassContext.Provider>
     ) : null;
 
-  const titleNode =
-    formattedTitle && glassy && fade ? (
-      <LiquidGlass
-        radius={HEADER_BUTTON_PT / 2}
-        interactive={false}
-        style={{
-          height: HEADER_BUTTON_PT,
-          paddingHorizontal: 16,
-          justifyContent: 'center',
-          alignItems: 'center',
-        }}>
-        {formattedTitle}
-      </LiquidGlass>
-    ) : (
-      formattedTitle
-    );
+  const titleNode = formattedTitle;
 
   return (
     <>

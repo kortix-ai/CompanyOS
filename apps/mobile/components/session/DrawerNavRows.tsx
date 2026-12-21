@@ -27,7 +27,8 @@ const NAV_LABEL_STYLE = { fontSize: 16, lineHeight: 22, letterSpacing: -0.15 } a
 const NAV_ROW_HIT_SLOP = { top: 1, bottom: 1 } as const;
 const ROW_RADIUS_STYLE = { borderRadius: 14, borderCurve: 'continuous' as const } as const;
 const SWITCHER_TITLE_STYLE = { fontSize: 22, lineHeight: 28, letterSpacing: -0.45 } as const;
-const SWITCHER_AVATAR_STYLE = { borderRadius: 12, borderCurve: 'continuous' as const } as const;
+const SWITCHER_ROW_RADIUS_STYLE = { borderRadius: 9999 } as const;
+const SWITCHER_AVATAR_STYLE = { borderRadius: 9999 } as const;
 
 export function NavPill({
   icon,
@@ -106,8 +107,8 @@ export function SwitcherRow({
         hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel={label}
-        style={ROW_RADIUS_STYLE}
-        className="flex-row items-center gap-3 px-3 pt-2.5 pb-2 active:bg-sidebar-accent">
+        style={SWITCHER_ROW_RADIUS_STYLE}
+        className="flex-row items-center gap-3 rounded-full px-3 py-2 active:bg-sidebar-accent">
         <View pointerEvents="none">
           <Avatar
             chalk

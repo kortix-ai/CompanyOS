@@ -12,10 +12,7 @@
  *   ProjectScreen opens `ProjectSwitcherSheet` over the drawer.
  * - Primary nav rows, the first rows of the scrolling list: Files, Library
  *   (when Drive artifacts or Apps are available), Review (with a trailing
- *   count pill while items wait), and a collapsible Explore row directly
- *   underneath. Tapping Explore hides the Explore row itself and reveals
- *   workspace Agents (`DrawerBotsSection` inline) and secondary workspace
- *   pages (Goals, Triggers) in place.
+ *   count pill while items wait), Goals, and Triggers when permitted.
  * - "Pinned" first (KRTX-2418): the sessions the viewer pinned, any starter
  *   and any depth, open by default.
  *   A pinned session is not repeated below, also while Pinned is collapsed.
@@ -87,17 +84,14 @@ import {
   MagnifyingGlassIcon,
   PlusIcon,
   GitPullRequestIcon,
-  SquaresFourIcon,
 } from '@/lib/icons';
 import { useDrawerProgress } from 'react-native-drawer-layout';
 import Animated, {
   Extrapolation,
-  FadeIn,
   interpolate,
   useAnimatedReaction,
   useAnimatedScrollHandler,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -121,7 +115,6 @@ import { haptics } from '@/lib/haptics';
 import { useRefetchOnOpen } from '@/components/session/use-refetch-on-open';
 import { useCans, useFeatureFlag, useProjectApps } from '@kortix/sdk/react';
 import type { Bot } from '@kortix/sdk';
-import { DrawerBotsSection } from '@/components/bots/DrawerBotsSection';
 import { useProject, useProjectSessionsPaged } from '@/lib/projects/hooks';
 import { drawerRunningPollInterval } from '@/lib/projects/poll-policy';
 import { NAV_ACTIONS, REVIEW_ACCESS, SCHEDULES_ACCESS, appsRowVisible, artifactsRowVisible, navAccessAllowed } from '@/lib/session/nav-access';
@@ -144,7 +137,7 @@ import {
   type DrawerItem,
   type DrawerSectionId,
 } from '@/lib/session/session-tree';
-import { exploreKey, parentKey, sectionKey, useSessionTreeStore } from '@/stores/session-tree-store';
+import { parentKey, sectionKey, useSessionTreeStore } from '@/stores/session-tree-store';
 import { useAuthContext } from '@/contexts';
 import type { SessionNeedsYou } from '@/lib/session/needs-you';
 import { useAccentTint } from '@/lib/ui/accent-tint';
@@ -202,9 +195,6 @@ const BOTTOM_BAR_GROUP_STYLE = {
 } as const;
 const SECTION_HEADER_TEXT_STYLE = { fontSize: 13, lineHeight: 18, letterSpacing: -0.05 } as const;
 const NEW_SESSION_LABEL_STYLE = { fontSize: 16, lineHeight: 22 } as const;
-/** Safe reduced-motion and FadeIn guards so minimal Bun Reanimated stubs never throw. */
-const useSafeReducedMotion = typeof useReducedMotion === 'function' ? useReducedMotion : () => false;
-const EXPLORE_FADE_IN = typeof FadeIn?.duration === 'function' ? FadeIn.duration(180) : undefined;
 
 /**
  * The empty session list's art. The petal loop runs only while the drawer is
@@ -431,10 +421,10 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   activeParentSessionId = null,
   reviewNeedsYouCount = 0,
   needsYouBySession = EMPTY_NEEDS_YOU,
-  activeBotId = null,
+  activeBotId: _activeBotId = null,
   activeNavKey = null,
-  onOpenBot,
-  onOpenSessionById,
+  onOpenBot: _onOpenBot,
+  onOpenSessionById: _onOpenSessionById,
   onNewSession,
   onOpenProjectSession,
   onOpenSubsession,
@@ -450,7 +440,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const isDark = colorScheme === 'dark';
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
-  const reducedMotion = useSafeReducedMotion();
 
   // The drawer stays mounted while a root screen (Billing, a settings page)
   // covers the project.
@@ -466,13 +455,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // Artifacts: the platform stores a Drive, and the caller may read artifacts.
   const artifactsFlag = useFeatureFlag(projectId, 'artifacts');
   const goalsFlag = useFeatureFlag(projectId, 'goals');
-  const botsV2Flag = useFeatureFlag(projectId, 'kortix_v2_ux');
-  const botsLegacyFlag = useFeatureFlag(projectId, 'kortix_bot');
   const showArtifacts = artifactsRowVisible(navCans, artifactsFlag.enabled);
   const showGoals = goalsFlag.enabled;
-  const showExploreBots = Boolean(onOpenBot && onOpenSessionById) && (botsV2Flag.enabled || botsLegacyFlag.enabled);
   const showTriggers = Boolean(onOpenSubPage) && navAccessAllowed(navCans, SCHEDULES_ACCESS);
-  const hasExploreContent = showExploreBots || showGoals || showTriggers;
   // One Library row (web's /apps): the project's artifacts and its Apps.
   const showLibrary = showArtifacts || showApps;
 
@@ -491,12 +476,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const sectionOpen = (id: DrawerSectionId) =>
     choices[sectionKey(projectId, id)] ?? (id === 'sessions' || id === 'pinned');
   const sharedOpen = sectionOpen('shared');
-  const exploreStorageKey = exploreKey(projectId);
-  const exploreOpen = (choices[exploreStorageKey] ?? false) || Boolean(activeBotId) || activeNavKey === 'goals';
-  const openExplore = useCallback(() => {
-    haptics.selection();
-    setChoice(exploreStorageKey, true);
-  }, [setChoice, exploreStorageKey]);
   const automatedOpen = sectionOpen('automated');
   // The queries' view of `open`: on one frame after the open starts the
   // slide, off at once on close (`useOpenAfterFrame`).
@@ -877,15 +856,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     [navigateOnce, onOpenProjectSession]
   );
 
-  const handleOpenBot = useCallback(
-    (bot: Bot) => navigateOnce(() => onOpenBot?.(bot), false),
-    [navigateOnce, onOpenBot]
-  );
-  const handleOpenSessionById = useCallback(
-    (sessionId: string) => navigateOnce(() => onOpenSessionById?.(sessionId), false),
-    [navigateOnce, onOpenSessionById]
-  );
-
   const handleOpenSubsession = useCallback(
     (parent: ProjectSession, childId: string) => navigateOnce(() => onOpenSubsession(parent, childId), false),
     [navigateOnce, onOpenSubsession]
@@ -1087,50 +1057,22 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               trailing={<CountBadge count={reviewNeedsYouCount} tone="waiting" />}
             />
           ) : null}
+          {showGoals ? (
+            <NavPill
+              icon={CheckCircleIcon}
+              label={t('sidebar.goals', 'Goals')}
+              onPress={goToGoals}
+              active={activeNavKey === 'goals'}
+            />
+          ) : null}
+          {showTriggers ? (
+            <NavPill
+              icon={LightningIcon}
+              label={t('sidebar.triggers', 'Triggers')}
+              onPress={goToTriggers}
+            />
+          ) : null}
         </View>
-        {hasExploreContent ? (
-          exploreOpen ? (
-            <Animated.View entering={reducedMotion ? undefined : EXPLORE_FADE_IN}>
-              {showExploreBots ? (
-                <DrawerBotsSection
-                  projectId={projectId}
-                  activeBotId={activeBotId}
-                  activeSessionId={activeProjectSessionId}
-                  inline
-                  onOpenBot={handleOpenBot}
-                  onOpenSession={handleOpenSessionById}
-                />
-              ) : null}
-              {showGoals || showTriggers ? (
-                <View className={ROW_COLUMN}>
-                  {showGoals ? (
-                    <NavPill
-                      icon={CheckCircleIcon}
-                      label={t('sidebar.goals', 'Goals')}
-                      onPress={goToGoals}
-                      active={activeNavKey === 'goals'}
-                    />
-                  ) : null}
-                  {showTriggers ? (
-                    <NavPill
-                      icon={LightningIcon}
-                      label={t('sidebar.triggers', 'Triggers')}
-                      onPress={goToTriggers}
-                    />
-                  ) : null}
-                </View>
-              ) : null}
-            </Animated.View>
-          ) : (
-            <View className={ROW_COLUMN}>
-              <NavPill
-                icon={SquaresFourIcon}
-                label={t('sidebar.explore', 'Explore')}
-                onPress={openExplore}
-              />
-            </View>
-          )
-        ) : null}
         {sessionsListState === 'rows' ? null : stateBlock}
       </View>
     ),
@@ -1145,20 +1087,10 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       showGoals,
       showTriggers,
       showLibrary,
-      showExploreBots,
-      hasExploreContent,
-      exploreOpen,
-      openExplore,
-      reducedMotion,
       reviewNeedsYouCount,
-      activeBotId,
       activeNavKey,
-      handleOpenBot,
-      handleOpenSessionById,
       sessionsListState,
       stateBlock,
-      activeProjectSessionId,
-      projectId,
     ]
   );
 

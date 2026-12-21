@@ -42,7 +42,7 @@ const MarkdownActionsContext = createContext<MarkdownActions>({});
 /** Lets a screen make file paths in rendered markdown tappable. */
 export const MarkdownActionsProvider = MarkdownActionsContext.Provider;
 
-function useMarkdownActions(): MarkdownActions {
+export function useMarkdownActions(): MarkdownActions {
   return useContext(MarkdownActionsContext);
 }
 
@@ -140,18 +140,19 @@ export function InlineCode({
   // paragraph selects and copies inline code cleanly with zero `\uFFFC`
   // object-replacement characters and zero native attachment layout overhead.
   if (IOS_TEXT_VIEW) {
+    const tintBg = !/\s/.test(code) && code.length <= 24;
     const codeSpan = (
       <MarkdownText
         onPress={onPress}
         accessibilityRole={onPress ? (kind === 'url' ? 'link' : 'button') : undefined}
         style={{
           fontFamily: MONO_FONT,
-          fontSize: INLINE_CODE.fontSize,
+          fontSize: INLINE_CODE.fontSize + 1,
           lineHeight,
           fontWeight: '500',
           letterSpacing: INLINE_CODE.letterSpacing,
-          color: palette.text,
-          backgroundColor: palette.inlineCodeBg,
+          color: palette.strong,
+          backgroundColor: tintBg ? palette.inlineCodeTint : undefined,
         }}
       >
         {code}

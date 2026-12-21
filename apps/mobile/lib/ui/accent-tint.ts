@@ -87,8 +87,10 @@ export function resolveAccentTint(id: AccentTintId, isDark: boolean): ResolvedAc
 // The ink is pushed toward black (light) or white (dark) until it clears
 // 4.5:1 on the wash, so every tint stays readable.
 
-const BUBBLE_WASH_LIGHT = 0.16;
-const BUBBLE_WASH_DARK = 0.36;
+// ChatGPT iOS strength (Jay, 2026-12-21): a faint wash, about 7% of the
+// accent on the light page (ChatGPT's measures ~6%).
+const BUBBLE_WASH_LIGHT = 0.07;
+const BUBBLE_WASH_DARK = 0.24;
 const BUBBLE_MIN_CONTRAST = 4.6;
 /** Dark mode ink starts this far toward white: a bright tint of the accent, not the raw swatch. */
 const BUBBLE_DARK_LIFT = 0.5;

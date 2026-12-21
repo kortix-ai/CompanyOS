@@ -171,15 +171,19 @@ function transparentFadeOf(color: string): string {
 const BUBBLE_TEXT_STYLE = { fontFamily: 'Roobert-Regular', ...mobileType.conversation } as const;
 /** The full-message sheet opens full screen. Gorhom needs a stable array. */
 const FULL_SCREEN = ['100%'];
-/** 12pt on every side (Jay, 2026-10-20), not web's `px-3.5 py-2.5`. */
-const BUBBLE_PADDING_X = 12;
-const BUBBLE_PADDING_Y = 12;
 /**
- * 20pt, rounder than web's `rounded-lg` (Jay, 2026-10-20): a one-line bubble
- * (26pt line + 2 × 12pt padding = 50pt) reads as a pill, as in Messages
- * and the Claude app. The edit card shares it.
+ * ChatGPT iOS proportions (Jay, 2026-12-21): 16pt sides and 11pt above and
+ * below, so a one-character message is a 44 × 48pt near-circle, not a tall
+ * narrow pill.
  */
-const BUBBLE_RADIUS = 20;
+const BUBBLE_PADDING_X = 16;
+const BUBBLE_PADDING_Y = 11;
+/**
+ * 28pt with the continuous curve, measured on ChatGPT iOS (Jay, 2026-12-21).
+ * Over half a one-line bubble (48pt), so one line is a full pill; longer
+ * messages keep ChatGPT's large soft corners. The edit card shares it.
+ */
+const BUBBLE_RADIUS = 28;
 /** Web's 4px top-right corner under the sender's avatar (`--radius` 10 minus 6). */
 const BUBBLE_TAIL_RADIUS = 4;
 /** `max-h-[200px]`. */
@@ -939,7 +943,7 @@ export function MessageBody({
 /**
  * Monochrome by default (light sidebar / dark card surface, foreground ink), or
  * tinted with the user's selected accent (`useAccentTint`) when `isCustom` is
- * active. 12pt padding, 20pt corners, hugging its text. A message over 300
+ * active. 16 × 11pt padding, 28pt corners, hugging its text. A message over 300
  * characters that is taller than 200px clamps under a 36.8px fade in the
  * bubble colour, with a "Show more" label (a label, not a control) at the
  * bottom left. A tap on a clamped bubble opens the whole message in a sheet
@@ -1009,6 +1013,7 @@ export function UserMessageBubble({
           maxWidth: '100%',
           backgroundColor: surface,
           borderRadius: BUBBLE_RADIUS,
+          borderCurve: 'continuous',
           ...(tail ? { borderTopRightRadius: BUBBLE_TAIL_RADIUS } : null),
           paddingHorizontal: BUBBLE_PADDING_X,
           paddingVertical: BUBBLE_PADDING_Y,

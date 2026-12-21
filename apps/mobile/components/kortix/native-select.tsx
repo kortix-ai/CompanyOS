@@ -29,6 +29,15 @@ import { useColorScheme } from 'nativewind';
 
 import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
 import { useControlFill } from '@/components/kortix/surface-context';
+import { circleSwatchPng } from '@/lib/ui/swatch-png';
+
+/**
+ * A menu swatch bitmap: the menu fits it to its icon slot, and the dot spans
+ * 62% of it, the size of a `circle.fill` symbol.
+ */
+const MENU_SWATCH_PX = 66;
+const MENU_SWATCH_FILL = 0.62;
+const swatchUrl = (color: string) => circleSwatchPng(color, MENU_SWATCH_PX, MENU_SWATCH_FILL);
 
 type SwiftUIModule = typeof import('@expo/ui/swift-ui');
 type SwiftUIModifiers = typeof import('@expo/ui/swift-ui/modifiers');
@@ -279,11 +288,17 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
               key={option.value}
               title={option.label}
               icon={
-                <Image
-                  systemName={option.systemImage ?? 'circle.fill'}
-                  color={option.tint}
-                  modifiers={[m.foregroundStyle(option.tint)]}
-                />
+                // A SwiftUI menu draws every SF Symbol in one colour, so a
+                // tinted dot is a bitmap that keeps its own colour.
+                swatchUrl(option.tint) ? (
+                  <Image uiImage={swatchUrl(option.tint)!} />
+                ) : (
+                  <Image
+                    systemName={option.systemImage ?? 'circle.fill'}
+                    color={option.tint}
+                    modifiers={[m.foregroundStyle(option.tint)]}
+                  />
+                )
               }
               modifiers={[m.tag(option.value)]}
             />

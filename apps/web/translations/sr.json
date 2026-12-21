@@ -1462,6 +1462,10 @@
         "review_automation": {
           "description": "Особе добијају обавештење о предложеним променама које чекају преглед: другог радног дана особа која је покренула сесију, петог и особе које могу да спајају. Отприлике недељу дана после последње активности и дан после последњег подсетника, промена која још чека се одбацује; њен рад остаје, а Поново отвори је враћа и почиње чекање изнова. Ништа се никада не спаја због старости.",
           "name": "Подсетници за преглед"
+        },
+        "review_outcome": {
+          "name": "Исходи прегледа",
+          "description": "Агенти шаљу завршен рад у Преглед као резултате: свака нова верзија, њен преглед и њена активност остају у једном прегледу, а особа га одобрава, тражи измене или га предаје другој особи. Сваки агент добија подешавања прегледа (преглед од стране особе, агента или аутоматски), питања могу да прикажу слику сваке опције, а са укљученом бочном траком листа Прегледа прелази у бочну траку."
         }
       },
       "channelsSwitch": {
@@ -22405,6 +22409,78 @@
       "linkCopied": "Link je kopiran",
       "copyFailed": "Kopiranje nije uspelo"
     },
+    "reviewWork": {
+      "closeActivity": "Затвори активност",
+      "reassign": "Поново додели",
+      "reassignFailed": "Није могуће поново доделити овај преглед. Покушај поново.",
+      "noReviewers": "Ниједан други члан не може да прегледа овај рад.",
+      "checkingReviewers": "Провера приступа…",
+      "waitingForChanges": "Чека се ревидирана верзија од агента.",
+      "waitingForReviewer": "Чека се додељени прегледач.",
+      "autoMergedBy": "Аутоматски спојио {agent}",
+      "approvedBy": "Одобрио {agent}",
+      "rejectedBy": "Одбио {agent}",
+      "version": "Верзија {number}",
+      "latest": "Отвори најновију верзију (v{number})",
+      "draft": "Врати се на нацрт",
+      "you": "Ти",
+      "reviewer": "Прегледач",
+      "unavailable": "Ова верзија није могла да се учита.",
+      "retry": "Покушај поново",
+      "expand": "Цео екран",
+      "pin": "Означи тачку на слици или опиши локацију.",
+      "compare": "Упореди",
+      "hideComparison": "Сакриј поређење",
+      "newFile": "Ова датотека је додата у следећој верзији.",
+      "approve": "Одобри v{number}",
+      "history": "Активност",
+      "allFiles": "Отвори сваку датотеку пре него што одобриш ову верзију.",
+      "more": "Још радњи",
+      "takeover": "Преузми преглед",
+      "failed": "Није могуће потврдити твој одговор. Провери активност пре поновног покушаја.",
+      "saving": "Чување…",
+      "location": "Локација",
+      "cancel": "Откажи",
+      "mode": {
+        "ask": "Питај агента",
+        "changes": "Затражи измене",
+        "reject": "Одбиј ову верзију",
+        "comment": "Додај коментар"
+      },
+      "send": {
+        "ask": "Пошаљи питање",
+        "changes": "Затражи измене",
+        "reject": "Одбиј верзију",
+        "comment": "Објави коментар"
+      },
+      "event": {
+        "reassign": "је поново доделио",
+        "submitted": "је поднео",
+        "ask": "је питао о",
+        "comment": "је коментарисао",
+        "changes": "је затражио измене за",
+        "approve": "је одобрио",
+        "reject": "је одбио",
+        "takeover": "је преузео преглед за",
+        "escalate": "је затражио људски преглед за"
+      },
+      "delivery": {
+        "pending": "Чека се агент.",
+        "sent": "Послато агенту.",
+        "failed": "Сачувано, али агент то није примио."
+      },
+      "receipt": {
+        "reassign": "Преглед је поново додељен.",
+        "submitted": "Нова верзија је поднета.",
+        "ask": "Питање је сачувано. Преглед остаје отворен.",
+        "changes": "Измене су затражене.",
+        "approve": "Верзија је одобрена.",
+        "reject": "Верзија је одбијена.",
+        "comment": "Коментар је сачуван.",
+        "takeover": "Ти прегледаш ову верзију.",
+        "escalate": "Особа мора да прегледа ову верзију."
+      }
+    },
     "reviewPage": {
       "review": "Прегледај",
       "breadcrumb": "Путања навигације",
@@ -22478,12 +22554,24 @@
       },
       "filter": {
         "title": "Filtriraj",
+        "search": "Pretraži preglede",
+        "type": "Tip",
+        "sort": "Sortiraj po",
+        "default": "Preporučeno",
+        "newest": "Najnovije prvo",
+        "oldest": "Najstarije prvo",
+        "highest": "Najveći rizik prvo",
+        "lowest": "Najmanji rizik prvo",
+        "dates": "Prilagođeni period",
+        "from": "Od",
+        "to": "Do",
         "active": "{count, plural, one {# filter uključen} few {# filtera uključena} other {# filtera uključeno}}",
         "clear": "Obriši filtere",
         "emptyTitle": "Nema rezultata",
         "emptyDescription": "Nijedna stavka u ovom prikazu ne odgovara ovim filterima.",
         "risk": {
           "title": "Rizik",
+          "none": "Bez rizika",
           "high": "Visok rizik",
           "medium": "Srednji rizik",
           "low": "Nizak rizik"
@@ -29596,7 +29684,6 @@
         "account": "Налог",
         "preferences": "Поставке",
         "connect": "Повежи",
-        "keys": "Кључеви и тајне",
         "security": "Безбедност"
       },
       "tabs": {
@@ -29604,8 +29691,7 @@
         "folders": "Фасцикле",
         "rules": "Правила",
         "files": "Датотеке",
-        "workspace": "Радни простор",
-        "templates": "Шаблони"
+        "workspace": "Радни простор"
       }
     },
     "cli": {
@@ -30596,6 +30682,33 @@
     "trigger": "Окидач"
   },
   "botPage": {
+    "reviewSettings": {
+      "title": "Преглед",
+      "edit": "Подешавања прегледа",
+      "suggest": "Нека прегледач проверава будући рад",
+      "explain": "Други агент може да затражи исправке. Аутоматски се спајају само измене које дозвољавају твоја подешавања аутоматског спајања.",
+      "dismiss": "Не сада",
+      "setup": "Подеси прегледача",
+      "future": "Примењује се на будући рад агента {name}.",
+      "workflow": "Ток рада",
+      "default": "Подразумевано за агента",
+      "mode": "Режим прегледа",
+      "inherit": "Користи подразумевано за агента ({name})",
+      "human": "Људски преглед",
+      "agent": "Преглед агентом",
+      "automatic": "Аутоматски",
+      "reviewer": "Прегледач",
+      "builtin": "Kortix прегледач",
+      "unavailable": "Прегледач није доступан",
+      "instructions": "Шта прегледач треба да провери?",
+      "humanHint": "Особа одлучује које верзије се прихватају. Чување опције Људски преглед такође паузира аутоматско спајање за овог агента.",
+      "defaultMode": "Људски преглед за рад. Важе постојећа подешавања аутоматског спајања.",
+      "automaticHint": "Важе постојеће дозволе и правила аутоматског спајања. Рад коме је потребна особа остаје у Прегледу.",
+      "failed": "Није могуће сачувати подешавања прегледа. Провери прегледача и покушај поново.",
+      "cancel": "Откажи",
+      "saving": "Чување…",
+      "save": "Сачувај измене"
+    },
     "title": "Агенти",
     "description": "Агент ради у позадини и доноси вам резултат.",
     "newBot": "Нови агент",
@@ -30732,7 +30845,8 @@
       "review": "Review",
       "skills": "Вештине",
       "triggers": "Окидачи",
-      "connectors": "Конектори"
+      "connectors": "Конектори",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "Детаљи за {name}",
@@ -30987,15 +31101,7 @@
       "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}"
     },
     "sections": {
-      "label": "Odeljci za {name}",
-      "automations": "Automatizacije",
-      "knowledge": "Znanje",
-      "connections": "Veze",
-      "backToChat": "Nazad na čet",
-      "loadError": "Ovaj agent nije mogao da se učita",
-      "retry": "Pokušaj ponovo",
-      "emptyTitle": "Ovde nema šta da se podesi",
-      "emptyBody": "Ne možeš da menjaš ovaj deo agenta."
+      "label": "Odeljci za {name}"
     },
     "myKortix": {
       "subtitle": "Tvoj lični agent",

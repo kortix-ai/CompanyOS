@@ -39,6 +39,17 @@ mock.module('../../primitives/toast', () => ({
   },
 }));
 
+const { useProjectContext } = await import('../../files/project/context');
+mock.module('../../files/project/hooks/use-binary-blob', () => ({
+  binaryBlobKeys: {},
+  useBinaryBlob: (path: string) => {
+    const project = useProjectContext();
+    return path === 'missing.png'
+      ? { error: '404' }
+      : { blobUrl: `blob:${project?.projectId}/${project?.ref}/${path}` };
+  },
+}));
+
 const { AskDeck } = await import('./ask-deck');
 
 const accessAsk = {
@@ -124,6 +135,50 @@ describe('AskDeck access asks', () => {
 });
 
 describe('AskDeck question asks', () => {
+  test('visual alternatives keep their revisions and keyboard answers even if a preview fails', async () => {
+    await import('../../workspace/review/work-preview');
+    const first = 'a'.repeat(40);
+    const second = 'b'.repeat(40);
+    asks = [{
+      ...questionAsk,
+      question: { questions: [{
+        header: 'Layout',
+        question: 'Which layout?',
+        options: [
+          { label: 'Columns', preview: { path: 'layout.png', ref: first } },
+          { label: 'Rows', preview: { path: 'layout.png', ref: second } },
+          { label: 'Grid', preview: { path: 'missing.png', ref: second } },
+        ],
+      }] },
+    }];
+    const renderer = await mountDeck();
+    try {
+      expect(renderer.root.findAllByType('img').map((node) => node.props.src)).toEqual([
+        `blob:project-1/${first}/layout.png`,
+        `blob:project-1/${second}/layout.png`,
+      ]);
+      expect(text(renderer.root)).toContain('This version couldn’t load.');
+      expect(sent).toEqual([]);
+      const card = renderer.root.find((node) => node.type === 'div' && !!node.props.onKeyDown && 'aria-busy' in node.props);
+      await act(async () => card.props.onKeyDown({ target: { tagName: 'BUTTON' }, key: '2', preventDefault() {} }));
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+    expect(sent).toEqual([{ askId: questionAsk.id, answer: { answers: [['Rows']] } }]);
+  });
+
+  test('a plain date question has no preview and accepts a typed answer', async () => {
+    asks = [{ ...questionAsk, question: { questions: [{ header: 'Date', question: 'Which date?', options: [] }] } }];
+    const renderer = await mountDeck();
+    expect(renderer.root.findAllByType('img')).toHaveLength(0);
+    const input = renderer.root.findByType('input');
+    await act(async () => input.props.onChange({ target: { value: '2027-01-01' } }));
+    const submit = renderer.root.findAllByType('button').find((node) => text(node) === 'Submit answer');
+    await act(async () => submit?.props.onClick());
+    await act(async () => renderer.unmount());
+    expect(sent).toEqual([{ askId: questionAsk.id, answer: { answers: [['2027-01-01']] } }]);
+  });
+
   test('draw the session question card: its own answer row and Submit, no second answer box or Yes/No keys', async () => {
     asks = [questionAsk];
     const renderer = await mountDeck();
@@ -367,6 +422,32 @@ test('the inbox highlight follows the default card and Skip', async () => {
     await act(async () => skip.props.onClick());
     expect(current.id).toBe('access:a2');
     expect(text(renderer.root)).toContain('Report check');
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+});
+
+test('a filtered-out Review link cannot substitute another question', async () => {
+  asks = [accessAsk, {
+    ...accessAsk,
+    id: 'access:a2',
+    access: { colleague: 'Report check', connectors: [], secrets: [] },
+  }];
+  const renderer = await mountDeck({ selectedAskId: accessAsk.id, visibleAskIds: ['access:a2'] });
+  try {
+    expect(text(renderer.root)).toContain('This request is no longer open');
+    expect(text(renderer.root)).not.toContain('Report check');
+    expect(text(renderer.root)).not.toContain('Invoice check');
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+});
+
+test('an empty Review search leaves no actionable question', async () => {
+  asks = [accessAsk];
+  const renderer = await mountDeck({ visibleAskIds: [], empty: null });
+  try {
+    expect(renderer.toJSON()).toBeNull();
   } finally {
     await act(async () => renderer.unmount());
   }

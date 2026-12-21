@@ -957,6 +957,10 @@ const catalog = {
         "review_automation": {
           "name": "Review reminders",
           "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
+        },
+        "review_outcome": {
+          "name": "Review outcomes",
+          "description": "Agents send their finished work to Review as outputs: each new version, its preview and its activity stay in one review, and a person approves it, asks for changes or hands it to another reviewer. Each agent gets review settings (Human review, Agent review or Automatic), questions can show a picture of each option, and with the sidebar rail on, the Review list moves into the sidebar."
         }
       },
       "channelsSwitch": {
@@ -7114,6 +7118,78 @@ const catalog = {
       "linkCopied": "Copied link",
       "copyFailed": "Could not copy"
     },
+    "reviewWork": {
+      "closeActivity": "Close activity",
+      "reassign": "Reassign",
+      "reassignFailed": "Could not reassign this review. Try again.",
+      "noReviewers": "No other members can review this work.",
+      "checkingReviewers": "Checking access…",
+      "waitingForChanges": "Waiting for a revised version from the agent.",
+      "waitingForReviewer": "Waiting for the assigned reviewer.",
+      "autoMergedBy": "Auto-merged by {agent}",
+      "approvedBy": "Approved by {agent}",
+      "rejectedBy": "Rejected by {agent}",
+      "version": "Version {number}",
+      "latest": "Open latest version (v{number})",
+      "draft": "Return to draft",
+      "you": "You",
+      "reviewer": "Reviewer",
+      "unavailable": "This version couldn’t load.",
+      "retry": "Retry",
+      "expand": "Full screen",
+      "pin": "Mark a point on the image or describe the location.",
+      "compare": "Compare",
+      "hideComparison": "Hide comparison",
+      "newFile": "This file was added in the next version.",
+      "approve": "Approve v{number}",
+      "history": "Activity",
+      "allFiles": "Open each file before approving this version.",
+      "more": "More actions",
+      "takeover": "Take over review",
+      "failed": "Couldn’t confirm your response. Check the activity before retrying.",
+      "saving": "Saving…",
+      "location": "Location",
+      "cancel": "Cancel",
+      "mode": {
+        "ask": "Ask agent",
+        "changes": "Request changes",
+        "reject": "Reject this version",
+        "comment": "Add comment"
+      },
+      "send": {
+        "ask": "Send question",
+        "changes": "Request changes",
+        "reject": "Reject version",
+        "comment": "Post comment"
+      },
+      "event": {
+        "reassign": "reassigned",
+        "submitted": "submitted",
+        "ask": "asked about",
+        "comment": "commented on",
+        "changes": "requested changes to",
+        "approve": "approved",
+        "reject": "rejected",
+        "takeover": "took over the review of",
+        "escalate": "requested human review of"
+      },
+      "delivery": {
+        "pending": "Waiting for the agent.",
+        "sent": "Sent to the agent.",
+        "failed": "Saved, but the agent hasn’t received it."
+      },
+      "receipt": {
+        "reassign": "Review reassigned.",
+        "submitted": "New version submitted.",
+        "ask": "Question saved. The review stays open.",
+        "changes": "Changes requested.",
+        "approve": "Version approved.",
+        "reject": "Version rejected.",
+        "comment": "Comment saved.",
+        "takeover": "You’re reviewing this version.",
+        "escalate": "A person needs to review this version."
+      }
+    },
     "reviewPage": {
       "review": "Review",
       "breadcrumb": "Breadcrumb",
@@ -7187,12 +7263,24 @@ const catalog = {
       },
       "filter": {
         "title": "Filter",
+        "search": "Search reviews",
+        "type": "Type",
+        "sort": "Sort by",
+        "default": "Recommended",
+        "newest": "Newest first",
+        "oldest": "Oldest first",
+        "highest": "Highest risk first",
+        "lowest": "Lowest risk first",
+        "dates": "Custom date range",
+        "from": "From",
+        "to": "To",
         "active": "{count, plural, one {# filter on} other {# filters on}}",
         "clear": "Clear filters",
         "emptyTitle": "Nothing matches",
         "emptyDescription": "No item in this view matches these filters.",
         "risk": {
           "title": "Risk",
+          "none": "No risk",
           "high": "High risk",
           "medium": "Medium risk",
           "low": "Low risk"
@@ -12628,7 +12716,6 @@ const catalog = {
         "account": "Account",
         "preferences": "Preferences",
         "connect": "Connect",
-        "keys": "Keys and secrets",
         "security": "Security"
       },
       "tabs": {
@@ -12636,8 +12723,7 @@ const catalog = {
         "folders": "Folders",
         "rules": "Rules",
         "files": "Files",
-        "workspace": "Workspace",
-        "templates": "Templates"
+        "workspace": "Workspace"
       }
     },
     "models": {
@@ -13434,6 +13520,33 @@ const catalog = {
     "trigger": "Trigger"
   },
   "botPage": {
+    "reviewSettings": {
+      "title": "Review",
+      "edit": "Review settings",
+      "suggest": "Let a reviewer check future work",
+      "explain": "A second agent can request fixes. Only changes allowed by your auto-merge settings can merge automatically.",
+      "dismiss": "Not now",
+      "setup": "Set up reviewer",
+      "future": "Applies to future work by {name}.",
+      "workflow": "Workflow",
+      "default": "Agent default",
+      "mode": "Review mode",
+      "inherit": "Use agent default ({name})",
+      "human": "Human review",
+      "agent": "Agent review",
+      "automatic": "Automatic",
+      "reviewer": "Reviewer",
+      "builtin": "Kortix reviewer",
+      "unavailable": "Reviewer unavailable",
+      "instructions": "What should the reviewer check?",
+      "humanHint": "A person decides which versions to accept. Saving Human review also pauses auto-merge for this agent.",
+      "defaultMode": "Human review for work. Existing auto-merge settings apply.",
+      "automaticHint": "Existing permissions and auto-merge rules apply. Work that needs a person stays in Review.",
+      "failed": "Could not save review settings. Check the reviewer and try again.",
+      "cancel": "Cancel",
+      "saving": "Saving…",
+      "save": "Save changes"
+    },
     "title": "Agents",
     "description": "An agent works in the background and brings you the result.",
     "newBot": "New agent",
@@ -13570,7 +13683,8 @@ const catalog = {
       "review": "Review",
       "skills": "Skills",
       "triggers": "Triggers",
-      "connectors": "Connectors"
+      "connectors": "Connectors",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "{name} details",
@@ -13825,15 +13939,7 @@ const catalog = {
       "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
     },
     "sections": {
-      "label": "{name} sections",
-      "automations": "Automations",
-      "knowledge": "Knowledge",
-      "connections": "Connections",
-      "backToChat": "Back to chat",
-      "loadError": "This Agent could not load",
-      "retry": "Try again",
-      "emptyTitle": "Nothing to set here",
-      "emptyBody": "You cannot change this part of the Agent."
+      "label": "{name} sections"
     },
     "myKortix": {
       "subtitle": "Your personal agent",

@@ -77,7 +77,7 @@ export function ProjectRail({
 }: {
   projectId: string;
   /** A hover on Home, Agents, Artifacts or Customize: the panel shows that list. */
-  onPeek: (section: 'home' | 'spaces' | 'customize' | RailPanelPage) => void;
+  onPeek: (section: 'review' | 'home' | 'spaces' | 'customize' | RailPanelPage) => void;
   /** Docked open: a hover on one of those items starts the panel's list preview. */
   onPreviewEnter: () => void;
   /** Docked open: the pointer left the item; the preview ends unless it reaches the panel. */
@@ -95,7 +95,7 @@ export function ProjectRail({
   const pathname = useUiPathname();
   const collapsed = state === 'collapsed';
   /** The pointer handlers that show the panel on one list: peek when collapsed, preview when docked open. */
-  const hoverShows = (section: 'home' | 'customize' | RailPanelPage) => ({
+  const hoverShows = (section: 'review' | 'home' | 'customize' | RailPanelPage) => ({
     onPointerEnter: () => {
       onPeek(section);
       (collapsed ? peekEnter : onPreviewEnter)();
@@ -107,6 +107,7 @@ export function ProjectRail({
   const settled = access.settled;
   // Agents: the v2 Agents page (`kortix_v2_ux`); without it, the agents settings page.
   const botOn = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const outcomeOn = useFeatureFlag(projectId, 'review_outcome').enabled === true;
   const botHref = botOn ? (uiRoutes().bots?.(projectId) ?? null) : null;
   const agentsHref = botHref ?? (settled && access.tabs.includes('agent') ? adminPath(projectId, 'agents') : null);
   const onAgents = botHref ? under(pathname, botHref) : under(pathname, agentsHref);
@@ -151,7 +152,7 @@ export function ProjectRail({
           <CardsThreeIcon />
         </RailButton>
       ) : null}
-      {reviewLink ? <RailReviewButton projectId={projectId} href={reviewLink} current={onReview} /> : null}
+      {reviewLink ? <RailReviewButton projectId={projectId} href={reviewLink} current={onReview} {...(onReview && outcomeOn ? hoverShows('review') : {})} /> : null}
       {/* The pages pinned from More, in pin order. Review has its own button. */}
       {railPins.pins
         .filter((id) => id !== 'review')
@@ -358,7 +359,13 @@ function RailMoreMenu({
  * The rail's Review button: a 6px orange corner dot while something waits on
  * the viewer (`useReviewNeedsYouCount`); the count is in its name.
  */
-function RailReviewButton({ projectId, href, current }: { projectId: string; href: string; current: boolean }) {
+function RailReviewButton({ projectId, href, current, ...hover }: {
+  projectId: string;
+  href: string;
+  current: boolean;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
+}) {
   const t = useTranslations('sidebar');
   const count = useReviewNeedsYouCount(projectId);
   return (
@@ -373,6 +380,7 @@ function RailReviewButton({ projectId, href, current }: { projectId: string; hre
           t('review')
         )
       }
+      {...hover}
       ariaLabel={t('review')}
       href={href}
       current={current}
@@ -421,38 +429,43 @@ export function RailButton({
     current && 'bg-sidebar-accent text-foreground',
     extraClassName,
   );
+  // An item whose hover shows the panel needs no name hint: the panel's title names it,
+  // and the hint would sit on top of the list it opened.
+  const hint = !onPointerEnter;
+  const control = href ? (
+    <Button asChild variant="ghost" size="icon" className={className}>
+      <Link
+        href={href}
+        prefetch
+        aria-label={name}
+        aria-current={current ? 'page' : undefined}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+      >
+        {children}
+      </Link>
+    </Button>
+  ) : (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={name}
+      aria-current={current ? 'page' : undefined}
+      onClick={onClick}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      className={className}
+    >
+      {children}
+    </Button>
+  );
+  if (!hint) return control;
   return (
     // Always to the right, centred on the item, at the same distance from the rail as the larger
     // agent tiles (`size-9`, offset 10): never flipped over the item above or below.
     <Hint side="right" align="center" alignOffset={0} sideOffset={RAIL_HINT_OFFSET + 2} avoidCollisions={false} label={label}>
-      {href ? (
-        <Button asChild variant="ghost" size="icon" className={className}>
-          <Link
-            href={href}
-            prefetch
-            aria-label={name}
-            aria-current={current ? 'page' : undefined}
-            onPointerEnter={onPointerEnter}
-            onPointerLeave={onPointerLeave}
-          >
-            {children}
-          </Link>
-        </Button>
-      ) : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={name}
-          aria-current={current ? 'page' : undefined}
-          onClick={onClick}
-          onPointerEnter={onPointerEnter}
-          onPointerLeave={onPointerLeave}
-          className={className}
-        >
-          {children}
-        </Button>
-      )}
+      {control}
     </Hint>
   );
 }

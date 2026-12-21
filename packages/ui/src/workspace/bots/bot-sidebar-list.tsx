@@ -36,7 +36,6 @@ import type { AgentEditorRow } from '../../customize/agents/agent-tabs';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { createSessionOpenIntent } from '../sidebar/session-open-intent';
 import { AgentSectionRows } from './agent-section-nav';
-import { agentSectionFromPath } from './agent-sections';
 import { botMatches } from './bot-nav-model';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { isMyKortixBot } from '../../lib/bot-identity';
@@ -62,7 +61,7 @@ const BOT_LIST_SKELETON_ROWS = [
 /** Above this many Bots the list gets a search field (the rail panel lists' threshold). */
 const SEARCH_THRESHOLD = 10;
 
-/** The Bot a `/bot/<botId>` route opens, or null on any other route. */
+/** The Bot an `/agent/<botId>` route opens, or null on any other route. */
 export function botIdFromPath(projectId: string, pathname: string | null | undefined): string | null {
   const base = uiRoutes().bots?.(projectId);
   if (!base || !pathname?.startsWith(`${base}/`)) return null;
@@ -128,7 +127,6 @@ export function BotSidebarList({
   const bots = useBots(flag.enabled ? projectId : null, { archived: true });
   const pathname = useUiPathname();
   const openBotId = botIdFromPath(projectId, pathname);
-  const openSection = agentSectionFromPath(projectId, pathname);
   const [query, setQuery] = useState('');
   const pins = useBotPins(projectId);
 
@@ -180,7 +178,7 @@ export function BotSidebarList({
     body = shown.map((bot) =>
       bot.bot_id === openBotId ? (
         <Fragment key={bot.bot_id}>
-          <BotSidebarRow projectId={projectId} bot={bot} open={openSection === null} />
+          <BotSidebarRow projectId={projectId} bot={bot} open />
           <AgentSectionRows projectId={projectId} bot={bot} />
         </Fragment>
       ) : (

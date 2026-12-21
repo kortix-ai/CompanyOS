@@ -1462,6 +1462,10 @@
         "review_automation": {
           "description": "As pessoas são avisadas sobre alterações propostas que aguardam revisão: no 2.º dia útil quem iniciou a sessão, no 5.º também quem pode mesclar. Cerca de uma semana após a última atividade, e um dia após o último lembrete, uma alteração ainda pendente é descartada; o trabalho é mantido, e Reabrir a traz de volta e reinicia a espera. Nada é mesclado por causa da idade.",
           "name": "Lembretes de revisão"
+        },
+        "review_outcome": {
+          "name": "Resultados de revisão",
+          "description": "Os agentes enviam o trabalho terminado para Revisão como resultados: cada nova versão, a sua pré-visualização e a sua atividade ficam numa só revisão, e uma pessoa aprova, pede alterações ou passa a outra pessoa. Cada agente tem definições de revisão (revisão humana, revisão por agente ou automática), as perguntas podem mostrar uma imagem de cada opção e, com a barra lateral ativa, a lista de Revisão passa para a barra lateral."
         }
       },
       "channelsSwitch": {
@@ -22405,6 +22409,78 @@
       "linkCopied": "Link copiado",
       "copyFailed": "Não foi possível copiar"
     },
+    "reviewWork": {
+      "closeActivity": "Fechar atividade",
+      "reassign": "Reatribuir",
+      "reassignFailed": "Não foi possível reatribuir esta revisão. Tente novamente.",
+      "noReviewers": "Nenhum outro membro pode revisar este trabalho.",
+      "checkingReviewers": "Verificando acesso…",
+      "waitingForChanges": "Aguardando uma versão revisada do agente.",
+      "waitingForReviewer": "Aguardando o revisor atribuído.",
+      "autoMergedBy": "Mesclado automaticamente por {agent}",
+      "approvedBy": "Aprovado por {agent}",
+      "rejectedBy": "Rejeitado por {agent}",
+      "version": "Versão {number}",
+      "latest": "Abrir a versão mais recente (v{number})",
+      "draft": "Voltar ao rascunho",
+      "you": "Você",
+      "reviewer": "Revisor",
+      "unavailable": "Não foi possível carregar esta versão.",
+      "retry": "Tentar novamente",
+      "expand": "Tela cheia",
+      "pin": "Marque um ponto na imagem ou descreva o local.",
+      "compare": "Comparar",
+      "hideComparison": "Ocultar comparação",
+      "newFile": "Este arquivo foi adicionado na próxima versão.",
+      "approve": "Aprovar v{number}",
+      "history": "Atividade",
+      "allFiles": "Abra cada arquivo antes de aprovar esta versão.",
+      "more": "Mais ações",
+      "takeover": "Assumir a revisão",
+      "failed": "Não foi possível confirmar sua resposta. Verifique a atividade antes de tentar novamente.",
+      "saving": "Salvando…",
+      "location": "Local",
+      "cancel": "Cancelar",
+      "mode": {
+        "ask": "Perguntar ao agente",
+        "changes": "Solicitar alterações",
+        "reject": "Rejeitar esta versão",
+        "comment": "Adicionar comentário"
+      },
+      "send": {
+        "ask": "Enviar pergunta",
+        "changes": "Solicitar alterações",
+        "reject": "Rejeitar versão",
+        "comment": "Publicar comentário"
+      },
+      "event": {
+        "reassign": "reatribuiu",
+        "submitted": "enviou",
+        "ask": "perguntou sobre",
+        "comment": "comentou",
+        "changes": "solicitou alterações em",
+        "approve": "aprovou",
+        "reject": "rejeitou",
+        "takeover": "assumiu a revisão de",
+        "escalate": "solicitou revisão humana de"
+      },
+      "delivery": {
+        "pending": "Aguardando o agente.",
+        "sent": "Enviado ao agente.",
+        "failed": "Salvo, mas o agente não o recebeu."
+      },
+      "receipt": {
+        "reassign": "Revisão reatribuída.",
+        "submitted": "Nova versão enviada.",
+        "ask": "Pergunta salva. A revisão continua aberta.",
+        "changes": "Alterações solicitadas.",
+        "approve": "Versão aprovada.",
+        "reject": "Versão rejeitada.",
+        "comment": "Comentário salvo.",
+        "takeover": "Você está revisando esta versão.",
+        "escalate": "Uma pessoa precisa revisar esta versão."
+      }
+    },
     "reviewPage": {
       "review": "Revisar",
       "breadcrumb": "Trilha de navegação",
@@ -22478,12 +22554,24 @@
       },
       "filter": {
         "title": "Filtrar",
+        "search": "Pesquisar revisões",
+        "type": "Tipo",
+        "sort": "Ordenar por",
+        "default": "Recomendado",
+        "newest": "Mais recentes primeiro",
+        "oldest": "Mais antigas primeiro",
+        "highest": "Maior risco primeiro",
+        "lowest": "Menor risco primeiro",
+        "dates": "Período personalizado",
+        "from": "De",
+        "to": "Até",
         "active": "{count, plural, one {# filtro ativo} other {# filtros ativos}}",
         "clear": "Limpar filtros",
         "emptyTitle": "Nada encontrado",
         "emptyDescription": "Nenhum item desta visualização corresponde a estes filtros.",
         "risk": {
           "title": "Risco",
+          "none": "Sem risco",
           "high": "Risco alto",
           "medium": "Risco médio",
           "low": "Risco baixo"
@@ -29596,7 +29684,6 @@
         "account": "Conta",
         "preferences": "Preferências",
         "connect": "Conectar",
-        "keys": "Chaves e segredos",
         "security": "Segurança"
       },
       "tabs": {
@@ -29604,8 +29691,7 @@
         "folders": "Pastas",
         "rules": "Regras",
         "files": "Arquivos",
-        "workspace": "Espaço de trabalho",
-        "templates": "Modelos"
+        "workspace": "Espaço de trabalho"
       }
     },
     "cli": {
@@ -30596,6 +30682,33 @@
     "trigger": "Gatilho"
   },
   "botPage": {
+    "reviewSettings": {
+      "title": "Revisão",
+      "edit": "Configurações de revisão",
+      "suggest": "Deixe um revisor verificar o trabalho futuro",
+      "explain": "Um segundo agente pode solicitar correções. Somente alterações permitidas pelas suas configurações de mesclagem automática podem ser mescladas automaticamente.",
+      "dismiss": "Agora não",
+      "setup": "Configurar revisor",
+      "future": "Aplica-se ao trabalho futuro de {name}.",
+      "workflow": "Fluxo de trabalho",
+      "default": "Padrão do agente",
+      "mode": "Modo de revisão",
+      "inherit": "Usar o padrão do agente ({name})",
+      "human": "Revisão humana",
+      "agent": "Revisão por agente",
+      "automatic": "Automático",
+      "reviewer": "Revisor",
+      "builtin": "Revisor da Kortix",
+      "unavailable": "Revisor indisponível",
+      "instructions": "O que o revisor deve verificar?",
+      "humanHint": "Uma pessoa decide quais versões aceitar. Salvar Revisão humana também pausa a mesclagem automática para este agente.",
+      "defaultMode": "Revisão humana para o trabalho. As configurações de mesclagem automática existentes se aplicam.",
+      "automaticHint": "As permissões e regras de mesclagem automática existentes se aplicam. O trabalho que precisa de uma pessoa permanece em Revisão.",
+      "failed": "Não foi possível salvar as configurações de revisão. Verifique o revisor e tente novamente.",
+      "cancel": "Cancelar",
+      "saving": "Salvando…",
+      "save": "Salvar alterações"
+    },
     "title": "Agentes",
     "description": "Um agente trabalha em segundo plano e traz o resultado para você.",
     "newBot": "Novo agente",
@@ -30732,7 +30845,8 @@
       "review": "Review",
       "skills": "Skills",
       "triggers": "Gatilhos",
-      "connectors": "Conectores"
+      "connectors": "Conectores",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "Detalhes de {name}",
@@ -30987,15 +31101,7 @@
       "earlierSteps": "{count, plural, one {# etapa anterior} other {# etapas anteriores}}"
     },
     "sections": {
-      "label": "Seções de {name}",
-      "automations": "Automações",
-      "knowledge": "Conhecimento",
-      "connections": "Conexões",
-      "backToChat": "Voltar ao chat",
-      "loadError": "Não foi possível carregar este agente",
-      "retry": "Tentar novamente",
-      "emptyTitle": "Nada para configurar aqui",
-      "emptyBody": "Você não pode alterar esta parte do agente."
+      "label": "Seções de {name}"
     },
     "myKortix": {
       "subtitle": "Seu agente pessoal",

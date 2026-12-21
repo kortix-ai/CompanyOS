@@ -13,6 +13,7 @@ import { APPROVAL_RERUN_WINDOW_MS } from '../connectors/approval-expiry';
 import { isPlainRecord } from '../connectors/args-preview';
 import type { serializeReviewItem } from './review-items';
 import type { ApprovalResolvers } from './lib/approval-authority';
+import { autoMergeRecordOf } from './change-requests';
 import { storedRiskOf } from './change-request-risk';
 import { validRiskOverride } from './change-request-risk-override';
 
@@ -281,14 +282,18 @@ function crOutcomeDetail(meta: Record<string, unknown>): Record<string, unknown>
   };
 }
 
-/**
- * The revert as the item detail shows it: `reverted_at`, from the revert
- * columns (`revert.reverted_at`). How it was merged is the change request's own
- * `merge_mode` and `auto_merge`, read from the request.
- */
+// Only the merge record can attribute an automatic merge. A held check
+// followed by a manual merge carries no automatic attribution.
 function crHistoryDetail(cr: ChangeRequestRow): Record<string, unknown> {
-  const reverted = cr.status === 'merged' && cr.revertCommitSha && cr.revertedAt ? cr.revertedAt.toISOString() : null;
-  return reverted ? { reverted_at: reverted } : {};
+  if (cr.status !== 'merged') return {};
+  const auto = autoMergeRecordOf(cr);
+  return {
+    ...(cr.revertCommitSha && cr.revertedAt ? { reverted_at: cr.revertedAt.toISOString() } : {}),
+    ...(auto?.status === 'merged' ? {
+      merge_mode: 'auto',
+      auto_merge: { status: auto.status, agent: auto.agent, checked_at: auto.checked_at },
+    } : {}),
+  };
 }
 
 /** The agent's choices (`metadata.outcome.options`, C6), each with `recommended` set. */

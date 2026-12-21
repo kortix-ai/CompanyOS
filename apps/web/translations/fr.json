@@ -1462,6 +1462,10 @@
         "review_automation": {
           "description": "Les personnes sont prévenues des changements proposés qui attendent une revue : le 2e jour ouvré la personne qui a lancé la session, le 5e aussi les personnes qui peuvent fusionner. Environ une semaine après la dernière activité, et un jour après le dernier rappel, un changement toujours en attente est ignoré ; son travail est conservé, et Rouvrir le ramène et relance l’attente. Rien n’est jamais fusionné en raison de son ancienneté.",
           "name": "Rappels de revue"
+        },
+        "review_outcome": {
+          "name": "Résultats de revue",
+          "description": "Les agents envoient leur travail terminé dans Revue sous forme de résultats : chaque nouvelle version, son aperçu et son activité restent dans une seule revue, et une personne l'approuve, demande des modifications ou la confie à une autre personne. Chaque agent a ses réglages de revue (revue humaine, revue par un agent ou automatique), les questions peuvent montrer une image de chaque option et, avec la barre latérale activée, la liste Revue passe dans la barre latérale."
         }
       },
       "channelsSwitch": {
@@ -22405,6 +22409,78 @@
       "linkCopied": "Lien copié",
       "copyFailed": "Copie impossible"
     },
+    "reviewWork": {
+      "closeActivity": "Fermer l’activité",
+      "reassign": "Réattribuer",
+      "reassignFailed": "Impossible de réattribuer cet examen. Réessayez.",
+      "noReviewers": "Aucun autre membre ne peut examiner ce travail.",
+      "checkingReviewers": "Vérification de l’accès…",
+      "waitingForChanges": "En attente d’une version révisée de l’agent.",
+      "waitingForReviewer": "En attente de l’examinateur assigné.",
+      "autoMergedBy": "Fusionné automatiquement par {agent}",
+      "approvedBy": "Approuvé par {agent}",
+      "rejectedBy": "Rejeté par {agent}",
+      "version": "Version {number}",
+      "latest": "Ouvrir la dernière version (v{number})",
+      "draft": "Revenir au brouillon",
+      "you": "Vous",
+      "reviewer": "Examinateur",
+      "unavailable": "Impossible de charger cette version.",
+      "retry": "Réessayer",
+      "expand": "Plein écran",
+      "pin": "Marquez un point sur l’image ou décrivez l’emplacement.",
+      "compare": "Comparer",
+      "hideComparison": "Masquer la comparaison",
+      "newFile": "Ce fichier a été ajouté dans la version suivante.",
+      "approve": "Approuver v{number}",
+      "history": "Activité",
+      "allFiles": "Ouvrez chaque fichier avant d’approuver cette version.",
+      "more": "Plus d’actions",
+      "takeover": "Reprendre l’examen",
+      "failed": "Impossible de confirmer votre réponse. Vérifiez l’activité avant de réessayer.",
+      "saving": "Enregistrement…",
+      "location": "Emplacement",
+      "cancel": "Annuler",
+      "mode": {
+        "ask": "Demander à l’agent",
+        "changes": "Demander des modifications",
+        "reject": "Rejeter cette version",
+        "comment": "Ajouter un commentaire"
+      },
+      "send": {
+        "ask": "Envoyer la question",
+        "changes": "Demander des modifications",
+        "reject": "Rejeter la version",
+        "comment": "Publier le commentaire"
+      },
+      "event": {
+        "reassign": "a réattribué",
+        "submitted": "a soumis",
+        "ask": "a posé une question sur",
+        "comment": "a commenté",
+        "changes": "a demandé des modifications pour",
+        "approve": "a approuvé",
+        "reject": "a rejeté",
+        "takeover": "a repris l’examen de",
+        "escalate": "a demandé un examen humain de"
+      },
+      "delivery": {
+        "pending": "En attente de l’agent.",
+        "sent": "Envoyé à l’agent.",
+        "failed": "Enregistré, mais l’agent ne l’a pas reçu."
+      },
+      "receipt": {
+        "reassign": "Examen réattribué.",
+        "submitted": "Nouvelle version soumise.",
+        "ask": "Question enregistrée. L’examen reste ouvert.",
+        "changes": "Modifications demandées.",
+        "approve": "Version approuvée.",
+        "reject": "Version rejetée.",
+        "comment": "Commentaire enregistré.",
+        "takeover": "Vous examinez cette version.",
+        "escalate": "Une personne doit examiner cette version."
+      }
+    },
     "reviewPage": {
       "review": "Examiner",
       "breadcrumb": "Fil d’Ariane",
@@ -22478,12 +22554,24 @@
       },
       "filter": {
         "title": "Filtrer",
+        "search": "Rechercher une révision",
+        "type": "Type",
+        "sort": "Trier par",
+        "default": "Recommandé",
+        "newest": "Plus récentes en premier",
+        "oldest": "Plus anciennes en premier",
+        "highest": "Risque le plus élevé en premier",
+        "lowest": "Risque le plus faible en premier",
+        "dates": "Période personnalisée",
+        "from": "Du",
+        "to": "Au",
         "active": "{count, plural, one {# filtre actif} other {# filtres actifs}}",
         "clear": "Effacer les filtres",
         "emptyTitle": "Aucun résultat",
         "emptyDescription": "Aucun élément de cette vue ne correspond à ces filtres.",
         "risk": {
           "title": "Risque",
+          "none": "Aucun risque",
           "high": "Risque élevé",
           "medium": "Risque moyen",
           "low": "Risque faible"
@@ -29596,7 +29684,6 @@
         "account": "Compte",
         "preferences": "Préférences",
         "connect": "Connecter",
-        "keys": "Clés et secrets",
         "security": "Sécurité"
       },
       "tabs": {
@@ -29604,8 +29691,7 @@
         "folders": "Dossiers",
         "rules": "Règles",
         "files": "Fichiers",
-        "workspace": "Espace de travail",
-        "templates": "Modèles"
+        "workspace": "Espace de travail"
       }
     },
     "cli": {
@@ -30596,6 +30682,33 @@
     "trigger": "Déclencheur"
   },
   "botPage": {
+    "reviewSettings": {
+      "title": "Examen",
+      "edit": "Paramètres d’examen",
+      "suggest": "Laisser un examinateur vérifier le travail futur",
+      "explain": "Un second agent peut demander des corrections. Seules les modifications autorisées par vos paramètres de fusion automatique peuvent être fusionnées automatiquement.",
+      "dismiss": "Pas maintenant",
+      "setup": "Configurer l’examinateur",
+      "future": "S’applique au travail futur de {name}.",
+      "workflow": "Flux de travail",
+      "default": "Valeur par défaut de l’agent",
+      "mode": "Mode d’examen",
+      "inherit": "Utiliser la valeur par défaut de l’agent ({name})",
+      "human": "Examen humain",
+      "agent": "Examen par agent",
+      "automatic": "Automatique",
+      "reviewer": "Examinateur",
+      "builtin": "Examinateur Kortix",
+      "unavailable": "Examinateur indisponible",
+      "instructions": "Que doit vérifier l’examinateur ?",
+      "humanHint": "Une personne décide quelles versions accepter. Enregistrer Examen humain suspend aussi la fusion automatique pour cet agent.",
+      "defaultMode": "Examen humain pour le travail. Les paramètres de fusion automatique existants s’appliquent.",
+      "automaticHint": "Les autorisations et règles de fusion automatique existantes s’appliquent. Le travail qui nécessite une personne reste dans Examen.",
+      "failed": "Impossible d’enregistrer les paramètres d’examen. Vérifiez l’examinateur et réessayez.",
+      "cancel": "Annuler",
+      "saving": "Enregistrement…",
+      "save": "Enregistrer les modifications"
+    },
     "title": "Agents",
     "description": "Un agent travaille en arrière-plan et vous rapporte le résultat.",
     "newBot": "Nouvel agent",
@@ -30732,7 +30845,8 @@
       "review": "Review",
       "skills": "Skills",
       "triggers": "Déclencheurs",
-      "connectors": "Connecteurs"
+      "connectors": "Connecteurs",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "Détails de {name}",
@@ -30987,15 +31101,7 @@
       "earlierSteps": "{count, plural, one {# étape précédente} other {# étapes précédentes}}"
     },
     "sections": {
-      "label": "Sections de {name}",
-      "automations": "Automatisations",
-      "knowledge": "Connaissances",
-      "connections": "Connexions",
-      "backToChat": "Retour au chat",
-      "loadError": "Impossible de charger cet agent",
-      "retry": "Réessayer",
-      "emptyTitle": "Rien à régler ici",
-      "emptyBody": "Vous ne pouvez pas modifier cette partie de l’agent."
+      "label": "Sections de {name}"
     },
     "myKortix": {
       "subtitle": "Votre agent personnel",

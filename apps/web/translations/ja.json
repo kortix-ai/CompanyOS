@@ -1462,6 +1462,10 @@
         "review_automation": {
           "description": "レビュー待ちの提案された変更を通知します。2 営業日目にセッションを開始した人へ、5 営業日目にはマージできる人にも通知します。最後の操作から約 1 週間、最後のリマインダーから 1 日経っても待機中の変更は却下されます。作業は保持され、再オープンで戻して待機をやり直せます。古さを理由にマージされることはありません。",
           "name": "レビューのリマインダー"
+        },
+        "review_outcome": {
+          "name": "レビュー成果",
+          "description": "エージェントは完成した作業を成果としてレビューに送ります。新しいバージョン、プレビュー、アクティビティは1つのレビューにまとまり、担当者が承認、修正依頼、または別のレビュアーへの引き継ぎを行います。各エージェントにレビュー設定（人によるレビュー、エージェントによるレビュー、自動）があり、質問では各選択肢の画像を表示できます。サイドバーレールがオンの場合、レビュー一覧はサイドバーに移ります。"
         }
       },
       "channelsSwitch": {
@@ -22405,6 +22409,78 @@
       "linkCopied": "リンクをコピーしました",
       "copyFailed": "コピーできませんでした"
     },
+    "reviewWork": {
+      "closeActivity": "アクティビティを閉じる",
+      "reassign": "再割り当て",
+      "reassignFailed": "このレビューを再割り当てできませんでした。もう一度お試しください。",
+      "noReviewers": "この作業をレビューできる他のメンバーはいません。",
+      "checkingReviewers": "アクセスを確認中…",
+      "waitingForChanges": "エージェントからの修正版を待っています。",
+      "waitingForReviewer": "割り当てられたレビュアーを待っています。",
+      "autoMergedBy": "{agent} が自動マージしました",
+      "approvedBy": "{agent} が承認しました",
+      "rejectedBy": "{agent} が却下しました",
+      "version": "バージョン {number}",
+      "latest": "最新バージョンを開く (v{number})",
+      "draft": "下書きに戻る",
+      "you": "あなた",
+      "reviewer": "レビュアー",
+      "unavailable": "このバージョンを読み込めませんでした。",
+      "retry": "再試行",
+      "expand": "全画面",
+      "pin": "画像上の位置をマークするか、場所を説明してください。",
+      "compare": "比較",
+      "hideComparison": "比較を隠す",
+      "newFile": "このファイルは次のバージョンで追加されました。",
+      "approve": "v{number} を承認",
+      "history": "アクティビティ",
+      "allFiles": "このバージョンを承認する前に、各ファイルを開いてください。",
+      "more": "その他の操作",
+      "takeover": "レビューを引き継ぐ",
+      "failed": "応答を確認できませんでした。再試行する前にアクティビティを確認してください。",
+      "saving": "保存中…",
+      "location": "場所",
+      "cancel": "キャンセル",
+      "mode": {
+        "ask": "エージェントに質問",
+        "changes": "変更をリクエスト",
+        "reject": "このバージョンを却下",
+        "comment": "コメントを追加"
+      },
+      "send": {
+        "ask": "質問を送信",
+        "changes": "変更をリクエスト",
+        "reject": "バージョンを却下",
+        "comment": "コメントを投稿"
+      },
+      "event": {
+        "reassign": "再割り当て",
+        "submitted": "提出",
+        "ask": "質問",
+        "comment": "コメント",
+        "changes": "変更をリクエスト",
+        "approve": "承認",
+        "reject": "却下",
+        "takeover": "レビューを引き継ぎ",
+        "escalate": "人によるレビューをリクエスト"
+      },
+      "delivery": {
+        "pending": "エージェントを待っています。",
+        "sent": "エージェントに送信しました。",
+        "failed": "保存しましたが、エージェントはまだ受け取っていません。"
+      },
+      "receipt": {
+        "reassign": "レビューを再割り当てしました。",
+        "submitted": "新しいバージョンを提出しました。",
+        "ask": "質問を保存しました。レビューは開いたままです。",
+        "changes": "変更をリクエストしました。",
+        "approve": "バージョンを承認しました。",
+        "reject": "バージョンを却下しました。",
+        "comment": "コメントを保存しました。",
+        "takeover": "このバージョンをレビューしています。",
+        "escalate": "このバージョンは人によるレビューが必要です。"
+      }
+    },
     "reviewPage": {
       "review": "レビュー",
       "breadcrumb": "パンくずリスト",
@@ -22478,12 +22554,24 @@
       },
       "filter": {
         "title": "絞り込み",
+        "search": "レビューを検索",
+        "type": "種類",
+        "sort": "並べ替え",
+        "default": "おすすめ",
+        "newest": "新しい順",
+        "oldest": "古い順",
+        "highest": "リスクが高い順",
+        "lowest": "リスクが低い順",
+        "dates": "期間を指定",
+        "from": "開始日",
+        "to": "終了日",
         "active": "{count, plural, other {#件のフィルター}}",
         "clear": "フィルターをクリア",
         "emptyTitle": "一致する項目はありません",
         "emptyDescription": "このビューにはフィルターに一致する項目がありません。",
         "risk": {
           "title": "リスク",
+          "none": "リスクなし",
           "high": "高リスク",
           "medium": "中リスク",
           "low": "低リスク"
@@ -29596,7 +29684,6 @@
         "account": "アカウント",
         "preferences": "環境設定",
         "connect": "接続",
-        "keys": "キーとシークレット",
         "security": "セキュリティ"
       },
       "tabs": {
@@ -29604,8 +29691,7 @@
         "folders": "フォルダー",
         "rules": "ルール",
         "files": "ファイル",
-        "workspace": "ワークスペース",
-        "templates": "テンプレート"
+        "workspace": "ワークスペース"
       }
     },
     "cli": {
@@ -30596,6 +30682,33 @@
     "trigger": "トリガー"
   },
   "botPage": {
+    "reviewSettings": {
+      "title": "レビュー",
+      "edit": "レビュー設定",
+      "suggest": "今後の作業をレビュアーに確認させる",
+      "explain": "2 つ目のエージェントが修正をリクエストできます。自動マージ設定で許可された変更のみが自動でマージされます。",
+      "dismiss": "後で",
+      "setup": "レビュアーを設定",
+      "future": "{name} の今後の作業に適用されます。",
+      "workflow": "ワークフロー",
+      "default": "エージェントのデフォルト",
+      "mode": "レビューモード",
+      "inherit": "エージェントのデフォルトを使用 ({name})",
+      "human": "人によるレビュー",
+      "agent": "エージェントによるレビュー",
+      "automatic": "自動",
+      "reviewer": "レビュアー",
+      "builtin": "Kortix レビュアー",
+      "unavailable": "レビュアーを利用できません",
+      "instructions": "レビュアーは何を確認しますか？",
+      "humanHint": "どのバージョンを受け入れるかは人が決めます。人によるレビューを保存すると、このエージェントの自動マージも一時停止されます。",
+      "defaultMode": "作業は人がレビューします。既存の自動マージ設定が適用されます。",
+      "automaticHint": "既存の権限と自動マージルールが適用されます。人の判断が必要な作業はレビューに残ります。",
+      "failed": "レビュー設定を保存できませんでした。レビュアーを確認して、もう一度お試しください。",
+      "cancel": "キャンセル",
+      "saving": "保存中…",
+      "save": "変更を保存"
+    },
     "title": "エージェント",
     "description": "エージェントはバックグラウンドで動き、結果を届けます。",
     "newBot": "新しいエージェント",
@@ -30732,7 +30845,8 @@
       "review": "Review",
       "skills": "スキル",
       "triggers": "トリガー",
-      "connectors": "コネクタ"
+      "connectors": "コネクタ",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "{name} の詳細",
@@ -30987,15 +31101,7 @@
       "earlierSteps": "{count, plural, other {以前のステップ#件}}"
     },
     "sections": {
-      "label": "{name} のセクション",
-      "automations": "オートメーション",
-      "knowledge": "ナレッジ",
-      "connections": "接続",
-      "backToChat": "チャットに戻る",
-      "loadError": "このエージェントを読み込めませんでした",
-      "retry": "再試行",
-      "emptyTitle": "ここで設定する項目はありません",
-      "emptyBody": "エージェントのこの部分は変更できません。"
+      "label": "{name} のセクション"
     },
     "myKortix": {
       "subtitle": "あなた専用のエージェント",

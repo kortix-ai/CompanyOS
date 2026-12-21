@@ -17,7 +17,7 @@ import type { ReviewItem, ReviewKind } from './types';
 export const PRIMARY_ACTION: Record<ReviewKind, string> = {
   change: 'Merge',
   approval: 'Review actions',
-  output: 'Approve & publish',
+  output: 'Approve',
   decision: 'Answer',
   batch: 'Approve all',
 };

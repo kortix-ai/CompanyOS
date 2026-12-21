@@ -4,6 +4,8 @@ import { getProjectSession, getSandboxUrlForExternalId, isSandboxNotReadyError, 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
+import { blobToFileContent } from '../../internal/files/session-drive-files';
+import { ownerVolumeForRead, readVolumeBlob } from '../../internal/files/session-workspace-volume';
 import { type FileOwner, fileOwnerScope } from '../../internal/stores/file-preview-store';
 import type { FileSource } from '../viewer/file-source';
 import { keepBlobIfUnchanged } from './hooks/blob-identity';
@@ -44,7 +46,12 @@ async function wakeSession({ projectId, sessionId }: FileOwner): Promise<void> {
  */
 export type AsleepPolicy = 'report' | 'skip' | 'wake';
 
-/** Read-only live bytes from an explicit session. Never adopts its runtime, and starts it only as `asleep` says. */
+/**
+ * Read-only live bytes from an explicit session. Never adopts its runtime. The
+ * bytes come from its Workspace Volume when it has one, whatever its computer
+ * does, so that read never starts it; a session without one reads its
+ * computer, which starts only as `asleep` says.
+ */
 export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'report'): FileSource {
   const { projectId, sessionId } = owner;
   const client = useQueryClient();
@@ -72,17 +79,24 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
         return read(await runtimeUrl());
       }
     }
+    /** The bytes at `path`: from the session's Workspace Volume when it has one, else from its computer under `policy`. */
+    async function bytes(path: string, policy: AsleepPolicy): Promise<Blob> {
+      const volume = await ownerVolumeForRead({ projectId, sessionId }, path);
+      return volume ? readVolumeBlob(volume, path) : readFrom((url) => readBlob(path, url), policy);
+    }
     const scope = fileOwnerScope({ projectId, sessionId });
     const source: FileSource = {
       id: scope,
       captionScope: scope,
       bytesOnly: true,
+      volumeOwner: { projectId, sessionId },
       editablePreview: false,
       useFileContent: (path) => useQuery({
         queryKey: [...filesKey, 'text', path, ...policyKey],
         queryFn: async () => {
           if (!path) throw new Error('No file selected.');
-          return readFrom((url) => readFile(path, url), asleep);
+          const volume = await ownerVolumeForRead({ projectId, sessionId }, path);
+          return volume ? blobToFileContent(await readVolumeBlob(volume, path)) : readFrom((url) => readFile(path, url), asleep);
         },
         enabled: !!path,
         retry: false,
@@ -96,7 +110,7 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
             if (!path) throw new Error('No file selected.');
             // Same bytes keep the same Blob, so a refetch redraws nothing and a
             // digest check of these bytes runs once.
-            return keepBlobIfUnchanged(queryClient.getQueryData<Blob>(queryKey), await readFrom((url) => readBlob(path, url), asleep));
+            return keepBlobIfUnchanged(queryClient.getQueryData<Blob>(queryKey), await bytes(path, asleep));
           },
           enabled: !!path,
           retry: false,
@@ -111,7 +125,7 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
         return { blobUrl, blob: query.data ?? null, isLoading: query.isLoading, error: query.error?.message ?? null };
       },
       download: async (path, name) => {
-        const url = URL.createObjectURL(await readFrom((url) => readBlob(path, url), asleep === 'report' ? 'report' : 'wake'));
+        const url = URL.createObjectURL(await bytes(path, asleep === 'report' ? 'report' : 'wake'));
         const link = document.createElement('a');
         link.href = url;
         link.download = name;

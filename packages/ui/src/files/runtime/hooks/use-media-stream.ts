@@ -14,7 +14,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { sandboxWakingRefetchInterval } from '../../../internal/files/file-read-retry';
 import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
+import { useWorkspaceVolumeSource } from '../../../internal/files/session-workspace-volume';
 import type { MediaStreamResult } from '../../viewer/file-source';
+import { useFilesScope } from './use-files-scope';
 import { useServerHealth } from './use-server-health';
 import { useUiHostConfig } from '../../../providers/ui-provider';
 
@@ -33,7 +35,8 @@ const COOKIE_REFRESH_MS = 5 * 60_000;
  * it; the configured backend, not the runtime URL, decides where it may go.
  *
  * The address carries the file's revision (the daemon's metadata ETag: inode,
- * size, modification time). The revision query sits under the file's Blob key,
+ * size, modification time). The revision query sits under the file's Blob key
+ * (its `useFilesScope` scope, as every reader and refresh keys it),
  * so every refresh of the file (the viewer's and the card's Refresh,
  * `file.edited`, a write) re-reads it, and the player reloads only when that
  * revision changed. A refresh that finds the file gone (404) ends the stream.
@@ -44,18 +47,20 @@ const COOKIE_REFRESH_MS = 5 * 60_000;
  * Inactive, so the caller reads the Blob as before: for no file, a stored
  * `kortix-attachment://` copy, a drive file (the drive API serves it), no bound
  * computer, a first revision read that failed for another reason (a missing
- * file), a later one that found the file gone, and after the stream failed once
- * (an API the cookie does not reach).
+ * file), a later one that found the file gone, after the stream failed once
+ * (an API the cookie does not reach), or a path backed by a Workspace Volume (including before its state is known).
+ * Volume media uses the bearer-authenticated Blob read; a media element cannot
+ * authenticate directly to that route.
  * The Blob read owns the retry and error states of those.
  */
 export function useMediaStream(filePath: string | null): MediaStreamResult {
   const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const scope = useFilesScope();
   const { parked } = useServerHealth();
+  const path = filePath && !isSessionAttachmentRef(filePath) && !sessionDriveMountPath(filePath) ? filePath : null;
+  const legacy = useWorkspaceVolumeSource(parked, path) === 'other';
   const [failed, setFailed] = useState<string | null>(null);
-  const address =
-    filePath && serverUrl && !isSessionAttachmentRef(filePath) && !sessionDriveMountPath(filePath)
-      ? fileRawUrl(filePath, serverUrl)
-      : null;
+  const address = path && serverUrl && legacy ? fileRawUrl(path, serverUrl) : null;
   const wanted = !!address && address !== failed;
   const cookie = useQuery({
     queryKey: ['preview-session-cookie', serverUrl],
@@ -69,7 +74,7 @@ export function useMediaStream(filePath: string | null): MediaStreamResult {
     retry: false,
   });
   const revision = useQuery({
-    queryKey: [...binaryBlobKeys.file(serverUrl, filePath ?? ''), 'stream-revision'],
+    queryKey: [...binaryBlobKeys.file(scope, filePath ?? ''), 'stream-revision', serverUrl],
     queryFn: ({ signal }) => fileRawRevision(filePath ?? '', serverUrl, signal),
     enabled: wanted,
     staleTime: 30_000,

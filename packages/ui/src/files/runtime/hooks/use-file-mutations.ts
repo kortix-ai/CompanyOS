@@ -1,7 +1,7 @@
 'use client';
 
 import type { FileNode } from '../../../internal/files/types';
-import { binaryBlobKeys, useRuntimeStore } from '@kortix/sdk/react';
+import { binaryBlobKeys } from '@kortix/sdk/react';
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
 import { clearMissingFileReadsUnder } from '../../../internal/files/file-read-retry';
 import {
@@ -17,6 +17,7 @@ import {
 import { fileContentKeys } from './use-file-content';
 import { fileListKeys } from './use-file-list';
 import { gitStatusKeys } from './use-git-status';
+import { useFilesScope } from './use-files-scope';
 
 // ---------------------------------------------------------------------------
 // Written paths
@@ -71,7 +72,7 @@ const joinUploadPath = (targetPath: string | undefined, name: string) =>
 
 export function useFileUpload() {
   const queryClient = useQueryClient();
-  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const serverUrl = useFilesScope();
 
   return useMutation<UploadResult[], Error, { file: File | Blob; targetPath?: string }>({
     mutationFn: ({ file, targetPath }) => uploadFile(file, targetPath),
@@ -111,7 +112,7 @@ export function useFileDelete() {
 
 export function useFileMkdir() {
   const queryClient = useQueryClient();
-  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const serverUrl = useFilesScope();
 
   return useMutation<boolean, Error, { dirPath: string }>({
     mutationFn: ({ dirPath }) => mkdirFile(dirPath),
@@ -130,7 +131,7 @@ export function useFileMkdir() {
 
 export function useFileRename() {
   const queryClient = useQueryClient();
-  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const serverUrl = useFilesScope();
 
   return useMutation<boolean, Error, { from: string; to: string }>({
     mutationFn: ({ from, to }) => renameFile(from, to),
@@ -192,7 +193,7 @@ export function useFileRename() {
 
 export function useFileCreate() {
   const queryClient = useQueryClient();
-  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const serverUrl = useFilesScope();
 
   return useMutation<UploadResult[], Error, { filePath: string }>({
     mutationFn: ({ filePath }) => createFile(filePath),
@@ -210,7 +211,7 @@ export function useFileCreate() {
 
 export function useFileCopy() {
   const queryClient = useQueryClient();
-  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const serverUrl = useFilesScope();
 
   return useMutation<UploadResult[], Error, { sourcePath: string; destPath: string }>({
     mutationFn: ({ sourcePath, destPath }) => copyFile(sourcePath, destPath),

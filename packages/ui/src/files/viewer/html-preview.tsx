@@ -2,7 +2,10 @@
 
 import { useTranslations } from '../../i18n';
 /**
- * `HtmlPreview` — an HTML file, shown the only way an HTML file can be shown.
+ * `HtmlPreview` — a page of a running computer, or of a session without a
+ * Workspace Volume, uses the static server so its relative assets resolve; a
+ * volume page while the computer does not run uses its bytes and inlines its
+ * assets from the same volume (`html-volume-assets`); a Drive page uses its bytes.
  *
  * A page is not its markup. It is that markup plus everything the markup points
  * at — `./styles.css`, `img/hero.png`, `app.js` — and every one of those is a
@@ -32,7 +35,9 @@ import {
 } from '@phosphor-icons/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
+import { useWorkspaceVolumeSource } from '../../internal/files/session-workspace-volume';
 import { useFileContent } from '../runtime/hooks/use-file-content';
+import { type HtmlVolumeAssets, useHtmlWithVolumeAssets } from './html-volume-assets';
 import { useHostPreviewUrl } from '../../providers/use-host-preview-url';
 import { useSessionIds } from '../../providers/session-ids';
 import { useUiPreviewUrlResolver, type UiPreviewUrlResolver } from '../../providers/ui-provider';
@@ -95,9 +100,12 @@ type HtmlPreviewProps = {
 export function HtmlPreview(props: HtmlPreviewProps) {
   // A host-resolved preview retries by mounting again: the resolver runs once per mount.
   const [attempt, setAttempt] = useState(0);
-  // A page in a session drive mount (`/drives/<mount>/…`) is not under /workspace,
-  // so the static file server cannot serve it: it is read through the drive API.
-  if (sessionDriveMountPath(props.path)) return <DriveHtmlPreview key={attempt} {...props} onRetry={() => setAttempt((n) => n + 1)} />;
+  const volume = useWorkspaceVolumeSource(false, props.path);
+  // A running computer's static server serves the page and its assets. Otherwise a volume or drive page never
+  // mounts that server, even while the volume lookup is pending: it would wake the computer.
+  if ((volume !== 'other' && volume !== 'running-volume') || sessionDriveMountPath(props.path)) {
+    return <HtmlBytesPreview key={attempt} {...props} waiting={volume === 'pending'} onRetry={() => setAttempt((n) => n + 1)} />;
+  }
   return <HtmlPreviewFrame key={attempt} {...props} onHostRetry={() => setAttempt((n) => n + 1)} />;
 }
 
@@ -176,21 +184,25 @@ function HtmlPreviewFrame({
 }
 
 /**
- * A page in a session drive mount (a Bot's `/drives/bot/…`): read through the
- * drive API and shown from a blob URL in the same `document` frame, so its
- * origin stays opaque. Its relative assets do not resolve (there is no server
- * behind it); a self-contained page, which is what an agent writes, renders whole.
+ * A volume or drive page, read through the workspace file client and shown
+ * from a blob URL in the same opaque-origin `document` frame. A volume page's
+ * relative assets are inlined from the open session's volume; a drive page's
+ * do not resolve (there is no server behind it).
  */
-function DriveHtmlPreview({
+function HtmlBytesPreview({
   path,
   fileName,
   className,
   reloadKey,
   pendingLabel = 'Starting preview server…',
+  waiting = false,
   onRetry,
-}: HtmlPreviewProps & { onRetry: () => void }) {
+}: HtmlPreviewProps & { onRetry: () => void; waiting?: boolean }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const { data, error, refetch } = useFileContent(path);
+  const { projectId, sessionId } = useSessionIds();
+  // Nothing is read while the volume lookup is pending: a running computer's page is served instead, and a
+  // volume read of it would first commit the computer's writes.
+  const { data, error, refetch } = useFileContent(waiting ? null : path);
   const html = data?.content ?? null;
   useEffect(() => {
     if (reloadKey !== undefined) void refetch();
@@ -216,25 +228,40 @@ function DriveHtmlPreview({
       </div>
     );
   }
-  return <HtmlDocumentFrame key={`${path}:${reloadKey ?? ''}`} html={html} fileName={fileName} className={className} />;
+  const assets = projectId && sessionId && !sessionDriveMountPath(path) ? { owner: { projectId, sessionId }, path } : undefined;
+  return <HtmlDocumentFrame key={`${path}:${reloadKey ?? ''}`} html={html} fileName={fileName} className={className} assets={assets} />;
 }
 
 /**
  * Markup the caller already holds, shown from a blob URL in the `document`
- * frame, so its origin stays opaque. Relative assets do not resolve (there is
- * no server behind it); a self-contained page renders whole. A Drive page and a
- * bytes-only source's page (the project's Files) both land here.
+ * frame, so its origin stays opaque. With `assets` (a Workspace Volume page),
+ * its relative assets are inlined from that volume first; without, they do not
+ * resolve (there is no server behind it) and a self-contained page renders
+ * whole. A Drive page and a bytes-only source's page (the project's Files) both
+ * land here.
  */
-export function HtmlDocumentFrame({ html, fileName, className }: { html: string; fileName: string; className?: string }) {
+export function HtmlDocumentFrame({
+  html,
+  fileName,
+  className,
+  assets,
+}: {
+  html: string;
+  fileName: string;
+  className?: string;
+  assets?: HtmlVolumeAssets;
+}) {
+  const page = useHtmlWithVolumeAssets(html, assets);
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    const objectUrl = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    if (page === null) return;
+    const objectUrl = URL.createObjectURL(new Blob([page], { type: 'text/html' }));
     setUrl(objectUrl);
     return () => {
       URL.revokeObjectURL(objectUrl);
       setUrl((current) => (current === objectUrl ? null : current));
     };
-  }, [html]);
+  }, [page]);
   if (!url) return null;
   return (
     <iframe

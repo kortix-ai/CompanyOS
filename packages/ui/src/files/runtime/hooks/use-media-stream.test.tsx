@@ -49,6 +49,9 @@ const { useBinaryBlob } = await import('./use-binary-blob');
 const { useFileContent } = await import('./use-file-content');
 const { FileSourceProvider } = await import('../../viewer/file-source');
 const { useFileContentState } = await import('../../viewer/use-file-content-state');
+const { setSessionDriveFilesScope } = await import('../../../internal/files/session-drive-files');
+const { SessionIdsProvider } = await import('../../../providers/session-ids');
+const { filesScopeKey } = await import('./use-files-scope');
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -97,6 +100,9 @@ beforeEach(() => {
     document: win.document,
     fetch: mock(async (input: unknown, init: RequestInit = {}) => {
       const request = input instanceof Request ? input : new Request(String(input), init);
+      // A session that keeps /workspace on its computer (the legacy runtime read).
+      if (request.url.endsWith('/workspaces/p1/sessions/s1/workspace-volume'))
+        return Response.json({ error: 'no volume', code: 'no_workspace_volume' }, { status: 404 });
       if (request.method === 'HEAD') {
         revisionReads++;
         if (videoGone) return new Response(null, { status: 404 });
@@ -199,6 +205,30 @@ test('a refresh reloads the player only when the bytes changed', async () => {
   expect(files?.blobUrl).toBe(stream(modified));
   expect(inline?.url).toBe(stream(modified));
   expect(blobReads).toEqual([]);
+});
+
+test('on a session page, the viewer’s Refresh under the session’s file scope re-reads the stream revision', async () => {
+  const undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient });
+  try {
+    await mount(
+      <SessionIdsProvider projectId="p1" sessionId="s1">
+        {both()}
+      </SessionIdsProvider>,
+    );
+    expect(files?.blobUrl).toBe(STREAM);
+    const readsBefore = [...blobReads];
+    modified = 'Sun, 13 Dec 2026 04:02:11 GMT';
+    // `useFileRefresh` and the save path key the file by the session, not the runtime URL.
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: binaryBlobKeys.file(filesScopeKey(SERVER, 'p1/s1'), VIDEO) });
+    });
+    await settle();
+    expect(files?.blobUrl).toBe(stream(modified));
+    expect(inline?.url).toBe(stream(modified));
+    expect(blobReads).toEqual(readsBefore);
+  } finally {
+    undo();
+  }
 });
 
 test('a refresh that finds the file gone ends the stream, as a Blob refetch surfaced it', async () => {

@@ -517,3 +517,23 @@ describe('FileViewer — source pane inset', () => {
     );
   });
 });
+
+describe('HTML with no runtime behind it (bytesOnly)', () => {
+  function renderPage(bytesOnly: boolean): string {
+    return renderToStaticMarkup(
+      <Wrapped>
+        <UiProvider>
+          <IntlTestProvider>
+            <FileViewer content="<h1>Volume page</h1>" fileName="page.html" path="/workspace/page.html" bytesOnly={bytesOnly} />
+          </IntlTestProvider>
+        </UiProvider>
+      </Wrapped>,
+    );
+  }
+
+  test('the page renders from the bytes the viewer holds, never waiting on the preview server', () => {
+    // The live viewer waits on the computer's preview server; with no runtime behind the file it never does.
+    expect(renderPage(false)).toContain('Starting preview server');
+    expect(renderPage(true)).not.toContain('Starting preview server');
+  });
+});

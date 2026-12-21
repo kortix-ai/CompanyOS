@@ -32,12 +32,13 @@ import {
   ArrowCounterClockwiseIcon as RotateCcw,
   FloppyDiskIcon as Save,
 } from '@phosphor-icons/react';
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type Variant } from 'motion/react';
 import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
 import { Disclosure, DisclosureContent } from '../../primitives/disclosure';
 // Direct module import, not the feature barrel: the barrel re-exports THIS file.
 import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
+import { useSessionIds } from '../../providers/session-ids';
 import { JsonTreeView } from './json-tree-view';
 import { FileHeader } from './file-header';
 import { useFileContentState } from './use-file-content-state';
@@ -286,7 +287,6 @@ export function FileContentRenderer({
     isNotFound, onMediaError,
   } = useFileContentState({
     filePath,
-    onUnsavedChange,
     onSaved,
     readOnly,
     markdownPreview,
@@ -303,40 +303,61 @@ export function FileContentRenderer({
   const onCaptionOpenChange = (open: boolean) => setCaptionOpenFor(open ? filePath : null);
   const imageInfo = caption ? { pressed: captionOpen, label: tImageGen('details') } : undefined;
   const bytesOnly = !!source.bytesOnly;
+  const { projectId, sessionId } = useSessionIds();
+  const volumeOwner = source.volumeOwner === 'open' ? (projectId && sessionId ? { projectId, sessionId } : undefined) : source.volumeOwner;
+  const htmlAssets = volumeOwner ? { owner: volumeOwner, path: toSandboxAbsolutePath(filePath) } : undefined;
   // The table has no lines: a jump to a line (a content-search match) opens
   // CSV and TSV in the code editor.
   const csvAsTable = fileCategory === 'csv' && !targetLine;
+  // `draft`: the bytes the editor's draft was made from; a source that knows their version saves on it, so a newer
+  // file (a background read, an agent's write) is refused instead of overwritten. A save that answers the version
+  // it wrote moves this draft's condition to it, so the next save of the same draft does not conflict with itself.
+  const savedDraft = useRef<{ draft: Blob; revision: string } | null>(null);
   const saveThroughSource = useCallback(
-    (file: File) =>
-      source.save
-        ? source.save(filePath, file)
-        : source.upload(file, filePath.substring(0, filePath.lastIndexOf('/')) || undefined),
+    async (file: File, draft?: Blob | null) => {
+      if (!source.save) return source.upload(file, filePath.substring(0, filePath.lastIndexOf('/')) || undefined);
+      const revision = draft && savedDraft.current?.draft === draft ? savedDraft.current.revision : draft ? source.versionOf?.(draft) : undefined;
+      const result = await source.save(filePath, file, revision);
+      const written = result && typeof result === 'object' && 'revision' in result ? result.revision : undefined;
+      if (draft && typeof written === 'string') savedDraft.current = { draft, revision: written };
+      return result;
+    },
     [source, filePath],
   );
   // A drive mount's file (`/drives/…`) is the drive's, not the box's: an upload to the box never reaches it.
   const workbookEditable =
     editWorkbook && !readOnly && /\.xlsx$/i.test(filePath) && !sessionDriveMountPath(filePath);
-  // While the grid holds unsaved edits, a newer file (an agent's write) or a Refresh does not replace it: the grid
-  // keeps the bytes it opened, and Save writes the edits over the file. Once saved, the newest bytes show again.
-  const live = { blob: rawBlob, revision: contentRevision, reload: reloadKey };
-  const [workbook, setWorkbook] = useState(live);
-  const holdWorkbook = workbookEditable && hasUnsavedChanges;
-  if (!holdWorkbook && (workbook.blob !== live.blob || workbook.revision !== live.revision || workbook.reload !== live.reload))
-    setWorkbook(live);
-  const shownWorkbook = holdWorkbook ? workbook : live;
-  // A read that fails while the grid holds unsaved edits (a background refetch) keeps the grid mounted with its
-  // edits; the failure is reported here instead of replacing it.
-  const workbookReadError = holdWorkbook ? contentError : null;
+  // The SQLite viewer's unsaved edits live in its own database in memory; it reports them here.
+  const [databaseDirty, setDatabaseDirty] = useState(false);
+  const unsaved = hasUnsavedChanges || databaseDirty;
   useEffect(() => {
-    if (!workbookReadError) return;
+    onUnsavedChange?.(unsaved);
+  }, [unsaved, onUnsavedChange]);
+  // While the grid or the database holds unsaved edits, a newer file (an agent's write, a background read) or a
+  // Refresh does not replace it: it keeps the bytes it opened, and Save writes the edits on their version. Once
+  // saved or discarded, the newest bytes show again.
+  const live = { path: filePath, blob: rawBlob, revision: contentRevision, reload: reloadKey };
+  const [held, setHeld] = useState(live);
+  const holdDraft =
+    held.path === filePath &&
+    ((workbookEditable && hasUnsavedChanges) || (fileCategory === 'sqlite' && !readOnly && databaseDirty));
+  if (!holdDraft && (held.path !== live.path || held.blob !== live.blob || held.revision !== live.revision || held.reload !== live.reload))
+    setHeld(live);
+  const shown = holdDraft ? held : live;
+  const saveDatabase = useCallback((file: File) => saveThroughSource(file, shown.blob), [saveThroughSource, shown.blob]);
+  // A read that fails while a draft is held (a background refetch) keeps its editor mounted with its edits; the
+  // failure is reported here instead of replacing it.
+  const heldReadError = holdDraft ? contentError : null;
+  useEffect(() => {
+    if (!heldReadError) return;
     errorToast(
-      `${tHardcodedUi.raw('featuresFilesComponentsFileContentRenderer.line692JsxTextFailedToLoadFile')}: ${workbookReadError}`,
+      `${tHardcodedUi.raw('featuresFilesComponentsFileContentRenderer.line692JsxTextFailedToLoadFile')}: ${heldReadError}`,
     );
-  }, [workbookReadError, tHardcodedUi]);
+  }, [heldReadError, tHardcodedUi]);
   const saveWorkbook = useCallback(
     async (bytes: Uint8Array<ArrayBuffer>) => {
       try {
-        await saveThroughSource(new File([bytes], fileName, { type: XLSX_TYPE }));
+        await saveThroughSource(new File([bytes], fileName, { type: XLSX_TYPE }), shown.blob);
         successToast(tI18nHardcoded.raw('i18nComplete.text8d63209935bf'));
       } catch (err) {
         errorToast(
@@ -347,7 +368,7 @@ export function FileContentRenderer({
         throw err;
       }
     },
-    [saveThroughSource, fileName, tHardcodedUi, tI18nHardcoded],
+    [saveThroughSource, shown.blob, fileName, tHardcodedUi, tI18nHardcoded],
   );
 
   // ---------------------------------------------------------------------------
@@ -423,7 +444,7 @@ export function FileContentRenderer({
               hooks keep polling and the content replaces this on its own.
               Takes precedence over errorFallback: a waking box is not an
               error, so no surface gets to render it as one. */}
-          {contentError && !showLoadingState && isSandboxWaking && !holdWorkbook && (
+          {contentError && !showLoadingState && isSandboxWaking && !holdDraft && (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
               <Loading className="text-muted-foreground h-4 w-4" />
               <p className="text-muted-foreground text-sm font-medium">
@@ -442,7 +463,7 @@ export function FileContentRenderer({
           {contentError &&
             !showLoadingState &&
             !isSandboxWaking &&
-            !holdWorkbook &&
+            !holdDraft &&
             (sharedImagePath && !isNotFound ? (
               // An image never shows the read's raw error text (R38).
               <div className="flex h-full items-center justify-center p-8">
@@ -546,11 +567,11 @@ export function FileContentRenderer({
           )}
 
           {/* XLSX / XLS preview */}
-          {(isContentReady || holdWorkbook) && fileCategory === 'xlsx' && shownWorkbook.blob && (
+          {(isContentReady || holdDraft) && fileCategory === 'xlsx' && shown.blob && (
             <Suspense fallback={<RendererFallback />}>
               <XlsxRenderer
-                key={`xlsx-${filePath}-${shownWorkbook.revision}-${shownWorkbook.reload}`}
-                blob={shownWorkbook.blob}
+                key={`xlsx-${filePath}-${shown.revision}-${shown.reload}`}
+                blob={shown.blob}
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
@@ -561,15 +582,16 @@ export function FileContentRenderer({
           )}
 
           {/* SQLite database viewer */}
-          {!isLoading && !error && !isNotFound && fileCategory === 'sqlite' && (!bytesOnly || rawBlob) && (
+          {(holdDraft || (!isLoading && !error && !isNotFound)) && fileCategory === 'sqlite' && (!bytesOnly || shown.blob) && (
             <Suspense fallback={<RendererFallback />}>
               <SqliteRenderer
-                key={`sqlite-${filePath}-${contentRevision}-${reloadKey}`}
+                key={`sqlite-${filePath}-${shown.revision}-${shown.reload}`}
                 filePath={filePath}
                 fileName={fileName}
                 className="h-full"
                 readOnly={readOnly}
-                {...(bytesOnly ? { bytes: rawBlob, onSave: saveThroughSource } : {})}
+                onUnsavedChange={setDatabaseDirty}
+                {...(bytesOnly ? { bytes: shown.blob, onSave: saveDatabase } : {})}
               />
             </Suspense>
           )}
@@ -631,12 +653,15 @@ export function FileContentRenderer({
 
           {/* HTML preview — served by the sandbox's static file server, so the
               page's own relative assets resolve. `HtmlPreview` owns the wait,
-              the retry and the frame; the session panel renders the same one. */}
+              the retry and the frame; the session panel renders the same one.
+              A bytes-only source frames the bytes it read; a Workspace Volume
+              page inlines its assets from that volume. */}
           {isHtmlFile && isHtmlPreview && bytesOnly && fileContent?.type === 'text' && (
             <HtmlDocumentFrame
               key={`html-document-${filePath}-${fetchRevision}-${reloadKey}`}
               html={fileContent.content}
               fileName={fileName}
+              assets={htmlAssets}
             />
           )}
           {isHtmlFile && isHtmlPreview && !bytesOnly && (

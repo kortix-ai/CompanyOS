@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { act, type ReactElement } from 'react';
@@ -46,7 +47,7 @@ async function inDom(node: ReactElement, run: (container: HTMLElement, act: (fn:
 }
 
 function view(path: string, targetLine?: number) {
-  return renderToStaticMarkup(<FileSourceProvider value={source}><FileContentRenderer filePath={path} targetLine={targetLine} /></FileSourceProvider>);
+  return renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><FileSourceProvider value={source}><FileContentRenderer filePath={path} targetLine={targetLine} /></FileSourceProvider></QueryClientProvider>);
 }
 
 describe('file content renderer dispatch', () => {

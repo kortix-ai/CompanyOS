@@ -109,6 +109,7 @@ import type {
 import type { CaptureSearchHit, CaptureSearchResult, CaptureWorkspace } from './core/rest/platform-client/capture';
 import type {
   Bot,
+  BotAvatar,
   BotChannel,
   BotChat,
   BotChatWorker,
@@ -126,6 +127,8 @@ import type {
   BotCapability,
   BotLastMessage,
   BotSuggestionsRequestResponse,
+  BotTab,
+  BotTabsResponse,
   BotTask,
   BotTaskCounts,
   BotTaskCreateInput,
@@ -255,6 +258,13 @@ export function contractDrift(): void {
   fits<C.Bot>(wire<Bot>());
   noPhantom<NoPhantom<Bot, C.Bot>>();
   noPhantom<NoPhantom<C.Bot, Bot>>();
+  // The Agent page's tabs: the record and the response both ways.
+  fits<BotTab>(wire<C.BotTab>());
+  fits<C.BotTab>(wire<BotTab>());
+  fits<BotTabsResponse>(wire<C.BotTabsResponse>());
+  fits<C.BotTabsResponse>(wire<BotTabsResponse>());
+  noPhantom<NoPhantom<BotTabsResponse, C.BotTabsResponse>>();
+  noPhantom<NoPhantom<C.BotTabsResponse, BotTabsResponse>>();
   fits<BotChat>(wire<C.BotChat>());
   noPhantom<NoPhantom<BotChat, C.BotChat>>();
   noPhantom<NoPhantom<C.BotChat, BotChat>>();
@@ -487,6 +497,11 @@ export function contractDrift(): void {
   fits<CaptureSearchResult>(wire<C.CaptureSearchResult>());
   noPhantom<NoPhantom<CaptureSearchResult, C.CaptureSearchResult>>();
   noPhantom<NoPhantom<CaptureSearchHit, C.CaptureSearchHit>>();
+
+  fits<BotAvatar>(wire<C.BotAvatar>());
+  fits<C.BotAvatar>(wire<BotAvatar>());
+  noPhantom<NoPhantom<BotAvatar, C.BotAvatar>>();
+  noPhantom<NoPhantom<C.BotAvatar, BotAvatar>>();
 
   // GET .../log (P4.2). `SessionLogPage` is written out in the SDK (no zod). Its envelope is
   // checked both ways here; the records inside (`SessionLogMessage`, the thread and session

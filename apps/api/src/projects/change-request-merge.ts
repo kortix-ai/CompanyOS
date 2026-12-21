@@ -152,6 +152,8 @@ export interface MergeChangeRequestInput {
    * Absent for a person's merge, which checks the tip as it is.
    */
   expectedHeadSha?: string | null;
+  /** An independent review covers only this base, including on retries. */
+  reviewedBaseSha?: string;
   /**
    * Auto-merge: the tip the origin session's own latest push through Kortix
    * recorded on its branch; null when none is recorded. Once the branch tip is
@@ -614,6 +616,9 @@ async function landMerge(
     const checked = await checkAttempt(input, projectForGit);
     if (!('change' in checked)) return checked;
     const { change } = checked;
+    if (input.reviewedBaseSha && change.baseSha !== input.reviewedBaseSha) {
+      return refuse(409, 'CR_REVIEW_REQUIRED', { code: 'CR_REVIEW_REQUIRED', error: 'The base changed. Review the updated change.' });
+    }
     const risky = await maxRiskRefusal(input, projectForGit, change);
     if (risky) return risky;
     let secrets: Record<string, unknown> | undefined;

@@ -36,6 +36,7 @@
  * keys: they save at once through the Bot API in every mode.
  */
 
+import { ReviewSettings } from '../../workspace/bots/review-settings';
 import {
   type AgentConfigBlock,
   type Bot,
@@ -100,6 +101,8 @@ import { SettingsRow, SettingsRowGroup } from '../../primitives/settings-row';
 import { errorToast, successToast } from '../../primitives/toast';
 import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { UiLink as Link, useUiComponents, useUiPathname, useUiRouter, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
+import { isEqualBotAvatar } from '@kortix/shared/pixel-bot-avatar';
+import type { BotAvatar } from '@kortix/shared';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { AgentConnections } from '../access/agent-connections';
 import type { RulesDraftHost } from '../connectors/detail/connector-tools';
@@ -218,6 +221,7 @@ export function botUpdateFromDraft(
   if (!instructionsUnavailable && (after.prompt ?? '') !== (before.prompt ?? '')) input.instructions = after.prompt ?? '';
   if ((after.model ?? null) !== (before.model ?? null)) input.model = after.model ?? null;
   if ((after.color ?? null) !== (before.color ?? null)) input.color = after.color ?? null;
+  if (!isEqualBotAvatar(before.avatar, after.avatar)) input.avatar = after.avatar ?? null;
   return input;
 }
 
@@ -229,7 +233,7 @@ export function botUpdateFromDraft(
  */
 export function blockWithBotFallback(
   block: AgentConfigBlock,
-  bot: Pick<Bot, 'name' | 'description' | 'instructions' | 'instructions_unavailable' | 'model' | 'color'>,
+  bot: Pick<Bot, 'name' | 'description' | 'instructions' | 'instructions_unavailable' | 'model' | 'color' | 'avatar'>,
 ): AgentConfigBlock {
   const behavior = { ...(block.behavior ?? {}) };
   if (bot.description) behavior.description = bot.description;
@@ -238,6 +242,7 @@ export function blockWithBotFallback(
     else delete behavior.model;
   }
   if (bot.color) behavior.color = bot.color;
+  if (bot.avatar) behavior.avatar = bot.avatar;
   if (!bot.instructions_unavailable && bot.instructions) behavior.prompt = bot.instructions;
   return { ...block, title: bot.name, behavior } as AgentConfigBlock;
 }
@@ -307,6 +312,8 @@ function grantWord(value: Parameters<typeof grantCount>[0], t: (key: 'all' | 'no
 
 /** A screen stacked under a heading in a row: no gutter or bottom room of its own. */
 const STACKED_EMBED = 'px-0 pt-0 pb-0 md:px-0';
+/** Picks within this window write once, as the last pick. */
+const AVATAR_SAVE_DEBOUNCE_MS = 700;
 
 export interface AgentEditorProps {
   host: AgentEditorHost;
@@ -477,6 +484,70 @@ export function AgentEditor({
   const [rulesDraft, setRulesDraft] = useState<RulesDraftHost | null>(null);
   const onRulesDraft = useCallback((next: RulesDraftHost | null) => setRulesDraft(next), []);
 
+  // The avatar picker saves at once: only the avatar and its color go out, on
+  // the saved block, and the rest of the draft stays unsaved. Writes run in
+  // order, so the last pick is the one kept.
+  const editorRef = useRef(editor);
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+  // A pick writes once the picks stop for AVATAR_SAVE_DEBOUNCE_MS. Writes run
+  // one at a time, and each one writes the newest pick: a burst of shuffles is
+  // one commit, not one commit per click.
+  const avatarWrites = useRef<Promise<unknown>>(Promise.resolve());
+  const avatarPending = useRef<{ avatar: BotAvatar | undefined; color: string | undefined } | null>(null);
+  const avatarTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushAvatar = useCallback(
+    () => {
+      if (avatarTimer.current) clearTimeout(avatarTimer.current);
+      avatarTimer.current = null;
+      const write = async () => {
+        // Read the newest pick when this write starts, not when it was queued.
+        const next = avatarPending.current;
+        avatarPending.current = null;
+        if (!next) return;
+        const { avatar, color } = next;
+        const current = editorRef.current;
+        const behavior = { ...(current.baseline.behavior ?? {}) };
+        if (avatar) behavior.avatar = avatar;
+        else delete behavior.avatar;
+        if (color) behavior.color = color;
+        else delete behavior.color;
+        const after = { ...current.baseline, behavior } as AgentConfigBlock;
+        try {
+          if (mode === 'config') {
+            const response = await updateConfig.mutateAsync(after);
+            editorRef.current.rebase(response.block ?? after);
+          } else if (mode === 'bot' && bot) {
+            const input = botUpdateFromDraft(current.baseline, after, { instructionsUnavailable: instructionsLocked });
+            if (Object.keys(input).length > 0) await updateBot.mutateAsync({ botId: bot.bot_id, input });
+            editorRef.current.rebase(after);
+            await queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, agent.name) });
+          }
+        } catch (error) {
+          // The pick stays in the draft: the Save bar offers it again.
+          errorToast((error as Error)?.message || t('dialog.saveFailed', { name }));
+        }
+      };
+      avatarWrites.current = avatarWrites.current.then(write, write);
+    },
+    [mode, updateConfig, bot, updateBot, instructionsLocked, queryClient, projectId, agent.name, t, name],
+  );
+  const saveAvatarNow = useCallback(
+    (avatar: BotAvatar | undefined, color: string | undefined) => {
+      avatarPending.current = { avatar, color };
+      if (avatarTimer.current) clearTimeout(avatarTimer.current);
+      avatarTimer.current = setTimeout(flushAvatar, AVATAR_SAVE_DEBOUNCE_MS);
+    },
+    [flushAvatar],
+  );
+  // Closing the editor writes a pick that is still waiting.
+  const flushAvatarRef = useRef(flushAvatar);
+  useEffect(() => {
+    flushAvatarRef.current = flushAvatar;
+  }, [flushAvatar]);
+  useEffect(() => () => flushAvatarRef.current(), []);
+
   // ── Save ───────────────────────────────────────────────────────────────
   const [saving, setSaving] = useState(false);
   const dirty = writes && (editor.isDirty || rulesDraft !== null);
@@ -489,6 +560,10 @@ export function AgentEditor({
       return false;
     }
     setSaving(true);
+    // The draft holds the waiting avatar pick: this save writes it.
+    if (avatarTimer.current) clearTimeout(avatarTimer.current);
+    avatarTimer.current = null;
+    avatarPending.current = null;
     try {
       if (editor.isDirty && mode === 'config') {
         // The field keeps what is typed, a trailing space too; kortix.yaml gets the trimmed name.
@@ -638,6 +713,7 @@ export function AgentEditor({
       case 'general':
         return (
           <AgentGeneral
+            review={bot && <ReviewSettings projectId={projectId} bot={bot} />}
             projectId={projectId}
             agent={agent}
             config={config}
@@ -647,6 +723,7 @@ export function AgentEditor({
             canEditIdentity={writes}
             canEditSettings={mode === 'config'}
             builtin={builtin}
+            onAvatarSave={writes ? saveAvatarNow : undefined}
             onDelete={mode === 'config' && !builtin ? () => configure.compose(tTabs('deletePrompt', { name: agent.name, path: agent.path })) : undefined}
             meta={metaLine}
             showSpace={spacesOn}
@@ -762,7 +839,7 @@ export function AgentEditor({
             {drivesOn && mode === 'config' ? (
               <section data-editor-focus="drives" className="scroll-mt-6">
                 <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
-                  <AgentDrivesSection projectId={projectId} agentName={agent.name} />
+                  <AgentDrivesSection projectId={projectId} agentName={agent.name} ownPath={bot?.drive_path} />
                 </CapabilityShellEmbedProvider>
               </section>
             ) : null}
@@ -932,7 +1009,7 @@ export function AgentEditor({
       heading={
         host === 'dialog' ? (
           <div className="flex h-8 min-w-0 items-center gap-2 px-2.5">
-            <BotMarkTile bot={{ bot_id: agent.name, color: editor.oc.color ?? null, builtin }} />
+            <BotMarkTile bot={{ bot_id: agent.name, color: editor.oc.color ?? null, avatar: editor.oc.avatar ?? null, builtin }} />
             <span className="text-foreground min-w-0 truncate text-sm font-medium">{name}</span>
           </div>
         ) : null

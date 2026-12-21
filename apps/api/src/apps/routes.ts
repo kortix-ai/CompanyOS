@@ -60,7 +60,7 @@ import {
 } from './access';
 import { secretMappingRefusal, authorizedProject, capabilityRefusal, visibleApp } from './route-access';
 import { AppObject, appJson, appsJson } from './serialize';
-import { accessibleApps } from './space-apps';
+import { accessibleApps, madeByAgent } from './space-apps';
 import { commitAppFields, commitAppRemoval, manifestFieldsOf } from './app-manifest';
 import { probeExternalSite } from './external';
 import { lockGalleryFolder } from '../artifacts/folders';
@@ -326,15 +326,22 @@ export function registerAppsRoutes(): void {
       'x-kortix-exposure': 'agent',
       description: 'Only the Apps the caller may open under each App\'s access policy (a project manager: every App). ' +
         'An App left out answers 404 on GET, the same as a missing one.',
-      request: { params: z.object({ workspaceId: z.string().uuid() }) },
+      request: {
+        params: z.object({ workspaceId: z.string().uuid() }),
+        query: z.object({
+          made_by_agent: z.string().min(1).max(128).optional()
+            .describe('Only the Apps a session of this agent deployed.'),
+        }),
+      },
       responses: { 200: json(z.object({ apps: z.array(AppObject) }), 'Apps'), ...errors(403, 404) },
     }),
     async (c: any) => {
       const projectId = workspaceIdParam(c);
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
+      const agentName = c.req.query('made_by_agent') || undefined;
       const rows = await db.select().from(apps)
-        .where(and(eq(apps.projectId, projectId), isNull(apps.deletedAt)))
+        .where(and(eq(apps.projectId, projectId), isNull(apps.deletedAt), agentName ? madeByAgent(agentName) : undefined))
         .orderBy(desc(apps.createdAt));
       // Only the Apps the caller may see AND open: no card that is listed and
       // then refuses to open. An App left out answers 404 on GET, never 403.

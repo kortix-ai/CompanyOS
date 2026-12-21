@@ -42,7 +42,7 @@ interface ShownArtifact {
 }
 
 /** The artifact a URL names, as the caller may see it: a project artifact, or a public one. */
-function useShownArtifact(url: string): { artifact: ShownArtifact | null; failed: boolean } {
+export function useShownArtifact(url: string): { artifact: ShownArtifact | null; failed: boolean } {
   const ref = parseArtifactUrl(url);
   const inProject = useArtifact(ref?.projectId ?? null, ref?.projectId ? ref.artifactId : null);
   const [shared, setShared] = useState<{ artifact: ShownArtifact | null; failed: boolean }>({ artifact: null, failed: false });
@@ -243,22 +243,29 @@ function ArtifactPagePreview({ url, onClose }: { url: string; onClose: () => voi
         </Hint>
       </div>
       <div className="bg-muted relative min-h-0 flex-1">
-        {artifact?.type === 'file' && artifact.entry ? (
-          <div className="absolute inset-0">
-            <ArtifactFileView viewUrl={artifact.src} entry={artifact.entry} revision={artifact.revision} />
-          </div>
-        ) : artifact ? (
-          <ArtifactFrame
-            frameKey={artifact.frameKey}
-            src={artifact.src}
-            title={artifact.title}
-            stage={artifact.kind === 'slides' ? SLIDE_STAGE : undefined}
-            className="absolute inset-0 size-full border-0"
-          />
+        {artifact ? (
+          <ArtifactPreviewBody artifact={artifact} />
         ) : failed ? (
           <p className="text-muted-foreground p-6 text-sm">{copy.unavailable}</p>
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** A read-only preview inside a positioned container. */
+export function ArtifactPreviewBody({ artifact }: { artifact: ShownArtifact }) {
+  return artifact.type === 'file' && artifact.entry ? (
+    <div className="absolute inset-0">
+      <ArtifactFileView viewUrl={artifact.src} entry={artifact.entry} revision={artifact.revision} />
+    </div>
+  ) : (
+    <ArtifactFrame
+      frameKey={artifact.frameKey}
+      src={artifact.src}
+      title={artifact.title}
+      stage={artifact.kind === 'slides' ? SLIDE_STAGE : undefined}
+      className="absolute inset-0 size-full border-0"
+    />
   );
 }

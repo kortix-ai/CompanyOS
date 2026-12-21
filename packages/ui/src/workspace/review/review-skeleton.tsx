@@ -2,7 +2,7 @@ import { cn } from '../../lib/utils';
 
 /** The Review page's top bar: where you are on the left, the item's controls on the right. */
 export const REVIEW_BAR =
-  'border-border bg-background sticky top-0 z-10 flex h-12 shrink-0 items-center gap-1 border-b px-3';
+  'border-border bg-background sticky top-0 z-10 flex h-12 shrink-0 items-center gap-1 border-b px-3 sm:px-5';
 
 /**
  * Review's loading placeholders. Each is drawn in the shape of what replaces
@@ -100,7 +100,7 @@ export function ReviewRouteSkeleton() {
   return (
     <div aria-busy className="bg-background flex h-svh min-h-0 flex-col overflow-hidden">
       <div aria-hidden className={REVIEW_BAR}>
-        <div className="kx-skeleton-group flex min-w-0 flex-1 items-center gap-1.5 px-1.5">
+        <div className="kx-skeleton-group flex min-w-0 flex-1 items-center gap-1.5 px-1.5 sm:px-0">
           <Bone className="h-3.5 w-12" />
           <Bone className="h-3.5 w-20" />
         </div>

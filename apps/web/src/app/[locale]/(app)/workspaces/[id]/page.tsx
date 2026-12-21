@@ -12,7 +12,6 @@ import {
 import { useFreeGrantUnspent } from '@kortix/ui/internal/billing/index';
 import { openSignupTrialCheckout } from '@/features/billing/signup-trial';
 import { useAuth } from '@/features/providers/auth-provider';
-import { useExperimentVariant } from '@/lib/analytics/experiments';
 import { useProjectSendGate } from '@/hooks/projects/use-project-send-gate';
 import { isBillingEnabled } from '@/lib/config';
 import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
@@ -52,23 +51,12 @@ export default function ProjectIndexPage() {
   // trial the setup ends as usual.
   const { signOut } = useAuth();
   const trialOffered = isBillingEnabled() && (!accountState || Boolean(accountState.signup_trial));
-  // The setup asks for the workspace's name before the card in one arm of
-  // `EXPERIMENTS.workspaceNameStep`. Read (and so exposed) only for a loaded
-  // workspace still in its setup whose account the API offers the trial.
-  const askName =
-    useExperimentVariant('workspaceNameStep', {
-      enabled: isBillingEnabled() && Boolean(projectRow && !onboarded && accountState?.signup_trial),
-    }) === 'name_step';
   const onboardingCheckout = useMemo(
     () =>
       trialOffered && projectAccountId
-        ? {
-            open: () => openSignupTrialCheckout(projectId, projectAccountId),
-            signOut: () => void signOut(),
-            askName,
-          }
+        ? { open: () => openSignupTrialCheckout(projectId, projectAccountId), signOut: () => void signOut() }
         : undefined,
-    [trialOffered, projectAccountId, projectId, signOut, askName],
+    [trialOffered, projectAccountId, projectId, signOut],
   );
   const openUpgradeDialog = useUpgradeDialogStore((s) => s.openUpgradeDialog);
   // KRTX-4713: a further workspace on Free holds no free credits by design —

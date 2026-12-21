@@ -313,8 +313,8 @@ test('kortix_v2_ux on: the Bots block lists each live Bot under its heading, My 
   const host = await mountNav(<ProjectBotsNavItem projectId="p1" />);
   const hrefs = Array.from(host.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
   // The heading (its name and its All Bots grid), then one row per live Bot (an archived one is not drawn).
-  expect(hrefs).toEqual(['/workspaces/p1/bot', '/workspaces/p1/bot', '/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout']);
-  expect(host.querySelector('a[href="/workspaces/p1/bot/scout"]')?.textContent).toContain('Scout');
+  expect(hrefs).toEqual(['/workspaces/p1/agent', '/workspaces/p1/agent', '/workspaces/p1/agent/kortix', '/workspaces/p1/agent/scout']);
+  expect(host.querySelector('a[href="/workspaces/p1/agent/scout"]')?.textContent).toContain('Scout');
   expect(host.querySelector('button[aria-label="New agent"]')).not.toBeNull();
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });
@@ -328,9 +328,9 @@ test('kortix_v2_ux on: a Bot row shows one signal mark or nothing, never a needs
     { bot_id: 'quiet', name: 'Quiet', access },
   ];
   const host = await mountNav(<ProjectBotsNavItem projectId="p1" />);
-  const scout = host.querySelector('a[href="/workspaces/p1/bot/scout"]')!;
-  const ledger = host.querySelector('a[href="/workspaces/p1/bot/ledger"]')!;
-  const quiet = host.querySelector('a[href="/workspaces/p1/bot/quiet"]')!;
+  const scout = host.querySelector('a[href="/workspaces/p1/agent/scout"]')!;
+  const ledger = host.querySelector('a[href="/workspaces/p1/agent/ledger"]')!;
+  const quiet = host.querySelector('a[href="/workspaces/p1/agent/quiet"]')!;
   // Needs you wins over unread (#14647): one mark, never the count.
   expect(scout.querySelectorAll('[role="img"]')).toHaveLength(1);
   expect(scout.querySelector('[data-signal="needs_you"]')).not.toBeNull();
@@ -349,7 +349,7 @@ test('kortix_v2_ux on: every row shown, no More menu and no Customize sidebar, n
   const hrefs = Array.from(host.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
   const offHrefs = Array.from(off.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
   // Every row the flag-off sidebar draws is a visible row here.
-  for (const href of offHrefs.filter((h) => !h?.startsWith('/workspaces/p1/bot'))) expect(hrefs).toContain(href);
+  for (const href of offHrefs.filter((h) => !h?.startsWith('/workspaces/p1/agent'))) expect(hrefs).toContain(href);
   // No Tasks row: an Agent's tasks open from its chat header.
   expect(host.querySelector('a[href^="/workspaces/p1/tasks"]')).toBeNull();
   // No More menu, so nothing hides behind it and "Customize sidebar" is gone.
@@ -357,14 +357,14 @@ test('kortix_v2_ux on: every row shown, no More menu and no Customize sidebar, n
   expect(mores).toHaveLength(0);
   expect(host.textContent).not.toContain('Customize sidebar');
   // No Bots row among the nav rows: the Bots block has its own place after them.
-  expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
+  expect(host.querySelector('a[href^="/workspaces/p1/agent"]')).toBeNull();
 });
 
 test('kortix_v2_ux off: no Bots row and no spinner', async () => {
   bots = [{ bot_id: 'scout', name: 'Scout', access: { use: true, configure: true, share: true } }];
   taskCounts = { needs_you: 2, ready: 1, working: 0, scheduled: 0 };
   const host = await mountNav();
-  expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
+  expect(host.querySelector('a[href^="/workspaces/p1/agent"]')).toBeNull();
   // The plain rows: no Tasks row and no agents' More fold. The plain More row (a menu: Customize sidebar) stays.
   expect(host.querySelector('a[href^="/workspaces/p1/tasks"]')).toBeNull();
   const mores = Array.from(host.querySelectorAll('button')).filter((button) => button.textContent?.includes('More'));
@@ -380,17 +380,17 @@ test('kortix_v2_ux on, an Agent open: the sidebar Agents and the rail Agents pan
     { bot_id: 'scout', name: 'Scout', access },
     { bot_id: 'ledger', name: 'Ledger', access },
   ];
-  window.history.replaceState(null, '', '/workspaces/p1/bot/scout');
+  window.history.replaceState(null, '', '/workspaces/p1/agent/scout');
   const sidebar = await mountNav(<ProjectBotsNavItem projectId="p1" />);
-  expect(panelLinks(sidebar)).toEqual(['/workspaces/p1/bot', '/workspaces/p1/bot', '/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout', '/workspaces/p1/bot/ledger']);
-  expect(sidebar.querySelector('a[href="/workspaces/p1/bot/scout"]')?.getAttribute('aria-current')).toBe('page');
+  expect(panelLinks(sidebar)).toEqual(['/workspaces/p1/agent', '/workspaces/p1/agent', '/workspaces/p1/agent/kortix', '/workspaces/p1/agent/scout', '/workspaces/p1/agent/ledger']);
+  expect(sidebar.querySelector('a[href="/workspaces/p1/agent/scout"]')?.getAttribute('aria-current')).toBe('page');
   const plain = root;
   root = undefined;
   if (plain) await act(async () => plain.unmount());
   document.body.replaceChildren();
   // The `sidebar_rail` Agents panel: the Agents, and no Sessions tab or section under the open one.
   const panel = await mountRailPanel('bots');
-  expect(panelLinks(panel)).toEqual(['/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout', '/workspaces/p1/bot/ledger']);
+  expect(panelLinks(panel)).toEqual(['/workspaces/p1/agent/kortix', '/workspaces/p1/agent/scout', '/workspaces/p1/agent/ledger']);
   expect(panel.querySelector('[role="tab"]')).toBeNull();
   expect(panel.textContent).not.toContain('Sessions');
   expect(sessionListReads).toBe(0);

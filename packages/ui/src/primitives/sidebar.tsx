@@ -213,6 +213,8 @@ function SidebarProvider({
   // This makes it easier to style the sidebar with Tailwind classes.
   const state = open ? 'expanded' : 'collapsed';
 
+  const [pagePanel, setPagePanel] = React.useState<HTMLDivElement | null>(null);
+  const [pageTools, setPageTools] = React.useState<HTMLDivElement | null>(null);
   const contextValue = React.useMemo<SidebarContextProps>(
     () => ({
       state,
@@ -232,8 +234,14 @@ function SidebarProvider({
       previewWidth,
       rail,
       setRail,
+      pagePanel,
+      setPagePanel,
+      pageTools,
+      setPageTools,
     }),
     [
+      pagePanel,
+      pageTools,
       rail,
       state,
       open,

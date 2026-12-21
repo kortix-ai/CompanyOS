@@ -1,6 +1,7 @@
 import { ApiError } from '../../http/api/errors';
 import { backendApi } from '../../http/api-client';
 import type { AgentCapabilityGrant } from './agent-capabilities';
+import type { BotAvatar } from './bots';
 import { canonicalizeRequiredConnectors } from './agent-connectors';
 import type { ConfigChangeHeld } from './config-versions';
 import type { ConnectorPolicyRule } from './connectors';
@@ -53,6 +54,7 @@ export interface RuntimeAgentConfig {
   hidden?: boolean;
   options?: Record<string, unknown>;
   color?: string;
+  avatar?: BotAvatar;
   steps?: number;
   /**
    * Tool permissions (`agents.<name>.tool_permissions`): which tool calls run

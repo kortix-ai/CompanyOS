@@ -245,7 +245,7 @@ export async function stopSession(input: {
   if (!cancellingWake && !input.resumes) {
     const metadata = (sandbox.metadata ?? {}) as Record<string, unknown>;
     trackDetached(pending.then((result) => {
-      if (result.status === 200) return noteStoppedTurns(sessionId, metadata);
+      if (result.status === 200) return noteStoppedTurns(sessionId, metadata, now);
     }));
   }
   const outcome = await within(pending, budgetEndsAt - Date.now());

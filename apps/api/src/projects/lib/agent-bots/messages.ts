@@ -29,7 +29,7 @@
  */
 import type { BotMessage, BotMessageAuthor, BotMessageSource, BotMessagesQuery, BotMessagesResponse, PostChatMessageBody } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
-import { sessionTurns } from '@kortix/db';
+import { sessionSandboxes, sessionTurns } from '@kortix/db';
 import { agentChatMessages, agentChatRuns, agentChats, agentChatTasks, artifacts, projectSessions } from '@kortix/db/schema';
 import { parseArtifactUrl } from '@kortix/sdk';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
@@ -39,7 +39,7 @@ import { posix } from 'node:path';
 import { getArtifact, mayView, type Viewer } from '../../../artifacts/service';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
-import { db } from '../../../shared/db';
+import { db, withDbTransaction } from '../../../shared/db';
 import { captureProductEvent } from '../../../shared/product-analytics';
 import { qualifiedColumn } from '../../../shared/sql-qualified-column';
 import { isUuid, UUID_IN_TEXT_PATTERN } from '../../../shared/validate';
@@ -703,13 +703,25 @@ export async function postStoppedNotice(chatId: string, root: string, sessionId:
  * running, its thread says it stopped. A frame that still arrives writes the
  * same row. Settle the worker even with no captured turn: otherwise the chat
  * keeps showing Working until the stale-run sweep. What the turn had written
- * stays in its session. Call only after a confirmed stop. Never throws.
+ * stays in its session. `stoppedAt` identifies the confirmed stop generation;
+ * a resumed session or a later stop must not be settled by this callback. Never throws.
  */
-export async function noteStoppedTurns(sessionId: string, metadata: Record<string, unknown> | null | undefined): Promise<void> {
+export async function noteStoppedTurns(sessionId: string, metadata: Record<string, unknown> | null | undefined, stoppedAt: Date): Promise<void> {
   try {
     const chat = await agentChatOfSession(sessionId);
     if (!chat?.flagOn || chat.trigger !== 'thread' || !chat.threadRootId) return;
-    await finishAgentChatRun(sessionId, 'done');
+    const stopped = await withDbTransaction(async () => {
+      // Same lock order as stop/wake: a resume cannot commit between this
+      // generation check and the run update, even if either has to wait.
+      await db.select({ sessionId: projectSessions.sessionId }).from(projectSessions)
+        .where(eq(projectSessions.sessionId, sessionId)).for('update');
+      const [sandbox] = await db.select({ status: sessionSandboxes.status, metadata: sessionSandboxes.metadata })
+        .from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)).for('update');
+      if (sandbox?.status !== 'stopped' || sandbox.metadata?.stoppedAt !== stoppedAt.toISOString() || sandbox.metadata?.runtimeWakeId) return false;
+      await finishAgentChatRun(sessionId, 'done');
+      return true;
+    });
+    if (!stopped) return;
     const turns = storedSandboxTurns(metadata).filter((turn) => turn.messageId);
     for (const turn of turns) await postStoppedNotice(chat.chatId, chat.threadRootId, sessionId, turn.messageId!);
   } catch (error) {

@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { accounts, projectSessions, projects, sessionSandboxes } from '@kortix/db';
 import { agentChatRuns, agentChats } from '@kortix/db/schema';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { openThreadedAgentChat } from '../projects/lib/agent-bots/chat';
 import { noteStoppedTurns } from '../projects/lib/agent-bots/messages';
 import { loadChildRunCounts, recordAgentChatSessionRun } from '../projects/lib/agent-bots/runs';
@@ -17,6 +17,8 @@ const STOPPED = crypto.randomUUID();
 const RUNNING = crypto.randomUUID();
 const NO_FRAME = crypto.randomUUID();
 const COMPLETED = crypto.randomUUID();
+const RESUMED = crypto.randomUUID();
+const STOP_AT = new Date('2026-12-01T10:00:00Z');
 let chatId = '';
 
 beforeAll(async () => {
@@ -25,11 +27,11 @@ beforeAll(async () => {
   const [chat] = await db.insert(agentChats).values({ projectId: PROJECT, agentName: 'mykortix', userId: PERSON }).returning();
   if (!chat) throw new Error('chat fixture missing');
   chatId = chat.chatId;
-  for (const sessionId of [STOPPED, RUNNING, NO_FRAME, COMPLETED]) {
+  for (const sessionId of [STOPPED, RUNNING, NO_FRAME, COMPLETED, RESUMED]) {
     await db.insert(projectSessions).values({ sessionId, accountId: ACCOUNT, projectId: PROJECT, branchName: sessionId, agentName: 'mykortix', status: 'running', createdBy: PERSON, visibility: 'private' });
     await recordAgentChatSessionRun({ chatId, sessionId, userId: PERSON, title: 'Synthetic task', threadRootId: crypto.randomUUID() });
   }
-  for (const sessionId of [STOPPED, RUNNING]) {
+  for (const sessionId of [STOPPED, RUNNING, NO_FRAME, RESUMED]) {
     await db.insert(sessionSandboxes).values({
       sandboxId: sessionId, sessionId, projectId: PROJECT, accountId: ACCOUNT, status: 'active',
       metadata: { activeTurns: { [`turn-${sessionId}`]: { token: `turn-${sessionId}`, state: 'active', startedAtMs: Date.now() } } },
@@ -60,23 +62,68 @@ describe('My Kortix chat working lifecycle', () => {
     expect(await stateOf(RUNNING)).toBe('running');
   });
 
+  test('a delayed confirmed stop cannot settle a resumed turn in the same session', async () => {
+    await db.update(projectSessions).set({ status: 'stopped' }).where(eq(projectSessions.sessionId, RESUMED));
+    await db.update(sessionSandboxes).set({ status: 'stopped', metadata: { stoppedAt: STOP_AT.toISOString() } }).where(eq(sessionSandboxes.sessionId, RESUMED));
+    let pending: Promise<void> | undefined;
+    await db.transaction(async (tx) => {
+      // Match lifecycle lock order. The rejected code instead waits on the run.
+      await tx.select().from(projectSessions).where(eq(projectSessions.sessionId, RESUMED)).for('update');
+      await tx.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, RESUMED)).for('update');
+      pending = noteStoppedTurns(RESUMED, {}, STOP_AT);
+      let blocked = false;
+      for (let attempt = 0; attempt < 200; attempt++) {
+        const [row] = await tx.execute<{ blocked: boolean }>(sql`
+          select exists (
+            select 1 from pg_stat_activity
+             where datname = current_database()
+               and pg_backend_pid() = any(pg_blocking_pids(pid))
+          ) as blocked`);
+        if (row?.blocked) { blocked = true; break; }
+        await Bun.sleep(5);
+      }
+      expect(blocked).toBe(true);
+      await tx.update(projectSessions).set({ status: 'running' }).where(eq(projectSessions.sessionId, RESUMED));
+      await tx.update(sessionSandboxes).set({ status: 'active', metadata: { activeTurns: { resumed: { token: 'resumed', state: 'active', messageId: 'message-resumed', startedAtMs: Date.now() } } } }).where(eq(sessionSandboxes.sessionId, RESUMED));
+    });
+    await pending;
+    expect((await readSessionsWorking([RESUMED])).get(RESUMED)?.state).toBe('working');
+    expect(await stateOf(RESUMED)).toBe('running');
+  });
+
+  test('an old stop callback cannot settle a later stopped generation of the same session', async () => {
+    await db.update(projectSessions).set({ status: 'stopped' }).where(eq(projectSessions.sessionId, RESUMED));
+    const later = new Date(STOP_AT.getTime() + 1_000);
+    await db.update(sessionSandboxes).set({ status: 'stopped', metadata: { stoppedAt: later.toISOString() } }).where(eq(sessionSandboxes.sessionId, RESUMED));
+    await noteStoppedTurns(RESUMED, {}, STOP_AT);
+    expect(await stateOf(RESUMED)).toBe('running');
+    // A wake keeps status=stopped while its provider start is in flight.
+    await db.update(sessionSandboxes).set({ metadata: { stoppedAt: later.toISOString(), runtimeWakeId: 'new-wake' } }).where(eq(sessionSandboxes.sessionId, RESUMED));
+    await noteStoppedTurns(RESUMED, {}, later);
+    expect(await stateOf(RESUMED)).toBe('running');
+    await db.update(sessionSandboxes).set({ metadata: { stoppedAt: later.toISOString() } }).where(eq(sessionSandboxes.sessionId, RESUMED));
+    await noteStoppedTurns(RESUMED, {}, later);
+    expect(await stateOf(RESUMED)).toBe('done');
+  });
+
   test('a stopped worker clears Working without its runtime end frame, also on a repeated stop and reopen', async () => {
     expect(await stateOf(STOPPED)).toBe('running');
     await db.update(projectSessions).set({ status: 'stopped' }).where(eq(projectSessions.sessionId, STOPPED));
-    await db.update(sessionSandboxes).set({ status: 'stopped' }).where(eq(sessionSandboxes.sessionId, STOPPED));
+    await db.update(sessionSandboxes).set({ status: 'stopped', metadata: { stoppedAt: STOP_AT.toISOString() } }).where(eq(sessionSandboxes.sessionId, STOPPED));
     expect((await readSessionsWorking([STOPPED])).get(STOPPED)?.state).toBe('idle');
     const turn = { token: 'synthetic-stop', state: 'active', runtimeSessionId: 'runtime-stop', messageId: 'message-stop', startedAtMs: 1 };
-    await noteStoppedTurns(STOPPED, { activeTurns: { 'synthetic-stop': turn } });
+    await noteStoppedTurns(STOPPED, { activeTurns: { 'synthetic-stop': turn } }, STOP_AT);
     expect(await stateOf(STOPPED)).toBe('done');
     expect((await counts()).some((run) => run.sessionId === STOPPED && run.running)).toBe(false);
-    await noteStoppedTurns(STOPPED, { activeTurns: { 'synthetic-stop': turn } });
+    await noteStoppedTurns(STOPPED, { activeTurns: { 'synthetic-stop': turn } }, STOP_AT);
     expect(await stateOf(STOPPED)).toBe('done');
     expect(await stateOf(RUNNING)).toBe('running');
   });
 
   test('a stopped worker with no captured turn identity still settles its running row', async () => {
     await db.update(projectSessions).set({ status: 'stopped' }).where(eq(projectSessions.sessionId, NO_FRAME));
-    await noteStoppedTurns(NO_FRAME, {});
+    await db.update(sessionSandboxes).set({ status: 'stopped', metadata: { stoppedAt: STOP_AT.toISOString() } }).where(eq(sessionSandboxes.sessionId, NO_FRAME));
+    await noteStoppedTurns(NO_FRAME, {}, STOP_AT);
     expect(await stateOf(NO_FRAME)).toBe('done');
     expect(await stateOf(RUNNING)).toBe('running');
     const [run] = await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, NO_FRAME));

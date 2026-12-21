@@ -9,9 +9,10 @@ import * as realTurnLedger from '../../session-turn-ledger';
 import * as realChatMessages from '../../lib/agent-bots/messages';
 
 let notedStops: string[] = [];
+let notedStopAt: Date | undefined;
 mock.module('../../lib/agent-bots/messages', () => ({
   ...realChatMessages,
-  noteStoppedTurns: async (sessionId: string) => { notedStops.push(sessionId); },
+  noteStoppedTurns: async (sessionId: string, _metadata: unknown, stoppedAt: Date) => { notedStops.push(sessionId); notedStopAt = stoppedAt; },
 }));
 
 let sandboxRow: Record<string, unknown> | null = null;
@@ -182,6 +183,7 @@ afterEach(() => {
 beforeEach(() => {
   sandboxRow = null;
   notedStops = [];
+  notedStopAt = undefined;
   stopCalls = [];
   stopError = null;
   stopGate = null;
@@ -378,9 +380,13 @@ describe('stopSession', () => {
   });
 
   test('a successful stop settles its chat; a resize that resumes it does not', async () => {
+    const before = Date.now();
     sandboxRow = { sandboxId: 'sess-1', externalId: 'ext-1', provider: 'platinum', status: 'active', metadata: {} };
     expect((await stopSession(baseInput)).status).toBe(200);
     expect(notedStops).toEqual(['sess-1']);
+    expect(notedStopAt).toBeInstanceOf(Date);
+    expect(notedStopAt?.getTime()).toBeGreaterThanOrEqual(before);
+    expect(notedStopAt?.getTime()).toBeLessThanOrEqual(Date.now());
     notedStops = [];
     expect((await stopSession({ ...baseInput, resumes: true })).status).toBe(200);
     expect(notedStops).toEqual([]);

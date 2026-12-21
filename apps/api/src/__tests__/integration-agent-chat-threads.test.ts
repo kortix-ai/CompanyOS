@@ -506,8 +506,10 @@ describe('the worker answers in its thread', () => {
     const before = await messagesOf();
     const turnMessageId = await startTurn(workerA);
     const turn = { token: 'tok_stop', state: 'active', runtimeSessionId: 'ses_stop', messageId: turnMessageId, startedAtMs: 1 };
-    await noteStoppedTurns(workerA, { activeTurns: { tok_stop: turn, tok_none: { ...turn, token: 'tok_none', messageId: undefined } } });
-    await noteStoppedTurns(workerA, { activeTurns: { tok_stop: turn } });
+    const stoppedAt = new Date();
+    await db.update(sessionSandboxes).set({ status: 'stopped', metadata: { stoppedAt: stoppedAt.toISOString() } }).where(eq(sessionSandboxes.sessionId, workerA));
+    await noteStoppedTurns(workerA, { activeTurns: { tok_stop: turn, tok_none: { ...turn, token: 'tok_none', messageId: undefined } } }, stoppedAt);
+    await noteStoppedTurns(workerA, { activeTurns: { tok_stop: turn } }, stoppedAt);
     expect(await settleTurnReply({ sessionId: workerA, status: 'error', finalText: '1. North Haul\n2. Blue', turnMessageId })).toBeNull();
     const added = (await messagesOf()).slice(before.length);
     expect(added.map((row) => [row.author, row.source, row.threadRootId, row.text])).toEqual([
@@ -516,7 +518,8 @@ describe('the worker answers in its thread', () => {
   });
 
   test('settleThreadWorkerTurn: a queued prompt runs next → nothing; else the run is done or failed; a settled run is not settled again', async () => {
-    // The preceding confirmed stop settled this run. A new prompt reopens it before this turn starts.
+    // A resumed worker accepts session credentials again and reopens its run.
+    await db.update(sessionSandboxes).set({ status: 'active', metadata: {} }).where(eq(sessionSandboxes.sessionId, workerA));
     await db.update(agentChatRuns).set({ status: 'running', finishedAt: null }).where(eq(agentChatRuns.sessionId, workerA));
     expect(await settleThreadWorkerTurn(workerA, { promoted: true, failed: false, reply: 'x' })).toBeNull();
     expect((await workerOf(rootA)).status).toBe('running');

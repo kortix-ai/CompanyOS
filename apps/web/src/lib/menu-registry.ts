@@ -772,7 +772,7 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/bot',
+    href: '/workspaces/{projectId}/agent',
     requiresProject: true,
     requiresFlag: 'kortix_v2_ux',
     keywords: 'agents agent all agents bots bot assistant teammate chat needs you sessions point of contact',

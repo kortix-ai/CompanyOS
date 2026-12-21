@@ -68,9 +68,9 @@ export interface DesiredReleaseInput {
   /**
    * The base tip the session was created on (`KORTIX_BASE_SHA`), as a booting
    * box reports it. Session create resolved it from the remote seconds ago, so
-   * when the mirror already holds it as the base tip the forced fetch would
-   * only prove it again: it is skipped. It never chooses the release: any
-   * other value, or none, refreshes as before.
+   * when the mirror and a current shared proof both hold it as the base tip,
+   * the forced fetch would only prove it again: it is skipped. It never chooses
+   * the release: any other value, or none, refreshes as before.
    */
   bootTip?: string | null;
   /**
@@ -132,7 +132,15 @@ const defaultDeps: DesiredReleaseDeps = {
   ledger: dbConfigReleaseLedger,
   build: (project, commit, variant, options) => buildConfigRelease(project, commit, variant, options),
   resolveBase: resolveCommitSha,
-  readBase: readMirrorCommitSha,
+  readBase: async (project, ref) => {
+    // A boot SHA is only a hint. The mirror can still hold an explicitly
+    // invalidated tip, so it must match a current shared proof as well.
+    const { storedBaseTipProof } = await import('./base-tip');
+    const proof = await storedBaseTipProof(project.projectId, ref);
+    if (!proof || Date.now() - proof.provenAt >= (await import('../projects/surface')).refreshIntervalMs()) return null;
+    const tip = await readMirrorCommitSha(project, ref);
+    return tip === proof.tip ? tip : null;
+  },
   // Loaded on first use: base-tip reaches projects/surface, whose session code imports the
   // sandbox proxy root, which reaches back here through turn-start (an import cycle).
   checkBase: async (project, ref) => (await import('./base-tip')).sharedBaseTip(project, ref),

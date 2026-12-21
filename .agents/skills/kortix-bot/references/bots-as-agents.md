@@ -44,7 +44,7 @@ The agent slug is the Bot's id. A non-primary agent (a helper such as a viewer) 
 
 | Concept | Lives in | Notes |
 |---|---|---|
-| Identity: name, description, color, mark | `kortix.yaml` `title`, `description`, `color`; `AgentMark` pixel tile from the slug | No uploaded avatars: an agent is a pixel mark everywhere. |
+| Identity: name, description, color, avatar | `kortix.yaml` `title`, `description`, `color`, `avatar`; `BotMarkTile` (`PixelBotAvatar`) with deterministic slug fallback | No uploaded avatars: every Bot renders a procedural Sculptured Pixel Bot (40 shapes, 2D/3D finishes, live eyes/working/icons). My Kortix keeps `KortixLogo`. |
 | Instructions | the agent's own prompt (`prompt` / `prompt_file`) | No second prompt. The chat behavior is a short platform note added after it. |
 | Model, skills, tools, apps, secrets, subagents | the agent block, unchanged | The Bot modal edits these through the existing agent config routes. |
 | Who may use it | agent IAM object grants (Share dialog) | Replaces `visibility` + `bot_members`. |

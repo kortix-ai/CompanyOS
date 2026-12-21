@@ -14,11 +14,10 @@ import { useOptionalSessionPanel } from '../../session/panel/session-panel-provi
 import { Bubble, BubbleContent } from '../../primitives/bubble';
 import { Button, buttonVariants } from '../../primitives/button';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '../../primitives/item';
-import { Dotm3x3_19 } from '../../primitives/dot-matrix/dotm-3x3-19';
 import { STATUS_TEXT } from '../../primitives/status';
 import { UiLink as Link, useUiPathname, useUiShallowNavigate } from '../../providers/ui-provider';
 import { TurnErrorDisplay } from '../../session/status/session-error-banner';
-import { SessionBusyIndicator } from '../../session/status/session-busy-indicator';
+import { TypingIndicator } from '../../session/thread/typing-indicator';
 import { ShowGroupRenderer } from '../../session/tool/show-group-renderer';
 import { ToolPartRenderer } from '../../session/tool/tool-part-renderer';
 import '../../session/tool/tools/register';
@@ -92,6 +91,8 @@ export interface GroupProps {
   sessionId: string;
   /** The chat's Bot: a reminder chip reads its Scheduled list. Absent: the list of every Bot. */
   botId?: string;
+  /** The Agent's name: the typing bubble's spoken label ("Muse is typing…"). Needed where `typing` can be true. */
+  agentName?: string;
   /** The Bot works and no reply streams in yet: this group ends in the session's working indicator. */
   typing: boolean;
   /** The Retry of a failed reply: it sends that turn's own message again. Undefined when there is none; offered only for a transient failure. `'reattach'`: only a file blocks it. */
@@ -101,8 +102,6 @@ export interface GroupProps {
   onReply?: (item: ConversationItem) => void;
   /** The sender's name over a person run from someone else (`showSender`); null draws no name. */
   senderName?: (item: ConversationItem) => string | null;
-  /** What the busy turn does now, beside the working indicator ("Reading files..."). Absent: the rotating working labels. */
-  statusText?: string;
   /** A threaded 1:1: scroll to a message (the line over a message that names what it answers). Absent: that line is plain text. */
   onShowMessage?: (messageId: string) => void;
 }
@@ -194,7 +193,7 @@ export function BotGroup({
   retry,
   unread,
   onReply,
-  statusText,
+  agentName,
   onShowMessage,
 }: GroupProps & { items: ConversationItem[] }) {
   const last = items[items.length - 1];
@@ -213,15 +212,12 @@ export function BotGroup({
             retry={item === last && item.kind === 'failed' ? retry?.(item) : undefined}
             onReply={onReply}
             onShowMessage={onShowMessage}
+            agentName={agentName}
           />
         );
         return withUnread(item, index, unread, node);
       })}
-      {typing ? (
-        // The Bot is working: the glyph on the bubbles' left edge, then what the turn does now, or the
-        // session page's shimmering status ("Thinking", then the rotating working labels).
-        <SessionBusyIndicator ambient statusText={statusText} sessionId={sessionId} glyph={<Dotm3x3_19 size={20} className="shrink-0" />} className="h-9 px-1" />
-      ) : null}
+      {typing ? <TypingBubble name={agentName} /> : null}
     </div>
   );
 }
@@ -261,6 +257,7 @@ function BotItem({
   retry,
   onReply,
   onShowMessage,
+  agentName,
 }: {
   item: ConversationItem;
   /** The corners of this item's parts in its run: its bubble, then each card under it (`runPartCorners`). */
@@ -271,6 +268,7 @@ function BotItem({
   retry?: (() => void) | 'reattach';
   onReply?: (item: ConversationItem) => void;
   onShowMessage?: (messageId: string) => void;
+  agentName?: string;
 }) {
   const t = useTranslations('botPage');
   const { projectId } = useSessionIds();
@@ -307,7 +305,7 @@ function BotItem({
     ) : (
       <NoticeRow text={item.text} className={cn('py-1', entering && ENTER)} />
     );
-  if (item.kind === 'working') return <ThreadWorkingItem item={item} entering={entering} />;
+  if (item.kind === 'working') return <ThreadWorkingItem item={item} entering={entering} agentName={agentName} />;
   if (item.kind === 'failed') {
     // A Retry that only a file blocks says so, where the Retry would stand.
     const reattach = retry === 'reattach' ? <p className="text-muted-foreground text-xs">{t('chat.reattachToRetry')}</p> : null;
@@ -421,12 +419,18 @@ function MessageArtifacts({ urls, shapes, entering = false }: { urls: readonly s
  * chat shows only what it posts. A session the Agent started shows its plan
  * under the line (`ChatTaskList`).
  */
-function ThreadWorkingItem({ item, entering }: { item: Extract<ConversationItem, { kind: 'working' }>; entering: boolean }) {
+function ThreadWorkingItem({
+  item,
+  entering,
+  agentName,
+}: {
+  item: Extract<ConversationItem, { kind: 'working' }>;
+  entering: boolean;
+  agentName?: string;
+}) {
   const t = useTranslations('botPage.chat');
   const { projectId } = useSessionIds();
-  const live = useBotThreadLiveReply(projectId, item.sessionId, { enabled: item.sessionId !== null, threadRootId: item.rootId });
-  // A session the Agent started has no log here: it says "Working" and its title.
-  const line = <WorkingLine text={live?.activity || (item.slowStart ? t('slowStart') : item.rootId === null ? t('threadWorking') : undefined)} about={item.about} />;
+  const line = <WorkingLine name={agentName} about={item.about} />;
   return (
     <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
       {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
@@ -451,16 +455,27 @@ function ThreadWorkingItem({ item, entering }: { item: Extract<ConversationItem,
 }
 
 /**
- * The Agent works and writes no text yet, on the Agent's side: the chat's
- * typing indicator (the session page's `SessionBusyIndicator`), with what it
- * does now, or with no text the shimmering "Thinking" and rotating labels.
- * `about`: the title of the session it is about.
+ * The Agent works and writes no text yet: a bubble on its side with three
+ * dots that pulse one after another, the way a person's chat shows typing. It
+ * never names a step: what the Agent does stays in its session.
  */
-export function WorkingLine({ text, about, className }: { text?: string; about?: string; className?: string }) {
+function TypingBubble({ name = 'Kortix' }: { name?: string }) {
   return (
-    <div className={cn('flex h-9 max-w-full min-w-0 items-center gap-2 px-1', className)}>
-      {/* The indicator is its own `role="status"` region: a second one around it would announce twice. */}
-      <SessionBusyIndicator ambient={!text} statusText={text} glyph={<Dotm3x3_19 size={20} className="shrink-0" />} className="shrink-0" />
+    <div className="bg-secondary flex h-9 items-center rounded-2xl px-3.5">
+      <TypingIndicator name={name} />
+    </div>
+  );
+}
+
+/**
+ * The Agent works and writes no text yet: the typing bubble, then
+ * `about`, the title of the session it is about.
+ */
+export function WorkingLine({ name, about, className }: { name?: string; about?: string; className?: string }) {
+  return (
+    <div className={cn('flex max-w-full min-w-0 items-center gap-2', className)}>
+      {/* The bubble is its own `role="status"` region: a second one around it would announce twice. */}
+      <TypingBubble name={name} />
       {about ? (
         <span className="text-muted-foreground min-w-0 truncate text-sm" title={about}>
           {about}

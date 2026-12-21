@@ -358,6 +358,8 @@ export const qk = {
     configVersion: (id: string, versionId: string) => [...qk.project.configVersions(id), 'version', versionId] as const,
     /** The git export of the config (`/config/export`), a sibling of `configVersions`. */
     configExport: (id: string) => [...qk.project.scope(id), 'config-export'] as const,
+    /** GitHub sync (`/git/sync`). */
+    gitSync: (id: string) => [...qk.project.scope(id), 'git-sync'] as const,
     /**
      * `getProjectModelPicker`, `GET /projects/:id/model-picker` — the compact,
      * connection-aware model catalog. LIVE: `useProjectModels` (`use-project-

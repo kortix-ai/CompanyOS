@@ -175,7 +175,7 @@ export const TIERS: readonly CommandTier[] = [
           {
             name: 'agents',
             args: '<subcommand>',
-            blurb: 'Default agent, per-agent model pin, scope and full configuration',
+            blurb: 'Default agent, per-agent model pin, scope, full configuration and page tabs',
           },
           {
             name: 'tools',
@@ -248,6 +248,7 @@ export const TIERS: readonly CommandTier[] = [
             blurb: "Search the workspace's Files by name and text, beyond your session's mounts",
           },
           { name: 'config', args: '<subcommand>', blurb: 'Pull, edit and push the config (kortix.yaml, agents, skills) as files' },
+          { name: 'sync', args: '<subcommand>', blurb: 'GitHub sync: keep the repository, the config and /Project in step, both ways' },
           { name: 'cr', args: '<subcommand>', blurb: 'Open, review, merge change requests' },
           {
             name: 'review',

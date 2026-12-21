@@ -1752,6 +1752,7 @@ export class PiRuntime {
       // `abandonWork` already reported the abandoned turn's end.
       const finalText = outcome === 'completed' ? assistantFinalText(this.turnAssistant) : ''
       if (!abandoned && turn.stopRequested) this.dropUnreadSteers()
+      const timing = turn.clock?.ended()
       if (!abandoned)
         this.hooks.onTurnEnd?.({
           rootId: this.rootId,
@@ -1759,7 +1760,7 @@ export class PiRuntime {
           status: outcome === 'error' ? 'error' : 'idle',
           ...(error ? { error } : {}),
           ...(finalText ? { finalText } : {}),
-          ...(turn.clock?.timing() ? { timing: turn.clock.timing() } : {}),
+          ...(timing ? { timing } : {}),
         })
     }
     if (abandoned) return

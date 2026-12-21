@@ -12,6 +12,12 @@
  * sees a network failure, as it did from the unreachable address the profile
  * set before (`http://127.0.0.1:1`). State lives in memory for the process.
  *
+ * One exception: a flow that needs a Files folder to exist (a share names a
+ * path that exists, decision AD98) holds its drive's volume first with
+ * `PUT /__fake/drive-volumes/<name>`. From then on, the calls about that one
+ * volume are answered: its open, a single-file write, a stat, a listing, a
+ * move and a delete. Every other drive volume stays unreachable.
+ *
  * `bun run src/__tests__/helpers/fake-platinum-server.ts <port>` from
  * `apps/api`; `GET /__fake/health` answers 200 once it listens.
  */
@@ -26,6 +32,9 @@ if (!Number.isInteger(port) || port <= 0) throw new Error('usage: fake-platinum-
 
 const fake = fakePlatinum();
 fake.opensByName = true;
+// Only for the drive volumes a flow holds (`/__fake/drive-volumes/<name>`).
+fake.opensHeldVolumes = true;
+fake.storesDriveWrites = true;
 // A commit that changes no byte answers `noop` with the head (the contract plan task P2.3 asks Platinum for).
 fake.noopWhenUnchanged = true;
 
@@ -44,6 +53,13 @@ const server = createServer((req, res) => {
       const url = `http://127.0.0.1:${port}${req.url ?? '/'}`;
       if (req.url === '/__fake/health') {
         res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+        return;
+      }
+      const held = /^\/__fake\/drive-volumes\/(kd-[0-9a-f]{20})$/.exec(req.url ?? '');
+      if (held && req.method === 'PUT') {
+        // An empty drive volume; its head is version '' (a read with no `at`).
+        if (!fake.volumes.has(held[1]!)) fake.volumes.set(held[1]!, new Map([['', new Map()]]));
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ held: held[1] }));
         return;
       }
       const method = (req.method ?? 'GET').toUpperCase();

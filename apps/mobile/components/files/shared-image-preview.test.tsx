@@ -30,6 +30,7 @@ const deleted: string[] = [];
 mock.module('expo-file-system/legacy', () => ({ deleteAsync: async (uri: string) => void deleted.push(uri) }));
 mock.module('@/components/markdown/mermaid/MermaidBlock', () => ({ MermaidBlock: none }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
+mock.module('@/components/markdown/markdown-text', () => ({ MarkdownText: host('text') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
 mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: host('loader') }));

@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2117,
-  "aliases": 844,
+  "count": 2134,
+  "aliases": 852,
   "routes": [
     {
       "method": "GET",
@@ -66,6 +66,10 @@
     {
       "method": "POST",
       "path": "/internal/gateway/claude-refused"
+    },
+    {
+      "method": "POST",
+      "path": "/internal/gateway/codex-model-refused"
     },
     {
       "method": "POST",
@@ -3294,6 +3298,16 @@
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/suggestions"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/bots/:botId/tabs",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/tabs"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/bots/:botId/tabs",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/tabs"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/bots/:botId/tasks",
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/tasks"
@@ -3879,6 +3893,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/config/versions/:versionId"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/config/versions/:versionId/files",
+      "aliasOf": "/v1/workspaces/:workspaceId/config/versions/:versionId/files"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/config/versions/:versionId/revert",
       "aliasOf": "/v1/workspaces/:workspaceId/config/versions/:versionId/revert"
@@ -4387,6 +4406,26 @@
       "method": "PUT",
       "path": "/v1/projects/:workspaceId/git/repository",
       "aliasOf": "/v1/workspaces/:workspaceId/git/repository"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/git/sync",
+      "aliasOf": "/v1/workspaces/:workspaceId/git/sync"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/git/sync",
+      "aliasOf": "/v1/workspaces/:workspaceId/git/sync"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/git/sync/deletes/confirm",
+      "aliasOf": "/v1/workspaces/:workspaceId/git/sync/deletes/confirm"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/git/sync/run",
+      "aliasOf": "/v1/workspaces/:workspaceId/git/sync/run"
     },
     {
       "method": "GET",
@@ -5662,6 +5701,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/triggers/:slug/runs"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/triggers/:slug/runs/:run_id/outcome",
+      "aliasOf": "/v1/workspaces/:workspaceId/triggers/:slug/runs/:run_id/outcome"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/triggers/:slug/runs/:run_id/replay",
       "aliasOf": "/v1/workspaces/:workspaceId/triggers/:slug/runs/:run_id/replay"
@@ -6784,6 +6828,14 @@
       "path": "/v1/workspaces/:workspaceId/bots/:botId/suggestions"
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId/tabs"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId/tabs"
+    },
+    {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/bots/:botId/tasks"
     },
@@ -7364,6 +7416,10 @@
       "path": "/v1/workspaces/:workspaceId/config/versions/:versionId"
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/config/versions/:versionId/files"
+    },
+    {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/config/versions/:versionId/revert"
     },
@@ -7782,6 +7838,22 @@
     {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/git/repository"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/git/sync"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/git/sync"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/git/sync/deletes/confirm"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/git/sync/run"
     },
     {
       "method": "GET",
@@ -9178,6 +9250,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/triggers/:slug/runs"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/triggers/:slug/runs/:run_id/outcome"
     },
     {
       "method": "POST",

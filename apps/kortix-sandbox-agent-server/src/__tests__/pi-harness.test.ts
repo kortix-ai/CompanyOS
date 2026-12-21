@@ -7080,7 +7080,8 @@ describe('session-log actions (runtime.actions.v1)', () => {
   })
 
   test('a question is answered, or dismissed, through the question routes', async () => {
-    const ask = { tool: 'question', args: { questions: [{ question: 'Which way?', header: 'Pick', options: [{ label: 'A', description: 'a' }] }] } }
+    const preview = { path: 'layout.png', ref: 'a'.repeat(40) }
+    const ask = { tool: 'question', args: { questions: [{ question: 'Which way?', header: 'Pick', options: [{ label: 'A', description: 'a', preview }] }] } }
     const r = await boot({ script: [ask, { text: 'went A' }, ask, { text: 'went on' }] })
     const rt = r.service.runtime()!
     for (const [route, body, outcome] of [
@@ -7090,7 +7091,7 @@ describe('session-log actions (runtime.actions.v1)', () => {
       expect((await prompt(r, rt.rootId, { parts: [{ type: 'text', text: route }] })).status).toBe(204)
       await waitFor(() => rt.questions.list().length === 1)
       const [pending] = piSessionLog(rt.sessionLogSnapshot()!).log.pending.questions
-      expect(pending).toMatchObject({ thread_id: rt.rootId, payload: { questions: [{ question: 'Which way?' }] } })
+      expect(pending).toMatchObject({ thread_id: rt.rootId, payload: { questions: [{ question: 'Which way?', options: [{ label: 'A', preview }] }] } })
       expect((await call(r, `/questions/${pending!.id}/${route}`, body)).status).toBe(200)
       expect((await call(r, `/questions/${pending!.id}/${route}`, body)).status).toBe(404)
       await waitFor(() => !rt.busy())

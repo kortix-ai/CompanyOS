@@ -42,7 +42,6 @@ import { isSandboxNotReadyError, writeFile } from '@kortix/sdk';
 import {
   binaryBlobKeys,
   fileContentKeys,
-  useFeatureFlag,
   useRuntimeConnectionStore,
   useRuntimeStore,
 } from '@kortix/sdk/react';
@@ -341,9 +340,8 @@ export function FilePreview({
   // from the category, not the extension, so `.PDF` and `.pdf` agree.
   const isPdf = getFileCategory(fileName) === 'pdf';
 
-  // With the artifact editors on, an .xlsx edits in place in the workbook grid the Spreadsheet Artifact
-  // uses, and Save writes its bytes over the file in the session's computer; a Markdown file reads as a doc.
-  const editorsOn = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
+  // An .xlsx edits in place in the workbook grid the Spreadsheet Artifact uses, and Save writes its
+  // bytes over the file in the session's computer; a Markdown file reads as a doc.
   // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
   // workbook goes through the SDK's atomic overwrite. Save resolves once this file's text and bytes are read
   // again, so the viewer shows what was saved, never an older cached version.
@@ -432,7 +430,7 @@ export function FilePreview({
         refresh={refresh}
         download={owner ? ownerSource.download : undefined}
       >
-        <FileSourceProvider value={owner ? ownerSource : editorsOn ? workbookFileSource : workspaceFileSource}>
+        <FileSourceProvider value={owner ? ownerSource : workbookFileSource}>
           {/* Inside the source provider, not around it: a renderer that
               measures also fetches, and nesting this way means it never has to
               choose which context it is allowed to have. */}
@@ -456,7 +454,7 @@ export function FilePreview({
               fitOnOpen={isPdf}
               onStatusChange={handleStatusChange}
               readOnly={!!owner}
-              editWorkbook={editorsOn && !owner}
+              editWorkbook={!owner}
             />
           </PreviewFitProvider>
         </FileSourceProvider>
@@ -574,7 +572,7 @@ export function FilePreview({
       onClose={onClose}
       refresh={refresh}
       reloadKey={`${fetchRevision}-${reloadKey}`}
-      docMarkdown={editorsOn}
+      docMarkdown
     />
   );
 }

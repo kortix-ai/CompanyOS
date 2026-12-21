@@ -344,6 +344,7 @@ export function OverviewSettings({
   identityElsewhere = false,
   environment,
   onDelete,
+  identityRows,
 }: {
   agent: Agent;
   config: ProjectConfigSummary;
@@ -363,6 +364,8 @@ export function OverviewSettings({
   environment?: ReactNode;
   /** Ask for the agent to be deleted: the last row of the page. Absent: no such row. */
   onDelete?: () => void;
+  /** Rows at the top of Properties (the General page's Description and Color). */
+  identityRows?: ReactNode;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tPrimary = useI18nTranslations('agentPrimary');
@@ -384,6 +387,7 @@ export function OverviewSettings({
   return (
     <>
       <EditorSection title={t('properties')}>
+        {identityRows}
         <SettingRow label={t('enabled')} help={t('enabledHelp', { name: agentDisplayName(agent.name, agent.title) })}>
           <div className="flex sm:justify-end">
             {editor ? (

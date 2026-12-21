@@ -3,7 +3,9 @@ title: Guide
 description: "What each part of Kortix CompanyOS does, how it works, and how to set it up."
 ---
 
-Kortix is an open-source CompanyOS: the cloud-native agent harness for companies. Your agents, their skills and what they may access are files in one git repository. Kortix runs the agents in the cloud, each session on its own cloud computer, and your team works with them from the web, desktop and mobile apps, or from Slack, Microsoft Teams, Telegram and Discord.
+Kortix is the open-source CompanyOS for AI-native companies. Connect your data sources, orchestrate agents, and share their skills, memory and connectors across your team. Bring your own model keys and run Kortix in our managed cloud or on your own infrastructure.
+
+Your agents, their skills and what they may access are files in one git repository. Each session runs on its own cloud computer. Your team works with agents from the web, desktop and mobile apps, or from Slack, Microsoft Teams, Telegram and Discord.
 
 This guide explains each part of Kortix in the order you meet it, and how to set it up in the web app. To build on Kortix from code or run it on your own servers, read [Developers](/docs/developers).
 
@@ -1024,6 +1026,7 @@ Connect a Claude Pro or Max plan, and Claude models run on it: **Claude Opus 5.5
 - Set a **Usage limit** to keep part of an account's plan for yourself: open its menu and choose **Usage limit** → **Stop at 80%** (50% to 90%). When its 5-hour or weekly window reaches that share, Kortix stops using the account and moves sessions to another account. The account serves again when that window resets. Its usage bar marks the limit. From a terminal, run `kortix providers limit "<label>" 80`, or `off` to remove it.
 - When every account a session may use is paused or at its usage limit, the workspace's [fallback models](/docs/guide#fallback-models) take over the turn. Without them, the turn ends with a message that says the accounts are paused, or when the first one is back.
 - Anthropic can refuse a Claude account, for example when the Claude organization it belongs to turned Claude Code off. The request then moves to the next Claude account the session may use, and Kortix skips the refused account for 15 minutes at a time. Under **Models** → **Anthropic**, the account shows Anthropic's reason. When no account is left, the turn ends with a message that names the refused accounts and the fix. The account works again on its own once Anthropic accepts it: you do not reconnect it.
+- OpenAI can refuse a model on a ChatGPT account, for example when its paid plan ended. The request then moves to the next ChatGPT account the session may use, and Kortix uses the refused account last for 15 minutes at a time. Under **Models** → **OpenAI**, the account shows OpenAI's reason. Check the account's plan on ChatGPT: once OpenAI serves the model again, the reason goes away on its own.
 - Claude Code features that Kortix has no version of do not apply: plan usage (`/usage`), auto mode and Claude Code's own skills.
 
 **A ChatGPT subscription also generates images.** With a connected ChatGPT account, the `image_gen` tool can use `gpt-image-2` on your plan. ChatGPT sets its own image limit, separate from the chat limit, and reaching it does not pause the account for chat. An OpenAI, Google, xAI or OpenRouter key also generates images. Kortix-managed models do not generate images. See [Generate images](/docs/developers#generate-images).

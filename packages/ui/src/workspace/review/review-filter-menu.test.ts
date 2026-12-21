@@ -27,3 +27,10 @@ describe('review filter', () => {
     expect(matchesFacets(readyCode, { ...NO_FACETS, state: ['ready'], output: ['config'] })).toBe(true);
   });
 });
+
+test('submitted work matches each attached file type once per filter', () => {
+  const output = { kind: 'output', detail: { work: { files: [{ path: 'pitch.PPTX' }, { path: 'demo.html' }] } } } as unknown as ReviewItem;
+  expect(matchesFacets(output, { ...NO_FACETS, output: ['slides'] })).toBe(true);
+  expect(matchesFacets(output, { ...NO_FACETS, output: ['web'] })).toBe(true);
+  expect(matchesFacets(output, { ...NO_FACETS, output: ['video'] })).toBe(false);
+});

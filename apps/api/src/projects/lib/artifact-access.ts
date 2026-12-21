@@ -11,7 +11,7 @@
  * `path_access` on, for any other its publisher's read access to it: without
  * it only its publisher finds it, and only its metadata); `write`
  * needs write access to its path in Files, or a share to edit (`edit_user_ids`,
- * with `artifact_feature_flag` on, while its granter writes its path in Files); `manage` needs its creator or
+ * while its granter writes its path in Files); `manage` needs its creator or
  * project.artifact.manage. An Artifact the caller may not view answers 404,
  * never 403.
  */
@@ -66,7 +66,8 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
     projectWrite: projectWrite && adminRuleReaches({ actor: await actorFor(c, loaded.row.accountId), bound, pathAccess: peopleGrants }),
     manageAny,
     artifactWrite,
-    editShares: resolveFeatureFlag(loaded.row.metadata, 'artifact_feature_flag'),
+    // Artifact editors graduated (2026-12-21): a share to edit always counts.
+    editShares: true,
     canvas: resolveFeatureFlag(loaded.row.metadata, 'canvas'),
     privateFolders: folders.visible,
     allPrivateFolders: folders.all,

@@ -5,18 +5,10 @@ import { act } from 'react';
 import { create } from 'react-test-renderer';
 
 /**
- * The session panel's file preview asks the viewer to edit an .xlsx only while the project has the artifact
- * editors on (`artifact_feature_flag`, KRTX-5748). The viewer is stubbed to see what it is handed.
+ * The session panel's file preview asks the viewer to edit an .xlsx of the session's own computer (the
+ * artifact editors, KRTX-5748; on for every project since 2026-12-21). The viewer is stubbed to see what it is handed.
  */
-const flags: Record<string, boolean | undefined> = {};
 const realSdkReact = await import('@kortix/sdk/react');
-mock.module('@kortix/sdk/react', () => ({
-  ...realSdkReact,
-  useFeatureFlag: (projectId: string | null | undefined, key: string) => ({
-    enabled: projectId ? flags[key] : undefined,
-    isLoading: false,
-  }),
-}));
 // The daemon's upload never overwrites; Save must reach the SDK's overwrite with the exact path and bytes.
 const writes: Array<{ path: string; bytes: number[] }> = [];
 const realSdk = await import('@kortix/sdk');
@@ -73,8 +65,7 @@ function Reader({ onState }: { onState: (state: { text?: string; bytes?: string;
   return null;
 }
 
-async function open(flag: boolean | undefined, owner?: { projectId: string; sessionId: string }) {
-  flags.artifact_feature_flag = flag;
+async function open(owner?: { projectId: string; sessionId: string }) {
   handed.length = 0;
   let view: ReturnType<typeof create> | null = null;
   await act(async () => {
@@ -95,10 +86,8 @@ async function open(flag: boolean | undefined, owner?: { projectId: string; sess
 }
 
 describe('session panel file preview', () => {
-  test('edits an .xlsx only with artifact_feature_flag on', async () => {
-    expect((await open(true))?.editWorkbook).toBe(true);
-    expect((await open(false))?.editWorkbook).toBe(false);
-    expect((await open(undefined))?.editWorkbook).toBe(false);
+  test("edits an .xlsx of the session's own computer", async () => {
+    expect((await open())?.editWorkbook).toBe(true);
   });
 
   test('Save writes over the file itself through the SDK, then resolves only after the file is read again', async () => {
@@ -139,22 +128,17 @@ describe('session panel file preview', () => {
     await close();
   });
 
-  test("another session's file opens read-only, never in the workbook editor, even with the flag on", async () => {
-    const opened = await open(true, { projectId: 'p1', sessionId: 's2' });
+  test("another session's file opens read-only, never in the workbook editor", async () => {
+    const opened = await open({ projectId: 'p1', sessionId: 's2' });
     expect(opened).toMatchObject({ readOnly: true, editWorkbook: false });
     expect(opened?.save).toBeUndefined();
-    expect(await open(true)).toMatchObject({ readOnly: false, editWorkbook: true });
-  });
-
-  test('flag off: the plain live source, which saves nothing', async () => {
-    expect((await open(false))?.save).toBeUndefined();
+    expect(await open()).toMatchObject({ readOnly: false, editWorkbook: true });
   });
 });
 
 let close: () => Promise<void> = async () => {};
-/** FilePreview with the flag on, mounted beside a reader of the same file's queries, left open. */
+/** FilePreview mounted beside a reader of the same file's queries, left open. */
 async function openWithReader() {
-  flags.artifact_feature_flag = true;
   handed.length = 0;
   nextRead = async () => 'v1';
   let latest: { text?: string; bytes?: string; error: boolean } = { error: false };

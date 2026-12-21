@@ -251,6 +251,23 @@ export async function fetchWorkspaceFileRaw(
 /** @deprecated Use `fetchWorkspaceFileRaw`. Kept permanently. */
 export const fetchProjectFileRaw = fetchWorkspaceFileRaw;
 
+/**
+ * The raw-bytes read of {@link fetchWorkspaceFileRaw} as a request the host
+ * sends itself, for a host that streams the file to disk (React Native's
+ * `FileSystem.downloadAsync`) instead of reading it into a Blob.
+ */
+export async function workspaceFileRawRequest(
+  projectId: string,
+  path: string,
+  ref?: string,
+): Promise<AuthenticatedRequest> {
+  const params = new URLSearchParams({ path });
+  if (ref) params.set('ref', ref);
+  return authenticatedRequest(
+    `${platformConfig().backendUrl}/workspaces/${encodeURIComponent(projectId)}/files/raw?${params.toString()}`,
+  );
+}
+
 /** Commit an edited text file only if its viewed blob revision is unchanged. */
 export async function writeWorkspaceFile(
   projectId: string,

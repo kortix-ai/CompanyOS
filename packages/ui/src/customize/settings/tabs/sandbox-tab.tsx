@@ -521,7 +521,17 @@ export function SandboxTabView({
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <div className="space-y-8">
-        <SettingsTabHeader tab="sandbox" action={headerAction} actionInTabs hideDescription />
+        <SettingsTabHeader
+          tab="sandbox"
+          action={headerAction}
+          actionInTabs
+          description={
+            <>
+              {copy.descriptionEnd} <code className="font-mono">sandbox.templates</code>{' '}
+              {tI18nComplete.raw('text582967534d0f')} <code className="font-mono">{manifestPath}</code>.
+            </>
+          }
+        />
         {isLoading ? (
           <div className="space-y-2" aria-busy aria-hidden>
             {TEMPLATE_SKELETON_ROWS.map((row) => (
@@ -541,14 +551,6 @@ export function SandboxTabView({
           />
         ) : (
           <div className={cn('space-y-4', reveal)}>
-            <p className="text-muted-foreground text-sm text-pretty">
-              {copy.descriptionEnd}{' '}
-              <code className="font-mono">sandbox.templates</code>{' '}
-              {tI18nComplete.raw('text582967534d0f')}{' '}
-              <code className="font-mono">{manifestPath}</code>
-              .
-            </p>
-
             {templatesError ? (
               <BannerAlert variant="warning" ><BannerAlertDescription>
                 {copy.configReadFailed} {templatesError}

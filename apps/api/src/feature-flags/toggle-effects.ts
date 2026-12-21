@@ -29,6 +29,7 @@ import {
   recordChannelsReenabled,
   releaseProjectEventSubscriptions,
   turnOnChannels,
+  turnRepoSyncOff,
 } from '../projects/surface';
 import { resolveFeatureFlag } from './registry';
 
@@ -70,7 +71,7 @@ async function syncAccessWhenPathAccessTurnsOn({ projectId, accountId, metadata,
 const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
   email_channel: reconcileProjectChannels,
   phone_channel: reconcileProjectChannels,
-  // On or off: three effects, each on its own condition; none skips another.
+  // On or off: the effects below, each on its own condition; none skips another.
   // 1. The workspace's config is now served from the other store (its config volume, or git).
   //    Republish the default branch's config release at once and converge every running session,
   //    so no new box boots the other kind for up to 20 days (Config Volume Plan P3.6). A write that
@@ -87,6 +88,8 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
     if (!unchanged) notifyConfigSourceSwitched(projectId, 'feature-flag:config_volume');
     if (projectFolderMade(metadata)) await enforceDriveMounts({ projectId });
     if (!unchanged && resolveFeatureFlag(metadata, 'config_volume')) await makeConfigExportDue(projectId);
+    // Off: GitHub sync goes off too, and stays off until a person turns it on again.
+    if (!unchanged && !resolveFeatureFlag(metadata, 'config_volume')) await turnRepoSyncOff(projectId);
     // 4. A stored `path_access` on that this write made resolve on: the first access sync.
     await syncAccessWhenPathAccessTurnsOn(ctx);
   },

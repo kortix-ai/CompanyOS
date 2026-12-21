@@ -430,11 +430,11 @@ const runs = await bots.allRuns(); // the working sessions of all your Bot chats
 const feed = await kortix.workspace(workspaceId).needsYou({ bot: 'release-helper' }); // { items, resolved_today, by_bot }
 ```
 
-**One chat per person.** Open `chat.session_id` with `useSession`. The API replaces the session when it can no longer continue: `generation` goes up by 1 and the older sessions are in `previous_session_ids`, newest first, at most 20. `create` and `update` also take the agent's `color` and `model`; `update` takes `drive_enabled` (the Bot's Drive folder `drive_path`, mounted at `/drives/agent`) and `capabilities` (`BOT_CAPABILITIES`; each also needs its workspace flag).
+**One chat per person.** Open `chat.session_id` with `useSession`. The API replaces the session when it can no longer continue: `generation` goes up by 1 and the older sessions are in `previous_session_ids`, newest first, at most 20. `create` and `update` also take the agent's `color` and `model`; `update` takes `drive_enabled` (the Bot's Drive folder `drive_path`, mounted at `/drives/agent`) and `capabilities` (`BOT_CAPABILITIES`; each also needs its workspace flag). `bots.setTabs(botId, tabs)` (`setBotTabs`) replaces the tabs after Chat on the Agent page: `{ id, title, kind, ref }`, kind `artifact`, `app`, `goal` or `page`, at most 20, the same for every member. A Bot read carries them as `tabs`. It needs `access.configure`; the agent's own session may too.
 
 **Needs you.** `getNeedsYou(workspaceId, { bot })` lists what waits on the caller across the workspace: session questions and permission asks, connector approvals, review items, change requests and goals (`NeedsYouItem`). Each item names the agent that asked and its Bot, and resolves at its own `href`. `by_bot` counts open items per Bot slug.
 
-React: `useBots`, `useBot`, `useBotChat`, `useBotRuns`, `useAllBotRuns(workspaceId)` (re-reads every 5 s while a run runs, else every 60 s), `useNeedsYou(workspaceId, { bot })` (re-reads every 15 s), `useMarkBotRead(workspaceId)` (optimistic, rolls back on a refusal), `useCreateBot` and `useUpdateBot`.
+React: `useBots`, `useBot`, `useBotChat`, `useBotRuns`, `useAllBotRuns(workspaceId)` (re-reads every 5 s while a run runs, else every 60 s), `useNeedsYou(workspaceId, { bot })` (re-reads every 15 s), `useMarkBotRead(workspaceId)` (optimistic, rolls back on a refusal), `useCreateBot`, `useUpdateBot` and `useSetBotTabs(workspaceId)` (optimistic, rolls back on a refusal).
 
 **Messages.** The chat is a stored DM, apart from the sessions that do the work. Every prompt a person sends is a `person` message. A Bot answers with an `agent` message it posts itself, `kortix board post` (`source: 'cli'`): the outcome in words, with files, artifacts or ```openui blocks that show it. A turn a person asked for that ends with no post gets its last text as one message (`source: 'auto'`); a turn that posted gets nothing more. `seq` orders the chat from 1, across all its sessions. A message's `artifacts` (`BotMessageArtifact[]`, `{ artifact_id, url }`) are the Kortix artifacts it hands over (a deck, doc, sheet or page): the ones the agent names with `kortix board post --artifact <id|url>`, plus, once per chat, the ones its session made and the ones its text links. Draw each as a live preview that opens `url`. An older server leaves the field out.
 
@@ -1385,6 +1385,18 @@ the root barrel; `@kortix/sdk/react` re-exports them too). They're real classes:
   (`'no_workspace'`): the caller belongs to no workspace. Sign-up creates no
   account; show "Create a workspace or join one" and call `createWorkspace`.
 
+## Workspace event tails
+
+`kortix.workspace(id).events.tail({ after, types, sources, subject, sessionId, root, handled, signal })`
+yields authorized events in journal order. Without `after`, it anchors at the
+current head. It uses `GET /workspaces/:id/events/stream`, scans past hidden
+pages on the server, and resumes after the last delivered event on reconnect.
+`intervalMs` is the reconnect delay (default 2 seconds), not a quiet-log poll.
+Abort the signal or break iteration to close the connection. HTTP refusals,
+stream limits, and servers without the stream endpoint throw and reach the
+configured `onError`; they do not silently fall back to polling. Ordinary
+`events.list()` history pagination is unchanged.
+
 ## Workspaces
 
 A workspace is the one top-level Kortix entity, like a Slack workspace: one
@@ -1692,13 +1704,14 @@ try {
     the access of the agent's file `/Config/agents/<name>.yaml`. Share that
     file instead;
   - `project_folder_not_shareable` (400, or 409 on a move);
-  - `project_folder_follows_repository` (409): a person or a team named in
-    `/Project` while `path_access` is on. Their access there is their
-    repository access; share the folder with an agent instead;
+  - `project_folder_follows_repository` (409): from an API before
+    2026-12-18 only. The API now shares `/Project` like any Files folder;
   - `files_reserved_name_taken` (409): a top-level Drive folder whose name
     looks like `Config`; its `folders` names them. `Agents` and `Skills`
     are plain Drive names;
   - `files_move_crosses_config` (409);
+  - `folder_busy` (409): with `path_access` on, a move or a delete of the
+    path runs. Try again when it ends;
   - `agent_view_follows_release` (409) from an API before 2026-12-11 only:
     the API now removes an agent's config grant, and the agent's running
     sessions take their narrower view;
@@ -2348,6 +2361,17 @@ await config.revert(versions[0].id, { message: 'Undo the rename' });
   paused; `setConfigExportPaused` (`config.setExportPaused(paused)`) is a
   person's setting. React: `useConfigExport(workspaceId)` with `run` and
   `setPaused`.
+- GitHub sync: the repository's default branch, the config and `/Project`
+  stay in step, both ways. `getGitSync` (or `workspace(id).gitSync.get()`)
+  reads its `status`, `problem`, `conflicts` and `left_out`;
+  `setGitSyncEnabled` (`gitSync.setEnabled(on)`) is an owner's or admin's
+  setting; `runGitSync` (`gitSync.run()`) syncs within about 20 s, and
+  answers 409 `git_sync_off` while the sync is off; `confirmGitSyncDeletes`
+  (`gitSync.confirmDeletes(digest)`) lets a large delete through. While it is
+  on, anyone who can push to the repository can change agents, prompts and
+  permissions, except an agent's rights over who has access and the address a
+  connector sends its credential to (`problem.code` `access_change`). React: `useGitSync(workspaceId)` with `setEnabled`, `run` and
+  `confirmDeletes`.
 
 ### Durable session model controls
 

@@ -137,8 +137,8 @@
  * row with its backoff. One project's failure never stops another's.
  */
 import type { ConfigAuthor } from '@kortix/api-contract';
-import { configGitExports, configVolumes } from '@kortix/db';
-import { and, asc, eq, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { configGitExports, configVolumes, repoSyncLinks } from '@kortix/db';
+import { and, asc, eq, isNotNull, isNull, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { DriveStorageError, listVolumeCommits, volumeCommitChangedPaths, type VolumeCommit } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
@@ -157,6 +157,8 @@ import { RepoFileNotFoundError } from '../git/files';
 import type { GitBackedProject } from '../git/types';
 import { getProjectGitConnection, getProjectGitRemote, withProjectGitAuth } from '../lib/git';
 import type { ProjectRow } from '../lib/serializers';
+import { isAncestor } from '../repo-sync/git';
+import { findSyncLink, makeRepoSyncDue } from '../repo-sync/store';
 import {
   CONFIG_VERSION_TRAILER,
   ConfigExportError,
@@ -322,6 +324,8 @@ async function selectCandidates(now: Date, limit: number): Promise<Candidate[]> 
       and(
         ne(p.status, 'archived'),
         isNotNull(v.headVersionId),
+        // With GitHub sync on, the sync writes the config to git (projects/repo-sync); one writer per branch.
+        notExists(db.select({ one: sql`1` }).from(repoSyncLinks).where(and(eq(repoSyncLinks.projectId, v.projectId), repoSyncLinks.enabled))),
         // A paused export (P7.2) is never looked at: no run, no row write, until a person resumes it.
         isNull(e.pausedAt),
         sql`${v.headVersionId} IS DISTINCT FROM ${e.lastVersionId}`,
@@ -590,7 +594,7 @@ async function countUnkeepable(projectId: string, cv: ConfigVolume, at: string, 
 }
 
 /** Who made the version: the path index first (production Platinum stores no author), then Platinum's own, then Kortix. */
-function versionAuthor(commit: VolumeCommit, record: ConfigPathChange | undefined): ConfigAuthor {
+export function versionAuthor(commit: VolumeCommit, record: ConfigPathChange | undefined): ConfigAuthor {
   if (record) return record.author;
   const said = commit.on_behalf_of;
   return said ? { kind: authorKindOf(said.kind), id: said.id, label: said.label } : { kind: 'system', id: null, label: 'Kortix' };
@@ -715,9 +719,24 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
   }
 }
 
+/**
+ * The commit and config version GitHub sync left equal, when a workspace that
+ * turned the sync off exports again: its newest change may have come from
+ * git, and no trailer names such a version. Null when the branch does not
+ * hold that commit, or an export came after it.
+ */
+async function syncedAnchor(projectId: string, target: ExportTarget): Promise<ExportTarget['exported']> {
+  const link = await findSyncLink(projectId);
+  if (!link?.commitSha || !link.configVersionId || !target.parent) return null;
+  if (!(await isAncestor(target.repoPath, link.commitSha, target.parent))) return null;
+  if (target.exported && !(await isAncestor(target.repoPath, target.exported.commit, link.commitSha))) return null;
+  return { versionId: link.configVersionId, commit: link.commitSha };
+}
+
 /** {@link exportVersions} within `deadline`. */
 async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject, counted: string | null, deadline: Deadline): Promise<ExportRun> {
   const target = await openExportTarget(authed, branch);
+  target.exported = (await syncedAnchor(project.projectId, target)) ?? target.exported;
   const { pending, anchored, listed } = await unexportedVersions(cv, target.exported?.versionId ?? null);
   if (target.exported && !anchored) {
     logger.warn(`[config-git-export] project ${project.projectId}: the last exported version is not among the newest ${WALK_PAGE * WALK_PAGES}; exporting the head alone`);
@@ -761,7 +780,6 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
       const record = records.get(commit.id);
       const author = versionAuthor(commit, record);
       const next = await buildExportCommit(target, parent, {
-        versionId: commit.id,
         writes: change.writes,
         deletes: change.deletes,
         held: change.held,
@@ -931,6 +949,8 @@ export async function flushConfigExportBeforeOff(projectId: string): Promise<boo
     // A failed Platinum read (a head the path index lacks) leaves the answer to the wait below.
     if ((await unexportedHead(projectId).catch(() => undefined)) === null) return true;
     await makeConfigExportDue(projectId);
+    // With GitHub sync on, its pass brings git up to the head.
+    await makeRepoSyncDue(projectId);
     for (;;) {
       const [row] = await db
         .select({
@@ -983,4 +1003,21 @@ export async function runConfigGitExportTick(now: Date = new Date()): Promise<nu
     }),
   );
   return exported.reduce((sum, n) => sum + n, 0);
+}
+
+/**
+ * GitHub sync left git and config version `versionId` equal at `commitSha`:
+ * the export's row says so, for its status and for the switch that waits on it
+ * ({@link flushConfigExportBeforeOff}). Writes only when that changed.
+ */
+export async function noteConfigInGit(projectId: string, versionId: string, commitSha: string): Promise<void> {
+  const said = { status: 'ok', lastVersionId: versionId, lastCommitSha: commitSha, attempts: 0, nextAttemptAt: null, lastErrorCode: null, failedHeadVersionId: null, updatedAt: new Date() } as const;
+  await db
+    .insert(configGitExports)
+    .values({ projectId, ...said })
+    .onConflictDoUpdate({
+      target: configGitExports.projectId,
+      set: said,
+      setWhere: sql`${configGitExports.lastVersionId} is distinct from ${versionId} or ${configGitExports.status} <> 'ok'`,
+    });
 }

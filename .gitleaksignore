@@ -227,3 +227,8 @@ e22365a0b44a9acc7efbbfa7757fe70893b6d35f:apps/api/src/connectors/kortix-agent/ko
 
 # #14621: the prod API load balancer's name in the outage alarms, no secret.
 6028e2e1e1ca1a945f12fe8c218e0b9a919a629d:infra/terraform/compliance-monitoring/prod-outage-alarms.tf:generic-api-key:39
+
+# #14585: synthetic Google OAuth test tokens (ya29.synthetic-fresh) in the Google AI Ultra test, no secret.
+832e9225b8ce2467bd0792cf7cf89534abf670cb:apps/api/src/llm-gateway/credentials/google-plan.test.ts:generic-api-key:193
+832e9225b8ce2467bd0792cf7cf89534abf670cb:apps/api/src/llm-gateway/credentials/google-plan.test.ts:generic-api-key:195
+832e9225b8ce2467bd0792cf7cf89534abf670cb:apps/api/src/llm-gateway/credentials/google-plan.test.ts:generic-api-key:223

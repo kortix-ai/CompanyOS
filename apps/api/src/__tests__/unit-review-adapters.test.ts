@@ -289,6 +289,15 @@ describe('changeRequestToReviewItem', () => {
     }
   });
 
+  test('only a completed automatic merge carries its agent into Done', () => {
+    const record = { agent: 'editor', status: 'merged', checked_at: '2026-06-30T12:00:00.000Z' };
+    const merged = { ...baseCr, status: 'merged' as const, metadata: { auto_merge: record } };
+    expect(changeRequestToReviewItem(merged).detail).toMatchObject({ merge_mode: 'auto', auto_merge: record });
+    const manual = { ...merged, metadata: { auto_merge: { ...record, status: 'held' } } };
+    expect(changeRequestToReviewItem(manual).detail).not.toHaveProperty('merge_mode');
+    expect(changeRequestToReviewItem({ ...merged, status: 'open' }).detail).not.toHaveProperty('auto_merge');
+  });
+
   test('a reverted merge shows reverted_at from the revert columns', () => {
     const merged = { ...baseCr, status: 'merged' as const, mergedAt: new Date('2026-06-30T12:00:00.000Z') };
     const reverted = changeRequestToReviewItem({

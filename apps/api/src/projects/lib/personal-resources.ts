@@ -184,6 +184,7 @@ export async function resolveSessionPersonalOwner(input: {
  * the value the caller read fresh from the token row.
  */
 export async function tokenAgentPrincipalScope(input: {
+  validatedBinding?: import('../../types').TokenBinding & { tokenId: string };
   projectId: string | null | undefined;
   tokenId: string | null | undefined;
   agentGrant: AgentGrant | null | undefined;
@@ -195,7 +196,7 @@ export async function tokenAgentPrincipalScope(input: {
   if (!input.tokenId || !input.projectId) return null;
   let agentId: string;
   try {
-    const binding = await loadTokenBinding(input.tokenId);
+    const binding = input.validatedBinding?.tokenId === input.tokenId ? input.validatedBinding : await loadTokenBinding(input.tokenId);
     if (!binding?.serviceAccountId) return null;
     const token = { serviceAccountId: binding.serviceAccountId, userId: input.userId ?? null, sessionId: binding.sessionId };
     if (!(await agentPrincipalModeFor(input.projectId, input.agentGrant ?? binding.agentGrant, token))) return null;

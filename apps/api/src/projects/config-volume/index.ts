@@ -77,7 +77,7 @@ import { resolveProjectSandboxRegion } from '../../platform/services/sandbox-reg
 import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
 import { canonicalTreePath } from '../../shared/config-folders';
-import { sortUtf8By } from '../../shared/utf8-order';
+import { compareUtf8, sortUtf8By } from '../../shared/utf8-order';
 import { projectsView } from '../../workspaces/rows';
 import { ConfigPathInvalidError, ConfigVersionInvalidError, type ConfigTreeEntry, type ConfigWrite, type ConfigWriteResult } from '../config-source/types';
 import { RepoFileNotFoundError } from '../git/files';
@@ -673,6 +673,54 @@ export async function listConfigTopEntries(cv: ConfigVolume, at: string): Promis
     throw err;
   }
   return sortUtf8By([...names], (name) => name);
+}
+
+/**
+ * The first `limit` files of version `at` that `keep` keeps, in byte order,
+ * after the path `after` (null: from the first), and whether the version
+ * holds more. It reads the whole listing, in pages of
+ * {@link CONFIG_LIST_PAGE_ENTRIES} entries (folders count), and past
+ * {@link CONFIG_LIST_MAX_PAGES} pages throws {@link CONFIG_LISTING_TOO_LARGE_CODE}.
+ * It holds at most one page and `limit` + 1 files, and never depends on the
+ * order or the form of Platinum's cursor: that cursor never leaves the API,
+ * so a caller never learns a path `keep` drops. A macrotask runs between two
+ * pages. Each page waits while Platinum builds an index, and stops with
+ * `signal` or its own 60 s timeout. Throws `ConfigVersionInvalidError` for
+ * an unknown version.
+ */
+export async function configFilesAfter(
+  cv: ConfigVolume,
+  opts: { at: string; after: string | null; limit: number; keep: (path: string) => boolean; signal?: AbortSignal },
+): Promise<{ files: ConfigTreeEntry[]; more: boolean }> {
+  let kept: ConfigTreeEntry[] = [];
+  let cursor: string | undefined;
+  try {
+    for (let pages = 0; pages === 0 || cursor; pages++) {
+      if (pages === CONFIG_LIST_MAX_PAGES) {
+        throw new DriveStorageError(400, `The config at ${opts.at} holds more than ${CONFIG_LIST_MAX_PAGES} pages of ${CONFIG_LIST_PAGE_ENTRIES} entries`, CONFIG_LISTING_TOO_LARGE_CODE);
+      }
+      if (pages > 0) await new Promise<void>((resolve) => setImmediate(resolve));
+      const pageTimeout = AbortSignal.timeout(60_000);
+      const signal = opts.signal ? AbortSignal.any([opts.signal, pageTimeout]) : pageTimeout;
+      const page = await whileIndexPending(
+        () => listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at: opts.at, signal, limit: CONFIG_LIST_PAGE_ENTRIES }),
+        opts.signal,
+      );
+      for (const e of page.entries as ListedEntry[]) {
+        if (e.type !== 'file') continue;
+        const entry = treeEntry(e);
+        if ((opts.after === null || compareUtf8(entry.path, opts.after) > 0) && opts.keep(entry.path)) kept.push(entry);
+      }
+      if (kept.length > opts.limit + 1) kept = sortedByPath(kept).slice(0, opts.limit + 1);
+      cursor = page.next_cursor ?? undefined;
+    }
+  } catch (err) {
+    if (isUnknownVersion(err)) throw unknownVersionError(opts.at, err);
+    if (isMissingPath(err)) return { files: [], more: false };
+    throw err;
+  }
+  const sorted = sortedByPath(kept);
+  return { files: sorted.slice(0, opts.limit), more: sorted.length > opts.limit };
 }
 
 /** Sorts `files` in byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`), with no allocation per comparison. */

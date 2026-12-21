@@ -12,7 +12,7 @@ import {
   type ProjectAdminSectionKey,
 } from '../../customize/project-settings/project-admin-sections';
 import { uiRoutes } from '../../lib/routes';
-import { agentRowHref, agentSettingsHref } from '../bots/agent-sections';
+import { agentSettingsHref } from '../bots/agent-sections';
 import { botIdForAgentChat } from '../bots/bot-nav-model';
 
 /**
@@ -90,7 +90,7 @@ export function v2AdminRedirectHref(
   const focus = location?.focus ?? merged?.focus;
   // My Kortix's legacy name (`meta`) has its Bot page under its Bot id.
   const botId = botIdForAgentChat(detail) ?? detail;
-  const base = row ? agentRowHref(projectId, botId, row, focus) : agentSettingsHref(projectId, botId);
+  const base = agentSettingsHref(projectId, botId, row, focus);
   if (!base) return null;
   // Every other word (a connector's `grant` and `level`) rides along.
   const rest = new URLSearchParams(search.toString());

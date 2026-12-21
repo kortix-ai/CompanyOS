@@ -30,6 +30,7 @@ export interface ApiClient {
   ) => Promise<ModelRoutePlan | null>;
   resolveUpstream: (principal: AuthedPrincipal, model: string) => Promise<UpstreamDescriptor[]>;
   notePoolRateLimit: (principal: AuthedPrincipal, secretId: string, seconds: number) => Promise<void>;
+  noteModelRefused: (principal: AuthedPrincipal, descriptor: UpstreamDescriptor, message: string) => Promise<void>;
   notePoolUsage: (principal: AuthedPrincipal, secretId: string, usage: SubscriptionUsage) => Promise<void>;
   refreshCredential: (principal: AuthedPrincipal, descriptor: UpstreamDescriptor) => Promise<UpstreamDescriptor | null>;
   claudeCredentials: NonNullable<ClaudeCodeHooks['claudeCredentials']>;
@@ -223,6 +224,14 @@ export function createApiClient(opts: ApiClientOptions): ApiClient {
     // Only the account id crosses: the API keys the snapshot by account and secret.
     notePoolUsage: async (principal, secretId, usage) => {
       await post<{ ok: boolean }>('/internal/gateway/pool-usage', { principal: { accountId: principal.accountId }, secretId, usage });
+    },
+    // An API older than this route answers 404: the request still moves to the
+    // next account, and the account is only not ranked last.
+    noteModelRefused: async (principal, descriptor, message) => {
+      const failedKeySha256 = new Bun.CryptoHasher('sha256').update(descriptor.apiKey).digest('hex');
+      await post<{ ok: boolean }>('/internal/gateway/codex-model-refused', {
+        principal: { accountId: principal.accountId }, secretId: descriptor.poolSecretId, failedKeySha256, message: message.slice(0, 500),
+      });
     },
     // The token itself never crosses back: the API compares a digest to tell
     // a login another request already refreshed from the one that failed.

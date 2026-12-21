@@ -710,6 +710,29 @@ async function finalizeVisibleAccess(
   };
 }
 
+/** Content-only reads need neither the sharing editor's full grant list nor
+ * lifecycle capabilities. Only restricted non-owner reads can depend on grants. */
+export async function loadVisibleSessionRow(
+  loaded: VisibleSessionRequest,
+  sessionId: string,
+  callerSessionId: string | null,
+  boundCredentialSessionId: string | null,
+  opts: SessionReadOptions,
+): Promise<ProjectSessionRow | null> {
+  const row = await loadProjectSessionRow(loaded, sessionId);
+  if (!row) return null;
+  const needsGrants = row.visibility === 'restricted' && row.createdBy !== loaded.userId;
+  const [subject, grants, hidden] = await Promise.all([
+    needsGrants ? resolveShareSubject(loaded.userId) : { userId: loaded.userId, groupIds: [] },
+    needsGrants ? loadSessionGrants([sessionId]) : null,
+    hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId),
+  ]);
+  const access = await sessionReadAccess(
+    loaded, row, sessionId, subject, grants?.get(sessionId) ?? [], callerSessionId, boundCredentialSessionId, hidden, opts,
+  );
+  return access ? row : null;
+}
+
 export async function loadVisibleSession(
   loaded: {
     row: ProjectRow;

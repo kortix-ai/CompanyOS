@@ -1,7 +1,7 @@
 'use client';
 
 import type { SessionsNeedingInputResponse } from '@kortix/sdk';
-import { useBotTaskCounts, useFeatureFlag, useReviewSummary, useSessionAsks, useSessionsNeedingInput } from '@kortix/sdk/react';
+import { useBotTaskCounts, useFeatureFlag, useNeedsYou, useReviewSummary, useSessionAsks, useSessionsNeedingInput } from '@kortix/sdk/react';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 /**
@@ -164,9 +164,20 @@ export function reviewNeedsYouTotal(
  * sidebar's Review row (`project-review-nav`) shows this number.
  */
 export function useReviewNeedsYouCount(projectId: string): number {
+  const queueTotal = useReviewQueueTotal(projectId);
   const reviewNeedsYou = useReviewSessionSummary(projectId, { enabled: !!projectId }).totalNeedsYou;
   const asks = useSessionAsks(projectId, { enabled: !!projectId }).data?.asks;
   const botOn = useFeatureFlag(projectId, 'kortix_v2_ux').enabled;
   const readyTasks = useBotTaskCounts(projectId, { enabled: !!projectId && botOn }).data?.ready;
+  if (queueTotal != null) return queueTotal + (readyTasks ?? 0);
   return reviewNeedsYouTotal(reviewNeedsYou, asks, botOn ? readyTasks : undefined);
+}
+
+/** The Review tab and rail share one deduplicated count. Keep the direct
+ * reads as a fallback for older servers and partial aggregate responses. */
+export function useReviewQueueTotal(projectId: string): number | undefined {
+  const enabled = useFeatureFlag(projectId, 'kortix_v2_ux').enabled;
+  const feed = useNeedsYou(projectId, { enabled: !!projectId && enabled });
+  if (!enabled || feed.isError || feed.data?.failed_sources?.some(source => source === 'review' || source === 'asks')) return undefined;
+  return feed.data?.review_total;
 }

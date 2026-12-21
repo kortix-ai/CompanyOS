@@ -423,9 +423,10 @@ export function transientProvisionFailure(row: typeof sessionSandboxes.$inferSel
   if (typeof metadata.failureTransient === 'boolean') return metadata.failureTransient;
   // Rows failed before the flag was written: classify the stored provider text.
   const raw = metadata.lastProvisioningError ?? metadata.provisioningError;
-  // No reason recorded (v0.18.17 closed a failed configuration read with none):
-  // nothing proves it permanent, the row never had a box, and the retries are bounded.
-  if (typeof raw !== 'string' || raw === '') return true;
+  // No reason recorded at all (v0.18.17 closed a failed configuration read with
+  // none): nothing proves it permanent, the row never had a box, and the retries
+  // are bounded. A stored category or message is a reason: /start answers it.
+  if (typeof raw !== 'string' || raw === '') return !metadata.failureCategory && !metadata.errorMessage;
   return classifySandboxProvisioningFailure(raw).transient;
 }
 

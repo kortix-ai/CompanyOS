@@ -11775,9 +11775,7 @@
       "text17e9f72b9ba8": "将",
       "text17eb3c0168d0": "已禁用",
       "text17f204181cdb": "enterpriseAccordionSocBody",
-      "text180041804cd1": "更改 {value0} 在 {value1} 中可以执行的操作。",
       "text1801bed8cea5": "复制失败 — 请手动选择并复制",
-      "text18038f7fc7e0": "授权会在此时间自动移除。",
       "text1803aa5595d8": "正在加载你的工作区…",
       "text1806843c0554": "开源的 CompanyOS",
       "text18093cad2644": "模态框",
@@ -19100,7 +19098,6 @@
       "textec89d54062ea": "通过身份提供商处理域名登录——配置流程会逐步引导你完成 Entra、Okta、Google 等服务的设置，包括 IdP 要求的所有内容。",
       "textec9036582701": "访问已更新",
       "textec90ac92e442": "面向数据科学团队的 Kortix",
-      "textec91fdd9256c": "可选",
       "textec963ffc911b": "检查中…",
       "textec9f8a9109ec": "允许本会话使用",
       "texteca0eeacbef7": "在下面 callback 字段中的“Settings”JSON 对象内设置两项：(1)“audience”= Kortix 的 Entity ID；(2) 强制 NameID 使用用户 email——默认是无法关联的 Auth0 user_id（auth0|…）。添加：“audience”: “…/saml/metadata”，“nameIdentifierFormat”: “urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress”，“nameIdentifierProbes”: [“http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress”]。然后向下滚动并点击“Enable”。",
@@ -23057,9 +23054,13 @@
     "allLabel": "本工作区中的每个应用，包括之后新增的。",
     "needsGrant": "由授权决定",
     "openWithoutGrant": "无需授权",
-    "grantNote": "智能体的 Kortix 权限还需要包含 project.app.read。",
+    "grantNote": "智能体的 Kortix 权限还需要包含 <code>project.app.read</code>。",
     "emptyTitle": "尚无应用",
-    "emptyDescription": "部署到本工作区的应用会显示在这里，供智能体选择。"
+    "emptyDescription": "部署到本工作区的应用会显示在这里，供智能体选择。",
+    "viewLabel": "显示哪些应用",
+    "viewAll": "所有应用",
+    "mineEmptyTitle": "此智能体尚未创建应用",
+    "mineEmptyDescription": "此智能体部署的应用会显示在这里。打开“所有应用”可为它分配其他应用。"
   },
   "agentScope": {
     "modeAll": "全部",
@@ -26449,7 +26450,7 @@
         "triggers": "触发器",
         "connections": "连接",
         "apps": "应用",
-        "files": "文件",
+        "files": "文件夹",
         "secrets": "密钥",
         "identity": "身份",
         "kortix": "Kortix 内",
@@ -26514,7 +26515,9 @@
       "ownedHint": "{name} 归你所有。被授予 {name} 的人都可以使用它，各自在自己的聊天中。",
       "grantsTitle": "谁可以使用",
       "grantsHint": "被授予 {name} 的人都可以使用它，各自在自己的聊天中。",
-      "grantsCount": "已授予 {count, plural, =0 {尚无任何人} other {# 个人或群组}}。每个人都有自己与 {name} 的聊天。"
+      "grantsCount": "已授予 {count, plural, =0 {尚无任何人} other {# 个人或群组}}。每个人都有自己与 {name} 的聊天。",
+      "accessTitle": "有权访问的人员",
+      "emptyHint": "还没有人有访问权限。你添加的每个人都会有与 {name} 的单独聊天。"
     },
     "identity": {
       "failed": "无法更改设置",
@@ -26541,7 +26544,9 @@
       "hint": "它的文件和笔记。它的会话在 /drives/agent 中看到它。",
       "pathHint": "文件夹在 Drive 中的位置",
       "open": "打开",
-      "failed": "无法更改文件夹设置"
+      "failed": "无法更改文件夹设置",
+      "ownTitle": "专属文件夹",
+      "ownHint": "{name} 保存文件和笔记的地方。"
     },
     "linkOut": {
       "triggers": "启动 {name} 的触发器会在它的完整设置页面中打开。",
@@ -26562,6 +26567,18 @@
       "discard": "放弃",
       "loadError": "无法加载 {name} 的设置",
       "retry": "重试"
+    },
+    "inherits": {
+      "missing": "此连接器已不在工作区中。",
+      "noAccounts": "尚未连接账户。",
+      "noAccountNeeded": "无需账户即可使用。",
+      "personal": "个人",
+      "shared": "共享",
+      "state": {
+        "disabled": "已关闭",
+        "error": "无法使用",
+        "needs_account": "需要账户"
+      }
     }
   },
   "turnShare": {
@@ -28908,7 +28925,14 @@
     "title": "Drives",
     "projectLead": "每个新会话挂载的 Files 文件夹。",
     "unmountProjectDescription": "新会话将不再挂载此文件夹，正在运行的会话会立即失去访问权限。文件仍保留在“文件”中。",
-    "pickerProjectDescription": "在文件中选择一个文件夹。此工作区的每个会话都会在 /drives 下看到它。"
+    "pickerProjectDescription": "在文件中选择一个文件夹。此工作区的每个会话都会在 /drives 下看到它。",
+    "agentTitle": "可打开的文件夹",
+    "agentLead": "{name} 工作时可以打开的文件中的文件夹。",
+    "canView": "可查看",
+    "canEdit": "可编辑",
+    "whoAgent": "仅此智能体",
+    "whoProject": "此工作区的所有人",
+    "sessionPath": "在其会话中：{path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -31607,7 +31631,7 @@
   "agentChannels": {
     "title": "渠道",
     "description": "以 {agent} 身份回复的号码、收件箱和会话。",
-    "manage": "管理渠道",
+    "platforms": "平台",
     "empty": "尚无以 {agent} 身份回复的渠道。",
     "phoneNumbers": "电话号码",
     "emailInboxes": "电子邮箱",

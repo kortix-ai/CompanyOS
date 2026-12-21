@@ -11775,9 +11775,7 @@
       "text17e9f72b9ba8": "Додаје",
       "text17eb3c0168d0": "онемогућено",
       "text17f204181cdb": "enterpriseAccordionSocBody",
-      "text180041804cd1": "Промените шта {value0} може да уради у {value1}.",
       "text1801bed8cea5": "Копирање није успело — изаберите и копирајте ручно",
-      "text18038f7fc7e0": "Додела се аутоматски уклања у ово време.",
       "text1803aa5595d8": "Учитавање ваших радних простора…",
       "text1806843c0554": "CompanyOS отвореног кода",
       "text18093cad2644": "Модални прозор",
@@ -19100,7 +19098,6 @@
       "textec89d54062ea": "Усмерите пријаве са свог домена преко провајдера идентитета — „Подеси“ корак по корак води кроз Entra, Okta, Google и друге, укључујући све што IdP захтева.",
       "textec9036582701": "Приступ је ажуриран",
       "textec90ac92e442": "Kortix за тимове за науку о подацима",
-      "textec91fdd9256c": "опционо",
       "textec963ffc911b": "Провера…",
       "textec9f8a9109ec": "Дозволи за сесију",
       "texteca0eeacbef7": "У JSON објекту „Settings“ испод callback поља подесите ДВЕ ствари: (1) „audience“ = Entity ID за Kortix и (2) приморајте NameID на email корисника — подразумевано је непрозирни Auth0 user_id (auth0|…), који Kortix не може да повеже. Додајте: „audience“: „…/saml/metadata“, „nameIdentifierFormat“: „urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress“, „nameIdentifierProbes“: [„http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress“]. Затим се померите надоле и кликните на „Enable“.",
@@ -23057,9 +23054,13 @@
     "allLabel": "Свака апликација у овом радном простору, укључујући и оне додате касније.",
     "needsGrant": "Одлучује дозвола",
     "openWithoutGrant": "Дозвола није потребна",
-    "grantNote": "Агенту је такође потребно project.app.read у његовим Kortix дозволама.",
+    "grantNote": "Агенту је такође потребно <code>project.app.read</code> у његовим Kortix дозволама.",
     "emptyTitle": "Још нема апликација",
-    "emptyDescription": "Апликације постављене у овом радном простору појављују се овде да их агент изабере."
+    "emptyDescription": "Апликације постављене у овом радном простору појављују се овде да их агент изабере.",
+    "viewLabel": "Које апликације",
+    "viewAll": "Све апликације",
+    "mineEmptyTitle": "Овај агент још није направио апликацију",
+    "mineEmptyDescription": "Апликације које овај агент објави појављују се овде. Отворите Све апликације да му дате неку другу."
   },
   "agentScope": {
     "modeAll": "Sve",
@@ -26449,7 +26450,7 @@
         "triggers": "Окидачи",
         "connections": "Везе",
         "apps": "Апликације",
-        "files": "Датотеке",
+        "files": "Фасцикле",
         "secrets": "Тајне",
         "identity": "Идентитет",
         "kortix": "У Kortix-у",
@@ -26514,7 +26515,9 @@
       "ownedHint": "Ви сте власник агента {name}. Сви којима је додељен могу да га користе, свако у свом ћаскању.",
       "grantsTitle": "Ко може да га користи",
       "grantsHint": "Особе којима је {name} додељен могу да га користе, свака у свом ћаскању.",
-      "grantsCount": "Додељено: {count, plural, =0 {још никоме} one {# особи или групи} few {# особе или групе} other {# особа или група}}. Свако добија своје ћаскање са {name}."
+      "grantsCount": "Додељено: {count, plural, =0 {још никоме} one {# особи или групи} few {# особе или групе} other {# особа или група}}. Свако добија своје ћаскање са {name}.",
+      "accessTitle": "Особе са приступом",
+      "emptyHint": "Још нико нема приступ. Свако кога додате добија сопствени чет са {name}."
     },
     "identity": {
       "failed": "Није могуће променити подешавање",
@@ -26541,7 +26544,9 @@
       "hint": "Његове датотеке и белешке. Његове сесије је виде на /drives/agent.",
       "pathHint": "Где се фасцикла налази у Drive-у",
       "open": "Otvori",
-      "failed": "Подешавање фасцикле није промењено"
+      "failed": "Подешавање фасцикле није промењено",
+      "ownTitle": "Сопствена фасцикла",
+      "ownHint": "Где {name} чува своје датотеке и белешке."
     },
     "linkOut": {
       "triggers": "Окидачи који покрећу {name} отварају се на његовој пуној страници подешавања.",
@@ -26562,6 +26567,18 @@
       "discard": "Одбаци",
       "loadError": "Није могуће учитати подешавања за {name}",
       "retry": "Покушајте поново"
+    },
+    "inherits": {
+      "missing": "Овај конектор више није у радном простору.",
+      "noAccounts": "Још ниједан налог није повезан.",
+      "noAccountNeeded": "Ради без налога.",
+      "personal": "Лични",
+      "shared": "Дељени",
+      "state": {
+        "disabled": "Искључен",
+        "error": "Не ради",
+        "needs_account": "Потребан је налог"
+      }
     }
   },
   "turnShare": {
@@ -28908,7 +28925,14 @@
     "title": "Drives",
     "projectLead": "Files фасцикле које монтира свака нова сесија.",
     "unmountProjectDescription": "Нове сесије више не монтирају ову фасциклу, а активне је губе одмах. Датотеке остају у Датотекама.",
-    "pickerProjectDescription": "Изаберите фолдер у Files. Свака сесија овог радног простора види га под /drives."
+    "pickerProjectDescription": "Изаберите фолдер у Files. Свака сесија овог радног простора види га под /drives.",
+    "agentTitle": "Фасцикле које може да отвори",
+    "agentLead": "Фасцикле из Датотека које {name} може да отвори док ради.",
+    "canView": "Може да прегледа",
+    "canEdit": "Може да уређује",
+    "whoAgent": "Само овај агент",
+    "whoProject": "Сви у овом радном простору",
+    "sessionPath": "У његовим сесијама: {path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -31607,7 +31631,7 @@
   "agentChannels": {
     "title": "Kanali",
     "description": "Brojevi, sandučići i niti koji odgovaraju kao {agent}.",
-    "manage": "Upravljaj kanalima",
+    "platforms": "Платформе",
     "empty": "Nijedan kanal još ne odgovara kao {agent}.",
     "phoneNumbers": "Brojevi telefona",
     "emailInboxes": "Imejl sandučići",

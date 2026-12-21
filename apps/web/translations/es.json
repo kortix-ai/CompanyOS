@@ -11775,9 +11775,7 @@
       "text17e9f72b9ba8": "Añade",
       "text17eb3c0168d0": "desactivado",
       "text17f204181cdb": "enterpriseAccordionSocBody",
-      "text180041804cd1": "Cambia lo que {value0} puede hacer en {value1}.",
       "text1801bed8cea5": "No se pudo copiar; selecciónalo y cópialo manualmente",
-      "text18038f7fc7e0": "El acceso concedido se eliminará automáticamente en este momento.",
       "text1803aa5595d8": "Cargando tus espacios de trabajo…",
       "text1806843c0554": "El CompanyOS de código abierto",
       "text18093cad2644": "Modal",
@@ -19100,7 +19098,6 @@
       "textec89d54062ea": "Dirige los inicios de sesión de tu dominio a través de tu proveedor de identidad. «Configurar» te guía paso a paso por Entra, Okta, Google y otros, incluidos todos los datos que solicita tu IdP.",
       "textec9036582701": "Acceso actualizado",
       "textec90ac92e442": "Kortix para equipos de ciencia de datos",
-      "textec91fdd9256c": "opcional",
       "textec963ffc911b": "Comprobando…",
       "textec9f8a9109ec": "Permitir durante la sesión",
       "texteca0eeacbef7": "En el objeto JSON «Settings» situado debajo del campo de callback, establece DOS cosas: (1) «audience» = Entity ID de Kortix y (2) fuerza NameID al email del usuario; de forma predeterminada es el Auth0 user_id opaco (auth0|…), que Kortix no puede correlacionar. Añade: «audience»: «…/saml/metadata», «nameIdentifierFormat»: «urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress», «nameIdentifierProbes»: [«http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress»]. Después desplázate hacia abajo y haz clic en «Enable».",
@@ -23057,9 +23054,13 @@
     "allLabel": "Todas las Apps de este espacio de trabajo, incluidas las que se añadan después.",
     "needsGrant": "Decide la concesión",
     "openWithoutGrant": "No requiere concesión",
-    "grantNote": "El agente también necesita project.app.read en sus permisos de Kortix.",
+    "grantNote": "El agente también necesita <code>project.app.read</code> en sus permisos de Kortix.",
     "emptyTitle": "Aún no hay Apps",
-    "emptyDescription": "Las Apps desplegadas en este espacio de trabajo aparecen aquí para que el agente las elija."
+    "emptyDescription": "Las Apps desplegadas en este espacio de trabajo aparecen aquí para que el agente las elija.",
+    "viewLabel": "Qué Apps",
+    "viewAll": "Todas las apps",
+    "mineEmptyTitle": "Este agente aún no ha creado ninguna App",
+    "mineEmptyDescription": "Las Apps que despliega este agente aparecen aquí. Abre Todas las apps para darle una creada por otro."
   },
   "agentScope": {
     "modeAll": "Todos",
@@ -26449,7 +26450,7 @@
         "triggers": "Activadores",
         "connections": "Conexiones",
         "apps": "Apps",
-        "files": "Archivos",
+        "files": "Carpetas",
         "secrets": "Secretos",
         "identity": "Identidad",
         "kortix": "En Kortix",
@@ -26514,7 +26515,9 @@
       "ownedHint": "{name} es tuyo. Quien tenga acceso a {name} puede usarlo, cada uno en su propio chat.",
       "grantsTitle": "Quién puede usarlo",
       "grantsHint": "Las personas con acceso a {name} pueden usarlo, cada una en su propio chat.",
-      "grantsCount": "Acceso para {count, plural, =0 {nadie todavía} one {# persona o grupo} other {# personas o grupos}}. Cada uno tiene su propio chat con {name}."
+      "grantsCount": "Acceso para {count, plural, =0 {nadie todavía} one {# persona o grupo} other {# personas o grupos}}. Cada uno tiene su propio chat con {name}.",
+      "accessTitle": "Personas con acceso",
+      "emptyHint": "Nadie tiene acceso todavía. Cada persona que añadas tendrá su propio chat con {name}."
     },
     "identity": {
       "failed": "No se pudo cambiar el ajuste",
@@ -26541,7 +26544,9 @@
       "hint": "Sus archivos y notas. Sus sesiones la ven en /drives/agent.",
       "pathHint": "Dónde está la carpeta en Drive",
       "open": "Abrir",
-      "failed": "No se pudo cambiar el ajuste de la carpeta"
+      "failed": "No se pudo cambiar el ajuste de la carpeta",
+      "ownTitle": "Su propia carpeta",
+      "ownHint": "Donde {name} guarda sus archivos y notas."
     },
     "linkOut": {
       "triggers": "Los activadores que inician {name} se abren en su página de ajustes completa.",
@@ -26562,6 +26567,18 @@
       "discard": "Descartar",
       "loadError": "No se pudieron cargar los ajustes de {name}",
       "retry": "Intentar de nuevo"
+    },
+    "inherits": {
+      "missing": "Este conector ya no está en el espacio de trabajo.",
+      "noAccounts": "Aún no hay ninguna cuenta conectada.",
+      "noAccountNeeded": "Funciona sin cuenta.",
+      "personal": "Personal",
+      "shared": "Compartida",
+      "state": {
+        "disabled": "Desactivado",
+        "error": "No funciona",
+        "needs_account": "Necesita una cuenta"
+      }
     }
   },
   "turnShare": {
@@ -28908,7 +28925,14 @@
     "title": "Drives",
     "projectLead": "Carpetas de Files que monta cada sesión nueva.",
     "unmountProjectDescription": "Las sesiones nuevas dejan de montar esta carpeta y las activas la pierden ahora. Los archivos permanecen en Archivos.",
-    "pickerProjectDescription": "Elige una carpeta en Archivos. Todas las sesiones de este espacio de trabajo la ven en /drives."
+    "pickerProjectDescription": "Elige una carpeta en Archivos. Todas las sesiones de este espacio de trabajo la ven en /drives.",
+    "agentTitle": "Carpetas que puede abrir",
+    "agentLead": "Carpetas de Archivos que {name} puede abrir mientras trabaja.",
+    "canView": "Puede ver",
+    "canEdit": "Puede editar",
+    "whoAgent": "Solo este agente",
+    "whoProject": "Todos en este espacio de trabajo",
+    "sessionPath": "En sus sesiones: {path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -31607,7 +31631,7 @@
   "agentChannels": {
     "title": "Canales",
     "description": "Números, bandejas y hilos que responden como {agent}.",
-    "manage": "Gestionar canales",
+    "platforms": "Plataformas",
     "empty": "Ningún canal responde todavía como {agent}.",
     "phoneNumbers": "Números de teléfono",
     "emailInboxes": "Buzones de correo",

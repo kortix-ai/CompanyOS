@@ -11775,9 +11775,7 @@
       "text17e9f72b9ba8": "Aggiunge",
       "text17eb3c0168d0": "disabilitato",
       "text17f204181cdb": "enterpriseAccordionSocBody",
-      "text180041804cd1": "Cambia cosa può fare {value0} in {value1}.",
       "text1801bed8cea5": "Copia non riuscita: seleziona e copia manualmente",
-      "text18038f7fc7e0": "L'accesso concesso verrà rimosso automaticamente a questo momento.",
       "text1803aa5595d8": "Caricamento dei tuoi workspace…",
       "text1806843c0554": "Il CompanyOS open-source",
       "text18093cad2644": "Modale",
@@ -19100,7 +19098,6 @@
       "textec89d54062ea": "Instrada gli accessi del tuo dominio tramite l'identity provider — Configure guida passo passo per Entra, Okta, Google e altri, inclusi tutti i dati richiesti dall'IdP.",
       "textec9036582701": "Accesso aggiornato",
       "textec90ac92e442": "Kortix per i team di data science",
-      "textec91fdd9256c": "facoltativo",
       "textec963ffc911b": "Verifica in corso…",
       "textec9f8a9109ec": "Consenti per la sessione",
       "texteca0eeacbef7": "Nell'oggetto JSON \"Settings\" sotto il campo callback, imposta DUE valori: (1) \"audience\" = Entity ID di Kortix e (2) forza NameID sull'email dell'utente — per impostazione predefinita usa l'Auth0 user_id opaco (auth0|…), che Kortix non può associare. Aggiungi: \"audience\": \"…/saml/metadata\", \"nameIdentifierFormat\": \"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\", \"nameIdentifierProbes\": [\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress\"]. Poi scorri verso il basso e fai clic su \"Enable\".",
@@ -23057,9 +23054,13 @@
     "allLabel": "Ogni App di questo workspace, comprese quelle aggiunte in seguito.",
     "needsGrant": "Decide la concessione",
     "openWithoutGrant": "Nessuna concessione necessaria",
-    "grantNote": "L'agente ha bisogno anche di project.app.read nei suoi permessi Kortix.",
+    "grantNote": "L'agente ha bisogno anche di <code>project.app.read</code> nei suoi permessi Kortix.",
     "emptyTitle": "Ancora nessuna App",
-    "emptyDescription": "Le App distribuite in questo workspace compaiono qui perché l'agente le scelga."
+    "emptyDescription": "Le App distribuite in questo workspace compaiono qui perché l'agente le scelga.",
+    "viewLabel": "Quali App",
+    "viewAll": "Tutte le app",
+    "mineEmptyTitle": "Questo agente non ha ancora creato App",
+    "mineEmptyDescription": "Le App che questo agente pubblica appaiono qui. Apri Tutte le app per dargliene una creata da altri."
   },
   "agentScope": {
     "modeAll": "Tutti",
@@ -26449,7 +26450,7 @@
         "triggers": "Trigger",
         "connections": "Connessioni",
         "apps": "App",
-        "files": "File",
+        "files": "Cartelle",
         "secrets": "Segreti",
         "identity": "Identità",
         "kortix": "In Kortix",
@@ -26514,7 +26515,9 @@
       "ownedHint": "{name} è tuo. Chi ha accesso a {name} può usarlo, ognuno nella propria chat.",
       "grantsTitle": "Chi può usarlo",
       "grantsHint": "Le persone con accesso a {name} possono usarlo, ognuna nella propria chat.",
-      "grantsCount": "Accesso per {count, plural, =0 {ancora nessuno} one {# persona o gruppo} other {# persone o gruppi}}. Ognuno ha la propria chat con {name}."
+      "grantsCount": "Accesso per {count, plural, =0 {ancora nessuno} one {# persona o gruppo} other {# persone o gruppi}}. Ognuno ha la propria chat con {name}.",
+      "accessTitle": "Persone con accesso",
+      "emptyHint": "Nessuno ha ancora accesso. Ogni persona che aggiungi ha la sua chat con {name}."
     },
     "identity": {
       "failed": "Impossibile modificare l'impostazione",
@@ -26541,7 +26544,9 @@
       "hint": "I suoi file e appunti. Le sue sessioni la vedono in /drives/agent.",
       "pathHint": "Dove si trova la cartella in Drive",
       "open": "Apri",
-      "failed": "Impossibile modificare l’impostazione della cartella"
+      "failed": "Impossibile modificare l’impostazione della cartella",
+      "ownTitle": "La sua cartella",
+      "ownHint": "Dove {name} tiene i suoi file e le sue note."
     },
     "linkOut": {
       "triggers": "I trigger che avviano {name} si aprono nella sua pagina completa delle impostazioni.",
@@ -26562,6 +26567,18 @@
       "discard": "Scarta",
       "loadError": "Impossibile caricare le impostazioni di {name}",
       "retry": "Riprova"
+    },
+    "inherits": {
+      "missing": "Questo connettore non è più nello spazio di lavoro.",
+      "noAccounts": "Nessun account collegato.",
+      "noAccountNeeded": "Funziona senza account.",
+      "personal": "Personale",
+      "shared": "Condiviso",
+      "state": {
+        "disabled": "Disattivato",
+        "error": "Non funziona",
+        "needs_account": "Serve un account"
+      }
     }
   },
   "turnShare": {
@@ -28908,7 +28925,14 @@
     "title": "Drives",
     "projectLead": "Cartelle di Files montate da ogni nuova sessione.",
     "unmountProjectDescription": "Le nuove sessioni non montano più questa cartella e quelle attive la perdono subito. I file restano in File.",
-    "pickerProjectDescription": "Scegli una cartella in File. Ogni sessione di questo workspace la vede sotto /drives."
+    "pickerProjectDescription": "Scegli una cartella in File. Ogni sessione di questo workspace la vede sotto /drives.",
+    "agentTitle": "Cartelle che può aprire",
+    "agentLead": "Cartelle di File che {name} può aprire mentre lavora.",
+    "canView": "Può vedere",
+    "canEdit": "Può modificare",
+    "whoAgent": "Solo questo agente",
+    "whoProject": "Tutti in questo spazio di lavoro",
+    "sessionPath": "Nelle sue sessioni: {path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -31607,7 +31631,7 @@
   "agentChannels": {
     "title": "Canali",
     "description": "Numeri, caselle e thread che rispondono come {agent}.",
-    "manage": "Gestisci canali",
+    "platforms": "Piattaforme",
     "empty": "Nessun canale risponde ancora come {agent}.",
     "phoneNumbers": "Numeri di telefono",
     "emailInboxes": "Caselle email",

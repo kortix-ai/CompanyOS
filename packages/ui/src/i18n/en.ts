@@ -3422,9 +3422,7 @@ const catalog = {
       "text17cf41bd6a6f": "Busy right now — it will retry",
       "text17e9f72b9ba8": "Adds",
       "text17f204181cdb": "enterpriseAccordionSocBody",
-      "text180041804cd1": "Change what {value0} can do in {value1}.",
       "text1801bed8cea5": "Copy failed - select and copy manually",
-      "text18038f7fc7e0": "The grant is removed automatically at this time.",
       "text1814e0a6cb50": "See available models",
       "text1815ae76cdc7": "Not deployed",
       "text1862f81ed9d6": "An agent needs your approval",
@@ -5977,7 +5975,6 @@ const catalog = {
       "textec3e7d0c8967": "System-wide notifications and the full-lockdown switch. A level takes effect the moment it is activated.",
       "textec5ba0abb717": "Access",
       "textec70b4a614bf": "Switch workspace",
-      "textec91fdd9256c": "optional",
       "textec963ffc911b": "Checking…",
       "textec9f8a9109ec": "Allow for session",
       "texteca47e3afa10": "Encrypted credentials kept out of your repository.",
@@ -9639,7 +9636,7 @@ const catalog = {
         "triggers": "Triggers",
         "connections": "Connections",
         "apps": "Apps",
-        "files": "Files",
+        "files": "Folders",
         "secrets": "Secrets",
         "identity": "Identity",
         "kortix": "In Kortix",
@@ -9704,7 +9701,9 @@ const catalog = {
       "ownedHint": "You own {name}. Everyone granted it can use it, each in their own chat.",
       "grantsTitle": "Who can use it",
       "grantsHint": "People granted {name} can use it, each in their own chat.",
-      "grantsCount": "Granted to {count, plural, =0 {no one yet} one {# person or group} other {# people or groups}}. Each gets their own chat with {name}."
+      "grantsCount": "Granted to {count, plural, =0 {no one yet} one {# person or group} other {# people or groups}}. Each gets their own chat with {name}.",
+      "accessTitle": "People with access",
+      "emptyHint": "No one has access yet. Each person you add gets their own chat with {name}."
     },
     "identity": {
       "failed": "Could not change the setting",
@@ -9731,7 +9730,9 @@ const catalog = {
       "hint": "Its files and notes. Its sessions see it at /drives/agent.",
       "pathHint": "Where the folder lives in Drive",
       "open": "Open",
-      "failed": "Could not change the folder setting"
+      "failed": "Could not change the folder setting",
+      "ownTitle": "Its own folder",
+      "ownHint": "Where {name} keeps its files and notes."
     },
     "linkOut": {
       "triggers": "The triggers that start {name} open on its full settings page.",
@@ -9752,6 +9753,18 @@ const catalog = {
       "discard": "Discard",
       "loadError": "Could not load the settings of {name}",
       "retry": "Try again"
+    },
+    "inherits": {
+      "missing": "This connector is no longer in the workspace.",
+      "noAccounts": "No account connected yet.",
+      "noAccountNeeded": "Works without an account.",
+      "personal": "Personal",
+      "shared": "Shared",
+      "state": {
+        "disabled": "Turned off",
+        "error": "Not working",
+        "needs_account": "Needs an account"
+      }
     }
   },
   "artifacts": {
@@ -11993,7 +12006,14 @@ const catalog = {
     "title": "Drives",
     "projectLead": "Files folders every new session mounts.",
     "unmountProjectDescription": "New sessions stop mounting this folder, and running ones lose it now. The files stay in Files.",
-    "pickerProjectDescription": "Pick a folder in Files. Every session of this workspace sees it under /drives."
+    "pickerProjectDescription": "Pick a folder in Files. Every session of this workspace sees it under /drives.",
+    "agentTitle": "Folders it can open",
+    "agentLead": "Folders from Files that {name} can open while it works.",
+    "canView": "Can view",
+    "canEdit": "Can edit",
+    "whoAgent": "Only this agent",
+    "whoProject": "Everyone in this workspace",
+    "sessionPath": "In its sessions: {path}"
   },
   "multiAgent": {
     "peer": {
@@ -14419,7 +14439,7 @@ const catalog = {
   "agentChannels": {
     "title": "Channels",
     "description": "Numbers, inboxes and threads that answer as {agent}.",
-    "manage": "Manage channels",
+    "platforms": "Platforms",
     "empty": "No channel answers as {agent} yet.",
     "phoneNumbers": "Phone numbers",
     "emailInboxes": "Email inboxes",

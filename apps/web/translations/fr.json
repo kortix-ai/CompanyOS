@@ -11775,9 +11775,7 @@
       "text17e9f72b9ba8": "Ajoute",
       "text17eb3c0168d0": "désactivé",
       "text17f204181cdb": "enterpriseAccordionSocBody",
-      "text180041804cd1": "Modifiez ce que {value0} peut faire dans {value1}.",
       "text1801bed8cea5": "Échec de la copie — sélectionnez-le et copiez-le manuellement",
-      "text18038f7fc7e0": "L’accès est automatiquement supprimé à ce moment-là.",
       "text1803aa5595d8": "Chargement de vos espaces de travail…",
       "text1806843c0554": "Le CompanyOS open source",
       "text18093cad2644": "Fenêtre modale",
@@ -19100,7 +19098,6 @@
       "textec89d54062ea": "Acheminez les connexions de votre domaine via votre fournisseur d’identité. La configuration vous guide pas à pas pour Entra, Okta, Google et bien d’autres, y compris pour toutes les informations demandées par votre IdP.",
       "textec9036582701": "Accès mis à jour",
       "textec90ac92e442": "Kortix pour les équipes Data Science",
-      "textec91fdd9256c": "facultatif",
       "textec963ffc911b": "Vérification…",
       "textec9f8a9109ec": "Autoriser pour la session",
       "texteca0eeacbef7": "Dans l’objet JSON « Settings » sous le champ callback, définissez DEUX éléments : (1) « audience » = l’Entity ID de Kortix, et (2) forcez le NameID à utiliser l’email de l’utilisateur — la valeur par défaut est l’Auth0 user_id opaque (auth0|…), que Kortix ne peut pas associer. Ajoutez : « audience »: « …/saml/metadata », « nameIdentifierFormat »: « urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress », « nameIdentifierProbes »: [« http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress »]. Faites défiler vers le bas et cliquez sur « Enable ».",
@@ -23057,9 +23054,13 @@
     "allLabel": "Toutes les Apps de cet espace de travail, y compris celles ajoutées plus tard.",
     "needsGrant": "L'autorisation décide",
     "openWithoutGrant": "Aucune autorisation requise",
-    "grantNote": "L'agent a aussi besoin de project.app.read dans ses permissions Kortix.",
+    "grantNote": "L'agent a aussi besoin de <code>project.app.read</code> dans ses permissions Kortix.",
     "emptyTitle": "Pas encore d'Apps",
-    "emptyDescription": "Les Apps déployées dans cet espace de travail apparaissent ici pour que l'agent les choisisse."
+    "emptyDescription": "Les Apps déployées dans cet espace de travail apparaissent ici pour que l'agent les choisisse.",
+    "viewLabel": "Quelles Apps",
+    "viewAll": "Toutes les apps",
+    "mineEmptyTitle": "Cet agent n'a pas encore créé d'App",
+    "mineEmptyDescription": "Les Apps déployées par cet agent apparaissent ici. Ouvrez Toutes les apps pour lui en donner une autre."
   },
   "agentScope": {
     "modeAll": "Tous",
@@ -26449,7 +26450,7 @@
         "triggers": "Déclencheurs",
         "connections": "Connexions",
         "apps": "Apps",
-        "files": "Fichiers",
+        "files": "Dossiers",
         "secrets": "Secrets",
         "identity": "Identité",
         "kortix": "Dans Kortix",
@@ -26514,7 +26515,9 @@
       "ownedHint": "{name} vous appartient. Toute personne ayant accès à {name} peut l’utiliser, chacune dans sa propre discussion.",
       "grantsTitle": "Qui peut l’utiliser",
       "grantsHint": "Les personnes ayant accès à {name} peuvent l’utiliser, chacune dans sa propre discussion.",
-      "grantsCount": "Accès accordé à {count, plural, =0 {personne pour l’instant} one {# personne ou groupe} other {# personnes ou groupes}}. Chacun a sa propre discussion avec {name}."
+      "grantsCount": "Accès accordé à {count, plural, =0 {personne pour l’instant} one {# personne ou groupe} other {# personnes ou groupes}}. Chacun a sa propre discussion avec {name}.",
+      "accessTitle": "Personnes ayant accès",
+      "emptyHint": "Personne n’a encore accès. Chaque personne ajoutée a son propre chat avec {name}."
     },
     "identity": {
       "failed": "Impossible de modifier le réglage",
@@ -26541,7 +26544,9 @@
       "hint": "Ses fichiers et notes. Ses sessions le voient dans /drives/agent.",
       "pathHint": "Emplacement du dossier dans Drive",
       "open": "Ouvrir",
-      "failed": "Impossible de modifier le réglage du dossier"
+      "failed": "Impossible de modifier le réglage du dossier",
+      "ownTitle": "Son propre dossier",
+      "ownHint": "Là où {name} garde ses fichiers et ses notes."
     },
     "linkOut": {
       "triggers": "Les déclencheurs qui lancent {name} s’ouvrent sur sa page de paramètres complète.",
@@ -26562,6 +26567,18 @@
       "discard": "Annuler",
       "loadError": "Impossible de charger les paramètres de {name}",
       "retry": "Réessayer"
+    },
+    "inherits": {
+      "missing": "Ce connecteur n'est plus dans l'espace de travail.",
+      "noAccounts": "Aucun compte connecté pour le moment.",
+      "noAccountNeeded": "Fonctionne sans compte.",
+      "personal": "Personnel",
+      "shared": "Partagé",
+      "state": {
+        "disabled": "Désactivé",
+        "error": "Ne fonctionne pas",
+        "needs_account": "Nécessite un compte"
+      }
     }
   },
   "turnShare": {
@@ -28908,7 +28925,14 @@
     "title": "Drives",
     "projectLead": "Dossiers Files que monte chaque nouvelle session.",
     "unmountProjectDescription": "Les nouvelles sessions ne montent plus ce dossier, et les sessions actives le perdent aussitôt. Les fichiers restent dans Fichiers.",
-    "pickerProjectDescription": "Choisissez un dossier dans Files. Chaque session de cet espace de travail le voit sous /drives."
+    "pickerProjectDescription": "Choisissez un dossier dans Files. Chaque session de cet espace de travail le voit sous /drives.",
+    "agentTitle": "Dossiers qu’il peut ouvrir",
+    "agentLead": "Dossiers de Fichiers que {name} peut ouvrir pendant son travail.",
+    "canView": "Peut consulter",
+    "canEdit": "Peut modifier",
+    "whoAgent": "Cet agent uniquement",
+    "whoProject": "Tout le monde dans cet espace de travail",
+    "sessionPath": "Dans ses sessions : {path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -31607,7 +31631,7 @@
   "agentChannels": {
     "title": "Canaux",
     "description": "Numéros, boîtes et fils qui répondent en tant que {agent}.",
-    "manage": "Gérer les canaux",
+    "platforms": "Plateformes",
     "empty": "Aucun canal ne répond encore en tant que {agent}.",
     "phoneNumbers": "Numéros de téléphone",
     "emailInboxes": "Boîtes e-mail",

@@ -36,6 +36,8 @@ import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { EntityAvatar } from '../../primitives/entity-avatar';
 import { Skeleton } from '../../primitives/skeleton';
+import { SettingsEmpty, SettingsRowGroup } from '../../primitives/settings-row';
+import { cn } from '../../internal/lib/utils';
 import { errorToast, successToast } from '../../primitives/toast';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { EmptyState } from '../../primitives/empty-state';
@@ -113,6 +115,10 @@ interface EditTarget {
   inheritedFrom?: string[];
 }
 
+/**
+ * The Share dialog: the access list in a modal. The header's Share button
+ * opens it; the People page shows the same list in place (`AgentAccessList`).
+ */
 export function AgentShareDialog({
   projectId,
   agentName,
@@ -125,7 +131,47 @@ export function AgentShareDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
+  const canManage =
+    useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE).allowed === true;
+  if (!canManage) return null;
+  return (
+    <Modal open={open} onOpenChange={onOpenChange}>
+      <ModalContent>
+        <ModalHeader>
+          <ModalTitle>{tI18nComplete.raw('text82d9af69e1a1')}</ModalTitle>
+          <ModalDescription>{tI18nComplete.raw('text96feb5be077d')}</ModalDescription>
+        </ModalHeader>
+        <ModalBody className="max-h-[60vh] overflow-y-auto pb-5">
+          <AgentAccessList projectId={projectId} agentName={agentName} enabled={open} variant="modal" />
+        </ModalBody>
+      </ModalContent>
+    </Modal>
+  );
+}
+
+/**
+ * Who may use the agent, with Grant access and a row action per grant. In a
+ * modal (`variant="modal"`) or on the People page (`variant="page"`: a
+ * bordered list under a heading, Grant access beside the heading).
+ */
+export function AgentAccessList({
+  projectId,
+  agentName,
+  agentLabel,
+  enabled = true,
+  variant,
+}: {
+  projectId: string;
+  agentName: string;
+  /** The agent's display name, for the page's empty state. */
+  agentLabel?: string;
+  /** Read the roster only while the list is shown. */
+  enabled?: boolean;
+  variant: 'modal' | 'page';
+}) {
+  const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const tSharing = useI18nTranslations('accessSharing');
+  const tPeople = useI18nTranslations('agentSettings.people');
   const queryClient = useQueryClient();
   const canManage =
     useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE).allowed === true;
@@ -140,7 +186,7 @@ export function AgentShareDialog({
   const accessQuery = useQuery({
     queryKey: qk.project.access(projectId),
     queryFn: () => listProjectAccess(projectId),
-    enabled: canManage && open,
+    enabled: canManage && enabled,
     ...contract('inventory'),
   });
   const projectName = useProjectName(projectId) ?? '';
@@ -202,90 +248,107 @@ export function AgentShareDialog({
     setEditOpen(true);
   };
 
-  return (
-    <Modal open={open} onOpenChange={onOpenChange}>
-      <ModalContent>
-        <ModalHeader>
-          <ModalTitle>{tI18nComplete.raw('text82d9af69e1a1')}</ModalTitle>
-          <ModalDescription>{tI18nComplete.raw('text96feb5be077d')}</ModalDescription>
-        </ModalHeader>
-        <ModalBody className="max-h-[60vh] overflow-y-auto pb-5">
-        {grantsQuery.isLoading ? (
-          <ul className="divide-border divide-y">
-            {[0, 1].map((i) => (
-              <li key={i} className="flex items-center gap-3 py-2.5">
-                <Skeleton className="size-8 rounded-lg" />
-                <Skeleton className="h-4 w-40 rounded-md" />
-              </li>
-            ))}
-          </ul>
-        ) : assigned.length === 0 ? (
-          <EmptyState size="sm" title={tI18nComplete.raw('text011c4e48df01')} />
-        ) : (
-          <ul className="divide-border divide-y">
-            {assigned.map((g) => {
-              const member =
-                g.principal_type === 'member'
-                  ? accessQuery.data?.members.find((m) => m.user_id === g.principal_id)
-                  : undefined;
-              return (
-                <li key={g.grant_id} className="flex items-center gap-3 py-2.5">
-                  {g.principal_type === 'group' ? (
-                    <EntityAvatar icon={UsersIcon} size="md" />
-                  ) : g.principal_type === 'project' ? (
-                    <EntityAvatar icon={UsersThreeIcon} size="md" />
-                  ) : (
-                    <UserAvatar email={member?.email ?? g.principal_label} size="md" />
-                  )}
-                  <span className="min-w-0 flex-1">
-                    <span className="text-foreground block truncate text-sm font-medium">
-                      {g.principal_type === 'project'
-                        ? tSharing('everyone', { project: g.principal_label })
-                        : g.principal_label}
-                    </span>
-                    <span className="text-muted-foreground block truncate text-xs">
-                      {g.principal_type === 'project'
-                        ? tSharing('everyoneMeta')
-                        : g.principal_type === 'group'
-                          ? tSharing('groupMeta')
-                          : tSharing('memberMeta')}
-                      {g.expires_at
-                        ? tI18nComplete('textdc40ace03968', {
-                            value0: new Date(g.expires_at).toLocaleDateString(),
-                          })
-                        : ''}
-                      {g.orphaned ? tI18nComplete.raw('textc795f93da2e5') : ''}
-                    </span>
-                  </span>
-                  {g.principal_type === 'project' ? (
-                    <Button variant="ghost" onClick={() => setStopSharing(g)}>
-                      {tSharing('removeEveryone')}
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      className="gap-1.5"
-                      onClick={() => openEdit(g)}
-                      disabled={!accountId}
-                    >
-                      <PencilSimpleIcon className="size-3.5 shrink-0" />
-                      {tI18nComplete.raw('text464c4ffd019e')}
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-          {accountId ? (
-            <Button variant="outline" className="mt-3" onClick={() => setGrantOpen(true)}>
-              <PlusIcon />
-              {tI18nComplete.raw('text8693768c7e08')}
-            </Button>
-          ) : null}
-        </ModalBody>
-      </ModalContent>
+  const page = variant === 'page';
+  const grantButton = accountId ? (
+    <Button variant={page ? 'secondary' : 'outline'} className={page ? undefined : 'mt-3'} onClick={() => setGrantOpen(true)}>
+      <PlusIcon />
+      {tI18nComplete.raw('text8693768c7e08')}
+    </Button>
+  ) : null;
 
+  const rows = assigned.map((g) => {
+    const member =
+      g.principal_type === 'member'
+        ? accessQuery.data?.members.find((m) => m.user_id === g.principal_id)
+        : undefined;
+    return (
+      <li key={g.grant_id} className={cn('flex items-center gap-3', page ? 'px-4 py-3' : 'py-2.5')}>
+        {g.principal_type === 'group' ? (
+          <EntityAvatar icon={UsersIcon} size="md" />
+        ) : g.principal_type === 'project' ? (
+          <EntityAvatar icon={UsersThreeIcon} size="md" />
+        ) : (
+          <UserAvatar email={member?.email ?? g.principal_label} size="md" />
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="text-foreground block truncate text-sm font-medium">
+            {g.principal_type === 'project'
+              ? tSharing('everyone', { project: g.principal_label })
+              : g.principal_label}
+          </span>
+          <span className="text-muted-foreground block truncate text-xs">
+            {g.principal_type === 'project'
+              ? tSharing('everyoneMeta')
+              : g.principal_type === 'group'
+                ? tSharing('groupMeta')
+                : tSharing('memberMeta')}
+            {g.expires_at
+              ? tI18nComplete('textdc40ace03968', {
+                  value0: new Date(g.expires_at).toLocaleDateString(),
+                })
+              : ''}
+            {g.orphaned ? tI18nComplete.raw('textc795f93da2e5') : ''}
+          </span>
+        </span>
+        {g.principal_type === 'project' ? (
+          <Button variant="ghost" onClick={() => setStopSharing(g)}>
+            {tSharing('removeEveryone')}
+          </Button>
+        ) : (
+          <Button variant="ghost" className="gap-1.5" onClick={() => openEdit(g)} disabled={!accountId}>
+            <PencilSimpleIcon className="size-3.5 shrink-0" />
+            {tI18nComplete.raw('text464c4ffd019e')}
+          </Button>
+        )}
+      </li>
+    );
+  });
+
+  const skeleton = (
+    <ul className={cn('divide-border divide-y', page && 'px-4')}>
+      {[0, 1].map((i) => (
+        <li key={i} className="flex items-center gap-3 py-2.5">
+          <Skeleton className="size-8 rounded-lg" />
+          <Skeleton className="h-4 w-40 rounded-md" />
+        </li>
+      ))}
+    </ul>
+  );
+
+  const list = page ? (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-foreground text-sm font-medium">{tPeople('accessTitle')}</h3>
+        {assigned.length > 0 ? grantButton : null}
+      </div>
+      {grantsQuery.isLoading ? (
+        <SettingsRowGroup>{skeleton}</SettingsRowGroup>
+      ) : assigned.length === 0 ? (
+        <SettingsEmpty action={grantButton}>
+          <span className="mx-auto block max-w-sm text-balance">{tPeople('emptyHint', { name: agentLabel ?? agentName })}</span>
+        </SettingsEmpty>
+      ) : (
+        <SettingsRowGroup>
+          <ul className="divide-border/60 divide-y">{rows}</ul>
+        </SettingsRowGroup>
+      )}
+    </section>
+  ) : (
+    <>
+      {grantsQuery.isLoading ? (
+        skeleton
+      ) : assigned.length === 0 ? (
+        <EmptyState size="sm" title={tI18nComplete.raw('text011c4e48df01')} />
+      ) : (
+        <ul className="divide-border divide-y">{rows}</ul>
+      )}
+      {grantButton}
+    </>
+  );
+
+  return (
+    <>
+      {list}
       {accountId ? (
         <AccessDialog
           open={grantOpen}
@@ -320,6 +383,6 @@ export function AgentShareDialog({
         isPending={stopSharingMutation.isPending}
         onConfirm={() => stopSharing && stopSharingMutation.mutate(stopSharing.grant_id)}
       />
-    </Modal>
+    </>
   );
 }

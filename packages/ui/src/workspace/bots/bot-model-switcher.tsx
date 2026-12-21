@@ -2,11 +2,12 @@
 
 import { type Bot, modelRefToKey, resolveComposerModel } from '@kortix/sdk';
 import { flattenModels, modelKeyToWire, modelProviderMode, useModelDefaults, useRuntimeProviders, useUpdateBot } from '@kortix/sdk/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { behaviorBlock, withBehaviorKey } from '../../customize/sections/view/agent-editor';
 import { useTranslations } from '../../i18n';
-import { useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
+import { agentConfigQueryKey, useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
 import { errorToast } from '../../primitives/toast';
 import { ModelSelector } from '../../session/models/model-selector';
 
@@ -27,6 +28,7 @@ import { ModelSelector } from '../../session/models/model-selector';
 export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: Pick<Bot, 'bot_id' | 'model' | 'access'> }) {
   const t = useTranslations('botPage');
   const update = useUpdateBot(projectId);
+  const queryClient = useQueryClient();
   const defaults = useModelDefaults(projectId);
   const { data: providers, isLoading } = useRuntimeProviders();
   const models = useMemo(() => flattenModels(providers, { providerMode: modelProviderMode(providers) }), [providers]);
@@ -44,7 +46,9 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
   const block = config.data?.block ? behaviorBlock(config.data.block) : undefined;
   const picked = selected ? models.find((m) => m.providerID === selected.providerID && m.modelID === selected.modelID) : undefined;
   const variants = picked?.variants ? Object.keys(picked.variants) : undefined;
-  const canSetThinking = !!block && bot.access.configure && config.data?.editable !== false;
+  // The save writes the whole block back: only from a block read after the last model change, or it would undo it.
+  const canSetThinking =
+    !!block && bot.access.configure && config.data?.editable !== false && !config.isFetching && !update.isPending && !saveConfig.isPending;
 
   return (
     <ModelSelector
@@ -75,7 +79,13 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       onSelect={(model) => {
         const next = model ? modelKeyToWire(model) : null;
         if (next === (bot.model ?? null)) return;
-        update.mutate({ botId: bot.bot_id, input: { model: next } }, { onError: () => errorToast(t('chat.modelSaveFailed')) });
+        update.mutate(
+          { botId: bot.bot_id, input: { model: next } },
+          {
+            onError: () => errorToast(t('chat.modelSaveFailed')),
+            onSettled: () => void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, bot.bot_id) }),
+          },
+        );
       }}
     />
   );

@@ -56,7 +56,8 @@ function useAgentSections(projectId: string, bot: Bot | null): AgentSection[] {
   // No rows until every answer is in: the list never grows from two rows to three.
   const pending = configQuery.isPending || agentWriteCan.isLoading || drives.isLoading;
   return useMemo(() => {
-    if (!bot || pending) return [];
+    // The rows open the settings dialog, which only a person who may configure the Agent opens (`BotView`).
+    if (!bot || pending || !bot.access.configure) return [];
     const rows = agentEditorRows({
       mode: agentEditorMode({ canWriteConfig: canWrite && editable, bot }),
       isBot: true,

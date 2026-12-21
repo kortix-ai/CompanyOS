@@ -19,7 +19,7 @@
 
 import type { AgentConfigBlock, BotAvatar, ProjectConfigSummary } from '@kortix/sdk';
 import { isMyKortixAgentName } from '@kortix/shared';
-import { PaletteIcon } from '@phosphor-icons/react';
+import { PaletteIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -277,21 +277,64 @@ export function IdentityHero({
     );
   }
 
+  const heroMark = (
+    <BotMarkTile
+      bot={{ bot_id: slug, color: color ?? null, avatar: avatar ?? null, builtin }}
+      size={42}
+      tile={112}
+      interactive={!builtin}
+    />
+  );
+  const canPickAvatar = editable && !builtin && Boolean(onAvatar);
+
   return (
-    <div className="flex items-start gap-4" data-testid="agent-identity">
-      {mark}
-      <div className="flex min-w-0 flex-1 flex-col gap-1 pt-1.5">
-        <h2 className="text-foreground truncate text-xl font-medium">{name}</h2>
-        <p className={cn('text-sm text-pretty', description ? 'text-foreground' : 'text-muted-foreground')}>
-          {description || (editable ? t('addDescription') : t('noDescription'))}
-        </p>
+    <div
+      className="bg-secondary relative flex flex-col items-center gap-5 rounded-2xl px-6 pt-10 pb-8"
+      data-testid="agent-identity"
+    >
+      {(['left-4 top-4', 'right-4 top-4', 'left-4 bottom-4', 'right-4 bottom-4'] as const).map((spot) => (
+        <span key={spot} aria-hidden className={cn('bg-background absolute size-2.5 rounded-full', spot)} />
+      ))}
+      {canPickAvatar && onAvatar ? (
+        <PixelBotPicker
+          slug={slug}
+          color={color}
+          avatar={avatar}
+          onChange={onAvatar}
+          onReset={onResetAvatar}
+          align="center"
+        >
+          <button
+            type="button"
+            aria-label={'Change avatar'}
+            title={'Change avatar'}
+            className="focus-visible:ring-ring cursor-pointer rounded-2xl transition-transform duration-fast ease-out hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 active:scale-[0.98]"
+          >
+            {heroMark}
+          </button>
+        </PixelBotPicker>
+      ) : (
+        heroMark
+      )}
+      <div className="flex max-w-full flex-col items-center gap-2">
+        {editable ? (
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            aria-label={t('edit')}
+            className="group/name hover:bg-hover focus-visible:ring-ring flex max-w-full cursor-pointer items-center gap-2 rounded-xl bg-background/60 px-4 py-1.5 transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2"
+          >
+            <h2 className="text-foreground truncate text-2xl font-medium">{name}</h2>
+            <PencilSimpleIcon className="text-muted-foreground group-hover/name:text-foreground size-4 shrink-0 transition-colors duration-fast" />
+          </button>
+        ) : (
+          <h2 className="text-foreground truncate px-4 py-1.5 text-2xl font-medium">{name}</h2>
+        )}
+        {description ? (
+          <p className="text-muted-foreground max-w-md text-center text-sm text-pretty">{description}</p>
+        ) : null}
         {meta ? <p className="text-muted-foreground text-xs tabular-nums">{meta}</p> : null}
       </div>
-      {editable ? (
-        <Button variant="secondary" onClick={() => setEditing(true)}>
-          {t('edit')}
-        </Button>
-      ) : null}
     </div>
   );
 }

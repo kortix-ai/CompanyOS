@@ -10290,7 +10290,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleAuditEverything3be9d076": "Ревизија свега",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "Сваки позив модела евидентиран са трошковима; свака промена гит урезивање коју можете да вратите.",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOwnYourDatab56eaad9": "Поседујте своје податке",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Самостални хостинг, VPC или локална инфраструктура. SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен.",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Самостални хостинг, VPC или локална инфраструктура. SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен. Атестација типа II обухвата облак којим управља Kortix и Platinum. Самостално хостована окружења којима управљају клијенти нису у обухвату.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "За кога је",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "Једна платформа, четири улаза.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "Како ово постаје посао",
@@ -21925,10 +21925,10 @@
       "textc387ca55e6a6": "Какав је статус Kortix-а у погледу SOC 2 и GDPR-а?",
       "text98a9f3ce9d21": "SOC 2 Тип II потврђен атестацијом (само Безбедност, период од 1. јула до 31. октобра 2026, Prescient Assurance LLC).",
       "text44a02a285f44": "SOC 2 Тип I завршен. GDPR се примењује у раду. Немамо друге сертификате нити тврдимо супротно.",
-      "textcc500d904624": "SOC 2 Тип II потврђен атестацијом (само Безбедност, период од 1. јула до 31. октобра 2026, Prescient Assurance LLC). SOC 2 Тип I завршен. GDPR примењујемо у раду. То није сертификат. Немамо друге сертификате нити тврдимо супротно.",
       "text683e4ccd1665": "Отворени код · SOC 2 Тип II потврђен атестацијом · SOC 2 Тип I завршен · SAML SSO и SCIM · Било који модел, уз ваше кључеве",
       "text9a6fd40a5b7c": "GDPR се примењује у раду. Више детаља је на страницама о усклађености и безбедности.",
-      "text26b8b4cf916b": "GDPR се примењује у раду. Страница о безбедности описује цео модел."
+      "text26b8b4cf916b": "GDPR се примењује у раду. Страница о безбедности описује цео модел.",
+      "textf0e04ddff054": "SOC 2 Тип II потврђен атестацијом (само Безбедност, период од 1. јула до 31. октобра 2026, Prescient Assurance LLC). Атестација типа II обухвата облак којим управља Kortix и Platinum. Самостално хостована окружења којима управљају клијенти нису у обухвату. SOC 2 Тип I завршен. GDPR примењујемо у раду. То није сертификат. Немамо друге сертификате."
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -31994,6 +31994,7 @@
     "soc2Mark": "SOC 2",
     "typeMark": "TYPE {type}",
     "gdprMark": "GDPR",
-    "homeNote": "GDPR се примењује у раду. Код је отворен, тако да ваш тим може да прочита сваки ред."
+    "homeNote": "GDPR се примењује у раду. Код је отворен, тако да ваш тим може да прочита сваки ред.",
+    "scope": "Атестација типа II обухвата облак којим управља Kortix и Platinum. Самостално хостована окружења којима управљају клијенти нису у обухвату."
   }
 }

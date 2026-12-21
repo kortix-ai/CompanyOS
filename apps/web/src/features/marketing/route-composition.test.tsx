@@ -63,6 +63,11 @@ describe('public trust badges', () => {
       const document = new Window().document;
       document.body.innerHTML = renderToStaticMarkup(<Page />);
       const badges = [...document.querySelectorAll(`${section} a[href="/security"][aria-label]`)];
+      if (name !== 'footer') {
+        expect(document.querySelector(section)?.textContent).toContain(
+          'The Type II attestation covers the Kortix-managed cloud and Platinum. Customer-operated self-hosting is out of scope.',
+        );
+      }
       expect(badges.map((badge) => badge.getAttribute('aria-label'))).toEqual([
         'SOC 2 Type II attested',
         'SOC 2 Type I completed',

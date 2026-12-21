@@ -151,6 +151,7 @@ function Enforcement() {
 
 /** The home page's trust band, for hosting and compliance: dark in both themes. */
 function Trust() {
+  const tTrust = useTranslations('trustBadges');
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
   const { trust } = localizeUiCatalog(
     { trust: sourcetrust },
@@ -182,6 +183,7 @@ function Trust() {
                 <TrustBadges />
                 <div>
                   <p className="text-base font-medium">{trust.seal}</p>
+                  <p className="text-muted-foreground mt-1 text-sm">{tTrust('scope')}</p>
                   <p className="text-muted-foreground mt-1 text-sm">{trust.sealNote}</p>
                 </div>
               </div>

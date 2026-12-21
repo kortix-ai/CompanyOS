@@ -82,6 +82,7 @@ export function TrustBand() {
                   <p className="text-muted-foreground mt-1 text-sm">
                     {t('homeNote')}
                   </p>
+                  <p className="text-muted-foreground mt-1 text-sm">{t('scope')}</p>
                 </div>
               </div>
               <MarketingButton size="md" className="hit-area-y-1 shrink-0" asChild>

@@ -574,5 +574,5 @@ export const MARKETING_RELEASE_TRANSLATION_KEYS = {
   'GDPR operated. The security page has the full model.': 'text26b8b4cf916b',
   'GDPR operated. The compliance and security pages have the detail.': 'text9a6fd40a5b7c',
   'What is Kortix’s SOC 2 and GDPR status?': 'textc387ca55e6a6',
-  'SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC). SOC 2 Type I completed. GDPR is a posture we operate, not a certification. We hold no other certification and imply none.': 'textcc500d904624',
+  'SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC). The Type II attestation covers the Kortix-managed cloud and Platinum. Customer-operated self-hosting is out of scope. SOC 2 Type I completed. GDPR is a posture we operate, not a certification. We hold no other certification.': 'textf0e04ddff054',
 } as const;

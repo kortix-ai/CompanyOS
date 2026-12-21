@@ -10390,7 +10390,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "トークン 1 つ",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "API キーがサンドボックスに入ることはありません。 1 つの資格情報をローテーションして、すべてを取り消します。",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "すべてのモデル呼び出しはコストとともに記録されます。すべての変更を Git コミットに戻すことができます。",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "セルフホスト、VPC、オンプレミス。 SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "セルフホスト、VPC、オンプレミス。 SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。 Type IIの保証範囲は、Kortixが管理するクラウドとPlatinumです。お客様が運用するセルフホスト環境は対象外です。",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "誰のためのものか",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "1つのプラットフォーム、4つの利用方法。",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "これがどのようにしてビジネスになるのか",
@@ -21925,10 +21925,10 @@
       "textc387ca55e6a6": "KortixのSOC 2およびGDPRの状況は？",
       "text98a9f3ce9d21": "SOC 2 Type IIの保証報告書を取得 (対象はセキュリティのみ、対象期間：2026年7月1日～10月31日、Prescient Assurance LLC)。",
       "text44a02a285f44": "SOC 2 Type Iを完了。GDPRに沿った運用。 その他の認証は取得しておらず、取得を示唆するものでもありません。",
-      "textcc500d904624": "SOC 2 Type IIの保証報告書を取得 (対象はセキュリティのみ、対象期間：2026年7月1日～10月31日、Prescient Assurance LLC)。SOC 2 Type Iを完了。 GDPRに沿って運用していますが、認証を示すものではありません。 その他の認証は取得しておらず、取得を示唆するものでもありません。",
       "text683e4ccd1665": "オープンソース · SOC 2 Type IIの保証報告書を取得 · SOC 2 Type Iを完了 · SAML SSOとSCIM · 任意のモデルを自分のキーで利用",
       "text9a6fd40a5b7c": "GDPRに沿った運用。 詳しくはコンプライアンスおよびセキュリティページをご覧ください。",
-      "text26b8b4cf916b": "GDPRに沿った運用。 セキュリティページではモデル全体を説明しています。"
+      "text26b8b4cf916b": "GDPRに沿った運用。 セキュリティページではモデル全体を説明しています。",
+      "textf0e04ddff054": "SOC 2 Type IIの保証報告書を取得 (対象はセキュリティのみ、対象期間：2026年7月1日～10月31日、Prescient Assurance LLC)。 Type IIの保証範囲は、Kortixが管理するクラウドとPlatinumです。お客様が運用するセルフホスト環境は対象外です。 SOC 2 Type Iを完了。 GDPRに沿って運用していますが、認証を示すものではありません。 その他の認証は取得していません。"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -31994,6 +31994,7 @@
     "soc2Mark": "SOC 2",
     "typeMark": "TYPE {type}",
     "gdprMark": "GDPR",
-    "homeNote": "GDPRに沿った運用。オープンソースなので、チームでコードを一行ずつ確認できます。"
+    "homeNote": "GDPRに沿った運用。オープンソースなので、チームでコードを一行ずつ確認できます。",
+    "scope": "Type IIの保証範囲は、Kortixが管理するクラウドとPlatinumです。お客様が運用するセルフホスト環境は対象外です。"
   }
 }

@@ -10340,7 +10340,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleAuditEverything3be9d076": "Audit everything",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "Every model call logged with cost; every change a git commit you can revert.",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOwnYourDatab56eaad9": "Own your data",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Self-host, VPC or on-prem. SOC 2 Type II attested. SOC 2 Type I completed.",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Self-host, VPC or on-prem. SOC 2 Type II attested. SOC 2 Type I completed. The Type II attestation covers the Kortix-managed cloud and Platinum. Customer-operated self-hosting is out of scope.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "Who it’s for",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "One platform, four ways in.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "How this becomes a business",
@@ -21975,10 +21975,10 @@
       "textc387ca55e6a6": "What is Kortix’s SOC 2 and GDPR status?",
       "text98a9f3ce9d21": "SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC).",
       "text44a02a285f44": "SOC 2 Type I completed. GDPR operated. We hold no other certification and imply none.",
-      "textcc500d904624": "SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC). SOC 2 Type I completed. GDPR is a posture we operate, not a certification. We hold no other certification and imply none.",
       "text683e4ccd1665": "Open source · SOC 2 Type II attested · Type I completed · SAML SSO and SCIM · Any model, your keys",
       "text9a6fd40a5b7c": "GDPR operated. The compliance and security pages have the detail.",
-      "text26b8b4cf916b": "GDPR operated. The security page has the full model."
+      "text26b8b4cf916b": "GDPR operated. The security page has the full model.",
+      "textf0e04ddff054": "SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC). The Type II attestation covers the Kortix-managed cloud and Platinum. Customer-operated self-hosting is out of scope. SOC 2 Type I completed. GDPR is a posture we operate, not a certification. We hold no other certification "
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -31994,6 +31994,7 @@
     "soc2Mark": "SOC 2",
     "typeMark": "TYPE {type}",
     "gdprMark": "GDPR",
-    "homeNote": "GDPR operated. Open source, so your team can read every line."
+    "homeNote": "GDPR operated. Open source, so your team can read every line.",
+    "scope": "The Type II attestation covers the Kortix-managed cloud and Platinum. Customer-operated self-hosting is out of scope."
   }
 }

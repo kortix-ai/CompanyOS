@@ -10390,7 +10390,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "Un gettone",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "Le tue chiavi API non entrano mai in una sandbox. Ruota una credenziale per revocare tutto.",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "Ogni chiamata del modello viene registrata con il costo; ogni modifica è un commit git che puoi ripristinare.",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Self-hosting, VPC o on-premise. SOC 2 Tipo II attestato. SOC 2 Tipo I completato.",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Self-hosting, VPC o on-premise. SOC 2 Tipo II attestato. SOC 2 Tipo I completato. L’attestazione di tipo II riguarda il cloud gestito da Kortix e Platinum. Le installazioni self-hosted gestite dai clienti sono fuori ambito.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "Per chi è",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "Una piattaforma, quattro ingressi.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "Come questo diventa un business",
@@ -21925,10 +21925,10 @@
       "textc387ca55e6a6": "Qual è lo stato di Kortix rispetto a SOC 2 e GDPR?",
       "text98a9f3ce9d21": "SOC 2 Tipo II attestato (solo Sicurezza, periodo dal 1º luglio al 31 ottobre 2026, Prescient Assurance LLC).",
       "text44a02a285f44": "SOC 2 Tipo I completato. GDPR applicato nelle operazioni. Non possediamo altre certificazioni e non lasciamo intendere il contrario.",
-      "textcc500d904624": "SOC 2 Tipo II attestato (solo Sicurezza, periodo dal 1º luglio al 31 ottobre 2026, Prescient Assurance LLC). SOC 2 Tipo I completato. Applichiamo il GDPR nelle nostre operazioni: non è una certificazione. Non possediamo altre certificazioni e non lasciamo intendere il contrario.",
       "text683e4ccd1665": "Open source · SOC 2 Tipo II attestato · SOC 2 Tipo I completato · SSO SAML e SCIM · Qualsiasi modello, con le tue chiavi",
       "text9a6fd40a5b7c": "GDPR applicato nelle operazioni. Le pagine Conformità e Sicurezza contengono i dettagli.",
-      "text26b8b4cf916b": "GDPR applicato nelle operazioni. La pagina Sicurezza descrive il modello completo."
+      "text26b8b4cf916b": "GDPR applicato nelle operazioni. La pagina Sicurezza descrive il modello completo.",
+      "textf0e04ddff054": "SOC 2 Tipo II attestato (solo Sicurezza, periodo dal 1º luglio al 31 ottobre 2026, Prescient Assurance LLC). L’attestazione di tipo II riguarda il cloud gestito da Kortix e Platinum. Le installazioni self-hosted gestite dai clienti sono fuori ambito. SOC 2 Tipo I completato. Applichiamo il GDPR nelle nostre operazioni: non è una certificazione. Non possediamo altre certificazioni."
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -31994,6 +31994,7 @@
     "soc2Mark": "SOC 2",
     "typeMark": "TYPE {type}",
     "gdprMark": "GDPR",
-    "homeNote": "GDPR applicato nelle operazioni. Il codice è aperto, così il tuo team può leggerne ogni riga."
+    "homeNote": "GDPR applicato nelle operazioni. Il codice è aperto, così il tuo team può leggerne ogni riga.",
+    "scope": "L’attestazione di tipo II riguarda il cloud gestito da Kortix e Platinum. Le installazioni self-hosted gestite dai clienti sono fuori ambito."
   }
 }

@@ -337,7 +337,7 @@ export const faqItems = [
   {
     id: 'compliance-soc2',
     question: 'What is Kortix’s SOC 2 and GDPR status?',
-    answer: 'SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC). SOC 2 Type I completed. GDPR is a posture we operate, not a certification. We hold no other certification.',
+    answer: 'SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC). The Type II attestation covers the Kortix-managed cloud and Platinum. Customer-operated self-hosting is out of scope. SOC 2 Type I completed. GDPR is a posture we operate, not a certification. We hold no other certification.',
   },
   {
     id: 'compliance-selfhost',

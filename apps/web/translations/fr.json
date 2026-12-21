@@ -10390,7 +10390,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "Un jeton",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "Vos clés API n'entrent jamais dans un bac à sable. Faites pivoter un identifiant pour tout révoquer.",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "Chaque appel modèle enregistré avec coût ; chaque changement est un commit git que vous pouvez annuler.",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Auto-hébergement, VPC ou sur site. SOC 2 Type II attesté. SOC 2 Type I terminé.",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Auto-hébergement, VPC ou sur site. SOC 2 Type II attesté. SOC 2 Type I terminé. L’attestation de type II couvre le cloud géré par Kortix et Platinum. Les déploiements auto-hébergés exploités par les clients sont hors périmètre.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "Pour qui c'est",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "Une plateforme, quatre entrées.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "Comment cela devient une entreprise",
@@ -21925,10 +21925,10 @@
       "textc387ca55e6a6": "Quel est le statut de Kortix au regard de SOC 2 et du RGPD ?",
       "text98a9f3ce9d21": "SOC 2 Type II attesté (sécurité uniquement, période du 1er juillet au 31 octobre 2026, Prescient Assurance LLC).",
       "text44a02a285f44": "SOC 2 Type I terminé. RGPD mis en pratique. Nous ne détenons aucune autre certification et ne prétendons pas en détenir.",
-      "textcc500d904624": "SOC 2 Type II attesté (sécurité uniquement, période du 1er juillet au 31 octobre 2026, Prescient Assurance LLC). SOC 2 Type I terminé. Nous appliquons le RGPD dans nos opérations. Ce n’est pas une certification. Nous ne détenons aucune autre certification et ne prétendons pas en détenir.",
       "text683e4ccd1665": "Open source · SOC 2 Type II attesté · SOC 2 Type I terminé · SSO SAML et SCIM · Tout modèle, avec vos clés",
       "text9a6fd40a5b7c": "RGPD mis en pratique. Les pages Conformité et Sécurité donnent plus de détails.",
-      "text26b8b4cf916b": "RGPD mis en pratique. La page Sécurité présente le modèle complet."
+      "text26b8b4cf916b": "RGPD mis en pratique. La page Sécurité présente le modèle complet.",
+      "textf0e04ddff054": "SOC 2 Type II attesté (sécurité uniquement, période du 1er juillet au 31 octobre 2026, Prescient Assurance LLC). L’attestation de type II couvre le cloud géré par Kortix et Platinum. Les déploiements auto-hébergés exploités par les clients sont hors périmètre. SOC 2 Type I terminé. Nous appliquons le RGPD dans nos opérations. Ce n’est pas une certification. Nous ne détenons aucune autre certification."
     },
     "publicShareConfirm": {
       "title": "Créer un lien public ?",
@@ -31994,6 +31994,7 @@
     "soc2Mark": "SOC 2",
     "typeMark": "TYPE {type}",
     "gdprMark": "GDPR",
-    "homeNote": "RGPD mis en pratique. Le code est ouvert : votre équipe peut en lire chaque ligne."
+    "homeNote": "RGPD mis en pratique. Le code est ouvert : votre équipe peut en lire chaque ligne.",
+    "scope": "L’attestation de type II couvre le cloud géré par Kortix et Platinum. Les déploiements auto-hébergés exploités par les clients sont hors périmètre."
   }
 }

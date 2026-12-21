@@ -307,7 +307,7 @@ Ids: `D1` to `D8` and `D4a` to `D4k` come from the 2026-10-01 brand-kit build. `
 
 ### D17 State both SOC 2 reports and their status
 - **Date:** 2026-12-21
-- **Decision:** SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC). SOC 2 Type I completed. GDPR operated, not certified. No ISO 27001, ISO 42001 or HIPAA certification.
+- **Decision:** SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC). The Type II attestation covers the Kortix-managed cloud and Platinum. Customer-operated self-hosting is out of scope. SOC 2 Type I completed. GDPR operated, not certified. No ISO 27001, ISO 42001 or HIPAA certification.
 - **Why:** The Type II report was signed 18 Dec 2026, with final close-out on 21 Dec 2026. The opinion is unqualified; the report lists exceptions. Type I was completed 27 Aug 2026.
 - **Where:** [claims.md](verbal/claims.md) row "Compliance" and the SOC 2 rule; `/security`, `/enterprise`, `/contact`, `/services`, the home trust band, the a1o page, the README and the open-source blog post.
 - **Supersedes:** the previous Type I-only wording of D17 (2026-10-27).

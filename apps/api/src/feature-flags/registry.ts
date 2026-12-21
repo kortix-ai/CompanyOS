@@ -1142,8 +1142,9 @@ export const RENAMED_FROM: Partial<Record<FeatureFlagKey, readonly string[]>> = 
 
 /**
  * The key a write of `key` stores: the flag it is withdrawn into (`chat` ->
- * `channels`, `kortix_bot` -> `kortix_v2_ux`), else `key`. Released clients
- * still toggle by the old key (projects/routes/project-settings.ts).
+ * `channels`, `kortix_bot` and `sidebar_rail` -> `kortix_v2_ux`), else `key`.
+ * Released clients and operators still toggle by the old key: both write routes
+ * map it (projects/routes/project-settings.ts PATCH, admin/index.ts PUT).
  */
 export function featureFlagWriteKey(key: FeatureFlagKey): FeatureFlagKey {
   const into = FLAG_BY_KEY[key]?.withdrawn;

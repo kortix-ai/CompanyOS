@@ -31102,15 +31102,7 @@
       "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}"
     },
     "sections": {
-      "label": "Odeljci za {name}",
-      "automations": "Automatizacije",
-      "knowledge": "Znanje",
-      "connections": "Veze",
-      "backToChat": "Nazad na čet",
-      "loadError": "Ovaj agent nije mogao da se učita",
-      "retry": "Pokušaj ponovo",
-      "emptyTitle": "Ovde nema šta da se podesi",
-      "emptyBody": "Ne možeš da menjaš ovaj deo agenta."
+      "label": "Odeljci za {name}"
     },
     "myKortix": {
       "subtitle": "Tvoj lični agent",

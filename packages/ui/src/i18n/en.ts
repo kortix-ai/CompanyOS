@@ -13940,15 +13940,7 @@ const catalog = {
       "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
     },
     "sections": {
-      "label": "{name} sections",
-      "automations": "Automations",
-      "knowledge": "Knowledge",
-      "connections": "Connections",
-      "backToChat": "Back to chat",
-      "loadError": "This Agent could not load",
-      "retry": "Try again",
-      "emptyTitle": "Nothing to set here",
-      "emptyBody": "You cannot change this part of the Agent."
+      "label": "{name} sections"
     },
     "myKortix": {
       "subtitle": "Your personal agent",

@@ -31102,15 +31102,7 @@
       "earlierSteps": "{count, plural, other {以前のステップ#件}}"
     },
     "sections": {
-      "label": "{name} のセクション",
-      "automations": "オートメーション",
-      "knowledge": "ナレッジ",
-      "connections": "接続",
-      "backToChat": "チャットに戻る",
-      "loadError": "このエージェントを読み込めませんでした",
-      "retry": "再試行",
-      "emptyTitle": "ここで設定する項目はありません",
-      "emptyBody": "エージェントのこの部分は変更できません。"
+      "label": "{name} のセクション"
     },
     "myKortix": {
       "subtitle": "あなた専用のエージェント",

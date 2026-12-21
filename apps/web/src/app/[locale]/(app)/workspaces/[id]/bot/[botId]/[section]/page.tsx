@@ -1,52 +1,38 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { notFound, redirect, useParams, useSearchParams } from 'next/navigation';
 
 import { decodeSpaceSegment } from '@kortix/ui';
-import { AgentSectionPage } from '@kortix/ui/workspace/bots/agent-section-page';
 import {
-  agentRowHref,
+  AGENT_SECTION_ROW,
   agentSettingsFocusOf,
   agentSettingsHref,
   agentSettingsRowOf,
   isAgentSection,
 } from '@kortix/ui/workspace/bots/agent-sections';
 
-const AppsView = dynamic(() => import('@/features/apps/apps-view').then((m) => m.AppsView), {
-  ssr: false,
-});
-
 /**
- * /workspaces/[id]/bot/[botId]/[section] — one section of an Agent (flag
- * `kortix_v2_ux`): automations, knowledge or connections. The Agent's chat
- * stays at /bot/[botId]; the old /settings page opens the chat with the
- * settings dialog (`?settings=<row>`).
+ * /workspaces/[id]/bot/[botId]/[section] — an old address (flag `kortix_v2_ux`).
+ * The Agent's Triggers, Folders and Connections open in its settings dialog
+ * over the chat, so /automations, /knowledge and /connections, and the old
+ * /settings page, all open the chat with the dialog on their row
+ * (`?settings=<row>`). Any `?view=` rides along.
  */
 export default function BotSectionPage() {
   const { id, botId, section } = useParams<{ id: string; botId: string; section: string }>();
   const search = useSearchParams();
   const decoded = decodeSpaceSegment(botId);
-  if (decoded !== null && section === 'settings') {
+  if (decoded === null) notFound();
+  const view = search?.get('view');
+  let href: string | null = null;
+  if (section === 'settings') {
     // A view names the row more precisely than its tab (`?tab=access&view=secrets` is Secrets).
-    const view = search?.get('view');
     const tab = search?.get('tab');
     const row = agentSettingsRowOf(view) ?? agentSettingsRowOf(tab) ?? undefined;
-    const focus = agentSettingsFocusOf(view) ?? agentSettingsFocusOf(tab);
-    // A row a section page draws (Connections, Files, Triggers) opens that page.
-    const href = row ? agentRowHref(id, decoded, row, focus) : agentSettingsHref(id, decoded);
-    if (href) redirect(href);
+    href = agentSettingsHref(id, decoded, row, agentSettingsFocusOf(view) ?? agentSettingsFocusOf(tab));
+  } else if (isAgentSection(section)) {
+    href = agentSettingsHref(id, decoded, AGENT_SECTION_ROW[section], agentSettingsFocusOf(view));
   }
-  if (decoded === null || !isAgentSection(section)) notFound();
-  return (
-    <AgentSectionPage
-      key={`${decoded}:${section}`}
-      projectId={id}
-      botId={decoded}
-      section={section}
-      renderApps={({ agentName, grant, needsAppRead }) => (
-        <AppsView projectId={id} surface={{ kind: 'agent', agentName }} grant={grant} needsAppRead={needsAppRead} />
-      )}
-    />
-  );
+  if (!href) notFound();
+  redirect(href);
 }

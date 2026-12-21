@@ -31102,15 +31102,7 @@
       "earlierSteps": "{count, plural, other {# 个之前的步骤}}"
     },
     "sections": {
-      "label": "{name} 的分区",
-      "automations": "自动化",
-      "knowledge": "知识",
-      "connections": "连接",
-      "backToChat": "返回聊天",
-      "loadError": "无法加载此智能体",
-      "retry": "重试",
-      "emptyTitle": "这里没有可设置的内容",
-      "emptyBody": "你无法更改智能体的这一部分。"
+      "label": "{name} 的分区"
     },
     "myKortix": {
       "subtitle": "你的个人代理",

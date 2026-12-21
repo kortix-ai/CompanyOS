@@ -237,8 +237,6 @@ export function LibraryView({
   // shows, not what loads. It loads whatever the flag says, as the Apps page always did: where the
   // project has no artifacts (no Files storage, or no artifact read) the API answers 403, and the
   // library is the project's Apps: no folder, no kind tab but Apps.
-  const editorsFlag = useFeatureFlag(projectId, 'artifact_feature_flag');
-  const editorsOn = editorsFlag.enabled === true;
   // Canvases exist only where the `canvas` flag is on: no tab, no Create entry otherwise.
   const canvasOn = useFeatureFlag(projectId, 'canvas').enabled === true;
   const mode: LibrarySection = section;
@@ -580,18 +578,18 @@ export function LibraryView({
   }, [hidden]);
 
   // A blank doc or sheet opens in its editor: Create makes them only while the editors are on.
-  const onDoc = canFile && editorsOn ? newDoc : undefined;
-  const onSheet = canFile && editorsOn ? newSheet : undefined;
+  const onDoc = canFile ? newDoc : undefined;
+  const onSheet = canFile ? newSheet : undefined;
   const onCanvas = canFile && canvasOn ? newCanvas : undefined;
-  const onDeck = canFile && editorsOn ? () => void newDeck() : undefined;
+  const onDeck = canFile ? () => void newDeck() : undefined;
   // Import makes a doc, a sheet or a deck: it shows where those editors do.
-  const onImport = canFile && editorsOn ? () => setImporting({ file: null }) : undefined;
+  const onImport = canFile ? () => setImporting({ file: null }) : undefined;
   // The sidebar's Create → Slides lands here as `?create=deck`: make the deck once, in its place.
   // Where it cannot run (no write, no artifacts, the editors off), the parameter just goes away.
   const createParam = searchParams.get('create');
   const createdFromParam = useRef(false);
-  const canDeck = canFile && editorsOn;
-  const createDecided = !loading && !editorsFlag.isLoading && !artifactWrite.isLoading;
+  const canDeck = canFile;
+  const createDecided = !loading && !artifactWrite.isLoading;
   useEffect(() => {
     if (createParam !== 'deck' || createdFromParam.current) return;
     if (canDeck) {

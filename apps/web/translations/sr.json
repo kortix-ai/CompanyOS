@@ -1415,10 +1415,6 @@
           "name": "Неповерљиве сесије",
           "description": "Сесија која је прочитала поруку некога ван радног простора (имејл, Telegram или Discord поруку, корисника ћаскања без Kortix идентитета) пита особу пре сваког уписа и не досеже тајне, кључеве, чланове ни наплату. Порука може покушати да отме агента. Искључено: сесије се и даље означавају, ништа се не задржава."
         },
-        "artifact_feature_flag": {
-          "name": "Uređivači artefakata",
-          "description": "Dokumenti, tabele i slajdovi otvaraju se kao uređivači, sa četom pored, a Napravi pravi prazan dokument ili tabelu. Isključeno, otvaraju se samo za čitanje."
-        },
         "canvas": {
           "name": "Platno",
           "description": "Uređujte HTML radne površine, lepljive beleške, oblike i zadatke na beskonačnom platnu. Agenti mogu da ga ažuriraju komandom kortix canvas."

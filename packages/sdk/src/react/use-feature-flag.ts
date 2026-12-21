@@ -26,6 +26,7 @@ const GRADUATED_FEATURE_FLAG_KEYS: ReadonlySet<FeatureFlagKey> = new Set([
   'pooled_provider_secrets',
   'secrets_egress',
   'desktop_toolbar',
+  'artifact_feature_flag',
   'desktop_tabs',
   'review_home',
   'simple_workspace',

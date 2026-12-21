@@ -220,7 +220,7 @@ const CODE_PADDING = { paddingHorizontal: CODE_BLOCK.bodyPaddingX, paddingVertic
 /** The full-screen sheet: 20pt sides, wider than the block's 14.72pt (Jay, 2026-10-20). */
 const SHEET_CODE_PADDING = { paddingHorizontal: 20, paddingVertical: CODE_BLOCK.bodyPaddingY } as const;
 
-/** Spread to the 44pt minimum touch target around the 32pt visible button. */
+/** Spread to the 44pt minimum touch target around the visible button. */
 const EXPAND_HIT_SLOP = (44 - CODE_BLOCK.copyButtonSize) / 2;
 
 /** Full screen: the copy button's twin (size, press fill, touch target), beside it. */
@@ -234,7 +234,7 @@ function ExpandButton({ color, onPress }: { color: string; onPress: () => void }
       className="items-center justify-center rounded-full active:bg-accent"
       style={{ width: CODE_BLOCK.copyButtonSize, height: CODE_BLOCK.copyButtonSize }}
     >
-      <Icon as={ArrowsOutSimpleIcon} size={CODE_BLOCK.copyIconSize} color={color} />
+      <Icon as={ArrowsOutSimpleIcon} size={CODE_BLOCK.expandIconSize} color={color} />
     </Pressable>
   );
 }

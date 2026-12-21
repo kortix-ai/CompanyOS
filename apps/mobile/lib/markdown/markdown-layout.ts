@@ -36,12 +36,12 @@ export const MARKDOWN_BORDER_WIDTH = 0.5;
 /** Code block (web `code-block.tsx`). */
 export const CODE_BLOCK = {
   /**
-   * Header row (iOS native style; Jay, 2026-10-20): 12pt sides, 6pt above and
-   * below, around 32pt round buttons. Web's caption is 29.5pt with 7.36pt sides.
+   * Header row (Jay, 2026-12-21): 12pt sides, 4pt above and below, around
+   * 28pt round buttons. Web's caption is 29.5pt with 7.36pt sides.
    */
-  captionMinHeight: 44,
+  captionMinHeight: 36,
   captionPaddingX: 12,
-  captionPaddingY: 6,
+  captionPaddingY: 4,
   /** The card's corners; the body inside keeps `bodyRadius` on its top corners. */
   radius: 14,
   bodyRadius: 10,
@@ -55,9 +55,11 @@ export const CODE_BLOCK = {
   lineHeight: Math.round(TYPE.xs.fontSize * 1.65 * 100) / 100,
   /** `tracking-tight` = -0.025em. */
   letterSpacing: -0.33,
-  /** Copy and full screen: 32pt round buttons with 18pt glyphs (web: 25.76 / 14.72). */
-  copyButtonSize: 32,
-  copyIconSize: 18,
+  /** Copy and full screen: 28pt round buttons (web: 25.76) with 16pt glyphs. */
+  copyButtonSize: 28,
+  copyIconSize: 16,
+  /** The diagonal arrows read larger than the copy glyph at one size. */
+  expandIconSize: 14,
   /** Web resets the copy icon 2000 ms after a copy. */
   copiedResetMs: 2000,
 } as const;

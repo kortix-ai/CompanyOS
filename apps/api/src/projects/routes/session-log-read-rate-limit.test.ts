@@ -45,7 +45,7 @@ const realAccess = await import('../lib/access');
 mock.module('../lib/access', () => ({
   ...realAccess,
   assertProjectCapability: async () => {},
-  loadVisibleSession: async () => ({ row: {} }),
+  loadVisibleSessionRow: async () => ({ row: {} }),
   sessionIsTombstoned: () => false,
 }));
 

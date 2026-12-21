@@ -1,6 +1,7 @@
 'use client';
 
-import { AgentMark } from '../../internal/components/agent-mark';
+import { AgentMark, agentDisplayName } from '../../internal/components/agent-mark';
+import { AgentInheritsPreview } from './agent-inherits-preview';
 import type { UiTranslator } from '../../i18n';
 import { useTranslations as useI18nTranslations } from '../../i18n';
 // AccessDialog — THE modal for every "give / edit access" interaction.
@@ -344,7 +345,7 @@ export async function writeAccountEdit(
 
 export interface AccessDialogCopy {
   title: string;
-  description: string;
+  description: string | null;
   submitLabel: string;
 }
 
@@ -389,10 +390,8 @@ export function accessDialogCopy(
   if (mode.kind === 'edit') {
     return {
       title: tI18nComplete.raw('texta514a684676a'),
-      description: tI18nComplete('text180041804cd1', {
-        value0: mode.principal.label,
-        value1: scopeName,
-      }),
+      // The person's own row under the title names them: no line that repeats it.
+      description: null,
       submitLabel: tI18nComplete.raw('text1509f561f241'),
     };
   }
@@ -1228,7 +1227,7 @@ function PrincipalAccessDialog({
         <chrome.Content>
           <chrome.Header>
             <chrome.Title>{copy.title}</chrome.Title>
-            <chrome.Description>{copy.description}</chrome.Description>
+            {copy.description ? <chrome.Description>{copy.description}</chrome.Description> : null}
           </chrome.Header>
 
           <chrome.Body>
@@ -1366,7 +1365,7 @@ function PrincipalAccessDialog({
 
             {/* 4. Agents (project scope) */}
             {showAgents && agentsFixed && mode.kind === 'grant' ? (
-              selectedAgentDeclares ? <BlastRadiusPreview declares={selectedAgentDeclares} /> : null
+              selectedAgentDeclares ? <AgentInheritsPreview projectId={scope.kind === 'project' ? scope.projectId : undefined} declares={selectedAgentDeclares} /> : null
             ) : showAgents ? (
               <Field className="gap-1.5">
                 <div className="flex items-center justify-between gap-3">
@@ -1408,7 +1407,7 @@ function PrincipalAccessDialog({
                       {projectAgents.map((agent) => (
                         <Checkbox
                           key={agent.id}
-                          label={agent.name}
+                          label={agentDisplayName(agent.name)}
                           checked={selectedAgentIdSet.has(agent.id)}
                           disabled={pending}
                           onCheckedChange={() =>
@@ -1425,7 +1424,7 @@ function PrincipalAccessDialog({
                   )
                 ) : null}
                 {selectedAgentDeclares ? (
-                  <BlastRadiusPreview declares={selectedAgentDeclares} />
+                  <AgentInheritsPreview projectId={scope.kind === 'project' ? scope.projectId : undefined} declares={selectedAgentDeclares} />
                 ) : null}
               </Field>
             ) : null}
@@ -1454,23 +1453,15 @@ function PrincipalAccessDialog({
             {/* 6. Expires */}
             {expirySupported ? (
               <Field className="gap-1.5">
-                {/* "Optional" sits at the label row's far end, muted, so the
-                    label itself reads as one word. */}
-                <div className="flex items-baseline justify-between gap-2">
-                  <FieldLabel htmlFor="access-expires">
-                    {tI18nComplete.raw('textf6725f3af08a')}
-                  </FieldLabel>
-                  <span className="text-muted-foreground text-xs capitalize">
-                    {tI18nComplete.raw('textec91fdd9256c')}
-                  </span>
-                </div>
+                <FieldLabel htmlFor="access-expires">
+                  {tI18nComplete.raw('textf6725f3af08a')}
+                </FieldLabel>
                 <ExpiryPicker
                   id="access-expires"
                   value={expires}
                   onChange={setExpires}
                   disabled={pending}
                 />
-                <FieldDescription>{tI18nComplete.raw('text18038f7fc7e0')}</FieldDescription>
               </Field>
             ) : null}
             {/* Remove access is not a peer of Save: it sits under the fields,
@@ -1581,24 +1572,6 @@ function FixedPrincipals({ principals }: { principals: AccessDialogPrincipal[] }
         </li>
       ))}
     </ul>
-  );
-}
-
-export function BlastRadiusPreview({
-  declares,
-}: {
-  declares: { secrets: string[] | 'all'; connectors: string[] | 'all' };
-}) {
-  const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
-  const secrets = declares.secrets === 'all' ? [] : declares.secrets;
-  const connectors = declares.connectors === 'all' ? [] : declares.connectors;
-  const names = [...connectors, ...secrets];
-  if (names.length === 0) return null;
-  return (
-    <p className="text-muted-foreground text-xs text-pretty" data-testid="agent-inherits">
-      {tI18nComplete.raw('text4fb37eec9d1d')}{' '}
-      <span className="text-foreground">{names.join(', ')}</span>
-    </p>
   );
 }
 

@@ -148,8 +148,9 @@ export function AgentInstructions({
       </div>
       <div
         className={cn(
-          // A filled block, no border. Folded, it has no bottom inset: the fade meets the edge.
-          'bg-popover relative overflow-hidden rounded-xl px-5 pt-4',
+          // The settings card: fill plus a hairline, so it reads on a surface of the same fill
+          // (the agent dialog). Folded, it has no bottom inset: the fade meets the edge.
+          'bg-popover border-border/60 relative overflow-hidden rounded-xl border px-5 pt-4',
           // Room for the pencil in the top-right corner.
           onAskMyKortix && 'pr-12',
           folded ? 'pb-0' : 'pb-4',

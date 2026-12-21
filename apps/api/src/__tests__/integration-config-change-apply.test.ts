@@ -63,7 +63,7 @@ const { configCompiled, configVersionPaths, projects } = await import('@kortix/d
 const { db } = await import('../shared/db');
 const pathIndex = await import('../projects/config-volume/paths');
 const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
-const { seedConfigWriters, seedMemberWithout } = await import('./helpers/config-change-writers');
+const { allAgentSession, seedConfigWriters, seedMemberWithout } = await import('./helpers/config-change-writers');
 const { applyConfigChange } = await import('../projects/config-source/apply-change');
 const { resetConfigSourceWarnings } = await import('../projects/config-source');
 const { ConfigBaseUnsupportedError, ConfigRemovesUnsupportedError, findConfigVolume, readConfigFile, reconcileConfigHead } = await import('../projects/config-volume');
@@ -1155,6 +1155,25 @@ async function ownerSaves(w: W, files: Record<string, string>) {
   if (r.status !== 'applied') throw new Error(JSON.stringify(r));
   return r.version.id;
 }
+
+describe('an agent that holds all', () => {
+  test('moves itself to a list, which runs an admin change without asking: 403 agent_grant_escalation, nothing saved; a person: applied', async () => {
+    const w = await workspace();
+    const permissions = (value: string) => MANIFEST.replace('kortix_permissions: [project.agent.write, project.file.write]', `kortix_permissions: ${value}`);
+    const base = await ownerSaves(w, { 'kortix.yaml': permissions('"*"') });
+    const root = await allAgentSession(w.projectId, w.project.accountId, w.ownerId);
+    const mark = fake.writes.length;
+    const listed = change({ 'kortix.yaml': permissions('[workspace.read]') }, { base });
+    const r = await apply(w, root, listed);
+    expect(r).toMatchObject({ status: 'refused', http_status: 403, code: 'agent_grant_escalation', action: 'project.write' });
+    expect(r.status === 'refused' ? r.error : '').toContain('cannot move its own Kortix permissions from all to a list');
+    expect(writesSince(mark)).toEqual([]);
+    // Its prompt stays its own to edit.
+    const prompt = await apply(w, root, change({ 'agents/a.md': 'Edited by the agent.\n' }, { base }));
+    if (prompt.status !== 'applied') throw new Error(JSON.stringify(prompt));
+    expect(await apply(w, w.owner, { ...listed, base: prompt.version.id })).toMatchObject({ status: 'applied' });
+  });
+});
 
 describe('default_agent under the grant ceiling', () => {
   test('a governed agent removes default_agent while agents remain (the default session then runs unrestricted): 403 agent_grant_escalation, nothing saved; a person: applied', async () => {

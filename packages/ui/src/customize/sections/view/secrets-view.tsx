@@ -16,7 +16,7 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UiLink as Link, useUiViewerId } from '../../../providers/ui-provider';
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Badge } from '../../../primitives/badge';
 import { Button } from '../../../primitives/button';
@@ -407,17 +407,16 @@ export function SecretsView({
     </>
   );
 
-  return (
-    <SplitSheet
-      open={dialogOpen}
-      onOpenChange={(next) => {
-        if (!next && editorSaving) return;
-        setDialogOpen(next);
-      }}
-      size="lg"
-      className="flex-1"
-    >
-    <SplitSheetMain>
+  const editorProps = {
+    open: dialogOpen,
+    onOpenChange: setDialogOpen,
+    projectId,
+    row: dialogRow,
+    connectors: connectorsQuery.data?.connectors ?? [],
+    connectorsLoading: connectorsQuery.isLoading,
+    onSaved: refreshSecretsAndProviders,
+  };
+  const page = (
     <CapabilityPageShell
       title={tI18nComplete.raw('textd8707d411d99')}
       description={
@@ -429,7 +428,7 @@ export function SecretsView({
         ) : undefined
       }
       search={compact ? undefined : searchField}
-      titleAddon={<SecretsAccessInfo />}
+      titleAddon={agentGrant ? undefined : <SecretsAccessInfo />}
       action={compact ? undefined : newAction}
     >
       <div className="space-y-4">
@@ -535,7 +534,7 @@ export function SecretsView({
                     <TableHead>{tI18nComplete.raw('text9b10587f84a2')}</TableHead>
                     {/* The settings page's one column: Value and Access read on the identifier's second line. */}
                     {compact ? null : <TableHead>{tI18nComplete.raw('text8e37953d23da')}</TableHead>}
-                    {compact ? null : <TableHead>{tI18nComplete.raw('textec5ba0abb717')}</TableHead>}
+                    {compact || agentGrant ? null : <TableHead>{tI18nComplete.raw('textec5ba0abb717')}</TableHead>}
                     <TableHead>{tSharing('whoCanUse')}</TableHead>
                     {grantSwitch ? <TableHead className="w-24 text-right">{tAgentScope('thisAgent')}</TableHead> : null}
                     <TableHead className="w-[52px]">
@@ -575,23 +574,40 @@ export function SecretsView({
         isPending={removeShared.isPending}
       />
     </CapabilityPageShell>
-    </SplitSheetMain>
-    {/* The editor takes a column beside the table (Jay, 2026-10-14: "inside
-        a split sheet"). Keyed by row so switching rows starts a fresh form. */}
-    <SplitSheetContent>
-      <SecretDialog
-        key={dialogRow?.identifier ?? 'new'}
-        presentation="sheet"
-        onSavingChange={setEditorSaving}
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        projectId={projectId}
-        row={dialogRow}
-        connectors={connectorsQuery.data?.connectors ?? []}
-        connectorsLoading={connectorsQuery.isLoading}
-        onSaved={refreshSecretsAndProviders}
-      />
-    </SplitSheetContent>
+  );
+
+  // The agent editor is itself a dialog: a split sheet inside it broke its
+  // layout. There the editor opens as a second, stacked modal.
+  if (agentGrant) {
+    return (
+      <AgentSecretsRows.Provider value>
+        {page}
+        <SecretDialog key={dialogRow?.identifier ?? 'new'} presentation="modal" {...editorProps} />
+      </AgentSecretsRows.Provider>
+    );
+  }
+
+  return (
+    <SplitSheet
+      open={dialogOpen}
+      onOpenChange={(next) => {
+        if (!next && editorSaving) return;
+        setDialogOpen(next);
+      }}
+      size="lg"
+      className="flex-1"
+    >
+      <SplitSheetMain>{page}</SplitSheetMain>
+      {/* The editor takes a column beside the table (Jay, 2026-10-14: "inside
+          a split sheet"). Keyed by row so switching rows starts a fresh form. */}
+      <SplitSheetContent>
+        <SecretDialog
+          key={dialogRow?.identifier ?? 'new'}
+          presentation="sheet"
+          onSavingChange={setEditorSaving}
+          {...editorProps}
+        />
+      </SplitSheetContent>
     </SplitSheet>
   );
 }
@@ -690,6 +706,13 @@ function SecretsAccessInfo() {
     </HoverCard>
   );
 }
+
+/**
+ * The agent editor's Secrets pane: the table without its delivery column
+ * (every row there reaches the sandbox), so it fits the dialog's column
+ * without scrolling sideways.
+ */
+const AgentSecretsRows = createContext(false);
 
 function statusLabel(row: SecretRow): string {
   if (row.system) return row.configured ? 'Managed by Kortix' : 'Not set';
@@ -807,6 +830,7 @@ function MissingSecretRow({
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const control = grantSwitch?.(identifier);
+  const agentRows = useContext(AgentSecretsRows);
   const compact = useSettingsPageColumn() !== null;
   return (
     <SecretRowEl compact={compact}>
@@ -823,7 +847,7 @@ function MissingSecretRow({
           </span>
         </div>
       </SecretCellEl>
-      <SecretCellEl compact={compact} colSpan={compact ? 1 : 3} />
+      <SecretCellEl compact={compact} colSpan={compact ? 1 : agentRows ? 2 : 3} />
       <SecretCellEl compact={compact} className="text-right align-middle">
         {control ? (
           <Switch
@@ -870,7 +894,15 @@ export function SecretTableRow({
   // The settings page's one column: the identifier takes
   // what the other columns leave, its second line carries the value and the
   // access, and the audience wraps, so the row menu stays inside the column.
+  const agentRows = useContext(AgentSecretsRows);
   const compact = useSettingsPageColumn() !== null;
+  // An unset secret's one next step: Set value, on the row's end. No "Not set" word beside it.
+  const setValueButton =
+    !row.configured && canManageShared && !row.undecryptable && !row.mineUndecryptable ? (
+      <Button variant="secondary" onClick={onEdit}>
+        {tI18nComplete.raw('text58bf3410b028')}
+      </Button>
+    ) : null;
 
   // The viewer's own override first: it is what their sessions read, and
   // only they can delete it. A broken shared value shows once it is gone.
@@ -883,14 +915,8 @@ export function SecretTableRow({
     />
   ) : row.undecryptable ? (
     <UndecryptableValue onAction={canManageShared ? onEdit : undefined} />
-  ) : !row.configured && canManageShared ? (
-    // An unset secret's one next step, on the row rather than only in the menu.
-    <span className="flex items-center gap-2">
-      {statusLabel(row)}
-      <Button variant="ghost" onClick={onEdit}>
-        {tI18nComplete.raw('text58bf3410b028')}
-      </Button>
-    </span>
+  ) : setValueButton ? (
+    compact ? null : setValueButton
   ) : (
     statusLabel(row)
   );
@@ -925,9 +951,13 @@ export function SecretTableRow({
           {compact ? (
             <>
               <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-                {/* The Value cell's own content (an unset or unreadable value keeps its action), then the delivery. */}
-                <span className="flex shrink-0 items-center gap-2">{valueContent}</span>
-                <span aria-hidden="true">·</span>
+                {/* The Value cell's own content (an unreadable value keeps its action), then the delivery. */}
+                {valueContent ? (
+                  <>
+                    <span className="flex shrink-0 items-center gap-2">{valueContent}</span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                ) : null}
                 <span className="truncate">{delivery.label}</span>
               </div>
               {deliveryWarnings}
@@ -938,18 +968,28 @@ export function SecretTableRow({
       {compact ? null : (
         <>
           <TableCell className="text-muted-foreground max-w-[160px] align-middle text-xs whitespace-nowrap">
-            {valueContent}
+            {agentRows ? (
+              <div className="flex flex-col items-start gap-1">
+                {valueContent}
+                {deliveryWarnings}
+              </div>
+            ) : (
+              valueContent
+            )}
           </TableCell>
-          <TableCell className="max-w-[220px] align-middle whitespace-normal">
-            <div className="flex flex-col items-start gap-1">
-              <Badge variant={delivery.tone} size="sm" className="normal-case">
-                {delivery.label}
-              </Badge>
-              {deliveryWarnings}
-            </div>
-          </TableCell>
+          {agentRows ? null : (
+            <TableCell className="max-w-[220px] align-middle whitespace-normal">
+              <div className="flex flex-col items-start gap-1">
+                <Badge variant={delivery.tone} size="sm" className="normal-case">
+                  {delivery.label}
+                </Badge>
+                {deliveryWarnings}
+              </div>
+            </TableCell>
+          )}
         </>
       )}
+      {compact && setValueButton ? <SecretCellEl compact={compact}>{setValueButton}</SecretCellEl> : null}
       <SecretCellEl compact={compact} className={cn('align-middle', compact && 'max-w-[45%] whitespace-normal')}>
         {row.configured ? (
           <div className="flex flex-col items-start gap-1">
@@ -967,7 +1007,7 @@ export function SecretTableRow({
               <span className="text-muted-foreground text-xs">{tSharing('notSharedWithYou')}</span>
             )}
           </div>
-        ) : (
+        ) : compact && setValueButton ? null : (
           // No value, so nobody receives it yet: say so instead of a blank cell.
           <Hint label={tSecrets('deliveredOnceSet')} side="top">
             <span className="text-muted-foreground text-xs">

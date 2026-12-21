@@ -30,7 +30,7 @@ import {
   PHONE_CHANNEL_CONNECTOR_SLUG,
   SLACK_CHANNEL_CONNECTOR_SLUG,
   channelCatalog,
-  undeclaredChannelArg,
+  channelArgRefusal,
   withChannelDefaults,
 } from './channels';
 import {
@@ -1128,7 +1128,7 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
   // one (a two-factor seed under another name) never reaches a preview.
   const undeclared =
     connector.provider === 'channel'
-      ? undeclaredChannelArg(connector.platform ?? '', input.actionPath, input.args ?? {})
+      ? channelArgRefusal(connector.platform ?? '', input.actionPath, input.args ?? {})
       : connector.provider === 'mcp' && connector.baseUrl && kortixAgentServiceForUrl(connector.baseUrl)
         ? undeclaredArgReason(action.inputSchema, input.args ?? {}, input.actionPath)
         : null;

@@ -57,6 +57,10 @@ export const PROMPT_STEPS = [
   'model_first_byte_ms',
   /** Box: the reply started → its first visible content (text, reasoning or a tool call). */
   'first_output_ms',
+  /** Box: first visible content → native turn-end hook, including native persistence. Not part of first-output total. */
+  'box_first_output_to_native_end_ms',
+  /** Box: awaiting the bounded journal flush. Not a storage or terminal acknowledgement. */
+  'box_journal_flush_wait_ms',
   /** Browser: Enter → the reply's first content painted. The number a person feels. */
   'client_visible_ms',
   /** Browser: the prompt request left → the API's answer came back. */
@@ -805,6 +809,8 @@ export const BOX_TURN_TIMING_FIELDS = {
   prep_ms: 'box_prep_ms',
   model_wait_ms: 'box_model_wait_ms',
   first_output_ms: 'first_output_ms',
+  first_output_to_native_end_ms: 'box_first_output_to_native_end_ms',
+  journal_flush_wait_ms: 'box_journal_flush_wait_ms',
 } as const;
 
 /**

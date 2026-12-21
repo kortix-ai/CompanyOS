@@ -4589,6 +4589,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/tabs",
+    "typed": true,
+    "operation_id": "bots.tabs.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Read the tabs of an agent's page",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/branches",
     "typed": true,
     "operation_id": "branches.list",
@@ -5279,6 +5291,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/config/versions/:versionId/files",
+    "typed": true,
+    "operation_id": "config.versions.files",
+    "action": "project.file.read",
+    "exposure": "agent",
+    "summary": "List every file of one config version, a page at a time",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/connections",
     "typed": true,
     "operation_id": "connections.list",
@@ -5861,6 +5885,18 @@
     "action": "project.settings.write",
     "exposure": "human",
     "summary": "List repositories the Git hosting connection can reach",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/git/sync",
+    "typed": true,
+    "operation_id": "git.sync.get",
+    "action": "project.gitops.read",
+    "exposure": "agent",
+    "summary": "Read GitHub sync",
     "tags": [
       "workspaces"
     ]
@@ -7375,6 +7411,18 @@
     "action": "project.trigger.read",
     "exposure": "agent",
     "summary": "List a trigger's runs",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/triggers/:slug/runs/:run_id/outcome",
+    "typed": true,
+    "operation_id": "triggers.runs.outcome",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "Read one trigger execution outcome",
     "tags": [
       "workspaces"
     ]
@@ -12207,6 +12255,30 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/sync/deletes/confirm",
+    "typed": true,
+    "operation_id": "git.sync.deletes.confirm",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Confirm a large delete in GitHub sync",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/sync/run",
+    "typed": true,
+    "operation_id": "git.sync.run",
+    "action": "project.gitops.push",
+    "exposure": "agent",
+    "summary": "Run GitHub sync now",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/goals",
     "typed": true,
     "operation_id": "goals.create",
@@ -14287,6 +14359,18 @@
   },
   {
     "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/tabs",
+    "typed": true,
+    "operation_id": "bots.tabs.set",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Replace the tabs of an agent's page",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
     "path": "/v1/workspaces/:workspaceId/branding",
     "typed": true,
     "operation_id": "branding.set",
@@ -14557,6 +14641,18 @@
     "action": "project.settings.write",
     "exposure": "agent",
     "summary": "Replace the Git repository for an existing workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/git/sync",
+    "typed": true,
+    "operation_id": "git.sync.set",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Turn GitHub sync on or off",
     "tags": [
       "workspaces"
     ]

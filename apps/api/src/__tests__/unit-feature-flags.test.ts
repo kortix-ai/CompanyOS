@@ -218,6 +218,12 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     expect(resolveFeatureFlag({ experimental: { sidebar_rail: false } }, 'sidebar_rail')).toBe(false);
   });
 
+  test('review_outcome is an experimental, explicit opt-in flag enforced on its routes: off by default, a stored true turns it on', () => {
+    expect(findCatalogFlag('review_outcome')).toMatchObject({ stability: 'experimental' });
+    expect(resolveFeatureFlag({}, 'review_outcome')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { review_outcome: true } }, 'review_outcome')).toBe(true);
+  });
+
   test('review_automation is an experimental, explicit opt-in flag enforced by its jobs: off by default, a stored true turns it on', () => {
     expect(findCatalogFlag('review_automation')).toMatchObject({
       name: 'Review reminders',

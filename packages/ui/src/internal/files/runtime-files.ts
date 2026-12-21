@@ -152,7 +152,8 @@ export function listFiles(dirPath: string, baseUrl?: string): Promise<FileNode[]
   return listFilesOf(currentFilesScope(), dirPath, baseUrl);
 }
 
-function listFilesOf(owner: DriveFilesScope | null, dirPath: string, baseUrl?: string): Promise<FileNode[]> {
+/** One folder level of `owner`'s workspace (the scope an operation took at its start). */
+export function listFilesOf(owner: DriveFilesScope | null, dirPath: string, baseUrl?: string): Promise<FileNode[]> {
   return readVia(dirPath, baseUrl, owner, (v) => listVolumeFolder(v, dirPath), (base) => listSandboxFiles(dirPath, base));
 }
 

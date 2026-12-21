@@ -138,11 +138,12 @@ function subscribeScope(listener: () => void) {
   scopeListeners.add(listener);
   return () => scopeListeners.delete(listener);
 }
-const scopeId = () => (hasSession(scope) ? `${scope.projectId}/${scope.sessionId}` : '');
+/** `<projectId>/<sessionId>` of the open session the file client reads, '' outside one. */
+export const filesScopeId = () => (hasSession(scope) ? `${scope.projectId}/${scope.sessionId}` : '');
 
-/** `<projectId>/<sessionId>` of the open session the file client reads, '' outside one. Re-renders when it changes. */
+/** {@link filesScopeId}, re-rendering when it changes. */
 export function useSessionFilesScopeId(): string {
-  return useSyncExternalStore(subscribeScope, scopeId, scopeId);
+  return useSyncExternalStore(subscribeScope, filesScopeId, filesScopeId);
 }
 
 /** Make the open session's mounts the ones drive paths resolve against. */

@@ -173,11 +173,13 @@ describe('Slack send_message reply_broadcast ("Also send to channel")', () => {
     }
   });
 
-  test('a reply_broadcast that is not a boolean is refused before any post', async () => {
-    const { result, body } = await post({ channel: 'C0PUBLIC', thread_ts: '1.000100', text: 'hi', reply_broadcast: 'yes' });
-    expect(result).toMatchObject({ status: 'denied', reason: 'invalid_args' });
-    expect(result).toHaveProperty('message', expect.stringContaining('reply_broadcast must be boolean, not string'));
-    expect(body).toBeNull();
+  test('a reply_broadcast that is not a boolean, null included, is refused before any post', async () => {
+    for (const [value, type] of [['yes', 'string'], [null, 'null']] as const) {
+      const { result, body } = await post({ channel: 'C0PUBLIC', thread_ts: '1.000100', text: 'hi', reply_broadcast: value });
+      expect(result).toMatchObject({ status: 'denied', reason: 'invalid_args' });
+      expect(result).toHaveProperty('message', expect.stringContaining(`reply_broadcast must be boolean, not ${type}`));
+      expect(body).toBeNull();
+    }
   });
 
   test('the rule is send_message only; an undeclared argument still comes first', () => {

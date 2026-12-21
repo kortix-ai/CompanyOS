@@ -163,9 +163,10 @@ const SLACK_ACTIONS: ChannelActionDef[] = [
     // never believes it broadcast a top-level post.
     check: (args) => {
       const broadcast = args.reply_broadcast;
-      if (broadcast === undefined || broadcast === null || broadcast === false) return null;
+      if (broadcast === undefined || broadcast === false) return null;
+      // Not even null: the body carries it to Slack as written.
       if (broadcast !== true) {
-        return `The argument reply_broadcast must be boolean, not ${typeof broadcast}. Call send_message again with reply_broadcast as true or false.`;
+        return `The argument reply_broadcast must be boolean, not ${broadcast === null ? 'null' : typeof broadcast}. Call send_message again with reply_broadcast as true or false, or leave it out.`;
       }
       if (typeof args.thread_ts === 'string' && args.thread_ts) return null;
       return 'send_message: reply_broadcast needs thread_ts. Set thread_ts to the parent message ts, or leave reply_broadcast out to post in the channel.';

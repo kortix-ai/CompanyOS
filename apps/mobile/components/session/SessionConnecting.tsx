@@ -291,7 +291,7 @@ function FloatingComposerArea({ children, onHeight }: { children: React.ReactNod
 
 /** The composer while the computer wakes: disabled, there is no runtime to send to yet. */
 function WakingComposer() {
-  return <Composer value="" onChangeText={noop} onSubmit={noop} disabled onAttach={noop} />;
+  return <Composer collapsible value="" onChangeText={noop} onSubmit={noop} disabled onAttach={noop} />;
 }
 
 /**

@@ -770,6 +770,7 @@ function SessionChatInputImpl({
             (design.md §2). It is the gap above the keyboard while typing. */}
         <View className="px-4 pb-3 pt-1">
           <Composer
+            collapsible
             draftKey={draftKey}
             projectId={projectId}
             inputRef={inputRef}

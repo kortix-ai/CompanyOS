@@ -25,10 +25,13 @@
  */
 import * as React from 'react';
 import {
+  Keyboard,
+  LayoutAnimation,
   Platform,
   StyleSheet,
   TextInput,
   View,
+  useWindowDimensions,
   type TextInputSelectionChangeEvent,
   type TextInputInstance
 } from 'react-native';
@@ -38,6 +41,8 @@ import { useColorScheme } from 'nativewind';
 import Animated, { Easing, FadeIn, FadeOut, LayoutAnimationConfig } from 'react-native-reanimated';
 import {
   ArrowUpIcon as ArrowUp,
+  ArrowsInSimpleIcon as ArrowsIn,
+  ArrowsOutSimpleIcon as ArrowsOut,
   CaretDownIcon as CaretDown,
   CheckIcon as Check,
   MicrophoneIcon as Microphone,
@@ -94,6 +99,7 @@ const GLASS_CARD_CLASS = 'p-2';
 const CARD_RADIUS = 28;
 const CARD_CORNER_STYLE = { borderRadius: CARD_RADIUS, borderCurve: 'continuous' as const } as const;
 const CONTROL_ROW_HEIGHT = 40;
+const COMPACT_ROW_STYLE = { minHeight: CONTROL_ROW_HEIGHT } as const;
 const INPUT_LINE_HEIGHT = 23;
 const INPUT_MAX_FONT_SCALE = 1.35;
 
@@ -139,9 +145,29 @@ const ROW_LAYER = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }
 const NO_PASTES: PastedContent[] = [];
 const EMPTY_ATTACHMENTS: AttachedFile[] = [];
 
-/** About five lines at default size, then the field scrolls. */
-const MAX_INPUT_HEIGHT = 160;
+/** About seven lines at default size, then the field scrolls (ChatGPT iOS). */
+const MAX_INPUT_HEIGHT = 184;
+/** Past this content height (three lines) the expand control appears. */
+const EXPAND_THRESHOLD = INPUT_LINE_HEIGHT * 3 + 20;
+/**
+ * The expanded field fills the screen between the header and the keyboard
+ * (ChatGPT iOS). Reserved: status bar + header row above, the control row and
+ * the card's padding below, and the home indicator when the keyboard is down.
+ */
+const EXPANDED_TOP_RESERVE = 124;
+const EXPANDED_BOTTOM_RESERVE = 40 + 44;
+const EXPANDED_HOME_INDICATOR = 34;
+const EXPANDED_MIN_HEIGHT = 160;
+/** Blur to collapse, in ms: a tap on a control in the card lands first. */
+const COLLAPSE_DELAY_MS = 140;
+/** The compact pill's field: one 40pt line beside the controls. */
+const COMPACT_INPUT_PADDING = (CONTROL_ROW_HEIGHT - INPUT_LINE_HEIGHT) / 2;
+const SIZE_ANIMATION = LayoutAnimation.create(200, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity);
 const INPUT_PADDING_TOP = 6;
+/** The hidden copy that measures the field: same box, never seen or touched. */
+const styles = StyleSheet.create({
+  sizer: { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0 },
+});
 const INPUT_PADDING_BOTTOM = 14;
 
 interface ComposerProps {
@@ -196,6 +222,12 @@ interface ComposerProps {
   onChipPress?: () => void;
   /** A send is in flight: the send slot shows `KortixLoader` instead of the arrow, and stays disabled. */
   sending?: boolean;
+  /**
+   * Unfocused and empty, the card folds into one pill row: add · field · mic ·
+   * send. Focus or content opens the full card (ChatGPT and Claude iOS). The
+   * thread composer folds; the project home stays open.
+   */
+  collapsible?: boolean;
 }
 
 export const Composer = React.memo(function Composer({
@@ -228,6 +260,7 @@ export const Composer = React.memo(function Composer({
   chip,
   onChipPress,
   sending = false,
+  collapsible = false,
 }: ComposerProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -263,6 +296,125 @@ export const Composer = React.memo(function Composer({
   // A recording whose words never arrived waits here, oldest first, until Retry lands them or Discard drops it.
   const keptClip = dictation.active ? undefined : dictation.pending[0];
   const { confirm, dialog: discardDialog } = useConfirmDialog();
+  const { height: windowHeight } = useWindowDimensions();
+
+  // Fold state: focused, or holding anything, keeps the full card open.
+  const [focused, setFocused] = React.useState(!!autoFocus);
+  const collapseTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => {
+    if (collapseTimer.current) clearTimeout(collapseTimer.current);
+  }, []);
+  const handleFocus = React.useCallback(() => {
+    if (collapseTimer.current) clearTimeout(collapseTimer.current);
+    collapseTimer.current = null;
+    setFocused(true);
+  }, []);
+  const handleBlur = React.useCallback(() => {
+    if (collapseTimer.current) clearTimeout(collapseTimer.current);
+    collapseTimer.current = setTimeout(() => setFocused(false), COLLAPSE_DELAY_MS);
+  }, []);
+  const hasContent =
+    value.length > 0 || attachments.length > 0 || pastes.length > 0 || !!header || !!keptClip;
+  const compact = collapsible && !focused && !hasContent && !dictation.active;
+  // The field's height comes from a hidden copy of the text, laid out in the
+  // same box. `onContentSizeChange` misses a value set in code (a picked
+  // suggestion, a restored draft), and the field then kept its old height.
+  const [contentHeight, setContentHeight] = React.useState(0);
+  const [expanded, setExpanded] = React.useState(false);
+  const canExpand = !compact && contentHeight > EXPAND_THRESHOLD;
+  const [keyboardHeight, setKeyboardHeight] = React.useState(0);
+  React.useEffect(() => {
+    if (!expanded) return;
+    setKeyboardHeight(Keyboard.metrics()?.height ?? 0);
+    const show = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hide = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const subs = [
+      Keyboard.addListener(show, (e) => setKeyboardHeight(e.endCoordinates.height)),
+      Keyboard.addListener(hide, () => setKeyboardHeight(0)),
+    ];
+    return () => subs.forEach((sub) => sub.remove());
+  }, [expanded]);
+  // Empty again: the expanded field returns to its normal height.
+  React.useEffect(() => {
+    if (!canExpand && expanded) setExpanded(false);
+  }, [canExpand, expanded]);
+  // The card's frame (and the glass around it) eases between pill, card and expanded.
+  const shape = compact ? 'pill' : expanded ? 'expanded' : 'card';
+  const lastShape = React.useRef(shape);
+  if (lastShape.current !== shape) {
+    lastShape.current = shape;
+    if (Platform.OS === 'ios') LayoutAnimation.configureNext(SIZE_ANIMATION);
+  }
+  const expandedHeight = Math.max(
+    EXPANDED_MIN_HEIGHT,
+    windowHeight -
+      EXPANDED_TOP_RESERVE -
+      EXPANDED_BOTTOM_RESERVE -
+      (keyboardHeight > 0 ? keyboardHeight : EXPANDED_HOME_INDICATOR),
+  );
+  const restingHeight = INPUT_LINE_HEIGHT + INPUT_PADDING_TOP + INPUT_PADDING_BOTTOM;
+  const fieldMaxHeight = expanded ? expandedHeight : MAX_INPUT_HEIGHT;
+  const fieldHeight = expanded
+    ? expandedHeight
+    : Math.min(MAX_INPUT_HEIGHT, Math.max(restingHeight, Math.ceil(contentHeight)));
+
+  const attachSlot =
+    attachControl !== undefined ? (
+      attachControl
+    ) : onAttach ? (
+      <ControlButton
+        variant={glass ? 'ghost' : 'secondary'}
+        className={glass ? 'shadow-none' : undefined}
+        style={glass ? glassSecondaryStyle : undefined}
+        onPress={onAttach}
+        disabled={disabled}
+        accessibilityLabel={attachLabel}>
+        <Icon as={Plus} size={22} />
+      </ControlButton>
+    ) : null;
+
+  const micButton = showMic ? (
+    <ControlButton variant="ghost" onPress={dictation.start} disabled={disabled} accessibilityLabel="Dictate">
+      <Icon as={Microphone} size={21} />
+    </ControlButton>
+  ) : null;
+
+  const stopButton =
+    busy && onStop ? (
+      <ControlButton
+        variant={glass ? 'ghost' : 'secondary'}
+        className={glass ? 'shadow-none' : undefined}
+        style={glass ? glassSecondaryStyle : undefined}
+        onPress={() => {
+          haptics.medium();
+          onStop();
+        }}
+        accessibilityLabel="Stop">
+        <StopIcon size={13} className="text-foreground" />
+      </ControlButton>
+    ) : null;
+
+  // Stop takes Send's place until there is something to send. With no Stop, Send stays.
+  // A send being prepared keeps its spinner beside Stop.
+  const sendButton =
+    busy && onStop && !canSend && !sending ? null : (
+      <ControlButton
+        variant={canSend ? 'default' : glass ? 'ghost' : 'secondary'}
+        className={!canSend && glass ? 'shadow-none' : undefined}
+        style={canSend ? { backgroundColor: accent.ctaFill } : idleSendStyle}
+        onPress={() => {
+          haptics.tap();
+          onSubmit();
+        }}
+        disabled={!canSend || sending}
+        accessibilityLabel="Send">
+        {sending ? (
+          <KortixLoader size="small" />
+        ) : (
+          <Icon as={ArrowUp} size={21} color={canSend ? accent.ctaOnFill : colors.mutedForeground} />
+        )}
+      </ControlButton>
+    );
   const discardKeptClip = () => {
     if (!keptClip) return;
     confirm({
@@ -348,6 +500,10 @@ export const Composer = React.memo(function Composer({
           </View>
         ) : null}
 
+        <View
+          style={compact ? COMPACT_ROW_STYLE : undefined}
+          className={compact ? 'flex-row items-center gap-1' : undefined}>
+        {compact ? attachSlot : null}
         <TextInput
           ref={inputRef}
           nativeID={inputNativeID}
@@ -363,23 +519,86 @@ export const Composer = React.memo(function Composer({
           // The words land when Done finishes; typing meanwhile would be overwritten.
           editable={!disabled && !dictation.active}
           autoFocus={autoFocus}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          scrollEnabled={expanded || contentHeight > MAX_INPUT_HEIGHT}
           accessibilityLabel={placeholder}
           className="text-foreground"
-          style={{
-            fontFamily: INPUT_FONT_FAMILY,
-            fontSize: mobileType.conversation.fontSize,
-            lineHeight: INPUT_LINE_HEIGHT,
-            // One line plus its vertical padding; multiline growth stays capped.
-            minHeight: INPUT_LINE_HEIGHT + INPUT_PADDING_TOP + INPUT_PADDING_BOTTOM,
-            maxHeight: MAX_INPUT_HEIGHT,
-            paddingHorizontal: 10,
-            paddingTop: INPUT_PADDING_TOP,
-            paddingBottom: INPUT_PADDING_BOTTOM,
-            textAlignVertical: 'top',
-          }}
+          style={
+            compact
+              ? {
+                  flex: 1,
+                  fontFamily: INPUT_FONT_FAMILY,
+                  fontSize: mobileType.conversation.fontSize,
+                  lineHeight: INPUT_LINE_HEIGHT,
+                  height: CONTROL_ROW_HEIGHT,
+                  paddingHorizontal: 6,
+                  paddingTop: COMPACT_INPUT_PADDING,
+                  paddingBottom: COMPACT_INPUT_PADDING,
+                  textAlignVertical: 'center',
+                }
+              : {
+                  fontFamily: INPUT_FONT_FAMILY,
+                  fontSize: mobileType.conversation.fontSize,
+                  lineHeight: INPUT_LINE_HEIGHT,
+                  // Measured by the hidden copy below; capped, then the field scrolls.
+                  height: fieldHeight,
+                  maxHeight: fieldMaxHeight,
+                  paddingLeft: 10,
+                  // Room for the expand control at the top right.
+                  paddingRight: canExpand ? 40 : 10,
+                  paddingTop: INPUT_PADDING_TOP,
+                  paddingBottom: INPUT_PADDING_BOTTOM,
+                  textAlignVertical: 'top',
+                }
+          }
         />
+        {compact ? null : (
+          <Text
+            aria-hidden
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            pointerEvents="none"
+            maxFontSizeMultiplier={INPUT_MAX_FONT_SCALE}
+            onLayout={(e) => setContentHeight(e.nativeEvent.layout.height)}
+            style={[
+              styles.sizer,
+              {
+                fontFamily: INPUT_FONT_FAMILY,
+                fontSize: mobileType.conversation.fontSize,
+                lineHeight: INPUT_LINE_HEIGHT,
+                paddingLeft: 10,
+                paddingRight: canExpand ? 40 : 10,
+                paddingTop: INPUT_PADDING_TOP,
+                paddingBottom: INPUT_PADDING_BOTTOM,
+              },
+            ]}>
+            {/* A trailing newline still takes a line; the zero-width space keeps it. */}
+            {(value || placeholder || ' ') + '\u200b'}
+          </Text>
+        )}
+        {compact ? (
+          <View className="flex-row items-center gap-1">
+            {micButton}
+            {stopButton}
+            {sendButton}
+          </View>
+        ) : null}
+        {canExpand ? (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="absolute right-0 top-0 rounded-full"
+            hitSlop={8}
+            onPress={() => setExpanded((open) => !open)}
+            accessibilityLabel={expanded ? 'Collapse the message field' : 'Expand the message field'}>
+            <Icon as={expanded ? ArrowsIn : ArrowsOut} size={17} className="text-muted-foreground" />
+          </Button>
+        ) : null}
+        </View>
 
         {/* skipEntering: the row fades only when it swaps, not when the composer mounts. */}
+        {compact ? null : (
         <LayoutAnimationConfig skipEntering>
           <View style={{ height: CONTROL_ROW_HEIGHT }}>
             {dictation.active ? (
@@ -420,19 +639,7 @@ export const Composer = React.memo(function Composer({
                 exiting={ROW_OUT}
                 style={ROW_LAYER}
                 className="flex-row items-center gap-2">
-                {attachControl !== undefined ? (
-                  attachControl
-                ) : onAttach ? (
-                  <ControlButton
-                    variant={glass ? 'ghost' : 'secondary'}
-                    className={glass ? 'shadow-none' : undefined}
-                    style={glass ? glassSecondaryStyle : undefined}
-                    onPress={onAttach}
-                    disabled={disabled}
-                    accessibilityLabel={attachLabel}>
-                    <Icon as={Plus} size={21} />
-                  </ControlButton>
-                ) : null}
+                {attachSlot}
                 {chip ? (
                   <Button
                     variant={glass && chip.variant === 'secondary' ? 'ghost' : chip.variant}
@@ -454,56 +661,14 @@ export const Composer = React.memo(function Composer({
                 ) : null}
                 {accessory}
                 <View className="flex-1" />
-                {showMic ? (
-                  <ControlButton
-                    variant="ghost"
-                    onPress={dictation.start}
-                    disabled={disabled}
-                    accessibilityLabel="Dictate">
-                    <Icon as={Microphone} size={20} />
-                  </ControlButton>
-                ) : null}
-                {busy && onStop ? (
-                  <ControlButton
-                    variant={glass ? 'ghost' : 'secondary'}
-                    className={glass ? 'shadow-none' : undefined}
-                    style={glass ? glassSecondaryStyle : undefined}
-                    onPress={() => {
-                      haptics.medium();
-                      onStop();
-                    }}
-                    accessibilityLabel="Stop">
-                    <StopIcon size={13} className="text-foreground" />
-                  </ControlButton>
-                ) : null}
-                {/* Stop takes Send's place until there is something to send. With no Stop, Send stays.
-                    A send being prepared keeps its spinner beside Stop. */}
-                {busy && onStop && !canSend && !sending ? null : (
-                  <ControlButton
-                    variant={canSend ? 'default' : glass ? 'ghost' : 'secondary'}
-                    className={!canSend && glass ? 'shadow-none' : undefined}
-                    style={canSend ? { backgroundColor: accent.ctaFill } : idleSendStyle}
-                    onPress={() => {
-                      haptics.tap();
-                      onSubmit();
-                    }}
-                    disabled={!canSend || sending}
-                    accessibilityLabel="Send">
-                    {sending ? (
-                      <KortixLoader size="small" />
-                    ) : (
-                      <Icon
-                        as={ArrowUp}
-                        size={20}
-                        color={canSend ? accent.ctaOnFill : colors.mutedForeground}
-                      />
-                    )}
-                  </ControlButton>
-                )}
+                {micButton}
+                {stopButton}
+                {sendButton}
               </Animated.View>
             )}
           </View>
         </LayoutAnimationConfig>
+        )}
         {discardDialog}
       </View>
     </LiquidGlass>

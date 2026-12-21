@@ -13,8 +13,19 @@ export type AppIconProps = Omit<IconProps, 'weight'> & { weight?: 'fill' };
 export type AppIcon = React.ComponentType<AppIconProps>;
 
 const DEFAULT_ICON_COLOR = '#000';
-const KEYLINE_STROKE_WIDTH = 1.9;
+/**
+ * Keyline stroke in viewBox units. With the cropped viewBox below it draws at
+ * about 2.2pt on a 24pt icon (Jay, 2026-12-21: heavier strokes, ChatGPT iOS).
+ */
+const KEYLINE_STROKE_WIDTH = 2;
+/**
+ * Every glyph draws ~12% larger in the same box: the viewBox crops the empty
+ * keyline margin. `overflow: visible` keeps a stroke on the edge unclipped.
+ */
+const KEYLINE_VIEWBOX = '1.25 1.25 21.5 21.5';
+const PHOSPHOR_VIEWBOX = '13 13 230 230';
 const MIRROR_STYLE: ViewStyle = { transform: [{ scaleX: -1 }] };
+const OVERFLOW_VISIBLE: ViewStyle = { overflow: 'visible' };
 
 function resolveGraphic(glyph: IconGlyphName, weight: IconWeight): IconGraphic | undefined {
   const data = ICON_PATHS[weight]?.[glyph];
@@ -63,14 +74,14 @@ function renderBakedIcon(glyph: IconGlyphName, resolvedWeight: IconWeight, props
   const data = resolveGraphic(glyph, resolvedWeight);
   if (!data) return null;
 
-  const svgStyle = mirrored ? [style, MIRROR_STYLE] : style;
+  const svgStyle = mirrored ? [OVERFLOW_VISIBLE, style, MIRROR_STYLE] : [OVERFLOW_VISIBLE, style];
 
   if (data.vb === 24 && data.m === 's') {
     return (
       <Svg
         width={size}
         height={size}
-        viewBox="0 0 24 24"
+        viewBox={KEYLINE_VIEWBOX}
         fill="none"
         color={color}
         style={svgStyle}
@@ -109,7 +120,7 @@ function renderBakedIcon(glyph: IconGlyphName, resolvedWeight: IconWeight, props
       <Svg
         width={size}
         height={size}
-        viewBox="0 0 24 24"
+        viewBox={KEYLINE_VIEWBOX}
         fill="none"
         color={color}
         style={svgStyle}
@@ -122,7 +133,7 @@ function renderBakedIcon(glyph: IconGlyphName, resolvedWeight: IconWeight, props
     );
   }
 
-  const viewBox = data.vb === 24 ? '0 0 24 24' : '0 0 256 256';
+  const viewBox = data.vb === 24 ? KEYLINE_VIEWBOX : PHOSPHOR_VIEWBOX;
   const fillRule = data.vb === 24 && data.eo === 1 ? 'evenodd' : undefined;
 
   return (

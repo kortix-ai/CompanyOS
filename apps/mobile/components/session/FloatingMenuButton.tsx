@@ -28,7 +28,7 @@
  */
 
 import * as React from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -36,8 +36,44 @@ import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
 import { useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { MenuButton } from '@/components/kortix/menu-button';
 import { Text, TextClassContext } from '@/components/ui/text';
-import { withAlpha } from '@/lib/utils/theme';
+import { THEME, withAlpha } from '@/lib/utils/theme';
 import { useThemePalette } from '@/lib/utils/use-theme-palette';
+
+type MaskedViewType = React.ComponentType<{
+  maskElement: React.ReactElement;
+  pointerEvents?: 'none';
+  style?: ViewStyle;
+  children: React.ReactNode;
+}>;
+
+/**
+ * The system blur and its mask, only on iOS where the binary has `ExpoBlur`
+ * (an OTA can reach an older build). Required, not imported: Android and the
+ * bun tests never load them (the same loader as `PinnedBar`).
+ */
+const BLUR: { BlurView: typeof import('expo-blur').BlurView; MaskedView: MaskedViewType } | null = (() => {
+  if (Platform?.OS !== 'ios') return null;
+  try {
+    const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
+    if (requireOptionalNativeModule('ExpoBlur') == null) return null;
+    return {
+      BlurView: (require('expo-blur') as typeof import('expo-blur')).BlurView,
+      MaskedView: (require('@react-native-masked-view/masked-view') as { default: unknown }).default as MaskedViewType,
+    };
+  } catch {
+    return null;
+  }
+})();
+
+/**
+ * How far the blur band reaches below the header buttons (Jay, 2026-12-21:
+ * "move the grey blurry part a bit more downward"). The band is solid blur
+ * to the buttons' bottom edge, then feathers out over this distance, so a
+ * line sliding under the title is already soft before it reaches it.
+ */
+const BLUR_BELOW = 30;
+/** Blur strength under the header: enough to make scrolled text unreadable. */
+const BLUR_INTENSITY = 28;
 
 /** Button offset below the safe area. */
 const BUTTON_TOP = 8;
@@ -138,10 +174,37 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
     ) : null;
 
   const titleNode = formattedTitle;
+  const isDark = palette === THEME.dark;
+  // iOS: a real blur band behind the status bar and the header row, like the
+  // system navigation bar. Scrolled text goes soft before it meets the title.
+  const blurHeight = insets.top + BUTTON_TOP + BUTTON_SIZE + BLUR_BELOW;
+  const blurSolidStop = (insets.top + BUTTON_TOP + BUTTON_SIZE) / Math.max(blurHeight, 1);
 
   return (
     <>
-      {fade ? (
+      {fade && BLUR ? (
+        <View pointerEvents="none" className="absolute inset-x-0 top-0 z-10" style={{ height: blurHeight }}>
+          <BLUR.MaskedView
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+            maskElement={
+              <LinearGradient
+                // Only the mask's alpha counts: full blur to the buttons' bottom, then a feather.
+                colors={[withAlpha(background, 1), withAlpha(background, 1), withAlpha(background, 0)]}
+                locations={[0, blurSolidStop, 1]}
+                style={StyleSheet.absoluteFill}
+              />
+            }>
+            <BLUR.BlurView intensity={BLUR_INTENSITY} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
+          </BLUR.MaskedView>
+          {/* A wash of the page over the blur: the band reads as the page, not as grey glass. */}
+          <LinearGradient
+            colors={[withAlpha(background, 0.78), withAlpha(background, 0.55), withAlpha(background, 0)]}
+            locations={[0, blurSolidStop, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+        </View>
+      ) : fade ? (
         <View pointerEvents="none" className="absolute inset-x-0 top-0 z-10" style={{ height: fadeHeight }}>
           <LinearGradient colors={scrimColors} locations={scrimLocations} style={StyleSheet.absoluteFill} />
         </View>

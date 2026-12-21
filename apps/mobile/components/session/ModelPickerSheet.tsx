@@ -32,7 +32,6 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { HEADER_BUTTON_SIZE } from '@/components/kortix/header-button';
 import type { SheetRef } from '@/components/kortix/sheet';
 import { useControlFill } from '@/components/kortix/surface-context';
 import type { FloatingTabItem } from '@/components/navigation/FloatingTabBar';
@@ -182,7 +181,7 @@ export const ModelPickerSheet = React.memo(React.forwardRef<SheetRef, ModelPicke
           onAgent && agent?.onCreate ? (
             <Button
               variant="ghost"
-              size={HEADER_BUTTON_SIZE}
+              size="icon"
               className="rounded-full"
               onPress={() => {
                 haptics.tap();

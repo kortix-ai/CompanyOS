@@ -28,6 +28,8 @@ mock.module('react-native', () => ({
   TextInput: host('text-input'),
   StyleSheet: { create: (s: unknown) => s, flatten: (s: unknown) => s },
   useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
+  LayoutAnimation: { create: () => ({}), configureNext: () => {}, Types: {}, Properties: {} },
+  Keyboard: { metrics: () => undefined, addListener: () => ({ remove: () => {} }), dismiss: () => {} },
 }));
 mock.module('expo', () => ({ requireOptionalNativeModule: () => null }));
 mock.module('expo-router', () => ({
@@ -53,6 +55,8 @@ mock.module('react-native-reanimated', () => ({
 }));
 mock.module('@/lib/icons', () => ({
   ArrowUpIcon: host('icon-arrow-up'),
+  ArrowsInSimpleIcon: host('icon-arrows-in'),
+  ArrowsOutSimpleIcon: host('icon-arrows-out'),
   CaretDownIcon: host('icon-caret-down'),
   CheckIcon: host('icon-check'),
   MicrophoneIcon: host('icon-microphone'),
@@ -117,13 +121,14 @@ describe('composer control row', () => {
   test('the draft and placeholder share the conversation type in a growing multiline field', () => {
     render({ value: '', placeholder: 'Ask anything', onChangeText: () => {}, onSubmit: () => {} });
     const { props } = tree!.root.findByType('text-input' as never);
-    const { fontSize, lineHeight, paddingTop, paddingBottom, minHeight, maxHeight } = props.style;
+    const { fontSize, lineHeight, paddingTop, paddingBottom, height, maxHeight } = props.style;
     expect(props.placeholder).toBe('Ask anything');
     expect(props.multiline).toBe(true);
     expect(props.allowFontScaling).not.toBe(false);
     expect({ fontSize, lineHeight }).toEqual({ fontSize: 16.5, lineHeight: 23 });
-    expect(minHeight).toBeGreaterThanOrEqual(lineHeight + paddingTop + paddingBottom);
-    expect(maxHeight).toBeGreaterThan(minHeight);
+    // An empty field rests at one line; the measured height grows up to the cap.
+    expect(height).toBe(lineHeight + paddingTop + paddingBottom);
+    expect(maxHeight).toBeGreaterThan(height);
   });
 
   test('idle row: attach, chip and send, each icon control icon-md + rounded-full + hitSlop 4', () => {

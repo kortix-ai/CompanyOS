@@ -66,7 +66,7 @@ import { SessionParticipantStack } from '@/components/session/SessionParticipant
 import { SessionParticipantsSheet } from '@/components/session/SessionParticipantsSheet';
 import { SubAgentHeaderChip } from '@/components/session/SubAgentHeaderChip';
 import { useComposerModels, useProjectDetail, useSessionMessageAuthors, useSessionParticipants } from '@/lib/projects/hooks';
-import { messageAvatarPerson, messageSessionAuthor, type AvatarPerson } from '@/lib/session/participants';
+import { messageAvatarPerson, participantStack, messageSessionAuthor, type AvatarPerson } from '@/lib/session/participants';
 import { stopRefusalMessage, stopSettlementFailed, turnStoppedBy, viewerMayStop } from '@/lib/session/turn-stop';
 import { latestAssistantAgent, threadAgents } from '@/lib/session/composer-config';
 import { agentRunsProgram, isModelUnavailable } from '@/lib/session/composer-model';
@@ -1641,16 +1641,20 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // The sender of a message, built once per message while the authors and the
   // participants stay the same: the same object each render keeps the memoized
   // rows from rendering again.
+  // A solo session draws no faces (Jay, 2026-12-21): an avatar above every
+  // prompt only tells people apart once two or more can open the session.
+  const sharedSession = participantStack(participants, 1) != null;
   const senderOf = useMemo(() => {
     const cache = new Map<string, AvatarPerson | null>();
     return (messageId: string) => {
+      if (!sharedSession) return null;
       if (!cache.has(messageId)) {
         const recorded = messageAvatarPerson(messageAuthors, messageId);
         cache.set(messageId, recorded ?? (sentHereIds.current.has(messageId) ? viewerPerson : null));
       }
       return cache.get(messageId) ?? null;
     };
-  }, [messageAuthors, viewerPerson]);
+  }, [messageAuthors, viewerPerson, sharedSession]);
   // The Kortix session that sent a message (a coordinator, a spawn), same
   // memo rule as `senderOf`.
   const sessionAuthorOf = useMemo(() => {
@@ -1671,8 +1675,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     (prompt: SessionPrompt) =>
       senderOf(prompt.message_id) ??
       (prompt.wire_message_id ? senderOf(prompt.wire_message_id) : null) ??
-      (signedInUserId && prompt.author_user_id === signedInUserId ? viewerPerson : null),
-    [senderOf, signedInUserId, viewerPerson],
+      (sharedSession && signedInUserId && prompt.author_user_id === signedInUserId ? viewerPerson : null),
+    [senderOf, sharedSession, signedInUserId, viewerPerson],
   );
   // A queued prompt runs as its author: only they send it now, and they or a
   // session manager remove it. The API answers 403 to anyone else. The

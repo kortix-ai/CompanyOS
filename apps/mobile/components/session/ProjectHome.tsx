@@ -59,7 +59,7 @@ import { useTranslation } from 'react-i18next';
 import { Keyboard, Linking, Pressable, View, type TextInputInstance } from 'react-native';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
+import Reanimated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
@@ -104,6 +104,7 @@ import {
 } from '@/lib/session/model-picker';
 import type { Agent, Command } from '@/lib/session/runtime-data';
 import { SlashCommandSuggestions } from '@/components/session/SessionChatInput';
+import { HomeSuggestions } from '@/components/session/HomeSuggestions';
 import { attachedArtifactState, type ArtifactChatContext, type AttachedArtifactState } from '@/lib/artifacts/artifact-chat';
 import { BrowserIcon, FileTextIcon, WarningCircleIcon, XIcon } from '@/lib/icons';
 import { useArtifactChatStore } from '@/stores/artifact-chat-store';
@@ -196,7 +197,8 @@ export function ProjectHome({
   // The first project, just created on `/new` (COR-161), or the drawer's New
   // session before home mounted: open with the keyboard up. One-shot, read
   // once at mount.
-  const [focusComposer] = React.useState(() => takeComposerFocus(projectId));
+  // Home always opens focused now; the one-shot request is still consumed at mount.
+  React.useState(() => takeComposerFocus(projectId));
   // The drawer's New session while home is mounted (under the drawer or a
   // covering route): focus once home is the screen on top, so the keyboard
   // never opens behind a route that is still popping. Home is "on top" from
@@ -213,6 +215,13 @@ export function ProjectHome({
       }),
     [projectId],
   );
+  // Home always opens with the keyboard up (ChatGPT iOS, Jay 2026-12-21):
+  // coming back to home from a covering route focuses the field again.
+  const wasScreenFocused = React.useRef(isScreenFocused);
+  React.useEffect(() => {
+    if (isScreenFocused && !wasScreenFocused.current) setFocusRequest((n) => n + 1);
+    wasScreenFocused.current = isScreenFocused;
+  }, [isScreenFocused]);
   React.useEffect(() => {
     if (!isScreenFocused || focusRequest === handledFocusRequest.current) return;
     handledFocusRequest.current = focusRequest;
@@ -431,7 +440,11 @@ export function ProjectHome({
   // GPU-composited translateY tracks the keyboard frame-by-frame with zero Yoga relayout.
   const restingGap = Math.max(insets.bottom, COMPOSER_BOTTOM_GAP);
   const { height: keyboardHeight, progress } = useReanimatedKeyboardAnimation();
+  // The hero gives way to the suggestion rows while they show. A shared value,
+  // not state: showing or hiding the rows never re-renders this screen.
+  const heroOpacity = useSharedValue(1);
   const heroShiftStyle = useAnimatedStyle(() => ({
+    opacity: heroOpacity.value,
     transform: [{ translateY: (keyboardHeight?.value ?? 0) / 2 }],
   }));
   const composerStyle = useAnimatedStyle(() => ({
@@ -573,11 +586,17 @@ export function ProjectHome({
       </FloatingMenuButton>
 
       <View className="flex-1">
-        {/* Tap outside the field to close the keyboard. Not a control. */}
-        <Pressable className="flex-1" onPress={Keyboard.dismiss} accessible={false} />
+        {/* Tap or swipe down outside the field to close the keyboard (ChatGPT
+            iOS). The responder takes any touch here, so a drag closes it too. */}
+        <View
+          className="flex-1"
+          accessible={false}
+          onStartShouldSetResponder={() => true}
+          onResponderRelease={() => Keyboard.dismiss()}
+        />
 
         {/* `box-none`: only the symbol takes touches (its hidden 5-second
-            press); the space around it still reaches the Pressable above. */}
+            press); the space around it still reaches the view above. */}
         <Reanimated.View
           pointerEvents="box-none"
           className="absolute inset-0 items-center justify-center"
@@ -592,8 +611,10 @@ export function ProjectHome({
             initialText={activeDraft.text}
             commands={homeCommands}
             onSubmit={submitNow}
-            autoFocus={focusComposer}
+            autoFocus
             inputRef={composerInputRef}
+            onAttachClipboardImage={() => openAttachSource('paste')}
+            heroOpacity={heroOpacity}
             disabled={isSending}
             sending={isSending}
             attachments={files}
@@ -641,6 +662,8 @@ function HomeComposer({
   commands,
   onSubmit,
   onPasteFile,
+  onAttachClipboardImage,
+  heroOpacity,
   ...composer
 }: {
   projectId: string;
@@ -648,6 +671,8 @@ function HomeComposer({
   commands: Command[];
   onSubmit: (draft: string, pastes: PastedContent[]) => Promise<void>;
   onPasteFile: (files: AttachedFile[]) => void;
+  onAttachClipboardImage: () => void;
+  heroOpacity: SharedValue<number>;
   autoFocus: boolean;
   inputRef: React.Ref<TextInputInstance>;
   disabled: boolean;
@@ -713,8 +738,47 @@ function HomeComposer({
     [commands, slashFilter],
   );
 
+  // A suggestion writes its whole prompt, selected in the accent tint, so one
+  // keystroke replaces it and Send sends it as is. It skips `takePaste`: the
+  // prompt is ours, not a paste to fold into a tile.
+  const { inputRef } = composer;
+  const pickPrompt = React.useCallback(
+    (prompt: string) => {
+      draftRef.current = prompt;
+      setDraft(prompt);
+      // The cursor lands in the prompt's empty slot ("Topic: "), else at the end.
+      const slot = prompt.indexOf(': \n');
+      const cursor = slot >= 0 ? slot + 2 : prompt.length;
+      requestAnimationFrame(() => {
+        const input = inputRef && typeof inputRef === 'object' ? inputRef.current : null;
+        input?.focus();
+        input?.setSelection(cursor, cursor);
+      });
+    },
+    [inputRef],
+  );
+  const showSuggestions =
+    draft.length === 0 &&
+    pasted.pastes.length === 0 &&
+    composer.attachments.length === 0 &&
+    !composer.header &&
+    !composer.sending;
+  // A tall draft would sit over the symbol: the hero gives way to it too.
+  const tallDraft = draft.includes('\n') || draft.length > 140;
+  const hideHero = showSuggestions || tallDraft;
+  React.useEffect(() => {
+    heroOpacity.value = withTiming(hideHero ? 0 : 1, { duration: 180 });
+  }, [hideHero, heroOpacity]);
+
   return (
     <View>
+      {showSuggestions ? (
+        <HomeSuggestions
+          projectId={projectId}
+          onPickPrompt={pickPrompt}
+          onAttachClipboardImage={onAttachClipboardImage}
+        />
+      ) : null}
       {slashMatches.length > 0 && (
         <SlashCommandSuggestions commands={slashMatches} selectedIndex={0} onSelect={(c) => handleChangeText(`/${c.name} `)} />
       )}

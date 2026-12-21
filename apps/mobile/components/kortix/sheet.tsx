@@ -27,7 +27,6 @@ import { sheetScrimColor } from '@/lib/ui/sheet-scrim';
 import { SurfaceContext } from '@/components/kortix/surface-context';
 import { PinnedBarShiftContext } from '@/components/kortix/pinned-bar';
 import { SheetSettledContext } from '@/components/kortix/sheet-settled';
-import { HEADER_BUTTON_PT, HEADER_BUTTON_SIZE } from '@/components/kortix/header-button';
 import * as liquidGlass from '@/components/kortix/liquid-glass';
 
 const useGlass = () =>
@@ -319,17 +318,17 @@ export function SheetTitleRow({
       {leading ? (
         <GlassSlot className={glass ? undefined : '-ml-2.5'}>{leading}</GlassSlot>
       ) : hideClose ? (
-        <View style={{ width: HEADER_BUTTON_PT, height: HEADER_BUTTON_PT }} />
+        <View className="size-10" />
       ) : (
         <GlassSlot className={glass ? undefined : '-ml-2.5'}>
           <Button
             variant="ghost"
-            size={HEADER_BUTTON_SIZE}
+            size="icon"
             className="rounded-full"
             onPress={onClose}
             accessibilityLabel="Close"
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <Icon as={XIcon} size={20} className="text-foreground" />
+            <Icon as={XIcon} size={22} className="text-foreground" />
           </Button>
         </GlassSlot>
       )}
@@ -351,9 +350,9 @@ export function SheetTitleRow({
           <View className="-mr-2.5">{trailing}</View>
         )
       ) : (
-        // Balances the leading slot: `HEADER_BUTTON_PT` (44pt on iOS, 40pt on Android),
-        // less its 10pt pull to the edge (no pull on glass).
-        <View style={{ width: glass || (hideClose && !leading) ? HEADER_BUTTON_PT : HEADER_BUTTON_PT - 10 }} />
+        // Balances the leading slot: 40pt, less its 10pt pull to the edge
+        // (no pull on glass).
+        <View style={{ width: glass || (hideClose && !leading) ? 40 : 30 }} />
       )}
     </View>
   );

@@ -77,7 +77,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import {
   BooksRegularIcon,
   CheckCircleIcon,
-  FoldersIcon,
+  FileTextIcon,
   CaretDownIcon,
   CaretRightIcon,
   LightningIcon,
@@ -1027,7 +1027,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       <View>
         <View className={ROW_COLUMN}>
           <NavPill
-            icon={FoldersIcon}
+            icon={FileTextIcon}
             label={t('sidebar.files', 'Files')}
             onPress={goToFiles}
             active={activeNavKey === 'files'}

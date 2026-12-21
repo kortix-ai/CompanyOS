@@ -51,7 +51,13 @@ const store = { selectedAgent: null, setAgent() {}, globalDefault: null, agentMo
 const moduleMocks: Record<string, Record<string, any>> = {
   'react-native': { View: Pass, Pressable: Empty, Keyboard: { dismiss() {} }, Linking: { openSettings() {} } },
   'react-native-keyboard-controller': { KeyboardAvoidingView: Pass, useReanimatedKeyboardAnimation: () => ({ progress: { value: 0 } }) },
-  'react-native-reanimated': { default: { View: Pass }, useAnimatedStyle: () => ({}) },
+  'react-native-reanimated': {
+    default: { View: Pass },
+    useAnimatedStyle: () => ({}),
+    useSharedValue: (value: unknown) => ({ value }),
+    withTiming: (value: unknown) => value,
+  },
+  '@/components/session/HomeSuggestions': { HomeSuggestions: () => null },
   'expo-router': { useIsFocused: () => screenFocused },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
   '@/components/kortix/composer': {

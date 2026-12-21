@@ -43,7 +43,7 @@ export function projectDrawerWidth(windowWidth: number): number {
  * display corners of a current iPhone (44–55pt), so the card reads as the
  * screen itself moved aside. Android displays vary; 28 stays inside them.
  */
-export const PEEK_CARD_RADIUS = { ios: 44, android: 28 } as const;
+export const PEEK_CARD_RADIUS = { ios: 55, android: 28 } as const;
 /**
  * The veil over the open card: the page's own colour at this alpha, so the
  * page's content fades toward the surface (Claude iOS; Jay, 2026-11-11). Not

@@ -5,7 +5,7 @@
  * `react-native-drawer-layout` (`drawerType="back"`) keeps the sidebar still
  * and moves the page over it by the drawer width. This card adds, from the
  * drawer's progress on the UI thread (`peekCardFrame`, `lib/ui/drawer-layout.ts`):
- * - corner radius 44pt (iOS) / 28pt (Android), the display corners, as soon
+ * - corner radius 55pt (iOS) / 28pt (Android), the display corners, as soon
  *   as the card leaves rest (0 at rest). A step, not a ramp: a radius that
  *   changes every frame re-rasterizes the clip of a full-screen view on every
  *   frame of the drawer's travel.
@@ -14,28 +14,20 @@
  *   fades toward the elevated card surface (`THEME.dark.card`) so the peek card
  *   lifts crisply off the `#000000` sidebar while staying pure `#000000` at rest.
  * - a crisp border edge in the border token (`THEME.dark.border` at 1pt on OLED
- *   dark, hairline in light) plus a lightweight 14pt left-edge gradient drop-
- *   shadow strip in light mode.
+ *   dark, hairline in light). No drop shadow: a shadow strip read as a grey
+ *   band beside the sidebar (Jay, 2026-12-21); the edge alone separates them.
  * The card keeps its full size: a scaled card left a gap beside the sidebar.
  */
 import * as React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useDrawerProgress } from 'react-native-drawer-layout';
 import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { useColorScheme } from 'nativewind';
 
 import { PEEK_CARD_RADIUS, SIDEBAR_DIM, peekCardFrame, sidebarDim } from '@/lib/ui/drawer-layout';
-import { THEME, withAlpha } from '@/lib/utils/theme';
+import { THEME } from '@/lib/utils/theme';
 
 const RADIUS = Platform.OS === 'ios' ? PEEK_CARD_RADIUS.ios : PEEK_CARD_RADIUS.android;
-const SHADOW_STRIP_WIDTH = 14;
-const SHADOW_STRIP_COLORS = [
-  withAlpha(THEME.dark.primaryForeground, 0),
-  withAlpha(THEME.dark.primaryForeground, 0.08),
-] as const;
-const SHADOW_STRIP_START = { x: 0, y: 0.5 } as const;
-const SHADOW_STRIP_END = { x: 1, y: 0.5 } as const;
 
 /**
  * Android drawer wrapper: avoids toggling full-screen `boxShadow` and rounded
@@ -92,9 +84,6 @@ function IosDrawerPeekCard({ children }: { children: React.ReactNode }) {
   // twice per drawer travel (leave rest, return to it), not every frame.
   const radius = useDerivedValue(() => (progress.value > 0 ? RADIUS : 0));
   const radiusStyle = useAnimatedStyle(() => ({ borderRadius: radius.value }));
-  const shadowStripStyle = useAnimatedStyle(() => ({
-    opacity: Math.min(1, Math.max(0, progress.value)),
-  }));
   const veilStyle = useAnimatedStyle(() => ({
     opacity: peekCardFrame(progress.value, RADIUS).veil,
   }));
@@ -104,16 +93,6 @@ function IosDrawerPeekCard({ children }: { children: React.ReactNode }) {
 
   return (
     <View style={styles.card}>
-      {!isDark ? (
-        <Animated.View pointerEvents="none" style={[styles.iosShadowStrip, shadowStripStyle]}>
-          <LinearGradient
-            colors={SHADOW_STRIP_COLORS}
-            start={SHADOW_STRIP_START}
-            end={SHADOW_STRIP_END}
-            style={StyleSheet.absoluteFill}
-          />
-        </Animated.View>
-      ) : null}
       <Animated.View style={[styles.clip, { backgroundColor: surface }, radiusStyle]}>
         {children}
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: veilColor }, veilStyle]} />
@@ -138,18 +117,10 @@ export function DrawerPeekCard({ children }: { children: React.ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  // No fill or overflow clip: the corners outside `clip` show the sidebar
-  // surface and the 14pt left-edge drop-shadow strip extends cleanly to -14pt.
+  // No fill or overflow clip: the corners outside `clip` show the sidebar surface.
   card: { flex: 1 },
   clip: { flex: 1, overflow: 'hidden', borderCurve: 'continuous' },
   iosEdge: { borderCurve: 'continuous' },
-  iosShadowStrip: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: -SHADOW_STRIP_WIDTH,
-    width: SHADOW_STRIP_WIDTH,
-  },
   androidCard: { flex: 1 },
   androidEdge: { position: 'absolute', top: 0, bottom: 0, left: 0 },
   sidebar: { flex: 1 },

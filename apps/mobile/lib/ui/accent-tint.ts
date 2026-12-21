@@ -75,6 +75,70 @@ const TINT_PURPLE_LIGHT = '#7535e0';
 const TINT_PURPLE_DARK = '#8246eb';
 
 export function resolveAccentTint(id: AccentTintId, isDark: boolean): ResolvedAccentTint {
+  const solid = resolveSolidAccentTint(id, isDark);
+  if (!solid.isCustom) return solid;
+  const surface = toHexColor((isDark ? THEME.dark : THEME.light).background);
+  return { ...solid, ...softBubble(solid.ctaFill, surface, isDark) };
+}
+
+// ── Soft user bubble ──────────────────────────────────────────────────────
+// The user's message reads like a tag of their accent, not a slab of it: a
+// light wash of the accent over the page, with the accent itself as the ink.
+// The ink is pushed toward black (light) or white (dark) until it clears
+// 4.5:1 on the wash, so every tint stays readable.
+
+const BUBBLE_WASH_LIGHT = 0.12;
+const BUBBLE_WASH_DARK = 0.22;
+const BUBBLE_MIN_CONTRAST = 4.6;
+const BUBBLE_DARK_LIFT = 0.3;
+
+type Rgb = readonly [number, number, number];
+
+function hexToRgb(hex: string): Rgb {
+  const h = hex.replace('#', '').slice(0, 6);
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+function rgbToHex(rgb: Rgb): string {
+  return `#${rgb.map((c) => Math.round(Math.min(255, Math.max(0, c))).toString(16).padStart(2, '0')).join('')}`;
+}
+
+function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+function luminance(rgb: Rgb): number {
+  const [r, g, b] = rgb.map((c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: Rgb, b: Rgb): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+export function softBubble(
+  accentHex: string,
+  surfaceHex: string,
+  isDark: boolean,
+): { bubbleFill: string; bubbleText: string } {
+  const accent = hexToRgb(accentHex);
+  const fill = mixRgb(hexToRgb(surfaceHex), accent, isDark ? BUBBLE_WASH_DARK : BUBBLE_WASH_LIGHT);
+  const target: Rgb = isDark ? [255, 255, 255] : [0, 0, 0];
+  // Dark mode starts from a lighter tone of the accent: the raw swatch reads dull on the dark wash.
+  const base = isDark ? mixRgb(accent, target, BUBBLE_DARK_LIFT) : accent;
+  let ink = base;
+  for (let step = 1; step <= 20 && contrast(ink, fill) < BUBBLE_MIN_CONTRAST; step++) {
+    ink = mixRgb(base, target, step * 0.05);
+  }
+  return { bubbleFill: rgbToHex(fill), bubbleText: rgbToHex(ink) };
+}
+
+function resolveSolidAccentTint(id: AccentTintId, isDark: boolean): ResolvedAccentTint {
   const palette = isDark ? THEME.dark : THEME.light;
   const accents = isDark ? THEME.accent.dark : THEME.accent.light;
   const whiteInk = toHexColor(THEME.dark.primary);

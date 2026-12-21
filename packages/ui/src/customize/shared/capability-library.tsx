@@ -277,9 +277,17 @@ export function CapabilityLibrary({
   const agentEditor = agent?.editor;
   const { project, builtin } = useMemo(() => {
     if (!agentEditor || !catalog) return { project: filteredProject, builtin: filteredBuiltin };
+    // An agent's list names each item in the body font. Skills show the name only:
+    // their routing text is written for the model, not for the person switching
+    // them. A skill whose flag is off keeps the line that says so.
+    const agentRow = (row: AccessItem): AccessItem => ({
+      ...row,
+      title: row.title ?? row.id,
+      description: view === 'skills' && !row.disabled ? undefined : row.description,
+    });
     return {
-      project: withSwitches(view, filteredProject, toolsById, extensionsById, agentEditor),
-      builtin: withSwitches(view, filteredBuiltin, toolsById, extensionsById, agentEditor),
+      project: withSwitches(view, filteredProject, toolsById, extensionsById, agentEditor).map(agentRow),
+      builtin: withSwitches(view, filteredBuiltin, toolsById, extensionsById, agentEditor).map(agentRow),
     };
   }, [agentEditor, catalog, view, filteredProject, filteredBuiltin, toolsById, extensionsById]);
 
@@ -325,7 +333,7 @@ export function CapabilityLibrary({
         {items.map((row) => (
           <CatalogCard
             key={row.id}
-            title={row.title ?? <span className="font-mono !tracking-normal">{row.id}</span>}
+            title={row.title ?? row.id}
             description={row.disabled && openBuiltin ? t('flagOff') : typeof row.description === 'string' ? row.description : undefined}
             badges={row.status}
             className={cn(row.disabled && 'opacity-60')}

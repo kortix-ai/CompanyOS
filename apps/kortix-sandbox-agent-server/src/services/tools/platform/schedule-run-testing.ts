@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { KortixToolError } from '@kortix/api-contract/kortix-tool-card'
 import { cliError, parseJson, runKortix, type PlatformToolContext } from './platform'
 import { lastAnswer } from './kortix_sessions'
@@ -78,7 +79,15 @@ export async function testRunOutcome(id: string, ranAt: number, context: Platfor
   let run: TestRun | undefined
   let settled = false
   for (let poll = 0; poll < RUN_NOW_WAIT.polls && !context.signal?.aborted && !settled; poll++) {
-    if (poll > 0) await Bun.sleep(RUN_NOW_WAIT.pollMs)
+    if (poll > 0) {
+      try {
+        await sleep(RUN_NOW_WAIT.pollMs, undefined, { signal: context.signal })
+      } catch (error) {
+        if (context.signal?.aborted) break
+        throw error
+      }
+      if (context.signal?.aborted) break
+    }
     const read = await newestTestRun(id, ranAt, context)
     if ('error' in read) break
     run = read.board && read.run ? { ...read.run, run_status: read.board } : read.run

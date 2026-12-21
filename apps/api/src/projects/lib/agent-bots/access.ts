@@ -50,7 +50,7 @@ export function botVisible(access: BotAccess): boolean {
  * are platform-owned, and it has no Drive folder (`drive_enabled` would be
  * stored and never applied).
  */
-export const BUILTIN_BOT_EDITABLE = ['capabilities'] as const;
+export const BUILTIN_BOT_EDITABLE = ['capabilities', 'review_policy'] as const;
 
 /** The first key of `input` a built-in Bot refuses, or null. */
 export function builtinBotRefusedKey(input: Record<string, unknown>): string | null {

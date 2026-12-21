@@ -1,6 +1,5 @@
 'use client';
 
-import { useFeatureFlag } from '@kortix/sdk/react';
 import { Button } from '@kortix/ui/button';
 import { ErrorState } from '@kortix/ui/error-state';
 import { FileContentRenderer, FileSourceProvider, HTML_PREVIEW_IFRAME_CLASS, framePolicy } from '@kortix/ui/file-viewer';
@@ -31,8 +30,6 @@ export function SpaceFileView({ projectId, path, title, missing }: Pick<SpaceFil
   const { user } = useAuth();
   const availability = useDriveAvailability(projectId);
   const drive = useProjectDrive(projectId, availability.enabled);
-  // With the artifact editors on, a Markdown file reads as a doc.
-  const docMarkdown = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
 
   if (availability.isLoading) return null;
   if (!availability.enabled) return <>{missing}</>;
@@ -52,12 +49,12 @@ export function SpaceFileView({ projectId, path, title, missing }: Pick<SpaceFil
   if (!drive.data) return null;
   return (
     <DriveFilesProvider driveId={drive.data.driveId} userId={user?.id} personalFolder={drive.data.personalFolder}>
-      <DriveFile key={path} path={path} title={title} missing={missing} docMarkdown={docMarkdown} />
+      <DriveFile key={path} path={path} title={title} missing={missing} />
     </DriveFilesProvider>
   );
 }
 
-function DriveFile({ path, title, missing, docMarkdown }: { path: string; title: string; missing: ReactNode; docMarkdown: boolean }) {
+function DriveFile({ path, title, missing }: { path: string; title: string; missing: ReactNode }) {
   const t = useTranslations('spaces');
   const source = driveExplorerSource.useFileViewerSource();
   // The drive source reads explorer paths, which have no leading slash.
@@ -84,7 +81,7 @@ function DriveFile({ path, title, missing, docMarkdown }: { path: string; title:
         filePath={filePath}
         showHeader={false}
         readOnly
-        docMarkdown={docMarkdown}
+        docMarkdown
         className="h-full min-h-0"
         errorFallback={(error) => failed(error, () => window.location.reload())}
       />

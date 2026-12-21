@@ -50,6 +50,12 @@ export interface NeedsYouItem {
 export interface NeedsYouResponse {
   /** Open items, newest first, at most 200. */
   items: NeedsYouItem[];
+  /** Open count before paging, after the Bot filter. */
+  total?: number;
+  /** Open decisions excluding goals and tasks. */
+  review_total?: number;
+  next_cursor?: string | null;
+  oldest_open_at?: string | null;
   /** Resolved since the start of the caller's day, newest first, at most 50. */
   resolved_today: NeedsYouItem[];
   /** Open items per Bot slug. Items with no Bot are not counted here. */
@@ -62,6 +68,7 @@ export interface NeedsYouResponse {
 export interface NeedsYouOptions {
   bot?: string;
   tz?: string;
+  cursor?: string;
 }
 
 /** What waits on the caller in the workspace (`GET /workspaces/:id/needs-you`). */
@@ -72,6 +79,7 @@ export async function getNeedsYou(projectId: string, options?: NeedsYouOptions):
   const params = [
     ...(options?.bot ? [`bot=${encodeURIComponent(options.bot)}`] : []),
     ...(options?.tz ? [`tz=${encodeURIComponent(options.tz)}`] : []),
+    ...(options?.cursor ? [`cursor=${encodeURIComponent(options.cursor)}`] : []),
   ];
   const suffix = params.length ? `?${params.join('&')}` : '';
   return unwrap(

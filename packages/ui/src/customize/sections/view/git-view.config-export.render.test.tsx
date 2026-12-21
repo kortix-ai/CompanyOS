@@ -86,6 +86,8 @@ function render(state: ConfigExportState | null, i18n?: UiI18nHost) {
   const client = new QueryClient();
   client.setQueryData(qk.project.detail(project.project_id), detail);
   if (state) client.setQueryData(qk.project.configExport(project.project_id), state);
+  // The export shows while GitHub sync is off.
+  client.setQueryData(qk.project.gitSync(project.project_id), { enabled: false, status: 'off', conflicts: [], left_out: { total: 0, files: [] }, can_manage: true });
   const view = (
     <QueryClientProvider client={client}>
       <GitView projectId={project.project_id} />

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { NEEDS_YOU_LIMITS, NeedsYouResponseSchema } from '@kortix/api-contract';
 import { askListable, inboxItem, openAskItem } from './items';
-import { type SourceItem, assembleNeedsYou, isMobileClient, isTimeZone, isoOf, itemDetail, itemTitle, plainText, sessionIdsOf, startOfDay, withoutTaskItems } from './map';
+import { type SourceItem, assembleNeedsYou, decodeNeedsYouCursor, isMobileClient, isTimeZone, isoOf, itemDetail, itemTitle, plainText, sessionIdsOf, startOfDay, withoutTaskItems } from './map';
 
 const QID = '11111111-1111-4111-8111-111111111111';
 const CALL = '22222222-2222-4222-8222-222222222222';
@@ -247,6 +247,23 @@ describe('assembleNeedsYou', () => {
     const out = assembleNeedsYou({ open: [], resolved: [], attribution, bot: null, failed: ['asks', 'asks', 'goals'] });
     expect(out.failed_sources).toEqual(['asks', 'goals']);
     expect(assembleNeedsYou({ open: [], resolved: [], attribution, bot: null }).failed_sources).toEqual([]);
+  });
+
+  test('a removed cursor row and a new arrival do not skip or duplicate pending decisions', () => {
+    const open = Array.from({ length: NEEDS_YOU_LIMITS.items_max + 2 }, (_, i) => item(String(i).padStart(4, '0')));
+    const input = { open, resolved: [], attribution, bot: null };
+    const first = assembleNeedsYou(input);
+    expect(first.total).toBe(open.length);
+    const after = decodeNeedsYouCursor(first.next_cursor!);
+    expect(after).toBeTruthy();
+    const next = assembleNeedsYou({
+      ...input, after,
+      open: [item('new', { kind: 'goal' }), ...open.filter(row => row.id !== first.items.at(-1)?.id)],
+    });
+    expect(next.items.map(row => row.id)).toEqual(['0001', '0000']);
+    expect(next.next_cursor).toBeNull();
+    expect(next.review_total).toBe(open.length - 1);
+    expect(decodeNeedsYouCursor('invalid')).toBeNull();
   });
 
   test('caps items and resolved_today at the contract limits', () => {

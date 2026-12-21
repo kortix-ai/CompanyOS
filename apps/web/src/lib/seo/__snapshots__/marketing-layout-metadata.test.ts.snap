@@ -17,7 +17,7 @@ exports[`public marketing layouts resolve their route metadata home resolves its
       "zh": "https://kortix.com/zh",
     },
   },
-  "description": "Open-source CompanyOS: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.",
+  "description": "Open-source CompanyOS: connect data, orchestrate agents and share skills, memory and connectors as a team. Any model (BYOK). Managed cloud or self-hosted.",
   "openGraph": {
     "alternateLocale": [
       "de_DE",
@@ -29,7 +29,7 @@ exports[`public marketing layouts resolve their route metadata home resolves its
       "es_ES",
       "sr_RS",
     ],
-    "description": "Open-source CompanyOS: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.",
+    "description": "Open-source CompanyOS: connect data, orchestrate agents and share skills, memory and connectors as a team. Any model (BYOK). Managed cloud or self-hosted.",
     "images": [
       {
         "alt": "Kortix CompanyOS – the open-source operating system for your company",
@@ -50,7 +50,7 @@ exports[`public marketing layouts resolve their route metadata home resolves its
   "twitter": {
     "card": "summary_large_image",
     "creator": "@kortix",
-    "description": "Open-source CompanyOS: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.",
+    "description": "Open-source CompanyOS: connect data, orchestrate agents and share skills, memory and connectors as a team. Any model (BYOK). Managed cloud or self-hosted.",
     "images": [
       "/banner.png",
     ],

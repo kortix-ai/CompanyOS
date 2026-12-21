@@ -1,6 +1,7 @@
 // The storage behind a drive: one Platinum volume in drive sync mode. Every
 // call here speaks the Platinum volumes API; nothing above this file does.
 
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { drives } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -155,8 +156,23 @@ export function folderTooLarge(body: PlatinumRefusal, atWrite: boolean): DriveSt
 /** Platinum's 403 quota_exceeded, by the limit it names. */
 function quotaExceeded(body: PlatinumRefusal, path: string): DriveStorageError {
   const limit = body.limit ?? 'bytes';
-  if ((limit === 'bytes' || limit === 'stored_bytes') && body.scope !== 'org') {
-    // The project's volume is full (its size, or what it stores with history).
+  if (limit === 'stored_bytes' && body.scope !== 'org') {
+    // The volume's stored-bytes budget: Platinum's estimate of what it stores with
+    // history, pending uploads and every write since its last sweep. Not the files
+    // the project holds, so not the plan's limit, and deleting files frees nothing
+    // before the next sweep. The numbers go to the log (the volume's route, not the
+    // file's path in its query), never to the person.
+    const detail = limitDetail('stored_bytes', body);
+    logger.error(`[drives] Platinum refused a write for a volume's stored-bytes budget: ${path.split('?')[0]}`, { ...detail, scope: body.scope ?? 'volume' });
+    return new DriveStorageError(
+      403,
+      "Not saved: Kortix storage for this project is at capacity. It counts file history and recent uploads, not only your files, so this is not your plan's Files limit. Try again in a few minutes.",
+      'quota_exceeded',
+      detail,
+    );
+  }
+  if (limit === 'bytes' && body.scope !== 'org') {
+    // The project's volume is full: its size, what one project's Files can hold.
     const detail = limitDetail('volume_bytes', body);
     const numbers = detail.max !== undefined && detail.used !== undefined ? `: ${formatBytes(detail.used)} of ${formatBytes(detail.max)} used` : '';
     return new DriveStorageError(
@@ -330,7 +346,7 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
         if (head.code !== 'unavailable') break;
       }
       await res.body?.cancel();
-      await Bun.sleep(delay);
+      await sleep(delay, undefined, { signal: init.signal ?? undefined });
       init.signal?.throwIfAborted();
       attempts++;
       res = await platinumFetch(path, init, origin);
@@ -347,7 +363,7 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
       const code = (head as { code?: string }).code;
       if (code !== 'transfer_limit_exceeded' && code !== 'rate_limited') break;
       await res.body?.cancel();
-      await Bun.sleep(wait);
+      await sleep(wait, undefined, { signal: init.signal ?? undefined });
       init.signal?.throwIfAborted();
       attempts++;
       res = await platinumFetch(path, init, origin);
@@ -715,6 +731,10 @@ export interface VolumeEntry {
   type: 'file' | 'dir' | 'symlink';
   size: number;
   mtime: number;
+  /** The file's permission bits, when storage reports them. */
+  mode?: number;
+  /** The file's version, when a listing reports it (a shared volume): equal versions are the same file. */
+  version?: string | null;
 }
 
 /**
@@ -831,8 +851,6 @@ export async function listVolumeFilesPage(
 
 export interface VolumeFileStat extends VolumeEntry {
   version: string | null;
-  /** The file's permission bits, when storage reports them. */
-  mode?: number;
 }
 
 /** `signal` and a timeout of `ms`, whichever aborts first; the timeout alone without `signal`. */

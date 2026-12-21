@@ -429,10 +429,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const runtimeSessionId = session.runtimeSessionId ?? undefined;
   const onReply = canChat ? startReply : undefined;
   // What the busy turn does now ("Reading files..."), under the live reply. Empty: the rotating working labels.
-  const statusText = liveReply?.activity || undefined;
   const groupProps = useMemo(
-    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, onReply, senderName }),
-    [enter, workHref, runtimeSessionId, session.sessionId, bot.bot_id, onReply, senderName],
+    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, agentName: bot.name, onReply, senderName }),
+    [enter, workHref, runtimeSessionId, session.sessionId, bot.bot_id, bot.name, onReply, senderName],
   );
 
   // A chat with older sessions draws them at once: a session just switched has no log yet
@@ -466,7 +465,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // Three dots in the Bot's lane while it works and no reply streams in. A turn held on
   // the person (a question, an approval) shows the ask's own "needs you" line instead.
   // In the DM, a step the turn runs after its text (a tool call) shows under the live reply.
-  const typing = working && !ask.waiting && (!(lastItem?.kind === 'bot' && lastItem.streaming) || !!statusText);
+  const typing = working && !ask.waiting && !(lastItem?.kind === 'bot' && lastItem.streaming);
   const lastRow = rows[rows.length - 1];
   const typingAlone = typing && !(lastRow?.type === 'group' && lastRow.side === 'bot');
   const history = previousSessionIds.length > 0;
@@ -516,14 +515,13 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
                     row={row}
                     {...groupProps}
                     typing={typing && index === rows.length - 1}
-                    statusText={index === rows.length - 1 ? statusText : undefined}
                     retry={retry}
                     resend={canChat && confirmed ? resendUnsent : undefined}
                     unread={unread}
                   />
                 </Fragment>
               ))}
-              {typingAlone ? <BotGroup {...groupProps} items={[]} typing statusText={statusText} retry={undefined} unread={unread} /> : null}
+              {typingAlone ? <BotGroup {...groupProps} items={[]} typing retry={undefined} unread={unread} /> : null}
               {/* What the Bot waits on: the last item, where the reply it waits for would land. */}
               {canChat ? <BotAsks session={session} ask={ask} /> : null}
               <ElsewhereAsks projectId={session.projectId} sessionId={canChat ? session.sessionId : null} botId={bot.bot_id} />

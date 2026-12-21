@@ -46,6 +46,7 @@ import { successToast } from '@kortix/ui/toast';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
 import { invalidateTokenCache } from '@/lib/auth-token';
 import { type AALResponse, mfaChallengeRequired, supabaseMFAService } from '@/lib/supabase/mfa';
+import { ProjectPendingScreen } from '@/components/projects/project-pending-screen';
 import { useAuth } from '@/features/providers/auth-provider';
 import { MFA_AAL_QUERY_KEY, MFA_FACTORS_QUERY_KEY } from '@/hooks/account/use-mfa';
 import { useTranslations } from '@/i18n/use-translations';
@@ -326,7 +327,7 @@ export function MfaStepUpProvider({ children }: { children?: React.ReactNode }) 
  * ends in the provider's bootstrapError path, same as before this gate.
  */
 export function MfaGate({ children }: { children?: React.ReactNode }) {
-  const { session, isLoading } = useAuth();
+  const { session, isLoading, bootstrapError } = useAuth();
   const aalQuery = useQuery({
     queryKey: MFA_AAL_QUERY_KEY,
     queryFn: () => supabaseMFAService.getAAL(),
@@ -338,6 +339,8 @@ export function MfaGate({ children }: { children?: React.ReactNode }) {
   // the signed-out document.
   const enforced = !!session && !isLoading && mfaChallengeRequired(aalQuery.data);
   const deciding = isLoading || (!!session && aalQuery.isPending);
+
+  if (bootstrapError) return <ProjectPendingScreen />;
 
   return (
     <>

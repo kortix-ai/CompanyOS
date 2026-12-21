@@ -525,7 +525,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
             </ContextMenu>
 
             {/* The links sit right after the logo; `mr-auto` pushes the actions to the end. */}
-            <nav aria-label="Main" className="hidden items-center gap-1 lg:mr-auto lg:ml-6 lg:flex">
+            <nav aria-label={tHardcodedUi('componentsHomeNavbar.mainNavLabel')} className="hidden items-center gap-1 lg:mr-auto lg:ml-6 lg:flex">
               {menus.map((menu) => (
                 <button
                   key={menu.id}

@@ -5,9 +5,7 @@ import { useFilesStore } from '../../../internal/stores/files-store';
 import { FilePreviewModal as BaseFilePreviewModal } from '../../viewer';
 import { useTranslations } from '../../../i18n';
 import { cn } from '../../../lib/utils';
-import { useFeatureFlag } from '@kortix/sdk/react';
 import { useMemo } from 'react';
-import { useSessionIds } from '../../../providers/session-ids';
 import { useFileExplorerSource } from '../explorer-source';
 import { FileHistoryPopoverContent } from './file-history-popover';
 import { getFileIcon } from './file-icon';
@@ -27,8 +25,6 @@ export function ExplorerFilePreview({
   shareContext?: { projectId: string; sessionId: string };
 } = {}) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
-  const { projectId } = useSessionIds();
-  const docMarkdown = useFeatureFlag(shareContext?.projectId ?? projectId, 'artifact_feature_flag').enabled === true;
   const selectedFilePath = useFilesStore((s) => s.selectedFilePath);
   const panelMode = useFilesStore((s) => s.panelMode);
   const goBackToBrowser = useFilesStore((s) => s.goBackToBrowser);
@@ -88,7 +84,7 @@ export function ExplorerFilePreview({
       statusSlot={statusSlot}
       shareContext={shareContext}
       embedded={embedded}
-      docMarkdown={docMarkdown}
+      docMarkdown
       historyLabel={tI18nHardcoded.raw(
         'autoFeaturesProjectFilesComponentsFilePreviewModalJsxAttrHistoryLabel0736a6ed',
       )}

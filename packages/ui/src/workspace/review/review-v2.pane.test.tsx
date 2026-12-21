@@ -234,7 +234,7 @@ const pickMode = (mode: 'ask' | 'changes') => {
 describe('the composer', () => {
   test('the pill holds the one verb; Reply grows it into the composer with two modes and no key caps', () => {
     mount();
-    expect(pillPrimary().textContent).toBe('Merge it');
+    expect(pillPrimary().textContent).toBe('Merge');
     expect(pillPrimary().getAttribute('aria-keyshortcuts')).toBe('M');
     // The conflict check is still loading: Merge does not wait for it.
     expect(pillPrimary().disabled).toBe(false);
@@ -253,7 +253,7 @@ describe('the composer', () => {
     // × folds the composer back into the pill.
     act(() => (document.querySelector('[data-testid="composer-collapse"]') as HTMLButtonElement).click());
     expect(box()).toBeNull();
-    expect(pillPrimary().textContent).toBe('Merge it');
+    expect(pillPrimary().textContent).toBe('Merge');
   });
 
   test('a send empties the box and says "Sent to the session" before the server answers', async () => {

@@ -222,25 +222,23 @@ export function sessionActionRows(input: SessionActionRowsInput): SessionActionR
   const openChangeRequest: ActionRowState =
     live && input.canOpenChangeRequest && !changesPending && !changesError && changesCount > 0 ? { visible: true, enabled: true } : HIDDEN;
 
+  // Shown only when it leads somewhere (Jay, 2026-12-21): a read that found
+  // changes. Loading, a failed read and zero changes show no row at all.
   let viewChanges: ActionRowState = HIDDEN;
   if (live) {
     const { pending, error, count: n } = input.changes;
-    // Unknown (loading) and failed reads stay tappable: the pushed view shows
-    // the loader or the error with Try again. Only a read that says zero disables.
-    if (pending || error) viewChanges = { visible: true, enabled: true };
-    else if (n === 0) viewChanges = { visible: true, enabled: false, value: 'No changes' };
-    else viewChanges = { visible: true, enabled: true, value: changedFilesLabel(n) };
+    if (!pending && !error && n > 0) viewChanges = { visible: true, enabled: true, value: changedFilesLabel(n) };
   }
 
   // Files is pushed over the open thread; the page needs no runtime.
   const files: ActionRowState = input.isOpenThread ? { visible: true, enabled: true } : HIDDEN;
 
-  let compact: ActionRowState = HIDDEN;
-  if (live && input.canManageLifecycle && input.canCompact) {
-    if (input.compacting) compact = { visible: true, enabled: false, value: 'Compacting…' };
-    else if (input.busy) compact = { visible: true, enabled: false, value: 'Working' };
-    else compact = { visible: true, enabled: true };
-  }
+  // Compact shows only while it can run (Jay, 2026-12-21): not while the
+  // agent works or a compaction already runs (the thread's divider shows it).
+  const compact: ActionRowState =
+    live && input.canManageLifecycle && input.canCompact && !input.compacting && !input.busy
+      ? { visible: true, enabled: true }
+      : HIDDEN;
 
   return { subAgents, openChangeRequest, viewChanges, files, compact };
 }

@@ -70,12 +70,10 @@ const ALLOWED_BLOCK_TOKENS = new Set([
   'paragraph_close',
   'heading_open',
   'heading_close',
-  'bullet_list_open',
-  'bullet_list_close',
-  'ordered_list_open',
-  'ordered_list_close',
-  'list_item_open',
-  'list_item_close',
+  // Lists are left out (Jay, 2026-12-21): one native text view cannot hang a
+  // wrapped line under the item's text, so a second line fell under the
+  // bullet. A list renders as rows (marker column · text column), the same
+  // marker for every item, a link in it or not.
   'inline',
 ]);
 

@@ -49,7 +49,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { MenuIcon } from '@/components/icons/menu-icon';
 import { CaretLeftIcon, PlusIcon } from '@/lib/icons';
-import { HEADER_BUTTON_PT, HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
+import { HEADER_BUTTON_PT, HEADER_BUTTON_SIZE, HEADER_ICON_SIZE, MENU_ICON_SIZE } from '@/components/kortix/header-button';
 import { BackButton } from '@/components/kortix/back-button';
 import { MenuButton } from '@/components/kortix/menu-button';
 import { GlassButtons, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
@@ -243,7 +243,7 @@ function NavButtonGroup({ onOpenDrawer, onBack }: { onOpenDrawer: () => void; on
         onPress={onOpenDrawer}
         accessibilityLabel="Open menu"
         hitSlop={{ top: 10, bottom: 10, left: 10 }}>
-        <Icon as={MenuIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
+        <Icon as={MenuIcon} size={MENU_ICON_SIZE} className="text-foreground" />
       </Button>
       <Button
         variant="ghost"

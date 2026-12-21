@@ -28,7 +28,7 @@ mock.module('react-native', () => ({
   TextInput: host('text-input'),
   StyleSheet: { create: (s: unknown) => s, flatten: (s: unknown) => s },
   useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
-  LayoutAnimation: { create: () => ({}), configureNext: () => {}, Types: {}, Properties: {} },
+  Pressable: (props: Record<string, unknown>) => React.createElement('Pressable', props),
   Keyboard: { metrics: () => undefined, addListener: () => ({ remove: () => {} }), dismiss: () => {} },
 }));
 mock.module('expo', () => ({ requireOptionalNativeModule: () => null }));

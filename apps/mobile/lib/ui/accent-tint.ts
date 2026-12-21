@@ -87,10 +87,13 @@ export function resolveAccentTint(id: AccentTintId, isDark: boolean): ResolvedAc
 // The ink is pushed toward black (light) or white (dark) until it clears
 // 4.5:1 on the wash, so every tint stays readable.
 
-const BUBBLE_WASH_LIGHT = 0.12;
-const BUBBLE_WASH_DARK = 0.22;
+const BUBBLE_WASH_LIGHT = 0.16;
+const BUBBLE_WASH_DARK = 0.36;
 const BUBBLE_MIN_CONTRAST = 4.6;
-const BUBBLE_DARK_LIFT = 0.3;
+/** Dark mode ink starts this far toward white: a bright tint of the accent, not the raw swatch. */
+const BUBBLE_DARK_LIFT = 0.5;
+/** The accent's saturation is raised to at least this before it tints the bubble: vivid, not muddy. */
+const BUBBLE_MIN_SATURATION = 0.8;
 
 type Rgb = readonly [number, number, number];
 
@@ -105,6 +108,30 @@ function rgbToHex(rgb: Rgb): string {
 
 function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+/** The colour with its HSL saturation raised to `min` (hue and lightness kept). */
+function saturate(rgb: Rgb, min: number): Rgb {
+  const [r, g, b] = rgb.map((c) => c / 255) as [number, number, number];
+  const max = Math.max(r, g, b);
+  const lo = Math.min(r, g, b);
+  const l = (max + lo) / 2;
+  const d = max - lo;
+  if (d === 0) return rgb;
+  const sat = d / (1 - Math.abs(2 * l - 1));
+  if (sat >= min) return rgb;
+  let h: number;
+  if (max === r) h = ((g - b) / d) % 6;
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  h *= 60;
+  if (h < 0) h += 360;
+  const c = (1 - Math.abs(2 * l - 1)) * min;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  const [r1, g1, b1] =
+    h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return [(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255];
 }
 
 function luminance(rgb: Rgb): number {
@@ -126,10 +153,11 @@ export function softBubble(
   surfaceHex: string,
   isDark: boolean,
 ): { bubbleFill: string; bubbleText: string } {
-  const accent = hexToRgb(accentHex);
+  // Vivid first: a dull swatch washed over the page reads as mud.
+  const accent = saturate(hexToRgb(accentHex), BUBBLE_MIN_SATURATION);
   const fill = mixRgb(hexToRgb(surfaceHex), accent, isDark ? BUBBLE_WASH_DARK : BUBBLE_WASH_LIGHT);
   const target: Rgb = isDark ? [255, 255, 255] : [0, 0, 0];
-  // Dark mode starts from a lighter tone of the accent: the raw swatch reads dull on the dark wash.
+  // Dark mode ink is a bright tint of the accent: the raw swatch reads dull on the dark wash.
   const base = isDark ? mixRgb(accent, target, BUBBLE_DARK_LIFT) : accent;
   let ink = base;
   for (let step = 1; step <= 20 && contrast(ink, fill) < BUBBLE_MIN_CONTRAST; step++) {

@@ -23,8 +23,8 @@ const BOTTOM_INSET = 34;
 const COMPOSER = 64;
 // What the floating composer covers: its area, the safe area under it
 // (`composerSafeAreaPadding`: the inset less the card's own 12pt) and the
-// list's 12pt end gap.
-const CLEARANCE = COMPOSER + (BOTTOM_INSET - 12) + 12;
+// list's 32pt end gap (the last turn's actions clear the composer).
+const CLEARANCE = COMPOSER + (BOTTOM_INSET - 12) + 32;
 
 type HostProps = React.PropsWithChildren<Record<string, unknown>>;
 const host =

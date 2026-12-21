@@ -71,7 +71,7 @@ import { splitPastedContent } from '@kortix/shared';
 import { openPastedText } from '@/stores/pasted-text-store';
 import { webSpace } from '@/lib/session/user-message';
 import { useSessionMessageAuthors, useSessionParticipants } from '@/lib/projects/hooks';
-import { messageAvatarPerson } from '@/lib/session/participants';
+import { hasMultipleMemberAuthors, messageAvatarPerson } from '@/lib/session/participants';
 import { turnStoppedBy } from '@/lib/session/turn-stop';
 import { formatImageElapsed, type SessionImageStep } from '@/lib/session/connect-step';
 
@@ -397,7 +397,7 @@ function SavedThread({
             sessionId={sessionId}
             onFileMention={openFilePreview}
             rewindDisabled
-            sender={messageAvatarPerson(messageAuthors, turn.id)}
+            sender={hasMultipleMemberAuthors(messageAuthors) ? messageAvatarPerson(messageAuthors, turn.id) : null}
             stoppedBy={turnStoppedBy(messageAuthors, viewerId, turn.id)}
           />
         </View>

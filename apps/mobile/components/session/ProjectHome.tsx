@@ -784,6 +784,7 @@ function HomeComposer({
       )}
       <Composer
         {...composer}
+        collapsible
         draftKey={draftKey({ kind: 'project', projectId })}
         projectId={projectId}
         value={draft}

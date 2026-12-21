@@ -317,7 +317,7 @@ export function ReviewSwipeDeck({
   const below = deck.slice(1, 1 + STACK_DEPTH);
 
   return (
-    <View className="flex-1 px-3 pt-1" style={{ paddingBottom: bottomInset + 4 }}>
+    <View className="flex-1 px-2 pt-1" style={{ paddingBottom: bottomInset + 4 }}>
       <View className="flex-1">
         {below
           .map((item, index) => <UnderCard key={item.id} depth={index + 1} progress={progress} />)

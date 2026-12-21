@@ -225,8 +225,10 @@ export function BottomSearchBar({
 
   const actionPill = action ? (
     <GlassButtons tintColor={actionTint} radius={BAR_RADIUS}>
+      {/* 44pt, the bar's height (as the drawer's New session): the glass's
+          22pt radius then rounds it fully. */}
       <Button
-        size="lg"
+        size="default"
         variant="default"
         className="rounded-full"
         disabled={action.disabled}

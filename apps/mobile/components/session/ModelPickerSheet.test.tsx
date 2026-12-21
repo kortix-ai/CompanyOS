@@ -48,8 +48,10 @@ mock.module('react-native-reanimated', () => ({
   useSharedValue: (v: unknown) => ({ value: v }),
   withSpring: (v: unknown) => v,
   withTiming: (v: unknown) => v,
-  Easing: { bezier: () => [] },
+  Easing: { bezier: () => [], out: (e: unknown) => e, cubic: () => 0 },
+  FadeInDown: { duration: () => ({ easing: () => ({ withInitialValues: () => ({}) }) }) },
 }));
+mock.module('@/lib/ui/accent-tint', () => ({ useAccentTint: () => ({ ctaFill: '#1f6feb' }) }));
 mock.module('react-native-worklets', () => ({
   scheduleOnRN: (fn: (...args: unknown[]) => void, ...args: unknown[]) => fn(...args),
 }));

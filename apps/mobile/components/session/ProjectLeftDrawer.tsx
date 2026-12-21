@@ -173,6 +173,8 @@ const SHOW_MORE_INSET = 'pl-10';
  * never dimmed, fully shown once a row has scrolled under the switcher row.
  */
 const LIST_TOP_FADE_HEIGHT = 24;
+/** The bottom bar's fade reaches this far above its controls: rows clear the avatar, Search and New session. */
+const DRAWER_BAR_FADE_ABOVE = 96;
 /** A session row's height (44pt touch target), to estimate the rows the bottom bar covers. */
 const DRAWER_ROW_HEIGHT = 44;
 /** The open refetch waits out the drawer's ~260ms open spring (`DRAWER_OPEN`). */
@@ -1332,6 +1334,8 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
         blur
         dark={isDark}
         bottomGap={DRAWER_BAR_BOTTOM_GAP}
+        fadeAbove={DRAWER_BAR_FADE_ABOVE}
+        strong
         className="px-4">
         <GlassGroup spacing={8} style={BOTTOM_BAR_GROUP_STYLE}>
           <GlassButtons radius={BAR_RADIUS}>

@@ -123,6 +123,8 @@ const EMPTY_TITLE: Record<ReviewSegment, string> = {
   done: 'Nothing reviewed yet',
 };
 
+const SEGMENTS_LAYER = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 10, elevation: 10 } as const;
+
 const AnimatedReviewScrollView = (
   typeof createAnimatedComponent === 'function'
     ? createAnimatedComponent(ScrollView) ?? ScrollView
@@ -449,14 +451,17 @@ export function ReviewPage({
   const pinnedSegments = (
     /* Pinned bottom bar: the floating capsule, over a fade of
        the page — accessible in both list and card modes. */
-    <PinnedBar controlHeight={FLOATING_BAR_HEIGHT} background={pageBackground} className="justify-center px-4">
-      <FloatingTabCapsule
-        glass
-        items={SEGMENT_TABS}
-        activeIndex={REVIEW_SEGMENTS.findIndex(({ key }) => key === segment)}
-        onSelect={handleSelectSegment}
-      />
-    </PinnedBar>
+    // Its own layer above the deck: a card (shadow, tilt, its action row) never draws over the tabs.
+    <View pointerEvents="box-none" style={SEGMENTS_LAYER}>
+      <PinnedBar controlHeight={FLOATING_BAR_HEIGHT} background={pageBackground} className="justify-center px-4">
+        <FloatingTabCapsule
+          glass
+          items={SEGMENT_TABS}
+          activeIndex={REVIEW_SEGMENTS.findIndex(({ key }) => key === segment)}
+          onSelect={handleSelectSegment}
+        />
+      </PinnedBar>
+    </View>
   );
 
   return (

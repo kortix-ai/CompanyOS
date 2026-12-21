@@ -97,6 +97,13 @@ interface PinnedBarProps {
   dark?: boolean;
   /** Space between the controls and the safe-area edge. Default `PINNED_BAR_BOTTOM_GAP` (16). Pass the same value to `usePinnedBarInset`. */
   bottomGap?: number;
+  /** How far the fade (and blur) reaches above the controls. Default 36 (blur 64). */
+  fadeAbove?: number;
+  /**
+   * A denser fade: the rows are nearly hidden behind the controls, so busy
+   * content never competes with them (the project drawer's bottom bar).
+   */
+  strong?: boolean;
   children: React.ReactNode;
 }
 
@@ -118,7 +125,7 @@ function ShiftedRoot({ shift, style, children }: { shift: SharedValue<number>; s
   );
 }
 
-export function PinnedBar({ controlHeight, background, className, fade: fadeProp = true, blur = false, dark = false, bottomGap = PINNED_BAR_BOTTOM_GAP, children }: PinnedBarProps) {
+export function PinnedBar({ controlHeight, background, className, fade: fadeProp = true, blur = false, dark = false, bottomGap = PINNED_BAR_BOTTOM_GAP, fadeAbove, strong = false, children }: PinnedBarProps) {
   const insets = useSafeAreaInsets();
   const glassy = useGlass();
   // On the iOS 26 native sheet glass there is no colour to fade to: a fade in
@@ -133,7 +140,7 @@ export function PinnedBar({ controlHeight, background, className, fade: fadeProp
   const blurred = blur && fade && !glassy && BLUR != null;
   const glassFade = fade && glassy;
   // The blur starts higher than the fade: rows soften before they fade.
-  const rootStyle = { height: barBottom + controlHeight + (blurred ? PINNED_BAR_BLUR_ABOVE : PINNED_BAR_FADE_ABOVE) };
+  const rootStyle = { height: barBottom + controlHeight + (fadeAbove ?? (blurred ? PINNED_BAR_BLUR_ABOVE : PINNED_BAR_FADE_ABOVE)) };
 
   const content = (
     <>
@@ -156,13 +163,15 @@ export function PinnedBar({ controlHeight, background, className, fade: fadeProp
         <LinearGradient
           pointerEvents="none"
           colors={
-            glassFade
-              ? [withAlpha(background, 0), withAlpha(background, 0.35), withAlpha(background, 0.72)]
-              : blurred
-                ? [withAlpha(background, 0), withAlpha(background, 0.5), withAlpha(background, 0.92)]
-                : [withAlpha(background, 0), withAlpha(background, 0.85), withAlpha(background, 1)]
+            strong
+              ? [withAlpha(background, 0), withAlpha(background, glassFade ? 0.8 : 0.9), withAlpha(background, glassFade ? 0.94 : 1)]
+              : glassFade
+                ? [withAlpha(background, 0), withAlpha(background, 0.35), withAlpha(background, 0.72)]
+                : blurred
+                  ? [withAlpha(background, 0), withAlpha(background, 0.5), withAlpha(background, 0.92)]
+                  : [withAlpha(background, 0), withAlpha(background, 0.85), withAlpha(background, 1)]
           }
-          locations={[0, 0.45, 1]}
+          locations={strong ? [0, 0.4, 1] : [0, 0.45, 1]}
           style={StyleSheet.absoluteFill}
         />
       ) : null}

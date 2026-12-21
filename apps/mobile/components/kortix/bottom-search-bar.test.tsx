@@ -113,7 +113,7 @@ describe('BottomSearchBar', () => {
     expect(pill()).toHaveLength(0);
     const action = tree!.root.findAll((n: { type: unknown }) => n.type === 'button').find((b: any) => textOf(b) === 'New schedule');
     expect(action).toBeTruthy();
-    expect(action!.props.size).toBe('lg');
+    expect(action!.props.size).toBe('default');
     act(() => (action!.props.onPress as () => void)());
     expect(pressed).toBe(1);
     // The glass of the pill is tinted in the primary colour.

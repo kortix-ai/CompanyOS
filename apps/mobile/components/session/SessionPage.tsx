@@ -66,7 +66,7 @@ import { SessionParticipantStack } from '@/components/session/SessionParticipant
 import { SessionParticipantsSheet } from '@/components/session/SessionParticipantsSheet';
 import { SubAgentHeaderChip } from '@/components/session/SubAgentHeaderChip';
 import { useComposerModels, useProjectDetail, useSessionMessageAuthors, useSessionParticipants } from '@/lib/projects/hooks';
-import { messageAvatarPerson, participantStack, messageSessionAuthor, type AvatarPerson } from '@/lib/session/participants';
+import { hasMultipleMemberAuthors, messageAvatarPerson, participantStack, messageSessionAuthor, type AvatarPerson } from '@/lib/session/participants';
 import { stopRefusalMessage, stopSettlementFailed, turnStoppedBy, viewerMayStop } from '@/lib/session/turn-stop';
 import { latestAssistantAgent, threadAgents } from '@/lib/session/composer-config';
 import { agentRunsProgram, isModelUnavailable } from '@/lib/session/composer-model';
@@ -375,9 +375,10 @@ const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 1 } as const;
 /**
  * Clear space between the last line of the thread and the composer's top edge.
  * The composer is translucent (Liquid Glass on iOS): without it the last line
- * rests flush on the card and reads as text under the input.
+ * rests flush on the card and reads as text under the input. 32pt (Jay,
+ * 2026-12-21): the last turn's copy and ⋯ buttons sit clear of the input.
  */
-const LIST_END_GAP = 12;
+const LIST_END_GAP = 32;
 /**
  * iOS: the list draws past its bottom edge. The keyboard is Liquid Glass and
  * shows what lies under it; the list ends at the keyboard, so without this
@@ -1642,8 +1643,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // participants stay the same: the same object each render keeps the memoized
   // rows from rendering again.
   // A solo session draws no faces (Jay, 2026-12-21): an avatar above every
-  // prompt only tells people apart once two or more can open the session.
-  const sharedSession = participantStack(participants, 1) != null;
+  // prompt only tells people apart once the session is shared AND two or more
+  // different people have written in it. A private session never shows one.
+  const sharedSession = participantStack(participants, 1) != null && hasMultipleMemberAuthors(messageAuthors);
   const senderOf = useMemo(() => {
     const cache = new Map<string, AvatarPerson | null>();
     return (messageId: string) => {

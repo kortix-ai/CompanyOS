@@ -168,33 +168,19 @@ describe('sessionActionRows', () => {
     expect(sessionActionRows({ ...base, canOpenChangeRequest: false }).openChangeRequest.visible).toBe(false);
   });
 
-  test('no changes disables View changes with "No changes"', () => {
-    const rows = sessionActionRows({ ...base, changes: { pending: false, error: false, count: 0 } });
-    expect(rows.viewChanges).toEqual({ visible: true, enabled: false, value: 'No changes' });
+  test('View changes is hidden unless a read found changes', () => {
+    for (const changes of [
+      { pending: false, error: false, count: 0 },
+      { pending: true, error: false, count: 0 },
+      { pending: false, error: true, count: 0 },
+    ]) {
+      expect(sessionActionRows({ ...base, changes }).viewChanges.visible).toBe(false);
+    }
   });
 
-  test('a loading or failed read keeps View changes enabled, with no count', () => {
-    expect(sessionActionRows({ ...base, changes: { pending: true, error: false, count: 0 } }).viewChanges).toEqual({
-      visible: true,
-      enabled: true,
-    });
-    expect(sessionActionRows({ ...base, changes: { pending: false, error: true, count: 0 } }).viewChanges).toEqual({
-      visible: true,
-      enabled: true,
-    });
-  });
-
-  test('busy disables Compact; compacting wins over busy', () => {
-    expect(sessionActionRows({ ...base, busy: true }).compact).toEqual({
-      visible: true,
-      enabled: false,
-      value: 'Working',
-    });
-    expect(sessionActionRows({ ...base, busy: true, compacting: true }).compact).toEqual({
-      visible: true,
-      enabled: false,
-      value: 'Compacting…',
-    });
+  test('Compact is hidden while the agent works or a compaction runs', () => {
+    expect(sessionActionRows({ ...base, busy: true }).compact.visible).toBe(false);
+    expect(sessionActionRows({ ...base, compacting: true }).compact.visible).toBe(false);
   });
 
   test('another session (drawer long press): no work rows', () => {

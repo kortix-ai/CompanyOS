@@ -26,8 +26,8 @@
 import * as React from 'react';
 import {
   Keyboard,
-  LayoutAnimation,
   Platform,
+  Pressable,
   StyleSheet,
   TextInput,
   View,
@@ -99,7 +99,9 @@ const GLASS_CARD_CLASS = 'p-2';
 const CARD_RADIUS = 28;
 const CARD_CORNER_STYLE = { borderRadius: CARD_RADIUS, borderCurve: 'continuous' as const } as const;
 const CONTROL_ROW_HEIGHT = 40;
-const COMPACT_ROW_STYLE = { minHeight: CONTROL_ROW_HEIGHT } as const;
+/** The pill's field is clipped to nothing; it stays mounted so focus and the ref keep working. */
+const COLLAPSED_FIELD_STYLE = { height: 0, overflow: 'hidden' } as const;
+const PLACEHOLDER_IN = FadeIn.duration(160).easing(Easing.out(Easing.cubic));
 const INPUT_LINE_HEIGHT = 23;
 const INPUT_MAX_FONT_SCALE = 1.35;
 
@@ -160,9 +162,6 @@ const EXPANDED_HOME_INDICATOR = 34;
 const EXPANDED_MIN_HEIGHT = 160;
 /** Blur to collapse, in ms: a tap on a control in the card lands first. */
 const COLLAPSE_DELAY_MS = 140;
-/** The compact pill's field: one 40pt line beside the controls. */
-const COMPACT_INPUT_PADDING = (CONTROL_ROW_HEIGHT - INPUT_LINE_HEIGHT) / 2;
-const SIZE_ANIMATION = LayoutAnimation.create(200, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity);
 const INPUT_PADDING_TOP = 6;
 /** The hidden copy that measures the field: same box, never seen or touched. */
 const styles = StyleSheet.create({
@@ -340,11 +339,19 @@ export const Composer = React.memo(function Composer({
   }, [canExpand, expanded]);
   // The card's frame (and the glass around it) eases between pill, card and expanded.
   const shape = compact ? 'pill' : expanded ? 'expanded' : 'card';
-  const lastShape = React.useRef(shape);
-  if (lastShape.current !== shape) {
-    lastShape.current = shape;
-    if (Platform.OS === 'ios') LayoutAnimation.configureNext(SIZE_ANIMATION);
-  }
+  // No LayoutAnimation here: it is global, and it eased the keyboard's own
+  // layout too (the janky close). The pill and the card share one control
+  // row, so the switch is the field opening above it, in step with the keyboard.
+  void shape;
+  const fieldRef = React.useRef<TextInputInstance | null>(null);
+  const setFieldRef = React.useCallback(
+    (node: TextInputInstance | null) => {
+      fieldRef.current = node;
+      if (typeof inputRef === 'function') inputRef(node);
+      else if (inputRef) (inputRef as React.MutableRefObject<TextInputInstance | null>).current = node;
+    },
+    [inputRef],
+  );
   const expandedHeight = Math.max(
     EXPANDED_MIN_HEIGHT,
     windowHeight -
@@ -431,7 +438,7 @@ export const Composer = React.memo(function Composer({
     // tapping inside the text input to place the cursor does not bounce the
     // whole card. Elsewhere `LiquidGlass` is a no-op.
     <LiquidGlass radius={CARD_RADIUS} interactive={false}>
-      <View className={glass ? GLASS_CARD_CLASS : FROSTED_CARD_CLASS} style={CARD_CORNER_STYLE}>
+      <View className={cn(glass ? GLASS_CARD_CLASS : FROSTED_CARD_CLASS, compact && 'p-1')} style={CARD_CORNER_STYLE}>
         {Platform.OS === 'ios' && !glass && BLUR_AVAILABLE && BlurView ? (
           <BlurView
             intensity={FROSTED[isDark ? 'dark' : 'light'].intensity}
@@ -500,12 +507,9 @@ export const Composer = React.memo(function Composer({
           </View>
         ) : null}
 
-        <View
-          style={compact ? COMPACT_ROW_STYLE : undefined}
-          className={compact ? 'flex-row items-center gap-1' : undefined}>
-        {compact ? attachSlot : null}
+        <View style={compact ? COLLAPSED_FIELD_STYLE : undefined}>
         <TextInput
-          ref={inputRef}
+          ref={setFieldRef}
           nativeID={inputNativeID}
           value={value}
           onChangeText={onChangeText}
@@ -524,34 +528,20 @@ export const Composer = React.memo(function Composer({
           scrollEnabled={expanded || contentHeight > MAX_INPUT_HEIGHT}
           accessibilityLabel={placeholder}
           className="text-foreground"
-          style={
-            compact
-              ? {
-                  flex: 1,
-                  fontFamily: INPUT_FONT_FAMILY,
-                  fontSize: mobileType.conversation.fontSize,
-                  lineHeight: INPUT_LINE_HEIGHT,
-                  height: CONTROL_ROW_HEIGHT,
-                  paddingHorizontal: 6,
-                  paddingTop: COMPACT_INPUT_PADDING,
-                  paddingBottom: COMPACT_INPUT_PADDING,
-                  textAlignVertical: 'center',
-                }
-              : {
-                  fontFamily: INPUT_FONT_FAMILY,
-                  fontSize: mobileType.conversation.fontSize,
-                  lineHeight: INPUT_LINE_HEIGHT,
-                  // Measured by the hidden copy below; capped, then the field scrolls.
-                  height: fieldHeight,
-                  maxHeight: fieldMaxHeight,
-                  paddingLeft: 10,
-                  // Room for the expand control at the top right.
-                  paddingRight: canExpand ? 40 : 10,
-                  paddingTop: INPUT_PADDING_TOP,
-                  paddingBottom: INPUT_PADDING_BOTTOM,
-                  textAlignVertical: 'top',
-                }
-          }
+          style={{
+          fontFamily: INPUT_FONT_FAMILY,
+          fontSize: mobileType.conversation.fontSize,
+          lineHeight: INPUT_LINE_HEIGHT,
+          // Measured by the hidden copy below; capped, then the field scrolls.
+          height: fieldHeight,
+          maxHeight: fieldMaxHeight,
+          paddingLeft: 10,
+          // Room for the expand control at the top right.
+          paddingRight: canExpand ? 40 : 10,
+          paddingTop: INPUT_PADDING_TOP,
+          paddingBottom: INPUT_PADDING_BOTTOM,
+          textAlignVertical: 'top',
+          }}
         />
         {compact ? null : (
           <Text
@@ -577,13 +567,6 @@ export const Composer = React.memo(function Composer({
             {(value || placeholder || ' ') + '\u200b'}
           </Text>
         )}
-        {compact ? (
-          <View className="flex-row items-center gap-1">
-            {micButton}
-            {stopButton}
-            {sendButton}
-          </View>
-        ) : null}
         {canExpand ? (
           <Button
             variant="ghost"
@@ -598,7 +581,6 @@ export const Composer = React.memo(function Composer({
         </View>
 
         {/* skipEntering: the row fades only when it swaps, not when the composer mounts. */}
-        {compact ? null : (
         <LayoutAnimationConfig skipEntering>
           <View style={{ height: CONTROL_ROW_HEIGHT }}>
             {dictation.active ? (
@@ -640,7 +622,35 @@ export const Composer = React.memo(function Composer({
                 style={ROW_LAYER}
                 className="flex-row items-center gap-2">
                 {attachSlot}
-                {chip ? (
+                {compact ? (
+                  // The pill: the whole field is one target that opens the card.
+                  <Pressable
+                    className="h-full flex-1 justify-center"
+                    onPress={() => {
+                      // Open the card first: iOS will not focus a field with no height.
+                      handleFocus();
+                      requestAnimationFrame(() => fieldRef.current?.focus());
+                    }}
+                    disabled={disabled}
+                    accessibilityRole="button"
+                    accessibilityLabel={placeholder ?? 'Message'}>
+                    <Animated.View entering={PLACEHOLDER_IN}>
+                      <Text
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={INPUT_MAX_FONT_SCALE}
+                        style={{
+                          fontFamily: INPUT_FONT_FAMILY,
+                          fontSize: mobileType.conversation.fontSize,
+                          lineHeight: INPUT_LINE_HEIGHT,
+                          color: colors.mutedForeground,
+                          paddingHorizontal: 4,
+                        }}>
+                        {placeholder}
+                      </Text>
+                    </Animated.View>
+                  </Pressable>
+                ) : null}
+                {!compact && chip ? (
                   <Button
                     variant={glass && chip.variant === 'secondary' ? 'ghost' : chip.variant}
                     size="sm"
@@ -659,8 +669,8 @@ export const Composer = React.memo(function Composer({
                     <Icon as={CaretDown} size={15} className="text-muted-foreground" />
                   </Button>
                 ) : null}
-                {accessory}
-                <View className="flex-1" />
+                {compact ? null : accessory}
+                {compact ? null : <View className="flex-1" />}
                 {micButton}
                 {stopButton}
                 {sendButton}
@@ -668,7 +678,6 @@ export const Composer = React.memo(function Composer({
             )}
           </View>
         </LayoutAnimationConfig>
-        )}
         {discardDialog}
       </View>
     </LiquidGlass>

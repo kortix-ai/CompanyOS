@@ -66,12 +66,12 @@ const BLUR: { BlurView: typeof import('expo-blur').BlurView; MaskedView: MaskedV
 })();
 
 /**
- * How far the blur band reaches below the header buttons (Jay, 2026-12-21:
- * "move the grey blurry part a bit more downward"). The band is solid blur
- * to the buttons' bottom edge, then feathers out over this distance, so a
- * line sliding under the title is already soft before it reaches it.
+ * How far the blur band reaches below the header buttons. Jay, 2026-12-21:
+ * a shorter band, its edge close under the buttons. The band is solid blur to
+ * the buttons' middle, then feathers out to this distance below them, so the
+ * edge is a soft gradient rather than a line.
  */
-const BLUR_BELOW = 30;
+const BLUR_BELOW = 10;
 /** Blur strength under the header: enough to make scrolled text unreadable. */
 const BLUR_INTENSITY = 28;
 
@@ -178,7 +178,7 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
   // iOS: a real blur band behind the status bar and the header row, like the
   // system navigation bar. Scrolled text goes soft before it meets the title.
   const blurHeight = insets.top + BUTTON_TOP + BUTTON_SIZE + BLUR_BELOW;
-  const blurSolidStop = (insets.top + BUTTON_TOP + BUTTON_SIZE) / Math.max(blurHeight, 1);
+  const blurSolidStop = (insets.top + BUTTON_TOP + BUTTON_SIZE / 2) / Math.max(blurHeight, 1);
 
   return (
     <>
@@ -189,7 +189,7 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
             style={StyleSheet.absoluteFill}
             maskElement={
               <LinearGradient
-                // Only the mask's alpha counts: full blur to the buttons' bottom, then a feather.
+                // Only the mask's alpha counts: full blur to the buttons' middle, then a feather.
                 colors={[withAlpha(background, 1), withAlpha(background, 1), withAlpha(background, 0)]}
                 locations={[0, blurSolidStop, 1]}
                 style={StyleSheet.absoluteFill}

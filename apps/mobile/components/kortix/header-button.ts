@@ -18,3 +18,5 @@ export const HEADER_BUTTON_SIZE = IOS ? 'icon-lg' : 'icon';
 export const HEADER_BUTTON_PT = IOS ? 44 : 40;
 /** The glyph inside it. */
 export const HEADER_ICON_SIZE = IOS ? 22 : 20;
+/** The hamburger's three bars: a little larger than the other header glyphs, so the thin bars read clearly. */
+export const MENU_ICON_SIZE = HEADER_ICON_SIZE + 4;

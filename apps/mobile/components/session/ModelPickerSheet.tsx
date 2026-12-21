@@ -25,10 +25,13 @@ import * as React from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
+  Easing,
+  FadeInDown,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -39,6 +42,7 @@ import { PickerSheet, type PickerRowOption } from '@/components/session/PickerSh
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils/utils';
+import { useAccentTint } from '@/lib/ui/accent-tint';
 import { isSelectableAgent } from '@kortix/sdk';
 import { Text } from '@/components/ui/text';
 import { haptics } from '@/lib/haptics';
@@ -221,6 +225,14 @@ const TRACK_PAD = 4;
 const THUMB_SIZE = TRACK_HEIGHT - TRACK_PAD * 2;
 /** Release and tap: a spring keeps the drag's velocity. No bounce: this is chrome. */
 const SNAP_SPRING = { duration: 300, dampingRatio: 1 };
+/** The top level (max) wears the accent: thumb, fill and label ease into it. */
+const MAX_EASE = { duration: 200, easing: Easing.out(Easing.cubic) };
+/** The level name slides up into place as the thumb crosses a stop. */
+const LABEL_IN = FadeInDown.duration(200).easing(Easing.out(Easing.cubic)).withInitialValues({ transform: [{ translateY: 6 }] });
+/** The top stop of three or more: the deepest thinking the model offers. */
+function isMaxStop(index: number, count: number): boolean {
+  return count > 2 && index === count - 1;
+}
 
 /**
  * A stepped slider: Default, then each level, left to right. The thumb follows
@@ -245,11 +257,26 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
   const hoverIndex = useSharedValue(selectedIndex);
 
   // Follow the applied level: first layout, a new model, a pick made elsewhere.
+  // A change with the track already laid out eases there; the first layout snaps.
+  const laidOutTravel = React.useRef(0);
   React.useEffect(() => {
     setLiveIndex(selectedIndex);
     hoverIndex.value = selectedIndex;
-    offset.value = stopOffset(selectedIndex, travel, count);
-  }, [selectedIndex, travel, count, offset, hoverIndex]);
+    const target = stopOffset(selectedIndex, travel, count);
+    const animate = !reducedMotion && laidOutTravel.current === travel && travel > 0;
+    offset.value = animate ? withTiming(target, MAX_EASE) : target;
+    laidOutTravel.current = travel;
+  }, [selectedIndex, travel, count, offset, hoverIndex, reducedMotion]);
+
+  // 0 → 1 while the thumb rests on (or is dragged over) the max stop.
+  const accent = useAccentTint();
+  const liveIsMax = isMaxStop(liveIndex, count);
+  const maxness = useSharedValue(liveIsMax ? 1 : 0);
+  React.useEffect(() => {
+    maxness.value = reducedMotion ? (liveIsMax ? 1 : 0) : withTiming(liveIsMax ? 1 : 0, MAX_EASE);
+  }, [liveIsMax, reducedMotion, maxness]);
+  const accentLayerStyle = useAnimatedStyle(() => ({ opacity: maxness.value }));
+  const accentWashStyle = useAnimatedStyle(() => ({ opacity: maxness.value * 0.28 }));
 
   const hover = React.useCallback((index: number) => {
     haptics.selection();
@@ -314,7 +341,11 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
     <View>
       <View className="mb-2 flex-row items-baseline justify-between px-2">
         <Text variant="muted">Thinking</Text>
-        <Text variant="small">{variantDisplayName(stops[liveIndex] ?? null)}</Text>
+        <Reanimated.View key={stops[liveIndex] ?? DEFAULT_LEVEL} entering={reducedMotion ? undefined : LABEL_IN}>
+          <Text variant="small" style={liveIsMax ? { color: accent.ctaFill } : undefined}>
+            {variantDisplayName(stops[liveIndex] ?? null)}
+          </Text>
+        </Reanimated.View>
       </View>
       <GestureDetector gesture={gesture}>
         <View
@@ -329,9 +360,13 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
           onAccessibilityAction={(e) => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}>
           <Reanimated.View
             pointerEvents="none"
-            className="absolute inset-y-0 left-0 rounded-full bg-foreground/10"
-            style={[{ width: trackWidth }, fillStyle]}
-          />
+            className="absolute inset-y-0 left-0 overflow-hidden rounded-full bg-foreground/10"
+            style={[{ width: trackWidth }, fillStyle]}>
+            <Reanimated.View
+              className="absolute inset-0"
+              style={[{ backgroundColor: accent.ctaFill }, accentWashStyle]}
+            />
+          </Reanimated.View>
           {stops.map((level, index) => (
             <View
               key={level ?? DEFAULT_LEVEL}
@@ -342,9 +377,10 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
           ))}
           <Reanimated.View
             pointerEvents="none"
-            className="absolute rounded-full bg-primary"
-            style={[{ left: TRACK_PAD, width: THUMB_SIZE, height: THUMB_SIZE }, thumbStyle]}
-          />
+            className="absolute overflow-hidden rounded-full bg-primary"
+            style={[{ left: TRACK_PAD, width: THUMB_SIZE, height: THUMB_SIZE }, thumbStyle]}>
+            <Reanimated.View className="absolute inset-0" style={[{ backgroundColor: accent.ctaFill }, accentLayerStyle]} />
+          </Reanimated.View>
         </View>
       </GestureDetector>
     </View>

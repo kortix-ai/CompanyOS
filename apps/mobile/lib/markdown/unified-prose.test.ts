@@ -17,30 +17,23 @@ beforeAll(() => {
 });
 
 describe('unified-prose compiler', () => {
-  test('merges paragraphs, headings, and bullet/ordered lists into one flat selectable run sequence', () => {
+  test('merges paragraphs and headings into one flat selectable run sequence', () => {
     const b1 = compileProseBlock('Intro paragraph with **bold** and *italic*.', md, {
       allowInteractiveSpans: true,
     });
     const b2 = compileProseBlock('## Section Heading', md, {
       allowInteractiveSpans: true,
     });
-    const b3 = compileProseBlock('- **First:** alpha\n- **Second:** beta', md, {
-      allowInteractiveSpans: true,
-    });
     expect(b1).not.toBeNull();
     expect(b2).not.toBeNull();
-    expect(b3).not.toBeNull();
 
-    const merged = mergeCompiledProseBlocks([b1!, b2!, b3!]);
+    const merged = mergeCompiledProseBlocks([b1!, b2!]);
     const plain = merged.map((r) => r.text).join('');
     expect(plain).toContain('Intro paragraph with bold and italic.');
-    expect(plain).toContain('\n\nSection Heading\n\n');
-    expect(plain).toContain('•  First: alpha\n');
-    expect(plain).toContain('•  Second: beta');
+    expect(plain).toContain('\n\nSection Heading');
     expect(merged.some((r) => r.heading === 2 && r.text === 'Section Heading')).toBe(true);
     expect(merged.some((r) => r.bold && r.text === 'bold')).toBe(true);
     expect(merged.some((r) => r.italic && r.text === 'italic')).toBe(true);
-    expect(merged.filter((r) => r.marker === 'bullet')).toHaveLength(2);
   });
 
   test('preserves links when interactive spans are allowed and defers them on Expo Go fallback', () => {
@@ -62,23 +55,9 @@ describe('unified-prose compiler', () => {
     expect(compileProseBlock('Accent `#0ea5e9` swatch.', md, { allowInteractiveSpans: true })).toBeNull();
   });
 
-  test('supports default 1-indexed and custom-start nested ordered and unordered lists', () => {
-    const defaultList = compileProseBlock('1. First step\n2. Second step', md, {
-      allowInteractiveSpans: true,
-    });
-    expect(defaultList).not.toBeNull();
-    const defaultText = defaultList!.runs.map((r) => r.text).join('');
-    expect(defaultText).toContain('1.  First step');
-    expect(defaultText).toContain('2.  Second step');
-    expect(defaultText).not.toContain('0.');
-
-    const list = compileProseBlock('2. Outer item\n   - Nested bullet\n3. Next outer', md, {
-      allowInteractiveSpans: true,
-    });
-    expect(list).not.toBeNull();
-    const text = list!.runs.map((r) => r.text).join('');
-    expect(text).toContain('2.  Outer item');
-    expect(text).toContain('◦  Nested bullet');
-    expect(text).toContain('3.  Next outer');
+  test('leaves bullet and ordered lists to the row renderer, so wrapped lines hang under the text', () => {
+    for (const src of ['- **First:** alpha\n- **Second:** beta', '1. First step\n2. Second step', '- [Docs](https://kortix.ai)\n- plain']) {
+      expect(compileProseBlock(src, md, { allowInteractiveSpans: true })).toBeNull();
+    }
   });
 });

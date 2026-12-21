@@ -25,7 +25,7 @@
 
 import { MenuIcon } from '@/components/icons/menu-icon';
 
-import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
+import { HEADER_BUTTON_SIZE, MENU_ICON_SIZE } from '@/components/kortix/header-button';
 import * as liquidGlass from '@/components/kortix/liquid-glass';
 
 const useGlass = () =>
@@ -47,7 +47,7 @@ export function MenuButton({ onPress }: { onPress?: () => void }) {
         onPress={onPress}
         accessibilityLabel="Open menu"
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-        <Icon as={MenuIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
+        <Icon as={MenuIcon} size={MENU_ICON_SIZE} className="text-foreground" />
       </Button>
     </GlassButtons>
   );

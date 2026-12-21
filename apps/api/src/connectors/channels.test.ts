@@ -173,12 +173,22 @@ describe('Slack send_message reply_broadcast ("Also send to channel")', () => {
     }
   });
 
-  test('a reply_broadcast that is not a boolean, null included, is refused before any post', async () => {
-    for (const [value, type] of [['yes', 'string'], [null, 'null']] as const) {
-      const { result, body } = await post({ channel: 'C0PUBLIC', thread_ts: '1.000100', text: 'hi', reply_broadcast: value });
-      expect(result).toMatchObject({ status: 'denied', reason: 'invalid_args' });
-      expect(result).toHaveProperty('message', expect.stringContaining(`reply_broadcast must be boolean, not ${type}`));
-      expect(body).toBeNull();
+  test('a reply_broadcast that is not a boolean is refused before any post', async () => {
+    const { result, body } = await post({ channel: 'C0PUBLIC', thread_ts: '1.000100', text: 'hi', reply_broadcast: 'yes' });
+    expect(result).toMatchObject({ status: 'denied', reason: 'invalid_args' });
+    expect(result).toHaveProperty('message', expect.stringContaining('reply_broadcast must be boolean, not string'));
+    expect(body).toBeNull();
+  });
+
+  test('reply_broadcast: null means not set: accepted, and Slack receives no reply_broadcast', async () => {
+    for (const args of [
+      { channel: 'C0PUBLIC', thread_ts: '1.000100', text: 'hi', reply_broadcast: null },
+      { channel: 'C0PUBLIC', text: 'hi', reply_broadcast: null },
+    ]) {
+      const { result, body } = await post(args);
+      expect(result.status).toBe('ok');
+      expect(body).not.toBeNull();
+      expect(body).not.toHaveProperty('reply_broadcast');
     }
   });
 

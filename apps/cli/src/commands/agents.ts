@@ -9,6 +9,7 @@ import {
   type ProjectConfigSummary,
   type ProjectDetail,
 } from '@kortix/sdk';
+import { ApiError } from '../api/client.ts';
 import { splitHelp } from '../command-argv.ts';
 
 import {
@@ -22,6 +23,7 @@ import {
   takeFlagValues,
 } from '../command-helpers.ts';
 import { surfacePolicySetError } from '../policy-set-errors.ts';
+import { terminalSafe } from '../token-denial.ts';
 import { C, help, pad, status } from '../style.ts';
 
 /** PUT /projects/:id/agents/:name/scope response (agent-scope.ts:166). */
@@ -250,6 +252,12 @@ async function noPinsHint(ctx: ProjectCtx): Promise<string> {
   return `  ${C.dim}No per-agent model pins — every agent follows the default.${C.reset}\n${next}`;
 }
 
+/** Why `kortix agents ls` shows no agent list: the refused or failed /detail read, terminal-safe. */
+export function agentListUnread(error: unknown): string {
+  const reason = error instanceof ApiError ? `${error.status} ${error.message}` : error instanceof Error ? error.message : String(error);
+  return terminalSafe(`The workspace's agents could not be read (${reason}): the list below shows only the model defaults and the per-agent pins.`);
+}
+
 async function agentsLs(ctx: ProjectCtx, json: boolean): Promise<number> {
   const d = await ctx.client.get<ModelDefaultsResponse>(
     `/workspaces/${ctx.projectId}/model-defaults`,
@@ -257,15 +265,16 @@ async function agentsLs(ctx: ProjectCtx, json: boolean): Promise<number> {
   // The agents live on the same /detail the web Agents page reads, so the two
   // cannot disagree about what a project declares. When /detail is unavailable
   // the command fails open to its pre-detail output: the model-defaults chain
-  // and the pins, with no claim about which agents exist.
+  // and the pins, with no claim about which agents exist. It says so on stderr
+  // (a 404 is an older API with no /detail): an empty list is never a silent answer.
   let agents: DetailAgent[] | null = null;
   let defaultAgent: string | null = null;
   try {
     const detail = await ctx.client.get<ProjectDetail>(`/workspaces/${ctx.projectId}/detail`);
     agents = detail.config?.agents ?? [];
     defaultAgent = detail.config?.default_agent ?? null;
-  } catch {
-    // fail open
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 404)) process.stderr.write(`${status.warn(agentListUnread(error))}\n`);
   }
   const pins = d.agentDefaults ?? {};
 

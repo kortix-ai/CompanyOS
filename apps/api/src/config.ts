@@ -574,6 +574,12 @@ const envSchema = z.object({
   // behavior (absence of `[[agents]]` → unrestricted) untouched.
   KORTIX_REQUIRE_DECLARED_AGENTS: optBoolFalse,
 
+  // ── Google AI Ultra plan sign-in (optional) ──────────────────────────────
+  // This deployment's Google OAuth client for the Gemini per-user-quota scope.
+  // Unset: the `google_ai_ultra` flag is unavailable and the sign-in is off.
+  GOOGLE_AI_ULTRA_CLIENT_ID: optStr,
+  GOOGLE_AI_ULTRA_CLIENT_SECRET: optStr,
+
   // ── Channels — Slack adapter (optional) ──────────────────────────────────
   SLACK_SIGNING_SECRET: optStr,
   SLACK_CLIENT_ID: optStr,
@@ -1833,6 +1839,10 @@ export const config = {
   CODE_STORAGE_API_BASE: env.CODE_STORAGE_API_BASE,
   CODE_STORAGE_GIT_HOST: env.CODE_STORAGE_GIT_HOST,
   KORTIX_REQUIRE_DECLARED_AGENTS: env.KORTIX_REQUIRE_DECLARED_AGENTS,
+
+  // ─── Google AI Ultra plan sign-in ─────────────────────────────────────────
+  GOOGLE_AI_ULTRA_CLIENT_ID: env.GOOGLE_AI_ULTRA_CLIENT_ID,
+  GOOGLE_AI_ULTRA_CLIENT_SECRET: env.GOOGLE_AI_ULTRA_CLIENT_SECRET,
 
   // ─── Channels (Slack) ─────────────────────────────────────────────────────
   SLACK_SIGNING_SECRET: env.SLACK_SIGNING_SECRET,

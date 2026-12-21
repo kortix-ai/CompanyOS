@@ -4693,7 +4693,7 @@
             "default": "none"
           },
           "kortix_permissions": {
-            "description": "Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions. The older form: a workspace with Drive-style access writes the agent's Kortix permissions as rules in `policy_sets.kortix` (the switch converts this key), and every reader takes either form.",
+            "description": "Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. Under `\"*\"` an administrative change (members, roles, workspace settings) asks a person first; a list runs what it names without asking, so an agent on `\"*\"` cannot move its own entry to a list: a person does. `kortix validate --scopes` prints individual permissions. The older form: a workspace with Drive-style access writes the agent's Kortix permissions as rules in `policy_sets.kortix` (the switch converts this key), and every reader takes either form.",
             "oneOf": [
               {
                 "type": "array",

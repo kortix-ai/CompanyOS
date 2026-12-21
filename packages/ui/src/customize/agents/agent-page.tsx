@@ -58,6 +58,7 @@ import {
   readProjectFile,
 } from '@kortix/sdk';
 import { contract, qk, useBot, useFeatureFlag, useProjectAccountId } from '@kortix/sdk/react';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { DotsThreeIcon, LockSimpleIcon, PlayIcon, StarIcon, TrashIcon } from '@phosphor-icons/react';
 import { Badge } from '../../primitives/badge';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -200,9 +201,14 @@ export function AgentPage({
     queryFn: () => getProjectDetail(projectId),
     ...contract('config'),
   });
+  // Agents = Bots (`kortix_v2_ux`): the one agent editor. Off: this page, unchanged.
+  const oneEditor = useFeatureFlag(projectId, 'kortix_v2_ux');
   const config = detailQuery.data?.config ?? null;
-  // A platform agent (My Kortix) has nothing to edit here: not found.
-  const agent = toArray(config?.agents).find((a) => a.name === agentName && !a.platform) ?? null;
+  // With `kortix_v2_ux` off, My Kortix has no page here. With it on, its page shows the General info & live reach section.
+  const isMyKortix = isMyKortixAgentName(agentName);
+  const agent =
+    toArray(config?.agents).find((a) => a.name === agentName && (!a.platform || (oneEditor.enabled && isMyKortix))) ??
+    null;
 
   // Every read starts on the first render, in parallel: the skeleton lasts as
   // long as the slowest single read, not three in a row.
@@ -220,10 +226,7 @@ export function AgentPage({
     ),
   });
 
-  // Agents = Bots (`kortix_v2_ux`): the one agent editor. Off: this page, unchanged.
-  const oneEditor = useFeatureFlag(projectId, 'kortix_v2_ux');
-
-  if (detailQuery.isLoading || (agent && configQuery.isLoading) || oneEditor.isLoading) {
+  if (detailQuery.isLoading || (agent && !isMyKortix && configQuery.isLoading) || oneEditor.isLoading) {
     return <AgentPageSkeleton />;
   }
 
@@ -310,7 +313,7 @@ export function AgentPage({
 
   // A writer whose agent-config read failed would otherwise land on the
   // read-only page with no word on why: say what failed, offer the retry.
-  if (canWrite && configQuery.isError) {
+  if (canWrite && !isMyKortix && configQuery.isError) {
     return (
       <AgentStatePage title={agentDisplayName(agent.name, agent.title)}>
         <ErrorState
@@ -327,7 +330,7 @@ export function AgentPage({
     );
   }
 
-  const editable = canWrite && configQuery.data?.editable === true;
+  const editable = !isMyKortix && canWrite && configQuery.data?.editable === true;
   if (oneEditor.enabled) {
     return (
       <AgentEditorPage
@@ -337,7 +340,7 @@ export function AgentPage({
         block={configQuery.data?.block ?? (editable ? {} : agentBlockFromScope(agent))}
         editable={editable}
         canWrite={canWrite}
-        configError={configQuery.isError ? { retry: () => void configQuery.refetch() } : null}
+        configError={!isMyKortix && configQuery.isError ? { retry: () => void configQuery.refetch() } : null}
         renderApps={renderApps}
       />
     );
@@ -393,7 +396,7 @@ function AgentEditorPage({
   configError: AgentConfigError | null;
   renderApps?: RenderAgentApps;
 }) {
-  const primary = isPrimaryAgent(agent);
+  const primary = isPrimaryAgent(agent) || isMyKortixAgentName(agent.name);
   const botQuery = useBot(projectId, agent.name, { enabled: primary });
   const share = useShareDialog(false);
   const agentRailOn = useFeatureFlag(projectId, 'agent_rail').enabled;

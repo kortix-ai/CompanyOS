@@ -169,13 +169,14 @@ describe('useWorkspaceEvents (a page of the log, newest first, older pages by cu
   });
 
   test('`live` tails from the first page head_cursor and puts each new event on top of the cached list', async () => {
-    let calls = 0;
-    const sent = mockFetch((url) => {
-      calls += 1;
-      return url.includes('after=h1') && calls === 1
-        ? { events: [event('new', 'c9')], head_cursor: 'c9' }
-        : { events: [], head_cursor: 'c9' };
-    });
+    const sent: string[] = [];
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', fetch: async (input, init) => {
+      const request = new Request(input, init);
+      sent.push(request.url);
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) { controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event('new', 'c9'))}\n\n`)); },
+      }), { headers: { 'content-type': 'text/event-stream' } });
+    } });
     infiniteData = { pages: [{ events: [event('old')], head_cursor: 'h1' }], pageParams: [undefined] };
     cached = infiniteData;
     useWorkspaceEvents('ws-1', { types: ['lead.*'] }, { live: true, intervalMs: 5 });
@@ -184,7 +185,8 @@ describe('useWorkspaceEvents (a page of the log, newest first, older pages by cu
     while (written.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
     for (const cleanup of cleanups) if (typeof cleanup === 'function') cleanup();
 
-    expect(sent[0]!.url).toBe('http://test.local/workspaces/ws-1/events?after=h1&limit=200&type=lead.*');
+    expect(sent[0]).toBe('http://test.local/workspaces/ws-1/events/stream?after=h1&type=lead.*');
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
     expect(written[0]!.key).toEqual(workspaceEventListKey('ws-1', { types: ['lead.*'] }));
     const next = written[0]!.next as { pages: { events: { id: string }[] }[] };
     expect(next.pages[0]!.events.map((e) => e.id)).toEqual(['new', 'old']);

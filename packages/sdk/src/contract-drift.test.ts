@@ -41,6 +41,7 @@ import type { AccountInviteDescribeRedacted, KortixAccount } from './core/rest/p
 import type { RoleAssignment } from './core/rest/projects-client/assignments';
 import type { ChangeRequest } from './core/rest/projects-client/change-requests';
 import type { ConfigExportRunResult, ConfigExportState } from './core/rest/projects-client/config-export';
+import type { GitSyncRunResult, GitSyncState } from './core/rest/projects-client/git-sync';
 import type {
   ConfigChangeInput,
   ConfigChangeApplied,
@@ -473,6 +474,10 @@ export function contractDrift(): void {
   noPhantom<NoPhantom<ConfigExportState, C.ConfigExportState>>();
   fits<ConfigExportRunResult>(wire<C.ConfigExportRunResult>());
   noPhantom<NoPhantom<ConfigExportRunResult, C.ConfigExportRunResult>>();
+  fits<GitSyncState>(wire<C.GitSyncState>());
+  noPhantom<NoPhantom<GitSyncState, C.GitSyncState>>();
+  fits<GitSyncRunResult>(wire<C.GitSyncRunResult>());
+  noPhantom<NoPhantom<GitSyncRunResult, C.GitSyncRunResult>>();
 
   fits<KortixAccount>(wire<C.AccountSummary>());
   noPhantom<NoPhantom<KortixAccount, C.AccountSummary>>();

@@ -10,6 +10,7 @@ import {
   sessionStreamEventClient,
   subscribeSessionStreamConnections,
 } from './control-stream';
+import { notifyHostSignal } from './host-signals';
 
 /** One connection the fake transport holds open until the test ends it. */
 interface FakeConnection {
@@ -701,4 +702,70 @@ test('liveness watchdog clamps remaining delay when Date.now() jumps backwards',
   } finally {
     Date.now = realNow;
   }
+});
+
+/** The n-th connection the fake transport opened, failing the test when it never did. */
+function connection(n: number): FakeConnection {
+  const opened = connections[n];
+  if (!opened) throw new Error(`expected connection #${n}`);
+  return opened;
+}
+
+test('a host retry reconnects at once, past the backoff and over a connection that may be dead; online skips the backoff', async () => {
+  const states: boolean[] = [];
+  const stream = openSessionStream({
+    projectId: 'p1',
+    sessionId: 'retry',
+    runtime: true,
+    onConnectionChange: (connected) => states.push(connected),
+    timing: { backoffMs: [60_000], livenessMs: 60_000 },
+  });
+  await tick();
+  connection(0).push(hello);
+  connection(0).push({ channel: 'runtime', epoch: 'e1', seq: 7, type: 'message.updated', payload: {} });
+  await tick();
+  expect(states).toEqual([true]);
+
+  // The app comes back from the background: the socket may be dead with no
+  // error yet. A retry replaces it at the same cursors, and the view does not
+  // read a loss for it.
+  notifyHostSignal('retry');
+  await tick();
+  expect(connection(0).signal.aborted).toBe(true);
+  expect(connections).toHaveLength(2);
+  expect(connection(1).url).toContain('since=7&epoch=e1');
+  connection(1).push(heartbeat);
+  await tick();
+  expect(states).toEqual([true]);
+
+  // A real drop waits out the backoff (60 s here); Reconnect does not wait.
+  connection(1).end();
+  await tick();
+  expect(states).toEqual([true, false]);
+  expect(connections).toHaveLength(2);
+  notifyHostSignal('retry');
+  await tick();
+  expect(connections).toHaveLength(3);
+  connection(2).push(heartbeat);
+  await tick();
+  expect(states).toEqual([true, false, true]);
+
+  // A live connection is not replaced for a foreground or a network signal.
+  notifyHostSignal('visible');
+  notifyHostSignal('online');
+  await tick();
+  expect(connections).toHaveLength(3);
+
+  // The network is back: a stream that waits out a backoff connects now.
+  connection(2).end();
+  await tick();
+  expect(connections).toHaveLength(3);
+  notifyHostSignal('online');
+  await tick();
+  expect(connections).toHaveLength(4);
+  stream.close();
+  // A closed stream no longer listens.
+  notifyHostSignal('retry');
+  await tick();
+  expect(connections).toHaveLength(4);
 });

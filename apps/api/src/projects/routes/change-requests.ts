@@ -1031,7 +1031,8 @@ export function registerChangeRequestsRoutes(): void {
       const crId = c.req.param('crId');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      const cr = await readableCr(c, loaded, crId);
+      // In view mode an agent session previews its own held config change (A4.6, `ownHeldChangeRequest`).
+      const cr = await readableCr(c, loaded, crId, ownHeldChangeRequest(c, loaded, crId));
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
       // A held config change: read from Postgres only (held-changes.ts). It names no conflicting file.
       if (isHeldChangeRequest(cr)) return c.json(await heldMergePreview(loaded.row, cr));

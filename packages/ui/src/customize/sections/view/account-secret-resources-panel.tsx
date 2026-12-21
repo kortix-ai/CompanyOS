@@ -214,7 +214,7 @@ export function useCanShareProviderAccounts(projectId: string): boolean {
  * project member can connect their own subscription ("Only you"); sharing one
  * with others needs `project.secret.write`, the same rule the API enforces.
  */
-export function AccountSecretResourcesPanel({ accountId, projectId, providerId, providerName, envVar, canWrite, oauth }: {
+export function AccountSecretResourcesPanel({ accountId, projectId, providerId, providerName, envVar, canWrite, oauth, reconnectLogin }: {
   accountId: string;
   projectId: string;
   providerId: string;
@@ -223,6 +223,8 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
   canWrite: boolean;
   /** A sign-in account list: ChatGPT (device code, the default) or Claude (`kind: 'claude'`, a pasted code). */
   oauth?: { projectId: string; onConnected: (providerId: string) => void; kind?: 'chatgpt' | 'claude' };
+  /** A key list that also holds sign-in logins (Google AI Ultra): signs one the provider revoked in again, in place. */
+  reconnectLogin?: (secret: AccountSecretResource) => void;
 }) {
   const t = useTranslations('pooledSecrets');
   const tUndecryptable = useTranslations('secrets.undecryptable');
@@ -367,6 +369,10 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
     if (claude && verification?.status === 'invalid') {
       return <span className="text-kortix-orange block text-xs font-normal break-words">{t('loginForbidden', { message: verification.message })}</span>;
     }
+    // A ChatGPT login OpenAI refused a model on (its plan ended): the gateway uses the others first.
+    if (oauth && verification?.status === 'invalid') {
+      return <span className="text-kortix-orange block text-xs font-normal break-words">{t('loginModelRefused', { message: verification.message })}</span>;
+    }
     if (oauth || !verification) return null;
     if (verification.status === 'verified') return <span className="text-muted-foreground block text-xs font-normal">{t('keyVerified', { provider: providerName })}</span>;
     if (verification.status === 'invalid') return <span className="text-destructive block text-xs font-normal break-words">{t('keyInvalid', { provider: providerName, message: verification.message })}</span>;
@@ -430,7 +436,9 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
           const canManage = canWrite && manageable(secret);
           const canReconnect = Boolean(oauth) && canWrite && secret.created_by === user?.id;
           const canChangeAccess = canManage && canShare;
-          const stale = Boolean(oauth) && needsReconnection(secret);
+          // A login in a key list is marked only by its refresh failing (`needs_reauth_at`).
+          const loginStale = Boolean(reconnectLogin) && Boolean(secret.needs_reauth_at);
+          const stale = (Boolean(oauth) && needsReconnection(secret)) || loginStale;
           // A value Kortix cannot decrypt is lost (KRTX-1719): the gateway skips
           // it. A login is reconnected; a key is entered again.
           const undecryptable = secret.status === 'undecryptable';
@@ -438,7 +446,7 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
           // window under it; the sheet's summary sits above this list.
           const usageShown = Boolean(oauth) && isSubscriptionLogin(secret) && !undecryptable;
           // A login the provider forbids shows the reason, not its last usage: that usage is stale.
-          const forbidden = claude && secret.verification?.status === 'invalid';
+          const forbidden = Boolean(oauth) && secret.verification?.status === 'invalid';
           return (
             <li key={secret.secret_id} className={usageShown ? 'border-border flex min-w-0 items-start gap-3 rounded-lg border px-3 py-2' : 'border-border flex min-w-0 items-center gap-3 rounded-lg border px-3 py-1.5'}>
               <span className="text-foreground min-w-0 flex-1 text-sm font-medium">
@@ -460,6 +468,11 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
                 {usageShown && !forbidden && oauth && <SubscriptionAccountUsage accountId={accountId} projectId={oauth.projectId} secret={secret} />}
               </span>
               {undecryptable && <UndecryptableValue hint={tUndecryptable(oauth ? 'loginHint' : 'keyHint')} />}
+              {loginStale && canWrite && secret.created_by === user?.id && (
+                <Button variant="secondary" aria-label={t('reconnectTitle', { label: secret.label })} onClick={() => reconnectLogin?.(secret)}>
+                  {t('reconnectAccount')}
+                </Button>
+              )}
               {(stale || undecryptable) && canReconnect && (
                 <Button variant="secondary" aria-label={t('reconnectTitle', { label: secret.label })} onClick={() => openReconnect(secret)}>
                   {t('reconnectAccount')}

@@ -189,6 +189,8 @@ export interface GitConfigImportOptions {
   resolveAuth?: AuthResolver;
   /** The tree cap in bytes; default {@link CONFIG_IMPORT_TREE_MAX_BYTES}. Tests lower it. */
   treeMaxBytes?: number;
+  /** The commit `tip()` reads, which the caller fetched (GitHub sync pins one commit for a pass); absent: the default-branch tip. */
+  at?: string;
 }
 
 /** One blob entry of a tree: its git mode (`100644`, `100755`, `120000`) and id. */
@@ -517,7 +519,7 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
     async tip() {
       const authed = await git();
       // A forced refresh: the import copies the remote's tip, not this replica's last fetch.
-      const sha = await resolveCommitSha(authed, undefined, true);
+      const sha = opts.at ?? (await resolveCommitSha(authed, undefined, true));
       const repoPath = await refreshMirror(authed, false, { freshRef: sha });
       const entries = await treeEntries(repoPath, sha);
       // Before the manifest read: a manifest under a symlinked folder reads as "no manifest" in git.

@@ -2,7 +2,7 @@
 
 import { ApiError, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
 import { qk, useBot, useBotChat, useBotRuns, useFeatureFlag, useSession } from '@kortix/sdk/react';
-import { CaretLeftIcon, CaretRightIcon, GearSixIcon, ListChecksIcon } from '@phosphor-icons/react';
+import { CaretLeftIcon, CaretRightIcon, GearSixIcon, InfoIcon, ListChecksIcon } from '@phosphor-icons/react';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
@@ -34,7 +34,9 @@ import type { BotPanelTab } from './bot-panel';
 import type { AgentEditorRow } from '../../customize/agents/agent-editor-dialog';
 import type { AgentEditorFocus } from '../../customize/agents/agent-tabs';
 import { BotMarkTile } from '../../internal/components/bot-mark';
+import { isMyKortixBot } from '../../lib/bot-identity';
 import { BotStatusDot } from './bot-status';
+import { MyKortixHoverCard } from './my-kortix-hover-card';
 import { useChatSidePanel, usePanelFullScreen } from './use-chat-side-panel';
 import { MOD_KEY } from './tasks/task-model';
 
@@ -423,10 +425,13 @@ function BotLayout({
     closeTerminal?.();
   }, [closeDetail, closeTerminal]);
   const { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane, settingsFocus, setSettingsPane } = layout;
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
   // Matches `canOpenAgentEditorDialog(bot)` without eagerly pulling the editor module graph.
+  // With `kortix_v2_ux` on, every viewer can also open My Kortix's read-only General info modal.
   const canConfigure = bot.access.configure;
-  // The gear opens the agent editor on General; a viewer who may not configure the agent has no gear.
-  const openSettings = useMemo(() => (canConfigure ? () => setSettingsPane('general') : undefined), [canConfigure, setSettingsPane]);
+  const canOpenSettings = canConfigure || (v2 && isMyKortixBot(bot));
+  // The gear opens the agent editor on General; a viewer who may not configure the agent has no gear (except My Kortix info).
+  const openSettings = useMemo(() => (canOpenSettings ? () => setSettingsPane('general') : undefined), [canOpenSettings, setSettingsPane]);
   const connectApps = useMemo(() => (canConfigure ? () => setSettingsPane('connections') : undefined), [canConfigure, setSettingsPane]);
   const setTab = useCallback(
     (next: BotPanelTab) => {
@@ -606,7 +611,7 @@ function BotLayout({
           </ResizablePanel>
         </>
       ) : null}
-      {canConfigure && settingsPane !== null ? (
+      {canOpenSettings && settingsPane !== null ? (
         <Suspense fallback={null}>
           <AgentEditorDialog
             projectId={projectId}
@@ -697,16 +702,35 @@ function BotHeader({
             <SidebarToggle />
             {/* Who the chat is with, at the bar's leading edge: the mark and the name. The name opens the
                 Agent's settings; a person who cannot change them gets the details panel. */}
-            <button
-              type="button"
-              onClick={onOpenSettings ?? onToggleDetails}
-              aria-label={onOpenSettings ? t('header.settings') : t('chatHeader.details')}
-              aria-haspopup={onOpenSettings ? 'dialog' : undefined}
-              className="text-foreground hover:bg-hover focus-visible:ring-ring duration-fast flex h-[29px] min-w-0 items-center gap-2 rounded-lg pr-2 pl-1 text-sm font-medium transition-colors outline-none select-none focus-visible:ring-2"
-            >
-              <BotMarkTile bot={bot} size={14} tile={20} />
-              <h1 className="min-w-0 truncate">{bot.name}</h1>
-            </button>
+            {(() => {
+              const myKortix = isMyKortixBot(bot);
+              const nameButton = (
+                <button
+                  type="button"
+                  onClick={onOpenSettings ?? onToggleDetails}
+                  aria-label={onOpenSettings ? t('header.settings') : t('chatHeader.details')}
+                  aria-haspopup={onOpenSettings ? 'dialog' : undefined}
+                  className="text-foreground hover:bg-hover focus-visible:ring-ring duration-fast flex h-[29px] min-w-0 items-center gap-2 rounded-lg pr-2 pl-1 text-sm font-medium transition-colors outline-none select-none focus-visible:ring-2"
+                >
+                  <BotMarkTile bot={bot} size={14} tile={20} />
+                  <h1 className="min-w-0 truncate">{bot.name}</h1>
+                  {myKortix ? <InfoIcon aria-hidden className="text-muted-foreground size-3.5 shrink-0" /> : null}
+                </button>
+              );
+              return myKortix ? (
+                <MyKortixHoverCard
+                  projectId={projectId}
+                  botId={bot.bot_id}
+                  side="bottom"
+                  align="start"
+                  onOpenReach={onOpenSettings}
+                >
+                  {nameButton}
+                </MyKortixHoverCard>
+              ) : (
+                nameButton
+              );
+            })()}
             {/* Chat and what the person keeps beside it, then the "+" that adds more. */}
             <span aria-hidden className="bg-border mx-1 h-4 w-px shrink-0" />
             <BotTabs projectId={projectId} botId={bot.bot_id} />

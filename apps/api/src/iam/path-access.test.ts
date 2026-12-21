@@ -65,6 +65,7 @@ import {
   pathLevelAtLeast,
   projectFolderLevelOf,
   roleRule,
+  sessionProjectFolderLevelsOf,
   treePath,
 } from './path-access';
 
@@ -278,6 +279,27 @@ describe('files: the folder rules', () => {
     expect(projectFolderLevelOf({ read: false, write: true, push: true })).toBe('write');
     expect(projectFolderLevelOf({ read: true, write: false, push: true })).toBe('read');
     expect(projectFolderLevelOf({ read: false, write: false, push: true })).toBeNull();
+  });
+
+  test('AD98, path_access on: the admin rule manages /Project; a stored share there counts at its level', () => {
+    const made = { userId: 'ana', agentId: 'sa-1', admin: true, adminPeople: true, projectFolderMade: true, pathAccess: true };
+    expect(pathLevel(files(made), 'files', '/Project/Apps/x')).toBe('manage');
+    // The agent `sa-1` (no admin): its share on /Project/Apps.
+    const agent = { agentId: 'sa-1', projectFolderMade: true, pathAccess: true };
+    expect(pathLevel(files(agent), 'files', '/Project/Apps/x')).toBe('write');
+    expect(pathLevel(files(agent), 'files', '/Project/notes.md')).toBe('none');
+  });
+
+  test('AD98, a session’s /Project levels: an agent reads with file read and writes memory by the person rule; a session as its person gets the person level', () => {
+    const all = { read: true, write: true, push: true };
+    expect(sessionProjectFolderLevelsOf('agent', all)).toEqual({ base: 'read', memory: 'write' });
+    expect(sessionProjectFolderLevelsOf('agent', { ...all, push: false })).toEqual({ base: 'read', memory: 'read' });
+    // No file read: nothing, even with write and push (an agent's memory write needs read too).
+    expect(sessionProjectFolderLevelsOf('agent', { ...all, read: false })).toBeNull();
+    expect(sessionProjectFolderLevelsOf('service_account', all)).toEqual({ base: 'read', memory: 'write' });
+    expect(sessionProjectFolderLevelsOf('borrowed', all)).toEqual({ base: 'write', memory: 'write' });
+    expect(sessionProjectFolderLevelsOf('borrowed', { read: true, write: false, push: false })).toEqual({ base: 'read', memory: 'read' });
+    expect(sessionProjectFolderLevelsOf('borrowed', { read: false, write: false, push: false })).toBeNull();
   });
 });
 

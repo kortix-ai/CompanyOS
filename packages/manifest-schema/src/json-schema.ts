@@ -1424,7 +1424,7 @@ function agentBlockV3Schema(): JsonSchemaFragment {
       apps: namedGrantSchema("App slugs the agent may open when the App's access is restricted or private.", grantSetSchema({ type: 'string', pattern: APP_GRANT_ENTRY_PATTERN })),
       // AD95: with Drive-style access the permissions are rules of the agent's own `kortix` set; this older key is still read everywhere.
       kortix_permissions: namedGrantSchema(
-        'Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions. ' +
+        'Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. Under `"*"` an administrative change (members, roles, workspace settings) asks a person first; a list runs what it names without asking, so an agent on `"*"` cannot move its own entry to a list: a person does. `kortix validate --scopes` prints individual permissions. ' +
           'The older form: a workspace with Drive-style access writes the agent\'s Kortix permissions as rules in `policy_sets.kortix` (the switch converts this key), and every reader takes either form.',
         kortixPermissionsGrantSetSchema(),
       ),

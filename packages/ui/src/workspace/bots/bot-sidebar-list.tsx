@@ -16,13 +16,15 @@ import Hint from '../../primitives/hint';
 import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
 import { Skeleton } from '../../primitives/skeleton';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } from '../../primitives/sidebar';
-import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
+import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { createSessionOpenIntent } from '../sidebar/session-open-intent';
 import { AgentSectionRows } from './agent-section-nav';
 import { agentSectionFromPath } from './agent-sections';
 import { botMatches } from './bot-nav-model';
 import { BotMarkTile } from '../../internal/components/bot-mark';
+import { isMyKortixBot } from '../../lib/bot-identity';
 import { BotRowState, useBotRowPreview } from './bot-status';
+import { MyKortixHoverCard } from './my-kortix-hover-card';
 
 const QuickAgentDialog = lazy(() =>
   import('../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
@@ -232,53 +234,63 @@ export function BotSidebarRow({
   const intent = useBotOpenIntent(projectId, bot.bot_id);
   const href = uiRoutes().bots?.(projectId, bot.bot_id);
   if (!href) return null;
+  const myKortix = isMyKortixBot(bot);
+  const button = (
+    <SidebarMenuButton
+      asChild
+      isActive={open}
+      tooltip={compact && !myKortix ? bot.name : undefined}
+      className={cn(
+        'text-sidebar-foreground [&_[data-slot=agent-mark]>svg]:size-auto!',
+        compact ? 'gap-2' : dense ? 'h-12 gap-3 px-2' : 'h-13 gap-3 rounded-xl px-2',
+      )}
+    >
+      <HoverPrefetchLink
+        {...intent}
+        href={href}
+        prefetch
+        data-bot-row=""
+        aria-current={open ? 'page' : undefined}
+        onClick={() => {
+          if (sidebar?.isMobile) sidebar.setOpenMobile(false);
+        }}
+      >
+        {/* The nav icons above are `size-4`: the tile is 2px wider, and `-mx-px` puts it on the same 1rem lane, so marks and names line up. */}
+        {compact ? (
+          <BotMarkTile bot={bot} tile={18} className="-mx-px size-[calc(var(--spacing)*4+2px)]!" />
+        ) : dense ? (
+          <BotMarkTile bot={bot} size={21} tile={28} />
+        ) : (
+          <BotMarkTile bot={bot} size={21} tile={32} />
+        )}
+        {compact ? (
+          <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+        ) : (
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-foreground truncate text-sm leading-tight font-medium">{bot.name}</span>
+            {preview ? (
+              <span className="text-muted-foreground truncate text-xs leading-tight font-normal">{preview}</span>
+            ) : null}
+          </span>
+        )}
+        {/* A lane at the row's end, at least 22px, so every name ends on one x whether or not it has a
+            state. It grows for a wide count ("99+"): the menu button truncates its last child, and a
+            fixed lane clipped the count's left edge. */}
+        <span className="flex min-w-6 shrink-0 items-center justify-end">
+          <BotRowState projectId={projectId} bot={bot} />
+        </span>
+      </HoverPrefetchLink>
+    </SidebarMenuButton>
+  );
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton
-        asChild
-        isActive={open}
-        tooltip={compact ? bot.name : undefined}
-        className={cn(
-          'text-sidebar-foreground [&_[data-slot=agent-mark]>svg]:size-auto!',
-          compact ? 'gap-2' : dense ? 'h-12 gap-3 px-2' : 'h-13 gap-3 rounded-xl px-2',
-        )}
-      >
-        <HoverPrefetchLink
-          {...intent}
-          href={href}
-          prefetch
-          data-bot-row=""
-          aria-current={open ? 'page' : undefined}
-          onClick={() => {
-            if (sidebar?.isMobile) sidebar.setOpenMobile(false);
-          }}
-        >
-          {/* The nav icons above are `size-4`: the tile is 2px wider, and `-mx-px` puts it on the same 1rem lane, so marks and names line up. */}
-          {compact ? (
-            <BotMarkTile bot={bot} tile={18} className="-mx-px size-[calc(var(--spacing)*4+2px)]!" />
-          ) : dense ? (
-            <BotMarkTile bot={bot} size={21} tile={28} />
-          ) : (
-            <BotMarkTile bot={bot} size={21} tile={32} />
-          )}
-          {compact ? (
-            <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-          ) : (
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-foreground truncate text-sm leading-tight font-medium">{bot.name}</span>
-              {preview ? (
-                <span className="text-muted-foreground truncate text-xs leading-tight font-normal">{preview}</span>
-              ) : null}
-            </span>
-          )}
-          {/* A lane at the row's end, at least 22px, so every name ends on one x whether or not it has a
-              state. It grows for a wide count ("99+"): the menu button truncates its last child, and a
-              fixed lane clipped the count's left edge. */}
-          <span className="flex min-w-6 shrink-0 items-center justify-end">
-            <BotRowState projectId={projectId} bot={bot} />
-          </span>
-        </HoverPrefetchLink>
-      </SidebarMenuButton>
+      {myKortix ? (
+        <MyKortixHoverCard projectId={projectId} botId={bot.bot_id} side="right" align="start">
+          {button}
+        </MyKortixHoverCard>
+      ) : (
+        button
+      )}
     </SidebarMenuItem>
   );
 }
@@ -305,7 +317,6 @@ export function BotRailActions({
   allAgents?: boolean;
 }) {
   const t = useTranslations('botPage');
-  const router = useUiRouter();
   const [creating, setCreating] = useState(false);
   const createMounted = useMountAfterOpen(creating);
   const href = uiRoutes().bots?.(projectId);
@@ -339,15 +350,7 @@ export function BotRailActions({
       ) : null}
       {onCreate || !createMounted ? null : (
         <Suspense fallback={null}>
-          <QuickAgentDialog
-            projectId={projectId}
-            open={creating}
-            onOpenChange={setCreating}
-            onCreated={(bot) => {
-              const to = uiRoutes().bots?.(projectId, bot.bot_id);
-              if (to) router.push(to);
-            }}
-          />
+          <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
         </Suspense>
       )}
     </div>

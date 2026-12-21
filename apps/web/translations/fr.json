@@ -90,6 +90,7 @@
     "reconnectDescription": "Reconnectez-vous à ChatGPT. Le compte conserve son nom, ses accès et ses sélections de session.",
     "needsReconnection": "Reconnexion requise",
     "refusedByAnthropic": "Refusé par Anthropic",
+    "refusedByOpenAi": "Refusé par OpenAI",
     "accountLabelPlaceholder": "p. ex. Mon compte ChatGPT",
     "chooseProvider": "Choisissez un fournisseur.",
     "saved": "Secret enregistré",
@@ -112,6 +113,7 @@
     "keyVerified": "Vérifiée : {provider} a accepté cette clé",
     "keyInvalid": "{provider} a refusé cette clé : {message}",
     "loginForbidden": "Anthropic a refusé ce compte : {message} Kortix l’ignore pendant 15 minutes après chaque refus.",
+    "loginModelRefused": "OpenAI a refusé un modèle sur ce compte : {message} Vérifiez que son forfait ChatGPT est actif. Kortix utilise d’abord les autres comptes.",
     "keyUnchecked": "Non vérifiée : {message}",
     "checkKey": "Vérifier à nouveau",
     "savedVerified": "Clé enregistrée et vérifiée",
@@ -1420,6 +1422,10 @@
         "canvas": {
           "name": "Canevas",
           "description": "Modifiez des plans de travail HTML, des notes adhésives, des formes et des tâches sur un canevas infini. Les agents peuvent le mettre à jour avec kortix canvas."
+        },
+        "google_ai_ultra": {
+          "name": "Connexion Google AI Ultra",
+          "description": "Les membres connectent un forfait personnel Google AI Ultra dans Fournisseurs → Google et l’utilisent pour les modèles Gemini, sans clé API Gemini."
         },
         "change_request_lifecycle": {
           "name": "Cycle de vie des demandes de modification",
@@ -7471,6 +7477,7 @@
       "line221JsxTextDownloadSymbol": "Télécharger le symbole",
       "line239JsxTextDownloadWordmark": "Télécharger le logotype",
       "line259JsxTextDesignSystem": "Système de design",
+      "mainNavLabel": "Principale",
       "line301JsxTextRequestDemo": "Demander une démo",
       "line312JsxTextGetStarted": "Commencer",
       "line322JsxAttrAriaLabelOpenMenu": "Ouvrir le menu",
@@ -22017,6 +22024,10 @@
     "askDeck": {
       "label": "Ce qui vous attend",
       "remaining": "{count, plural, one {# vous attend} other {# vous attendent}}",
+      "copyLink": "Copier le lien",
+      "unavailableTitle": "Cette demande n'est plus ouverte",
+      "unavailableDescription": "Elle a reçu une réponse, a expiré ou ne relève pas de vous.",
+      "showAll": "Afficher ce qui vous attend",
       "yes": "Oui",
       "no": "Non",
       "skip": "Passer",
@@ -24069,6 +24080,10 @@
     "peopleMore": "Personnes dans cette session : {names} et {count} de plus",
     "more": "{count} autres peuvent ouvrir cette session"
   },
+  "workingSession": {
+    "cta": "Réserver une séance de travail",
+    "solutions": "Solutions"
+  },
   "demoBooking": {
     "meetingTitle": "Démo Kortix",
     "stepDetails": "Vos informations",
@@ -24304,7 +24319,7 @@
     "followsRepository": "Suit l’accès au dépôt",
     "givenByKortix": "Accordé par Kortix",
     "projectFolderNotGrantable": "Ce dossier suit l’accès au dépôt : qui peut lire le dépôt de l’espace de travail l’ouvre, et qui peut y pousser le modifie. Il ne peut pas être partagé ici.",
-    "audienceRepositoryDescription": "Qui peut lire le dépôt l’ouvre. Aucun agent ne le reçoit tant que vous n’en ajoutez pas un.",
+    "audienceRepositoryDescription": "Les personnes et les agents dont le rôle dans l’espace de travail permet de lire les fichiers l’ouvrent. Ajoutez un agent avec « Peut modifier » pour qu’il puisse changer ce dossier.",
     "resultRepository": "Qui peut lire le dépôt de l’espace de travail peut ouvrir ce dossier.",
     "audienceDerivedDescription": "Kortix décide qui l’ouvre. Aucun agent ne le reçoit tant que vous n’en ajoutez pas un.",
     "resultDerived": "Kortix décide qui peut ouvrir ce dossier.",
@@ -24469,7 +24484,8 @@
       "config_tree_folder_needs_file": "Un dossier de la configuration de l’espace de travail apparaît dès qu’il contient un fichier. Enregistrez-y un fichier.",
       "config_tree_block_upload": "Un fichier de la configuration de l’espace de travail est enregistré en entier. Ouvrez-le et enregistrez-le au lieu de le téléverser.",
       "general_access_not_stored": "Cet espace de travail n’enregistre pas encore l’accès général. Demandez à un propriétaire de désactiver puis réactiver l’accès par chemin.",
-      "general_role_top_folder_only": "L’accès d’un rôle se définit seulement sur /Config ou sur un fichier ou un dossier directement dans /Config."
+      "general_role_top_folder_only": "L’accès d’un rôle se définit seulement sur /Config ou sur un fichier ou un dossier directement dans /Config.",
+      "folder_busy": "Ce dossier est en cours de déplacement ou de suppression. Réessayez dans un instant."
     },
     "suggestion": {
       "sent": "Envoyé comme suggestion",
@@ -26638,7 +26654,7 @@
     "visibilityHint": {
       "private": "Vous seul et les personnes que vous ajoutez.",
       "project": "Tous les membres de cet espace de travail.",
-      "public": "Toute personne disposant du lien, sans connexion."
+      "public": "Toute personne disposant du lien, sans connexion. Les autres ne le voient dans Artefacts que dans un dossier."
     },
     "actions": "Actions",
     "actionsFor": "Actions pour {name}",
@@ -26673,6 +26689,9 @@
     "bulletList": "Liste à puces",
     "link": "Lien",
     "linkPrompt": "URL du lien",
+    "openLink": "Ouvrir le lien",
+    "editLink": "Modifier le lien",
+    "removeLink": "Supprimer le lien",
     "fullScreen": "Plein écran",
     "exitFullScreen": "Quitter le plein écran",
     "askAgent": "Demander à Kortix",
@@ -26689,8 +26708,16 @@
       "conflict": "Modifié ailleurs",
       "tooLarge": "Non enregistré. Trop volumineux",
       "storageFull": "Non enregistré. Fichiers plein",
+      "storageCapacity": "Non enregistré. Stockage saturé",
       "denied": "Non enregistré. Pas de droit de modification"
     },
+    "storageFullTitle": "Fichiers plein",
+    "storageFullHint": "Les fichiers de cet espace de travail utilisent {used} sur {limit}. Libérez de l’espace et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
+    "storageFullAccountHint": "Les fichiers de votre compte utilisent {used} sur {limit}. Libérez de l’espace et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
+    "storageFullHintNoNumbers": "Libérez de l’espace dans Fichiers et vos modifications dans cet onglet s’enregistreront d’elles-mêmes.",
+    "storageCapacityTitle": "Le stockage Kortix est saturé",
+    "storageCapacityHint": "Ce n’est pas la limite Fichiers de votre offre. Vos modifications restent dans cet onglet et s’enregistrent d’elles-mêmes dès qu’il y a de la place.",
+    "storageRetry": "Réessayer",
     "placeholder": "Écrivez, ou tapez / pour les blocs",
     "placeholderHeading": "Titre",
     "strike": "Barré",
@@ -29188,6 +29215,27 @@
     "connectClaude": "Connecter Claude",
     "reconnectClaude": "Reconnecter Claude"
   },
+  "googleAiUltra": {
+    "title": "Forfait Google AI Ultra",
+    "description": "Utilisez les modèles Gemini avec votre forfait personnel Google AI Ultra au lieu d’une clé API Gemini. Vous seul pouvez utiliser cette connexion.",
+    "signIn": "Se connecter avec Google",
+    "cancel": "Annuler",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Forfait Google AI Ultra connecté",
+    "expired": "La connexion a expiré. Reconnectez-vous.",
+    "startError": "Impossible de lancer la connexion Google. Réessayez.",
+    "starting": "Ouverture de Google…",
+    "stepApproveTitle": "Approuver sur Google",
+    "stepApproveDescription": "Choisissez le compte Google personnel qui a votre forfait Google AI Ultra. Laissez « Use your Google Account to access generative AI capabilities » coché.",
+    "stepCopyTitle": "Copiez l’adresse de la page qui ne se charge pas",
+    "stepCopyDescription": "Après votre approbation, Google ouvre une page 127.0.0.1 qui ne se charge pas. C’est normal. Copiez son adresse complète.",
+    "stepPasteTitle": "Collez l’adresse ici",
+    "stepPasteDescription": "Google AI Ultra se connecte seulement après que vous avez collé l’adresse. La connexion reste valable 15 minutes.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Adresse de la page ouverte par Google",
+    "connect": "Connecter",
+    "connecting": "Connexion…"
+  },
   "chatgptDeviceCode": {
     "title": "D’abord, autorisez les codes d’appareil dans ChatGPT",
     "description": "ChatGPT refuse ce code tant que la connexion par code d’appareil n’est pas activée. Dans ChatGPT, ouvrez Settings → Security and login et activez « Enable device code sign-in for Codex ». Une seule fois suffit.",
@@ -29572,19 +29620,25 @@
       "count": "{count, plural, one {# rôle} other {# rôles}}",
       "owner": {
         "label": "Propriétaire",
-        "blurb": "Contrôle total : facturation, personnes et suppression de l'espace de travail."
+        "blurb": "Contrôle total : facturation, personnes et suppression de l'espace de travail.",
+        "agents": "Peut créer et modifier des agents."
       },
       "admin": {
         "label": "Administrateur",
-        "blurb": "Facturation et personnes. Tout sauf supprimer l'espace de travail ou transférer la propriété."
+        "blurb": "Facturation et personnes. Tout sauf supprimer l'espace de travail ou transférer la propriété.",
+        "agents": "Peut créer et modifier des agents."
       },
       "manager": {
         "label": "Gestionnaire",
-        "blurb": "Personnaliser et tout ce qu'il contient : chaque agent, compétence, connecteur, secret et déclencheur."
+        "blurb": "Personnaliser et tout ce qu'il contient : chaque agent, compétence, connecteur, secret et déclencheur.",
+        "agents": "Peut créer et modifier des agents.",
+        "agentsFolder": "Le rôle Gestionnaire peut créer et modifier des agents. L’accès au dossier /Config/agents dans Fichiers peut le limiter."
       },
       "member": {
         "label": "Membre",
-        "blurb": "Travaille dans des sessions avec les agents qui lui sont accordés."
+        "blurb": "Travaille dans des sessions avec les agents qui lui sont accordés.",
+        "agents": "Ne peut pas créer d’agents. Choisissez Gestionnaire pour l’autoriser.",
+        "agentsFolder": "Le rôle Membre ne peut pas créer d’agents. L’accès au dossier /Config/agents dans Fichiers, un rôle personnalisé ou un groupe peut quand même l’autoriser."
       }
     },
     "invite": {
@@ -29613,7 +29667,9 @@
       "cancel": "Annuler",
       "save": "Enregistrer",
       "savedToast": "{name} est maintenant {role}",
-      "saveFailed": "Impossible de modifier le rôle."
+      "saveFailed": "Impossible de modifier le rôle.",
+      "agentsByGrant": "Peut créer des agents grâce à un rôle personnalisé ou à un groupe, pas avec le rôle Membre.",
+      "agentsMemberBaseline": "Le rôle Membre ne peut pas créer d’agents. Un rôle personnalisé ou un groupe peut quand même l’autoriser."
     },
     "splitNotice": {
       "movedTitle": "C'est désormais un espace de travail à part entière",
@@ -30920,6 +30976,22 @@
       "retry": "Réessayer",
       "emptyTitle": "Rien à régler ici",
       "emptyBody": "Vous ne pouvez pas modifier cette partie de l’agent."
+    },
+    "myKortix": {
+      "subtitle": "Votre agent personnel",
+      "title": "My Kortix est votre propre agent.",
+      "worksAsYou": "Il agit en votre nom. Il peut utiliser tout ce que vous pouvez utiliser : vos comptes connectés, fichiers, apps et clés.",
+      "showsAsYou": "Ce qu'il fait apparaît comme effectué par vous.",
+      "personalOnly": "Les autres personnes ne peuvent pas l'utiliser. Créez un Agent séparé pour partager du travail.",
+      "whatCanItReach": "À quoi peut-il accéder ?",
+      "aboutTitle": "Comment fonctionne My Kortix",
+      "reachTitle": "Ce à quoi il peut accéder",
+      "reach": {
+        "connectedAccounts": "Comptes connectés",
+        "apps": "Apps",
+        "files": "Fichiers",
+        "keys": "Clés"
+      }
     }
   },
   "botTasks": {
@@ -31143,6 +31215,86 @@
     "resumedToast": "Export repris",
     "pauseFailed": "Impossible de mettre l’export en pause",
     "resumeFailed": "Impossible de reprendre l’export"
+  },
+  "gitSync": {
+    "title": "Synchronisation GitHub",
+    "description": "Garde ce dépôt et l’espace de travail identiques, dans les deux sens.",
+    "switchLabel": "Synchroniser avec GitHub",
+    "warning": "Tant qu’elle est activée, toute personne pouvant pousser vers le dépôt peut modifier les agents, leurs prompts et leurs autorisations, même sans accès dans Kortix. Toute personne pouvant modifier le dossier Project modifie le dépôt.",
+    "onTitle": "Activer la synchronisation GitHub ?",
+    "onDescription": "Les modifications dans Kortix deviennent des commits sur <code>{branch}</code>. Les push vers <code>{branch}</code> modifient la configuration et le dossier Project. Si les deux côtés modifient les mêmes lignes, la modification la plus récente reste et l’autre est conservée dans l’historique.",
+    "onAction": "Activer la synchronisation",
+    "onToast": "Synchronisation GitHub activée",
+    "offToast": "Synchronisation GitHub désactivée",
+    "changeFailed": "Impossible de modifier la synchronisation GitHub",
+    "statusLabel": "Statut",
+    "status": {
+      "off": "Désactivée",
+      "starting": "Démarrage",
+      "inSync": "Synchronisé",
+      "syncing": "Synchronisation",
+      "retrying": "Nouvel essai",
+      "needsAttention": "Action requise"
+    },
+    "detail": {
+      "starting": "La première synchronisation compare tous les fichiers.",
+      "syncing": "Les modifications sont en route.",
+      "inSync": "Les deux côtés correspondent au commit <code>{commit}</code> sur <code>{branch}</code>."
+    },
+    "askManager": "Un propriétaire ou un administrateur peut y remédier.",
+    "problem": {
+      "configInvalid": "La configuration dans GitHub n’est pas valide : l’espace de travail garde sa dernière configuration valide. Corrigez-la dans GitHub.",
+      "accessChange": "Un push change qui a accès, ou l’adresse où un connecteur envoie son identifiant : il n’est pas appliqué. Faites ce changement dans Kortix, puis la synchronisation reprend.",
+      "validator": "La configuration déclare un validateur : les modifications de configuration faites dans Kortix n’arrivent pas dans GitHub. Faites-les dans le dépôt.",
+      "pushRejected": "GitHub a refusé le push. Autorisez la GitHub App Kortix à pousser vers cette branche, puis relancez la synchronisation.",
+      "largeDelete": "De nombreux fichiers ont été supprimés d’un coup. Ils restent de l’autre côté jusqu’à ce qu’une personne confirme.",
+      "repositoryChanged": "Le dépôt ou sa branche par défaut a changé. Désactivez puis réactivez la synchronisation pour le suivre.",
+      "repositoryMissing": "Cet espace de travail n’a pas de dépôt. Connectez-en un, puis relancez la synchronisation.",
+      "branchMissing": "La branche par défaut n’existe pas dans le dépôt. Créez-la, puis relancez la synchronisation.",
+      "folderTaken": "Fichiers contient déjà un dossier nommé Project. Déplacez ses fichiers, puis relancez la synchronisation.",
+      "storageFull": "Le stockage de Fichiers est plein : certains fichiers de GitHub n’ont pas été copiés. Libérez de l’espace, puis relancez la synchronisation.",
+      "tooManyFiles": "Le dossier Project contient plus de fichiers que la synchronisation n’en accepte. Supprimez-en, puis relancez la synchronisation.",
+      "other": "La dernière synchronisation ne s’est pas terminée. Elle réessaie d’elle-même."
+    },
+    "runAction": "Synchroniser maintenant",
+    "runToast": "Synchronisation en attente",
+    "runFailed": "Impossible de lancer la synchronisation",
+    "deletesLabel": "Suppressions à confirmer",
+    "deletesFrom": {
+      "github": "{count} fichiers sur {total} ont été supprimés dans GitHub. Ils restent dans Kortix jusqu’à votre confirmation.",
+      "kortix": "{count} fichiers sur {total} ont été supprimés dans Kortix. Ils restent dans GitHub jusqu’à votre confirmation."
+    },
+    "deletesReview": "Vérifier les suppressions",
+    "deletesTitle": {
+      "github": "Supprimer aussi ces fichiers dans Kortix ?",
+      "kortix": "Supprimer aussi ces fichiers dans GitHub ?"
+    },
+    "deletesKeep": {
+      "github": "Ils ont été supprimés dans GitHub. Pour les garder, ajoutez-les à nouveau là-bas. L’historique du dépôt les conserve dans tous les cas.",
+      "kortix": "Ils ont été supprimés dans Kortix. Pour les garder, ajoutez-les à nouveau là-bas. L’historique du dépôt les conserve dans tous les cas."
+    },
+    "deletesAction": "Supprimer les fichiers",
+    "deletesToast": "Suppressions confirmées",
+    "deletesFailed": "Impossible de confirmer les suppressions",
+    "conflictsLabel": "Modifiés des deux côtés",
+    "conflictsDescription": "Une copie est restée. L’autre est conservée dans l’historique.",
+    "kept": {
+      "github": "La copie de GitHub est restée.",
+      "kortix": "La copie de Kortix est restée."
+    },
+    "otherInVersions": "L’autre est dans Versions.",
+    "otherInCommit": "L’autre est dans le commit <code>{commit}</code>.",
+    "leftOutLabel": "Non synchronisés",
+    "leftOutDescription": "Ces fichiers restent seulement là où ils sont.",
+    "leftOut": {
+      "secret": "Il semble contenir un secret.",
+      "tooLarge": "Il est trop volumineux.",
+      "workflow": "Les fichiers GitHub Actions se modifient uniquement dans GitHub.",
+      "configPath": "La configuration a déjà un fichier à ce chemin.",
+      "link": "Les liens et les sous-modules ne sont pas copiés.",
+      "name": "Son nom ou son dossier ne fonctionne pas des deux côtés."
+    },
+    "more": "{count, plural, one {# autre fichier} other {# autres fichiers}}"
   },
   "configVersions": {
     "title": "Versions",
@@ -31469,14 +31621,7 @@
     "nav": {
       "you": "Vous : {text}",
       "unread": "Non lu",
-      "working": "Au travail",
-      "workingFor": "Au travail · {duration}",
-      "minutes": "{minutes} min",
-      "hours": "{hours} h {minutes} min",
-      "done": "Terminé",
-      "failed": "Échec",
-      "progress": "{done} sur {total}",
-      "untitledTask": "Tâche sans titre"
+      "working": "Au travail"
     },
     "home": {
       "title": "Tous les agents",

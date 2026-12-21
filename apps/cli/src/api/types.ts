@@ -400,10 +400,23 @@ export interface TriggerFireResponse {
   // collapsed into it (no new session). The route serves it (apps/api
   // projects/routes/triggers.ts fire handler).
   status: 'queued' | 'fired' | 'deduped';
+  deduped?: boolean;
   reason?: string | null;
   session_id?: string | null;
+  command_id?: string | null;
   /** The run this fire recorded (null only when the run write failed). */
   run_id?: string | null;
+}
+
+/** Narrow, visibility-checked receipt for one execution. No payload or spend. */
+export interface TriggerRunOutcome {
+  run_id: string;
+  slug: string;
+  session_id: string | null;
+  command_id: string | null;
+  outcome: 'running' | 'succeeded' | 'failed' | 'unknown';
+  error: string | null;
+  cleanup_session_id: string | null;
 }
 
 /** `POST …/triggers/:slug/fire` with `dry_run: true` (200). Nothing is written. */

@@ -32,6 +32,7 @@ import { EditorSectionStyleProvider } from '../sections/view/agent-editor-primit
 import type { AgentDraft } from '../sections/view/agent-editor';
 import { AgentColorField, OverviewSettings } from './agent-overview';
 import { AgentFileScopeSection } from './agent-file-scope-section';
+import { MyKortixGeneralInfo } from './my-kortix-general-info';
 
 type Agent = ProjectConfigSummary['agents'][number];
 
@@ -88,8 +89,10 @@ export function AgentGeneral({
 }) {
   const t = useTranslations('agentSettings.general');
   const tSimple = useTranslations('sessionSimple');
+  const tMyKortix = useTranslations('botPage.myKortix');
   // My Kortix's page says what My Kortix is, in plain words, as its one description.
   const explainMyKortix = builtin && isMyKortixAgentName(agent.name);
+  const showMyKortixInfo = explainMyKortix && simple;
   const description = editor.oc.description ?? block.behavior?.description ?? agent.description ?? '';
   const color = editor.oc.color ?? undefined;
   const avatar = editor.oc.avatar ?? undefined;
@@ -121,7 +124,7 @@ export function AgentGeneral({
           slug={agent.name}
           name={name}
           nameValue={draftTitle(block) ?? name}
-          description={explainMyKortix ? tSimple('myKortixExplained') : description}
+          description={showMyKortixInfo ? tMyKortix('subtitle') : explainMyKortix ? tSimple('myKortixExplained') : description}
           color={color}
           avatar={avatar}
           builtin={builtin}
@@ -134,7 +137,9 @@ export function AgentGeneral({
           onResetAvatar={handleAvatarReset}
         />
 
-        {explainMyKortix ? null : builtin ? (
+        {showMyKortixInfo ? (
+          <MyKortixGeneralInfo projectId={projectId} />
+        ) : explainMyKortix ? null : builtin ? (
           <p className="text-muted-foreground text-sm text-pretty">{t('builtinNote', { name })}</p>
         ) : (
           // A link to the old Workspace row (`?tab=workspace`) scrolls to the environment row.

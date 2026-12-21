@@ -1,12 +1,15 @@
 'use client';
 
 import { useTranslations } from '@/i18n/use-translations';
-import { useState } from 'react';
 
-import { DemoQualifierModal } from '@/features/contact/demo-qualifier-modal';
+import Link from '@/components/site-link';
+import {
+  useWorkingSessionCopy,
+  WORKING_SESSION_PATH,
+} from '@/features/contact/working-session-copy';
+import { CopyRow, LinkRow } from '@/features/marketing/kit/copy-row';
 import { useEnglishOnly } from '@/features/marketing/kit/english-only';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
-import { CopyRow, LinkRow } from '@/features/marketing/kit/copy-row';
 import { Band, PageFrame, PageHero } from '@/features/marketing/kit/page-frame';
 import { CONTACT_TRANSLATION_KEYS } from '@/i18n/contact-translation-keys.generated';
 import { localizeUiCatalog } from '@kortix/ui/i18n';
@@ -15,10 +18,6 @@ const CONTACT_EMAIL = 'hey@kortix.ai';
 const SUPPORT_EMAIL = 'support@kortix.com';
 const SECURITY_EMAIL = 'security@kortix.com';
 const DISCORD_URL = 'https://discord.com/invite/RvFhXUdZ9H';
-
-// Public demo event (cal.com/team/kortix/demo) + a namespace unique to it.
-const CAL_LINK = 'team/kortix/demo';
-const CAL_NAMESPACE = 'kortix-enterprise-demo';
 
 /* The English two-line heading. Other locales show the translated "See Kortix
    run your company's work" as a one-line title (`useEnglishOnly`), so the
@@ -69,13 +68,12 @@ const CHANNELS = [
  * /security and /about: the two-line hero with the demo actions, then one
  * band with the ways to reach us as click-to-copy rows on the left (after
  * Lexington astromaxsp `contact/channels`) and what the demo covers on the
- * right. The demo request stays the `DemoQualifierModal` flow with
- * `source="contact"`.
+ * right. Enterprise conversations start on the working-session page.
  */
 export default function ContactPage() {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const [open, setOpen] = useState(false);
+  const working = useWorkingSessionCopy();
   const valueProps = localizeUiCatalog(VALUE_PROPS, tI18nComplete, CONTACT_TRANSLATION_KEYS);
   const englishOnly = useEnglishOnly();
   const translatedTitle = `${tI18nHardcoded.raw('autoAppPublicMarketingContactPageJsxTextSeeKortixRun82bdbdad')} ${tI18nHardcoded.raw('autoAppPublicMarketingContactPageJsxTextYourCompanyS9f04147b')}`;
@@ -94,8 +92,8 @@ export default function ContactPage() {
                   {tI18nHardcoded.raw('autoAppPublicMarketingContactPageJsxTextEmailUs505f9598')}
                 </a>
               </MarketingButton>
-              <MarketingButton size="md" className="hit-area-y-1" onClick={() => setOpen(true)}>
-                {tI18nHardcoded.raw('autoAppPublicMarketingContactPageJsxTextBookADemofaaea0a0')}
+              <MarketingButton size="md" className="hit-area-y-1" asChild>
+                <Link href={WORKING_SESSION_PATH}>{working('cta')}</Link>
               </MarketingButton>
             </>
           }
@@ -115,7 +113,9 @@ export default function ContactPage() {
                 ))}
               </ul>
               <p className="text-muted-foreground border-t pt-6 pb-2 text-sm text-pretty lg:pt-8">
-                {tI18nHardcoded.raw('autoAppPublicMarketingContactPageJsxTextASolutionsEngineer7001e57e')}
+                {tI18nHardcoded.raw(
+                  'autoAppPublicMarketingContactPageJsxTextASolutionsEngineer7001e57e',
+                )}
               </p>
             </div>
             <ul className="bg-card divide-y border-t lg:border-t-0 lg:border-l">
@@ -129,14 +129,6 @@ export default function ContactPage() {
           </div>
         </Band>
       </section>
-
-      <DemoQualifierModal
-        open={open}
-        onOpenChange={setOpen}
-        calLink={CAL_LINK}
-        calNamespace={CAL_NAMESPACE}
-        source="contact"
-      />
     </PageFrame>
   );
 }

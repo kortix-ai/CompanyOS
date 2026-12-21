@@ -75,6 +75,7 @@ const catalog = {
     "reconnectDescription": "Sign in with ChatGPT again. The account keeps its name, access, and session selections.",
     "needsReconnection": "Needs reconnection",
     "refusedByAnthropic": "Refused by Anthropic",
+    "refusedByOpenAi": "Refused by OpenAI",
     "creationDescription": "The value stays encrypted. Choose who can use this connection before saving it.",
     "whoCanUse": "Who can use this connection?",
     "everyoneInProject": "Everyone in this workspace",
@@ -105,6 +106,7 @@ const catalog = {
     "keyVerified": "Verified: {provider} accepted this key",
     "keyInvalid": "{provider} refused this key: {message}",
     "loginForbidden": "Anthropic refused this account: {message} Kortix skips it for 15 minutes after each refusal.",
+    "loginModelRefused": "OpenAI refused a model on this account: {message} Check that its ChatGPT plan is active. Kortix uses the other accounts first.",
     "keyUnchecked": "Not verified: {message}",
     "checkKey": "Check again",
     "savedVerified": "Key saved and verified",
@@ -915,6 +917,10 @@ const catalog = {
         "canvas": {
           "name": "Canvas",
           "description": "Edit HTML artboards, sticky notes, shapes and tasks on an infinite canvas. Agents can update it with kortix canvas."
+        },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra sign-in",
+          "description": "Members connect a personal Google AI Ultra plan under Providers → Google and run Gemini models on it, without a Gemini API key."
         },
         "change_request_lifecycle": {
           "name": "Change request lifecycle",
@@ -6732,6 +6738,10 @@ const catalog = {
     "askDeck": {
       "label": "What waits on you",
       "remaining": "{count, plural, one {# waits on you} other {# wait on you}}",
+      "copyLink": "Copy link",
+      "unavailableTitle": "This request is no longer open",
+      "unavailableDescription": "It was answered, it expired, or it is not yours to decide.",
+      "showAll": "Show what waits on you",
       "yes": "Yes",
       "no": "No",
       "skip": "Skip",
@@ -8903,7 +8913,7 @@ const catalog = {
     "followsRepository": "Follows repository access",
     "givenByKortix": "Given by Kortix",
     "projectFolderNotGrantable": "This folder follows repository access: whoever may read the workspace's repository opens it, and whoever may push to it edits it. It can't be shared here.",
-    "audienceRepositoryDescription": "Whoever may read the repository opens it. No agent gets it until you add one.",
+    "audienceRepositoryDescription": "People and agents whose workspace role may read files open it. Add an agent at Can edit to let it change this folder.",
     "resultRepository": "Whoever may read the workspace's repository can open this folder.",
     "audienceDerivedDescription": "Kortix decides who opens it. No agent gets it until you add one.",
     "resultDerived": "Kortix decides who can open this folder.",
@@ -9068,7 +9078,8 @@ const catalog = {
       "config_tree_folder_needs_file": "A folder of the workspace setup shows once it holds a file. Save a file in it.",
       "config_tree_block_upload": "A file of the workspace setup is saved whole. Open it and save it instead of uploading.",
       "general_access_not_stored": "This workspace doesn't store general access yet. Ask a workspace owner to turn path access off and on again.",
-      "general_role_top_folder_only": "A role's access is set only on /Config or on a file or folder directly in it."
+      "general_role_top_folder_only": "A role's access is set only on /Config or on a file or folder directly in it.",
+      "folder_busy": "A move or a delete of this folder is running. Try again in a moment."
     },
     "suggestion": {
       "sent": "Sent as a suggestion",
@@ -9807,7 +9818,7 @@ const catalog = {
     "visibilityHint": {
       "private": "Only you and the people you add.",
       "project": "Everyone in this workspace.",
-      "public": "Anyone with the link, without signing in."
+      "public": "Anyone with the link, without signing in. Others see it in Artifacts only in a folder."
     },
     "actions": "Actions",
     "actionsFor": "Actions for {name}",
@@ -9842,6 +9853,9 @@ const catalog = {
     "bulletList": "Bulleted list",
     "link": "Link",
     "linkPrompt": "Link URL",
+    "openLink": "Open link",
+    "editLink": "Edit link",
+    "removeLink": "Remove link",
     "fullScreen": "Full screen",
     "exitFullScreen": "Exit full screen",
     "askAgent": "Ask Kortix",
@@ -9858,8 +9872,16 @@ const catalog = {
       "conflict": "Changed elsewhere",
       "tooLarge": "Not saved. Too large",
       "storageFull": "Not saved. Files is full",
+      "storageCapacity": "Not saved. Storage at capacity",
       "denied": "Not saved. No edit access"
     },
+    "storageFullTitle": "Files is full",
+    "storageFullHint": "This workspace's Files use {used} of {limit}. Free up space, and your changes in this tab save on their own.",
+    "storageFullAccountHint": "Your account's Files use {used} of {limit}. Free up space, and your changes in this tab save on their own.",
+    "storageFullHintNoNumbers": "Free up space in Files, and your changes in this tab save on their own.",
+    "storageCapacityTitle": "Kortix storage is at capacity",
+    "storageCapacityHint": "This is not your plan's Files limit. Your changes stay in this tab and save on their own once there is room.",
+    "storageRetry": "Try again",
     "placeholder": "Write, or type / for blocks",
     "placeholderHeading": "Title",
     "strike": "Strikethrough",
@@ -12273,6 +12295,27 @@ const catalog = {
     "connectClaude": "Connect Claude",
     "reconnectClaude": "Reconnect Claude"
   },
+  "googleAiUltra": {
+    "title": "Google AI Ultra plan",
+    "description": "Run Gemini models on your personal Google AI Ultra plan instead of a Gemini API key. Only you can use this connection.",
+    "signIn": "Sign in with Google",
+    "cancel": "Cancel",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Google AI Ultra plan connected",
+    "expired": "The sign-in expired. Sign in again.",
+    "startError": "Could not start the Google sign-in. Try again.",
+    "starting": "Opening Google…",
+    "stepApproveTitle": "Approve on Google",
+    "stepApproveDescription": "Choose the personal Google account that has your Google AI Ultra plan. Keep “Use your Google Account to access generative AI capabilities” checked.",
+    "stepCopyTitle": "Copy the address of the page that does not load",
+    "stepCopyDescription": "After you approve, Google opens a 127.0.0.1 page that does not load. That is expected. Copy its whole address.",
+    "stepPasteTitle": "Paste the address here",
+    "stepPasteDescription": "Google AI Ultra connects only after you paste the address. The sign-in works for 15 minutes.",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Address of the page Google opened",
+    "connect": "Connect",
+    "connecting": "Connecting…"
+  },
   "chatgptDeviceCode": {
     "title": "First, allow device codes in ChatGPT",
     "description": "ChatGPT refuses this code until device code sign-in is on. In ChatGPT, open Settings → Security and login and turn on “Enable device code sign-in for Codex”. You do this once.",
@@ -12593,19 +12636,25 @@ const catalog = {
       "count": "{count, plural, one {# role} other {# roles}}",
       "owner": {
         "label": "Owner",
-        "blurb": "Full control: billing, people, and deleting the workspace."
+        "blurb": "Full control: billing, people, and deleting the workspace.",
+        "agents": "Can create and change agents."
       },
       "admin": {
         "label": "Admin",
-        "blurb": "Billing and people. Can't delete the workspace."
+        "blurb": "Billing and people. Can't delete the workspace.",
+        "agents": "Can create and change agents."
       },
       "manager": {
         "label": "Manager",
-        "blurb": "Agents, skills, connectors, secrets and triggers."
+        "blurb": "Agents, skills, connectors, secrets and triggers.",
+        "agents": "Can create and change agents.",
+        "agentsFolder": "The Manager role can create and change agents. Access to the /Config/agents folder in Files can limit it."
       },
       "member": {
         "label": "Member",
-        "blurb": "Works in sessions with the agents they are granted."
+        "blurb": "Works in sessions with the agents they are granted.",
+        "agents": "Can't create agents. Choose Manager to allow it.",
+        "agentsFolder": "The Member role can't create agents. Access to the /Config/agents folder in Files, a custom role or a group can still allow it."
       }
     },
     "invite": {
@@ -12634,7 +12683,9 @@ const catalog = {
       "cancel": "Cancel",
       "save": "Save",
       "savedToast": "{name} is now {role}",
-      "saveFailed": "Could not change the role."
+      "saveFailed": "Could not change the role.",
+      "agentsByGrant": "Can create agents through a custom role or group, not the Member role.",
+      "agentsMemberBaseline": "The Member role can't create agents. A custom role or group can still allow it."
     },
     "splitNotice": {
       "movedTitle": "This is its own workspace now",
@@ -13767,6 +13818,22 @@ const catalog = {
       "retry": "Try again",
       "emptyTitle": "Nothing to set here",
       "emptyBody": "You cannot change this part of the Agent."
+    },
+    "myKortix": {
+      "subtitle": "Your personal agent",
+      "title": "My Kortix is your own agent.",
+      "worksAsYou": "It works as you. It can use everything you can: your connected accounts, files, apps and keys.",
+      "showsAsYou": "What it does shows up as done by you.",
+      "personalOnly": "Other people cannot use it. Make a separate Agent to share work.",
+      "whatCanItReach": "What can it reach?",
+      "aboutTitle": "How My Kortix works",
+      "reachTitle": "What it can reach",
+      "reach": {
+        "connectedAccounts": "Connected accounts",
+        "apps": "Apps",
+        "files": "Files",
+        "keys": "Keys"
+      }
     }
   },
   "botTasks": {
@@ -13990,6 +14057,86 @@ const catalog = {
     "resumedToast": "Export resumed",
     "pauseFailed": "Could not pause the export",
     "resumeFailed": "Could not resume the export"
+  },
+  "gitSync": {
+    "title": "GitHub sync",
+    "description": "Keeps this repository and the workspace the same, in both directions.",
+    "switchLabel": "Sync with GitHub",
+    "warning": "While this is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix. Anyone who can edit the Project folder changes the repository.",
+    "onTitle": "Turn on GitHub sync?",
+    "onDescription": "Changes in Kortix become commits on <code>{branch}</code>. Pushes to <code>{branch}</code> change the config and the Project folder. When both sides change the same lines, the newer change stays and the other one is kept in history.",
+    "onAction": "Turn on sync",
+    "onToast": "GitHub sync is on",
+    "offToast": "GitHub sync is off",
+    "changeFailed": "Could not change GitHub sync",
+    "statusLabel": "Status",
+    "status": {
+      "off": "Off",
+      "starting": "Starting",
+      "inSync": "In sync",
+      "syncing": "Syncing",
+      "retrying": "Retrying",
+      "needsAttention": "Needs attention"
+    },
+    "detail": {
+      "starting": "The first sync compares every file.",
+      "syncing": "Changes are on their way.",
+      "inSync": "Both sides match commit <code>{commit}</code> on <code>{branch}</code>."
+    },
+    "askManager": "An owner or admin can fix it.",
+    "problem": {
+      "configInvalid": "The config in GitHub is not valid, so the workspace keeps its last valid config. Fix it in GitHub.",
+      "accessChange": "A push changes who has access, or where a connector sends its credential, so it stays out. Make that change in Kortix, then the sync goes on.",
+      "validator": "The config declares a validator, so config changes made in Kortix do not reach GitHub. Make them in the repository.",
+      "pushRejected": "GitHub refused the push. Let the Kortix GitHub App push to this branch, then sync again.",
+      "largeDelete": "Many files were deleted at once. They stay on the other side until a person confirms.",
+      "repositoryChanged": "The repository or its default branch changed. Turn the sync off and on again to follow it.",
+      "repositoryMissing": "This workspace has no repository. Connect one, then sync again.",
+      "branchMissing": "The default branch does not exist in the repository. Create it, then sync again.",
+      "folderTaken": "Files already has a folder named Project. Move its files elsewhere, then sync again.",
+      "storageFull": "Files is full, so some files from GitHub were not copied. Free up space, then sync again.",
+      "tooManyFiles": "The Project folder holds more files than the sync supports. Delete some, then sync again.",
+      "other": "The last sync did not finish. It tries again by itself."
+    },
+    "runAction": "Sync now",
+    "runToast": "Sync queued",
+    "runFailed": "Could not start the sync",
+    "deletesLabel": "Deletes to confirm",
+    "deletesFrom": {
+      "github": "{count} of {total} files were deleted in GitHub. They stay in Kortix until you confirm.",
+      "kortix": "{count} of {total} files were deleted in Kortix. They stay in GitHub until you confirm."
+    },
+    "deletesReview": "Review deletes",
+    "deletesTitle": {
+      "github": "Delete these files in Kortix too?",
+      "kortix": "Delete these files in GitHub too?"
+    },
+    "deletesKeep": {
+      "github": "They were deleted in GitHub. To keep them, add them back there. The repository history keeps them either way.",
+      "kortix": "They were deleted in Kortix. To keep them, add them back there. The repository history keeps them either way."
+    },
+    "deletesAction": "Delete files",
+    "deletesToast": "Deletes confirmed",
+    "deletesFailed": "Could not confirm the deletes",
+    "conflictsLabel": "Changed on both sides",
+    "conflictsDescription": "One copy stayed. The other one is kept in history.",
+    "kept": {
+      "github": "The GitHub copy stayed.",
+      "kortix": "The Kortix copy stayed."
+    },
+    "otherInVersions": "The other one is in Versions.",
+    "otherInCommit": "The other one is in commit <code>{commit}</code>.",
+    "leftOutLabel": "Not synced",
+    "leftOutDescription": "These files stay only where they are.",
+    "leftOut": {
+      "secret": "It looks like it holds a secret.",
+      "tooLarge": "It is too large.",
+      "workflow": "GitHub Actions files change only in GitHub.",
+      "configPath": "The config already has a file at this path.",
+      "link": "Links and submodules are not copied.",
+      "name": "Its name or folder does not work on both sides."
+    },
+    "more": "{count, plural, one {# more file} other {# more files}}"
   },
   "configVersions": {
     "title": "Versions",
@@ -14286,14 +14433,7 @@ const catalog = {
     "nav": {
       "you": "You: {text}",
       "unread": "Unread",
-      "working": "Working",
-      "workingFor": "Working · {duration}",
-      "minutes": "{minutes}m",
-      "hours": "{hours}h {minutes}m",
-      "done": "Done",
-      "failed": "Failed",
-      "progress": "{done} of {total}",
-      "untitledTask": "Untitled task"
+      "working": "Working"
     },
     "home": {
       "title": "All agents",

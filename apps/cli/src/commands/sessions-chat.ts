@@ -1171,6 +1171,7 @@ async function fetchSessionActivity(
   projectId: string,
   auth: Auth,
 ): Promise<SessionActivity | null> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const handle = kortixFromAuth(auth).session(projectId, s.session_id);
     await withKortixScope(auth, () => handle.ensureReady({ readyTimeoutMs: SESSION_ACTIVITY_PHASE_TIMEOUT_MS }));
@@ -1180,13 +1181,17 @@ async function fetchSessionActivity(
     // then mislabels a busy session as "queued".
     const msgs = await Promise.race([
       readRecentMessages({ auth, handle }, 6),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('activity read timed out')), SESSION_ACTIVITY_PHASE_TIMEOUT_MS)),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('activity read timed out')), SESSION_ACTIVITY_PHASE_TIMEOUT_MS);
+      }),
     ]);
     if (msgs.length === 0) return { working: false, summary: 'no messages yet' };
     return deriveActivity(msgs, s.status);
   } catch {
     // Sandbox still warming / proxy hiccup — treat as unknown, not fatal.
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

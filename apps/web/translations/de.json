@@ -698,7 +698,7 @@
         "toggleRightSidebar": "Rechte Seitenleiste umschalten",
         "toggleSessionActionPanel": "Sitzungsaktionsfeld umschalten"
       },
-      "contextRingTitle": "Chat-Gedächtnis anzeigen",
+      "contextRingTitle": "Kontextfenster-Nutzung anzeigen",
       "contextRingDescription": "Ein Ring neben dem Eingabefeld zeigt, wie viel vom Chat der Agent im Kopf behalten kann."
     },
     "profile": {
@@ -31946,7 +31946,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Chat-Gedächtnis",
+    "memoryTitle": "Kontextfenster",
     "memoryDescription": "Wie viel von diesem Chat der Agent auf einmal im Kopf behalten kann.",
     "showEarlierMessages": "Frühere Nachrichten anzeigen",
     "reloadAgentSettings": "Agent-Einstellungen neu laden",

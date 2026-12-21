@@ -698,7 +698,7 @@
         "toggleRightSidebar": "Alternar barra lateral derecha",
         "toggleSessionActionPanel": "Alternar panel de acciones de sesión"
       },
-      "contextRingTitle": "Mostrar memoria del chat",
+      "contextRingTitle": "Mostrar uso de la ventana de contexto",
       "contextRingDescription": "Un anillo junto al cuadro de mensaje muestra cuánto del chat puede tener presente el agente."
     },
     "profile": {
@@ -31946,7 +31946,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Memoria del chat",
+    "memoryTitle": "Ventana de contexto",
     "memoryDescription": "Cuánto de este chat puede tener presente el agente a la vez.",
     "showEarlierMessages": "Mostrar mensajes anteriores",
     "reloadAgentSettings": "Recargar ajustes del agente",

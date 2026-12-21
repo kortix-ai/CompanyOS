@@ -191,7 +191,7 @@ export interface DrawerSectionInput {
   title: string;
   /** Rows already loaded for this section, in server order: top-level rows, every pinned row in Pinned. */
   rows: readonly ProjectSession[];
-  /** Rows show only while open. A section with no row to show has no header at all. */
+  /** Rows show only while open. An empty side section keeps its header while it has another page. */
   open: boolean;
   /** The section has another page ("Show more"). */
   hasMore: boolean;
@@ -225,9 +225,9 @@ export function buildDrawerItems(
       shown.add(session.session_id);
       return true;
     });
-    // No bare header, and no "Show more", over a section with no row: a next
-    // page alone does not show a section (the hook reads past empty pages).
-    if (rows.length === 0) continue;
+    // The automatic scan is bounded. Keep manual paging reachable when it
+    // ends without a visible row; Sessions pages through its list footer.
+    if (rows.length === 0 && (!section.hasMore || section.id === 'sessions')) continue;
     items.push({ kind: 'header', section: section.id, title: section.title, open: section.open });
     if (!section.open) continue;
     for (const session of rows) {

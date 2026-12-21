@@ -122,14 +122,16 @@ describe('buildDrawerItems', () => {
     const items = buildDrawerItems([{ id: 'automated', title: 'Automated', rows: [leaf], ...base, open: false }], () => false);
     expect(items).toEqual([{ kind: 'header', section: 'automated', title: 'Automated', open: false }]);
   });
-  test('a section with no row has no header and no Show more, also with a next page', () => {
-    const items = buildDrawerItems(
-      (['pinned', 'sessions', 'shared', 'automated'] as const).map((id) => ({ id, title: id, rows: [], ...base, hasMore: true })),
-      () => false,
-    );
-    expect(items).toEqual([]);
+  test('empty side sections retain manual paging only while a cursor remains', () => {
+    const sections = (['pinned', 'sessions', 'shared', 'slack', 'automated'] as const).map((id) => ({ id, title: id, rows: [], ...base, hasMore: true }));
+    const items = buildDrawerItems(sections, () => false);
+    expect(items.map((item) => `${item.kind}:${item.section}`)).toEqual([
+      'header:pinned', 'more:pinned', 'header:shared', 'more:shared',
+      'header:slack', 'more:slack', 'header:automated', 'more:automated',
+    ]);
+    expect(buildDrawerItems(sections.map((section) => ({ ...section, hasMore: false })), () => false)).toEqual([]);
   });
-  test('a section whose every row an earlier section shows has no header', () => {
+  test('a section whose every row an earlier section shows retains paging for later rows', () => {
     const items = buildDrawerItems(
       [
         { id: 'sessions', title: 'Sessions', rows: [leaf], ...base },
@@ -137,8 +139,8 @@ describe('buildDrawerItems', () => {
       ],
       () => false,
     );
-    expect(items.filter((i) => i.kind === 'header').map((i) => i.section)).toEqual(['sessions']);
-    expect(items.some((i) => i.kind === 'more')).toBe(false);
+    expect(items.filter((i) => i.kind === 'header').map((i) => i.section)).toEqual(['sessions', 'shared']);
+    expect(items.at(-1)).toEqual({ kind: 'more', section: 'shared' });
   });
   test('"Show more" ends a paged section except Sessions (which scrolls)', () => {
     const shared = buildDrawerItems([{ id: 'shared', title: 'Shared', rows: [leaf], ...base, hasMore: true }], () => false);

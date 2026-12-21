@@ -36,9 +36,9 @@
  *   in a separate Slack section, persisted per project.
  * - Three sections of top-level sessions, by who started the run (KRTX-639):
  *   "Sessions" (yours, open), "Shared" (other members', collapsed) and
- *   "Automated" (triggers, other channels, API keys; collapsed). A section with no
- *   row to show has no header and no "Show more", whatever its cursor; a
- *   section's "Show more" reads pages until one adds a row it shows
+ *   "Automated" (triggers, other channels, API keys; collapsed). A side section
+ *   keeps its header and "Show more" while its cursor remains, even with no
+ *   visible rows. Its "Show more" reads pages until one adds a row it shows
  *   (`fetchUntilShownRowsGrow`). No section renders while the viewer's own
  *   list or the pinned list still loads. A page can be empty and still carry
  *   a cursor (KRTX-1727): each list reads past such pages on its own, and with
@@ -585,9 +585,8 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     pinned.isPending ||
     (!listShown && sidesWanted && (sideFirstRead(shared) || sideFirstRead(automated)));
   if (!sessionsLoading && !listShown) setListShown(true);
-  // A side section with no row to show has no header, so no Show more: when
-  // its loaded rows all sit in an earlier section or in Needs you and it has
-  // a next page, read on once on its own (the same bounded read).
+  // When a side section has no visible rows and a next page, read on once
+  // on its own. Its manual Show more remains after this bounded scan.
   const autoReadRef = useRef(new Set<string>());
   useEffect(() => {
     if (sessionsLoading) return;
@@ -663,7 +662,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
                 title: 'Slack',
                 rows: withoutNeedsYou(slackRoots),
                 open: sectionOpen('slack'),
-                hasMore: automated.hasNextPage,
+                hasMore: showSlack && automated.hasNextPage,
               },
               {
                 id: 'automated',
@@ -676,7 +675,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
             isExpanded
           ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sectionOpen reads `choices`
-    [sessionsLoading, pinnedRows, mineRoots, sharedRoots, slackRoots, automatedRoots, withoutNeedsYou, sharedOpen, automatedOpen, choices, projectId, hasNextPage, pinned.hasNextPage, shared.hasNextPage, automated.hasNextPage, isExpanded, t]
+    [sessionsLoading, pinnedRows, mineRoots, sharedRoots, slackRoots, automatedRoots, withoutNeedsYou, sharedOpen, automatedOpen, choices, projectId, hasNextPage, pinned.hasNextPage, shared.hasNextPage, automated.hasNextPage, showSlack, isExpanded, t]
   );
   // loading / error / empty / more / rows — shared with the Sessions page
   // (lib/session/session-pages) so a failed fetch, or a first load paused
@@ -982,7 +981,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
             </Button>
           </View>
         </View>
-      ) : sessionsListState === 'empty' && sidesSettled ? (
+      ) : sessionsListState === 'empty' && sidesSettled && items.length === 0 ? (
         <View className="items-center py-8" accessible accessibilityRole="image" accessibilityLabel="No sessions yet">
           <DrawerEmptyFlower color={mutedColor} />
         </View>
@@ -1121,6 +1120,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       toggleNeedsYou,
       sessionsListState,
       sidesSettled,
+      items.length,
       mineLoadingMore,
       handleShowMoreSessions,
       open,

@@ -29,8 +29,8 @@ locals {
 
 resource "posthog_feature_flag" "signup_workspace_name_step" {
   key = "signup-workspace-name-step"
-  # On since the launch on 2026-12-17, together with the experiment's `running`.
-  active = true
+  # Off since 2026-12-21, together with the experiment's `stopped`: everyone gets control.
+  active = false
   name   = "Experiment: ask for the workspace name right before the signup-trial card (web setup wizard, `name` step)."
   filters = jsonencode({
     multivariate = { variants = [
@@ -72,8 +72,13 @@ resource "posthog_experiment" "signup_workspace_name_step" {
   # The project's test-account filter: production only, no Kortix staff.
   exposure_criteria = jsonencode({ filterTestAccounts = true })
 
-  # Running since 2026-12-17: the name step went live on kortix.com in v0.18.17.
+  # Ran 2026-12-17 to 2026-12-21, stopped before it had enough people to read:
+  # the setup stays as it was and the name step is gone from the code.
   status {
-    state = "running"
+    state = "stopped"
+    stopped {
+      conclusion         = "stopped_early"
+      conclusion_comment = "Stopped by decision, not by a result: the setup keeps control and the name step is removed."
+    }
   }
 }

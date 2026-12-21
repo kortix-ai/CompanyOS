@@ -1101,7 +1101,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
  *  same horizontal padding. The label is the trigger of the list's disclosure
  *  (a caret on hover, the sidebar row's rounded hover fill); the full sessions
  *  page is the first item of the `⋯` menu (`SessionFilterMenu`), which appears
- *  whenever there is at least one session. */
+ *  even when no personal sessions are loaded, so hidden sources stay reachable. */
 function SessionListHeader({
   projectId,
   sessions,
@@ -1232,9 +1232,8 @@ function SessionListHeader({
           </Button>
         </Hint>
       )}
-      {(sessions.length > 0 || filtered) && !filterSlot && filterMenu}
-      {/* The rail's panel title row holds the button: always shown there, at the row's right edge. */}
-      {(sessions.length > 0 || filtered) && filterSlot ? createPortal(filterMenu, filterSlot) : null}
+      {/* Source opt-in stays reachable even when every loaded session is hidden. */}
+      {filterSlot ? createPortal(filterMenu, filterSlot) : filterMenu}
     </div>
   );
 }

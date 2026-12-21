@@ -9,6 +9,7 @@ const win = new Window({ url: 'http://localhost/workspaces/sidebar-sources' });
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
 Object.assign(globalThis, {
   window: win, document: win.document, navigator: win.navigator,
+  Event: win.Event, CustomEvent: win.CustomEvent,
   getComputedStyle: win.getComputedStyle.bind(win),
   MutationObserver: win.MutationObserver, ResizeObserver: win.ResizeObserver,
 });
@@ -156,4 +157,36 @@ test('Slack opt-in exposes its section and pagination before the first Slack row
   ));
   const slackSection = [...host.querySelectorAll('[class~="group/section"]')].find((node) => node.textContent?.startsWith('Slack'));
   expect(slackSection?.textContent).toContain('Load more');
+});
+
+test.each([false, true])('Slack opt-in stays reachable without personal rows, portaled: %s', async (portaled) => {
+  personal = [];
+  automated = [slack];
+  const host = document.createElement('div');
+  const filterSlot = portaled ? document.createElement('div') : null;
+  document.body.appendChild(host);
+  if (filterSlot) document.body.appendChild(filterSlot);
+  root = createRoot(host);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
+  client = queryClient;
+  await act(async () => root?.render(
+    <QueryClientProvider client={queryClient}>
+      <IntlTestProvider><SidebarProvider><ProjectSessionList projectId="sidebar-sources" filterSlot={filterSlot} /></SidebarProvider></IntlTestProvider>
+    </QueryClientProvider>,
+  ));
+  expect(host.textContent).toContain('No sessions match');
+  expect(host.textContent).not.toContain('Slack conversation');
+  const trigger = (filterSlot ?? host).querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+  expect(trigger).not.toBeNull();
+  await act(async () => trigger?.click());
+  const source = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === 'Source');
+  expect(source).toBeDefined();
+  await act(async () => source?.click());
+  const slackOption = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((item) => item.textContent?.startsWith('Slack'));
+  expect(slackOption?.getAttribute('aria-checked')).toBe('false');
+  await act(async () => slackOption?.click());
+  expect(host.textContent).toContain('Slack conversation');
+  await act(async () => useSessionFilterStore.getState().resetFilters('sidebar-sources'));
+  expect(host.textContent).not.toContain('Slack conversation');
+  expect((filterSlot ?? host).querySelector('button[aria-haspopup="menu"]')).not.toBeNull();
 });

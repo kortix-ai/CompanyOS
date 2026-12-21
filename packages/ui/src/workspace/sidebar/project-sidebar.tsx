@@ -1075,7 +1075,8 @@ function RailedProjectSidebar({
           </SidebarDrill>
         </SidebarContent>
 
-        {menu && !agentRail ? <SidebarFooter className="pt-0">{menu}</SidebarFooter> : null}
+        {/* `pl-3`: the workspace tile's centre on the list icons' line above it (its row is `px-1`). */}
+        {menu && !agentRail ? <SidebarFooter className="pt-0 [&_[data-sidebar=menu-button]]:pl-3">{menu}</SidebarFooter> : null}
 
         <SidebarRail aria-label={t('resize')} title={t('resizeHelp')} />
       </Sidebar>

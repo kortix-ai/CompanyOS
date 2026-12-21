@@ -527,6 +527,30 @@ describe('slack CLI', () => {
     expect(world.uploads).toHaveLength(1);
   }, 30_000);
 
+  test('send --broadcast posts the thread reply with reply_broadcast; misuse fails before any post', async () => {
+    const sent = asObject(await runSlack(['send', '--channel', 'C1', '--thread', '1.2', '--text', 'hi', '--broadcast']));
+    expect(sent).toMatchObject({ ok: true, ts: '111.222', channel: 'C1' });
+    expect(world.connector).toHaveLength(1);
+    expect(world.connector[0]).toMatchObject({
+      action: 'send_message',
+      args: { channel: 'C1', thread_ts: '1.2', text: 'hi', mrkdwn: true, reply_broadcast: true },
+    });
+
+    const filePath = join(tempDir, 'b.txt');
+    writeFileSync(filePath, 'x');
+    for (const [argv, error] of [
+      [['send', '--channel', 'C1', '--text', 'hi', '--broadcast'], '--broadcast needs --thread'],
+      [['send', '--broadcast', 'hi'], '--broadcast takes no value'],
+      [['send', '--channel', 'C1', '--thread', '1.2', '--file', filePath, '--broadcast'], '--broadcast does not work with --file yet'],
+    ] as const) {
+      const refused = asObject(await runSlack([...argv], { ok: false }));
+      expect(String(refused.error)).toContain(error);
+    }
+    expect(world.connector).toHaveLength(1);
+    expect(world.uploads).toHaveLength(0);
+    expect(world.turns).toHaveLength(0);
+  }, 30_000);
+
   test('reports where thread replies go on every send path, and --force moves a foreign thread', async () => {
     world.sendBinding = { bound: true, thread_ts: '111.222', session_id: SESSION };
     const bound = asObject(await runSlack(['send', '--channel', 'U1', '--text', 'Approve?']));

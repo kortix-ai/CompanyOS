@@ -89,6 +89,8 @@ interface ChannelActionDef {
   required: string[];
   /** Curated defaults the provider does not apply itself; the caller's args always win. */
   defaults?: Record<string, unknown>;
+  /** Why declared args do not fit together (an `invalid_args` message), or null. */
+  check?: (args: Record<string, unknown>) => string | null;
 }
 
 const EMAIL_ATTACHMENT_SCHEMA = {
@@ -137,7 +139,7 @@ const SLACK_ACTIONS: ChannelActionDef[] = [
     verb: 'POST',
     name: 'Send message',
     description:
-      'Post a message to a Slack channel or thread. Provide `channel` plus `text` and/or Block Kit `blocks`; set `thread_ts` to reply in a thread. From a session, the thread is bound to that session, so a human reply in it comes back to it when it @mentions the bot (any reply in a DM); `thread_binding` in the result reports whether the bind held.',
+      'Post a message to a Slack channel or thread. Provide `channel` plus `text` and/or Block Kit `blocks`; set `thread_ts` to reply in a thread. Set `reply_broadcast: true` with `thread_ts` to also show the reply in the channel. From a session, the thread is bound to that session, so a human reply in it comes back to it when it @mentions the bot (any reply in a DM); `thread_binding` in the result reports whether the bind held.',
     risk: 'write',
     properties: {
       channel: { type: 'string', description: 'Channel ID (e.g. C0123) or user ID for a DM.' },
@@ -148,10 +150,26 @@ const SLACK_ACTIONS: ChannelActionDef[] = [
       },
       blocks: { type: 'array', description: 'Optional Block Kit blocks for a rich message.' },
       thread_ts: { type: 'string', description: 'Optional parent message ts to reply in-thread.' },
+      reply_broadcast: {
+        type: 'boolean',
+        description:
+          'With `thread_ts`: also show this thread reply in the channel ("Also send to channel"). Refused without `thread_ts`.',
+      },
       // The in-sandbox `slack send` sets it on every post.
       mrkdwn: { type: 'boolean', description: 'Format `text` as mrkdwn (default true).' },
     },
     required: ['channel'],
+    // Slack ignores `reply_broadcast` without `thread_ts`: refuse it, so a caller
+    // never believes it broadcast a top-level post.
+    check: (args) => {
+      const broadcast = args.reply_broadcast;
+      if (broadcast === undefined || broadcast === null || broadcast === false) return null;
+      if (broadcast !== true) {
+        return `The argument reply_broadcast must be boolean, not ${typeof broadcast}. Call send_message again with reply_broadcast as true or false.`;
+      }
+      if (typeof args.thread_ts === 'string' && args.thread_ts) return null;
+      return 'send_message: reply_broadcast needs thread_ts. Set thread_ts to the parent message ts, or leave reply_broadcast out to post in the channel.';
+    },
   },
   {
     path: 'update_message',
@@ -1224,6 +1242,18 @@ export function undeclaredChannelArg(platform: string, actionPath: string, args:
   if (extra === undefined) return null;
   const takes = declared.length ? `It takes ${declared.join(', ')}.` : 'It takes no arguments.';
   return `${actionPath} takes no argument "${extra.slice(0, 64)}". ${takes}`;
+}
+
+/**
+ * Why `args` do not fit a channel action, or null: an undeclared argument
+ * first, then the action's own rule (Slack `send_message`: `reply_broadcast`
+ * needs `thread_ts`).
+ */
+export function channelArgRefusal(platform: string, actionPath: string, args: Record<string, unknown>): string | null {
+  const undeclared = undeclaredChannelArg(platform, actionPath, args);
+  if (undeclared) return undeclared;
+  const actions = isChannelPlatform(platform) ? CHANNEL_ACTIONS[platform] : [];
+  return actions.find((a) => a.path === actionPath)?.check?.(args) ?? null;
 }
 
 /** The fixed catalog for a channel platform (empty for an unknown platform). */
